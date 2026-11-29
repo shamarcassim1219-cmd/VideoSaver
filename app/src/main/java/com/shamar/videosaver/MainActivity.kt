@@ -97,6 +97,9 @@ class MainActivity : AppCompatActivity() {
         "amazon-adsystem.com", "adsrvr.org", "onclickads.net", "realsrv.com"
     )
     private var ua = ""
+    private val injectJs: String by lazy {
+        assets.open("yt_inject.js").bufferedReader().use { it.readText() }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -137,6 +140,16 @@ class MainActivity : AppCompatActivity() {
                 progressBar.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
             }
         }
+        web.addJavascriptInterface(object {
+            @android.webkit.JavascriptInterface
+            fun dl(href: String) {
+                runOnUiThread {
+                    // only trust calls coming from a YouTube page
+                    if (!YouTube.isYoutubePage(web.url)) return@runOnUiThread
+                    YouTube.videoUrl(href)?.let { showYouTube(it) }
+                }
+            }
+        }, "VSAndroid")
         ua = web.settings.userAgentString
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
 
@@ -153,6 +166,12 @@ class MainActivity : AppCompatActivity() {
                 found.clear()
                 refreshBtn(url)
                 urlBox.setText(url)
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                if (YouTube.isYoutubePage(url)) {
+                    view?.evaluateJavascript(injectJs, null)
+                }
             }
 
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {

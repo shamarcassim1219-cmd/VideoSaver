@@ -62,6 +62,11 @@ object YouTube {
     const val UA = "Mozilla/5.0 (Windows NT 10.0; rv:128.0) Gecko/20100101 Firefox/128.0"
     private const val CHUNK = 5L * 1024 * 1024
 
+    fun isYoutubePage(url: String?): Boolean {
+        val h = try { Uri.parse(url ?: return false).host?.lowercase() } catch (e: Exception) { null } ?: return false
+        return h == "youtube.com" || h.endsWith(".youtube.com")
+    }
+
     /** Returns a clean watch URL if [url] is a YouTube video / short / youtu.be link, else null. */
     fun videoUrl(url: String?): String? {
         if (url.isNullOrEmpty()) return null
