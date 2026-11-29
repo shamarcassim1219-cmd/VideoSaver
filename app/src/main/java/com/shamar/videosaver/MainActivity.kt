@@ -543,10 +543,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun grabPoster() {
         if (YouTube.isYoutubePage(web.url)) return
-        web.evaluateJavascript(
-            "(function(){var v=document.querySelector('video[poster]');var p=v?v.poster:'';" +
-            "if(!p){var m=document.querySelector('meta[property=\\"og:image\\"]');p=m?m.content:''}return p||''})()"
-        ) { res ->
+        val js = """(function(){var v=document.querySelector('video[poster]');var p=v?v.poster:'';
+            if(!p){var m=document.querySelector('meta[property="og:image"]');p=m?m.content:''}
+            return p||''})()"""
+        web.evaluateJavascript(js) { res ->
             val p = try { org.json.JSONTokener(res ?: "").nextValue() as? String } catch (e: Exception) { null }
             if (!p.isNullOrEmpty()) pagePoster = p
         }
