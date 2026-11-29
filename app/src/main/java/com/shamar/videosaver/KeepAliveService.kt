@@ -3,6 +3,7 @@ package com.shamar.videosaver
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -29,13 +30,23 @@ class KeepAliveService : Service() {
         const val CH = "dl"
         const val ID = 1
 
-        fun build(c: Context, text: String, ongoing: Boolean): Notification =
-            Notification.Builder(c, CH)
-                .setSmallIcon(android.R.drawable.stat_sys_download)
+        /** [pi] = what a tap does; by default it opens the Downloads screen. */
+        fun build(c: Context, text: String, ongoing: Boolean, pi: PendingIntent? = null): Notification {
+            val tap = pi ?: PendingIntent.getActivity(
+                c, 0,
+                Intent(c, DownloadsActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            return Notification.Builder(c, CH)
+                .setSmallIcon(if (ongoing) android.R.drawable.stat_sys_download
+                              else android.R.drawable.stat_sys_download_done)
                 .setContentTitle("VideoSaver")
                 .setContentText(text)
+                .setContentIntent(tap)
                 .setOngoing(ongoing)
                 .setAutoCancel(!ongoing)
                 .build()
+        }
     }
 }

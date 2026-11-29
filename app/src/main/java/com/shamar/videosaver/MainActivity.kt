@@ -3,6 +3,14 @@ package com.shamar.videosaver
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.ClipData
+import android.os.ParcelFileDescriptor
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Color
@@ -57,6 +65,13 @@ import java.net.URL
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
 
+/** Writes [n] bytes of [buf] at file position [pos] (safe to call from several threads). */
+fun writeFully(ch: FileChannel, buf: ByteArray, n: Int, pos: Long) {
+    val bb = ByteBuffer.wrap(buf, 0, n)
+    var p = pos
+    while (bb.hasRemaining()) p += ch.write(bb, p)
+}
+
 data class Video(val url: String, val referer: String)
 
 class VInfo {
@@ -79,6 +94,13 @@ class Dl(val name: String) {
     @Volatile var speed: String = ""  // e.g. "1.2 MB/s"
     @Volatile var base: String = ""   // progress text without the speed
     @Volatile var bytes: Long = 0L    // total bytes downloaded so far
+    @Volatile var uri: String = ""    // saved file (content uri), set when the file is created
+    @Volatile var mime: String = "video/*"
+
+    @Synchronized fun addAndFeed(n: Int): Boolean {
+        bytes += n
+        return feed(bytes)
+    }
     private var sMs = 0L
     private var sBytes = 0L
     private var ema = 0.0
@@ -87,6 +109,7 @@ class Dl(val name: String) {
     @Synchronized fun feed(total: Long): Boolean {
         val now = System.currentTimeMillis()
         if (sMs == 0L) { sMs = now; sBytes = total; return false }
+        if (total < sBytes) { sMs = now; sBytes = total; return false }
         val dt = now - sMs
         if (dt < 1000) return false
         val inst = (total - sBytes) * 1000.0 / dt
@@ -375,10 +398,21 @@ class MainActivity : AppCompatActivity() {
             .notify(KeepAliveService.ID, KeepAliveService.build(applicationContext, full, true))
     }
 
-    private fun notifyDone(t: String) {
+    /** Finished-download notification: tapping it opens the saved video (or the Downloads screen on failure). */
+    private fun notifyDone(t: String, dl: Dl? = null) {
+        val id = (System.currentTimeMillis() % 100000).toInt() + 10
+        var pi: PendingIntent? = null
+        if (dl != null && dl.uri.isNotEmpty()) {
+            val u = Uri.parse(dl.uri)
+            val i = Intent(Intent.ACTION_VIEW)
+                .setDataAndType(u, dl.mime)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            i.clipData = ClipData.newRawUri("video", u)
+            pi = PendingIntent.getActivity(this, id, i,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        }
         getSystemService(NotificationManager::class.java)
-            .notify((System.currentTimeMillis() % 100000).toInt() + 10,
-                KeepAliveService.build(applicationContext, t, false))
+            .notify(id, KeepAliveService.build(applicationContext, t, false, pi))
     }
 
     private fun go() {
@@ -711,12 +745,12 @@ class MainActivity : AppCompatActivity() {
                 }
                 yp(dl, 99, "Saving")
                 result.inputStream().use { inp ->
-                    createOut(o.ext, o.mime, safe).use { out -> inp.copyTo(out) }
+                    createOut(o.ext, o.mime, safe, dl).use { out -> inp.copyTo(out) }
                 }
                 dl.percent = 100
                 dl.text = "Completed. Saved in Downloads/VideoSaver"
                 dl.state = 1
-                notifyDone("Download complete: ${title.take(50)}")
+                notifyDone("Download complete: ${title.take(50)}", dl)
                 ui { toast("Saved to Downloads/VideoSaver") }
             } catch (e: Throwable) {
                 val m = e.message ?: e.javaClass.simpleName
@@ -917,7 +951,7 @@ class MainActivity : AppCompatActivity() {
                 if (isHls(v)) downloadHls(v, dl, plOverride) else downloadDirect(v, dl)
                 dl.text = "Completed. Saved in Downloads/VideoSaver"
                 dl.state = 1
-                notifyDone("Download complete (Downloads/VideoSaver)")
+                notifyDone("Download complete (Downloads/VideoSaver)", dl)
                 ui { toast("Saved to Downloads/VideoSaver") }
             } catch (e: Exception) {
                 dl.text = "Failed: ${e.message}"
@@ -944,7 +978,7 @@ class MainActivity : AppCompatActivity() {
         return c
     }
 
-    private fun createOut(ext: String, mime: String, name: String? = null): OutputStream {
+    private fun createUri(ext: String, mime: String, name: String? = null, dl: Dl? = null): Uri {
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, (name ?: "video_${System.currentTimeMillis()}") + ".$ext")
             put(MediaStore.Downloads.MIME_TYPE, mime)
@@ -952,6 +986,15 @@ class MainActivity : AppCompatActivity() {
         }
         val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
             ?: throw Exception("Could not create file")
+        if (dl != null) {
+            dl.uri = uri.toString()
+            dl.mime = mime
+        }
+        return uri
+    }
+
+    private fun createOut(ext: String, mime: String, name: String? = null, dl: Dl? = null): OutputStream {
+        val uri = createUri(ext, mime, name, dl)
         return contentResolver.openOutputStream(uri) ?: throw Exception("Could not open file")
     }
 
@@ -968,10 +1011,7 @@ class MainActivity : AppCompatActivity() {
                 out.write(buf, 0, n)
                 total += n
                 var changed = false
-                if (dl != null) {
-                    dl.bytes += n
-                    changed = dl.feed(dl.bytes)
-                }
+                if (dl != null) changed = dl.addAndFeed(n)
                 val mb = total / 1048576
                 if (dl != null && showProgress && (mb != lastMb || changed)) {
                     lastMb = mb
@@ -985,9 +1025,105 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** File size when the server supports ranged requests, otherwise -1. */
+    private fun probeRange(v: Video): Long = try {
+        val c = open(v.url, v.referer)
+        c.setRequestProperty("Range", "bytes=0-0")
+        val total = if (c.responseCode == 206)
+            c.getHeaderField("Content-Range")?.substringAfterLast("/")?.toLongOrNull() ?: -1L
+        else -1L
+        c.disconnect()
+        total
+    } catch (e: Exception) {
+        -1L
+    }
+
+    private fun fetchRange(url: String, ref: String, ch: FileChannel, start: Long, end: Long,
+                           dl: Dl, got: AtomicLong, lastMb: AtomicLong, total: Long) {
+        var attempt = 0
+        while (true) {
+            var mine = 0L
+            try {
+                val c = open(url, ref)
+                c.setRequestProperty("Range", "bytes=$start-$end")
+                if (c.responseCode != 206) throw Exception("HTTP ${c.responseCode}")
+                c.inputStream.use { inp ->
+                    val buf = ByteArray(64 * 1024)
+                    var n = inp.read(buf)
+                    while (n >= 0) {
+                        writeFully(ch, buf, n, start + mine)
+                        mine += n
+                        val g = got.addAndGet(n.toLong())
+                        val changed = dl.addAndFeed(n)
+                        val mb = g / 1048576
+                        if (changed || lastMb.getAndSet(mb) != mb) {
+                            progress(dl, "${g * 100 / total}% ($mb / ${total / 1048576} MB)")
+                        }
+                        n = inp.read(buf)
+                    }
+                }
+                if (mine != end - start + 1) throw Exception("Incomplete part")
+                return
+            } catch (e: Exception) {
+                got.addAndGet(-mine)
+                if (++attempt >= 3) throw e
+                Thread.sleep(400)
+            }
+        }
+    }
+
+    /** Downloads the file in several ranged parts at once (same bytes, so the quality is unchanged). */
+    private fun downloadParallel(v: Video, dl: Dl, ext: String, total: Long) {
+        val uri = createUri(ext, "video/$ext", null, dl)
+        var pfd: ParcelFileDescriptor? = null
+        try {
+            val fd = contentResolver.openFileDescriptor(uri, "rw") ?: throw Exception("Could not open file")
+            pfd = fd
+            val ch = FileOutputStream(fd.fileDescriptor).channel
+            val chunk = 4L * 1048576
+            val chunks = ((total + chunk - 1) / chunk).toInt()
+            val next = AtomicInteger(0)
+            val got = AtomicLong(0)
+            val lastMb = AtomicLong(-1)
+            val fail = AtomicReference<Throwable?>(null)
+            val workers = (1..6).map {
+                thread {
+                    try {
+                        while (fail.get() == null) {
+                            val i = next.getAndIncrement()
+                            if (i >= chunks) break
+                            val st = i * chunk
+                            val en = minOf(total, st + chunk) - 1
+                            fetchRange(v.url, v.referer, ch, st, en, dl, got, lastMb, total)
+                        }
+                    } catch (e: Throwable) {
+                        fail.compareAndSet(null, e)
+                    }
+                }
+            }
+            workers.forEach { it.join() }
+            fail.get()?.let { throw it }
+        } catch (e: Throwable) {
+            try { contentResolver.delete(uri, null, null) } catch (x: Exception) { }
+            throw e
+        } finally {
+            try { pfd?.close() } catch (x: Exception) { }
+        }
+    }
+
     private fun downloadDirect(v: Video, dl: Dl) {
         val ext = if (v.url.substringBefore("?").lowercase().endsWith(".webm")) "webm" else "mp4"
-        createOut(ext, "video/$ext").use { out ->
+        val total = probeRange(v)
+        if (total >= 8L * 1048576) {
+            try {
+                downloadParallel(v, dl, ext, total)
+                return
+            } catch (e: Exception) {
+                // server refused parallel parts: fall back to one normal connection
+                dl.bytes = 0
+            }
+        }
+        createOut(ext, "video/$ext", null, dl).use { out ->
             pipe(v.url, v.referer, out, dl)
         }
     }
@@ -999,6 +1135,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun resolve(base: String, ref: String): String = URL(URL(base), ref).toString()
+
+    private fun fetchSeg(url: String, ref: String, f: File, dl: Dl): File {
+        var last: Exception? = null
+        for (attempt in 1..3) {
+            try {
+                f.outputStream().use { pipe(url, ref, it, dl, false) }
+                return f
+            } catch (e: Exception) {
+                last = e
+                Thread.sleep(500)
+            }
+        }
+        throw last ?: Exception("Segment download failed")
+    }
 
     private fun downloadHls(v: Video, dl: Dl, plOverride: String? = null) {
         var plUrl = plOverride ?: v.url
@@ -1036,11 +1186,34 @@ class MainActivity : AppCompatActivity() {
         val ext = if (mapUri != null) "mp4" else "ts"
         val mime = if (mapUri != null) "video/mp4" else "video/mp2t"
 
-        createOut(ext, mime).use { out ->
+        createOut(ext, mime, null, dl).use { out ->
             if (mapUri != null) pipe(resolve(plUrl, mapUri), v.referer, out, dl, false)
-            segs.forEachIndexed { idx, s ->
-                pipe(s, v.referer, out, dl, false)
-                progress(dl, "Part ${idx + 1} / ${segs.size} (${(idx + 1) * 100 / segs.size}%)")
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(6)
+            val tmpDir = File(cacheDir, "hls_${System.nanoTime()}").apply { mkdirs() }
+            try {
+                val futures = ArrayList<java.util.concurrent.Future<File>>()
+                var submitted = 0
+                fun submit() {
+                    val i = submitted++
+                    futures.add(pool.submit(java.util.concurrent.Callable {
+                        fetchSeg(segs[i], v.referer, File(tmpDir, "s$i"), dl)
+                    }))
+                }
+                while (submitted < minOf(12, segs.size)) submit()
+                for (idx in segs.indices) {
+                    val f = try {
+                        futures[idx].get()
+                    } catch (e: java.util.concurrent.ExecutionException) {
+                        throw Exception(e.cause?.message ?: "Segment download failed")
+                    }
+                    f.inputStream().use { it.copyTo(out) }
+                    f.delete()
+                    progress(dl, "Part ${idx + 1} / ${segs.size} (${(idx + 1) * 100 / segs.size}%)")
+                    if (submitted < segs.size) submit()
+                }
+            } finally {
+                pool.shutdownNow()
+                tmpDir.deleteRecursively()
             }
         }
     }

@@ -160,6 +160,90 @@ object YouTube {
 
     /** Downloads [url] into [file] using ranged requests (YouTube throttles / blocks one huge request). */
     fun fetchTo(url: String, file: File, onProgress: (done: Long, total: Long) -> Unit) {
+        try {
+            fetchParallel(url, file, onProgress)
+        } catch (e: Exception) {
+            fetchSeq(url, file, onProgress)
+        }
+    }
+
+    private fun chunkAt(url: String, ch: java.nio.channels.FileChannel, start: Long, end: Long,
+                        done: java.util.concurrent.atomic.AtomicLong, total: Long,
+                        onProgress: (Long, Long) -> Unit) {
+        var attempt = 0
+        while (true) {
+            var mine = 0L
+            val c = URL(url).openConnection() as HttpURLConnection
+            try {
+                c.connectTimeout = 20000
+                c.readTimeout = 30000
+                c.setRequestProperty("User-Agent", UA)
+                c.setRequestProperty("Range", "bytes=$start-$end")
+                if (c.responseCode != 206) throw Exception("HTTP ${c.responseCode}")
+                c.inputStream.use { inp ->
+                    val buf = ByteArray(64 * 1024)
+                    var n = inp.read(buf)
+                    while (n >= 0) {
+                        writeFully(ch, buf, n, start + mine)
+                        mine += n
+                        onProgress(done.addAndGet(n.toLong()), total)
+                        n = inp.read(buf)
+                    }
+                }
+                if (mine != end - start + 1) throw Exception("Incomplete part")
+                return
+            } catch (e: Exception) {
+                done.addAndGet(-mine)
+                if (++attempt >= 3) throw e
+                Thread.sleep(400)
+            } finally {
+                c.disconnect()
+            }
+        }
+    }
+
+    /** Several ranged parts at once; throws when the server does not allow it (caller falls back). */
+    private fun fetchParallel(url: String, file: File, onProgress: (done: Long, total: Long) -> Unit) {
+        val c0 = URL(url).openConnection() as HttpURLConnection
+        val total: Long = try {
+            c0.connectTimeout = 20000
+            c0.readTimeout = 30000
+            c0.setRequestProperty("User-Agent", UA)
+            c0.setRequestProperty("Range", "bytes=0-0")
+            if (c0.responseCode != 206) throw Exception("No range support")
+            c0.getHeaderField("Content-Range")?.substringAfterLast('/')?.toLongOrNull()
+                ?: throw Exception("Unknown file size")
+        } finally {
+            c0.disconnect()
+        }
+        if (total < 2 * CHUNK) throw Exception("Small file")
+        val chunks = ((total + CHUNK - 1) / CHUNK).toInt()
+        val next = java.util.concurrent.atomic.AtomicInteger(0)
+        val done = java.util.concurrent.atomic.AtomicLong(0)
+        val fail = java.util.concurrent.atomic.AtomicReference<Throwable?>(null)
+        java.io.RandomAccessFile(file, "rw").use { raf ->
+            raf.setLength(total)
+            val ch = raf.channel
+            val workers = (1..4).map {
+                kotlin.concurrent.thread {
+                    try {
+                        while (fail.get() == null) {
+                            val i = next.getAndIncrement()
+                            if (i >= chunks) break
+                            val st = i * CHUNK
+                            chunkAt(url, ch, st, minOf(total, st + CHUNK) - 1, done, total, onProgress)
+                        }
+                    } catch (e: Throwable) {
+                        fail.compareAndSet(null, e)
+                    }
+                }
+            }
+            workers.forEach { it.join() }
+        }
+        fail.get()?.let { throw Exception(it.message ?: "Download failed") }
+    }
+
+    private fun fetchSeq(url: String, file: File, onProgress: (done: Long, total: Long) -> Unit) {
         var pos = 0L
         var total = -1L
         file.outputStream().use { out ->
