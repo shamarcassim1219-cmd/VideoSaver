@@ -9,8 +9,8 @@ android {
         applicationId = "com.shamar.videosaver"
         minSdk = 29
         targetSdk = 34
-        versionCode = 23
-        versionName = "1.9.19"
+        versionCode = 24
+        versionName = "1.9.20"
     }
     signingConfigs {
         getByName("debug") {

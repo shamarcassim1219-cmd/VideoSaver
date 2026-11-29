@@ -179,6 +179,7 @@ class MainActivity : AppCompatActivity() {
     )
     private var ua = ""
     private val infos = java.util.concurrent.ConcurrentHashMap<String, VInfo>()
+    private val plText = java.util.concurrent.ConcurrentHashMap<String, String>()   // playlists already downloaded
     @Volatile private var pagePoster = ""
     @Volatile private var posterBmp: Bitmap? = null
     @Volatile private var thumbCb: (() -> Unit)? = null   // refreshes whichever dialog is open
@@ -303,6 +304,7 @@ class MainActivity : AppCompatActivity() {
                                 if (p.endsWith(".m3u8")) {
                                     // a master playlist lists the quality playlists; hide those so only one entry shows
                                     val t = fetchText(u, ref)
+                                    plText[u] = t
                                     hideMaps(t, u)
                                     if (t.contains("#EXT-X-STREAM-INF")) hideChildren(t, u)
                                 } else {
@@ -646,7 +648,7 @@ class MainActivity : AppCompatActivity() {
         try {
             if (isHls(v)) {
                 var pl = v.url
-                var text = fetchText(pl, v.referer)
+                var text = plText[pl] ?: fetchText(pl, v.referer).also { plText[pl] = it }
                 var bw = 0L
                 if (text.contains("#EXT-X-STREAM-INF")) {
                     val best = parseVariants(text, pl).firstOrNull() ?: return
@@ -1289,16 +1291,26 @@ class MainActivity : AppCompatActivity() {
         d.show()
         grabPoster()
 
+        // 1) preview image on its own thread so it never delays the quality list
         thread {
-            if (info.size < 0 && info.dur < 0) probe(v, info)
+            if (!thumbs.containsKey(v.url)) {
+                val bmp = makeThumb(v, info)
+                if (bmp != null) {
+                    thumbs[v.url] = bmp
+                    ui { thumbCb?.invoke() }
+                }
+            }
+        }
+        // 2) quality list first (one small request, usually cached), sizes are added afterwards
+        thread {
             if (isHls(v)) {
                 val vars = try {
-                    val t = fetchText(v.url, v.referer)
+                    val t = plText[v.url] ?: fetchText(v.url, v.referer).also { plText[v.url] = it }
                     if (t.contains("#EXT-X-STREAM-INF")) parseVariants(t, v.url) else emptyList()
                 } catch (e: Exception) {
                     emptyList()
                 }
-                val labels = if (vars.isEmpty()) listOf("Original quality")
+                fun labelsFor(): List<String> = if (vars.isEmpty()) listOf("Original quality")
                 else vars.mapIndexed { i, x ->
                     var l = x.label
                     if (info.dur > 0 && x.bw > 0) l += String.format("  •  ~%.0f MB", x.bw / 8.0 * info.dur / 1048576.0)
@@ -1308,18 +1320,17 @@ class MainActivity : AppCompatActivity() {
                 ui {
                     variants = vars
                     selIdx = 0
-                    drawCards(labels)
+                    drawCards(labelsFor())
+                }
+                // 3) duration / size, then redraw the same list with the sizes in it
+                if (info.size < 0 && info.dur < 0) probe(v, info)
+                ui {
+                    drawCards(labelsFor())
                     refreshMeta()
                 }
             } else {
+                if (info.size < 0 && info.dur < 0) probe(v, info)
                 ui { refreshMeta() }
-            }
-            if (!thumbs.containsKey(v.url)) {
-                val bmp = makeThumb(v, info)
-                if (bmp != null) {
-                    thumbs[v.url] = bmp
-                    ui { img.setImageBitmap(bmp) }
-                }
             }
         }
     }
