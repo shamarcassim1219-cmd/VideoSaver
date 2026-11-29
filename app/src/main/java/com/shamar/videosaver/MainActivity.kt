@@ -86,7 +86,25 @@ object Store {
     val downloads = CopyOnWriteArrayList<Dl>()
 }
 
+/** Thrown inside a download when the user cancels it (an Error so ordinary retry code does not swallow it). */
+class DlCancelled : Error("Cancelled")
+
 class Dl(val name: String) {
+    @Volatile var paused: Boolean = false
+    @Volatile var cancelled: Boolean = false
+
+    /** Download loops call this: it blocks while paused and throws when cancelled. */
+    fun checkpoint() {
+        while (paused && !cancelled) Thread.sleep(200)
+        if (cancelled) throw DlCancelled()
+    }
+
+    fun pause(p: Boolean) {
+        paused = p
+        speed = ""
+        synchronized(this) { sMs = 0L; ema = 0.0 }
+    }
+
     @Volatile var percent: Int = -1   // -1 = unknown
     @Volatile var thumb: String = ""  // optional thumbnail url
     @Volatile var sub: String = ""    // e.g. selected quality
@@ -804,6 +822,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun yp(dl: Dl, pct: Int, t: String, done: Long = -1L) {
+        dl.checkpoint()
         var changed = false
         if (done >= 0) changed = dl.feed(done) else dl.speed = ""
         // update only when the percent or speed really changes (avoids spamming notifications)
@@ -870,6 +889,10 @@ class MainActivity : AppCompatActivity() {
                 dl.state = 1
                 notifyDone("Download complete: ${title.take(50)}", dl)
                 ui { toast("Saved to Downloads/VideoSaver") }
+            } catch (e: DlCancelled) {
+                removePartial(dl)
+                Store.downloads.remove(dl)
+                ui { toast("Download cancelled") }
             } catch (e: Throwable) {
                 val m = e.message ?: e.javaClass.simpleName
                 removePartial(dl)
@@ -1064,7 +1087,7 @@ class MainActivity : AppCompatActivity() {
         ui {
             val n = downloads.count { it.state == 0 }
             val first = downloads.firstOrNull { it.state == 0 }
-            status.text = if (n > 0) "Downloading: $n" + (if (first != null && first.percent >= 0) " • ${first.percent}%" else "") +
+            status.text = if (n > 0) (if (first != null && first.paused) "Paused: $n" else "Downloading: $n") + (if (first != null && first.percent >= 0) " • ${first.percent}%" else "") +
                 (if (first != null && first.speed.isNotEmpty()) " • ${first.speed}" else "") else ""
             status.visibility = if (n > 0) View.VISIBLE else View.GONE
         }
@@ -1366,6 +1389,10 @@ class MainActivity : AppCompatActivity() {
                 dl.state = 1
                 notifyDone("Download complete (Downloads/VideoSaver)", dl)
                 ui { toast("Saved to Downloads/VideoSaver") }
+            } catch (e: DlCancelled) {
+                removePartial(dl)
+                Store.downloads.remove(dl)
+                ui { toast("Download cancelled") }
             } catch (e: Exception) {
                 removePartial(dl)
                 dl.text = "Failed: ${e.message}"
@@ -1430,6 +1457,7 @@ class MainActivity : AppCompatActivity() {
             var lastMb = -1L
             var n = inp.read(buf)
             while (n >= 0) {
+                dl?.checkpoint()
                 out.write(buf, 0, n)
                 total += n
                 var changed = false
@@ -1473,6 +1501,7 @@ class MainActivity : AppCompatActivity() {
                     val buf = ByteArray(64 * 1024)
                     var n = inp.read(buf)
                     while (n >= 0) {
+                        dl.checkpoint()
                         writeFully(ch, buf, n, start + mine)
                         mine += n
                         val g = got.addAndGet(n.toLong())
@@ -1561,6 +1590,7 @@ class MainActivity : AppCompatActivity() {
     private fun fetchSeg(url: String, ref: String, f: File, dl: Dl): File {
         var last: Exception? = null
         for (attempt in 1..3) {
+            dl.checkpoint()
             try {
                 f.outputStream().use { pipe(url, ref, it, dl, false) }
                 return f
@@ -1623,10 +1653,13 @@ class MainActivity : AppCompatActivity() {
                 }
                 while (submitted < minOf(12, segs.size)) submit()
                 for (idx in segs.indices) {
+                    dl.checkpoint()
                     val f = try {
                         futures[idx].get()
                     } catch (e: java.util.concurrent.ExecutionException) {
-                        throw Exception(e.cause?.message ?: "Segment download failed")
+                        val cz = e.cause
+                        if (cz is DlCancelled) throw cz
+                        throw Exception(cz?.message ?: "Segment download failed")
                     }
                     f.inputStream().use { it.copyTo(out) }
                     f.delete()

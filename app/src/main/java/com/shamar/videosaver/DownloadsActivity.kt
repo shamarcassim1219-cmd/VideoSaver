@@ -217,9 +217,46 @@ class DownloadsActivity : AppCompatActivity() {
                         }, LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
                         col.addView(TextView(this@DownloadsActivity).apply {
-                            text = (if (r.percent >= 0) "${r.percent}% • " else "") + r.text
+                            text = (if (r.percent >= 0) "${r.percent}% • " else "") +
+                                (if (r.paused) "Paused" else r.text)
                             textSize = 12f
-                            setTextColor(cSub)
+                            setTextColor(if (r.paused) Color.parseColor("#FBBF24") else cSub)
+                        })
+                        fun action(res: Int, label: String, fill: Int, onTap: () -> Unit) =
+                            LinearLayout(this@DownloadsActivity).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.CENTER
+                                setPadding(px(12), px(6), px(14), px(6))
+                                background = rounded(fill, 10f)
+                                addView(ImageView(this@DownloadsActivity).apply {
+                                    setImageResource(res)
+                                    setColorFilter(Color.WHITE)
+                                }, LinearLayout.LayoutParams(px(18), px(18)))
+                                addView(TextView(this@DownloadsActivity).apply {
+                                    text = label
+                                    textSize = 13f
+                                    setTextColor(Color.WHITE)
+                                    setPadding(px(6), 0, 0, 0)
+                                })
+                                // act on touch-down: the list refreshes every second and would drop a normal tap
+                                setOnTouchListener { _, e ->
+                                    if (e.action == android.view.MotionEvent.ACTION_DOWN) onTap()
+                                    true
+                                }
+                            }
+                        col.addView(LinearLayout(this@DownloadsActivity).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            setPadding(0, px(8), 0, 0)
+                            addView(action(
+                                if (r.paused) R.drawable.ic_play else R.drawable.ic_pause,
+                                if (r.paused) "Resume" else "Pause",
+                                Color.parseColor("#2A2F3A")
+                            ) { r.pause(!r.paused); rebuild() },
+                                LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+                                    LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = px(8) })
+                            addView(action(R.drawable.ic_close, "Cancel", Color.parseColor("#7F1D1D")) {
+                                confirmCancel(r)
+                            })
                         })
                     } else {
                         col.addView(TextView(this@DownloadsActivity).apply {
@@ -405,6 +442,19 @@ class DownloadsActivity : AppCompatActivity() {
         } catch (e: Exception) {
             Toast.makeText(this, "No video player found", Toast.LENGTH_LONG).show()
         }
+    }
+
+    private fun confirmCancel(r: Dl) {
+        AlertDialog.Builder(this)
+            .setTitle("Cancel this download?")
+            .setMessage(r.name)
+            .setPositiveButton("Cancel download") { _, _ ->
+                r.cancelled = true
+                Store.downloads.remove(r)
+                rebuild()
+            }
+            .setNegativeButton("Keep", null)
+            .show()
     }
 
     private fun confirmDeleteSelected() {
