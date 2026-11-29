@@ -934,90 +934,177 @@ class MainActivity : AppCompatActivity() {
         return out.sortedByDescending { it.bw }
     }
 
-    /** Full-screen page: thumbnail + caption in the middle, quality picker, Download button at the bottom. */
+    private fun rounded(fill: Int, radiusDp: Float, stroke: Int = 0, strokeDp: Float = 0f): android.graphics.drawable.GradientDrawable {
+        val dp = resources.displayMetrics.density
+        return android.graphics.drawable.GradientDrawable().apply {
+            setColor(fill)
+            cornerRadius = radiusDp * dp
+            if (stroke != 0) setStroke((strokeDp * dp).toInt().coerceAtLeast(1), stroke)
+        }
+    }
+
+    /** Full-screen page: thumbnail + caption in the middle, quality cards, Download button at the bottom. */
     private fun openDetail(v: Video) {
         val dp = resources.displayMetrics.density
         fun px(x: Int) = (x * dp).toInt()
+        val cBg = Color.parseColor("#0F1115")
+        val cCard = Color.parseColor("#1B1F27")
+        val cSel = Color.parseColor("#1E2A44")
+        val cAccent = Color.parseColor("#3B82F6")
+        val cSub = Color.parseColor("#9AA3B2")
         val title = (web.title ?: "").trim()
             .ifEmpty { Uri.parse(v.url).lastPathSegment ?: "video" }.take(120)
         val info = infos.getOrPut(v.url) { VInfo() }
-        val d = android.app.Dialog(this, android.R.style.Theme_Material_Light_NoActionBar)
+        val d = android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar)
 
-        val back = Button(this).apply {
-            text = "◀ Back"
+        // top bar
+        val backBtn = TextView(this).apply {
+            text = "←"
+            textSize = 24f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
             setOnClickListener { d.dismiss() }
         }
+        val barTitle = TextView(this).apply {
+            text = "Download"
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(backBtn, LinearLayout.LayoutParams(px(52), px(52)))
+            addView(barTitle, LinearLayout.LayoutParams(0, px(52), 1f))
+        }
+
+        // thumbnail (rounded)
         val img = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            setBackgroundColor(Color.DKGRAY)
+            background = rounded(Color.parseColor("#262B36"), 16f)
+            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+            clipToOutline = true
         }
         thumbs[v.url]?.let { img.setImageBitmap(it) }
+        val play = TextView(this).apply {
+            text = "▶"
+            textSize = 22f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = rounded(Color.parseColor("#99000000"), 28f)
+        }
+        val thumbBox = FrameLayout(this).apply {
+            addView(img, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            addView(play, FrameLayout.LayoutParams(px(56), px(56), Gravity.CENTER))
+        }
+
         val cap = TextView(this).apply {
             text = title
-            textSize = 17f
-            setTextColor(Color.BLACK)
+            textSize = 18f
+            setTextColor(Color.WHITE)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setPadding(0, px(12), 0, px(4))
+            setPadding(px(2), px(16), px(2), px(8))
         }
-        val meta = TextView(this).apply {
-            textSize = 13f
-            setTextColor(Color.DKGRAY)
+
+        // info pills
+        val pills = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun pill(t: String) = TextView(this).apply {
+            text = t
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            setPadding(px(12), px(5), px(12), px(5))
+            background = rounded(cCard, 20f)
         }
         fun refreshMeta() {
-            val m = ArrayList<String>()
-            m.add(if (isHls(v)) "M3U8" else "MP4")
-            if (info.size > 0) m.add(String.format("%.1f MB", info.size / 1048576.0))
-            if (info.dur > 0) m.add(fmtDur(info.dur))
-            meta.text = m.joinToString(" • ")
+            pills.removeAllViews()
+            val items = ArrayList<String>()
+            items.add(if (isHls(v)) "M3U8" else "MP4")
+            if (info.size > 0) items.add(String.format("%.1f MB", info.size / 1048576.0))
+            if (info.dur > 0) items.add(fmtDur(info.dur))
+            for (t in items) pills.addView(pill(t), LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                rightMargin = px(8)
+            })
         }
         refreshMeta()
-        val lbl = TextView(this).apply {
-            text = "Select quality"
-            textSize = 13f
-            setTextColor(Color.DKGRAY)
-            setPadding(0, px(16), 0, px(2))
-        }
-        val sp = Spinner(this)
-        var variants: List<Variant> = emptyList()
-        sp.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
-            listOf(if (isHls(v)) "Loading qualities..." else "Original quality"))
 
-        val dlb = Button(this).apply {
-            text = "⬇ Download"
+        val lbl = TextView(this).apply {
+            text = "SELECT QUALITY"
+            textSize = 12f
+            setTextColor(cSub)
+            letterSpacing = 0.1f
+            setPadding(px(2), px(22), px(2), px(8))
+        }
+
+        // quality cards
+        var variants: List<Variant> = emptyList()
+        var selIdx = 0
+        val qBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val dlb = TextView(this).apply {
+            text = "⬇  Download"
+            textSize = 17f
             setTextColor(Color.WHITE)
-            setBackgroundColor(Color.parseColor("#1E5FD8"))
-            setOnClickListener {
-                d.dismiss()
-                val vs = variants
-                if (isHls(v) && vs.isNotEmpty()) {
-                    val x = vs[sp.selectedItemPosition.coerceIn(0, vs.size - 1)]
-                    startDownload(v, x.url, x.label, title)
-                } else {
-                    startDownload(v, null, null, title)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = rounded(cAccent, 14f)
+        }
+        fun drawCards(labels: List<String>) {
+            qBox.removeAllViews()
+            labels.forEachIndexed { i, l ->
+                val on = i == selIdx
+                val card = TextView(this).apply {
+                    text = (if (on) "◉  " else "○  ") + l
+                    textSize = 15f
+                    setTextColor(if (on) Color.WHITE else Color.parseColor("#C9D1DE"))
+                    setPadding(px(16), px(14), px(16), px(14))
+                    background = if (on) rounded(cSel, 12f, cAccent, 1.5f) else rounded(cCard, 12f)
+                    setOnClickListener {
+                        selIdx = i
+                        drawCards(labels)
+                    }
                 }
+                qBox.addView(card, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = px(8)
+                })
+            }
+        }
+        drawCards(listOf(if (isHls(v)) "Loading qualities..." else "Original quality"))
+
+        dlb.setOnClickListener {
+            d.dismiss()
+            val vs = variants
+            if (isHls(v) && vs.isNotEmpty()) {
+                val x = vs[selIdx.coerceIn(0, vs.size - 1)]
+                startDownload(v, x.url, x.label, title)
+            } else {
+                startDownload(v, null, null, title)
             }
         }
 
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(px(16), px(8), px(16), px(16))
-            addView(img, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(210)))
+            setPadding(px(16), px(4), px(16), px(16))
+            addView(thumbBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(210)))
             addView(cap)
-            addView(meta)
+            addView(pills)
             addView(lbl)
-            addView(sp, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(qBox)
         }
-        val scroll = ScrollView(this).apply { addView(col) }
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(col)
+        }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.WHITE)
-            addView(back, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            setBackgroundColor(cBg)
+            addView(bar, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             addView(scroll, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
             addView(dlb, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, px(54)).apply {
+                LinearLayout.LayoutParams.MATCH_PARENT, px(56)).apply {
                 setMargins(px(16), px(8), px(16), px(16))
             })
         }
@@ -1041,13 +1128,14 @@ class MainActivity : AppCompatActivity() {
                 val labels = if (vars.isEmpty()) listOf("Original quality")
                 else vars.mapIndexed { i, x ->
                     var l = x.label
-                    if (info.dur > 0 && x.bw > 0) l += String.format(" • ~%.0f MB", x.bw / 8.0 * info.dur / 1048576.0)
-                    if (i == 0) l += " - highest"
+                    if (info.dur > 0 && x.bw > 0) l += String.format("  •  ~%.0f MB", x.bw / 8.0 * info.dur / 1048576.0)
+                    if (i == 0) l += "  ⭐ Highest"
                     l
                 }
                 ui {
                     variants = vars
-                    sp.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
+                    selIdx = 0
+                    drawCards(labels)
                     refreshMeta()
                 }
             } else {
