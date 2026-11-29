@@ -7,6 +7,9 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.widget.ScrollView
 import android.view.View
 import android.webkit.WebChromeClient
 import android.widget.FrameLayout
@@ -45,6 +48,11 @@ import kotlin.concurrent.thread
 
 data class Video(val url: String, val referer: String)
 
+class Dl(val name: String) {
+    @Volatile var text: String = "ආරම්භ වෙමින්..."
+    @Volatile var state: Int = 0 // 0 = බාගනිමින්, 1 = සම්පූර්ණයි, 2 = අසාර්ථකයි
+}
+
 class MainActivity : AppCompatActivity() {
     private lateinit var web: WebView
     private lateinit var urlBox: EditText
@@ -57,6 +65,7 @@ class MainActivity : AppCompatActivity() {
     private var customView: View? = null
     private var customCb: WebChromeClient.CustomViewCallback? = null
     private val active = AtomicInteger(0)
+    private val downloads = CopyOnWriteArrayList<Dl>()
     private val adHosts = listOf(
         "doubleclick.net", "googlesyndication.com", "googleadservices.com",
         "exoclick.com", "exosrv.com", "juicyads.com", "trafficjunky.com",
@@ -182,6 +191,16 @@ class MainActivity : AppCompatActivity() {
         }
         status = TextView(this).apply { gravity = Gravity.CENTER }
 
+        val listBtn = Button(this).apply {
+            text = "📥 බාගැනීම්"
+            setOnClickListener { showDownloads() }
+        }
+        val bottomRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(dlBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(listBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(bar, LinearLayout.LayoutParams(
@@ -190,7 +209,7 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
             addView(status, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            addView(dlBtn, LinearLayout.LayoutParams(
+            addView(bottomRow, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
         container = FrameLayout(this).apply {
@@ -225,8 +244,9 @@ class MainActivity : AppCompatActivity() {
     private fun isAdHost(host: String): Boolean =
         adHosts.any { host == it || host.endsWith(".$it") }
 
-    private fun progress(t: String) {
-        ui { status.text = t }
+    private fun progress(dl: Dl, t: String) {
+        dl.text = t
+        refreshStatus()
         getSystemService(NotificationManager::class.java)
             .notify(KeepAliveService.ID, KeepAliveService.build(applicationContext, t, true))
     }
@@ -282,26 +302,71 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun refreshStatus() {
+        ui {
+            val n = downloads.count { it.state == 0 }
+            status.text = if (n > 0) "⏳ බාගනිමින්: $n" else ""
+        }
+    }
+
+    private fun render(): String {
+        if (downloads.isEmpty()) return "තවම බාගැනීම් නැහැ"
+        return downloads.toList().reversed().joinToString("\n\n") {
+            val icon = when (it.state) {
+                0 -> "⏳"
+                1 -> "✅"
+                else -> "❌"
+            }
+            "$icon ${it.name}\n${it.text}"
+        }
+    }
+
+    private fun showDownloads() {
+        val tv = TextView(this).apply {
+            setPadding(48, 32, 48, 32)
+            textSize = 15f
+        }
+        val sv = ScrollView(this).apply { addView(tv) }
+        val h = Handler(Looper.getMainLooper())
+        val tick = object : Runnable {
+            override fun run() {
+                tv.text = render()
+                h.postDelayed(this, 1000)
+            }
+        }
+        val d = AlertDialog.Builder(this)
+            .setTitle("බාගැනීම්")
+            .setView(sv)
+            .setPositiveButton("වසන්න", null)
+            .create()
+        d.setOnDismissListener { h.removeCallbacks(tick) }
+        d.show()
+        tick.run()
+    }
+
     private fun startDownload(v: Video) {
         toast("බාගැනීම ආරම්භ විය...")
+        val type = if (isHls(v)) "M3U8" else "MP4"
+        val dl = Dl(type + " • " + (Uri.parse(v.url).lastPathSegment ?: v.url).take(40))
+        downloads.add(dl)
+        refreshStatus()
         if (active.getAndIncrement() == 0) {
             startForegroundService(Intent(this, KeepAliveService::class.java))
         }
         thread {
             try {
-                if (isHls(v)) downloadHls(v) else downloadDirect(v)
+                if (isHls(v)) downloadHls(v, dl) else downloadDirect(v, dl)
+                dl.text = "සම්පූර්ණයි. Downloads/VideoSaver ෆෝල්ඩරයේ"
+                dl.state = 1
                 notifyDone("බාගැනීම සාර්ථකයි (Downloads/VideoSaver)")
-                ui {
-                    status.text = ""
-                    toast("සාර්ථකයි! Downloads/VideoSaver ෆෝල්ඩරයේ තියෙනවා")
-                }
+                ui { toast("සාර්ථකයි! Downloads/VideoSaver ෆෝල්ඩරයේ තියෙනවා") }
             } catch (e: Exception) {
+                dl.text = "අසාර්ථකයි: ${e.message}"
+                dl.state = 2
                 notifyDone("බාගැනීම අසාර්ථකයි: ${e.message}")
-                ui {
-                    status.text = ""
-                    toast("අසාර්ථකයි: ${e.message}")
-                }
+                ui { toast("අසාර්ථකයි: ${e.message}") }
             } finally {
+                refreshStatus()
                 if (active.decrementAndGet() == 0) {
                     stopService(Intent(applicationContext, KeepAliveService::class.java))
                 }
@@ -331,9 +396,10 @@ class MainActivity : AppCompatActivity() {
         return contentResolver.openOutputStream(uri) ?: throw Exception("ෆයිල් එක ඇරගන්න බැරි වුණා")
     }
 
-    private fun pipe(url: String, ref: String, out: OutputStream, label: String? = null) {
+    private fun pipe(url: String, ref: String, out: OutputStream, dl: Dl? = null) {
         val c = open(url, ref)
         if (c.responseCode !in 200..299) throw Exception("HTTP ${c.responseCode}")
+        val len = c.contentLengthLong
         c.inputStream.use { inp ->
             val buf = ByteArray(64 * 1024)
             var total = 0L
@@ -343,19 +409,20 @@ class MainActivity : AppCompatActivity() {
                 out.write(buf, 0, n)
                 total += n
                 val mb = total / 1048576
-                if (label != null && mb != lastMb) {
+                if (dl != null && mb != lastMb) {
                     lastMb = mb
-                    progress("$label $mb MB")
+                    val t = if (len > 0) "${total * 100 / len}% ($mb / ${len / 1048576} MB)" else "$mb MB"
+                    progress(dl, t)
                 }
                 n = inp.read(buf)
             }
         }
     }
 
-    private fun downloadDirect(v: Video) {
+    private fun downloadDirect(v: Video, dl: Dl) {
         val ext = if (v.url.substringBefore("?").lowercase().endsWith(".webm")) "webm" else "mp4"
         createOut(ext, "video/$ext").use { out ->
-            pipe(v.url, v.referer, out, "බාගනිමින්...")
+            pipe(v.url, v.referer, out, dl)
         }
     }
 
@@ -367,7 +434,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun resolve(base: String, ref: String): String = URL(URL(base), ref).toString()
 
-    private fun downloadHls(v: Video) {
+    private fun downloadHls(v: Video, dl: Dl) {
         var plUrl = v.url
         var text = fetchText(plUrl, v.referer)
 
@@ -407,7 +474,7 @@ class MainActivity : AppCompatActivity() {
             if (mapUri != null) pipe(resolve(plUrl, mapUri), v.referer, out)
             segs.forEachIndexed { idx, s ->
                 pipe(s, v.referer, out)
-                progress("කෑලි ${idx + 1} / ${segs.size}")
+                progress(dl, "කෑලි ${idx + 1} / ${segs.size} (${(idx + 1) * 100 / segs.size}%)")
             }
         }
     }
