@@ -14,15 +14,97 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
+import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+# >>> Put your deployed license server address here (or set the VS_LICENSE_URL env variable) <<<
+LICENSE_URL = os.environ.get("VS_LICENSE_URL", "https://videosaver-license.YOUR-SUBDOMAIN.workers.dev").rstrip("/")
+RECHECK_SECONDS = 60 * 60          # ask the server again after 1 hour
+OFFLINE_GRACE_SECONDS = 48 * 3600  # keep working this long if the server cannot be reached
+
 HOST, PORT = "127.0.0.1", 8765
+CONF_DIR = os.path.join(os.path.expanduser("~"), ".videosaver")
+CONF_FILE = os.path.join(CONF_DIR, "license.json")
 OUT_DIR = os.path.join(os.path.expanduser("~"), "Downloads", "VideoSaver")
 JOBS = {}
 LOCK = threading.Lock()
 PROGRESS = re.compile(r"\[download\]\s+(\d+(?:\.\d+)?)%")
+
+
+# ------------------------------------------------------------------ licensing
+_lic_lock = threading.Lock()
+_lic = {"key": "", "device": "", "checked": 0, "ok_at": 0, "ok": False, "expires": None, "lifetime": False, "msg": ""}
+
+
+def _load_conf():
+    try:
+        with open(CONF_FILE, "r", encoding="utf-8") as f:
+            d = json.load(f)
+        _lic["key"] = d.get("key", "")
+        _lic["device"] = d.get("device", "")
+        _lic["ok_at"] = d.get("ok_at", 0)
+        _lic["expires"] = d.get("expires")
+        _lic["lifetime"] = d.get("lifetime", False)
+    except Exception:
+        pass
+    if not _lic["device"]:
+        _lic["device"] = uuid.uuid4().hex
+        _save_conf()
+
+
+def _save_conf():
+    os.makedirs(CONF_DIR, exist_ok=True)
+    with open(CONF_FILE, "w", encoding="utf-8") as f:
+        json.dump({k: _lic[k] for k in ("key", "device", "ok_at", "expires", "lifetime")}, f)
+    try:
+        os.chmod(CONF_FILE, 0o600)
+    except Exception:
+        pass
+
+
+def _ask_server(key):
+    req = urllib.request.Request(
+        LICENSE_URL + "/api/validate",
+        data=json.dumps({"key": key, "device": _lic["device"]}).encode(),
+        headers={"Content-Type": "application/json", "User-Agent": "VideoSaverHelper/1.0"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=10) as r:
+        return json.loads(r.read().decode())
+
+
+def license_state(force=False):
+    """Returns the current license state; asks the server when the cached answer is old."""
+    with _lic_lock:
+        if not _lic["key"]:
+            _lic.update(ok=False, msg="Enter your license key")
+            return dict(_lic)
+        now = time.time()
+        if not force and _lic["ok"] and now - _lic["checked"] < RECHECK_SECONDS:
+            return dict(_lic)
+        try:
+            j = _ask_server(_lic["key"])
+            _lic["checked"] = now
+            if j.get("ok"):
+                _lic.update(ok=True, msg="", ok_at=now, expires=j.get("expires_at"), lifetime=bool(j.get("lifetime")))
+                _save_conf()
+            else:
+                _lic.update(ok=False, msg=j.get("error", "License rejected"))
+        except Exception:
+            # server unreachable: allow for a limited time if it was valid recently
+            if _lic["ok_at"] and now - _lic["ok_at"] < OFFLINE_GRACE_SECONDS:
+                _lic.update(ok=True, msg="Offline mode")
+            else:
+                _lic.update(ok=False, msg="Cannot reach the license server")
+        return dict(_lic)
+
+
+def license_public(st):
+    return {"active": bool(st["ok"]), "message": st["msg"], "expires": st["expires"],
+            "lifetime": st["lifetime"], "has_key": bool(st["key"])}
 
 
 def is_youtube(url):
@@ -133,6 +215,8 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         if u.path == "/ping":
             return self._send(200, {"ok": True})
+        if u.path == "/license":
+            return self._send(200, license_public(license_state()))
         if u.path == "/status":
             jid = parse_qs(u.query).get("id", [""])[0]
             job = JOBS.get(jid)
@@ -144,13 +228,37 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._origin_ok():
             return self._send(403, {"error": "forbidden"})
-        if urlparse(self.path).path != "/download":
+        path = urlparse(self.path).path
+        if path not in ("/download", "/activate", "/deactivate"):
             return self._send(404, {"error": "not found"})
+        if path == "/deactivate":
+            with _lic_lock:
+                _lic.update(key="", ok=False, ok_at=0, expires=None, lifetime=False, msg="")
+                _save_conf()
+            return self._send(200, license_public(license_state()))
         try:
             n = int(self.headers.get("Content-Length", "0"))
             data = json.loads(self.rfile.read(min(n, 10000)) or b"{}")
         except Exception:
             return self._send(400, {"error": "bad json"})
+        if path == "/activate":
+            key = str(data.get("key", "")).strip().upper()[:64]
+            if not key:
+                return self._send(400, {"error": "Enter a key"})
+            with _lic_lock:
+                prev = _lic["key"]
+                _lic["key"] = key
+            st = license_state(force=True)
+            if not st["ok"]:
+                with _lic_lock:
+                    _lic["key"] = prev  # keep the old working key
+                    _lic["ok"] = False
+                    _lic["checked"] = 0
+                st = dict(st, msg=st["msg"])
+            return self._send(200 if st["ok"] else 403, dict(license_public(st), error=st["msg"]))
+        st = license_state()
+        if not st["ok"]:
+            return self._send(403, {"error": "License: " + (st["msg"] or "not active"), "license": True})
         url = str(data.get("url", ""))
         quality = str(data.get("quality", "best"))
         if not is_youtube(url):
@@ -165,6 +273,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    _load_conf()
     print(f"VideoSaver helper listening on http://{HOST}:{PORT}")
     print(f"Saving to {OUT_DIR}")
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

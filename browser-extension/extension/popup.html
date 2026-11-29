@@ -9,6 +9,9 @@
   select, button { width: 100%; padding: 8px; margin-top: 6px; font-size: 14px; }
   button { background: #1565c0; color: #fff; border: 0; border-radius: 6px; cursor: pointer; }
   button:disabled { background: #999; }
+  input { width: 100%; padding: 8px; font: 14px ui-monospace, monospace; box-sizing: border-box; text-transform: uppercase; }
+  #lic { margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid #ddd; font-size: 12px; }
+  #licInfo a { color: #1565c0; cursor: pointer; text-decoration: underline; margin-left: 6px; }
   #msg { margin-top: 10px; font-size: 12px; white-space: pre-wrap; }
   .err { color: #b00020; }
   .ok { color: #1b7f3b; }
@@ -16,6 +19,13 @@
 </head>
 <body>
   <h1>VideoSaver</h1>
+  <div id="lic">
+    <div id="licInfo" class="ok"></div>
+    <div id="licForm" hidden>
+      <input id="key" placeholder="VS-XXXX-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false">
+      <button id="act">🔑 Activate</button>
+    </div>
+  </div>
   <div id="title">Checking tab…</div>
   <select id="q">
     <option value="best">Best quality (mp4)</option>

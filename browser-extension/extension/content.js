@@ -18,7 +18,11 @@
         body: JSON.stringify({ url: location.href, quality: "best" })
       });
       const j = await r.json();
-      if (!r.ok) throw new Error(j.error || r.status);
+      if (!r.ok) {
+        btn.textContent = j.license ? "🔒 Enter key in the extension icon" : "✖ " + (j.error || r.status);
+        setTimeout(() => { btn.textContent = old; btn.disabled = false; }, 4000);
+        return;
+      }
       for (;;) {
         const s = await (await fetch(`${API}/status?id=${j.id}`)).json();
         if (s.state === "running") btn.textContent = s.text || "Downloading…";
