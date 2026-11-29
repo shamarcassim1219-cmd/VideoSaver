@@ -245,7 +245,7 @@ class MainActivity : AppCompatActivity() {
                 // YouTube changes pages without a real page load, so keep the box/button in sync here
                 if (url != null) {
                     // single-page sites switch videos without a page load: forget the old video's links
-                    if (!isReload && url.substringBefore("#") != pageUrl.substringBefore("#")) {
+                    if (!isReload && normKey(url) != normKey(pageUrl)) {
                         found.clear()
                         hiddenUrls.clear()
                         pagePoster = ""
@@ -849,6 +849,7 @@ class MainActivity : AppCompatActivity() {
                 ui { toast("Saved to Downloads/VideoSaver") }
             } catch (e: Throwable) {
                 val m = e.message ?: e.javaClass.simpleName
+                removePartial(dl)
                 dl.text = "Failed: $m"
                 dl.state = 2
                 notifyDone("Download failed: $m")
@@ -1333,6 +1334,7 @@ class MainActivity : AppCompatActivity() {
                 notifyDone("Download complete (Downloads/VideoSaver)", dl)
                 ui { toast("Saved to Downloads/VideoSaver") }
             } catch (e: Exception) {
+                removePartial(dl)
                 dl.text = "Failed: ${e.message}"
                 dl.state = 2
                 notifyDone("Download failed: ${e.message}")
@@ -1356,6 +1358,13 @@ class MainActivity : AppCompatActivity() {
         if (referer.isNotEmpty()) c.setRequestProperty("Referer", referer)
         CookieManager.getInstance().getCookie(url)?.let { c.setRequestProperty("Cookie", it) }
         return c
+    }
+
+    /** A failed download must not leave an empty / half file in Downloads. */
+    private fun removePartial(dl: Dl) {
+        if (dl.uri.isEmpty()) return
+        try { contentResolver.delete(Uri.parse(dl.uri), null, null) } catch (x: Exception) { }
+        dl.uri = ""
     }
 
     private fun createUri(ext: String, mime: String, name: String? = null, dl: Dl? = null): Uri {
