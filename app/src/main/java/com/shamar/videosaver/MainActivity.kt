@@ -7,7 +7,11 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.media.MediaMetadataRetriever
+import android.content.res.ColorStateList
 import android.os.Build
+import android.widget.ArrayAdapter
+import android.widget.ProgressBar
+import android.widget.Spinner
 import android.view.ViewGroup
 import android.widget.BaseAdapter
 import android.widget.ImageView
@@ -55,6 +59,12 @@ import kotlin.concurrent.thread
 
 data class Video(val url: String, val referer: String)
 
+data class Variant(val label: String, val bw: Long, val url: String)
+
+object Store {
+    val downloads = CopyOnWriteArrayList<Dl>()
+}
+
 class Dl(val name: String) {
     @Volatile var text: String = "Starting..."
     @Volatile var state: Int = 0 // 0 = downloading, 1 = completed, 2 = failed
@@ -71,7 +81,8 @@ class MainActivity : AppCompatActivity() {
     private var customView: View? = null
     private var customCb: WebChromeClient.CustomViewCallback? = null
     private val active = AtomicInteger(0)
-    private val downloads = CopyOnWriteArrayList<Dl>()
+    private val downloads: CopyOnWriteArrayList<Dl> get() = Store.downloads
+    private lateinit var progressBar: ProgressBar
     private val thumbs = java.util.concurrent.ConcurrentHashMap<String, Bitmap>()
     private val thumbLoading = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val thumbFailed = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
@@ -96,6 +107,9 @@ class MainActivity : AppCompatActivity() {
         web.settings.domStorageEnabled = true
         web.settings.mediaPlaybackRequiresUserGesture = false
         web.settings.javaScriptCanOpenWindowsAutomatically = false
+        web.settings.setSupportZoom(true)
+        web.settings.builtInZoomControls = true
+        web.settings.displayZoomControls = false
         web.webChromeClient = object : WebChromeClient() {
             override fun onShowCustomView(view: View?, callback: WebChromeClient.CustomViewCallback?) {
                 val v = view ?: return
@@ -116,6 +130,11 @@ class MainActivity : AppCompatActivity() {
 
             override fun onHideCustomView() {
                 hideCustom()
+            }
+
+            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                progressBar.progress = newProgress
+                progressBar.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
             }
         }
         ua = web.settings.userAgentString
@@ -157,49 +176,82 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val back = Button(this).apply {
+        val dp = resources.displayMetrics.density
+        fun px(v: Int) = (v * dp).toInt()
+        fun styled(b: Button, primary: Boolean = false): Button {
+            b.setAllCaps(false)
+            b.textSize = 14f
+            b.minHeight = px(48)
+            b.minimumHeight = px(48)
+            b.minWidth = 0
+            b.minimumWidth = 0
+            b.setPadding(px(12), 0, px(12), 0)
+            if (primary) {
+                b.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#1565C0"))
+                b.setTextColor(Color.WHITE)
+            }
+            return b
+        }
+
+        val back = styled(Button(this).apply {
             text = "◀"
             setOnClickListener { if (web.canGoBack()) web.goBack() }
-        }
+        })
+        val reload = styled(Button(this).apply {
+            text = "⟳"
+            setOnClickListener { web.reload() }
+        })
         urlBox = EditText(this).apply {
             hint = "Enter URL or search"
             isSingleLine = true
+            textSize = 14f
             inputType = InputType.TYPE_TEXT_VARIATION_URI
             imeOptions = EditorInfo.IME_ACTION_GO
             setOnEditorActionListener { _, _, _ -> go(); true }
         }
-        val goBtn = Button(this).apply {
+        val goBtn = styled(Button(this).apply {
             text = "Go"
             setOnClickListener { go() }
-        }
+        })
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(px(4), px(2), px(4), px(2))
             addView(back)
+            addView(reload)
             addView(urlBox, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(goBtn)
         }
-
-        dlBtn = Button(this).apply {
+        progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            visibility = View.GONE
+        }
+        dlBtn = styled(Button(this).apply {
             text = "⬇ Download (0)"
             setOnClickListener { showList() }
-        }
-        status = TextView(this).apply { gravity = Gravity.CENTER }
-
-        val listBtn = Button(this).apply {
+        }, true)
+        val listBtn = styled(Button(this).apply {
             text = "📥 Downloads"
-            setOnClickListener { showDownloads() }
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, DownloadsActivity::class.java))
+            }
+        })
+        status = TextView(this).apply {
+            gravity = Gravity.CENTER
+            textSize = 12f
         }
         val bottomRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(dlBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            setPadding(px(4), px(2), px(4), px(4))
+            addView(dlBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.4f))
             addView(listBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
-
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(bar, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(progressBar, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, px(3)))
             addView(web, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
             addView(status, LinearLayout.LayoutParams(
@@ -417,7 +469,7 @@ class MainActivity : AppCompatActivity() {
             .create()
         lv.setOnItemClickListener { _, _, i, _ ->
             d.dismiss()
-            startDownload(snap[i])
+            onPick(snap[i])
         }
         d.show()
 
@@ -440,45 +492,66 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun render(): String {
-        if (downloads.isEmpty()) return "No downloads yet"
-        return downloads.toList().reversed().joinToString("\n\n") {
-            val icon = when (it.state) {
-                0 -> "⏳"
-                1 -> "✅"
-                else -> "❌"
+    private fun parseVariants(master: String, base: String): List<Variant> {
+        val lines = master.lines()
+        val out = ArrayList<Variant>()
+        for (i in lines.indices) {
+            val l = lines[i]
+            if (!l.startsWith("#EXT-X-STREAM-INF")) continue
+            val bw = Regex("BANDWIDTH=(\\d+)").find(l)?.groupValues?.get(1)?.toLong() ?: 0L
+            val res = Regex("RESOLUTION=(\\d+)x(\\d+)").find(l)
+            val next = lines.drop(i + 1).firstOrNull { it.isNotBlank() && !it.startsWith("#") } ?: continue
+            val q = if (res != null) res.groupValues[2] + "p" else "Auto"
+            out.add(Variant(q + " (" + (bw / 1000) + " kbps)", bw, resolve(base, next.trim())))
+        }
+        return out.sortedByDescending { it.bw }
+    }
+
+    private fun onPick(v: Video) {
+        if (!isHls(v)) {
+            startDownload(v)
+            return
+        }
+        toast("Checking available qualities...")
+        thread {
+            try {
+                val text = fetchText(v.url, v.referer)
+                val vars = if (text.contains("#EXT-X-STREAM-INF")) parseVariants(text, v.url) else emptyList()
+                ui {
+                    if (vars.size >= 2) showQuality(v, vars)
+                    else startDownload(v, vars.firstOrNull()?.url, vars.firstOrNull()?.label)
+                }
+            } catch (e: Exception) {
+                ui { startDownload(v) }
             }
-            "$icon ${it.name}\n${it.text}"
         }
     }
 
-    private fun showDownloads() {
-        val tv = TextView(this).apply {
-            setPadding(48, 32, 48, 32)
-            textSize = 15f
+    private fun showQuality(v: Video, vars: List<Variant>) {
+        val dp = resources.displayMetrics.density
+        val sp = Spinner(this)
+        val labels = vars.mapIndexed { i, x -> if (i == 0) x.label + " - highest" else x.label }
+        sp.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
+        val box = LinearLayout(this).apply {
+            setPadding((24 * dp).toInt(), (16 * dp).toInt(), (24 * dp).toInt(), 0)
+            addView(sp, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
-        val sv = ScrollView(this).apply { addView(tv) }
-        val h = Handler(Looper.getMainLooper())
-        val tick = object : Runnable {
-            override fun run() {
-                tv.text = render()
-                h.postDelayed(this, 1000)
+        AlertDialog.Builder(this)
+            .setTitle("Select quality")
+            .setView(box)
+            .setPositiveButton("Download") { _, _ ->
+                val x = vars[sp.selectedItemPosition]
+                startDownload(v, x.url, x.label)
             }
-        }
-        val d = AlertDialog.Builder(this)
-            .setTitle("Downloads")
-            .setView(sv)
-            .setPositiveButton("Close", null)
-            .create()
-        d.setOnDismissListener { h.removeCallbacks(tick) }
-        d.show()
-        tick.run()
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
-    private fun startDownload(v: Video) {
+    private fun startDownload(v: Video, plOverride: String? = null, q: String? = null) {
         toast("Download started...")
         val type = if (isHls(v)) "M3U8" else "MP4"
-        val dl = Dl(type + " • " + (Uri.parse(v.url).lastPathSegment ?: v.url).take(40))
+        val dl = Dl(type + (if (q != null) " " + q else "") + " • " + (Uri.parse(v.url).lastPathSegment ?: v.url).take(40))
         downloads.add(dl)
         refreshStatus()
         if (active.getAndIncrement() == 0) {
@@ -486,7 +559,7 @@ class MainActivity : AppCompatActivity() {
         }
         thread {
             try {
-                if (isHls(v)) downloadHls(v, dl) else downloadDirect(v, dl)
+                if (isHls(v)) downloadHls(v, dl, plOverride) else downloadDirect(v, dl)
                 dl.text = "Completed. Saved in Downloads/VideoSaver"
                 dl.state = 1
                 notifyDone("Download complete (Downloads/VideoSaver)")
@@ -565,8 +638,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun resolve(base: String, ref: String): String = URL(URL(base), ref).toString()
 
-    private fun downloadHls(v: Video, dl: Dl) {
-        var plUrl = v.url
+    private fun downloadHls(v: Video, dl: Dl, plOverride: String? = null) {
+        var plUrl = plOverride ?: v.url
         var text = fetchText(plUrl, v.referer)
 
         if (text.contains("#EXT-X-STREAM-INF")) {
