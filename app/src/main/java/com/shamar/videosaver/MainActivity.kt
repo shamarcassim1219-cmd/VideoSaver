@@ -31,6 +31,7 @@ import android.view.View
 import android.webkit.WebChromeClient
 import android.widget.FrameLayout
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import java.util.concurrent.atomic.AtomicInteger
 import android.app.AlertDialog
@@ -95,6 +96,7 @@ class Dl(val name: String) {
     @Volatile var base: String = ""   // progress text without the speed
     @Volatile var bytes: Long = 0L    // total bytes downloaded so far
     @Volatile var uri: String = ""    // saved file (content uri), set when the file is created
+    @Volatile var fileName: String? = null  // name for the saved file (caption)
     @Volatile var mime: String = "video/*"
 
     @Synchronized fun addAndFeed(n: Int): Boolean {
@@ -128,6 +130,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var dlBtn: Button
     private lateinit var status: TextView
     private val found = CopyOnWriteArrayList<Video>()
+    private val hiddenUrls = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     @Volatile private var pageUrl = ""
     private lateinit var container: FrameLayout
     private var customView: View? = null
@@ -225,6 +228,7 @@ class MainActivity : AppCompatActivity() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 pageUrl = url ?: ""
                 found.clear()
+                hiddenUrls.clear()
                 pagePoster = ""
                 refreshBtn(url)
                 urlBox.setText(url)
@@ -260,6 +264,19 @@ class MainActivity : AppCompatActivity() {
                         val ref = r.requestHeaders["Referer"] ?: pageUrl
                         found.add(Video(u, ref))
                         runOnUiThread { refreshBtn(web.url) }
+                        if (p.endsWith(".m3u8")) {
+                            // a master playlist lists the quality playlists; hide those so only one entry shows
+                            thread {
+                                try {
+                                    val t = fetchText(u, ref)
+                                    if (t.contains("#EXT-X-STREAM-INF")) {
+                                        hideChildren(t, u)
+                                        runOnUiThread { refreshBtn(web.url) }
+                                    }
+                                } catch (e: Exception) {
+                                }
+                            }
+                        }
                     }
                 }
                 return null
@@ -624,9 +641,26 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun hideChildren(master: String, base: String) {
+        val lines = master.lines()
+        for (i in lines.indices) {
+            val l = lines[i].trim()
+            if (l.startsWith("#EXT-X-STREAM-INF")) {
+                val next = lines.drop(i + 1).firstOrNull { it.isNotBlank() && !it.startsWith("#") } ?: continue
+                try { hiddenUrls.add(resolve(base, next.trim()).substringBefore("?")) } catch (e: Exception) { }
+            } else if (l.startsWith("#EXT-X-MEDIA")) {
+                val uri = Regex("URI=\"([^\"]+)\"").find(l)?.groupValues?.get(1) ?: continue
+                try { hiddenUrls.add(resolve(base, uri).substringBefore("?")) } catch (e: Exception) { }
+            }
+        }
+    }
+
+    /** Detected videos without quality playlists / audio playlists of a master playlist. */
+    private fun visible(): List<Video> = found.filter { !hiddenUrls.contains(it.url.substringBefore("?")) }
+
     private fun refreshBtn(url: String?) {
         dlBtn.text = if (YouTube.videoUrl(url) != null) "⬇ Download (YouTube)"
-        else "⬇ Download (${found.size})"
+        else "⬇ Download (${visible().size})"
     }
 
     private fun showYouTube(watchUrl: String) {
@@ -785,12 +819,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun showList() {
         YouTube.videoUrl(web.url)?.let { showYouTube(it); return }
-        val snap = found.toList()
+        val snap = visible()
         if (snap.isEmpty()) {
             toast("No video links detected yet. Play the video first.")
             return
         }
         grabPoster()
+        if (snap.size == 1) {
+            openDetail(snap[0])
+            return
+        }
         val shown = ArrayList(snap)
         fun resort() {
             shown.sortByDescending { key(it) }
@@ -849,7 +887,7 @@ class MainActivity : AppCompatActivity() {
             .create()
         lv.setOnItemClickListener { _, _, i, _ ->
             d.dismiss()
-            onPick(shown[i])
+            openDetail(shown[i])
         }
         d.show()
 
@@ -896,6 +934,135 @@ class MainActivity : AppCompatActivity() {
         return out.sortedByDescending { it.bw }
     }
 
+    /** Full-screen page: thumbnail + caption in the middle, quality picker, Download button at the bottom. */
+    private fun openDetail(v: Video) {
+        val dp = resources.displayMetrics.density
+        fun px(x: Int) = (x * dp).toInt()
+        val title = (web.title ?: "").trim()
+            .ifEmpty { Uri.parse(v.url).lastPathSegment ?: "video" }.take(120)
+        val info = infos.getOrPut(v.url) { VInfo() }
+        val d = android.app.Dialog(this, android.R.style.Theme_Material_Light_NoActionBar)
+
+        val back = Button(this).apply {
+            text = "◀ Back"
+            setOnClickListener { d.dismiss() }
+        }
+        val img = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setBackgroundColor(Color.DKGRAY)
+        }
+        thumbs[v.url]?.let { img.setImageBitmap(it) }
+        val cap = TextView(this).apply {
+            text = title
+            textSize = 17f
+            setTextColor(Color.BLACK)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, px(12), 0, px(4))
+        }
+        val meta = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Color.DKGRAY)
+        }
+        fun refreshMeta() {
+            val m = ArrayList<String>()
+            m.add(if (isHls(v)) "M3U8" else "MP4")
+            if (info.size > 0) m.add(String.format("%.1f MB", info.size / 1048576.0))
+            if (info.dur > 0) m.add(fmtDur(info.dur))
+            meta.text = m.joinToString(" • ")
+        }
+        refreshMeta()
+        val lbl = TextView(this).apply {
+            text = "Select quality"
+            textSize = 13f
+            setTextColor(Color.DKGRAY)
+            setPadding(0, px(16), 0, px(2))
+        }
+        val sp = Spinner(this)
+        var variants: List<Variant> = emptyList()
+        sp.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
+            listOf(if (isHls(v)) "Loading qualities..." else "Original quality"))
+
+        val dlb = Button(this).apply {
+            text = "⬇ Download"
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#1E5FD8"))
+            setOnClickListener {
+                d.dismiss()
+                val vs = variants
+                if (isHls(v) && vs.isNotEmpty()) {
+                    val x = vs[sp.selectedItemPosition.coerceIn(0, vs.size - 1)]
+                    startDownload(v, x.url, x.label, title)
+                } else {
+                    startDownload(v, null, null, title)
+                }
+            }
+        }
+
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(16), px(8), px(16), px(16))
+            addView(img, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(210)))
+            addView(cap)
+            addView(meta)
+            addView(lbl)
+            addView(sp, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        val scroll = ScrollView(this).apply { addView(col) }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.WHITE)
+            addView(back, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(scroll, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(dlb, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, px(54)).apply {
+                setMargins(px(16), px(8), px(16), px(16))
+            })
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val b = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            view.setPadding(b.left, b.top, b.right, b.bottom)
+            insets
+        }
+        d.setContentView(root)
+        d.show()
+
+        thread {
+            if (info.size < 0 && info.dur < 0) probe(v, info)
+            if (isHls(v)) {
+                val vars = try {
+                    val t = fetchText(v.url, v.referer)
+                    if (t.contains("#EXT-X-STREAM-INF")) parseVariants(t, v.url) else emptyList()
+                } catch (e: Exception) {
+                    emptyList()
+                }
+                val labels = if (vars.isEmpty()) listOf("Original quality")
+                else vars.mapIndexed { i, x ->
+                    var l = x.label
+                    if (info.dur > 0 && x.bw > 0) l += String.format(" • ~%.0f MB", x.bw / 8.0 * info.dur / 1048576.0)
+                    if (i == 0) l += " - highest"
+                    l
+                }
+                ui {
+                    variants = vars
+                    sp.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
+                    refreshMeta()
+                }
+            } else {
+                ui { refreshMeta() }
+            }
+            if (!thumbs.containsKey(v.url)) {
+                val bmp = makeThumb(v, info)
+                if (bmp != null) {
+                    thumbs[v.url] = bmp
+                    ui { img.setImageBitmap(bmp) }
+                }
+            }
+        }
+    }
+
     private fun onPick(v: Video) {
         if (!isHls(v)) {
             startDownload(v)
@@ -937,10 +1104,13 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun startDownload(v: Video, plOverride: String? = null, q: String? = null) {
+    private fun startDownload(v: Video, plOverride: String? = null, q: String? = null, title: String? = null) {
         toast("Download started...")
         val type = if (isHls(v)) "M3U8" else "MP4"
-        val dl = Dl(type + (if (q != null) " " + q else "") + " • " + (Uri.parse(v.url).lastPathSegment ?: v.url).take(40))
+        val dl = if (!title.isNullOrEmpty()) Dl(title).also { it.sub = type + (if (q != null) " " + q else "") }
+        else Dl(type + (if (q != null) " " + q else "") + " • " + (Uri.parse(v.url).lastPathSegment ?: v.url).take(40))
+        val fn = title?.replace(Regex("[\\\\/:*?\"<>|]"), "_")?.trim()?.take(80)
+        dl.fileName = if (fn.isNullOrEmpty()) null else fn
         downloads.add(dl)
         refreshStatus()
         if (active.getAndIncrement() == 0) {
@@ -980,7 +1150,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun createUri(ext: String, mime: String, name: String? = null, dl: Dl? = null): Uri {
         val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, (name ?: "video_${System.currentTimeMillis()}") + ".$ext")
+            put(MediaStore.Downloads.DISPLAY_NAME, (name ?: dl?.fileName ?: "video_${System.currentTimeMillis()}") + ".$ext")
             put(MediaStore.Downloads.MIME_TYPE, mime)
             put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/VideoSaver")
         }
