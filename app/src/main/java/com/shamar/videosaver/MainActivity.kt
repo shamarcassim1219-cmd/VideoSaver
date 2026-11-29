@@ -44,6 +44,8 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.RandomAccessFile
 import java.io.ByteArrayOutputStream
 import java.io.OutputStream
 import java.net.HttpURLConnection
@@ -72,6 +74,7 @@ class MainActivity : AppCompatActivity() {
     private val downloads = CopyOnWriteArrayList<Dl>()
     private val thumbs = java.util.concurrent.ConcurrentHashMap<String, Bitmap>()
     private val thumbLoading = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val thumbFailed = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val adHosts = listOf(
         "doubleclick.net", "googlesyndication.com", "googleadservices.com",
         "exoclick.com", "exosrv.com", "juicyads.com", "trafficjunky.com",
@@ -262,17 +265,61 @@ class MainActivity : AppCompatActivity() {
     private fun ui(f: () -> Unit) = runOnUiThread { f() }
     private fun isHls(v: Video) = v.url.substringBefore("?").lowercase().endsWith(".m3u8")
 
-    private fun makeThumb(v: Video): Bitmap? {
+    private fun headFile(url: String, ref: String, f: File, max: Int): Long {
+        val c = open(url, ref)
+        c.setRequestProperty("Range", "bytes=0-${max - 1}")
+        val code = c.responseCode
+        if (code !in 200..299) throw Exception("HTTP $code")
+        var total = -1L
+        if (code == 206) {
+            total = c.getHeaderField("Content-Range")?.substringAfterLast("/")?.toLongOrNull() ?: -1L
+        }
+        c.inputStream.use { inp ->
+            f.outputStream().use { o ->
+                val buf = ByteArray(32 * 1024)
+                var got = 0
+                while (got < max) {
+                    val n = inp.read(buf, 0, minOf(buf.size, max - got))
+                    if (n < 0) break
+                    o.write(buf, 0, n)
+                    got += n
+                }
+            }
+        }
+        c.disconnect()
+        return total
+    }
+
+    private fun tailInto(url: String, ref: String, f: File, total: Long, tail: Long) {
+        val start = total - tail
+        val c = open(url, ref)
+        c.setRequestProperty("Range", "bytes=$start-${total - 1}")
+        if (c.responseCode != 206) {
+            c.disconnect()
+            return
+        }
+        RandomAccessFile(f, "rw").use { raf ->
+            raf.setLength(total)
+            raf.seek(start)
+            c.inputStream.use { inp ->
+                val buf = ByteArray(32 * 1024)
+                var n = inp.read(buf)
+                while (n >= 0) {
+                    raf.write(buf, 0, n)
+                    n = inp.read(buf)
+                }
+            }
+        }
+        c.disconnect()
+    }
+
+    private fun frameFrom(f: File): Bitmap? {
         val r = MediaMetadataRetriever()
         return try {
-            val h = HashMap<String, String>()
-            h["User-Agent"] = ua
-            if (v.referer.isNotEmpty()) h["Referer"] = v.referer
-            CookieManager.getInstance().getCookie(v.url)?.let { h["Cookie"] = it }
-            r.setDataSource(v.url, h)
-            val f = r.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                ?: r.frameAtTime
-            f?.let {
+            r.setDataSource(f.absolutePath)
+            val fr = r.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: r.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            fr?.let {
                 val w = 160
                 val ht = (it.height * w / it.width.coerceAtLeast(1)).coerceAtLeast(1)
                 Bitmap.createScaledBitmap(it, w, ht, true)
@@ -281,6 +328,46 @@ class MainActivity : AppCompatActivity() {
             null
         } finally {
             try { r.release() } catch (e: Exception) { }
+        }
+    }
+
+    private fun hlsFirstSegment(v: Video): String? {
+        var pl = v.url
+        var text = fetchText(pl, v.referer)
+        if (text.contains("#EXT-X-STREAM-INF")) {
+            val next = text.lines().dropWhile { !it.startsWith("#EXT-X-STREAM-INF") }
+                .drop(1).firstOrNull { it.isNotBlank() && !it.startsWith("#") } ?: return null
+            pl = resolve(pl, next.trim())
+            text = fetchText(pl, v.referer)
+        }
+        if (text.lines().any { it.startsWith("#EXT-X-KEY") && !it.contains("METHOD=NONE") }) return null
+        if (text.contains("#EXT-X-MAP")) return null
+        val seg = text.lines().map { it.trim() }
+            .firstOrNull { it.isNotEmpty() && !it.startsWith("#") } ?: return null
+        return resolve(pl, seg)
+    }
+
+    private fun makeThumb(v: Video): Bitmap? {
+        val f = File(cacheDir, "thumb_${System.nanoTime()}")
+        return try {
+            if (isHls(v)) {
+                val seg = hlsFirstSegment(v) ?: return null
+                headFile(seg, v.referer, f, 2 * 1024 * 1024)
+                frameFrom(f)
+            } else {
+                val max = 3 * 1024 * 1024
+                val total = headFile(v.url, v.referer, f, max)
+                var bmp = frameFrom(f)
+                if (bmp == null && total > max) {
+                    tailInto(v.url, v.referer, f, total, 3L * 1024 * 1024)
+                    bmp = frameFrom(f)
+                }
+                bmp
+            }
+        } catch (e: Exception) {
+            null
+        } finally {
+            f.delete()
         }
     }
 
@@ -304,7 +391,12 @@ class MainActivity : AppCompatActivity() {
                 thumbs[v.url]?.let { img.setImageBitmap(it) }
                 val type = if (isHls(v)) "M3U8" else "MP4"
                 val tv = TextView(this@MainActivity).apply {
-                    text = type + "\n" + (Uri.parse(v.url).lastPathSegment ?: v.url).take(40)
+                    val note = when {
+                        thumbs.containsKey(v.url) -> ""
+                        thumbFailed.contains(v.url) -> "\n(no preview)"
+                        else -> "\n(loading preview...)"
+                    }
+                    text = type + "\n" + (Uri.parse(v.url).lastPathSegment ?: v.url).take(40) + note
                     textSize = 14f
                     setPadding((12 * dp).toInt(), 0, 0, 0)
                 }
@@ -331,13 +423,12 @@ class MainActivity : AppCompatActivity() {
 
         for (v in snap) {
             if (thumbs.containsKey(v.url) || !thumbLoading.add(v.url)) continue
+            thumbFailed.remove(v.url)
             thread {
                 val bmp = makeThumb(v)
-                if (bmp != null) {
-                    thumbs[v.url] = bmp
-                    ui { adapter.notifyDataSetChanged() }
-                }
+                if (bmp != null) thumbs[v.url] = bmp else thumbFailed.add(v.url)
                 thumbLoading.remove(v.url)
+                ui { adapter.notifyDataSetChanged() }
             }
         }
     }
