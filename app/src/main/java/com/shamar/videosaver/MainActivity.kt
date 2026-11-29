@@ -1,9 +1,22 @@
 package com.shamar.videosaver
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.app.NotificationManager
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.graphics.Color
+import android.os.Build
+import android.view.View
+import android.webkit.WebChromeClient
+import android.widget.FrameLayout
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import java.util.concurrent.atomic.AtomicInteger
 import android.app.AlertDialog
 import android.content.ContentValues
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
@@ -22,6 +35,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
@@ -37,6 +52,21 @@ class MainActivity : AppCompatActivity() {
     private lateinit var status: TextView
     private val found = CopyOnWriteArrayList<Video>()
     @Volatile private var pageUrl = ""
+    @Volatile private var lowImages = true
+    private lateinit var container: FrameLayout
+    private var customView: View? = null
+    private var customCb: WebChromeClient.CustomViewCallback? = null
+    private val active = AtomicInteger(0)
+    private val adHosts = listOf(
+        "doubleclick.net", "googlesyndication.com", "googleadservices.com",
+        "exoclick.com", "exosrv.com", "juicyads.com", "trafficjunky.com",
+        "trafficjunky.net", "popads.net", "popcash.net", "propellerads.com",
+        "adsterra.com", "highperformancegate.com", "adnxs.com", "taboola.com",
+        "outbrain.com", "mgid.com", "adcash.com", "clickadu.com",
+        "hilltopads.net", "tsyndicate.com", "a-ads.com", "ad-maven.com",
+        "pubmatic.com", "rubiconproject.com", "criteo.com",
+        "amazon-adsystem.com", "adsrvr.org", "onclickads.net", "realsrv.com"
+    )
     private var ua = ""
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -47,10 +77,40 @@ class MainActivity : AppCompatActivity() {
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
         web.settings.mediaPlaybackRequiresUserGesture = false
+        web.settings.javaScriptCanOpenWindowsAutomatically = false
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onShowCustomView(view: View?, callback: WebChromeClient.CustomViewCallback?) {
+                val v = view ?: return
+                if (customView != null) {
+                    callback?.onCustomViewHidden()
+                    return
+                }
+                customView = v
+                customCb = callback
+                v.setBackgroundColor(Color.BLACK)
+                container.addView(v, FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                val c = WindowInsetsControllerCompat(window, container)
+                c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                c.hide(WindowInsetsCompat.Type.systemBars())
+            }
+
+            override fun onHideCustomView() {
+                hideCustom()
+            }
+        }
         ua = web.settings.userAgentString
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
 
         web.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                val r = request ?: return false
+                val sc = r.url.scheme ?: return false
+                if (sc != "http" && sc != "https") return true
+                return isAdHost(r.url.host ?: "")
+            }
+
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 pageUrl = url ?: ""
                 found.clear()
@@ -63,6 +123,9 @@ class MainActivity : AppCompatActivity() {
                 request: WebResourceRequest?
             ): WebResourceResponse? {
                 val r = request ?: return null
+                if (isAdHost(r.url.host ?: "")) {
+                    return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+                }
                 val u = r.url.toString()
                 val p = u.substringBefore("?").lowercase()
                 if (p.endsWith(".mp4") || p.endsWith(".m3u8") || p.endsWith(".webm")) {
@@ -71,6 +134,11 @@ class MainActivity : AppCompatActivity() {
                         found.add(Video(u, ref))
                         runOnUiThread { dlBtn.text = "⬇ බාගන්න (${found.size})" }
                     }
+                }
+                if (lowImages && r.method == "GET" &&
+                    (p.endsWith(".jpg") || p.endsWith(".jpeg") || p.endsWith(".webp"))
+                ) {
+                    return lowQ(u, r.requestHeaders["Referer"] ?: pageUrl)
                 }
                 return null
             }
@@ -91,12 +159,21 @@ class MainActivity : AppCompatActivity() {
             text = "යන්න"
             setOnClickListener { go() }
         }
+        val imgBtn = Button(this).apply {
+            text = "🖼 අඩු"
+            setOnClickListener {
+                lowImages = !lowImages
+                text = if (lowImages) "🖼 අඩු" else "🖼 සාමාන්‍ය"
+                toast(if (lowImages) "පින්තූර අඩු ගුණාත්මකයෙන්. පිටුව refresh කරන්න" else "පින්තූර සාමාන්‍ය ගුණාත්මකයෙන්. පිටුව refresh කරන්න")
+            }
+        }
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(back)
             addView(urlBox, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(goBtn)
+            addView(imgBtn)
         }
 
         dlBtn = Button(this).apply {
@@ -116,14 +193,48 @@ class MainActivity : AppCompatActivity() {
             addView(dlBtn, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
-        setContentView(root)
+        container = FrameLayout(this).apply {
+            addView(root, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        }
+        setContentView(container)
+        if (Build.VERSION.SDK_INT >= 33) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
 
         web.loadUrl("https://www.google.com")
     }
 
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        if (web.canGoBack()) web.goBack() else super.onBackPressed()
+        if (customView != null) hideCustom()
+        else if (web.canGoBack()) web.goBack()
+        else super.onBackPressed()
+    }
+
+    private fun hideCustom() {
+        val v = customView ?: return
+        container.removeView(v)
+        customView = null
+        customCb?.onCustomViewHidden()
+        customCb = null
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        WindowInsetsControllerCompat(window, container).show(WindowInsetsCompat.Type.systemBars())
+    }
+
+    private fun isAdHost(host: String): Boolean =
+        adHosts.any { host == it || host.endsWith(".$it") }
+
+    private fun progress(t: String) {
+        ui { status.text = t }
+        getSystemService(NotificationManager::class.java)
+            .notify(KeepAliveService.ID, KeepAliveService.build(applicationContext, t, true))
+    }
+
+    private fun notifyDone(t: String) {
+        getSystemService(NotificationManager::class.java)
+            .notify((System.currentTimeMillis() % 100000).toInt() + 10,
+                KeepAliveService.build(applicationContext, t, false))
     }
 
     private fun go() {
@@ -133,6 +244,22 @@ class MainActivity : AppCompatActivity() {
         else if (t.contains(".") && !t.contains(" ")) "https://$t"
         else "https://www.google.com/search?q=" + Uri.encode(t)
         web.loadUrl(target)
+    }
+
+    private fun lowQ(url: String, ref: String): WebResourceResponse? {
+        return try {
+            val c = open(url, ref)
+            if (c.responseCode !in 200..299) return null
+            val bytes = c.inputStream.use { it.readBytes() }
+            val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
+            val bos = ByteArrayOutputStream()
+            bmp.compress(Bitmap.CompressFormat.JPEG, 25, bos)
+            bmp.recycle()
+            WebResourceResponse("image/jpeg", null, ByteArrayInputStream(bos.toByteArray()))
+        } catch (e: Exception) {
+            null
+        }
     }
 
     private fun toast(m: String) = Toast.makeText(this, m, Toast.LENGTH_LONG).show()
@@ -157,17 +284,26 @@ class MainActivity : AppCompatActivity() {
 
     private fun startDownload(v: Video) {
         toast("බාගැනීම ආරම්භ විය...")
+        if (active.getAndIncrement() == 0) {
+            startForegroundService(Intent(this, KeepAliveService::class.java))
+        }
         thread {
             try {
                 if (isHls(v)) downloadHls(v) else downloadDirect(v)
+                notifyDone("බාගැනීම සාර්ථකයි (Downloads/VideoSaver)")
                 ui {
                     status.text = ""
                     toast("සාර්ථකයි! Downloads/VideoSaver ෆෝල්ඩරයේ තියෙනවා")
                 }
             } catch (e: Exception) {
+                notifyDone("බාගැනීම අසාර්ථකයි: ${e.message}")
                 ui {
                     status.text = ""
                     toast("අසාර්ථකයි: ${e.message}")
+                }
+            } finally {
+                if (active.decrementAndGet() == 0) {
+                    stopService(Intent(applicationContext, KeepAliveService::class.java))
                 }
             }
         }
@@ -209,7 +345,7 @@ class MainActivity : AppCompatActivity() {
                 val mb = total / 1048576
                 if (label != null && mb != lastMb) {
                     lastMb = mb
-                    ui { status.text = "$label $mb MB" }
+                    progress("$label $mb MB")
                 }
                 n = inp.read(buf)
             }
@@ -271,7 +407,7 @@ class MainActivity : AppCompatActivity() {
             if (mapUri != null) pipe(resolve(plUrl, mapUri), v.referer, out)
             segs.forEachIndexed { idx, s ->
                 pipe(s, v.referer, out)
-                ui { status.text = "කෑලි ${idx + 1} / ${segs.size}" }
+                progress("කෑලි ${idx + 1} / ${segs.size}")
             }
         }
     }
