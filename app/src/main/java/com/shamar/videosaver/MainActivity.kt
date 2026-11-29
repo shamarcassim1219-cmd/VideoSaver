@@ -162,6 +162,8 @@ class MainActivity : AppCompatActivity() {
     private var ua = ""
     private val infos = java.util.concurrent.ConcurrentHashMap<String, VInfo>()
     @Volatile private var pagePoster = ""
+    @Volatile private var posterBmp: Bitmap? = null
+    @Volatile private var thumbCb: (() -> Unit)? = null   // refreshes whichever dialog is open
     private val injectJs: String by lazy {
         assets.open("yt_inject.js").bufferedReader().use { it.readText() }
     }
@@ -231,6 +233,7 @@ class MainActivity : AppCompatActivity() {
                 found.clear()
                 hiddenUrls.clear()
                 pagePoster = ""
+                posterBmp = null
                 refreshBtn(url)
                 urlBox.setText(url)
             }
@@ -238,6 +241,9 @@ class MainActivity : AppCompatActivity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 if (YouTube.isYoutubePage(url)) {
                     view?.evaluateJavascript(injectJs, null)
+                } else {
+                    grabPoster()
+                    view?.postDelayed({ grabPoster() }, 2000)
                 }
             }
 
@@ -249,6 +255,7 @@ class MainActivity : AppCompatActivity() {
                         found.clear()
                         hiddenUrls.clear()
                         pagePoster = ""
+                        posterBmp = null
                     }
                     pageUrl = url
                     urlBox.setText(url)
@@ -272,7 +279,7 @@ class MainActivity : AppCompatActivity() {
                         val ref = r.requestHeaders["Referer"] ?: pageUrl
                         val vid = Video(u, ref)
                         found.add(vid)
-                        runOnUiThread { refreshBtn(web.url) }
+                        runOnUiThread { refreshBtn(web.url); grabPoster() }
                         thread {
                             try {
                                 if (p.endsWith(".m3u8")) {
@@ -653,14 +660,28 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Reads the page's poster / og:image and downloads it, so something shows instantly in the dialogs. */
     private fun grabPoster() {
-        if (YouTube.isYoutubePage(web.url)) return
+        if (YouTube.isYoutubePage(web.url) || posterBmp != null) return
         val js = """(function(){var v=document.querySelector('video[poster]');var p=v?v.poster:'';
-            if(!p){var m=document.querySelector('meta[property="og:image"]');p=m?m.content:''}
+            if(!p){var m=document.querySelector('meta[property="og:image"],meta[name="twitter:image"]');p=m?m.content:''}
+            if(!p){var l=document.querySelector('link[rel="image_src"]');p=l?l.href:''}
+            if(p){try{p=new URL(p,location.href).href}catch(e){}}
             return p||''})()"""
         web.evaluateJavascript(js) { res ->
             val p = try { org.json.JSONTokener(res ?: "").nextValue() as? String } catch (e: Exception) { null }
-            if (!p.isNullOrEmpty()) pagePoster = p
+            if (!p.isNullOrEmpty() && p != pagePoster) {
+                pagePoster = p
+                if (p.startsWith("http")) thread {
+                    val bmp = YouTube.fetchBitmap(p)
+                    if (bmp != null && pagePoster == p) {
+                        val w = 480
+                        val ht = (bmp.height * w / bmp.width.coerceAtLeast(1)).coerceAtLeast(1)
+                        posterBmp = try { Bitmap.createScaledBitmap(bmp, w, ht, true) } catch (e: Throwable) { bmp }
+                        ui { thumbCb?.invoke() }
+                    }
+                }
+            }
         }
     }
 
@@ -920,7 +941,7 @@ class MainActivity : AppCompatActivity() {
                     outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
                     clipToOutline = true
                 }
-                thumbs[v.url]?.let { img.setImageBitmap(it) }
+                (thumbs[v.url] ?: posterBmp)?.let { img.setImageBitmap(it) }
                 val meta = ArrayList<String>()
                 meta.add(if (isHls(v)) "M3U8" else "MP4")
                 if (info != null && info.size > 0) meta.add(String.format("%.1f MB", info.size / 1048576.0))
@@ -1008,6 +1029,9 @@ class MainActivity : AppCompatActivity() {
             d.dismiss()
             openDetail(shown[i])
         }
+        val myCb: () -> Unit = { resort(); listAdapter.notifyDataSetChanged(); fitList() }
+        thumbCb = myCb
+        d.setOnDismissListener { if (thumbCb === myCb) thumbCb = null }
         d.setContentView(card)
         d.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         d.window?.setLayout((resources.displayMetrics.widthPixels * 0.92).toInt(),
@@ -1021,14 +1045,14 @@ class MainActivity : AppCompatActivity() {
             thread {
                 if (info.size < 0 && info.dur < 0) {
                     probe(v, info)
-                    ui { resort(); listAdapter.notifyDataSetChanged(); fitList() }
+                    ui { thumbCb?.invoke() }
                 }
                 if (!thumbs.containsKey(v.url)) {
                     val bmp = makeThumb(v, info)
                     if (bmp != null) thumbs[v.url] = bmp else thumbFailed.add(v.url)
                 }
                 thumbLoading.remove(v.url)
-                ui { resort(); listAdapter.notifyDataSetChanged(); fitList() }
+                ui { thumbCb?.invoke() }
             }
         }
     }
@@ -1110,7 +1134,7 @@ class MainActivity : AppCompatActivity() {
             outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
             clipToOutline = true
         }
-        thumbs[v.url]?.let { img.setImageBitmap(it) }
+        (thumbs[v.url] ?: posterBmp)?.let { img.setImageBitmap(it) }
         val thumbBox = FrameLayout(this).apply {
             addView(img, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
@@ -1229,8 +1253,15 @@ class MainActivity : AppCompatActivity() {
             view.setPadding(b.left, b.top, b.right, b.bottom)
             insets
         }
+        val myCb: () -> Unit = {
+            (thumbs[v.url] ?: posterBmp)?.let { img.setImageBitmap(it) }
+            refreshMeta()
+        }
+        thumbCb = myCb
+        d.setOnDismissListener { if (thumbCb === myCb) thumbCb = null }
         d.setContentView(root)
         d.show()
+        grabPoster()
 
         thread {
             if (info.size < 0 && info.dur < 0) probe(v, info)
