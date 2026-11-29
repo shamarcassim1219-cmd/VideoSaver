@@ -30,3 +30,9 @@ per-key validity days (0 = lifetime), max devices per key. The clock starts at f
 - The check lives in helper.py, which is a plain Python file on the user's PC: a determined person can
   edit it out. This stops normal sharing of keys, not reverse engineering. For stronger protection,
   ship the helper as a compiled .exe (e.g. PyInstaller) and keep the server check there.
+
+## No-install alternative (browser dashboard only, works from a phone)
+Use `worker-single.js` (same code in one file): Cloudflare dashboard -> Storage & Databases -> D1 -> create
+`videosaver-licenses` -> Console tab -> paste `schema.sql` -> Run. Then Workers & Pages -> Create -> Hello World ->
+Deploy -> Edit code -> paste `worker-single.js` -> Deploy. Settings -> Bindings -> Add -> D1 database ->
+variable name `DB`. Settings -> Variables and secrets -> add secret `ADMIN_PASSWORD`.

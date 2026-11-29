@@ -59,6 +59,11 @@ import kotlin.concurrent.thread
 
 data class Video(val url: String, val referer: String)
 
+class VInfo {
+    @Volatile var size: Long = -1L     // bytes (estimated for HLS)
+    @Volatile var dur: Double = -1.0   // seconds
+}
+
 data class Variant(val label: String, val bw: Long, val url: String)
 
 object Store {
@@ -100,6 +105,8 @@ class MainActivity : AppCompatActivity() {
         "amazon-adsystem.com", "adsrvr.org", "onclickads.net", "realsrv.com"
     )
     private var ua = ""
+    private val infos = java.util.concurrent.ConcurrentHashMap<String, VInfo>()
+    @Volatile private var pagePoster = ""
     private val injectJs: String by lazy {
         assets.open("yt_inject.js").bufferedReader().use { it.readText() }
     }
@@ -167,6 +174,7 @@ class MainActivity : AppCompatActivity() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 pageUrl = url ?: ""
                 found.clear()
+                pagePoster = ""
                 refreshBtn(url)
                 urlBox.setText(url)
             }
@@ -396,18 +404,49 @@ class MainActivity : AppCompatActivity() {
         c.disconnect()
     }
 
-    private fun frameFrom(f: File): Bitmap? {
+    private fun scaleThumb(fr: Bitmap?): Bitmap? = fr?.let {
+        val w = 160
+        val ht = (it.height * w / it.width.coerceAtLeast(1)).coerceAtLeast(1)
+        Bitmap.createScaledBitmap(it, w, ht, true)
+    }
+
+    private fun readDur(r: MediaMetadataRetriever, info: VInfo) {
+        if (info.dur > 0) return
+        val ms = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: return
+        if (ms > 0) info.dur = ms / 1000.0
+    }
+
+    private fun frameFrom(f: File, info: VInfo): Bitmap? {
         val r = MediaMetadataRetriever()
         return try {
             r.setDataSource(f.absolutePath)
-            val fr = r.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                ?: r.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-            fr?.let {
-                val w = 160
-                val ht = (it.height * w / it.width.coerceAtLeast(1)).coerceAtLeast(1)
-                Bitmap.createScaledBitmap(it, w, ht, true)
-            }
+            readDur(r, info)
+            scaleThumb(
+                r.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: r.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            )
         } catch (e: Exception) {
+            null
+        } finally {
+            try { r.release() } catch (e: Exception) { }
+        }
+    }
+
+    /** Lets Android stream the video itself (works when the moov atom is at the end, HLS, etc.). */
+    private fun frameFromUrl(url: String, ref: String, info: VInfo): Bitmap? {
+        val r = MediaMetadataRetriever()
+        return try {
+            val h = HashMap<String, String>()
+            h["User-Agent"] = ua
+            if (ref.isNotEmpty()) h["Referer"] = ref
+            CookieManager.getInstance().getCookie(url)?.let { h["Cookie"] = it }
+            r.setDataSource(url, h)
+            readDur(r, info)
+            scaleThumb(
+                r.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: r.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            )
+        } catch (e: Throwable) {
             null
         } finally {
             try { r.release() } catch (e: Exception) { }
@@ -430,20 +469,20 @@ class MainActivity : AppCompatActivity() {
         return resolve(pl, seg)
     }
 
-    private fun makeThumb(v: Video): Bitmap? {
+    private fun thumbFromFile(v: Video, info: VInfo): Bitmap? {
         val f = File(cacheDir, "thumb_${System.nanoTime()}")
         return try {
             if (isHls(v)) {
                 val seg = hlsFirstSegment(v) ?: return null
                 headFile(seg, v.referer, f, 2 * 1024 * 1024)
-                frameFrom(f)
+                frameFrom(f, info)
             } else {
                 val max = 3 * 1024 * 1024
                 val total = headFile(v.url, v.referer, f, max)
-                var bmp = frameFrom(f)
+                var bmp = frameFrom(f, info)
                 if (bmp == null && total > max) {
                     tailInto(v.url, v.referer, f, total, 3L * 1024 * 1024)
-                    bmp = frameFrom(f)
+                    bmp = frameFrom(f, info)
                 }
                 bmp
             }
@@ -451,6 +490,65 @@ class MainActivity : AppCompatActivity() {
             null
         } finally {
             f.delete()
+        }
+    }
+
+    /** 1) first bytes of the file  2) let Android stream it  3) the page's own poster / og:image */
+    private fun makeThumb(v: Video, info: VInfo): Bitmap? {
+        thumbFromFile(v, info)?.let { return it }
+        frameFromUrl(v.url, v.referer, info)?.let { return it }
+        val p = pagePoster
+        if (p.startsWith("http")) {
+            YouTube.fetchBitmap(p)?.let { return scaleThumb(it) }
+        }
+        return null
+    }
+
+    /** Finds out the size / length of a candidate so the real video can be told apart from ads. */
+    private fun probe(v: Video, info: VInfo) {
+        try {
+            if (isHls(v)) {
+                var pl = v.url
+                var text = fetchText(pl, v.referer)
+                var bw = 0L
+                if (text.contains("#EXT-X-STREAM-INF")) {
+                    val best = parseVariants(text, pl).firstOrNull() ?: return
+                    bw = best.bw
+                    pl = best.url
+                    text = fetchText(pl, v.referer)
+                }
+                var d = 0.0
+                for (l in text.lines()) {
+                    if (l.startsWith("#EXTINF:")) {
+                        d += l.removePrefix("#EXTINF:").substringBefore(",").trim().toDoubleOrNull() ?: 0.0
+                    }
+                }
+                if (d > 0) {
+                    info.dur = d
+                    if (bw > 0) info.size = (bw / 8.0 * d).toLong()
+                }
+            } else {
+                val c = open(v.url, v.referer)
+                c.setRequestProperty("Range", "bytes=0-0")
+                val code = c.responseCode
+                val total = if (code == 206)
+                    c.getHeaderField("Content-Range")?.substringAfterLast("/")?.toLongOrNull() ?: -1L
+                else c.contentLengthLong
+                c.disconnect()
+                if (total > 0) info.size = total
+            }
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun grabPoster() {
+        if (YouTube.isYoutubePage(web.url)) return
+        web.evaluateJavascript(
+            "(function(){var v=document.querySelector('video[poster]');var p=v?v.poster:'';" +
+            "if(!p){var m=document.querySelector('meta[property=\\"og:image\\"]');p=m?m.content:''}return p||''})()"
+        ) { res ->
+            val p = try { org.json.JSONTokener(res ?: "").nextValue() as? String } catch (e: Exception) { null }
+            if (!p.isNullOrEmpty()) pagePoster = p
         }
     }
 
@@ -593,6 +691,21 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun key(v: Video): Double {
+        val i = infos[v.url] ?: return -1.0
+        return when {
+            i.dur > 0 -> i.dur
+            i.size > 0 -> i.size / 250_000.0   // ~2 Mbit/s -> rough seconds
+            else -> -1.0
+        }
+    }
+
+    private fun fmtDur(s: Double): String {
+        val t = s.toInt()
+        return if (t >= 3600) String.format("%d:%02d:%02d", t / 3600, t % 3600 / 60, t % 60)
+        else String.format("%d:%02d", t / 60, t % 60)
+    }
+
     private fun showList() {
         YouTube.videoUrl(web.url)?.let { showYouTube(it); return }
         val snap = found.toList()
@@ -600,26 +713,42 @@ class MainActivity : AppCompatActivity() {
             toast("No video links detected yet. Play the video first.")
             return
         }
+        grabPoster()
+        val shown = ArrayList(snap)
+        fun resort() { shown.sortByDescending { key(it) } }
         val dp = resources.displayMetrics.density
         val adapter = object : BaseAdapter() {
-            override fun getCount() = snap.size
-            override fun getItem(i: Int) = snap[i]
+            override fun getCount() = shown.size
+            override fun getItem(i: Int) = shown[i]
             override fun getItemId(i: Int) = i.toLong()
             override fun getView(i: Int, cv: View?, parent: ViewGroup?): View {
-                val v = snap[i]
+                val v = shown[i]
+                val info = infos[v.url]
                 val img = ImageView(this@MainActivity).apply {
                     scaleType = ImageView.ScaleType.CENTER_CROP
                     setBackgroundColor(Color.DKGRAY)
                 }
                 thumbs[v.url]?.let { img.setImageBitmap(it) }
                 val type = if (isHls(v)) "M3U8" else "MP4"
+                val meta = ArrayList<String>()
+                meta.add(type)
+                if (info != null && info.size > 0) meta.add(String.format("%.1f MB", info.size / 1048576.0))
+                if (info != null && info.dur > 0) meta.add(fmtDur(info.dur))
+                val topKey = key(shown[0])
+                val mine = key(v)
+                val tag = when {
+                    shown.size > 1 && i == 0 && topKey > 0 -> "⭐ Main video (longest)\n"
+                    shown.size > 1 && mine in 0.0..60.0 && topKey >= mine * 3 -> "⚠ Probably an ad (short)\n"
+                    else -> ""
+                }
                 val tv = TextView(this@MainActivity).apply {
                     val note = when {
                         thumbs.containsKey(v.url) -> ""
                         thumbFailed.contains(v.url) -> "\n(no preview)"
                         else -> "\n(loading preview...)"
                     }
-                    text = type + "\n" + (Uri.parse(v.url).lastPathSegment ?: v.url).take(40) + note
+                    text = tag + meta.joinToString(" • ") + "\n" +
+                        (Uri.parse(v.url).lastPathSegment ?: v.url).take(40) + note
                     textSize = 14f
                     setPadding((12 * dp).toInt(), 0, 0, 0)
                 }
@@ -640,18 +769,25 @@ class MainActivity : AppCompatActivity() {
             .create()
         lv.setOnItemClickListener { _, _, i, _ ->
             d.dismiss()
-            onPick(snap[i])
+            onPick(shown[i])
         }
         d.show()
 
         for (v in snap) {
-            if (thumbs.containsKey(v.url) || !thumbLoading.add(v.url)) continue
+            val info = infos.getOrPut(v.url) { VInfo() }
+            if (!thumbLoading.add(v.url)) continue
             thumbFailed.remove(v.url)
             thread {
-                val bmp = makeThumb(v)
-                if (bmp != null) thumbs[v.url] = bmp else thumbFailed.add(v.url)
+                if (info.size < 0 && info.dur < 0) {
+                    probe(v, info)
+                    ui { resort(); adapter.notifyDataSetChanged() }
+                }
+                if (!thumbs.containsKey(v.url)) {
+                    val bmp = makeThumb(v, info)
+                    if (bmp != null) thumbs[v.url] = bmp else thumbFailed.add(v.url)
+                }
                 thumbLoading.remove(v.url)
-                ui { adapter.notifyDataSetChanged() }
+                ui { resort(); adapter.notifyDataSetChanged() }
             }
         }
     }
