@@ -19,7 +19,7 @@ class KeepAliveService : Service() {
         )
         startForeground(
             ID,
-            build(this, "බාගැනීම ආරම්භ විය...", true),
+            build(this, "Download started...", true),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
         )
         return START_NOT_STICKY

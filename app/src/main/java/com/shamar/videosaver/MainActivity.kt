@@ -49,8 +49,8 @@ import kotlin.concurrent.thread
 data class Video(val url: String, val referer: String)
 
 class Dl(val name: String) {
-    @Volatile var text: String = "ආරම්භ වෙමින්..."
-    @Volatile var state: Int = 0 // 0 = බාගනිමින්, 1 = සම්පූර්ණයි, 2 = අසාර්ථකයි
+    @Volatile var text: String = "Starting..."
+    @Volatile var state: Int = 0 // 0 = downloading, 1 = completed, 2 = failed
 }
 
 class MainActivity : AppCompatActivity() {
@@ -123,7 +123,7 @@ class MainActivity : AppCompatActivity() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 pageUrl = url ?: ""
                 found.clear()
-                dlBtn.text = "⬇ බාගන්න (0)"
+                dlBtn.text = "⬇ Download (0)"
                 urlBox.setText(url)
             }
 
@@ -141,7 +141,7 @@ class MainActivity : AppCompatActivity() {
                     if (found.none { it.url == u }) {
                         val ref = r.requestHeaders["Referer"] ?: pageUrl
                         found.add(Video(u, ref))
-                        runOnUiThread { dlBtn.text = "⬇ බාගන්න (${found.size})" }
+                        runOnUiThread { dlBtn.text = "⬇ Download (${found.size})" }
                     }
                 }
                 if (lowImages && r.method == "GET" &&
@@ -158,22 +158,22 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { if (web.canGoBack()) web.goBack() }
         }
         urlBox = EditText(this).apply {
-            hint = "ලින්ක් එක හෝ සෙවුම"
+            hint = "Enter URL or search"
             isSingleLine = true
             inputType = InputType.TYPE_TEXT_VARIATION_URI
             imeOptions = EditorInfo.IME_ACTION_GO
             setOnEditorActionListener { _, _, _ -> go(); true }
         }
         val goBtn = Button(this).apply {
-            text = "යන්න"
+            text = "Go"
             setOnClickListener { go() }
         }
         val imgBtn = Button(this).apply {
-            text = "🖼 අඩු"
+            text = "🖼 Low"
             setOnClickListener {
                 lowImages = !lowImages
-                text = if (lowImages) "🖼 අඩු" else "🖼 සාමාන්‍ය"
-                toast(if (lowImages) "පින්තූර අඩු ගුණාත්මකයෙන්. පිටුව refresh කරන්න" else "පින්තූර සාමාන්‍ය ගුණාත්මකයෙන්. පිටුව refresh කරන්න")
+                text = if (lowImages) "🖼 Low" else "🖼 Normal"
+                toast(if (lowImages) "Images: low quality. Refresh the page" else "Images: normal quality. Refresh the page")
             }
         }
         val bar = LinearLayout(this).apply {
@@ -186,13 +186,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         dlBtn = Button(this).apply {
-            text = "⬇ බාගන්න (0)"
+            text = "⬇ Download (0)"
             setOnClickListener { showList() }
         }
         status = TextView(this).apply { gravity = Gravity.CENTER }
 
         val listBtn = Button(this).apply {
-            text = "📥 බාගැනීම්"
+            text = "📥 Downloads"
             setOnClickListener { showDownloads() }
         }
         val bottomRow = LinearLayout(this).apply {
@@ -289,7 +289,7 @@ class MainActivity : AppCompatActivity() {
     private fun showList() {
         val snap = found.toList()
         if (snap.isEmpty()) {
-            toast("තවම වීඩියෝ ලින්ක් අහුවුණේ නැහැ. වීඩියෝව ප්ලේ කරන්න.")
+            toast("No video links detected yet. Play the video first.")
             return
         }
         val items = snap.map { v ->
@@ -297,7 +297,7 @@ class MainActivity : AppCompatActivity() {
             type + " • " + (Uri.parse(v.url).lastPathSegment ?: v.url).take(40)
         }.toTypedArray()
         AlertDialog.Builder(this)
-            .setTitle("බාගන්න ඕන එක තෝරන්න")
+            .setTitle("Choose a video to download")
             .setItems(items) { _, i -> startDownload(snap[i]) }
             .show()
     }
@@ -305,12 +305,12 @@ class MainActivity : AppCompatActivity() {
     private fun refreshStatus() {
         ui {
             val n = downloads.count { it.state == 0 }
-            status.text = if (n > 0) "⏳ බාගනිමින්: $n" else ""
+            status.text = if (n > 0) "⏳ Downloading: $n" else ""
         }
     }
 
     private fun render(): String {
-        if (downloads.isEmpty()) return "තවම බාගැනීම් නැහැ"
+        if (downloads.isEmpty()) return "No downloads yet"
         return downloads.toList().reversed().joinToString("\n\n") {
             val icon = when (it.state) {
                 0 -> "⏳"
@@ -335,9 +335,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val d = AlertDialog.Builder(this)
-            .setTitle("බාගැනීම්")
+            .setTitle("Downloads")
             .setView(sv)
-            .setPositiveButton("වසන්න", null)
+            .setPositiveButton("Close", null)
             .create()
         d.setOnDismissListener { h.removeCallbacks(tick) }
         d.show()
@@ -345,7 +345,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startDownload(v: Video) {
-        toast("බාගැනීම ආරම්භ විය...")
+        toast("Download started...")
         val type = if (isHls(v)) "M3U8" else "MP4"
         val dl = Dl(type + " • " + (Uri.parse(v.url).lastPathSegment ?: v.url).take(40))
         downloads.add(dl)
@@ -356,15 +356,15 @@ class MainActivity : AppCompatActivity() {
         thread {
             try {
                 if (isHls(v)) downloadHls(v, dl) else downloadDirect(v, dl)
-                dl.text = "සම්පූර්ණයි. Downloads/VideoSaver ෆෝල්ඩරයේ"
+                dl.text = "Completed. Saved in Downloads/VideoSaver"
                 dl.state = 1
-                notifyDone("බාගැනීම සාර්ථකයි (Downloads/VideoSaver)")
-                ui { toast("සාර්ථකයි! Downloads/VideoSaver ෆෝල්ඩරයේ තියෙනවා") }
+                notifyDone("Download complete (Downloads/VideoSaver)")
+                ui { toast("Saved to Downloads/VideoSaver") }
             } catch (e: Exception) {
-                dl.text = "අසාර්ථකයි: ${e.message}"
+                dl.text = "Failed: ${e.message}"
                 dl.state = 2
-                notifyDone("බාගැනීම අසාර්ථකයි: ${e.message}")
-                ui { toast("අසාර්ථකයි: ${e.message}") }
+                notifyDone("Download failed: ${e.message}")
+                ui { toast("Failed: ${e.message}") }
             } finally {
                 refreshStatus()
                 if (active.decrementAndGet() == 0) {
@@ -392,8 +392,8 @@ class MainActivity : AppCompatActivity() {
             put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/VideoSaver")
         }
         val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-            ?: throw Exception("ෆයිල් එක හදන්න බැරි වුණා")
-        return contentResolver.openOutputStream(uri) ?: throw Exception("ෆයිල් එක ඇරගන්න බැරි වුණා")
+            ?: throw Exception("Could not create file")
+        return contentResolver.openOutputStream(uri) ?: throw Exception("Could not open file")
     }
 
     private fun pipe(url: String, ref: String, out: OutputStream, dl: Dl? = null) {
@@ -452,19 +452,19 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
-            if (bestUrl.isEmpty()) throw Exception("playlist එක හොයාගන්න බැරි වුණා")
+            if (bestUrl.isEmpty()) throw Exception("Playlist not found")
             plUrl = resolve(plUrl, bestUrl)
             text = fetchText(plUrl, v.referer)
         }
 
         if (text.lines().any { it.startsWith("#EXT-X-KEY") && !it.contains("METHOD=NONE") }) {
-            throw Exception("මේ වීඩියෝව encrypted, සහාය නැහැ")
+            throw Exception("This video is encrypted and not supported")
         }
 
         val segs = text.lines().map { it.trim() }
             .filter { it.isNotEmpty() && !it.startsWith("#") }
             .map { resolve(plUrl, it) }
-        if (segs.isEmpty()) throw Exception("වීඩියෝ කෑලි හොයාගන්න බැරි වුණා")
+        if (segs.isEmpty()) throw Exception("No video segments found")
 
         val mapUri = Regex("#EXT-X-MAP:.*URI=\"([^\"]+)\"").find(text)?.groupValues?.get(1)
         val ext = if (mapUri != null) "mp4" else "ts"
@@ -474,7 +474,7 @@ class MainActivity : AppCompatActivity() {
             if (mapUri != null) pipe(resolve(plUrl, mapUri), v.referer, out)
             segs.forEachIndexed { idx, s ->
                 pipe(s, v.referer, out)
-                progress(dl, "කෑලි ${idx + 1} / ${segs.size} (${(idx + 1) * 100 / segs.size}%)")
+                progress(dl, "Part ${idx + 1} / ${segs.size} (${(idx + 1) * 100 / segs.size}%)")
             }
         }
     }
