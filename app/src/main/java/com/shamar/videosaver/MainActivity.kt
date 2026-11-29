@@ -6,7 +6,12 @@ import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Color
+import android.media.MediaMetadataRetriever
 import android.os.Build
+import android.view.ViewGroup
+import android.widget.BaseAdapter
+import android.widget.ImageView
+import android.widget.ListView
 import android.os.Handler
 import android.os.Looper
 import android.widget.ScrollView
@@ -60,12 +65,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var status: TextView
     private val found = CopyOnWriteArrayList<Video>()
     @Volatile private var pageUrl = ""
-    @Volatile private var lowImages = true
     private lateinit var container: FrameLayout
     private var customView: View? = null
     private var customCb: WebChromeClient.CustomViewCallback? = null
     private val active = AtomicInteger(0)
     private val downloads = CopyOnWriteArrayList<Dl>()
+    private val thumbs = java.util.concurrent.ConcurrentHashMap<String, Bitmap>()
+    private val thumbLoading = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val adHosts = listOf(
         "doubleclick.net", "googlesyndication.com", "googleadservices.com",
         "exoclick.com", "exosrv.com", "juicyads.com", "trafficjunky.com",
@@ -144,11 +150,6 @@ class MainActivity : AppCompatActivity() {
                         runOnUiThread { dlBtn.text = "⬇ Download (${found.size})" }
                     }
                 }
-                if (lowImages && r.method == "GET" &&
-                    (p.endsWith(".jpg") || p.endsWith(".jpeg") || p.endsWith(".webp"))
-                ) {
-                    return lowQ(u, r.requestHeaders["Referer"] ?: pageUrl)
-                }
                 return null
             }
         }
@@ -168,21 +169,12 @@ class MainActivity : AppCompatActivity() {
             text = "Go"
             setOnClickListener { go() }
         }
-        val imgBtn = Button(this).apply {
-            text = "🖼 Low"
-            setOnClickListener {
-                lowImages = !lowImages
-                text = if (lowImages) "🖼 Low" else "🖼 Normal"
-                toast(if (lowImages) "Images: low quality. Refresh the page" else "Images: normal quality. Refresh the page")
-            }
-        }
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(back)
             addView(urlBox, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(goBtn)
-            addView(imgBtn)
         }
 
         dlBtn = Button(this).apply {
@@ -266,25 +258,31 @@ class MainActivity : AppCompatActivity() {
         web.loadUrl(target)
     }
 
-    private fun lowQ(url: String, ref: String): WebResourceResponse? {
-        return try {
-            val c = open(url, ref)
-            if (c.responseCode !in 200..299) return null
-            val bytes = c.inputStream.use { it.readBytes() }
-            val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
-            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
-            val bos = ByteArrayOutputStream()
-            bmp.compress(Bitmap.CompressFormat.JPEG, 25, bos)
-            bmp.recycle()
-            WebResourceResponse("image/jpeg", null, ByteArrayInputStream(bos.toByteArray()))
-        } catch (e: Exception) {
-            null
-        }
-    }
-
     private fun toast(m: String) = Toast.makeText(this, m, Toast.LENGTH_LONG).show()
     private fun ui(f: () -> Unit) = runOnUiThread { f() }
     private fun isHls(v: Video) = v.url.substringBefore("?").lowercase().endsWith(".m3u8")
+
+    private fun makeThumb(v: Video): Bitmap? {
+        val r = MediaMetadataRetriever()
+        return try {
+            val h = HashMap<String, String>()
+            h["User-Agent"] = ua
+            if (v.referer.isNotEmpty()) h["Referer"] = v.referer
+            CookieManager.getInstance().getCookie(v.url)?.let { h["Cookie"] = it }
+            r.setDataSource(v.url, h)
+            val f = r.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: r.frameAtTime
+            f?.let {
+                val w = 160
+                val ht = (it.height * w / it.width.coerceAtLeast(1)).coerceAtLeast(1)
+                Bitmap.createScaledBitmap(it, w, ht, true)
+            }
+        } catch (e: Exception) {
+            null
+        } finally {
+            try { r.release() } catch (e: Exception) { }
+        }
+    }
 
     private fun showList() {
         val snap = found.toList()
@@ -292,14 +290,56 @@ class MainActivity : AppCompatActivity() {
             toast("No video links detected yet. Play the video first.")
             return
         }
-        val items = snap.map { v ->
-            val type = if (isHls(v)) "M3U8" else "MP4"
-            type + " • " + (Uri.parse(v.url).lastPathSegment ?: v.url).take(40)
-        }.toTypedArray()
-        AlertDialog.Builder(this)
+        val dp = resources.displayMetrics.density
+        val adapter = object : BaseAdapter() {
+            override fun getCount() = snap.size
+            override fun getItem(i: Int) = snap[i]
+            override fun getItemId(i: Int) = i.toLong()
+            override fun getView(i: Int, cv: View?, parent: ViewGroup?): View {
+                val v = snap[i]
+                val img = ImageView(this@MainActivity).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    setBackgroundColor(Color.DKGRAY)
+                }
+                thumbs[v.url]?.let { img.setImageBitmap(it) }
+                val type = if (isHls(v)) "M3U8" else "MP4"
+                val tv = TextView(this@MainActivity).apply {
+                    text = type + "\n" + (Uri.parse(v.url).lastPathSegment ?: v.url).take(40)
+                    textSize = 14f
+                    setPadding((12 * dp).toInt(), 0, 0, 0)
+                }
+                return LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding((16 * dp).toInt(), (8 * dp).toInt(), (16 * dp).toInt(), (8 * dp).toInt())
+                    addView(img, LinearLayout.LayoutParams((110 * dp).toInt(), (62 * dp).toInt()))
+                    addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                }
+            }
+        }
+        val lv = ListView(this)
+        lv.adapter = adapter
+        val d = AlertDialog.Builder(this)
             .setTitle("Choose a video to download")
-            .setItems(items) { _, i -> startDownload(snap[i]) }
-            .show()
+            .setView(lv)
+            .create()
+        lv.setOnItemClickListener { _, _, i, _ ->
+            d.dismiss()
+            startDownload(snap[i])
+        }
+        d.show()
+
+        for (v in snap) {
+            if (thumbs.containsKey(v.url) || !thumbLoading.add(v.url)) continue
+            thread {
+                val bmp = makeThumb(v)
+                if (bmp != null) {
+                    thumbs[v.url] = bmp
+                    ui { adapter.notifyDataSetChanged() }
+                }
+                thumbLoading.remove(v.url)
+            }
+        }
     }
 
     private fun refreshStatus() {
