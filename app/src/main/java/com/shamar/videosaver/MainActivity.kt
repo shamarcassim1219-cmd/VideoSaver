@@ -707,9 +707,12 @@ class MainActivity : AppCompatActivity() {
 
     /** init segments, chunks and fragments are parts of a stream, not videos. */
     private val junkName = Regex("(?i)(^|[-_.])(init|initialization|seg|segment|chunk|frag|fragment)([-_.]?\\d*)([-_.]|$)")
+    /** hover previews / teasers / sprites that sites load for thumbnails, not the real video */
+    private val previewHint = Regex("(?i)(video_with_sound|videowithsound|preview|teaser|trailer|thumb|sprite|hover|/previews?/|_mini|_short)")
     private fun isJunkSegment(u: String): Boolean {
         val name = Uri.parse(u).lastPathSegment ?: return false
         if (name.endsWith(".m4s", true)) return true
+        if (previewHint.containsMatchIn(u.substringBefore("?").substringAfter("://"))) return true
         return junkName.containsMatchIn(name.substringBeforeLast("."))
     }
 
