@@ -66,6 +66,9 @@ object Store {
 }
 
 class Dl(val name: String) {
+    @Volatile var percent: Int = -1   // -1 = unknown
+    @Volatile var thumb: String = ""  // optional thumbnail url
+    @Volatile var sub: String = ""    // e.g. selected quality
     @Volatile var text: String = "Starting..."
     @Volatile var state: Int = 0 // 0 = downloading, 1 = completed, 2 = failed
 }
@@ -463,24 +466,75 @@ class MainActivity : AppCompatActivity() {
                 val info = YouTube.load(watchUrl)
                 val opts = YouTube.options(info)
                 if (opts.isEmpty()) throw Exception("No downloadable streams found")
-                ui { showYtQuality(info.name ?: "youtube", opts) }
+                val title = info.name ?: "YouTube video"
+                val thumb = YouTube.thumbUrl(watchUrl)
+                ui { showYtQuality(title, thumb, opts) }
             } catch (e: Throwable) {
                 ui { toast("YouTube error: ${e.message ?: e.javaClass.simpleName}") }
             }
         }
     }
 
-    private fun showYtQuality(title: String, opts: List<YtOption>) {
-        AlertDialog.Builder(this)
-            .setTitle(title.take(60))
-            .setItems(opts.map { it.label }.toTypedArray()) { _, i -> startYtDownload(title, opts[i]) }
+    private fun showYtQuality(title: String, thumbUrl: String, opts: List<YtOption>) {
+        val dp = resources.displayMetrics.density
+        fun px(v: Int) = (v * dp).toInt()
+        val img = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setBackgroundColor(Color.DKGRAY)
+        }
+        val cap = TextView(this).apply {
+            text = title
+            textSize = 16f
+            maxLines = 3
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, px(10), 0, px(10))
+        }
+        val lbl = TextView(this).apply {
+            text = "Quality"
+            textSize = 12f
+        }
+        val sp = Spinner(this)
+        val labels = opts.mapIndexed { i, x -> if (i == 0) x.label + " - highest" else x.label }
+        sp.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(20), px(16), px(20), px(4))
+            addView(img, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(180)))
+            addView(cap)
+            addView(lbl)
+            addView(sp, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        val d = AlertDialog.Builder(this)
+            .setView(box)
+            .setPositiveButton("⬇ Download") { _, _ ->
+                startYtDownload(title, thumbUrl, opts[sp.selectedItemPosition])
+            }
             .setNegativeButton("Cancel", null)
-            .show()
+            .create()
+        d.show()
+        thread {
+            val bmp = YouTube.fetchBitmap(thumbUrl)
+            if (bmp != null) ui { img.setImageBitmap(bmp) }
+        }
     }
 
-    private fun startYtDownload(title: String, o: YtOption) {
+    private fun yp(dl: Dl, pct: Int, t: String) {
+        // update only when the percent really changes (avoids spamming notifications)
+        if (pct == dl.percent && dl.state == 0 && pct >= 0) return
+        dl.percent = pct
+        dl.text = t
+        refreshStatus()
+        getSystemService(NotificationManager::class.java)
+            .notify(KeepAliveService.ID, KeepAliveService.build(applicationContext, "$t $pct%", true))
+    }
+
+    private fun startYtDownload(title: String, thumbUrl: String, o: YtOption) {
         toast("Download started...")
-        val dl = Dl("YouTube ${o.label} • ${title.take(40)}")
+        val dl = Dl(title)
+        dl.thumb = thumbUrl
+        dl.sub = o.label
         downloads.add(dl)
         refreshStatus()
         if (active.getAndIncrement() == 0) {
@@ -496,27 +550,32 @@ class MainActivity : AppCompatActivity() {
                     val vf = File(cacheDir, "yt_v_$stamp"); tmp.add(vf)
                     val af = File(cacheDir, "yt_a_$stamp"); tmp.add(af)
                     YouTube.fetchTo(o.video.content, vf) { d, t ->
-                        progress(dl, "Video ${if (t > 0) d * 100 / t else 0}% (${d / 1048576} MB)")
+                        val p = if (t > 0) (d * 85 / t).toInt() else 0
+                        yp(dl, p, "Downloading video")
                     }
                     YouTube.fetchTo(o.audio.content, af) { d, t ->
-                        progress(dl, "Audio ${if (t > 0) d * 100 / t else 0}%")
+                        val p = 85 + (if (t > 0) (d * 12 / t).toInt() else 0)
+                        yp(dl, p, "Downloading audio")
                     }
-                    progress(dl, "Merging video + audio...")
+                    yp(dl, 98, "Merging video + audio")
                     result = File(cacheDir, "yt_o_$stamp.mp4"); tmp.add(result)
                     YouTube.mux(vf, af, result)
                 } else {
-                    val s = (o.video?.content ?: o.audio!!.content)
+                    val src = (o.video?.content ?: o.audio!!.content)
                     result = File(cacheDir, "yt_s_$stamp"); tmp.add(result)
-                    YouTube.fetchTo(s, result) { d, t ->
-                        progress(dl, "${if (t > 0) d * 100 / t else 0}% (${d / 1048576} MB)")
+                    YouTube.fetchTo(src, result) { d, t ->
+                        val p = if (t > 0) (d * 97 / t).toInt() else 0
+                        yp(dl, p, "Downloading")
                     }
                 }
+                yp(dl, 99, "Saving")
                 result.inputStream().use { inp ->
                     createOut(o.ext, o.mime, safe).use { out -> inp.copyTo(out) }
                 }
+                dl.percent = 100
                 dl.text = "Completed. Saved in Downloads/VideoSaver"
                 dl.state = 1
-                notifyDone("Download complete (Downloads/VideoSaver)")
+                notifyDone("Download complete: ${title.take(50)}")
                 ui { toast("Saved to Downloads/VideoSaver") }
             } catch (e: Throwable) {
                 val m = e.message ?: e.javaClass.simpleName
@@ -600,7 +659,8 @@ class MainActivity : AppCompatActivity() {
     private fun refreshStatus() {
         ui {
             val n = downloads.count { it.state == 0 }
-            status.text = if (n > 0) "⏳ Downloading: $n" else ""
+            val first = downloads.firstOrNull { it.state == 0 }
+            status.text = if (n > 0) "⏳ Downloading: $n" + (if (first != null && first.percent >= 0) " • ${first.percent}%" else "") else ""
         }
     }
 

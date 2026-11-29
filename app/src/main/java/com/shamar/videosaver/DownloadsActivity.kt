@@ -97,11 +97,51 @@ class DownloadsActivity : AppCompatActivity() {
                     setPadding(px(16), px(8), px(16), px(8))
                 }
                 if (r is Dl) {
-                    val icon = if (r.state == 0) "⏳" else "❌"
-                    row.addView(TextView(this@DownloadsActivity).apply {
-                        text = icon + " " + r.name + "\n" + r.text
+                    val img = ImageView(this@DownloadsActivity).apply {
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        setBackgroundColor(Color.DKGRAY)
+                    }
+                    if (r.thumb.isNotEmpty()) {
+                        val bmp = thumbs[r.thumb]
+                        if (bmp != null) img.setImageBitmap(bmp) else loadUrlThumb(r.thumb)
+                    }
+                    val col = LinearLayout(this@DownloadsActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(px(12), 0, 0, 0)
+                    }
+                    col.addView(TextView(this@DownloadsActivity).apply {
+                        text = r.name
                         textSize = 14f
+                        maxLines = 2
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                        setTypeface(typeface, android.graphics.Typeface.BOLD)
                     })
+                    if (r.state == 0) {
+                        if (r.sub.isNotEmpty()) col.addView(TextView(this@DownloadsActivity).apply {
+                            text = r.sub
+                            textSize = 11f
+                            setTextColor(Color.GRAY)
+                        })
+                        col.addView(android.widget.ProgressBar(this@DownloadsActivity, null,
+                            android.R.attr.progressBarStyleHorizontal).apply {
+                            max = 100
+                            if (r.percent >= 0) { isIndeterminate = false; progress = r.percent }
+                            else isIndeterminate = true
+                        }, LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+                        col.addView(TextView(this@DownloadsActivity).apply {
+                            text = (if (r.percent >= 0) "${r.percent}% • " else "") + r.text
+                            textSize = 12f
+                        })
+                    } else {
+                        col.addView(TextView(this@DownloadsActivity).apply {
+                            text = "❌ " + r.text + "\nTap to remove"
+                            textSize = 12f
+                            setTextColor(Color.parseColor("#B00020"))
+                        })
+                    }
+                    row.addView(img, LinearLayout.LayoutParams(px(110), px(62)))
+                    row.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 } else if (r is FileItem) {
                     val img = ImageView(this@DownloadsActivity).apply {
                         scaleType = ImageView.ScaleType.CENTER_CROP
@@ -226,6 +266,16 @@ class DownloadsActivity : AppCompatActivity() {
                 try { r.release() } catch (e: Exception) { }
                 thumbBusy.remove(key)
             }
+            runOnUiThread { adapter.notifyDataSetChanged() }
+        }
+    }
+
+    private fun loadUrlThumb(url: String) {
+        if (thumbs.containsKey(url) || thumbFailed.contains(url) || !thumbBusy.add(url)) return
+        thread {
+            val b = YouTube.fetchBitmap(url)
+            if (b != null) thumbs[url] = b else thumbFailed.add(url)
+            thumbBusy.remove(url)
             runOnUiThread { adapter.notifyDataSetChanged() }
         }
     }

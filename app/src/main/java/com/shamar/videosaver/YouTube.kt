@@ -62,6 +62,21 @@ object YouTube {
     const val UA = "Mozilla/5.0 (Windows NT 10.0; rv:128.0) Gecko/20100101 Firefox/128.0"
     private const val CHUNK = 5L * 1024 * 1024
 
+    fun thumbUrl(watchUrl: String): String {
+        val id = Uri.parse(watchUrl).getQueryParameter("v") ?: return ""
+        return "https://i.ytimg.com/vi/$id/hqdefault.jpg"
+    }
+
+    fun fetchBitmap(url: String): android.graphics.Bitmap? = try {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.connectTimeout = 10000
+        c.readTimeout = 15000
+        c.setRequestProperty("User-Agent", UA)
+        c.inputStream.use { android.graphics.BitmapFactory.decodeStream(it) }
+    } catch (e: Exception) {
+        null
+    }
+
     fun isYoutubePage(url: String?): Boolean {
         val h = try { Uri.parse(url ?: return false).host?.lowercase() } catch (e: Exception) { null } ?: return false
         return h == "youtube.com" || h.endsWith(".youtube.com")
