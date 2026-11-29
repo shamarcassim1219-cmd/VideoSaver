@@ -1,0 +1,243 @@
+package com.shamar.videosaver
+
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaMuxer
+import android.net.Uri
+import org.schabi.newpipe.extractor.NewPipe
+import org.schabi.newpipe.extractor.downloader.Downloader
+import org.schabi.newpipe.extractor.downloader.Request
+import org.schabi.newpipe.extractor.downloader.Response
+import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
+import org.schabi.newpipe.extractor.stream.AudioStream
+import org.schabi.newpipe.extractor.stream.DeliveryMethod
+import org.schabi.newpipe.extractor.stream.StreamInfo
+import org.schabi.newpipe.extractor.stream.VideoStream
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.ByteBuffer
+
+/** One entry in the YouTube quality list. */
+class YtOption(
+    val label: String,
+    val video: VideoStream?,   // null = audio only
+    val audio: AudioStream?,   // null = video stream already has sound
+    val ext: String,
+    val mime: String
+)
+
+/** Minimal Downloader for NewPipeExtractor built on HttpURLConnection. */
+private class YtHttp : Downloader() {
+    override fun execute(request: Request): Response {
+        val c = URL(request.url()).openConnection() as HttpURLConnection
+        c.connectTimeout = 20000
+        c.readTimeout = 30000
+        c.requestMethod = request.httpMethod()
+        c.setRequestProperty("User-Agent", YouTube.UA)
+        for ((k, v) in request.headers()) {
+            c.setRequestProperty(k, v.joinToString(", "))
+        }
+        val data = request.dataToSend()
+        if (data != null) {
+            c.doOutput = true
+            c.outputStream.use { it.write(data) }
+        }
+        val code = c.responseCode
+        if (code == 429) {
+            c.disconnect()
+            throw ReCaptchaException("YouTube asked for a captcha (too many requests)", request.url())
+        }
+        val stream = if (code >= 400) c.errorStream else c.inputStream
+        val body = stream?.bufferedReader()?.use { it.readText() } ?: ""
+        val headers = HashMap<String, List<String>>()
+        for ((k, v) in c.headerFields) if (k != null) headers[k] = v
+        val last = c.url.toString()
+        c.disconnect()
+        return Response(code, c.responseMessage ?: "", headers, body, last)
+    }
+}
+
+object YouTube {
+    const val UA = "Mozilla/5.0 (Windows NT 10.0; rv:128.0) Gecko/20100101 Firefox/128.0"
+    private const val CHUNK = 5L * 1024 * 1024
+
+    /** Returns a clean watch URL if [url] is a YouTube video / short / youtu.be link, else null. */
+    fun videoUrl(url: String?): String? {
+        if (url.isNullOrEmpty()) return null
+        val u = try { Uri.parse(url) } catch (e: Exception) { return null }
+        val host = (u.host ?: return null).lowercase()
+        val id: String? = when {
+            host == "youtu.be" -> u.pathSegments.firstOrNull()
+            host == "youtube.com" || host.endsWith(".youtube.com") -> {
+                val seg = u.pathSegments
+                when {
+                    u.path == "/watch" -> u.getQueryParameter("v")
+                    seg.size >= 2 && (seg[0] == "shorts" || seg[0] == "live" || seg[0] == "embed") -> seg[1]
+                    else -> null
+                }
+            }
+            else -> null
+        }
+        if (id.isNullOrEmpty()) return null
+        return "https://www.youtube.com/watch?v=$id"
+    }
+
+    @Synchronized
+    fun load(watchUrl: String): StreamInfo {
+        NewPipe.init(YtHttp())
+        return StreamInfo.getInfo(watchUrl)
+    }
+
+    private fun height(r: String?): Int =
+        Regex("(\\d+)p").find(r ?: "")?.groupValues?.get(1)?.toIntOrNull() ?: 0
+
+    private fun fps(r: String?): Int =
+        Regex("p(\\d+)").find(r ?: "")?.groupValues?.get(1)?.toIntOrNull() ?: 0
+
+    /** Builds the list of choices, best quality first. */
+    fun options(info: StreamInfo): List<YtOption> {
+        val out = ArrayList<YtOption>()
+
+        // best AAC audio (goes well into an mp4 container)
+        val audios = info.audioStreams
+            .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+        val bestM4a = audios.filter { it.format?.suffix == "m4a" }.maxByOrNull { it.averageBitrate }
+
+        // video-only (H.264 / mp4) + best m4a => muxed on the phone
+        if (bestM4a != null) {
+            val vo = info.videoOnlyStreams
+                .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+                .filter { it.format?.suffix == "mp4" }
+                .filter { val c = it.codec; c == null || c.startsWith("avc") }
+                .sortedWith(compareByDescending<VideoStream> { height(it.resolution) }
+                    .thenByDescending { fps(it.resolution) })
+            val seen = HashSet<String>()
+            for (v in vo) {
+                val res = v.resolution ?: continue
+                if (!seen.add(res)) continue
+                out.add(YtOption("$res • MP4 (video + audio)", v, bestM4a, "mp4", "video/mp4"))
+            }
+        }
+
+        // ready-made streams that already contain sound (usually 360p / 720p)
+        info.videoStreams
+            .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+            .sortedByDescending { height(it.resolution) }
+            .forEach { v ->
+                val ext = v.format?.suffix ?: "mp4"
+                out.add(YtOption("${v.resolution} • ${ext.uppercase()} (single file)", v, null, ext, "video/$ext"))
+            }
+
+        out.sortWith(compareByDescending<YtOption> { height(it.video?.resolution) }
+            .thenByDescending { fps(it.video?.resolution) })
+
+        if (bestM4a != null) {
+            out.add(YtOption("Audio only • M4A", null, bestM4a, "m4a", "audio/mp4"))
+        }
+        return out
+    }
+
+    /** Downloads [url] into [file] using ranged requests (YouTube throttles / blocks one huge request). */
+    fun fetchTo(url: String, file: File, onProgress: (done: Long, total: Long) -> Unit) {
+        var pos = 0L
+        var total = -1L
+        file.outputStream().use { out ->
+            val buf = ByteArray(64 * 1024)
+            while (total < 0 || pos < total) {
+                val c = URL(url).openConnection() as HttpURLConnection
+                c.connectTimeout = 20000
+                c.readTimeout = 30000
+                c.setRequestProperty("User-Agent", UA)
+                c.setRequestProperty("Range", "bytes=$pos-${pos + CHUNK - 1}")
+                val code = c.responseCode
+                try {
+                    if (code == 200) {
+                        // server ignored Range: take everything it sends
+                        total = c.contentLengthLong
+                        c.inputStream.use { inp ->
+                            var n = inp.read(buf)
+                            while (n >= 0) {
+                                out.write(buf, 0, n)
+                                pos += n
+                                onProgress(pos, total)
+                                n = inp.read(buf)
+                            }
+                        }
+                        total = pos
+                        break
+                    }
+                    if (code != 206) throw Exception("HTTP $code")
+                    if (total < 0) {
+                        total = c.getHeaderField("Content-Range")
+                            ?.substringAfterLast('/')?.toLongOrNull()
+                            ?: throw Exception("Unknown file size")
+                    }
+                    var got = 0L
+                    c.inputStream.use { inp ->
+                        var n = inp.read(buf)
+                        while (n >= 0) {
+                            out.write(buf, 0, n)
+                            got += n
+                            pos += n
+                            onProgress(pos, total)
+                            n = inp.read(buf)
+                        }
+                    }
+                    if (got == 0L) throw Exception("Empty response")
+                } finally {
+                    c.disconnect()
+                }
+            }
+        }
+    }
+
+    private fun pickTrack(ex: MediaExtractor, prefix: String): Int {
+        for (i in 0 until ex.trackCount) {
+            val m = ex.getTrackFormat(i).getString(android.media.MediaFormat.KEY_MIME) ?: continue
+            if (m.startsWith(prefix)) return i
+        }
+        throw Exception("No $prefix track found")
+    }
+
+    private fun copyTrack(ex: MediaExtractor, mm: MediaMuxer, idx: Int) {
+        val buf = ByteBuffer.allocate(8 * 1024 * 1024)
+        val info = MediaCodec.BufferInfo()
+        while (true) {
+            buf.clear()
+            val n = ex.readSampleData(buf, 0)
+            if (n < 0) break
+            val flags = if (ex.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0)
+                MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
+            info.set(0, n, ex.sampleTime, flags)
+            mm.writeSampleData(idx, buf, info)
+            ex.advance()
+        }
+    }
+
+    /** Joins a video-only file and an audio-only file into one mp4. */
+    fun mux(video: File, audio: File, out: File) {
+        val ve = MediaExtractor()
+        val ae = MediaExtractor()
+        var mm: MediaMuxer? = null
+        try {
+            ve.setDataSource(video.absolutePath)
+            ae.setDataSource(audio.absolutePath)
+            val vt = pickTrack(ve, "video/")
+            val at = pickTrack(ae, "audio/")
+            ve.selectTrack(vt)
+            ae.selectTrack(at)
+            mm = MediaMuxer(out.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val vi = mm.addTrack(ve.getTrackFormat(vt))
+            val ai = mm.addTrack(ae.getTrackFormat(at))
+            mm.start()
+            copyTrack(ve, mm, vi)
+            copyTrack(ae, mm, ai)
+            mm.stop()
+        } finally {
+            try { mm?.release() } catch (e: Exception) { }
+            ve.release()
+            ae.release()
+        }
+    }
+}

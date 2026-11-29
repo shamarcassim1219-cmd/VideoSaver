@@ -151,8 +151,17 @@ class MainActivity : AppCompatActivity() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 pageUrl = url ?: ""
                 found.clear()
-                dlBtn.text = "⬇ Download (0)"
+                refreshBtn(url)
                 urlBox.setText(url)
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                // YouTube changes pages without a real page load, so keep the box/button in sync here
+                if (url != null) {
+                    pageUrl = url
+                    urlBox.setText(url)
+                    refreshBtn(url)
+                }
             }
 
             override fun shouldInterceptRequest(
@@ -169,7 +178,7 @@ class MainActivity : AppCompatActivity() {
                     if (found.none { it.url == u }) {
                         val ref = r.requestHeaders["Referer"] ?: pageUrl
                         found.add(Video(u, ref))
-                        runOnUiThread { dlBtn.text = "⬇ Download (${found.size})" }
+                        runOnUiThread { refreshBtn(web.url) }
                     }
                 }
                 return null
@@ -423,7 +432,91 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun refreshBtn(url: String?) {
+        dlBtn.text = if (YouTube.videoUrl(url) != null) "⬇ Download (YouTube)"
+        else "⬇ Download (${found.size})"
+    }
+
+    private fun showYouTube(watchUrl: String) {
+        toast("Getting YouTube qualities...")
+        thread {
+            try {
+                val info = YouTube.load(watchUrl)
+                val opts = YouTube.options(info)
+                if (opts.isEmpty()) throw Exception("No downloadable streams found")
+                ui { showYtQuality(info.name ?: "youtube", opts) }
+            } catch (e: Throwable) {
+                ui { toast("YouTube error: ${e.message ?: e.javaClass.simpleName}") }
+            }
+        }
+    }
+
+    private fun showYtQuality(title: String, opts: List<YtOption>) {
+        AlertDialog.Builder(this)
+            .setTitle(title.take(60))
+            .setItems(opts.map { it.label }.toTypedArray()) { _, i -> startYtDownload(title, opts[i]) }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun startYtDownload(title: String, o: YtOption) {
+        toast("Download started...")
+        val dl = Dl("YouTube ${o.label} • ${title.take(40)}")
+        downloads.add(dl)
+        refreshStatus()
+        if (active.getAndIncrement() == 0) {
+            startForegroundService(Intent(this, KeepAliveService::class.java))
+        }
+        thread {
+            val tmp = ArrayList<File>()
+            try {
+                val stamp = System.nanoTime()
+                val safe = title.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().take(80).ifEmpty { "youtube" }
+                val result: File
+                if (o.video != null && o.audio != null) {
+                    val vf = File(cacheDir, "yt_v_$stamp"); tmp.add(vf)
+                    val af = File(cacheDir, "yt_a_$stamp"); tmp.add(af)
+                    YouTube.fetchTo(o.video.content, vf) { d, t ->
+                        progress(dl, "Video ${if (t > 0) d * 100 / t else 0}% (${d / 1048576} MB)")
+                    }
+                    YouTube.fetchTo(o.audio.content, af) { d, t ->
+                        progress(dl, "Audio ${if (t > 0) d * 100 / t else 0}%")
+                    }
+                    progress(dl, "Merging video + audio...")
+                    result = File(cacheDir, "yt_o_$stamp.mp4"); tmp.add(result)
+                    YouTube.mux(vf, af, result)
+                } else {
+                    val s = (o.video?.content ?: o.audio!!.content)
+                    result = File(cacheDir, "yt_s_$stamp"); tmp.add(result)
+                    YouTube.fetchTo(s, result) { d, t ->
+                        progress(dl, "${if (t > 0) d * 100 / t else 0}% (${d / 1048576} MB)")
+                    }
+                }
+                result.inputStream().use { inp ->
+                    createOut(o.ext, o.mime, safe).use { out -> inp.copyTo(out) }
+                }
+                dl.text = "Completed. Saved in Downloads/VideoSaver"
+                dl.state = 1
+                notifyDone("Download complete (Downloads/VideoSaver)")
+                ui { toast("Saved to Downloads/VideoSaver") }
+            } catch (e: Throwable) {
+                val m = e.message ?: e.javaClass.simpleName
+                dl.text = "Failed: $m"
+                dl.state = 2
+                notifyDone("Download failed: $m")
+                ui { toast("Failed: $m") }
+            } finally {
+                tmp.forEach { it.delete() }
+                refreshStatus()
+                if (active.decrementAndGet() == 0) {
+                    stopService(Intent(applicationContext, KeepAliveService::class.java))
+                }
+            }
+        }
+    }
+
     private fun showList() {
+        YouTube.videoUrl(web.url)?.let { showYouTube(it); return }
         val snap = found.toList()
         if (snap.isEmpty()) {
             toast("No video links detected yet. Play the video first.")
@@ -589,9 +682,9 @@ class MainActivity : AppCompatActivity() {
         return c
     }
 
-    private fun createOut(ext: String, mime: String): OutputStream {
+    private fun createOut(ext: String, mime: String, name: String? = null): OutputStream {
         val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, "video_${System.currentTimeMillis()}.$ext")
+            put(MediaStore.Downloads.DISPLAY_NAME, (name ?: "video_${System.currentTimeMillis()}") + ".$ext")
             put(MediaStore.Downloads.MIME_TYPE, mime)
             put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/VideoSaver")
         }
