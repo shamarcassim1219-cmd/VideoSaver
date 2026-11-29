@@ -127,11 +127,12 @@ class Dl(val name: String) {
 class MainActivity : AppCompatActivity() {
     private lateinit var web: WebView
     private lateinit var urlBox: EditText
-    private lateinit var dlBtn: Button
+    private lateinit var foundView: TextView
     private lateinit var status: TextView
     private val found = CopyOnWriteArrayList<Video>()
     private val hiddenUrls = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     @Volatile private var pageUrl = ""
+    private val activeKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private lateinit var container: FrameLayout
     private var customView: View? = null
     private var customCb: WebChromeClient.CustomViewCallback? = null
@@ -243,6 +244,12 @@ class MainActivity : AppCompatActivity() {
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                 // YouTube changes pages without a real page load, so keep the box/button in sync here
                 if (url != null) {
+                    // single-page sites switch videos without a page load: forget the old video's links
+                    if (!isReload && url.substringBefore("#") != pageUrl.substringBefore("#")) {
+                        found.clear()
+                        hiddenUrls.clear()
+                        pagePoster = ""
+                    }
                     pageUrl = url
                     urlBox.setText(url)
                     refreshBtn(url)
@@ -260,22 +267,26 @@ class MainActivity : AppCompatActivity() {
                 val u = r.url.toString()
                 val p = u.substringBefore("?").lowercase()
                 if (p.endsWith(".mp4") || p.endsWith(".m3u8") || p.endsWith(".webm")) {
-                    if (!isAdUrl(u) && found.none { it.url == u }) {
+                    val k = normKey(u)
+                    if (!isAdUrl(u) && !isJunkSegment(u) && found.none { normKey(it.url) == k }) {
                         val ref = r.requestHeaders["Referer"] ?: pageUrl
-                        found.add(Video(u, ref))
+                        val vid = Video(u, ref)
+                        found.add(vid)
                         runOnUiThread { refreshBtn(web.url) }
-                        if (p.endsWith(".m3u8")) {
-                            // a master playlist lists the quality playlists; hide those so only one entry shows
-                            thread {
-                                try {
+                        thread {
+                            try {
+                                if (p.endsWith(".m3u8")) {
+                                    // a master playlist lists the quality playlists; hide those so only one entry shows
                                     val t = fetchText(u, ref)
-                                    if (t.contains("#EXT-X-STREAM-INF")) {
-                                        hideChildren(t, u)
-                                        runOnUiThread { refreshBtn(web.url) }
-                                    }
-                                } catch (e: Exception) {
+                                    hideMaps(t, u)
+                                    if (t.contains("#EXT-X-STREAM-INF")) hideChildren(t, u)
+                                } else {
+                                    // find out the real size so tiny helper files do not show up as videos
+                                    probe(vid, infos.getOrPut(u) { VInfo() })
                                 }
+                            } catch (e: Exception) {
                             }
+                            runOnUiThread { refreshBtn(web.url) }
                         }
                     }
                 }
@@ -301,11 +312,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         val back = styled(Button(this).apply {
-            text = "◀"
+            text = "Back"
             setOnClickListener { if (web.canGoBack()) web.goBack() }
         })
         val reload = styled(Button(this).apply {
-            text = "⟳"
+            text = "Reload"
             setOnClickListener { web.reload() }
         })
         urlBox = EditText(this).apply {
@@ -333,25 +344,40 @@ class MainActivity : AppCompatActivity() {
             max = 100
             visibility = View.GONE
         }
-        dlBtn = styled(Button(this).apply {
-            text = "🎬 Found video (0)"
-            setOnClickListener { showList() }
-        }, true)
-        val listBtn = styled(Button(this).apply {
-            text = "📥 Downloads"
-            setOnClickListener {
-                startActivity(Intent(this@MainActivity, DownloadsActivity::class.java))
-            }
-        })
+        fun bigBtn(t: String, primary: Boolean, onClick: () -> Unit) = TextView(this).apply {
+            text = t
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            background = rounded(if (primary) Color.parseColor("#3B82F6") else Color.parseColor("#2A2F3A"), 12f)
+            setOnClickListener { onClick() }
+        }
+        val dlView = bigBtn("Found video (0)", true) { showList() }
+        foundView = dlView
+        val listBtn = bigBtn("Downloads", false) {
+            startActivity(Intent(this@MainActivity, DownloadsActivity::class.java))
+        }
         status = TextView(this).apply {
             gravity = Gravity.CENTER
             textSize = 12f
+            setTextColor(Color.parseColor("#9AA3B2"))
+            setPadding(0, px(6), 0, 0)
+            visibility = View.GONE
         }
         val bottomRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(px(4), px(2), px(4), px(4))
-            addView(dlBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.4f))
-            addView(listBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            setPadding(px(12), px(8), px(12), px(12))
+            addView(dlView, LinearLayout.LayoutParams(0, px(50), 1.4f).apply { rightMargin = px(8) })
+            addView(listBtn, LinearLayout.LayoutParams(0, px(50), 1f))
+        }
+        val bottomPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#15181E"))
+            addView(status, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(bottomRow, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -361,9 +387,7 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT, px(3)))
             addView(web, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-            addView(status, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            addView(bottomRow, LinearLayout.LayoutParams(
+            addView(bottomPanel, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
         container = FrameLayout(this).apply {
@@ -655,12 +679,44 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Same video even when the query string (tokens, timestamps) changes. */
+    private fun normKey(u: String): String {
+        val x = Uri.parse(u)
+        return (x.host ?: "") + (x.path ?: "")
+    }
+
+    /** init segments, chunks and fragments are parts of a stream, not videos. */
+    private val junkName = Regex("(?i)(^|[-_.])(init|initialization|seg|segment|chunk|frag|fragment)([-_.]?\\d*)([-_.]|$)")
+    private fun isJunkSegment(u: String): Boolean {
+        val name = Uri.parse(u).lastPathSegment ?: return false
+        if (name.endsWith(".m4s", true)) return true
+        return junkName.containsMatchIn(name.substringBeforeLast("."))
+    }
+
+    /** Hides the init segments (EXT-X-MAP) a playlist points to. */
+    private fun hideMaps(playlist: String, base: String) {
+        for (l in playlist.lines()) {
+            if (!l.startsWith("#EXT-X-MAP")) continue
+            val uri = Regex("URI=\"([^\"]+)\"").find(l)?.groupValues?.get(1) ?: continue
+            try { hiddenUrls.add(resolve(base, uri).substringBefore("?")) } catch (e: Exception) { }
+        }
+    }
+
+    /** A direct file that was measured and is only a few KB is a helper file, not a video. */
+    private fun isTiny(v: Video): Boolean {
+        if (isHls(v)) return false
+        val i = infos[v.url] ?: return false
+        return i.size in 0..300_000L && i.dur <= 0
+    }
+
     /** Detected videos without quality playlists / audio playlists of a master playlist. */
-    private fun visible(): List<Video> = found.filter { !hiddenUrls.contains(it.url.substringBefore("?")) }
+    private fun visible(): List<Video> =
+        found.filter { !hiddenUrls.contains(it.url.substringBefore("?")) && !isTiny(it) }
 
     private fun refreshBtn(url: String?) {
-        dlBtn.text = if (YouTube.videoUrl(url) != null) "🎬 Found video (YouTube)"
-        else "🎬 Found video (${visible().size})"
+        val t = if (YouTube.videoUrl(url) != null) "Found video (YouTube)"
+        else "Found video (${visible().size})"
+        foundView.text = t
     }
 
     private fun showYouTube(watchUrl: String) {
@@ -712,7 +768,7 @@ class MainActivity : AppCompatActivity() {
         }
         val d = AlertDialog.Builder(this)
             .setView(box)
-            .setPositiveButton("⬇ Download") { _, _ ->
+            .setPositiveButton("Download") { _, _ ->
                 startYtDownload(title, thumbUrl, opts[sp.selectedItemPosition])
             }
             .setNegativeButton("Cancel", null)
@@ -739,6 +795,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startYtDownload(title: String, thumbUrl: String, o: YtOption) {
+        val dk = "yt|" + thumbUrl + "|" + o.label
+        if (!activeKeys.add(dk)) {
+            toast("This video is already downloading")
+            return
+        }
         toast("Download started...")
         val dl = Dl(title)
         dl.thumb = thumbUrl
@@ -794,6 +855,7 @@ class MainActivity : AppCompatActivity() {
                 ui { toast("Failed: $m") }
             } finally {
                 tmp.forEach { it.delete() }
+                activeKeys.remove(dk)
                 refreshStatus()
                 if (active.decrementAndGet() == 0) {
                     stopService(Intent(applicationContext, KeepAliveService::class.java))
@@ -831,6 +893,7 @@ class MainActivity : AppCompatActivity() {
         }
         val shown = ArrayList(snap)
         fun resort() {
+            shown.removeAll { isTiny(it) }
             shown.sortByDescending { key(it) }
             // hide short clips (ads) when a much longer main video exists
             if (shown.size > 1) {
@@ -840,7 +903,11 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val dp = resources.displayMetrics.density
-        val adapter = object : BaseAdapter() {
+        fun px(x: Int) = (x * dp).toInt()
+        val cCard = Color.parseColor("#1B1F27")
+        val cAccent = Color.parseColor("#3B82F6")
+        val cSub = Color.parseColor("#9AA3B2")
+        val listAdapter = object : BaseAdapter() {
             override fun getCount() = shown.size
             override fun getItem(i: Int) = shown[i]
             override fun getItemId(i: Int) = i.toLong()
@@ -849,46 +916,102 @@ class MainActivity : AppCompatActivity() {
                 val info = infos[v.url]
                 val img = ImageView(this@MainActivity).apply {
                     scaleType = ImageView.ScaleType.CENTER_CROP
-                    setBackgroundColor(Color.DKGRAY)
+                    background = rounded(Color.parseColor("#262B36"), 10f)
+                    outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+                    clipToOutline = true
                 }
                 thumbs[v.url]?.let { img.setImageBitmap(it) }
-                val type = if (isHls(v)) "M3U8" else "MP4"
                 val meta = ArrayList<String>()
-                meta.add(type)
+                meta.add(if (isHls(v)) "M3U8" else "MP4")
                 if (info != null && info.size > 0) meta.add(String.format("%.1f MB", info.size / 1048576.0))
                 if (info != null && info.dur > 0) meta.add(fmtDur(info.dur))
-                val topKey = key(shown[0])
-                val tag = if (shown.size > 1 && i == 0 && topKey > 0) "⭐ Main video (longest)\n" else ""
-                val tv = TextView(this@MainActivity).apply {
-                    val note = when {
-                        thumbs.containsKey(v.url) -> ""
-                        thumbFailed.contains(v.url) -> "\n(no preview)"
-                        else -> "\n(loading preview...)"
-                    }
-                    text = tag + meta.joinToString(" • ") + "\n" +
-                        (Uri.parse(v.url).lastPathSegment ?: v.url).take(40) + note
-                    textSize = 14f
-                    setPadding((12 * dp).toInt(), 0, 0, 0)
+                val main = shown.size > 1 && i == 0 && key(shown[0]) > 0
+                val col = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(px(12), 0, 0, 0)
+                    if (main) addView(TextView(this@MainActivity).apply {
+                        text = "Main video (longest)"
+                        textSize = 12f
+                        setTextColor(cAccent)
+                        setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    })
+                    addView(TextView(this@MainActivity).apply {
+                        text = meta.joinToString(" • ")
+                        textSize = 15f
+                        setTextColor(Color.WHITE)
+                    })
+                    addView(TextView(this@MainActivity).apply {
+                        val note = when {
+                            thumbs.containsKey(v.url) -> ""
+                            thumbFailed.contains(v.url) -> "  (no preview)"
+                            else -> "  (loading preview...)"
+                        }
+                        text = (Uri.parse(v.url).lastPathSegment ?: v.url).take(34) + note
+                        textSize = 12f
+                        setTextColor(cSub)
+                        maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                    })
                 }
                 return LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding((16 * dp).toInt(), (8 * dp).toInt(), (16 * dp).toInt(), (8 * dp).toInt())
-                    addView(img, LinearLayout.LayoutParams((110 * dp).toInt(), (62 * dp).toInt()))
-                    addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    setPadding(px(14), px(10), px(14), px(10))
+                    addView(img, LinearLayout.LayoutParams(px(112), px(64)))
+                    addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 }
             }
         }
-        val lv = ListView(this)
-        lv.adapter = adapter
-        val d = AlertDialog.Builder(this)
-            .setTitle("Choose a video to download")
-            .setView(lv)
-            .create()
+        val d = android.app.Dialog(this)
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        val lv = ListView(this).apply {
+            adapter = listAdapter
+            divider = android.graphics.drawable.ColorDrawable(Color.parseColor("#2A2F3A"))
+            dividerHeight = 1
+            selector = android.graphics.drawable.ColorDrawable(Color.parseColor("#1E2A44"))
+        }
+        val titleTv = TextView(this).apply {
+            text = "Choose a video to download"
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(px(20), px(18), px(20), px(12))
+        }
+        val closeBtn = TextView(this).apply {
+            text = "Close"
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            background = rounded(Color.parseColor("#2A2F3A"), 12f)
+            setOnClickListener { d.dismiss() }
+        }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(Color.parseColor("#15181E"), 18f)
+            addView(titleTv)
+            addView(lv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(100)))
+            addView(closeBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(50)).apply {
+                setMargins(px(16), px(12), px(16), px(16))
+            })
+        }
+        // keep the list shorter than the screen so the Close button is always visible
+        fun fitList() {
+            val maxH = (resources.displayMetrics.heightPixels * 0.55).toInt()
+            val want = (shown.size * px(85)).coerceAtLeast(px(85))
+            val lp = lv.layoutParams
+            lp.height = minOf(want, maxH)
+            lv.layoutParams = lp
+        }
+        fitList()
         lv.setOnItemClickListener { _, _, i, _ ->
             d.dismiss()
             openDetail(shown[i])
         }
+        d.setContentView(card)
+        d.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        d.window?.setLayout((resources.displayMetrics.widthPixels * 0.92).toInt(),
+            android.view.WindowManager.LayoutParams.WRAP_CONTENT)
         d.show()
 
         for (v in snap) {
@@ -898,14 +1021,14 @@ class MainActivity : AppCompatActivity() {
             thread {
                 if (info.size < 0 && info.dur < 0) {
                     probe(v, info)
-                    ui { resort(); adapter.notifyDataSetChanged() }
+                    ui { resort(); listAdapter.notifyDataSetChanged(); fitList() }
                 }
                 if (!thumbs.containsKey(v.url)) {
                     val bmp = makeThumb(v, info)
                     if (bmp != null) thumbs[v.url] = bmp else thumbFailed.add(v.url)
                 }
                 thumbLoading.remove(v.url)
-                ui { resort(); adapter.notifyDataSetChanged() }
+                ui { resort(); listAdapter.notifyDataSetChanged(); fitList() }
             }
         }
     }
@@ -914,8 +1037,9 @@ class MainActivity : AppCompatActivity() {
         ui {
             val n = downloads.count { it.state == 0 }
             val first = downloads.firstOrNull { it.state == 0 }
-            status.text = if (n > 0) "⏳ Downloading: $n" + (if (first != null && first.percent >= 0) " • ${first.percent}%" else "") +
+            status.text = if (n > 0) "Downloading: $n" + (if (first != null && first.percent >= 0) " • ${first.percent}%" else "") +
                 (if (first != null && first.speed.isNotEmpty()) " • ${first.speed}" else "") else ""
+            status.visibility = if (n > 0) View.VISIBLE else View.GONE
         }
     }
 
@@ -959,9 +1083,9 @@ class MainActivity : AppCompatActivity() {
 
         // top bar
         val backBtn = TextView(this).apply {
-            text = "←"
-            textSize = 24f
-            setTextColor(Color.WHITE)
+            text = "Back"
+            textSize = 15f
+            setTextColor(Color.parseColor("#3B82F6"))
             gravity = Gravity.CENTER
             setOnClickListener { d.dismiss() }
         }
@@ -975,7 +1099,7 @@ class MainActivity : AppCompatActivity() {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(backBtn, LinearLayout.LayoutParams(px(52), px(52)))
+            addView(backBtn, LinearLayout.LayoutParams(px(64), px(52)))
             addView(barTitle, LinearLayout.LayoutParams(0, px(52), 1f))
         }
 
@@ -987,16 +1111,8 @@ class MainActivity : AppCompatActivity() {
             clipToOutline = true
         }
         thumbs[v.url]?.let { img.setImageBitmap(it) }
-        val play = TextView(this).apply {
-            text = "▶"
-            textSize = 22f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            background = rounded(Color.parseColor("#99000000"), 28f)
-        }
         val thumbBox = FrameLayout(this).apply {
             addView(img, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-            addView(play, FrameLayout.LayoutParams(px(56), px(56), Gravity.CENTER))
         }
 
         val cap = TextView(this).apply {
@@ -1042,7 +1158,7 @@ class MainActivity : AppCompatActivity() {
         var selIdx = 0
         val qBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val dlb = TextView(this).apply {
-            text = "⬇  Download"
+            text = "Download"
             textSize = 17f
             setTextColor(Color.WHITE)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
@@ -1054,7 +1170,7 @@ class MainActivity : AppCompatActivity() {
             labels.forEachIndexed { i, l ->
                 val on = i == selIdx
                 val card = TextView(this).apply {
-                    text = (if (on) "◉  " else "○  ") + l
+                    text = l
                     textSize = 15f
                     setTextColor(if (on) Color.WHITE else Color.parseColor("#C9D1DE"))
                     setPadding(px(16), px(14), px(16), px(14))
@@ -1129,7 +1245,7 @@ class MainActivity : AppCompatActivity() {
                 else vars.mapIndexed { i, x ->
                     var l = x.label
                     if (info.dur > 0 && x.bw > 0) l += String.format("  •  ~%.0f MB", x.bw / 8.0 * info.dur / 1048576.0)
-                    if (i == 0) l += "  ⭐ Highest"
+                    if (i == 0) l += "  •  Highest"
                     l
                 }
                 ui {
@@ -1193,6 +1309,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startDownload(v: Video, plOverride: String? = null, q: String? = null, title: String? = null) {
+        val dk = normKey(v.url) + "|" + (q ?: "")
+        if (!activeKeys.add(dk)) {
+            toast("This video is already downloading")
+            return
+        }
         toast("Download started...")
         val type = if (isHls(v)) "M3U8" else "MP4"
         val dl = if (!title.isNullOrEmpty()) Dl(title).also { it.sub = type + (if (q != null) " " + q else "") }
@@ -1217,6 +1338,7 @@ class MainActivity : AppCompatActivity() {
                 notifyDone("Download failed: ${e.message}")
                 ui { toast("Failed: ${e.message}") }
             } finally {
+                activeKeys.remove(dk)
                 refreshStatus()
                 if (active.decrementAndGet() == 0) {
                     stopService(Intent(applicationContext, KeepAliveService::class.java))

@@ -56,7 +56,7 @@ class DownloadsActivity : AppCompatActivity() {
         fun px(v: Int) = (v * dp).toInt()
 
         val back = Button(this).apply {
-            text = "◀ Back"
+            text = "Back"
             setAllCaps(false)
             setOnClickListener { finish() }
         }
@@ -135,7 +135,7 @@ class DownloadsActivity : AppCompatActivity() {
                         })
                     } else {
                         col.addView(TextView(this@DownloadsActivity).apply {
-                            text = "❌ " + r.text + "\nTap to remove"
+                            text = r.text + "\nTap to remove"
                             textSize = 12f
                             setTextColor(Color.parseColor("#B00020"))
                         })
