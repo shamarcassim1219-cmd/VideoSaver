@@ -9,6 +9,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
+import android.graphics.Bitmap
+import android.graphics.Canvas
 
 class KeepAliveService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
@@ -30,6 +32,25 @@ class KeepAliveService : Service() {
         const val CH = "dl"
         const val ID = 1
 
+        private var cachedIcon: Bitmap? = null
+
+        /** The real app icon, drawn to a bitmap for the notification. */
+        private fun appIcon(c: Context): Bitmap? {
+            cachedIcon?.let { return it }
+            return try {
+                val d = c.packageManager.getApplicationIcon(c.packageName)
+                val size = (48 * c.resources.displayMetrics.density).toInt().coerceAtLeast(48)
+                val b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+                val cv = Canvas(b)
+                d.setBounds(0, 0, size, size)
+                d.draw(cv)
+                cachedIcon = b
+                b
+            } catch (e: Exception) {
+                null
+            }
+        }
+
         /** [pi] = what a tap does; by default it opens the Downloads screen. */
         fun build(c: Context, text: String, ongoing: Boolean, pi: PendingIntent? = null): Notification {
             val tap = pi ?: PendingIntent.getActivity(
@@ -39,8 +60,8 @@ class KeepAliveService : Service() {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             )
             return Notification.Builder(c, CH)
-                .setSmallIcon(if (ongoing) android.R.drawable.stat_sys_download
-                              else android.R.drawable.stat_sys_download_done)
+                .setSmallIcon(R.drawable.ic_stat_notify)
+                .setLargeIcon(appIcon(c))
                 .setContentTitle("VideoSaver")
                 .setContentText(text)
                 .setContentIntent(tap)
