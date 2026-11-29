@@ -311,14 +311,16 @@ class MainActivity : AppCompatActivity() {
             return b
         }
 
-        val back = styled(Button(this).apply {
-            text = "Back"
-            setOnClickListener { if (web.canGoBack()) web.goBack() }
-        })
-        val reload = styled(Button(this).apply {
-            text = "Reload"
-            setOnClickListener { web.reload() }
-        })
+        fun iconBtn(res: Int, desc: String, onClick: () -> Unit) = ImageView(this).apply {
+            setImageResource(res)
+            contentDescription = desc
+            scaleType = ImageView.ScaleType.CENTER
+            background = rounded(Color.parseColor("#E8EAEE"), 12f)
+            setOnClickListener { onClick() }
+        }
+        val iconLp = { LinearLayout.LayoutParams(px(44), px(44)).apply { setMargins(px(3), 0, px(3), 0) } }
+        val back = iconBtn(R.drawable.ic_back, "Back") { if (web.canGoBack()) web.goBack() }
+        val reload = iconBtn(R.drawable.ic_reload, "Reload") { web.reload() }
         urlBox = EditText(this).apply {
             hint = "Enter URL or search"
             isSingleLine = true
@@ -327,18 +329,15 @@ class MainActivity : AppCompatActivity() {
             imeOptions = EditorInfo.IME_ACTION_GO
             setOnEditorActionListener { _, _, _ -> go(); true }
         }
-        val goBtn = styled(Button(this).apply {
-            text = "Go"
-            setOnClickListener { go() }
-        })
+        val goBtn = iconBtn(R.drawable.ic_go, "Go") { go() }
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(px(4), px(2), px(4), px(2))
-            addView(back)
-            addView(reload)
+            addView(back, iconLp())
+            addView(reload, iconLp())
             addView(urlBox, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(goBtn)
+            addView(goBtn, iconLp())
         }
         progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100

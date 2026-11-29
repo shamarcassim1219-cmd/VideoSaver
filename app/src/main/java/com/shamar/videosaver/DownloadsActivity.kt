@@ -37,6 +37,17 @@ class DownloadsActivity : AppCompatActivity() {
     private lateinit var empty: TextView
     private val h = Handler(Looper.getMainLooper())
     private var lastRunning = -1
+    private val selected = LinkedHashSet<String>()
+    private lateinit var normalBar: LinearLayout
+    private lateinit var selectBar: LinearLayout
+    private lateinit var selCount: TextView
+    private lateinit var hint: TextView
+
+    private val cBg = Color.parseColor("#0F1115")
+    private val cCard = Color.parseColor("#1B1F27")
+    private val cSel = Color.parseColor("#1E2A44")
+    private val cAccent = Color.parseColor("#3B82F6")
+    private val cSub = Color.parseColor("#9AA3B2")
 
     private val tick = object : Runnable {
         override fun run() {
@@ -50,36 +61,106 @@ class DownloadsActivity : AppCompatActivity() {
         }
     }
 
+    private fun rounded(fill: Int, radiusDp: Float, stroke: Int = 0): android.graphics.drawable.GradientDrawable {
+        val dp = resources.displayMetrics.density
+        return android.graphics.drawable.GradientDrawable().apply {
+            setColor(fill)
+            cornerRadius = radiusDp * dp
+            if (stroke != 0) setStroke((1.5f * dp).toInt(), stroke)
+        }
+    }
+
+    private fun updateBar() {
+        val sel = selected.isNotEmpty()
+        normalBar.visibility = if (sel) View.GONE else View.VISIBLE
+        selectBar.visibility = if (sel) View.VISIBLE else View.GONE
+        hint.visibility = if (sel) View.GONE else View.VISIBLE
+        selCount.text = "${selected.size} selected"
+    }
+
+    private fun toggle(f: FileItem) {
+        val k = f.uri.toString()
+        if (!selected.add(k)) selected.remove(k)
+        updateBar()
+        adapter.notifyDataSetChanged()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (selected.isNotEmpty()) {
+            selected.clear()
+            updateBar()
+            adapter.notifyDataSetChanged()
+        } else super.onBackPressed()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val dp = resources.displayMetrics.density
         fun px(v: Int) = (v * dp).toInt()
 
-        val back = Button(this).apply {
-            text = "Back"
-            setAllCaps(false)
-            setOnClickListener { finish() }
+        fun iconBtn(res: Int, desc: String, onClick: () -> Unit) = ImageView(this).apply {
+            setImageResource(res)
+            setColorFilter(Color.WHITE)
+            contentDescription = desc
+            scaleType = ImageView.ScaleType.CENTER
+            background = rounded(cCard, 12f)
+            setOnClickListener { onClick() }
         }
+        fun lp() = LinearLayout.LayoutParams(px(44), px(44)).apply { setMargins(px(4), 0, px(4), 0) }
+
+        // normal top bar: back icon + title
         val title = TextView(this).apply {
             text = "Downloads"
-            textSize = 18f
+            textSize = 20f
+            setTextColor(Color.WHITE)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
             setPadding(px(8), 0, 0, 0)
         }
-        val bar = LinearLayout(this).apply {
+        normalBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(px(4), px(4), px(4), px(4))
-            addView(back)
+            addView(iconBtn(R.drawable.ic_back, "Back") { finish() }, lp())
             addView(title)
         }
-        val hint = TextView(this).apply {
-            text = "Tap to play • Long-press to delete"
+        // selection top bar: close, count, select all, delete
+        selCount = TextView(this).apply {
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(px(8), 0, 0, 0)
+        }
+        selectBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            addView(iconBtn(R.drawable.ic_close, "Cancel") {
+                selected.clear(); updateBar(); adapter.notifyDataSetChanged()
+            }, lp())
+            addView(selCount, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(iconBtn(R.drawable.ic_select_all, "Select all") {
+                if (selected.size == files.size) selected.clear()
+                else files.forEach { selected.add(it.uri.toString()) }
+                updateBar(); adapter.notifyDataSetChanged()
+            }, lp())
+            addView(iconBtn(R.drawable.ic_delete, "Delete") { confirmDeleteSelected() }, lp())
+        }
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(8), px(8), px(8), px(4))
+            addView(normalBar)
+            addView(selectBar)
+        }
+        hint = TextView(this).apply {
+            text = "Tap to play • Hold to select"
             textSize = 12f
+            setTextColor(cSub)
             setPadding(px(16), px(2), px(16), px(8))
         }
         empty = TextView(this).apply {
             text = "No downloads yet"
             textSize = 16f
+            setTextColor(cSub)
             gravity = Gravity.CENTER
             setPadding(px(16), px(48), px(16), px(16))
             visibility = View.GONE
@@ -91,16 +172,21 @@ class DownloadsActivity : AppCompatActivity() {
             override fun getItemId(i: Int) = i.toLong()
             override fun getView(i: Int, cv: View?, parent: ViewGroup?): View {
                 val r = rows[i]
+                val isSel = r is FileItem && selected.contains(r.uri.toString())
                 val row = LinearLayout(this@DownloadsActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(px(16), px(8), px(16), px(8))
+                    setPadding(px(10), px(10), px(12), px(10))
+                    background = if (isSel) rounded(cSel, 12f, cAccent) else rounded(cCard, 12f)
+                }
+                fun thumbView() = ImageView(this@DownloadsActivity).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    background = rounded(Color.parseColor("#262B36"), 10f)
+                    outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+                    clipToOutline = true
                 }
                 if (r is Dl) {
-                    val img = ImageView(this@DownloadsActivity).apply {
-                        scaleType = ImageView.ScaleType.CENTER_CROP
-                        setBackgroundColor(Color.DKGRAY)
-                    }
+                    val img = thumbView()
                     if (r.thumb.isNotEmpty()) {
                         val bmp = thumbs[r.thumb]
                         if (bmp != null) img.setImageBitmap(bmp) else loadUrlThumb(r.thumb)
@@ -113,6 +199,7 @@ class DownloadsActivity : AppCompatActivity() {
                         text = r.name
                         textSize = 14f
                         maxLines = 2
+                        setTextColor(Color.WHITE)
                         ellipsize = android.text.TextUtils.TruncateAt.END
                         setTypeface(typeface, android.graphics.Typeface.BOLD)
                     })
@@ -120,7 +207,7 @@ class DownloadsActivity : AppCompatActivity() {
                         if (r.sub.isNotEmpty()) col.addView(TextView(this@DownloadsActivity).apply {
                             text = r.sub
                             textSize = 11f
-                            setTextColor(Color.GRAY)
+                            setTextColor(cSub)
                         })
                         col.addView(android.widget.ProgressBar(this@DownloadsActivity, null,
                             android.R.attr.progressBarStyleHorizontal).apply {
@@ -132,33 +219,53 @@ class DownloadsActivity : AppCompatActivity() {
                         col.addView(TextView(this@DownloadsActivity).apply {
                             text = (if (r.percent >= 0) "${r.percent}% • " else "") + r.text
                             textSize = 12f
+                            setTextColor(cSub)
                         })
                     } else {
                         col.addView(TextView(this@DownloadsActivity).apply {
                             text = r.text + "\nTap to remove"
                             textSize = 12f
-                            setTextColor(Color.parseColor("#B00020"))
+                            setTextColor(Color.parseColor("#F87171"))
                         })
                     }
                     row.addView(img, LinearLayout.LayoutParams(px(110), px(62)))
                     row.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 } else if (r is FileItem) {
-                    val img = ImageView(this@DownloadsActivity).apply {
-                        scaleType = ImageView.ScaleType.CENTER_CROP
-                        setBackgroundColor(Color.DKGRAY)
-                    }
+                    val img = thumbView()
                     val key = r.uri.toString()
                     val bmp = thumbs[key]
                     if (bmp != null) img.setImageBitmap(bmp) else loadThumb(r)
-                    val mb = r.size / 1048576.0
-                    val tv = TextView(this@DownloadsActivity).apply {
-                        text = r.name + "\n" + String.format("%.1f MB", mb)
-                        textSize = 14f
-                        maxLines = 3
-                        setPadding(px(12), 0, 0, 0)
+                    val col = LinearLayout(this@DownloadsActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(px(12), 0, px(8), 0)
+                        addView(TextView(this@DownloadsActivity).apply {
+                            text = r.name
+                            textSize = 14f
+                            maxLines = 2
+                            ellipsize = android.text.TextUtils.TruncateAt.END
+                            setTextColor(Color.WHITE)
+                            setTypeface(typeface, android.graphics.Typeface.BOLD)
+                        })
+                        addView(TextView(this@DownloadsActivity).apply {
+                            text = String.format("%.1f MB", r.size / 1048576.0)
+                            textSize = 12f
+                            setTextColor(cSub)
+                        })
                     }
                     row.addView(img, LinearLayout.LayoutParams(px(110), px(62)))
-                    row.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    row.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    if (selected.isNotEmpty()) {
+                        val box = ImageView(this@DownloadsActivity).apply {
+                            scaleType = ImageView.ScaleType.CENTER
+                            if (isSel) {
+                                setImageResource(R.drawable.ic_check)
+                                background = rounded(cAccent, 13f)
+                            } else {
+                                background = rounded(Color.TRANSPARENT, 13f, Color.parseColor("#5B6475"))
+                            }
+                        }
+                        row.addView(box, LinearLayout.LayoutParams(px(26), px(26)))
+                    }
                 }
                 return row
             }
@@ -166,23 +273,29 @@ class DownloadsActivity : AppCompatActivity() {
 
         val lv = ListView(this)
         lv.adapter = adapter
+        lv.divider = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+        lv.dividerHeight = px(8)
+        lv.setPadding(px(12), px(4), px(12), px(12))
+        lv.clipToPadding = false
+        lv.selector = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
         lv.setOnItemClickListener { _, _, i, _ ->
-            val r = rows[i]
+            val r = rows.getOrNull(i) ?: return@setOnItemClickListener
             if (r is FileItem) {
-                play(r)
+                if (selected.isNotEmpty()) toggle(r) else play(r)
             } else if (r is Dl && r.state == 2) {
                 Store.downloads.remove(r)
                 rebuild()
             }
         }
         lv.setOnItemLongClickListener { _, _, i, _ ->
-            val r = rows[i]
-            if (r is FileItem) confirmDelete(r)
+            val r = rows.getOrNull(i)
+            if (r is FileItem) toggle(r)
             true
         }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            setBackgroundColor(cBg)
             addView(bar)
             addView(hint)
             addView(empty)
@@ -190,6 +303,7 @@ class DownloadsActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         }
         setContentView(root)
+        updateBar()
     }
 
     override fun onResume() {
@@ -233,6 +347,8 @@ class DownloadsActivity : AppCompatActivity() {
         } catch (e: Exception) {
         }
         files = list
+        val alive = list.map { it.uri.toString() }.toSet()
+        if (selected.retainAll(alive)) h.post { updateBar() }
     }
 
     private fun rebuild() {
@@ -291,18 +407,30 @@ class DownloadsActivity : AppCompatActivity() {
         }
     }
 
-    private fun confirmDelete(f: FileItem) {
+    private fun confirmDeleteSelected() {
+        val items = files.filter { selected.contains(it.uri.toString()) }
+        if (items.isEmpty()) return
         AlertDialog.Builder(this)
-            .setTitle("Delete this video?")
-            .setMessage(f.name)
+            .setTitle(if (items.size == 1) "Delete this video?" else "Delete ${items.size} videos?")
+            .setMessage(if (items.size == 1) items[0].name else "They will be removed from your phone.")
             .setPositiveButton("Delete") { _, _ ->
-                try {
-                    contentResolver.delete(f.uri, null, null)
-                } catch (e: Exception) {
-                    Toast.makeText(this, "Could not delete", Toast.LENGTH_LONG).show()
+                thread {
+                    var failed = 0
+                    for (f in items) {
+                        try {
+                            contentResolver.delete(f.uri, null, null)
+                        } catch (e: Exception) {
+                            failed++
+                        }
+                    }
+                    runOnUiThread {
+                        selected.clear()
+                        loadFiles()
+                        rebuild()
+                        updateBar()
+                        if (failed > 0) Toast.makeText(this, "Could not delete $failed file(s)", Toast.LENGTH_LONG).show()
+                    }
                 }
-                loadFiles()
-                rebuild()
             }
             .setNegativeButton("Cancel", null)
             .show()
