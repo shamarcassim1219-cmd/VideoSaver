@@ -391,7 +391,9 @@ class DownloadsActivity : AppCompatActivity() {
     private fun rebuild() {
         val r = ArrayList<Any>()
         r.addAll(Store.downloads.filter { it.state != 1 }.reversed())
-        r.addAll(files)
+        // the half-written file of a running download is already in MediaStore: show only the progress row
+        val busy = Store.downloads.filter { it.state == 0 && it.uri.isNotEmpty() }.map { it.uri }.toSet()
+        r.addAll(files.filter { !busy.contains(it.uri.toString()) })
         rows = r
         empty.visibility = if (r.isEmpty()) View.VISIBLE else View.GONE
         adapter.notifyDataSetChanged()
@@ -445,44 +447,38 @@ class DownloadsActivity : AppCompatActivity() {
     }
 
     private fun confirmCancel(r: Dl) {
-        AlertDialog.Builder(this)
-            .setTitle("Cancel this download?")
-            .setMessage(r.name)
-            .setPositiveButton("Cancel download") { _, _ ->
-                r.cancelled = true
-                Store.downloads.remove(r)
-                rebuild()
-            }
-            .setNegativeButton("Keep", null)
-            .show()
+        darkConfirm("Cancel this download?", r.name, "Cancel download", "Keep") {
+            r.cancelled = true
+            Store.downloads.remove(r)
+            rebuild()
+        }
     }
 
     private fun confirmDeleteSelected() {
         val items = files.filter { selected.contains(it.uri.toString()) }
         if (items.isEmpty()) return
-        AlertDialog.Builder(this)
-            .setTitle(if (items.size == 1) "Delete this video?" else "Delete ${items.size} videos?")
-            .setMessage(if (items.size == 1) items[0].name else "They will be removed from your phone.")
-            .setPositiveButton("Delete") { _, _ ->
-                thread {
-                    var failed = 0
-                    for (f in items) {
-                        try {
-                            contentResolver.delete(f.uri, null, null)
-                        } catch (e: Exception) {
-                            failed++
-                        }
-                    }
-                    runOnUiThread {
-                        selected.clear()
-                        loadFiles()
-                        rebuild()
-                        updateBar()
-                        if (failed > 0) Toast.makeText(this, "Could not delete $failed file(s)", Toast.LENGTH_LONG).show()
+        darkConfirm(
+            if (items.size == 1) "Delete this video?" else "Delete ${items.size} videos?",
+            if (items.size == 1) items[0].name else "They will be removed from your phone.",
+            "Delete", "Cancel"
+        ) {
+            thread {
+                var failed = 0
+                for (f in items) {
+                    try {
+                        contentResolver.delete(f.uri, null, null)
+                    } catch (e: Exception) {
+                        failed++
                     }
                 }
+                runOnUiThread {
+                    selected.clear()
+                    loadFiles()
+                    rebuild()
+                    updateBar()
+                    if (failed > 0) Toast.makeText(this, "Could not delete $failed file(s)", Toast.LENGTH_LONG).show()
+                }
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+        }
     }
 }
