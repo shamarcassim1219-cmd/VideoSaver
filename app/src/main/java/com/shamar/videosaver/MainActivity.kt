@@ -334,7 +334,7 @@ class MainActivity : AppCompatActivity() {
             visibility = View.GONE
         }
         dlBtn = styled(Button(this).apply {
-            text = "⬇ Download (0)"
+            text = "🎬 Found video (0)"
             setOnClickListener { showList() }
         }, true)
         val listBtn = styled(Button(this).apply {
@@ -659,8 +659,8 @@ class MainActivity : AppCompatActivity() {
     private fun visible(): List<Video> = found.filter { !hiddenUrls.contains(it.url.substringBefore("?")) }
 
     private fun refreshBtn(url: String?) {
-        dlBtn.text = if (YouTube.videoUrl(url) != null) "⬇ Download (YouTube)"
-        else "⬇ Download (${visible().size})"
+        dlBtn.text = if (YouTube.videoUrl(url) != null) "🎬 Found video (YouTube)"
+        else "🎬 Found video (${visible().size})"
     }
 
     private fun showYouTube(watchUrl: String) {
