@@ -76,6 +76,27 @@ class Dl(val name: String) {
     @Volatile var sub: String = ""    // e.g. selected quality
     @Volatile var text: String = "Starting..."
     @Volatile var state: Int = 0 // 0 = downloading, 1 = completed, 2 = failed
+    @Volatile var speed: String = ""  // e.g. "1.2 MB/s"
+    @Volatile var base: String = ""   // progress text without the speed
+    @Volatile var bytes: Long = 0L    // total bytes downloaded so far
+    private var sMs = 0L
+    private var sBytes = 0L
+    private var ema = 0.0
+
+    /** Feed the total bytes downloaded so far; returns true when the shown speed changed. */
+    @Synchronized fun feed(total: Long): Boolean {
+        val now = System.currentTimeMillis()
+        if (sMs == 0L) { sMs = now; sBytes = total; return false }
+        val dt = now - sMs
+        if (dt < 1000) return false
+        val inst = (total - sBytes) * 1000.0 / dt
+        ema = if (ema == 0.0) inst else ema * 0.6 + inst * 0.4
+        sMs = now
+        sBytes = total
+        speed = if (ema >= 1048576) String.format("%.1f MB/s", ema / 1048576.0)
+        else String.format("%d KB/s", (ema / 1024).toInt())
+        return true
+    }
 }
 
 class MainActivity : AppCompatActivity() {
@@ -102,7 +123,14 @@ class MainActivity : AppCompatActivity() {
         "outbrain.com", "mgid.com", "adcash.com", "clickadu.com",
         "hilltopads.net", "tsyndicate.com", "a-ads.com", "ad-maven.com",
         "pubmatic.com", "rubiconproject.com", "criteo.com",
-        "amazon-adsystem.com", "adsrvr.org", "onclickads.net", "realsrv.com"
+        "amazon-adsystem.com", "adsrvr.org", "onclickads.net", "realsrv.com",
+        "adservice.google.com", "pagead2.googlesyndication.com", "imasdk.googleapis.com",
+        "moatads.com", "adform.net", "smartadserver.com", "openx.net", "yieldmo.com",
+        "ero-advertising.com", "exdynsrv.com", "magsrv.com", "tsyndicate.com"
+    )
+    private val adPathHints = listOf(
+        "/ads/", "/ad/", "/adv/", "/advert", "/vast", "/preroll", "/pre-roll", "/midroll",
+        "/banner", "/promo/", "/sponsor", "adserver", "doubleclick", "/vpaid", "ima3"
     )
     private var ua = ""
     private val infos = java.util.concurrent.ConcurrentHashMap<String, VInfo>()
@@ -205,7 +233,7 @@ class MainActivity : AppCompatActivity() {
                 val u = r.url.toString()
                 val p = u.substringBefore("?").lowercase()
                 if (p.endsWith(".mp4") || p.endsWith(".m3u8") || p.endsWith(".webm")) {
-                    if (found.none { it.url == u }) {
+                    if (!isAdUrl(u) && found.none { it.url == u }) {
                         val ref = r.requestHeaders["Referer"] ?: pageUrl
                         found.add(Video(u, ref))
                         runOnUiThread { refreshBtn(web.url) }
@@ -330,11 +358,21 @@ class MainActivity : AppCompatActivity() {
     private fun isAdHost(host: String): Boolean =
         adHosts.any { host == it || host.endsWith(".$it") }
 
+    /** True when the video link itself looks like an ad (host or path). */
+    private fun isAdUrl(u: String): Boolean {
+        val host = Uri.parse(u).host ?: ""
+        if (isAdHost(host) || host.startsWith("ads.") || host.startsWith("ad.") || host.startsWith("adserver")) return true
+        val low = u.substringBefore("?").lowercase()
+        return adPathHints.any { low.contains(it) }
+    }
+
     private fun progress(dl: Dl, t: String) {
-        dl.text = t
+        dl.base = t
+        val full = if (dl.speed.isNotEmpty()) "$t • ${dl.speed}" else t
+        dl.text = full
         refreshStatus()
         getSystemService(NotificationManager::class.java)
-            .notify(KeepAliveService.ID, KeepAliveService.build(applicationContext, t, true))
+            .notify(KeepAliveService.ID, KeepAliveService.build(applicationContext, full, true))
     }
 
     private fun notifyDone(t: String) {
@@ -618,14 +656,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun yp(dl: Dl, pct: Int, t: String) {
-        // update only when the percent really changes (avoids spamming notifications)
-        if (pct == dl.percent && dl.state == 0 && pct >= 0) return
+    private fun yp(dl: Dl, pct: Int, t: String, done: Long = -1L) {
+        var changed = false
+        if (done >= 0) changed = dl.feed(done) else dl.speed = ""
+        // update only when the percent or speed really changes (avoids spamming notifications)
+        if (!changed && pct == dl.percent && dl.state == 0 && pct >= 0) return
         dl.percent = pct
-        dl.text = t
+        dl.base = t
+        val full = if (dl.speed.isNotEmpty()) "$t • ${dl.speed}" else t
+        dl.text = full
         refreshStatus()
         getSystemService(NotificationManager::class.java)
-            .notify(KeepAliveService.ID, KeepAliveService.build(applicationContext, "$t $pct%", true))
+            .notify(KeepAliveService.ID, KeepAliveService.build(applicationContext, "$full $pct%", true))
     }
 
     private fun startYtDownload(title: String, thumbUrl: String, o: YtOption) {
@@ -649,11 +691,12 @@ class MainActivity : AppCompatActivity() {
                     val af = File(cacheDir, "yt_a_$stamp"); tmp.add(af)
                     YouTube.fetchTo(o.video.content, vf) { d, t ->
                         val p = if (t > 0) (d * 85 / t).toInt() else 0
-                        yp(dl, p, "Downloading video")
+                        yp(dl, p, "Downloading video", d)
                     }
+                    val vSize = vf.length()
                     YouTube.fetchTo(o.audio.content, af) { d, t ->
                         val p = 85 + (if (t > 0) (d * 12 / t).toInt() else 0)
-                        yp(dl, p, "Downloading audio")
+                        yp(dl, p, "Downloading audio", vSize + d)
                     }
                     yp(dl, 98, "Merging video + audio")
                     result = File(cacheDir, "yt_o_$stamp.mp4"); tmp.add(result)
@@ -663,7 +706,7 @@ class MainActivity : AppCompatActivity() {
                     result = File(cacheDir, "yt_s_$stamp"); tmp.add(result)
                     YouTube.fetchTo(src, result) { d, t ->
                         val p = if (t > 0) (d * 97 / t).toInt() else 0
-                        yp(dl, p, "Downloading")
+                        yp(dl, p, "Downloading", d)
                     }
                 }
                 yp(dl, 99, "Saving")
@@ -715,7 +758,15 @@ class MainActivity : AppCompatActivity() {
         }
         grabPoster()
         val shown = ArrayList(snap)
-        fun resort() { shown.sortByDescending { key(it) } }
+        fun resort() {
+            shown.sortByDescending { key(it) }
+            // hide short clips (ads) when a much longer main video exists
+            if (shown.size > 1) {
+                val first = shown[0]
+                val top = key(first)
+                if (top > 0) shown.retainAll { it === first || !(key(it) in 0.0..60.0 && top >= key(it) * 3) }
+            }
+        }
         val dp = resources.displayMetrics.density
         val adapter = object : BaseAdapter() {
             override fun getCount() = shown.size
@@ -735,12 +786,7 @@ class MainActivity : AppCompatActivity() {
                 if (info != null && info.size > 0) meta.add(String.format("%.1f MB", info.size / 1048576.0))
                 if (info != null && info.dur > 0) meta.add(fmtDur(info.dur))
                 val topKey = key(shown[0])
-                val mine = key(v)
-                val tag = when {
-                    shown.size > 1 && i == 0 && topKey > 0 -> "⭐ Main video (longest)\n"
-                    shown.size > 1 && mine in 0.0..60.0 && topKey >= mine * 3 -> "⚠ Probably an ad (short)\n"
-                    else -> ""
-                }
+                val tag = if (shown.size > 1 && i == 0 && topKey > 0) "⭐ Main video (longest)\n" else ""
                 val tv = TextView(this@MainActivity).apply {
                     val note = when {
                         thumbs.containsKey(v.url) -> ""
@@ -796,7 +842,8 @@ class MainActivity : AppCompatActivity() {
         ui {
             val n = downloads.count { it.state == 0 }
             val first = downloads.firstOrNull { it.state == 0 }
-            status.text = if (n > 0) "⏳ Downloading: $n" + (if (first != null && first.percent >= 0) " • ${first.percent}%" else "") else ""
+            status.text = if (n > 0) "⏳ Downloading: $n" + (if (first != null && first.percent >= 0) " • ${first.percent}%" else "") +
+                (if (first != null && first.speed.isNotEmpty()) " • ${first.speed}" else "") else ""
         }
     }
 
@@ -908,7 +955,7 @@ class MainActivity : AppCompatActivity() {
         return contentResolver.openOutputStream(uri) ?: throw Exception("Could not open file")
     }
 
-    private fun pipe(url: String, ref: String, out: OutputStream, dl: Dl? = null) {
+    private fun pipe(url: String, ref: String, out: OutputStream, dl: Dl? = null, showProgress: Boolean = true) {
         val c = open(url, ref)
         if (c.responseCode !in 200..299) throw Exception("HTTP ${c.responseCode}")
         val len = c.contentLengthLong
@@ -920,11 +967,18 @@ class MainActivity : AppCompatActivity() {
             while (n >= 0) {
                 out.write(buf, 0, n)
                 total += n
+                var changed = false
+                if (dl != null) {
+                    dl.bytes += n
+                    changed = dl.feed(dl.bytes)
+                }
                 val mb = total / 1048576
-                if (dl != null && mb != lastMb) {
+                if (dl != null && showProgress && (mb != lastMb || changed)) {
                     lastMb = mb
                     val t = if (len > 0) "${total * 100 / len}% ($mb / ${len / 1048576} MB)" else "$mb MB"
                     progress(dl, t)
+                } else if (dl != null && changed && dl.base.isNotEmpty()) {
+                    progress(dl, dl.base)
                 }
                 n = inp.read(buf)
             }
@@ -983,9 +1037,9 @@ class MainActivity : AppCompatActivity() {
         val mime = if (mapUri != null) "video/mp4" else "video/mp2t"
 
         createOut(ext, mime).use { out ->
-            if (mapUri != null) pipe(resolve(plUrl, mapUri), v.referer, out)
+            if (mapUri != null) pipe(resolve(plUrl, mapUri), v.referer, out, dl, false)
             segs.forEachIndexed { idx, s ->
-                pipe(s, v.referer, out)
+                pipe(s, v.referer, out, dl, false)
                 progress(dl, "Part ${idx + 1} / ${segs.size} (${(idx + 1) * 100 / segs.size}%)")
             }
         }
