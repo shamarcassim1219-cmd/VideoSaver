@@ -60,7 +60,8 @@ private class YtHttp : Downloader() {
 
 object YouTube {
     const val UA = "Mozilla/5.0 (Windows NT 10.0; rv:128.0) Gecko/20100101 Firefox/128.0"
-    private const val CHUNK = 5L * 1024 * 1024
+    private const val CHUNK = 2L * 1024 * 1024   // smaller parts = more of them download at once
+    private const val WORKERS = 12                    // YouTube limits the speed of every single connection
 
     fun thumbUrl(watchUrl: String): String {
         val id = Uri.parse(watchUrl).getQueryParameter("v") ?: return ""
@@ -224,7 +225,7 @@ object YouTube {
         java.io.RandomAccessFile(file, "rw").use { raf ->
             raf.setLength(total)
             val ch = raf.channel
-            val workers = (1..4).map {
+            val workers = (1..WORKERS).map {
                 kotlin.concurrent.thread {
                     try {
                         while (fail.get() == null) {

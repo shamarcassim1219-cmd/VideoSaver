@@ -1016,15 +1016,32 @@ class MainActivity : AppCompatActivity() {
                 if (o.video != null && o.audio != null) {
                     val vf = File(cacheDir, "yt_v_$stamp"); tmp.add(vf)
                     val af = File(cacheDir, "yt_a_$stamp"); tmp.add(af)
-                    YouTube.fetchTo(o.video.content, vf) { d, t ->
-                        val p = if (t > 0) (d * 85 / t).toInt() else 0
-                        yp(dl, p, "Downloading video", d)
+                    // video and audio are downloaded at the same time (each one with many parts)
+                    val vd = AtomicLong(0); val vt = AtomicLong(0)
+                    val ad = AtomicLong(0); val atot = AtomicLong(0)
+                    fun report() {
+                        val d = vd.get() + ad.get()
+                        val t = vt.get() + atot.get()
+                        yp(dl, if (t > 0) (d * 96 / t).toInt() else 0, "Downloading video + audio", d)
                     }
-                    val vSize = vf.length()
-                    YouTube.fetchTo(o.audio.content, af) { d, t ->
-                        val p = 85 + (if (t > 0) (d * 12 / t).toInt() else 0)
-                        yp(dl, p, "Downloading audio", vSize + d)
+                    val aErr = AtomicReference<Throwable?>(null)
+                    val audioThread = thread {
+                        try {
+                            YouTube.fetchTo(o.audio.content, af) { d, t -> ad.set(d); atot.set(t); report() }
+                        } catch (e: Throwable) {
+                            aErr.set(e)
+                        }
                     }
+                    var vErr: Throwable? = null
+                    try {
+                        YouTube.fetchTo(o.video.content, vf) { d, t -> vd.set(d); vt.set(t); report() }
+                    } catch (e: Throwable) {
+                        vErr = e
+                        aErr.compareAndSet(null, DlCancelled().takeIf { dl.cancelled })
+                    }
+                    audioThread.join()
+                    val err = vErr ?: aErr.get()
+                    if (err != null) throw (if (err is DlCancelled || aErr.get() is DlCancelled) DlCancelled() else err)
                     yp(dl, 98, "Merging video + audio")
                     result = File(cacheDir, "yt_o_$stamp.mp4"); tmp.add(result)
                     YouTube.mux(vf, af, result)
@@ -1836,13 +1853,13 @@ class MainActivity : AppCompatActivity() {
             val fd = contentResolver.openFileDescriptor(uri, "rw") ?: throw Exception("Could not open file")
             pfd = fd
             val ch = FileOutputStream(fd.fileDescriptor).channel
-            val chunk = 4L * 1048576
+            val chunk = 2L * 1048576   // small parts, many at once
             val chunks = ((total + chunk - 1) / chunk).toInt()
             val next = AtomicInteger(0)
             val got = AtomicLong(0)
             val lastMb = AtomicLong(-1)
             val fail = AtomicReference<Throwable?>(null)
-            val workers = (1..6).map {
+            val workers = (1..12).map {
                 thread {
                     try {
                         while (fail.get() == null) {
@@ -1945,7 +1962,7 @@ class MainActivity : AppCompatActivity() {
 
         createOut(ext, mime, null, dl).use { out ->
             if (mapUri != null) pipe(resolve(plUrl, mapUri), v.referer, out, dl, false)
-            val pool = java.util.concurrent.Executors.newFixedThreadPool(6)
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(16)
             val tmpDir = File(cacheDir, "hls_${System.nanoTime()}").apply { mkdirs() }
             try {
                 val futures = ArrayList<java.util.concurrent.Future<File>>()
@@ -1956,7 +1973,7 @@ class MainActivity : AppCompatActivity() {
                         fetchSeg(segs[i], v.referer, File(tmpDir, "s$i"), dl)
                     }))
                 }
-                while (submitted < minOf(12, segs.size)) submit()
+                while (submitted < minOf(40, segs.size)) submit()
                 for (idx in segs.indices) {
                     dl.checkpoint()
                     val f = try {
