@@ -240,6 +240,11 @@ class MainActivity : AppCompatActivity() {
                     YouTube.videoUrl(href)?.let { showYouTube(it) }
                 }
             }
+
+            @android.webkit.JavascriptInterface
+            fun media(playing: Boolean) {
+                runOnUiThread { setMediaPlaying(playing) }
+            }
         }, "VSAndroid")
         ua = web.settings.userAgentString
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
@@ -260,9 +265,11 @@ class MainActivity : AppCompatActivity() {
                 posterBmp = null
                 refreshBtn(url)
                 urlBox.setText(url)
+                view?.evaluateJavascript(bgJs, null)
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
+                view?.evaluateJavascript(bgJs, null)
                 if (YouTube.isYoutubePage(url)) {
                     view?.evaluateJavascript(injectJs, null)
                 } else {
@@ -767,6 +774,57 @@ class MainActivity : AppCompatActivity() {
         foundView.text = t
     }
 
+    // ---- background playback: music / video keeps playing when the app is minimised or the screen is off ----
+    private val bgJs = """(function(){
+        try{
+          Object.defineProperty(document,'hidden',{get:function(){return false},configurable:true});
+          Object.defineProperty(document,'webkitHidden',{get:function(){return false},configurable:true});
+          Object.defineProperty(document,'visibilityState',{get:function(){return 'visible'},configurable:true});
+          Object.defineProperty(document,'webkitVisibilityState',{get:function(){return 'visible'},configurable:true});
+        }catch(e){}
+        if(window.__vsBg)return; window.__vsBg=true;
+        var stop=function(e){e.stopImmediatePropagation()};
+        document.addEventListener('visibilitychange',stop,true);
+        document.addEventListener('webkitvisibilitychange',stop,true);
+        window.addEventListener('pagehide',stop,true);
+        function st(){try{var m=document.querySelectorAll('video,audio'),p=false;
+          for(var i=0;i<m.length;i++){if(!m[i].paused&&!m[i].ended&&m[i].readyState>2){p=true;break}}
+          VSAndroid.media(p)}catch(e){}}
+        ['play','playing','pause','ended','emptied','waiting'].forEach(function(ev){
+          document.addEventListener(ev,function(){setTimeout(st,60)},true)});
+        setInterval(st,4000);
+      })();"""
+    private var mediaOn = false
+    private val mediaStop = Runnable {
+        if (mediaOn) {
+            mediaOn = false
+            try { stopService(Intent(this, PlaybackService::class.java)) } catch (e: Exception) { }
+        }
+    }
+
+    private fun setMediaPlaying(playing: Boolean) {
+        if (playing) {
+            web.removeCallbacks(mediaStop)
+            if (!mediaOn) {
+                try {
+                    startForegroundService(Intent(this, PlaybackService::class.java))
+                    mediaOn = true
+                } catch (e: Exception) {
+                }
+            }
+        } else if (mediaOn) {
+            // wait a little: songs change, and the player may pause for a moment
+            web.removeCallbacks(mediaStop)
+            web.postDelayed(mediaStop, 5000)
+        }
+    }
+
+    override fun onDestroy() {
+        web.removeCallbacks(mediaStop)
+        try { stopService(Intent(this, PlaybackService::class.java)) } catch (e: Exception) { }
+        super.onDestroy()
+    }
+
     private fun showYouTube(watchUrl: String) {
         toast("Getting YouTube qualities...")
         thread {
@@ -783,44 +841,135 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Same dark page as the normal download page: picture, title, quality cards and a Download button. */
     private fun showYtQuality(title: String, thumbUrl: String, opts: List<YtOption>) {
         val dp = resources.displayMetrics.density
         fun px(v: Int) = (v * dp).toInt()
+        val cBg = Color.parseColor("#0F1115")
+        val cCard = Color.parseColor("#1B1F27")
+        val cSel = Color.parseColor("#1E2A44")
+        val cAccent = Color.parseColor("#3B82F6")
+        val cSub = Color.parseColor("#9AA3B2")
+        val d = android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar)
+
+        val backBtn = TextView(this).apply {
+            text = "Back"
+            textSize = 15f
+            setTextColor(cAccent)
+            gravity = Gravity.CENTER
+            setOnClickListener { d.dismiss() }
+        }
+        val barTitle = TextView(this).apply {
+            text = "Download"
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(backBtn, LinearLayout.LayoutParams(px(64), px(52)))
+            addView(barTitle, LinearLayout.LayoutParams(0, px(52), 1f))
+        }
+
         val img = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            setBackgroundColor(Color.DKGRAY)
+            background = rounded(Color.parseColor("#262B36"), 16f)
+            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+            clipToOutline = true
         }
         val cap = TextView(this).apply {
             text = title
-            textSize = 16f
-            maxLines = 3
-            ellipsize = android.text.TextUtils.TruncateAt.END
+            textSize = 18f
+            setTextColor(Color.WHITE)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setPadding(0, px(10), 0, px(10))
+            setPadding(px(2), px(16), px(2), px(8))
+        }
+        val pills = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for (t in listOf("YouTube", "${opts.size} qualities")) {
+            pills.addView(TextView(this).apply {
+                text = t
+                textSize = 12f
+                setTextColor(Color.WHITE)
+                setPadding(px(12), px(5), px(12), px(5))
+                background = rounded(cCard, 20f)
+            }, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                rightMargin = px(8)
+            })
         }
         val lbl = TextView(this).apply {
-            text = "Quality"
+            text = "SELECT QUALITY"
             textSize = 12f
+            setTextColor(cSub)
+            letterSpacing = 0.1f
+            setPadding(px(2), px(22), px(2), px(8))
         }
-        val sp = Spinner(this)
-        val labels = opts.mapIndexed { i, x -> if (i == 0) x.label + " - highest" else x.label }
-        sp.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(px(20), px(16), px(20), px(4))
-            addView(img, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(180)))
-            addView(cap)
-            addView(lbl)
-            addView(sp, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        }
-        val d = AlertDialog.Builder(this)
-            .setView(box)
-            .setPositiveButton("Download") { _, _ ->
-                startYtDownload(title, thumbUrl, opts[sp.selectedItemPosition])
+
+        var sel = 0
+        val qBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun draw() {
+            qBox.removeAllViews()
+            opts.forEachIndexed { i, o ->
+                val on = i == sel
+                qBox.addView(TextView(this).apply {
+                    text = if (i == 0) o.label + "  •  Highest" else o.label
+                    textSize = 15f
+                    setTextColor(if (on) Color.WHITE else Color.parseColor("#C9D1DE"))
+                    setPadding(px(16), px(14), px(16), px(14))
+                    background = if (on) rounded(cSel, 12f, cAccent, 1.5f) else rounded(cCard, 12f)
+                    setOnClickListener { sel = i; draw() }
+                }, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = px(8)
+                })
             }
-            .setNegativeButton("Cancel", null)
-            .create()
+        }
+        draw()
+
+        val dlb = TextView(this).apply {
+            text = "Download"
+            textSize = 17f
+            setTextColor(Color.WHITE)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = rounded(cAccent, 14f)
+            setOnClickListener {
+                d.dismiss()
+                startYtDownload(title, thumbUrl, opts[sel.coerceIn(0, opts.size - 1)])
+            }
+        }
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(16), px(4), px(16), px(16))
+            addView(img, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(210)))
+            addView(cap)
+            addView(pills)
+            addView(lbl)
+            addView(qBox)
+        }
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(col)
+        }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(cBg)
+            addView(bar, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(dlb, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, px(56)).apply {
+                setMargins(px(16), px(8), px(16), px(16))
+            })
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val b = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            view.setPadding(b.left, b.top, b.right, b.bottom)
+            insets
+        }
+        d.setContentView(root)
         d.show()
         thread {
             val bmp = YouTube.fetchBitmap(thumbUrl)
