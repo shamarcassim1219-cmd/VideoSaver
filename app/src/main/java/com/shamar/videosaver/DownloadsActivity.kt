@@ -226,17 +226,19 @@ class DownloadsActivity : AppCompatActivity() {
                             LinearLayout(this@DownloadsActivity).apply {
                                 orientation = LinearLayout.HORIZONTAL
                                 gravity = Gravity.CENTER
-                                setPadding(px(12), px(6), px(14), px(6))
+                                setPadding(px(6), px(8), px(6), px(8))
                                 background = rounded(fill, 10f)
                                 addView(ImageView(this@DownloadsActivity).apply {
                                     setImageResource(res)
                                     setColorFilter(Color.WHITE)
-                                }, LinearLayout.LayoutParams(px(18), px(18)))
+                                }, LinearLayout.LayoutParams(px(16), px(16)))
                                 addView(TextView(this@DownloadsActivity).apply {
                                     text = label
-                                    textSize = 13f
+                                    textSize = 12f
+                                    maxLines = 1
+                                    setSingleLine()
                                     setTextColor(Color.WHITE)
-                                    setPadding(px(6), 0, 0, 0)
+                                    setPadding(px(4), 0, 0, 0)
                                 })
                                 // act on touch-down: the list refreshes every second and would drop a normal tap
                                 setOnTouchListener { _, e ->
@@ -252,11 +254,11 @@ class DownloadsActivity : AppCompatActivity() {
                                 if (r.paused) "Resume" else "Pause",
                                 Color.parseColor("#2A2F3A")
                             ) { r.pause(!r.paused); rebuild() },
-                                LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
-                                    LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = px(8) })
+                                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                                    .apply { rightMargin = px(6) })
                             addView(action(R.drawable.ic_close, "Cancel", Color.parseColor("#7F1D1D")) {
                                 confirmCancel(r)
-                            })
+                            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                         })
                     } else {
                         col.addView(TextView(this@DownloadsActivity).apply {

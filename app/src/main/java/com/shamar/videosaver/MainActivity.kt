@@ -384,11 +384,11 @@ class MainActivity : AppCompatActivity() {
         }
         fun bigBtn(t: String, primary: Boolean, onClick: () -> Unit) = TextView(this).apply {
             text = t
-            textSize = 15f
+            textSize = 13f
             gravity = Gravity.CENTER
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setTextColor(Color.WHITE)
-            background = rounded(if (primary) Color.parseColor("#3B82F6") else Color.parseColor("#2A2F3A"), 12f)
+            background = rounded(if (primary) Color.parseColor("#3B82F6") else Color.parseColor("#2A2F3A"), 10f)
             setOnClickListener { onClick() }
         }
         val dlView = bigBtn("Found video (0)", true) { showList() }
@@ -398,16 +398,16 @@ class MainActivity : AppCompatActivity() {
         }
         status = TextView(this).apply {
             gravity = Gravity.CENTER
-            textSize = 12f
+            textSize = 11f
             setTextColor(Color.parseColor("#9AA3B2"))
-            setPadding(0, px(6), 0, 0)
+            setPadding(0, px(4), 0, 0)
             visibility = View.GONE
         }
         val bottomRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(px(12), px(8), px(12), px(12))
-            addView(dlView, LinearLayout.LayoutParams(0, px(50), 1.4f).apply { rightMargin = px(8) })
-            addView(listBtn, LinearLayout.LayoutParams(0, px(50), 1f))
+            setPadding(px(10), px(6), px(10), px(8))
+            addView(dlView, LinearLayout.LayoutParams(0, px(38), 1.4f).apply { rightMargin = px(8) })
+            addView(listBtn, LinearLayout.LayoutParams(0, px(38), 1f))
         }
         val bottomPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
