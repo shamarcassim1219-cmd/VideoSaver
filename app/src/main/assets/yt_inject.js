@@ -3,7 +3,7 @@
   window.__vsInit = true;
 
   var st = document.createElement('style');
-  st.textContent = '.vs-btn{position:absolute;top:6px;left:6px;z-index:99999;' +
+  st.textContent = '.vs-btn{position:absolute;top:6px;left:6px;z-index:1;' +
     'background:rgba(21,101,192,.95);color:#fff;border-radius:50%;width:34px;height:34px;' +
     'font:18px/34px sans-serif;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.6);' +
     'cursor:pointer;padding:0;margin:0;pointer-events:auto}';
@@ -30,6 +30,8 @@
       if (!looksLikeThumb(a)) continue;
       a.__vs = 1;
       if (getComputedStyle(a).position === 'static') a.style.position = 'relative';
+      // own stacking context: the button stays under YouTube's sticky player / header while scrolling
+      a.style.isolation = 'isolate';
       var b = document.createElement('span');
       b.className = 'vs-btn';
       b.textContent = '⬇';
