@@ -82,6 +82,11 @@ class VInfo {
 
 data class Variant(val label: String, val bw: Long, val url: String)
 
+/** One entry of the quality list: kind 0 = HLS quality playlist, 1 = other file found in the page, 2 = the detected video itself. */
+class QOpt(val q: String, val kind: Int, val url: String, val height: Int, val bw: Long = 0L) {
+    @Volatile var size: Long = -1L
+}
+
 object Store {
     val downloads = CopyOnWriteArrayList<Dl>()
 }
@@ -1166,6 +1171,16 @@ class MainActivity : AppCompatActivity() {
         val thumbBox = FrameLayout(this).apply {
             addView(img, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
+        // the video itself: auto plays, double tap = +/-10s, hold = 2x, button = full screen
+        var fs = false
+        var setFullscreen: (Boolean) -> Unit = { }
+        val player = PreviewPlayer(
+            this, v.url,
+            mapOf("Referer" to v.referer, "User-Agent" to web.settings.userAgentString),
+            img
+        ) { setFullscreen(!fs) }
+        thumbBox.addView(player, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
 
         val cap = TextView(this).apply {
             text = title
@@ -1206,7 +1221,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         // quality cards
-        var variants: List<Variant> = emptyList()
+        var hlsOpts: List<QOpt> = emptyList()
+        var hlsDone = !isHls(v)
+        var extras: List<QOpt> = emptyList()
+        var opts: List<QOpt> = emptyList()
         var selIdx = 0
         val qBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val dlb = TextView(this).apply {
@@ -1238,16 +1256,44 @@ class MainActivity : AppCompatActivity() {
                 })
             }
         }
-        drawCards(listOf(if (isHls(v)) "Loading qualities..." else "Original quality"))
+        fun cardText(i: Int, o: QOpt): String {
+            var l = o.q
+            val mb = when (o.kind) {
+                0 -> if (info.dur > 0 && o.bw > 0) o.bw / 8.0 * info.dur / 1048576.0 else -1.0
+                2 -> if (info.size > 0) info.size / 1048576.0 else -1.0
+                else -> if (o.size > 0) o.size / 1048576.0 else -1.0
+            }
+            if (mb > 0) l += if (o.kind == 0) String.format("  •  ~%.0f MB", mb) else String.format("  •  %.1f MB", mb)
+            if (i == 0 && opts.size > 1 && o.height > 0) l += "  •  Highest"
+            return l
+        }
+        /** Puts every known quality (HLS qualities, files found in the page, the detected file) in one list. */
+        fun rebuild() {
+            val list = ArrayList<QOpt>()
+            list.addAll(hlsOpts)
+            if (!isHls(v)) {
+                val h = heightOf(v.url)
+                list.add(QOpt(if (h > 0) "${h}p" else "Original quality", 2, v.url, h))
+            } else if (hlsDone && hlsOpts.isEmpty()) {
+                list.add(QOpt("Original quality", 2, v.url, 0))
+            }
+            list.addAll(extras)
+            opts = list.sortedWith(compareByDescending<QOpt> {
+                if (it.kind == 2 && it.height == 0) Int.MAX_VALUE else it.height
+            })
+            selIdx = selIdx.coerceIn(0, (opts.size - 1).coerceAtLeast(0))
+            drawCards(if (opts.isEmpty()) listOf("Loading qualities...") else opts.mapIndexed { i, o -> cardText(i, o) })
+        }
+        rebuild()
 
         dlb.setOnClickListener {
             d.dismiss()
-            val vs = variants
-            if (isHls(v) && vs.isNotEmpty()) {
-                val x = vs[selIdx.coerceIn(0, vs.size - 1)]
-                startDownload(v, x.url, x.label, title)
-            } else {
-                startDownload(v, null, null, title)
+            val o = opts.getOrNull(selIdx)
+            when {
+                o == null -> startDownload(v, null, null, title)
+                o.kind == 0 -> startDownload(v, o.url, o.q, title)
+                o.kind == 1 -> startDownload(Video(o.url, v.referer), null, o.q, title)
+                else -> startDownload(v, null, null, title)
             }
         }
 
@@ -1286,7 +1332,43 @@ class MainActivity : AppCompatActivity() {
             refreshMeta()
         }
         thumbCb = myCb
-        d.setOnDismissListener { if (thumbCb === myCb) thumbCb = null }
+        setFullscreen = { on ->
+            fs = on
+            player.setFullscreenIcon(on)
+            val vis = if (on) View.GONE else View.VISIBLE
+            bar.visibility = vis
+            dlb.visibility = vis
+            cap.visibility = vis
+            pills.visibility = vis
+            lbl.visibility = vis
+            qBox.visibility = vis
+            col.setPadding(if (on) 0 else px(16), if (on) 0 else px(4), if (on) 0 else px(16), if (on) 0 else px(16))
+            scroll.isFillViewport = on
+            col.layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                if (on) FrameLayout.LayoutParams.MATCH_PARENT else FrameLayout.LayoutParams.WRAP_CONTENT)
+            val tl = thumbBox.layoutParams as LinearLayout.LayoutParams
+            tl.height = if (on) LinearLayout.LayoutParams.MATCH_PARENT else px(210)
+            thumbBox.layoutParams = tl
+            requestedOrientation = if (on) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            d.window?.let { w ->
+                val c = androidx.core.view.WindowCompat.getInsetsController(w, root)
+                if (on) c.hide(WindowInsetsCompat.Type.systemBars()) else c.show(WindowInsetsCompat.Type.systemBars())
+            }
+            root.requestLayout()
+        }
+        d.setOnKeyListener { _, key, ev ->
+            if (key == android.view.KeyEvent.KEYCODE_BACK && fs) {
+                if (ev.action == android.view.KeyEvent.ACTION_UP) setFullscreen(false)
+                true
+            } else false
+        }
+        d.setOnDismissListener {
+            if (thumbCb === myCb) thumbCb = null
+            player.release()
+            if (fs) setFullscreen(false)
+        }
         d.setContentView(root)
         d.show()
         grabPoster()
@@ -1301,7 +1383,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        // 2) quality list first (one small request, usually cached), sizes are added afterwards
+        // 2) HLS qualities first (one small request, usually cached), sizes are added afterwards
         thread {
             if (isHls(v)) {
                 val vars = try {
@@ -1310,27 +1392,90 @@ class MainActivity : AppCompatActivity() {
                 } catch (e: Exception) {
                     emptyList()
                 }
-                fun labelsFor(): List<String> = if (vars.isEmpty()) listOf("Original quality")
-                else vars.mapIndexed { i, x ->
-                    var l = x.label
-                    if (info.dur > 0 && x.bw > 0) l += String.format("  •  ~%.0f MB", x.bw / 8.0 * info.dur / 1048576.0)
-                    if (i == 0) l += "  •  Highest"
-                    l
-                }
                 ui {
-                    variants = vars
-                    selIdx = 0
-                    drawCards(labelsFor())
+                    hlsOpts = vars.map { QOpt(it.label, 0, it.url, heightOf(it.label), it.bw) }
+                    hlsDone = true
+                    rebuild()
                 }
-                // 3) duration / size, then redraw the same list with the sizes in it
-                if (info.size < 0 && info.dur < 0) probe(v, info)
-                ui {
-                    drawCards(labelsFor())
-                    refreshMeta()
+            }
+            // duration / size, then redraw the same list with the sizes in it
+            if (info.size < 0 && info.dur < 0) probe(v, info)
+            ui {
+                rebuild()
+                refreshMeta()
+            }
+        }
+        // 3) other qualities the page offers (other mp4 / m3u8 files, <source> tags)
+        scanPage(v) { found ->
+            val known = hlsOpts.map { normKey(it.url) }.toSet()
+            extras = found.filter { !known.contains(normKey(it.url)) }
+            rebuild()
+            thread {
+                for (o in extras) {
+                    if (isHls(Video(o.url, ""))) continue
+                    val vi = VInfo()
+                    probe(Video(o.url, v.referer), vi)
+                    o.size = vi.size
                 }
-            } else {
-                if (info.size < 0 && info.dur < 0) probe(v, info)
-                ui { refreshMeta() }
+                ui { rebuild() }
+            }
+        }
+    }
+
+    private val hSet = setOf(2160, 1440, 1080, 720, 576, 540, 480, 360, 240, 144)
+    private val hRe1 = Regex("(?i)(?<![0-9])([0-9]{3,4})p(?![a-z0-9])")
+    private val hRe2 = Regex("(?i)[/_\\-.](2160|1440|1080|720|480|360|240|144)(?=[/_\\-.?&]|$)")
+
+    /** 720p / 1080p ... taken from a label or a url, 0 when there is no hint. */
+    private fun heightOf(s: String): Int {
+        for (m in hRe1.findAll(s)) {
+            val h = m.groupValues[1].toInt()
+            if (h in hSet) return h
+        }
+        return hRe2.find(s)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+    }
+
+    /** Looks through the page (video tags + the page source) for other video files with a quality in their name. */
+    private fun scanPage(v: Video, cb: (List<QOpt>) -> Unit) {
+        if (YouTube.isYoutubePage(web.url)) return
+        val js = """(function(){var out=[];
+            document.querySelectorAll('video,source').forEach(function(e){
+              var u=e.src||e.currentSrc;if(!u)return;
+              var l=e.getAttribute('label')||e.getAttribute('res')||e.getAttribute('size')||e.getAttribute('title')||'';
+              out.push(l+'|'+u)});
+            var h=document.documentElement.outerHTML;if(h.length>3000000)h=h.slice(0,3000000);
+            return JSON.stringify({u:out,h:h})})()"""
+        web.evaluateJavascript(js) { res ->
+            thread {
+                val list = ArrayList<QOpt>()
+                try {
+                    val str = org.json.JSONTokener(res ?: "").nextValue() as? String ?: return@thread
+                    val o = org.json.JSONObject(str)
+                    val seen = HashSet<String>()
+                    seen.add(normKey(v.url))
+                    val base = web.url ?: v.referer
+                    fun add(raw: String, hint: Int) {
+                        if (list.size >= 12) return
+                        var u = raw.replace("\\/", "/").replace("\\u0026", "&").replace("&amp;", "&")
+                        if (u.startsWith("//")) u = "https:$u"
+                        if (!u.startsWith("http")) u = try { resolve(base, u) } catch (e: Exception) { return }
+                        if (isAdUrl(u) || isJunkSegment(u)) return
+                        val h = if (hint > 0) hint else heightOf(u)
+                        if (h <= 0) return
+                        if (!seen.add(normKey(u))) return
+                        list.add(QOpt(if (isHls(Video(u, ""))) "${h}p (stream)" else "${h}p", 1, u, h))
+                    }
+                    val arr = o.getJSONArray("u")
+                    for (i in 0 until arr.length()) {
+                        val e = arr.getString(i)
+                        add(e.substringAfter("|"), heightOf(e.substringBefore("|")))
+                    }
+                    val html = o.getString("h").replace("\\/", "/").replace("\\u0026", "&")
+                    val re = Regex("https?://[^\\s\"'<>\\\\)]+?\\.(?:mp4|m3u8)(?:\\?[^\\s\"'<>\\\\)]*)?")
+                    for (m in re.findAll(html)) add(m.value, 0)
+                } catch (e: Throwable) {
+                }
+                ui { cb(list) }
             }
         }
     }
