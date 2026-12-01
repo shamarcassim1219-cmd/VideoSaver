@@ -2556,16 +2556,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Looks at a page address (TikTok photo post / any page with a video) and tells what it holds. */
-    private fun fetchHtml(page: String): String? {
+    private fun fetchHtml(page: String, agent: String? = null): String? {
         val c = open(page, "")
         c.setRequestProperty("Accept-Language", "en-US,en;q=0.9")
+        if (agent != null) c.setRequestProperty("User-Agent", agent)
         try {
             if (c.responseCode !in 200..299) return null
             saveCookies(c)
             return c.inputStream.bufferedReader().use { r ->
                 val b = CharArray(1 shl 16)
                 val sb = StringBuilder()
-                while (sb.length < 3_000_000) {
+                while (sb.length < 6_000_000) {
                     val n = r.read(b)
                     if (n < 0) break
                     sb.append(b, 0, n)
@@ -2685,8 +2686,10 @@ class MainActivity : AppCompatActivity() {
         val isTt = host0 == "tiktok.com" || host0.endsWith(".tiktok.com")
         val isTw = host0 == "x.com" || host0.endsWith(".x.com") || host0 == "twitter.com" || host0.endsWith(".twitter.com")
         if (isTw) fxTwitter(page)?.let { return it }
+        val isFb = host0 == "facebook.com" || host0.endsWith(".facebook.com") || host0 == "fb.watch" ||
+            host0 == "fb.com" || host0.endsWith(".fb.com")
         val html = (try { fetchHtml(page) } catch (e: Exception) { null })
-            ?: return if (isTt) tikwm(page) else null
+            ?: (if (isFb) "" else return (if (isTt) tikwm(page) else null))
         val title = metaOf(html, "og:title")
             ?: Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
                 .find(html)?.groupValues?.get(1)?.let { htmlDecode(it).trim() } ?: ""
@@ -2711,6 +2714,19 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             if (video == null) video = findVideo(html)
+            if (video == null && isFb) {
+                // Facebook shows a login page to normal browsers; its own link-preview robot and the mobile site still get the video address
+                val tries = listOf(
+                    page to "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uiatag.php)",
+                    page.replace("://www.facebook.com", "://m.facebook.com").replace("://facebook.com", "://m.facebook.com") to
+                        "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+                )
+                for ((u, agent) in tries) {
+                    val h2 = (try { fetchHtml(u, agent) } catch (e: Exception) { null }) ?: continue
+                    video = findVideo(h2)
+                    if (video != null) break
+                }
+            }
         }
         if (slide == null && video == null) {
             // photo posts without a video (Instagram carousel, a single picture...)
@@ -2764,11 +2780,15 @@ class MainActivity : AppCompatActivity() {
 
     /** Looks for the video address inside the source of a social media post (TikTok, Facebook, Instagram, Twitter...). */
     private fun findVideo(html: String): String? {
-        val t = html.replace("\\/", "/").replace("\\u0026", "&").replace("\\u002F", "/").replace("&amp;", "&")
+        val t = html.replace("\\/", "/").replace("\\u0026", "&").replace("\\u002F", "/").replace("\\u0025", "%").replace("&amp;", "&")
         val pats = listOf(
+            "\"hd_src_no_ratelimit\"\\s*:\\s*\"(https?://[^\"]+)\"",
+            "\"browser_native_hd_url\"\\s*:\\s*\"(https?://[^\"]+)\"",
             "\"hd_src\"\\s*:\\s*\"(https?://[^\"]+)\"",
             "\"playable_url_quality_hd\"\\s*:\\s*\"(https?://[^\"]+)\"",
             "\"sd_src\"\\s*:\\s*\"(https?://[^\"]+)\"",
+            "\"sd_src_no_ratelimit\"\\s*:\\s*\"(https?://[^\"]+)\"",
+            "\"browser_native_sd_url\"\\s*:\\s*\"(https?://[^\"]+)\"",
             "\"playable_url\"\\s*:\\s*\"(https?://[^\"]+)\"",
             "\"playAddr\"\\s*:\\s*\"(https?://[^\"]+)\"",
             "\"video_url\"\\s*:\\s*\"(https?://[^\"]+)\"",
