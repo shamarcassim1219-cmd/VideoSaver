@@ -2122,7 +2122,12 @@ class MainActivity : AppCompatActivity() {
             val name = Uri.parse(u).lastPathSegment?.substringBeforeLast('.')?.take(80).orEmpty().ifBlank { "Photo" }
             return slideResult(Slide(name, listOf(u), "", "", ""))
         }
-        val page = inspect(u) ?: throw Exception("NOVIDEO")
+        val social = host.contains("instagram.com") || host.contains("facebook.com") || host.contains("fb.watch") ||
+            host.contains("fb.com") || host.contains("threads.net")
+        var found: PageInfo? = if (social) cobalt(u) else null
+        if (found == null) found = inspect(u)
+        if (found == null && !social) found = cobalt(u)
+        val page: PageInfo = found ?: throw Exception("NOVIDEO")
         val s = page.slide
         if (s != null) return slideResult(s)
         return videoResult(Video(page.video!!, u), page.title, page.image)
@@ -2246,6 +2251,12 @@ class MainActivity : AppCompatActivity() {
             background = rounded(cCard, 12f)
             visibility = View.GONE
         }
+        val serverBtn = TextView(this).apply {
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(cSub)
+            setPadding(px(16), px(8), px(16), px(8))
+        }
         val resultBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(px(16), px(4), px(16), px(16))
@@ -2270,6 +2281,7 @@ class MainActivity : AppCompatActivity() {
             addView(row, LinearLayout.LayoutParams(mw, wc))
             addView(statusTv, LinearLayout.LayoutParams(mw, wc))
             addView(openWeb, LinearLayout.LayoutParams(mw, px(46)).apply { setMargins(px(16), px(6), px(16), px(6)) })
+            addView(serverBtn, LinearLayout.LayoutParams(mw, wc))
             addView(scroll, LinearLayout.LayoutParams(mw, 0, 1f))
             addView(dlb, LinearLayout.LayoutParams(mw, px(56)).apply { setMargins(px(16), px(8), px(16), px(16)) })
         }
@@ -2476,7 +2488,7 @@ class MainActivity : AppCompatActivity() {
                             val h = (Uri.parse(u).host ?: "").lowercase()
                             val needsLogin = h.contains("instagram.com") || h.contains("facebook.com") || h.contains("fb.watch")
                             statusTv.text = if (msg == "NOVIDEO" && needsLogin)
-                                "This post needs a login. Tap the button below, log in once in the browser, then paste the link again."
+                                "This post needs a login. Set up a download server (below) to skip the login, or log in once in the browser and paste the link again."
                             else if (msg == "NOVIDEO")
                                 "No video found in this link. It may need a login, or the post has no video."
                             else "Could not load this link: $msg"
@@ -2487,6 +2499,13 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+
+        fun refreshServerBtn() {
+            serverBtn.text = if (cobaltUrl().isNotEmpty()) "Download server is ON (no login needed)  •  tap to change"
+            else "Instagram / Facebook without login: set up a server"
+        }
+        refreshServerBtn()
+        serverBtn.setOnClickListener { askServer { refreshServerBtn() } }
 
         openWeb.setOnClickListener {
             val u = lastUrl
@@ -2624,6 +2643,92 @@ class MainActivity : AppCompatActivity() {
             val v = d.optString("hdplay").ifBlank { d.optString("play") }
             if (v.isBlank()) return null
             return PageInfo(title, cover, abs(v), null)
+        } catch (e: Exception) {
+            return null
+        }
+    }
+
+    private fun cobaltUrl(): String =
+        getSharedPreferences("vidro", MODE_PRIVATE).getString("cobalt_url", "")?.trim().orEmpty().trimEnd('/')
+
+    /** Asks the person for the address (and key) of their own cobalt download server. */
+    private fun askServer(done: () -> Unit) {
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        val prefs = getSharedPreferences("vidro", MODE_PRIVATE)
+        val urlBox = EditText(this).apply {
+            hint = "https://your-server.example.com"
+            setText(cobaltUrl())
+            setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        }
+        val keyBox = EditText(this).apply {
+            hint = "API key (leave empty if none)"
+            setText(prefs.getString("cobalt_key", "") ?: "")
+            setSingleLine(true)
+        }
+        val lay = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+            addView(urlBox)
+            addView(keyBox)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Download server (cobalt)")
+            .setMessage("Address of your own cobalt server. It downloads Instagram / Facebook posts for you, so no login is needed here.")
+            .setView(lay)
+            .setPositiveButton("Save") { _, _ ->
+                var u = urlBox.text.toString().trim().trimEnd('/')
+                if (u.isNotEmpty() && !u.startsWith("http")) u = "https://$u"
+                prefs.edit().putString("cobalt_url", u).putString("cobalt_key", keyBox.text.toString().trim()).apply()
+                done()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    /** Asks the person's own cobalt server (https://github.com/imputnet/cobalt) for the file behind a link. */
+    private fun cobalt(page: String): PageInfo? {
+        val base = cobaltUrl()
+        if (base.isEmpty()) return null
+        try {
+            val c = URL("$base/").openConnection() as HttpURLConnection
+            c.requestMethod = "POST"
+            c.doOutput = true
+            c.connectTimeout = 15000
+            c.readTimeout = 60000
+            c.setRequestProperty("Accept", "application/json")
+            c.setRequestProperty("Content-Type", "application/json")
+            val key = getSharedPreferences("vidro", MODE_PRIVATE).getString("cobalt_key", "")?.trim().orEmpty()
+            if (key.isNotEmpty()) c.setRequestProperty("Authorization", "Api-Key $key")
+            c.outputStream.use { it.write(org.json.JSONObject().put("url", page).toString().toByteArray()) }
+            val code = c.responseCode
+            val txt = (if (code in 200..299) c.inputStream else c.errorStream)
+                ?.bufferedReader()?.use { it.readText() } ?: return null
+            c.disconnect()
+            val j = org.json.JSONObject(txt)
+            val title = j.optString("filename").substringBeforeLast('.').ifBlank { "Download" }.take(100)
+            when (j.optString("status")) {
+                "tunnel", "redirect" -> {
+                    val u = j.optString("url")
+                    return if (u.startsWith("http")) PageInfo(title, "", u, null) else null
+                }
+                "picker" -> {
+                    val arr = j.optJSONArray("picker") ?: return null
+                    val photos = ArrayList<String>()
+                    var firstVideo = ""
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val u = o.optString("url")
+                        if (!u.startsWith("http")) continue
+                        if (o.optString("type") == "photo") photos.add(u)
+                        else if (firstVideo.isEmpty()) firstVideo = u
+                    }
+                    if (photos.isNotEmpty()) return PageInfo(title, photos[0], null, Slide(title, photos, "", "", page))
+                    if (firstVideo.isNotEmpty()) return PageInfo(title, "", firstVideo, null)
+                    return null
+                }
+            }
+            return null
         } catch (e: Exception) {
             return null
         }
