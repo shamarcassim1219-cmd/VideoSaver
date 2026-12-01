@@ -10,9 +10,13 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.view.Gravity
-import android.view.Window
+import android.view.View
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -21,7 +25,7 @@ import kotlin.concurrent.thread
 
 /**
  * App updates. The app asks the license server (GET /api/update) what the newest version is:
- * {"code": 48, "name": "1.12.11", "url": "https://...apk or page...", "notes": "what is new"}
+ * {"code": 49, "name": "1.0.0", "url": "https://...apk or page...", "notes": "what is new"}
  * How the new file is delivered can be decided later: for now the "Update" button opens `url`.
  */
 object Updater {
@@ -63,54 +67,118 @@ object Updater {
     }
 }
 
+/** The dark grey colour used on the bottom buttons and in Settings. */
+fun Activity.buttonBg(r: Float) = roundBg(Color.parseColor("#232834"), r).apply {
+    setStroke(resources.displayMetrics.density.toInt().coerceAtLeast(1), Color.parseColor("#2E3544"))
+}
+
 private fun Activity.roundBg(color: Int, r: Float) = GradientDrawable().apply {
     setColor(color)
     cornerRadius = r * resources.displayMetrics.density
 }
 
-/** Small settings window (opened from the gear in the found-links list). */
+/** Settings panel: slides in from the left and covers 3/4 of the screen. */
 fun Activity.showSettingsDialog() {
     val dp = resources.displayMetrics.density
     fun px(v: Int) = (v * dp).toInt()
-    val d = Dialog(this)
-    d.requestWindowFeature(Window.FEATURE_NO_TITLE)
+    val panelW = (resources.displayMetrics.widthPixels * 0.75f).toInt()
+    val cPanel = Color.parseColor("#15181E")
+    val cCard = Color.parseColor("#1B1F27")
+    val cLine = Color.parseColor("#2A2F3A")
+    val cSub = Color.parseColor("#9AA3B2")
+
+    var closeAnimated: () -> Unit = {}
+    val d = object : Dialog(this, android.R.style.Theme_Material_NoActionBar) {
+        @Deprecated("Deprecated in Java")
+        override fun onBackPressed() = closeAnimated()
+    }
 
     fun tv(t: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
         text = t; textSize = size; setTextColor(color)
         if (bold) setTypeface(typeface, Typeface.BOLD)
     }
 
-    val status = tv("", 13f, Color.parseColor("#9AA3B2")).apply { setPadding(0, px(10), 0, 0) }
-    val updateBtn = tv("Update", 15f, Color.WHITE, true).apply {
-        gravity = Gravity.CENTER
-        background = roundBg(Color.parseColor("#3B82F6"), 12f)
-        visibility = android.view.View.GONE
+    // header: title + close icon on the right
+    val closeBtn = ImageView(this).apply {
+        setImageResource(R.drawable.ic_close)
+        setColorFilter(Color.WHITE)
+        contentDescription = "Close"
+        scaleType = ImageView.ScaleType.CENTER
+        background = roundBg(cCard, 14f)
+        setOnClickListener { closeAnimated() }
     }
-    val checkBtn = tv("Check for updates", 15f, Color.WHITE, true).apply {
-        gravity = Gravity.CENTER
-        background = roundBg(Color.parseColor("#2A2F3A"), 12f)
+    val header = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(px(12), px(12), px(12), px(12))
+        addView(tv("Settings", 20f, Color.WHITE, true).apply { setPadding(px(6), 0, 0, 0) },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        addView(closeBtn, LinearLayout.LayoutParams(px(44), px(44)))
     }
+
+    // app name + version
+    val versionCard = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        background = roundBg(cCard, 16f)
+        setPadding(px(16), px(20), px(16), px(18))
+        addView(ImageView(this@showSettingsDialog).apply { setImageResource(R.mipmap.ic_launcher) },
+            LinearLayout.LayoutParams(px(64), px(64)))
+        addView(tv("Vidro", 18f, Color.WHITE, true).apply { setPadding(0, px(10), 0, 0) })
+        addView(tv("Version " + Updater.currentName(this@showSettingsDialog), 13f, cSub).apply {
+            setPadding(0, px(2), 0, 0)
+        })
+    }
+
+    // check update row
+    val checkText = tv("Check update", 15f, Color.WHITE, true).apply { setPadding(px(12), 0, 0, 0) }
+    val checkRow = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = roundBg(cCard, 14f)
+        setPadding(px(16), 0, px(16), 0)
+        isClickable = true
+        isFocusable = true
+        addView(ImageView(this@showSettingsDialog).apply {
+            setImageResource(R.drawable.ic_reload)
+            setColorFilter(Color.parseColor("#6EA2FF"))
+        }, LinearLayout.LayoutParams(px(22), px(22)))
+        addView(checkText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        addView(tv("›", 22f, cSub))
+    }
+    val status = tv("", 13f, cSub).apply {
+        setPadding(px(4), 0, px(4), 0)
+        maxLines = 10
+        visibility = View.GONE
+    }
+    val updateBtn = tv("Update now", 15f, Color.WHITE, true).apply {
+        gravity = Gravity.CENTER
+        background = buttonBg(14f)
+        visibility = View.GONE
+    }
+    fun say(t: String) { status.text = t; status.visibility = View.VISIBLE }
     var busy = false
-    checkBtn.setOnClickListener {
+    checkRow.setOnClickListener {
         if (busy) return@setOnClickListener
         busy = true
-        checkBtn.text = "Checking..."
-        updateBtn.visibility = android.view.View.GONE
+        checkText.text = "Checking..."
+        status.visibility = View.GONE
+        updateBtn.visibility = View.GONE
         val c = applicationContext
         thread {
             val r = Updater.check(c)
             runOnUiThread {
                 busy = false
-                checkBtn.text = "Check for updates"
+                checkText.text = "Check update"
                 if (isFinishing) return@runOnUiThread
                 when (r) {
-                    is Updater.Result.UpToDate -> status.text = "You have the latest version."
-                    is Updater.Result.Failed -> status.text = r.why
+                    is Updater.Result.UpToDate -> say("You have the latest version.")
+                    is Updater.Result.Failed -> say(r.why)
                     is Updater.Result.Available -> {
-                        status.text = "New version " + r.name + " is available." +
-                            (if (r.notes.isNotBlank()) "\n\n" + r.notes else "")
+                        say("New version " + r.name + " is available." +
+                            (if (r.notes.isNotBlank()) "\n\n" + r.notes else ""))
                         if (r.url.isNotBlank()) {
-                            updateBtn.visibility = android.view.View.VISIBLE
+                            updateBtn.visibility = View.VISIBLE
                             updateBtn.setOnClickListener {
                                 try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(r.url))) } catch (e: Exception) {}
                             }
@@ -121,24 +189,62 @@ fun Activity.showSettingsDialog() {
         }
     }
 
-    val card = LinearLayout(this).apply {
+    val body = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = roundBg(Color.parseColor("#15181E"), 18f)
-        setPadding(px(20), px(18), px(20), px(16))
-        addView(tv("Settings", 18f, Color.WHITE, true))
-        addView(tv("Vidro " + Updater.currentName(this@showSettingsDialog), 13f, Color.parseColor("#9AA3B2")).apply {
-            setPadding(0, px(4), 0, px(14))
-        })
-        addView(checkBtn, LinearLayout.LayoutParams(-1, px(48)))
-        addView(status)
-        addView(updateBtn, LinearLayout.LayoutParams(-1, px(48)).apply { topMargin = px(12) })
-        addView(tv("Close", 15f, Color.parseColor("#8A94A8"), true).apply {
-            gravity = Gravity.CENTER
-            setOnClickListener { d.dismiss() }
-        }, LinearLayout.LayoutParams(-1, px(46)).apply { topMargin = px(8) })
+        setPadding(px(14), px(14), px(14), px(14))
+        addView(versionCard, LinearLayout.LayoutParams(-1, -2))
     }
-    d.setContentView(card)
-    d.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-    d.window?.setLayout((resources.displayMetrics.widthPixels * 0.9).toInt(), WindowManager.LayoutParams.WRAP_CONTENT)
+    // stays at the very bottom of the panel; the result shows just above it
+    val footer = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(px(14), 0, px(14), px(14))
+        addView(status, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(12) })
+        addView(updateBtn, LinearLayout.LayoutParams(-1, px(48)).apply { bottomMargin = px(12) })
+        addView(checkRow, LinearLayout.LayoutParams(-1, px(54)))
+    }
+    val panel = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundColor(cPanel)
+        isClickable = true   // taps on the panel must not close it
+        addView(header, LinearLayout.LayoutParams(-1, -2))
+        addView(View(this@showSettingsDialog).apply { setBackgroundColor(cLine) },
+            LinearLayout.LayoutParams(-1, 1))
+        addView(ScrollView(this@showSettingsDialog).apply { addView(body) },
+            LinearLayout.LayoutParams(-1, 0, 1f))
+        addView(footer, LinearLayout.LayoutParams(-1, -2))
+    }
+    // dark area on the right; tapping it closes the panel
+    val scrim = View(this).apply {
+        setBackgroundColor(Color.parseColor("#99000000"))
+        alpha = 0f
+        setOnClickListener { closeAnimated() }
+    }
+    val root = FrameLayout(this).apply {
+        addView(scrim, FrameLayout.LayoutParams(-1, -1))
+        addView(panel, FrameLayout.LayoutParams(panelW, -1, Gravity.START))
+    }
+    var closing = false
+    closeAnimated = {
+        if (!closing) {
+            closing = true
+            scrim.animate().alpha(0f).setDuration(180).start()
+            panel.animate().translationX(-panelW.toFloat()).setDuration(180)
+                .withEndAction { if (!isFinishing && !isDestroyed) d.dismiss() }.start()
+        }
+    }
+
+    d.setContentView(root)
+    d.window?.apply {
+        setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+        setWindowAnimations(0)
+        statusBarColor = cPanel
+        navigationBarColor = cPanel
+    }
+    panel.translationX = -panelW.toFloat()
     d.show()
+    scrim.animate().alpha(1f).setDuration(220).start()
+    panel.animate().translationX(0f).setDuration(220)
+        .setInterpolator(DecelerateInterpolator()).start()
 }

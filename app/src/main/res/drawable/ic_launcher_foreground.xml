@@ -3,12 +3,27 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- white disc with a download arrow cut out of it, and a tray below -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:fillType="evenOdd"
-        android:pathData="M54,22 a24,24 0 1,0 0.01,0 Z M50,34 L58,34 L58,46 L66,46 L54,60 L42,46 L50,46 Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M38,74 L70,74 L70,80 L38,80 Z" />
+    <!-- "V" of Vidro with a play triangle between its arms -->
+    <group
+        android:scaleX="0.85"
+        android:scaleY="0.85"
+        android:pivotX="54"
+        android:pivotY="54">
+        <path
+            android:pathData="M74,38.5 L54,72.5"
+            android:strokeColor="#CBD5FF"
+            android:strokeWidth="13"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M34,38.5 L54,72.5"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="13"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M50,30.5 L62,37.5 L50,44.5 Z"
+            android:fillColor="#FFFFFF"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="3"
+            android:strokeLineJoin="round" />
+    </group>
 </vector>

@@ -411,23 +411,19 @@ class MainActivity : AppCompatActivity() {
             visibility = View.GONE
             progressTintList = ColorStateList.valueOf(Color.parseColor("#3B82F6"))
         }
-        fun bigBtn(t: String, primary: Boolean, onClick: () -> Unit) = TextView(this).apply {
+        fun bigBtn(t: String, onClick: () -> Unit) = TextView(this).apply {
             text = t
-            textSize = 14f
+            textSize = 13f
+            maxLines = 1
             gravity = Gravity.CENTER
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setTextColor(Color.WHITE)
-            background = if (primary) {
-                android.graphics.drawable.GradientDrawable(
-                    android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
-                    intArrayOf(Color.parseColor("#3B82F6"), Color.parseColor("#7C5CFF"))
-                ).apply { cornerRadius = 14f * dp }
-            } else rounded(Color.parseColor("#232834"), 14f, Color.parseColor("#2E3544"), 1f)
+            background = buttonBg(14f)
             setOnClickListener { onClick() }
         }
-        val dlView = bigBtn("Found video (0)", true) { showList() }
+        val dlView = bigBtn("Found video (0)") { showList() }
         foundView = dlView
-        val listBtn = bigBtn("Downloads", false) {
+        val listBtn = bigBtn("Downloads") {
             startActivity(Intent(this@MainActivity, DownloadsActivity::class.java))
         }
         status = TextView(this).apply {
@@ -437,12 +433,17 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, px(4), 0, 0)
             visibility = View.GONE
         }
-        val pasteBtn = bigBtn("Paste link", false) { openPaste() }
+        val pasteBtn = bigBtn("Paste link") { openPaste() }
+        val settingsBtn = iconBtn(R.drawable.ic_settings, "Settings") { showSettingsDialog() }.apply {
+            setColorFilter(Color.WHITE)
+            background = buttonBg(14f)
+        }
         val bottomRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(px(10), px(8), px(10), px(10))
-            addView(dlView, LinearLayout.LayoutParams(0, px(46), 1.5f).apply { rightMargin = px(8) })
-            addView(pasteBtn, LinearLayout.LayoutParams(0, px(46), 1f).apply { rightMargin = px(8) })
+            setPadding(px(8), px(8), px(8), px(10))
+            addView(settingsBtn, LinearLayout.LayoutParams(px(44), px(46)).apply { rightMargin = px(6) })
+            addView(dlView, LinearLayout.LayoutParams(0, px(46), 1.5f).apply { rightMargin = px(6) })
+            addView(pasteBtn, LinearLayout.LayoutParams(0, px(46), 1f).apply { rightMargin = px(6) })
             addView(listBtn, LinearLayout.LayoutParams(0, px(46), 1.1f))
         }
         val bottomPanel = LinearLayout(this).apply {
