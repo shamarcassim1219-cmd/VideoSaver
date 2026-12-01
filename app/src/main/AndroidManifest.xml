@@ -33,6 +33,10 @@
             android:name=".LicenseActivity"
             android:exported="false" />
         <activity
+            android:name=".SupportActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
             android:name=".DownloadsActivity"
             android:exported="false" />
         <activity

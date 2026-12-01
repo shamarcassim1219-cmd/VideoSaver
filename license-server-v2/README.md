@@ -39,3 +39,9 @@ A reset changes the phone's ID, so the old registration no longer matches and th
 3. Send the code (REC-XXXX-XXXX) back. The customer pastes it in the app box and taps Activate.
    Works once, valid 48 hours, frees one phone slot. It does not revive a key you expired.
 (Quick alternative: press **Reset phones** on the key and ask the customer to Activate again.)
+
+## Support requests (in-app support page)
+The app opens a Support page after 3 failed tries (or from "Contact support" on the lock screen). The customer picks a problem
+and the key, Device ID, phone model and last error are sent automatically. Requests show in the admin panel under **Support inbox**
+(number on the tab, sound while the page is open). **Authorize this phone** approves the new phone and tells the customer.
+Optional phone alert: add 2 Worker secrets `TELEGRAM_BOT_TOKEN` (from @BotFather) and `TELEGRAM_CHAT_ID`.

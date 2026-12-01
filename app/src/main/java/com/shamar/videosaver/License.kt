@@ -72,6 +72,15 @@ object License {
 
     fun savedKey(c: Context): String = prefs(c).getString("key", "") ?: ""
 
+    /** Failed tries in a row on the lock screen (3 opens the support page). */
+    fun addFail(c: Context): Int {
+        val p = prefs(c)
+        val n = p.getInt("fails", 0) + 1
+        p.edit().putInt("fails", n).apply()
+        return n
+    }
+    fun clearFails(c: Context) { prefs(c).edit().remove("fails").apply() }
+
     /** Why the app was locked last time: (server code, message), or null. */
     fun lastReason(c: Context): Pair<String, String>? {
         val p = prefs(c)
@@ -256,6 +265,7 @@ class LicenseActivity : AppCompatActivity() {
     private lateinit var btn: TextView
     private lateinit var reqBox: LinearLayout
     private lateinit var reqText: TextView
+    private lateinit var supportLink: TextView
     private var busy = false
 
     private val cBg = Color.parseColor("#0B0D12")
@@ -405,21 +415,31 @@ class LicenseActivity : AppCompatActivity() {
         )
         col.addView(reqBox, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(14) })
 
-        // device id with a small copy icon
+        // push everything below to the bottom of the screen
+        col.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f))
+
+        // small device id at the bottom + support message
         val dev = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(px(4), 0, px(4), 0)
         }
         val devText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        devText.addView(label("Device ID", 11f, cMuted, true, false))
-        devText.addView(label(License.deviceId(this), 12f, cText, false, false))
+        devText.addView(label("Device ID", 9f, cMuted, true, false))
+        devText.addView(label(License.deviceId(this), 10f, cMuted, false, false))
         dev.addView(devText, LinearLayout.LayoutParams(0, -2, 1f))
+        supportLink = label("Contact support", 12f, cBlue, true).apply {
+            setPadding(px(8), px(8), px(8), px(8))
+            setOnClickListener { startActivity(Intent(this@LicenseActivity, SupportActivity::class.java)) }
+        }
+        dev.addView(supportLink, LinearLayout.LayoutParams(-2, -2))
         dev.addView(
-            copyIcon { copyText("Device ID", License.deviceId(this@LicenseActivity)) },
-            LinearLayout.LayoutParams(px(40), px(40)).apply { leftMargin = px(10) }
+            copyIcon { copyText("Device ID", License.deviceId(this@LicenseActivity)) }.apply {
+                setPadding(px(6), px(6), px(6), px(6))
+            },
+            LinearLayout.LayoutParams(px(32), px(32)).apply { leftMargin = px(6) }
         )
-        col.addView(dev, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(18) })
+        col.addView(dev, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(28) })
         setContentView(scroll)
 
         // what to tell the user right now
@@ -433,6 +453,15 @@ class LicenseActivity : AppCompatActivity() {
             else -> render("info", "LICENSE", "Activate Vidro", "Paste your license key to continue.")
         }
         if (st == License.Status.STALE) activate(true)
+
+        // tell the user when support has answered
+        val appCtx = applicationContext
+        thread {
+            val t = Support.status(appCtx)
+            if (t != null && t.optString("reply").isNotEmpty() && Support.seenId(appCtx) != t.optString("id")) {
+                runOnUiThread { if (!isFinishing) supportLink.text = "Support replied - tap to read" }
+            }
+        }
     }
 
     /** kind: info / warn / bad */
@@ -500,10 +529,18 @@ class LicenseActivity : AppCompatActivity() {
                 busy = false
                 btn.text = "Activate"
                 when (r) {
-                    is License.Result.Ok -> proceed()
+                    is License.Result.Ok -> {
+                        License.clearFails(this@LicenseActivity)
+                        proceed()
+                    }
                     is License.Result.Rejected -> {
                         showRequest(if (r.code == "devices") r.req else "")
                         renderReason(r.code, r.message)
+                        // 3 failed tries in a row: open the support page
+                        if (r.code != "empty" && License.addFail(this@LicenseActivity) >= 3) {
+                            License.clearFails(this@LicenseActivity)
+                            startActivity(Intent(this@LicenseActivity, SupportActivity::class.java))
+                        }
                     }
                     is License.Result.NetworkError -> renderNetwork(r)
                 }

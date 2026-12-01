@@ -40,6 +40,7 @@ function ensureSchema(DB) {
         DB.prepare("CREATE TABLE IF NOT EXISTS devices (license_key TEXT NOT NULL, device TEXT NOT NULL, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL, PRIMARY KEY (license_key, device))"),
         DB.prepare("CREATE TABLE IF NOT EXISTS requests (code TEXT PRIMARY KEY, license_key TEXT NOT NULL, device TEXT NOT NULL, created_at INTEGER NOT NULL)"),
         DB.prepare("CREATE TABLE IF NOT EXISTS recovery (code TEXT PRIMARY KEY, license_key TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, used_at INTEGER, used_device TEXT)"),
+        DB.prepare("CREATE TABLE IF NOT EXISTS tickets (id TEXT PRIMARY KEY, license_key TEXT NOT NULL DEFAULT '', device TEXT NOT NULL, category TEXT NOT NULL, message TEXT NOT NULL DEFAULT '', contact TEXT NOT NULL DEFAULT '', info TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'open', reply TEXT NOT NULL DEFAULT '', replied_at INTEGER)"),
       ]);
       const cols = (await DB.prepare("PRAGMA table_info(licenses)").all()).results.map((r) => r.name);
       if (!cols.includes("duration_min")) {
@@ -164,6 +165,56 @@ async function activate(req, env) {
   return J({ ok: true, payload, sig: await sign(env, payload) });
 }
 
+// ---- support requests from the app ----
+const CATS = ["device", "key", "renew", "payment", "other"];
+const CAT_NAME = { device: "Changed or reset phone", key: "Key not working", renew: "Key expired or renew", payment: "Payment or buying a key", other: "Other" };
+
+async function support(req, env, ctx) {
+  const DB = env.DB;
+  let b;
+  try { b = await req.json(); } catch { return J({ ok: false, error: "Bad request" }, 400); }
+  const dev = String(b.device || "").slice(0, 80);
+  if (!dev) return J({ ok: false, error: "Missing device" }, 400);
+  await ensureSchema(DB);
+  const cat = CATS.includes(b.category) ? b.category : "other";
+  const msg = String(b.message || "").trim().slice(0, 1000);
+  if (!msg && cat !== "device") return J({ ok: false, error: "Please write a short message." });
+  const key = norm(b.key).slice(0, 40);
+  const contact = String(b.contact || "").trim().slice(0, 40);
+  const i = (b.info && typeof b.info === "object") ? b.info : {};
+  const info = JSON.stringify({
+    model: String(i.model || "").slice(0, 60), android: String(i.android || "").slice(0, 10),
+    app: String(i.app || "").slice(0, 16), code: String(i.code || "").slice(0, 16),
+    err: String(i.err || "").slice(0, 160), req: String(i.req || "").slice(0, 12),
+  });
+  const now = Date.now();
+  const n = await first(DB, "SELECT COUNT(*) AS n FROM tickets WHERE device = ? AND created_at > ?", dev, now - DAY);
+  if (n.n >= 5) return J({ ok: false, error: "Too many messages today. Please try again tomorrow." });
+  const id = rand(6);
+  await run(DB, "INSERT INTO tickets (id, license_key, device, category, message, contact, info, created_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open')",
+    id, key, dev, cat, msg, contact, info, now);
+  // optional phone alert through Telegram (secrets TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID)
+  if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID && ctx && ctx.waitUntil) {
+    const text = "New Vidro support request\n" + CAT_NAME[cat] + "\nKey: " + (key || "-") + "\nContact: " + (contact || "-") +
+      (msg ? "\n\n" + msg : "") + "\n\nOpen the admin panel to reply.";
+    ctx.waitUntil(fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/sendMessage", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text }),
+    }).catch(() => {}));
+  }
+  return J({ ok: true, id });
+}
+
+async function supportStatus(req, env) {
+  let b;
+  try { b = await req.json(); } catch { return J({ ok: false }, 400); }
+  const dev = String(b.device || "").slice(0, 80);
+  if (!dev) return J({ ok: false }, 400);
+  await ensureSchema(env.DB);
+  const t = await first(env.DB, "SELECT id, status, reply, category, created_at FROM tickets WHERE device = ? ORDER BY created_at DESC LIMIT 1", dev);
+  return J({ ok: true, ticket: t || null });
+}
+
 // ---- admin endpoints ----
 async function admin(op, req, env) {
   const DB = env.DB;
@@ -217,6 +268,29 @@ async function admin(op, req, env) {
     }
     case "revoke": await run(DB, "UPDATE licenses SET revoked = 1 WHERE license_key = ?", key); return done();
     case "restore": await run(DB, "UPDATE licenses SET revoked = 0 WHERE license_key = ?", key); return done();
+    case "tcount": {
+      const r = await first(DB, "SELECT COUNT(*) AS n FROM tickets WHERE status = 'open'");
+      return J({ open: r.n });
+    }
+    case "tickets": {
+      const { results } = await DB.prepare("SELECT * FROM tickets ORDER BY (status = 'open') DESC, created_at DESC LIMIT 200").all();
+      return J({ now: Date.now(), open: results.filter((x) => x.status === "open").length, tickets: results });
+    }
+    case "tdone":
+      await run(DB, "UPDATE tickets SET status = ? WHERE id = ?", b.reopen ? "open" : "done", String(b.id || ""));
+      return done();
+    case "treply":
+      await run(DB, "UPDATE tickets SET reply = ?, replied_at = ?, status = 'done' WHERE id = ?",
+        String(b.reply || "").slice(0, 500), Date.now(), String(b.id || ""));
+      return done();
+    case "tdelete":
+      await run(DB, "DELETE FROM tickets WHERE id = ?", String(b.id || ""));
+      return done();
+    case "removedev": {
+      const dv = String(b.device || "").trim().toLowerCase().slice(0, 80);
+      await run(DB, "DELETE FROM devices WHERE license_key = ? AND device = ?", key, dv);
+      return done();
+    }
     case "reset": await run(DB, "DELETE FROM devices WHERE license_key = ?", key); return done();
     case "delete":
       await run(DB, "DELETE FROM devices WHERE license_key = ?", key);
@@ -293,7 +367,7 @@ async function admin(op, req, env) {
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const p = new URL(req.url).pathname;
     try {
       if (req.method === "GET" && p === "/admin") {
@@ -303,6 +377,8 @@ export default {
         });
       }
       if (req.method === "POST" && p === "/api/activate") return await activate(req, env);
+      if (req.method === "POST" && p === "/api/support") return await support(req, env, ctx);
+      if (req.method === "POST" && p === "/api/support/status") return await supportStatus(req, env);
       if (req.method === "POST" && p.startsWith("/admin/api/")) {
         if (!(await isAdmin(req, env))) { await sleep(500); return J({ error: "Unauthorized" }, 401); }
         return await admin(p.slice("/admin/api/".length), req, env);
@@ -318,91 +394,110 @@ export default {
 
 // String.raw keeps the backslashes of the regular expressions below. No backticks or dollar-brace inside!
 const ADMIN_HTML = String.raw`<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark light">
-<title>Vidro Licenses</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark">
+<title>Vidro licenses</title>
 <style>
-:root{--bg:#0b0d12;--card:#14171e;--line:#232834;--tx:#e8eaf0;--mut:#8a94a8;--in:#0f1218;--pri:#3d7bff;--okc:#4ade80;--okb:#12301f;--bad:#ff6b78;--badb:#3a1a20;--wrn:#ffb547;--wrnb:#3a2a10;--unc:#aab4c8;--unb:#232834}
-@media (prefers-color-scheme:light){:root{--bg:#f3f5f9;--card:#fff;--line:#e0e4ec;--tx:#141821;--mut:#667085;--in:#f6f8fb;--okc:#117a3c;--okb:#dcf5e6;--bad:#c4263a;--badb:#fde4e7;--wrn:#9a5b00;--wrnb:#fff0d6;--unc:#475066;--unb:#e8ecf3}}
+:root{--bg:#eef1ef;--pn:#fff;--ln:#d9dfdc;--tx:#14212b;--mut:#64727c;--in:#f5f7f6;--pri:#0e7c7b;--prit:#fff;--ok:#0e7c7b;--wn:#b87410;--bd:#b3363f;--un:#7b8791;--soft:#e4ebe8}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1618;--pn:#172023;--ln:#27343a;--tx:#e6ecea;--mut:#8b9ba3;--in:#101719;--pri:#2fb5b3;--prit:#06201f;--ok:#2fb5b3;--wn:#e3a33d;--bd:#ef7a83;--un:#8b9ba3;--soft:#1f2c30}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
-.wrap{max-width:780px;margin:0 auto;padding:14px 14px 60px}
-header{display:flex;align-items:center;gap:12px;margin:6px 0 16px}
-.logo{width:42px;height:42px;border-radius:12px;background:linear-gradient(135deg,#3d7bff,#8a4dff);display:grid;place-items:center;font-weight:800;font-size:22px;color:#fff}
-h1{font-size:19px;margin:0}h2{font-size:15px;margin:0 0 10px}.sub{margin:0;color:var(--mut);font-size:13px}
-header button{margin-left:auto}
-.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px}
-input,select,textarea,button{font:inherit;color:var(--tx);border-radius:10px;border:1px solid var(--line);background:var(--in);padding:10px 12px;min-width:0}
-textarea{width:100%;min-height:84px;resize:vertical;font:13px ui-monospace,monospace}
-button{cursor:pointer;background:var(--unb);border:0;font-weight:600}
-button.pri{background:var(--pri);color:#fff}
-button.bad{background:var(--badb);color:var(--bad)}
-button.sm{padding:7px 11px;font-size:13px}
-button:active{transform:scale(.97)}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding-top:env(safe-area-inset-top,0px)}
+.wrap{max-width:720px;margin:0 auto;padding:0 14px 70px}
+header{display:flex;align-items:center;gap:10px;padding:16px 0 12px}
+.logo{width:34px;height:34px;border-radius:8px;background:var(--tx);color:var(--bg);display:grid;place-items:center;font-weight:800;font-size:18px}
+h1{font-size:18px;margin:0;font-weight:700;letter-spacing:-.01em}header .bt{margin-left:auto}
+input,select,textarea,.bt{font:inherit;color:var(--tx);border-radius:8px;border:1px solid var(--ln);background:var(--in);padding:9px 11px;min-width:0}
+input:focus,select:focus,textarea:focus,.bt:focus-visible,summary:focus-visible{outline:2px solid var(--pri);outline-offset:1px}
+textarea{width:100%;min-height:76px;resize:vertical;font:13px ui-monospace,monospace}
+.bt{cursor:pointer;background:var(--pn);font-weight:600;font-size:13px}
+.bt.pri{background:var(--pri);border-color:var(--pri);color:var(--prit)}
+.bt.bad{color:var(--bd)}
+.bt:active{transform:scale(.97)}
+.tabs{display:flex;border-bottom:1px solid var(--ln);margin-bottom:12px}
+.tab{flex:1;background:none;border:0;border-bottom:3px solid transparent;margin-bottom:-1px;padding:8px 2px 9px;color:var(--mut);font:inherit;font-size:12px;cursor:pointer}
+.tab b{display:block;font-size:22px;line-height:1.1;color:var(--tx);font-variant-numeric:tabular-nums}
+.tab.on{border-bottom-color:var(--pri);color:var(--tx);font-weight:700}
+.bar{display:flex;gap:8px;margin-bottom:12px}.bar input{flex:1}
+.pn{background:var(--pn);border:1px solid var(--ln);border-radius:10px;margin-bottom:10px}
+.pn>summary{padding:13px 14px;font-weight:700;cursor:pointer;list-style:none;display:flex;justify-content:space-between}
+.pn>summary::-webkit-details-marker{display:none}
+.pn>summary::after{content:"+";color:var(--mut);font-weight:400;font-size:18px;line-height:1}
+.pn[open]>summary::after{content:"\2212"}
+.pn>.body{padding:0 14px 14px;border-top:1px solid var(--ln)}
 label{display:block;font-size:12px;color:var(--mut);font-weight:600}
-label>input,label>select{display:block;width:100%;margin-top:4px;font-weight:400;color:var(--tx)}
-.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:10px 0}
-.grid .w2{grid-column:span 2}.grid .w3{grid-column:span 3}
+label>input,label>select{display:block;width:100%;margin-top:4px;font-weight:400}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:12px 0}
+.w2{grid-column:span 2}.w3{grid-column:span 3}
 .two{display:grid;grid-template-columns:1fr 1.2fr;gap:8px;margin-top:4px}.two>*{margin:0!important}
-.chips{display:flex;gap:6px;flex-wrap:wrap}
-.chip{padding:7px 12px;border-radius:99px;background:var(--unb);font-size:13px;font-weight:600;border:1px solid transparent}
-.chip.on{background:var(--pri);color:#fff}
-.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
-.stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px;text-align:center}
-.stat b{display:block;font-size:20px}.stat span{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
-.bar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;align-items:center}
-.bar input{flex:1;min-width:140px}
-.key{font:700 15px ui-monospace,monospace;word-break:break-all;letter-spacing:.02em}
-.top{display:flex;gap:8px;align-items:flex-start;justify-content:space-between}
-.b{display:inline-block;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:700;white-space:nowrap}
-.ok{background:var(--okb);color:var(--okc)}.ex{background:var(--badb);color:var(--bad)}.un{background:var(--unb);color:var(--unc)}.wn{background:var(--wrnb);color:var(--wrn)}
-.m{color:var(--mut);font-size:13px;margin:6px 0}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
+.chip{padding:6px 11px;border-radius:99px;border:1px solid var(--ln);background:var(--in);color:var(--tx);font:inherit;font-size:13px;cursor:pointer}
+.chip.on{background:var(--pri);border-color:var(--pri);color:var(--prit)}
+.k{--c:var(--un);background:var(--pn);border:1px solid var(--ln);border-left:4px solid var(--c);border-radius:4px 10px 10px 4px;padding:12px 12px 10px;margin-bottom:8px}
+.s-ok{--c:var(--ok)}.s-ex{--c:var(--bd)}.s-wn{--c:var(--wn)}.s-un{--c:var(--un)}
+.top{display:flex;gap:8px;justify-content:space-between;align-items:flex-start}
+.key{font:700 15px ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all}
+.st{font-size:12px;font-weight:700;color:var(--c);white-space:nowrap;display:flex;align-items:center;gap:5px}
+.st::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--c)}
+.pg{height:3px;background:var(--soft);border-radius:2px;margin:9px 0 6px;overflow:hidden}
+.pg i{display:block;height:100%;background:var(--c)}
+.m{color:var(--mut);font-size:13px;margin:4px 0}
 .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px}
 .row select{padding:7px 8px;font-size:13px}
-.made{margin-top:10px;padding:10px;border-radius:12px;background:var(--in);border:1px dashed var(--line)}
+.more{margin-top:10px;border-top:1px dashed var(--ln)}
+.more>summary{cursor:pointer;color:var(--mut);font-size:13px;padding:8px 0 0;list-style:none}
+.more>summary::-webkit-details-marker{display:none}
+.made{margin-top:12px;padding:10px;border-radius:8px;background:var(--in);border:1px dashed var(--ln)}
 .made .key{display:flex;justify-content:space-between;gap:8px;align-items:center;margin:4px 0}
 .code{font:800 24px ui-monospace,monospace;letter-spacing:.08em;color:var(--pri);margin:6px 0}
 pre{white-space:pre-wrap;margin:6px 0;font:13px ui-monospace,monospace;color:var(--mut)}
-.dev{font:12px ui-monospace,monospace;color:var(--mut);word-break:break-all;margin:3px 0}
-#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#000c;color:#fff;padding:9px 16px;border-radius:99px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s}
+.dev{font:12px ui-monospace,monospace;color:var(--mut);word-break:break-all;margin:6px 0;display:flex;gap:8px;align-items:center;justify-content:space-between}
+#login{padding:16px;margin-top:8px}#login h2{font-size:16px;margin:0 0 10px}
+#toast{position:fixed;left:50%;bottom:calc(22px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--tx);color:var(--bg);padding:9px 16px;border-radius:8px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90%}
 #toast.on{opacity:1}
+.bdg{display:inline-block;margin-left:8px;min-width:20px;padding:0 6px;border-radius:99px;background:var(--bd);color:#fff;font-size:12px;text-align:center;line-height:20px}
+.tm{white-space:pre-wrap;word-break:break-word;margin:8px 0}
+a{color:var(--pri)}
 [hidden]{display:none!important}
-@media (max-width:520px){.stats{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr 1fr}.grid .w3{grid-column:span 2}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@media (max-width:520px){.grid{grid-template-columns:1fr 1fr}.w3{grid-column:span 2}}
 </style></head><body><div class="wrap">
-<header><div class="logo">V</div><div><h1>Vidro Licenses</h1><p class="sub">Admin panel</p></div><button id="logout" class="sm" hidden>Log out</button></header>
+<header><div class="logo">V</div><h1>Vidro licenses</h1><button id="logout" class="bt" hidden>Log out</button></header>
 
-<section id="login" class="card"><h2>Admin login</h2>
-<div style="display:flex;gap:8px"><input id="pw" type="password" placeholder="Admin password" style="flex:1"><button id="go" class="pri">Login</button></div>
-<div id="err" class="m" style="color:var(--bad)"></div></section>
+<section id="login" class="pn"><h2>Admin login</h2>
+<div style="display:flex;gap:8px"><input id="pw" type="password" placeholder="Admin password" style="flex:1"><button id="go" class="bt pri">Log in</button></div>
+<div id="err" class="m" style="color:var(--bd)"></div></section>
 
 <div id="app" hidden>
-<div class="stats" id="stats"></div>
+<nav class="tabs" id="tabs"></nav>
+<div class="bar"><input id="q" placeholder="Search key or note"><button id="refresh" class="bt">Refresh</button></div>
 
-<section class="card"><h2>New key</h2>
+<details class="pn" id="inboxp"><summary><span>Support inbox<span id="ib" class="bdg" hidden></span></span></summary><div class="body">
+<div class="row"><button id="alerts" class="bt">Turn on alerts</button><button id="trefresh" class="bt">Refresh</button></div>
+<div class="m">New requests show here with a sound and a number on this tab while the page is open.</div>
+<div id="tlist" style="margin-top:8px"></div></div></details>
+
+<details class="pn"><summary>New key</summary><div class="body">
 <div class="chips" id="chips"></div>
 <div class="grid">
 <label class="w2">Duration<div class="two"><input id="amt" type="number" min="1" value="30"><select id="unit"><option value="hour">Hours</option><option value="day" selected>Days</option><option value="lifetime">Lifetime</option></select></div></label>
-<label>Devices<input id="dev" type="number" min="1" value="1"></label>
-<label class="w2">Note (customer)<input id="note" placeholder="optional"></label>
+<label>Phones<input id="dev" type="number" min="1" value="1"></label>
+<label class="w2">Customer note<input id="note" placeholder="optional"></label>
 <label>How many<input id="cnt" type="number" min="1" max="50" value="1"></label>
 </div>
 <div class="m" id="hint"></div>
-<button id="mk" class="pri">Generate key</button>
-<div id="made" class="made" hidden></div></section>
+<button id="mk" class="bt pri">Generate key</button>
+<div id="made" class="made" hidden></div></div></details>
 
-<section class="card"><h2>Support: phone reset / new phone</h2>
-<div class="m">The customer sends the <b>8-digit request code</b> shown in the app. Paste it here and tap <b>Find customer</b>, then <b>Authorize this phone</b>. They tap Activate in the app and are in.<br>(You can also paste a Device ID or a key instead.)</div>
-<textarea id="sup" placeholder="8-digit request code, e.g. 4821 3907"></textarea>
+<details class="pn"><summary>Phone reset support</summary><div class="body">
+<div class="m">Paste the 8-digit request code from the customer's app, tap <b>Find customer</b>, then <b>Authorize this phone</b>. They tap Activate in the app and are in. (A Device ID or key works too.)</div>
+<textarea id="sup" placeholder="Request code, e.g. 4821 3907"></textarea>
 <label style="margin-top:8px">Key (only needed with a Device ID)<input id="supkey" placeholder="VID-XXXX-XXXX-XXXX-XXXX"></label>
-<div class="row"><button id="find" class="pri">Find customer</button></div>
-<div id="supres"></div></section>
+<div class="row"><button id="find" class="bt pri">Find customer</button></div>
+<div id="supres"></div></div></details>
 
-<div class="bar" id="tabs"></div>
-<div class="bar"><input id="q" placeholder="Search key or note"><button id="refresh" class="sm">Refresh</button></div>
 <div id="list"></div>
-</div>
-</div><div id="toast"></div>
+</div></div><div id="toast"></div>
 <script>
-var PW=sessionStorage.getItem("pw")||"",ALL=[],TAB="all",NOW=Date.now(),SKEW=0;
+var PW=sessionStorage.getItem("pw")||"",ALL=[],TAB="all",SKEW=0;
 var PRESETS=[["1 hour",1,"hour"],["3 hours",3,"hour"],["6 hours",6,"hour"],["12 hours",12,"hour"],["1 day",1,"day"],["7 days",7,"day"],["30 days",30,"day"],["90 days",90,"day"],["1 year",365,"day"],["Lifetime",0,"lifetime"]];
 function $(i){return document.getElementById(i)}
 function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
@@ -414,72 +509,108 @@ function fmt(t){return new Date(t).toLocaleString([], {dateStyle:"medium",timeSt
 function left(ms){var m=Math.floor(ms/60000),d=Math.floor(m/1440),h=Math.floor(m%1440/60);m=m%60;if(d>=2)return d+"d "+h+"h";if(d>=1||h>=1)return (d*24+h)+"h "+m+"m";return Math.max(m,1)+"m"}
 function dur(mins){if(!mins)return "Lifetime";if(mins%1440===0){var d=mins/1440;return d+(d==1?" day":" days")}var h=Math.round(mins/60);return h+(h==1?" hour":" hours")}
 function status(l){var n=now();if(l.revoked)return["Expired by admin","ex"];if(l.expires&&n>l.expires)return["Expired","ex"];if(!l.activated)return["Unused","un"];if(l.expires&&l.expires-n<3600000)return["Ending soon","wn"];return["Active","ok"]}
-function timeLine(l){var n=now();if(l.revoked)return"Locked. Customer sees: key expired.";if(!l.mins)return"Lifetime";if(l.expires)return n>l.expires?"Expired "+left(n-l.expires)+" ago":"Ends in "+left(l.expires-n)+" ("+fmt(l.expires)+")";return"Starts at first login, lasts "+dur(l.mins)}
+function timeLine(l){var n=now();if(l.revoked)return "Locked. Customer sees: key expired.";if(!l.mins)return "Lifetime";if(l.expires)return n>l.expires?"Expired "+left(n-l.expires)+" ago":"Ends in "+left(l.expires-n)+" ("+fmt(l.expires)+")";return "Starts at first login, lasts "+dur(l.mins)}
+function pct(l){if(!l.mins)return 100;if(!l.expires)return 100;return Math.max(0,Math.min(100,(l.expires-now())/(l.mins*60000)*100))}
 
 function login(ok){$("login").hidden=ok;$("app").hidden=!ok;$("logout").hidden=!ok}
-function load(){return api("list").then(function(d){ALL=d.licenses;SKEW=d.now-Date.now();sessionStorage.setItem("pw",PW);login(true);draw()}).catch(function(e){if(/password/i.test(e.message)){$("err").textContent=e.message;login(false)}else toast(e.message)})}
+function load(){return api("list").then(function(d){ALL=d.licenses;SKEW=d.now-Date.now();sessionStorage.setItem("pw",PW);login(true);draw();poll()}).catch(function(e){if(/password/i.test(e.message)){$("err").textContent=e.message;login(false)}else toast(e.message)})}
 
 function draw(){
-var n=now(),c={all:ALL.length,active:0,unused:0,expired:0};
+var c={all:ALL.length,active:0,unused:0,expired:0};
 ALL.forEach(function(l){var s=status(l)[1];if(s=="ex")c.expired++;else if(s=="un")c.unused++;else c.active++});
-$("stats").innerHTML=[["Total",c.all],["Active",c.active],["Unused",c.unused],["Expired",c.expired]].map(function(x){return'<div class="stat"><b>'+x[1]+'</b><span>'+x[0]+'</span></div>'}).join("");
-$("tabs").innerHTML=["all","active","unused","expired"].map(function(t){return'<button class="chip'+(TAB==t?" on":"")+'" data-tab="'+t+'">'+t[0].toUpperCase()+t.slice(1)+' ('+c[t]+')</button>'}).join("");
+$("tabs").innerHTML=[["all","All"],["active","Active"],["unused","Unused"],["expired","Expired"]].map(function(t){return'<button class="tab'+(TAB==t[0]?" on":"")+'" data-tab="'+t[0]+'"><b>'+c[t[0]]+'</b>'+t[1]+'</button>'}).join("");
 var q=$("q").value.toLowerCase(),h="";
 ALL.filter(function(l){var s=status(l)[1],t=(s=="ex"?"expired":s=="un"?"unused":"active");return(TAB=="all"||TAB==t)&&(l.key+" "+l.note).toLowerCase().indexOf(q)>=0}).forEach(function(l){var s=status(l),k=esc(l.key);
-h+='<div class="card"><div class="top"><div><div class="key">'+k+'</div><div class="m" style="margin:2px 0 0">'+esc(l.note||"No note")+'</div></div><span class="b '+s[1]+'">'+s[0]+'</span></div>'
-+'<div class="m">'+timeLine(l)+'</div><div class="m">Phones '+l.devices+'/'+l.max+' &middot; Created '+fmt(l.created)+'</div>'
-+'<div class="row"><button class="sm" data-a="copy" data-k="'+k+'">Copy</button>'
-+(l.revoked?'<button class="sm" data-a="restore" data-k="'+k+'">Restore</button>':'<button class="sm bad" data-a="revoke" data-k="'+k+'">Expire now</button>')
-+'<button class="sm" data-a="recovery" data-k="'+k+'">Recovery code</button>'
-+'<button class="sm" data-a="reset" data-k="'+k+'">Reset phones</button></div>'
-+(l.mins?'<div class="row"><select id="x_'+k+'"><option value="1h">+1 hour</option><option value="6h">+6 hours</option><option value="12h">+12 hours</option><option value="1d" selected>+1 day</option><option value="7d">+7 days</option><option value="30d">+30 days</option></select><button class="sm" data-a="extend" data-k="'+k+'">Add time</button><button class="sm bad" data-a="delete" data-k="'+k+'" style="margin-left:auto">Delete</button></div>':'<div class="row"><button class="sm bad" data-a="delete" data-k="'+k+'" style="margin-left:auto">Delete</button></div>')
-+'</div>'});
-$("list").innerHTML=h||'<div class="m">Nothing here yet</div>'}
+h+='<article class="k s-'+s[1]+'"><div class="top"><div><div class="key">'+k+'</div><div class="m" style="margin:2px 0 0">'+esc(l.note||"No note")+'</div></div><span class="st">'+s[0]+'</span></div>'
++(l.mins&&l.expires?'<div class="pg"><i style="width:'+pct(l)+'%"></i></div>':'<div style="height:8px"></div>')
++'<div class="m" style="margin-top:0">'+timeLine(l)+'</div><div class="m">Phones '+l.devices+' of '+l.max+' &middot; created '+fmt(l.created)+'</div>'
++'<div class="row"><button class="bt" data-a="copy" data-k="'+k+'">Copy key</button>'
++(l.revoked?'<button class="bt pri" data-a="restore" data-k="'+k+'">Restore</button>':'<button class="bt bad" data-a="revoke" data-k="'+k+'">Expire now</button>')
++'<button class="bt" data-a="phones" data-k="'+k+'">Phones</button></div>'
++'<div class="m" id="ph_'+k+'"></div>'
++'<details class="more"><summary>More actions</summary><div class="row">'
++'<button class="bt" data-a="recovery" data-k="'+k+'">Recovery code</button><button class="bt" data-a="reset" data-k="'+k+'">Reset phones</button>'
++(l.mins?'<select id="x_'+k+'"><option value="1h">+1 hour</option><option value="6h">+6 hours</option><option value="12h">+12 hours</option><option value="1d" selected>+1 day</option><option value="7d">+7 days</option><option value="30d">+30 days</option></select><button class="bt" data-a="extend" data-k="'+k+'">Add time</button>':'')
++'<button class="bt bad" data-a="delete" data-k="'+k+'" style="margin-left:auto">Delete</button></div></details></article>'});
+$("list").innerHTML=h||'<div class="m">No keys here yet. Open New key to make one.</div>'}
+
+// ----- support inbox -----
+var CATN={device:"Changed or reset phone",key:"Key not working",renew:"Key expired or renew",payment:"Payment or buying a key",other:"Other"},TK=[],LASTOPEN=null;
+function ago(t){var m=Math.max(1,Math.round((now()-t)/60000));if(m<60)return m+"m ago";var h=Math.round(m/60);if(h<48)return h+"h ago";return Math.round(h/24)+"d ago"}
+function wa(c){var d=String(c||"").replace(/\D/g,"");if(d.length<9)return "";if(d.charAt(0)=="0"&&d.length==10)d="94"+d.slice(1);return "https://wa.me/"+d}
+function badge(n){var b=$("ib");b.textContent=n;b.hidden=!n;document.title=(n?"("+n+") ":"")+"Vidro licenses"}
+function ping(){toast("New support request");try{navigator.vibrate&&navigator.vibrate(200)}catch(e){}try{var A=window.AudioContext||window.webkitAudioContext,a=new A(),o=a.createOscillator();o.connect(a.destination);o.frequency.value=880;o.start();setTimeout(function(){o.stop()},180)}catch(e){}try{if(window.Notification&&Notification.permission=="granted")new Notification("Vidro support","New support request")}catch(e){}}
+function poll(){if(!PW||$("app").hidden)return;api("tcount").then(function(d){if(LASTOPEN!==null&&d.open>LASTOPEN){ping();if($("inboxp").open)loadTickets()}LASTOPEN=d.open;badge(d.open)}).catch(function(){})}
+function loadTickets(){return api("tickets").then(function(d){SKEW=d.now-Date.now();TK=d.tickets;LASTOPEN=d.open;badge(d.open);drawTickets()}).catch(function(e){toast(e.message)})}
+function drawTickets(){var h="";TK.forEach(function(t){var inf={};try{inf=JSON.parse(t.info||"{}")}catch(e){}var open=t.status=="open",w=wa(t.contact),id=esc(t.id);
+h+='<article class="k '+(open?"s-wn":"s-ok")+'"><div class="top"><div><b>'+esc(CATN[t.category]||t.category)+'</b><div class="m" style="margin:2px 0 0">'+ago(t.created_at)+(t.license_key?' &middot; <span class="key" style="font-size:13px">'+esc(t.license_key)+'</span>':' &middot; no key')+'</div></div><span class="st">'+(open?"Open":"Done")+'</span></div>'
++(t.message?'<div class="tm">'+esc(t.message)+'</div>':'')
++(t.contact?'<div class="m">Contact: '+esc(t.contact)+(w?' &middot; <a href="'+w+'" target="_blank" rel="noopener">WhatsApp</a>':'')+'</div>':'')
++'<div class="m">'+esc([inf.model,inf.android?"Android "+inf.android:"",inf.app?"app "+inf.app:"",inf.code?"error: "+inf.code:"",inf.req?"request "+inf.req:""].filter(Boolean).join(", "))+'</div>'
++(t.reply?'<div class="m"><b>Your reply:</b> '+esc(t.reply)+'</div>':'')
++'<div class="row">'+(t.license_key&&t.device?'<button class="bt pri" data-a="t_auth" data-t="'+id+'">Authorize this phone</button>':'')
++'<button class="bt" data-a="t_reply" data-t="'+id+'">Reply</button>'
++(open?'<button class="bt" data-a="t_done" data-t="'+id+'">Mark done</button>':'<button class="bt" data-a="t_open" data-t="'+id+'">Reopen</button>')
++'<button class="bt bad" data-a="t_del" data-t="'+id+'" style="margin-left:auto">Delete</button></div></article>'});
+$("tlist").innerHTML=h||'<div class="m">No support requests yet.</div>'}
+$("tlist").onclick=function(e){var b=e.target.closest?e.target.closest("[data-a]"):null;if(!b)return;var a=b.getAttribute("data-a"),id=b.getAttribute("data-t"),t=TK.filter(function(x){return x.id==id})[0];if(!t)return;
+function bad(x){toast(x.message)}
+if(a=="t_auth"){api("authorize",{license_key:t.license_key,device:t.device}).then(function(){return api("treply",{id:id,reply:"Your phone is approved. Open Vidro and tap Activate."})}).then(function(){toast("Phone authorized and customer told");load();return loadTickets()}).catch(bad);return}
+if(a=="t_reply"){var r=prompt("Reply to the customer (they read it in the app):",t.reply||"");if(r==null||!r.trim())return;api("treply",{id:id,reply:r.trim()}).then(function(){toast("Reply sent");return loadTickets()}).catch(bad);return}
+if(a=="t_done"||a=="t_open"){api("tdone",{id:id,reopen:a=="t_open"}).then(loadTickets).catch(bad);return}
+if(a=="t_del"){if(!confirm("Delete this request?"))return;api("tdelete",{id:id}).then(loadTickets).catch(bad)}};
+$("inboxp").addEventListener("toggle",function(){if(this.open)loadTickets()});
+$("trefresh").onclick=loadTickets;
+$("alerts").onclick=function(){try{Notification.requestPermission().then(function(p){toast(p=="granted"?"Alerts on while this page is open":"Alerts blocked in browser settings")})}catch(e){toast("Not supported in this browser")}};
 
 // ----- new key form -----
 $("chips").innerHTML=PRESETS.map(function(p,i){return'<button class="chip" data-p="'+i+'">'+p[0]+'</button>'}).join("");
 function hint(){var u=$("unit").value,a=Number($("amt").value)||0;$("amt").disabled=u=="lifetime";
-$("hint").textContent=u=="lifetime"?"Never expires.":(u=="hour"&&a<1?"Minimum is 1 hour.":"Clock starts when the customer first logs in. Lasts "+(a||0)+(u=="hour"?" hour(s).":" day(s)."))}
+$("hint").textContent=u=="lifetime"?"Never expires.":(u=="hour"&&a<1?"Minimum is 1 hour.":"Clock starts when the customer first logs in. Lasts "+(a||0)+(u=="hour"?" hour(s).":" day(s).")+"")}
 $("chips").onclick=function(e){var i=e.target.getAttribute("data-p");if(i==null)return;var p=PRESETS[i];$("amt").value=p[1]||1;$("unit").value=p[2];hint();Array.prototype.forEach.call($("chips").children,function(c){c.className="chip"+(c.getAttribute("data-p")==i?" on":"")})};
 $("amt").oninput=hint;$("unit").onchange=hint;hint();
 $("mk").onclick=function(){api("create",{note:$("note").value,amount:$("amt").value,unit:$("unit").value,max_devices:$("dev").value,count:$("cnt").value}).then(function(d){
-var h="";d.keys.forEach(function(k){h+='<div class="key"><span>'+esc(k)+'</span><button class="sm" data-a="copy" data-k="'+esc(k)+'">Copy</button></div>'});
-if(d.keys.length>1)h+='<div class="row"><button class="sm" data-a="copyall" data-k="'+esc(d.keys.join("\n"))+'">Copy all</button></div>';
+var h="";d.keys.forEach(function(k){h+='<div class="key"><span>'+esc(k)+'</span><button class="bt" data-a="copy" data-k="'+esc(k)+'">Copy</button></div>'});
+if(d.keys.length>1)h+='<div class="row"><button class="bt" data-a="copyall" data-k="'+esc(d.keys.join("\n"))+'">Copy all</button></div>';
 $("made").innerHTML=h;$("made").hidden=false;load()}).catch(function(e){toast(e.message)})};
 
 // ----- support -----
 function recoveryBox(key,r){var msg="Your Vidro recovery code: "+r.code+"\nOpen the app, paste this code in the box and tap Activate.\nValid until "+fmt(r.expires)+", works once.";
-return'<div class="made"><div class="m">Recovery code for <b>'+esc(key)+'</b></div><div class="code">'+esc(r.code)+'</div><pre>'+esc(msg)+'</pre><div class="row"><button class="sm pri" data-a="copyall" data-k="'+esc(msg)+'">Copy reply</button><button class="sm" data-a="copy" data-k="'+esc(r.code)+'">Copy code only</button></div></div>'}
+return'<div class="made"><div class="m">Recovery code for <b>'+esc(key)+'</b></div><div class="code">'+esc(r.code)+'</div><pre>'+esc(msg)+'</pre><div class="row"><button class="bt pri" data-a="copyall" data-k="'+esc(msg)+'">Copy reply</button><button class="bt" data-a="copy" data-k="'+esc(r.code)+'">Copy code only</button></div></div>'}
 function makeRecovery(key){return api("recovery",{license_key:key,hours:48}).then(function(r){$("supres").innerHTML=recoveryBox(key,r);$("supres").scrollIntoView({behavior:"smooth",block:"center"});toast("Recovery code ready")}).catch(function(e){toast(e.message)})}
 function showCustomer(d,dv,code){var l=d.license,s=status(l),reg=dv&&d.devices&&d.devices.some(function(x){return x.device==dv});
-var h='<div class="made"><div class="top"><div class="key">'+esc(l.key)+'</div><span class="b '+s[1]+'">'+s[0]+'</span></div><div class="m">'+esc(l.note||"No note")+' &middot; '+timeLine(l)+'</div>'
-+'<div class="m">Phones '+l.devices+'/'+l.max+(code?' &middot; request code '+esc(code):(dv?(reg?' &middot; this phone is already registered':' &middot; this phone is NEW (not registered)'):''))+'</div>';
+var h='<div class="made k s-'+s[1]+'"><div class="top"><div class="key">'+esc(l.key)+'</div><span class="st">'+s[0]+'</span></div><div class="m">'+esc(l.note||"No note")+' &middot; '+timeLine(l)+'</div>'
++'<div class="m">Phones '+l.devices+' of '+l.max+(code?' &middot; request code '+esc(code):(dv?(reg?' &middot; this phone is already registered':' &middot; this phone is NEW (not registered)'):''))+'</div>';
 (d.devices||[]).forEach(function(x){h+='<div class="dev">'+esc(x.device)+' &middot; last seen '+fmt(x.last_seen)+'</div>'});
-h+='<div class="row">'+((code||(dv&&!reg))?'<button class="sm pri" data-a="authorize" data-k="'+esc(l.key)+'" data-d="'+esc(dv||"")+'" data-c="'+esc(code||"")+'">Authorize this phone</button>':'')+'<button class="sm" data-a="recovery" data-k="'+esc(l.key)+'">Recovery code</button><button class="sm" data-a="reset" data-k="'+esc(l.key)+'">Reset phones</button>'+(l.revoked?'<button class="sm" data-a="restore" data-k="'+esc(l.key)+'">Restore key</button>':'')+'</div></div>';
+h+='<div class="row">'+((code||(dv&&!reg))?'<button class="bt pri" data-a="authorize" data-k="'+esc(l.key)+'" data-d="'+esc(dv||"")+'" data-c="'+esc(code||"")+'">Authorize this phone</button>':'')+'<button class="bt" data-a="recovery" data-k="'+esc(l.key)+'">Recovery code</button><button class="bt" data-a="reset" data-k="'+esc(l.key)+'">Reset phones</button>'+(l.revoked?'<button class="bt" data-a="restore" data-k="'+esc(l.key)+'">Restore key</button>':'')+'</div></div>';
 $("supres").innerHTML=h}
 $("find").onclick=function(){var t=$("sup").value;
-if(/^\s*\d{4}[\s-]?\d{4}\s*$/.test(t)){api("request",{code:t}).then(function(d){showCustomer(d,d.device,d.code)}).catch(function(e){$("supres").innerHTML='<div class="m" style="color:var(--bad)">'+esc(e.message)+'</div>'});return}
+if(/^\s*\d{4}[\s-]?\d{4}\s*$/.test(t)){api("request",{code:t}).then(function(d){showCustomer(d,d.device,d.code)}).catch(function(e){$("supres").innerHTML='<div class="m" style="color:var(--bd)">'+esc(e.message)+'</div>'});return}
 var k=(t.match(/VID(?:-[A-Za-z0-9]{4}){4}/i)||[])[0],dv=(t.match(/\b[0-9a-f]{32}\b/i)||[])[0];
 if(!k)k=($("supkey").value.match(/VID(?:-[A-Za-z0-9]{4}){4}/i)||[])[0];
-if(!k){$("supres").innerHTML='<div class="m" style="color:var(--bad)">Type the customer key in the Key box (or ask them to send it).</div>';return}
+if(!k){$("supres").innerHTML='<div class="m" style="color:var(--bd)">Type the customer key in the Key box (or ask them to send it).</div>';return}
 k=k.toUpperCase();
-api("info",{license_key:k}).then(function(d){showCustomer(d,dv&&dv.toLowerCase())}).catch(function(e){$("supres").innerHTML='<div class="m" style="color:var(--bad)">'+esc(e.message)+'</div>'})};
+api("info",{license_key:k}).then(function(d){showCustomer(d,dv&&dv.toLowerCase())}).catch(function(e){$("supres").innerHTML='<div class="m" style="color:var(--bd)">'+esc(e.message)+'</div>'})};
 
 // ----- list actions -----
+function showPhones(k){return api("info",{license_key:k}).then(function(d){var h="";(d.devices||[]).forEach(function(x){h+='<div class="dev"><span>'+esc(x.device)+'<br>last seen '+fmt(x.last_seen)+'</span><button class="bt bad" data-a="removedev" data-k="'+esc(k)+'" data-d="'+esc(x.device)+'">Sign out</button></div>'});var e=$("ph_"+k);if(e)e.innerHTML=h||"No phones registered yet."}).catch(function(e){toast(e.message)})}
 function act(e){var b=e.target.closest?e.target.closest("[data-a]"):null;if(!b)return;var a=b.getAttribute("data-a"),k=b.getAttribute("data-k");
 if(a=="copy"||a=="copyall"){copy(k);return}
+if(a=="phones"){showPhones(k);return}
+if(a=="removedev"){if(!confirm("Sign out this phone? It is locked at its next check."))return;api("removedev",{license_key:k,device:b.getAttribute("data-d")}).then(function(){toast("Phone signed out");return load()}).then(function(){return showPhones(k)}).catch(function(e){toast(e.message)});return}
 if(a=="recovery"){makeRecovery(k);return}
 if(a=="delete"&&!confirm("Delete "+k+" for good?"))return;
 if(a=="revoke"&&!confirm("Expire "+k+" now? The customer is locked out at their next check (within about 15 minutes, or when they reopen the app)."))return;
-if(a=="reset"&&!confirm("Remove all registered phones from "+k+"?"))return;
+if(a=="reset"&&!confirm("Remove all registered phones from "+k+"? They are signed out at their next check."))return;
 var body={license_key:k};if(a=="authorize"){body.device=b.getAttribute("data-d");body.code=b.getAttribute("data-c")}
 if(a=="extend"){var v=$("x_"+k).value;body.amount=parseInt(v,10);body.unit=v.slice(-1)=="h"?"hour":"day"}
 api(a,body).then(function(){toast(a=="extend"?"Time added":a=="revoke"?"Key expired":a=="reset"?"Phones cleared":a=="authorize"?"Phone authorized. Customer can Activate now":a=="restore"?"Key restored":"Done");load();if(a=="authorize"&&body.code){$("supres").innerHTML='<div class="made"><b>Done.</b> Phone authorized for '+esc(k)+'. Tell the customer to tap Activate in the app.</div>'}else if((a=="reset"||a=="restore"||a=="authorize")&&$("sup").value)$("find").onclick()}).catch(function(e){toast(e.message)})}
 $("list").onclick=act;$("supres").onclick=act;$("made").onclick=act;
-$("tabs").onclick=function(e){var t=e.target.getAttribute("data-tab");if(t){TAB=t;draw()}};
+$("tabs").onclick=function(e){var b=e.target.closest?e.target.closest("[data-tab]"):null;if(b){TAB=b.getAttribute("data-tab");draw()}};
 $("q").oninput=draw;$("refresh").onclick=load;
 $("go").onclick=function(){PW=$("pw").value;load()};
 $("pw").onkeydown=function(e){if(e.key=="Enter")$("go").onclick()};
 $("logout").onclick=function(){sessionStorage.removeItem("pw");PW="";$("pw").value="";login(false)};
 if(PW)load();
+setInterval(poll,30000);
 </script></body></html>`;
