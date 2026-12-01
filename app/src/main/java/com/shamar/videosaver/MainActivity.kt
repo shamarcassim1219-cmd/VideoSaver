@@ -2261,6 +2261,13 @@ class MainActivity : AppCompatActivity() {
             textSize = 15f
             setTextColor(cAccent)
             gravity = Gravity.CENTER
+            compoundDrawablePadding = px(4)
+            resources.getDrawable(R.drawable.ic_back, theme)?.mutate()?.let { ic ->
+                ic.setTint(cAccent)
+                ic.setBounds(0, 0, px(20), px(20))
+                setCompoundDrawables(ic, null, null, null)
+            }
+            setPadding(px(10), 0, px(6), 0)
             setOnClickListener { d.dismiss() }
         }
         val barTitle = TextView(this).apply {
@@ -2273,7 +2280,7 @@ class MainActivity : AppCompatActivity() {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(backBtn, LinearLayout.LayoutParams(px(64), px(52)))
+            addView(backBtn, LinearLayout.LayoutParams(px(88), px(52)))
             addView(barTitle, LinearLayout.LayoutParams(0, px(52), 1f))
         }
 
