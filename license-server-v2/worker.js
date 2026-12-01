@@ -136,6 +136,10 @@ async function activate(req, env) {
   if (known) {
     await run(DB, "UPDATE devices SET last_seen = ? WHERE license_key = ? AND device = ?", now, key, dev);
   } else {
+    // background re-check from a phone that was removed (Reset phones): sign it out, do NOT re-register it
+    if (b.recheck === true && !rec) {
+      return J({ ok: false, code: "reset", error: "This phone was signed out by the admin. Tap Activate to sign in again." });
+    }
     const c = await first(DB, "SELECT COUNT(*) AS n FROM devices WHERE license_key = ?", key);
     if (c.n >= row.max_devices) {
       if (!rec) {

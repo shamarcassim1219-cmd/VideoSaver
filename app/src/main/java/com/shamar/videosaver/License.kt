@@ -53,7 +53,7 @@ object License {
     private val REC_RE = Regex("REC-[A-Z0-9]{4}-[A-Z0-9]{4}")
 
     /** Answers from the server that definitely mean "this key is no good": the app locks and says why. */
-    private val FINAL_CODES = setOf("invalid", "revoked", "expired", "devices")
+    private val FINAL_CODES = setOf("invalid", "revoked", "expired", "devices", "reset")
 
     enum class Status { OK, NONE, EXPIRED, STALE }
     sealed class Result {
@@ -128,7 +128,7 @@ object License {
      * Call from a background thread. key = null re-checks the saved key.
      * key may also be a recovery code (REC-XXXX-XXXX) that support gave you after a phone reset.
      */
-    fun activate(c: Context, key: String?): Result {
+    fun activate(c: Context, key: String?, recheck: Boolean = key == null): Result {
         if (SERVER.contains("YOUR-APP")) {
             return Result.Rejected("License server address is not set. Put your Worker URL in License.SERVER (License.kt) and rebuild the app.", "config")
         }
@@ -146,6 +146,7 @@ object License {
             conn.setRequestProperty("Content-Type", "application/json")
             val body = JSONObject().put("device", dev)
             if (rec != null) body.put("recovery", rec) else body.put("key", k)
+            if (recheck) body.put("recheck", true)
             conn.outputStream.use { it.write(body.toString().toByteArray()) }
             val http = conn.responseCode
             val text = (if (http in 200..299) conn.inputStream else conn.errorStream)
@@ -431,7 +432,7 @@ class LicenseActivity : AppCompatActivity() {
             last != null -> renderReason(last.first, last.second)
             else -> render("info", "LICENSE", "Activate Vidro", "Paste your license key to continue.")
         }
-        if (st == License.Status.STALE) activate()
+        if (st == License.Status.STALE) activate(true)
     }
 
     /** kind: info / warn / bad */
@@ -456,6 +457,8 @@ class LicenseActivity : AppCompatActivity() {
                 "")
             "invalid" -> render("bad", "LOCKED", "Invalid key",
                 "This key was not found. Check that you pasted it fully, or contact support.")
+            "reset" -> render("warn", "SIGNED OUT", "Signed out",
+                "This phone was signed out by the admin. Tap Activate to sign in again.")
             "devices" -> render("warn", "IN USE", "Key already in use",
                 "This key is already used on another phone. If you reset or changed your phone, send the request code below to support so they can authorize this phone.")
             "recovery" -> render("warn", "RECOVERY", "Recovery code not accepted", message)
@@ -486,13 +489,13 @@ class LicenseActivity : AppCompatActivity() {
         input.setSelection(input.text.length)
     }
 
-    private fun activate() {
+    private fun activate(auto: Boolean = false) {
         if (busy) return
         busy = true
         btn.text = "Checking..."
         val key = input.text.toString()
         thread {
-            val r = License.activate(applicationContext, key)
+            val r = License.activate(applicationContext, key, auto)
             runOnUiThread {
                 busy = false
                 btn.text = "Activate"
