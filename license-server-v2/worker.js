@@ -1,5 +1,5 @@
-// Vidro license server - Deno Deploy + Deno KV (free). Single file.
-// Env vars (set in Deno Deploy): ADMIN_PASSWORD, SIGNING_KEY (private JWK json)
+// Vidro license server - Cloudflare Workers + D1 (free). Single file.
+// Bindings: DB (D1).  Secrets: ADMIN_PASSWORD, SIGNING_KEY (private JWK json)
 
 const DAY = 86400000;
 const ALPHA = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -10,6 +10,8 @@ const J = (o, s = 200) =>
   });
 const norm = (k) => String(k || "").trim().toUpperCase();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const first = (db, sql, ...a) => db.prepare(sql).bind(...a).first();
+const run = (db, sql, ...a) => db.prepare(sql).bind(...a).run();
 
 function genKey() {
   const b = crypto.getRandomValues(new Uint8Array(16));
@@ -18,11 +20,12 @@ function genKey() {
   return "VID-" + s.match(/.{4}/g).join("-");
 }
 
-let sk;
-async function sign(str) {
-  if (!sk) {
+let sk, skSrc;
+async function sign(env, str) {
+  if (!sk || skSrc !== env.SIGNING_KEY) {
+    skSrc = env.SIGNING_KEY;
     sk = await crypto.subtle.importKey(
-      "jwk", JSON.parse(Deno.env.get("SIGNING_KEY")),
+      "jwk", JSON.parse(env.SIGNING_KEY),
       { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"],
     );
   }
@@ -36,73 +39,68 @@ async function sign(str) {
 async function sha(s) {
   return new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
 }
-async function isAdmin(req) {
-  const pw = Deno.env.get("ADMIN_PASSWORD");
+async function isAdmin(req, env) {
   const h = req.headers.get("authorization") || "";
-  if (!pw || !h.startsWith("Bearer ")) return false;
-  const a = await sha(h.slice(7)), b = await sha(pw);
+  if (!env.ADMIN_PASSWORD || !h.startsWith("Bearer ")) return false;
+  const a = await sha(h.slice(7)), b = await sha(env.ADMIN_PASSWORD);
   let d = 0;
   for (let i = 0; i < a.length; i++) d |= a[i] ^ b[i];
   return d === 0;
 }
 
-// read-modify-write with optimistic locking. fn returns new value, or null for "no write"
-async function mutate(kv, key, fn) {
-  for (let i = 0; i < 6; i++) {
-    const e = await kv.get(["lic", key]);
-    const v = e.value ? structuredClone(e.value) : null;
-    const nv = fn(v);
-    if (nv === null) return;
-    const r = await kv.atomic().check(e).set(["lic", key], nv).commit();
-    if (r.ok) return;
-  }
-}
-
-async function activate(kv, req) {
+async function activate(req, env) {
+  const DB = env.DB;
   let b;
   try { b = await req.json(); } catch { return J({ ok: false, code: "bad", error: "Bad request" }, 400); }
   const key = norm(b.key);
   const dev = String(b.device || "").slice(0, 80);
   if (!key || !dev) return J({ ok: false, code: "bad", error: "Missing key or device" }, 400);
+
+  const row = await first(DB, "SELECT * FROM licenses WHERE license_key = ?", key);
+  if (!row) return J({ ok: false, code: "invalid", error: "Invalid license key" });
+  if (row.revoked) return J({ ok: false, code: "revoked", error: "This key has been expired by the admin" });
+
   const now = Date.now();
-  let out = { ok: false, code: "invalid", error: "Invalid license key" };
-  await mutate(kv, key, (l) => {
-    if (!l) return null;
-    if (l.revoked) { out = { ok: false, code: "revoked", error: "This key has been expired by the admin" }; return null; }
-    if (l.days > 0 && l.expires == null) { l.activated = now; l.expires = now + l.days * DAY; }
-    else if (!l.activated) l.activated = now;
-    if (l.expires != null && now > l.expires) { out = { ok: false, code: "expired", error: "This key has expired" }; return null; }
-    const d = l.devices[dev];
-    if (d) d.last = now;
-    else {
-      if (Object.keys(l.devices).length >= l.max) {
-        out = { ok: false, code: "devices", error: "This key is already used on the maximum number of devices" };
-        return null;
-      }
-      l.devices[dev] = { first: now, last: now };
+  let exp = row.expires_at;
+  if (row.days > 0 && exp == null) {
+    exp = now + row.days * DAY;
+    await run(DB, "UPDATE licenses SET activated_at = ?, expires_at = ? WHERE license_key = ?", now, exp, key);
+  } else if (row.activated_at == null) {
+    await run(DB, "UPDATE licenses SET activated_at = ? WHERE license_key = ?", now, key);
+  }
+  if (exp != null && now > exp) return J({ ok: false, code: "expired", error: "This key has expired" });
+
+  const known = await first(DB, "SELECT 1 AS x FROM devices WHERE license_key = ? AND device = ?", key, dev);
+  if (known) {
+    await run(DB, "UPDATE devices SET last_seen = ? WHERE license_key = ? AND device = ?", now, key, dev);
+  } else {
+    const c = await first(DB, "SELECT COUNT(*) AS n FROM devices WHERE license_key = ?", key);
+    if (c.n >= row.max_devices) {
+      return J({ ok: false, code: "devices", error: "This key is already used on the maximum number of devices" });
     }
-    out = { ok: true, exp: l.expires || 0 };
-    return l;
-  });
-  if (!out.ok) return J(out);
-  const payload = JSON.stringify({ k: key, d: dev, exp: out.exp, t: now });
-  return J({ ok: true, payload, sig: await sign(payload) });
+    await run(DB, "INSERT INTO devices (license_key, device, first_seen, last_seen) VALUES (?, ?, ?, ?)", key, dev, now, now);
+  }
+  const payload = JSON.stringify({ k: key, d: dev, exp: exp || 0, t: now });
+  return J({ ok: true, payload, sig: await sign(env, payload) });
 }
 
-async function admin(kv, op, req) {
+async function admin(op, req, env) {
+  const DB = env.DB;
   let b = {};
   try { b = await req.json(); } catch { /* empty */ }
   const key = norm(b.license_key);
   const done = () => J({ ok: true });
   switch (op) {
     case "list": {
-      const out = [];
-      for await (const e of kv.list({ prefix: ["lic"] })) {
-        const l = e.value;
-        out.push({ ...l, devices: Object.keys(l.devices || {}).length });
-      }
-      out.sort((a, c) => c.created - a.created);
-      return J({ licenses: out.slice(0, 1000) });
+      const { results } = await DB.prepare(
+        "SELECT l.*, (SELECT COUNT(*) FROM devices d WHERE d.license_key = l.license_key) AS devices " +
+        "FROM licenses l ORDER BY created_at DESC LIMIT 1000").all();
+      return J({
+        licenses: results.map((r) => ({
+          key: r.license_key, note: r.note, days: r.days, max: r.max_devices, created: r.created_at,
+          activated: r.activated_at, expires: r.expires_at, revoked: !!r.revoked, devices: r.devices,
+        })),
+      });
     }
     case "create": {
       const days = Math.max(0, Math.min(3650, parseInt(b.days, 10) || 0));
@@ -112,51 +110,51 @@ async function admin(kv, op, req) {
       const keys = [];
       for (let i = 0; i < count; i++) {
         const k = genKey();
-        await kv.set(["lic", k], {
-          key: k, note, days, max, created: Date.now(),
-          activated: null, expires: null, revoked: false, devices: {},
-        });
+        await run(DB, "INSERT INTO licenses (license_key, note, days, max_devices, created_at) VALUES (?, ?, ?, ?, ?)",
+          k, note, days, max, Date.now());
         keys.push(k);
       }
       return J({ keys });
     }
-    case "revoke": await mutate(kv, key, (l) => { if (!l) return null; l.revoked = true; return l; }); return done();
-    case "restore": await mutate(kv, key, (l) => { if (!l) return null; l.revoked = false; return l; }); return done();
-    case "reset": await mutate(kv, key, (l) => { if (!l) return null; l.devices = {}; return l; }); return done();
-    case "delete": await kv.delete(["lic", key]); return done();
+    case "revoke": await run(DB, "UPDATE licenses SET revoked = 1 WHERE license_key = ?", key); return done();
+    case "restore": await run(DB, "UPDATE licenses SET revoked = 0 WHERE license_key = ?", key); return done();
+    case "reset": await run(DB, "DELETE FROM devices WHERE license_key = ?", key); return done();
+    case "delete":
+      await run(DB, "DELETE FROM devices WHERE license_key = ?", key);
+      await run(DB, "DELETE FROM licenses WHERE license_key = ?", key);
+      return done();
     case "extend": {
       const add = Math.max(1, Math.min(3650, parseInt(b.days, 10) || 0));
-      let err = null;
-      await mutate(kv, key, (l) => {
-        if (!l) { err = "Not found"; return null; }
-        if (l.days === 0) { err = "Lifetime key"; return null; }
-        if (l.expires == null) l.days += add;
-        else l.expires = Math.max(l.expires, Date.now()) + add * DAY;
-        return l;
-      });
-      return err ? J({ error: err }, 400) : done();
+      const row = await first(DB, "SELECT * FROM licenses WHERE license_key = ?", key);
+      if (!row) return J({ error: "Not found" }, 404);
+      if (row.days === 0) return J({ error: "Lifetime key" }, 400);
+      if (row.expires_at == null) await run(DB, "UPDATE licenses SET days = days + ? WHERE license_key = ?", add, key);
+      else await run(DB, "UPDATE licenses SET expires_at = ? WHERE license_key = ?",
+        Math.max(row.expires_at, Date.now()) + add * DAY, key);
+      return done();
     }
     default: return J({ error: "Not found" }, 404);
   }
 }
 
-export async function handle(kv, req) {
-  const url = new URL(req.url);
-  const p = url.pathname;
-  if (req.method === "GET" && p === "/admin") {
-    return new Response(ADMIN_HTML, {
-      headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store",
-        "x-frame-options": "DENY", "x-robots-tag": "noindex" },
-    });
-  }
-  if (req.method === "POST" && p === "/api/activate") return activate(kv, req);
-  if (req.method === "POST" && p.startsWith("/admin/api/")) {
-    if (!(await isAdmin(req))) { await sleep(500); return J({ error: "Unauthorized" }, 401); }
-    return admin(kv, p.slice("/admin/api/".length), req);
-  }
-  if (p === "/") return new Response("Vidro license server");
-  return J({ error: "Not found" }, 404);
-}
+export default {
+  async fetch(req, env) {
+    const p = new URL(req.url).pathname;
+    if (req.method === "GET" && p === "/admin") {
+      return new Response(ADMIN_HTML, {
+        headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store",
+          "x-frame-options": "DENY", "x-robots-tag": "noindex" },
+      });
+    }
+    if (req.method === "POST" && p === "/api/activate") return activate(req, env);
+    if (req.method === "POST" && p.startsWith("/admin/api/")) {
+      if (!(await isAdmin(req, env))) { await sleep(500); return J({ error: "Unauthorized" }, 401); }
+      return admin(p.slice("/admin/api/".length), req, env);
+    }
+    if (p === "/") return new Response("Vidro license server");
+    return J({ error: "Not found" }, 404);
+  },
+};
 
 const ADMIN_HTML = `<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Vidro Licenses</title>
@@ -216,8 +214,3 @@ if((a=="delete"||a=="revoke")&&!confirm(a+" "+k+"?"))return;
 api(a,{license_key:k,days:30}).then(load)};
 if(PW)load();
 </script></body></html>`;
-
-if (typeof Deno !== "undefined" && Deno.serve && !Deno.env.get("VIDRO_TEST")) {
-  const kv = await Deno.openKv();
-  Deno.serve((req) => handle(kv, req));
-}
