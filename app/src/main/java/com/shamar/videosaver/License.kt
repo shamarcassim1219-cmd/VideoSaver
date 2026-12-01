@@ -10,7 +10,6 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -41,9 +40,6 @@ import kotlin.concurrent.thread
 object License {
     /** Your Cloudflare Worker address (no trailing slash), e.g. https://vidro-license.yourname.workers.dev */
     const val SERVER = "https://vidro-license.shamarcassim05.workers.dev"
-
-    /** Optional: your WhatsApp number with country code, digits only (e.g. "94771234567"). Empty = share sheet. */
-    const val SUPPORT_WHATSAPP = ""
 
     private const val PUBLIC_KEY = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEzgSv0o2YEiX0uSp5SeeZEaL5dzawyRkSatFWe0WcXoEVG78PttX7X5nAvlj7PdYi4SlemmRXJwrwoZkNNf9/Ig=="
 
@@ -250,8 +246,6 @@ class LicenseActivity : AppCompatActivity() {
     private lateinit var head: TextView
     private lateinit var msg: TextView
     private lateinit var btn: TextView
-    private lateinit var helpHead: TextView
-    private lateinit var helpBody: TextView
     private var busy = false
 
     private val cBg = Color.parseColor("#0B0D12")
@@ -365,29 +359,24 @@ class LicenseActivity : AppCompatActivity() {
         card.addView(btn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(12) })
         col.addView(card, LinearLayout.LayoutParams(-1, -2))
 
-        // support card
-        val help = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = shape(cCard, 20, cLine)
-            setPadding(px(18), px(16), px(18), px(16))
+        // device id with a small copy button (send it to the admin to get authorized)
+        val dev = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(px(4), 0, px(4), 0)
         }
-        helpHead = label("Need help?", 15f, cText, true, false)
-        help.addView(helpHead)
-        helpBody = label("", 13f, cMuted, false, false).apply { setPadding(0, px(4), 0, px(12)); setLineSpacing(0f, 1.15f) }
-        help.addView(helpBody)
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row.addView(button("Copy message", false) { copyText("Vidro support", supportText()) },
-            LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = px(6) })
-        row.addView(button("Contact support", true) { sendToSupport() },
-            LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = px(6) })
-        help.addView(row, LinearLayout.LayoutParams(-1, -2))
-        help.addView(
-            label("Device ID: " + License.deviceId(this), 11f, cMuted).apply {
-                setPadding(0, px(12), 0, 0)
+        val devText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        devText.addView(label("Device ID", 11f, cMuted, true, false))
+        devText.addView(label(License.deviceId(this), 12f, cText, false, false))
+        dev.addView(devText, LinearLayout.LayoutParams(0, -2, 1f))
+        dev.addView(
+            label("Copy", 13f, cText, true).apply {
+                background = shape(Color.TRANSPARENT, 10, cLine)
+                setPadding(px(14), px(8), px(14), px(8))
                 setOnClickListener { copyText("Device ID", License.deviceId(this@LicenseActivity)) }
-            }
+            }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = px(10) }
         )
-        col.addView(help, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(14) })
+        col.addView(dev, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(18) })
         setContentView(scroll)
 
         // what to tell the user right now
@@ -395,16 +384,15 @@ class LicenseActivity : AppCompatActivity() {
         when {
             st == License.Status.EXPIRED -> renderReason("expired", "")
             st == License.Status.STALE -> render("warn", "VERIFYING", "Verifying license",
-                "Connect to the internet to verify your license.", "Need help?", HELP_GENERIC)
+                "Connect to the internet to verify your license.")
             last != null -> renderReason(last.first, last.second)
-            else -> render("info", "LICENSE", "Activate Vidro", "Paste your license key to continue.",
-                "Problem activating?", HELP_GENERIC)
+            else -> render("info", "LICENSE", "Activate Vidro", "Paste your license key to continue.")
         }
         if (st == License.Status.STALE) activate()
     }
 
     /** kind: info / warn / bad */
-    private fun render(kind: String, pillText: String, headText: String, body: String, hHead: String, hBody: String) {
+    private fun render(kind: String, pillText: String, headText: String, body: String) {
         val (fg, tint) = when (kind) {
             "bad" -> Pair("#FF6B78", "#33FF6B78")
             "warn" -> Pair("#FFB547", "#33FFB547")
@@ -415,48 +403,32 @@ class LicenseActivity : AppCompatActivity() {
         pill.background = shape(Color.parseColor(tint), 99)
         head.text = headText
         msg.text = body
-        helpHead.text = hHead
-        helpBody.text = hBody
     }
 
     private fun renderReason(code: String, message: String) {
         when (code) {
             "revoked" -> render("bad", "LOCKED", "Key expired",
-                "This key was expired by the admin, so Vidro is locked. Contact support to get a new key.",
-                "Contact support", HELP_NEW_KEY)
+                "This key was expired by the admin, so Vidro is locked. Contact support to get a new key.")
             "expired" -> render("bad", "LOCKED", "Key expired",
-                "The time on this key is over, so Vidro is locked. Contact support to get a new key.",
-                "Contact support", HELP_NEW_KEY)
+                "The time on this key is over, so Vidro is locked. Contact support to get a new key.")
             "invalid" -> render("bad", "LOCKED", "Invalid key",
-                "This key was not found. Check that you pasted it fully, or contact support.",
-                "Contact support", HELP_GENERIC)
+                "This key was not found. Check that you pasted it fully, or contact support.")
             "devices" -> render("warn", "IN USE", "Key already in use",
-                "This key is already used on another phone, so it cannot be used here. If that was your old phone, or you reset this phone, contact support.",
-                "Reset or changed your phone?", HELP_RECOVERY)
-            "recovery" -> render("warn", "RECOVERY", "Recovery code not accepted",
-                message, "Need a new recovery code?", HELP_RECOVERY)
-            "config", "sig", "server" -> render("bad", "SERVER", "Server problem",
-                message, "Contact support", HELP_GENERIC)
-            else -> render("warn", "ERROR", "Could not activate", message, "Contact support", HELP_GENERIC)
+                "This key is already used on another phone. If you reset or changed your phone, copy your Device ID below and send it to support so they can authorize this phone.")
+            "recovery" -> render("warn", "RECOVERY", "Recovery code not accepted", message)
+            "config", "sig", "server" -> render("bad", "SERVER", "Server problem", message)
+            else -> render("warn", "ERROR", "Could not activate", message)
         }
     }
 
     private fun renderNetwork(r: License.Result.NetworkError) {
         if (r.online) {
             render("warn", "SERVER", "Cannot reach the license server",
-                "Your internet works, but the license server (${r.host}) did not answer (${r.why}). Try again in a minute. If it keeps happening, contact support.",
-                "Contact support", HELP_GENERIC)
+                "Your internet works, but the license server (${r.host}) did not answer (${r.why}). Try again in a minute. If it keeps happening, contact support.")
         } else {
             render("warn", "OFFLINE", "No internet connection",
-                "Turn on mobile data or Wi-Fi, then tap Activate again.",
-                "Need help?", HELP_GENERIC)
+                "Turn on mobile data or Wi-Fi, then tap Activate again.")
         }
-    }
-
-    private companion object {
-        const val HELP_GENERIC = "Send us the message below and we will sort it out. It contains your key and phone ID."
-        const val HELP_NEW_KEY = "Send us the message below to get a new key. When you have it, paste it in the box above and tap Activate."
-        const val HELP_RECOVERY = "Send us the message below. You will get a recovery code back. Paste it in the box above and tap Activate."
     }
 
     private fun pasteFromClipboard() {
@@ -469,34 +441,6 @@ class LicenseActivity : AppCompatActivity() {
         }
         input.setText(found.uppercase())
         input.setSelection(input.text.length)
-    }
-
-    private fun supportText(): String {
-        val typed = License.extractKey(input.text.toString())
-        val key = typed ?: License.savedKey(this)
-        val why = License.lastReason(this)?.first ?: "-"
-        return "Vidro support request\n" +
-            "Key: " + (if (key.isEmpty()) "(none)" else key) + "\n" +
-            "Device: " + License.deviceId(this) + "\n" +
-            "Status: " + why + "\n"
-    }
-
-    private fun sendToSupport() {
-        val text = supportText()
-        try {
-            if (License.SUPPORT_WHATSAPP.isNotEmpty()) {
-                startActivity(Intent(Intent.ACTION_VIEW,
-                    Uri.parse("https://wa.me/" + License.SUPPORT_WHATSAPP + "?text=" + Uri.encode(text))))
-            } else {
-                val i = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, text)
-                }
-                startActivity(Intent.createChooser(i, "Send to support"))
-            }
-        } catch (e: Exception) {
-            copyText("Vidro support", text)
-        }
     }
 
     private fun activate() {
