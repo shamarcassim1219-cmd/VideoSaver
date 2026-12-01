@@ -116,22 +116,63 @@ fun Activity.showSettingsDialog() {
         addView(closeBtn, LinearLayout.LayoutParams(px(44), px(44)))
     }
 
-    // app name + version
+    // big centred logo + app name + live key time
+    val keyLabel = tv("KEY VALID TIME", 11f, cSub, true).apply {
+        letterSpacing = 0.1f
+        gravity = Gravity.CENTER
+    }
+    val keyTime = tv(License.timeLeftLive(this), 26f, Color.WHITE, true).apply {
+        gravity = Gravity.CENTER
+        typeface = Typeface.MONOSPACE
+        setTypeface(typeface, Typeface.BOLD)
+    }
+    val keyDate = tv("", 12f, cSub).apply { gravity = Gravity.CENTER }
+    fun refreshKey() {
+        val t = License.timeLeftLive(this@showSettingsDialog)
+        keyTime.text = t
+        keyTime.setTextColor(
+            when (t) {
+                "Expired", "No active key" -> Color.parseColor("#FF6B6B")
+                "Lifetime" -> Color.parseColor("#5BE3A0")
+                else -> Color.WHITE
+            }
+        )
+        val dt = License.expiryDateText(this@showSettingsDialog)
+        keyDate.text = if (dt.isEmpty()) "" else "Ends " + dt
+        keyDate.visibility = if (dt.isEmpty()) View.GONE else View.VISIBLE
+    }
+    refreshKey()
     val versionCard = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER_HORIZONTAL
-        background = roundBg(cCard, 16f)
-        setPadding(px(16), px(20), px(16), px(18))
-        addView(ImageView(this@showSettingsDialog).apply { setImageResource(R.mipmap.ic_launcher) },
-            LinearLayout.LayoutParams(px(64), px(64)))
-        addView(tv("Vidro", 18f, Color.WHITE, true).apply { setPadding(0, px(10), 0, 0) })
-        addView(tv("Version " + Updater.currentName(this@showSettingsDialog), 13f, cSub).apply {
-            setPadding(0, px(2), 0, 0)
-        })
+        addView(ImageView(this@showSettingsDialog).apply {
+            setImageResource(R.mipmap.ic_launcher)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }, LinearLayout.LayoutParams(px(150), px(150)))
+        addView(tv("Vidro", 24f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, px(6), 0, 0)
+        }, LinearLayout.LayoutParams(-2, -2))
+        addView(LinearLayout(this@showSettingsDialog).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = roundBg(cCard, 16f)
+            setPadding(px(16), px(14), px(16), px(14))
+            addView(keyLabel, LinearLayout.LayoutParams(-2, -2))
+            addView(keyTime, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(6) })
+            addView(keyDate, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(4) })
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(24) })
     }
 
     // check update row
-    val checkText = tv("Check update", 15f, Color.WHITE, true).apply { setPadding(px(12), 0, 0, 0) }
+    val checkText = tv("Check update", 15f, Color.WHITE, true)
+    val versionText = tv("Version " + Updater.currentName(this), 12f, cSub).apply { setPadding(0, px(2), 0, 0) }
+    val checkCol = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(px(12), 0, 0, 0)
+        addView(checkText)
+        addView(versionText)
+    }
     val checkRow = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -143,7 +184,7 @@ fun Activity.showSettingsDialog() {
             setImageResource(R.drawable.ic_reload)
             setColorFilter(Color.parseColor("#6EA2FF"))
         }, LinearLayout.LayoutParams(px(22), px(22)))
-        addView(checkText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        addView(checkCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         addView(tv("›", 22f, cSub))
     }
     val status = tv("", 13f, cSub).apply {
@@ -191,6 +232,7 @@ fun Activity.showSettingsDialog() {
 
     val body = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
         setPadding(px(14), px(14), px(14), px(14))
         addView(versionCard, LinearLayout.LayoutParams(-1, -2))
     }
@@ -200,7 +242,7 @@ fun Activity.showSettingsDialog() {
         setPadding(px(14), 0, px(14), px(14))
         addView(status, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(12) })
         addView(updateBtn, LinearLayout.LayoutParams(-1, px(48)).apply { bottomMargin = px(12) })
-        addView(checkRow, LinearLayout.LayoutParams(-1, px(54)))
+        addView(checkRow, LinearLayout.LayoutParams(-1, px(64)))
     }
     val panel = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -209,7 +251,7 @@ fun Activity.showSettingsDialog() {
         addView(header, LinearLayout.LayoutParams(-1, -2))
         addView(View(this@showSettingsDialog).apply { setBackgroundColor(cLine) },
             LinearLayout.LayoutParams(-1, 1))
-        addView(ScrollView(this@showSettingsDialog).apply { addView(body) },
+        addView(ScrollView(this@showSettingsDialog).apply { isFillViewport = true; addView(body, FrameLayout.LayoutParams(-1, -2)) },
             LinearLayout.LayoutParams(-1, 0, 1f))
         addView(footer, LinearLayout.LayoutParams(-1, -2))
     }
@@ -232,6 +274,14 @@ fun Activity.showSettingsDialog() {
                 .withEndAction { if (!isFinishing && !isDestroyed) d.dismiss() }.start()
         }
     }
+
+    // real-time countdown: updates every second while the panel is open
+    val ticker = android.os.Handler(android.os.Looper.getMainLooper())
+    val tick = object : Runnable {
+        override fun run() { refreshKey(); ticker.postDelayed(this, 1000) }
+    }
+    d.setOnShowListener { ticker.postDelayed(tick, 1000) }
+    d.setOnDismissListener { ticker.removeCallbacks(tick) }
 
     d.setContentView(root)
     d.window?.apply {

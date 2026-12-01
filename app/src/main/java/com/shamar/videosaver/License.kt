@@ -117,6 +117,36 @@ object License {
         return Status.OK
     }
 
+    /** Expiry time (ms) of the saved key: 0 = lifetime, -1 = no key saved. Does not write anything. */
+    fun expiryMs(c: Context): Long {
+        val payload = prefs(c).getString("payload", null) ?: return -1L
+        return try { JSONObject(payload).optLong("exp", 0) } catch (e: Exception) { -1L }
+    }
+
+    /** For the live Settings countdown: "Lifetime", "2d 04:12:33", "00:05:09", "Expired", "No active key". */
+    fun timeLeftLive(c: Context): String {
+        val exp = expiryMs(c)
+        if (exp < 0) return "No active key"
+        if (exp == 0L) return "Lifetime"
+        val p = prefs(c)
+        val t = maxOf(System.currentTimeMillis(), p.getLong("maxSeen", 0))
+        val s = (exp - t) / 1000
+        if (s <= 0) return "Expired"
+        val d = s / 86400
+        val h = (s % 86400) / 3600
+        val m = (s % 3600) / 60
+        val ss = s % 60
+        val hms = String.format(java.util.Locale.US, "%02d:%02d:%02d", h, m, ss)
+        return if (d >= 1) "${d}d $hms" else hms
+    }
+
+    /** "1 Dec 2026, 14:30" or "" when there is no end date. */
+    fun expiryDateText(c: Context): String {
+        val exp = expiryMs(c)
+        if (exp <= 0) return ""
+        return java.text.SimpleDateFormat("d MMM yyyy, HH:mm", java.util.Locale.US).format(java.util.Date(exp))
+    }
+
     /** "Lifetime", "3 days 4h left", "5h 20m left", "12m left". */
     fun timeLeftText(c: Context): String {
         val payload = prefs(c).getString("payload", null) ?: return ""
