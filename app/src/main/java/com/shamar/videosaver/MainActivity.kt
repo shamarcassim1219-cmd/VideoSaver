@@ -89,6 +89,8 @@ class QOpt(val q: String, val kind: Int, val url: String, val height: Int, val b
 
 object Store {
     val downloads = CopyOnWriteArrayList<Dl>()
+    /** Only this many downloads run at the same time; the others wait in the queue. */
+    val slots = java.util.concurrent.Semaphore(2, true)
 }
 
 /** Thrown inside a download when the user cancels it (an Error so ordinary retry code does not swallow it). */
@@ -121,6 +123,7 @@ class Dl(val name: String) {
     @Volatile var uri: String = ""    // saved file (content uri), set when the file is created
     @Volatile var fileName: String? = null  // name for the saved file (caption)
     @Volatile var mime: String = "video/*"
+    @Volatile var folder: String = ""  // sub folder inside Downloads/VideoSaver
 
     @Synchronized fun addAndFeed(n: Int): Boolean {
         bytes += n
@@ -403,11 +406,13 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, px(4), 0, 0)
             visibility = View.GONE
         }
+        val pasteBtn = bigBtn("Paste link", false) { pasteLink() }
         val bottomRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(px(10), px(6), px(10), px(8))
-            addView(dlView, LinearLayout.LayoutParams(0, px(38), 1.4f).apply { rightMargin = px(8) })
-            addView(listBtn, LinearLayout.LayoutParams(0, px(38), 1f))
+            addView(dlView, LinearLayout.LayoutParams(0, px(38), 1.5f).apply { rightMargin = px(6) })
+            addView(pasteBtn, LinearLayout.LayoutParams(0, px(38), 1f).apply { rightMargin = px(6) })
+            addView(listBtn, LinearLayout.LayoutParams(0, px(38), 1.1f))
         }
         val bottomPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -907,11 +912,33 @@ class MainActivity : AppCompatActivity() {
             setPadding(px(2), px(22), px(2), px(8))
         }
 
+        val vOpts = opts.filter { it.video != null }
+        val aOpts = opts.filter { it.video == null }
+        var cur = if (vOpts.isNotEmpty()) vOpts else aOpts
         var sel = 0
         val qBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        fun draw() {
+        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        lateinit var draw: () -> Unit
+        fun drawTabs() {
+            tabs.removeAllViews()
+            if (vOpts.isEmpty() || aOpts.isEmpty()) return
+            listOf("Video" to vOpts, "Audio only" to aOpts).forEach { (t, list) ->
+                val on = cur === list
+                tabs.addView(TextView(this).apply {
+                    text = t
+                    textSize = 14f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.WHITE)
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    background = if (on) rounded(cAccent, 12f) else rounded(cCard, 12f)
+                    setOnClickListener { cur = list; sel = 0; drawTabs(); draw() }
+                }, LinearLayout.LayoutParams(0, px(42), 1f).apply { rightMargin = px(8) })
+            }
+        }
+        drawTabs()
+        draw = {
             qBox.removeAllViews()
-            opts.forEachIndexed { i, o ->
+            cur.forEachIndexed { i, o ->
                 val on = i == sel
                 qBox.addView(TextView(this).apply {
                     text = if (i == 0) o.label + "  •  Highest" else o.label
@@ -937,7 +964,7 @@ class MainActivity : AppCompatActivity() {
             background = rounded(cAccent, 14f)
             setOnClickListener {
                 d.dismiss()
-                startYtDownload(title, thumbUrl, opts[sel.coerceIn(0, opts.size - 1)])
+                startYtDownload(title, thumbUrl, cur[sel.coerceIn(0, cur.size - 1)])
             }
         }
         val col = LinearLayout(this).apply {
@@ -947,6 +974,10 @@ class MainActivity : AppCompatActivity() {
             addView(cap)
             addView(pills)
             addView(lbl)
+            addView(tabs, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = px(10)
+            })
             addView(qBox)
         }
         val scroll = ScrollView(this).apply {
@@ -1002,6 +1033,7 @@ class MainActivity : AppCompatActivity() {
         val dl = Dl(title)
         dl.thumb = thumbUrl
         dl.sub = o.label
+        dl.folder = if (o.video == null) "Audio" else "YouTube"
         downloads.add(dl)
         refreshStatus()
         if (active.getAndIncrement() == 0) {
@@ -1009,7 +1041,11 @@ class MainActivity : AppCompatActivity() {
         }
         thread {
             val tmp = ArrayList<File>()
+            var gotSlot = false
             try {
+                waitSlot(dl)
+                gotSlot = true
+                withRetry(dl) {
                 val stamp = System.nanoTime()
                 val safe = title.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().take(80).ifEmpty { "youtube" }
                 val result: File
@@ -1057,8 +1093,9 @@ class MainActivity : AppCompatActivity() {
                 result.inputStream().use { inp ->
                     createOut(o.ext, o.mime, safe, dl).use { out -> inp.copyTo(out) }
                 }
+                }
                 dl.percent = 100
-                dl.text = "Completed. Saved in Downloads/VideoSaver"
+                dl.text = "Completed. Saved in Downloads/VideoSaver/${dl.folder}"
                 dl.state = 1
                 notifyDone("Download complete: ${title.take(50)}", dl)
                 ui { toast("Saved to Downloads/VideoSaver") }
@@ -1075,6 +1112,7 @@ class MainActivity : AppCompatActivity() {
                 ui { toast("Failed: $m") }
             } finally {
                 tmp.forEach { it.delete() }
+                if (gotSlot) Store.slots.release()
                 activeKeys.remove(dk)
                 refreshStatus()
                 if (active.decrementAndGet() == 0) {
@@ -1687,6 +1725,90 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    /** Waits for a free download slot (the queue). Throws DlCancelled when cancelled while waiting. */
+    private fun waitSlot(dl: Dl) {
+        var shown = false
+        while (!Store.slots.tryAcquire(300, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+            if (dl.cancelled) throw DlCancelled()
+            if (!shown) {
+                shown = true
+                dl.percent = -1
+                dl.text = "Queued - waiting for a free slot"
+                refreshStatus()
+            }
+        }
+        if (dl.cancelled) {
+            Store.slots.release()
+            throw DlCancelled()
+        }
+        if (shown) dl.text = "Starting..."
+    }
+
+    private fun online(): Boolean = try {
+        val cm = getSystemService(android.net.ConnectivityManager::class.java)
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+        caps != null && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    } catch (e: Exception) {
+        true
+    }
+
+    /** Runs a download; when it fails (connection lost...) waits for the network and starts it again (3 times). */
+    private fun <T> withRetry(dl: Dl, work: () -> T): T {
+        var attempt = 0
+        while (true) {
+            try {
+                return work()
+            } catch (e: Exception) {
+                attempt++
+                if (attempt > 3 || dl.cancelled) throw e
+                removePartial(dl)
+                dl.bytes = 0L
+                dl.percent = -1
+                dl.pause(false)
+                dl.text = "Connection problem - retrying ($attempt/3)"
+                refreshStatus()
+                var waited = 0
+                while (!online() && waited < 120) {
+                    dl.checkpoint()
+                    Thread.sleep(1000)
+                    waited++
+                }
+                for (i in 1..attempt * 2) {
+                    dl.checkpoint()
+                    Thread.sleep(1000)
+                }
+            }
+        }
+    }
+
+    /** Paste a link from the clipboard: YouTube -> quality page, direct video -> download page, else open the page. */
+    private fun pasteLink() {
+        val cm = getSystemService(android.content.ClipboardManager::class.java)
+        val clip = cm?.primaryClip
+        val text = if (clip != null && clip.itemCount > 0) clip.getItemAt(0).coerceToText(this).toString() else ""
+        val m = Regex("https?://\\S+").find(text)
+        if (m == null) {
+            toast("No link in the clipboard. Copy a link first.")
+            return
+        }
+        val u = m.value
+        val host = (Uri.parse(u).host ?: "").lowercase()
+        val path = u.substringBefore("?").lowercase()
+        when {
+            host.contains("youtube.com") || host.contains("youtu.be") -> showYouTube(u)
+            path.endsWith(".mp4") || path.endsWith(".m3u8") || path.endsWith(".webm") || path.endsWith(".mkv") -> {
+                val v = Video(u, pageUrl)
+                if (found.none { it.url == u }) found.add(v)
+                openDetail(v)
+            }
+            else -> {
+                urlBox.setText(u)
+                web.loadUrl(u)
+                toast("Opening the page. The video will be found when it plays.")
+            }
+        }
+    }
+
     private fun startDownload(v: Video, plOverride: String? = null, q: String? = null, title: String? = null) {
         val dk = normKey(v.url) + "|" + (q ?: "")
         if (!activeKeys.add(dk)) {
@@ -1699,15 +1821,19 @@ class MainActivity : AppCompatActivity() {
         else Dl(type + (if (q != null) " " + q else "") + " • " + (Uri.parse(v.url).lastPathSegment ?: v.url).take(40))
         val fn = title?.replace(Regex("[\\\\/:*?\"<>|]"), "_")?.trim()?.take(80)
         dl.fileName = if (fn.isNullOrEmpty()) null else fn
+        dl.folder = siteFolder(if (v.referer.isNotEmpty()) v.referer else v.url)
         downloads.add(dl)
         refreshStatus()
         if (active.getAndIncrement() == 0) {
             startForegroundService(Intent(this, KeepAliveService::class.java))
         }
         thread {
+            var gotSlot = false
             try {
-                if (isHls(v)) downloadHls(v, dl, plOverride) else downloadDirect(v, dl)
-                dl.text = "Completed. Saved in Downloads/VideoSaver"
+                waitSlot(dl)
+                gotSlot = true
+                withRetry(dl) { if (isHls(v)) downloadHls(v, dl, plOverride) else downloadDirect(v, dl) }
+                dl.text = "Completed. Saved in Downloads/VideoSaver/${dl.folder}"
                 dl.state = 1
                 notifyDone("Download complete (Downloads/VideoSaver)", dl)
                 ui { toast("Saved to Downloads/VideoSaver") }
@@ -1722,6 +1848,7 @@ class MainActivity : AppCompatActivity() {
                 notifyDone("Download failed: ${e.message}")
                 ui { toast("Failed: ${e.message}") }
             } finally {
+                if (gotSlot) Store.slots.release()
                 activeKeys.remove(dk)
                 refreshStatus()
                 if (active.decrementAndGet() == 0) {
@@ -1753,7 +1880,8 @@ class MainActivity : AppCompatActivity() {
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, (name ?: dl?.fileName ?: "video_${System.currentTimeMillis()}") + ".$ext")
             put(MediaStore.Downloads.MIME_TYPE, mime)
-            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/VideoSaver")
+            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/VideoSaver" +
+                (if (!dl?.folder.isNullOrEmpty()) "/" + dl?.folder else ""))
         }
         val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
             ?: throw Exception("Could not create file")

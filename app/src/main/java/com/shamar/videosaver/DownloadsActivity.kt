@@ -25,7 +25,7 @@ import androidx.appcompat.app.AppCompatActivity
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
 
-class FileItem(val uri: Uri, val name: String, val size: Long, val mime: String)
+class FileItem(val uri: Uri, val name: String, val size: Long, val mime: String, val folder: String = "")
 
 class DownloadsActivity : AppCompatActivity() {
     private var files: List<FileItem> = emptyList()
@@ -42,6 +42,15 @@ class DownloadsActivity : AppCompatActivity() {
     private lateinit var selectBar: LinearLayout
     private lateinit var selCount: TextView
     private lateinit var hint: TextView
+    private var visibleFiles: List<FileItem> = emptyList()
+    private var query = ""
+    private var sortMode = 0           // 0 newest, 1 oldest, 2 name, 3 largest
+    private var folderFilter = ""      // "" = all
+    private var lastFolders: List<String> = emptyList()
+    private lateinit var chips: LinearLayout
+    private lateinit var chipScroll: android.widget.HorizontalScrollView
+    private lateinit var sortBtn: TextView
+    private val sortNames = listOf("Newest", "Oldest", "Name", "Largest")
 
     private val cBg = Color.parseColor("#0F1115")
     private val cCard = Color.parseColor("#1B1F27")
@@ -139,10 +148,11 @@ class DownloadsActivity : AppCompatActivity() {
             }, lp())
             addView(selCount, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(iconBtn(R.drawable.ic_select_all, "Select all") {
-                if (selected.size == files.size) selected.clear()
-                else files.forEach { selected.add(it.uri.toString()) }
+                if (visibleFiles.isNotEmpty() && visibleFiles.all { selected.contains(it.uri.toString()) }) selected.clear()
+                else visibleFiles.forEach { selected.add(it.uri.toString()) }
                 updateBar(); adapter.notifyDataSetChanged()
             }, lp())
+            addView(iconBtn(R.drawable.ic_share, "Share") { shareSelected() }, lp())
             addView(iconBtn(R.drawable.ic_delete, "Delete") { confirmDeleteSelected() }, lp())
         }
         val bar = LinearLayout(this).apply {
@@ -152,10 +162,56 @@ class DownloadsActivity : AppCompatActivity() {
             addView(selectBar)
         }
         hint = TextView(this).apply {
-            text = "Tap to play • Hold to select"
+            text = "Tap to play • Hold to select, then share or delete"
             textSize = 12f
             setTextColor(cSub)
             setPadding(px(16), px(2), px(16), px(8))
+        }
+        val searchBox = android.widget.EditText(this).apply {
+            hint = "Search downloads"
+            setHintTextColor(cSub)
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            setSingleLine()
+            background = rounded(cCard, 12f)
+            setPadding(px(14), 0, px(14), 0)
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
+                override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) {
+                    query = s?.toString()?.trim() ?: ""
+                    rebuild()
+                }
+            })
+        }
+        sortBtn = TextView(this).apply {
+            text = "Sort: " + sortNames[0]
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = rounded(cCard, 12f)
+            setPadding(px(12), 0, px(12), 0)
+            setOnClickListener {
+                sortMode = (sortMode + 1) % sortNames.size
+                text = "Sort: " + sortNames[sortMode]
+                rebuild()
+            }
+        }
+        val searchRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(px(12), px(2), px(12), px(6))
+            addView(searchBox, LinearLayout.LayoutParams(0, px(42), 1f).apply { rightMargin = px(8) })
+            addView(sortBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, px(42)))
+        }
+        chips = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(px(12), 0, px(12), px(6))
+        }
+        chipScroll = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            visibility = View.GONE
+            addView(chips)
         }
         empty = TextView(this).apply {
             text = "No downloads yet"
@@ -337,6 +393,8 @@ class DownloadsActivity : AppCompatActivity() {
             setBackgroundColor(cBg)
             addView(bar)
             addView(hint)
+            addView(searchRow)
+            addView(chipScroll)
             addView(empty)
             addView(lv, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -362,7 +420,8 @@ class DownloadsActivity : AppCompatActivity() {
             MediaStore.Downloads._ID,
             MediaStore.Downloads.DISPLAY_NAME,
             MediaStore.Downloads.SIZE,
-            MediaStore.Downloads.MIME_TYPE
+            MediaStore.Downloads.MIME_TYPE,
+            MediaStore.Downloads.RELATIVE_PATH
         )
         try {
             contentResolver.query(
@@ -378,7 +437,8 @@ class DownloadsActivity : AppCompatActivity() {
                             ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, id),
                             c.getString(1) ?: "video",
                             c.getLong(2),
-                            c.getString(3) ?: "video/*"
+                            c.getString(3) ?: "video/*",
+                            (c.getString(4) ?: "").replace('\\', '/').substringAfter("VideoSaver", "").trim('/')
                         )
                     )
                 }
@@ -395,8 +455,25 @@ class DownloadsActivity : AppCompatActivity() {
         r.addAll(Store.downloads.filter { it.state != 1 }.reversed())
         // the half-written file of a running download is already in MediaStore: show only the progress row
         val busy = Store.downloads.filter { it.state == 0 && it.uri.isNotEmpty() }.map { it.uri }.toSet()
-        r.addAll(files.filter { !busy.contains(it.uri.toString()) })
+        val folders = files.map { it.folder }.filter { it.isNotEmpty() }.distinct().sorted()
+        if (folders != lastFolders) {
+            lastFolders = folders
+            if (folderFilter.isNotEmpty() && !folders.contains(folderFilter)) folderFilter = ""
+            drawChips()
+        }
+        var vis = files.filter { !busy.contains(it.uri.toString()) }
+        if (folderFilter.isNotEmpty()) vis = vis.filter { it.folder == folderFilter }
+        if (query.isNotEmpty()) vis = vis.filter { it.name.contains(query, ignoreCase = true) }
+        vis = when (sortMode) {
+            1 -> vis.reversed()
+            2 -> vis.sortedBy { it.name.lowercase() }
+            3 -> vis.sortedByDescending { it.size }
+            else -> vis
+        }
+        visibleFiles = vis
+        r.addAll(vis)
         rows = r
+        empty.text = if (files.isNotEmpty() && vis.isEmpty()) "No matching downloads" else "No downloads yet"
         empty.visibility = if (r.isEmpty()) View.VISIBLE else View.GONE
         adapter.notifyDataSetChanged()
     }
@@ -438,13 +515,48 @@ class DownloadsActivity : AppCompatActivity() {
     }
 
     private fun play(f: FileItem) {
-        val i = Intent(Intent.ACTION_VIEW)
-            .setDataAndType(f.uri, f.mime)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        startActivity(Intent(this, PlayerActivity::class.java)
+            .putExtra("uri", f.uri.toString())
+            .putExtra("name", f.name)
+            .putExtra("mime", f.mime))
+    }
+
+    private fun drawChips() {
+        chips.removeAllViews()
+        chipScroll.visibility = if (lastFolders.isEmpty()) View.GONE else View.VISIBLE
+        val dp = resources.displayMetrics.density
+        fun chip(label: String, value: String) {
+            val on = folderFilter == value
+            chips.addView(TextView(this).apply {
+                text = label
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                background = if (on) rounded(cAccent, 18f) else rounded(cCard, 18f)
+                setPadding((14 * dp).toInt(), 0, (14 * dp).toInt(), 0)
+                setOnClickListener { folderFilter = value; drawChips(); rebuild() }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, (34 * dp).toInt()).apply {
+                rightMargin = (8 * dp).toInt()
+            })
+        }
+        chip("All", "")
+        lastFolders.forEach { chip(it, it) }
+    }
+
+    private fun shareSelected() {
+        val items = files.filter { selected.contains(it.uri.toString()) }
+        if (items.isEmpty()) return
+        val i = if (items.size == 1) {
+            Intent(Intent.ACTION_SEND).setType(items[0].mime).putExtra(Intent.EXTRA_STREAM, items[0].uri)
+        } else {
+            Intent(Intent.ACTION_SEND_MULTIPLE).setType("*/*")
+                .putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(items.map { it.uri }))
+        }
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         try {
-            startActivity(i)
+            startActivity(Intent.createChooser(i, "Share"))
         } catch (e: Exception) {
-            Toast.makeText(this, "No video player found", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Could not share", Toast.LENGTH_LONG).show()
         }
     }
 

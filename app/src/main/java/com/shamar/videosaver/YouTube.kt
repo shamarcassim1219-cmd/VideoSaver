@@ -189,8 +189,13 @@ object YouTube {
         out.sortWith(compareByDescending<YtOption> { height(it.video?.resolution) }
             .thenByDescending { fps(it.video?.resolution) })
 
-        if (bestM4a != null) {
-            out.add(YtOption("Audio only • M4A", null, bestM4a, "m4a", "audio/mp4"))
+        // audio only: every distinct format / bitrate, best first
+        val seen = HashSet<String>()
+        for (a in audios.sortedByDescending { it.averageBitrate }) {
+            val ext = a.format?.suffix ?: "m4a"
+            if (!seen.add(ext + a.averageBitrate) || seen.size > 5) continue
+            val mime = if (ext == "m4a") "audio/mp4" else "audio/$ext"
+            out.add(YtOption("Audio only • ${ext.uppercase()} • ${a.averageBitrate} kbps", null, a, ext, mime))
         }
         return out
     }

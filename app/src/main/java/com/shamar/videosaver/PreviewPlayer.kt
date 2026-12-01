@@ -44,6 +44,8 @@ class PreviewPlayer(
     private var mp: MediaPlayer? = null
     private var speeding = false
     private var released = false
+    /** true = repeat the video (small preview), false = play once (full player) */
+    var loop = true
 
     private val hideLabel = Runnable { label.visibility = View.GONE }
     private val tick = object : Runnable {
@@ -144,7 +146,7 @@ class PreviewPlayer(
 
         vv.setOnPreparedListener { m ->
             mp = m
-            m.isLooping = true
+            m.isLooping = loop
             vv.start()
             // some devices never send the "first frame" event
             h.postDelayed({ if (!released) poster.visibility = View.GONE }, 700)
