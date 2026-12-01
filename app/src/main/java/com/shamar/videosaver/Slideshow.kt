@@ -425,3 +425,48 @@ object Slideshow {
         }
     }
 }
+
+/** Pulls the sound out of a video file into an .m4a file (no re-encoding). */
+object AudioTools {
+    fun extract(src: File, dst: File, check: () -> Unit) {
+        val ex = MediaExtractor()
+        var mux: MediaMuxer? = null
+        var started = false
+        try {
+            ex.setDataSource(src.path)
+            var ti = -1
+            for (i in 0 until ex.trackCount) {
+                if (ex.getTrackFormat(i).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true) {
+                    ti = i
+                    break
+                }
+            }
+            if (ti < 0) throw Exception("This video has no sound")
+            val f = ex.getTrackFormat(ti)
+            if (f.getString(MediaFormat.KEY_MIME) != "audio/mp4a-latm") throw Exception("Sound format not supported for audio only")
+            ex.selectTrack(ti)
+            val m = MediaMuxer(dst.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            mux = m
+            val track = m.addTrack(f)
+            m.start()
+            started = true
+            val buf = ByteBuffer.allocate(512 * 1024)
+            val bi = MediaCodec.BufferInfo()
+            var n = 0
+            while (true) {
+                if (n++ % 50 == 0) check()
+                buf.clear()
+                val sz = ex.readSampleData(buf, 0)
+                if (sz < 0) break
+                bi.set(0, sz, ex.sampleTime,
+                    if (ex.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
+                m.writeSampleData(track, buf, bi)
+                ex.advance()
+            }
+        } finally {
+            try { if (started) mux?.stop() } catch (e: Exception) { }
+            try { mux?.release() } catch (e: Exception) { }
+            ex.release()
+        }
+    }
+}

@@ -124,6 +124,7 @@ class Dl(val name: String) {
     @Volatile var fileName: String? = null  // name for the saved file (caption)
     @Volatile var mime: String = "video/*"
     @Volatile var folder: String = ""  // sub folder inside Downloads/VideoSaver
+    @Volatile var retry: (() -> Unit)? = null   // starts the same download again (shown as a Retry button when it failed)
 
     @Synchronized fun addAndFeed(n: Int): Boolean {
         bytes += n
@@ -1040,6 +1041,7 @@ class MainActivity : AppCompatActivity() {
         dl.thumb = thumbUrl
         dl.sub = o.label
         dl.folder = if (o.video == null) "Audio" else "YouTube"
+        dl.retry = { startYtDownload(title, thumbUrl, o) }
         downloads.add(dl)
         refreshStatus()
         if (active.getAndIncrement() == 0) {
@@ -1128,6 +1130,74 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Sound only: downloads the video into the cache, pulls the sound out of it and saves it as .m4a. */
+    private fun startAudioDownload(v: Video, title: String) {
+        val dk = "audio|" + normKey(v.url)
+        if (!activeKeys.add(dk)) {
+            toast("This is already downloading")
+            return
+        }
+        toast("Download started...")
+        val dl = Dl(title.take(80))
+        dl.sub = "Audio (M4A)"
+        dl.folder = "Audio"
+        dl.retry = { startAudioDownload(v, title) }
+        downloads.add(dl)
+        refreshStatus()
+        if (active.getAndIncrement() == 0) {
+            startForegroundService(Intent(this, KeepAliveService::class.java))
+        }
+        thread {
+            val tmp = ArrayList<File>()
+            var gotSlot = false
+            try {
+                waitSlot(dl)
+                gotSlot = true
+                withRetry(dl) {
+                    val stamp = System.nanoTime()
+                    val safe = title.replace(Regex("[\\\\/:*?\"<>|\n\r]"), "_").trim().take(60).ifEmpty { "audio" }
+                    val src = File(cacheDir, "au_$stamp")
+                    tmp.add(src)
+                    if (isHls(v)) downloadHls(v, dl, null, src)
+                    else src.outputStream().use { o -> pipe(v.url, v.referer, o, dl) }
+                    yp(dl, 97, "Taking the sound out")
+                    val outF = File(cacheDir, "au_$stamp.m4a")
+                    tmp.add(outF)
+                    AudioTools.extract(src, outF) { dl.checkpoint() }
+                    yp(dl, 99, "Saving")
+                    outF.inputStream().use { inp ->
+                        createOut("m4a", "audio/mp4", safe, dl).use { out -> inp.copyTo(out) }
+                    }
+                    Unit
+                }
+                dl.percent = 100
+                dl.text = "Completed. Saved in Downloads/VideoSaver/${dl.folder}"
+                dl.state = 1
+                notifyDone("Download complete: ${title.take(50)}", dl)
+                ui { toast("Saved to Downloads/VideoSaver") }
+            } catch (e: DlCancelled) {
+                removePartial(dl)
+                Store.downloads.remove(dl)
+                ui { toast("Download cancelled") }
+            } catch (e: Throwable) {
+                val m = e.message ?: e.javaClass.simpleName
+                removePartial(dl)
+                dl.text = "Failed: $m"
+                dl.state = 2
+                notifyDone("Download failed: $m")
+                ui { toast("Failed: $m") }
+            } finally {
+                tmp.forEach { it.delete() }
+                if (gotSlot) Store.slots.release()
+                activeKeys.remove(dk)
+                refreshStatus()
+                if (active.decrementAndGet() == 0) {
+                    stopService(Intent(applicationContext, KeepAliveService::class.java))
+                }
+            }
+        }
+    }
+
     /** Photo post (pictures + song): mode 0 = slideshow video, 1 = photos only, 2 = music only. */
     private fun startSlideDownload(s: Slide, mode: Int) {
         val dk = "slide|" + s.images[0] + "|" + mode
@@ -1140,6 +1210,7 @@ class MainActivity : AppCompatActivity() {
         dl.thumb = s.images[0]
         dl.sub = when (mode) { 0 -> "Slideshow MP4"; 1 -> "Photos"; else -> "Music" }
         dl.folder = siteFolder(s.referer)
+        dl.retry = { startSlideDownload(s, mode) }
         downloads.add(dl)
         refreshStatus()
         if (active.getAndIncrement() == 0) {
@@ -1935,6 +2006,23 @@ class MainActivity : AppCompatActivity() {
     //  "Paste link" page: paste a link -> preview -> quality list -> Download (nothing else opens)
     // ---------------------------------------------------------------------------------------------
 
+    private var lastClip = ""
+    private var pasteOpen = false
+
+    /** When the app comes to the front and the clipboard holds a video link, offer to open it. */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus || pasteOpen) return
+        val l = clipLink().trimEnd(')', ']', '.', ',', '"', '\'')
+        if (l.isEmpty() || l == lastClip) return
+        val host = (Uri.parse(l).host ?: "").lowercase()
+        val known = listOf("youtube.com", "youtu.be", "tiktok.com", "facebook.com", "fb.watch", "instagram.com",
+            "twitter.com", "x.com", "v.redd.it", "vimeo.com").any { host == it || host.endsWith(".$it") }
+        if (!known && !isDirectVideoUrl(l)) return
+        lastClip = l
+        darkConfirm("Link in the clipboard", l.take(90), "Open", "Not now", false) { openPaste(l) }
+    }
+
     private fun clipLink(): String {
         val cm = getSystemService(android.content.ClipboardManager::class.java)
         val clip = cm?.primaryClip
@@ -2008,21 +2096,24 @@ class MainActivity : AppCompatActivity() {
             if (info.size > 0) l += String.format("  •  %.1f MB", info.size / 1048576.0)
             items.add(PItem(l) { startDownload(v, null, null, t) })
         }
+        val groups = arrayListOf(PGroup("Video", items))
+        groups.add(PGroup("Audio only", listOf(PItem("Audio (M4A)  •  sound only") { startAudioDownload(v, t) })))
         val pills = ArrayList<String>()
         pills.add(if (isHls(v)) "M3U8" else "MP4")
         if (info.size > 0) pills.add(String.format("%.1f MB", info.size / 1048576.0))
         if (info.dur > 0) pills.add(fmtDur(info.dur))
-        return PResult(t, thumb, pills, listOf(PGroup("", items)), v)
+        return PResult(t, thumb, pills, groups, v)
     }
 
     private fun slideResult(s: Slide): PResult {
         val n = s.images.size
         val hasMusic = s.music.isNotEmpty()
         val items = ArrayList<PItem>()
-        items.add(PItem("Slideshow video (MP4)  •  $n photos" + (if (hasMusic) " + music" else "")) { startSlideDownload(s, 0) })
-        items.add(PItem("Photos only  •  $n images") { startSlideDownload(s, 1) })
+        if (!hasMusic) items.add(PItem(if (n == 1) "Photo (JPG)" else "Photos  •  $n images") { startSlideDownload(s, 1) })
+        if (hasMusic || n > 1) items.add(PItem("Slideshow video (MP4)  •  $n photos" + (if (hasMusic) " + music" else "")) { startSlideDownload(s, 0) })
+        if (hasMusic) items.add(PItem("Photos only  •  $n images") { startSlideDownload(s, 1) })
         if (hasMusic) items.add(PItem("Music only" + (if (s.musicTitle.isNotBlank()) "  •  " + s.musicTitle.take(40) else "")) { startSlideDownload(s, 2) })
-        val pills = arrayListOf("Photo post", "$n photos")
+        val pills = arrayListOf("Photo post", if (n == 1) "1 photo" else "$n photos")
         if (hasMusic) pills.add("Music")
         return PResult(s.title, s.images[0], pills, listOf(PGroup("", items)))
     }
@@ -2061,7 +2152,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val input = EditText(this).apply {
-            hint = "Paste the video link here"
+            hint = "Paste one link, or many links at once"
             setHintTextColor(Color.parseColor("#6B7280"))
             setTextColor(Color.WHITE)
             textSize = 15f
@@ -2189,8 +2280,11 @@ class MainActivity : AppCompatActivity() {
             box.addView(img, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
             val pv = r.preview
             if (pv != null) {
-                val pp = PreviewPlayer(this@MainActivity, pv.url,
-                    mapOf("Referer" to pv.referer, "User-Agent" to ua), img) { }
+                val hdr = HashMap<String, String>()
+                hdr["User-Agent"] = ua
+                hdr["Referer"] = if (pv.referer.isNotEmpty()) pv.referer else "https://" + (Uri.parse(pv.url).host ?: "") + "/"
+                CookieManager.getInstance().getCookie(pv.url)?.let { hdr["Cookie"] = it }
+                val pp = PreviewPlayer(this@MainActivity, pv.url, hdr, img) { }
                 pp.hideFullscreenButton()
                 box.addView(pp, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
                 player = pp
@@ -2226,15 +2320,65 @@ class MainActivity : AppCompatActivity() {
             drawTabs()
             drawList()
             dlb.visibility = View.VISIBLE
-            if (r.thumb.isNotEmpty()) {
-                thread {
-                    val bmp = YouTube.fetchBitmap(r.thumb)
-                    if (bmp != null) ui { img.setImageBitmap(bmp) }
+            // picture first (so the box is never empty): the post's own image, else a frame taken from the video
+            thread {
+                var bmp: Bitmap? = if (r.thumb.isNotEmpty()) YouTube.fetchBitmap(r.thumb) else null
+                if (bmp == null && pv != null) {
+                    bmp = try { makeThumb(pv, VInfo()) } catch (e: Throwable) { null }
+                }
+                val b = bmp
+                if (b != null) ui { img.setImageBitmap(b) }
+            }
+        }
+
+        /** Several links pasted together: every one is added to the queue in its best quality. */
+        fun bulk(urls: List<String>) {
+            val my = ++gen
+            player?.release()
+            player = null
+            resultBox.removeAllViews()
+            dlb.visibility = View.GONE
+            openWeb.visibility = View.GONE
+            statusTv.text = "Adding ${urls.size} links..."
+            statusTv.visibility = View.VISIBLE
+            try {
+                getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                    .hideSoftInputFromWindow(input.windowToken, 0)
+            } catch (e: Exception) { }
+            thread {
+                var ok = 0
+                var bad = 0
+                for (u in urls) {
+                    if (my != gen) return@thread
+                    try {
+                        val r = resolveLink(u)
+                        val item = r.groups.firstOrNull { it.items.isNotEmpty() }?.items?.firstOrNull()
+                        if (item == null) bad++
+                        else {
+                            ok++
+                            ui { item.run() }
+                        }
+                    } catch (e: Throwable) {
+                        bad++
+                    }
+                    val line = "Added $ok of ${urls.size}" + (if (bad > 0) "  ($bad failed)" else "")
+                    ui { if (my == gen) statusTv.text = line }
+                }
+                ui {
+                    if (my == gen) statusTv.text = "Done: $ok in the queue" + (if (bad > 0) ", $bad could not be read" else "") +
+                        ". See the Downloads page."
                 }
             }
         }
 
         fun load(raw: String) {
+            val all = Regex("https?://\\S+").findAll(raw)
+                .map { it.value.trimEnd(')', ']', '.', ',', '"', '\'') }.distinct().toList()
+            if (all.size > 1) {
+                lastUrl = all.joinToString(" ")
+                bulk(all)
+                return
+            }
             val m = Regex("https?://\\S+").find(raw)
             if (m == null) {
                 statusTv.text = "That is not a link. Paste a video link (it starts with http)."
@@ -2243,6 +2387,7 @@ class MainActivity : AppCompatActivity() {
             }
             val u = m.value.trimEnd(')', ']', '.', ',', '"', '\'')
             lastUrl = u
+            lastClip = u
             val my = ++gen
             player?.release()
             player = null
@@ -2308,8 +2453,9 @@ class MainActivity : AppCompatActivity() {
         }
         // a link pasted straight into the box (long press -> Paste) starts by itself
         val auto = Runnable {
-            val m = Regex("https?://\\S+").find(input.text.toString())
-            if (m != null && m.value.trimEnd(')', ']', '.', ',', '"', '\'') != lastUrl) load(input.text.toString())
+            val all = Regex("https?://\\S+").findAll(input.text.toString())
+                .map { it.value.trimEnd(')', ']', '.', ',', '"', '\'') }.distinct().toList()
+            if (all.isNotEmpty() && all.joinToString(" ") != lastUrl) load(input.text.toString())
         }
         input.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
@@ -2327,12 +2473,14 @@ class MainActivity : AppCompatActivity() {
             }
         }
         d.setOnDismissListener {
+            pasteOpen = false
             gen++
             input.removeCallbacks(auto)
             player?.release()
             player = null
         }
         d.setContentView(root)
+        pasteOpen = true
         d.show()
         if (initial.isNotEmpty()) {
             input.setText(initial)
@@ -2396,7 +2544,28 @@ class MainActivity : AppCompatActivity() {
             if (m != null) slide = slideFromJson(m.groupValues[1], page)
         }
         val video = if (slide == null) findVideo(html) else null
-        if (slide == null && video == null) return null
+        if (slide == null && video == null) {
+            // photo posts without a video (Instagram carousel, a single picture...)
+            val host = (Uri.parse(page).host ?: "").lowercase()
+            val social = host.contains("instagram") || host.contains("facebook") || host.contains("fb.com") ||
+                host.contains("twitter") || host == "x.com" || host.endsWith(".x.com")
+            if (social) {
+                val t = html.replace("\\/", "/").replace("\\u0026", "&").replace("&amp;", "&")
+                val imgs = LinkedHashSet<String>()
+                if (host.contains("instagram")) {
+                    for (m in Regex("\"display_url\"\\s*:\\s*\"(https?://[^\"]+)\"").findAll(t)) {
+                        imgs.add(m.groupValues[1])
+                        if (imgs.size >= 20) break
+                    }
+                }
+                if (imgs.isEmpty() && image.startsWith("http") && !image.contains("rsrc.php")) imgs.add(image)
+                if (imgs.isNotEmpty()) {
+                    return PageInfo(title, imgs.first(), null,
+                        Slide(title.ifBlank { "Photos" }.take(100), imgs.toList(), "", "", page))
+                }
+            }
+            return null
+        }
         return PageInfo(title, image, video, slide)
     }
 
@@ -2468,6 +2637,7 @@ class MainActivity : AppCompatActivity() {
         val fn = title?.replace(Regex("[\\\\/:*?\"<>|]"), "_")?.trim()?.take(80)
         dl.fileName = if (fn.isNullOrEmpty()) null else fn
         dl.folder = siteFolder(if (v.referer.isNotEmpty()) v.referer else v.url)
+        dl.retry = { startDownload(v, plOverride, q, title) }
         downloads.add(dl)
         refreshStatus()
         if (active.getAndIncrement() == 0) {
@@ -2698,7 +2868,7 @@ class MainActivity : AppCompatActivity() {
         throw last ?: Exception("Segment download failed")
     }
 
-    private fun downloadHls(v: Video, dl: Dl, plOverride: String? = null) {
+    private fun downloadHls(v: Video, dl: Dl, plOverride: String? = null, sink: File? = null) {
         var plUrl = plOverride ?: v.url
         var text = fetchText(plUrl, v.referer)
 
@@ -2734,7 +2904,7 @@ class MainActivity : AppCompatActivity() {
         val ext = if (mapUri != null) "mp4" else "ts"
         val mime = if (mapUri != null) "video/mp4" else "video/mp2t"
 
-        createOut(ext, mime, null, dl).use { out ->
+        (if (sink != null) java.io.FileOutputStream(sink) else createOut(ext, mime, null, dl)).use { out ->
             if (mapUri != null) pipe(resolve(plUrl, mapUri), v.referer, out, dl, false)
             val pool = java.util.concurrent.Executors.newFixedThreadPool(16)
             val tmpDir = File(cacheDir, "hls_${System.nanoTime()}").apply { mkdirs() }

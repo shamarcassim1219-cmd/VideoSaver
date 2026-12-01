@@ -322,6 +322,29 @@ class DownloadsActivity : AppCompatActivity() {
                             textSize = 12f
                             setTextColor(Color.parseColor("#F87171"))
                         })
+                        val again = r.retry
+                        if (again != null) {
+                            col.addView(TextView(this@DownloadsActivity).apply {
+                                text = "Retry"
+                                textSize = 13f
+                                gravity = Gravity.CENTER
+                                setTextColor(Color.WHITE)
+                                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                                setPadding(px(10), px(9), px(10), px(9))
+                                background = rounded(cAccent, 10f)
+                                // act on touch-down: the list refreshes every second and would drop a normal tap
+                                setOnTouchListener { _, e ->
+                                    if (e.action == android.view.MotionEvent.ACTION_DOWN) {
+                                        Store.downloads.remove(r)
+                                        again()
+                                        rebuild()
+                                    }
+                                    true
+                                }
+                            }, LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                            ).apply { topMargin = px(8) })
+                        }
                     }
                     row.addView(img, LinearLayout.LayoutParams(px(110), px(62)))
                     row.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
