@@ -60,3 +60,8 @@ Open `/admin`. Left menu on a PC (bottom tabs on a phone), dark / light switch.
 
 To change the panel: edit `admin.html`, run `node build.js` (puts it into `worker.js`), paste `worker.js` into Cloudflare again.
 A 1-minute key locks the app within about 30 seconds after the minute ends (the app checks its clock every 30 s).
+
+## v3 changes
+- Admin: compact new look (teal) and a **Photo** button in the support reply box. The photo is shrunk in the browser and shown inside the app's Support chat.
+- Worker: `treply` accepts `image`; new `POST /api/support/image` (device + message id) returns one photo of that phone's chat. Paste the new `worker.js` into Cloudflare again.
+- App: smaller buttons / text, teal accent, photos in the Support chat (tap to open full size).

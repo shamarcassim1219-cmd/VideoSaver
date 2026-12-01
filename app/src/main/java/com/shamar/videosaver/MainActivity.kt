@@ -357,14 +357,14 @@ class MainActivity : AppCompatActivity() {
         fun px(v: Int) = (v * dp).toInt()
         fun styled(b: Button, primary: Boolean = false): Button {
             b.setAllCaps(false)
-            b.textSize = 14f
-            b.minHeight = px(48)
-            b.minimumHeight = px(48)
+            b.textSize = 13f
+            b.minHeight = px(38)
+            b.minimumHeight = px(38)
             b.minWidth = 0
             b.minimumWidth = 0
             b.setPadding(px(12), 0, px(12), 0)
             if (primary) {
-                b.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#1565C0"))
+                b.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#0F766E"))
                 b.setTextColor(Color.WHITE)
             }
             return b
@@ -375,10 +375,10 @@ class MainActivity : AppCompatActivity() {
             setColorFilter(Color.parseColor("#E8EAF0"))
             contentDescription = desc
             scaleType = ImageView.ScaleType.CENTER
-            background = rounded(Color.parseColor("#232834"), 14f)
+            background = rounded(Color.parseColor("#232834"), 10f)
             setOnClickListener { onClick() }
         }
-        val iconLp = { LinearLayout.LayoutParams(px(44), px(44)).apply { setMargins(px(3), 0, px(3), 0) } }
+        val iconLp = { LinearLayout.LayoutParams(px(38), px(38)).apply { setMargins(px(3), 0, px(3), 0) } }
         val back = iconBtn(R.drawable.ic_back, "Back") { if (web.canGoBack()) web.goBack() }
         val reload = iconBtn(R.drawable.ic_reload, "Reload") { web.reload() }
         urlBox = EditText(this).apply {
@@ -389,13 +389,13 @@ class MainActivity : AppCompatActivity() {
             imeOptions = EditorInfo.IME_ACTION_GO
             setTextColor(Color.parseColor("#E8EAF0"))
             setHintTextColor(Color.parseColor("#6B7280"))
-            background = rounded(Color.parseColor("#0F1115"), 14f, Color.parseColor("#2A3040"), 1f)
+            background = rounded(Color.parseColor("#0F1115"), 10f, Color.parseColor("#2A3040"), 1f)
             setPadding(px(14), 0, px(14), 0)
             setOnEditorActionListener { _, _, _ -> go(); true }
         }
         val goBtn = iconBtn(R.drawable.ic_go, "Go") { go() }
         goBtn.setColorFilter(Color.WHITE)
-        goBtn.background = rounded(Color.parseColor("#3B82F6"), 14f)
+        goBtn.background = rounded(Color.parseColor("#0D9488"), 14f)
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -403,13 +403,13 @@ class MainActivity : AppCompatActivity() {
             setPadding(px(6), px(8), px(6), px(8))
             addView(back, iconLp())
             addView(reload, iconLp())
-            addView(urlBox, LinearLayout.LayoutParams(0, px(44), 1f).apply { setMargins(px(3), 0, px(3), 0) })
+            addView(urlBox, LinearLayout.LayoutParams(0, px(38), 1f).apply { setMargins(px(3), 0, px(3), 0) })
             addView(goBtn, iconLp())
         }
         progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             visibility = View.GONE
-            progressTintList = ColorStateList.valueOf(Color.parseColor("#3B82F6"))
+            progressTintList = ColorStateList.valueOf(Color.parseColor("#0D9488"))
         }
         fun bigBtn(t: String, onClick: () -> Unit) = TextView(this).apply {
             text = t
@@ -418,7 +418,7 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setTextColor(Color.WHITE)
-            background = buttonBg(14f)
+            background = buttonBg(10f)
             setOnClickListener { onClick() }
         }
         val dlView = bigBtn("Found video (0)") { showList() }
@@ -436,15 +436,15 @@ class MainActivity : AppCompatActivity() {
         val pasteBtn = bigBtn("Paste link") { openPaste() }
         val settingsBtn = iconBtn(R.drawable.ic_settings, "Settings") { showSettingsDialog() }.apply {
             setColorFilter(Color.WHITE)
-            background = buttonBg(14f)
+            background = buttonBg(10f)
         }
         val bottomRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(px(8), px(8), px(8), px(10))
-            addView(settingsBtn, LinearLayout.LayoutParams(px(44), px(46)).apply { rightMargin = px(6) })
-            addView(dlView, LinearLayout.LayoutParams(0, px(46), 1.5f).apply { rightMargin = px(6) })
-            addView(pasteBtn, LinearLayout.LayoutParams(0, px(46), 1f).apply { rightMargin = px(6) })
-            addView(listBtn, LinearLayout.LayoutParams(0, px(46), 1.1f))
+            addView(settingsBtn, LinearLayout.LayoutParams(px(38), px(40)).apply { rightMargin = px(6) })
+            addView(dlView, LinearLayout.LayoutParams(0, px(40), 1.5f).apply { rightMargin = px(6) })
+            addView(pasteBtn, LinearLayout.LayoutParams(0, px(40), 1f).apply { rightMargin = px(6) })
+            addView(listBtn, LinearLayout.LayoutParams(0, px(40), 1.1f))
         }
         val bottomPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -919,8 +919,8 @@ class MainActivity : AppCompatActivity() {
         fun px(v: Int) = (v * dp).toInt()
         val cBg = Color.parseColor("#0F1115")
         val cCard = Color.parseColor("#1B1F27")
-        val cSel = Color.parseColor("#1E2A44")
-        val cAccent = Color.parseColor("#3B82F6")
+        val cSel = Color.parseColor("#12312F")
+        val cAccent = Color.parseColor("#0D9488")
         val cSub = Color.parseColor("#9AA3B2")
         val d = android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar)
 
@@ -933,7 +933,7 @@ class MainActivity : AppCompatActivity() {
         }
         val barTitle = TextView(this).apply {
             text = "Download"
-            textSize = 18f
+            textSize = 16f
             setTextColor(Color.WHITE)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER_VERTICAL
@@ -941,8 +941,8 @@ class MainActivity : AppCompatActivity() {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(backBtn, LinearLayout.LayoutParams(px(64), px(52)))
-            addView(barTitle, LinearLayout.LayoutParams(0, px(52), 1f))
+            addView(backBtn, LinearLayout.LayoutParams(px(51), px(42)))
+            addView(barTitle, LinearLayout.LayoutParams(0, px(42), 1f))
         }
 
         val img = ImageView(this).apply {
@@ -953,7 +953,7 @@ class MainActivity : AppCompatActivity() {
         }
         val cap = TextView(this).apply {
             text = title
-            textSize = 18f
+            textSize = 16f
             setTextColor(Color.WHITE)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setPadding(px(2), px(16), px(2), px(8))
@@ -999,7 +999,7 @@ class MainActivity : AppCompatActivity() {
                     setTypeface(typeface, android.graphics.Typeface.BOLD)
                     background = if (on) rounded(cAccent, 12f) else rounded(cCard, 12f)
                     setOnClickListener { cur = list; sel = 0; drawTabs(); draw() }
-                }, LinearLayout.LayoutParams(0, px(42), 1f).apply { rightMargin = px(8) })
+                }, LinearLayout.LayoutParams(0, px(34), 1f).apply { rightMargin = px(8) })
             }
         }
         drawTabs()
@@ -1024,7 +1024,7 @@ class MainActivity : AppCompatActivity() {
 
         val dlb = TextView(this).apply {
             text = "Download"
-            textSize = 17f
+            textSize = 15f
             setTextColor(Color.WHITE)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
@@ -1037,7 +1037,7 @@ class MainActivity : AppCompatActivity() {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(px(16), px(4), px(16), px(16))
-            addView(img, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(210)))
+            addView(img, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(168)))
             addView(cap)
             addView(pills)
             addView(lbl)
@@ -1058,7 +1058,7 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
             addView(dlb, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, px(56)).apply {
+                LinearLayout.LayoutParams.MATCH_PARENT, px(45)).apply {
                 setMargins(px(16), px(8), px(16), px(16))
             })
         }
@@ -1490,7 +1490,7 @@ class MainActivity : AppCompatActivity() {
         val dp = resources.displayMetrics.density
         fun px(x: Int) = (x * dp).toInt()
         val cCard = Color.parseColor("#1B1F27")
-        val cAccent = Color.parseColor("#3B82F6")
+        val cAccent = Color.parseColor("#0D9488")
         val cSub = Color.parseColor("#9AA3B2")
         val listAdapter = object : BaseAdapter() {
             override fun getCount() = shown.size
@@ -1542,7 +1542,7 @@ class MainActivity : AppCompatActivity() {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                     setPadding(px(14), px(10), px(14), px(10))
-                    addView(img, LinearLayout.LayoutParams(px(112), px(64)))
+                    addView(img, LinearLayout.LayoutParams(px(90), px(51)))
                     addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 }
             }
@@ -1553,11 +1553,11 @@ class MainActivity : AppCompatActivity() {
             adapter = listAdapter
             divider = android.graphics.drawable.ColorDrawable(Color.parseColor("#2A2F3A"))
             dividerHeight = 1
-            selector = android.graphics.drawable.ColorDrawable(Color.parseColor("#1E2A44"))
+            selector = android.graphics.drawable.ColorDrawable(Color.parseColor("#12312F"))
         }
         val titleTv = TextView(this).apply {
             text = "Choose a video to download"
-            textSize = 18f
+            textSize = 16f
             setTextColor(Color.WHITE)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setPadding(px(20), px(18), px(8), px(12))
@@ -1573,11 +1573,11 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(titleTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(gearBtn, LinearLayout.LayoutParams(px(48), px(48)).apply { rightMargin = px(10) })
+            addView(gearBtn, LinearLayout.LayoutParams(px(38), px(38)).apply { rightMargin = px(10) })
         }
         val closeBtn = TextView(this).apply {
             text = "Close"
-            textSize = 16f
+            textSize = 14f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
@@ -1588,8 +1588,8 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             background = rounded(Color.parseColor("#15181E"), 18f)
             addView(titleRow)
-            addView(lv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(100)))
-            addView(closeBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(50)).apply {
+            addView(lv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(80)))
+            addView(closeBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(40)).apply {
                 setMargins(px(16), px(12), px(16), px(16))
             })
         }
@@ -1674,8 +1674,8 @@ class MainActivity : AppCompatActivity() {
         fun px(x: Int) = (x * dp).toInt()
         val cBg = Color.parseColor("#0F1115")
         val cCard = Color.parseColor("#1B1F27")
-        val cSel = Color.parseColor("#1E2A44")
-        val cAccent = Color.parseColor("#3B82F6")
+        val cSel = Color.parseColor("#12312F")
+        val cAccent = Color.parseColor("#0D9488")
         val cSub = Color.parseColor("#9AA3B2")
         val title = (web.title ?: "").trim()
             .ifEmpty { Uri.parse(v.url).lastPathSegment ?: "video" }.take(120)
@@ -1686,13 +1686,13 @@ class MainActivity : AppCompatActivity() {
         val backBtn = TextView(this).apply {
             text = "Back"
             textSize = 15f
-            setTextColor(Color.parseColor("#3B82F6"))
+            setTextColor(Color.parseColor("#0D9488"))
             gravity = Gravity.CENTER
             setOnClickListener { d.dismiss() }
         }
         val barTitle = TextView(this).apply {
             text = "Download"
-            textSize = 18f
+            textSize = 16f
             setTextColor(Color.WHITE)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER_VERTICAL
@@ -1700,8 +1700,8 @@ class MainActivity : AppCompatActivity() {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(backBtn, LinearLayout.LayoutParams(px(64), px(52)))
-            addView(barTitle, LinearLayout.LayoutParams(0, px(52), 1f))
+            addView(backBtn, LinearLayout.LayoutParams(px(51), px(42)))
+            addView(barTitle, LinearLayout.LayoutParams(0, px(42), 1f))
         }
 
         // thumbnail (rounded)
@@ -1728,7 +1728,7 @@ class MainActivity : AppCompatActivity() {
 
         val cap = TextView(this).apply {
             text = title
-            textSize = 18f
+            textSize = 16f
             setTextColor(Color.WHITE)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setPadding(px(2), px(16), px(2), px(8))
@@ -1773,7 +1773,7 @@ class MainActivity : AppCompatActivity() {
         val qBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val dlb = TextView(this).apply {
             text = "Download"
-            textSize = 17f
+            textSize = 15f
             setTextColor(Color.WHITE)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
@@ -1844,7 +1844,7 @@ class MainActivity : AppCompatActivity() {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(px(16), px(4), px(16), px(16))
-            addView(thumbBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(210)))
+            addView(thumbBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(168)))
             addView(cap)
             addView(pills)
             addView(lbl)
@@ -1862,7 +1862,7 @@ class MainActivity : AppCompatActivity() {
             addView(scroll, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
             addView(dlb, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, px(56)).apply {
+                LinearLayout.LayoutParams.MATCH_PARENT, px(45)).apply {
                 setMargins(px(16), px(8), px(16), px(16))
             })
         }
@@ -1892,7 +1892,7 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 if (on) FrameLayout.LayoutParams.MATCH_PARENT else FrameLayout.LayoutParams.WRAP_CONTENT)
             val tl = thumbBox.layoutParams as LinearLayout.LayoutParams
-            tl.height = if (on) LinearLayout.LayoutParams.MATCH_PARENT else px(210)
+            tl.height = if (on) LinearLayout.LayoutParams.MATCH_PARENT else px(168)
             thumbBox.layoutParams = tl
             requestedOrientation = if (on) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -2257,8 +2257,8 @@ class MainActivity : AppCompatActivity() {
         fun px(v: Int) = (v * dp).toInt()
         val cBg = Color.parseColor("#0F1115")
         val cCard = Color.parseColor("#1B1F27")
-        val cSel = Color.parseColor("#1E2A44")
-        val cAccent = Color.parseColor("#3B82F6")
+        val cSel = Color.parseColor("#12312F")
+        val cAccent = Color.parseColor("#0D9488")
         val cSub = Color.parseColor("#9AA3B2")
         val d = android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar)
         val mw = LinearLayout.LayoutParams.MATCH_PARENT
@@ -2280,7 +2280,7 @@ class MainActivity : AppCompatActivity() {
         }
         val barTitle = TextView(this).apply {
             text = "Paste link"
-            textSize = 18f
+            textSize = 16f
             setTextColor(Color.WHITE)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER_VERTICAL
@@ -2288,8 +2288,8 @@ class MainActivity : AppCompatActivity() {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(backBtn, LinearLayout.LayoutParams(px(88), px(52)))
-            addView(barTitle, LinearLayout.LayoutParams(0, px(52), 1f))
+            addView(backBtn, LinearLayout.LayoutParams(px(70), px(42)))
+            addView(barTitle, LinearLayout.LayoutParams(0, px(42), 1f))
         }
 
         val input = EditText(this).apply {
@@ -2314,8 +2314,8 @@ class MainActivity : AppCompatActivity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(px(16), px(6), px(16), px(6))
-            addView(input, LinearLayout.LayoutParams(0, px(48), 1f).apply { rightMargin = px(8) })
-            addView(pasteB, LinearLayout.LayoutParams(px(76), px(48)))
+            addView(input, LinearLayout.LayoutParams(0, px(38), 1f).apply { rightMargin = px(8) })
+            addView(pasteB, LinearLayout.LayoutParams(px(61), px(38)))
         }
         val statusTv = TextView(this).apply {
             textSize = 13f
@@ -2347,7 +2347,7 @@ class MainActivity : AppCompatActivity() {
         }
         val dlb = TextView(this).apply {
             text = "Download"
-            textSize = 17f
+            textSize = 15f
             setTextColor(Color.WHITE)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
@@ -2360,10 +2360,10 @@ class MainActivity : AppCompatActivity() {
             addView(bar, LinearLayout.LayoutParams(mw, wc))
             addView(row, LinearLayout.LayoutParams(mw, wc))
             addView(statusTv, LinearLayout.LayoutParams(mw, wc))
-            addView(openWeb, LinearLayout.LayoutParams(mw, px(46)).apply { setMargins(px(16), px(6), px(16), px(6)) })
+            addView(openWeb, LinearLayout.LayoutParams(mw, px(37)).apply { setMargins(px(16), px(6), px(16), px(6)) })
             addView(serverBtn, LinearLayout.LayoutParams(mw, wc))
             addView(scroll, LinearLayout.LayoutParams(mw, 0, 1f))
-            addView(dlb, LinearLayout.LayoutParams(mw, px(56)).apply { setMargins(px(16), px(8), px(16), px(16)) })
+            addView(dlb, LinearLayout.LayoutParams(mw, px(45)).apply { setMargins(px(16), px(8), px(16), px(16)) })
         }
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
@@ -2392,7 +2392,7 @@ class MainActivity : AppCompatActivity() {
                     setTypeface(typeface, android.graphics.Typeface.BOLD)
                     background = rounded(if (i == gi) cAccent else cCard, 12f)
                     setOnClickListener { gi = i; sel = 0; drawTabs(); drawList() }
-                }, LinearLayout.LayoutParams(0, px(42), 1f).apply { rightMargin = px(8) })
+                }, LinearLayout.LayoutParams(0, px(34), 1f).apply { rightMargin = px(8) })
             }
         }
         drawList = {
@@ -2437,10 +2437,10 @@ class MainActivity : AppCompatActivity() {
                 box.addView(pp, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
                 player = pp
             }
-            resultBox.addView(box, LinearLayout.LayoutParams(mw, px(210)))
+            resultBox.addView(box, LinearLayout.LayoutParams(mw, px(168)))
             resultBox.addView(TextView(this).apply {
                 text = r.title
-                textSize = 18f
+                textSize = 16f
                 setTextColor(Color.WHITE)
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
                 setPadding(px(2), px(16), px(2), px(8))

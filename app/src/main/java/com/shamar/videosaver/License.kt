@@ -326,7 +326,7 @@ class LicenseActivity : AppCompatActivity() {
     private val cLine = Color.parseColor("#232834")
     private val cText = Color.parseColor("#E8EAF0")
     private val cMuted = Color.parseColor("#8A94A8")
-    private val cBlue = Color.parseColor("#3D7BFF")
+    private val cBlue = Color.parseColor("#0D9488")
 
     private fun px(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -347,7 +347,7 @@ class LicenseActivity : AppCompatActivity() {
         label(t, 15f, if (primary) Color.WHITE else cText, true).apply {
             background = if (primary) GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.parseColor("#3D7BFF"), Color.parseColor("#7C5CFF"))
+                intArrayOf(Color.parseColor("#0D9488"), Color.parseColor("#7C5CFF"))
             ).apply { cornerRadius = 16 * resources.displayMetrics.density }
             else shape(Color.TRANSPARENT, 16, cLine)
             setPadding(px(14), px(15), px(14), px(15))
@@ -387,7 +387,7 @@ class LicenseActivity : AppCompatActivity() {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(px(22), px(40), px(22), px(28))
+            setPadding(px(22), px(32), px(22), px(28))
         }
         val scroll = ScrollView(this).apply {
             background = GradientDrawable(
@@ -400,15 +400,15 @@ class LicenseActivity : AppCompatActivity() {
 
         // logo + name
         col.addView(
-            label("V", 30f, Color.WHITE, true).apply {
+            label("V", 26f, Color.WHITE, true).apply {
                 background = GradientDrawable(
                     GradientDrawable.Orientation.TL_BR,
-                    intArrayOf(Color.parseColor("#3D7BFF"), Color.parseColor("#8A4DFF"))
+                    intArrayOf(Color.parseColor("#0D9488"), Color.parseColor("#8A4DFF"))
                 ).apply { cornerRadius = 26 * resources.displayMetrics.density }
                 elevation = 14 * resources.displayMetrics.density
-            }, LinearLayout.LayoutParams(px(80), px(80))
+            }, LinearLayout.LayoutParams(px(64), px(64))
         )
-        col.addView(label("Vidro", 28f, cText, true).apply { setPadding(0, px(16), 0, px(2)) })
+        col.addView(label("Vidro", 25f, cText, true).apply { setPadding(0, px(16), 0, px(2)) })
         col.addView(label("Video downloader", 13f, cMuted).apply { setPadding(0, 0, 0, px(22)) })
 
         // status card
@@ -420,7 +420,7 @@ class LicenseActivity : AppCompatActivity() {
         }
         pill = label("", 13f, cText, true).apply { setPadding(px(14), px(6), px(14), px(6)) }
         card.addView(pill, LinearLayout.LayoutParams(-2, -2))
-        head = label("", 20f, cText, true).apply { setPadding(0, px(12), 0, 0) }
+        head = label("", 18f, cText, true).apply { setPadding(0, px(12), 0, 0) }
         card.addView(head, LinearLayout.LayoutParams(-1, -2))
         msg = label("", 14f, cMuted).apply { setPadding(0, px(6), 0, px(16)); setLineSpacing(0f, 1.15f) }
         card.addView(msg, LinearLayout.LayoutParams(-1, -2))
@@ -437,7 +437,7 @@ class LicenseActivity : AppCompatActivity() {
             // never show the old key here: after a log out / expiry the customer enters the key again
             setTextColor(cText)
             setHintTextColor(Color.parseColor("#667085"))
-            textSize = 16f
+            textSize = 14f
             isSingleLine = true
             setBackgroundColor(Color.TRANSPARENT)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or
@@ -445,7 +445,7 @@ class LicenseActivity : AppCompatActivity() {
             imeOptions = EditorInfo.IME_ACTION_DONE
             setOnEditorActionListener { _, _, _ -> activate(); true }
         }
-        box.addView(input, LinearLayout.LayoutParams(0, px(48), 1f))
+        box.addView(input, LinearLayout.LayoutParams(0, px(38), 1f))
         box.addView(
             label("Paste", 14f, cBlue, true).apply {
                 setPadding(px(14), px(10), px(14), px(10))
@@ -468,12 +468,12 @@ class LicenseActivity : AppCompatActivity() {
         }
         val reqCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         reqCol.addView(label("Request code - send this to support", 11f, cMuted, true, false))
-        reqText = label("", 26f, cText, true, false).apply { letterSpacing = 0.08f }
+        reqText = label("", 23f, cText, true, false).apply { letterSpacing = 0.08f }
         reqCol.addView(reqText)
         reqBox.addView(reqCol, LinearLayout.LayoutParams(0, -2, 1f))
         reqBox.addView(
             copyIcon { copyText("Request code", reqText.text.toString().replace(" ", "")) },
-            LinearLayout.LayoutParams(px(44), px(44))
+            LinearLayout.LayoutParams(px(35), px(35))
         )
         col.addView(reqBox, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(14) })
 
@@ -530,7 +530,7 @@ class LicenseActivity : AppCompatActivity() {
         val (fg, tint) = when (kind) {
             "bad" -> Pair("#FF6B78", "#33FF6B78")
             "warn" -> Pair("#FFB547", "#33FFB547")
-            else -> Pair("#6EA2FF", "#333D7BFF")
+            else -> Pair("#5EEAD4", "#333D7BFF")
         }
         pill.text = "● $pillText"
         pill.setTextColor(Color.parseColor(fg))

@@ -42,7 +42,7 @@ fun Activity.darkConfirm(
 
     val titleTv = TextView(this).apply {
         text = title
-        textSize = 19f
+        textSize = 17f
         setTextColor(Color.WHITE)
         setTypeface(typeface, Typeface.BOLD)
     }
@@ -57,9 +57,9 @@ fun Activity.darkConfirm(
     val row = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         addView(button(noText, Color.parseColor("#2A2F3A")) { },
-            LinearLayout.LayoutParams(0, px(48), 1f).apply { rightMargin = px(8) })
-        addView(button(yesText, Color.parseColor(if (danger) "#B91C1C" else "#3B82F6"), onYes),
-            LinearLayout.LayoutParams(0, px(48), 1f))
+            LinearLayout.LayoutParams(0, px(38), 1f).apply { rightMargin = px(8) })
+        addView(button(yesText, Color.parseColor(if (danger) "#B91C1C" else "#0D9488"), onYes),
+            LinearLayout.LayoutParams(0, px(38), 1f))
     }
     val card = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL

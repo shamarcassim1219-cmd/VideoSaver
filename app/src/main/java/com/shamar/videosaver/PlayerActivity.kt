@@ -66,7 +66,7 @@ class PlayerActivity : AppCompatActivity() {
             background = round(Color.parseColor("#1B1F27"))
             setOnClickListener { onClick() }
         }
-        fun lp() = LinearLayout.LayoutParams(px(44), px(44)).apply { setMargins(px(4), 0, px(4), 0) }
+        fun lp() = LinearLayout.LayoutParams(px(35), px(35)).apply { setMargins(px(4), 0, px(4), 0) }
 
         val title = TextView(this).apply {
             text = name
@@ -99,7 +99,7 @@ class PlayerActivity : AppCompatActivity() {
             setPadding(px(8), px(8), px(8), px(8))
             addView(icon(R.drawable.ic_back) { finish() }, lp())
             addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(other, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, px(44)).apply {
+            addView(other, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, px(35)).apply {
                 rightMargin = px(4)
             })
             addView(icon(R.drawable.ic_share) {

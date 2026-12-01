@@ -104,6 +104,17 @@ object Support {
     /** {ok, ticket:{id,status,...}|null, messages:[{id,sender,text,img}]} */
     fun thread(c: Context): JSONObject? = post("/api/support/thread", JSONObject().put("device", License.deviceId(c)))
 
+    /** Photo of one message (base64 JPEG) decoded to a Bitmap, or null. Call from a background thread. */
+    fun image(c: Context, id: Long): Bitmap? {
+        val r = post("/api/support/image", JSONObject().put("device", License.deviceId(c)).put("id", id)) ?: return null
+        val b64 = r.optString("img")
+        if (b64.isEmpty()) return null
+        return try {
+            val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        } catch (e: Exception) { null }
+    }
+
     fun close(c: Context): JSONObject? = post("/api/support/close", JSONObject().put("device", License.deviceId(c)))
 
     fun lastAdminId(r: JSONObject): Long {
@@ -158,7 +169,7 @@ class SupportActivity : AppCompatActivity() {
     private val cLine = Color.parseColor("#232834")
     private val cText = Color.parseColor("#E8EAF0")
     private val cMuted = Color.parseColor("#8A94A8")
-    private val cBlue = Color.parseColor("#3D7BFF")
+    private val cBlue = Color.parseColor("#0D9488")
 
     private var cat = "key"
     private var wasLocked = false
@@ -247,7 +258,7 @@ class SupportActivity : AppCompatActivity() {
         setColorFilter(cText)
         contentDescription = "Back"
         scaleType = ImageView.ScaleType.CENTER
-        background = shape(Color.parseColor("#232834"), 14)
+        background = shape(Color.parseColor("#232834"), 10)
         setOnClickListener { finish() }
     }
 
@@ -324,8 +335,8 @@ class SupportActivity : AppCompatActivity() {
             addView(col, LinearLayout.LayoutParams(-1, -2))
         }
 
-        col.addView(backIcon(), LinearLayout.LayoutParams(px(44), px(44)).apply { bottomMargin = px(14) })
-        col.addView(label("Contact support", 24f, cText, true))
+        col.addView(backIcon(), LinearLayout.LayoutParams(px(35), px(35)).apply { bottomMargin = px(14) })
+        col.addView(label("Contact support", 21f, cText, true))
         col.addView(label("Tell us what is wrong. We read every message and reply here.", 14f, cMuted).apply {
             setPadding(0, px(6), 0, px(14))
         })
@@ -368,7 +379,7 @@ class SupportActivity : AppCompatActivity() {
         col.addView(contactBox, LinearLayout.LayoutParams(-1, -2))
 
         sendBtn = label("Send to support", 15f, Color.WHITE, true, true).apply {
-            background = shape(cBlue, 14)
+            background = shape(cBlue, 10)
             setPadding(px(14), px(14), px(14), px(14))
             setOnClickListener { sendNew() }
         }
@@ -443,8 +454,8 @@ class SupportActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        header.addView(backIcon(), LinearLayout.LayoutParams(px(44), px(44)).apply { rightMargin = px(12) })
-        header.addView(label("Support", 22f, cText, true), LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(backIcon(), LinearLayout.LayoutParams(px(35), px(35)).apply { rightMargin = px(12) })
+        header.addView(label("Support", 19f, cText, true), LinearLayout.LayoutParams(0, -2, 1f))
         closeBtn = label("Close request", 13f, Color.parseColor("#FF6B78"), true).apply {
             setPadding(px(10), px(8), px(4), px(8))
             setOnClickListener { confirmClose() }
@@ -466,7 +477,7 @@ class SupportActivity : AppCompatActivity() {
         }
         closedBar.addView(label("This request is closed.", 13f, cMuted, false, true))
         closedBar.addView(label("Start a new request", 15f, Color.WHITE, true, true).apply {
-            background = shape(cBlue, 14)
+            background = shape(cBlue, 10)
             setPadding(px(14), px(12), px(14), px(12))
             setOnClickListener {
                 wantNew = true
@@ -501,32 +512,79 @@ class SupportActivity : AppCompatActivity() {
         composer.addView(chatInput, LinearLayout.LayoutParams(0, -2, 1f).apply {
             leftMargin = px(8); rightMargin = px(8)
         })
-        composer.addView(label("Send", 14f, Color.WHITE, true, true).apply {
-            background = shape(cBlue, 14)
+        composer.addView(label("Send", 10f, Color.WHITE, true, true).apply {
+            background = shape(cBlue, 10)
             setPadding(px(14), px(12), px(14), px(12))
             setOnClickListener { sendChat() }
         }, LinearLayout.LayoutParams(-2, -2))
         chatView.addView(composer)
     }
 
+    private val photoCache = HashMap<Long, Bitmap>()
+
+    private fun showFull(bmp: Bitmap) {
+        val iv = ImageView(this).apply {
+            setImageBitmap(bmp)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setBackgroundColor(Color.BLACK)
+        }
+        val d = AlertDialog.Builder(this).setView(iv).create()
+        iv.setOnClickListener { d.dismiss() }
+        d.show()
+        d.window?.setLayout(-1, -2)
+    }
+
     private fun bubble(m: JSONObject) {
         val sender = m.optString("sender")
         val text = m.optString("text")
         if (sender == "sys") {
-            chatList.addView(label(text, 12f, cMuted, false, true).apply { setPadding(0, px(8), 0, px(4)) },
+            chatList.addView(label(text, 11f, cMuted, false, true).apply { setPadding(0, px(6), 0, px(2)) },
                 LinearLayout.LayoutParams(-1, -2))
             return
         }
         val mine = sender == "user"
-        val photo = if (m.optBoolean("img")) "[Photo attached]" else ""
-        val body = if (text.isNotEmpty() && photo.isNotEmpty()) text + "\n" + photo else text + photo
-        val tv = label(body, 15f, if (mine) Color.WHITE else cText).apply {
-            background = shape(if (mine) cBlue else cCard, 16, if (mine) 0 else cLine)
-            setPadding(px(14), px(10), px(14), px(10))
-            maxWidth = (resources.displayMetrics.widthPixels * 0.78).toInt()
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = shape(if (mine) cBlue else cCard, 14, if (mine) 0 else cLine)
+            setPadding(px(10), px(7), px(10), px(7))
         }
-        chatList.addView(tv, LinearLayout.LayoutParams(-2, -2).apply {
-            topMargin = px(8)
+        if (m.optBoolean("img")) {
+            val id = m.optLong("id")
+            val w = (resources.displayMetrics.widthPixels * 0.55).toInt()
+            val iv = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                setBackgroundColor(Color.parseColor("#0F1218"))
+                clipToOutline = true
+                outlineProvider = object : android.view.ViewOutlineProvider() {
+                    override fun getOutline(v: View, o: android.graphics.Outline) {
+                        o.setRoundRect(0, 0, v.width, v.height, px(10).toFloat())
+                    }
+                }
+            }
+            box.addView(iv, LinearLayout.LayoutParams(w, (w * 0.75).toInt()).apply {
+                bottomMargin = if (text.isNotEmpty()) px(6) else 0
+            })
+            val cached = photoCache[id]
+            if (cached != null) {
+                iv.setImageBitmap(cached)
+                iv.setOnClickListener { showFull(cached) }
+            } else {
+                val c = applicationContext
+                thread {
+                    val bmp = Support.image(c, id)
+                    runOnUiThread {
+                        if (bmp != null) {
+                            photoCache[id] = bmp
+                            iv.setImageBitmap(bmp)
+                            iv.setOnClickListener { showFull(bmp) }
+                        }
+                    }
+                }
+            }
+        }
+        if (text.isNotEmpty()) box.addView(label(text, 14f, if (mine) Color.WHITE else cText))
+        chatList.addView(box, LinearLayout.LayoutParams(-2, -2).apply {
+            topMargin = px(6)
             gravity = if (mine) Gravity.END else Gravity.START
         })
     }

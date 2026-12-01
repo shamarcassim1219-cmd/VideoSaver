@@ -113,7 +113,7 @@ fun Activity.showSettingsDialog() {
         setPadding(px(12), px(12), px(12), px(12))
         addView(tv("Settings", 20f, Color.WHITE, true).apply { setPadding(px(6), 0, 0, 0) },
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        addView(closeBtn, LinearLayout.LayoutParams(px(44), px(44)))
+        addView(closeBtn, LinearLayout.LayoutParams(px(35), px(35)))
     }
 
     // compact top-aligned logo + app name + live key time
@@ -153,7 +153,7 @@ fun Activity.showSettingsDialog() {
                 override fun getOutline(v: View, o: android.graphics.Outline) { o.setOval(0, 0, v.width, v.height) }
             }
             clipToOutline = true
-        }, LinearLayout.LayoutParams(px(64), px(64)))
+        }, LinearLayout.LayoutParams(px(51), px(51)))
         addView(tv("Vidro", 16f, Color.WHITE, true).apply {
             gravity = Gravity.CENTER
             setPadding(0, px(4), 0, 0)
@@ -187,7 +187,7 @@ fun Activity.showSettingsDialog() {
         isFocusable = true
         addView(ImageView(this@showSettingsDialog).apply {
             setImageResource(R.drawable.ic_reload)
-            setColorFilter(Color.parseColor("#6EA2FF"))
+            setColorFilter(Color.parseColor("#5EEAD4"))
         }, LinearLayout.LayoutParams(px(22), px(22)))
         addView(checkCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         addView(tv("›", 22f, cSub))
@@ -199,7 +199,7 @@ fun Activity.showSettingsDialog() {
     }
     val updateBtn = tv("Update now", 15f, Color.WHITE, true).apply {
         gravity = Gravity.CENTER
-        background = buttonBg(14f)
+        background = buttonBg(10f)
         visibility = View.GONE
     }
     fun say(t: String) { status.text = t; status.visibility = View.VISIBLE }
@@ -246,8 +246,8 @@ fun Activity.showSettingsDialog() {
         orientation = LinearLayout.VERTICAL
         setPadding(px(14), 0, px(14), px(14))
         addView(status, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(12) })
-        addView(updateBtn, LinearLayout.LayoutParams(-1, px(48)).apply { bottomMargin = px(12) })
-        addView(checkRow, LinearLayout.LayoutParams(-1, px(64)))
+        addView(updateBtn, LinearLayout.LayoutParams(-1, px(38)).apply { bottomMargin = px(12) })
+        addView(checkRow, LinearLayout.LayoutParams(-1, px(51)))
     }
     val panel = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL

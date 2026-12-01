@@ -54,8 +54,8 @@ class DownloadsActivity : AppCompatActivity() {
 
     private val cBg = Color.parseColor("#0F1115")
     private val cCard = Color.parseColor("#1B1F27")
-    private val cSel = Color.parseColor("#1E2A44")
-    private val cAccent = Color.parseColor("#3B82F6")
+    private val cSel = Color.parseColor("#12312F")
+    private val cAccent = Color.parseColor("#0D9488")
     private val cSub = Color.parseColor("#9AA3B2")
 
     private val tick = object : Runnable {
@@ -117,12 +117,12 @@ class DownloadsActivity : AppCompatActivity() {
             background = rounded(cCard, 12f)
             setOnClickListener { onClick() }
         }
-        fun lp() = LinearLayout.LayoutParams(px(44), px(44)).apply { setMargins(px(4), 0, px(4), 0) }
+        fun lp() = LinearLayout.LayoutParams(px(35), px(35)).apply { setMargins(px(4), 0, px(4), 0) }
 
         // normal top bar: back icon + title
         val title = TextView(this).apply {
             text = "Downloads"
-            textSize = 20f
+            textSize = 18f
             setTextColor(Color.WHITE)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setPadding(px(8), 0, 0, 0)
@@ -135,7 +135,7 @@ class DownloadsActivity : AppCompatActivity() {
         }
         // selection top bar: close, count, select all, delete
         selCount = TextView(this).apply {
-            textSize = 18f
+            textSize = 16f
             setTextColor(Color.WHITE)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setPadding(px(8), 0, 0, 0)
@@ -202,8 +202,8 @@ class DownloadsActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(px(12), px(2), px(12), px(6))
-            addView(searchBox, LinearLayout.LayoutParams(0, px(42), 1f).apply { rightMargin = px(8) })
-            addView(sortBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, px(42)))
+            addView(searchBox, LinearLayout.LayoutParams(0, px(34), 1f).apply { rightMargin = px(8) })
+            addView(sortBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, px(34)))
         }
         chips = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -216,10 +216,10 @@ class DownloadsActivity : AppCompatActivity() {
         }
         empty = TextView(this).apply {
             text = "No downloads yet"
-            textSize = 16f
+            textSize = 14f
             setTextColor(cSub)
             gravity = Gravity.CENTER
-            setPadding(px(16), px(48), px(16), px(16))
+            setPadding(px(16), px(38), px(16), px(16))
             visibility = View.GONE
         }
 
@@ -347,7 +347,7 @@ class DownloadsActivity : AppCompatActivity() {
                             ).apply { topMargin = px(8) })
                         }
                     }
-                    row.addView(img, LinearLayout.LayoutParams(px(110), px(62)))
+                    row.addView(img, LinearLayout.LayoutParams(px(88), px(50)))
                     row.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 } else if (r is FileItem) {
                     val img = thumbView()
@@ -371,7 +371,7 @@ class DownloadsActivity : AppCompatActivity() {
                             setTextColor(cSub)
                         })
                     }
-                    row.addView(img, LinearLayout.LayoutParams(px(110), px(62)))
+                    row.addView(img, LinearLayout.LayoutParams(px(88), px(50)))
                     row.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                     if (selected.isNotEmpty()) {
                         val box = ImageView(this@DownloadsActivity).apply {

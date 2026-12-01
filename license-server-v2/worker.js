@@ -261,6 +261,17 @@ async function supportThread(req, env) {
   return J({ ok: true, ticket: t, messages: results.map((m) => ({ id: m.id, sender: m.sender, text: m.text, t: m.created_at, img: !!m.img })) });
 }
 
+// one photo of this phone's own conversation (support photos shown inside the app)
+async function supportImage(req, env) {
+  const b = await readBody(req);
+  const dev = String((b && b.device) || "").slice(0, 80);
+  const id = parseInt(b && b.id, 10) || 0;
+  if (!dev || !id) return J({ ok: false }, 400);
+  await ensureSchema(env.DB);
+  const m = await first(env.DB, "SELECT m.image AS image FROM messages m JOIN tickets t ON t.id = m.ticket_id WHERE m.id = ? AND t.device = ?", id, dev);
+  return J({ ok: true, img: m ? m.image : "" });
+}
+
 async function supportClose(req, env) {
   const b = await readBody(req);
   const dev = String((b && b.device) || "").slice(0, 80);
@@ -412,8 +423,9 @@ async function admin(op, req, env) {
     }
     case "treply": {
       const text = String(b.reply || "").trim().slice(0, 1000);
-      if (!text) return J({ error: "Write a reply first" }, 400);
-      await run(DB, "INSERT INTO messages (ticket_id, sender, text, created_at) VALUES (?, 'admin', ?, ?)", String(b.id || ""), text, Date.now());
+      const img = cleanImg(b.image);
+      if (!text && !img) return J({ error: "Write a reply or add a photo first" }, 400);
+      await run(DB, "INSERT INTO messages (ticket_id, sender, text, image, created_at) VALUES (?, 'admin', ?, ?, ?)", String(b.id || ""), text, img, Date.now());
       return done();
     }
     case "tdelete":
@@ -523,6 +535,7 @@ export default {
       if (req.method === "POST" && p === "/api/support/msg") return await supportMsg(req, env, ctx);
       if (req.method === "POST" && p === "/api/support/thread") return await supportThread(req, env);
       if (req.method === "POST" && p === "/api/support/close") return await supportClose(req, env);
+      if (req.method === "POST" && p === "/api/support/image") return await supportImage(req, env);
       if (req.method === "POST" && p.startsWith("/admin/api/")) {
         if (!(await isAdmin(req, env))) { await sleep(500); return J({ error: "Unauthorized" }, 401); }
         return await admin(p.slice("/admin/api/".length), req, env);
@@ -731,6 +744,52 @@ pre{white-space:pre-wrap;margin:6px 0;font:12px ui-monospace,monospace;color:var
  .top h1{font-size:19px}
  .bulk{bottom:70px}
 }
+
+/* ===== v3 look: compact, teal accent ===== */
+:root{--pri:#0f9d94;--pri2:#2563eb;--r:10px;--bg:#f4f6f8;--side:#0d1b1e}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--pri:#14b8a6;--pri2:#3b82f6;--bg:#0a0e10;--pn:#12171a;--ln:#222b30;--in:#0d1214;--soft:#1a2226;--side:#080c0e}}
+:root[data-theme=dark]{--pri:#14b8a6;--pri2:#3b82f6;--bg:#0a0e10;--pn:#12171a;--ln:#222b30;--in:#0d1214;--soft:#1a2226;--side:#080c0e}
+body{font-size:13px}
+svg.i{width:16px;height:16px}
+input,select,textarea{padding:7px 10px;border-radius:8px;font-size:13px}
+textarea{min-height:56px}
+.bt{padding:6px 10px;font-size:12px;border-radius:8px;gap:5px}
+.bt.sm{padding:4px 8px;font-size:11px}
+.shell{grid-template-columns:190px 1fr}
+.side{padding:14px 8px}
+.brand{font-size:14px;padding:2px 8px 12px}
+.brand .logo{width:26px;height:26px;font-size:13px;border-radius:8px}
+.nv{padding:7px 10px;font-size:13px;border-radius:8px;gap:9px}
+.nv.on{background:rgba(20,184,166,.22)}
+.main{padding:16px 20px 80px}
+.top{margin-bottom:12px}
+.top h1{font-size:18px}
+.pn>h2{font-size:13px;padding:10px 12px}
+.pb{padding:12px}
+.stats{grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-bottom:12px}
+.stat{padding:10px 12px}
+.stat b{font-size:21px}
+.stat span{font-size:11px}
+.cols{gap:12px}
+.li{padding:8px 12px}
+.r{padding:8px 12px;gap:10px}
+.st{font-size:11px;padding:2px 8px}
+.chip{padding:4px 10px;font-size:12px}
+.lg{padding:22px;border-radius:14px}
+.logo{width:36px;height:36px;font-size:18px;border-radius:11px}
+.lg h1{font-size:17px}
+.dh{padding:12px 14px 8px}
+.ds{padding:10px 14px}
+.sup{grid-template-columns:290px 1fr;gap:12px}
+.ti{padding:9px 12px}
+.th{padding:10px 12px}
+.chat{padding:8px 12px}
+.bub{padding:6px 10px;border-radius:12px;font-size:13px;max-width:78%}
+.rp{padding:8px 12px}
+.rp textarea{min-height:44px}
+.rp .row{margin-top:6px}
+.code{font-size:21px}
+@media(max-width:820px){.main{padding:12px 12px 80px}.sup{grid-template-columns:1fr}}
 </style></head><body>
 
 <div id="login"><div class="lg"><div class="logo">V</div><h1>Vidro admin</h1><div class="m">Sign in to manage licenses and support.</div>
@@ -812,6 +871,7 @@ pre{white-space:pre-wrap;margin:6px 0;font:12px ui-monospace,monospace;color:var
 <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
 <symbol id="i-phone" viewBox="0 0 24 24"><path d="M7 2h10a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM12 18h.01"/></symbol>
 <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M23 4v6h-6M1 20v-6h6M3.5 9a9 9 0 0 1 14.9-3.4L23 10M1 14l4.6 4.4A9 9 0 0 0 20.5 15"/></symbol>
+<symbol id="i-img" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="1.6"/><path d="M21 15l-5-5L5 21"/></symbol>
 <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
 <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
 <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></symbol>
@@ -834,6 +894,9 @@ function ic(n,c){return '<svg class="i'+(c?" "+c:"")+'"><use href="#i-'+n+'"/></
 function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
 function toast(t){var e=document.createElement("div");e.className="toast";e.textContent=t;$("toasts").appendChild(e);setTimeout(function(){e.remove()},2200)}
 function copy(t){function fb(){var a=document.createElement("textarea");a.value=t;document.body.appendChild(a);a.select();try{document.execCommand("copy");toast("Copied")}catch(e){}a.remove()}try{navigator.clipboard.writeText(t).then(function(){toast("Copied")},fb)}catch(e){fb()}}
+var PHOTO={};
+function photoUi(id){var b=$("pb_"+id);if(!b)return;var on=!!PHOTO[id];b.className="bt"+(on?" pri":"");b.lastChild.textContent=on?"Photo added - tap to remove":"Photo"}
+function shrinkPhoto(file){return new Promise(function(ok,no){var u=URL.createObjectURL(file),im=new Image();im.onerror=function(){URL.revokeObjectURL(u);no()};im.onload=function(){URL.revokeObjectURL(u);var sc=Math.min(1,1280/Math.max(im.width,im.height)),q=.82,out="";for(var n=0;n<8;n++){var c=document.createElement("canvas");c.width=Math.max(1,Math.round(im.width*sc));c.height=Math.max(1,Math.round(im.height*sc));c.getContext("2d").drawImage(im,0,0,c.width,c.height);out=c.toDataURL("image/jpeg",q).split(",")[1];if(out.length<380000)break;q=Math.max(.4,q-.1);sc*=.85}out.length<400000?ok(out):no()};im.src=u})}
 function api(op,body){return fetch("/admin/api/"+op,{method:"POST",headers:{"Authorization":"Bearer "+PW,"Content-Type":"application/json"},body:JSON.stringify(body||{})}).then(function(r){if(r.status==401)throw new Error("Wrong password");return r.json()}).then(function(d){if(d.error)throw new Error(d.error);return d})}
 function bad(e){toast(e.message||"Error")}
 function now(){return Date.now()+SKEW}
@@ -943,10 +1006,10 @@ var ch=MS.filter(function(m){return m.ticket_id==t.id}).map(function(m){if(m.sen
 var p='<div class="th"><div class="row"><button class="bt sm back" data-a="tback">'+ic("back")+'Back</button><b style="font-size:15px">'+esc(CATN[t.category]||t.category)+'</b><span class="st s-'+(!s.open?"ok":s.wait?"wn":"un")+'">'+(!s.open?"Closed":s.wait?"Waiting for you":"Replied")+'</span></div>'
 +'<div class="m" style="margin-top:6px">'+(t.license_key?'<a href="#" data-a="openkey" data-k="'+esc(t.license_key)+'" class="mono">'+esc(t.license_key)+"</a>":"no key")+(t.contact?" · "+esc(t.contact)+(w?' · <a href="'+w+'" target="_blank" rel="noopener">WhatsApp</a>':""):"")+(meta?"<br>"+esc(meta):"")+"</div></div>"
 +'<div class="chat" id="chat">'+ch+"</div>";
-if(s.open){p+='<div class="rp"><div class="qr">'+CANNED.map(function(q,i){return'<button class="chip" data-a="qr" data-i="'+i+'">'+esc(q[0])+"</button>"}).join("")+'</div><textarea id="r_'+id+'" placeholder="Write a reply  (Ctrl+Enter to send)"></textarea><div class="row"><button class="bt pri" data-a="tsend" data-t="'+id+'">Send reply</button>'+(t.license_key&&t.device?'<button class="bt" data-a="tauth" data-t="'+id+'">Authorize this phone</button>':"")+'<button class="bt" data-a="tdone" data-t="'+id+'">Close</button><button class="bt bad" data-a="tdel" data-t="'+id+'" style="margin-left:auto">Delete</button></div></div>'}
+if(s.open){p+='<div class="rp"><div class="qr">'+CANNED.map(function(q,i){return'<button class="chip" data-a="qr" data-i="'+i+'">'+esc(q[0])+"</button>"}).join("")+'</div><textarea id="r_'+id+'" placeholder="Write a reply  (Ctrl+Enter to send)"></textarea><input type="file" accept="image/*" id="f_'+id+'" hidden><div class="row"><button class="bt pri" data-a="tsend" data-t="'+id+'">Send reply</button><button class="bt" data-a="tphoto" data-t="'+id+'" id="pb_'+id+'"><svg class="i"><use href="#i-img"/></svg>Photo</button>'+(t.license_key&&t.device?'<button class="bt" data-a="tauth" data-t="'+id+'">Authorize this phone</button>':"")+'<button class="bt" data-a="tdone" data-t="'+id+'">Close</button><button class="bt bad" data-a="tdel" data-t="'+id+'" style="margin-left:auto">Delete</button></div></div>'}
 else p+='<div class="rp"><div class="row"><button class="bt" data-a="topen" data-t="'+id+'">Reopen</button><button class="bt bad" data-a="tdel" data-t="'+id+'" style="margin-left:auto">Delete</button></div></div>';
 var cc=$("chat"),stick=!cc||cc.scrollHeight-cc.scrollTop-cc.clientHeight<60,same=cc&&cc.getAttribute("data-t")==t.id;
-$("tpane").innerHTML=p;$("chat").setAttribute("data-t",t.id);var r=$("r_"+t.id);if(r&&DRAFT[t.id])r.value=DRAFT[t.id];if(stick||!same)$("chat").scrollTop=$("chat").scrollHeight}
+$("tpane").innerHTML=p;$("chat").setAttribute("data-t",t.id);var r=$("r_"+t.id);if(r&&DRAFT[t.id])r.value=DRAFT[t.id];photoUi(t.id);if(stick||!same)$("chat").scrollTop=$("chat").scrollHeight}
 
 /* ---------- phone reset tool ---------- */
 function showCustomer(d,dv,code){var l=d.license,s=status(l),reg=dv&&d.devices&&d.devices.some(function(x){return x.device==dv});
@@ -1012,12 +1075,14 @@ if(a=="trefresh"){loadTickets();return}
 if(a=="qr"){var r=$("r_"+TSEL);if(r){r.value=CANNED[b.getAttribute("data-i")][1];r.focus();DRAFT[TSEL]=r.value}return}
 if(a=="timg"){var mid=b.getAttribute("data-m");api("mimg",{id:mid}).then(function(d){$("im_"+mid).innerHTML=d.img?'<img alt="photo" style="max-width:100%;border-radius:8px;margin-top:6px" src="data:image/jpeg;base64,'+d.img+'">':"No photo"}).catch(bad);return}
 var tk=TK.filter(function(x){return x.id==t})[0];
-if(a=="tsend"){var rr=$("r_"+t).value.trim();if(!rr)return;api("treply",{id:t,reply:rr}).then(function(){DRAFT[t]="";$("r_"+t).value="";toast("Reply sent");return loadTickets()}).catch(bad);return}
+if(a=="tphoto"){if(PHOTO[t]){delete PHOTO[t];photoUi(t)}else{$("f_"+t).click()}return}
+if(a=="tsend"){var rr=$("r_"+t).value.trim(),ph=PHOTO[t]||"";if(!rr&&!ph)return;api("treply",{id:t,reply:rr,image:ph}).then(function(){DRAFT[t]="";delete PHOTO[t];$("r_"+t).value="";toast(ph?"Reply and photo sent":"Reply sent");return loadTickets()}).catch(bad);return}
 if(a=="tauth"&&tk){api("authorize",{license_key:tk.license_key,device:tk.device}).then(function(){return api("treply",{id:t,reply:"Your phone is approved. Open Vidro and tap Activate."})}).then(function(){return api("tdone",{id:t})}).then(function(){toast("Phone authorized and customer told");load();return loadTickets()}).catch(bad);return}
 if(a=="tdone"||a=="topen"){api("tdone",{id:t,reopen:a=="topen"}).then(loadTickets).catch(bad);return}
 if(a=="tdel"){if(!confirm("Delete this request and its messages?"))return;api("tdelete",{id:t}).then(function(){TSEL=null;return loadTickets()}).catch(bad)}
 });
-document.addEventListener("change",function(e){var c=e.target;if(c.id=="selall"){filtered().forEach(function(l){SEL[l.key]=c.checked});drawKeys();return}
+document.addEventListener("change",function(e){var c=e.target;if(/^f_/.test(c.id)){var tid=c.id.slice(2);if(c.files&&c.files[0])shrinkPhoto(c.files[0]).then(function(b){PHOTO[tid]=b;photoUi(tid)}).catch(function(){toast("Could not read this photo")});c.value="";return}
+if(c.id=="selall"){filtered().forEach(function(l){SEL[l.key]=c.checked});drawKeys();return}
 if(c.getAttribute&&c.getAttribute("data-a")=="chk"){SEL[c.getAttribute("data-k")]=c.checked;drawKeys()}});
 document.addEventListener("keydown",function(e){
 if(e.key=="Escape"&&DK)closeKey();
