@@ -307,7 +307,9 @@ class MainActivity : AppCompatActivity() {
                 }
                 val u = r.url.toString()
                 val p = u.substringBefore("?").lowercase()
-                if (p.endsWith(".mp4") || p.endsWith(".m3u8") || p.endsWith(".webm")) {
+                // TikTok-style video links have no file extension, they say "video" in the address instead
+                if (p.endsWith(".mp4") || p.endsWith(".m3u8") || p.endsWith(".webm") ||
+                    u.contains("mime_type=video") || u.contains("/video/tos/")) {
                     val k = normKey(u)
                     if (!isAdUrl(u) && !isJunkSegment(u) && found.none { normKey(it.url) == k }) {
                         val ref = r.requestHeaders["Referer"] ?: pageUrl
@@ -1801,12 +1803,103 @@ class MainActivity : AppCompatActivity() {
                 if (found.none { it.url == u }) found.add(v)
                 openDetail(v)
             }
-            else -> {
-                urlBox.setText(u)
-                web.loadUrl(u)
-                toast("Opening the page. The video will be found when it plays.")
+            else -> smartOpen(u)
+        }
+    }
+
+    /** Reads the page of a social media post (TikTok, Facebook, Instagram, Twitter...) and looks for the video address in it. */
+    private fun scrapeVideo(page: String): String? {
+        val c = URL(page).openConnection() as HttpURLConnection
+        c.connectTimeout = 15000
+        c.readTimeout = 20000
+        c.instanceFollowRedirects = true
+        c.setRequestProperty("User-Agent", ua)
+        c.setRequestProperty("Accept-Language", "en-US,en;q=0.9")
+        try {
+            if (c.responseCode !in 200..299) return null
+            val html = c.inputStream.bufferedReader().use { r ->
+                val b = CharArray(1 shl 16)
+                val sb = StringBuilder()
+                while (sb.length < 3_000_000) {
+                    val n = r.read(b)
+                    if (n < 0) break
+                    sb.append(b, 0, n)
+                }
+                sb.toString()
+            }
+            val t = html.replace("\\/", "/").replace("\\u0026", "&").replace("\\u002F", "/").replace("&amp;", "&")
+            val pats = listOf(
+                "\"hd_src\"\\s*:\\s*\"(https?://[^\"]+)\"",
+                "\"playable_url_quality_hd\"\\s*:\\s*\"(https?://[^\"]+)\"",
+                "\"sd_src\"\\s*:\\s*\"(https?://[^\"]+)\"",
+                "\"playable_url\"\\s*:\\s*\"(https?://[^\"]+)\"",
+                "\"downloadAddr\"\\s*:\\s*\"(https?://[^\"]+)\"",
+                "\"playAddr\"\\s*:\\s*\"(https?://[^\"]+)\"",
+                "\"video_url\"\\s*:\\s*\"(https?://[^\"]+)\"",
+                "property=\"og:video(?::secure_url|:url)?\"\\s+content=\"(https?://[^\"]+)\"",
+                "content=\"(https?://[^\"]+)\"\\s+property=\"og:video(?::secure_url|:url)?\"",
+                "\"contentUrl\"\\s*:\\s*\"(https?://[^\"]+\\.(?:mp4|m3u8)[^\"]*)\"",
+                "<source[^>]+src=\"(https?://[^\"]+)\""
+            )
+            for (p in pats) {
+                val m = Regex(p).find(t) ?: continue
+                val u = m.groupValues[1]
+                if (!isAdUrl(u)) return u
+            }
+            return null
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    /** Paste-link for any site: try to read the video straight from the page, else open the page and wait for it. */
+    private fun smartOpen(u: String) {
+        toast("Looking for the video...")
+        thread {
+            val direct = try { scrapeVideo(u) } catch (e: Exception) { null }
+            ui {
+                if (direct != null) {
+                    val v = Video(direct, u)
+                    if (found.none { it.url == direct }) found.add(v)
+                    openDetail(v)
+                } else {
+                    urlBox.setText(u)
+                    web.loadUrl(u)
+                    watchForVideo()
+                }
             }
         }
+    }
+
+    private var watchId = 0
+
+    /** After a pasted link opens: keep pressing play (muted) until a video is detected, then open its download page. */
+    private fun watchForVideo() {
+        val id = ++watchId
+        web.settings.mediaPlaybackRequiresUserGesture = false
+        var ticks = 0
+        var hit = -1
+        lateinit var step: Runnable
+        step = Runnable {
+            if (id == watchId) {
+                ticks++
+                val vis = visible()
+                if (vis.isNotEmpty() && hit < 0) hit = ticks
+                if (hit >= 0 && ticks - hit >= 2) {
+                    web.settings.mediaPlaybackRequiresUserGesture = true
+                    openDetail(vis.maxByOrNull { key(it) } ?: vis.last())
+                } else if (ticks >= 30) {
+                    web.settings.mediaPlaybackRequiresUserGesture = true
+                    toast("Could not find a video on this page. Play it once, then tap Found video.")
+                } else {
+                    web.evaluateJavascript(
+                        "(function(){try{var v=document.querySelectorAll('video');for(var i=0;i<v.length;i++){" +
+                            "v[i].muted=true;var p=v[i].play();if(p&&p.catch)p.catch(function(){});}}catch(e){}})()", null)
+                    web.postDelayed(step, 1000)
+                }
+            }
+        }
+        web.postDelayed(step, 2500)
     }
 
     private fun startDownload(v: Video, plOverride: String? = null, q: String? = null, title: String? = null) {
