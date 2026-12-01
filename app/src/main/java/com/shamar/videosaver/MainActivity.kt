@@ -364,7 +364,7 @@ class MainActivity : AppCompatActivity() {
             b.minimumWidth = 0
             b.setPadding(px(12), 0, px(12), 0)
             if (primary) {
-                b.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#0F766E"))
+                b.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#336F55"))
                 b.setTextColor(Color.WHITE)
             }
             return b
@@ -372,10 +372,10 @@ class MainActivity : AppCompatActivity() {
 
         fun iconBtn(res: Int, desc: String, onClick: () -> Unit) = ImageView(this).apply {
             setImageResource(res)
-            setColorFilter(Color.parseColor("#E8EAF0"))
+            setColorFilter(Color.parseColor("#EDF1EA"))
             contentDescription = desc
             scaleType = ImageView.ScaleType.CENTER
-            background = rounded(Color.parseColor("#232834"), 10f)
+            background = rounded(Color.parseColor("#29372F"), 10f)
             setOnClickListener { onClick() }
         }
         val iconLp = { LinearLayout.LayoutParams(px(38), px(38)).apply { setMargins(px(3), 0, px(3), 0) } }
@@ -387,19 +387,19 @@ class MainActivity : AppCompatActivity() {
             textSize = 14f
             inputType = InputType.TYPE_TEXT_VARIATION_URI
             imeOptions = EditorInfo.IME_ACTION_GO
-            setTextColor(Color.parseColor("#E8EAF0"))
-            setHintTextColor(Color.parseColor("#6B7280"))
-            background = rounded(Color.parseColor("#0F1115"), 10f, Color.parseColor("#2A3040"), 1f)
+            setTextColor(Color.parseColor("#EDF1EA"))
+            setHintTextColor(Color.parseColor("#77847A"))
+            background = rounded(Color.parseColor("#101715"), 10f, Color.parseColor("#324139"), 1f)
             setPadding(px(14), 0, px(14), 0)
             setOnEditorActionListener { _, _, _ -> go(); true }
         }
         val goBtn = iconBtn(R.drawable.ic_go, "Go") { go() }
         goBtn.setColorFilter(Color.WHITE)
-        goBtn.background = rounded(Color.parseColor("#0D9488"), 14f)
+        goBtn.background = rounded(Color.parseColor("#3D8062"), 14f)
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.parseColor("#15181E"))
+            setBackgroundColor(Color.parseColor("#18211E"))
             setPadding(px(6), px(8), px(6), px(8))
             addView(back, iconLp())
             addView(reload, iconLp())
@@ -409,7 +409,7 @@ class MainActivity : AppCompatActivity() {
         progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             visibility = View.GONE
-            progressTintList = ColorStateList.valueOf(Color.parseColor("#0D9488"))
+            progressTintList = ColorStateList.valueOf(Color.parseColor("#3D8062"))
         }
         fun bigBtn(t: String, onClick: () -> Unit) = TextView(this).apply {
             text = t
@@ -429,7 +429,7 @@ class MainActivity : AppCompatActivity() {
         status = TextView(this).apply {
             gravity = Gravity.CENTER
             textSize = 11f
-            setTextColor(Color.parseColor("#9AA3B2"))
+            setTextColor(Color.parseColor("#A3AEA5"))
             setPadding(0, px(4), 0, 0)
             visibility = View.GONE
         }
@@ -448,7 +448,7 @@ class MainActivity : AppCompatActivity() {
         }
         val bottomPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#15181E"))
+            setBackgroundColor(Color.parseColor("#18211E"))
             addView(status, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             addView(bottomRow, LinearLayout.LayoutParams(
@@ -470,8 +470,8 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
         setContentView(container)
-        window.statusBarColor = Color.parseColor("#15181E")
-        window.navigationBarColor = Color.parseColor("#15181E")
+        window.statusBarColor = Color.parseColor("#18211E")
+        window.navigationBarColor = Color.parseColor("#18211E")
         WindowInsetsControllerCompat(window, container).apply {
             isAppearanceLightStatusBars = false
             isAppearanceLightNavigationBars = false
@@ -917,11 +917,11 @@ class MainActivity : AppCompatActivity() {
     private fun showYtQuality(title: String, thumbUrl: String, opts: List<YtOption>) {
         val dp = resources.displayMetrics.density
         fun px(v: Int) = (v * dp).toInt()
-        val cBg = Color.parseColor("#0F1115")
-        val cCard = Color.parseColor("#1B1F27")
-        val cSel = Color.parseColor("#12312F")
-        val cAccent = Color.parseColor("#0D9488")
-        val cSub = Color.parseColor("#9AA3B2")
+        val cBg = Color.parseColor("#101715")
+        val cCard = Color.parseColor("#1D2924")
+        val cSel = Color.parseColor("#203B30")
+        val cAccent = Color.parseColor("#3D8062")
+        val cSub = Color.parseColor("#A3AEA5")
         val d = android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar)
 
         val backBtn = TextView(this).apply {
@@ -947,7 +947,7 @@ class MainActivity : AppCompatActivity() {
 
         val img = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            background = rounded(Color.parseColor("#262B36"), 16f)
+            background = rounded(Color.parseColor("#26342D"), 16f)
             outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
             clipToOutline = true
         }
@@ -1010,7 +1010,7 @@ class MainActivity : AppCompatActivity() {
                 qBox.addView(TextView(this).apply {
                     text = if (i == 0) o.label + "  •  Highest" else o.label
                     textSize = 15f
-                    setTextColor(if (on) Color.WHITE else Color.parseColor("#C9D1DE"))
+                    setTextColor(if (on) Color.WHITE else Color.parseColor("#C9D3CA"))
                     setPadding(px(16), px(14), px(16), px(14))
                     background = if (on) rounded(cSel, 12f, cAccent, 1.5f) else rounded(cCard, 12f)
                     setOnClickListener { sel = i; draw() }
@@ -1489,9 +1489,9 @@ class MainActivity : AppCompatActivity() {
         }
         val dp = resources.displayMetrics.density
         fun px(x: Int) = (x * dp).toInt()
-        val cCard = Color.parseColor("#1B1F27")
-        val cAccent = Color.parseColor("#0D9488")
-        val cSub = Color.parseColor("#9AA3B2")
+        val cCard = Color.parseColor("#1D2924")
+        val cAccent = Color.parseColor("#3D8062")
+        val cSub = Color.parseColor("#A3AEA5")
         val listAdapter = object : BaseAdapter() {
             override fun getCount() = shown.size
             override fun getItem(i: Int) = shown[i]
@@ -1501,7 +1501,7 @@ class MainActivity : AppCompatActivity() {
                 val info = infos[v.url]
                 val img = ImageView(this@MainActivity).apply {
                     scaleType = ImageView.ScaleType.CENTER_CROP
-                    background = rounded(Color.parseColor("#262B36"), 10f)
+                    background = rounded(Color.parseColor("#26342D"), 10f)
                     outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
                     clipToOutline = true
                 }
@@ -1551,9 +1551,9 @@ class MainActivity : AppCompatActivity() {
         d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
         val lv = ListView(this).apply {
             adapter = listAdapter
-            divider = android.graphics.drawable.ColorDrawable(Color.parseColor("#2A2F3A"))
+            divider = android.graphics.drawable.ColorDrawable(Color.parseColor("#324139"))
             dividerHeight = 1
-            selector = android.graphics.drawable.ColorDrawable(Color.parseColor("#12312F"))
+            selector = android.graphics.drawable.ColorDrawable(Color.parseColor("#203B30"))
         }
         val titleTv = TextView(this).apply {
             text = "Choose a video to download"
@@ -1564,7 +1564,7 @@ class MainActivity : AppCompatActivity() {
         }
         val gearBtn = ImageView(this).apply {
             setImageResource(R.drawable.ic_settings)
-            setColorFilter(Color.parseColor("#9AA3B2"))
+            setColorFilter(Color.parseColor("#A3AEA5"))
             contentDescription = "Settings"
             scaleType = ImageView.ScaleType.CENTER
             setOnClickListener { showSettingsDialog() }
@@ -1581,12 +1581,12 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-            background = rounded(Color.parseColor("#2A2F3A"), 12f)
+            background = rounded(Color.parseColor("#324139"), 12f)
             setOnClickListener { d.dismiss() }
         }
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(Color.parseColor("#15181E"), 18f)
+            background = rounded(Color.parseColor("#18211E"), 18f)
             addView(titleRow)
             addView(lv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(80)))
             addView(closeBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(40)).apply {
@@ -1672,11 +1672,11 @@ class MainActivity : AppCompatActivity() {
     private fun openDetail(v: Video) {
         val dp = resources.displayMetrics.density
         fun px(x: Int) = (x * dp).toInt()
-        val cBg = Color.parseColor("#0F1115")
-        val cCard = Color.parseColor("#1B1F27")
-        val cSel = Color.parseColor("#12312F")
-        val cAccent = Color.parseColor("#0D9488")
-        val cSub = Color.parseColor("#9AA3B2")
+        val cBg = Color.parseColor("#101715")
+        val cCard = Color.parseColor("#1D2924")
+        val cSel = Color.parseColor("#203B30")
+        val cAccent = Color.parseColor("#3D8062")
+        val cSub = Color.parseColor("#A3AEA5")
         val title = (web.title ?: "").trim()
             .ifEmpty { Uri.parse(v.url).lastPathSegment ?: "video" }.take(120)
         val info = infos.getOrPut(v.url) { VInfo() }
@@ -1686,7 +1686,7 @@ class MainActivity : AppCompatActivity() {
         val backBtn = TextView(this).apply {
             text = "Back"
             textSize = 15f
-            setTextColor(Color.parseColor("#0D9488"))
+            setTextColor(Color.parseColor("#3D8062"))
             gravity = Gravity.CENTER
             setOnClickListener { d.dismiss() }
         }
@@ -1707,7 +1707,7 @@ class MainActivity : AppCompatActivity() {
         // thumbnail (rounded)
         val img = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            background = rounded(Color.parseColor("#262B36"), 16f)
+            background = rounded(Color.parseColor("#26342D"), 16f)
             outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
             clipToOutline = true
         }
@@ -1786,7 +1786,7 @@ class MainActivity : AppCompatActivity() {
                 val card = TextView(this).apply {
                     text = l
                     textSize = 15f
-                    setTextColor(if (on) Color.WHITE else Color.parseColor("#C9D1DE"))
+                    setTextColor(if (on) Color.WHITE else Color.parseColor("#C9D3CA"))
                     setPadding(px(16), px(14), px(16), px(14))
                     background = if (on) rounded(cSel, 12f, cAccent, 1.5f) else rounded(cCard, 12f)
                     setOnClickListener {
@@ -2255,11 +2255,11 @@ class MainActivity : AppCompatActivity() {
     private fun openPaste(initial: String = "") {
         val dp = resources.displayMetrics.density
         fun px(v: Int) = (v * dp).toInt()
-        val cBg = Color.parseColor("#0F1115")
-        val cCard = Color.parseColor("#1B1F27")
-        val cSel = Color.parseColor("#12312F")
-        val cAccent = Color.parseColor("#0D9488")
-        val cSub = Color.parseColor("#9AA3B2")
+        val cBg = Color.parseColor("#101715")
+        val cCard = Color.parseColor("#1D2924")
+        val cSel = Color.parseColor("#203B30")
+        val cAccent = Color.parseColor("#3D8062")
+        val cSub = Color.parseColor("#A3AEA5")
         val d = android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar)
         val mw = LinearLayout.LayoutParams.MATCH_PARENT
         val wc = LinearLayout.LayoutParams.WRAP_CONTENT
@@ -2294,7 +2294,7 @@ class MainActivity : AppCompatActivity() {
 
         val input = EditText(this).apply {
             hint = "Paste one link, or many links at once"
-            setHintTextColor(Color.parseColor("#6B7280"))
+            setHintTextColor(Color.parseColor("#77847A"))
             setTextColor(Color.WHITE)
             textSize = 15f
             setSingleLine(true)
@@ -2403,7 +2403,7 @@ class MainActivity : AppCompatActivity() {
                 qBox.addView(TextView(this).apply {
                     text = it.label
                     textSize = 15f
-                    setTextColor(if (on) Color.WHITE else Color.parseColor("#C9D1DE"))
+                    setTextColor(if (on) Color.WHITE else Color.parseColor("#C9D3CA"))
                     setPadding(px(16), px(14), px(16), px(14))
                     background = if (on) rounded(cSel, 12f, cAccent, 1.5f) else rounded(cCard, 12f)
                     setOnClickListener { sel = i; drawList() }
@@ -2420,7 +2420,7 @@ class MainActivity : AppCompatActivity() {
             sel = 0
             val img = ImageView(this).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
-                background = rounded(Color.parseColor("#262B36"), 16f)
+                background = rounded(Color.parseColor("#26342D"), 16f)
                 outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
                 clipToOutline = true
             }

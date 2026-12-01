@@ -321,12 +321,12 @@ class LicenseActivity : AppCompatActivity() {
     private lateinit var supportLink: TextView
     private var busy = false
 
-    private val cBg = Color.parseColor("#0B0D12")
-    private val cCard = Color.parseColor("#14171E")
-    private val cLine = Color.parseColor("#232834")
-    private val cText = Color.parseColor("#E8EAF0")
-    private val cMuted = Color.parseColor("#8A94A8")
-    private val cBlue = Color.parseColor("#0D9488")
+    private val cBg = Color.parseColor("#101715")
+    private val cCard = Color.parseColor("#18211E")
+    private val cLine = Color.parseColor("#29372F")
+    private val cText = Color.parseColor("#EDF1EA")
+    private val cMuted = Color.parseColor("#A3AEA5")
+    private val cBlue = Color.parseColor("#3D8062")
 
     private fun px(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -345,10 +345,7 @@ class LicenseActivity : AppCompatActivity() {
 
     private fun button(t: String, primary: Boolean, onClick: () -> Unit) =
         label(t, 15f, if (primary) Color.WHITE else cText, true).apply {
-            background = if (primary) GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.parseColor("#0D9488"), Color.parseColor("#7C5CFF"))
-            ).apply { cornerRadius = 16 * resources.displayMetrics.density }
+            background = if (primary) shape(Color.parseColor("#3D8062"), 16)
             else shape(Color.TRANSPARENT, 16, cLine)
             setPadding(px(14), px(15), px(14), px(15))
             setOnClickListener { onClick() }
@@ -392,7 +389,7 @@ class LicenseActivity : AppCompatActivity() {
         val scroll = ScrollView(this).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.parseColor("#172043"), Color.parseColor("#0E1220"), cBg)
+                intArrayOf(Color.parseColor("#1D2A22"), Color.parseColor("#131C17"), cBg)
             )
             isFillViewport = true
             addView(col, LinearLayout.LayoutParams(-1, -2))
@@ -401,10 +398,7 @@ class LicenseActivity : AppCompatActivity() {
         // logo + name
         col.addView(
             label("V", 26f, Color.WHITE, true).apply {
-                background = GradientDrawable(
-                    GradientDrawable.Orientation.TL_BR,
-                    intArrayOf(Color.parseColor("#0D9488"), Color.parseColor("#8A4DFF"))
-                ).apply { cornerRadius = 26 * resources.displayMetrics.density }
+                background = shape(Color.parseColor("#3D8062"), 26)
                 elevation = 14 * resources.displayMetrics.density
             }, LinearLayout.LayoutParams(px(64), px(64))
         )
@@ -429,14 +423,14 @@ class LicenseActivity : AppCompatActivity() {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = shape(Color.parseColor("#0F1218"), 16, Color.parseColor("#2F3A55"))
+            background = shape(Color.parseColor("#131C17"), 16, Color.parseColor("#324139"))
             setPadding(px(16), px(2), px(6), px(2))
         }
         input = EditText(this).apply {
             hint = "License key or recovery code"
             // never show the old key here: after a log out / expiry the customer enters the key again
             setTextColor(cText)
-            setHintTextColor(Color.parseColor("#667085"))
+            setHintTextColor(Color.parseColor("#77847A"))
             textSize = 14f
             isSingleLine = true
             setBackgroundColor(Color.TRANSPARENT)
@@ -528,9 +522,9 @@ class LicenseActivity : AppCompatActivity() {
     /** kind: info / warn / bad */
     private fun render(kind: String, pillText: String, headText: String, body: String) {
         val (fg, tint) = when (kind) {
-            "bad" -> Pair("#FF6B78", "#33FF6B78")
-            "warn" -> Pair("#FFB547", "#33FFB547")
-            else -> Pair("#5EEAD4", "#333D7BFF")
+            "bad" -> Pair("#D9857D", "#33D9857D")
+            "warn" -> Pair("#D6AD70", "#33D6AD70")
+            else -> Pair("#8DB89A", "#338DB89A")
         }
         pill.text = "● $pillText"
         pill.setTextColor(Color.parseColor(fg))

@@ -164,12 +164,12 @@ object Support {
 }
 
 class SupportActivity : AppCompatActivity() {
-    private val cBg = Color.parseColor("#0B0D12")
-    private val cCard = Color.parseColor("#14171E")
-    private val cLine = Color.parseColor("#232834")
-    private val cText = Color.parseColor("#E8EAF0")
-    private val cMuted = Color.parseColor("#8A94A8")
-    private val cBlue = Color.parseColor("#0D9488")
+    private val cBg = Color.parseColor("#101715")
+    private val cCard = Color.parseColor("#18211E")
+    private val cLine = Color.parseColor("#29372F")
+    private val cText = Color.parseColor("#EDF1EA")
+    private val cMuted = Color.parseColor("#A3AEA5")
+    private val cBlue = Color.parseColor("#3D8062")
 
     private var cat = "key"
     private var wasLocked = false
@@ -235,9 +235,9 @@ class SupportActivity : AppCompatActivity() {
     private fun field(hintText: String, multi: Boolean) = EditText(this).apply {
         hint = hintText
         setTextColor(cText)
-        setHintTextColor(Color.parseColor("#667085"))
+        setHintTextColor(Color.parseColor("#77847A"))
         textSize = 15f
-        background = shape(Color.parseColor("#0F1218"), 14, cLine)
+        background = shape(Color.parseColor("#131C17"), 14, cLine)
         setPadding(px(14), px(12), px(14), px(12))
         if (multi) {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
@@ -258,7 +258,7 @@ class SupportActivity : AppCompatActivity() {
         setColorFilter(cText)
         contentDescription = "Back"
         scaleType = ImageView.ScaleType.CENTER
-        background = shape(Color.parseColor("#232834"), 10)
+        background = shape(Color.parseColor("#29372F"), 10)
         setOnClickListener { finish() }
     }
 
@@ -395,7 +395,7 @@ class SupportActivity : AppCompatActivity() {
         cat = code
         for ((c, tv) in chips) {
             val on = c == code
-            tv.background = shape(if (on) Color.parseColor("#1A2A4D") else cCard, 14, if (on) cBlue else cLine)
+            tv.background = shape(if (on) Color.parseColor("#203B30") else cCard, 14, if (on) cBlue else cLine)
         }
         if (code == "device") {
             msgBox.hint = "Anything to add? (optional)"
@@ -456,7 +456,7 @@ class SupportActivity : AppCompatActivity() {
         }
         header.addView(backIcon(), LinearLayout.LayoutParams(px(35), px(35)).apply { rightMargin = px(12) })
         header.addView(label("Support", 19f, cText, true), LinearLayout.LayoutParams(0, -2, 1f))
-        closeBtn = label("Close request", 13f, Color.parseColor("#FF6B78"), true).apply {
+        closeBtn = label("Close request", 13f, Color.parseColor("#D9857D"), true).apply {
             setPadding(px(10), px(8), px(4), px(8))
             setOnClickListener { confirmClose() }
         }
@@ -553,7 +553,7 @@ class SupportActivity : AppCompatActivity() {
             val w = (resources.displayMetrics.widthPixels * 0.55).toInt()
             val iv = ImageView(this).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
-                setBackgroundColor(Color.parseColor("#0F1218"))
+                setBackgroundColor(Color.parseColor("#131C17"))
                 clipToOutline = true
                 outlineProvider = object : android.view.ViewOutlineProvider() {
                     override fun getOutline(v: View, o: android.graphics.Outline) {

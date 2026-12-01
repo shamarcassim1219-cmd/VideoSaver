@@ -86,7 +86,7 @@ class PreviewPlayer(
 
         bar.apply {
             max = 1000
-            progressDrawable.setTint(Color.parseColor("#3B82F6"))
+            progressDrawable.setTint(Color.parseColor("#3D8062"))
         }
         addView(bar, LayoutParams(LayoutParams.MATCH_PARENT, px(3), Gravity.BOTTOM))
 

@@ -52,11 +52,11 @@ class DownloadsActivity : AppCompatActivity() {
     private lateinit var sortBtn: TextView
     private val sortNames = listOf("Newest", "Oldest", "Name", "Largest")
 
-    private val cBg = Color.parseColor("#0F1115")
-    private val cCard = Color.parseColor("#1B1F27")
-    private val cSel = Color.parseColor("#12312F")
-    private val cAccent = Color.parseColor("#0D9488")
-    private val cSub = Color.parseColor("#9AA3B2")
+    private val cBg = Color.parseColor("#101715")
+    private val cCard = Color.parseColor("#1D2924")
+    private val cSel = Color.parseColor("#203B30")
+    private val cAccent = Color.parseColor("#3D8062")
+    private val cSub = Color.parseColor("#A3AEA5")
 
     private val tick = object : Runnable {
         override fun run() {
@@ -238,7 +238,7 @@ class DownloadsActivity : AppCompatActivity() {
                 }
                 fun thumbView() = ImageView(this@DownloadsActivity).apply {
                     scaleType = ImageView.ScaleType.CENTER_CROP
-                    background = rounded(Color.parseColor("#262B36"), 10f)
+                    background = rounded(Color.parseColor("#26342D"), 10f)
                     outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
                     clipToOutline = true
                 }
@@ -277,7 +277,7 @@ class DownloadsActivity : AppCompatActivity() {
                             text = (if (r.percent >= 0) "${r.percent}% • " else "") +
                                 (if (r.paused) "Paused" else r.text)
                             textSize = 12f
-                            setTextColor(if (r.paused) Color.parseColor("#FBBF24") else cSub)
+                            setTextColor(if (r.paused) Color.parseColor("#D6AD70") else cSub)
                         })
                         fun action(res: Int, label: String, fill: Int, onTap: () -> Unit) =
                             LinearLayout(this@DownloadsActivity).apply {
@@ -309,11 +309,11 @@ class DownloadsActivity : AppCompatActivity() {
                             addView(action(
                                 if (r.paused) R.drawable.ic_play else R.drawable.ic_pause,
                                 if (r.paused) "Resume" else "Pause",
-                                Color.parseColor("#2A2F3A")
+                                Color.parseColor("#324139")
                             ) { r.pause(!r.paused); rebuild() },
                                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                                     .apply { rightMargin = px(6) })
-                            addView(action(R.drawable.ic_close, "Cancel", Color.parseColor("#7F1D1D")) {
+                            addView(action(R.drawable.ic_close, "Cancel", Color.parseColor("#75423C")) {
                                 confirmCancel(r)
                             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                         })
@@ -321,7 +321,7 @@ class DownloadsActivity : AppCompatActivity() {
                         col.addView(TextView(this@DownloadsActivity).apply {
                             text = r.text + "\nTap to remove"
                             textSize = 12f
-                            setTextColor(Color.parseColor("#F87171"))
+                            setTextColor(Color.parseColor("#D9857D"))
                         })
                         val again = r.retry
                         if (again != null) {
@@ -380,7 +380,7 @@ class DownloadsActivity : AppCompatActivity() {
                                 setImageResource(R.drawable.ic_check)
                                 background = rounded(cAccent, 13f)
                             } else {
-                                background = rounded(Color.TRANSPARENT, 13f, Color.parseColor("#5B6475"))
+                                background = rounded(Color.TRANSPARENT, 13f, Color.parseColor("#526257"))
                             }
                         }
                         row.addView(box, LinearLayout.LayoutParams(px(26), px(26)))

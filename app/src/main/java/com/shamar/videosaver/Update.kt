@@ -68,8 +68,8 @@ object Updater {
 }
 
 /** The dark grey colour used on the bottom buttons and in Settings. */
-fun Activity.buttonBg(r: Float) = roundBg(Color.parseColor("#232834"), r).apply {
-    setStroke(resources.displayMetrics.density.toInt().coerceAtLeast(1), Color.parseColor("#2E3544"))
+fun Activity.buttonBg(r: Float) = roundBg(Color.parseColor("#29372F"), r).apply {
+    setStroke(resources.displayMetrics.density.toInt().coerceAtLeast(1), Color.parseColor("#324139"))
 }
 
 private fun Activity.roundBg(color: Int, r: Float) = GradientDrawable().apply {
@@ -82,10 +82,10 @@ fun Activity.showSettingsDialog() {
     val dp = resources.displayMetrics.density
     fun px(v: Int) = (v * dp).toInt()
     val panelW = (resources.displayMetrics.widthPixels * 0.75f).toInt()
-    val cPanel = Color.parseColor("#15181E")
-    val cCard = Color.parseColor("#1B1F27")
-    val cLine = Color.parseColor("#2A2F3A")
-    val cSub = Color.parseColor("#9AA3B2")
+    val cPanel = Color.parseColor("#18211E")
+    val cCard = Color.parseColor("#1D2924")
+    val cLine = Color.parseColor("#324139")
+    val cSub = Color.parseColor("#A3AEA5")
 
     var closeAnimated: () -> Unit = {}
     val d = object : Dialog(this, android.R.style.Theme_Material_NoActionBar) {
@@ -132,8 +132,8 @@ fun Activity.showSettingsDialog() {
         keyTime.text = t
         keyTime.setTextColor(
             when (t) {
-                "Expired", "No active key" -> Color.parseColor("#FF6B6B")
-                "Lifetime" -> Color.parseColor("#5BE3A0")
+                "Expired", "No active key" -> Color.parseColor("#D9857D")
+                "Lifetime" -> Color.parseColor("#8DB89A")
                 else -> Color.WHITE
             }
         )
@@ -187,7 +187,7 @@ fun Activity.showSettingsDialog() {
         isFocusable = true
         addView(ImageView(this@showSettingsDialog).apply {
             setImageResource(R.drawable.ic_reload)
-            setColorFilter(Color.parseColor("#5EEAD4"))
+            setColorFilter(Color.parseColor("#8DB89A"))
         }, LinearLayout.LayoutParams(px(22), px(22)))
         addView(checkCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         addView(tv("›", 22f, cSub))

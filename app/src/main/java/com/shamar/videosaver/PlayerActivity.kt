@@ -63,7 +63,7 @@ class PlayerActivity : AppCompatActivity() {
         fun icon(res: Int, onClick: () -> Unit) = ImageView(this).apply {
             setImageResource(res)
             scaleType = ImageView.ScaleType.CENTER
-            background = round(Color.parseColor("#1B1F27"))
+            background = round(Color.parseColor("#1D2924"))
             setOnClickListener { onClick() }
         }
         fun lp() = LinearLayout.LayoutParams(px(35), px(35)).apply { setMargins(px(4), 0, px(4), 0) }
@@ -82,7 +82,7 @@ class PlayerActivity : AppCompatActivity() {
             textSize = 12f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            background = round(Color.parseColor("#1B1F27"))
+            background = round(Color.parseColor("#1D2924"))
             setPadding(px(10), 0, px(10), 0)
             setOnClickListener {
                 try {

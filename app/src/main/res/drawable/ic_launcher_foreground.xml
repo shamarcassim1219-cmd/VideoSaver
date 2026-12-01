@@ -11,7 +11,7 @@
         android:pivotY="54">
         <path
             android:pathData="M74,38.5 L54,72.5"
-            android:strokeColor="#CBD5FF"
+            android:strokeColor="#EDF1EA"
             android:strokeWidth="13"
             android:strokeLineCap="round" />
         <path

@@ -49,21 +49,21 @@ fun Activity.darkConfirm(
     val msgTv = TextView(this).apply {
         text = message
         textSize = 14f
-        setTextColor(Color.parseColor("#9AA3B2"))
+        setTextColor(Color.parseColor("#A3AEA5"))
         maxLines = 4
         ellipsize = android.text.TextUtils.TruncateAt.END
         setPadding(0, px(8), 0, px(20))
     }
     val row = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
-        addView(button(noText, Color.parseColor("#2A2F3A")) { },
+        addView(button(noText, Color.parseColor("#324139")) { },
             LinearLayout.LayoutParams(0, px(38), 1f).apply { rightMargin = px(8) })
-        addView(button(yesText, Color.parseColor(if (danger) "#B91C1C" else "#0D9488"), onYes),
+        addView(button(yesText, Color.parseColor(if (danger) "#75423C" else "#3D8062"), onYes),
             LinearLayout.LayoutParams(0, px(38), 1f))
     }
     val card = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = bg(Color.parseColor("#15181E"), 18f)
+        background = bg(Color.parseColor("#18211E"), 18f)
         setPadding(px(22), px(22), px(22), px(18))
         addView(titleTv)
         addView(msgTv)
