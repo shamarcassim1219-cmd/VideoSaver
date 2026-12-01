@@ -2017,8 +2017,9 @@ class MainActivity : AppCompatActivity() {
         if (l.isEmpty() || l == lastClip) return
         val host = (Uri.parse(l).host ?: "").lowercase()
         val known = listOf("youtube.com", "youtu.be", "tiktok.com", "facebook.com", "fb.watch", "instagram.com",
-            "twitter.com", "x.com", "v.redd.it", "vimeo.com").any { host == it || host.endsWith(".$it") }
-        if (!known && !isDirectVideoUrl(l)) return
+            "twitter.com", "x.com", "v.redd.it", "vimeo.com", "pinterest.com", "pin.it",
+            "reddit.com", "redd.it", "threads.net", "snapchat.com", "tumblr.com", "linkedin.com").any { host == it || host.endsWith(".$it") }
+        if (!known && !isDirectVideoUrl(l) && !isDirectImageUrl(l)) return
         lastClip = l
         darkConfirm("Link in the clipboard", l.take(90), "Open", "Not now", false) { openPaste(l) }
     }
@@ -2044,6 +2045,11 @@ class MainActivity : AppCompatActivity() {
         return p.endsWith(".mp4") || p.endsWith(".m3u8") || p.endsWith(".webm") || p.endsWith(".mkv")
     }
 
+    private fun isDirectImageUrl(u: String): Boolean {
+        val p = u.substringBefore("?").lowercase()
+        return listOf(".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif").any { p.endsWith(it) }
+    }
+
     /** Works out what a pasted link holds. Runs on a background thread. Throws "NOVIDEO" when nothing was found. */
     private fun resolveLink(u: String): PResult {
         val host = (Uri.parse(u).host ?: "").lowercase()
@@ -2065,6 +2071,10 @@ class MainActivity : AppCompatActivity() {
         }
         if (isDirectVideoUrl(u)) {
             return videoResult(Video(u, ""), "", "")
+        }
+        if (isDirectImageUrl(u)) {
+            val name = Uri.parse(u).lastPathSegment?.substringBeforeLast('.')?.take(80).orEmpty().ifBlank { "Photo" }
+            return slideResult(Slide(name, listOf(u), "", "", ""))
         }
         val page = inspect(u) ?: throw Exception("NOVIDEO")
         val s = page.slide
@@ -2536,7 +2546,11 @@ class MainActivity : AppCompatActivity() {
         val title = metaOf(html, "og:title")
             ?: Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
                 .find(html)?.groupValues?.get(1)?.let { htmlDecode(it).trim() } ?: ""
-        val image = metaOf(html, "og:image") ?: ""
+        val image = metaOf(html, "og:image")
+            ?: metaOf(html, "twitter:image")
+            ?: metaOf(html, "twitter:image:src")
+            ?: metaOf(html, "image")
+            ?: ""
         var slide: Slide? = null
         if (html.contains("imagePost")) {
             val m = Regex("<script[^>]*id=\"__UNIVERSAL_DATA_FOR_REHYDRATION__\"[^>]*>(.*?)</script>",
@@ -2547,21 +2561,37 @@ class MainActivity : AppCompatActivity() {
         if (slide == null && video == null) {
             // photo posts without a video (Instagram carousel, a single picture...)
             val host = (Uri.parse(page).host ?: "").lowercase()
-            val social = host.contains("instagram") || host.contains("facebook") || host.contains("fb.com") ||
-                host.contains("twitter") || host == "x.com" || host.endsWith(".x.com")
-            if (social) {
-                val t = html.replace("\\/", "/").replace("\\u0026", "&").replace("&amp;", "&")
+            val social = listOf("instagram.com", "facebook.com", "fb.com", "fb.watch", "twitter.com",
+                "x.com", "pinterest.com", "pin.it", "reddit.com", "redd.it", "threads.net",
+                "snapchat.com", "tumblr.com", "linkedin.com").any { host == it || host.endsWith("." + it) }
+            // Public post pages often expose their primary image through Open Graph / Twitter metadata.
+            // Some sites expose several carousel images in embedded JSON; collect common image fields too.
+            if (social || image.isNotBlank()) {
+                val t = html.replace("\\/", "/").replace("\\u0026", "&")
+                    .replace("\\u002F", "/").replace("&amp;", "&")
                 val imgs = LinkedHashSet<String>()
-                if (host.contains("instagram")) {
-                    for (m in Regex("\"display_url\"\\s*:\\s*\"(https?://[^\"]+)\"").findAll(t)) {
-                        imgs.add(m.groupValues[1])
+                val metaImages = listOf("og:image", "twitter:image", "twitter:image:src")
+                    .mapNotNull { metaOf(html, it) }
+                metaImages.forEach { if (it.startsWith("http") && !it.contains("rsrc.php")) imgs.add(it) }
+                // Instagram and several other sites serialize carousel/media URLs in page JSON.
+                val patterns = listOf(
+                    "\\"display_url\\"\\s*:\\s*\\"(https?://[^\\"]+)\\"",
+                    "\\"image_url\\"\\s*:\\s*\\"(https?://[^\\"]+)\\"",
+                    "\\"imageUrl\\"\\s*:\\s*\\"(https?://[^\\"]+)\\"",
+                    "\\"original\\"\\s*:\\s*\\"(https?://[^\\"]+\\.(?:jpg|jpeg|png|webp)(?:\\?[^\\"]*)?)\\""
+                )
+                for (pattern in patterns) {
+                    for (m in Regex(pattern, RegexOption.IGNORE_CASE).findAll(t)) {
+                        val candidate = htmlDecode(m.groupValues[1]).replace("\\u0026", "&")
+                        if (candidate.startsWith("http") && !candidate.contains("rsrc.php")) imgs.add(candidate)
                         if (imgs.size >= 20) break
                     }
+                    if (imgs.size >= 20) break
                 }
-                if (imgs.isEmpty() && image.startsWith("http") && !image.contains("rsrc.php")) imgs.add(image)
                 if (imgs.isNotEmpty()) {
-                    return PageInfo(title, imgs.first(), null,
-                        Slide(title.ifBlank { "Photos" }.take(100), imgs.toList(), "", "", page))
+                    val list = imgs.take(20).toList()
+                    return PageInfo(title, list.first(), null,
+                        Slide(title.ifBlank { "Photos" }.take(100), list, "", "", page))
                 }
             }
             return null
