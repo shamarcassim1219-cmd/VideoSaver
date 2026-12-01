@@ -16,8 +16,10 @@ import android.provider.Settings
 import android.text.InputType
 import android.util.Base64
 import android.view.Gravity
+import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -56,7 +58,7 @@ object License {
     enum class Status { OK, NONE, EXPIRED, STALE }
     sealed class Result {
         object Ok : Result()
-        class Rejected(val message: String, val code: String = "") : Result()
+        class Rejected(val message: String, val code: String = "", val req: String = "") : Result()
         class NetworkError(val host: String, val online: Boolean, val why: String) : Result()
     }
 
@@ -76,6 +78,9 @@ object License {
         val code = p.getString("lastCode", null) ?: return null
         return Pair(code, p.getString("lastMsg", "") ?: "")
     }
+
+    /** 8-digit request code the server gave after "key already in use" (send it to support), or "". */
+    fun lastRequest(c: Context): String = prefs(c).getString("lastReq", "") ?: ""
 
     /** Pull a key or recovery code out of whatever the user pasted (a whole WhatsApp message is fine). */
     fun extractKey(text: String): String? = KEY_RE.find(text.uppercase())?.value
@@ -162,7 +167,7 @@ object License {
                 val t = maxOf(now(c), j.optLong("t", 0))
                 prefs(c).edit()
                     .putString("key", serverKey).putString("payload", payload).putString("sig", sig)
-                    .remove("lastCode").remove("lastMsg")
+                    .remove("lastCode").remove("lastMsg").remove("lastReq")
                     .putLong("lastOk", t).putLong("maxSeen", t).apply()
                 Result.Ok
             } else {
@@ -172,12 +177,14 @@ object License {
                 if (code in FINAL_CODES) {
                     // the key itself is dead: lock the app and remember why, so the lock screen can say it
                     e.putString("lastCode", code).putString("lastMsg", msg)
+                    val req = r.optString("req")
+                    if (code == "devices" && req.isNotEmpty()) e.putString("lastReq", req) else e.remove("lastReq")
                     if (rec == null) {
                         e.putString("key", k).remove("payload").remove("sig").remove("lastOk")
                     }
                 }
                 e.apply()
-                Result.Rejected(msg, code)
+                Result.Rejected(msg, code, r.optString("req"))
             }
         } catch (e: IOException) {
             Result.NetworkError(URL(SERVER).host, isOnline(c), e.javaClass.simpleName)
@@ -246,6 +253,8 @@ class LicenseActivity : AppCompatActivity() {
     private lateinit var head: TextView
     private lateinit var msg: TextView
     private lateinit var btn: TextView
+    private lateinit var reqBox: LinearLayout
+    private lateinit var reqText: TextView
     private var busy = false
 
     private val cBg = Color.parseColor("#0B0D12")
@@ -276,6 +285,23 @@ class LicenseActivity : AppCompatActivity() {
             setPadding(px(14), px(14), px(14), px(14))
             setOnClickListener { onClick() }
         }
+
+    private fun copyIcon(onClick: () -> Unit) = ImageView(this).apply {
+        setImageResource(R.drawable.ic_copy)
+        setColorFilter(cText)
+        background = shape(Color.TRANSPARENT, 12, cLine)
+        setPadding(px(10), px(10), px(10), px(10))
+        setOnClickListener { onClick() }
+    }
+
+    private fun showRequest(code: String) {
+        if (code.isEmpty()) {
+            reqBox.visibility = View.GONE
+        } else {
+            reqText.text = code.chunked(4).joinToString(" ")
+            reqBox.visibility = View.VISIBLE
+        }
+    }
 
     private fun clipboard() = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
 
@@ -359,7 +385,26 @@ class LicenseActivity : AppCompatActivity() {
         card.addView(btn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(12) })
         col.addView(card, LinearLayout.LayoutParams(-1, -2))
 
-        // device id with a small copy button (send it to the admin to get authorized)
+        // request code (appears after "key already in use"): send it to support
+        reqBox = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = shape(cCard, 16, cLine)
+            setPadding(px(16), px(12), px(12), px(12))
+            visibility = View.GONE
+        }
+        val reqCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        reqCol.addView(label("Request code - send this to support", 11f, cMuted, true, false))
+        reqText = label("", 26f, cText, true, false).apply { letterSpacing = 0.08f }
+        reqCol.addView(reqText)
+        reqBox.addView(reqCol, LinearLayout.LayoutParams(0, -2, 1f))
+        reqBox.addView(
+            copyIcon { copyText("Request code", reqText.text.toString().replace(" ", "")) },
+            LinearLayout.LayoutParams(px(44), px(44))
+        )
+        col.addView(reqBox, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(14) })
+
+        // device id with a small copy icon
         val dev = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -370,17 +415,15 @@ class LicenseActivity : AppCompatActivity() {
         devText.addView(label(License.deviceId(this), 12f, cText, false, false))
         dev.addView(devText, LinearLayout.LayoutParams(0, -2, 1f))
         dev.addView(
-            label("Copy", 13f, cText, true).apply {
-                background = shape(Color.TRANSPARENT, 10, cLine)
-                setPadding(px(14), px(8), px(14), px(8))
-                setOnClickListener { copyText("Device ID", License.deviceId(this@LicenseActivity)) }
-            }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = px(10) }
+            copyIcon { copyText("Device ID", License.deviceId(this@LicenseActivity)) },
+            LinearLayout.LayoutParams(px(40), px(40)).apply { leftMargin = px(10) }
         )
         col.addView(dev, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(18) })
         setContentView(scroll)
 
         // what to tell the user right now
         val last = License.lastReason(this)
+        if (last?.first == "devices") showRequest(License.lastRequest(this))
         when {
             st == License.Status.EXPIRED -> renderReason("expired", "")
             st == License.Status.STALE -> render("warn", "VERIFYING", "Verifying license",
@@ -414,7 +457,7 @@ class LicenseActivity : AppCompatActivity() {
             "invalid" -> render("bad", "LOCKED", "Invalid key",
                 "This key was not found. Check that you pasted it fully, or contact support.")
             "devices" -> render("warn", "IN USE", "Key already in use",
-                "This key is already used on another phone. If you reset or changed your phone, copy your Device ID below and send it to support so they can authorize this phone.")
+                "This key is already used on another phone. If you reset or changed your phone, send the request code below to support so they can authorize this phone.")
             "recovery" -> render("warn", "RECOVERY", "Recovery code not accepted", message)
             "config", "sig", "server" -> render("bad", "SERVER", "Server problem", message)
             else -> render("warn", "ERROR", "Could not activate", message)
@@ -455,7 +498,10 @@ class LicenseActivity : AppCompatActivity() {
                 btn.text = "Activate"
                 when (r) {
                     is License.Result.Ok -> proceed()
-                    is License.Result.Rejected -> renderReason(r.code, r.message)
+                    is License.Result.Rejected -> {
+                        showRequest(if (r.code == "devices") r.req else "")
+                        renderReason(r.code, r.message)
+                    }
                     is License.Result.NetworkError -> renderNetwork(r)
                 }
             }

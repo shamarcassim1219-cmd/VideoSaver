@@ -25,6 +25,9 @@ function rand(n) {
   return s;
 }
 const genKey = () => "VID-" + rand(16).match(/.{4}/g).join("-");
+const REQ_TTL = 7 * DAY;
+const num8 = () => { const b = crypto.getRandomValues(new Uint32Array(1))[0] % 100000000; return String(b).padStart(8, "0"); };
+const digits = (c) => String(c || "").replace(/\D/g, "");
 const genRecovery = () => { const s = rand(8); return "REC-" + s.slice(0, 4) + "-" + s.slice(4); };
 
 // ---- database: create / upgrade automatically (no manual SQL needed) ----
@@ -35,6 +38,7 @@ function ensureSchema(DB) {
       await DB.batch([
         DB.prepare("CREATE TABLE IF NOT EXISTS licenses (license_key TEXT PRIMARY KEY, note TEXT NOT NULL DEFAULT '', days INTEGER NOT NULL DEFAULT 30, max_devices INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, activated_at INTEGER, expires_at INTEGER, revoked INTEGER NOT NULL DEFAULT 0, duration_min INTEGER)"),
         DB.prepare("CREATE TABLE IF NOT EXISTS devices (license_key TEXT NOT NULL, device TEXT NOT NULL, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL, PRIMARY KEY (license_key, device))"),
+        DB.prepare("CREATE TABLE IF NOT EXISTS requests (code TEXT PRIMARY KEY, license_key TEXT NOT NULL, device TEXT NOT NULL, created_at INTEGER NOT NULL)"),
         DB.prepare("CREATE TABLE IF NOT EXISTS recovery (code TEXT PRIMARY KEY, license_key TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, used_at INTEGER, used_device TEXT)"),
       ]);
       const cols = (await DB.prepare("PRAGMA table_info(licenses)").all()).results.map((r) => r.name);
@@ -135,7 +139,15 @@ async function activate(req, env) {
     const c = await first(DB, "SELECT COUNT(*) AS n FROM devices WHERE license_key = ?", key);
     if (c.n >= row.max_devices) {
       if (!rec) {
-        return J({ ok: false, code: "devices", error: "This key is linked to another device. If you reset or changed your phone, contact support." });
+        // give the phone a random 8-digit request code the admin can use to authorize it
+        await run(DB, "DELETE FROM requests WHERE created_at < ? OR (license_key = ? AND device = ?)", now - REQ_TTL, key, dev);
+        let req = num8();
+        for (let i = 0; i < 5; i++) {
+          if (!(await first(DB, "SELECT 1 AS x FROM requests WHERE code = ?", req))) break;
+          req = num8();
+        }
+        await run(DB, "INSERT INTO requests (code, license_key, device, created_at) VALUES (?, ?, ?, ?)", req, key, dev, now);
+        return J({ ok: false, code: "devices", req, error: "This key is linked to another device. If you reset or changed your phone, contact support." });
       }
       // recovery code: free the least recently used slot for this phone
       await run(DB, "DELETE FROM devices WHERE license_key = ? AND device = (SELECT device FROM devices WHERE license_key = ? ORDER BY last_seen ASC LIMIT 1)", key, key);
@@ -223,9 +235,30 @@ async function admin(op, req, env) {
       }
       return done();
     }
+    case "request": {
+      const rq = await first(DB, "SELECT * FROM requests WHERE code = ? AND created_at > ?", digits(b.code), Date.now() - REQ_TTL);
+      if (!rq) return J({ error: "Request code not found or too old. Ask the customer to tap Activate again for a new one." }, 404);
+      const r = await first(DB, "SELECT * FROM licenses WHERE license_key = ?", rq.license_key);
+      if (!r) return J({ error: "Key not found" }, 404);
+      return J({
+        now: Date.now(), code: rq.code, device: rq.device,
+        license: {
+          key: r.license_key, note: r.note, mins: durMin(r), max: r.max_devices, created: r.created_at,
+          activated: r.activated_at, expires: r.expires_at, revoked: !!r.revoked,
+          devices: (await first(DB, "SELECT COUNT(*) AS n FROM devices WHERE license_key = ?", r.license_key)).n,
+        },
+      });
+    }
     case "authorize": {
-      // admin adds a customer's phone (Device ID from the app) to a key. Frees the oldest slot if full.
-      const dev = String(b.device || "").trim().toLowerCase().slice(0, 80);
+      // admin adds a customer's phone to a key (by Device ID, or by the 8-digit request code from the app).
+      // Frees the oldest slot if full.
+      let dev = String(b.device || "").trim().toLowerCase().slice(0, 80);
+      let key = norm(b.license_key);
+      if (b.code) {
+        const rq = await first(DB, "SELECT * FROM requests WHERE code = ? AND created_at > ?", digits(b.code), Date.now() - REQ_TTL);
+        if (!rq) return J({ error: "Request code not found or too old" }, 404);
+        dev = rq.device; key = rq.license_key;
+      }
       if (!dev) return J({ error: "Device ID missing" }, 400);
       const row = await first(DB, "SELECT * FROM licenses WHERE license_key = ?", key);
       if (!row) return J({ error: "Key not found" }, 404);
@@ -238,7 +271,8 @@ async function admin(op, req, env) {
         }
         await run(DB, "INSERT INTO devices (license_key, device, first_seen, last_seen) VALUES (?, ?, ?, ?)", key, dev, now, now);
       }
-      return done();
+      await run(DB, "DELETE FROM requests WHERE license_key = ? AND device = ?", key, dev);
+      return J({ ok: true, key });
     }
     case "recovery": {
       const row = await first(DB, "SELECT license_key FROM licenses WHERE license_key = ?", key);
@@ -352,9 +386,9 @@ pre{white-space:pre-wrap;margin:6px 0;font:13px ui-monospace,monospace;color:var
 <div id="made" class="made" hidden></div></section>
 
 <section class="card"><h2>Support: phone reset / new phone</h2>
-<div class="m">The customer copies their <b>Device ID</b> in the app and sends it to you. Paste it here, add their key, then tap <b>Authorize this phone</b>. They tap Activate in the app and are in.</div>
-<textarea id="sup" placeholder="Paste the Device ID here (32 letters/numbers)"></textarea>
-<label style="margin-top:8px">Key (leave empty if it is in the pasted text)<input id="supkey" placeholder="VID-XXXX-XXXX-XXXX-XXXX"></label>
+<div class="m">The customer sends the <b>8-digit request code</b> shown in the app. Paste it here and tap <b>Find customer</b>, then <b>Authorize this phone</b>. They tap Activate in the app and are in.<br>(You can also paste a Device ID or a key instead.)</div>
+<textarea id="sup" placeholder="8-digit request code, e.g. 4821 3907"></textarea>
+<label style="margin-top:8px">Key (only needed with a Device ID)<input id="supkey" placeholder="VID-XXXX-XXXX-XXXX-XXXX"></label>
 <div class="row"><button id="find" class="pri">Find customer</button></div>
 <div id="supres"></div></section>
 
@@ -413,16 +447,19 @@ $("made").innerHTML=h;$("made").hidden=false;load()}).catch(function(e){toast(e.
 function recoveryBox(key,r){var msg="Your Vidro recovery code: "+r.code+"\nOpen the app, paste this code in the box and tap Activate.\nValid until "+fmt(r.expires)+", works once.";
 return'<div class="made"><div class="m">Recovery code for <b>'+esc(key)+'</b></div><div class="code">'+esc(r.code)+'</div><pre>'+esc(msg)+'</pre><div class="row"><button class="sm pri" data-a="copyall" data-k="'+esc(msg)+'">Copy reply</button><button class="sm" data-a="copy" data-k="'+esc(r.code)+'">Copy code only</button></div></div>'}
 function makeRecovery(key){return api("recovery",{license_key:key,hours:48}).then(function(r){$("supres").innerHTML=recoveryBox(key,r);$("supres").scrollIntoView({behavior:"smooth",block:"center"});toast("Recovery code ready")}).catch(function(e){toast(e.message)})}
-$("find").onclick=function(){var t=$("sup").value,k=(t.match(/VID(?:-[A-Za-z0-9]{4}){4}/i)||[])[0],dv=(t.match(/\b[0-9a-f]{32}\b/i)||[])[0];
+function showCustomer(d,dv,code){var l=d.license,s=status(l),reg=dv&&d.devices&&d.devices.some(function(x){return x.device==dv});
+var h='<div class="made"><div class="top"><div class="key">'+esc(l.key)+'</div><span class="b '+s[1]+'">'+s[0]+'</span></div><div class="m">'+esc(l.note||"No note")+' &middot; '+timeLine(l)+'</div>'
++'<div class="m">Phones '+l.devices+'/'+l.max+(code?' &middot; request code '+esc(code):(dv?(reg?' &middot; this phone is already registered':' &middot; this phone is NEW (not registered)'):''))+'</div>';
+(d.devices||[]).forEach(function(x){h+='<div class="dev">'+esc(x.device)+' &middot; last seen '+fmt(x.last_seen)+'</div>'});
+h+='<div class="row">'+((code||(dv&&!reg))?'<button class="sm pri" data-a="authorize" data-k="'+esc(l.key)+'" data-d="'+esc(dv||"")+'" data-c="'+esc(code||"")+'">Authorize this phone</button>':'')+'<button class="sm" data-a="recovery" data-k="'+esc(l.key)+'">Recovery code</button><button class="sm" data-a="reset" data-k="'+esc(l.key)+'">Reset phones</button>'+(l.revoked?'<button class="sm" data-a="restore" data-k="'+esc(l.key)+'">Restore key</button>':'')+'</div></div>';
+$("supres").innerHTML=h}
+$("find").onclick=function(){var t=$("sup").value;
+if(/^\s*\d{4}[\s-]?\d{4}\s*$/.test(t)){api("request",{code:t}).then(function(d){showCustomer(d,d.device,d.code)}).catch(function(e){$("supres").innerHTML='<div class="m" style="color:var(--bad)">'+esc(e.message)+'</div>'});return}
+var k=(t.match(/VID(?:-[A-Za-z0-9]{4}){4}/i)||[])[0],dv=(t.match(/\b[0-9a-f]{32}\b/i)||[])[0];
 if(!k)k=($("supkey").value.match(/VID(?:-[A-Za-z0-9]{4}){4}/i)||[])[0];
 if(!k){$("supres").innerHTML='<div class="m" style="color:var(--bad)">Type the customer key in the Key box (or ask them to send it).</div>';return}
 k=k.toUpperCase();
-api("info",{license_key:k}).then(function(d){var l=d.license,s=status(l),reg=dv&&d.devices.some(function(x){return x.device==dv.toLowerCase()});
-var h='<div class="made"><div class="top"><div class="key">'+esc(l.key)+'</div><span class="b '+s[1]+'">'+s[0]+'</span></div><div class="m">'+esc(l.note||"No note")+' &middot; '+timeLine(l)+'</div>'
-+'<div class="m">Phones '+l.devices+'/'+l.max+(dv?(reg?' &middot; this phone is already registered':' &middot; this phone is NEW (not registered)'):'')+'</div>';
-d.devices.forEach(function(x){h+='<div class="dev">'+esc(x.device)+' &middot; last seen '+fmt(x.last_seen)+'</div>'});
-h+='<div class="row">'+(dv&&!reg?'<button class="sm pri" data-a="authorize" data-k="'+esc(l.key)+'" data-d="'+esc(dv.toLowerCase())+'">Authorize this phone</button>':'')+'<button class="sm" data-a="recovery" data-k="'+esc(l.key)+'">Recovery code</button><button class="sm" data-a="reset" data-k="'+esc(l.key)+'">Reset phones</button>'+(l.revoked?'<button class="sm" data-a="restore" data-k="'+esc(l.key)+'">Restore key</button>':'')+'</div></div>';
-$("supres").innerHTML=h}).catch(function(e){$("supres").innerHTML='<div class="m" style="color:var(--bad)">'+esc(e.message)+'</div>'})};
+api("info",{license_key:k}).then(function(d){showCustomer(d,dv&&dv.toLowerCase())}).catch(function(e){$("supres").innerHTML='<div class="m" style="color:var(--bad)">'+esc(e.message)+'</div>'})};
 
 // ----- list actions -----
 function act(e){var b=e.target.closest?e.target.closest("[data-a]"):null;if(!b)return;var a=b.getAttribute("data-a"),k=b.getAttribute("data-k");
@@ -431,9 +468,9 @@ if(a=="recovery"){makeRecovery(k);return}
 if(a=="delete"&&!confirm("Delete "+k+" for good?"))return;
 if(a=="revoke"&&!confirm("Expire "+k+" now? The customer is locked out at their next check (within about 15 minutes, or when they reopen the app)."))return;
 if(a=="reset"&&!confirm("Remove all registered phones from "+k+"?"))return;
-var body={license_key:k};if(a=="authorize")body.device=b.getAttribute("data-d");
+var body={license_key:k};if(a=="authorize"){body.device=b.getAttribute("data-d");body.code=b.getAttribute("data-c")}
 if(a=="extend"){var v=$("x_"+k).value;body.amount=parseInt(v,10);body.unit=v.slice(-1)=="h"?"hour":"day"}
-api(a,body).then(function(){toast(a=="extend"?"Time added":a=="revoke"?"Key expired":a=="reset"?"Phones cleared":a=="authorize"?"Phone authorized. Customer can Activate now":a=="restore"?"Key restored":"Done");load();if((a=="reset"||a=="restore"||a=="authorize")&&$("sup").value)$("find").onclick()}).catch(function(e){toast(e.message)})}
+api(a,body).then(function(){toast(a=="extend"?"Time added":a=="revoke"?"Key expired":a=="reset"?"Phones cleared":a=="authorize"?"Phone authorized. Customer can Activate now":a=="restore"?"Key restored":"Done");load();if(a=="authorize"&&body.code){$("supres").innerHTML='<div class="made"><b>Done.</b> Phone authorized for '+esc(k)+'. Tell the customer to tap Activate in the app.</div>'}else if((a=="reset"||a=="restore"||a=="authorize")&&$("sup").value)$("find").onclick()}).catch(function(e){toast(e.message)})}
 $("list").onclick=act;$("supres").onclick=act;$("made").onclick=act;
 $("tabs").onclick=function(e){var t=e.target.getAttribute("data-tab");if(t){TAB=t;draw()}};
 $("q").oninput=draw;$("refresh").onclick=load;
