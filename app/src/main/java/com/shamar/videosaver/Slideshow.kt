@@ -51,13 +51,18 @@ fun slideFromJson(json: String, referer: String): Slide? {
         val imgs = ArrayList<String>()
         for (i in 0 until arr.length()) {
             val list = arr.optJSONObject(i)?.optJSONObject("imageURL")?.optJSONArray("urlList") ?: continue
+            var pick = ""
             for (k in 0 until list.length()) {
                 val u = list.optString(k)
-                if (u.startsWith("http")) {
-                    imgs.add(u)
+                if (!u.startsWith("http")) continue
+                if (pick.isEmpty()) pick = u
+                // phones cannot always open .heic pictures, so prefer a jpeg / webp address
+                if (!u.substringBefore("?").lowercase().endsWith(".heic")) {
+                    pick = u
                     break
                 }
             }
+            if (pick.isNotEmpty()) imgs.add(pick)
         }
         if (imgs.isEmpty()) return null
         val music = item.optJSONObject("music")

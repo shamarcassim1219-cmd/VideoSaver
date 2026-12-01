@@ -1257,16 +1257,38 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     fun savePhotos() {
+                        var saved = 0
                         photos.forEachIndexed { i, f ->
                             dl.checkpoint()
-                            val bmp = BitmapFactory.decodeFile(f.path)
-                            if (bmp != null) {
-                                createOut("jpg", "image/jpeg", "${safe}_${i + 1}", dl).use { out ->
-                                    bmp.compress(Bitmap.CompressFormat.JPEG, 95, out)
+                            val h = ByteArray(12)
+                            val n = f.inputStream().use { it.read(h) }
+                            fun b(k: Int) = if (k < n) h[k].toInt() and 0xFF else -1
+                            val kind = when {
+                                b(0) == 0xFF && b(1) == 0xD8 -> "jpg"
+                                b(0) == 0x89 && b(1) == 0x50 && b(2) == 0x4E && b(3) == 0x47 -> "png"
+                                n >= 12 && String(h, 0, 4, Charsets.ISO_8859_1) == "RIFF" &&
+                                    String(h, 8, 4, Charsets.ISO_8859_1) == "WEBP" -> "webp"
+                                else -> ""
+                            }
+                            if (kind.isNotEmpty()) {
+                                // original picture, no re-compression, so no quality loss
+                                val mime = if (kind == "jpg") "image/jpeg" else "image/$kind"
+                                f.inputStream().use { inp ->
+                                    createOut(kind, mime, "${safe}_${i + 1}", dl).use { out -> inp.copyTo(out) }
                                 }
-                                bmp.recycle()
+                                saved++
+                            } else {
+                                val bmp = BitmapFactory.decodeFile(f.path)
+                                if (bmp != null) {
+                                    createOut("jpg", "image/jpeg", "${safe}_${i + 1}", dl).use { out ->
+                                        bmp.compress(Bitmap.CompressFormat.JPEG, 95, out)
+                                    }
+                                    bmp.recycle()
+                                    saved++
+                                }
                             }
                         }
+                        if (saved == 0) throw Exception("Could not save the photos (unsupported picture format)")
                     }
                     fun saveMusic(f: File) {
                         val head = ByteArray(12)
@@ -2515,6 +2537,7 @@ class MainActivity : AppCompatActivity() {
         c.setRequestProperty("Accept-Language", "en-US,en;q=0.9")
         try {
             if (c.responseCode !in 200..299) return null
+            saveCookies(c)
             return c.inputStream.bufferedReader().use { r ->
                 val b = CharArray(1 shl 16)
                 val sb = StringBuilder()
@@ -2530,6 +2553,98 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** TikTok and others only serve the video file to someone who holds the cookies the page gave out. */
+    private fun saveCookies(c: HttpURLConnection) {
+        try {
+            val cm = CookieManager.getInstance()
+            for ((k, v) in c.headerFields) {
+                if (k != null && k.equals("Set-Cookie", ignoreCase = true)) {
+                    v.forEach { cm.setCookie(c.url.toString(), it) }
+                }
+            }
+            cm.flush()
+        } catch (e: Exception) {
+        }
+    }
+
+    /** TikTok through tikwm: gives the video WITHOUT the watermark, or the photos + music of a photo post. */
+    private fun tikwm(page: String): PageInfo? {
+        try {
+            val txt = fetchText("https://www.tikwm.com/api/?hd=1&url=" + java.net.URLEncoder.encode(page, "UTF-8"), "")
+            val j = org.json.JSONObject(txt)
+            if (j.optInt("code", -1) != 0) return null
+            val d = j.optJSONObject("data") ?: return null
+            fun abs(u: String) = if (u.startsWith("/")) "https://www.tikwm.com$u" else u
+            val title = d.optString("title").ifBlank { "TikTok" }
+            val cover = abs(d.optString("cover"))
+            val arr = d.optJSONArray("images")
+            if (arr != null && arr.length() > 0) {
+                val imgs = ArrayList<String>()
+                for (i in 0 until arr.length()) {
+                    val u = arr.optString(i)
+                    if (u.startsWith("http")) imgs.add(u)
+                }
+                if (imgs.isNotEmpty()) {
+                    val info = d.optJSONObject("music_info")
+                    val mu = d.optString("music").ifBlank { info?.optString("play") ?: "" }
+                    val mt = info?.optString("title") ?: ""
+                    return PageInfo(title, imgs[0], null,
+                        Slide(title.take(100), imgs, if (mu.startsWith("http")) abs(mu) else "", mt, page))
+                }
+            }
+            val v = d.optString("hdplay").ifBlank { d.optString("play") }
+            if (v.isBlank()) return null
+            return PageInfo(title, cover, abs(v), null)
+        } catch (e: Exception) {
+            return null
+        }
+    }
+
+    /** X / Twitter pages are an empty shell for apps, so ask the fxtwitter API for the real photos and video. */
+    private fun fxTwitter(page: String): PageInfo? {
+        try {
+            val m = Regex("(?:twitter|x)\\.com/([^/?#]+)/status(?:es)?/(\\d+)").find(page) ?: return null
+            val txt = fetchText("https://api.fxtwitter.com/${m.groupValues[1]}/status/${m.groupValues[2]}", "")
+            val tw = org.json.JSONObject(txt).optJSONObject("tweet") ?: return null
+            val media = tw.optJSONObject("media") ?: return null
+            val title = tw.optString("text").ifBlank { "Post" }.take(100)
+            val vids = media.optJSONArray("videos")
+            if (vids != null && vids.length() > 0) {
+                val v = vids.optJSONObject(0)
+                val u = v?.optString("url") ?: ""
+                if (u.startsWith("http")) return PageInfo(title, v?.optString("thumbnail_url") ?: "", u, null)
+            }
+            val ph = media.optJSONArray("photos")
+            if (ph != null && ph.length() > 0) {
+                val imgs = ArrayList<String>()
+                for (i in 0 until ph.length()) {
+                    val u = ph.optJSONObject(i)?.optString("url") ?: ""
+                    if (u.startsWith("http")) imgs.add(u)
+                }
+                if (imgs.isNotEmpty()) return PageInfo(title, imgs[0], null, Slide(title, imgs, "", "", page))
+            }
+            return null
+        } catch (e: Exception) {
+            return null
+        }
+    }
+
+    /** The TikTok stream WITHOUT watermark. "downloadAddr" is the watermarked copy, so it is never used here. */
+    private fun findTikTokVideo(html: String): String? {
+        val t = html.replace("\\/", "/").replace("\\u0026", "&").replace("\\u002F", "/").replace("&amp;", "&")
+        val pats = listOf(
+            "\"playAddr\"\\s*:\\s*\"(https?://[^\"]+)\"",
+            "\"PlayAddr\"\\s*:\\s*\\{[^}]*?\"UrlList\"\\s*:\\s*\\[\\s*\"(https?://[^\"]+)\""
+        )
+        for (p in pats) {
+            for (m in Regex(p).findAll(t)) {
+                val u = m.groupValues[1]
+                if (!isAdUrl(u)) return u
+            }
+        }
+        return null
+    }
+
     private fun htmlDecode(s: String) = s.replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'")
         .replace("&#x27;", "'").replace("&lt;", "<").replace("&gt;", ">")
 
@@ -2542,7 +2657,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun inspect(page: String): PageInfo? {
-        val html = fetchHtml(page) ?: return null
+        val host0 = (Uri.parse(page).host ?: "").lowercase()
+        val isTt = host0 == "tiktok.com" || host0.endsWith(".tiktok.com")
+        val isTw = host0 == "x.com" || host0.endsWith(".x.com") || host0 == "twitter.com" || host0.endsWith(".twitter.com")
+        if (isTw) fxTwitter(page)?.let { return it }
+        val html = (try { fetchHtml(page) } catch (e: Exception) { null })
+            ?: return if (isTt) tikwm(page) else null
         val title = metaOf(html, "og:title")
             ?: Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
                 .find(html)?.groupValues?.get(1)?.let { htmlDecode(it).trim() } ?: ""
@@ -2557,7 +2677,17 @@ class MainActivity : AppCompatActivity() {
                 RegexOption.DOT_MATCHES_ALL).find(html)
             if (m != null) slide = slideFromJson(m.groupValues[1], page)
         }
-        val video = if (slide == null) findVideo(html) else null
+        var video: String? = null
+        if (slide == null) {
+            if (isTt) {
+                video = findTikTokVideo(html)
+                if (video == null) {
+                    val alt = tikwm(page)
+                    if (alt != null) return alt
+                }
+            }
+            if (video == null) video = findVideo(html)
+        }
         if (slide == null && video == null) {
             // photo posts without a video (Instagram carousel, a single picture...)
             val host = (Uri.parse(page).host ?: "").lowercase()
@@ -2566,14 +2696,20 @@ class MainActivity : AppCompatActivity() {
                 "snapchat.com", "tumblr.com", "linkedin.com").any { host == it || host.endsWith("." + it) }
             // Public post pages often expose their primary image through Open Graph / Twitter metadata.
             // Some sites expose several carousel images in embedded JSON; collect common image fields too.
-            if (social || image.isNotBlank()) {
+            if (social) {
                 val t = html.replace("\\/", "/").replace("\\u0026", "&")
                     .replace("\\u002F", "/").replace("&amp;", "&")
-                val imgs = LinkedHashSet<String>()
-                val metaImages = listOf("og:image", "twitter:image", "twitter:image:src")
-                    .mapNotNull { metaOf(html, it) }
-                metaImages.forEach { if (it.startsWith("http") && !it.contains("rsrc.php")) imgs.add(it) }
-                // Instagram and several other sites serialize carousel/media URLs in page JSON.
+                val seen = HashSet<String>()
+                val imgs = ArrayList<String>()
+                val junk = listOf("rsrc.php", "profile_pic", "/emoji", "avatar", "s150x150", "p50x50", "s64x64", "static.cdninstagram.com")
+                fun add(raw: String) {
+                    val u = htmlDecode(raw).replace("\\u0026", "&")
+                    if (!u.startsWith("http")) return
+                    val low = u.lowercase()
+                    if (junk.any { low.contains(it) }) return
+                    if (seen.add(u.substringBefore('?'))) imgs.add(u)
+                }
+                // Instagram and several other sites keep every carousel picture in the page json
                 val patterns = listOf(
                     "\"display_url\"\\s*:\\s*\"(https?://[^\"]+)\"",
                     "\"image_url\"\\s*:\\s*\"(https?://[^\"]+)\"",
@@ -2582,14 +2718,17 @@ class MainActivity : AppCompatActivity() {
                 )
                 for (pattern in patterns) {
                     for (m in Regex(pattern, RegexOption.IGNORE_CASE).findAll(t)) {
-                        val candidate = htmlDecode(m.groupValues[1]).replace("\\u0026", "&")
-                        if (candidate.startsWith("http") && !candidate.contains("rsrc.php")) imgs.add(candidate)
+                        add(m.groupValues[1])
                         if (imgs.size >= 20) break
                     }
                     if (imgs.size >= 20) break
                 }
+                // the page picture (og:image) is only a small copy, so use it when the json gave nothing
+                if (imgs.isEmpty()) {
+                    listOf("og:image", "twitter:image", "twitter:image:src").mapNotNull { metaOf(html, it) }.forEach { add(it) }
+                }
                 if (imgs.isNotEmpty()) {
-                    val list = imgs.take(20).toList()
+                    val list = imgs.take(20)
                     return PageInfo(title, list.first(), null,
                         Slide(title.ifBlank { "Photos" }.take(100), list, "", "", page))
                 }
@@ -2607,13 +2746,13 @@ class MainActivity : AppCompatActivity() {
             "\"playable_url_quality_hd\"\\s*:\\s*\"(https?://[^\"]+)\"",
             "\"sd_src\"\\s*:\\s*\"(https?://[^\"]+)\"",
             "\"playable_url\"\\s*:\\s*\"(https?://[^\"]+)\"",
-            "\"downloadAddr\"\\s*:\\s*\"(https?://[^\"]+)\"",
             "\"playAddr\"\\s*:\\s*\"(https?://[^\"]+)\"",
             "\"video_url\"\\s*:\\s*\"(https?://[^\"]+)\"",
             "property=\"og:video(?::secure_url|:url)?\"\\s+content=\"(https?://[^\"]+)\"",
             "content=\"(https?://[^\"]+)\"\\s+property=\"og:video(?::secure_url|:url)?\"",
             "\"contentUrl\"\\s*:\\s*\"(https?://[^\"]+\\.(?:mp4|m3u8)[^\"]*)\"",
-            "<source[^>]+src=\"(https?://[^\"]+)\""
+            "<source[^>]+src=\"(https?://[^\"]+)\"",
+            "\"downloadAddr\"\\s*:\\s*\"(https?://[^\"]+)\""   // watermarked copy: last resort only
         )
         for (p in pats) {
             val m = Regex(p).find(t) ?: continue
