@@ -306,13 +306,13 @@ class MainActivity : AppCompatActivity() {
                 if (isAdHost(r.url.host ?: "")) {
                     return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
                 }
-                val u = r.url.toString()
+                val u = stripRange(r.url.toString())
                 val p = u.substringBefore("?").lowercase()
                 // TikTok-style video links have no file extension, they say "video" in the address instead
                 if (p.endsWith(".mp4") || p.endsWith(".m3u8") || p.endsWith(".webm") ||
                     u.contains("mime_type=video") || u.contains("/video/tos/")) {
                     val k = normKey(u)
-                    if (!isAdUrl(u) && !isJunkSegment(u) && found.none { normKey(it.url) == k }) {
+                    if (!isAdUrl(u) && !isJunkSegment(u) && !isAudioOnlyStream(u) && found.none { normKey(it.url) == k }) {
                         val ref = r.requestHeaders["Referer"] ?: pageUrl
                         val vid = Video(u, ref)
                         found.add(vid)
@@ -753,6 +753,23 @@ class MainActivity : AppCompatActivity() {
     private val junkName = Regex("(?i)(^|[-_.])(init|initialization|seg|segment|chunk|frag|fragment)([-_.]?\\d*)([-_.]|$)")
     /** hover previews / teasers / sprites that sites load for thumbnails, not the real video */
     private val previewHint = Regex("(?i)(video_with_sound|videowithsound|preview|teaser|trailer|thumb|sprite|hover|/previews?/|_mini|_short)")
+    /** Facebook / Instagram video links often end in bytestart=..&byteend=.. which would download only a piece. Remove them. */
+    private fun stripRange(u: String): String {
+        if (!u.contains("bytestart=") && !u.contains("byteend=")) return u
+        return u.replace(Regex("(bytestart|byteend)=\\d+&?"), "").trimEnd('&', '?')
+    }
+
+    /** Facebook / Instagram split sound and picture; a stream tagged "audio" is only the sound, not a video. */
+    private fun isAudioOnlyStream(u: String): Boolean {
+        val efg = try { Uri.parse(u).getQueryParameter("efg") } catch (e: Exception) { null } ?: return false
+        return try {
+            val j = String(android.util.Base64.decode(efg, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING))
+            Regex("\"vencode_tag\"\\s*:\\s*\"([^\"]*)\"").find(j)?.groupValues?.get(1)?.contains("audio", ignoreCase = true) == true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     private fun isJunkSegment(u: String): Boolean {
         val name = Uri.parse(u).lastPathSegment ?: return false
         if (name.endsWith(".m4s", true)) return true
@@ -2488,7 +2505,7 @@ class MainActivity : AppCompatActivity() {
                             val h = (Uri.parse(u).host ?: "").lowercase()
                             val needsLogin = h.contains("instagram.com") || h.contains("facebook.com") || h.contains("fb.watch")
                             statusTv.text = if (msg == "NOVIDEO" && needsLogin)
-                                "This post needs a login. Set up a download server (below) to skip the login, or log in once in the browser and paste the link again."
+                                "Could not read this post directly. Tap the button below to open it in the browser, press play on the video, then tap Found video. (Logging in once, or a download server below, also works.)"
                             else if (msg == "NOVIDEO")
                                 "No video found in this link. It may need a login, or the post has no video."
                             else "Could not load this link: $msg"
@@ -2931,7 +2948,8 @@ class MainActivity : AppCompatActivity() {
                     "\"display_url\"\\s*:\\s*\"(https?://[^\"]+)\"",
                     "\"image_url\"\\s*:\\s*\"(https?://[^\"]+)\"",
                     "\"imageUrl\"\\s*:\\s*\"(https?://[^\"]+)\"",
-                    "\"original\"\\s*:\\s*\"(https?://[^\"]+\\.(?:jpg|jpeg|png|webp)(?:\\?[^\"]*)?)\""
+                    "\"original\"\\s*:\\s*\"(https?://[^\"]+\\.(?:jpg|jpeg|png|webp)(?:\\?[^\"]*)?)\"",
+                    "<img[^>]+class=\"EmbeddedMediaImage\"[^>]+src=\"(https?://[^\"]+)\""
                 )
                 for (pattern in patterns) {
                     for (m in Regex(pattern, RegexOption.IGNORE_CASE).findAll(t)) {
@@ -2973,6 +2991,7 @@ class MainActivity : AppCompatActivity() {
             "content=\"(https?://[^\"]+)\"\\s+property=\"og:video(?::secure_url|:url)?\"",
             "\"contentUrl\"\\s*:\\s*\"(https?://[^\"]+\\.(?:mp4|m3u8)[^\"]*)\"",
             "<source[^>]+src=\"(https?://[^\"]+)\"",
+            "<video[^>]+src=\"(https?://[^\"]+)\"",
             "\"downloadAddr\"\\s*:\\s*\"(https?://[^\"]+)\""   // watermarked copy: last resort only
         )
         for (p in pats) {
