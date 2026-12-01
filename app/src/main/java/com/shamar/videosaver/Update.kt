@@ -116,17 +116,17 @@ fun Activity.showSettingsDialog() {
         addView(closeBtn, LinearLayout.LayoutParams(px(44), px(44)))
     }
 
-    // big centred logo + app name + live key time
-    val keyLabel = tv("KEY VALID TIME", 11f, cSub, true).apply {
-        letterSpacing = 0.1f
+    // compact top-aligned logo + app name + live key time
+    val keyLabel = tv("KEY VALID TIME", 9f, cSub, true).apply {
+        letterSpacing = 0.12f
         gravity = Gravity.CENTER
     }
-    val keyTime = tv(License.timeLeftLive(this), 26f, Color.WHITE, true).apply {
+    val keyTime = tv(License.timeLeftLive(this), 16f, Color.WHITE, true).apply {
         gravity = Gravity.CENTER
         typeface = Typeface.MONOSPACE
         setTypeface(typeface, Typeface.BOLD)
     }
-    val keyDate = tv("", 12f, cSub).apply { gravity = Gravity.CENTER }
+    val keyDate = tv("", 10f, cSub).apply { gravity = Gravity.CENTER }
     fun refreshKey() {
         val t = License.timeLeftLive(this@showSettingsDialog)
         keyTime.text = t
@@ -147,21 +147,26 @@ fun Activity.showSettingsDialog() {
         gravity = Gravity.CENTER_HORIZONTAL
         addView(ImageView(this@showSettingsDialog).apply {
             setImageResource(R.mipmap.ic_launcher)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-        }, LinearLayout.LayoutParams(px(150), px(150)))
-        addView(tv("Vidro", 24f, Color.WHITE, true).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            // round logo instead of a square box
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(v: View, o: android.graphics.Outline) { o.setOval(0, 0, v.width, v.height) }
+            }
+            clipToOutline = true
+        }, LinearLayout.LayoutParams(px(64), px(64)))
+        addView(tv("Vidro", 16f, Color.WHITE, true).apply {
             gravity = Gravity.CENTER
-            setPadding(0, px(6), 0, 0)
+            setPadding(0, px(4), 0, 0)
         }, LinearLayout.LayoutParams(-2, -2))
         addView(LinearLayout(this@showSettingsDialog).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            background = roundBg(cCard, 16f)
-            setPadding(px(16), px(14), px(16), px(14))
+            background = roundBg(cCard, 20f)
+            setPadding(px(18), px(8), px(18), px(8))
             addView(keyLabel, LinearLayout.LayoutParams(-2, -2))
-            addView(keyTime, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(6) })
-            addView(keyDate, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(4) })
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(24) })
+            addView(keyTime, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(1) })
+            addView(keyDate, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(1) })
+        }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(10) })
     }
 
     // check update row
@@ -232,8 +237,8 @@ fun Activity.showSettingsDialog() {
 
     val body = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        gravity = Gravity.CENTER
-        setPadding(px(14), px(14), px(14), px(14))
+        gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        setPadding(px(14), px(10), px(14), px(14))
         addView(versionCard, LinearLayout.LayoutParams(-1, -2))
     }
     // stays at the very bottom of the panel; the result shows just above it
