@@ -434,7 +434,7 @@ class LicenseActivity : AppCompatActivity() {
         }
         input = EditText(this).apply {
             hint = "License key or recovery code"
-            // never show the old key here: after a log out / expiry the customer enters the key again
+            setText(License.savedKey(this@LicenseActivity))
             setTextColor(cText)
             setHintTextColor(Color.parseColor("#667085"))
             textSize = 16f
@@ -583,8 +583,7 @@ class LicenseActivity : AppCompatActivity() {
         if (busy) return
         busy = true
         btn.text = "Checking..."
-        // automatic re-check uses the saved key silently; a manual tap uses only what the person typed
-        val key: String? = if (auto) null else input.text.toString()
+        val key = input.text.toString()
         thread {
             val r = License.activate(applicationContext, key, auto)
             runOnUiThread {

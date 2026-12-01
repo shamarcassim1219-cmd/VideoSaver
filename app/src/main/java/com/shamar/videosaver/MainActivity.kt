@@ -884,15 +884,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        if (::web.isInitialized) {
-            web.removeCallbacks(mediaStop)
-            // free the WebView (it leaked before: page, cookies handlers and JS bridge stayed in memory)
-            try {
-                (web.parent as? android.view.ViewGroup)?.removeView(web)
-                web.stopLoading()
-                web.destroy()
-            } catch (e: Exception) { }
-        }
+        if (::web.isInitialized) web.removeCallbacks(mediaStop)
         try { stopService(Intent(this, PlaybackService::class.java)) } catch (e: Exception) { }
         super.onDestroy()
     }
