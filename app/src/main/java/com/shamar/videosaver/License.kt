@@ -41,7 +41,7 @@ object License {
     /** Your Cloudflare Worker address (no trailing slash), e.g. https://vidro-license.yourname.workers.dev */
     const val SERVER = "https://vidro-license.shamarcassim05.workers.dev"
 
-    private const val PUBLIC_KEY = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEzgSv0o2YEiX0uSp5SeeZEaL5dzawyRkSatFWe0WcXoEVG78PttX7X5nAvlj7PdYi4SlemmRXJwrwoZkNNf9/Ig=="
+    private const val PUBLIC_KEY = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEzdnCBgI0c933KnTdVgNkyk/0WgDjQrFl+bfjYgW4puKeT5nUS2HbPFGONPp3oeeNDxuABgIXiJSSfi8W8YkoEg=="
 
     private const val PREFS = "license"
     private const val RECHECK_MS = 15L * 60_000      // ask the server every 15 minutes (so "Expire now" bites quickly)
