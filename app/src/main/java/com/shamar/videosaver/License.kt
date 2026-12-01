@@ -315,8 +315,12 @@ class LicenseActivity : AppCompatActivity() {
 
     private fun button(t: String, primary: Boolean, onClick: () -> Unit) =
         label(t, 15f, if (primary) Color.WHITE else cText, true).apply {
-            background = if (primary) shape(cBlue, 14) else shape(Color.TRANSPARENT, 14, cLine)
-            setPadding(px(14), px(14), px(14), px(14))
+            background = if (primary) GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.parseColor("#3D7BFF"), Color.parseColor("#7C5CFF"))
+            ).apply { cornerRadius = 16 * resources.displayMetrics.density }
+            else shape(Color.TRANSPARENT, 16, cLine)
+            setPadding(px(14), px(15), px(14), px(15))
             setOnClickListener { onClick() }
         }
 
@@ -356,7 +360,10 @@ class LicenseActivity : AppCompatActivity() {
             setPadding(px(22), px(40), px(22), px(28))
         }
         val scroll = ScrollView(this).apply {
-            setBackgroundColor(cBg)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#172043"), Color.parseColor("#0E1220"), cBg)
+            )
             isFillViewport = true
             addView(col, LinearLayout.LayoutParams(-1, -2))
         }
@@ -367,17 +374,19 @@ class LicenseActivity : AppCompatActivity() {
                 background = GradientDrawable(
                     GradientDrawable.Orientation.TL_BR,
                     intArrayOf(Color.parseColor("#3D7BFF"), Color.parseColor("#8A4DFF"))
-                ).apply { cornerRadius = 20 * resources.displayMetrics.density }
-            }, LinearLayout.LayoutParams(px(68), px(68))
+                ).apply { cornerRadius = 26 * resources.displayMetrics.density }
+                elevation = 14 * resources.displayMetrics.density
+            }, LinearLayout.LayoutParams(px(80), px(80))
         )
-        col.addView(label("Vidro", 26f, cText, true).apply { setPadding(0, px(14), 0, px(18)) })
+        col.addView(label("Vidro", 28f, cText, true).apply { setPadding(0, px(16), 0, px(2)) })
+        col.addView(label("Video downloader", 13f, cMuted).apply { setPadding(0, 0, 0, px(22)) })
 
         // status card
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            background = shape(cCard, 20, cLine)
-            setPadding(px(18), px(18), px(18), px(18))
+            background = shape(cCard, 26, cLine)
+            setPadding(px(20), px(22), px(20), px(20))
         }
         pill = label("", 13f, cText, true).apply { setPadding(px(14), px(6), px(14), px(6)) }
         card.addView(pill, LinearLayout.LayoutParams(-2, -2))
@@ -390,8 +399,8 @@ class LicenseActivity : AppCompatActivity() {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = shape(Color.parseColor("#0F1218"), 14, cLine)
-            setPadding(px(14), px(2), px(6), px(2))
+            background = shape(Color.parseColor("#0F1218"), 16, Color.parseColor("#2F3A55"))
+            setPadding(px(16), px(2), px(6), px(2))
         }
         input = EditText(this).apply {
             hint = "License key or recovery code"

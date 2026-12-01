@@ -22,7 +22,7 @@ Single file `worker.js`. Admin panel at `/admin`. App calls `POST /api/activate`
 3. Worker binding `DB` points at the D1 database. Open `https://<worker>/admin` - if the key list loads, it does.
 
 ## How it works
-- Key length: from **1 hour** up (hours or days), or lifetime. The clock starts at first activation.
+- Key length: from **1 minute** up (minutes, hours or days), or lifetime. The clock starts at first activation.
   Each key has max phones.
 - Every answer is signed (ECDSA P-256); the app trusts only answers that verify against the
   public key inside License.kt, so a fake server cannot unlock it.
@@ -48,3 +48,15 @@ Optional phone alert: add 2 Worker secrets `TELEGRAM_BOT_TOKEN` (from @BotFather
 Support is a chat: the customer and you can write several messages, the customer can attach photos (shrunk to ~300 KB by the app,
 stored in D1) and can close the request. In the admin panel use **Send reply**, **Close**, **Reopen**.
 The app re-checks the key every 2 minutes while it is open (and each time you open it), so **Expire now** / **Reset phones** lock the phone within about 2 minutes.
+
+## Admin panel v2.2 (desktop + phone)
+Open `/admin`. Left menu on a PC (bottom tabs on a phone), dark / light switch.
+- **Dashboard**: totals, keys ending in 24 hours, phones online now, recent phone activity, and **Quick key** (one tap makes a key and copies it; includes a 1-minute test key).
+- **Keys**: search (press `/`), filters, sort, tick many keys for **bulk** Expire / Restore / Add time / Reset phones / Delete, **Export CSV**.
+  Click a key (or **Manage**) to open the side panel: edit note and phones allowed, add time (from 5 minutes), recovery code, sign out single phones, copy a ready customer message.
+- **New key**: presets from 1 min, minutes / hours / days / lifetime, up to 50 keys at once, copy customer message.
+- **Support**: inbox on the left, chat on the right, one-tap quick replies, Authorize this phone, Ctrl+Enter sends.
+- **Phone reset**: same tool as before.
+
+To change the panel: edit `admin.html`, run `node build.js` (puts it into `worker.js`), paste `worker.js` into Cloudflare again.
+A 1-minute key locks the app within about 30 seconds after the minute ends (the app checks its clock every 30 s).

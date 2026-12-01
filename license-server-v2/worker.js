@@ -1,6 +1,7 @@
 // Vidro license server - Cloudflare Workers + D1 (free). Single file.
 // Bindings: DB (D1).  Secrets: ADMIN_PASSWORD, SIGNING_KEY (private JWK json)
 //
+// v2.2: keys can last from 1 MINUTE upwards, new desktop admin panel (dashboard, bulk actions, edit, export).
 // v2.1: keys can last from 1 HOUR upwards, "recovery codes" for customers who reset/changed
 // their phone, and the database tables are created / upgraded automatically on first request.
 
@@ -55,13 +56,13 @@ function ensureSchema(DB) {
 // Validity of a key in minutes (0 = lifetime). Old rows only have `days`.
 const durMin = (r) => (r.duration_min != null ? r.duration_min : (r.days || 0) * 1440);
 
-// Reads {amount, unit:"hour"|"day"|"lifetime"} (or the old {days}). Returns minutes, 0 = lifetime, null = invalid.
+// Reads {amount, unit:"minute"|"hour"|"day"|"lifetime"} (or the old {days}). Returns minutes, 0 = lifetime, null = invalid.
 function parseDuration(b) {
   if (b.unit === "lifetime") return 0;
-  if (b.amount != null && (b.unit === "hour" || b.unit === "day")) {
+  if (b.amount != null && (b.unit === "minute" || b.unit === "hour" || b.unit === "day")) {
     const n = Number(b.amount);
     if (!(n > 0)) return null;
-    return Math.max(60, Math.min(MAX_MIN, Math.round(n * (b.unit === "hour" ? 60 : 1440))));
+    return Math.max(1, Math.min(MAX_MIN, Math.round(n * (b.unit === "minute" ? 1 : b.unit === "hour" ? 60 : 1440))));
   }
   if (b.days != null) {
     const d = parseInt(b.days, 10) || 0;
@@ -284,13 +285,14 @@ async function admin(op, req, env) {
   switch (op) {
     case "list": {
       const { results } = await DB.prepare(
-        "SELECT l.*, (SELECT COUNT(*) FROM devices d WHERE d.license_key = l.license_key) AS devices " +
-        "FROM licenses l ORDER BY created_at DESC LIMIT 1000").all();
+        "SELECT l.*, (SELECT COUNT(*) FROM devices d WHERE d.license_key = l.license_key) AS devices, " +
+        "(SELECT MAX(d.last_seen) FROM devices d WHERE d.license_key = l.license_key) AS last_seen " +
+        "FROM licenses l ORDER BY created_at DESC LIMIT 2000").all();
       return J({
         now: Date.now(),
         licenses: results.map((r) => ({
           key: r.license_key, note: r.note, mins: durMin(r), max: r.max_devices, created: r.created_at,
-          activated: r.activated_at, expires: r.expires_at, revoked: !!r.revoked, devices: r.devices,
+          activated: r.activated_at, expires: r.expires_at, revoked: !!r.revoked, devices: r.devices, seen: r.last_seen || 0,
         })),
       });
     }
@@ -323,6 +325,53 @@ async function admin(op, req, env) {
         keys.push(k);
       }
       return J({ keys });
+    }
+    case "update": {
+      // edit note and / or the number of phones of a key
+      const row = await first(DB, "SELECT license_key FROM licenses WHERE license_key = ?", key);
+      if (!row) return J({ error: "Key not found" }, 404);
+      if (b.note != null) await run(DB, "UPDATE licenses SET note = ? WHERE license_key = ?", String(b.note).slice(0, 80), key);
+      if (b.max_devices != null) {
+        const m = Math.max(1, Math.min(100, parseInt(b.max_devices, 10) || 1));
+        await run(DB, "UPDATE licenses SET max_devices = ? WHERE license_key = ?", m, key);
+      }
+      return done();
+    }
+    case "bulk": {
+      // one action on many keys: revoke | restore | delete | reset | extend
+      const list = (Array.isArray(b.keys) ? b.keys : []).map(norm).filter(Boolean).slice(0, 500);
+      if (!list.length) return J({ error: "No keys selected" }, 400);
+      const act = String(b.action || "");
+      if (!["revoke", "restore", "delete", "reset", "extend"].includes(act)) return J({ error: "Bad action" }, 400);
+      const add = act === "extend" ? parseDuration(b) : 0;
+      if (act === "extend" && !add) return J({ error: "Bad duration" }, 400);
+      let n = 0;
+      for (const k of list) {
+        if (act === "revoke") await run(DB, "UPDATE licenses SET revoked = 1 WHERE license_key = ?", k);
+        else if (act === "restore") await run(DB, "UPDATE licenses SET revoked = 0 WHERE license_key = ?", k);
+        else if (act === "reset") await run(DB, "DELETE FROM devices WHERE license_key = ?", k);
+        else if (act === "delete") {
+          await run(DB, "DELETE FROM devices WHERE license_key = ?", k);
+          await run(DB, "DELETE FROM recovery WHERE license_key = ?", k);
+          await run(DB, "DELETE FROM licenses WHERE license_key = ?", k);
+        } else {
+          const row = await first(DB, "SELECT * FROM licenses WHERE license_key = ?", k);
+          if (!row) continue;
+          const cur = durMin(row);
+          if (cur === 0) continue;
+          if (row.expires_at == null) await run(DB, "UPDATE licenses SET duration_min = ?, days = ? WHERE license_key = ?", cur + add, Math.ceil((cur + add) / 1440), k);
+          else await run(DB, "UPDATE licenses SET expires_at = ? WHERE license_key = ?", Math.max(row.expires_at, Date.now()) + add * MIN, k);
+        }
+        n++;
+      }
+      return J({ ok: true, n });
+    }
+    case "activity": {
+      // newest phone check-ins across all keys (the app checks in every 2 minutes while open)
+      const { results } = await DB.prepare(
+        "SELECT d.license_key, d.device, d.first_seen, d.last_seen, l.note FROM devices d LEFT JOIN licenses l ON l.license_key = d.license_key " +
+        "ORDER BY d.last_seen DESC LIMIT 40").all();
+      return J({ now: Date.now(), items: results });
     }
     case "revoke": await run(DB, "UPDATE licenses SET revoked = 1 WHERE license_key = ?", key); return done();
     case "restore": await run(DB, "UPDATE licenses SET revoked = 0 WHERE license_key = ?", key); return done();
@@ -470,234 +519,495 @@ export default {
 // String.raw keeps the backslashes of the regular expressions below. No backticks or dollar-brace inside!
 const ADMIN_HTML = String.raw`<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark">
-<title>Vidro licenses</title>
+<title>Vidro admin</title>
 <style>
-:root{--bg:#eef1ef;--pn:#fff;--ln:#d9dfdc;--tx:#14212b;--mut:#64727c;--in:#f5f7f6;--pri:#0e7c7b;--prit:#fff;--ok:#0e7c7b;--wn:#b87410;--bd:#b3363f;--un:#7b8791;--soft:#e4ebe8}
-@media (prefers-color-scheme:dark){:root{--bg:#0f1618;--pn:#172023;--ln:#27343a;--tx:#e6ecea;--mut:#8b9ba3;--in:#101719;--pri:#2fb5b3;--prit:#06201f;--ok:#2fb5b3;--wn:#e3a33d;--bd:#ef7a83;--un:#8b9ba3;--soft:#1f2c30}}
+:root{--bg:#f3f4f9;--pn:#fff;--ln:#e2e5ee;--tx:#12151f;--mut:#667085;--in:#f6f7fb;--soft:#eceef6;--pri:#4a66f0;--pri2:#8a4dff;--prit:#fff;--ok:#0f9f7c;--wn:#cf860b;--bd:#dc4458;--un:#8792a6;--sh:0 1px 2px rgba(16,24,40,.05),0 4px 16px rgba(16,24,40,.05);--side:#0e1118;--sidetx:#c9cfdd;--r:12px}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0b0d12;--pn:#14171e;--ln:#242935;--tx:#e8eaf0;--mut:#8a94a8;--in:#0f1218;--soft:#1b1f27;--pri:#6b8bff;--pri2:#a07bff;--prit:#0b0d12;--ok:#2ccb9d;--wn:#f0b44d;--bd:#ff6b78;--un:#8a94a8;--sh:none;--side:#0a0c10}}
+:root[data-theme=dark]{--bg:#0b0d12;--pn:#14171e;--ln:#242935;--tx:#e8eaf0;--mut:#8a94a8;--in:#0f1218;--soft:#1b1f27;--pri:#6b8bff;--pri2:#a07bff;--prit:#0b0d12;--ok:#2ccb9d;--wn:#f0b44d;--bd:#ff6b78;--un:#8a94a8;--sh:none;--side:#0a0c10}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding-top:env(safe-area-inset-top,0px)}
-.wrap{max-width:720px;margin:0 auto;padding:0 14px 70px}
-header{display:flex;align-items:center;gap:10px;padding:16px 0 12px}
-.logo{width:34px;height:34px;border-radius:8px;background:var(--tx);color:var(--bg);display:grid;place-items:center;font-weight:800;font-size:18px}
-h1{font-size:18px;margin:0;font-weight:700;letter-spacing:-.01em}header .bt{margin-left:auto}
-input,select,textarea,.bt{font:inherit;color:var(--tx);border-radius:8px;border:1px solid var(--ln);background:var(--in);padding:9px 11px;min-width:0}
-input:focus,select:focus,textarea:focus,.bt:focus-visible,summary:focus-visible{outline:2px solid var(--pri);outline-offset:1px}
-textarea{width:100%;min-height:76px;resize:vertical;font:13px ui-monospace,monospace}
-.bt{cursor:pointer;background:var(--pn);font-weight:600;font-size:13px}
-.bt.pri{background:var(--pri);border-color:var(--pri);color:var(--prit)}
-.bt.bad{color:var(--bd)}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+input,select,textarea,button{font:inherit;color:var(--tx)}
+input,select,textarea{border-radius:9px;border:1px solid var(--ln);background:var(--in);padding:9px 11px;min-width:0;width:100%}
+input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid var(--pri);outline-offset:1px}
+textarea{min-height:70px;resize:vertical}
+select{width:auto}
+input[type=checkbox]{width:17px;height:17px;padding:0;accent-color:var(--pri);cursor:pointer}
+.bt{display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;background:var(--pn);border:1px solid var(--ln);border-radius:9px;padding:8px 12px;font-weight:600;font-size:13px;white-space:nowrap}
+.bt:hover{border-color:var(--pri)}
 .bt:active{transform:scale(.97)}
-.tabs{display:flex;border-bottom:1px solid var(--ln);margin-bottom:12px}
-.tab{flex:1;background:none;border:0;border-bottom:3px solid transparent;margin-bottom:-1px;padding:8px 2px 9px;color:var(--mut);font:inherit;font-size:12px;cursor:pointer}
-.tab b{display:block;font-size:22px;line-height:1.1;color:var(--tx);font-variant-numeric:tabular-nums}
-.tab.on{border-bottom-color:var(--pri);color:var(--tx);font-weight:700}
-.bar{display:flex;gap:8px;margin-bottom:12px}.bar input{flex:1}
-.pn{background:var(--pn);border:1px solid var(--ln);border-radius:10px;margin-bottom:10px}
-.pn>summary{padding:13px 14px;font-weight:700;cursor:pointer;list-style:none;display:flex;justify-content:space-between}
-.pn>summary::-webkit-details-marker{display:none}
-.pn>summary::after{content:"+";color:var(--mut);font-weight:400;font-size:18px;line-height:1}
-.pn[open]>summary::after{content:"\2212"}
-.pn>.body{padding:0 14px 14px;border-top:1px solid var(--ln)}
-label{display:block;font-size:12px;color:var(--mut);font-weight:600}
-label>input,label>select{display:block;width:100%;margin-top:4px;font-weight:400}
-.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:12px 0}
-.w2{grid-column:span 2}.w3{grid-column:span 3}
-.two{display:grid;grid-template-columns:1fr 1.2fr;gap:8px;margin-top:4px}.two>*{margin:0!important}
-.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
-.chip{padding:6px 11px;border-radius:99px;border:1px solid var(--ln);background:var(--in);color:var(--tx);font:inherit;font-size:13px;cursor:pointer}
-.chip.on{background:var(--pri);border-color:var(--pri);color:var(--prit)}
-.k{--c:var(--un);background:var(--pn);border:1px solid var(--ln);border-left:4px solid var(--c);border-radius:4px 10px 10px 4px;padding:12px 12px 10px;margin-bottom:8px}
+.bt.pri{background:linear-gradient(135deg,var(--pri),var(--pri2));border-color:transparent;color:#fff}
+.bt.bad{color:var(--bd)}.bt.sm{padding:5px 9px;font-size:12px}.bt.ic{padding:7px}
+.bt[disabled]{opacity:.5;pointer-events:none}
+label{display:block;font-size:12px;font-weight:600;color:var(--mut)}
+label>input,label>select,label>textarea{display:block;margin-top:5px;font-weight:400;color:var(--tx)}
+label>select{width:100%}
+[hidden]{display:none!important}
+a{color:var(--pri)}
+.m{color:var(--mut);font-size:13px}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+
+/* login */
+#login{min-height:100%;display:grid;place-items:center;padding:20px}
+.lg{width:min(380px,100%);background:var(--pn);border:1px solid var(--ln);border-radius:18px;padding:28px;box-shadow:var(--sh);text-align:center}
+.logo{width:44px;height:44px;border-radius:13px;background:linear-gradient(135deg,#3d7bff,#8a4dff);color:#fff;display:grid;place-items:center;font-weight:800;font-size:22px;margin:0 auto}
+.lg h1{font-size:20px;margin:14px 0 4px}.lg .m{margin-bottom:16px}
+.lg input{margin-bottom:10px;text-align:center}.lg .bt{width:100%;padding:11px}
+#err{color:var(--bd);min-height:20px;margin-top:10px;font-size:13px}
+
+/* shell */
+.shell{display:grid;grid-template-columns:230px 1fr;min-height:100%}
+.side{background:var(--side);color:var(--sidetx);padding:18px 12px;display:flex;flex-direction:column;gap:4px;position:sticky;top:0;height:100vh}
+.brand{display:flex;align-items:center;gap:10px;padding:2px 8px 18px;color:#fff;font-weight:700;font-size:16px}
+.brand .logo{width:32px;height:32px;border-radius:10px;font-size:16px;margin:0}
+.nv{display:flex;align-items:center;gap:11px;padding:10px 12px;border-radius:10px;border:0;background:none;color:inherit;cursor:pointer;font-weight:600;font-size:14px;text-align:left;width:100%}
+.nv:hover{background:rgba(255,255,255,.06)}
+.nv.on{background:linear-gradient(135deg,rgba(74,102,240,.35),rgba(138,77,255,.28));color:#fff}
+.nv .bdg{margin-left:auto}
+.sp{flex:1}
+.main{min-width:0;padding:22px 28px 90px;max-width:1500px;width:100%}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:18px;flex-wrap:wrap}
+.top h1{font-size:22px;margin:0;letter-spacing:-.02em}
+.top .sp{flex:1}
+.mobbrand{display:none}
+.bdg{min-width:20px;padding:0 6px;border-radius:99px;background:var(--bd);color:#fff;font-size:11px;font-weight:700;text-align:center;line-height:20px;display:inline-block}
+.tabbar{display:none}
+
+/* cards */
+.pn{background:var(--pn);border:1px solid var(--ln);border-radius:var(--r);box-shadow:var(--sh)}
+.pn>h2{font-size:14px;margin:0;padding:14px 16px;border-bottom:1px solid var(--ln);display:flex;align-items:center;gap:8px}
+.pn>h2 .sp{flex:1}
+.pb{padding:16px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
+.stat{padding:14px 16px;position:relative;overflow:hidden;cursor:pointer}
+.stat b{display:block;font-size:28px;line-height:1.1;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.stat span{color:var(--mut);font-size:12px;font-weight:600}
+.stat::after{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--c,var(--pri))}
+.cols{display:grid;grid-template-columns:1.2fr 1fr;gap:16px}
+.list>*{border-bottom:1px solid var(--ln)}.list>*:last-child{border-bottom:0}
+.li{display:flex;align-items:center;gap:10px;padding:11px 16px;cursor:pointer}
+.li:hover{background:var(--soft)}
+.li .sp{flex:1;min-width:0}
+.li .k1{font:600 13px ui-monospace,Menlo,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--c,var(--un));flex:none}
+.empty{padding:26px 16px;text-align:center;color:var(--mut)}
+.qk{display:flex;gap:8px;flex-wrap:wrap}
+
+/* keys */
+.tb{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.tb .search{flex:1;min-width:200px;max-width:380px}
+.seg{display:inline-flex;background:var(--soft);border-radius:10px;padding:3px;gap:2px}
+.seg button{border:0;background:none;padding:6px 12px;border-radius:8px;cursor:pointer;font-weight:600;font-size:13px;color:var(--mut)}
+.seg button.on{background:var(--pn);color:var(--tx);box-shadow:var(--sh)}
+.seg b{font-variant-numeric:tabular-nums;margin-left:4px;opacity:.7;font-weight:600}
+.tbl{overflow:hidden}
+.r{display:grid;grid-template-columns:34px minmax(210px,2.1fr) 130px minmax(150px,1.3fr) 76px 110px 150px;gap:12px;align-items:center;padding:11px 16px;border-bottom:1px solid var(--ln)}
+.r:last-child{border-bottom:0}
+.r.h{background:var(--soft);font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--mut);padding-top:9px;padding-bottom:9px;position:sticky;top:0;z-index:2}
+.r:not(.h):hover{background:var(--soft)}
+.r.sel{background:rgba(74,102,240,.08)}
+.kk{font:700 13px ui-monospace,Menlo,monospace;cursor:pointer;word-break:break-all}
+.kk:hover{color:var(--pri)}
+.nt{color:var(--mut);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent);padding:3px 9px;border-radius:99px;white-space:nowrap;width:fit-content}
+.st::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--c)}
 .s-ok{--c:var(--ok)}.s-ex{--c:var(--bd)}.s-wn{--c:var(--wn)}.s-un{--c:var(--un)}
-.top{display:flex;gap:8px;justify-content:space-between;align-items:flex-start}
-.key{font:700 15px ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all}
-.st{font-size:12px;font-weight:700;color:var(--c);white-space:nowrap;display:flex;align-items:center;gap:5px}
-.st::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--c)}
-.pg{height:3px;background:var(--soft);border-radius:2px;margin:9px 0 6px;overflow:hidden}
-.pg i{display:block;height:100%;background:var(--c)}
-.m{color:var(--mut);font-size:13px;margin:4px 0}
-.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px}
-.row select{padding:7px 8px;font-size:13px}
-.more{margin-top:10px;border-top:1px dashed var(--ln)}
-.more>summary{cursor:pointer;color:var(--mut);font-size:13px;padding:8px 0 0;list-style:none}
-.more>summary::-webkit-details-marker{display:none}
-.made{margin-top:12px;padding:10px;border-radius:8px;background:var(--in);border:1px dashed var(--ln)}
-.made .key{display:flex;justify-content:space-between;gap:8px;align-items:center;margin:4px 0}
-.code{font:800 24px ui-monospace,monospace;letter-spacing:.08em;color:var(--pri);margin:6px 0}
-pre{white-space:pre-wrap;margin:6px 0;font:13px ui-monospace,monospace;color:var(--mut)}
-.dev{font:12px ui-monospace,monospace;color:var(--mut);word-break:break-all;margin:6px 0;display:flex;gap:8px;align-items:center;justify-content:space-between}
-#login{padding:16px;margin-top:8px}#login h2{font-size:16px;margin:0 0 10px}
-#toast{position:fixed;left:50%;bottom:calc(22px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--tx);color:var(--bg);padding:9px 16px;border-radius:8px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90%}
-#toast.on{opacity:1}
-.bdg{display:inline-block;margin-left:8px;min-width:20px;padding:0 6px;border-radius:99px;background:var(--bd);color:#fff;font-size:12px;text-align:center;line-height:20px}
-.bub{max-width:88%;width:fit-content;padding:8px 11px;border-radius:12px;margin:6px 0;white-space:pre-wrap;word-break:break-word;font-size:14px}
-.bub.user{background:var(--soft);margin-right:auto;border-bottom-left-radius:3px}
-.bub.admin{background:var(--pri);color:var(--prit);margin-left:auto;border-bottom-right-radius:3px}
+.pg{height:4px;background:var(--soft);border-radius:2px;margin-top:5px;overflow:hidden}.pg i{display:block;height:100%;background:var(--c,var(--pri));border-radius:2px}
+.acts{display:flex;gap:6px;justify-content:flex-end}.acts .bt:nth-child(2){min-width:66px}
+.bulk{position:sticky;bottom:14px;margin-top:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#1c2233;color:#eef1f8;padding:10px 14px;border-radius:14px;box-shadow:0 8px 30px rgba(0,0,0,.3);z-index:5}
+.bulk .bt{background:rgba(255,255,255,.12);border-color:transparent;color:#eef1f8}
+.bulk .bt.bad{color:#ff8d98}
+.bulk select{background:rgba(255,255,255,.12);border-color:transparent;color:#eef1f8;padding:7px}
+.bulk select option{color:#000}
+.cl{display:none}
+
+/* new key */
+.nk{display:grid;grid-template-columns:minmax(300px,480px) 1fr;gap:16px;align-items:start}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.chip{padding:6px 12px;border-radius:99px;border:1px solid var(--ln);background:var(--in);cursor:pointer;font-size:13px;font-weight:600}
+.chip.on{background:linear-gradient(135deg,var(--pri),var(--pri2));border-color:transparent;color:#fff}
+.fg{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
+.fg .w2{grid-column:span 2}
+.two{display:grid;grid-template-columns:1fr 1.2fr;gap:8px}
+.kb{display:flex;align-items:center;gap:8px;justify-content:space-between;padding:10px 12px;border:1px dashed var(--ln);border-radius:10px;background:var(--in);margin-bottom:8px}
+.kb .mono{font-weight:700;word-break:break-all}
+.code{font:800 26px ui-monospace,monospace;letter-spacing:.08em;color:var(--pri);margin:6px 0}
+pre{white-space:pre-wrap;margin:6px 0;font:12px ui-monospace,monospace;color:var(--mut)}
+.res{padding:12px;border-radius:10px;background:var(--in);border:1px dashed var(--ln);margin-top:12px}
+
+/* drawer */
+#veil{position:fixed;inset:0;background:rgba(5,8,15,.5);z-index:30;opacity:0;pointer-events:none;transition:opacity .2s}
+#veil.on{opacity:1;pointer-events:auto}
+#drawer{position:fixed;top:0;right:0;bottom:0;width:min(480px,100%);background:var(--pn);border-left:1px solid var(--ln);z-index:31;transform:translateX(102%);transition:transform .22s;overflow-y:auto;box-shadow:-10px 0 40px rgba(0,0,0,.25)}
+#drawer.on{transform:none}
+.dh{display:flex;align-items:flex-start;gap:10px;padding:18px 18px 12px;position:sticky;top:0;background:var(--pn);border-bottom:1px solid var(--ln);z-index:2}
+.dh .sp{flex:1;min-width:0}
+.ds{padding:14px 18px;border-bottom:1px solid var(--ln)}
+.ds h3{margin:0 0 10px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut)}
+.facts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.facts div span{display:block;color:var(--mut);font-size:11px;font-weight:600}
+.facts div b{font-weight:600;font-size:13px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.dev{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--ln)}
+.dev:last-child{border:0}
+.dev .mono{font-size:12px;word-break:break-all}
+
+/* support */
+.sup{display:grid;grid-template-columns:340px 1fr;gap:16px;height:calc(100vh - 130px);min-height:480px}
+.sup>.pn{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.tl{overflow-y:auto;flex:1}
+.ti{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--ln);padding:12px 14px;cursor:pointer;border-left:3px solid transparent}
+.ti:hover{background:var(--soft)}
+.ti.on{background:var(--soft);border-left-color:var(--pri)}
+.ti b{display:flex;gap:8px;align-items:center;font-size:13px}
+.ti .pv{color:var(--mut);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:2px}
+.th{padding:14px 16px;border-bottom:1px solid var(--ln)}
+.chat{flex:1;overflow-y:auto;padding:12px 16px;display:flex;flex-direction:column}
+.bub{max-width:80%;width:fit-content;padding:8px 12px;border-radius:14px;margin:4px 0;white-space:pre-wrap;word-break:break-word}
+.bub.user{background:var(--soft);margin-right:auto;border-bottom-left-radius:4px}
+.bub.admin{background:linear-gradient(135deg,var(--pri),var(--pri2));color:#fff;margin-left:auto;border-bottom-right-radius:4px}
 .bub small{display:block;opacity:.7;font-size:11px;margin-top:3px}
 .sys{text-align:center;color:var(--mut);font-size:12px;margin:6px 0}
-.chat{margin:8px 0;max-height:340px;overflow-y:auto;display:flex;flex-direction:column}
-.tm{white-space:pre-wrap;word-break:break-word;margin:8px 0}
-a{color:var(--pri)}
-[hidden]{display:none!important}
-@media (prefers-reduced-motion:reduce){*{transition:none!important}}
-@media (max-width:520px){.grid{grid-template-columns:1fr 1fr}.w3{grid-column:span 2}}
-</style></head><body><div class="wrap">
-<header><div class="logo">V</div><h1>Vidro licenses</h1><button id="logout" class="bt" hidden>Log out</button></header>
+.rp{padding:12px 16px;border-top:1px solid var(--ln)}
+.rp textarea{min-height:56px;margin:8px 0}
+.qr{display:flex;gap:6px;flex-wrap:wrap}
+.back{display:none}
 
-<section id="login" class="pn"><h2>Admin login</h2>
-<div style="display:flex;gap:8px"><input id="pw" type="password" placeholder="Admin password" style="flex:1"><button id="go" class="bt pri">Log in</button></div>
-<div id="err" class="m" style="color:var(--bd)"></div></section>
+#toasts{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;z-index:60;align-items:center;pointer-events:none}
+.toast{background:var(--tx);color:var(--bg);padding:9px 16px;border-radius:10px;font-size:14px;box-shadow:0 6px 24px rgba(0,0,0,.3);animation:up .2s}
+@keyframes up{from{opacity:0;transform:translateY(8px)}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* tablet / phone */
+@media (max-width:1100px){.cols,.nk{grid-template-columns:1fr}.sup{grid-template-columns:280px 1fr}}
+@media (max-width:860px){
+ .shell{display:block}
+ .side{display:none}
+ .main{padding:14px 14px 100px}
+ .mobbrand{display:flex;align-items:center;gap:8px;font-weight:700}
+ .mobbrand .logo{width:28px;height:28px;font-size:14px;border-radius:9px;margin:0}
+ .tabbar{display:flex;position:fixed;left:0;right:0;bottom:0;background:var(--pn);border-top:1px solid var(--ln);padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px));z-index:20}
+ .tabbar button{flex:1;background:none;border:0;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;font-weight:600;color:var(--mut);padding:5px 0;cursor:pointer;position:relative}
+ .tabbar button.on{color:var(--pri)}
+ .tabbar .bdg{position:absolute;top:0;left:56%}
+ .r.h{display:none}
+ .r{grid-template-columns:30px 1fr auto;gap:6px 10px;padding:13px 14px}
+ .r>.c-k{grid-column:2}.r>.c-s{grid-column:3;grid-row:1}
+ .r>.c-t,.r>.c-p,.r>.c-l{grid-column:2/4;font-size:12px}
+ .r>.c-a{grid-column:2/4}.acts{justify-content:flex-start}
+ .r>.c-c{grid-row:1/4}
+ .cl{display:inline;color:var(--mut)}
+ .sup{display:block;height:auto}
+ .sup>.pn{height:calc(100vh - 190px);min-height:420px}
+ .sup.thr #tlistp{display:none}.sup:not(.thr) #tpane{display:none}
+ .back{display:inline-flex}
+ .fg{grid-template-columns:1fr 1fr}
+ .top h1{font-size:19px}
+ .bulk{bottom:70px}
+}
+</style></head><body>
+
+<div id="login"><div class="lg"><div class="logo">V</div><h1>Vidro admin</h1><div class="m">Sign in to manage licenses and support.</div>
+<input id="pw" type="password" placeholder="Admin password" autocomplete="current-password"><button id="go" class="bt pri">Sign in</button><div id="err"></div></div></div>
 
 <div id="app" hidden>
-<nav class="tabs" id="tabs"></nav>
-<div class="bar"><input id="q" placeholder="Search key or note"><button id="refresh" class="bt">Refresh</button></div>
+<div class="shell">
+<aside class="side"><div class="brand"><div class="logo">V</div>Vidro admin</div><div id="nav"></div><div class="sp"></div>
+<button class="nv" data-a="refresh"><svg class="i"><use href="#i-refresh"/></svg>Refresh</button>
+<button class="nv" data-a="theme"><svg class="i"><use href="#i-moon"/></svg>Dark / light</button>
+<button class="nv" data-a="logout"><svg class="i"><use href="#i-logout"/></svg>Log out</button></aside>
 
-<details class="pn" id="inboxp"><summary><span>Support inbox<span id="ib" class="bdg" hidden></span></span></summary><div class="body">
-<div class="row"><button id="alerts" class="bt">Turn on alerts</button><button id="trefresh" class="bt">Refresh</button></div>
-<div class="m">New requests show here with a sound and a number on this tab while the page is open.</div>
-<div id="tlist" style="margin-top:8px"></div></div></details>
+<main class="main">
+<div class="top"><div class="mobbrand"><div class="logo">V</div></div><h1 id="vt">Dashboard</h1><div class="sp"></div>
+<button class="bt" data-a="refresh"><svg class="i"><use href="#i-refresh"/></svg>Refresh</button>
+<button class="bt ic" data-a="theme" title="Dark / light"><svg class="i"><use href="#i-moon"/></svg></button>
+<button class="bt ic" data-a="logout" title="Log out"><svg class="i"><use href="#i-logout"/></svg></button></div>
 
-<details class="pn"><summary>New key</summary><div class="body">
-<div class="chips" id="chips"></div>
-<div class="grid">
-<label class="w2">Duration<div class="two"><input id="amt" type="number" min="1" value="30"><select id="unit"><option value="hour">Hours</option><option value="day" selected>Days</option><option value="lifetime">Lifetime</option></select></div></label>
-<label>Phones<input id="dev" type="number" min="1" value="1"></label>
-<label class="w2">Customer note<input id="note" placeholder="optional"></label>
-<label>How many<input id="cnt" type="number" min="1" max="50" value="1"></label>
+<section id="v-dash">
+<div class="stats" id="stats"></div>
+<div class="cols">
+<div style="display:grid;gap:16px;align-content:start">
+<div class="pn"><h2>Quick key <span class="m" style="font-weight:400">one tap, copied to clipboard</span></h2><div class="pb"><div class="qk" id="quick"></div><div id="qres"></div></div></div>
+<div class="pn"><h2>Ending soon <span class="m" style="font-weight:400">next 24 hours</span></h2><div class="list" id="soon"></div></div>
 </div>
-<div class="m" id="hint"></div>
-<button id="mk" class="bt pri">Generate key</button>
-<div id="made" class="made" hidden></div></div></details>
+<div class="pn" style="align-self:start"><h2>Recent phone activity</h2><div class="list" id="act"></div></div>
+</div></section>
 
-<details class="pn"><summary>Phone reset support</summary><div class="body">
-<div class="m">Paste the 8-digit request code from the customer's app, tap <b>Find customer</b>, then <b>Authorize this phone</b>. They tap Activate in the app and are in. (A Device ID or key works too.)</div>
+<section id="v-keys" hidden>
+<div class="tb"><input id="q" class="search" placeholder="Search key, note or phone ID  ( / )">
+<div class="seg" id="seg"></div>
+<select id="sort"><option value="new">Newest first</option><option value="old">Oldest first</option><option value="end">Ending soonest</option><option value="seen">Recently active</option><option value="note">Note A-Z</option></select>
+<span class="sp" style="flex:1"></span>
+<button class="bt" data-a="export"><svg class="i"><use href="#i-down"/></svg>Export CSV</button>
+<button class="bt pri" data-v="new"><svg class="i"><use href="#i-plus"/></svg>New key</button></div>
+<div class="pn tbl"><div class="r h"><span><input type="checkbox" id="selall" title="Select all shown"></span><span>Key</span><span>Status</span><span>Time</span><span>Phones</span><span>Last seen</span><span></span></div><div id="rows"></div></div>
+<div class="bulk" id="bulk" hidden></div>
+</section>
+
+<section id="v-new" hidden><div class="nk">
+<div class="pn"><h2>Create keys</h2><div class="pb">
+<div class="chips" id="chips"></div>
+<div class="fg">
+<label class="w2">Duration<div class="two"><input id="amt" type="number" min="1" value="30"><select id="unit" style="width:100%"><option value="minute">Minutes</option><option value="hour">Hours</option><option value="day" selected>Days</option><option value="lifetime">Lifetime</option></select></div></label>
+<label>Phones per key<input id="dev" type="number" min="1" value="1"></label>
+<label>How many keys<input id="cnt" type="number" min="1" max="50" value="1"></label>
+<label class="w2">Customer note<input id="note" placeholder="optional, e.g. name or WhatsApp number"></label>
+</div>
+<div class="m" id="hint" style="margin-bottom:12px"></div>
+<button id="mk" class="bt pri" style="width:100%;padding:11px">Generate</button></div></div>
+<div class="pn"><h2>Result</h2><div class="pb" id="made"><div class="m">New keys appear here with a ready-to-send customer message.</div></div></div>
+</div></section>
+
+<section id="v-support" hidden>
+<div class="sup" id="supwrap">
+<div class="pn" id="tlistp"><h2>Requests <span class="sp"></span><span class="seg"><button data-tf="open" class="on">Open</button><button data-tf="done">Closed</button><button data-tf="all">All</button></span></h2>
+<div class="row" style="padding:8px 12px;border-bottom:1px solid var(--ln)"><button class="bt sm" data-a="alerts">Turn on alerts</button><button class="bt sm" data-a="trefresh">Refresh</button></div>
+<div class="tl" id="tl"></div></div>
+<div class="pn" id="tpane"><div class="empty" style="margin:auto">Pick a request on the left.</div></div>
+</div></section>
+
+<section id="v-reset" hidden><div class="pn" style="max-width:640px"><h2>Phone reset support</h2><div class="pb">
+<div class="m" style="margin-bottom:10px">Paste the 8-digit request code from the customer's app, press <b>Find customer</b>, then <b>Authorize this phone</b>. A Device ID or a whole support message works too.</div>
 <textarea id="sup" placeholder="Request code, e.g. 4821 3907"></textarea>
-<label style="margin-top:8px">Key (only needed with a Device ID)<input id="supkey" placeholder="VID-XXXX-XXXX-XXXX-XXXX"></label>
-<div class="row"><button id="find" class="bt pri">Find customer</button></div>
-<div id="supres"></div></div></details>
+<label style="margin-top:10px">Key (only needed with a Device ID)<input id="supkey" placeholder="VID-XXXX-XXXX-XXXX-XXXX"></label>
+<div class="row" style="margin-top:12px"><button class="bt pri" id="find">Find customer</button></div>
+<div id="supres"></div></div></div></section>
+</main></div>
 
-<div id="list"></div>
-</div></div><div id="toast"></div>
+<nav class="tabbar" id="tabbar"></nav>
+<div id="veil"></div><aside id="drawer"></aside>
+</div>
+<div id="toasts"></div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-dash" viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></symbol>
+<symbol id="i-keys" viewBox="0 0 24 24"><path d="M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+<symbol id="i-phone" viewBox="0 0 24 24"><path d="M7 2h10a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM12 18h.01"/></symbol>
+<symbol id="i-refresh" viewBox="0 0 24 24"><path d="M23 4v6h-6M1 20v-6h6M3.5 9a9 9 0 0 1 14.9-3.4L23 10M1 14l4.6 4.4A9 9 0 0 0 20.5 15"/></symbol>
+<symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><path d="M9 9h11v11H9zM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol>
+</defs></svg>
+
 <script>
-var PW=sessionStorage.getItem("pw")||"",ALL=[],TAB="all",SKEW=0;
-var PRESETS=[["1 hour",1,"hour"],["3 hours",3,"hour"],["6 hours",6,"hour"],["12 hours",12,"hour"],["1 day",1,"day"],["7 days",7,"day"],["30 days",30,"day"],["90 days",90,"day"],["1 year",365,"day"],["Lifetime",0,"lifetime"]];
+var PW=sessionStorage.getItem("pw")||"",ALL=[],SKEW=0,VIEW="dash",TAB="all",SORT="new",SEL={},DK=null,DINFO=null,ACT=[],TK=[],MS=[],TSEL=null,TF="open",LASTMSG=null,DRAFT={},OPENN=0;
+var PRESETS=[["1 min",1,"minute"],["5 min",5,"minute"],["30 min",30,"minute"],["1 hour",1,"hour"],["6 hours",6,"hour"],["1 day",1,"day"],["7 days",7,"day"],["30 days",30,"day"],["90 days",90,"day"],["1 year",365,"day"],["Lifetime",0,"lifetime"]];
+var QUICK=[["1 min test",1,"minute"],["1 hour",1,"hour"],["1 day",1,"day"],["7 days",7,"day"],["30 days",30,"day"],["Lifetime",0,"lifetime"]];
+var NAV=[["dash","Dashboard","dash"],["keys","Keys","keys"],["new","New key","plus"],["support","Support","chat"],["reset","Phone reset","phone"]];
+var TITLES={dash:"Dashboard",keys:"Keys",new:"New key",support:"Support",reset:"Phone reset"};
+var CATN={device:"Changed or reset phone",key:"Key not working",renew:"Key expired or renew",payment:"Payment or buying a key",other:"Other"};
+var CANNED=[["Phone approved","Your phone is approved. Open Vidro and tap Activate."],["Send screenshot","Please send a screenshot of what you see on the screen."],["Key extended","Your key was extended. Open Vidro so it can refresh."],["Payment info","Thanks! Please send your payment receipt and I will send your key."],["Closing","Thanks for contacting us. Closing this request, write again any time."]];
+
 function $(i){return document.getElementById(i)}
+function ic(n,c){return '<svg class="i'+(c?" "+c:"")+'"><use href="#i-'+n+'"/></svg>'}
 function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
-function toast(t){var e=$("toast");e.textContent=t;e.className="on";clearTimeout(toast.t);toast.t=setTimeout(function(){e.className=""},1800)}
-function copy(t){try{navigator.clipboard.writeText(t).then(function(){toast("Copied")},fb)}catch(e){fb()}function fb(){var a=document.createElement("textarea");a.value=t;document.body.appendChild(a);a.select();try{document.execCommand("copy");toast("Copied")}catch(e){}a.remove()}}
+function toast(t){var e=document.createElement("div");e.className="toast";e.textContent=t;$("toasts").appendChild(e);setTimeout(function(){e.remove()},2200)}
+function copy(t){function fb(){var a=document.createElement("textarea");a.value=t;document.body.appendChild(a);a.select();try{document.execCommand("copy");toast("Copied")}catch(e){}a.remove()}try{navigator.clipboard.writeText(t).then(function(){toast("Copied")},fb)}catch(e){fb()}}
 function api(op,body){return fetch("/admin/api/"+op,{method:"POST",headers:{"Authorization":"Bearer "+PW,"Content-Type":"application/json"},body:JSON.stringify(body||{})}).then(function(r){if(r.status==401)throw new Error("Wrong password");return r.json()}).then(function(d){if(d.error)throw new Error(d.error);return d})}
+function bad(e){toast(e.message||"Error")}
 function now(){return Date.now()+SKEW}
-function fmt(t){return new Date(t).toLocaleString([], {dateStyle:"medium",timeStyle:"short"})}
-function left(ms){var m=Math.floor(ms/60000),d=Math.floor(m/1440),h=Math.floor(m%1440/60);m=m%60;if(d>=2)return d+"d "+h+"h";if(d>=1||h>=1)return (d*24+h)+"h "+m+"m";return Math.max(m,1)+"m"}
-function dur(mins){if(!mins)return "Lifetime";if(mins%1440===0){var d=mins/1440;return d+(d==1?" day":" days")}var h=Math.round(mins/60);return h+(h==1?" hour":" hours")}
-function status(l){var n=now();if(l.revoked)return["Expired by admin","ex"];if(l.expires&&n>l.expires)return["Expired","ex"];if(!l.activated)return["Unused","un"];if(l.expires&&l.expires-n<3600000)return["Ending soon","wn"];return["Active","ok"]}
-function timeLine(l){var n=now();if(l.revoked)return "Locked. Customer sees: key expired.";if(!l.mins)return "Lifetime";if(l.expires)return n>l.expires?"Expired "+left(n-l.expires)+" ago":"Ends in "+left(l.expires-n)+" ("+fmt(l.expires)+")";return "Starts at first login, lasts "+dur(l.mins)}
-function pct(l){if(!l.mins)return 100;if(!l.expires)return 100;return Math.max(0,Math.min(100,(l.expires-now())/(l.mins*60000)*100))}
+function fmt(t){return t?new Date(t).toLocaleString([],{dateStyle:"medium",timeStyle:"short"}):"-"}
+function left(ms){var s=Math.floor(ms/1000);if(s<60)return Math.max(s,0)+"s";var m=Math.floor(s/60),d=Math.floor(m/1440),h=Math.floor(m%1440/60);m=m%60;if(d>=2)return d+"d "+h+"h";if(d>=1||h>=1)return(d*24+h)+"h "+m+"m";return m+"m "+(s%60)+"s"}
+function dur(mins){if(!mins)return"Lifetime";if(mins<60)return mins+(mins==1?" minute":" minutes");if(mins%1440===0){var d=mins/1440;return d+(d==1?" day":" days")}if(mins%60===0){var h=mins/60;return h+(h==1?" hour":" hours")}return Math.floor(mins/60)+"h "+mins%60+"m"}
+function ago(t){if(!t)return"never";var s=Math.max(1,Math.round((now()-t)/1000));if(s<60)return s+"s ago";var m=Math.round(s/60);if(m<60)return m+"m ago";var h=Math.round(m/60);if(h<48)return h+"h ago";return Math.round(h/24)+"d ago"}
+function short(d){return d?d.slice(0,8)+"..."+d.slice(-4):""}
+function status(l){var n=now();if(l.revoked)return["Expired by admin","ex"];if(l.expires&&n>l.expires)return["Expired","ex"];if(!l.activated)return["Unused","un"];if(l.expires&&l.mins&&l.expires-n<Math.min(3600000,l.mins*12000))return["Ending soon","wn"];return["Active","ok"]}
+function group(l){var s=status(l)[1];return s=="ex"?"expired":s=="un"?"unused":"active"}
+function timeLine(l){var n=now();if(l.revoked)return"Locked by admin";if(!l.mins)return"Lifetime";if(l.expires)return n>l.expires?"Ended "+left(n-l.expires)+" ago":left(l.expires-n)+" left";return"Starts at first login, "+dur(l.mins)}
+function pct(l){if(!l.mins||!l.expires)return 100;return Math.max(0,Math.min(100,(l.expires-now())/(l.mins*60000)*100))}
+function online(l){return l.seen&&now()-l.seen<300000}
+function wa(c){var d=String(c||"").replace(/\D/g,"");if(d.length<9)return"";if(d.charAt(0)=="0"&&d.length==10)d="94"+d.slice(1);return"https://wa.me/"+d}
+function custMsg(k,l){return"Your Vidro license key:\n"+k+"\n\nOpen Vidro, paste the key and tap Activate."+(l&&l.mins?"\nValid for "+dur(l.mins)+" from your first activation.":(l?"\nThis is a lifetime key.":""))}
+function find(k){return ALL.filter(function(x){return x.key==k})[0]}
 
-function login(ok){$("login").hidden=ok;$("app").hidden=!ok;$("logout").hidden=!ok}
-function load(){return api("list").then(function(d){ALL=d.licenses;SKEW=d.now-Date.now();sessionStorage.setItem("pw",PW);login(true);draw();poll()}).catch(function(e){if(/password/i.test(e.message)){$("err").textContent=e.message;login(false)}else toast(e.message)})}
+/* ---------- login / load ---------- */
+function showApp(ok){$("login").hidden=ok;$("app").hidden=!ok}
+function load(){return api("list").then(function(d){ALL=d.licenses;SKEW=d.now-Date.now();try{sessionStorage.setItem("pw",PW)}catch(e){}showApp(true);drawAll();loadActivity();poll()}).catch(function(e){if(/password/i.test(e.message)){$("err").textContent=e.message;showApp(false)}else toast(e.message)})}
+function loadActivity(){return api("activity").then(function(d){ACT=d.items;if(VIEW=="dash")drawDash()}).catch(function(){})}
+function drawAll(){drawNav();drawDash();drawKeys();drawDrawerLive();if(VIEW=="support")drawSupport()}
 
-function draw(){
-var c={all:ALL.length,active:0,unused:0,expired:0};
-ALL.forEach(function(l){var s=status(l)[1];if(s=="ex")c.expired++;else if(s=="un")c.unused++;else c.active++});
-$("tabs").innerHTML=[["all","All"],["active","Active"],["unused","Unused"],["expired","Expired"]].map(function(t){return'<button class="tab'+(TAB==t[0]?" on":"")+'" data-tab="'+t[0]+'"><b>'+c[t[0]]+'</b>'+t[1]+'</button>'}).join("");
-var q=$("q").value.toLowerCase(),h="";
-ALL.filter(function(l){var s=status(l)[1],t=(s=="ex"?"expired":s=="un"?"unused":"active");return(TAB=="all"||TAB==t)&&(l.key+" "+l.note).toLowerCase().indexOf(q)>=0}).forEach(function(l){var s=status(l),k=esc(l.key);
-h+='<article class="k s-'+s[1]+'"><div class="top"><div><div class="key">'+k+'</div><div class="m" style="margin:2px 0 0">'+esc(l.note||"No note")+'</div></div><span class="st">'+s[0]+'</span></div>'
-+(l.mins&&l.expires?'<div class="pg"><i style="width:'+pct(l)+'%"></i></div>':'<div style="height:8px"></div>')
-+'<div class="m" style="margin-top:0">'+timeLine(l)+'</div><div class="m">Phones '+l.devices+' of '+l.max+' &middot; created '+fmt(l.created)+'</div>'
-+'<div class="row"><button class="bt" data-a="copy" data-k="'+k+'">Copy key</button>'
-+(l.revoked?'<button class="bt pri" data-a="restore" data-k="'+k+'">Restore</button>':'<button class="bt bad" data-a="revoke" data-k="'+k+'">Expire now</button>')
-+'<button class="bt" data-a="phones" data-k="'+k+'">Phones</button></div>'
-+'<div class="m" id="ph_'+k+'"></div>'
-+'<details class="more"><summary>More actions</summary><div class="row">'
-+'<button class="bt" data-a="recovery" data-k="'+k+'">Recovery code</button><button class="bt" data-a="reset" data-k="'+k+'">Reset phones</button>'
-+(l.mins?'<select id="x_'+k+'"><option value="1h">+1 hour</option><option value="6h">+6 hours</option><option value="12h">+12 hours</option><option value="1d" selected>+1 day</option><option value="7d">+7 days</option><option value="30d">+30 days</option></select><button class="bt" data-a="extend" data-k="'+k+'">Add time</button>':'')
-+'<button class="bt bad" data-a="delete" data-k="'+k+'" style="margin-left:auto">Delete</button></div></details></article>'});
-$("list").innerHTML=h||'<div class="m">No keys here yet. Open New key to make one.</div>'}
+/* ---------- navigation ---------- */
+function go(v){VIEW=v;["dash","keys","new","support","reset"].forEach(function(x){$("v-"+x).hidden=x!=v});$("vt").textContent=TITLES[v];drawNav();if(v=="support")loadTickets();if(v=="dash"){drawDash();loadActivity()}if(v=="keys")drawKeys();if(v=="new")hint();window.scrollTo(0,0)}
+function drawNav(){var h="",t="";NAV.forEach(function(n){var b=n[0]=="support"&&OPENN?'<span class="bdg">'+OPENN+"</span>":"";h+='<button class="nv'+(VIEW==n[0]?" on":"")+'" data-v="'+n[0]+'">'+ic(n[2])+n[1]+b+"</button>";t+='<button class="'+(VIEW==n[0]?"on":"")+'" data-v="'+n[0]+'">'+ic(n[2])+n[1].replace("Phone reset","Reset").replace("Dashboard","Home")+b+"</button>"});$("nav").innerHTML=h;$("tabbar").innerHTML=t;document.title=(OPENN?"("+OPENN+") ":"")+"Vidro admin"}
 
-// ----- support inbox -----
-var CATN={device:"Changed or reset phone",key:"Key not working",renew:"Key expired or renew",payment:"Payment or buying a key",other:"Other"},TK=[],MS=[],LASTMSG=null,DRAFT={};
-function ago(t){var m=Math.max(1,Math.round((now()-t)/60000));if(m<60)return m+"m ago";var h=Math.round(m/60);if(h<48)return h+"h ago";return Math.round(h/24)+"d ago"}
-function wa(c){var d=String(c||"").replace(/\D/g,"");if(d.length<9)return "";if(d.charAt(0)=="0"&&d.length==10)d="94"+d.slice(1);return "https://wa.me/"+d}
-function badge(n){var b=$("ib");b.textContent=n;b.hidden=!n;document.title=(n?"("+n+") ":"")+"Vidro licenses"}
-function ping(){toast("New support message");try{navigator.vibrate&&navigator.vibrate(200)}catch(e){}try{var A=window.AudioContext||window.webkitAudioContext,a=new A(),o=a.createOscillator();o.connect(a.destination);o.frequency.value=880;o.start();setTimeout(function(){o.stop()},180)}catch(e){}try{if(window.Notification&&Notification.permission=="granted")new Notification("Vidro support","New support message")}catch(e){}}
-function poll(){if(!PW||$("app").hidden)return;api("tcount").then(function(d){if(LASTMSG!==null&&d.last>LASTMSG){ping();if($("inboxp").open)loadTickets()}LASTMSG=d.last;badge(d.open)}).catch(function(){})}
-function loadTickets(){return api("tickets").then(function(d){SKEW=d.now-Date.now();TK=d.tickets;MS=d.messages;LASTMSG=d.last;badge(d.open);drawTickets()}).catch(function(e){toast(e.message)})}
-function drawTickets(){var h="";TK.forEach(function(t){var e=$("r_"+t.id);if(e)DRAFT[t.id]=e.value});
-TK.forEach(function(t){var inf={};try{inf=JSON.parse(t.info||"{}")}catch(e){}var open=t.status=="open",w=wa(t.contact),id=esc(t.id);
-var ms=MS.filter(function(m){return m.ticket_id==t.id}),lastU=null;ms.forEach(function(m){if(m.sender!="sys")lastU=m.sender});
-var st=!open?"Closed":(lastU=="user"?"Waiting for you":"Replied"),cls=!open?"s-ok":(lastU=="user"?"s-wn":"s-un");
-h+='<article class="k '+cls+'"><div class="top"><div><b>'+esc(CATN[t.category]||t.category)+'</b><div class="m" style="margin:2px 0 0">'+ago(t.created_at)+(t.license_key?' &middot; <span class="key" style="font-size:13px">'+esc(t.license_key)+'</span>':' &middot; no key')+'</div></div><span class="st">'+st+'</span></div>'
-+(t.contact?'<div class="m">Contact: '+esc(t.contact)+(w?' &middot; <a href="'+w+'" target="_blank" rel="noopener">WhatsApp</a>':'')+'</div>':'')
-+'<div class="m">'+esc([inf.model,inf.android?"Android "+inf.android:"",inf.app?"app "+inf.app:"",inf.code?"error: "+inf.code:"",inf.req?"request "+inf.req:""].filter(Boolean).join(", "))+'</div>'
-+'<div class="chat">'+ms.map(function(m){if(m.sender=="sys")return'<div class="sys">'+esc(m.text)+'</div>';return'<div class="bub '+m.sender+'">'+esc(m.text)+(m.img?'<div><button class="bt" data-a="t_img" data-m="'+m.id+'">View photo</button><div id="im_'+m.id+'"></div></div>':'')+'<small>'+ago(m.created_at)+'</small></div>'}).join("")+'</div>'
-+(open?'<textarea id="r_'+id+'" placeholder="Write a reply" style="min-height:60px"></textarea><div class="row"><button class="bt pri" data-a="t_send" data-t="'+id+'">Send reply</button>':'<div class="row">')
-+(open&&t.license_key&&t.device?'<button class="bt" data-a="t_auth" data-t="'+id+'">Authorize this phone</button>':'')
-+(open?'<button class="bt" data-a="t_done" data-t="'+id+'">Close</button>':'<button class="bt" data-a="t_open" data-t="'+id+'">Reopen</button>')
-+'<button class="bt bad" data-a="t_del" data-t="'+id+'" style="margin-left:auto">Delete</button></div></article>'});
-$("tlist").innerHTML=h||'<div class="m">No support requests yet.</div>';
-TK.forEach(function(t){var e=$("r_"+t.id);if(e&&DRAFT[t.id])e.value=DRAFT[t.id];});
-Array.prototype.forEach.call(document.querySelectorAll(".chat"),function(c){c.scrollTop=c.scrollHeight})}
-$("tlist").onclick=function(e){var b=e.target.closest?e.target.closest("[data-a]"):null;if(!b)return;var a=b.getAttribute("data-a"),id=b.getAttribute("data-t");
-function bad(x){toast(x.message)}
-if(a=="t_img"){var mid=b.getAttribute("data-m");api("mimg",{id:mid}).then(function(d){$("im_"+mid).innerHTML=d.img?'<img alt="photo" style="max-width:100%;border-radius:8px;margin-top:6px" src="data:image/jpeg;base64,'+d.img+'">':"No photo"}).catch(bad);return}
-var t=TK.filter(function(x){return x.id==id})[0];if(!t)return;
-if(a=="t_send"){var r=$("r_"+id).value.trim();if(!r)return;api("treply",{id:id,reply:r}).then(function(){DRAFT[id]="";toast("Reply sent");return loadTickets()}).catch(bad);return}
-if(a=="t_auth"){api("authorize",{license_key:t.license_key,device:t.device}).then(function(){return api("treply",{id:id,reply:"Your phone is approved. Open Vidro and tap Activate."})}).then(function(){return api("tdone",{id:id})}).then(function(){toast("Phone authorized and customer told");load();return loadTickets()}).catch(bad);return}
-if(a=="t_done"||a=="t_open"){api("tdone",{id:id,reopen:a=="t_open"}).then(loadTickets).catch(bad);return}
-if(a=="t_del"){if(!confirm("Delete this request and its messages?"))return;api("tdelete",{id:id}).then(loadTickets).catch(bad)}};
-$("inboxp").addEventListener("toggle",function(){if(this.open)loadTickets()});
-$("trefresh").onclick=loadTickets;
-$("alerts").onclick=function(){try{Notification.requestPermission().then(function(p){toast(p=="granted"?"Alerts on while this page is open":"Alerts blocked in browser settings")})}catch(e){toast("Not supported in this browser")}};
+/* ---------- dashboard ---------- */
+function drawDash(){var c={total:ALL.length,active:0,unused:0,expired:0,soon:0,online:0};var n=now(),soon=[];
+ALL.forEach(function(l){var g=group(l);c[g]++;if(online(l))c.online++;if(!l.revoked&&l.expires&&l.expires>n&&l.expires-n<86400000){c.soon++;soon.push(l)}});
+var S=[["Total keys",c.total,"all","var(--pri)"],["Active",c.active,"active","var(--ok)"],["Unused",c.unused,"unused","var(--un)"],["Ending in 24h",c.soon,"soon","var(--wn)"],["Expired",c.expired,"expired","var(--bd)"],["Phones online",c.online,"online","var(--pri2)"],["Support waiting",OPENN,"support","var(--bd)"]];
+$("stats").innerHTML=S.map(function(s){return'<div class="pn stat" style="--c:'+s[3]+'" data-a="stat" data-f="'+s[2]+'"><b>'+s[1]+"</b><span>"+s[0]+"</span></div>"}).join("");
+$("quick").innerHTML=QUICK.map(function(q,i){return'<button class="bt" data-a="quick" data-i="'+i+'">'+ic("plus")+q[0]+"</button>"}).join("");
+soon.sort(function(a,b){return a.expires-b.expires});
+$("soon").innerHTML=soon.slice(0,8).map(function(l){return'<div class="li" data-a="openkey" data-k="'+esc(l.key)+'"><span class="dot" style="--c:var(--wn)"></span><div class="sp"><div class="k1">'+esc(l.key)+'</div><div class="nt">'+esc(l.note||"No note")+'</div></div><span class="m">'+left(l.expires-n)+"</span></div>"}).join("")||'<div class="empty">Nothing ends in the next 24 hours.</div>';
+$("act").innerHTML=ACT.slice(0,12).map(function(a){var on=now()-a.last_seen<300000;return'<div class="li" data-a="openkey" data-k="'+esc(a.license_key)+'"><span class="dot" style="--c:'+(on?"var(--ok)":"var(--un)")+'"></span><div class="sp"><div class="k1">'+esc(a.license_key)+'</div><div class="nt">'+esc(a.note||"")+(a.note?" · ":"")+'phone '+esc(short(a.device))+'</div></div><span class="m">'+(on?"online":ago(a.last_seen))+"</span></div>"}).join("")||'<div class="empty">No phone has checked in yet.</div>'}
 
-// ----- new key form -----
-$("chips").innerHTML=PRESETS.map(function(p,i){return'<button class="chip" data-p="'+i+'">'+p[0]+'</button>'}).join("");
+/* ---------- keys list ---------- */
+function filtered(){var q=$("q").value.trim().toLowerCase(),n=now(),a=ALL.filter(function(l){var g=group(l),ok=TAB=="all"||TAB==g||(TAB=="soon"&&!l.revoked&&l.expires&&l.expires>n&&l.expires-n<86400000)||(TAB=="online"&&online(l));return ok&&(!q||(l.key+" "+l.note).toLowerCase().indexOf(q)>=0)});
+var s={new:function(x,y){return y.created-x.created},old:function(x,y){return x.created-y.created},end:function(x,y){return(x.expires||9e15)-(y.expires||9e15)},seen:function(x,y){return(y.seen||0)-(x.seen||0)},note:function(x,y){return(x.note||"~").localeCompare(y.note||"~")}}[SORT];return a.sort(s)}
+function drawKeys(){var c={all:ALL.length,active:0,unused:0,expired:0};ALL.forEach(function(l){c[group(l)]++});
+var tabs=[["all","All"],["active","Active"],["unused","Unused"],["expired","Expired"]];if(TAB=="soon")tabs.push(["soon","Ending in 24h"]);if(TAB=="online")tabs.push(["online","Online"]);
+$("seg").innerHTML=tabs.map(function(t){return'<button data-tab="'+t[0]+'" class="'+(TAB==t[0]?"on":"")+'">'+t[1]+(c[t[0]]!=null?"<b>"+c[t[0]]+"</b>":"")+"</button>"}).join("");
+var list=filtered(),h="";
+list.forEach(function(l){var s=status(l),k=esc(l.key),on=online(l);
+h+='<div class="r'+(SEL[l.key]?" sel":"")+'" style="--c:var(--'+({ok:"ok",ex:"bd",wn:"wn",un:"un"})[s[1]]+')"><span class="c-c"><input type="checkbox" data-a="chk" data-k="'+k+'"'+(SEL[l.key]?" checked":"")+'></span>'
++'<div class="c-k"><div class="kk" data-a="openkey" data-k="'+k+'">'+k+'</div><div class="nt">'+esc(l.note||"No note")+"</div></div>"
++'<div class="c-s"><span class="st s-'+s[1]+'">'+s[0]+"</span></div>"
++'<div class="c-t"><div>'+timeLine(l)+"</div>"+(l.mins&&l.expires&&!l.revoked?'<div class="pg"><i style="width:'+pct(l)+'%"></i></div>':"")+"</div>"
++'<div class="c-p"><span class="cl">Phones </span>'+l.devices+" / "+l.max+"</div>"
++'<div class="c-l m">'+(on?'<span style="color:var(--ok);font-weight:700">online</span>':ago(l.seen))+"</div>"
++'<div class="acts c-a"><button class="bt sm ic" title="Copy key" data-a="copy" data-k="'+k+'">'+ic("copy")+"</button>"
++(l.revoked?'<button class="bt sm" data-a="restore" data-k="'+k+'">Restore</button>':'<button class="bt sm bad" data-a="revoke" data-k="'+k+'">Expire</button>')
++'<button class="bt sm" data-a="openkey" data-k="'+k+'">Manage</button></div></div>'});
+$("rows").innerHTML=h||'<div class="empty">No keys here. Press <b>New key</b> to make one.</div>';
+var all=list.length>0&&list.every(function(l){return SEL[l.key]});$("selall").checked=all;drawBulk()}
+function drawBulk(){var ks=Object.keys(SEL).filter(function(k){return SEL[k]}),b=$("bulk");if(!ks.length){b.hidden=true;return}
+b.hidden=false;b.innerHTML='<b>'+ks.length+' selected</b><span style="flex:1"></span><button class="bt sm" data-a="bcopy">Copy keys</button><select id="bx"><option value="1h">+1 hour</option><option value="1d" selected>+1 day</option><option value="7d">+7 days</option><option value="30d">+30 days</option></select><button class="bt sm" data-a="bulk" data-b="extend">Add time</button><button class="bt sm" data-a="bulk" data-b="restore">Restore</button><button class="bt sm" data-a="bulk" data-b="reset">Reset phones</button><button class="bt sm bad" data-a="bulk" data-b="revoke">Expire</button><button class="bt sm bad" data-a="bulk" data-b="delete">Delete</button><button class="bt sm" data-a="bclear">Clear</button>'}
+function exportCsv(){var rows=[["key","note","status","duration","created","activated","expires","phones","max_phones","last_seen"]];filtered().forEach(function(l){rows.push([l.key,l.note,status(l)[0],dur(l.mins),fmt(l.created),fmt(l.activated),l.mins?fmt(l.expires):"lifetime",l.devices,l.max,l.seen?fmt(l.seen):""])});
+var csv=rows.map(function(r){return r.map(function(v){v=String(v==null?"":v);return/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}).join(",")}).join("\n");
+var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));a.download="vidro-keys.csv";document.body.appendChild(a);a.click();a.remove();toast("Exported "+(rows.length-1)+" keys")}
+
+/* ---------- key drawer ---------- */
+function openKey(k){DK=k;DINFO=null;$("veil").className="on";$("drawer").className="on";drawDrawer();api("info",{license_key:k}).then(function(d){DINFO=d;if(DK==k)drawDrawer()}).catch(bad)}
+function closeKey(){DK=null;$("veil").className="";$("drawer").className=""}
+function drawDrawerLive(){if(DK&&find(DK))drawDrawer();else if(DK&&!find(DK))closeKey()}
+function drawDrawer(){var l=find(DK);if(!l){return}var s=status(l),k=esc(l.key),devs=DINFO?DINFO.devices:null;
+var h='<div class="dh"><div class="sp"><div class="mono" style="font-weight:700;font-size:15px;word-break:break-all">'+k+'</div><div style="margin-top:6px"><span class="st s-'+s[1]+'" style="--c:var(--'+({ok:"ok",ex:"bd",wn:"wn",un:"un"})[s[1]]+')">'+s[0]+'</span></div></div><button class="bt ic" data-a="copy" data-k="'+k+'" title="Copy key">'+ic("copy")+'</button><button class="bt ic" data-a="closekey" title="Close">'+ic("x")+"</button></div>"
++'<div class="ds"><div class="facts"><div><span>Time</span><b>'+esc(timeLine(l))+'</b></div><div><span>Length</span><b>'+dur(l.mins)+'</b></div><div><span>Created</span><b>'+fmt(l.created)+'</b></div><div><span>First login</span><b>'+fmt(l.activated)+'</b></div><div><span>Ends</span><b>'+(l.mins?fmt(l.expires):"never")+'</b></div><div><span>Last seen</span><b>'+(l.seen?ago(l.seen):"never")+"</b></div></div>"+(l.mins&&l.expires&&!l.revoked?'<div class="pg" style="--c:var(--'+({ok:"ok",ex:"bd",wn:"wn",un:"un"})[s[1]]+')"><i style="width:'+pct(l)+'%"></i></div>':"")+"</div>"
++'<div class="ds"><h3>Details</h3><div class="fg" style="margin:0"><label class="w2">Customer note<input id="dn" value="'+esc(l.note)+'" maxlength="80"></label><label>Phones allowed<input id="dp" type="number" min="1" max="100" value="'+l.max+'"></label><div style="align-self:end"><button class="bt pri" data-a="savekey" data-k="'+k+'" style="width:100%">Save</button></div></div></div>'
++'<div class="ds"><h3>Actions</h3><div class="row">'+(l.revoked?'<button class="bt pri" data-a="restore" data-k="'+k+'">Restore key</button>':'<button class="bt bad" data-a="revoke" data-k="'+k+'">Expire now</button>')+'<button class="bt" data-a="recovery" data-k="'+k+'">Recovery code</button><button class="bt" data-a="reset" data-k="'+k+'">Reset phones</button><button class="bt" data-a="cmsg" data-k="'+k+'">Copy customer message</button></div>'
++(l.mins?'<div class="row" style="margin-top:10px"><select id="dx"><option value="5m">+5 minutes</option><option value="30m">+30 minutes</option><option value="1h">+1 hour</option><option value="6h">+6 hours</option><option value="1d" selected>+1 day</option><option value="7d">+7 days</option><option value="30d">+30 days</option></select><button class="bt" data-a="extend" data-k="'+k+'">Add time</button></div>':"")
++'<div id="drec"></div></div>'
++'<div class="ds"><h3>Phones ('+l.devices+" of "+l.max+")</h3>"+(devs?(devs.map(function(x){return'<div class="dev"><div><div class="mono">'+esc(x.device)+'</div><div class="m">first '+fmt(x.first_seen)+" · last seen "+ago(x.last_seen)+'</div></div><button class="bt sm bad" data-a="removedev" data-k="'+k+'" data-d="'+esc(x.device)+'">Sign out</button></div>'}).join("")||'<div class="m">No phones registered yet.</div>'):'<div class="m">Loading...</div>')+"</div>"
++'<div class="ds"><button class="bt bad" data-a="delete" data-k="'+k+'">Delete this key</button></div>';
+var same=DRAWK==DK&&$("dn"),keep=same&&$("drec")?$("drec").innerHTML:"",sc=$("drawer").scrollTop,dn=same?$("dn").value:null,dp=same?$("dp").value:null;
+$("drawer").innerHTML=h;$("drec").innerHTML=keep;$("drawer").scrollTop=sc;if(dn!==null){$("dn").value=dn;$("dp").value=dp}DRAWK=DK}
+var DRAWK=null;
+function recBox(key,r){var msg="Your Vidro recovery code: "+r.code+"\nOpen the app, paste this code in the box and tap Activate.\nValid until "+fmt(r.expires)+", works once.";
+return'<div class="res"><div class="m">Recovery code for <b>'+esc(key)+'</b></div><div class="code">'+esc(r.code)+"</div><pre>"+esc(msg)+'</pre><div class="row"><button class="bt pri" data-a="copyall" data-k="'+esc(msg)+'">Copy reply</button><button class="bt" data-a="copy" data-k="'+esc(r.code)+'">Copy code only</button></div></div>'}
+
+/* ---------- new key ---------- */
+$("chips").innerHTML=PRESETS.map(function(p,i){return'<button class="chip" data-p="'+i+'">'+p[0]+"</button>"}).join("");
 function hint(){var u=$("unit").value,a=Number($("amt").value)||0;$("amt").disabled=u=="lifetime";
-$("hint").textContent=u=="lifetime"?"Never expires.":(u=="hour"&&a<1?"Minimum is 1 hour.":"Clock starts when the customer first logs in. Lasts "+(a||0)+(u=="hour"?" hour(s).":" day(s).")+"")}
-$("chips").onclick=function(e){var i=e.target.getAttribute("data-p");if(i==null)return;var p=PRESETS[i];$("amt").value=p[1]||1;$("unit").value=p[2];hint();Array.prototype.forEach.call($("chips").children,function(c){c.className="chip"+(c.getAttribute("data-p")==i?" on":"")})};
-$("amt").oninput=hint;$("unit").onchange=hint;hint();
-$("mk").onclick=function(){api("create",{note:$("note").value,amount:$("amt").value,unit:$("unit").value,max_devices:$("dev").value,count:$("cnt").value}).then(function(d){
-var h="";d.keys.forEach(function(k){h+='<div class="key"><span>'+esc(k)+'</span><button class="bt" data-a="copy" data-k="'+esc(k)+'">Copy</button></div>'});
-if(d.keys.length>1)h+='<div class="row"><button class="bt" data-a="copyall" data-k="'+esc(d.keys.join("\n"))+'">Copy all</button></div>';
-$("made").innerHTML=h;$("made").hidden=false;load()}).catch(function(e){toast(e.message)})};
+$("hint").textContent=u=="lifetime"?"Never expires.":"The clock starts when the customer first logs in. Lasts "+(a||0)+" "+({minute:"minute(s)",hour:"hour(s)",day:"day(s)"})[u]+(u=="minute"?". The app locks within about 30 seconds after the time ends.":".")}
+function madeBox(keys,mins,sel){var l={mins:mins};var h="";keys.forEach(function(k){h+='<div class="kb"><span class="mono">'+esc(k)+'</span><button class="bt sm" data-a="copy" data-k="'+esc(k)+'">Copy</button></div>'});
+var msg=keys.map(function(k){return custMsg(k,l)}).join("\n\n");
+h+='<div class="row" style="margin:10px 0"><button class="bt pri" data-a="copyall" data-k="'+esc(msg)+'">Copy customer message</button>'+(keys.length>1?'<button class="bt" data-a="copyall" data-k="'+esc(keys.join("\n"))+'">Copy all keys</button>':"")+"</div><pre>"+esc(msg)+"</pre>";return h}
+function makeKeys(body,target){return api("create",body).then(function(d){var mins=body.unit=="lifetime"?0:Math.round(Number(body.amount)*({minute:1,hour:60,day:1440})[body.unit]);target.innerHTML=madeBox(d.keys,mins);if(d.keys.length==1)copy(d.keys[0]);return load()}).catch(bad)}
 
-// ----- support -----
-function recoveryBox(key,r){var msg="Your Vidro recovery code: "+r.code+"\nOpen the app, paste this code in the box and tap Activate.\nValid until "+fmt(r.expires)+", works once.";
-return'<div class="made"><div class="m">Recovery code for <b>'+esc(key)+'</b></div><div class="code">'+esc(r.code)+'</div><pre>'+esc(msg)+'</pre><div class="row"><button class="bt pri" data-a="copyall" data-k="'+esc(msg)+'">Copy reply</button><button class="bt" data-a="copy" data-k="'+esc(r.code)+'">Copy code only</button></div></div>'}
-function makeRecovery(key){return api("recovery",{license_key:key,hours:48}).then(function(r){$("supres").innerHTML=recoveryBox(key,r);$("supres").scrollIntoView({behavior:"smooth",block:"center"});toast("Recovery code ready")}).catch(function(e){toast(e.message)})}
+/* ---------- support ---------- */
+function badge(n){OPENN=n;drawNav();if(VIEW=="dash")drawDash()}
+function ping(){toast("New support message");try{navigator.vibrate&&navigator.vibrate(200)}catch(e){}try{var A=window.AudioContext||window.webkitAudioContext,a=new A(),o=a.createOscillator();o.connect(a.destination);o.frequency.value=880;o.start();setTimeout(function(){o.stop()},180)}catch(e){}try{if(window.Notification&&Notification.permission=="granted")new Notification("Vidro support","New support message")}catch(e){}}
+function poll(){if(!PW||$("app").hidden)return;api("tcount").then(function(d){if(LASTMSG!==null&&d.last>LASTMSG){ping();if(VIEW=="support")loadTickets()}LASTMSG=d.last;badge(d.open)}).catch(function(){})}
+function loadTickets(){return api("tickets").then(function(d){SKEW=d.now-Date.now();TK=d.tickets;MS=d.messages;LASTMSG=d.last;badge(d.open);drawSupport()}).catch(bad)}
+function tstate(t){var ms=MS.filter(function(m){return m.ticket_id==t.id&&m.sender!="sys"}),last=ms.length?ms[ms.length-1]:null;return{ms:ms,last:last,open:t.status=="open",wait:t.status=="open"&&last&&last.sender=="user"}}
+function drawSupport(){var keepR=TSEL&&$("r_"+TSEL)?$("r_"+TSEL).value:null;if(keepR!==null)DRAFT[TSEL]=keepR;
+var list=TK.filter(function(t){return TF=="all"||(TF=="open"?t.status=="open":t.status!="open")}),h="";
+list.forEach(function(t){var s=tstate(t),c=!s.open?"var(--ok)":s.wait?"var(--wn)":"var(--un)",lm=s.last;h+='<button class="ti'+(TSEL==t.id?" on":"")+'" data-a="tsel" data-t="'+esc(t.id)+'"><b><span class="dot" style="--c:'+c+'"></span>'+esc(CATN[t.category]||t.category)+'<span class="m" style="margin-left:auto;font-weight:400">'+ago(t.created_at)+'</span></b><div class="pv">'+(t.license_key?esc(t.license_key)+" · ":"")+esc(lm?lm.text||"[photo]":t.message)+"</div></button>"});
+$("tl").innerHTML=h||'<div class="empty">No '+(TF=="all"?"":TF=="open"?"open ":"closed ")+"requests.</div>";
+Array.prototype.forEach.call(document.querySelectorAll("[data-tf]"),function(b){b.className=b.getAttribute("data-tf")==TF?"on":""});
+var t=TK.filter(function(x){return x.id==TSEL})[0];$("supwrap").className="sup"+(t?" thr":"");
+if(!t){$("tpane").innerHTML='<div class="empty" style="margin:auto">Pick a request on the left.</div>';return}
+var s=tstate(t),inf={};try{inf=JSON.parse(t.info||"{}")}catch(e){}var w=wa(t.contact),id=esc(t.id);
+var meta=[inf.model,inf.android?"Android "+inf.android:"",inf.app?"app "+inf.app:"",inf.code?"error: "+inf.code:"",inf.req?"request "+inf.req:""].filter(Boolean).join(", ");
+var ch=MS.filter(function(m){return m.ticket_id==t.id}).map(function(m){if(m.sender=="sys")return'<div class="sys">'+esc(m.text)+"</div>";return'<div class="bub '+m.sender+'">'+esc(m.text)+(m.img?'<div style="margin-top:6px"><button class="bt sm" data-a="timg" data-m="'+m.id+'">View photo</button><div id="im_'+m.id+'"></div></div>':"")+"<small>"+ago(m.created_at)+"</small></div>"}).join("");
+var p='<div class="th"><div class="row"><button class="bt sm back" data-a="tback">'+ic("back")+'Back</button><b style="font-size:15px">'+esc(CATN[t.category]||t.category)+'</b><span class="st s-'+(!s.open?"ok":s.wait?"wn":"un")+'">'+(!s.open?"Closed":s.wait?"Waiting for you":"Replied")+'</span></div>'
++'<div class="m" style="margin-top:6px">'+(t.license_key?'<a href="#" data-a="openkey" data-k="'+esc(t.license_key)+'" class="mono">'+esc(t.license_key)+"</a>":"no key")+(t.contact?" · "+esc(t.contact)+(w?' · <a href="'+w+'" target="_blank" rel="noopener">WhatsApp</a>':""):"")+(meta?"<br>"+esc(meta):"")+"</div></div>"
++'<div class="chat" id="chat">'+ch+"</div>";
+if(s.open){p+='<div class="rp"><div class="qr">'+CANNED.map(function(q,i){return'<button class="chip" data-a="qr" data-i="'+i+'">'+esc(q[0])+"</button>"}).join("")+'</div><textarea id="r_'+id+'" placeholder="Write a reply  (Ctrl+Enter to send)"></textarea><div class="row"><button class="bt pri" data-a="tsend" data-t="'+id+'">Send reply</button>'+(t.license_key&&t.device?'<button class="bt" data-a="tauth" data-t="'+id+'">Authorize this phone</button>':"")+'<button class="bt" data-a="tdone" data-t="'+id+'">Close</button><button class="bt bad" data-a="tdel" data-t="'+id+'" style="margin-left:auto">Delete</button></div></div>'}
+else p+='<div class="rp"><div class="row"><button class="bt" data-a="topen" data-t="'+id+'">Reopen</button><button class="bt bad" data-a="tdel" data-t="'+id+'" style="margin-left:auto">Delete</button></div></div>';
+var cc=$("chat"),stick=!cc||cc.scrollHeight-cc.scrollTop-cc.clientHeight<60,same=cc&&cc.getAttribute("data-t")==t.id;
+$("tpane").innerHTML=p;$("chat").setAttribute("data-t",t.id);var r=$("r_"+t.id);if(r&&DRAFT[t.id])r.value=DRAFT[t.id];if(stick||!same)$("chat").scrollTop=$("chat").scrollHeight}
+
+/* ---------- phone reset tool ---------- */
 function showCustomer(d,dv,code){var l=d.license,s=status(l),reg=dv&&d.devices&&d.devices.some(function(x){return x.device==dv});
-var h='<div class="made k s-'+s[1]+'"><div class="top"><div class="key">'+esc(l.key)+'</div><span class="st">'+s[0]+'</span></div><div class="m">'+esc(l.note||"No note")+' &middot; '+timeLine(l)+'</div>'
-+'<div class="m">Phones '+l.devices+' of '+l.max+(code?' &middot; request code '+esc(code):(dv?(reg?' &middot; this phone is already registered':' &middot; this phone is NEW (not registered)'):''))+'</div>';
-(d.devices||[]).forEach(function(x){h+='<div class="dev">'+esc(x.device)+' &middot; last seen '+fmt(x.last_seen)+'</div>'});
-h+='<div class="row">'+((code||(dv&&!reg))?'<button class="bt pri" data-a="authorize" data-k="'+esc(l.key)+'" data-d="'+esc(dv||"")+'" data-c="'+esc(code||"")+'">Authorize this phone</button>':'')+'<button class="bt" data-a="recovery" data-k="'+esc(l.key)+'">Recovery code</button><button class="bt" data-a="reset" data-k="'+esc(l.key)+'">Reset phones</button>'+(l.revoked?'<button class="bt" data-a="restore" data-k="'+esc(l.key)+'">Restore key</button>':'')+'</div></div>';
+var h='<div class="res"><div class="row" style="justify-content:space-between"><span class="mono" style="font-weight:700">'+esc(l.key)+'</span><span class="st s-'+s[1]+'">'+s[0]+'</span></div><div class="m">'+esc(l.note||"No note")+" · "+esc(timeLine(l))+'</div><div class="m">Phones '+l.devices+" of "+l.max+(code?" · request code "+esc(code):(dv?(reg?" · this phone is already registered":" · this phone is NEW (not registered)"):""))+"</div>";
+(d.devices||[]).forEach(function(x){h+='<div class="dev"><div class="mono">'+esc(x.device)+'</div><div class="m">seen '+ago(x.last_seen)+"</div></div>"});
+h+='<div class="row" style="margin-top:10px">'+((code||(dv&&!reg))?'<button class="bt pri" data-a="authorize" data-k="'+esc(l.key)+'" data-d="'+esc(dv||"")+'" data-c="'+esc(code||"")+'">Authorize this phone</button>':"")+'<button class="bt" data-a="recovery" data-k="'+esc(l.key)+'" data-into="supres">Recovery code</button><button class="bt" data-a="reset" data-k="'+esc(l.key)+'">Reset phones</button>'+(l.revoked?'<button class="bt" data-a="restore" data-k="'+esc(l.key)+'">Restore key</button>':"")+"</div></div>";
 $("supres").innerHTML=h}
-$("find").onclick=function(){var t=$("sup").value;
-if(/^\s*\d{4}[\s-]?\d{4}\s*$/.test(t)){api("request",{code:t}).then(function(d){showCustomer(d,d.device,d.code)}).catch(function(e){$("supres").innerHTML='<div class="m" style="color:var(--bd)">'+esc(e.message)+'</div>'});return}
+function findCustomer(){var t=$("sup").value;
+if(/^\s*\d{4}[\s-]?\d{4}\s*$/.test(t)){api("request",{code:t}).then(function(d){showCustomer(d,d.device,d.code)}).catch(function(e){$("supres").innerHTML='<div class="m" style="color:var(--bd);margin-top:10px">'+esc(e.message)+"</div>"});return}
 var k=(t.match(/VID(?:-[A-Za-z0-9]{4}){4}/i)||[])[0],dv=(t.match(/\b[0-9a-f]{32}\b/i)||[])[0];
 if(!k)k=($("supkey").value.match(/VID(?:-[A-Za-z0-9]{4}){4}/i)||[])[0];
-if(!k){$("supres").innerHTML='<div class="m" style="color:var(--bd)">Type the customer key in the Key box (or ask them to send it).</div>';return}
-k=k.toUpperCase();
-api("info",{license_key:k}).then(function(d){showCustomer(d,dv&&dv.toLowerCase())}).catch(function(e){$("supres").innerHTML='<div class="m" style="color:var(--bd)">'+esc(e.message)+'</div>'})};
+if(!k){$("supres").innerHTML='<div class="m" style="color:var(--bd);margin-top:10px">Type the customer key in the Key box (or ask them to send it).</div>';return}
+api("info",{license_key:k.toUpperCase()}).then(function(d){showCustomer(d,dv&&dv.toLowerCase())}).catch(function(e){$("supres").innerHTML='<div class="m" style="color:var(--bd);margin-top:10px">'+esc(e.message)+"</div>"})}
 
-// ----- list actions -----
-function showPhones(k){return api("info",{license_key:k}).then(function(d){var h="";(d.devices||[]).forEach(function(x){h+='<div class="dev"><span>'+esc(x.device)+'<br>last seen '+fmt(x.last_seen)+'</span><button class="bt bad" data-a="removedev" data-k="'+esc(k)+'" data-d="'+esc(x.device)+'">Sign out</button></div>'});var e=$("ph_"+k);if(e)e.innerHTML=h||"No phones registered yet."}).catch(function(e){toast(e.message)})}
-function act(e){var b=e.target.closest?e.target.closest("[data-a]"):null;if(!b)return;var a=b.getAttribute("data-a"),k=b.getAttribute("data-k");
+/* ---------- actions ---------- */
+function after(msg,k){toast(msg);return load().then(function(){if(DK){return api("info",{license_key:DK}).then(function(d){DINFO=d;drawDrawer()}).catch(function(){})}})}
+function splitDur(v){return{amount:parseInt(v,10),unit:v.slice(-1)=="m"?"minute":v.slice(-1)=="h"?"hour":"day"}}
+function selKeys(){return Object.keys(SEL).filter(function(k){return SEL[k]})}
+document.addEventListener("click",function(e){
+var v=e.target.closest&&e.target.closest("[data-v]");if(v){go(v.getAttribute("data-v"));return}
+var tb=e.target.closest&&e.target.closest("[data-tab]");if(tb){TAB=tb.getAttribute("data-tab");drawKeys();return}
+var tf=e.target.closest&&e.target.closest("[data-tf]");if(tf){TF=tf.getAttribute("data-tf");drawSupport();return}
+var ch=e.target.closest&&e.target.closest("[data-p]");if(ch){var i=ch.getAttribute("data-p"),p=PRESETS[i];$("amt").value=p[1]||1;$("unit").value=p[2];hint();Array.prototype.forEach.call($("chips").children,function(c){c.className="chip"+(c.getAttribute("data-p")==i?" on":"")});return}
+if(e.target.id=="veil"){closeKey();return}
+var b=e.target.closest&&e.target.closest("[data-a]");if(!b)return;
+var a=b.getAttribute("data-a"),k=b.getAttribute("data-k"),t=b.getAttribute("data-t");
+if(a=="chk")return;
+if(a=="refresh"){load();if(VIEW=="support")loadTickets();return}
+if(a=="theme"){var cur=document.documentElement.getAttribute("data-theme")||(matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light"),nx=cur=="dark"?"light":"dark";document.documentElement.setAttribute("data-theme",nx);try{localStorage.setItem("theme",nx)}catch(x){}return}
+if(a=="logout"){try{sessionStorage.removeItem("pw")}catch(x){}PW="";$("pw").value="";closeKey();showApp(false);return}
 if(a=="copy"||a=="copyall"){copy(k);return}
-if(a=="phones"){showPhones(k);return}
-if(a=="removedev"){if(!confirm("Sign out this phone? It is locked at its next check."))return;api("removedev",{license_key:k,device:b.getAttribute("data-d")}).then(function(){toast("Phone signed out");return load()}).then(function(){return showPhones(k)}).catch(function(e){toast(e.message)});return}
-if(a=="recovery"){makeRecovery(k);return}
+if(a=="export"){exportCsv();return}
+if(a=="stat"){var f=b.getAttribute("data-f");if(f=="support"){go("support");return}TAB=f;go("keys");return}
+if(a=="quick"){var q=QUICK[b.getAttribute("data-i")];makeKeys({note:"",amount:q[1]||1,unit:q[2],max_devices:1,count:1},$("qres"));return}
+if(a=="openkey"){e.preventDefault();openKey(k);return}
+if(a=="closekey"){closeKey();return}
+if(a=="bclear"){SEL={};drawKeys();return}
+if(a=="bcopy"){copy(selKeys().join("\n"));return}
+if(a=="bulk"){var ks=selKeys(),op=b.getAttribute("data-b"),body={keys:ks,action:op};
+ if(op=="delete"&&!confirm("Delete "+ks.length+" keys for good?"))return;
+ if(op=="revoke"&&!confirm("Expire "+ks.length+" keys now?"))return;
+ if(op=="reset"&&!confirm("Remove all phones from "+ks.length+" keys?"))return;
+ if(op=="extend"){var d=splitDur($("bx").value);body.amount=d.amount;body.unit=d.unit}
+ api("bulk",body).then(function(r){if(op=="delete")SEL={};toast(r.n+" keys updated");return load()}).catch(bad);return}
+if(a=="savekey"){api("update",{license_key:k,note:$("dn").value,max_devices:$("dp").value}).then(function(){return after("Saved")}).catch(bad);return}
+if(a=="cmsg"){copy(custMsg(k,find(k)));return}
+if(a=="recovery"){var into=b.getAttribute("data-into")||"drec";api("recovery",{license_key:k,hours:48}).then(function(r){$(into).innerHTML=recBox(k,r);toast("Recovery code ready")}).catch(bad);return}
+if(a=="removedev"){if(!confirm("Sign out this phone? It is locked at its next check."))return;api("removedev",{license_key:k,device:b.getAttribute("data-d")}).then(function(){return after("Phone signed out")}).catch(bad);return}
 if(a=="delete"&&!confirm("Delete "+k+" for good?"))return;
-if(a=="revoke"&&!confirm("Expire "+k+" now? The customer is locked out at their next check (within about 15 minutes, or when they reopen the app)."))return;
+if(a=="revoke"&&!confirm("Expire "+k+" now? The customer is locked out within about 2 minutes."))return;
 if(a=="reset"&&!confirm("Remove all registered phones from "+k+"? They are signed out at their next check."))return;
-var body={license_key:k};if(a=="authorize"){body.device=b.getAttribute("data-d");body.code=b.getAttribute("data-c")}
-if(a=="extend"){var v=$("x_"+k).value;body.amount=parseInt(v,10);body.unit=v.slice(-1)=="h"?"hour":"day"}
-api(a,body).then(function(){toast(a=="extend"?"Time added":a=="revoke"?"Key expired":a=="reset"?"Phones cleared":a=="authorize"?"Phone authorized. Customer can Activate now":a=="restore"?"Key restored":"Done");load();if(a=="authorize"&&body.code){$("supres").innerHTML='<div class="made"><b>Done.</b> Phone authorized for '+esc(k)+'. Tell the customer to tap Activate in the app.</div>'}else if((a=="reset"||a=="restore"||a=="authorize")&&$("sup").value)$("find").onclick()}).catch(function(e){toast(e.message)})}
-$("list").onclick=act;$("supres").onclick=act;$("made").onclick=act;
-$("tabs").onclick=function(e){var b=e.target.closest?e.target.closest("[data-tab]"):null;if(b){TAB=b.getAttribute("data-tab");draw()}};
-$("q").oninput=draw;$("refresh").onclick=load;
+if(a=="delete"||a=="revoke"||a=="restore"||a=="reset"||a=="extend"||a=="authorize"){
+ var bd={license_key:k};if(a=="authorize"){bd.device=b.getAttribute("data-d");bd.code=b.getAttribute("data-c")}
+ if(a=="extend"){var dd=splitDur($("dx").value);bd.amount=dd.amount;bd.unit=dd.unit}
+ api(a,bd).then(function(){if(a=="delete")closeKey();var m={extend:"Time added",revoke:"Key expired",reset:"Phones cleared",authorize:"Phone authorized. Customer can Activate now",restore:"Key restored",delete:"Key deleted"}[a];
+  if(a=="authorize"&&bd.code)$("supres").innerHTML='<div class="res"><b>Done.</b> Phone authorized for '+esc(k)+". Tell the customer to tap Activate in the app.</div>";
+  return after(m).then(function(){if((a=="reset"||a=="restore"||a=="authorize")&&$("sup").value&&!bd.code)findCustomer()})}).catch(bad);return}
+/* support */
+if(a=="tsel"){TSEL=t;drawSupport();return}
+if(a=="tback"){TSEL=null;drawSupport();return}
+if(a=="alerts"){try{Notification.requestPermission().then(function(p){toast(p=="granted"?"Alerts on while this page is open":"Alerts blocked in browser settings")})}catch(x){toast("Not supported in this browser")}return}
+if(a=="trefresh"){loadTickets();return}
+if(a=="qr"){var r=$("r_"+TSEL);if(r){r.value=CANNED[b.getAttribute("data-i")][1];r.focus();DRAFT[TSEL]=r.value}return}
+if(a=="timg"){var mid=b.getAttribute("data-m");api("mimg",{id:mid}).then(function(d){$("im_"+mid).innerHTML=d.img?'<img alt="photo" style="max-width:100%;border-radius:8px;margin-top:6px" src="data:image/jpeg;base64,'+d.img+'">':"No photo"}).catch(bad);return}
+var tk=TK.filter(function(x){return x.id==t})[0];
+if(a=="tsend"){var rr=$("r_"+t).value.trim();if(!rr)return;api("treply",{id:t,reply:rr}).then(function(){DRAFT[t]="";$("r_"+t).value="";toast("Reply sent");return loadTickets()}).catch(bad);return}
+if(a=="tauth"&&tk){api("authorize",{license_key:tk.license_key,device:tk.device}).then(function(){return api("treply",{id:t,reply:"Your phone is approved. Open Vidro and tap Activate."})}).then(function(){return api("tdone",{id:t})}).then(function(){toast("Phone authorized and customer told");load();return loadTickets()}).catch(bad);return}
+if(a=="tdone"||a=="topen"){api("tdone",{id:t,reopen:a=="topen"}).then(loadTickets).catch(bad);return}
+if(a=="tdel"){if(!confirm("Delete this request and its messages?"))return;api("tdelete",{id:t}).then(function(){TSEL=null;return loadTickets()}).catch(bad)}
+});
+document.addEventListener("change",function(e){var c=e.target;if(c.id=="selall"){filtered().forEach(function(l){SEL[l.key]=c.checked});drawKeys();return}
+if(c.getAttribute&&c.getAttribute("data-a")=="chk"){SEL[c.getAttribute("data-k")]=c.checked;drawKeys()}});
+document.addEventListener("keydown",function(e){
+if(e.key=="Escape"&&DK)closeKey();
+if(e.key=="/"&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)&&!$("app").hidden){e.preventDefault();if(VIEW!="keys")go("keys");$("q").focus()}
+if(e.key=="Enter"&&(e.ctrlKey||e.metaKey)&&document.activeElement&&/^r_/.test(document.activeElement.id)){var b=document.querySelector('[data-a="tsend"]');if(b)b.click()}});
+$("q").oninput=drawKeys;$("sort").onchange=function(){SORT=this.value;drawKeys()};
+$("amt").oninput=hint;$("unit").onchange=hint;
+$("mk").onclick=function(){makeKeys({note:$("note").value,amount:$("amt").value,unit:$("unit").value,max_devices:$("dev").value,count:$("cnt").value},$("made"))};
+$("find").onclick=findCustomer;
 $("go").onclick=function(){PW=$("pw").value;load()};
 $("pw").onkeydown=function(e){if(e.key=="Enter")$("go").onclick()};
-$("logout").onclick=function(){sessionStorage.removeItem("pw");PW="";$("pw").value="";login(false)};
+try{var th=localStorage.getItem("theme");if(th)document.documentElement.setAttribute("data-theme",th)}catch(e){}
+hint();
 if(PW)load();
 setInterval(poll,30000);
+setInterval(function(){if($("app").hidden||document.hidden)return;if(VIEW=="keys"&&document.activeElement.tagName!="SELECT")drawKeys();if(VIEW=="dash")drawDash();drawDrawerLive()},10000);
+setInterval(function(){if(!$("app").hidden&&!document.hidden&&(VIEW=="keys"||VIEW=="dash"))load()},60000);
 </script></body></html>`;

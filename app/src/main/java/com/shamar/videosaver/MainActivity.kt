@@ -372,9 +372,10 @@ class MainActivity : AppCompatActivity() {
 
         fun iconBtn(res: Int, desc: String, onClick: () -> Unit) = ImageView(this).apply {
             setImageResource(res)
+            setColorFilter(Color.parseColor("#E8EAF0"))
             contentDescription = desc
             scaleType = ImageView.ScaleType.CENTER
-            background = rounded(Color.parseColor("#E8EAEE"), 12f)
+            background = rounded(Color.parseColor("#232834"), 14f)
             setOnClickListener { onClick() }
         }
         val iconLp = { LinearLayout.LayoutParams(px(44), px(44)).apply { setMargins(px(3), 0, px(3), 0) } }
@@ -386,29 +387,42 @@ class MainActivity : AppCompatActivity() {
             textSize = 14f
             inputType = InputType.TYPE_TEXT_VARIATION_URI
             imeOptions = EditorInfo.IME_ACTION_GO
+            setTextColor(Color.parseColor("#E8EAF0"))
+            setHintTextColor(Color.parseColor("#6B7280"))
+            background = rounded(Color.parseColor("#0F1115"), 14f, Color.parseColor("#2A3040"), 1f)
+            setPadding(px(14), 0, px(14), 0)
             setOnEditorActionListener { _, _, _ -> go(); true }
         }
         val goBtn = iconBtn(R.drawable.ic_go, "Go") { go() }
+        goBtn.setColorFilter(Color.WHITE)
+        goBtn.background = rounded(Color.parseColor("#3B82F6"), 14f)
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(px(4), px(2), px(4), px(2))
+            setBackgroundColor(Color.parseColor("#15181E"))
+            setPadding(px(6), px(8), px(6), px(8))
             addView(back, iconLp())
             addView(reload, iconLp())
-            addView(urlBox, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(urlBox, LinearLayout.LayoutParams(0, px(44), 1f).apply { setMargins(px(3), 0, px(3), 0) })
             addView(goBtn, iconLp())
         }
         progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             visibility = View.GONE
+            progressTintList = ColorStateList.valueOf(Color.parseColor("#3B82F6"))
         }
         fun bigBtn(t: String, primary: Boolean, onClick: () -> Unit) = TextView(this).apply {
             text = t
-            textSize = 13f
+            textSize = 14f
             gravity = Gravity.CENTER
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setTextColor(Color.WHITE)
-            background = rounded(if (primary) Color.parseColor("#3B82F6") else Color.parseColor("#2A2F3A"), 10f)
+            background = if (primary) {
+                android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                    intArrayOf(Color.parseColor("#3B82F6"), Color.parseColor("#7C5CFF"))
+                ).apply { cornerRadius = 14f * dp }
+            } else rounded(Color.parseColor("#232834"), 14f, Color.parseColor("#2E3544"), 1f)
             setOnClickListener { onClick() }
         }
         val dlView = bigBtn("Found video (0)", true) { showList() }
@@ -426,10 +440,10 @@ class MainActivity : AppCompatActivity() {
         val pasteBtn = bigBtn("Paste link", false) { openPaste() }
         val bottomRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(px(10), px(6), px(10), px(8))
-            addView(dlView, LinearLayout.LayoutParams(0, px(38), 1.5f).apply { rightMargin = px(6) })
-            addView(pasteBtn, LinearLayout.LayoutParams(0, px(38), 1f).apply { rightMargin = px(6) })
-            addView(listBtn, LinearLayout.LayoutParams(0, px(38), 1.1f))
+            setPadding(px(10), px(8), px(10), px(10))
+            addView(dlView, LinearLayout.LayoutParams(0, px(46), 1.5f).apply { rightMargin = px(8) })
+            addView(pasteBtn, LinearLayout.LayoutParams(0, px(46), 1f).apply { rightMargin = px(8) })
+            addView(listBtn, LinearLayout.LayoutParams(0, px(46), 1.1f))
         }
         val bottomPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -455,6 +469,12 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
         setContentView(container)
+        window.statusBarColor = Color.parseColor("#15181E")
+        window.navigationBarColor = Color.parseColor("#15181E")
+        WindowInsetsControllerCompat(window, container).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
         if (Build.VERSION.SDK_INT >= 33) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
