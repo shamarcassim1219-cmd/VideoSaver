@@ -183,7 +183,10 @@ object License {
             conn.readTimeout = 10_000
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json")
-            val body = JSONObject().put("device", dev)
+            val deviceName = listOf(Build.MANUFACTURER, Build.MODEL)
+                .map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(" ")
+                .take(80).ifBlank { "Android device" }
+            val body = JSONObject().put("device", dev).put("device_name", deviceName)
             if (rec != null) body.put("recovery", rec) else body.put("key", k)
             if (recheck) body.put("recheck", true)
             conn.outputStream.use { it.write(body.toString().toByteArray()) }

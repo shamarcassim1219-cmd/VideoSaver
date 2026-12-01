@@ -65,3 +65,12 @@ A 1-minute key locks the app within about 30 seconds after the minute ends (the 
 - Admin: compact new look (teal) and a **Photo** button in the support reply box. The photo is shrunk in the browser and shown inside the app's Support chat.
 - Worker: `treply` accepts `image`; new `POST /api/support/image` (device + message id) returns one photo of that phone's chat. Paste the new `worker.js` into Cloudflare again.
 - App: smaller buttons / text, teal accent, photos in the Support chat (tap to open full size).
+
+
+## Device / key login history (new update)
+- The Android app sends its app-scoped device ID and the phone manufacturer/model when the user taps Activate.
+- The Worker records successful sign-ins and blocked attempts for known keys in the `device_events` D1 table.
+- The admin panel has a **Device log** tab showing the key, phone model, shortened Device ID, result, reason, and time.
+- Automatic background rechecks every two minutes are not recorded as separate logins.
+- Entries are retained for 90 days. The feature does not collect GPS location or IP addresses.
+- Rebuild and redeploy the Worker (`node build.js`, then deploy the generated `worker.js`) and rebuild the Android app.

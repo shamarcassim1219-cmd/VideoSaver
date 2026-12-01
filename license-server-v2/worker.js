@@ -39,6 +39,8 @@ function ensureSchema(DB) {
       await DB.batch([
         DB.prepare("CREATE TABLE IF NOT EXISTS licenses (license_key TEXT PRIMARY KEY, note TEXT NOT NULL DEFAULT '', days INTEGER NOT NULL DEFAULT 30, max_devices INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, activated_at INTEGER, expires_at INTEGER, revoked INTEGER NOT NULL DEFAULT 0, duration_min INTEGER)"),
         DB.prepare("CREATE TABLE IF NOT EXISTS devices (license_key TEXT NOT NULL, device TEXT NOT NULL, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL, PRIMARY KEY (license_key, device))"),
+        DB.prepare("CREATE TABLE IF NOT EXISTS device_events (id INTEGER PRIMARY KEY AUTOINCREMENT, license_key TEXT NOT NULL, device TEXT NOT NULL, device_name TEXT NOT NULL DEFAULT 'Android device', outcome TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL)"),
+        DB.prepare("CREATE INDEX IF NOT EXISTS idx_device_events_created ON device_events(created_at DESC)"),
         DB.prepare("CREATE TABLE IF NOT EXISTS requests (code TEXT PRIMARY KEY, license_key TEXT NOT NULL, device TEXT NOT NULL, created_at INTEGER NOT NULL)"),
         DB.prepare("CREATE TABLE IF NOT EXISTS recovery (code TEXT PRIMARY KEY, license_key TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, used_at INTEGER, used_device TEXT)"),
         DB.prepare("CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id TEXT NOT NULL, sender TEXT NOT NULL, text TEXT NOT NULL DEFAULT '', image TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL)"),
@@ -51,6 +53,12 @@ function ensureSchema(DB) {
     })().catch((e) => { schemaReady = null; throw e; });
   }
   return schemaReady;
+}
+
+// Store explicit sign-in attempts, not the automatic two-minute background rechecks.
+async function logDeviceEvent(DB, key, device, deviceName, outcome, detail, now) {
+  await run(DB, "INSERT INTO device_events (license_key, device, device_name, outcome, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)", key, device, deviceName, outcome, detail, now);
+  await run(DB, "DELETE FROM device_events WHERE created_at < ?", now - 90 * DAY);
 }
 
 // Validity of a key in minutes (0 = lifetime). Old rows only have `days`.
@@ -107,6 +115,8 @@ async function activate(req, env) {
   let key = norm(b.key);
   const recCode = norm(b.recovery);
   const dev = String(b.device || "").slice(0, 80);
+  const deviceName = String(b.device_name || "Android device").replace(/[<>\\"']/g, "").trim().slice(0, 80) || "Android device";
+  const manualLogin = b.recheck !== true;
   if (!dev || (!key && !recCode)) return J({ ok: false, code: "bad", error: "Missing key or device" }, 400);
   await ensureSchema(DB);
 
@@ -123,7 +133,10 @@ async function activate(req, env) {
 
   const row = await first(DB, "SELECT * FROM licenses WHERE license_key = ?", key);
   if (!row) return J({ ok: false, code: "invalid", error: "Invalid license key" });
-  if (row.revoked) return J({ ok: false, code: "revoked", error: "This key was expired by the admin. Contact support for a new key." });
+  if (row.revoked) {
+    if (manualLogin) await logDeviceEvent(DB, key, dev, deviceName, "blocked", "Key revoked by admin", now);
+    return J({ ok: false, code: "revoked", error: "This key was expired by the admin. Contact support for a new key." });
+  }
 
   const dur = durMin(row);
   let exp = row.expires_at;
@@ -133,20 +146,23 @@ async function activate(req, env) {
   } else if (row.activated_at == null) {
     await run(DB, "UPDATE licenses SET activated_at = ? WHERE license_key = ?", now, key);
   }
-  if (exp != null && now > exp) return J({ ok: false, code: "expired", error: "This key has expired. Contact support for a new key." });
+  if (exp != null && now > exp) {
+    if (manualLogin) await logDeviceEvent(DB, key, dev, deviceName, "blocked", "Key expired", now);
+    return J({ ok: false, code: "expired", error: "This key has expired. Contact support for a new key." });
+  }
 
   const known = await first(DB, "SELECT 1 AS x FROM devices WHERE license_key = ? AND device = ?", key, dev);
   if (known) {
     await run(DB, "UPDATE devices SET last_seen = ? WHERE license_key = ? AND device = ?", now, key, dev);
+    if (manualLogin) await logDeviceEvent(DB, key, dev, deviceName, "success", "Existing device signed in", now);
   } else {
-    // background re-check from a phone that was removed (Reset phones): sign it out, do NOT re-register it
+    // A removed phone's automatic re-check must not silently register it again.
     if (b.recheck === true && !rec) {
       return J({ ok: false, code: "reset", error: "This phone was signed out by the admin. Tap Activate to sign in again." });
     }
     const c = await first(DB, "SELECT COUNT(*) AS n FROM devices WHERE license_key = ?", key);
     if (c.n >= row.max_devices) {
       if (!rec) {
-        // give the phone a random 8-digit request code the admin can use to authorize it
         await run(DB, "DELETE FROM requests WHERE created_at < ? OR (license_key = ? AND device = ?)", now - REQ_TTL, key, dev);
         let req = num8();
         for (let i = 0; i < 5; i++) {
@@ -154,12 +170,14 @@ async function activate(req, env) {
           req = num8();
         }
         await run(DB, "INSERT INTO requests (code, license_key, device, created_at) VALUES (?, ?, ?, ?)", req, key, dev, now);
+        if (manualLogin) await logDeviceEvent(DB, key, dev, deviceName, "blocked", "Device limit reached; admin approval required", now);
         return J({ ok: false, code: "devices", req, error: "This key is linked to another device. If you reset or changed your phone, contact support." });
       }
-      // recovery code: free the least recently used slot for this phone
+      // Recovery code: free the least recently used slot for this phone.
       await run(DB, "DELETE FROM devices WHERE license_key = ? AND device = (SELECT device FROM devices WHERE license_key = ? ORDER BY last_seen ASC LIMIT 1)", key, key);
     }
     await run(DB, "INSERT INTO devices (license_key, device, first_seen, last_seen) VALUES (?, ?, ?, ?)", key, dev, now, now);
+    if (manualLogin) await logDeviceEvent(DB, key, dev, deviceName, "success", rec ? "New device signed in with recovery code" : "New device registered", now);
   }
   if (rec) await run(DB, "UPDATE recovery SET used_at = ?, used_device = ? WHERE code = ?", now, dev, rec.code);
 
@@ -394,6 +412,13 @@ async function admin(op, req, env) {
       const { results } = await DB.prepare(
         "SELECT d.license_key, d.device, d.first_seen, d.last_seen, l.note FROM devices d LEFT JOIN licenses l ON l.license_key = d.license_key " +
         "ORDER BY d.last_seen DESC LIMIT 40").all();
+      return J({ now: Date.now(), items: results });
+    }
+    case "device-logs": {
+      const { results } = await DB.prepare(
+        "SELECT e.id, e.license_key, e.device, e.device_name, e.outcome, e.detail, e.created_at, l.note " +
+        "FROM device_events e LEFT JOIN licenses l ON l.license_key = e.license_key " +
+        "ORDER BY e.created_at DESC LIMIT 200").all();
       return J({ now: Date.now(), items: results });
     }
     case "revoke": await run(DB, "UPDATE licenses SET revoked = 1 WHERE license_key = ?", key); return done();
@@ -818,6 +843,11 @@ textarea{min-height:56px}
 <div class="pn" style="align-self:start"><h2>Recent phone activity</h2><div class="list" id="act"></div></div>
 </div></section>
 
+<section id="v-devices" hidden>
+<div class="pn"><h2>Device / key login history <span class="m" style="font-weight:400">Explicit sign-ins only · automatic background checks are hidden</span></h2>
+<div class="pb"><div class="row" style="margin-bottom:10px"><input id="devq" placeholder="Search key, device name or device ID" style="flex:1;min-width:220px"><button class="bt" data-a="devrefresh">Refresh log</button></div><div class="list" id="devrows"></div></div></div>
+</section>
+
 <section id="v-keys" hidden>
 <div class="tb"><input id="q" class="search" placeholder="Search key, note or phone ID  ( / )">
 <div class="seg" id="seg"></div>
@@ -881,11 +911,11 @@ textarea{min-height:56px}
 </defs></svg>
 
 <script>
-var PW=sessionStorage.getItem("pw")||"",ALL=[],SKEW=0,VIEW="dash",TAB="all",SORT="new",SEL={},DK=null,DINFO=null,ACT=[],TK=[],MS=[],TSEL=null,TF="open",LASTMSG=null,DRAFT={},OPENN=0;
+var PW=sessionStorage.getItem("pw")||"",ALL=[],SKEW=0,VIEW="dash",TAB="all",SORT="new",SEL={},DK=null,DINFO=null,ACT=[],DEVLOG=[],TK=[],MS=[],TSEL=null,TF="open",LASTMSG=null,DRAFT={},OPENN=0;
 var PRESETS=[["1 min",1,"minute"],["5 min",5,"minute"],["30 min",30,"minute"],["1 hour",1,"hour"],["6 hours",6,"hour"],["1 day",1,"day"],["7 days",7,"day"],["30 days",30,"day"],["90 days",90,"day"],["1 year",365,"day"],["Lifetime",0,"lifetime"]];
 var QUICK=[["1 min test",1,"minute"],["1 hour",1,"hour"],["1 day",1,"day"],["7 days",7,"day"],["30 days",30,"day"],["Lifetime",0,"lifetime"]];
-var NAV=[["dash","Dashboard","dash"],["keys","Keys","keys"],["new","New key","plus"],["support","Support","chat"],["reset","Phone reset","phone"]];
-var TITLES={dash:"Dashboard",keys:"Keys",new:"New key",support:"Support",reset:"Phone reset"};
+var NAV=[["dash","Dashboard","dash"],["keys","Keys","keys"],["devices","Device log","phone"],["new","New key","plus"],["support","Support","chat"],["reset","Phone reset","phone"]];
+var TITLES={dash:"Dashboard",keys:"Keys",devices:"Device log",new:"New key",support:"Support",reset:"Phone reset"};
 var CATN={device:"Changed or reset phone",key:"Key not working",renew:"Key expired or renew",payment:"Payment or buying a key",other:"Other"};
 var CANNED=[["Phone approved","Your phone is approved. Open Vidro and tap Activate."],["Send screenshot","Please send a screenshot of what you see on the screen."],["Key extended","Your key was extended. Open Vidro so it can refresh."],["Payment info","Thanks! Please send your payment receipt and I will send your key."],["Closing","Thanks for contacting us. Closing this request, write again any time."]];
 
@@ -916,12 +946,13 @@ function find(k){return ALL.filter(function(x){return x.key==k})[0]}
 
 /* ---------- login / load ---------- */
 function showApp(ok){$("login").hidden=ok;$("app").hidden=!ok}
-function load(){return api("list").then(function(d){ALL=d.licenses;SKEW=d.now-Date.now();try{sessionStorage.setItem("pw",PW)}catch(e){}showApp(true);drawAll();loadActivity();poll()}).catch(function(e){if(/password/i.test(e.message)){$("err").textContent=e.message;showApp(false)}else toast(e.message)})}
+function load(){return api("list").then(function(d){ALL=d.licenses;SKEW=d.now-Date.now();try{sessionStorage.setItem("pw",PW)}catch(e){}showApp(true);drawAll();loadActivity();loadDeviceLogs();poll()}).catch(function(e){if(/password/i.test(e.message)){$("err").textContent=e.message;showApp(false)}else toast(e.message)})}
 function loadActivity(){return api("activity").then(function(d){ACT=d.items;if(VIEW=="dash")drawDash()}).catch(function(){})}
-function drawAll(){drawNav();drawDash();drawKeys();drawDrawerLive();if(VIEW=="support")drawSupport()}
+function loadDeviceLogs(){return api("device-logs").then(function(d){DEVLOG=d.items||[];SKEW=d.now-Date.now();if(VIEW=="devices")drawDeviceLogs()}).catch(function(){})}
+function drawAll(){drawNav();drawDash();drawKeys();drawDeviceLogs();drawDrawerLive();if(VIEW=="support")drawSupport()}
 
 /* ---------- navigation ---------- */
-function go(v){VIEW=v;["dash","keys","new","support","reset"].forEach(function(x){$("v-"+x).hidden=x!=v});$("vt").textContent=TITLES[v];drawNav();if(v=="support")loadTickets();if(v=="dash"){drawDash();loadActivity()}if(v=="keys")drawKeys();if(v=="new")hint();window.scrollTo(0,0)}
+function go(v){VIEW=v;["dash","keys","devices","new","support","reset"].forEach(function(x){$("v-"+x).hidden=x!=v});$("vt").textContent=TITLES[v];drawNav();if(v=="support")loadTickets();if(v=="dash"){drawDash();loadActivity()}if(v=="keys")drawKeys();if(v=="devices")loadDeviceLogs();if(v=="new")hint();window.scrollTo(0,0)}
 function drawNav(){var h="",t="";NAV.forEach(function(n){var b=n[0]=="support"&&OPENN?'<span class="bdg">'+OPENN+"</span>":"";h+='<button class="nv'+(VIEW==n[0]?" on":"")+'" data-v="'+n[0]+'">'+ic(n[2])+n[1]+b+"</button>";t+='<button class="'+(VIEW==n[0]?"on":"")+'" data-v="'+n[0]+'">'+ic(n[2])+n[1].replace("Phone reset","Reset").replace("Dashboard","Home")+b+"</button>"});$("nav").innerHTML=h;$("tabbar").innerHTML=t;document.title=(OPENN?"("+OPENN+") ":"")+"Vidro admin"}
 
 /* ---------- dashboard ---------- */
@@ -933,6 +964,14 @@ $("quick").innerHTML=QUICK.map(function(q,i){return'<button class="bt" data-a="q
 soon.sort(function(a,b){return a.expires-b.expires});
 $("soon").innerHTML=soon.slice(0,8).map(function(l){return'<div class="li" data-a="openkey" data-k="'+esc(l.key)+'"><span class="dot" style="--c:var(--wn)"></span><div class="sp"><div class="k1">'+esc(l.key)+'</div><div class="nt">'+esc(l.note||"No note")+'</div></div><span class="m">'+left(l.expires-n)+"</span></div>"}).join("")||'<div class="empty">Nothing ends in the next 24 hours.</div>';
 $("act").innerHTML=ACT.slice(0,12).map(function(a){var on=now()-a.last_seen<300000;return'<div class="li" data-a="openkey" data-k="'+esc(a.license_key)+'"><span class="dot" style="--c:'+(on?"var(--ok)":"var(--un)")+'"></span><div class="sp"><div class="k1">'+esc(a.license_key)+'</div><div class="nt">'+esc(a.note||"")+(a.note?" · ":"")+'phone '+esc(short(a.device))+'</div></div><span class="m">'+(on?"online":ago(a.last_seen))+"</span></div>"}).join("")||'<div class="empty">No phone has checked in yet.</div>'}
+
+/* ---------- device login history ---------- */
+function drawDeviceLogs(){
+var q=$("devq")?$("devq").value.trim().toLowerCase():"";
+var list=DEVLOG.filter(function(x){return !q||(x.license_key+" "+(x.note||"")+" "+(x.device_name||"")+" "+x.device+" "+(x.detail||"")).toLowerCase().indexOf(q)>=0;});
+var h=list.map(function(x){var ok=x.outcome=="success";return '<div class="li" data-a="openkey" data-k="'+esc(x.license_key)+'"><span class="dot" style="--c:'+(ok?'var(--ok)':'var(--bd)')+'"></span><div class="sp"><div class="k1">'+esc(x.license_key)+' · '+esc(x.device_name||"Android device")+'</div><div class="nt">'+esc(x.note||"No note")+' · Device ID '+esc(short(x.device))+' · '+esc(x.detail||"")+'</div></div><span class="st '+(ok?'s-ok':'s-ex')+'">'+(ok?'Logged in':'Blocked')+'</span><span class="m">'+fmt(x.created_at)+'</span></div>'}).join("");
+$("devrows").innerHTML=h||'<div class="empty">No device sign-ins recorded yet.</div>';
+}
 
 /* ---------- keys list ---------- */
 function filtered(){var q=$("q").value.trim().toLowerCase(),n=now(),a=ALL.filter(function(l){var g=group(l),ok=TAB=="all"||TAB==g||(TAB=="soon"&&!l.revoked&&l.expires&&l.expires>n&&l.expires-n<86400000)||(TAB=="online"&&online(l));return ok&&(!q||(l.key+" "+l.note).toLowerCase().indexOf(q)>=0)});
@@ -1037,7 +1076,8 @@ if(e.target.id=="veil"){closeKey();return}
 var b=e.target.closest&&e.target.closest("[data-a]");if(!b)return;
 var a=b.getAttribute("data-a"),k=b.getAttribute("data-k"),t=b.getAttribute("data-t");
 if(a=="chk")return;
-if(a=="refresh"){load();if(VIEW=="support")loadTickets();return}
+if(a=="refresh"){load();if(VIEW=="support")loadTickets();if(VIEW=="devices")loadDeviceLogs();return}
+if(a=="devrefresh"){loadDeviceLogs();return}
 if(a=="theme"){var cur=document.documentElement.getAttribute("data-theme")||(matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light"),nx=cur=="dark"?"light":"dark";document.documentElement.setAttribute("data-theme",nx);try{localStorage.setItem("theme",nx)}catch(x){}return}
 if(a=="logout"){try{sessionStorage.removeItem("pw")}catch(x){}PW="";$("pw").value="";closeKey();showApp(false);return}
 if(a=="copy"||a=="copyall"){copy(k);return}
@@ -1088,7 +1128,7 @@ document.addEventListener("keydown",function(e){
 if(e.key=="Escape"&&DK)closeKey();
 if(e.key=="/"&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)&&!$("app").hidden){e.preventDefault();if(VIEW!="keys")go("keys");$("q").focus()}
 if(e.key=="Enter"&&(e.ctrlKey||e.metaKey)&&document.activeElement&&/^r_/.test(document.activeElement.id)){var b=document.querySelector('[data-a="tsend"]');if(b)b.click()}});
-$("q").oninput=drawKeys;$("sort").onchange=function(){SORT=this.value;drawKeys()};
+$("q").oninput=drawKeys;$("devq").oninput=drawDeviceLogs;$("sort").onchange=function(){SORT=this.value;drawKeys()};
 $("amt").oninput=hint;$("unit").onchange=hint;
 $("mk").onclick=function(){makeKeys({note:$("note").value,amount:$("amt").value,unit:$("unit").value,max_devices:$("dev").value,count:$("cnt").value},$("made"))};
 $("find").onclick=findCustomer;
@@ -1099,5 +1139,5 @@ hint();
 if(PW)load();
 setInterval(poll,30000);
 setInterval(function(){if($("app").hidden||document.hidden)return;if(VIEW=="keys"&&document.activeElement.tagName!="SELECT")drawKeys();if(VIEW=="dash")drawDash();drawDrawerLive()},10000);
-setInterval(function(){if(!$("app").hidden&&!document.hidden&&(VIEW=="keys"||VIEW=="dash"))load()},60000);
+setInterval(function(){if(!$("app").hidden&&!document.hidden&&(VIEW=="keys"||VIEW=="dash"||VIEW=="devices"))load()},60000);
 </script></body></html>`;
