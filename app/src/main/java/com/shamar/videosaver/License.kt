@@ -31,7 +31,7 @@ import kotlin.concurrent.thread
  */
 object License {
     /** TODO: put YOUR Deno Deploy address here (no trailing slash). */
-    const val SERVER = "https://vidro-license.OYAGE-NAMA.workers.dev"
+    const val SERVER = "https://vidro-license.shamarcassim05.workers.dev"
 
     private const val PUBLIC_KEY = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEzgSv0o2YEiX0uSp5SeeZEaL5dzawyRkSatFWe0WcXoEVG78PttX7X5nAvlj7PdYi4SlemmRXJwrwoZkNNf9/Ig=="
 
