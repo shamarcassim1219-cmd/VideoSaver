@@ -408,7 +408,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, px(4), 0, 0)
             visibility = View.GONE
         }
-        val pasteBtn = bigBtn("Paste link", false) { pasteLink() }
+        val pasteBtn = bigBtn("Paste link", false) { openPaste() }
         val bottomRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(px(10), px(6), px(10), px(8))
@@ -445,6 +445,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         web.loadUrl("https://www.google.com")
+
+        // links shared from other apps open the paste page
+        addOnNewIntentListener { handleShare(it) }
+        container.post { handleShare(intent) }
     }
 
     @Suppress("DEPRECATION")
@@ -1100,6 +1104,150 @@ class MainActivity : AppCompatActivity() {
                 dl.text = "Completed. Saved in Downloads/VideoSaver/${dl.folder}"
                 dl.state = 1
                 notifyDone("Download complete: ${title.take(50)}", dl)
+                ui { toast("Saved to Downloads/VideoSaver") }
+            } catch (e: DlCancelled) {
+                removePartial(dl)
+                Store.downloads.remove(dl)
+                ui { toast("Download cancelled") }
+            } catch (e: Throwable) {
+                val m = e.message ?: e.javaClass.simpleName
+                removePartial(dl)
+                dl.text = "Failed: $m"
+                dl.state = 2
+                notifyDone("Download failed: $m")
+                ui { toast("Failed: $m") }
+            } finally {
+                tmp.forEach { it.delete() }
+                if (gotSlot) Store.slots.release()
+                activeKeys.remove(dk)
+                refreshStatus()
+                if (active.decrementAndGet() == 0) {
+                    stopService(Intent(applicationContext, KeepAliveService::class.java))
+                }
+            }
+        }
+    }
+
+    /** Photo post (pictures + song): mode 0 = slideshow video, 1 = photos only, 2 = music only. */
+    private fun startSlideDownload(s: Slide, mode: Int) {
+        val dk = "slide|" + s.images[0] + "|" + mode
+        if (!activeKeys.add(dk)) {
+            toast("This is already downloading")
+            return
+        }
+        toast("Download started...")
+        val dl = Dl(s.title.take(80))
+        dl.thumb = s.images[0]
+        dl.sub = when (mode) { 0 -> "Slideshow MP4"; 1 -> "Photos"; else -> "Music" }
+        dl.folder = siteFolder(s.referer)
+        downloads.add(dl)
+        refreshStatus()
+        if (active.getAndIncrement() == 0) {
+            startForegroundService(Intent(this, KeepAliveService::class.java))
+        }
+        thread {
+            val tmp = ArrayList<File>()
+            var gotSlot = false
+            try {
+                waitSlot(dl)
+                gotSlot = true
+                withRetry(dl) {
+                    val stamp = System.nanoTime()
+                    val safe = s.title.replace(Regex("[\\\\/:*?\"<>|\\n\\r]"), "_").trim().take(60).ifEmpty { "photos" }
+                    val wantPhotos = mode != 2
+                    val wantMusic = mode != 1 && s.music.isNotEmpty()
+                    if (mode == 2 && s.music.isEmpty()) throw Exception("This post has no music")
+                    val photoShare = if (mode == 0) 30 else 95
+
+                    val photos = ArrayList<File>()
+                    if (wantPhotos) {
+                        s.images.forEachIndexed { i, u ->
+                            dl.checkpoint()
+                            val f = File(cacheDir, "ss_${stamp}_$i")
+                            tmp.add(f)
+                            f.outputStream().use { o -> pipe(u, s.referer, o) }
+                            photos.add(f)
+                            yp(dl, (i + 1) * photoShare / s.images.size, "Downloading photos ${i + 1}/${s.images.size}")
+                        }
+                    }
+                    var audio: File? = null
+                    if (wantMusic) {
+                        val f = File(cacheDir, "ss_${stamp}_music")
+                        tmp.add(f)
+                        try {
+                            f.outputStream().use { o -> pipe(s.music, s.referer, o) }
+                            audio = f
+                        } catch (e: DlCancelled) {
+                            throw e
+                        } catch (e: Exception) {
+                            if (mode == 2) throw e   // a video without music is still fine
+                        }
+                        yp(dl, if (mode == 2) 90 else 33, "Downloading music")
+                    }
+
+                    fun savePhotos() {
+                        photos.forEachIndexed { i, f ->
+                            dl.checkpoint()
+                            val bmp = BitmapFactory.decodeFile(f.path)
+                            if (bmp != null) {
+                                createOut("jpg", "image/jpeg", "${safe}_${i + 1}", dl).use { out ->
+                                    bmp.compress(Bitmap.CompressFormat.JPEG, 95, out)
+                                }
+                                bmp.recycle()
+                            }
+                        }
+                    }
+                    fun saveMusic(f: File) {
+                        val head = ByteArray(12)
+                        val n = f.inputStream().use { it.read(head) }
+                        val isM4a = n >= 8 && String(head, 4, 4, Charsets.ISO_8859_1) == "ftyp"
+                        val ext = if (isM4a) "m4a" else "mp3"
+                        val mime = if (isM4a) "audio/mp4" else "audio/mpeg"
+                        f.inputStream().use { inp -> createOut(ext, mime, safe, dl).use { out -> inp.copyTo(out) } }
+                    }
+
+                    when (mode) {
+                        0 -> {
+                            val outF = File(cacheDir, "ss_${stamp}.mp4")
+                            tmp.add(outF)
+                            var made = false
+                            try {
+                                yp(dl, 35, "Making the video")
+                                Slideshow.build(photos, audio, outF, cacheDir, { dl.checkpoint() }) { p ->
+                                    yp(dl, 35 + p * 60 / 100, "Making the video")
+                                }
+                                made = true
+                            } catch (e: DlCancelled) {
+                                throw e
+                            } catch (e: Exception) {
+                                // this phone cannot make the video: keep the pictures and the song instead
+                                dl.sub = "Photos + music"
+                                yp(dl, 96, "Saving photos and music")
+                                savePhotos()
+                                audio?.let { saveMusic(it) }
+                            }
+                            if (made) {
+                                yp(dl, 99, "Saving")
+                                outF.inputStream().use { inp ->
+                                    createOut("mp4", "video/mp4", safe, dl).use { out -> inp.copyTo(out) }
+                                }
+                            }
+                        }
+                        1 -> {
+                            yp(dl, 97, "Saving photos")
+                            savePhotos()
+                        }
+                        else -> {
+                            yp(dl, 97, "Saving music")
+                            saveMusic(audio ?: throw Exception("Could not download the music"))
+                        }
+                    }
+                    Unit
+                }
+                dl.percent = 100
+                dl.text = "Completed. Saved in Downloads/VideoSaver/${dl.folder}"
+                dl.state = 1
+                notifyDone("Download complete: ${s.title.take(50)}", dl)
                 ui { toast("Saved to Downloads/VideoSaver") }
             } catch (e: DlCancelled) {
                 removePartial(dl)
@@ -1783,41 +1931,433 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Paste a link from the clipboard: YouTube -> quality page, direct video -> download page, else open the page. */
-    private fun pasteLink() {
+    // ---------------------------------------------------------------------------------------------
+    //  "Paste link" page: paste a link -> preview -> quality list -> Download (nothing else opens)
+    // ---------------------------------------------------------------------------------------------
+
+    private fun clipLink(): String {
         val cm = getSystemService(android.content.ClipboardManager::class.java)
         val clip = cm?.primaryClip
         val text = if (clip != null && clip.itemCount > 0) clip.getItemAt(0).coerceToText(this).toString() else ""
-        val m = Regex("https?://\\S+").find(text)
-        if (m == null) {
-            toast("No link in the clipboard. Copy a link first.")
-            return
-        }
-        val u = m.value
+        return Regex("https?://\\S+").find(text)?.value ?: ""
+    }
+
+    /** A link shared from another app (Share -> VideoSaver) opens the paste page with the link filled in. */
+    private fun handleShare(i: Intent?) {
+        if (i == null || i.action != Intent.ACTION_SEND) return
+        val text = i.getStringExtra(Intent.EXTRA_TEXT) ?: return
+        val m = Regex("https?://\\S+").find(text) ?: return
+        i.removeExtra(Intent.EXTRA_TEXT)
+        openPaste(m.value)
+    }
+
+    private fun isDirectVideoUrl(u: String): Boolean {
+        val p = u.substringBefore("?").lowercase()
+        return p.endsWith(".mp4") || p.endsWith(".m3u8") || p.endsWith(".webm") || p.endsWith(".mkv")
+    }
+
+    /** Works out what a pasted link holds. Runs on a background thread. Throws "NOVIDEO" when nothing was found. */
+    private fun resolveLink(u: String): PResult {
         val host = (Uri.parse(u).host ?: "").lowercase()
-        val path = u.substringBefore("?").lowercase()
-        when {
-            host.contains("youtube.com") || host.contains("youtu.be") -> showYouTube(u)
-            path.endsWith(".mp4") || path.endsWith(".m3u8") || path.endsWith(".webm") || path.endsWith(".mkv") -> {
-                val v = Video(u, pageUrl)
-                if (found.none { it.url == u }) found.add(v)
-                openDetail(v)
+        if (host.contains("youtube.com") || host.contains("youtu.be")) {
+            val info = YouTube.load(u)
+            val opts = YouTube.options(info)
+            if (opts.isEmpty()) throw Exception("No downloadable streams found")
+            val title = info.name ?: "YouTube video"
+            val thumb = YouTube.thumbUrl(u)
+            fun items(l: List<YtOption>) = l.mapIndexed { i, o ->
+                PItem(if (i == 0) o.label + "  •  Highest" else o.label) { startYtDownload(title, thumb, o) }
             }
-            else -> smartOpen(u)
+            val groups = ArrayList<PGroup>()
+            val vO = opts.filter { it.video != null }
+            val aO = opts.filter { it.video == null }
+            if (vO.isNotEmpty()) groups.add(PGroup("Video", items(vO)))
+            if (aO.isNotEmpty()) groups.add(PGroup("Audio only", items(aO)))
+            return PResult(title, thumb, listOf("YouTube", "${opts.size} qualities"), groups)
+        }
+        if (isDirectVideoUrl(u)) {
+            return videoResult(Video(u, ""), "", "")
+        }
+        val page = inspect(u) ?: throw Exception("NOVIDEO")
+        val s = page.slide
+        if (s != null) return slideResult(s)
+        return videoResult(Video(page.video!!, u), page.title, page.image)
+    }
+
+    private fun videoResult(v: Video, title: String, thumb: String): PResult {
+        val t = title.ifBlank { Uri.parse(v.url).lastPathSegment ?: "video" }.take(120)
+        val info = VInfo()
+        val items = ArrayList<PItem>()
+        if (isHls(v)) {
+            val vars = try {
+                val txt = fetchText(v.url, v.referer)
+                plText[v.url] = txt
+                if (txt.contains("#EXT-X-STREAM-INF")) parseVariants(txt, v.url) else emptyList()
+            } catch (e: Exception) {
+                emptyList()
+            }
+            probe(v, info)
+            if (vars.isEmpty()) items.add(PItem("Original quality") { startDownload(v, null, null, t) })
+            else vars.forEachIndexed { i, x ->
+                items.add(PItem(if (i == 0) x.label + "  •  Highest" else x.label) { startDownload(v, x.url, x.label, t) })
+            }
+        } else {
+            probe(v, info)
+            val h = heightOf(v.url)
+            var l = if (h > 0) "${h}p" else "Original quality"
+            if (info.size > 0) l += String.format("  •  %.1f MB", info.size / 1048576.0)
+            items.add(PItem(l) { startDownload(v, null, null, t) })
+        }
+        val pills = ArrayList<String>()
+        pills.add(if (isHls(v)) "M3U8" else "MP4")
+        if (info.size > 0) pills.add(String.format("%.1f MB", info.size / 1048576.0))
+        if (info.dur > 0) pills.add(fmtDur(info.dur))
+        return PResult(t, thumb, pills, listOf(PGroup("", items)), v)
+    }
+
+    private fun slideResult(s: Slide): PResult {
+        val n = s.images.size
+        val hasMusic = s.music.isNotEmpty()
+        val items = ArrayList<PItem>()
+        items.add(PItem("Slideshow video (MP4)  •  $n photos" + (if (hasMusic) " + music" else "")) { startSlideDownload(s, 0) })
+        items.add(PItem("Photos only  •  $n images") { startSlideDownload(s, 1) })
+        if (hasMusic) items.add(PItem("Music only" + (if (s.musicTitle.isNotBlank()) "  •  " + s.musicTitle.take(40) else "")) { startSlideDownload(s, 2) })
+        val pills = arrayListOf("Photo post", "$n photos")
+        if (hasMusic) pills.add("Music")
+        return PResult(s.title, s.images[0], pills, listOf(PGroup("", items)))
+    }
+
+    private fun openPaste(initial: String = "") {
+        val dp = resources.displayMetrics.density
+        fun px(v: Int) = (v * dp).toInt()
+        val cBg = Color.parseColor("#0F1115")
+        val cCard = Color.parseColor("#1B1F27")
+        val cSel = Color.parseColor("#1E2A44")
+        val cAccent = Color.parseColor("#3B82F6")
+        val cSub = Color.parseColor("#9AA3B2")
+        val d = android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar)
+        val mw = LinearLayout.LayoutParams.MATCH_PARENT
+        val wc = LinearLayout.LayoutParams.WRAP_CONTENT
+
+        val backBtn = TextView(this).apply {
+            text = "Back"
+            textSize = 15f
+            setTextColor(cAccent)
+            gravity = Gravity.CENTER
+            setOnClickListener { d.dismiss() }
+        }
+        val barTitle = TextView(this).apply {
+            text = "Paste link"
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(backBtn, LinearLayout.LayoutParams(px(64), px(52)))
+            addView(barTitle, LinearLayout.LayoutParams(0, px(52), 1f))
+        }
+
+        val input = EditText(this).apply {
+            hint = "Paste the video link here"
+            setHintTextColor(Color.parseColor("#6B7280"))
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            imeOptions = EditorInfo.IME_ACTION_GO
+            setPadding(px(14), px(0), px(14), px(0))
+            background = rounded(cCard, 12f)
+        }
+        val pasteB = TextView(this).apply {
+            text = "Paste"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            background = rounded(cAccent, 12f)
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(px(16), px(6), px(16), px(6))
+            addView(input, LinearLayout.LayoutParams(0, px(48), 1f).apply { rightMargin = px(8) })
+            addView(pasteB, LinearLayout.LayoutParams(px(76), px(48)))
+        }
+        val statusTv = TextView(this).apply {
+            textSize = 13f
+            setTextColor(cSub)
+            setPadding(px(20), px(10), px(20), px(4))
+            visibility = View.GONE
+        }
+        val openWeb = TextView(this).apply {
+            text = "Open this link in the browser instead"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = rounded(cCard, 12f)
+            visibility = View.GONE
+        }
+        val resultBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(16), px(4), px(16), px(16))
+        }
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(resultBox)
+        }
+        val dlb = TextView(this).apply {
+            text = "Download"
+            textSize = 17f
+            setTextColor(Color.WHITE)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = rounded(cAccent, 14f)
+            visibility = View.GONE
+        }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(cBg)
+            addView(bar, LinearLayout.LayoutParams(mw, wc))
+            addView(row, LinearLayout.LayoutParams(mw, wc))
+            addView(statusTv, LinearLayout.LayoutParams(mw, wc))
+            addView(openWeb, LinearLayout.LayoutParams(mw, px(46)).apply { setMargins(px(16), px(6), px(16), px(6)) })
+            addView(scroll, LinearLayout.LayoutParams(mw, 0, 1f))
+            addView(dlb, LinearLayout.LayoutParams(mw, px(56)).apply { setMargins(px(16), px(8), px(16), px(16)) })
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+            view.setPadding(b.left, b.top, b.right, b.bottom)
+            insets
+        }
+
+        var gen = 0
+        var lastUrl = ""
+        var player: PreviewPlayer? = null
+        var groups: List<PGroup> = emptyList()
+        var gi = 0
+        var sel = 0
+        val qBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        lateinit var drawList: () -> Unit
+        fun drawTabs() {
+            tabs.removeAllViews()
+            if (groups.size < 2) return
+            groups.forEachIndexed { i, g ->
+                tabs.addView(TextView(this).apply {
+                    text = g.name
+                    textSize = 14f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.WHITE)
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    background = rounded(if (i == gi) cAccent else cCard, 12f)
+                    setOnClickListener { gi = i; sel = 0; drawTabs(); drawList() }
+                }, LinearLayout.LayoutParams(0, px(42), 1f).apply { rightMargin = px(8) })
+            }
+        }
+        drawList = {
+            qBox.removeAllViews()
+            val items = groups.getOrNull(gi)?.items ?: emptyList()
+            items.forEachIndexed { i, it ->
+                val on = i == sel
+                qBox.addView(TextView(this).apply {
+                    text = it.label
+                    textSize = 15f
+                    setTextColor(if (on) Color.WHITE else Color.parseColor("#C9D1DE"))
+                    setPadding(px(16), px(14), px(16), px(14))
+                    background = if (on) rounded(cSel, 12f, cAccent, 1.5f) else rounded(cCard, 12f)
+                    setOnClickListener { sel = i; drawList() }
+                }, LinearLayout.LayoutParams(mw, wc).apply { bottomMargin = px(8) })
+            }
+        }
+
+        fun show(r: PResult) {
+            player?.release()
+            player = null
+            resultBox.removeAllViews()
+            groups = r.groups.filter { it.items.isNotEmpty() }
+            gi = 0
+            sel = 0
+            val img = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                background = rounded(Color.parseColor("#262B36"), 16f)
+                outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+                clipToOutline = true
+            }
+            val box = FrameLayout(this)
+            box.addView(img, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            val pv = r.preview
+            if (pv != null) {
+                val pp = PreviewPlayer(this@MainActivity, pv.url,
+                    mapOf("Referer" to pv.referer, "User-Agent" to ua), img) { }
+                pp.hideFullscreenButton()
+                box.addView(pp, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+                player = pp
+            }
+            resultBox.addView(box, LinearLayout.LayoutParams(mw, px(210)))
+            resultBox.addView(TextView(this).apply {
+                text = r.title
+                textSize = 18f
+                setTextColor(Color.WHITE)
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding(px(2), px(16), px(2), px(8))
+            })
+            val pills = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (t in r.pills) {
+                pills.addView(TextView(this).apply {
+                    text = t
+                    textSize = 12f
+                    setTextColor(Color.WHITE)
+                    setPadding(px(12), px(5), px(12), px(5))
+                    background = rounded(cCard, 20f)
+                }, LinearLayout.LayoutParams(wc, wc).apply { rightMargin = px(8) })
+            }
+            resultBox.addView(pills)
+            resultBox.addView(TextView(this).apply {
+                text = "SELECT QUALITY"
+                textSize = 12f
+                setTextColor(cSub)
+                letterSpacing = 0.1f
+                setPadding(px(2), px(22), px(2), px(8))
+            })
+            resultBox.addView(tabs, LinearLayout.LayoutParams(mw, wc).apply { bottomMargin = px(10) })
+            resultBox.addView(qBox)
+            drawTabs()
+            drawList()
+            dlb.visibility = View.VISIBLE
+            if (r.thumb.isNotEmpty()) {
+                thread {
+                    val bmp = YouTube.fetchBitmap(r.thumb)
+                    if (bmp != null) ui { img.setImageBitmap(bmp) }
+                }
+            }
+        }
+
+        fun load(raw: String) {
+            val m = Regex("https?://\\S+").find(raw)
+            if (m == null) {
+                statusTv.text = "That is not a link. Paste a video link (it starts with http)."
+                statusTv.visibility = View.VISIBLE
+                return
+            }
+            val u = m.value.trimEnd(')', ']', '.', ',', '"', '\'')
+            lastUrl = u
+            val my = ++gen
+            player?.release()
+            player = null
+            resultBox.removeAllViews()
+            dlb.visibility = View.GONE
+            openWeb.visibility = View.GONE
+            statusTv.text = "Looking for the video..."
+            statusTv.visibility = View.VISIBLE
+            try {
+                getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                    .hideSoftInputFromWindow(input.windowToken, 0)
+            } catch (e: Exception) { }
+            thread {
+                var res: PResult? = null
+                var err: Throwable? = null
+                try {
+                    res = resolveLink(u)
+                } catch (e: Throwable) {
+                    err = e
+                }
+                val got = res
+                val failed = err
+                ui {
+                    if (my == gen) {
+                        if (got != null) {
+                            statusTv.visibility = View.GONE
+                            show(got)
+                        } else {
+                            val msg = failed?.message ?: failed?.javaClass?.simpleName ?: "error"
+                            statusTv.text = if (msg == "NOVIDEO")
+                                "No video found in this link. It may need a login, or the post has no video."
+                            else "Could not load this link: $msg"
+                            statusTv.visibility = View.VISIBLE
+                            if (!(Uri.parse(u).host ?: "").lowercase().contains("youtu")) openWeb.visibility = View.VISIBLE
+                        }
+                    }
+                }
+            }
+        }
+
+        openWeb.setOnClickListener {
+            val u = lastUrl
+            d.dismiss()
+            if (u.isNotEmpty()) {
+                urlBox.setText(u)
+                web.loadUrl(u)
+                watchForVideo()
+            }
+        }
+        pasteB.setOnClickListener {
+            val l = clipLink()
+            if (l.isEmpty()) toast("No link in the clipboard. Copy a link first.")
+            else {
+                input.setText(l)
+                load(l)
+            }
+        }
+        input.setOnEditorActionListener { _, a, _ ->
+            if (a == EditorInfo.IME_ACTION_GO || a == EditorInfo.IME_ACTION_DONE) {
+                load(input.text.toString())
+                true
+            } else false
+        }
+        // a link pasted straight into the box (long press -> Paste) starts by itself
+        val auto = Runnable {
+            val m = Regex("https?://\\S+").find(input.text.toString())
+            if (m != null && m.value.trimEnd(')', ']', '.', ',', '"', '\'') != lastUrl) load(input.text.toString())
+        }
+        input.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
+            override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                input.removeCallbacks(auto)
+                input.postDelayed(auto, 700)
+            }
+        })
+        dlb.setOnClickListener {
+            val item = groups.getOrNull(gi)?.items?.getOrNull(sel)
+            if (item != null) {
+                d.dismiss()
+                item.run()
+            }
+        }
+        d.setOnDismissListener {
+            gen++
+            input.removeCallbacks(auto)
+            player?.release()
+            player = null
+        }
+        d.setContentView(root)
+        d.show()
+        if (initial.isNotEmpty()) {
+            input.setText(initial)
+            load(initial)
+        } else {
+            // the clipboard can only be read once the window has focus
+            root.postDelayed({
+                val l = clipLink()
+                if (l.isNotEmpty() && input.text.isEmpty()) {
+                    input.setText(l)
+                    load(l)
+                } else {
+                    input.requestFocus()
+                }
+            }, 300)
         }
     }
 
-    /** Reads the page of a social media post (TikTok, Facebook, Instagram, Twitter...) and looks for the video address in it. */
-    private fun scrapeVideo(page: String): String? {
-        val c = URL(page).openConnection() as HttpURLConnection
-        c.connectTimeout = 15000
-        c.readTimeout = 20000
-        c.instanceFollowRedirects = true
-        c.setRequestProperty("User-Agent", ua)
+    /** Looks at a page address (TikTok photo post / any page with a video) and tells what it holds. */
+    private fun fetchHtml(page: String): String? {
+        val c = open(page, "")
         c.setRequestProperty("Accept-Language", "en-US,en;q=0.9")
         try {
             if (c.responseCode !in 200..299) return null
-            val html = c.inputStream.bufferedReader().use { r ->
+            return c.inputStream.bufferedReader().use { r ->
                 val b = CharArray(1 shl 16)
                 val sb = StringBuilder()
                 while (sb.length < 3_000_000) {
@@ -1827,48 +2367,61 @@ class MainActivity : AppCompatActivity() {
                 }
                 sb.toString()
             }
-            val t = html.replace("\\/", "/").replace("\\u0026", "&").replace("\\u002F", "/").replace("&amp;", "&")
-            val pats = listOf(
-                "\"hd_src\"\\s*:\\s*\"(https?://[^\"]+)\"",
-                "\"playable_url_quality_hd\"\\s*:\\s*\"(https?://[^\"]+)\"",
-                "\"sd_src\"\\s*:\\s*\"(https?://[^\"]+)\"",
-                "\"playable_url\"\\s*:\\s*\"(https?://[^\"]+)\"",
-                "\"downloadAddr\"\\s*:\\s*\"(https?://[^\"]+)\"",
-                "\"playAddr\"\\s*:\\s*\"(https?://[^\"]+)\"",
-                "\"video_url\"\\s*:\\s*\"(https?://[^\"]+)\"",
-                "property=\"og:video(?::secure_url|:url)?\"\\s+content=\"(https?://[^\"]+)\"",
-                "content=\"(https?://[^\"]+)\"\\s+property=\"og:video(?::secure_url|:url)?\"",
-                "\"contentUrl\"\\s*:\\s*\"(https?://[^\"]+\\.(?:mp4|m3u8)[^\"]*)\"",
-                "<source[^>]+src=\"(https?://[^\"]+)\""
-            )
-            for (p in pats) {
-                val m = Regex(p).find(t) ?: continue
-                val u = m.groupValues[1]
-                if (!isAdUrl(u)) return u
-            }
-            return null
         } finally {
             c.disconnect()
         }
     }
 
-    /** Paste-link for any site: try to read the video straight from the page, else open the page and wait for it. */
-    private fun smartOpen(u: String) {
-        toast("Looking for the video...")
-        thread {
-            val direct = try { scrapeVideo(u) } catch (e: Exception) { null }
-            ui {
-                if (direct != null) {
-                    val v = Video(direct, u)
-                    if (found.none { it.url == direct }) found.add(v)
-                    openDetail(v)
-                } else {
-                    urlBox.setText(u)
-                    web.loadUrl(u)
-                    watchForVideo()
-                }
-            }
+    private fun htmlDecode(s: String) = s.replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'")
+        .replace("&#x27;", "'").replace("&lt;", "<").replace("&gt;", ">")
+
+    private fun metaOf(html: String, prop: String): String? {
+        val a = Regex("<meta[^>]+(?:property|name)=\"$prop\"[^>]+content=\"([^\"]*)\"", RegexOption.IGNORE_CASE)
+            .find(html)?.groupValues?.get(1)
+        val b = Regex("<meta[^>]+content=\"([^\"]*)\"[^>]+(?:property|name)=\"$prop\"", RegexOption.IGNORE_CASE)
+            .find(html)?.groupValues?.get(1)
+        return (a ?: b)?.let { htmlDecode(it).trim() }?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun inspect(page: String): PageInfo? {
+        val html = fetchHtml(page) ?: return null
+        val title = metaOf(html, "og:title")
+            ?: Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+                .find(html)?.groupValues?.get(1)?.let { htmlDecode(it).trim() } ?: ""
+        val image = metaOf(html, "og:image") ?: ""
+        var slide: Slide? = null
+        if (html.contains("imagePost")) {
+            val m = Regex("<script[^>]*id=\"__UNIVERSAL_DATA_FOR_REHYDRATION__\"[^>]*>(.*?)</script>",
+                RegexOption.DOT_MATCHES_ALL).find(html)
+            if (m != null) slide = slideFromJson(m.groupValues[1], page)
         }
+        val video = if (slide == null) findVideo(html) else null
+        if (slide == null && video == null) return null
+        return PageInfo(title, image, video, slide)
+    }
+
+    /** Looks for the video address inside the source of a social media post (TikTok, Facebook, Instagram, Twitter...). */
+    private fun findVideo(html: String): String? {
+        val t = html.replace("\\/", "/").replace("\\u0026", "&").replace("\\u002F", "/").replace("&amp;", "&")
+        val pats = listOf(
+            "\"hd_src\"\\s*:\\s*\"(https?://[^\"]+)\"",
+            "\"playable_url_quality_hd\"\\s*:\\s*\"(https?://[^\"]+)\"",
+            "\"sd_src\"\\s*:\\s*\"(https?://[^\"]+)\"",
+            "\"playable_url\"\\s*:\\s*\"(https?://[^\"]+)\"",
+            "\"downloadAddr\"\\s*:\\s*\"(https?://[^\"]+)\"",
+            "\"playAddr\"\\s*:\\s*\"(https?://[^\"]+)\"",
+            "\"video_url\"\\s*:\\s*\"(https?://[^\"]+)\"",
+            "property=\"og:video(?::secure_url|:url)?\"\\s+content=\"(https?://[^\"]+)\"",
+            "content=\"(https?://[^\"]+)\"\\s+property=\"og:video(?::secure_url|:url)?\"",
+            "\"contentUrl\"\\s*:\\s*\"(https?://[^\"]+\\.(?:mp4|m3u8)[^\"]*)\"",
+            "<source[^>]+src=\"(https?://[^\"]+)\""
+        )
+        for (p in pats) {
+            val m = Regex(p).find(t) ?: continue
+            val u = m.groupValues[1]
+            if (!isAdUrl(u)) return u
+        }
+        return null
     }
 
     private var watchId = 0

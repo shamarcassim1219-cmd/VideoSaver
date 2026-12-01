@@ -184,6 +184,11 @@ class PreviewPlayer(
         }
     }
 
+    /** For pages that have no full screen mode. */
+    fun hideFullscreenButton() {
+        fsBtn.visibility = View.GONE
+    }
+
     fun setFullscreenIcon(on: Boolean) {
         fsBtn.setImageResource(if (on) R.drawable.ic_fullscreen_exit else R.drawable.ic_fullscreen)
     }
