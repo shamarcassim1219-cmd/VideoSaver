@@ -40,7 +40,7 @@ import kotlin.concurrent.thread
  */
 object License {
     /** Your Cloudflare Worker address (no trailing slash), e.g. https://vidro-license.yourname.workers.dev */
-    const val SERVER = "https://YOUR-APP.deno.dev"
+    const val SERVER = "https://vidro-license.shamarcassim05.workers.dev"
 
     /** Optional: your WhatsApp number with country code, digits only (e.g. "94771234567"). Empty = share sheet. */
     const val SUPPORT_WHATSAPP = ""
