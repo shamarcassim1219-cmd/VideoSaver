@@ -2688,8 +2688,9 @@ class MainActivity : AppCompatActivity() {
         if (isTw) fxTwitter(page)?.let { return it }
         val isFb = host0 == "facebook.com" || host0.endsWith(".facebook.com") || host0 == "fb.watch" ||
             host0 == "fb.com" || host0.endsWith(".fb.com")
+        val isIg = host0 == "instagram.com" || host0.endsWith(".instagram.com")
         val html = (try { fetchHtml(page) } catch (e: Exception) { null })
-            ?: (if (isFb) "" else return (if (isTt) tikwm(page) else null))
+            ?: (if (isFb || isIg) "" else return (if (isTt) tikwm(page) else null))
         val title = metaOf(html, "og:title")
             ?: Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
                 .find(html)?.groupValues?.get(1)?.let { htmlDecode(it).trim() } ?: ""
@@ -2705,6 +2706,7 @@ class MainActivity : AppCompatActivity() {
             if (m != null) slide = slideFromJson(m.groupValues[1], page)
         }
         var video: String? = null
+        var embedHtml: String? = null
         if (slide == null) {
             if (isTt) {
                 video = findTikTokVideo(html)
@@ -2714,6 +2716,19 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             if (video == null) video = findVideo(html)
+            if (video == null && isIg) {
+                // Instagram hides posts behind a login, but the public embed page of a post still holds the video / pictures
+                val code = Regex("instagram\\.com/(?:[^/?#]+/)?(?:p|reel|reels|tv)/([A-Za-z0-9_-]+)").find(page)?.groupValues?.get(1)
+                if (code != null) {
+                    val h2 = try { fetchHtml("https://www.instagram.com/p/$code/embed/captioned/") } catch (e: Exception) { null }
+                    if (h2 != null) {
+                        val clean = h2.replace("\\\\\\\"", "\"").replace("\\\"", "\"")
+                            .replace("\\\\/", "/").replace("\\/", "/").replace("\\\\u0026", "&").replace("\\u0026", "&")
+                        video = findVideo(clean)
+                        if (video == null) embedHtml = clean
+                    }
+                }
+            }
             if (video == null && isFb) {
                 // Facebook shows a login page to normal browsers; its own link-preview robot and the mobile site still get the video address
                 val tries = listOf(
@@ -2737,7 +2752,7 @@ class MainActivity : AppCompatActivity() {
             // Public post pages often expose their primary image through Open Graph / Twitter metadata.
             // Some sites expose several carousel images in embedded JSON; collect common image fields too.
             if (social) {
-                val t = html.replace("\\/", "/").replace("\\u0026", "&")
+                val t = (html + (embedHtml ?: "")).replace("\\/", "/").replace("\\u0026", "&")
                     .replace("\\u002F", "/").replace("&amp;", "&")
                 val seen = HashSet<String>()
                 val imgs = ArrayList<String>()
