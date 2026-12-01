@@ -2575,10 +2575,10 @@ class MainActivity : AppCompatActivity() {
                 metaImages.forEach { if (it.startsWith("http") && !it.contains("rsrc.php")) imgs.add(it) }
                 // Instagram and several other sites serialize carousel/media URLs in page JSON.
                 val patterns = listOf(
-                    "\\"display_url\\"\\s*:\\s*\\"(https?://[^\\"]+)\\"",
-                    "\\"image_url\\"\\s*:\\s*\\"(https?://[^\\"]+)\\"",
-                    "\\"imageUrl\\"\\s*:\\s*\\"(https?://[^\\"]+)\\"",
-                    "\\"original\\"\\s*:\\s*\\"(https?://[^\\"]+\\.(?:jpg|jpeg|png|webp)(?:\\?[^\\"]*)?)\\""
+                    "\"display_url\"\\s*:\\s*\"(https?://[^\"]+)\"",
+                    "\"image_url\"\\s*:\\s*\"(https?://[^\"]+)\"",
+                    "\"imageUrl\"\\s*:\\s*\"(https?://[^\"]+)\"",
+                    "\"original\"\\s*:\\s*\"(https?://[^\"]+\\.(?:jpg|jpeg|png|webp)(?:\\?[^\"]*)?)\""
                 )
                 for (pattern in patterns) {
                     for (m in Regex(pattern, RegexOption.IGNORE_CASE).findAll(t)) {
