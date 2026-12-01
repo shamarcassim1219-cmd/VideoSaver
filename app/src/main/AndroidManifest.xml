@@ -30,6 +30,9 @@
             </intent-filter>
         </activity>
         <activity
+            android:name=".LicenseActivity"
+            android:exported="false" />
+        <activity
             android:name=".DownloadsActivity"
             android:exported="false" />
         <activity

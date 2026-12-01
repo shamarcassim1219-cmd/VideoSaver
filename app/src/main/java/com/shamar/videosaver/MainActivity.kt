@@ -197,8 +197,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
+    override fun onResume() {
+        super.onResume()
+        if (requireLicense()) License.refreshIfDue(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!requireLicense()) return
 
         web = WebView(this)
         web.settings.javaScriptEnabled = true
@@ -849,7 +855,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        web.removeCallbacks(mediaStop)
+        if (::web.isInitialized) web.removeCallbacks(mediaStop)
         try { stopService(Intent(this, PlaybackService::class.java)) } catch (e: Exception) { }
         super.onDestroy()
     }

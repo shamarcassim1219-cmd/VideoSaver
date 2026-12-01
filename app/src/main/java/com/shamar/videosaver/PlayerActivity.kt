@@ -43,6 +43,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!requireLicense()) return
         val uriStr = intent.getStringExtra("uri")
         if (uriStr == null) {
             finish()
