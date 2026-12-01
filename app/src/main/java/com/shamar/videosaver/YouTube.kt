@@ -62,6 +62,42 @@ object YouTube {
     const val UA = "Mozilla/5.0 (Windows NT 10.0; rv:128.0) Gecko/20100101 Firefox/128.0"
     private const val CHUNK = 2L * 1024 * 1024   // smaller parts = more of them download at once
     private const val WORKERS = 12                    // YouTube limits the speed of every single connection
+    private const val ANDROID_UA = "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip"
+    private const val IOS_UA = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+    private val rn = java.util.concurrent.atomic.AtomicInteger(1)
+
+    /**
+     * googlevideo links that carry their size (clen) can be read the way the YouTube apps do it:
+     * the part is asked for with a "range" url parameter and the user agent of the client that made the link.
+     * Plain "Range" header requests are the ones YouTube slows down.
+     */
+    private fun paramCapable(url: String): Boolean {
+        val u = Uri.parse(url)
+        return (u.host ?: "").endsWith("googlevideo.com") && u.getQueryParameter("clen")?.toLongOrNull() != null
+    }
+
+    private fun clientUa(url: String): String = when (Uri.parse(url).getQueryParameter("c")) {
+        "ANDROID" -> ANDROID_UA
+        "IOS" -> IOS_UA
+        else -> UA
+    }
+
+    /** Opens one part. param = true: url "range" parameter (status 200), false: Range header (status 206). */
+    private fun openPart(url: String, start: Long, end: Long, param: Boolean): HttpURLConnection {
+        val c: HttpURLConnection
+        if (param) {
+            val full = url.replace(Regex("&(range|rn)=[^&]*"), "") + "&range=$start-$end&rn=${rn.getAndIncrement()}"
+            c = URL(full).openConnection() as HttpURLConnection
+            c.setRequestProperty("User-Agent", clientUa(url))
+        } else {
+            c = URL(url).openConnection() as HttpURLConnection
+            c.setRequestProperty("User-Agent", UA)
+            c.setRequestProperty("Range", "bytes=$start-$end")
+        }
+        c.connectTimeout = 20000
+        c.readTimeout = 30000
+        return c
+    }
 
     fun thumbUrl(watchUrl: String): String {
         val id = Uri.parse(watchUrl).getQueryParameter("v") ?: return ""
@@ -161,26 +197,28 @@ object YouTube {
 
     /** Downloads [url] into [file] using ranged requests (YouTube throttles / blocks one huge request). */
     fun fetchTo(url: String, file: File, onProgress: (done: Long, total: Long) -> Unit) {
-        try {
-            fetchParallel(url, file, onProgress)
-        } catch (e: Exception) {
-            fetchSeq(url, file, onProgress)
+        // 1) the fast way (url range parameter), 2) ranged parts with a Range header, 3) one part after another
+        val ways = if (paramCapable(url)) listOf(true, false) else listOf(false)
+        for (param in ways) {
+            try {
+                fetchParallel(url, file, onProgress, param)
+                return
+            } catch (e: Exception) {
+            }
         }
+        fetchSeq(url, file, onProgress)
     }
 
     private fun chunkAt(url: String, ch: java.nio.channels.FileChannel, start: Long, end: Long,
                         done: java.util.concurrent.atomic.AtomicLong, total: Long,
-                        onProgress: (Long, Long) -> Unit) {
+                        onProgress: (Long, Long) -> Unit, param: Boolean) {
         var attempt = 0
         while (true) {
             var mine = 0L
-            val c = URL(url).openConnection() as HttpURLConnection
+            val c = openPart(url, start, end, param)
             try {
-                c.connectTimeout = 20000
-                c.readTimeout = 30000
-                c.setRequestProperty("User-Agent", UA)
-                c.setRequestProperty("Range", "bytes=$start-$end")
-                if (c.responseCode != 206) throw Exception("HTTP ${c.responseCode}")
+                val code = c.responseCode
+                if (code != 206 && !(param && code == 200)) throw Exception("HTTP $code")
                 c.inputStream.use { inp ->
                     val buf = ByteArray(64 * 1024)
                     var n = inp.read(buf)
@@ -204,18 +242,19 @@ object YouTube {
     }
 
     /** Several ranged parts at once; throws when the server does not allow it (caller falls back). */
-    private fun fetchParallel(url: String, file: File, onProgress: (done: Long, total: Long) -> Unit) {
-        val c0 = URL(url).openConnection() as HttpURLConnection
-        val total: Long = try {
-            c0.connectTimeout = 20000
-            c0.readTimeout = 30000
-            c0.setRequestProperty("User-Agent", UA)
-            c0.setRequestProperty("Range", "bytes=0-0")
-            if (c0.responseCode != 206) throw Exception("No range support")
-            c0.getHeaderField("Content-Range")?.substringAfterLast('/')?.toLongOrNull()
-                ?: throw Exception("Unknown file size")
-        } finally {
-            c0.disconnect()
+    private fun fetchParallel(url: String, file: File, onProgress: (done: Long, total: Long) -> Unit,
+                              param: Boolean) {
+        val total: Long = if (param) {
+            Uri.parse(url).getQueryParameter("clen")?.toLongOrNull() ?: throw Exception("Unknown file size")
+        } else {
+            val c0 = openPart(url, 0, 0, false)
+            try {
+                if (c0.responseCode != 206) throw Exception("No range support")
+                c0.getHeaderField("Content-Range")?.substringAfterLast('/')?.toLongOrNull()
+                    ?: throw Exception("Unknown file size")
+            } finally {
+                c0.disconnect()
+            }
         }
         if (total < 2 * CHUNK) throw Exception("Small file")
         val chunks = ((total + CHUNK - 1) / CHUNK).toInt()
@@ -232,7 +271,7 @@ object YouTube {
                             val i = next.getAndIncrement()
                             if (i >= chunks) break
                             val st = i * CHUNK
-                            chunkAt(url, ch, st, minOf(total, st + CHUNK) - 1, done, total, onProgress)
+                            chunkAt(url, ch, st, minOf(total, st + CHUNK) - 1, done, total, onProgress, param)
                         }
                     } catch (e: Throwable) {
                         fail.compareAndSet(null, e)
