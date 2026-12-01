@@ -1232,13 +1232,37 @@ class MainActivity : AppCompatActivity() {
 
                     val photos = ArrayList<File>()
                     if (wantPhotos) {
-                        s.images.forEachIndexed { i, u ->
-                            dl.checkpoint()
-                            val f = File(cacheDir, "ss_${stamp}_$i")
-                            tmp.add(f)
-                            f.outputStream().use { o -> pipe(u, s.referer, o) }
-                            photos.add(f)
-                            yp(dl, (i + 1) * photoShare / s.images.size, "Downloading photos ${i + 1}/${s.images.size}")
+                        val pool = java.util.concurrent.Executors.newFixedThreadPool(minOf(6, s.images.size))
+                        try {
+                            val futs = s.images.mapIndexed { i, u ->
+                                val f = File(cacheDir, "ss_${stamp}_$i")
+                                tmp.add(f)
+                                pool.submit(java.util.concurrent.Callable {
+                                    var last: Exception? = null
+                                    for (attempt in 1..2) {
+                                        try {
+                                            f.outputStream().use { o -> pipe(u, s.referer, o) }
+                                            last = null
+                                            break
+                                        } catch (e: Exception) {
+                                            last = e
+                                        }
+                                    }
+                                    if (last != null) throw last
+                                    f
+                                })
+                            }
+                            futs.forEachIndexed { i, fu ->
+                                dl.checkpoint()
+                                try {
+                                    photos.add(fu.get())
+                                } catch (e: java.util.concurrent.ExecutionException) {
+                                    throw Exception(e.cause?.message ?: "Photo download failed")
+                                }
+                                yp(dl, (i + 1) * photoShare / s.images.size, "Downloading photos ${i + 1}/${s.images.size}")
+                            }
+                        } finally {
+                            pool.shutdownNow()
                         }
                     }
                     var audio: File? = null
@@ -2887,7 +2911,7 @@ class MainActivity : AppCompatActivity() {
         if (c.responseCode !in 200..299) throw Exception("HTTP ${c.responseCode}")
         val len = c.contentLengthLong
         c.inputStream.use { inp ->
-            val buf = ByteArray(64 * 1024)
+            val buf = ByteArray(256 * 1024)
             var total = 0L
             var lastMb = -1L
             var n = inp.read(buf)
@@ -2933,7 +2957,7 @@ class MainActivity : AppCompatActivity() {
                 c.setRequestProperty("Range", "bytes=$start-$end")
                 if (c.responseCode != 206) throw Exception("HTTP ${c.responseCode}")
                 c.inputStream.use { inp ->
-                    val buf = ByteArray(64 * 1024)
+                    val buf = ByteArray(256 * 1024)
                     var n = inp.read(buf)
                     while (n >= 0) {
                         dl.checkpoint()
@@ -2966,13 +2990,13 @@ class MainActivity : AppCompatActivity() {
             val fd = contentResolver.openFileDescriptor(uri, "rw") ?: throw Exception("Could not open file")
             pfd = fd
             val ch = FileOutputStream(fd.fileDescriptor).channel
-            val chunk = 2L * 1048576   // small parts, many at once
+            val chunk = if (total >= 16L * 1048576) 2L * 1048576 else maxOf(256L * 1024, total / 8)   // small parts, many at once
             val chunks = ((total + chunk - 1) / chunk).toInt()
             val next = AtomicInteger(0)
             val got = AtomicLong(0)
             val lastMb = AtomicLong(-1)
             val fail = AtomicReference<Throwable?>(null)
-            val workers = (1..12).map {
+            val workers = (1..minOf(12, chunks)).map {
                 thread {
                     try {
                         while (fail.get() == null) {
@@ -3000,7 +3024,7 @@ class MainActivity : AppCompatActivity() {
     private fun downloadDirect(v: Video, dl: Dl) {
         val ext = if (v.url.substringBefore("?").lowercase().endsWith(".webm")) "webm" else "mp4"
         val total = probeRange(v)
-        if (total >= 8L * 1048576) {
+        if (total >= 1048576L) {
             try {
                 downloadParallel(v, dl, ext, total)
                 return

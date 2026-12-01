@@ -225,7 +225,7 @@ object YouTube {
                 val code = c.responseCode
                 if (code != 206 && !(param && code == 200)) throw Exception("HTTP $code")
                 c.inputStream.use { inp ->
-                    val buf = ByteArray(64 * 1024)
+                    val buf = ByteArray(256 * 1024)
                     var n = inp.read(buf)
                     while (n >= 0) {
                         writeFully(ch, buf, n, start + mine)
@@ -292,7 +292,7 @@ object YouTube {
         var pos = 0L
         var total = -1L
         file.outputStream().use { out ->
-            val buf = ByteArray(64 * 1024)
+            val buf = ByteArray(256 * 1024)
             while (total < 0 || pos < total) {
                 val c = URL(url).openConnection() as HttpURLConnection
                 c.connectTimeout = 20000
