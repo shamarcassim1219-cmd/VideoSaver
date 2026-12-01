@@ -346,7 +346,7 @@ class SupportActivity : AppCompatActivity() {
         col.addView(note)
 
         keyBox = field("License key (if you have it)", false).apply {
-            setText(License.savedKey(this@SupportActivity))
+            // key is not shown here; if left empty the saved key is still sent to support in the background
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or
                 InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         }
@@ -405,7 +405,7 @@ class SupportActivity : AppCompatActivity() {
         busy = true
         sendBtn.text = "Sending..."
         val raw = keyBox.text.toString()
-        val key = License.extractKey(raw) ?: raw.trim()
+        val key = License.extractKey(raw) ?: raw.trim().ifEmpty { License.savedKey(this) }
         val contact = contactBox.text.toString().trim()
         val category = cat
         val img = pendingImage

@@ -274,6 +274,18 @@ async function supportClose(req, env) {
   return J({ ok: true });
 }
 
+// ---- support chats clear themselves: a request with no new message for 12 hours is deleted ----
+const SUPPORT_TTL = 12 * 3600000;
+let lastSweep = 0;
+async function sweepSupport(DB, force) {
+  const now = Date.now();
+  if (!force && now - lastSweep < 5 * MIN) return; // at most every 5 minutes per worker instance
+  lastSweep = now;
+  const cut = now - SUPPORT_TTL;
+  await run(DB, "DELETE FROM messages WHERE ticket_id IN (SELECT t.id FROM tickets t WHERE COALESCE((SELECT MAX(m.created_at) FROM messages m WHERE m.ticket_id = t.id), t.created_at) < ?)", cut);
+  await run(DB, "DELETE FROM tickets WHERE COALESCE((SELECT MAX(m.created_at) FROM messages m WHERE m.ticket_id = tickets.id), created_at) < ?", cut);
+}
+
 // ---- admin endpoints ----
 async function admin(op, req, env) {
   const DB = env.DB;
@@ -502,6 +514,10 @@ export default {
         // Set these as plain-text variables on the Worker: UPDATE_CODE (number, = versionCode), UPDATE_NAME, UPDATE_URL, UPDATE_NOTES
         return J({ code: parseInt(env.UPDATE_CODE || "0", 10) || 0, name: env.UPDATE_NAME || "", url: env.UPDATE_URL || "", notes: env.UPDATE_NOTES || "" });
       }
+      if (p.startsWith("/api/support") || p.startsWith("/admin/api/")) {
+        await ensureSchema(env.DB);
+        await sweepSupport(env.DB, false);
+      }
       if (req.method === "POST" && p === "/api/activate") return await activate(req, env);
       if (req.method === "POST" && p === "/api/support") return await support(req, env, ctx);
       if (req.method === "POST" && p === "/api/support/msg") return await supportMsg(req, env, ctx);
@@ -517,6 +533,11 @@ export default {
       // always answer with JSON so the app / admin panel can show a real reason
       return J({ ok: false, code: "server", error: "Server error: " + (e && e.message ? e.message : e) }, 500);
     }
+  },
+  // Optional: add a Cron Trigger (e.g. every hour) in Cloudflare so chats clear even when nobody opens the app
+  async scheduled(event, env, ctx) {
+    await ensureSchema(env.DB);
+    await sweepSupport(env.DB, true);
   },
 };
 
