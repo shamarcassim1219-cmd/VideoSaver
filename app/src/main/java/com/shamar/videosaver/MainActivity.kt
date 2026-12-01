@@ -199,7 +199,15 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onResume() {
         super.onResume()
-        if (requireLicense()) License.refreshIfDue(this)
+        if (requireLicense()) {
+            License.refreshIfDue(this, 15_000)
+            License.watch(this)
+        }
+    }
+
+    override fun onPause() {
+        License.unwatch()
+        super.onPause()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

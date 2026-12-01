@@ -430,12 +430,15 @@ class DownloadsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (!requireLicense()) return
+        License.refreshIfDue(this, 15_000)
+        License.watch(this)
         lastRunning = -1
         h.post(tick)
     }
 
     override fun onPause() {
         super.onPause()
+        License.unwatch()
         h.removeCallbacks(tick)
     }
 

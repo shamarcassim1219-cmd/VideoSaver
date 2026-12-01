@@ -46,7 +46,7 @@ object License {
     private const val PUBLIC_KEY = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEzdnCBgI0c933KnTdVgNkyk/0WgDjQrFl+bfjYgW4puKeT5nUS2HbPFGONPp3oeeNDxuABgIXiJSSfi8W8YkoEg=="
 
     private const val PREFS = "license"
-    private const val RECHECK_MS = 15L * 60_000      // ask the server every 15 minutes (so "Expire now" bites quickly)
+    private const val RECHECK_MS = 2L * 60_000       // ask the server every 2 minutes while the app is open
     private const val OFFLINE_GRACE_MS = 3L * 24 * 3600_000 // must go online at least every 3 days
 
     private val KEY_RE = Regex("VID(?:-[A-Z0-9]{4}){4}")
@@ -210,14 +210,37 @@ object License {
     } catch (e: Exception) { true }
 
     /** Quietly re-check with the server now and then; locks the app if the key was expired. */
-    fun refreshIfDue(a: Activity) {
+    fun refreshIfDue(a: Activity, minAgeMs: Long = RECHECK_MS) {
         val c = a.applicationContext
-        if (System.currentTimeMillis() - prefs(c).getLong("lastOk", 0) < RECHECK_MS) return
+        if (System.currentTimeMillis() - prefs(c).getLong("lastOk", 0) < minAgeMs) return
         thread {
             if (activate(c, null) is Result.Rejected) {
                 a.runOnUiThread { if (!a.isFinishing) a.requireLicense() }
             }
         }
+    }
+
+    private val ui = android.os.Handler(android.os.Looper.getMainLooper())
+    private var watcher: Runnable? = null
+
+    /** While an activity is on screen: every 30 s lock if the key ran out, and re-check with the server when due. */
+    fun watch(a: Activity) {
+        unwatch()
+        val r = object : Runnable {
+            override fun run() {
+                if (a.isFinishing || a.isDestroyed) return
+                if (!a.requireLicense()) return
+                refreshIfDue(a)
+                ui.postDelayed(this, 30_000)
+            }
+        }
+        watcher = r
+        ui.postDelayed(r, 30_000)
+    }
+
+    fun unwatch() {
+        watcher?.let { ui.removeCallbacks(it) }
+        watcher = null
     }
 
     private fun verify(payload: String, sigB64: String): Boolean = try {
@@ -457,8 +480,7 @@ class LicenseActivity : AppCompatActivity() {
         // tell the user when support has answered
         val appCtx = applicationContext
         thread {
-            val t = Support.status(appCtx)
-            if (t != null && t.optString("reply").isNotEmpty() && Support.seenId(appCtx) != t.optString("id")) {
+            if (Support.hasUnread(appCtx)) {
                 runOnUiThread { if (!isFinishing) supportLink.text = "Support replied - tap to read" }
             }
         }

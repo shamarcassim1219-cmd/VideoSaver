@@ -40,6 +40,7 @@ function ensureSchema(DB) {
         DB.prepare("CREATE TABLE IF NOT EXISTS devices (license_key TEXT NOT NULL, device TEXT NOT NULL, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL, PRIMARY KEY (license_key, device))"),
         DB.prepare("CREATE TABLE IF NOT EXISTS requests (code TEXT PRIMARY KEY, license_key TEXT NOT NULL, device TEXT NOT NULL, created_at INTEGER NOT NULL)"),
         DB.prepare("CREATE TABLE IF NOT EXISTS recovery (code TEXT PRIMARY KEY, license_key TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, used_at INTEGER, used_device TEXT)"),
+        DB.prepare("CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id TEXT NOT NULL, sender TEXT NOT NULL, text TEXT NOT NULL DEFAULT '', image TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL)"),
         DB.prepare("CREATE TABLE IF NOT EXISTS tickets (id TEXT PRIMARY KEY, license_key TEXT NOT NULL DEFAULT '', device TEXT NOT NULL, category TEXT NOT NULL, message TEXT NOT NULL DEFAULT '', contact TEXT NOT NULL DEFAULT '', info TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'open', reply TEXT NOT NULL DEFAULT '', replied_at INTEGER)"),
       ]);
       const cols = (await DB.prepare("PRAGMA table_info(licenses)").all()).results.map((r) => r.name);
@@ -165,20 +166,49 @@ async function activate(req, env) {
   return J({ ok: true, payload, sig: await sign(env, payload) });
 }
 
-// ---- support requests from the app ----
+// ---- support chat (app <-> admin) ----
 const CATS = ["device", "key", "renew", "payment", "other"];
 const CAT_NAME = { device: "Changed or reset phone", key: "Key not working", renew: "Key expired or renew", payment: "Payment or buying a key", other: "Other" };
+const MAX_IMG = 400000; // base64 characters (~300 KB); the app shrinks photos before sending
+const cleanImg = (v) => { v = String(v || ""); return v.length <= MAX_IMG && /^[A-Za-z0-9+/=]*$/.test(v) ? v : ""; };
 
+async function readBody(req) { try { return await req.json(); } catch { return null; } }
+
+async function limitOk(DB, dev, image) {
+  const since = Date.now() - DAY;
+  const n = await first(DB, "SELECT COUNT(*) AS n FROM messages m JOIN tickets t ON t.id = m.ticket_id WHERE t.device = ? AND m.sender = 'user' AND m.created_at > ?", dev, since);
+  if (n.n >= 60) return false;
+  if (image) {
+    const p = await first(DB, "SELECT COUNT(*) AS n FROM messages m JOIN tickets t ON t.id = m.ticket_id WHERE t.device = ? AND m.sender = 'user' AND m.image != '' AND m.created_at > ?", dev, since);
+    if (p.n >= 8) return false;
+  }
+  return true;
+}
+
+function telegram(env, ctx, cat, key, contact, text, hasImg) {
+  if (!(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID && ctx && ctx.waitUntil)) return;
+  const body = "New Vidro support message\n" + CAT_NAME[cat] + "\nKey: " + (key || "-") + "\nContact: " + (contact || "-") +
+    (text ? "\n\n" + text : "") + (hasImg ? "\n[photo attached]" : "") + "\n\nOpen the admin panel to reply.";
+  ctx.waitUntil(fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/sendMessage", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text: body }),
+  }).catch(() => {}));
+}
+
+// first message of a new request (or one more message when the phone already has an open request)
 async function support(req, env, ctx) {
   const DB = env.DB;
-  let b;
-  try { b = await req.json(); } catch { return J({ ok: false, error: "Bad request" }, 400); }
+  const b = await readBody(req);
+  if (!b) return J({ ok: false, error: "Bad request" }, 400);
   const dev = String(b.device || "").slice(0, 80);
   if (!dev) return J({ ok: false, error: "Missing device" }, 400);
   await ensureSchema(DB);
   const cat = CATS.includes(b.category) ? b.category : "other";
-  const msg = String(b.message || "").trim().slice(0, 1000);
-  if (!msg && cat !== "device") return J({ ok: false, error: "Please write a short message." });
+  let msg = String(b.message || "").trim().slice(0, 1000);
+  const img = cleanImg(b.image);
+  if (!msg && !img && cat !== "device") return J({ ok: false, error: "Please write a short message." });
+  if (!msg && !img) msg = "I changed or reset my phone.";
+  if (!(await limitOk(DB, dev, img))) return J({ ok: false, error: "Too many messages today. Please try again tomorrow." });
   const key = norm(b.key).slice(0, 40);
   const contact = String(b.contact || "").trim().slice(0, 40);
   const i = (b.info && typeof b.info === "object") ? b.info : {};
@@ -188,31 +218,59 @@ async function support(req, env, ctx) {
     err: String(i.err || "").slice(0, 160), req: String(i.req || "").slice(0, 12),
   });
   const now = Date.now();
-  const n = await first(DB, "SELECT COUNT(*) AS n FROM tickets WHERE device = ? AND created_at > ?", dev, now - DAY);
-  if (n.n >= 5) return J({ ok: false, error: "Too many messages today. Please try again tomorrow." });
-  const id = rand(6);
-  await run(DB, "INSERT INTO tickets (id, license_key, device, category, message, contact, info, created_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open')",
-    id, key, dev, cat, msg, contact, info, now);
-  // optional phone alert through Telegram (secrets TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID)
-  if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID && ctx && ctx.waitUntil) {
-    const text = "New Vidro support request\n" + CAT_NAME[cat] + "\nKey: " + (key || "-") + "\nContact: " + (contact || "-") +
-      (msg ? "\n\n" + msg : "") + "\n\nOpen the admin panel to reply.";
-    ctx.waitUntil(fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/sendMessage", {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text }),
-    }).catch(() => {}));
+  let t = await first(DB, "SELECT * FROM tickets WHERE device = ? AND status = 'open' ORDER BY created_at DESC LIMIT 1", dev);
+  if (!t) {
+    const id = rand(6);
+    await run(DB, "INSERT INTO tickets (id, license_key, device, category, message, contact, info, created_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open')",
+      id, key, dev, cat, msg, contact, info, now);
+    t = { id, category: cat, license_key: key, contact };
   }
-  return J({ ok: true, id });
+  await run(DB, "INSERT INTO messages (ticket_id, sender, text, image, created_at) VALUES (?, 'user', ?, ?, ?)", t.id, msg, img, now);
+  telegram(env, ctx, t.category, t.license_key, t.contact, msg, !!img);
+  return J({ ok: true, id: t.id });
 }
 
-async function supportStatus(req, env) {
-  let b;
-  try { b = await req.json(); } catch { return J({ ok: false }, 400); }
-  const dev = String(b.device || "").slice(0, 80);
+// one more message in the open request
+async function supportMsg(req, env, ctx) {
+  const DB = env.DB;
+  const b = await readBody(req);
+  const dev = String((b && b.device) || "").slice(0, 80);
+  if (!dev) return J({ ok: false, error: "Bad request" }, 400);
+  await ensureSchema(DB);
+  const text = String(b.text || "").trim().slice(0, 1000);
+  const img = cleanImg(b.image);
+  if (!text && !img) return J({ ok: false, error: "Write a message first." });
+  const t = await first(DB, "SELECT * FROM tickets WHERE device = ? AND status = 'open' ORDER BY created_at DESC LIMIT 1", dev);
+  if (!t) return J({ ok: false, code: "closed", error: "This request is closed." });
+  if (!(await limitOk(DB, dev, img))) return J({ ok: false, error: "Too many messages today. Please try again tomorrow." });
+  await run(DB, "INSERT INTO messages (ticket_id, sender, text, image, created_at) VALUES (?, 'user', ?, ?, ?)", t.id, text, img, Date.now());
+  telegram(env, ctx, t.category, t.license_key, t.contact, text, !!img);
+  return J({ ok: true });
+}
+
+// the conversation of this phone's latest request
+async function supportThread(req, env) {
+  const b = await readBody(req);
+  const dev = String((b && b.device) || "").slice(0, 80);
   if (!dev) return J({ ok: false }, 400);
   await ensureSchema(env.DB);
-  const t = await first(env.DB, "SELECT id, status, reply, category, created_at FROM tickets WHERE device = ? ORDER BY created_at DESC LIMIT 1", dev);
-  return J({ ok: true, ticket: t || null });
+  const t = await first(env.DB, "SELECT id, status, category, created_at FROM tickets WHERE device = ? ORDER BY created_at DESC LIMIT 1", dev);
+  if (!t) return J({ ok: true, ticket: null, messages: [] });
+  const { results } = await env.DB.prepare("SELECT id, sender, text, created_at, (image != '') AS img FROM messages WHERE ticket_id = ? ORDER BY id LIMIT 200").bind(t.id).all();
+  return J({ ok: true, ticket: t, messages: results.map((m) => ({ id: m.id, sender: m.sender, text: m.text, t: m.created_at, img: !!m.img })) });
+}
+
+async function supportClose(req, env) {
+  const b = await readBody(req);
+  const dev = String((b && b.device) || "").slice(0, 80);
+  if (!dev) return J({ ok: false }, 400);
+  await ensureSchema(env.DB);
+  const t = await first(env.DB, "SELECT id FROM tickets WHERE device = ? AND status = 'open' ORDER BY created_at DESC LIMIT 1", dev);
+  if (t) {
+    await run(env.DB, "UPDATE tickets SET status = 'done' WHERE id = ?", t.id);
+    await run(env.DB, "INSERT INTO messages (ticket_id, sender, text, created_at) VALUES (?, 'sys', 'Closed by the customer', ?)", t.id, Date.now());
+  }
+  return J({ ok: true });
 }
 
 // ---- admin endpoints ----
@@ -269,21 +327,36 @@ async function admin(op, req, env) {
     case "revoke": await run(DB, "UPDATE licenses SET revoked = 1 WHERE license_key = ?", key); return done();
     case "restore": await run(DB, "UPDATE licenses SET revoked = 0 WHERE license_key = ?", key); return done();
     case "tcount": {
-      const r = await first(DB, "SELECT COUNT(*) AS n FROM tickets WHERE status = 'open'");
-      return J({ open: r.n });
+      // waiting = open requests whose last message is from the customer
+      const w = await first(DB, "SELECT COUNT(*) AS n FROM tickets t WHERE t.status = 'open' AND (SELECT m.sender FROM messages m WHERE m.ticket_id = t.id AND m.sender != 'sys' ORDER BY m.id DESC LIMIT 1) = 'user'");
+      const l = await first(DB, "SELECT COALESCE(MAX(id), 0) AS n FROM messages WHERE sender = 'user'");
+      return J({ open: w.n, last: l.n });
     }
     case "tickets": {
-      const { results } = await DB.prepare("SELECT * FROM tickets ORDER BY (status = 'open') DESC, created_at DESC LIMIT 200").all();
-      return J({ now: Date.now(), open: results.filter((x) => x.status === "open").length, tickets: results });
+      const { results } = await DB.prepare("SELECT * FROM tickets ORDER BY (status = 'open') DESC, created_at DESC LIMIT 100").all();
+      const ms = await DB.prepare("SELECT id, ticket_id, sender, text, created_at, (image != '') AS img FROM messages ORDER BY id DESC LIMIT 800").all();
+      const w = await first(DB, "SELECT COUNT(*) AS n FROM tickets t WHERE t.status = 'open' AND (SELECT m.sender FROM messages m WHERE m.ticket_id = t.id AND m.sender != 'sys' ORDER BY m.id DESC LIMIT 1) = 'user'");
+      const l = await first(DB, "SELECT COALESCE(MAX(id), 0) AS n FROM messages WHERE sender = 'user'");
+      return J({ now: Date.now(), open: w.n, last: l.n, tickets: results, messages: ms.results.reverse().map((m) => ({ id: m.id, ticket_id: m.ticket_id, sender: m.sender, text: m.text, created_at: m.created_at, img: !!m.img })) });
     }
-    case "tdone":
-      await run(DB, "UPDATE tickets SET status = ? WHERE id = ?", b.reopen ? "open" : "done", String(b.id || ""));
+    case "mimg": {
+      const m = await first(DB, "SELECT image FROM messages WHERE id = ?", parseInt(b.id, 10) || 0);
+      return J({ img: m ? m.image : "" });
+    }
+    case "tdone": {
+      const id = String(b.id || "");
+      await run(DB, "UPDATE tickets SET status = ? WHERE id = ?", b.reopen ? "open" : "done", id);
+      await run(DB, "INSERT INTO messages (ticket_id, sender, text, created_at) VALUES (?, 'sys', ?, ?)", id, b.reopen ? "Reopened by support" : "Closed by support", Date.now());
       return done();
-    case "treply":
-      await run(DB, "UPDATE tickets SET reply = ?, replied_at = ?, status = 'done' WHERE id = ?",
-        String(b.reply || "").slice(0, 500), Date.now(), String(b.id || ""));
+    }
+    case "treply": {
+      const text = String(b.reply || "").trim().slice(0, 1000);
+      if (!text) return J({ error: "Write a reply first" }, 400);
+      await run(DB, "INSERT INTO messages (ticket_id, sender, text, created_at) VALUES (?, 'admin', ?, ?)", String(b.id || ""), text, Date.now());
       return done();
+    }
     case "tdelete":
+      await run(DB, "DELETE FROM messages WHERE ticket_id = ?", String(b.id || ""));
       await run(DB, "DELETE FROM tickets WHERE id = ?", String(b.id || ""));
       return done();
     case "removedev": {
@@ -378,7 +451,9 @@ export default {
       }
       if (req.method === "POST" && p === "/api/activate") return await activate(req, env);
       if (req.method === "POST" && p === "/api/support") return await support(req, env, ctx);
-      if (req.method === "POST" && p === "/api/support/status") return await supportStatus(req, env);
+      if (req.method === "POST" && p === "/api/support/msg") return await supportMsg(req, env, ctx);
+      if (req.method === "POST" && p === "/api/support/thread") return await supportThread(req, env);
+      if (req.method === "POST" && p === "/api/support/close") return await supportClose(req, env);
       if (req.method === "POST" && p.startsWith("/admin/api/")) {
         if (!(await isAdmin(req, env))) { await sleep(500); return J({ error: "Unauthorized" }, 401); }
         return await admin(p.slice("/admin/api/".length), req, env);
@@ -454,6 +529,12 @@ pre{white-space:pre-wrap;margin:6px 0;font:13px ui-monospace,monospace;color:var
 #toast{position:fixed;left:50%;bottom:calc(22px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--tx);color:var(--bg);padding:9px 16px;border-radius:8px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90%}
 #toast.on{opacity:1}
 .bdg{display:inline-block;margin-left:8px;min-width:20px;padding:0 6px;border-radius:99px;background:var(--bd);color:#fff;font-size:12px;text-align:center;line-height:20px}
+.bub{max-width:88%;width:fit-content;padding:8px 11px;border-radius:12px;margin:6px 0;white-space:pre-wrap;word-break:break-word;font-size:14px}
+.bub.user{background:var(--soft);margin-right:auto;border-bottom-left-radius:3px}
+.bub.admin{background:var(--pri);color:var(--prit);margin-left:auto;border-bottom-right-radius:3px}
+.bub small{display:block;opacity:.7;font-size:11px;margin-top:3px}
+.sys{text-align:center;color:var(--mut);font-size:12px;margin:6px 0}
+.chat{margin:8px 0;max-height:340px;overflow-y:auto;display:flex;flex-direction:column}
 .tm{white-space:pre-wrap;word-break:break-word;margin:8px 0}
 a{color:var(--pri)}
 [hidden]{display:none!important}
@@ -535,30 +616,36 @@ h+='<article class="k s-'+s[1]+'"><div class="top"><div><div class="key">'+k+'</
 $("list").innerHTML=h||'<div class="m">No keys here yet. Open New key to make one.</div>'}
 
 // ----- support inbox -----
-var CATN={device:"Changed or reset phone",key:"Key not working",renew:"Key expired or renew",payment:"Payment or buying a key",other:"Other"},TK=[],LASTOPEN=null;
+var CATN={device:"Changed or reset phone",key:"Key not working",renew:"Key expired or renew",payment:"Payment or buying a key",other:"Other"},TK=[],MS=[],LASTMSG=null,DRAFT={};
 function ago(t){var m=Math.max(1,Math.round((now()-t)/60000));if(m<60)return m+"m ago";var h=Math.round(m/60);if(h<48)return h+"h ago";return Math.round(h/24)+"d ago"}
 function wa(c){var d=String(c||"").replace(/\D/g,"");if(d.length<9)return "";if(d.charAt(0)=="0"&&d.length==10)d="94"+d.slice(1);return "https://wa.me/"+d}
 function badge(n){var b=$("ib");b.textContent=n;b.hidden=!n;document.title=(n?"("+n+") ":"")+"Vidro licenses"}
-function ping(){toast("New support request");try{navigator.vibrate&&navigator.vibrate(200)}catch(e){}try{var A=window.AudioContext||window.webkitAudioContext,a=new A(),o=a.createOscillator();o.connect(a.destination);o.frequency.value=880;o.start();setTimeout(function(){o.stop()},180)}catch(e){}try{if(window.Notification&&Notification.permission=="granted")new Notification("Vidro support","New support request")}catch(e){}}
-function poll(){if(!PW||$("app").hidden)return;api("tcount").then(function(d){if(LASTOPEN!==null&&d.open>LASTOPEN){ping();if($("inboxp").open)loadTickets()}LASTOPEN=d.open;badge(d.open)}).catch(function(){})}
-function loadTickets(){return api("tickets").then(function(d){SKEW=d.now-Date.now();TK=d.tickets;LASTOPEN=d.open;badge(d.open);drawTickets()}).catch(function(e){toast(e.message)})}
-function drawTickets(){var h="";TK.forEach(function(t){var inf={};try{inf=JSON.parse(t.info||"{}")}catch(e){}var open=t.status=="open",w=wa(t.contact),id=esc(t.id);
-h+='<article class="k '+(open?"s-wn":"s-ok")+'"><div class="top"><div><b>'+esc(CATN[t.category]||t.category)+'</b><div class="m" style="margin:2px 0 0">'+ago(t.created_at)+(t.license_key?' &middot; <span class="key" style="font-size:13px">'+esc(t.license_key)+'</span>':' &middot; no key')+'</div></div><span class="st">'+(open?"Open":"Done")+'</span></div>'
-+(t.message?'<div class="tm">'+esc(t.message)+'</div>':'')
+function ping(){toast("New support message");try{navigator.vibrate&&navigator.vibrate(200)}catch(e){}try{var A=window.AudioContext||window.webkitAudioContext,a=new A(),o=a.createOscillator();o.connect(a.destination);o.frequency.value=880;o.start();setTimeout(function(){o.stop()},180)}catch(e){}try{if(window.Notification&&Notification.permission=="granted")new Notification("Vidro support","New support message")}catch(e){}}
+function poll(){if(!PW||$("app").hidden)return;api("tcount").then(function(d){if(LASTMSG!==null&&d.last>LASTMSG){ping();if($("inboxp").open)loadTickets()}LASTMSG=d.last;badge(d.open)}).catch(function(){})}
+function loadTickets(){return api("tickets").then(function(d){SKEW=d.now-Date.now();TK=d.tickets;MS=d.messages;LASTMSG=d.last;badge(d.open);drawTickets()}).catch(function(e){toast(e.message)})}
+function drawTickets(){var h="";TK.forEach(function(t){var e=$("r_"+t.id);if(e)DRAFT[t.id]=e.value});
+TK.forEach(function(t){var inf={};try{inf=JSON.parse(t.info||"{}")}catch(e){}var open=t.status=="open",w=wa(t.contact),id=esc(t.id);
+var ms=MS.filter(function(m){return m.ticket_id==t.id}),lastU=null;ms.forEach(function(m){if(m.sender!="sys")lastU=m.sender});
+var st=!open?"Closed":(lastU=="user"?"Waiting for you":"Replied"),cls=!open?"s-ok":(lastU=="user"?"s-wn":"s-un");
+h+='<article class="k '+cls+'"><div class="top"><div><b>'+esc(CATN[t.category]||t.category)+'</b><div class="m" style="margin:2px 0 0">'+ago(t.created_at)+(t.license_key?' &middot; <span class="key" style="font-size:13px">'+esc(t.license_key)+'</span>':' &middot; no key')+'</div></div><span class="st">'+st+'</span></div>'
 +(t.contact?'<div class="m">Contact: '+esc(t.contact)+(w?' &middot; <a href="'+w+'" target="_blank" rel="noopener">WhatsApp</a>':'')+'</div>':'')
 +'<div class="m">'+esc([inf.model,inf.android?"Android "+inf.android:"",inf.app?"app "+inf.app:"",inf.code?"error: "+inf.code:"",inf.req?"request "+inf.req:""].filter(Boolean).join(", "))+'</div>'
-+(t.reply?'<div class="m"><b>Your reply:</b> '+esc(t.reply)+'</div>':'')
-+'<div class="row">'+(t.license_key&&t.device?'<button class="bt pri" data-a="t_auth" data-t="'+id+'">Authorize this phone</button>':'')
-+'<button class="bt" data-a="t_reply" data-t="'+id+'">Reply</button>'
-+(open?'<button class="bt" data-a="t_done" data-t="'+id+'">Mark done</button>':'<button class="bt" data-a="t_open" data-t="'+id+'">Reopen</button>')
++'<div class="chat">'+ms.map(function(m){if(m.sender=="sys")return'<div class="sys">'+esc(m.text)+'</div>';return'<div class="bub '+m.sender+'">'+esc(m.text)+(m.img?'<div><button class="bt" data-a="t_img" data-m="'+m.id+'">View photo</button><div id="im_'+m.id+'"></div></div>':'')+'<small>'+ago(m.created_at)+'</small></div>'}).join("")+'</div>'
++(open?'<textarea id="r_'+id+'" placeholder="Write a reply" style="min-height:60px"></textarea><div class="row"><button class="bt pri" data-a="t_send" data-t="'+id+'">Send reply</button>':'<div class="row">')
++(open&&t.license_key&&t.device?'<button class="bt" data-a="t_auth" data-t="'+id+'">Authorize this phone</button>':'')
++(open?'<button class="bt" data-a="t_done" data-t="'+id+'">Close</button>':'<button class="bt" data-a="t_open" data-t="'+id+'">Reopen</button>')
 +'<button class="bt bad" data-a="t_del" data-t="'+id+'" style="margin-left:auto">Delete</button></div></article>'});
-$("tlist").innerHTML=h||'<div class="m">No support requests yet.</div>'}
-$("tlist").onclick=function(e){var b=e.target.closest?e.target.closest("[data-a]"):null;if(!b)return;var a=b.getAttribute("data-a"),id=b.getAttribute("data-t"),t=TK.filter(function(x){return x.id==id})[0];if(!t)return;
+$("tlist").innerHTML=h||'<div class="m">No support requests yet.</div>';
+TK.forEach(function(t){var e=$("r_"+t.id);if(e&&DRAFT[t.id])e.value=DRAFT[t.id];});
+Array.prototype.forEach.call(document.querySelectorAll(".chat"),function(c){c.scrollTop=c.scrollHeight})}
+$("tlist").onclick=function(e){var b=e.target.closest?e.target.closest("[data-a]"):null;if(!b)return;var a=b.getAttribute("data-a"),id=b.getAttribute("data-t");
 function bad(x){toast(x.message)}
-if(a=="t_auth"){api("authorize",{license_key:t.license_key,device:t.device}).then(function(){return api("treply",{id:id,reply:"Your phone is approved. Open Vidro and tap Activate."})}).then(function(){toast("Phone authorized and customer told");load();return loadTickets()}).catch(bad);return}
-if(a=="t_reply"){var r=prompt("Reply to the customer (they read it in the app):",t.reply||"");if(r==null||!r.trim())return;api("treply",{id:id,reply:r.trim()}).then(function(){toast("Reply sent");return loadTickets()}).catch(bad);return}
+if(a=="t_img"){var mid=b.getAttribute("data-m");api("mimg",{id:mid}).then(function(d){$("im_"+mid).innerHTML=d.img?'<img alt="photo" style="max-width:100%;border-radius:8px;margin-top:6px" src="data:image/jpeg;base64,'+d.img+'">':"No photo"}).catch(bad);return}
+var t=TK.filter(function(x){return x.id==id})[0];if(!t)return;
+if(a=="t_send"){var r=$("r_"+id).value.trim();if(!r)return;api("treply",{id:id,reply:r}).then(function(){DRAFT[id]="";toast("Reply sent");return loadTickets()}).catch(bad);return}
+if(a=="t_auth"){api("authorize",{license_key:t.license_key,device:t.device}).then(function(){return api("treply",{id:id,reply:"Your phone is approved. Open Vidro and tap Activate."})}).then(function(){return api("tdone",{id:id})}).then(function(){toast("Phone authorized and customer told");load();return loadTickets()}).catch(bad);return}
 if(a=="t_done"||a=="t_open"){api("tdone",{id:id,reopen:a=="t_open"}).then(loadTickets).catch(bad);return}
-if(a=="t_del"){if(!confirm("Delete this request?"))return;api("tdelete",{id:id}).then(loadTickets).catch(bad)}};
+if(a=="t_del"){if(!confirm("Delete this request and its messages?"))return;api("tdelete",{id:id}).then(loadTickets).catch(bad)}};
 $("inboxp").addEventListener("toggle",function(){if(this.open)loadTickets()});
 $("trefresh").onclick=loadTickets;
 $("alerts").onclick=function(){try{Notification.requestPermission().then(function(p){toast(p=="granted"?"Alerts on while this page is open":"Alerts blocked in browser settings")})}catch(e){toast("Not supported in this browser")}};

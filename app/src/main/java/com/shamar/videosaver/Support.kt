@@ -1,26 +1,37 @@
 package com.shamar.videosaver
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.InputType
+import android.util.Base64
 import android.view.Gravity
 import android.view.View
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
 
-/** Sends support requests to the license server and reads the admin's reply. */
+/** Support chat with the license server: one open request per phone, messages both ways, photos from the customer. */
 object Support {
     val CATS = listOf(
         "device" to "I changed or reset my phone",
@@ -33,23 +44,25 @@ object Support {
     private fun prefs(c: Context) = c.getSharedPreferences("support", Context.MODE_PRIVATE)
     fun savedContact(c: Context): String = prefs(c).getString("contact", "") ?: ""
     fun saveContact(c: Context, v: String) { prefs(c).edit().putString("contact", v).apply() }
-    fun seenId(c: Context): String = prefs(c).getString("seen", "") ?: ""
-    fun markSeen(c: Context, id: String) { prefs(c).edit().putString("seen", id).apply() }
+    private fun seenMsg(c: Context): Long = prefs(c).getLong("seenMsg", 0L)
+    fun markSeen(c: Context, id: Long) { prefs(c).edit().putLong("seenMsg", id).apply() }
 
-    private fun post(path: String, body: JSONObject): JSONObject? = try {
-        val conn = URL(License.SERVER + path).openConnection() as HttpURLConnection
-        conn.requestMethod = "POST"
-        conn.connectTimeout = 10_000
-        conn.readTimeout = 10_000
-        conn.doOutput = true
-        conn.setRequestProperty("Content-Type", "application/json")
-        conn.outputStream.use { it.write(body.toString().toByteArray()) }
-        val http = conn.responseCode
-        val text = (if (http in 200..299) conn.inputStream else conn.errorStream)
-            ?.bufferedReader()?.use { it.readText() } ?: ""
-        JSONObject(text)
-    } catch (e: Exception) {
-        null
+    private fun post(path: String, body: JSONObject): JSONObject? {
+        return try {
+            val conn = URL(License.SERVER + path).openConnection() as HttpURLConnection
+            conn.requestMethod = "POST"
+            conn.connectTimeout = 12_000
+            conn.readTimeout = 20_000
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.outputStream.use { it.write(body.toString().toByteArray()) }
+            val http = conn.responseCode
+            val text = (if (http in 200..299) conn.inputStream else conn.errorStream)
+                ?.bufferedReader()?.use { it.readText() } ?: ""
+            JSONObject(text)
+        } catch (e: Exception) {
+            null
+        }
     }
 
     private fun appVersion(c: Context): String = try {
@@ -58,8 +71,8 @@ object Support {
         ""
     }
 
-    /** Call from a background thread. Returns the server answer, or null when there is no connection. */
-    fun send(c: Context, category: String, key: String, message: String, contact: String): JSONObject? {
+    /** New request (first message). Call from a background thread. Returns null when there is no connection. */
+    fun send(c: Context, category: String, key: String, message: String, contact: String, image: String?): JSONObject? {
         val last = License.lastReason(c)
         val info = JSONObject()
             .put("model", Build.MANUFACTURER + " " + Build.MODEL)
@@ -75,13 +88,65 @@ object Support {
             .put("message", message)
             .put("contact", contact)
             .put("info", info)
+        if (image != null) body.put("image", image)
         return post("/api/support", body)
     }
 
-    /** Latest request of this phone: {id, status, reply, ...} or null. Call from a background thread. */
-    fun status(c: Context): JSONObject? {
-        val r = post("/api/support/status", JSONObject().put("device", License.deviceId(c))) ?: return null
-        return r.optJSONObject("ticket")
+    /** One more message in the open request. */
+    fun reply(c: Context, text: String, image: String?): JSONObject? {
+        val body = JSONObject().put("device", License.deviceId(c)).put("text", text)
+        if (image != null) body.put("image", image)
+        return post("/api/support/msg", body)
+    }
+
+    /** {ok, ticket:{id,status,...}|null, messages:[{id,sender,text,img}]} */
+    fun thread(c: Context): JSONObject? = post("/api/support/thread", JSONObject().put("device", License.deviceId(c)))
+
+    fun close(c: Context): JSONObject? = post("/api/support/close", JSONObject().put("device", License.deviceId(c)))
+
+    fun lastAdminId(r: JSONObject): Long {
+        val arr = r.optJSONArray("messages") ?: return 0L
+        var id = 0L
+        for (i in 0 until arr.length()) {
+            val m = arr.getJSONObject(i)
+            if (m.optString("sender") == "admin") id = m.optLong("id")
+        }
+        return id
+    }
+
+    /** True when support wrote something the customer has not seen yet. Call from a background thread. */
+    fun hasUnread(c: Context): Boolean {
+        val r = thread(c) ?: return false
+        return lastAdminId(r) > seenMsg(c)
+    }
+
+    /** Shrinks a photo to about 1280 px JPEG (under ~280 KB) and returns it as base64, or null if it cannot be read. */
+    fun encodeImage(c: Context, uri: Uri): String? {
+        try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            c.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            var sample = 1
+            while (bounds.outWidth / sample > 2400 || bounds.outHeight / sample > 2400) sample *= 2
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val src = c.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
+            var maxSide = 1280f
+            for (round in 0 until 4) {
+                val scale = minOf(1f, maxSide / maxOf(src.width, src.height))
+                val bmp = if (scale < 1f)
+                    Bitmap.createScaledBitmap(src, (src.width * scale).toInt(), (src.height * scale).toInt(), true)
+                else src
+                for (q in intArrayOf(70, 55, 40)) {
+                    val out = ByteArrayOutputStream()
+                    bmp.compress(Bitmap.CompressFormat.JPEG, q, out)
+                    val b64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+                    if (b64.length <= 280_000) return b64
+                }
+                maxSide *= 0.7f
+            }
+            return null
+        } catch (e: Exception) {
+            return null
+        }
     }
 }
 
@@ -94,16 +159,46 @@ class SupportActivity : AppCompatActivity() {
     private val cBlue = Color.parseColor("#3D7BFF")
 
     private var cat = "key"
+    private var pendingImage: String? = null
+    private var wantNew = false
+    private var busy = false
+    private var refreshing = false
+    private var lastSig = ""
+    private val handler = Handler(Looper.getMainLooper())
+    private val ticker = object : Runnable {
+        override fun run() {
+            refresh()
+            handler.postDelayed(this, 6000)
+        }
+    }
+
     private val chips = ArrayList<Pair<String, TextView>>()
+
+    // new-request form
+    private lateinit var formView: ScrollView
     private lateinit var msgBox: EditText
     private lateinit var keyBox: EditText
     private lateinit var contactBox: EditText
     private lateinit var sendBtn: TextView
     private lateinit var note: TextView
-    private lateinit var replyCard: LinearLayout
-    private lateinit var replyHead: TextView
-    private lateinit var replyText: TextView
-    private var busy = false
+    private lateinit var formAttach: TextView
+
+    // chat
+    private lateinit var loading: TextView
+    private lateinit var chatView: LinearLayout
+    private lateinit var chatScroll: ScrollView
+    private lateinit var chatList: LinearLayout
+    private lateinit var chatStatus: TextView
+    private lateinit var closeBtn: TextView
+    private lateinit var composer: LinearLayout
+    private lateinit var chatInput: EditText
+    private lateinit var chatAttach: TextView
+    private lateinit var attachNote: TextView
+    private lateinit var closedBar: LinearLayout
+
+    private val pickImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) attach(uri)
+    }
 
     private fun px(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -138,6 +233,8 @@ class SupportActivity : AppCompatActivity() {
         }
     }
 
+    private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_LONG).show()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = cBg
@@ -149,35 +246,46 @@ class SupportActivity : AppCompatActivity() {
             else -> "key"
         }
 
+        val root = FrameLayout(this).apply { setBackgroundColor(cBg) }
+        buildForm()
+        buildChat()
+        loading = label("Loading...", 15f, cMuted, false, true)
+        root.addView(loading, FrameLayout.LayoutParams(-1, -1))
+        root.addView(formView, FrameLayout.LayoutParams(-1, -1))
+        root.addView(chatView, FrameLayout.LayoutParams(-1, -1))
+        formView.visibility = View.GONE
+        chatView.visibility = View.GONE
+        setContentView(root)
+        pick(cat)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        handler.post(ticker)
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(ticker)
+        super.onPause()
+    }
+
+    // ---------------- new request form ----------------
+
+    private fun buildForm() {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(px(20), px(36), px(20), px(28))
         }
-        val scroll = ScrollView(this).apply {
-            setBackgroundColor(cBg)
+        formView = ScrollView(this).apply {
             isFillViewport = true
             addView(col, LinearLayout.LayoutParams(-1, -2))
         }
 
         col.addView(label("Contact support", 24f, cText, true))
-        col.addView(label("Tell us what is wrong. We read every message and reply on this page.", 14f, cMuted).apply {
+        col.addView(label("Tell us what is wrong. We read every message and reply here.", 14f, cMuted).apply {
             setPadding(0, px(6), 0, px(14))
         })
 
-        // reply from the admin (hidden until there is something to show)
-        replyCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = shape(Color.parseColor("#12301F"), 16, Color.parseColor("#1F5B3A"))
-            setPadding(px(16), px(14), px(16), px(14))
-            visibility = View.GONE
-        }
-        replyHead = label("", 13f, Color.parseColor("#4ADE80"), true)
-        replyText = label("", 15f, cText).apply { setPadding(0, px(6), 0, 0) }
-        replyCard.addView(replyHead)
-        replyCard.addView(replyText)
-        col.addView(replyCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(14) })
-
-        // what is the problem?
         col.addView(label("What is the problem?", 13f, cMuted, true))
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         for ((code, text) in Support.CATS) {
@@ -203,16 +311,22 @@ class SupportActivity : AppCompatActivity() {
         msgBox = field("", true)
         col.addView(msgBox, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(10) })
 
+        formAttach = label("Attach a photo", 14f, cBlue, true).apply {
+            setPadding(px(2), px(12), px(2), px(12))
+            setOnClickListener { togglePhoto() }
+        }
+        col.addView(formAttach)
+
         contactBox = field("WhatsApp number (optional)", false).apply {
             setText(Support.savedContact(this@SupportActivity))
             inputType = InputType.TYPE_CLASS_PHONE
         }
-        col.addView(contactBox, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(10) })
+        col.addView(contactBox, LinearLayout.LayoutParams(-1, -2))
 
         sendBtn = label("Send to support", 15f, Color.WHITE, true, true).apply {
             background = shape(cBlue, 14)
             setPadding(px(14), px(14), px(14), px(14))
-            setOnClickListener { send() }
+            setOnClickListener { sendNew() }
         }
         col.addView(sendBtn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(14) })
 
@@ -220,26 +334,6 @@ class SupportActivity : AppCompatActivity() {
             setPadding(px(14), px(14), px(14), px(14))
             setOnClickListener { finish() }
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(4) })
-
-        setContentView(scroll)
-        pick(cat)
-
-        // is there an answer to an earlier request?
-        val c = applicationContext
-        thread {
-            val t = Support.status(c)
-            runOnUiThread {
-                if (t != null && !isFinishing) {
-                    val rep = t.optString("reply")
-                    if (rep.isNotEmpty()) {
-                        showReply("Reply from support", rep)
-                        Support.markSeen(c, t.optString("id"))
-                    } else if (t.optString("status") == "open") {
-                        showReply("Waiting for reply", "Your last request is open. Support will answer here.")
-                    }
-                }
-            }
-        }
     }
 
     private fun pick(code: String) {
@@ -257,17 +351,11 @@ class SupportActivity : AppCompatActivity() {
         }
     }
 
-    private fun showReply(head: String, body: String) {
-        replyHead.text = head
-        replyText.text = body
-        replyCard.visibility = View.VISIBLE
-    }
-
-    private fun send() {
+    private fun sendNew() {
         if (busy) return
         val msg = msgBox.text.toString().trim()
-        if (msg.isEmpty() && cat != "device") {
-            Toast.makeText(this, "Please write a short message", Toast.LENGTH_SHORT).show()
+        if (msg.isEmpty() && pendingImage == null && cat != "device") {
+            toast("Please write a short message")
             return
         }
         busy = true
@@ -276,22 +364,245 @@ class SupportActivity : AppCompatActivity() {
         val key = License.extractKey(raw) ?: raw.trim()
         val contact = contactBox.text.toString().trim()
         val category = cat
+        val img = pendingImage
         val c = applicationContext
         thread {
-            val r = Support.send(c, category, key, msg, contact)
+            val r = Support.send(c, category, key, msg, contact, img)
             runOnUiThread {
                 busy = false
                 sendBtn.text = "Send to support"
                 if (r == null) {
-                    Toast.makeText(this, "No connection. Check your internet and try again.", Toast.LENGTH_LONG).show()
+                    toast("No connection. Check your internet and try again.")
                 } else if (r.optBoolean("ok")) {
                     Support.saveContact(c, contact)
                     msgBox.setText("")
-                    showReply("Sent", "Support got your message. Open this page again later to read the reply.")
+                    pendingImage = null
+                    updateAttach()
+                    wantNew = false
+                    lastSig = ""
+                    refresh()
                 } else {
-                    Toast.makeText(this, r.optString("error", "Could not send"), Toast.LENGTH_LONG).show()
+                    toast(r.optString("error", "Could not send"))
                 }
             }
         }
+    }
+
+    // ---------------- chat ----------------
+
+    private fun buildChat() {
+        chatView = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(16), px(30), px(16), px(12))
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(label("Support", 22f, cText, true), LinearLayout.LayoutParams(0, -2, 1f))
+        closeBtn = label("Close request", 13f, Color.parseColor("#FF6B78"), true).apply {
+            setPadding(px(10), px(8), px(4), px(8))
+            setOnClickListener { confirmClose() }
+        }
+        header.addView(closeBtn)
+        chatView.addView(header)
+        chatStatus = label("", 12f, cMuted).apply { setPadding(0, 0, 0, px(8)) }
+        chatView.addView(chatStatus)
+
+        chatList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        chatScroll = ScrollView(this).apply { addView(chatList, LinearLayout.LayoutParams(-1, -2)) }
+        chatView.addView(chatScroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        closedBar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, px(10), 0, 0)
+            visibility = View.GONE
+        }
+        closedBar.addView(label("This request is closed.", 13f, cMuted, false, true))
+        closedBar.addView(label("Start a new request", 15f, Color.WHITE, true, true).apply {
+            background = shape(cBlue, 14)
+            setPadding(px(14), px(12), px(14), px(12))
+            setOnClickListener {
+                wantNew = true
+                lastSig = ""
+                refresh()
+            }
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
+        chatView.addView(closedBar)
+
+        attachNote = label("Photo attached - tap to remove", 12f, cBlue, true).apply {
+            setPadding(px(2), px(8), px(2), px(4))
+            visibility = View.GONE
+            setOnClickListener { togglePhoto() }
+        }
+        chatView.addView(attachNote)
+
+        composer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, px(8), 0, 0)
+        }
+        chatAttach = label("Photo", 14f, cBlue, true, true).apply {
+            background = shape(Color.TRANSPARENT, 14, cLine)
+            setPadding(px(12), px(12), px(12), px(12))
+            setOnClickListener { togglePhoto() }
+        }
+        composer.addView(chatAttach, LinearLayout.LayoutParams(-2, -2))
+        chatInput = field("Write a message", true).apply {
+            minLines = 1
+            maxLines = 4
+        }
+        composer.addView(chatInput, LinearLayout.LayoutParams(0, -2, 1f).apply {
+            leftMargin = px(8); rightMargin = px(8)
+        })
+        composer.addView(label("Send", 14f, Color.WHITE, true, true).apply {
+            background = shape(cBlue, 14)
+            setPadding(px(14), px(12), px(14), px(12))
+            setOnClickListener { sendChat() }
+        }, LinearLayout.LayoutParams(-2, -2))
+        chatView.addView(composer)
+    }
+
+    private fun bubble(m: JSONObject) {
+        val sender = m.optString("sender")
+        val text = m.optString("text")
+        if (sender == "sys") {
+            chatList.addView(label(text, 12f, cMuted, false, true).apply { setPadding(0, px(8), 0, px(4)) },
+                LinearLayout.LayoutParams(-1, -2))
+            return
+        }
+        val mine = sender == "user"
+        val photo = if (m.optBoolean("img")) "[Photo attached]" else ""
+        val body = if (text.isNotEmpty() && photo.isNotEmpty()) text + "\n" + photo else text + photo
+        val tv = label(body, 15f, if (mine) Color.WHITE else cText).apply {
+            background = shape(if (mine) cBlue else cCard, 16, if (mine) 0 else cLine)
+            setPadding(px(14), px(10), px(14), px(10))
+            maxWidth = (resources.displayMetrics.widthPixels * 0.78).toInt()
+        }
+        chatList.addView(tv, LinearLayout.LayoutParams(-2, -2).apply {
+            topMargin = px(8)
+            gravity = if (mine) Gravity.END else Gravity.START
+        })
+    }
+
+    private fun refresh() {
+        if (refreshing) return
+        refreshing = true
+        val c = applicationContext
+        thread {
+            val r = Support.thread(c)
+            runOnUiThread {
+                refreshing = false
+                if (isFinishing) return@runOnUiThread
+                if (r != null && r.optBoolean("ok")) {
+                    render(r)
+                } else if (loading.visibility == View.VISIBLE) {
+                    loading.text = "No connection. Trying again..."
+                }
+            }
+        }
+    }
+
+    private fun render(r: JSONObject) {
+        val t = r.optJSONObject("ticket")
+        val open = t != null && t.optString("status") == "open"
+        loading.visibility = View.GONE
+        if (t == null || (!open && wantNew)) {
+            formView.visibility = View.VISIBLE
+            chatView.visibility = View.GONE
+            return
+        }
+        formView.visibility = View.GONE
+        chatView.visibility = View.VISIBLE
+        closeBtn.visibility = if (open) View.VISIBLE else View.GONE
+        composer.visibility = if (open) View.VISIBLE else View.GONE
+        closedBar.visibility = if (open) View.GONE else View.VISIBLE
+        updateAttach()
+        chatStatus.text = if (open) "We reply here. You can close this request any time." else "This request is closed."
+
+        val arr = r.optJSONArray("messages") ?: JSONArray()
+        val lastId = if (arr.length() > 0) arr.getJSONObject(arr.length() - 1).optLong("id") else 0L
+        val sig = arr.length().toString() + ":" + lastId + ":" + open
+        if (sig != lastSig) {
+            lastSig = sig
+            chatList.removeAllViews()
+            for (i in 0 until arr.length()) bubble(arr.getJSONObject(i))
+            chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
+        }
+        val adminId = Support.lastAdminId(r)
+        if (adminId > 0) Support.markSeen(applicationContext, adminId)
+    }
+
+    private fun sendChat() {
+        if (busy) return
+        val text = chatInput.text.toString().trim()
+        val img = pendingImage
+        if (text.isEmpty() && img == null) return
+        busy = true
+        val c = applicationContext
+        thread {
+            val r = Support.reply(c, text, img)
+            runOnUiThread {
+                busy = false
+                if (r == null) {
+                    toast("No connection. Check your internet and try again.")
+                } else if (r.optBoolean("ok")) {
+                    chatInput.setText("")
+                    pendingImage = null
+                    updateAttach()
+                    refresh()
+                } else {
+                    toast(r.optString("error", "Could not send"))
+                    refresh()
+                }
+            }
+        }
+    }
+
+    private fun confirmClose() {
+        AlertDialog.Builder(this)
+            .setMessage("Close this request? You can start a new one any time.")
+            .setPositiveButton("Close") { _, _ ->
+                val c = applicationContext
+                thread {
+                    Support.close(c)
+                    runOnUiThread { refresh() }
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    // ---------------- photo ----------------
+
+    private fun togglePhoto() {
+        if (pendingImage != null) {
+            pendingImage = null
+            updateAttach()
+        } else {
+            pickImage.launch("image/*")
+        }
+    }
+
+    private fun attach(uri: Uri) {
+        formAttach.text = "Preparing photo..."
+        chatAttach.text = "..."
+        val c = applicationContext
+        thread {
+            val b64 = Support.encodeImage(c, uri)
+            runOnUiThread {
+                if (b64 == null) toast("Could not read this photo")
+                pendingImage = b64
+                updateAttach()
+            }
+        }
+    }
+
+    private fun updateAttach() {
+        val on = pendingImage != null
+        formAttach.text = if (on) "Photo attached - tap to remove" else "Attach a photo"
+        chatAttach.text = if (on) "Photo (1)" else "Photo"
+        attachNote.visibility = if (on && composer.visibility == View.VISIBLE) View.VISIBLE else View.GONE
     }
 }
