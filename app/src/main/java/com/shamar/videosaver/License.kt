@@ -408,9 +408,9 @@ class LicenseActivity : AppCompatActivity() {
     private fun renderReason(code: String, message: String) {
         when (code) {
             "revoked" -> render("bad", "LOCKED", "Key expired",
-                "This key was expired by the admin, so Vidro is locked. Contact support to get a new key.")
+                "")
             "expired" -> render("bad", "LOCKED", "Key expired",
-                "The time on this key is over, so Vidro is locked. Contact support to get a new key.")
+                "")
             "invalid" -> render("bad", "LOCKED", "Invalid key",
                 "This key was not found. Check that you pasted it fully, or contact support.")
             "devices" -> render("warn", "IN USE", "Key already in use",
