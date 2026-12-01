@@ -2473,7 +2473,11 @@ class MainActivity : AppCompatActivity() {
                             show(got)
                         } else {
                             val msg = failed?.message ?: failed?.javaClass?.simpleName ?: "error"
-                            statusTv.text = if (msg == "NOVIDEO")
+                            val h = (Uri.parse(u).host ?: "").lowercase()
+                            val needsLogin = h.contains("instagram.com") || h.contains("facebook.com") || h.contains("fb.watch")
+                            statusTv.text = if (msg == "NOVIDEO" && needsLogin)
+                                "This post needs a login. Tap the button below, log in once in the browser, then paste the link again."
+                            else if (msg == "NOVIDEO")
                                 "No video found in this link. It may need a login, or the post has no video."
                             else "Could not load this link: $msg"
                             statusTv.visibility = View.VISIBLE
@@ -2625,6 +2629,58 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Instagram through its own web API. Needs the person to be logged in to Instagram in this app's browser (cookies are shared). */
+    private fun igApi(page: String): PageInfo? {
+        try {
+            val code = Regex("instagram\\.com/(?:[^/?#]+/)?(?:p|reel|reels|tv)/([A-Za-z0-9_-]+)").find(page)
+                ?.groupValues?.get(1) ?: return null
+            val alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+            var id = java.math.BigInteger.ZERO
+            for (ch in code) {
+                val k = alpha.indexOf(ch)
+                if (k < 0) return null
+                id = id.multiply(java.math.BigInteger.valueOf(64)).add(java.math.BigInteger.valueOf(k.toLong()))
+            }
+            val c = open("https://www.instagram.com/api/v1/media/$id/info/", "https://www.instagram.com/")
+            c.setRequestProperty("X-IG-App-ID", "936619743392459")
+            c.setRequestProperty("X-Requested-With", "XMLHttpRequest")
+            c.setRequestProperty("Accept", "application/json")
+            val txt = try {
+                if (c.responseCode !in 200..299) return null
+                c.inputStream.bufferedReader().use { it.readText() }
+            } finally {
+                c.disconnect()
+            }
+            val item = org.json.JSONObject(txt).optJSONArray("items")?.optJSONObject(0) ?: return null
+            val title = (item.optJSONObject("caption")?.optString("text") ?: "").ifBlank { "Instagram" }.take(100)
+            fun img(o: org.json.JSONObject) = o.optJSONObject("image_versions2")?.optJSONArray("candidates")
+                ?.optJSONObject(0)?.optString("url") ?: ""
+            fun vid(o: org.json.JSONObject) = o.optJSONArray("video_versions")?.optJSONObject(0)?.optString("url") ?: ""
+            val cm = item.optJSONArray("carousel_media")
+            if (cm != null && cm.length() > 0) {
+                val photos = ArrayList<String>()
+                var firstVideo = ""
+                for (i in 0 until cm.length()) {
+                    val o = cm.optJSONObject(i) ?: continue
+                    val v = vid(o)
+                    if (v.startsWith("http")) { if (firstVideo.isEmpty()) firstVideo = v; continue }
+                    val u = img(o)
+                    if (u.startsWith("http")) photos.add(u)
+                }
+                if (photos.isNotEmpty()) return PageInfo(title, photos[0], null, Slide(title, photos, "", "", page))
+                if (firstVideo.isNotEmpty()) return PageInfo(title, img(item), firstVideo, null)
+                return null
+            }
+            val v = vid(item)
+            if (v.startsWith("http")) return PageInfo(title, img(item), v, null)
+            val u = img(item)
+            if (u.startsWith("http")) return PageInfo(title, u, null, Slide(title, listOf(u), "", "", page))
+            return null
+        } catch (e: Exception) {
+            return null
+        }
+    }
+
     /** X / Twitter pages are an empty shell for apps, so ask the fxtwitter API for the real photos and video. */
     private fun fxTwitter(page: String): PageInfo? {
         try {
@@ -2686,6 +2742,7 @@ class MainActivity : AppCompatActivity() {
         val isTt = host0 == "tiktok.com" || host0.endsWith(".tiktok.com")
         val isTw = host0 == "x.com" || host0.endsWith(".x.com") || host0 == "twitter.com" || host0.endsWith(".twitter.com")
         if (isTw) fxTwitter(page)?.let { return it }
+        if (host0 == "instagram.com" || host0.endsWith(".instagram.com")) igApi(page)?.let { return it }
         val isFb = host0 == "facebook.com" || host0.endsWith(".facebook.com") || host0 == "fb.watch" ||
             host0 == "fb.com" || host0.endsWith(".fb.com")
         val isIg = host0 == "instagram.com" || host0.endsWith(".instagram.com")
