@@ -5,6 +5,7 @@ Single file `worker.js`. Admin panel at `/admin`. App calls `POST /api/activate`
 ## Deploy from the Cloudflare dashboard (phone is fine)
 1. https://dash.cloudflare.com -> sign up (free).
 2. Storage & Databases -> D1 -> Create database `vidro-licenses` -> Console tab -> paste `schema.sql` -> Run.
+   (Optional: the Worker now creates / upgrades these tables by itself on first use.)
 3. Workers & Pages -> Create -> Start with Hello World -> name `vidro-license` -> Deploy -> Edit code ->
    delete everything, paste `worker.js` -> Deploy.
 4. Worker -> Settings -> Bindings -> Add -> D1 database -> variable name `DB` -> pick `vidro-licenses`.
@@ -13,10 +14,28 @@ Single file `worker.js`. Admin panel at `/admin`. App calls `POST /api/activate`
 6. Open `https://vidro-license.<your-name>.workers.dev/admin`.
 7. Put that address in `License.SERVER` (License.kt) and rebuild the app.
 
+## No login with a fresh key? Check these 3 things
+1. `License.SERVER` in License.kt = your Worker address (the app now says so if it is still the placeholder).
+2. Worker secret `SIGNING_KEY` and `PUBLIC_KEY` in License.kt must be a pair. If the app says
+   "Could not verify the server answer", run `node gen-keys.js`, put the SIGNING_KEY into the Worker secret
+   and the PUBLIC_KEY into License.kt, rebuild.
+3. Worker binding `DB` points at the D1 database. Open `https://<worker>/admin` - if the key list loads, it does.
+
 ## How it works
-- Key clock starts at first activation (days = 0 means lifetime). Each key has max devices.
+- Key length: from **1 hour** up (hours or days), or lifetime. The clock starts at first activation.
+  Each key has max phones.
 - Every answer is signed (ECDSA P-256); the app trusts only answers that verify against the
   public key inside License.kt, so a fake server cannot unlock it.
-- App re-checks every 6 hours. "Expire now" locks the app at the next check.
-  Offline: works up to 3 days after the last good check, then asks to go online.
+- App re-checks every 15 minutes (when opened). "Expire now" locks the app at the next check and the
+  lock screen says "Key expired". Offline: works up to 3 days after the last good check.
 - Phone clock rollback is ignored.
+
+## Phone reset / new phone (recovery code)
+A reset changes the phone's ID, so the old registration no longer matches and the key says
+"linked to another phone".
+1. In the app tap **Send to support** (or **Copy message**). It contains the key and the phone ID.
+   Set `License.SUPPORT_WHATSAPP` to your number to open WhatsApp directly.
+2. In the admin panel paste the message into **Support** -> Find customer -> **Create recovery code**.
+3. Send the code (REC-XXXX-XXXX) back. The customer pastes it in the app box and taps Activate.
+   Works once, valid 48 hours, frees one phone slot. It does not revive a key you expired.
+(Quick alternative: press **Reset phones** on the key and ask the customer to Activate again.)
