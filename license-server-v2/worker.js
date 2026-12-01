@@ -498,6 +498,10 @@ export default {
             "x-frame-options": "DENY", "x-robots-tag": "noindex" },
         });
       }
+      if (req.method === "GET" && p === "/api/update") {
+        // Set these as plain-text variables on the Worker: UPDATE_CODE (number, = versionCode), UPDATE_NAME, UPDATE_URL, UPDATE_NOTES
+        return J({ code: parseInt(env.UPDATE_CODE || "0", 10) || 0, name: env.UPDATE_NAME || "", url: env.UPDATE_URL || "", notes: env.UPDATE_NOTES || "" });
+      }
       if (req.method === "POST" && p === "/api/activate") return await activate(req, env);
       if (req.method === "POST" && p === "/api/support") return await support(req, env, ctx);
       if (req.method === "POST" && p === "/api/support/msg") return await supportMsg(req, env, ctx);

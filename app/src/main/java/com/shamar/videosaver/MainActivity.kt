@@ -1551,7 +1551,20 @@ class MainActivity : AppCompatActivity() {
             textSize = 18f
             setTextColor(Color.WHITE)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setPadding(px(20), px(18), px(20), px(12))
+            setPadding(px(20), px(18), px(8), px(12))
+        }
+        val gearBtn = ImageView(this).apply {
+            setImageResource(R.drawable.ic_settings)
+            setColorFilter(Color.parseColor("#9AA3B2"))
+            contentDescription = "Settings"
+            scaleType = ImageView.ScaleType.CENTER
+            setOnClickListener { showSettingsDialog() }
+        }
+        val titleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(titleTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(gearBtn, LinearLayout.LayoutParams(px(48), px(48)).apply { rightMargin = px(10) })
         }
         val closeBtn = TextView(this).apply {
             text = "Close"
@@ -1565,7 +1578,7 @@ class MainActivity : AppCompatActivity() {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = rounded(Color.parseColor("#15181E"), 18f)
-            addView(titleTv)
+            addView(titleRow)
             addView(lv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(100)))
             addView(closeBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(50)).apply {
                 setMargins(px(16), px(12), px(16), px(16))

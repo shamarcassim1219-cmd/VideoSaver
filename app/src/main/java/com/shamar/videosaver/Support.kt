@@ -1,6 +1,7 @@
 package com.shamar.videosaver
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -17,6 +18,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -159,6 +161,9 @@ class SupportActivity : AppCompatActivity() {
     private val cBlue = Color.parseColor("#3D7BFF")
 
     private var cat = "key"
+    private var wasLocked = false
+    private var leaving = false
+    private var lastRecheck = 0L
     private var pendingImage: String? = null
     private var wantNew = false
     private var busy = false
@@ -167,6 +172,7 @@ class SupportActivity : AppCompatActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
         override fun run() {
+            checkActivated()
             refresh()
             handler.postDelayed(this, 6000)
         }
@@ -235,11 +241,48 @@ class SupportActivity : AppCompatActivity() {
 
     private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_LONG).show()
 
+    /** Round back arrow for the top-left of every screen of this page. */
+    private fun backIcon() = ImageView(this).apply {
+        setImageResource(R.drawable.ic_back)
+        setColorFilter(cText)
+        contentDescription = "Back"
+        scaleType = ImageView.ScaleType.CENTER
+        background = shape(Color.parseColor("#232834"), 14)
+        setOnClickListener { finish() }
+    }
+
+    /** The key got activated while this page was open: go straight to the home screen. */
+    private fun goHome() {
+        if (leaving) return
+        leaving = true
+        toast("Activated \u00b7 " + License.timeLeftText(this))
+        startActivity(
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        )
+        finish()
+    }
+
+    /** Only when the app was locked on arrival: quietly re-check the saved key; if it works now, go home. */
+    private fun checkActivated() {
+        if (!wasLocked || leaving) return
+        if (License.status(this) == License.Status.OK) { goHome(); return }
+        val now = System.currentTimeMillis()
+        if (now - lastRecheck < 10_000 || License.savedKey(this).isEmpty()) return
+        lastRecheck = now
+        val c = applicationContext
+        thread {
+            val r = License.activate(c, null)
+            if (r is License.Result.Ok) runOnUiThread { if (!isFinishing) goHome() }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = cBg
         window.navigationBarColor = cBg
 
+        wasLocked = License.status(this) != License.Status.OK
         cat = when (License.lastReason(this)?.first) {
             "devices" -> "device"
             "revoked", "expired" -> "renew"
@@ -281,6 +324,7 @@ class SupportActivity : AppCompatActivity() {
             addView(col, LinearLayout.LayoutParams(-1, -2))
         }
 
+        col.addView(backIcon(), LinearLayout.LayoutParams(px(44), px(44)).apply { bottomMargin = px(14) })
         col.addView(label("Contact support", 24f, cText, true))
         col.addView(label("Tell us what is wrong. We read every message and reply here.", 14f, cMuted).apply {
             setPadding(0, px(6), 0, px(14))
@@ -399,6 +443,7 @@ class SupportActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
+        header.addView(backIcon(), LinearLayout.LayoutParams(px(44), px(44)).apply { rightMargin = px(12) })
         header.addView(label("Support", 22f, cText, true), LinearLayout.LayoutParams(0, -2, 1f))
         closeBtn = label("Close request", 13f, Color.parseColor("#FF6B78"), true).apply {
             setPadding(px(10), px(8), px(4), px(8))

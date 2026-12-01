@@ -584,7 +584,7 @@ class LicenseActivity : AppCompatActivity() {
         val next: Intent? = if (Build.VERSION.SDK_INT >= 33)
             intent.getParcelableExtra("next", Intent::class.java)
         else @Suppress("DEPRECATION") intent.getParcelableExtra("next")
-        startActivity((next ?: Intent(this, MainActivity::class.java)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        startActivity((next ?: Intent(this, MainActivity::class.java)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         finish()
     }
 }
