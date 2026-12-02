@@ -564,7 +564,19 @@ class MainActivity : AppCompatActivity() {
         web.loadUrl(target)
     }
 
-    private fun toast(m: String) = Toast.makeText(this, m, Toast.LENGTH_LONG).show()
+    private var curToast: Toast? = null
+    private var lastToastMsg = ""
+    private var lastToastAt = 0L
+
+    /** One message at a time: the same message is not shown again while it is still on the screen. */
+    private fun toast(m: String) {
+        val now = System.currentTimeMillis()
+        if (m == lastToastMsg && now - lastToastAt < 3500) return
+        lastToastMsg = m
+        lastToastAt = now
+        curToast?.cancel()
+        curToast = Toast.makeText(this, m, Toast.LENGTH_LONG).also { it.show() }
+    }
     private fun ui(f: () -> Unit) = runOnUiThread { f() }
     private fun isHls(v: Video) = v.url.substringBefore("?").lowercase().endsWith(".m3u8")
 
