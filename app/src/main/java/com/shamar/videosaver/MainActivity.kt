@@ -2300,7 +2300,26 @@ class MainActivity : AppCompatActivity() {
                     }
                     if (dl.cancelled) throw DlCancelled()
                 }
-                val f = result ?: throw Exception("Download failed")
+                var f = result ?: throw Exception("Download failed")
+                if (!audio && !YtDlp.hasPlayableVideo(f)) {
+                    // sound without a picture: download again as H.264, and as a last try convert it
+                    for (attempt in 1..2) {
+                        YtDlp.cleanup(applicationContext, base)
+                        dl.percent = 0
+                        progress(dl, "Fixing the video")
+                        val f2 = try {
+                            YtDlp.download(applicationContext, u, if (attempt == 1) YtDlp.safeSelector(label) else selector, false, base,
+                                { dl.cancelled }, { while (dl.paused && !dl.cancelled) Thread.sleep(200) },
+                                { pct, sp -> dl.speed = sp; dl.percent = pct; progress(dl, "$pct%") },
+                                recode = attempt == 2)
+                        } catch (e: Exception) {
+                            if (dl.cancelled) throw DlCancelled()
+                            null
+                        }
+                        if (f2 != null) f = f2
+                        if (f2 != null && YtDlp.hasPlayableVideo(f2)) break
+                    }
+                }
                 dl.percent = 99
                 progress(dl, "Saving")
                 val ext = f.extension.lowercase().ifEmpty { if (audio) "m4a" else "mp4" }

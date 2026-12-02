@@ -232,7 +232,8 @@ object YtDlp {
      */
     fun download(
         ctx: Context, url: String, selector: String, audio: Boolean, base: String,
-        cancelled: () -> Boolean, hold: () -> Unit, onProgress: (Int, String) -> Unit
+        cancelled: () -> Boolean, hold: () -> Unit, onProgress: (Int, String) -> Unit,
+        recode: Boolean = false
     ): File {
         ensure(ctx)
         val dir = ctx.cacheDir
@@ -250,6 +251,8 @@ object YtDlp {
             req.addOption("--audio-format", "m4a")
         } else {
             req.addOption("--merge-output-format", "mp4")
+            // last resort for a video this phone cannot show (for example AV1 / HEVC): convert it to H.264
+            if (recode) req.addOption("--recode-video", "mp4")
         }
         req.addOption("-o", File(dir, "$base.%(ext)s").absolutePath)
         addCookies(ctx, req, url)
@@ -270,11 +273,36 @@ object YtDlp {
                 }
             }
         } }
-        val f = dir.listFiles { x ->
+        val cands = dir.listFiles { x ->
             x.name.startsWith("$base.") && !x.name.endsWith(".part") && !x.name.endsWith(".ytdl") && !x.name.contains(".part-")
-        }?.maxByOrNull { it.length() }
+        }?.toList() ?: emptyList()
+        // a video download must give the video file, never a loose sound-only stream
+        val vids = cands.filter { it.extension.lowercase() in setOf("mp4", "mkv", "webm", "mov") }
+        val f = (if (!audio && vids.isNotEmpty()) vids else cands).maxByOrNull { it.length() }
         if (f == null || f.length() == 0L) throw Exception("Download failed")
         return f
+    }
+
+    /** True when the file has a picture this phone can really decode (not just a sound track). */
+    fun hasPlayableVideo(f: File): Boolean {
+        val r = android.media.MediaMetadataRetriever()
+        return try {
+            r.setDataSource(f.absolutePath)
+            if (r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) != "yes") false
+            else r.getFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC) != null ||
+                r.getFrameAtTime(1_000_000, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC) != null
+        } catch (e: Throwable) {
+            true   // cannot tell: leave the file as it is
+        } finally {
+            try { r.release() } catch (e: Throwable) { }
+        }
+    }
+
+    /** A selector for the same height that prefers H.264, which every phone plays. */
+    fun safeSelector(label: String): String {
+        val h = label.filter { it.isDigit() }.toIntOrNull()
+        val hf = if (h != null && h > 0) "[height<=$h]" else ""
+        return "bv*$hf[vcodec^=avc]+ba/b$hf[vcodec^=avc]/bv*$hf+ba/b$hf/b"
     }
 
     fun cleanup(ctx: Context, base: String) {
