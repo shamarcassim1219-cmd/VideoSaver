@@ -6,6 +6,7 @@ import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import org.json.JSONObject
 import java.io.File
+import kotlin.concurrent.thread
 
 /**
  * yt-dlp (bundled by the youtubedl-android library) for Facebook, Instagram and TikTok links.
@@ -25,6 +26,38 @@ object YtDlp {
     )
 
     @Volatile private var ready = false
+
+    /** The last error yt-dlp gave for a link (shown to the person when nothing could read the link). */
+    @Volatile var lastError: String = ""
+
+    private fun shortError(e: Throwable): String {
+        val m = e.message ?: e.javaClass.simpleName
+        val line = m.lines().lastOrNull { it.isNotBlank() } ?: m
+        return line.removePrefix("ERROR:").trim().take(200)
+    }
+
+    /**
+     * Instagram / Facebook often only give the video to a logged-in person. When the person logged in once in the
+     * in-app browser, those cookies are handed to yt-dlp as a cookies.txt file.
+     */
+    private fun addCookies(ctx: Context, req: YoutubeDLRequest, url: String) {
+        try {
+            val host = android.net.Uri.parse(url).host ?: return
+            val raw = android.webkit.CookieManager.getInstance().getCookie(url) ?: return
+            if (raw.isBlank()) return
+            val dom = "." + host.removePrefix("www.").removePrefix("m.")
+            val sb = StringBuilder("# Netscape HTTP Cookie File\n")
+            for (part in raw.split(";")) {
+                val kv = part.trim()
+                val i = kv.indexOf('=')
+                if (i <= 0) continue
+                sb.append(dom).append("\tTRUE\t/\tTRUE\t0\t").append(kv.substring(0, i)).append('\t').append(kv.substring(i + 1)).append('\n')
+            }
+            val f = File(ctx.cacheDir, "ytdlp_cookies.txt")
+            f.writeText(sb.toString())
+            req.addOption("--cookies", f.absolutePath)
+        } catch (e: Exception) { }
+    }
 
     @Synchronized private fun ensure(ctx: Context) {
         if (ready) return
@@ -47,14 +80,32 @@ object YtDlp {
     /** Asks yt-dlp what the link holds. Background thread only. Returns null when yt-dlp could not read it. */
     fun info(ctx: Context, url: String, host: String): Info? {
         ensure(ctx)
+        lastError = ""
         val req = YoutubeDLRequest(url)
         req.addOption("--dump-single-json")
         req.addOption("--no-playlist")
         req.addOption("--no-warnings")
         req.addOption("--socket-timeout", "20")
-        val out = YoutubeDL.getInstance().execute(req).out
+        req.addOption("--extractor-retries", "1")
+        addCookies(ctx, req, url)
+        // never wait for ever: stop yt-dlp after 60 seconds so the older methods can try
+        val pid = "vs_info_" + System.nanoTime()
+        val wd = thread(isDaemon = true) {
+            try {
+                Thread.sleep(60000)
+                YoutubeDL.getInstance().destroyProcessById(pid)
+            } catch (e: Exception) { }
+        }
+        val out = try {
+            YoutubeDL.getInstance().execute(req, pid).out
+        } catch (e: Throwable) {
+            lastError = shortError(e)
+            throw e
+        } finally {
+            wd.interrupt()
+        }
         val at = out.indexOf('{')
-        if (at < 0) return null
+        if (at < 0) { lastError = "no data"; return null }
         val j = JSONObject(out.substring(at))
 
         val title = j.optString("title").ifBlank { j.optString("fulltitle") }.ifBlank { siteName(host) + " video" }
@@ -116,6 +167,7 @@ object YtDlp {
             req.addOption("--merge-output-format", "mp4")
         }
         req.addOption("-o", File(dir, "$base.%(ext)s").absolutePath)
+        addCookies(ctx, req, url)
 
         val pid = "vs_$base"
         val speedRe = Regex("at\\s+([0-9.]+\\s?[KMG]?i?B/s)")

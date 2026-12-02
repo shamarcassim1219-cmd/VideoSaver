@@ -2428,6 +2428,11 @@ class MainActivity : AppCompatActivity() {
             addView(input, LinearLayout.LayoutParams(0, px(38), 1f).apply { rightMargin = px(8) })
             addView(pasteB, LinearLayout.LayoutParams(px(61), px(38)))
         }
+        val spin = android.widget.ProgressBar(this).apply {
+            isIndeterminate = true
+            visibility = View.GONE
+            indeterminateTintList = android.content.res.ColorStateList.valueOf(cAccent)
+        }
         val statusTv = TextView(this).apply {
             textSize = 13f
             setTextColor(cSub)
@@ -2471,6 +2476,7 @@ class MainActivity : AppCompatActivity() {
             addView(bar, LinearLayout.LayoutParams(mw, wc))
             addView(row, LinearLayout.LayoutParams(mw, wc))
             addView(statusTv, LinearLayout.LayoutParams(mw, wc))
+            addView(spin, LinearLayout.LayoutParams(px(34), px(34)).apply { topMargin = px(6); leftMargin = px(40) })
             addView(openWeb, LinearLayout.LayoutParams(mw, px(37)).apply { setMargins(px(16), px(6), px(16), px(6)) })
             addView(serverBtn, LinearLayout.LayoutParams(mw, wc))
             addView(scroll, LinearLayout.LayoutParams(mw, 0, 1f))
@@ -2655,6 +2661,7 @@ class MainActivity : AppCompatActivity() {
             openWeb.visibility = View.GONE
             statusTv.text = "Looking for the video..."
             statusTv.visibility = View.VISIBLE
+            spin.visibility = View.VISIBLE
             try {
                 getSystemService(android.view.inputmethod.InputMethodManager::class.java)
                     .hideSoftInputFromWindow(input.windowToken, 0)
@@ -2671,6 +2678,7 @@ class MainActivity : AppCompatActivity() {
                 val failed = err
                 ui {
                     if (my == gen) {
+                        spin.visibility = View.GONE
                         if (got != null) {
                             statusTv.visibility = View.GONE
                             show(got)
@@ -2683,6 +2691,8 @@ class MainActivity : AppCompatActivity() {
                             else if (msg == "NOVIDEO")
                                 "No video found in this link. It may need a login, or the post has no video."
                             else "Could not load this link: $msg"
+                            val yd = if (YtDlp.supports(h)) YtDlp.lastError else ""
+                            if (yd.isNotEmpty()) statusTv.text = statusTv.text.toString() + "\n\n(yt-dlp: $yd)"
                             statusTv.visibility = View.VISIBLE
                             if (!(Uri.parse(u).host ?: "").lowercase().contains("youtu")) openWeb.visibility = View.VISIBLE
                         }
