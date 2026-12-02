@@ -746,6 +746,7 @@ pre{white-space:pre-wrap;margin:6px 0;font:12px ui-monospace,monospace;color:var
 .tt button{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;border:0;background:none;border-radius:8px;padding:7px;font-weight:600;font-size:13px;color:var(--mut);cursor:pointer}
 .tt button.on{background:var(--pn);color:var(--tx);box-shadow:var(--sh)}
 .kp{padding:14px 16px;overflow-y:auto;flex:1}
+.kp .dev{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--soft);border-radius:10px;padding:8px 10px;margin-bottom:6px}
 .ks{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px}
 .ks div{background:var(--soft);border-radius:10px;padding:8px 10px;min-width:0}
 .ks span{display:block;font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--mut)}
@@ -1056,6 +1057,9 @@ function ping(){toast("New support message");try{navigator.vibrate&&navigator.vi
 function poll(){if(!PW||$("app").hidden)return;api("tcount").then(function(d){if(LASTMSG!==null&&d.last>LASTMSG){ping();if(VIEW=="support")loadTickets()}LASTMSG=d.last;badge(d.open)}).catch(function(){})}
 function loadTickets(){return api("tickets").then(function(d){SKEW=d.now-Date.now();TK=d.tickets;MS=d.messages;LASTMSG=d.last;badge(d.open);drawSupport()}).catch(bad)}
 function tstate(t){var ms=MS.filter(function(m){return m.ticket_id==t.id&&m.sender!="sys"}),last=ms.length?ms[ms.length-1]:null;return{ms:ms,last:last,open:t.status=="open",wait:t.status=="open"&&last&&last.sender=="user"}}
+var KDEVC={};
+function kdevHtml(k){var d=KDEVC[k];if(!d)return'<div class="m">Loading...</div>';return(d.length?d.map(function(x){return'<div class="dev"><div><div class="mono">'+esc(x.device.slice(0,12))+'...</div><div class="m">first '+fmt(x.first_seen)+" · last seen "+ago(x.last_seen)+'</div></div><button class="bt sm bad" data-a="removedev" data-k="'+esc(k)+'" data-d="'+esc(x.device)+'">Sign out</button></div>'}).join(""):'<div class="m">No phones registered.</div>')+'<div class="m" style="margin-top:6px">Authorize adds a phone to this key. To undo it, tap Sign out on that phone.</div>'}
+function kdevLoad(t){var k=t.license_key;api("info",{license_key:k}).then(function(d){SKEW=d.now-Date.now();KDEVC[k]=d.devices;var e=$("kdev_"+t.id);if(e)e.innerHTML=kdevHtml(k)}).catch(function(){})}
 function drawSupport(){var keepR=TSEL&&$("r_"+TSEL)?$("r_"+TSEL).value:null;if(keepR!==null)DRAFT[TSEL]=keepR;
 var list=TK.filter(function(t){return TF=="all"||(TF=="open"?t.status=="open":t.status!="open")}),h="";
 list.forEach(function(t){var s=tstate(t),c=!s.open?"var(--ok)":s.wait?"var(--wn)":"var(--un)",lm=s.last;h+='<button class="ti'+(TSEL==t.id?" on":"")+'" data-a="tsel" data-t="'+esc(t.id)+'"><b><span class="dot" style="--c:'+c+'"></span>'+esc(CATN[t.category]||t.category)+'<span class="m" style="margin-left:auto;font-weight:400">'+ago(t.created_at)+'</span></b><div class="pv">'+(t.license_key?esc(t.license_key)+" · ":"")+esc(lm?lm.text||"[photo]":t.message)+"</div></button>"});
@@ -1073,6 +1077,7 @@ var p='<div class="th"><div class="row"><button class="bt sm back" data-a="tback
 if(tt=="key"){var kt='';
 if(t.license_key){var nn=now(),st=kl?(kl.revoked?"Disabled":!kl.expires?(kl.mins?"Not started":"Lifetime"):kl.expires<nn?"Expired":"Active"):"-";
 kt+='<div class="ks"><div><span>Status</span><b class="'+(st=="Expired"||st=="Disabled"?"bdc":"okc")+'">'+st+'</b></div><div><span>Expires</span><b>'+(kl&&kl.expires?fmt(kl.expires):"-")+'</b></div><div><span>Phones</span><b>'+(kl?kl.devices+" / "+kl.max:"-")+'</b></div></div>';
+kt+='<div class="kl"><span>Phones on this key</span><div id="kdev_'+id+'">'+kdevHtml(t.license_key)+'</div></div>';
 kt+='<div class="kl"><span>Extend this key</span><div class="kc"><select id="te_'+id+'"><option value="1d">1 day</option><option value="7d">7 days</option><option value="30d">30 days</option><option value="1h">1 hour</option><option value="6h">6 hours</option></select><button class="bt pri" data-a="textend" data-t="'+id+'">Extend &amp; send</button></div></div>'}
 kt+='<div class="kl"><span>New key</span><div class="kc"><select id="tn_'+id+'"><option value="1d">1 day</option><option value="7d">7 days</option><option value="30d">30 days</option><option value="1h">1 hour</option></select><button class="bt" data-a="tnew" data-t="'+id+'">Create &amp; send</button></div></div>';
 if(t.license_key)kt+='<div class="kx"><button class="bt sm" data-a="tkeyagain" data-t="'+id+'">Send key again</button>'+(t.device?'<button class="bt sm" data-a="tauth" data-t="'+id+'">Authorize this phone</button>':'')+'</div>';
@@ -1082,7 +1087,7 @@ else{p+='<div class="chat" id="chat">'+ch+"</div>";
 if(s.open)p+='<div class="rp"><div class="qr">'+CANNED.map(function(q,i){return'<button class="chip" data-a="qr" data-i="'+i+'">'+esc(q[0])+"</button>"}).join("")+'</div><textarea id="r_'+id+'" placeholder="Write a reply  (Ctrl+Enter to send)"></textarea><input type="file" accept="image/*" id="f_'+id+'" hidden><div class="ra"><button class="bt pri" data-a="tsend" data-t="'+id+'">Send reply</button><button class="bt ic" data-a="tphoto" data-t="'+id+'" id="pb_'+id+'" title="Photo"><svg class="i"><use href="#i-img"/></svg></button><button class="bt" data-a="tdone" data-t="'+id+'">Close</button><button class="bt bad" data-a="tdel" data-t="'+id+'">Delete</button></div></div>';
 else p+='<div class="rp"><div class="row"><button class="bt" data-a="topen" data-t="'+id+'">Reopen</button><button class="bt bad" data-a="tdel" data-t="'+id+'" style="margin-left:auto">Delete</button></div></div>'}
 var cc=$("chat"),stick=!cc||cc.scrollHeight-cc.scrollTop-cc.clientHeight<60,same=cc&&cc.getAttribute("data-t")==t.id;
-$("tpane").innerHTML=p;if(tt=="key")return;$("chat").setAttribute("data-t",t.id);var r=$("r_"+t.id);if(r&&DRAFT[t.id])r.value=DRAFT[t.id];photoUi(t.id);if(stick||!same)$("chat").scrollTop=$("chat").scrollHeight}
+$("tpane").innerHTML=p;if(tt=="key"){if(t.license_key)kdevLoad(t);return}$("chat").setAttribute("data-t",t.id);var r=$("r_"+t.id);if(r&&DRAFT[t.id])r.value=DRAFT[t.id];photoUi(t.id);if(stick||!same)$("chat").scrollTop=$("chat").scrollHeight}
 
 /* ---------- phone reset tool ---------- */
 function showCustomer(d,dv,code){var l=d.license,s=status(l),reg=dv&&d.devices&&d.devices.some(function(x){return x.device==dv});
@@ -1133,7 +1138,7 @@ if(a=="bulk"){var ks=selKeys(),op=b.getAttribute("data-b"),body={keys:ks,action:
 if(a=="savekey"){api("update",{license_key:k,note:$("dn").value,max_devices:$("dp").value}).then(function(){return after("Saved")}).catch(bad);return}
 if(a=="cmsg"){copy(custMsg(k,find(k)));return}
 if(a=="recovery"){var into=b.getAttribute("data-into")||"drec";api("recovery",{license_key:k,hours:48}).then(function(r){$(into).innerHTML=recBox(k,r);toast("Recovery code ready")}).catch(bad);return}
-if(a=="removedev"){if(!confirm("Sign out this phone? It is locked at its next check."))return;api("removedev",{license_key:k,device:b.getAttribute("data-d")}).then(function(){return after("Phone signed out")}).catch(bad);return}
+if(a=="removedev"){if(!confirm("Sign out this phone? It is locked at its next check."))return;api("removedev",{license_key:k,device:b.getAttribute("data-d")}).then(function(){return after("Phone signed out")}).then(function(){if(TSEL&&TT=="key")kdevLoad(TK.filter(function(x){return x.id==TSEL})[0])}).catch(bad);return}
 if(a=="delete"&&!confirm("Delete "+k+" for good?"))return;
 if(a=="revoke"&&!confirm("Expire "+k+" now? The customer is locked out within about 2 minutes."))return;
 if(a=="reset"&&!confirm("Remove all registered phones from "+k+"? They are signed out at their next check."))return;
@@ -1157,7 +1162,7 @@ if(a=="textend"&&tk&&tk.license_key){var sel=$("te_"+t),dd=splitDur(sel.value),a
 if(a=="tkeyagain"&&tk&&tk.license_key){api("info",{license_key:tk.license_key}).then(function(d){SKEW=d.now-Date.now();return api("treply",{id:t,reply:keyMsg("Here is your Vidro key again.",d.license)})}).then(function(){toast("Key details sent in chat");TT="chat";return loadTickets()}).catch(bad);return}
 if(a=="tnew"&&tk){var ns=$("tn_"+t),nd=splitDur(ns.value),nTxt=ns.options[ns.selectedIndex].text.replace("New key ","");if(!confirm("Create a new key ("+nTxt+") and send it in this chat?"))return;api("create",{amount:nd.amount,unit:nd.unit,count:1,max_devices:1,note:("Support "+(tk.contact||t)).slice(0,80)}).then(function(r){var k=r.keys[0];return api("tsetkey",{id:t,license_key:k}).then(function(){return api("info",{license_key:k})}).then(function(d){SKEW=d.now-Date.now();return api("treply",{id:t,reply:keyMsg("Here is your new Vidro key!",d.license,"")})})}).then(function(){toast("New key created and sent in chat");load();TT="chat";return loadTickets()}).catch(bad);return}
 if(a=="tlink"){var lk=$("tl_"+t).value.trim().toUpperCase();if(!lk)return;api("tsetkey",{id:t,license_key:lk}).then(function(){toast("Key linked");return loadTickets()}).catch(bad);return}
-if(a=="tauth"&&tk){api("authorize",{license_key:tk.license_key,device:tk.device}).then(function(){return api("treply",{id:t,reply:"Your phone is approved. Open Vidro and tap Activate."})}).then(function(){return api("tdone",{id:t})}).then(function(){toast("Phone authorized and customer told");load();return loadTickets()}).catch(bad);return}
+if(a=="tauth"&&tk){if(!confirm("Authorize this phone for "+tk.license_key+"?\n\nIf the key already has its maximum phones, the oldest phone is removed.\nYou can undo it later with Sign out (Key tab)."))return;api("authorize",{license_key:tk.license_key,device:tk.device}).then(function(){return api("treply",{id:t,reply:"Your phone is approved. Open Vidro and tap Activate."})}).then(function(){return api("tdone",{id:t})}).then(function(){toast("Phone authorized and customer told");load();return loadTickets()}).catch(bad);return}
 if(a=="tdone"||a=="topen"){api("tdone",{id:t,reopen:a=="topen"}).then(loadTickets).catch(bad);return}
 if(a=="tdel"){if(!confirm("Delete this request and its messages?"))return;api("tdelete",{id:t}).then(function(){TSEL=null;return loadTickets()}).catch(bad)}
 });
