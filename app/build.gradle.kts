@@ -11,6 +11,7 @@ android {
         targetSdk = 34
         versionCode = 65
         versionName = "1.1.18"
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     signingConfigs {
         getByName("debug") {
@@ -21,6 +22,7 @@ android {
         }
     }
     packaging {
+        jniLibs { useLegacyPackaging = true }   // yt-dlp / python / ffmpeg are run from the extracted .so files
         resources {
             excludes += setOf("META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/INDEX.LIST")
         }
@@ -39,5 +41,7 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.github.teamnewpipe:NewPipeExtractor:v0.26.5")
     implementation("com.unity3d.ads:unity-ads:4.20.1")
+    implementation("io.github.junkfood02.youtubedl-android:library:0.17.4")
+    implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.17.4")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
 }

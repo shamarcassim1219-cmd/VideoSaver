@@ -125,6 +125,11 @@ class Dl(val name: String) {
     @Volatile var mime: String = "video/*"
     @Volatile var folder: String = ""  // sub folder inside Downloads/VideoSaver
     @Volatile var retry: (() -> Unit)? = null   // starts the same download again (shown as a Retry button when it failed)
+    // resume data: after a network error the download continues from here instead of starting over
+    @Volatile var hlsDone: Int = 0          // HLS: number of parts already written to the saved file
+    @Volatile var hlsTotal: Int = -1        // HLS: part count of the playlist those belong to
+    @Volatile var dTotal: Long = -1L        // direct file: total size the finished parts belong to
+    @Volatile var doneChunks: BooleanArray? = null   // direct file: which ranged parts are already in the file
 
     @Synchronized fun addAndFeed(n: Int): Boolean {
         bytes += n
@@ -152,6 +157,14 @@ class Dl(val name: String) {
 }
 
 class MainActivity : AppCompatActivity() {
+    companion object {
+        init {
+            // Java keeps only 5 idle connections per host by default. With 12-16 parallel parts the rest
+            // opened a brand new TLS connection for every part, which is very slow on a weak network.
+            System.setProperty("http.keepAlive", "true")
+            System.setProperty("http.maxConnections", "40")
+        }
+    }
     private lateinit var web: WebView
     private lateinit var urlBox: EditText
     private lateinit var foundView: TextView
@@ -1161,7 +1174,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 yp(dl, 99, "Saving")
                 result.inputStream().use { inp ->
-                    createOut(o.ext, o.mime, safe, dl).use { out -> inp.copyTo(out) }
+                    createOut(o.ext, o.mime, safe, dl).use { out -> inp.copyTo(out, 1048576) }
                 }
                 }
                 dl.percent = 100
@@ -1228,7 +1241,7 @@ class MainActivity : AppCompatActivity() {
                     AudioTools.extract(src, outF) { dl.checkpoint() }
                     yp(dl, 99, "Saving")
                     outF.inputStream().use { inp ->
-                        createOut("m4a", "audio/mp4", safe, dl).use { out -> inp.copyTo(out) }
+                        createOut("m4a", "audio/mp4", safe, dl).use { out -> inp.copyTo(out, 1048576) }
                     }
                     Unit
                 }
@@ -1360,7 +1373,7 @@ class MainActivity : AppCompatActivity() {
                                 // original picture, no re-compression, so no quality loss
                                 val mime = if (kind == "jpg") "image/jpeg" else "image/$kind"
                                 f.inputStream().use { inp ->
-                                    createOut(kind, mime, "${safe}_${i + 1}", dl).use { out -> inp.copyTo(out) }
+                                    createOut(kind, mime, "${safe}_${i + 1}", dl).use { out -> inp.copyTo(out, 1048576) }
                                 }
                                 saved++
                             } else {
@@ -1382,7 +1395,7 @@ class MainActivity : AppCompatActivity() {
                         val isM4a = n >= 8 && String(head, 4, 4, Charsets.ISO_8859_1) == "ftyp"
                         val ext = if (isM4a) "m4a" else "mp3"
                         val mime = if (isM4a) "audio/mp4" else "audio/mpeg"
-                        f.inputStream().use { inp -> createOut(ext, mime, safe, dl).use { out -> inp.copyTo(out) } }
+                        f.inputStream().use { inp -> createOut(ext, mime, safe, dl).use { out -> inp.copyTo(out, 1048576) } }
                     }
 
                     when (mode) {
@@ -1408,7 +1421,7 @@ class MainActivity : AppCompatActivity() {
                             if (made) {
                                 yp(dl, 99, "Saving")
                                 outF.inputStream().use { inp ->
-                                    createOut("mp4", "video/mp4", safe, dl).use { out -> inp.copyTo(out) }
+                                    createOut("mp4", "video/mp4", safe, dl).use { out -> inp.copyTo(out, 1048576) }
                                 }
                             }
                         }
@@ -2098,14 +2111,20 @@ class MainActivity : AppCompatActivity() {
     /** Runs a download; when it fails (connection lost...) waits for the network and starts it again (3 times). */
     private fun <T> withRetry(dl: Dl, work: () -> T): T {
         var attempt = 0
+        var lastProg = 0
         while (true) {
             try {
                 return work()
             } catch (e: Exception) {
+                // progress since the last failure means the network came and went: do not use up the retries
+                val prog = dl.hlsDone + (dl.doneChunks?.count { it } ?: 0)
+                if (prog > lastProg) { attempt = 0; lastProg = prog }
                 attempt++
                 if (attempt > 3 || dl.cancelled) throw e
-                removePartial(dl)
-                dl.bytes = 0L
+                if (prog == 0) {
+                    removePartial(dl)
+                    dl.bytes = 0L
+                }
                 dl.percent = -1
                 dl.pause(false)
                 dl.text = "Connection problem - retrying ($attempt/3)"
@@ -2198,6 +2217,11 @@ class MainActivity : AppCompatActivity() {
             val name = Uri.parse(u).lastPathSegment?.substringBeforeLast('.')?.take(80).orEmpty().ifBlank { "Photo" }
             return slideResult(Slide(name, listOf(u), "", "", ""))
         }
+        if (YtDlp.supports(host)) {
+            // yt-dlp first (Facebook / Instagram / TikTok); if it cannot read the link the older methods below still run
+            val yi = try { YtDlp.info(applicationContext, u, host) } catch (e: Throwable) { null }
+            if (yi != null) return ytdlpResult(u, yi)
+        }
         val social = host.contains("instagram.com") || host.contains("facebook.com") || host.contains("fb.watch") ||
             host.contains("fb.com") || host.contains("threads.net")
         var found: PageInfo? = if (social) cobalt(u) else null
@@ -2207,6 +2231,96 @@ class MainActivity : AppCompatActivity() {
         val s = page.slide
         if (s != null) return slideResult(s)
         return videoResult(Video(page.video!!, u), page.title, page.image)
+    }
+
+    private fun ytdlpResult(u: String, yi: YtDlp.Info): PResult {
+        val items = yi.fmts.mapIndexed { i, f ->
+            var l = f.label
+            if (f.size > 0) l += String.format("  •  %.1f MB", f.size / 1048576.0)
+            if (i == 0 && yi.fmts.size > 1) l += "  •  Highest"
+            PItem(l) { startYtDlpDownload(u, yi, f.selector, f.label, false) }
+        }
+        val groups = arrayListOf(PGroup("Video", items))
+        groups.add(PGroup("Audio only", listOf(PItem("Audio (M4A)  •  sound only") { startYtDlpDownload(u, yi, "ba/b", "Audio (M4A)", true) })))
+        val pills = arrayListOf(yi.site, "No watermark")
+        if (yi.duration > 0) pills.add(fmtDur(yi.duration))
+        return PResult(yi.title.take(120), yi.thumb, pills, groups)
+    }
+
+    /** Downloads a Facebook / Instagram / TikTok post with yt-dlp. A network error continues from the part already saved. */
+    private fun startYtDlpDownload(u: String, yi: YtDlp.Info, selector: String, label: String, audio: Boolean) {
+        val dk = "ytdlp|" + normKey(u) + "|" + label
+        if (!activeKeys.add(dk)) {
+            toast("This video is already downloading")
+            return
+        }
+        toast("Download started...")
+        val dl = Dl(yi.title.take(80))
+        dl.thumb = yi.thumb
+        dl.sub = yi.site + " " + label
+        dl.folder = if (audio) "Audio" else siteFolder(u)
+        dl.retry = { startYtDlpDownload(u, yi, selector, label, audio) }
+        downloads.add(dl)
+        refreshStatus()
+        if (active.getAndIncrement() == 0) {
+            startForegroundService(Intent(this, KeepAliveService::class.java))
+        }
+        val base = "vsdl_" + Integer.toHexString((u + "|" + selector).hashCode())
+        thread {
+            var gotSlot = false
+            try {
+                waitSlot(dl)
+                gotSlot = true
+                var result: File? = null
+                withRetry(dl) {
+                    try {
+                        result = YtDlp.download(applicationContext, u, selector, audio, base,
+                            { dl.cancelled }, { while (dl.paused && !dl.cancelled) Thread.sleep(200) },
+                            { pct, sp ->
+                                dl.speed = sp
+                                dl.percent = pct
+                                progress(dl, "$pct%")
+                            })
+                    } catch (e: Exception) {
+                        // cancelling stops the yt-dlp process, which shows up here as an error
+                        if (dl.cancelled) throw DlCancelled()
+                        throw e
+                    }
+                    if (dl.cancelled) throw DlCancelled()
+                }
+                val f = result ?: throw Exception("Download failed")
+                dl.percent = 99
+                progress(dl, "Saving")
+                val ext = f.extension.lowercase().ifEmpty { if (audio) "m4a" else "mp4" }
+                val mime = if (audio) "audio/mp4" else if (ext == "webm") "video/webm" else "video/mp4"
+                val safe = yi.title.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().take(80).ifEmpty { "video" }
+                f.inputStream().use { inp -> createOut(ext, mime, safe, dl).use { out -> inp.copyTo(out, 1048576) } }
+                dl.percent = 100
+                dl.text = "Completed. Saved in Downloads/VideoSaver/${dl.folder}"
+                dl.state = 1
+                notifyDone("Download complete: ${yi.title.take(50)}", dl)
+                ui { toast("Saved to Downloads/VideoSaver") }
+            } catch (e: DlCancelled) {
+                removePartial(dl)
+                Store.downloads.remove(dl)
+                ui { toast("Download cancelled") }
+            } catch (e: Throwable) {
+                val m = (e.message ?: e.javaClass.simpleName).lines().lastOrNull { it.isNotBlank() }?.take(160) ?: "error"
+                removePartial(dl)
+                dl.text = "Failed: $m"
+                dl.state = 2
+                notifyDone("Download failed: $m")
+                ui { toast("Failed: $m") }
+            } finally {
+                if (dl.state != 0 || dl.cancelled) YtDlp.cleanup(applicationContext, base)
+                if (gotSlot) Store.slots.release()
+                activeKeys.remove(dk)
+                refreshStatus()
+                if (active.decrementAndGet() == 0) {
+                    stopService(Intent(applicationContext, KeepAliveService::class.java))
+                }
+            }
+        }
     }
 
     private fun videoResult(v: Video, title: String, thumb: String): PResult {
@@ -3143,10 +3257,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun open(url: String, referer: String): HttpURLConnection {
+    private fun open(url: String, referer: String, readMs: Int = 60000): HttpURLConnection {
         val c = URL(url).openConnection() as HttpURLConnection
-        c.connectTimeout = 15000
-        c.readTimeout = 30000
+        c.connectTimeout = 20000
+        c.readTimeout = readMs
         c.instanceFollowRedirects = true
         c.setRequestProperty("User-Agent", ua)
         if (referer.isNotEmpty()) c.setRequestProperty("Referer", referer)
@@ -3182,8 +3296,8 @@ class MainActivity : AppCompatActivity() {
         return contentResolver.openOutputStream(uri) ?: throw Exception("Could not open file")
     }
 
-    private fun pipe(url: String, ref: String, out: OutputStream, dl: Dl? = null, showProgress: Boolean = true) {
-        val c = open(url, ref)
+    private fun pipe(url: String, ref: String, out: OutputStream, dl: Dl? = null, showProgress: Boolean = true, readMs: Int = 60000) {
+        val c = open(url, ref, readMs)
         if (c.responseCode !in 200..299) throw Exception("HTTP ${c.responseCode}")
         val len = c.contentLengthLong
         c.inputStream.use { inp ->
@@ -3260,27 +3374,37 @@ class MainActivity : AppCompatActivity() {
 
     /** Downloads the file in several ranged parts at once (same bytes, so the quality is unchanged). */
     private fun downloadParallel(v: Video, dl: Dl, ext: String, total: Long) {
-        val uri = createUri(ext, "video/$ext", null, dl)
+        val chunk = if (total >= 16L * 1048576) 2L * 1048576 else maxOf(256L * 1024, total / 8)   // small parts, many at once
+        val chunks = ((total + chunk - 1) / chunk).toInt()
+        // after a network error the same file is opened again and only the missing parts are fetched
+        var done = dl.doneChunks
+        val resume = done != null && done.size == chunks && dl.dTotal == total && dl.uri.isNotEmpty()
+        val uri = if (resume) Uri.parse(dl.uri) else createUri(ext, "video/$ext", null, dl)
+        if (!resume) { done = BooleanArray(chunks); dl.doneChunks = done; dl.dTotal = total }
+        val doneArr = done!!
+        var startBytes = 0L
+        if (resume) for (i in 0 until chunks) if (doneArr[i]) startBytes += minOf(total, (i + 1) * chunk) - i * chunk
+        dl.bytes = startBytes
         var pfd: ParcelFileDescriptor? = null
         try {
             val fd = contentResolver.openFileDescriptor(uri, "rw") ?: throw Exception("Could not open file")
             pfd = fd
             val ch = FileOutputStream(fd.fileDescriptor).channel
-            val chunk = if (total >= 16L * 1048576) 2L * 1048576 else maxOf(256L * 1024, total / 8)   // small parts, many at once
-            val chunks = ((total + chunk - 1) / chunk).toInt()
             val next = AtomicInteger(0)
-            val got = AtomicLong(0)
+            val got = AtomicLong(startBytes)
             val lastMb = AtomicLong(-1)
             val fail = AtomicReference<Throwable?>(null)
-            val workers = (1..minOf(12, chunks)).map {
+            val workers = (1..minOf(16, chunks)).map {
                 thread {
                     try {
                         while (fail.get() == null) {
                             val i = next.getAndIncrement()
                             if (i >= chunks) break
+                            if (doneArr[i]) continue
                             val st = i * chunk
                             val en = minOf(total, st + chunk) - 1
                             fetchRange(v.url, v.referer, ch, st, en, dl, got, lastMb, total)
+                            doneArr[i] = true
                         }
                     } catch (e: Throwable) {
                         fail.compareAndSet(null, e)
@@ -3290,7 +3414,7 @@ class MainActivity : AppCompatActivity() {
             workers.forEach { it.join() }
             fail.get()?.let { throw it }
         } catch (e: Throwable) {
-            try { contentResolver.delete(uri, null, null) } catch (x: Exception) { }
+            // the file stays so the next attempt can continue; it is removed when the download finally fails or is cancelled
             throw e
         } finally {
             try { pfd?.close() } catch (x: Exception) { }
@@ -3305,7 +3429,11 @@ class MainActivity : AppCompatActivity() {
                 downloadParallel(v, dl, ext, total)
                 return
             } catch (e: Exception) {
+                // some parts already arrived: it is a network problem, so let the retry continue from there
+                if (dl.doneChunks?.any { it } == true) throw e
                 // server refused parallel parts: fall back to one normal connection
+                removePartial(dl)
+                dl.doneChunks = null
                 dl.bytes = 0
             }
         }
@@ -3324,14 +3452,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun fetchSeg(url: String, ref: String, f: File, dl: Dl): File {
         var last: Exception? = null
-        for (attempt in 1..3) {
+        for (attempt in 1..5) {
             dl.checkpoint()
             try {
-                f.outputStream().use { pipe(url, ref, it, dl, false) }
+                f.outputStream().use { pipe(url, ref, it, dl, false, 20000) }
                 return f
             } catch (e: Exception) {
                 last = e
-                Thread.sleep(500)
+                Thread.sleep(500L * attempt)
             }
         }
         throw last ?: Exception("Segment download failed")
@@ -3373,32 +3501,54 @@ class MainActivity : AppCompatActivity() {
         val ext = if (mapUri != null) "mp4" else "ts"
         val mime = if (mapUri != null) "video/mp4" else "video/mp2t"
 
-        (if (sink != null) java.io.FileOutputStream(sink) else createOut(ext, mime, null, dl)).use { out ->
-            if (mapUri != null) pipe(resolve(plUrl, mapUri), v.referer, out, dl, false)
-            val pool = java.util.concurrent.Executors.newFixedThreadPool(16)
+        // after a network error: keep the saved file and carry on with the next part
+        var start = 0
+        var outS: OutputStream? = null
+        if (sink == null && dl.hlsDone > 0 && dl.hlsTotal == segs.size && dl.uri.isNotEmpty()) {
+            outS = try { contentResolver.openOutputStream(Uri.parse(dl.uri), "wa") } catch (e: Exception) { null }
+            if (outS != null) start = dl.hlsDone
+        }
+        if (outS == null) {
+            if (sink == null) { removePartial(dl); dl.hlsDone = 0; dl.bytes = 0 }
+            outS = if (sink != null) java.io.FileOutputStream(sink) else createOut(ext, mime, null, dl)
+        }
+        if (sink == null) dl.hlsTotal = segs.size
+        outS.use { out ->
+            if (start == 0 && mapUri != null) pipe(resolve(plUrl, mapUri), v.referer, out, dl, false)
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(24)
             val tmpDir = File(cacheDir, "hls_${System.nanoTime()}").apply { mkdirs() }
             try {
-                val futures = ArrayList<java.util.concurrent.Future<File>>()
-                var submitted = 0
+                val futures = HashMap<Int, java.util.concurrent.Future<File>>()
+                var submitted = start
+                val doneCnt = AtomicInteger(start)
+                val shownPct = AtomicInteger(-1)
                 fun submit() {
                     val i = submitted++
-                    futures.add(pool.submit(java.util.concurrent.Callable {
-                        fetchSeg(segs[i], v.referer, File(tmpDir, "s$i"), dl)
+                    futures[i] = (pool.submit(java.util.concurrent.Callable {
+                        val f = fetchSeg(segs[i], v.referer, File(tmpDir, "s$i"), dl)
+                        // percent only (no "Part x / y"), updated as soon as any part finishes
+                        val pct = doneCnt.incrementAndGet() * 100 / segs.size
+                        if (shownPct.getAndSet(pct) != pct) {
+                            dl.percent = pct
+                            progress(dl, "$pct%")
+                        }
+                        f
                     }))
                 }
-                while (submitted < minOf(40, segs.size)) submit()
-                for (idx in segs.indices) {
+                while (submitted < minOf(start + 64, segs.size)) submit()
+                for (idx in start until segs.size) {
                     dl.checkpoint()
                     val f = try {
-                        futures[idx].get()
+                        futures[idx]!!.get()
                     } catch (e: java.util.concurrent.ExecutionException) {
                         val cz = e.cause
                         if (cz is DlCancelled) throw cz
                         throw Exception(cz?.message ?: "Segment download failed")
                     }
-                    f.inputStream().use { it.copyTo(out) }
+                    f.inputStream().use { it.copyTo(out, 1048576) }
                     f.delete()
-                    progress(dl, "Part ${idx + 1} / ${segs.size} (${(idx + 1) * 100 / segs.size}%)")
+                    futures.remove(idx)
+                    if (sink == null) dl.hlsDone = idx + 1
                     if (submitted < segs.size) submit()
                 }
             } finally {
