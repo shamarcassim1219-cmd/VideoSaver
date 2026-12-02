@@ -2440,7 +2440,7 @@ class MainActivity : AppCompatActivity() {
             addView(input, LinearLayout.LayoutParams(0, px(38), 1f).apply { rightMargin = px(8) })
             addView(pasteB, LinearLayout.LayoutParams(px(61), px(38)))
         }
-        val spin = LoadingView(this, cAccent)
+        val spin = SkeletonView(this)
         val loadTv = TextView(this).apply {
             text = "Looking for the video..."
             textSize = 14f
@@ -2448,13 +2448,12 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             setPadding(0, px(14), 0, 0)
         }
-        // the loading page: a ring with its text under it, in the middle
+        // the loading page: the result layout as a shimmering skeleton
         val loadBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             visibility = View.GONE
-            addView(spin, LinearLayout.LayoutParams(px(96), px(96)))
-            addView(loadTv, LinearLayout.LayoutParams(wc, wc))
+            addView(spin, LinearLayout.LayoutParams(mw, wc))
         }
         val statusTv = TextView(this).apply {
             textSize = 13f
@@ -2499,7 +2498,7 @@ class MainActivity : AppCompatActivity() {
             addView(bar, LinearLayout.LayoutParams(mw, wc))
             addView(row, LinearLayout.LayoutParams(mw, wc))
             addView(statusTv, LinearLayout.LayoutParams(mw, wc))
-            addView(loadBox, LinearLayout.LayoutParams(mw, wc).apply { topMargin = px(90) })
+            addView(loadBox, LinearLayout.LayoutParams(mw, wc))
             addView(openWeb, LinearLayout.LayoutParams(mw, px(37)).apply { setMargins(px(16), px(6), px(16), px(6)) })
             addView(serverBtn, LinearLayout.LayoutParams(mw, wc))
             addView(scroll, LinearLayout.LayoutParams(mw, 0, 1f))
