@@ -199,7 +199,7 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onResume() {
         super.onResume()
-        Updater.check(this)
+        AppUpdater.check(this)
         if (requireLicense()) {
             License.refreshIfDue(this, 15_000)
             License.watch(this)

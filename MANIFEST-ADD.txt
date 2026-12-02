@@ -1,0 +1,27 @@
+AndroidManifest.xml ekata meka add karanna (eka file eka me zip eke naha):
+
+1) <manifest> athule, anith <uses-permission> walata ehema:
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+
+2) <application> athule:
+    <provider
+        android:name="androidx.core.content.FileProvider"
+        android:authorities="${applicationId}.fileprovider"
+        android:exported="false"
+        android:grantUriPermissions="true">
+        <meta-data
+            android:name="android.support.FILE_PROVIDER_PATHS"
+            android:resource="@xml/file_paths"/>
+    </provider>
+
+3) Login / activation screen eka MainActivity nemei nam, eke onResume ekata danna:
+    AppUpdater.check(this)
+
+4) Release ekak karaddi:
+    - build.gradle eke versionCode wadi karanna (same keystore eken sign karanna)
+    - APK eka direct link ekakata upload karanna (GitHub Releases)
+    - Server variables: UPDATE_CODE, UPDATE_NAME, UPDATE_URL, UPDATE_NOTES
+      Force update one nam: UPDATE_FORCE=1  (nathnam UPDATE_MIN_CODE=<versionCode>)
+
+5) "Check for updates" button: eke click eka athule me line eka danna (activity eka this):
+    AppUpdater.checkNow(this)

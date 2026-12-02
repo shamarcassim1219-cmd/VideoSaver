@@ -35,7 +35,7 @@ import kotlin.concurrent.thread
  *  - The APK downloads with Android's DownloadManager (progress shows in the notification bar),
  *    then the installer opens (also a "tap to install" notification in case the app is in the background).
  */
-object Updater {
+object AppUpdater {
     class Info(val code: Int, val name: String, val url: String, val notes: String, val force: Boolean, val min: Int)
 
     private const val CHANNEL = "vidro_update"
@@ -68,6 +68,24 @@ object Updater {
             if (i.url.isEmpty() || i.code <= cur) return@thread
             pending = i
             ui.post { if (!a.isFinishing && !a.isDestroyed) show(a, i) }
+        }
+    }
+
+    /** For the "Check for updates" button: checks right now and always tells the person the result. */
+    fun checkNow(a: Activity) {
+        val app = a.applicationContext
+        val cur = currentCode(app)
+        Toast.makeText(a, "Checking for updates...", Toast.LENGTH_SHORT).show()
+        thread {
+            val i = fetch()
+            ui.post {
+                if (a.isFinishing || a.isDestroyed) return@post
+                when {
+                    i == null -> Toast.makeText(a, "Could not check. Check your internet and try again.", Toast.LENGTH_LONG).show()
+                    i.url.isEmpty() || i.code <= cur -> Toast.makeText(a, "You are on the latest version", Toast.LENGTH_LONG).show()
+                    else -> { pending = i; dialog?.dismiss(); show(a, i) }
+                }
+            }
         }
     }
 
