@@ -924,11 +924,12 @@ class MainActivity : AppCompatActivity() {
         val cSub = Color.parseColor("#A3AEA5")
         val d = android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar)
 
-        val backBtn = TextView(this).apply {
-            text = "Back"
-            textSize = 15f
-            setTextColor(cAccent)
-            gravity = Gravity.CENTER
+        val backBtn = ImageView(this).apply {
+            setImageResource(R.drawable.ic_back)
+            setColorFilter(Color.parseColor("#EDF1EA"))
+            contentDescription = "Back"
+            scaleType = ImageView.ScaleType.CENTER
+            background = rounded(Color.parseColor("#29372F"), 10f)
             setOnClickListener { d.dismiss() }
         }
         val barTitle = TextView(this).apply {
@@ -941,7 +942,7 @@ class MainActivity : AppCompatActivity() {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(backBtn, LinearLayout.LayoutParams(px(51), px(42)))
+            addView(backBtn, LinearLayout.LayoutParams(px(40), px(40)).apply { setMargins(px(4), 0, px(10), 0) })
             addView(barTitle, LinearLayout.LayoutParams(0, px(42), 1f))
         }
 
@@ -1683,11 +1684,12 @@ class MainActivity : AppCompatActivity() {
         val d = android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar)
 
         // top bar
-        val backBtn = TextView(this).apply {
-            text = "Back"
-            textSize = 15f
-            setTextColor(Color.parseColor("#3D8062"))
-            gravity = Gravity.CENTER
+        val backBtn = ImageView(this).apply {
+            setImageResource(R.drawable.ic_back)
+            setColorFilter(Color.parseColor("#EDF1EA"))
+            contentDescription = "Back"
+            scaleType = ImageView.ScaleType.CENTER
+            background = rounded(Color.parseColor("#29372F"), 10f)
             setOnClickListener { d.dismiss() }
         }
         val barTitle = TextView(this).apply {
@@ -1700,7 +1702,7 @@ class MainActivity : AppCompatActivity() {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(backBtn, LinearLayout.LayoutParams(px(51), px(42)))
+            addView(backBtn, LinearLayout.LayoutParams(px(40), px(40)).apply { setMargins(px(4), 0, px(10), 0) })
             addView(barTitle, LinearLayout.LayoutParams(0, px(42), 1f))
         }
 
@@ -2264,18 +2266,12 @@ class MainActivity : AppCompatActivity() {
         val mw = LinearLayout.LayoutParams.MATCH_PARENT
         val wc = LinearLayout.LayoutParams.WRAP_CONTENT
 
-        val backBtn = TextView(this).apply {
-            text = "Back"
-            textSize = 15f
-            setTextColor(cAccent)
-            gravity = Gravity.CENTER
-            compoundDrawablePadding = px(4)
-            resources.getDrawable(R.drawable.ic_back, theme)?.mutate()?.let { ic ->
-                ic.setTint(cAccent)
-                ic.setBounds(0, 0, px(20), px(20))
-                setCompoundDrawables(ic, null, null, null)
-            }
-            setPadding(px(10), 0, px(6), 0)
+        val backBtn = ImageView(this).apply {
+            setImageResource(R.drawable.ic_back)
+            setColorFilter(Color.parseColor("#EDF1EA"))
+            contentDescription = "Back"
+            scaleType = ImageView.ScaleType.CENTER
+            background = rounded(Color.parseColor("#29372F"), 10f)
             setOnClickListener { d.dismiss() }
         }
         val barTitle = TextView(this).apply {
@@ -2288,7 +2284,7 @@ class MainActivity : AppCompatActivity() {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(backBtn, LinearLayout.LayoutParams(px(70), px(42)))
+            addView(backBtn, LinearLayout.LayoutParams(px(40), px(40)).apply { setMargins(px(4), 0, px(10), 0) })
             addView(barTitle, LinearLayout.LayoutParams(0, px(42), 1f))
         }
 

@@ -1,6 +1,8 @@
 package com.shamar.videosaver
 
 import android.content.Context
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -385,10 +387,6 @@ class SupportActivity : AppCompatActivity() {
         }
         col.addView(sendBtn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(14) })
 
-        col.addView(label("Back", 14f, cMuted, true, true).apply {
-            setPadding(px(14), px(14), px(14), px(14))
-            setOnClickListener { finish() }
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(4) })
     }
 
     private fun pick(code: String) {
@@ -582,7 +580,53 @@ class SupportActivity : AppCompatActivity() {
                 }
             }
         }
-        if (text.isNotEmpty()) box.addView(label(text, 14f, if (mine) Color.WHITE else cText))
+        if (text.isNotEmpty()) {
+            box.addView(label(text, 14f, if (mine) Color.WHITE else cText))
+            val key = Regex("VID(?:-[A-Z0-9]{4}){4}").find(text)?.value
+            if (!mine && key != null) {
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = shape(Color.parseColor("#203B30"), 12, cBlue)
+                    setPadding(px(12), px(8), px(8), px(8))
+                }
+                card.addView(TextView(this).apply {
+                    this.text = key
+                    textSize = 14f
+                    typeface = Typeface.MONOSPACE
+                    setTypeface(typeface, Typeface.BOLD)
+                    setTextColor(cText)
+                    setTextIsSelectable(true)
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                fun iconBtn(res: Int, desc: String, onClick: () -> Unit) = ImageView(this).apply {
+                    setImageResource(res)
+                    setColorFilter(cText)
+                    contentDescription = desc
+                    scaleType = ImageView.ScaleType.CENTER
+                    background = shape(Color.parseColor("#29372F"), 10)
+                    setOnClickListener { onClick() }
+                }
+                card.addView(iconBtn(R.drawable.ic_copy, "Copy key") {
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Vidro license key", key))
+                    toast("Key copied")
+                }, LinearLayout.LayoutParams(px(38), px(38)).apply { leftMargin = px(8) })
+                if (wasLocked) {
+                    card.addView(iconBtn(R.drawable.ic_check, "Activate") {
+                        toast("Activating...")
+                        val c = applicationContext
+                        thread {
+                            val r = License.activate(c, key)
+                            runOnUiThread {
+                                if (isFinishing) return@runOnUiThread
+                                if (r is License.Result.Ok) goHome() else toast("Could not activate yet. Try again in a moment.")
+                            }
+                        }
+                    }, LinearLayout.LayoutParams(px(38), px(38)).apply { leftMargin = px(6) })
+                }
+                box.addView(card, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
+            }
+        }
         chatList.addView(box, LinearLayout.LayoutParams(-2, -2).apply {
             topMargin = px(6)
             gravity = if (mine) Gravity.END else Gravity.START
