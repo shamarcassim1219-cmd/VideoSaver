@@ -622,7 +622,7 @@ async function admin(op, req, env) {
       const s = await first(DB, "SELECT COUNT(*) AS n FROM free_claims WHERE day = ? AND claimed_at IS NULL", day);
       const a = await first(DB, "SELECT COUNT(*) AS n FROM free_claims WHERE claimed_at IS NOT NULL");
       return J({ now, day, today: t.n, unfinished: s.n, total: a.n, items: results,
-        cfg: { free_enabled: cfg.enabled ? "1" : "0", free_ads: String(cfg.ads), free_cap: String(cfg.cap), free_min_sec: String(cfg.minSec),
+        cfg: { free_enabled: cfg.enabled ? "1" : "0", free_ads: String(cfg.ads), free_cap: String(cfg.cap), free_min_sec: String(cfg.minSec), free_minutes: String(cfg.minutes),
           free_game_id: cfg.gameId, free_placement: cfg.placement, free_test: cfg.test ? "1" : "0" } });
     }
     case "free-set": {
@@ -631,6 +631,7 @@ async function admin(op, req, env) {
         free_ads: String(Math.max(1, Math.min(10, parseInt(b.free_ads, 10) || 5))),
         free_cap: String(Math.max(0, Math.min(100000, parseInt(b.free_cap, 10) || 0))),
         free_min_sec: String(Math.max(0, Math.min(600, parseInt(b.free_min_sec, 10) || 0))),
+        free_minutes: String(Math.max(1, Math.min(1440, parseInt(b.free_minutes, 10) || 60))),
         free_game_id: String(b.free_game_id || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40),
         free_placement: String(b.free_placement || "Rewarded_Android").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60) || "Rewarded_Android",
         free_test: b.free_test === "0" ? "0" : "1",
@@ -639,7 +640,7 @@ async function admin(op, req, env) {
       return done();
     }
     case "free-reset":
-      // lets this phone take one more free key today (the old key is expired too)
+      // ends this free key now, so the phone can watch the ads for a new one
       {
         const r = await first(DB, "SELECT license_key FROM free_claims WHERE id = ?", parseInt(b.id, 10) || 0);
         if (r && r.license_key) await run(DB, "UPDATE licenses SET revoked = 1 WHERE license_key = ?", r.license_key);
@@ -1086,45 +1087,6 @@ textarea{min-height:56px}
 .rp .row{margin-top:6px}
 .code{font-size:21px}
 @media(max-width:820px){.main{padding:12px 12px 80px}.sup{grid-template-columns:1fr}}
-
-/* ===== v4 tidy: nothing sticks out, clean desktop + phone layout ===== */
-html{overflow-x:hidden}
-.cols>*,.nk>*,.sup>*,.pn{min-width:0}
-.cols>div{grid-template-columns:minmax(0,1fr)}
-.li .m{flex:none;white-space:nowrap}
-.li .k1,.li .nt{min-width:0}
-.pn>h2{flex-wrap:wrap;row-gap:2px}
-.pn>h2 .m{font-size:12px}
-#drawer{visibility:hidden;transition:transform .22s,visibility 0s .22s}
-#drawer.on{visibility:visible;transition:transform .22s,visibility 0s}
-#drawer:not(.on){box-shadow:none}
-#v-free .row>label{flex:1 1 150px}
-#v-free .row>label input,#v-free .row>label select{width:100%!important}
-@media (min-width:861px){
- .top>[data-a=refresh],.top>[data-a=theme],.top>[data-a=logout]{display:none}
- .stats{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
-}
-@media (max-width:1100px){.cols,.nk{grid-template-columns:minmax(0,1fr)}}
-@media (max-width:860px){
- .stats{grid-template-columns:1fr 1fr}
- .stats .stat:last-child:nth-child(odd){grid-column:1/-1}
- .top{flex-wrap:nowrap}.top h1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
- .tb{gap:8px}
- .tb .search{flex:1 1 100%;max-width:none;min-width:0}
- .tb .seg{flex:1 1 100%;overflow-x:auto;scrollbar-width:none}
- .tb .seg button{flex:1;white-space:nowrap}
- .tb .sp{display:none}
- .tb select{flex:1 1 120px;width:auto}
- .r{grid-template-columns:28px minmax(0,1fr) auto;gap:4px 10px}
- .r>.c-c{grid-row:1/5;align-self:start;padding-top:2px}
- .r>.c-k{grid-column:2;min-width:0}
- .r>.c-s{grid-column:3;grid-row:1}
- .r>.c-t{grid-column:2/4}
- .r>.c-p{grid-column:2;grid-row:3}
- .r>.c-l{grid-column:3;grid-row:3;text-align:right}
- .r>.c-a{grid-column:2/4;grid-row:4;margin-top:4px}
- .tabbar button{font-size:10px}
-}
 </style></head><body>
 
 <div id="login"><div class="lg"><div class="logo">V</div><h1>Vidro admin</h1><div class="m">Sign in to manage licenses and support.</div>
@@ -1160,12 +1122,13 @@ html{overflow-x:hidden}
 
 <section id="v-free" hidden>
 <div class="stats" id="fstats"></div>
-<div class="pn"><h2>Free key settings <span class="m" style="font-weight:400">Ads are watched in the app; each key works for 1 hour, then the phone can watch the ads again</span></h2><div class="pb">
+<div class="pn"><h2>Free key settings <span class="m" style="font-weight:400">Ads are watched in the app; each key works for the time below, then the phone can watch the ads again</span></h2><div class="pb">
 <div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end">
 <label>Free keys<select id="fe"><option value="1">On</option><option value="0">Off</option></select></label>
 <label>Ads to watch<input id="fads" type="number" min="1" max="10" style="width:90px"></label>
 <label>Max keys per day (0 = no limit)<input id="fcap" type="number" min="0" style="width:120px"></label>
 <label>Min seconds for all ads<input id="fmin" type="number" min="0" max="600" style="width:110px"></label>
+<label>Key lasts (minutes)<input id="fdur" type="number" min="1" max="1440" style="width:110px"></label>
 </div>
 <div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:10px">
 <label>Unity Game ID<input id="fgid" placeholder="e.g. 5123456" style="width:160px"></label>
@@ -1283,7 +1246,7 @@ function drawAll(){drawNav();drawDash();drawKeys();drawDeviceLogs();drawDrawerLi
 
 /* ---------- navigation ---------- */
 function go(v){VIEW=v;["dash","keys","devices","free","new","support","reset"].forEach(function(x){$("v-"+x).hidden=x!=v});$("vt").textContent=TITLES[v];drawNav();if(v=="support")loadTickets();if(v=="dash"){drawDash();loadActivity()}if(v=="keys")drawKeys();if(v=="devices")loadDeviceLogs();if(v=="free")loadFree();if(v=="new")hint();window.scrollTo(0,0)}
-function drawNav(){var h="",t="";NAV.forEach(function(n){var b=n[0]=="support"&&OPENN?'<span class="bdg">'+OPENN+"</span>":"";h+='<button class="nv'+(VIEW==n[0]?" on":"")+'" data-v="'+n[0]+'">'+ic(n[2])+n[1]+b+"</button>";t+='<button class="'+(VIEW==n[0]?"on":"")+'" data-v="'+n[0]+'">'+ic(n[2])+n[1].replace("Phone reset","Reset").replace("Dashboard","Home").replace("Free keys","Free").replace("Device log","Devices").replace("New key","New")+b+"</button>"});$("nav").innerHTML=h;$("tabbar").innerHTML=t;document.title=(OPENN?"("+OPENN+") ":"")+"Vidro admin"}
+function drawNav(){var h="",t="";NAV.forEach(function(n){var b=n[0]=="support"&&OPENN?'<span class="bdg">'+OPENN+"</span>":"";h+='<button class="nv'+(VIEW==n[0]?" on":"")+'" data-v="'+n[0]+'">'+ic(n[2])+n[1]+b+"</button>";t+='<button class="'+(VIEW==n[0]?"on":"")+'" data-v="'+n[0]+'">'+ic(n[2])+n[1].replace("Phone reset","Reset").replace("Dashboard","Home").replace("Free keys","Free")+b+"</button>"});$("nav").innerHTML=h;$("tabbar").innerHTML=t;document.title=(OPENN?"("+OPENN+") ":"")+"Vidro admin"}
 
 /* ---------- dashboard ---------- */
 function drawDash(){var c={total:ALL.length,active:0,unused:0,expired:0,soon:0,online:0};var n=now(),soon=[];
@@ -1307,8 +1270,8 @@ $("devrows").innerHTML=h||'<div class="empty">No device sign-ins recorded yet.</
 /* ---------- free keys ---------- */
 function loadFree(){return api("free-list").then(function(d){FREE=d;SKEW=d.now-Date.now();drawFree(true)}).catch(bad)}
 function drawFree(fillForm){if(!FREE)return;var d=FREE,c=d.cfg;
-if(fillForm){$("fe").value=c.free_enabled;$("fads").value=c.free_ads;$("fcap").value=c.free_cap;$("fmin").value=c.free_min_sec;$("fgid").value=c.free_game_id;$("fpl").value=c.free_placement;$("ftest").value=c.free_test}
-var S=[["Given today",d.today,"var(--ok)"],["Started, not finished",d.unfinished,"var(--un)"],["Given in total",d.total,"var(--pri)"]];
+if(fillForm){$("fe").value=c.free_enabled;$("fads").value=c.free_ads;$("fcap").value=c.free_cap;$("fmin").value=c.free_min_sec;$("fdur").value=c.free_minutes;$("fgid").value=c.free_game_id;$("fpl").value=c.free_placement;$("ftest").value=c.free_test}
+var S=[["Keys given today",d.today,"var(--ok)"],["Started, not finished",d.unfinished,"var(--un)"],["Given in total",d.total,"var(--pri)"]];
 $("fstats").innerHTML=S.map(function(s){return'<div class="pn stat" style="--c:'+s[2]+'"><b>'+s[1]+"</b><span>"+s[0]+"</span></div>"}).join("");
 var q=$("fq").value.trim().toLowerCase(),n=now();
 var list=d.items.filter(function(x){return !q||((x.license_key||"")+" "+(x.device_name||"")+" "+x.device).toLowerCase().indexOf(q)>=0});
@@ -1316,7 +1279,7 @@ $("frows").innerHTML=list.map(function(x){var st,col;
 if(!x.claimed_at){st="Not finished";col="var(--un)"}else if(x.revoked){st="Expired by admin";col="var(--bd)"}else if(x.expires_at&&n>x.expires_at){st="Ended";col="var(--bd)"}else{st="Ends in "+left(x.expires_at-n);col="var(--ok)"}
 var k=x.license_key?esc(x.license_key):"No key yet";
 var sub=esc(x.device_name||"Phone")+" · "+esc(short(x.device))+" · "+esc(x.day)+" · "+(x.claimed_at?"got key "+ago(x.claimed_at)+(x.devices?" · signed in":" · not signed in yet"):"started "+ago(x.started_at));
-return'<div class="li"'+(x.license_key?' data-a="openkey" data-k="'+k+'"':"")+'><span class="dot" style="--c:'+col+'"></span><div class="sp"><div class="k1">'+k+'</div><div class="nt">'+sub+'</div></div><span class="m">'+st+'</span><button class="bt" data-a="freereset" data-id="'+x.id+'" title="Let this phone take a new free key today">Allow again</button></div>'}).join("")||'<div class="empty">No free keys yet.</div>'}
+return'<div class="li"'+(x.license_key?' data-a="openkey" data-k="'+k+'"':"")+'><span class="dot" style="--c:'+col+'"></span><div class="sp"><div class="k1">'+k+'</div><div class="nt">'+sub+'</div></div><span class="m">'+st+'</span>'+(x.claimed_at&&!x.revoked&&x.expires_at&&n<x.expires_at?'<button class="bt" data-a="freereset" data-id="'+x.id+'" title="End this key now so the phone can watch the ads for a new one">End now</button>':"")+'</div>'}).join("")||'<div class="empty">No free keys yet.</div>'}
 
 /* ---------- keys list ---------- */
 function filtered(){var q=$("q").value.trim().toLowerCase(),n=now(),a=ALL.filter(function(l){var g=group(l),ok=TAB=="all"||TAB==g||(TAB=="soon"&&!l.revoked&&l.expires&&l.expires>n&&l.expires-n<86400000)||(TAB=="online"&&online(l));return ok&&(!q||(l.key+" "+l.note).toLowerCase().indexOf(q)>=0)});
@@ -1440,8 +1403,8 @@ if(a=="chk")return;
 if(a=="refresh"){load();if(VIEW=="support")loadTickets();if(VIEW=="devices")loadDeviceLogs();if(VIEW=="free")loadFree();return}
 if(a=="devrefresh"){loadDeviceLogs();return}
 if(a=="freerefresh"){loadFree();return}
-if(a=="freesave"){api("free-set",{free_enabled:$("fe").value,free_ads:$("fads").value,free_cap:$("fcap").value,free_min_sec:$("fmin").value,free_game_id:$("fgid").value,free_placement:$("fpl").value,free_test:$("ftest").value}).then(function(){toast("Saved");loadFree()}).catch(bad);return}
-if(a=="freereset"){if(!confirm("Expire this free key and let the phone take a new one today?"))return;api("free-reset",{id:b.getAttribute("data-id")}).then(function(){toast("Done");loadFree();load()}).catch(bad);return}
+if(a=="freesave"){api("free-set",{free_enabled:$("fe").value,free_ads:$("fads").value,free_cap:$("fcap").value,free_min_sec:$("fmin").value,free_minutes:$("fdur").value,free_game_id:$("fgid").value,free_placement:$("fpl").value,free_test:$("ftest").value}).then(function(){toast("Saved");loadFree()}).catch(bad);return}
+if(a=="freereset"){if(!confirm("End this free key now? The phone can then watch the ads again for a new key."))return;api("free-reset",{id:b.getAttribute("data-id")}).then(function(){toast("Done");loadFree();load()}).catch(bad);return}
 if(a=="theme"){var cur=document.documentElement.getAttribute("data-theme")||(matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light"),nx=cur=="dark"?"light":"dark";document.documentElement.setAttribute("data-theme",nx);try{localStorage.setItem("theme",nx)}catch(x){}return}
 if(a=="logout"){try{sessionStorage.removeItem("pw")}catch(x){}PW="";$("pw").value="";closeKey();showApp(false);return}
 if(a=="copy"||a=="copyall"){copy(k);return}

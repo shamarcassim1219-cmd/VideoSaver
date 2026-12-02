@@ -286,12 +286,13 @@ textarea{min-height:56px}
 
 <section id="v-free" hidden>
 <div class="stats" id="fstats"></div>
-<div class="pn"><h2>Free key settings <span class="m" style="font-weight:400">Ads are watched in the app; the key ends at midnight (Sri Lanka time)</span></h2><div class="pb">
+<div class="pn"><h2>Free key settings <span class="m" style="font-weight:400">Ads are watched in the app; each key works for the time below, then the phone can watch the ads again</span></h2><div class="pb">
 <div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end">
 <label>Free keys<select id="fe"><option value="1">On</option><option value="0">Off</option></select></label>
 <label>Ads to watch<input id="fads" type="number" min="1" max="10" style="width:90px"></label>
 <label>Max keys per day (0 = no limit)<input id="fcap" type="number" min="0" style="width:120px"></label>
 <label>Min seconds for all ads<input id="fmin" type="number" min="0" max="600" style="width:110px"></label>
+<label>Key lasts (minutes)<input id="fdur" type="number" min="1" max="1440" style="width:110px"></label>
 </div>
 <div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:10px">
 <label>Unity Game ID<input id="fgid" placeholder="e.g. 5123456" style="width:160px"></label>
@@ -433,8 +434,8 @@ $("devrows").innerHTML=h||'<div class="empty">No device sign-ins recorded yet.</
 /* ---------- free keys ---------- */
 function loadFree(){return api("free-list").then(function(d){FREE=d;SKEW=d.now-Date.now();drawFree(true)}).catch(bad)}
 function drawFree(fillForm){if(!FREE)return;var d=FREE,c=d.cfg;
-if(fillForm){$("fe").value=c.free_enabled;$("fads").value=c.free_ads;$("fcap").value=c.free_cap;$("fmin").value=c.free_min_sec;$("fgid").value=c.free_game_id;$("fpl").value=c.free_placement;$("ftest").value=c.free_test}
-var S=[["Given today",d.today,"var(--ok)"],["Started, not finished",d.unfinished,"var(--un)"],["Given in total",d.total,"var(--pri)"]];
+if(fillForm){$("fe").value=c.free_enabled;$("fads").value=c.free_ads;$("fcap").value=c.free_cap;$("fmin").value=c.free_min_sec;$("fdur").value=c.free_minutes;$("fgid").value=c.free_game_id;$("fpl").value=c.free_placement;$("ftest").value=c.free_test}
+var S=[["Keys given today",d.today,"var(--ok)"],["Started, not finished",d.unfinished,"var(--un)"],["Given in total",d.total,"var(--pri)"]];
 $("fstats").innerHTML=S.map(function(s){return'<div class="pn stat" style="--c:'+s[2]+'"><b>'+s[1]+"</b><span>"+s[0]+"</span></div>"}).join("");
 var q=$("fq").value.trim().toLowerCase(),n=now();
 var list=d.items.filter(function(x){return !q||((x.license_key||"")+" "+(x.device_name||"")+" "+x.device).toLowerCase().indexOf(q)>=0});
@@ -442,7 +443,7 @@ $("frows").innerHTML=list.map(function(x){var st,col;
 if(!x.claimed_at){st="Not finished";col="var(--un)"}else if(x.revoked){st="Expired by admin";col="var(--bd)"}else if(x.expires_at&&n>x.expires_at){st="Ended";col="var(--bd)"}else{st="Ends in "+left(x.expires_at-n);col="var(--ok)"}
 var k=x.license_key?esc(x.license_key):"No key yet";
 var sub=esc(x.device_name||"Phone")+" · "+esc(short(x.device))+" · "+esc(x.day)+" · "+(x.claimed_at?"got key "+ago(x.claimed_at)+(x.devices?" · signed in":" · not signed in yet"):"started "+ago(x.started_at));
-return'<div class="li"'+(x.license_key?' data-a="openkey" data-k="'+k+'"':"")+'><span class="dot" style="--c:'+col+'"></span><div class="sp"><div class="k1">'+k+'</div><div class="nt">'+sub+'</div></div><span class="m">'+st+'</span><button class="bt" data-a="freereset" data-id="'+x.id+'" title="Let this phone take a new free key today">Allow again</button></div>'}).join("")||'<div class="empty">No free keys yet.</div>'}
+return'<div class="li"'+(x.license_key?' data-a="openkey" data-k="'+k+'"':"")+'><span class="dot" style="--c:'+col+'"></span><div class="sp"><div class="k1">'+k+'</div><div class="nt">'+sub+'</div></div><span class="m">'+st+'</span>'+(x.claimed_at&&!x.revoked&&x.expires_at&&n<x.expires_at?'<button class="bt" data-a="freereset" data-id="'+x.id+'" title="End this key now so the phone can watch the ads for a new one">End now</button>':"")+'</div>'}).join("")||'<div class="empty">No free keys yet.</div>'}
 
 /* ---------- keys list ---------- */
 function filtered(){var q=$("q").value.trim().toLowerCase(),n=now(),a=ALL.filter(function(l){var g=group(l),ok=TAB=="all"||TAB==g||(TAB=="soon"&&!l.revoked&&l.expires&&l.expires>n&&l.expires-n<86400000)||(TAB=="online"&&online(l));return ok&&(!q||(l.key+" "+l.note).toLowerCase().indexOf(q)>=0)});
@@ -566,8 +567,8 @@ if(a=="chk")return;
 if(a=="refresh"){load();if(VIEW=="support")loadTickets();if(VIEW=="devices")loadDeviceLogs();if(VIEW=="free")loadFree();return}
 if(a=="devrefresh"){loadDeviceLogs();return}
 if(a=="freerefresh"){loadFree();return}
-if(a=="freesave"){api("free-set",{free_enabled:$("fe").value,free_ads:$("fads").value,free_cap:$("fcap").value,free_min_sec:$("fmin").value,free_game_id:$("fgid").value,free_placement:$("fpl").value,free_test:$("ftest").value}).then(function(){toast("Saved");loadFree()}).catch(bad);return}
-if(a=="freereset"){if(!confirm("Expire this free key and let the phone take a new one today?"))return;api("free-reset",{id:b.getAttribute("data-id")}).then(function(){toast("Done");loadFree();load()}).catch(bad);return}
+if(a=="freesave"){api("free-set",{free_enabled:$("fe").value,free_ads:$("fads").value,free_cap:$("fcap").value,free_min_sec:$("fmin").value,free_minutes:$("fdur").value,free_game_id:$("fgid").value,free_placement:$("fpl").value,free_test:$("ftest").value}).then(function(){toast("Saved");loadFree()}).catch(bad);return}
+if(a=="freereset"){if(!confirm("End this free key now? The phone can then watch the ads again for a new key."))return;api("free-reset",{id:b.getAttribute("data-id")}).then(function(){toast("Done");loadFree();load()}).catch(bad);return}
 if(a=="theme"){var cur=document.documentElement.getAttribute("data-theme")||(matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light"),nx=cur=="dark"?"light":"dark";document.documentElement.setAttribute("data-theme",nx);try{localStorage.setItem("theme",nx)}catch(x){}return}
 if(a=="logout"){try{sessionStorage.removeItem("pw")}catch(x){}PW="";$("pw").value="";closeKey();showApp(false);return}
 if(a=="copy"||a=="copyall"){copy(k);return}
