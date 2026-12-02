@@ -2725,7 +2725,14 @@ class MainActivity : AppCompatActivity() {
                                 "No video found in this link. It may need a login, or the post has no video."
                             else "Could not load this link: $msg"
                             val yd = if (YtDlp.supports(h)) YtDlp.lastError else ""
-                            if (yd.isNotEmpty()) statusTv.text = statusTv.text.toString() + "\n\n(yt-dlp: $yd)"
+                            if (yd.contains("login required", true) || yd.contains("rate-limit", true) || yd.contains("cookies", true)) {
+                                // yt-dlp needs the person to be logged in: say how, in plain words
+                                val site = if (h.contains("instagram")) "Instagram" else if (h.contains("tiktok")) "TikTok" else "Facebook"
+                                statusTv.text = "$site gives this video only to a logged-in account.\n\n" +
+                                    "1. Tap the button below (it opens the link in the app browser)\n" +
+                                    "2. Log in to $site there, one time only\n" +
+                                    "3. Come back here and paste the link again"
+                            } else if (yd.isNotEmpty()) statusTv.text = statusTv.text.toString() + "\n\n(yt-dlp: $yd)"
                             statusTv.visibility = View.VISIBLE
                             if (!(Uri.parse(u).host ?: "").lowercase().contains("youtu")) openWeb.visibility = View.VISIBLE
                         }
