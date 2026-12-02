@@ -544,6 +544,31 @@ async function admin(op, req, env) {
   }
 }
 
+// ---- auto update info from the newest GitHub Release (cached 2 minutes) ----
+let relCache = null, relAt = 0;
+async function latestRelease(repo) {
+  if (relCache && relCache.repo === repo && Date.now() - relAt < 120000) return relCache.data;
+  try {
+    const r = await fetch("https://api.github.com/repos/" + repo + "/releases/latest", {
+      headers: { "user-agent": "vidro-license-server", accept: "application/vnd.github+json" },
+    });
+    if (!r.ok) return null;
+    const j = await r.json();
+    const m = String(j.tag_name || "").match(/^v?(.+?)[-+](\d+)$/);
+    const apk = (j.assets || []).find((a) => /\.apk$/i.test(a.name));
+    if (!m || !apk) return null;
+    const body = String(j.body || "");
+    const mn = body.match(/\[min=(\d+)\]/i);
+    const data = {
+      code: parseInt(m[2], 10), name: m[1], url: apk.browser_download_url,
+      notes: body.replace(/\[force\]|\[min=\d+\]/gi, "").trim().slice(0, 500),
+      force: /\[force\]/i.test(body), min: mn ? parseInt(mn[1], 10) : 0,
+    };
+    relCache = { repo, data }; relAt = Date.now();
+    return data;
+  } catch { return null; }
+}
+
 export default {
   async fetch(req, env, ctx) {
     const p = new URL(req.url).pathname;
@@ -555,8 +580,15 @@ export default {
         });
       }
       if (req.method === "GET" && p === "/api/update") {
-        // Set these as plain-text variables on the Worker: UPDATE_CODE (number, = versionCode), UPDATE_NAME, UPDATE_URL (direct .apk link), UPDATE_NOTES,
-        // UPDATE_FORCE ("1" = everyone must update) and/or UPDATE_MIN_CODE (every app with a lower versionCode must update)
+        // AUTO mode: set ONE variable GITHUB_REPO = "owner/repo" (public repo). The newest GitHub Release is the update.
+        //   tag      "v1.0.8-55"  -> version name 1.0.8, versionCode 55
+        //   APK      the first .apk attached to the release
+        //   notes    the release description  ([force] anywhere in it = everyone must update, [min=55] = apps older than 55 must update)
+        // MANUAL mode (no GITHUB_REPO, or GitHub unreachable): UPDATE_CODE, UPDATE_NAME, UPDATE_URL, UPDATE_NOTES, UPDATE_FORCE ("1"), UPDATE_MIN_CODE
+        if (env.GITHUB_REPO) {
+          const r = await latestRelease(env.GITHUB_REPO);
+          if (r) return J(r);
+        }
         return J({ code: parseInt(env.UPDATE_CODE || "0", 10) || 0, name: env.UPDATE_NAME || "", url: env.UPDATE_URL || "", notes: env.UPDATE_NOTES || "", force: env.UPDATE_FORCE === "1", min: parseInt(env.UPDATE_MIN_CODE || "0", 10) || 0 });
       }
       if (p.startsWith("/api/support") || p.startsWith("/admin/api/")) {
