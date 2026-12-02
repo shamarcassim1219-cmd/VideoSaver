@@ -82,10 +82,11 @@ fun Activity.showSettingsDialog() {
     val dp = resources.displayMetrics.density
     fun px(v: Int) = (v * dp).toInt()
     val panelW = (resources.displayMetrics.widthPixels * 0.75f).toInt()
-    val cPanel = Color.parseColor("#18211E")
-    val cCard = Color.parseColor("#1D2924")
-    val cLine = Color.parseColor("#324139")
-    val cSub = Color.parseColor("#A3AEA5")
+    val cPanel = Color.parseColor("#F4F1EA")
+    val cCard = Color.parseColor("#FFFFFF")
+    val cLine = Color.parseColor("#E4E0D6")
+    val cSub = Color.parseColor("#6B756F")
+    val cText = Color.parseColor("#16231E")
 
     var closeAnimated: () -> Unit = {}
     val d = object : Dialog(this, android.R.style.Theme_Material_NoActionBar) {
@@ -101,7 +102,7 @@ fun Activity.showSettingsDialog() {
     // header: title + close icon on the right
     val closeBtn = ImageView(this).apply {
         setImageResource(R.drawable.ic_close)
-        setColorFilter(Color.WHITE)
+        setColorFilter(cText)
         contentDescription = "Close"
         scaleType = ImageView.ScaleType.CENTER
         background = roundBg(cCard, 14f)
@@ -111,7 +112,7 @@ fun Activity.showSettingsDialog() {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(px(12), px(12), px(12), px(12))
-        addView(tv("Settings", 20f, Color.WHITE, true).apply { setPadding(px(6), 0, 0, 0) },
+        addView(tv("Settings", 20f, cText, true).apply { setPadding(px(6), 0, 0, 0) },
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         addView(closeBtn, LinearLayout.LayoutParams(px(35), px(35)))
     }
@@ -121,7 +122,7 @@ fun Activity.showSettingsDialog() {
         letterSpacing = 0.12f
         gravity = Gravity.CENTER
     }
-    val keyTime = tv(License.timeLeftLive(this), 16f, Color.WHITE, true).apply {
+    val keyTime = tv(License.timeLeftLive(this), 16f, cText, true).apply {
         gravity = Gravity.CENTER
         typeface = Typeface.MONOSPACE
         setTypeface(typeface, Typeface.BOLD)
@@ -132,9 +133,9 @@ fun Activity.showSettingsDialog() {
         keyTime.text = t
         keyTime.setTextColor(
             when (t) {
-                "Expired", "No active key" -> Color.parseColor("#D9857D")
-                "Lifetime" -> Color.parseColor("#8DB89A")
-                else -> Color.WHITE
+                "Expired", "No active key" -> Color.parseColor("#C0392B")
+                "Lifetime" -> Color.parseColor("#0F9D6E")
+                else -> cText
             }
         )
         val dt = License.expiryDateText(this@showSettingsDialog)
@@ -154,7 +155,7 @@ fun Activity.showSettingsDialog() {
             }
             clipToOutline = true
         }, LinearLayout.LayoutParams(px(51), px(51)))
-        addView(tv("Vidro", 16f, Color.WHITE, true).apply {
+        addView(tv("Vidro", 16f, cText, true).apply {
             gravity = Gravity.CENTER
             setPadding(0, px(4), 0, 0)
         }, LinearLayout.LayoutParams(-2, -2))
@@ -170,7 +171,7 @@ fun Activity.showSettingsDialog() {
     }
 
     // check update row
-    val checkText = tv("Check update", 15f, Color.WHITE, true)
+    val checkText = tv("Check update", 15f, cText, true)
     val versionText = tv("Version " + Updater.currentName(this), 12f, cSub).apply { setPadding(0, px(2), 0, 0) }
     val checkCol = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -187,7 +188,7 @@ fun Activity.showSettingsDialog() {
         isFocusable = true
         addView(ImageView(this@showSettingsDialog).apply {
             setImageResource(R.drawable.ic_reload)
-            setColorFilter(Color.parseColor("#8DB89A"))
+            setColorFilter(Color.parseColor("#0F9D6E"))
         }, LinearLayout.LayoutParams(px(22), px(22)))
         addView(checkCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         addView(tv("›", 22f, cSub))
@@ -258,6 +259,7 @@ fun Activity.showSettingsDialog() {
         setWindowAnimations(0)
         statusBarColor = cPanel
         navigationBarColor = cPanel
+        androidx.core.view.WindowCompat.getInsetsController(this, decorView).apply { isAppearanceLightStatusBars = true; isAppearanceLightNavigationBars = true }
     }
     panel.translationX = -panelW.toFloat()
     d.show()

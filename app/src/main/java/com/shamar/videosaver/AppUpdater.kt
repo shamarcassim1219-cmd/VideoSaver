@@ -381,7 +381,8 @@ object AppUpdater {
         nm.createNotificationChannel(NotificationChannel(CHANNEL_DL, "Update download", NotificationManager.IMPORTANCE_LOW))
         val n = info?.name?.ifEmpty { null } ?: ""
         val b = Notification.Builder(c, CHANNEL_DL)
-            .setSmallIcon(R.drawable.ic_stat_vidro).setColor(0xFF3D8062.toInt())
+            .setSmallIcon(R.drawable.ic_stat_vidro)
+            .setColor(0xFF0F9D6E.toInt())
             .setContentTitle("Downloading Vidro $n".trim())
             .setContentText(detail())
             .setOnlyAlertOnce(true)
@@ -400,7 +401,8 @@ object AppUpdater {
             nm.createNotificationChannel(NotificationChannel(CHANNEL_DONE, "App updates", NotificationManager.IMPORTANCE_HIGH))
             val pi = PendingIntent.getActivity(c, READY_ID, installIntent(c, f), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val b = Notification.Builder(c, CHANNEL_DONE)
-                .setSmallIcon(R.drawable.ic_stat_vidro).setColor(0xFF3D8062.toInt())
+                .setSmallIcon(R.drawable.ic_stat_vidro)
+            .setColor(0xFF0F9D6E.toInt())
                 .setContentTitle("Vidro " + (info?.name ?: "") + " is ready")
                 .setContentText("Tap to install the update")
                 .setContentIntent(pi)
@@ -481,12 +483,12 @@ object AppUpdater {
         dlg?.dismiss()
         val must = mustUpdate(a, i)
 
-        val cCard = Color.parseColor("#18211E")
-        val cLine = Color.parseColor("#29372F")
-        val cText = Color.parseColor("#EDF1EA")
-        val cMuted = Color.parseColor("#A3AEA5")
-        val cAccent = Color.parseColor("#3D8062")
-        val cBg = Color.parseColor("#101715")
+        val cCard = Color.parseColor("#FFFFFF")
+        val cLine = Color.parseColor("#E4E0D6")
+        val cText = Color.parseColor("#16231E")
+        val cMuted = Color.parseColor("#6B756F")
+        val cAccent = Color.parseColor("#0F9D6E")
+        val cBg = Color.parseColor("#F4F1EA")
         fun dp(v: Int) = (v * a.resources.displayMetrics.density).toInt()
         fun box(fill: Int, r: Int, stroke: Int = 0) = GradientDrawable().apply {
             setColor(fill)
@@ -523,7 +525,7 @@ object AppUpdater {
             }
             card.addView(n, lp(full, wrap, 16))
         }
-        if (must) card.addView(tv("This update is required to keep using Vidro.", 13f, Color.parseColor("#E0B15A")), lp(full, wrap, 12))
+        if (must) card.addView(tv("This update is required to keep using Vidro.", 13f, Color.parseColor("#A86A12")), lp(full, wrap, 12))
 
         val bar = ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100; visibility = View.GONE
