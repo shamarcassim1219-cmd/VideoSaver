@@ -753,11 +753,26 @@ export default {
             "x-frame-options": "DENY", "x-robots-tag": "noindex" },
         });
       }
+      // The APK is served from this domain (GitHub only builds it). /apk always gives the newest release.
+      if ((req.method === "GET" || req.method === "HEAD") && (p === "/apk" || p === "/vidro.apk")) {
+        const rel = env.GITHUB_REPO ? await latestRelease(env.GITHUB_REPO) : null;
+        const src = rel && rel.url ? rel.url : (env.UPDATE_URL || "");
+        if (!src) return J({ error: "No APK published yet" }, 404);
+        const up = await fetch(src, { redirect: "follow", headers: { "user-agent": "vidro-license-server" } });
+        if (!up.ok) return J({ error: "APK download failed (" + up.status + ")" }, 502);
+        const h = new Headers();
+        h.set("content-type", "application/vnd.android.package-archive");
+        h.set("content-disposition", 'attachment; filename="Vidro' + (rel && rel.name ? "-" + rel.name : "") + '.apk"');
+        h.set("cache-control", "no-store");
+        const len = up.headers.get("content-length");
+        if (len) h.set("content-length", len);
+        return new Response(req.method === "HEAD" ? null : up.body, { headers: h });
+      }
       // Invite landing page: the friend opens this link, taps Download, the code is copied for the app (it applies it by itself)
       if (req.method === "GET" && /^\/i\/[A-Za-z0-9]{4,12}$/.test(p)) {
         const code = p.slice(3).toUpperCase();
-        let dl = env.SHARE_URL || (env.GITHUB_REPO ? "https://github.com/" + env.GITHUB_REPO + "/releases/latest" : "");
-        if (env.GITHUB_REPO) { const r = await latestRelease(env.GITHUB_REPO); if (r && r.url) dl = r.url; }
+        let dl = env.SHARE_URL || "";
+        if (env.GITHUB_REPO || env.UPDATE_URL) dl = new URL(req.url).origin + "/apk";
         const html = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
           + '<title>Vidro invite</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#F4F1EA;font-family:system-ui,sans-serif;color:#16231E}'
           + '.c{background:#fff;border:1px solid #E4E0D6;border-radius:24px;padding:28px 22px;max-width:340px;text-align:center}'
@@ -778,7 +793,7 @@ export default {
         // MANUAL mode (no GITHUB_REPO, or GitHub unreachable): UPDATE_CODE, UPDATE_NAME, UPDATE_URL, UPDATE_NOTES, UPDATE_FORCE ("1"), UPDATE_MIN_CODE
         if (env.GITHUB_REPO) {
           const r = await latestRelease(env.GITHUB_REPO);
-          if (r) return J(r);
+          if (r) return J(Object.assign({}, r, { url: new URL(req.url).origin + "/apk" }));   // the app downloads from THIS domain
         }
         return J({ code: parseInt(env.UPDATE_CODE || "0", 10) || 0, name: env.UPDATE_NAME || "", url: env.UPDATE_URL || "", notes: env.UPDATE_NOTES || "", force: env.UPDATE_FORCE === "1", min: parseInt(env.UPDATE_MIN_CODE || "0", 10) || 0 });
       }
