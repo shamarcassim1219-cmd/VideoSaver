@@ -743,6 +743,28 @@ class LicenseActivity : AppCompatActivity() {
     /** One-time "Have an invite code?" card shown right after the key is accepted. Skip or Apply, then the app opens. */
     private fun askInviteCode() {
         val c = applicationContext
+        // came through a friend's invite link: the code is already on the clipboard, apply it without asking
+        val linked = Invite.codeFromClipboard(c)
+        if (linked != null) {
+            Toast.makeText(this, "Adding your friend's invite...", Toast.LENGTH_SHORT).show()
+            thread {
+                val r = Invite.apply(c, linked)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (r.first || r.second.contains("already used", ignoreCase = true)) {
+                        Invite.markPromptDone(c)
+                        Invite.clearClipboardCode(c)
+                        Toast.makeText(this, r.second, Toast.LENGTH_LONG).show()
+                        goNext()
+                    } else showInviteCard(c, linked)      // could not apply: let the person see / retype it
+                }
+            }
+            return
+        }
+        showInviteCard(c, "")
+    }
+
+    private fun showInviteCard(c: Context, prefill: String) {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = shape(cCard, 22, cLine)
@@ -753,6 +775,7 @@ class LicenseActivity : AppCompatActivity() {
             .apply { setPadding(0, px(6), 0, px(14)); setLineSpacing(0f, 1.1f) })
         val field = EditText(this).apply {
             hint = "Invite code"
+            setText(prefill)
             setTextColor(cText)
             setHintTextColor(Color.parseColor("#9AA39D"))
             textSize = 15f

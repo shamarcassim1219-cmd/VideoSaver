@@ -94,6 +94,22 @@ object Invite {
     private fun promptPrefs(c: Context) = c.getSharedPreferences("invite_prompt", Context.MODE_PRIVATE)
     fun promptDone(c: Context): Boolean = promptPrefs(c).getBoolean("done", false)
     fun markPromptDone(c: Context) { promptPrefs(c).edit().putBoolean("done", true).apply() }
+
+    private val LINK_RE = Regex("VIDRO-INVITE:([A-Z0-9]{4,12})")
+
+    /** The invite page (/i/CODE) copies "VIDRO-INVITE:CODE" when the friend taps Download. Returns the code or null. */
+    fun codeFromClipboard(c: Context): String? = try {
+        val cm = c.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val t = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(c)?.toString().orEmpty()
+        LINK_RE.find(t.uppercase())?.groupValues?.get(1)
+    } catch (e: Exception) { null }
+
+    fun clearClipboardCode(c: Context) {
+        try {
+            val cm = c.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            if (codeFromClipboard(c) != null) cm.setPrimaryClip(ClipData.newPlainText("", ""))
+        } catch (e: Exception) { }
+    }
 }
 
 class InviteActivity : AppCompatActivity() {
@@ -321,7 +337,8 @@ class InviteActivity : AppCompatActivity() {
         val text = buildString {
             append("Vidro - video downloader\n")
             if (i.shareUrl.isNotEmpty()) append("Get the app: ").append(i.shareUrl).append("\n")
-            append("Open it and enter my invite code: ").append(i.code)
+            append("My invite code: ").append(i.code)
+            append("\n(Install from the link and the code is added for you.)")
         }
         try {
             startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")

@@ -711,7 +711,8 @@ async function invite(p, req, env) {
       .filter((r) => !r.rv)
       .map((r) => ({ key: r.k, status: r.a == null ? "unused" : (r.e != null && r.e <= now ? "expired" : "active"), expires: r.e || 0 }));
     const by = await first(DB, "SELECT 1 AS x FROM referrals WHERE invitee = ?", dev);
-    const share = env.SHARE_URL || (env.GITHUB_REPO ? "https://github.com/" + env.GITHUB_REPO + "/releases/latest" : "");
+    // the shared link is a small landing page of this Worker that carries the code (see /i/CODE below)
+    const share = code ? new URL(req.url).origin + "/i/" + code : (env.SHARE_URL || "");
     return J({ ok: true, now, code, total, pending, store_max: INV_MAX, keys, invited: people, invited_by: !!by, share_url: share });
   }
   return J({ error: "Not found" }, 404);
@@ -751,6 +752,23 @@ export default {
           headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store",
             "x-frame-options": "DENY", "x-robots-tag": "noindex" },
         });
+      }
+      // Invite landing page: the friend opens this link, taps Download, the code is copied for the app (it applies it by itself)
+      if (req.method === "GET" && /^\/i\/[A-Za-z0-9]{4,12}$/.test(p)) {
+        const code = p.slice(3).toUpperCase();
+        let dl = env.SHARE_URL || (env.GITHUB_REPO ? "https://github.com/" + env.GITHUB_REPO + "/releases/latest" : "");
+        if (env.GITHUB_REPO) { const r = await latestRelease(env.GITHUB_REPO); if (r && r.url) dl = r.url; }
+        const html = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+          + '<title>Vidro invite</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#F4F1EA;font-family:system-ui,sans-serif;color:#16231E}'
+          + '.c{background:#fff;border:1px solid #E4E0D6;border-radius:24px;padding:28px 22px;max-width:340px;text-align:center}'
+          + '.l{width:60px;height:60px;border-radius:20px;background:#0F9D6E;color:#fff;font:700 26px/60px system-ui;margin:0 auto 14px}'
+          + 'h1{font-size:20px;margin:0 0 6px}p{color:#6B756F;font-size:14px;margin:0 0 18px}'
+          + '.k{font:700 24px monospace;letter-spacing:.14em;background:#F7F5EF;border-radius:14px;padding:10px;margin-bottom:18px}'
+          + 'a{display:block;background:#0F9D6E;color:#fff;text-decoration:none;font-weight:700;border-radius:16px;padding:15px}</style></head><body><div class="c">'
+          + '<div class="l">V</div><h1>A friend invited you to Vidro</h1><p>Tap Download, install the app and open it. Your invite code is added for you.</p>'
+          + '<div class="k">' + code + '</div><a id="d" href="' + dl.replace(/"/g, "") + '">Download Vidro</a></div>'
+          + '<script>document.getElementById("d").addEventListener("click",function(){try{navigator.clipboard.writeText("VIDRO-INVITE:' + code + '")}catch(e){}});</script></body></html>';
+        return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
       }
       if (req.method === "GET" && p === "/api/update") {
         // AUTO mode: set ONE variable GITHUB_REPO = "owner/repo" (public repo). The newest GitHub Release is the update.
