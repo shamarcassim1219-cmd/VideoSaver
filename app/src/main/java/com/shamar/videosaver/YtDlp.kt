@@ -72,17 +72,66 @@ object YtDlp {
         }
     }
 
-    private val updLock = Any()
+    /** Runs (readers) must never overlap with an update or a repair of the yt-dlp file (writer). */
+    private val execLock = java.util.concurrent.locks.ReentrantReadWriteLock()
     @Volatile private var updatedThisRun = false
 
-    /** Downloads the newest yt-dlp. Returns true when it ran without error. */
-    private fun updateNow(app: Context): Boolean = synchronized(updLock) {
+    private fun <T> shared(block: () -> T): T {
+        val l = execLock.readLock()
+        l.lock()
+        try { return block() } finally { l.unlock() }
+    }
+
+    /**
+     * Downloads the newest yt-dlp and checks that it starts. If the new file is broken it is thrown away and the
+     * bundled copy is put back (and updating is switched off, so the app keeps working). Returns true when updated.
+     */
+    private fun updateNow(app: Context): Boolean {
+        val sp = app.getSharedPreferences("ytdlp", Context.MODE_PRIVATE)
+        if (sp.getBoolean("noupd", false)) return false
+        val l = execLock.writeLock()
+        l.lock()
         try {
             YoutubeDL.getInstance().updateYoutubeDL(app)
-            app.getSharedPreferences("ytdlp", Context.MODE_PRIVATE).edit().putLong("upd", System.currentTimeMillis()).apply()
+            val chk = YoutubeDLRequest(emptyList<String>())
+            chk.addOption("--version")
+            YoutubeDL.getInstance().execute(chk)
+            sp.edit().putLong("upd", System.currentTimeMillis()).apply()
             updatedThisRun = true
-            true
-        } catch (e: Throwable) { false }
+            return true
+        } catch (e: Throwable) {
+            // the update left a file that does not start: back to the bundled yt-dlp
+            if (isBroken(e.message ?: "")) {
+                repair(app)
+                sp.edit().putBoolean("noupd", true).apply()
+            }
+            return false
+        } finally { l.unlock() }
+    }
+
+    /** The yt-dlp file is broken (an update was cut half way): delete it so the bundled copy is put back. */
+    private fun repair(app: Context): Boolean {
+        val l = execLock.writeLock()
+        l.lock()
+        try {
+            File(app.noBackupFilesDir, "youtubedl-android/yt-dlp").deleteRecursively()
+            // the library only unpacks its own copy once per process: let it do that again
+            try {
+                val f = YoutubeDL::class.java.getDeclaredField("initialized")
+                f.isAccessible = true
+                f.setBoolean(YoutubeDL.getInstance(), false)
+            } catch (e: Throwable) { }
+            YoutubeDL.getInstance().init(app)
+            return true
+        } catch (e: Throwable) {
+            return false
+        } finally { l.unlock() }
+    }
+
+    private fun isBroken(m: String): Boolean {
+        val x = m.lowercase()
+        return x.contains("zipimport") || x.contains("bad local file header") || x.contains("badzipfile") ||
+            x.contains("not a zip file") || x.contains("can't open file") || x.contains("no module named")
     }
 
     private fun looksOutdated(m: String): Boolean {
@@ -122,11 +171,16 @@ object YtDlp {
         }
         val out = try {
             try {
-                YoutubeDL.getInstance().execute(req, pid).out
+                shared { YoutubeDL.getInstance().execute(req, pid).out }
             } catch (e: Throwable) {
-                // an old yt-dlp: fetch the newest one once and try the same link again
-                if (!updatedThisRun && looksOutdated(e.message ?: "") && updateNow(ctx.applicationContext)) {
-                    YoutubeDL.getInstance().execute(req, "vs_info_retry_" + System.nanoTime()).out
+                val m = e.message ?: ""
+                val app = ctx.applicationContext
+                if (isBroken(m) && repair(app)) {
+                    // broken file replaced by the bundled one; then bring it up to date and try again
+                    updateNow(app)
+                    shared { YoutubeDL.getInstance().execute(req, "vs_info_retry_" + System.nanoTime()).out }
+                } else if (!updatedThisRun && looksOutdated(m) && updateNow(app)) {
+                    shared { YoutubeDL.getInstance().execute(req, "vs_info_retry_" + System.nanoTime()).out }
                 } else throw e
             }
         } catch (e: Throwable) {
@@ -203,7 +257,7 @@ object YtDlp {
         val pid = "vs_$base"
         val speedRe = Regex("at\\s+([0-9.]+\\s?[KMG]?i?B/s)")
         var lastPct = -1
-        YoutubeDL.getInstance().execute(req, pid) { p, _, line ->
+        shared { YoutubeDL.getInstance().execute(req, pid) { p, _, line ->
             if (cancelled()) {
                 try { YoutubeDL.getInstance().destroyProcessById(pid) } catch (e: Exception) { }
             } else {
@@ -215,7 +269,7 @@ object YtDlp {
                     onProgress(pct, sp)
                 }
             }
-        }
+        } }
         val f = dir.listFiles { x ->
             x.name.startsWith("$base.") && !x.name.endsWith(".part") && !x.name.endsWith(".ytdl") && !x.name.contains(".part-")
         }?.maxByOrNull { it.length() }
