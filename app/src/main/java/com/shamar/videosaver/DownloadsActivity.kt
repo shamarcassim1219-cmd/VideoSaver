@@ -274,8 +274,9 @@ class DownloadsActivity : AppCompatActivity() {
                         }, LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
                         col.addView(TextView(this@DownloadsActivity).apply {
-                            text = (if (r.percent >= 0) "${r.percent}% • " else "") +
-                                (if (r.paused) "Paused" else r.text)
+                            val body = if (r.paused) "Paused" else r.text
+                            // some download paths already start their text with the percent: show it only once
+                            text = (if (r.percent >= 0 && !body.startsWith("${r.percent}%")) "${r.percent}% • " else "") + body
                             textSize = 12f
                             setTextColor(if (r.paused) Color.parseColor("#D6AD70") else cSub)
                         })

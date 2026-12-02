@@ -244,7 +244,7 @@ object YtDlp {
         req.addOption("--socket-timeout", "20")
         req.addOption("--retries", "10")
         req.addOption("--fragment-retries", "10")
-        req.addOption("--concurrent-fragments", "8")
+        req.addOption("--concurrent-fragments", "16")
         if (audio) {
             req.addOption("-x")
             req.addOption("--audio-format", "m4a")

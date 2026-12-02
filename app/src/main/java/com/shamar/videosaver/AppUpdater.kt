@@ -304,7 +304,7 @@ object AppUpdater {
         if (!mustUpdate(ctx, i)) {
             // the person can keep using the app while it downloads
             dlg?.dismiss()
-            Toast.makeText(a, "Downloading... progress is in the notification bar and Settings.", Toast.LENGTH_LONG).show()
+            Toast.makeText(a, "Downloading the app update... progress is in the notification bar and Settings.", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -426,7 +426,7 @@ object AppUpdater {
         val b = Notification.Builder(c, CHANNEL_DL)
             .setSmallIcon(R.drawable.ic_stat_vidro)
             .setColor(0xFF0F9D6E.toInt())
-            .setContentTitle("Downloading Vidro $n".trim())
+            .setContentTitle("Downloading app update $n".trim())
             .setContentText(detail())
             .setOnlyAlertOnce(true)
             .setOngoing(true)
