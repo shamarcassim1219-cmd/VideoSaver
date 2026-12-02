@@ -2440,11 +2440,7 @@ class MainActivity : AppCompatActivity() {
             addView(input, LinearLayout.LayoutParams(0, px(38), 1f).apply { rightMargin = px(8) })
             addView(pasteB, LinearLayout.LayoutParams(px(61), px(38)))
         }
-        val spin = android.widget.ProgressBar(this).apply {
-            isIndeterminate = true
-            visibility = View.GONE
-            indeterminateTintList = android.content.res.ColorStateList.valueOf(cAccent)
-        }
+        val spin = LoadingView(this, cAccent)
         val loadTv = TextView(this).apply {
             text = "Looking for the video..."
             textSize = 14f
@@ -2457,7 +2453,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             visibility = View.GONE
-            addView(spin, LinearLayout.LayoutParams(px(52), px(52)))
+            addView(spin, LinearLayout.LayoutParams(px(96), px(96)))
             addView(loadTv, LinearLayout.LayoutParams(wc, wc))
         }
         val statusTv = TextView(this).apply {

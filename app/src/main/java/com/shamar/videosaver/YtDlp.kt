@@ -65,6 +65,30 @@ object YtDlp {
         YoutubeDL.getInstance().init(app)
         try { FFmpeg.getInstance().init(app) } catch (e: Exception) { }
         ready = true
+        // keep yt-dlp fresh in the background (Facebook / Instagram change often and old yt-dlp stops working)
+        val sp = app.getSharedPreferences("ytdlp", Context.MODE_PRIVATE)
+        if (System.currentTimeMillis() - sp.getLong("upd", 0L) > 12L * 3600 * 1000) {
+            thread(isDaemon = true) { updateNow(app) }
+        }
+    }
+
+    private val updLock = Any()
+    @Volatile private var updatedThisRun = false
+
+    /** Downloads the newest yt-dlp. Returns true when it ran without error. */
+    private fun updateNow(app: Context): Boolean = synchronized(updLock) {
+        try {
+            YoutubeDL.getInstance().updateYoutubeDL(app)
+            app.getSharedPreferences("ytdlp", Context.MODE_PRIVATE).edit().putLong("upd", System.currentTimeMillis()).apply()
+            updatedThisRun = true
+            true
+        } catch (e: Throwable) { false }
+    }
+
+    private fun looksOutdated(m: String): Boolean {
+        val x = m.lowercase()
+        return x.contains("no video formats") || x.contains("unable to extract") || x.contains("report this issue") ||
+            x.contains("unsupported url") || x.contains("confirm you are on the latest")
     }
 
     fun supports(host: String): Boolean =
@@ -88,16 +112,23 @@ object YtDlp {
         req.addOption("--socket-timeout", "20")
         req.addOption("--extractor-retries", "1")
         addCookies(ctx, req, url)
-        // never wait for ever: stop yt-dlp after 60 seconds so the older methods can try
+        // never wait for ever: stop yt-dlp after 2 minutes (an update may run first) so the older methods can try
         val pid = "vs_info_" + System.nanoTime()
         val wd = thread(isDaemon = true) {
             try {
-                Thread.sleep(60000)
+                Thread.sleep(120000)
                 YoutubeDL.getInstance().destroyProcessById(pid)
             } catch (e: Exception) { }
         }
         val out = try {
-            YoutubeDL.getInstance().execute(req, pid).out
+            try {
+                YoutubeDL.getInstance().execute(req, pid).out
+            } catch (e: Throwable) {
+                // an old yt-dlp: fetch the newest one once and try the same link again
+                if (!updatedThisRun && looksOutdated(e.message ?: "") && updateNow(ctx.applicationContext)) {
+                    YoutubeDL.getInstance().execute(req, "vs_info_retry_" + System.nanoTime()).out
+                } else throw e
+            }
         } catch (e: Throwable) {
             lastError = shortError(e)
             throw e
