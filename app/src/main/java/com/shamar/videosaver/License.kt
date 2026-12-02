@@ -463,11 +463,6 @@ class LicenseActivity : AppCompatActivity() {
         card.addView(freeBtn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(10) })
         freeHint = label("", 11f, cMuted).apply { visibility = View.GONE; setPadding(0, px(8), 0, 0) }
         card.addView(freeHint, LinearLayout.LayoutParams(-1, -2))
-        val inviteLink = label("Invite friends \u00B7 enter invite code", 13f, cBlue, true).apply {
-            setPadding(0, px(12), 0, px(2))
-            setOnClickListener { startActivity(Intent(this@LicenseActivity, InviteActivity::class.java)) }
-        }
-        card.addView(inviteLink, LinearLayout.LayoutParams(-1, -2))
         col.addView(card, LinearLayout.LayoutParams(-1, -2))
 
         // request code (appears after "key already in use"): send it to support
@@ -734,6 +729,81 @@ class LicenseActivity : AppCompatActivity() {
 
     private fun proceed() {
         Toast.makeText(this, "Activated · " + License.timeLeftText(this), Toast.LENGTH_LONG).show()
+        // first time only: ask for a friend's invite code (can be skipped)
+        if (Invite.promptDone(this)) goNext() else askInviteCode()
+    }
+
+    private var inviteDialog: android.app.AlertDialog? = null
+
+    override fun onDestroy() {
+        inviteDialog?.dismiss()
+        super.onDestroy()
+    }
+
+    /** One-time "Have an invite code?" card shown right after the key is accepted. Skip or Apply, then the app opens. */
+    private fun askInviteCode() {
+        val c = applicationContext
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = shape(cCard, 22, cLine)
+            setPadding(px(22), px(22), px(22), px(16))
+        }
+        card.addView(label("Have an invite code?", 19f, cText, true))
+        card.addView(label("If a friend invited you, enter their code so they get a free day. You can skip this.", 13f, cMuted)
+            .apply { setPadding(0, px(6), 0, px(14)); setLineSpacing(0f, 1.1f) })
+        val field = EditText(this).apply {
+            hint = "Invite code"
+            setTextColor(cText)
+            setHintTextColor(Color.parseColor("#9AA39D"))
+            textSize = 15f
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or
+                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            background = shape(Color.parseColor("#F7F5EF"), 14, Color.parseColor("#D9D4C7"))
+            setPadding(px(14), px(12), px(14), px(12))
+        }
+        card.addView(field, LinearLayout.LayoutParams(-1, -2))
+
+        var working = false
+        val applyBtn = button("Apply code", true) {
+            val code = field.text.toString().trim()
+            if (working) return@button
+            if (code.isEmpty()) {
+                Toast.makeText(this, "Enter the invite code, or tap Skip", Toast.LENGTH_SHORT).show()
+                return@button
+            }
+            working = true
+            thread {
+                val r = Invite.apply(c, code)
+                runOnUiThread {
+                    working = false
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    Toast.makeText(this, r.second, Toast.LENGTH_LONG).show()
+                    // accepted, or this phone already used a code: do not ask again
+                    if (r.first || r.second.contains("already used", ignoreCase = true)) {
+                        Invite.markPromptDone(c)
+                        inviteDialog?.dismiss()
+                        goNext()
+                    }
+                }
+            }
+        }
+        card.addView(applyBtn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(14) })
+        val skipBtn = button("Skip", false) {
+            Invite.markPromptDone(c)
+            inviteDialog?.dismiss()
+            goNext()
+        }
+        card.addView(skipBtn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
+
+        val d = android.app.AlertDialog.Builder(this).setView(card).setCancelable(false).create()
+        d.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        inviteDialog = d
+        d.show()
+        d.window?.setLayout((resources.displayMetrics.widthPixels * 0.9f).toInt(), android.view.WindowManager.LayoutParams.WRAP_CONTENT)
+    }
+
+    private fun goNext() {
         val next: Intent? = if (Build.VERSION.SDK_INT >= 33)
             intent.getParcelableExtra("next", Intent::class.java)
         else @Suppress("DEPRECATION") intent.getParcelableExtra("next")

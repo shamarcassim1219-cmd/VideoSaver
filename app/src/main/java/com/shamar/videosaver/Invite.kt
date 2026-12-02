@@ -89,6 +89,11 @@ object Invite {
         return if (r.optBoolean("ok")) Pair(true, r.optString("message", "Invite accepted."))
         else Pair(false, r.optString("error").ifEmpty { "Could not use this code." })
     }
+
+    // ---- the one-time "Have an invite code?" card shown right after the key is activated ----
+    private fun promptPrefs(c: Context) = c.getSharedPreferences("invite_prompt", Context.MODE_PRIVATE)
+    fun promptDone(c: Context): Boolean = promptPrefs(c).getBoolean("done", false)
+    fun markPromptDone(c: Context) { promptPrefs(c).edit().putBoolean("done", true).apply() }
 }
 
 class InviteActivity : AppCompatActivity() {
@@ -309,27 +314,7 @@ class InviteActivity : AppCompatActivity() {
             ppl.addView(row, lp(-1, -2, if (n == 0) 6 else 0))
         }
         content.addView(ppl, lp(-1, -2, 14))
-
-        // ---- "a friend invited me"
-        if (!i.invitedBy) {
-            val have = card()
-            have.addView(tv("Did a friend invite you?", 16f, cText, true))
-            have.addView(tv("Enter their code so they get their free day.", 12f, cMuted).apply { setPadding(0, px(2), 0, px(8)) })
-            val input = EditText(this).apply {
-                hint = "Friend's invite code"
-                setTextColor(cText); setHintTextColor(Color.parseColor("#9AA39D"))
-                textSize = 15f; isSingleLine = true
-                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-                background = shape(Color.parseColor("#F7F5EF"), 14, Color.parseColor("#D9D4C7"))
-                setPadding(px(14), px(12), px(14), px(12))
-            }
-            have.addView(input, lp(-1, -2))
-            have.addView(tv("Apply code", 15f, Color.WHITE, true, true).apply {
-                background = shape(cAcc, 14); setPadding(px(14), px(13), px(14), px(13))
-                setOnClickListener { applyCode(input.text.toString()) }
-            }, lp(-1, -2, 10))
-            content.addView(have, lp(-1, -2, 14))
-        }
+        // (entering a friend's code now happens once, right after the key is activated, see LicenseActivity)
     }
 
     private fun share(i: Invite.Info) {
@@ -342,22 +327,6 @@ class InviteActivity : AppCompatActivity() {
             startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
                 .putExtra(Intent.EXTRA_TEXT, text), "Share invite"))
         } catch (e: Exception) { copy("Invite", text) }
-    }
-
-    private fun applyCode(code: String) {
-        if (busy) return
-        if (code.isBlank()) { Toast.makeText(this, "Enter the invite code first", Toast.LENGTH_SHORT).show(); return }
-        busy = true
-        val c = applicationContext
-        thread {
-            val r = Invite.apply(c, code)
-            runOnUiThread {
-                busy = false
-                if (isFinishing) return@runOnUiThread
-                Toast.makeText(this, r.second, Toast.LENGTH_LONG).show()
-                if (r.first) load()
-            }
-        }
     }
 
     private fun useKey(key: String) {

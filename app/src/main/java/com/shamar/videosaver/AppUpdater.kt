@@ -114,8 +114,25 @@ object AppUpdater {
     private fun versionName(c: Context): String =
         try { c.packageManager.getPackageInfo(c.packageName, 0).versionName ?: "" } catch (e: Exception) { "" }
 
-    /** Newer than what is installed. The version NAME is checked too, so an app that was just updated never offers itself again. */
-    private fun newer(c: Context, i: Info) = i.code > currentCode(c) && !(i.name.isNotEmpty() && i.name == versionName(c))
+    /** When this app was last installed / replaced (changes every time an update is installed over it). */
+    private fun installedAt(c: Context): Long =
+        try { c.packageManager.getPackageInfo(c.packageName, 0).lastUpdateTime } catch (e: Exception) { 0L }
+
+    /** Releases that were already installed. Kept apart from prefs() because clear() wipes that one. */
+    private fun ackPrefs(c: Context) = c.getSharedPreferences("updater_ack", Context.MODE_PRIVATE)
+
+    private fun acked(c: Context, i: Info): Boolean {
+        val p = ackPrefs(c)
+        return p.getInt("code", -1) == i.code && p.getString("name", null) == i.name
+    }
+
+    /**
+     * Newer than what is installed. The version NAME is checked too, and so is the release that was installed last,
+     * so an app that was just updated never offers the same update again (even if the APK's own version number
+     * differs from the release tag).
+     */
+    private fun newer(c: Context, i: Info) =
+        i.code > currentCode(c) && !(i.name.isNotEmpty() && i.name == versionName(c)) && !acked(c, i)
 
     /** Settings screen: get told when the state or the percent changes (runs on the main thread). */
     fun listen(l: () -> Unit) { if (!listeners.contains(l)) listeners.add(l) }
@@ -208,7 +225,8 @@ object AppUpdater {
 
     private fun save(c: Context, i: Info, f: File, done: Boolean) {
         prefs(c).edit().putBoolean("done", done).putInt("code", i.code).putString("name", i.name).putString("url", i.url)
-            .putString("notes", i.notes).putBoolean("force", i.force).putInt("min", i.min).putString("path", f.absolutePath).apply()
+            .putString("notes", i.notes).putBoolean("force", i.force).putInt("min", i.min).putString("path", f.absolutePath)
+            .putLong("base", installedAt(c)).apply()      // app install time when the download began: a change later = update installed
     }
 
     private fun clear(c: Context) {
@@ -230,9 +248,16 @@ object AppUpdater {
 
     /** Picks up a finished download from an earlier run (a half download cannot be continued after the app was killed). */
     private fun restore(c: Context) {
-        if (state != State.IDLE) return
         val p = prefs(c)
         val code = p.getInt("code", 0)
+        // The app itself was replaced after this update was downloaded: the update WAS installed.
+        // Remember it, so it is never offered again, and throw the old download away.
+        if (code != 0 && p.getLong("base", 0L) != installedAt(c)) {
+            ackPrefs(c).edit().putInt("code", code).putString("name", p.getString("name", "") ?: "").apply()
+            clear(c)
+            return
+        }
+        if (state != State.IDLE) return
         if (code == 0) return
         val savedName = p.getString("name", "") ?: ""
         if (code <= currentCode(c) || (savedName.isNotEmpty() && savedName == versionName(c))) { clear(c); return }      // already installed
