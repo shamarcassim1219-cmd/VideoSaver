@@ -81,3 +81,11 @@ A 1-minute key locks the app within about 30 seconds after the minute ends (the 
 - Admin colours now match the app (dark green #101715 / #1D2924 / #3D8062).
 - Support: **Close & clear** (close + wipe messages), **Clear chat** (closed request) and **Clear all closed** (support list). Worker ops `tclear`, `tclear-closed`.
 - Worker: new admin ops `free-reset-device`, `free-reset-today`. Paste the new `worker.js` into Cloudflare. No app rebuild needed.
+
+## v5 changes (login)
+- Login page: **Show / Hide** password button and **Remember me on this device** (keeps you signed in; **Log out** forgets it). In the Vidro Admin app this keeps you signed in after closing the app.
+- Dashboard: **Admin password -> Change** sets a new password (stored only as a salted hash in D1, settings key `admin_pw`). The `ADMIN_PASSWORD` Cloudflare secret keeps working too, as a backup if you forget the new one. Worker op `setpw`.
+
+## v6 changes (phone layout)
+- Phone bottom bar now has 4 tabs: **Home, Keys, Support, More**. **More** opens a card page with Device log, Free keys, New key and Phone reset. The desktop side menu is unchanged.
+- Top bar on phones keeps Refresh / dark mode / log out on one row (Refresh shows only its icon).

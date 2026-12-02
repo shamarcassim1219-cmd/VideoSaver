@@ -105,13 +105,27 @@ async function sign(env, str) {
 async function sha(s) {
   return new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
 }
-async function isAdmin(req, env) {
-  const h = req.headers.get("authorization") || "";
-  if (!env.ADMIN_PASSWORD || !h.startsWith("Bearer ")) return false;
-  const a = await sha(h.slice(7)), b = await sha(env.ADMIN_PASSWORD);
+const hex = (u) => Array.from(u).map((x) => x.toString(16).padStart(2, "0")).join("");
+function same(a, b) {
   let d = 0;
   for (let i = 0; i < a.length; i++) d |= a[i] ^ b[i];
   return d === 0;
+}
+// The admin password is the ADMIN_PASSWORD secret (always works, also as a recovery password) OR the password
+// the admin chose with "Change password" in the panel (stored only as a salted hash in D1, settings key admin_pw).
+async function isAdmin(req, env) {
+  const h = req.headers.get("authorization") || "";
+  if (!h.startsWith("Bearer ")) return false;
+  const pw = h.slice(7);
+  if (!pw) return false;
+  if (env.ADMIN_PASSWORD && same(await sha(pw), await sha(env.ADMIN_PASSWORD))) return true;
+  try {
+    const r = await first(env.DB, "SELECT v FROM settings WHERE k = 'admin_pw'");
+    if (!r) return false;
+    const i = String(r.v).indexOf(":");
+    const salt = String(r.v).slice(0, i), want = String(r.v).slice(i + 1);
+    return hex(await sha(salt + pw)) === want;
+  } catch { return false; }
 }
 
 // ---- app endpoint ----
@@ -533,6 +547,14 @@ async function admin(op, req, env) {
       await run(DB, "INSERT INTO messages (ticket_id, sender, text, image, created_at) VALUES (?, 'admin', ?, ?, ?)", String(b.id || ""), text, img, Date.now());
       return done();
     }
+    case "setpw": {
+      // choose a new admin password (the request itself was already checked with the old one)
+      const np = String(b.new_password || "");
+      if (np.length < 6 || np.length > 100) return J({ error: "Use 6 to 100 characters" }, 400);
+      const salt = rand(16);
+      await run(DB, "INSERT INTO settings (k, v) VALUES ('admin_pw', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", salt + ":" + hex(await sha(salt + np)));
+      return done();
+    }
     case "tclear": {
       // wipes the messages (and photos) of one request but keeps the request; b.close = also close it
       const id = String(b.id || "");
@@ -898,6 +920,8 @@ a{color:var(--pri)}
 .logo{width:44px;height:44px;border-radius:13px;background:linear-gradient(135deg,#2f6b52,#5aa583);color:#fff;display:grid;place-items:center;font-weight:800;font-size:22px;margin:0 auto}
 .lg h1{font-size:20px;margin:14px 0 4px}.lg .m{margin-bottom:16px}
 .lg input{margin-bottom:10px;text-align:center}.lg .bt{width:100%;padding:11px}
+.pwrow{display:flex;gap:8px;align-items:flex-start}.pwrow input{flex:1;min-width:0}.lg .pwrow .bt{width:auto;padding:8px 12px}
+.lg .rem{display:flex;gap:8px;align-items:center;justify-content:center;font-size:12px;color:var(--mut);margin:0 0 12px;cursor:pointer}.lg .rem input{width:auto;margin:0}
 #err{color:var(--bd);min-height:20px;margin-top:10px;font-size:13px}
 
 /* shell */
@@ -1041,6 +1065,14 @@ pre{white-space:pre-wrap;margin:6px 0;font:12px ui-monospace,monospace;color:var
 @keyframes up{from{opacity:0;transform:translateY(8px)}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 
+/* More page (phone) */
+.mg{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;max-width:640px}
+.mc{background:var(--pn);border:1px solid var(--ln);border-radius:16px;padding:16px 14px;text-align:left;display:flex;flex-direction:column;gap:6px;color:var(--tx);cursor:pointer;box-shadow:var(--sh);font:inherit}
+.mc:active{background:var(--soft)}
+.mc b{font-size:15px;margin-top:6px}
+.mc .m{font-size:12px;line-height:1.35}
+.mi{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;background:linear-gradient(135deg,var(--pri),var(--pri2));color:#fff}
+.mi svg.i{width:20px;height:20px}
 /* tablet / phone */
 @media (max-width:1100px){.cols,.nk{grid-template-columns:1fr}.sup{grid-template-columns:280px 1fr}}
 @media (max-width:860px){
@@ -1052,6 +1084,7 @@ pre{white-space:pre-wrap;margin:6px 0;font:12px ui-monospace,monospace;color:var
  .tabbar{display:flex;position:fixed;left:0;right:0;bottom:0;background:var(--pn);border-top:1px solid var(--ln);padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px));z-index:20}
  .tabbar button{flex:1;background:none;border:0;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;font-weight:600;color:var(--mut);padding:5px 0;cursor:pointer;position:relative}
  .tabbar button.on{color:var(--pri)}
+ .top{flex-wrap:nowrap;gap:8px}.top h1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.top .bt:not(.ic){padding:8px 10px}.top .lbl{display:none}
  .tabbar .bdg{position:absolute;top:0;left:56%}
  .r.h{display:none}
  .r{grid-template-columns:30px 1fr auto;gap:6px 10px;padding:13px 14px}
@@ -1084,7 +1117,7 @@ textarea{min-height:56px}
 .brand{font-size:14px;padding:2px 8px 12px}
 .brand .logo{width:26px;height:26px;font-size:13px;border-radius:8px}
 .nv{padding:7px 10px;font-size:13px;border-radius:8px;gap:9px}
-.nv.on{background:rgba(20,184,166,.22)}
+.nv.on{background:rgba(61,128,98,.45)}
 .main{padding:16px 20px 80px}
 .top{margin-bottom:12px}
 .top h1{font-size:18px}
@@ -1117,7 +1150,7 @@ textarea{min-height:56px}
 </style></head><body>
 
 <div id="login"><div class="lg"><div class="logo">V</div><h1>Vidro admin</h1><div class="m">Sign in to manage licenses and support.</div>
-<input id="pw" type="password" placeholder="Admin password" autocomplete="current-password"><button id="go" class="bt pri">Sign in</button><div id="err"></div></div></div>
+<div class="pwrow"><input id="pw" type="password" placeholder="Admin password" autocomplete="current-password"><button id="pws" type="button" class="bt">Show</button></div><label class="rem"><input id="rem" type="checkbox"> Remember me on this device</label><button id="go" class="bt pri">Sign in</button><div id="err"></div></div></div>
 
 <div id="app" hidden>
 <div class="shell">
@@ -1128,7 +1161,7 @@ textarea{min-height:56px}
 
 <main class="main">
 <div class="top"><div class="mobbrand"><div class="logo">V</div></div><h1 id="vt">Dashboard</h1><div class="sp"></div>
-<button class="bt" data-a="refresh"><svg class="i"><use href="#i-refresh"/></svg>Refresh</button>
+<button class="bt" data-a="refresh"><svg class="i"><use href="#i-refresh"/></svg><span class="lbl">Refresh</span></button>
 <button class="bt ic" data-a="theme" title="Dark / light"><svg class="i"><use href="#i-moon"/></svg></button>
 <button class="bt ic" data-a="logout" title="Log out"><svg class="i"><use href="#i-logout"/></svg></button></div>
 
@@ -1140,7 +1173,9 @@ textarea{min-height:56px}
 <div class="pn"><h2>Ending soon <span class="m" style="font-weight:400">next 24 hours</span></h2><div class="list" id="soon"></div></div>
 </div>
 <div class="pn" style="align-self:start"><h2>Recent phone activity</h2><div class="list" id="act"></div></div>
-</div></section>
+</div>
+<div class="pn" style="margin-top:16px;max-width:560px"><h2>Admin password <span class="m" style="font-weight:400">your Cloudflare ADMIN_PASSWORD secret keeps working as a backup</span></h2><div class="pb"><div class="row" style="gap:8px;flex-wrap:nowrap"><input id="npw" type="password" placeholder="New password (6+ characters)" autocomplete="new-password" style="flex:1;min-width:0"><button class="bt" data-a="npwshow">Show</button><button class="bt pri" data-a="setpw">Change</button></div></div></div>
+</section>
 
 <section id="v-devices" hidden>
 <div class="pn"><h2>Device / key login history <span class="m" style="font-weight:400">Explicit sign-ins only · automatic background checks are hidden</span></h2>
@@ -1202,6 +1237,10 @@ textarea{min-height:56px}
 <div class="pn" id="tpane"><div class="empty" style="margin:auto">Pick a request on the left.</div></div>
 </div></section>
 
+<section id="v-more" hidden>
+<div class="mg" id="mgrid"></div>
+</section>
+
 <section id="v-reset" hidden><div class="pn" style="max-width:640px"><h2>Phone reset support</h2><div class="pb">
 <div class="m" style="margin-bottom:10px">Paste the 8-digit request code from the customer's app, press <b>Find customer</b>, then <b>Authorize this phone</b>. A Device ID or a whole support message works too.</div>
 <textarea id="sup" placeholder="Request code, e.g. 4821 3907"></textarea>
@@ -1218,6 +1257,9 @@ textarea{min-height:56px}
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
 <symbol id="i-dash" viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></symbol>
 <symbol id="i-keys" viewBox="0 0 24 24"><path d="M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></symbol>
+<symbol id="i-more" viewBox="0 0 24 24"><path stroke-width="3.4" d="M5 12h.01M12 12h.01M19 12h.01"/></symbol>
+<symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+<symbol id="i-gift" viewBox="0 0 24 24"><path d="M20 12v10H4V12M2 7h20v5H2zM12 22V7M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7zM12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></symbol>
 <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
 <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
 <symbol id="i-phone" viewBox="0 0 24 24"><path d="M7 2h10a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM12 18h.01"/></symbol>
@@ -1232,11 +1274,14 @@ textarea{min-height:56px}
 </defs></svg>
 
 <script>
-var PW=sessionStorage.getItem("pw")||"",ALL=[],SKEW=0,VIEW="dash",TAB="all",SORT="new",SEL={},DK=null,DINFO=null,ACT=[],DEVLOG=[],FREE=null,TK=[],MS=[],TSEL=null,TF="open",TT="chat",LASTMSG=null,DRAFT={},OPENN=0;
+var PW=sessionStorage.getItem("pw")||(function(){try{return localStorage.getItem("pwr")||""}catch(e){return ""}})(),ALL=[],SKEW=0,VIEW="dash",TAB="all",SORT="new",SEL={},DK=null,DINFO=null,ACT=[],DEVLOG=[],FREE=null,TK=[],MS=[],TSEL=null,TF="open",TT="chat",LASTMSG=null,DRAFT={},OPENN=0;
 var PRESETS=[["1 min",1,"minute"],["5 min",5,"minute"],["30 min",30,"minute"],["1 hour",1,"hour"],["6 hours",6,"hour"],["1 day",1,"day"],["7 days",7,"day"],["30 days",30,"day"],["90 days",90,"day"],["1 year",365,"day"],["Lifetime",0,"lifetime"]];
 var QUICK=[["1 min test",1,"minute"],["1 hour",1,"hour"],["1 day",1,"day"],["7 days",7,"day"],["30 days",30,"day"],["Lifetime",0,"lifetime"]];
-var NAV=[["dash","Dashboard","dash"],["keys","Keys","keys"],["devices","Device log","phone"],["free","Free keys","keys"],["new","New key","plus"],["support","Support","chat"],["reset","Phone reset","phone"]];
-var TITLES={dash:"Dashboard",keys:"Keys",devices:"Device log",free:"Free keys",new:"New key",support:"Support",reset:"Phone reset"};
+var NAV=[["dash","Dashboard","dash"],["keys","Keys","keys"],["devices","Device log","list"],["free","Free keys","gift"],["new","New key","plus"],["support","Support","chat"],["reset","Phone reset","phone"]];
+var TABS=[["dash","Home","dash"],["keys","Keys","keys"],["support","Support","chat"],["more","More","more"]];
+var MORE=[["devices","Device log","Who signed in, on which phone and when","list"],["free","Free keys","Ads limit, keys given, Reset ads","gift"],["new","New key","Make one or many keys","plus"],["reset","Phone reset","Authorize a customer's new phone","phone"]];
+function inMore(v){return v=="more"||MORE.some(function(m){return m[0]==v})}
+var TITLES={more:"More",dash:"Dashboard",keys:"Keys",devices:"Device log",free:"Free keys",new:"New key",support:"Support",reset:"Phone reset"};
 var CATN={device:"Changed or reset phone",key:"Key not working",renew:"Key expired or renew",payment:"Payment or buying a key",other:"Other"};
 var CANNED=[["Phone approved","Your phone is approved. Open Vidro and tap Activate."],["Send screenshot","Please send a screenshot of what you see on the screen."],["Key extended","Your key was extended. Open Vidro so it can refresh."],["Payment info","Thanks! Please send your payment receipt and I will send your key."],["Closing","Thanks for contacting us. Closing this request, write again any time."]];
 
@@ -1267,14 +1312,15 @@ function find(k){return ALL.filter(function(x){return x.key==k})[0]}
 
 /* ---------- login / load ---------- */
 function showApp(ok){$("login").hidden=ok;$("app").hidden=!ok}
-function load(){return api("list").then(function(d){ALL=d.licenses;SKEW=d.now-Date.now();try{sessionStorage.setItem("pw",PW)}catch(e){}showApp(true);drawAll();loadActivity();loadDeviceLogs();poll()}).catch(function(e){if(/password/i.test(e.message)){$("err").textContent=e.message;showApp(false)}else toast(e.message)})}
+function load(){return api("list").then(function(d){ALL=d.licenses;SKEW=d.now-Date.now();try{sessionStorage.setItem("pw",PW);if($("rem").checked||localStorage.getItem("pwr")!==null)localStorage.setItem("pwr",PW)}catch(e){}showApp(true);drawAll();loadActivity();loadDeviceLogs();poll()}).catch(function(e){if(/password/i.test(e.message)){$("err").textContent=e.message;showApp(false)}else toast(e.message)})}
 function loadActivity(){return api("activity").then(function(d){ACT=d.items;if(VIEW=="dash")drawDash()}).catch(function(){})}
 function loadDeviceLogs(){return api("device-logs").then(function(d){DEVLOG=d.items||[];SKEW=d.now-Date.now();if(VIEW=="devices")drawDeviceLogs()}).catch(function(){})}
 function drawAll(){drawNav();drawDash();drawKeys();drawDeviceLogs();drawDrawerLive();if(VIEW=="support")drawSupport()}
 
 /* ---------- navigation ---------- */
-function go(v){VIEW=v;["dash","keys","devices","free","new","support","reset"].forEach(function(x){$("v-"+x).hidden=x!=v});$("vt").textContent=TITLES[v];drawNav();if(v=="support")loadTickets();if(v=="dash"){drawDash();loadActivity()}if(v=="keys")drawKeys();if(v=="devices")loadDeviceLogs();if(v=="free")loadFree();if(v=="new")hint();window.scrollTo(0,0)}
-function drawNav(){var h="",t="";NAV.forEach(function(n){var b=n[0]=="support"&&OPENN?'<span class="bdg">'+OPENN+"</span>":"";h+='<button class="nv'+(VIEW==n[0]?" on":"")+'" data-v="'+n[0]+'">'+ic(n[2])+n[1]+b+"</button>";t+='<button class="'+(VIEW==n[0]?"on":"")+'" data-v="'+n[0]+'">'+ic(n[2])+n[1].replace("Phone reset","Reset").replace("Dashboard","Home").replace("Free keys","Free")+b+"</button>"});$("nav").innerHTML=h;$("tabbar").innerHTML=t;document.title=(OPENN?"("+OPENN+") ":"")+"Vidro admin"}
+function go(v){VIEW=v;["dash","keys","devices","free","new","support","reset","more"].forEach(function(x){$("v-"+x).hidden=x!=v});$("vt").textContent=TITLES[v];drawNav();if(v=="more")drawMore();if(v=="support")loadTickets();if(v=="dash"){drawDash();loadActivity()}if(v=="keys")drawKeys();if(v=="devices")loadDeviceLogs();if(v=="free")loadFree();if(v=="new")hint();window.scrollTo(0,0)}
+function drawMore(){$("mgrid").innerHTML=MORE.map(function(m){return'<button class="mc" data-v="'+m[0]+'"><span class="mi">'+ic(m[3])+'</span><b>'+m[1]+'</b><span class="m">'+m[2]+"</span></button>"}).join("")}
+function drawNav(){var h="",t="";NAV.forEach(function(n){var b=n[0]=="support"&&OPENN?'<span class="bdg">'+OPENN+"</span>":"";h+='<button class="nv'+(VIEW==n[0]?" on":"")+'" data-v="'+n[0]+'">'+ic(n[2])+n[1]+b+"</button>";});TABS.forEach(function(n){var b=n[0]=="support"&&OPENN?'<span class="bdg">'+OPENN+"</span>":"",on=n[0]=="more"?inMore(VIEW):VIEW==n[0];t+='<button class="'+(on?"on":"")+'" data-v="'+n[0]+'">'+ic(n[2])+n[1]+b+"</button>"});$("nav").innerHTML=h;$("tabbar").innerHTML=t;document.title=(OPENN?"("+OPENN+") ":"")+"Vidro admin"}
 
 /* ---------- dashboard ---------- */
 function drawDash(){var c={total:ALL.length,active:0,unused:0,expired:0,soon:0,online:0};var n=now(),soon=[];
@@ -1436,7 +1482,9 @@ if(a=="freedevreset"){if(!confirm("Reset the ad limit for this phone? Its runnin
 if(a=="freeresettoday"){if(!confirm("Reset today's key limit? The daily counter starts again from 0 (keys already given keep working)."))return;api("free-reset-today",{}).then(function(){toast("Today's limit reset");loadFree()}).catch(bad);return}
 if(a=="freereset"){if(!confirm("End this free key now? The phone can then watch the ads again for a new key."))return;api("free-reset",{id:b.getAttribute("data-id")}).then(function(){toast("Done");loadFree();load()}).catch(bad);return}
 if(a=="theme"){var cur=document.documentElement.getAttribute("data-theme")||(matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light"),nx=cur=="dark"?"light":"dark";document.documentElement.setAttribute("data-theme",nx);try{localStorage.setItem("theme",nx)}catch(x){}return}
-if(a=="logout"){try{sessionStorage.removeItem("pw")}catch(x){}PW="";$("pw").value="";closeKey();showApp(false);return}
+if(a=="npwshow"){var q=$("npw"),sh=q.type=="password";q.type=sh?"text":"password";b.textContent=sh?"Hide":"Show";return}
+if(a=="setpw"){var np=$("npw").value;if(np.length<6){toast("Use at least 6 characters");return}if(!confirm("Change the admin password? Use the new one next time you sign in."))return;api("setpw",{new_password:np}).then(function(){PW=np;try{sessionStorage.setItem("pw",np);if(localStorage.getItem("pwr")!==null)localStorage.setItem("pwr",np)}catch(e){}$("npw").value="";toast("Password changed")}).catch(bad);return}
+if(a=="logout"){try{sessionStorage.removeItem("pw");localStorage.removeItem("pwr")}catch(x){}PW="";$("pw").value="";closeKey();showApp(false);return}
 if(a=="copy"||a=="copyall"){copy(k);return}
 if(a=="export"){exportCsv();return}
 if(a=="stat"){var f=b.getAttribute("data-f");if(f=="support"){go("support");return}TAB=f;go("keys");return}
@@ -1497,6 +1545,8 @@ $("amt").oninput=hint;$("unit").onchange=hint;
 $("mk").onclick=function(){makeKeys({note:$("note").value,amount:$("amt").value,unit:$("unit").value,max_devices:$("dev").value,count:$("cnt").value},$("made"))};
 $("find").onclick=findCustomer;
 $("go").onclick=function(){PW=$("pw").value;load()};
+$("pws").onclick=function(){var p=$("pw"),s=p.type=="password";p.type=s?"text":"password";this.textContent=s?"Hide":"Show"};
+try{if(localStorage.getItem("pwr")!==null)$("rem").checked=true}catch(e){}
 $("pw").onkeydown=function(e){if(e.key=="Enter")$("go").onclick()};
 try{var th=localStorage.getItem("theme");if(th)document.documentElement.setAttribute("data-theme",th)}catch(e){}
 hint();
