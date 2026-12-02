@@ -74,3 +74,10 @@ A 1-minute key locks the app within about 30 seconds after the minute ends (the 
 - Automatic background rechecks every two minutes are not recorded as separate logins.
 - Entries are retained for 90 days. The feature does not collect GPS location or IP addresses.
 - Rebuild and redeploy the Worker (`node build.js`, then deploy the generated `worker.js`) and rebuild the Android app.
+
+## v4 changes (free-key ad limit reset + green look)
+- Admin **Free keys** tab: every row has **Reset ads** (gives that phone its ad limit back: ends its running free key and clears its earlier free keys, so it can watch the ads again immediately) and the settings box has **Reset today's limit** (restarts the "max keys per day" counter from 0).
+- Fix: when you press **Expire now** on a free key, that phone is no longer blocked from watching ads again.
+- Admin colours now match the app (dark green #101715 / #1D2924 / #3D8062).
+- Support: **Close & clear** (close + wipe messages), **Clear chat** (closed request) and **Clear all closed** (support list). Worker ops `tclear`, `tclear-closed`.
+- Worker: new admin ops `free-reset-device`, `free-reset-today`. Paste the new `worker.js` into Cloudflare. No app rebuild needed.

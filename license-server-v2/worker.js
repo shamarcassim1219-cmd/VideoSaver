@@ -336,6 +336,7 @@ async function freeCfg(DB) {
     cap: Math.max(0, parseInt(m.free_cap, 10) || 0), minSec: Math.max(0, Math.min(600, parseInt(m.free_min_sec, 10) || 0)),
     gameId: String(m.free_game_id || ""), placement: String(m.free_placement || "Rewarded_Android"), test: m.free_test === "1",
     minutes: Math.max(1, Math.min(1440, parseInt(m.free_minutes, 10) || 60)),
+    capFrom: parseInt(m.free_cap_from, 10) || 0,   // admin "Reset today's limit": only keys given after this moment count towards the daily limit
   };
 }
 const freePublic = (c) => ({ enabled: c.enabled && !!c.gameId, ads: c.ads, minutes: c.minutes, game_id: c.gameId, placement: c.placement, test: c.test });
@@ -348,10 +349,11 @@ async function free(p, req, env) {
   await ensureSchema(DB);
   const cfg = await freeCfg(DB), now = Date.now(), day = dayOf(now);
   // the phone's newest record: a key that is still running = no new key yet; an ended key (or none) = ads can be watched again
-  const row = await first(DB, "SELECT * FROM free_claims WHERE device = ? ORDER BY id DESC LIMIT 1", dev);
-  const have = row && row.claimed_at && row.expires_at > now ? { key: row.license_key, expires: row.expires_at } : null;
+  const row = await first(DB, "SELECT f.*, COALESCE(l.revoked, 0) AS revoked FROM free_claims f LEFT JOIN licenses l ON l.license_key = f.license_key WHERE f.device = ? ORDER BY f.id DESC LIMIT 1", dev);
+  // a key the admin expired (or deleted) no longer blocks the phone: it can watch the ads again
+  const have = row && row.claimed_at && row.expires_at > now && !row.revoked ? { key: row.license_key, expires: row.expires_at } : null;
   const open = row && !row.claimed_at ? row : null;   // ads were started but not finished
-  const capped = async () => cfg.cap > 0 && (await first(DB, "SELECT COUNT(*) AS n FROM free_claims WHERE day = ? AND claimed_at IS NOT NULL", day)).n >= cfg.cap;
+  const capped = async () => cfg.cap > 0 && (await first(DB, "SELECT COUNT(*) AS n FROM free_claims WHERE day = ? AND claimed_at IS NOT NULL AND claimed_at >= ?", day, cfg.capFrom)).n >= cfg.cap;
 
   if (p === "/api/free/status") {
     return J(Object.assign({ ok: true, now, claimed: !!have, capped: have ? false : await capped() }, freePublic(cfg), have || {}));
@@ -531,6 +533,18 @@ async function admin(op, req, env) {
       await run(DB, "INSERT INTO messages (ticket_id, sender, text, image, created_at) VALUES (?, 'admin', ?, ?, ?)", String(b.id || ""), text, img, Date.now());
       return done();
     }
+    case "tclear": {
+      // wipes the messages (and photos) of one request but keeps the request; b.close = also close it
+      const id = String(b.id || "");
+      await run(DB, "DELETE FROM messages WHERE ticket_id = ?", id);
+      if (b.close) await run(DB, "UPDATE tickets SET status = 'done' WHERE id = ?", id);
+      return done();
+    }
+    case "tclear-closed":
+      // deletes every closed request together with its messages
+      await run(DB, "DELETE FROM messages WHERE ticket_id IN (SELECT id FROM tickets WHERE status = 'done')");
+      await run(DB, "DELETE FROM tickets WHERE status = 'done'");
+      return done();
     case "tdelete":
       await run(DB, "DELETE FROM messages WHERE ticket_id = ?", String(b.id || ""));
       await run(DB, "DELETE FROM tickets WHERE id = ?", String(b.id || ""));
@@ -618,10 +632,10 @@ async function admin(op, req, env) {
         "SELECT f.id, f.device, f.device_name, f.day, f.started_at, f.claimed_at, f.license_key, f.expires_at, f.ads, l.revoked, l.activated_at, " +
         "(SELECT COUNT(*) FROM devices d WHERE d.license_key = f.license_key) AS devices " +
         "FROM free_claims f LEFT JOIN licenses l ON l.license_key = f.license_key ORDER BY f.started_at DESC LIMIT 300").all();
-      const t = await first(DB, "SELECT COUNT(*) AS n FROM free_claims WHERE day = ? AND claimed_at IS NOT NULL", day);
+      const t = await first(DB, "SELECT COUNT(*) AS n FROM free_claims WHERE day = ? AND claimed_at IS NOT NULL AND claimed_at >= ?", day, cfg.capFrom);
       const s = await first(DB, "SELECT COUNT(*) AS n FROM free_claims WHERE day = ? AND claimed_at IS NULL", day);
       const a = await first(DB, "SELECT COUNT(*) AS n FROM free_claims WHERE claimed_at IS NOT NULL");
-      return J({ now, day, today: t.n, unfinished: s.n, total: a.n, items: results,
+      return J({ now, day, capped: cfg.cap > 0 && t.n >= cfg.cap, today: t.n, unfinished: s.n, total: a.n, items: results,
         cfg: { free_enabled: cfg.enabled ? "1" : "0", free_ads: String(cfg.ads), free_cap: String(cfg.cap), free_min_sec: String(cfg.minSec), free_minutes: String(cfg.minutes),
           free_game_id: cfg.gameId, free_placement: cfg.placement, free_test: cfg.test ? "1" : "0" } });
     }
@@ -637,6 +651,19 @@ async function admin(op, req, env) {
         free_test: b.free_test === "0" ? "0" : "1",
       };
       for (const k of Object.keys(v)) await run(DB, "INSERT INTO settings (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", k, v[k]);
+      return done();
+    }
+    case "free-reset-device": {
+      // gives ONE phone its ad limit back: ends its running free key and forgets its earlier free keys, so it can watch the ads again right now
+      const dev = String(b.device || "").trim().toLowerCase().slice(0, 80);
+      if (!dev) return J({ error: "Missing device" }, 400);
+      await run(DB, "UPDATE licenses SET revoked = 1 WHERE license_key IN (SELECT license_key FROM free_claims WHERE device = ? AND license_key != '' AND expires_at > ?)", dev, Date.now());
+      await run(DB, "DELETE FROM free_claims WHERE device = ?", dev);
+      return done();
+    }
+    case "free-reset-today": {
+      // resets the "max keys per day" counter for everybody (keys already given keep working)
+      await run(DB, "INSERT INTO settings (k, v) VALUES ('free_cap_from', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", String(Date.now()));
       return done();
     }
     case "free-reset":
@@ -868,7 +895,7 @@ a{color:var(--pri)}
 /* login */
 #login{min-height:100%;display:grid;place-items:center;padding:20px}
 .lg{width:min(380px,100%);background:var(--pn);border:1px solid var(--ln);border-radius:18px;padding:28px;box-shadow:var(--sh);text-align:center}
-.logo{width:44px;height:44px;border-radius:13px;background:linear-gradient(135deg,#3d7bff,#8a4dff);color:#fff;display:grid;place-items:center;font-weight:800;font-size:22px;margin:0 auto}
+.logo{width:44px;height:44px;border-radius:13px;background:linear-gradient(135deg,#2f6b52,#5aa583);color:#fff;display:grid;place-items:center;font-weight:800;font-size:22px;margin:0 auto}
 .lg h1{font-size:20px;margin:14px 0 4px}.lg .m{margin-bottom:16px}
 .lg input{margin-bottom:10px;text-align:center}.lg .bt{width:100%;padding:11px}
 #err{color:var(--bd);min-height:20px;margin-top:10px;font-size:13px}
@@ -880,7 +907,7 @@ a{color:var(--pri)}
 .brand .logo{width:32px;height:32px;border-radius:10px;font-size:16px;margin:0}
 .nv{display:flex;align-items:center;gap:11px;padding:10px 12px;border-radius:10px;border:0;background:none;color:inherit;cursor:pointer;font-weight:600;font-size:14px;text-align:left;width:100%}
 .nv:hover{background:rgba(255,255,255,.06)}
-.nv.on{background:linear-gradient(135deg,rgba(74,102,240,.35),rgba(138,77,255,.28));color:#fff}
+.nv.on{background:linear-gradient(135deg,rgba(61,128,98,.55),rgba(90,165,131,.35));color:#fff}
 .nv .bdg{margin-left:auto}
 .sp{flex:1}
 .main{min-width:0;padding:22px 28px 90px;max-width:1500px;width:100%}
@@ -923,7 +950,7 @@ a{color:var(--pri)}
 .r:last-child{border-bottom:0}
 .r.h{background:var(--soft);font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--mut);padding-top:9px;padding-bottom:9px;position:sticky;top:0;z-index:2}
 .r:not(.h):hover{background:var(--soft)}
-.r.sel{background:rgba(74,102,240,.08)}
+.r.sel{background:rgba(61,128,98,.12)}
 .kk{font:700 13px ui-monospace,Menlo,monospace;cursor:pointer;word-break:break-all}
 .kk:hover{color:var(--pri)}
 .nt{color:var(--mut);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1042,10 +1069,10 @@ pre{white-space:pre-wrap;margin:6px 0;font:12px ui-monospace,monospace;color:var
  .bulk{bottom:70px}
 }
 
-/* ===== v3 look: compact, teal accent ===== */
-:root{--pri:#0f9d94;--pri2:#2563eb;--r:10px;--bg:#f4f6f8;--side:#0d1b1e}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--pri:#14b8a6;--pri2:#3b82f6;--bg:#0a0e10;--pn:#12171a;--ln:#222b30;--in:#0d1214;--soft:#1a2226;--side:#080c0e}}
-:root[data-theme=dark]{--pri:#14b8a6;--pri2:#3b82f6;--bg:#0a0e10;--pn:#12171a;--ln:#222b30;--in:#0d1214;--soft:#1a2226;--side:#080c0e}
+/* ===== v4 look: same dark-green palette as the Android app (#101715 / #1D2924 / #3D8062) ===== */
+:root{--pri:#2f6b52;--pri2:#3D8062;--r:10px;--bg:#eef2ee;--pn:#fff;--ln:#d9e1db;--tx:#18211E;--mut:#5d6b62;--in:#f3f6f3;--soft:#e6ece7;--side:#18211E;--sidetx:#cdd8cf;--ok:#3D8062;--un:#77847A}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--pri:#3D8062;--pri2:#5aa583;--prit:#fff;--bg:#101715;--pn:#1D2924;--ln:#324139;--tx:#EDF1EA;--mut:#A3AEA5;--in:#101715;--soft:#29372F;--side:#0b110f;--ok:#5aa583;--un:#77847A}}
+:root[data-theme=dark]{--pri:#3D8062;--pri2:#5aa583;--prit:#fff;--bg:#101715;--pn:#1D2924;--ln:#324139;--tx:#EDF1EA;--mut:#A3AEA5;--in:#101715;--soft:#29372F;--side:#0b110f;--ok:#5aa583;--un:#77847A}
 body{font-size:13px}
 svg.i{width:16px;height:16px}
 input,select,textarea{padding:7px 10px;border-radius:8px;font-size:13px}
@@ -1135,6 +1162,7 @@ textarea{min-height:56px}
 <label>Rewarded placement ID<input id="fpl" placeholder="Rewarded_Android" style="width:190px"></label>
 <label>Ads mode<select id="ftest"><option value="1">Test ads</option><option value="0">Real ads</option></select></label>
 <button class="bt pri" data-a="freesave">Save</button>
+<button class="bt" data-a="freeresettoday" title="Start the daily key counter again from 0">Reset today's limit</button>
 </div>
 <div class="m" style="margin-top:8px">The app shows the free-key button only when this is On and a Game ID is set.</div>
 </div></div>
@@ -1169,7 +1197,7 @@ textarea{min-height:56px}
 <section id="v-support" hidden>
 <div class="sup" id="supwrap">
 <div class="pn" id="tlistp"><h2>Requests <span class="sp"></span><span class="seg"><button data-tf="open" class="on">Open</button><button data-tf="done">Closed</button><button data-tf="all">All</button></span></h2>
-<div class="row" style="padding:8px 12px;border-bottom:1px solid var(--ln)"><button class="bt sm" data-a="alerts">Turn on alerts</button><button class="bt sm" data-a="trefresh">Refresh</button></div>
+<div class="row" style="padding:8px 12px;border-bottom:1px solid var(--ln)"><button class="bt sm" data-a="alerts">Turn on alerts</button><button class="bt sm" data-a="trefresh">Refresh</button><button class="bt sm bad" data-a="tclearall" title="Delete all closed requests and their messages">Clear all closed</button></div>
 <div class="tl" id="tl"></div></div>
 <div class="pn" id="tpane"><div class="empty" style="margin:auto">Pick a request on the left.</div></div>
 </div></section>
@@ -1271,7 +1299,7 @@ $("devrows").innerHTML=h||'<div class="empty">No device sign-ins recorded yet.</
 function loadFree(){return api("free-list").then(function(d){FREE=d;SKEW=d.now-Date.now();drawFree(true)}).catch(bad)}
 function drawFree(fillForm){if(!FREE)return;var d=FREE,c=d.cfg;
 if(fillForm){$("fe").value=c.free_enabled;$("fads").value=c.free_ads;$("fcap").value=c.free_cap;$("fmin").value=c.free_min_sec;$("fdur").value=c.free_minutes;$("fgid").value=c.free_game_id;$("fpl").value=c.free_placement;$("ftest").value=c.free_test}
-var S=[["Keys given today",d.today,"var(--ok)"],["Started, not finished",d.unfinished,"var(--un)"],["Given in total",d.total,"var(--pri)"]];
+var S=[["Keys given today"+(c.free_cap!="0"?" / "+c.free_cap+(d.capped?" (limit reached)":""):""),d.today,d.capped?"var(--bd)":"var(--ok)"],["Started, not finished",d.unfinished,"var(--un)"],["Given in total",d.total,"var(--pri)"]];
 $("fstats").innerHTML=S.map(function(s){return'<div class="pn stat" style="--c:'+s[2]+'"><b>'+s[1]+"</b><span>"+s[0]+"</span></div>"}).join("");
 var q=$("fq").value.trim().toLowerCase(),n=now();
 var list=d.items.filter(function(x){return !q||((x.license_key||"")+" "+(x.device_name||"")+" "+x.device).toLowerCase().indexOf(q)>=0});
@@ -1279,7 +1307,7 @@ $("frows").innerHTML=list.map(function(x){var st,col;
 if(!x.claimed_at){st="Not finished";col="var(--un)"}else if(x.revoked){st="Expired by admin";col="var(--bd)"}else if(x.expires_at&&n>x.expires_at){st="Ended";col="var(--bd)"}else{st="Ends in "+left(x.expires_at-n);col="var(--ok)"}
 var k=x.license_key?esc(x.license_key):"No key yet";
 var sub=esc(x.device_name||"Phone")+" · "+esc(short(x.device))+" · "+esc(x.day)+" · "+(x.claimed_at?"got key "+ago(x.claimed_at)+(x.devices?" · signed in":" · not signed in yet"):"started "+ago(x.started_at));
-return'<div class="li"'+(x.license_key?' data-a="openkey" data-k="'+k+'"':"")+'><span class="dot" style="--c:'+col+'"></span><div class="sp"><div class="k1">'+k+'</div><div class="nt">'+sub+'</div></div><span class="m">'+st+'</span>'+(x.claimed_at&&!x.revoked&&x.expires_at&&n<x.expires_at?'<button class="bt" data-a="freereset" data-id="'+x.id+'" title="End this key now so the phone can watch the ads for a new one">End now</button>':"")+'</div>'}).join("")||'<div class="empty">No free keys yet.</div>'}
+return'<div class="li"'+(x.license_key?' data-a="openkey" data-k="'+k+'"':"")+'><span class="dot" style="--c:'+col+'"></span><div class="sp"><div class="k1">'+k+'</div><div class="nt">'+sub+'</div></div><span class="m">'+st+'</span>'+'<button class="bt" data-a="freedevreset" data-d="'+esc(x.device)+'" title="Give this phone its ad limit back so it can watch the ads and get a key again">Reset ads</button></div>'}).join("")||'<div class="empty">No free keys yet.</div>'}
 
 /* ---------- keys list ---------- */
 function filtered(){var q=$("q").value.trim().toLowerCase(),n=now(),a=ALL.filter(function(l){var g=group(l),ok=TAB=="all"||TAB==g||(TAB=="soon"&&!l.revoked&&l.expires&&l.expires>n&&l.expires-n<86400000)||(TAB=="online"&&online(l));return ok&&(!q||(l.key+" "+l.note).toLowerCase().indexOf(q)>=0)});
@@ -1367,8 +1395,8 @@ if(t.license_key)kt+='<div class="kx"><button class="bt sm" data-a="tkeyagain" d
 else kt+='<div class="kl"><span>Customer key</span><div class="kc"><input id="tl_'+id+'" placeholder="VID-XXXX-XXXX-XXXX-XXXX"><button class="bt" data-a="tlink" data-t="'+id+'">Link</button></div></div>';
 p+='<div class="kp">'+kt+'<div class="m" style="margin-top:12px">The customer gets the key and all details in the chat. You will be taken back to Chat after sending.</div></div>'}
 else{p+='<div class="chat" id="chat">'+ch+"</div>";
-if(s.open)p+='<div class="rp"><div class="qr">'+CANNED.map(function(q,i){return'<button class="chip" data-a="qr" data-i="'+i+'">'+esc(q[0])+"</button>"}).join("")+'</div><textarea id="r_'+id+'" placeholder="Write a reply  (Ctrl+Enter to send)"></textarea><input type="file" accept="image/*" id="f_'+id+'" hidden><div class="ra"><button class="bt pri" data-a="tsend" data-t="'+id+'">Send reply</button><button class="bt ic" data-a="tphoto" data-t="'+id+'" id="pb_'+id+'" title="Photo"><svg class="i"><use href="#i-img"/></svg></button><button class="bt" data-a="tdone" data-t="'+id+'">Close</button><button class="bt bad" data-a="tdel" data-t="'+id+'">Delete</button></div></div>';
-else p+='<div class="rp"><div class="row"><button class="bt" data-a="topen" data-t="'+id+'">Reopen</button><button class="bt bad" data-a="tdel" data-t="'+id+'" style="margin-left:auto">Delete</button></div></div>'}
+if(s.open)p+='<div class="rp"><div class="qr">'+CANNED.map(function(q,i){return'<button class="chip" data-a="qr" data-i="'+i+'">'+esc(q[0])+"</button>"}).join("")+'</div><textarea id="r_'+id+'" placeholder="Write a reply  (Ctrl+Enter to send)"></textarea><input type="file" accept="image/*" id="f_'+id+'" hidden><div class="ra"><button class="bt pri" data-a="tsend" data-t="'+id+'">Send reply</button><button class="bt ic" data-a="tphoto" data-t="'+id+'" id="pb_'+id+'" title="Photo"><svg class="i"><use href="#i-img"/></svg></button><button class="bt" data-a="tdone" data-t="'+id+'">Close</button><button class="bt" data-a="tclose" data-t="'+id+'" title="Close this request and wipe all its messages">Close &amp; clear</button><button class="bt bad" data-a="tdel" data-t="'+id+'">Delete</button></div></div>';
+else p+='<div class="rp"><div class="row"><button class="bt" data-a="topen" data-t="'+id+'">Reopen</button><button class="bt" data-a="tclr" data-t="'+id+'" title="Wipe all messages of this request">Clear chat</button><button class="bt bad" data-a="tdel" data-t="'+id+'" style="margin-left:auto">Delete</button></div></div>'}
 var cc=$("chat"),stick=!cc||cc.scrollHeight-cc.scrollTop-cc.clientHeight<60,same=cc&&cc.getAttribute("data-t")==t.id;
 $("tpane").innerHTML=p;if(tt=="key"){if(t.license_key)kdevLoad(t);return}$("chat").setAttribute("data-t",t.id);var r=$("r_"+t.id);if(r&&DRAFT[t.id])r.value=DRAFT[t.id];photoUi(t.id);if(stick||!same)$("chat").scrollTop=$("chat").scrollHeight}
 
@@ -1404,6 +1432,8 @@ if(a=="refresh"){load();if(VIEW=="support")loadTickets();if(VIEW=="devices")load
 if(a=="devrefresh"){loadDeviceLogs();return}
 if(a=="freerefresh"){loadFree();return}
 if(a=="freesave"){api("free-set",{free_enabled:$("fe").value,free_ads:$("fads").value,free_cap:$("fcap").value,free_min_sec:$("fmin").value,free_minutes:$("fdur").value,free_game_id:$("fgid").value,free_placement:$("fpl").value,free_test:$("ftest").value}).then(function(){toast("Saved");loadFree()}).catch(bad);return}
+if(a=="freedevreset"){if(!confirm("Reset the ad limit for this phone? Its running free key is ended and it can watch the ads again right now."))return;api("free-reset-device",{device:b.getAttribute("data-d")}).then(function(){toast("Phone reset. It can watch ads again");loadFree();load()}).catch(bad);return}
+if(a=="freeresettoday"){if(!confirm("Reset today's key limit? The daily counter starts again from 0 (keys already given keep working)."))return;api("free-reset-today",{}).then(function(){toast("Today's limit reset");loadFree()}).catch(bad);return}
 if(a=="freereset"){if(!confirm("End this free key now? The phone can then watch the ads again for a new key."))return;api("free-reset",{id:b.getAttribute("data-id")}).then(function(){toast("Done");loadFree();load()}).catch(bad);return}
 if(a=="theme"){var cur=document.documentElement.getAttribute("data-theme")||(matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light"),nx=cur=="dark"?"light":"dark";document.documentElement.setAttribute("data-theme",nx);try{localStorage.setItem("theme",nx)}catch(x){}return}
 if(a=="logout"){try{sessionStorage.removeItem("pw")}catch(x){}PW="";$("pw").value="";closeKey();showApp(false);return}
@@ -1450,6 +1480,9 @@ if(a=="tnew"&&tk){var ns=$("tn_"+t),nd=splitDur(ns.value),nTxt=ns.options[ns.sel
 if(a=="tlink"){var lk=$("tl_"+t).value.trim().toUpperCase();if(!lk)return;api("tsetkey",{id:t,license_key:lk}).then(function(){toast("Key linked");return loadTickets()}).catch(bad);return}
 if(a=="tauth"&&tk){if(!confirm("Authorize this phone for "+tk.license_key+"?\n\nIf the key already has its maximum phones, the oldest phone is removed.\nYou can undo it later with Sign out (Key tab)."))return;api("authorize",{license_key:tk.license_key,device:tk.device}).then(function(){return api("treply",{id:t,reply:"Your phone is approved. Open Vidro and tap Activate."})}).then(function(){return api("tdone",{id:t})}).then(function(){toast("Phone authorized and customer told");load();return loadTickets()}).catch(bad);return}
 if(a=="tdone"||a=="topen"){api("tdone",{id:t,reopen:a=="topen"}).then(loadTickets).catch(bad);return}
+if(a=="tclose"){if(!confirm("Close this request and clear all its messages? This cannot be undone."))return;api("tclear",{id:t,close:true}).then(function(){toast("Closed and cleared");return loadTickets()}).catch(bad);return}
+if(a=="tclr"){if(!confirm("Clear all messages of this request? This cannot be undone."))return;api("tclear",{id:t}).then(function(){toast("Chat cleared");return loadTickets()}).catch(bad);return}
+if(a=="tclearall"){if(!confirm("Delete ALL closed requests and their messages? This cannot be undone."))return;api("tclear-closed",{}).then(function(){TSEL=null;toast("Closed requests cleared");return loadTickets()}).catch(bad);return}
 if(a=="tdel"){if(!confirm("Delete this request and its messages?"))return;api("tdelete",{id:t}).then(function(){TSEL=null;return loadTickets()}).catch(bad)}
 });
 document.addEventListener("change",function(e){var c=e.target;if(/^f_/.test(c.id)){var tid=c.id.slice(2);if(c.files&&c.files[0])shrinkPhoto(c.files[0]).then(function(b){PHOTO[tid]=b;photoUi(tid)}).catch(function(){toast("Could not read this photo")});c.value="";return}
