@@ -15,7 +15,12 @@ import kotlin.concurrent.thread
  */
 object YtDlp {
     /** One quality the person can pick. [selector] is the yt-dlp -f expression for it. */
-    class Fmt(val label: String, val height: Int, val size: Long, val selector: String)
+    /**
+     * [direct] is the file link itself when this quality is one plain MP4 with sound (no merge needed): the app then
+     * downloads it in many parts at once, which is much faster than one connection. Empty = let yt-dlp do it.
+     */
+    class Fmt(val label: String, val height: Int, val size: Long, val selector: String,
+              val direct: String = "", val referer: String = "")
 
     class Info(
         val site: String,
@@ -26,6 +31,22 @@ object YtDlp {
     )
 
     @Volatile private var ready = false
+
+    /** Starts yt-dlp (and its update) in the background when the app opens, so the first link does not wait for it. */
+    fun warmUp(ctx: Context) {
+        thread(isDaemon = true) { try { ensure(ctx) } catch (e: Throwable) { } }
+    }
+
+    // the same link opened again (clipboard question, then Paste, then Download) answers at once for 10 minutes
+    private val infoCache = HashMap<String, Pair<Long, Info>>()
+    @Synchronized private fun cachedInfo(url: String): Info? {
+        val e = infoCache[url] ?: return null
+        return if (System.currentTimeMillis() - e.first < 600_000L) e.second else { infoCache.remove(url); null }
+    }
+    @Synchronized private fun rememberInfo(url: String, i: Info) {
+        if (infoCache.size > 20) infoCache.clear()
+        infoCache[url] = Pair(System.currentTimeMillis(), i)
+    }
 
     /** The last error yt-dlp gave for a link (shown to the person when nothing could read the link). */
     @Volatile var lastError: String = ""
@@ -147,25 +168,31 @@ object YtDlp {
     private fun siteName(host: String): String = when {
         host.contains("tiktok") -> "TikTok"
         host.contains("instagram") -> "Instagram"
-        else -> "Facebook"
+        host.contains("facebook") || host.contains("fb.") -> "Facebook"
+        else -> host.removePrefix("www.").removePrefix("m.").substringBeforeLast('.')
+            .replaceFirstChar { it.uppercase() }.ifBlank { "Video" }
     }
 
-    /** Asks yt-dlp what the link holds. Background thread only. Returns null when yt-dlp could not read it. */
-    fun info(ctx: Context, url: String, host: String): Info? {
+    /**
+     * Asks yt-dlp what the link holds. Background thread only. Returns null when yt-dlp could not read it.
+     * [generic] = any other website (a page found with Google...): no yt-dlp update is started just because the site is unknown.
+     */
+    fun info(ctx: Context, url: String, host: String, generic: Boolean = false, timeoutSec: Int = 90): Info? {
         lastError = ""
+        cachedInfo(url)?.let { return it }
         try { ensure(ctx) } catch (e: Throwable) { lastError = shortError(e); throw e }
         val req = YoutubeDLRequest(url)
         req.addOption("--dump-single-json")
         req.addOption("--no-playlist")
         req.addOption("--no-warnings")
-        req.addOption("--socket-timeout", "20")
-        req.addOption("--extractor-retries", "1")
+        req.addOption("--socket-timeout", "15")
+        req.addOption("--extractor-retries", if (generic) "0" else "1")
         addCookies(ctx, req, url)
-        // never wait for ever: stop yt-dlp after 2 minutes (an update may run first) so the older methods can try
+        // never wait for ever: stop yt-dlp after a while (an update may run first) so the older methods can try
         val pid = "vs_info_" + System.nanoTime()
         val wd = thread(isDaemon = true) {
             try {
-                Thread.sleep(120000)
+                Thread.sleep(timeoutSec * 1000L)
                 YoutubeDL.getInstance().destroyProcessById(pid)
             } catch (e: Exception) { }
         }
@@ -179,7 +206,7 @@ object YtDlp {
                     // broken file replaced by the bundled one; then bring it up to date and try again
                     updateNow(app)
                     shared { YoutubeDL.getInstance().execute(req, "vs_info_retry_" + System.nanoTime()).out }
-                } else if (!updatedThisRun && looksOutdated(m) && updateNow(app)) {
+                } else if (!generic && !updatedThisRun && looksOutdated(m) && updateNow(app)) {
                     shared { YoutubeDL.getInstance().execute(req, "vs_info_retry_" + System.nanoTime()).out }
                 } else throw e
             }
@@ -198,7 +225,8 @@ object YtDlp {
         val dur = j.optDouble("duration", -1.0)
 
         // best video format for each height; watermarked copies are skipped
-        class C(val id: String, val h: Int, val size: Long, val hasAudio: Boolean, val avc: Boolean, val tbr: Double)
+        class C(val id: String, val h: Int, val size: Long, val hasAudio: Boolean, val avc: Boolean, val tbr: Double,
+                val furl: String, val proto: String, val ext: String, val ref: String)
         val best = HashMap<Int, C>()
         val arr = j.optJSONArray("formats")
         if (arr != null) {
@@ -212,7 +240,9 @@ object YtDlp {
                 if (vc == "none" || vc.isEmpty() || h <= 0) continue
                 val ac = f.optString("acodec", "none")
                 val size = maxOf(f.optLong("filesize", 0L), f.optLong("filesize_approx", 0L))
-                val c = C(id, h, size, ac != "none" && ac.isNotEmpty(), vc.startsWith("avc") || vc.startsWith("h264"), f.optDouble("tbr", 0.0))
+                val c = C(id, h, size, ac != "none" && ac.isNotEmpty(), vc.startsWith("avc") || vc.startsWith("h264"), f.optDouble("tbr", 0.0),
+                    f.optString("url"), f.optString("protocol"), f.optString("ext").lowercase(),
+                    f.optJSONObject("http_headers")?.optString("Referer").orEmpty())
                 val old = best[h]
                 // prefer H.264 (plays everywhere), then the higher bitrate
                 if (old == null || (c.avc && !old.avc) || (c.avc == old.avc && c.tbr > old.tbr)) best[h] = c
@@ -220,10 +250,15 @@ object YtDlp {
         }
         val fmts = best.values.sortedByDescending { it.h }.take(6).map {
             val sel = if (it.hasAudio) it.id + "/b" else it.id + "+ba/" + it.id + "/b"
-            Fmt("${it.h}p", it.h, it.size, sel)
+            // one plain H.264 MP4 with sound over http(s): can be fetched in many parts at once
+            val plain = it.hasAudio && it.avc && it.ext == "mp4" && it.furl.startsWith("http") &&
+                (it.proto == "https" || it.proto == "http")
+            Fmt("${it.h}p", it.h, it.size, sel, if (plain) it.furl else "", if (plain) it.ref.ifBlank { url } else "")
         }
         val list = if (fmts.isNotEmpty()) fmts else listOf(Fmt("Original quality", 0, -1L, "b"))
-        return Info(siteName(host), title, thumb, dur, list)
+        val res = Info(siteName(host), title, thumb, dur, list)
+        rememberInfo(url, res)
+        return res
     }
 
     /**
@@ -246,6 +281,7 @@ object YtDlp {
         req.addOption("--retries", "10")
         req.addOption("--fragment-retries", "10")
         req.addOption("--concurrent-fragments", "16")
+        req.addOption("--buffer-size", "256K")
         if (audio) {
             req.addOption("-x")
             req.addOption("--audio-format", "m4a")

@@ -85,6 +85,8 @@ data class Variant(val label: String, val bw: Long, val url: String)
 /** One entry of the quality list: kind 0 = HLS quality playlist, 1 = other file found in the page, 2 = the detected video itself. */
 class QOpt(val q: String, val kind: Int, val url: String, val height: Int, val bw: Long = 0L) {
     @Volatile var size: Long = -1L
+    /** kind 3 = a quality that yt-dlp found for the page. */
+    @Volatile var ytFmt: YtDlp.Fmt? = null
 }
 
 object Store {
@@ -227,6 +229,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!requireLicense()) return
+        YtDlp.warmUp(applicationContext)
 
         web = WebView(this)
         web.settings.javaScriptEnabled = true
@@ -1796,6 +1799,7 @@ class MainActivity : AppCompatActivity() {
         var hlsOpts: List<QOpt> = emptyList()
         var hlsDone = !isHls(v)
         var extras: List<QOpt> = emptyList()
+        var ytInfo: YtDlp.Info? = null
         var opts: List<QOpt> = emptyList()
         var selIdx = 0
         val qBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -1850,6 +1854,9 @@ class MainActivity : AppCompatActivity() {
                 list.add(QOpt("Original quality", 2, v.url, 0))
             }
             list.addAll(extras)
+            ytInfo?.let { yi -> yi.fmts.forEach { f ->
+                list.add(QOpt(f.label + "  •  yt-dlp", 3, "", f.height).also { q -> q.ytFmt = f; q.size = f.size })
+            } }
             opts = list.sortedWith(compareByDescending<QOpt> {
                 if (it.kind == 2 && it.height == 0) Int.MAX_VALUE else it.height
             })
@@ -1858,10 +1865,26 @@ class MainActivity : AppCompatActivity() {
         }
         rebuild()
 
+        // a video found on a page (Google results...): yt-dlp also looks at the page and adds its qualities to the list
+        val pageU = web.url ?: ""
+        val pageHost = (Uri.parse(pageU).host ?: "").lowercase()
+        if (pageU.startsWith("http") && !pageHost.contains("youtube.com") && !pageHost.contains("youtu.be")) {
+            thread {
+                val yi = try { YtDlp.info(applicationContext, pageU, pageHost, !YtDlp.supports(pageHost), 40) } catch (e: Throwable) { null }
+                if (yi != null) ui { if (d.isShowing) { ytInfo = yi; rebuild() } }
+            }
+        }
+
         dlb.setOnClickListener {
             d.dismiss()
             val o = opts.getOrNull(selIdx)
             when {
+                o != null && o.kind == 3 -> {
+                    val yf = o.ytFmt
+                    val yi3 = ytInfo
+                    if (yf != null && yi3 != null) startYtDlpDownload(pageU, yi3, yf.selector, yf.label, false, yf)
+                    else startDownload(v, null, null, title)
+                }
                 o == null -> startDownload(v, null, null, title)
                 o.kind == 0 -> startDownload(v, o.url, o.q, title)
                 o.kind == 1 -> startDownload(Video(o.url, v.referer), null, o.q, title)
@@ -2233,6 +2256,10 @@ class MainActivity : AppCompatActivity() {
             // yt-dlp first (Facebook / Instagram / TikTok); if it cannot read the link the older methods below still run
             val yi = try { YtDlp.info(applicationContext, u, host) } catch (e: Throwable) { null }
             if (yi != null) return ytdlpResult(u, yi)
+        } else {
+            // any other website (a page found with Google, Twitter/X, Reddit, Vimeo...): yt-dlp first, then the older methods
+            val yi = try { YtDlp.info(applicationContext, u, host, true, 40) } catch (e: Throwable) { null }
+            if (yi != null) return ytdlpResult(u, yi)
         }
         val social = host.contains("instagram.com") || host.contains("facebook.com") || host.contains("fb.watch") ||
             host.contains("fb.com") || host.contains("threads.net")
@@ -2250,17 +2277,18 @@ class MainActivity : AppCompatActivity() {
             var l = f.label
             if (f.size > 0) l += String.format("  •  %.1f MB", f.size / 1048576.0)
             if (i == 0 && yi.fmts.size > 1) l += "  •  Highest"
-            PItem(l) { startYtDlpDownload(u, yi, f.selector, f.label, false) }
+            PItem(l) { startYtDlpDownload(u, yi, f.selector, f.label, false, f) }
         }
         val groups = arrayListOf(PGroup("Video", items))
         groups.add(PGroup("Audio only", listOf(PItem("Audio (M4A)  •  sound only") { startYtDlpDownload(u, yi, "ba/b", "Audio (M4A)", true) })))
-        val pills = arrayListOf(yi.site, "No watermark")
+        val pills = arrayListOf(yi.site)
+        if (YtDlp.supports(Uri.parse(u).host ?: "")) pills.add("No watermark")
         if (yi.duration > 0) pills.add(fmtDur(yi.duration))
         return PResult(yi.title.take(120), yi.thumb, pills, groups)
     }
 
     /** Downloads a Facebook / Instagram / TikTok post with yt-dlp. A network error continues from the part already saved. */
-    private fun startYtDlpDownload(u: String, yi: YtDlp.Info, selector: String, label: String, audio: Boolean) {
+    private fun startYtDlpDownload(u: String, yi: YtDlp.Info, selector: String, label: String, audio: Boolean, fmt: YtDlp.Fmt? = null) {
         val dk = "ytdlp|" + normKey(u) + "|" + label
         if (!activeKeys.add(dk)) {
             toast("This video is already downloading")
@@ -2271,7 +2299,7 @@ class MainActivity : AppCompatActivity() {
         dl.thumb = yi.thumb
         dl.sub = yi.site + " " + label
         dl.folder = if (audio) "Audio" else siteFolder(u)
-        dl.retry = { startYtDlpDownload(u, yi, selector, label, audio) }
+        dl.retry = { startYtDlpDownload(u, yi, selector, label, audio, fmt) }
         downloads.add(dl)
         refreshStatus()
         if (active.getAndIncrement() == 0) {
@@ -2283,6 +2311,36 @@ class MainActivity : AppCompatActivity() {
             try {
                 waitSlot(dl)
                 gotSlot = true
+                // fast way: one plain MP4 is fetched in many parts at once (same file, same quality). If the
+                // server refuses, the normal yt-dlp download below runs instead.
+                var fast = false
+                if (!audio && fmt != null && fmt.direct.isNotEmpty()) {
+                    dl.fileName = yi.title.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().take(80).ifEmpty { "video" }
+                    val vid = Video(fmt.direct, fmt.referer)
+                    try {
+                        downloadDirect(vid, dl)
+                        fast = true
+                    } catch (e: DlCancelled) {
+                        throw e
+                    } catch (e: Throwable) {
+                        if (dl.cancelled) throw DlCancelled()
+                        if (dl.doneChunks?.any { it } == true) {
+                            // the network dropped half way: continue the same file
+                            withRetry(dl) {
+                                downloadDirect(vid, dl)
+                                if (dl.cancelled) throw DlCancelled()
+                            }
+                            fast = true
+                        } else {
+                            removePartial(dl)
+                            dl.doneChunks = null
+                            dl.bytes = 0L
+                            dl.percent = -1
+                            dl.speed = ""
+                        }
+                    }
+                }
+                if (!fast) {
                 var result: File? = null
                 withRetry(dl) {
                     try {
@@ -2326,6 +2384,7 @@ class MainActivity : AppCompatActivity() {
                 val mime = if (audio) "audio/mp4" else if (ext == "webm") "video/webm" else "video/mp4"
                 val safe = yi.title.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().take(80).ifEmpty { "video" }
                 f.inputStream().use { inp -> createOut(ext, mime, safe, dl).use { out -> inp.copyTo(out, 1048576) } }
+                }
                 dl.percent = 100
                 dl.text = "Completed. Saved in Downloads/VideoSaver/${dl.folder}"
                 dl.state = 1
