@@ -381,7 +381,7 @@ object AppUpdater {
         nm.createNotificationChannel(NotificationChannel(CHANNEL_DL, "Update download", NotificationManager.IMPORTANCE_LOW))
         val n = info?.name?.ifEmpty { null } ?: ""
         val b = Notification.Builder(c, CHANNEL_DL)
-            .setSmallIcon(R.drawable.ic_stat_vidro)
+            .setSmallIcon(R.drawable.ic_stat_vidro).setColor(0xFF3D8062.toInt())
             .setContentTitle("Downloading Vidro $n".trim())
             .setContentText(detail())
             .setOnlyAlertOnce(true)
@@ -400,7 +400,7 @@ object AppUpdater {
             nm.createNotificationChannel(NotificationChannel(CHANNEL_DONE, "App updates", NotificationManager.IMPORTANCE_HIGH))
             val pi = PendingIntent.getActivity(c, READY_ID, installIntent(c, f), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val b = Notification.Builder(c, CHANNEL_DONE)
-                .setSmallIcon(R.drawable.ic_stat_vidro)
+                .setSmallIcon(R.drawable.ic_stat_vidro).setColor(0xFF3D8062.toInt())
                 .setContentTitle("Vidro " + (info?.name ?: "") + " is ready")
                 .setContentText("Tap to install the update")
                 .setContentIntent(pi)
