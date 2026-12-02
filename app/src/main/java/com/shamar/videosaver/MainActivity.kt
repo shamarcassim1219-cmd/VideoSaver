@@ -2679,7 +2679,7 @@ class MainActivity : AppCompatActivity() {
                             val h = (Uri.parse(u).host ?: "").lowercase()
                             val needsLogin = h.contains("instagram.com") || h.contains("facebook.com") || h.contains("fb.watch")
                             statusTv.text = if (msg == "NOVIDEO" && needsLogin)
-                                "Could not read this post directly. Tap the button below to open it in the browser, press play on the video, then tap Found video. (Logging in once, or a download server below, also works.)"
+                                "Could not read this post directly. Tap the button below to open it in the browser, press play on the video, then tap Found video. (Logging in once also works.)"
                             else if (msg == "NOVIDEO")
                                 "No video found in this link. It may need a login, or the post has no video."
                             else "Could not load this link: $msg"
@@ -2697,6 +2697,7 @@ class MainActivity : AppCompatActivity() {
         }
         refreshServerBtn()
         serverBtn.setOnClickListener { askServer { refreshServerBtn() } }
+        serverBtn.visibility = View.GONE   // the "set up a server" line is no longer shown
 
         openWeb.setOnClickListener {
             val u = lastUrl
