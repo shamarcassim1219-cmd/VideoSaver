@@ -2693,7 +2693,13 @@ class MainActivity : AppCompatActivity() {
                         spin.visibility = View.GONE
                         if (got != null) {
                             statusTv.visibility = View.GONE
-                            show(got)
+                            val h2 = (Uri.parse(u).host ?: "").lowercase()
+                            // yt-dlp could not read this link and an older method did: show why, so it can be fixed
+                            val shown = if (YtDlp.supports(h2) && !got.pills.contains("No watermark")) {
+                                val er = YtDlp.lastError
+                                PResult(got.title, got.thumb, got.pills + ("yt-dlp: " + (if (er.isEmpty()) "not used" else er.take(50))), got.groups, got.preview)
+                            } else got
+                            show(shown)
                         } else {
                             val msg = failed?.message ?: failed?.javaClass?.simpleName ?: "error"
                             val h = (Uri.parse(u).host ?: "").lowercase()

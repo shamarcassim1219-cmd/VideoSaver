@@ -79,8 +79,8 @@ object YtDlp {
 
     /** Asks yt-dlp what the link holds. Background thread only. Returns null when yt-dlp could not read it. */
     fun info(ctx: Context, url: String, host: String): Info? {
-        ensure(ctx)
         lastError = ""
+        try { ensure(ctx) } catch (e: Throwable) { lastError = shortError(e); throw e }
         val req = YoutubeDLRequest(url)
         req.addOption("--dump-single-json")
         req.addOption("--no-playlist")
