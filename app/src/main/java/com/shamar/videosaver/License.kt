@@ -323,6 +323,9 @@ class LicenseActivity : AppCompatActivity() {
     private lateinit var reqText: TextView
     private lateinit var supportLink: TextView
     private var busy = false
+    private lateinit var freeBtn: TextView
+    private lateinit var freeHint: TextView
+    private var freeBusy = false
 
     private val cBg = Color.parseColor("#101715")
     private val cCard = Color.parseColor("#18211E")
@@ -453,6 +456,12 @@ class LicenseActivity : AppCompatActivity() {
 
         btn = button("Activate", true) { activate() }
         card.addView(btn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(12) })
+
+        // free key (watch ads) - shown only when the server has it switched on
+        freeBtn = button("Get free key", false) { getFreeKey() }.apply { visibility = View.GONE }
+        card.addView(freeBtn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(10) })
+        freeHint = label("", 11f, cMuted).apply { visibility = View.GONE; setPadding(0, px(8), 0, 0) }
+        card.addView(freeHint, LinearLayout.LayoutParams(-1, -2))
         col.addView(card, LinearLayout.LayoutParams(-1, -2))
 
         // request code (appears after "key already in use"): send it to support
@@ -500,6 +509,7 @@ class LicenseActivity : AppCompatActivity() {
         )
         col.addView(dev, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(28) })
         setContentView(scroll)
+        loadFreeInfo()
 
         // what to tell the user right now
         val last = License.lastReason(this)
@@ -603,6 +613,99 @@ class LicenseActivity : AppCompatActivity() {
                     }
                     is License.Result.NetworkError -> renderNetwork(r)
                 }
+            }
+        }
+    }
+
+    // ---- free key: watch ads, get a key that ends at midnight ----
+    private fun loadFreeInfo() {
+        val c = applicationContext
+        thread {
+            val info = FreeKey.status(c) ?: return@thread
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                val have = info.claimed && info.key.isNotEmpty()
+                if (!have && !(info.enabled && !info.capped)) return@runOnUiThread
+                freeBtn.visibility = View.VISIBLE
+                freeHint.visibility = View.VISIBLE
+                if (have) {
+                    freeBtn.text = "Use today's free key"
+                    freeHint.text = "You already got today's free key. It works until midnight."
+                } else {
+                    freeBtn.text = "Get free key"
+                    freeHint.text = "Watch ${info.ads} short ads · the key works until midnight"
+                }
+            }
+        }
+    }
+
+    private fun freeFail(m: String) {
+        freeBusy = false
+        freeBtn.text = "Get free key"
+        Toast.makeText(this, m, Toast.LENGTH_LONG).show()
+    }
+
+    private fun useFreeKey(k: String) {
+        freeBusy = false
+        freeBtn.text = "Get free key"
+        input.setText(k)
+        activate()
+    }
+
+    private fun getFreeKey() {
+        if (busy || freeBusy) return
+        freeBusy = true
+        freeBtn.text = "Please wait..."
+        val c = applicationContext
+        thread {
+            val info = FreeKey.status(c)
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                when {
+                    info == null -> freeFail("Cannot reach the server. Check your internet.")
+                    info.claimed && info.key.isNotEmpty() -> useFreeKey(info.key)
+                    !info.enabled -> freeFail("Free keys are not available right now.")
+                    info.capped -> freeFail("Today's free keys are finished. Try again tomorrow.")
+                    else -> beginAds(info)
+                }
+            }
+        }
+    }
+
+    private fun beginAds(info: FreeKey.Info) {
+        val c = applicationContext
+        thread {
+            val r = FreeKey.start(c)
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                if (r == null) { freeFail("Cannot reach the server. Check your internet."); return@runOnUiThread }
+                if (!r.optBoolean("ok")) {
+                    val k = r.optString("key")
+                    if (r.optBoolean("claimed") && k.isNotEmpty()) useFreeKey(k)
+                    else freeFail(r.optString("error").ifEmpty { "Free keys are not available right now." })
+                    return@runOnUiThread
+                }
+                FreeAds(
+                    this, info,
+                    progress = { n, total ->
+                        freeBtn.text = if (n < total) "Watching ad ${n + 1} of $total..." else "Almost done..."
+                    },
+                    finished = { ok, msg -> if (ok) claimKey(info.ads) else freeFail(msg) },
+                ).begin()
+            }
+        }
+    }
+
+    private fun claimKey(n: Int) {
+        freeBtn.text = "Getting your key..."
+        val c = applicationContext
+        thread {
+            val r = FreeKey.claim(c, n)
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                val k = r?.optString("key").orEmpty()
+                if (r != null && r.optBoolean("ok") && k.isNotEmpty()) useFreeKey(k)
+                else freeFail(r?.optString("error")?.ifEmpty { null } ?: "Cannot reach the server. Check your internet.")
             }
         }
     }
