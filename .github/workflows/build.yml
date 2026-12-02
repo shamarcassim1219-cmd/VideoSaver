@@ -3,6 +3,10 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -15,8 +19,37 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.7
+
+      # Same signing key on every build, so an update installs over the old app
+      - name: Use fixed signing key
+        run: |
+          mkdir -p ~/.android
+          cp debug.keystore ~/.android/debug.keystore
+
       - run: gradle assembleDebug
+
       - uses: actions/upload-artifact@v4
         with:
           name: VideoSaver-apk
           path: app/build/outputs/apk/debug/*.apk
+
+      # Release tag = v<versionName>-<versionCode> (the format the in-app updater reads)
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          F=$(ls app/build.gradle app/build.gradle.kts 2>/dev/null | head -1)
+          CODE=$(grep -oP 'versionCode\s*=?\s*\K\d+' "$F" | head -1)
+          NAME=$(grep -oP 'versionName\s*=?\s*"\K[0-9.]+' "$F" | head -1)
+          if [ -z "$CODE" ] || [ -z "$NAME" ]; then echo "versionName/versionCode not found in $F"; exit 1; fi
+          TAG="v$NAME-$CODE"
+          APK=$(ls app/build/outputs/apk/debug/*.apk | head -1)
+          cp "$APK" "Vidro-$NAME.apk"
+          NOTES=$(printf '%s' "$COMMIT_MSG" | head -c 300)
+          [ -z "$NOTES" ] && NOTES="Vidro $NAME"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "Vidro-$NAME.apk" --clobber
+          else
+            gh release create "$TAG" "Vidro-$NAME.apk" --title "Vidro $NAME" --notes "$NOTES" --latest --target "$GITHUB_SHA"
+          fi
