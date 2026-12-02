@@ -70,10 +70,14 @@ class FreeAds(
 ) {
     private val ui = Handler(Looper.getMainLooper())
 
-    private companion object { @Volatile var inited = false }
+    private companion object {
+        @Volatile var initedFor: String? = null   // Game ID + test flag the SDK was started with
+        const val MAX_RETRIES = 6                 // per ad; "no fill" usually clears within seconds
+    }
     private var shown = 0
     private var retries = 0
     private var over = false
+    private var lastError = ""
 
     private fun alive() = !over && !activity.isFinishing && !activity.isDestroyed
 
@@ -85,11 +89,14 @@ class FreeAds(
 
     fun begin() {
         progress(0, info.ads)
-        if (inited) { next(); return }
+        if (info.gameId.isBlank()) { end(false, "Ads are not set up yet (no Game ID)."); return }
+        val tag = info.gameId + "|" + info.test
+        if (initedFor == tag && UnityAds.isInitialized()) { next(); return }
         UnityAds.initialize(activity.applicationContext, info.gameId, info.test, object : IUnityAdsInitializationListener {
-            override fun onInitializationComplete() { inited = true; ui.post { if (alive()) next() } }
+            override fun onInitializationComplete() { initedFor = tag; ui.post { if (alive()) next() } }
             override fun onInitializationFailed(error: UnityAds.UnityAdsInitializationError?, message: String?) {
-                ui.post { end(false, "Ads could not start. Check your internet and try again.") }
+                initedFor = null
+                ui.post { end(false, "Ads could not start (${error ?: "unknown"}). Check your internet / Private DNS and try again.") }
             }
         })
     }
@@ -100,7 +107,12 @@ class FreeAds(
         UnityAds.load(info.placement, object : IUnityAdsLoadListener {
             override fun onUnityAdsAdLoaded(placementId: String?) { ui.post { show() } }
             override fun onUnityAdsFailedToLoad(placementId: String?, error: UnityAds.UnityAdsLoadError?, message: String?) {
-                ui.post { retryOrFail() }
+                lastError = "${error ?: "unknown"}: ${message ?: ""}".trim()
+                android.util.Log.w("FreeAds", "load failed for '$placementId' -> $lastError")
+                // A wrong placement / Game ID will never fix itself, so don't keep retrying.
+                val fatal = error == UnityAds.UnityAdsLoadError.INVALID_ARGUMENT ||
+                    error == UnityAds.UnityAdsLoadError.INITIALIZE_FAILED
+                ui.post { if (fatal) end(false, "Ad setup problem ($lastError). Check the Game ID and placement in the admin panel.") else retryOrFail() }
             }
         })
     }
@@ -108,14 +120,21 @@ class FreeAds(
     private fun retryOrFail() {
         if (!alive()) return
         retries++
-        if (retries > 3) { end(false, "No ad is available right now. Please try again in a few minutes."); return }
-        ui.postDelayed({ next() }, 2500)
+        if (retries > MAX_RETRIES) {
+            end(false, "No ad is available right now. Please try again in a few minutes." +
+                if (lastError.isNotEmpty()) " [$lastError]" else "")
+            return
+        }
+        // wait a little longer each time: 2s, 4s, 6s ...
+        ui.postDelayed({ next() }, 2000L * retries)
     }
 
     private fun show() {
         if (!alive()) return
         UnityAds.show(activity, info.placement, UnityAdsShowOptions(), object : IUnityAdsShowListener {
             override fun onUnityAdsShowFailure(placementId: String?, error: UnityAds.UnityAdsShowError?, message: String?) {
+                lastError = "${error ?: "unknown"}: ${message ?: ""}".trim()
+                android.util.Log.w("FreeAds", "show failed for '$placementId' -> $lastError")
                 ui.post { retryOrFail() }
             }
             override fun onUnityAdsShowStart(placementId: String?) {}
@@ -125,6 +144,7 @@ class FreeAds(
                     if (state == UnityAds.UnityAdsShowCompletionState.COMPLETED) {
                         shown++
                         retries = 0
+                        lastError = ""
                         if (alive()) { progress(shown, info.ads); next() }
                     } else {
                         end(false, "Please watch the whole ad to get the free key.")

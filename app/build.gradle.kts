@@ -9,8 +9,8 @@ android {
         applicationId = "com.shamar.videosaver"
         minSdk = 29
         targetSdk = 34
-        versionCode = 57
-        versionName = "1.1.0"
+        versionCode = 58
+        versionName = "1.1.1"
     }
     signingConfigs {
         getByName("debug") {
@@ -35,6 +35,6 @@ android {
 dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.github.teamnewpipe:NewPipeExtractor:v0.26.5")
-    implementation("com.unity3d.ads:unity-ads:4.12.5")
+    implementation("com.unity3d.ads:unity-ads:4.20.1")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
 }
