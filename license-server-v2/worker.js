@@ -1066,6 +1066,45 @@ textarea{min-height:56px}
 .rp .row{margin-top:6px}
 .code{font-size:21px}
 @media(max-width:820px){.main{padding:12px 12px 80px}.sup{grid-template-columns:1fr}}
+
+/* ===== v4 tidy: nothing sticks out, clean desktop + phone layout ===== */
+html{overflow-x:hidden}
+.cols>*,.nk>*,.sup>*,.pn{min-width:0}
+.cols>div{grid-template-columns:minmax(0,1fr)}
+.li .m{flex:none;white-space:nowrap}
+.li .k1,.li .nt{min-width:0}
+.pn>h2{flex-wrap:wrap;row-gap:2px}
+.pn>h2 .m{font-size:12px}
+#drawer{visibility:hidden;transition:transform .22s,visibility 0s .22s}
+#drawer.on{visibility:visible;transition:transform .22s,visibility 0s}
+#drawer:not(.on){box-shadow:none}
+#v-free .row>label{flex:1 1 150px}
+#v-free .row>label input,#v-free .row>label select{width:100%!important}
+@media (min-width:861px){
+ .top>[data-a=refresh],.top>[data-a=theme],.top>[data-a=logout]{display:none}
+ .stats{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+}
+@media (max-width:1100px){.cols,.nk{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:860px){
+ .stats{grid-template-columns:1fr 1fr}
+ .stats .stat:last-child:nth-child(odd){grid-column:1/-1}
+ .top{flex-wrap:nowrap}.top h1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+ .tb{gap:8px}
+ .tb .search{flex:1 1 100%;max-width:none;min-width:0}
+ .tb .seg{flex:1 1 100%;overflow-x:auto;scrollbar-width:none}
+ .tb .seg button{flex:1;white-space:nowrap}
+ .tb .sp{display:none}
+ .tb select{flex:1 1 120px;width:auto}
+ .r{grid-template-columns:28px minmax(0,1fr) auto;gap:4px 10px}
+ .r>.c-c{grid-row:1/5;align-self:start;padding-top:2px}
+ .r>.c-k{grid-column:2;min-width:0}
+ .r>.c-s{grid-column:3;grid-row:1}
+ .r>.c-t{grid-column:2/4}
+ .r>.c-p{grid-column:2;grid-row:3}
+ .r>.c-l{grid-column:3;grid-row:3;text-align:right}
+ .r>.c-a{grid-column:2/4;grid-row:4;margin-top:4px}
+ .tabbar button{font-size:10px}
+}
 </style></head><body>
 
 <div id="login"><div class="lg"><div class="logo">V</div><h1>Vidro admin</h1><div class="m">Sign in to manage licenses and support.</div>
@@ -1224,7 +1263,7 @@ function drawAll(){drawNav();drawDash();drawKeys();drawDeviceLogs();drawDrawerLi
 
 /* ---------- navigation ---------- */
 function go(v){VIEW=v;["dash","keys","devices","free","new","support","reset"].forEach(function(x){$("v-"+x).hidden=x!=v});$("vt").textContent=TITLES[v];drawNav();if(v=="support")loadTickets();if(v=="dash"){drawDash();loadActivity()}if(v=="keys")drawKeys();if(v=="devices")loadDeviceLogs();if(v=="free")loadFree();if(v=="new")hint();window.scrollTo(0,0)}
-function drawNav(){var h="",t="";NAV.forEach(function(n){var b=n[0]=="support"&&OPENN?'<span class="bdg">'+OPENN+"</span>":"";h+='<button class="nv'+(VIEW==n[0]?" on":"")+'" data-v="'+n[0]+'">'+ic(n[2])+n[1]+b+"</button>";t+='<button class="'+(VIEW==n[0]?"on":"")+'" data-v="'+n[0]+'">'+ic(n[2])+n[1].replace("Phone reset","Reset").replace("Dashboard","Home").replace("Free keys","Free")+b+"</button>"});$("nav").innerHTML=h;$("tabbar").innerHTML=t;document.title=(OPENN?"("+OPENN+") ":"")+"Vidro admin"}
+function drawNav(){var h="",t="";NAV.forEach(function(n){var b=n[0]=="support"&&OPENN?'<span class="bdg">'+OPENN+"</span>":"";h+='<button class="nv'+(VIEW==n[0]?" on":"")+'" data-v="'+n[0]+'">'+ic(n[2])+n[1]+b+"</button>";t+='<button class="'+(VIEW==n[0]?"on":"")+'" data-v="'+n[0]+'">'+ic(n[2])+n[1].replace("Phone reset","Reset").replace("Dashboard","Home").replace("Free keys","Free").replace("Device log","Devices").replace("New key","New")+b+"</button>"});$("nav").innerHTML=h;$("tabbar").innerHTML=t;document.title=(OPENN?"("+OPENN+") ":"")+"Vidro admin"}
 
 /* ---------- dashboard ---------- */
 function drawDash(){var c={total:ALL.length,active:0,unused:0,expired:0,soon:0,online:0};var n=now(),soon=[];
