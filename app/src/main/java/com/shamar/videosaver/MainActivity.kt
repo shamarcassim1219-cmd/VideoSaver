@@ -2445,6 +2445,21 @@ class MainActivity : AppCompatActivity() {
             visibility = View.GONE
             indeterminateTintList = android.content.res.ColorStateList.valueOf(cAccent)
         }
+        val loadTv = TextView(this).apply {
+            text = "Looking for the video..."
+            textSize = 14f
+            setTextColor(cSub)
+            gravity = Gravity.CENTER
+            setPadding(0, px(14), 0, 0)
+        }
+        // the loading page: a ring with its text under it, in the middle
+        val loadBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            addView(spin, LinearLayout.LayoutParams(px(52), px(52)))
+            addView(loadTv, LinearLayout.LayoutParams(wc, wc))
+        }
         val statusTv = TextView(this).apply {
             textSize = 13f
             setTextColor(cSub)
@@ -2488,7 +2503,7 @@ class MainActivity : AppCompatActivity() {
             addView(bar, LinearLayout.LayoutParams(mw, wc))
             addView(row, LinearLayout.LayoutParams(mw, wc))
             addView(statusTv, LinearLayout.LayoutParams(mw, wc))
-            addView(spin, LinearLayout.LayoutParams(px(34), px(34)).apply { topMargin = px(6); leftMargin = px(40) })
+            addView(loadBox, LinearLayout.LayoutParams(mw, wc).apply { topMargin = px(90) })
             addView(openWeb, LinearLayout.LayoutParams(mw, px(37)).apply { setMargins(px(16), px(6), px(16), px(6)) })
             addView(serverBtn, LinearLayout.LayoutParams(mw, wc))
             addView(scroll, LinearLayout.LayoutParams(mw, 0, 1f))
@@ -2658,6 +2673,7 @@ class MainActivity : AppCompatActivity() {
             }
             val m = Regex("https?://\\S+").find(raw)
             if (m == null) {
+                loadBox.visibility = View.GONE
                 statusTv.text = "That is not a link. Paste a video link (it starts with http)."
                 statusTv.visibility = View.VISIBLE
                 return
@@ -2671,9 +2687,8 @@ class MainActivity : AppCompatActivity() {
             resultBox.removeAllViews()
             dlb.visibility = View.GONE
             openWeb.visibility = View.GONE
-            statusTv.text = "Looking for the video..."
-            statusTv.visibility = View.VISIBLE
-            spin.visibility = View.VISIBLE
+            statusTv.visibility = View.GONE
+            loadBox.visibility = View.VISIBLE
             try {
                 getSystemService(android.view.inputmethod.InputMethodManager::class.java)
                     .hideSoftInputFromWindow(input.windowToken, 0)
@@ -2690,7 +2705,7 @@ class MainActivity : AppCompatActivity() {
                 val failed = err
                 ui {
                     if (my == gen) {
-                        spin.visibility = View.GONE
+                        loadBox.visibility = View.GONE
                         if (got != null) {
                             statusTv.visibility = View.GONE
                             val h2 = (Uri.parse(u).host ?: "").lowercase()
