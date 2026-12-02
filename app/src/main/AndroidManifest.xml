@@ -38,6 +38,10 @@
             android:name=".InviteActivity"
             android:exported="false" />
         <activity
+            android:name=".LiveChatActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
             android:name=".SupportActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />

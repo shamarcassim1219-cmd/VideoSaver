@@ -35,7 +35,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
 
-/** Support chat with the license server: one open request per phone, messages both ways, photos from the customer. */
+/** Support TICKETS with the license server: one request per phone. Requests wait in a queue (position + estimated wait) and open when it is their turn. Live chat is a separate flow (LiveChatActivity). */
 object Support {
     val CATS = listOf(
         "device" to "I changed or reset my phone",
@@ -338,7 +338,7 @@ class SupportActivity : AppCompatActivity() {
         }
 
         col.addView(backIcon(), LinearLayout.LayoutParams(px(35), px(35)).apply { bottomMargin = px(14) })
-        col.addView(label("Live chat", 21f, cText, true))
+        col.addView(label("Support", 21f, cText, true))
         col.addView(label("Tell us what is wrong. We read every message and reply here.", 14f, cMuted).apply {
             setPadding(0, px(6), 0, px(14))
         })
@@ -453,7 +453,7 @@ class SupportActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         header.addView(backIcon(), LinearLayout.LayoutParams(px(35), px(35)).apply { rightMargin = px(12) })
-        header.addView(label("Live chat", 19f, cText, true), LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(label("Support", 19f, cText, true), LinearLayout.LayoutParams(0, -2, 1f))
         closeBtn = label("Close chat", 13f, Color.parseColor("#D9857D"), true).apply {
             setPadding(px(10), px(8), px(4), px(8))
             setOnClickListener { confirmClose() }
@@ -653,29 +653,36 @@ class SupportActivity : AppCompatActivity() {
 
     private fun render(r: JSONObject) {
         val t = r.optJSONObject("ticket")
-        val open = t != null && t.optString("status") == "open"
+        val status = t?.optString("status") ?: ""
+        val open = status == "open"
+        val queued = status == "queued"
+        val active = open || queued
         loading.visibility = View.GONE
-        if (t == null || (!open && wantNew)) {
+        if (t == null || (!active && wantNew)) {
             formView.visibility = View.VISIBLE
             chatView.visibility = View.GONE
             return
         }
         formView.visibility = View.GONE
         chatView.visibility = View.VISIBLE
-        closeBtn.visibility = if (open) View.VISIBLE else View.GONE
+        closeBtn.visibility = if (active) View.VISIBLE else View.GONE
+        closeBtn.text = if (queued) "Cancel request" else "Close chat"
         composer.visibility = if (open) View.VISIBLE else View.GONE
-        closedBar.visibility = if (open) View.GONE else View.VISIBLE
+        closedBar.visibility = if (active) View.GONE else View.VISIBLE
         updateAttach()
         val pos = r.optInt("queue_pos", 0)
+        val total = r.optInt("queue_total", pos)
+        val eta = r.optInt("eta_min", 0)
         chatStatus.text = when {
-            !open -> "This request is closed."
-            pos > 1 -> "You are number $pos in the queue (${pos - 1} before you). An agent joins when it is your turn. You can leave a message now."
-            else -> "An agent is with you. We reply here. You can close this chat any time."
+            queued -> "You are number $pos in the queue" + (if (total > 1) " ($total waiting)" else "") +
+                ".\nEstimated wait: about $eta min.\nYour request opens by itself when it is your turn. You do not need to do anything. You can leave this screen and come back."
+            open -> "It is your turn. Support is with you. We reply here. You can close this chat any time."
+            else -> "This request is closed."
         }
 
         val arr = r.optJSONArray("messages") ?: JSONArray()
         val lastId = if (arr.length() > 0) arr.getJSONObject(arr.length() - 1).optLong("id") else 0L
-        val sig = arr.length().toString() + ":" + lastId + ":" + open
+        val sig = arr.length().toString() + ":" + lastId + ":" + status
         if (sig != lastSig) {
             lastSig = sig
             chatList.removeAllViews()
@@ -714,7 +721,7 @@ class SupportActivity : AppCompatActivity() {
 
     private fun confirmClose() {
         AlertDialog.Builder(this)
-            .setMessage("Close this request? You can start a new one any time.")
+            .setMessage("Close this request? If you are still waiting, you will lose your place in the queue. You can start a new one any time.")
             .setPositiveButton("Close") { _, _ ->
                 val c = applicationContext
                 thread {
