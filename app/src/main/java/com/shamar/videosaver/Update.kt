@@ -192,48 +192,12 @@ fun Activity.showSettingsDialog() {
         addView(checkCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         addView(tv("›", 22f, cSub))
     }
-    val status = tv("", 13f, cSub).apply {
-        setPadding(px(4), 0, px(4), 0)
-        maxLines = 10
-        visibility = View.GONE
-    }
-    val updateBtn = tv("Update now", 15f, Color.WHITE, true).apply {
-        gravity = Gravity.CENTER
-        background = buttonBg(10f)
-        visibility = View.GONE
-    }
-    fun say(t: String) { status.text = t; status.visibility = View.VISIBLE }
-    var busy = false
-    checkRow.setOnClickListener {
-        if (busy) return@setOnClickListener
-        busy = true
-        checkText.text = "Checking..."
-        status.visibility = View.GONE
-        updateBtn.visibility = View.GONE
-        val c = applicationContext
-        thread {
-            val r = Updater.check(c)
-            runOnUiThread {
-                busy = false
-                checkText.text = "Check update"
-                if (isFinishing) return@runOnUiThread
-                when (r) {
-                    is Updater.Result.UpToDate -> say("You have the latest version.")
-                    is Updater.Result.Failed -> say(r.why)
-                    is Updater.Result.Available -> {
-                        say("New version " + r.name + " is available." +
-                            (if (r.notes.isNotBlank()) "\n\n" + r.notes else ""))
-                        if (r.url.isNotBlank()) {
-                            updateBtn.visibility = View.VISIBLE
-                            updateBtn.setOnClickListener {
-                                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(r.url))) } catch (e: Exception) {}
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+    // the row shows the live state (version / downloading with speed / ready) and opens the update card
+    fun refreshUpdateRow() { versionText.text = AppUpdater.statusLine(this) }
+    val updListener: () -> Unit = { refreshUpdateRow() }
+    AppUpdater.listen(updListener)
+    refreshUpdateRow()
+    checkRow.setOnClickListener { AppUpdater.onRowClick(this) }
 
     val body = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -245,8 +209,6 @@ fun Activity.showSettingsDialog() {
     val footer = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(px(14), 0, px(14), px(14))
-        addView(status, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(12) })
-        addView(updateBtn, LinearLayout.LayoutParams(-1, px(38)).apply { bottomMargin = px(12) })
         addView(checkRow, LinearLayout.LayoutParams(-1, px(51)))
     }
     val panel = LinearLayout(this).apply {
@@ -286,7 +248,7 @@ fun Activity.showSettingsDialog() {
         override fun run() { refreshKey(); ticker.postDelayed(this, 1000) }
     }
     d.setOnShowListener { ticker.postDelayed(tick, 1000) }
-    d.setOnDismissListener { ticker.removeCallbacks(tick) }
+    d.setOnDismissListener { ticker.removeCallbacks(tick); AppUpdater.unlisten(updListener) }
 
     d.setContentView(root)
     d.window?.apply {

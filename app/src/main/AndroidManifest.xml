@@ -54,6 +54,10 @@
                 android:resource="@xml/file_paths" />
         </provider>
         <service
+            android:name=".UpdateService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+        <service
             android:name=".KeepAliveService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />

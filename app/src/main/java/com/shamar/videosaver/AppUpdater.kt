@@ -1,17 +1,18 @@
 package com.shamar.videosaver
 
+import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
-import android.app.DownloadManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
@@ -21,6 +22,7 @@ import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.TextUtils
 import android.view.Gravity
@@ -37,23 +39,26 @@ import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 import kotlin.concurrent.thread
 
 /**
- * In-app updater (v2).
+ * In-app updater (v3).
  *  - Asks the license server (GET /api/update) for the newest version.
- *  - Shows a nice "Update available" card. "Update now" downloads in the BACKGROUND:
- *    the person can close the card and keep using the app. Progress shows in the notification bar and,
- *    through statusLine() / onRowClick(), in the Settings screen.
- *  - When the download is complete a "Update ready - tap to install" notification appears; tapping it opens the installer.
- *  - force=true (or this app older than "min"): the card cannot be closed, the app is blocked until the update is installed.
+ *  - "Update now" downloads the APK INSIDE the app (own downloader, no browser, no system download manager).
+ *    Progress, speed (MB/s), time left and size are shown in the card, in Settings and in a notification
+ *    that carries the Vidro icon. A small foreground service keeps the download alive when the app is closed.
+ *  - When the download is complete the Android installer opens (or tap the "ready" notification).
+ *  - force=true (or this app older than "min"): the card cannot be closed until the update is installed.
  */
 object AppUpdater {
     class Info(val code: Int, val name: String, val url: String, val notes: String, val force: Boolean, val min: Int)
     enum class State { IDLE, DOWNLOADING, READY }
 
-    private const val CHANNEL = "vidro_update"
-    private const val NOTIF_ID = 77
+    private const val CHANNEL_DL = "vidro_update_dl"
+    private const val CHANNEL_DONE = "vidro_update"
+    const val NOTIF_ID = 77
+    private const val READY_ID = 78
     private val main = Handler(Looper.getMainLooper())
     private val listeners = ArrayList<() -> Unit>()
 
@@ -61,19 +66,42 @@ object AppUpdater {
         private set
     @Volatile var percent = 0
         private set
+    @Volatile var speed = 0L          // bytes per second (smoothed)
+        private set
+    @Volatile var gotBytes = 0L
+        private set
+    @Volatile var totalBytes = 0L     // -1 / 0 when the server does not tell the size
+        private set
     @Volatile var info: Info? = null
         private set
 
     private var lastCheck = 0L
     private var shownFor = 0
-    private var dlId = -1L
     private var apk: File? = null
-    private var polling = false
-    private var receiverOn = false
+    @Volatile private var gen = 0     // bumped when a download is thrown away, so the old worker stops
+    private var iconBmp: Bitmap? = null
 
     private class V(val bar: ProgressBar, val status: TextView, val primary: TextView, val later: TextView?)
     private var dlg: AlertDialog? = null
     private var view: V? = null
+
+    // ------------------------------------------------------------------ text helpers
+
+    private fun fmtSpeed(b: Long) =
+        if (b >= 1_048_576) String.format(Locale.US, "%.1f MB/s", b / 1_048_576.0) else "${b / 1024} KB/s"
+
+    private fun fmtSize(b: Long) = String.format(Locale.US, "%.1f MB", b / 1_048_576.0)
+
+    private fun fmtEta(sec: Long) = if (sec >= 60) "${sec / 60}m ${sec % 60}s" else "${sec}s"
+
+    /** "45%  \u2022  2.3 MB/s  \u2022  12s left" */
+    private fun detail(): String {
+        val sb = StringBuilder()
+        sb.append(if (totalBytes > 0) "$percent%" else fmtSize(gotBytes))
+        sb.append("  \u2022  ").append(if (speed > 0) fmtSpeed(speed) else "starting...")
+        if (speed > 0 && totalBytes > 0) sb.append("  \u2022  ").append(fmtEta(((totalBytes - gotBytes) / speed).coerceAtLeast(0))).append(" left")
+        return sb.toString()
+    }
 
     // ------------------------------------------------------------------ public API
 
@@ -93,7 +121,7 @@ object AppUpdater {
         val i = info
         val n = if (i == null) "" else i.name.ifEmpty { i.code.toString() }
         return when {
-            state == State.DOWNLOADING -> "Downloading $n  \u2022  $percent%"
+            state == State.DOWNLOADING -> "Downloading $n  \u2022  " + detail()
             state == State.READY -> "Update $n is ready  \u2022  tap to install"
             i != null && i.code > currentCode(c) -> "Update $n available  \u2022  tap to update"
             else -> "Version " + (try { c.packageManager.getPackageInfo(c.packageName, 0).versionName } catch (e: Exception) { "" })
@@ -171,8 +199,8 @@ object AppUpdater {
 
     private fun prefs(c: Context) = c.getSharedPreferences("updater", Context.MODE_PRIVATE)
 
-    private fun save(c: Context, i: Info, f: File) {
-        prefs(c).edit().putLong("dl", dlId).putInt("code", i.code).putString("name", i.name).putString("url", i.url)
+    private fun save(c: Context, i: Info, f: File, done: Boolean) {
+        prefs(c).edit().putBoolean("done", done).putInt("code", i.code).putString("name", i.name).putString("url", i.url)
             .putString("notes", i.notes).putBoolean("force", i.force).putInt("min", i.min).putString("path", f.absolutePath).apply()
     }
 
@@ -181,45 +209,31 @@ object AppUpdater {
         if (path.isNotEmpty()) try { File(path).delete() } catch (e: Exception) { }
         prefs(c).edit().clear().apply()
         state = State.IDLE
-        percent = 0
-        dlId = -1L
+        percent = 0; speed = 0; gotBytes = 0; totalBytes = 0
         apk = null
     }
 
     /** Throws away a half or fully downloaded older update. */
     private fun discard(c: Context) {
-        try { if (dlId >= 0) c.getSystemService(DownloadManager::class.java).remove(dlId) } catch (e: Exception) { }
+        gen++
+        stopService(c)
         clear(c)
     }
 
-    /** Picks up a download that was started earlier (the app may have been closed since). */
+    /** Picks up a finished download from an earlier run (a half download cannot be continued after the app was killed). */
     private fun restore(c: Context) {
         if (state != State.IDLE) return
         val p = prefs(c)
-        val id = p.getLong("dl", -1L)
-        if (id < 0) return
         val code = p.getInt("code", 0)
+        if (code == 0) return
         if (code <= currentCode(c)) { clear(c); return }      // already installed
         val f = File(p.getString("path", "") ?: "")
-        val i = Info(code, p.getString("name", "") ?: "", p.getString("url", "") ?: "", p.getString("notes", "") ?: "",
-            p.getBoolean("force", false), p.getInt("min", 0))
-        var st = -1
-        try {
-            c.getSystemService(DownloadManager::class.java).query(DownloadManager.Query().setFilterById(id)).use { cur ->
-                if (cur.moveToFirst()) st = cur.getInt(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-            }
-        } catch (e: Exception) { }
-        when {
-            st == DownloadManager.STATUS_SUCCESSFUL && f.exists() -> {
-                info = i; dlId = id; apk = f; state = State.READY; percent = 100
-            }
-            st == DownloadManager.STATUS_RUNNING || st == DownloadManager.STATUS_PENDING || st == DownloadManager.STATUS_PAUSED -> {
-                info = i; dlId = id; apk = f; state = State.DOWNLOADING
-                ensureReceiver(c); poll(c)
-            }
-            else -> clear(c)
-        }
-        changed()
+        if (p.getBoolean("done", false) && f.exists() && f.length() > 0) {
+            info = Info(code, p.getString("name", "") ?: "", p.getString("url", "") ?: "", p.getString("notes", "") ?: "",
+                p.getBoolean("force", false), p.getInt("min", 0))
+            apk = f; state = State.READY; percent = 100
+            changed()
+        } else clear(c)
     }
 
     // ------------------------------------------------------------------ download
@@ -242,99 +256,158 @@ object AppUpdater {
         if (dir == null) { Toast.makeText(a, "No storage available for the update", Toast.LENGTH_LONG).show(); return }
         val f = File(dir, "Vidro-" + i.code + ".apk")
         f.delete()
-        try {
-            val req = DownloadManager.Request(Uri.parse(i.url))
-                .setTitle("Vidro " + i.name)
-                .setDescription("Downloading update")
-                .setMimeType("application/vnd.android.package-archive")
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
-                .setDestinationUri(Uri.fromFile(f))
-            dlId = ctx.getSystemService(DownloadManager::class.java).enqueue(req)
-        } catch (e: Exception) {
-            Toast.makeText(a, "Could not start the download", Toast.LENGTH_LONG).show()
-            return
-        }
+        if (Build.VERSION.SDK_INT >= 33 && a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            a.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 77)
+        gen++
+        val my = gen
         apk = f
         state = State.DOWNLOADING
-        percent = 0
-        save(ctx, i, f)
-        ensureReceiver(ctx)
-        poll(ctx)
+        percent = 0; speed = 0; gotBytes = 0; totalBytes = 0
+        save(ctx, i, f, false)
+        try { ContextCompat.startForegroundService(ctx, Intent(ctx, UpdateService::class.java)) } catch (e: Exception) { }
+        thread { runDownload(ctx, i, f, my) }
         changed()
         if (!mustUpdate(ctx, i)) {
             // the person can keep using the app while it downloads
             dlg?.dismiss()
-            Toast.makeText(a, "Downloading in the background. Progress is in the notification bar and Settings.", Toast.LENGTH_LONG).show()
+            Toast.makeText(a, "Downloading... progress is in the notification bar and Settings.", Toast.LENGTH_LONG).show()
         }
     }
 
-    private fun ensureReceiver(ctx: Context) {
-        if (receiverOn) return
-        receiverOn = true
-        val r = object : BroadcastReceiver() {
-            override fun onReceive(c: Context, intent: Intent) { thread { checkDownload(c.applicationContext) } }
-        }
-        ContextCompat.registerReceiver(ctx.applicationContext, r, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
-            ContextCompat.RECEIVER_EXPORTED)
-    }
-
-    private fun poll(ctx: Context) {
-        if (polling) return
-        polling = true
-        thread {
-            try {
-                while (!checkDownload(ctx)) Thread.sleep(700)
-            } catch (e: Exception) { }
-            polling = false
-        }
-    }
-
-    /** Reads the download status. Returns true when the download is finished (done or failed). */
-    @Synchronized
-    private fun checkDownload(ctx: Context): Boolean {
-        if (state != State.DOWNLOADING || dlId < 0) return true
-        var found = false
-        var st = -1
-        var got = 0L
-        var tot = 0L
+    private fun runDownload(ctx: Context, i: Info, f: File, my: Int) {
+        var conn: HttpURLConnection? = null
         try {
-            ctx.getSystemService(DownloadManager::class.java).query(DownloadManager.Query().setFilterById(dlId)).use { c ->
-                if (c.moveToFirst()) {
-                    found = true
-                    st = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-                    got = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
-                    tot = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+            conn = URL(i.url).openConnection() as HttpURLConnection
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 20_000
+            conn.instanceFollowRedirects = true
+            conn.setRequestProperty("Accept-Encoding", "identity")      // so the size matches the real file
+            val http = conn.responseCode
+            if (http !in 200..299) { if (gen == my) fail(ctx, "Update server answered $http. Try again later."); return }
+            val total = conn.contentLengthLong
+            totalBytes = total
+            val buf = ByteArray(64 * 1024)
+            var read = 0L
+            var lastT = SystemClock.elapsedRealtime()
+            var lastB = 0L
+            var ema = 0.0
+            conn.inputStream.use { inp ->
+                f.outputStream().use { out ->
+                    while (true) {
+                        if (gen != my) { f.delete(); return }          // thrown away
+                        val n = inp.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        read += n
+                        val now = SystemClock.elapsedRealtime()
+                        if (now - lastT >= 500) {
+                            val inst = (read - lastB) * 1000.0 / (now - lastT)
+                            ema = if (ema == 0.0) inst else ema * 0.7 + inst * 0.3
+                            lastT = now; lastB = read
+                            gotBytes = read
+                            speed = ema.toLong()
+                            percent = if (total > 0) (read * 100 / total).toInt().coerceIn(0, 100) else 0
+                            publish(ctx)
+                        }
+                    }
                 }
             }
-        } catch (e: Exception) { return false }
-        if (!found) { fail(ctx, "Update download was cancelled"); return true }
-        return when (st) {
-            DownloadManager.STATUS_SUCCESSFUL -> { finish(ctx); true }
-            DownloadManager.STATUS_FAILED -> { fail(ctx, "Update download failed. Check your internet and try again."); true }
-            else -> {
-                val p = if (tot > 0) (got * 100 / tot).toInt().coerceIn(0, 100) else 0
-                if (p != percent) { percent = p; changed() }
-                false
-            }
+            if (gen != my) return
+            if (total > 0 && f.length() != total) { fail(ctx, "Download was cut off. Check your internet and try again."); return }
+            val head = ByteArray(2)
+            val ok = f.inputStream().use { it.read(head) == 2 } && head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte()
+            if (!ok) { fail(ctx, "The update link is not an APK file. Tell the developer."); return }
+            gotBytes = f.length()
+            finish(ctx)
+        } catch (e: Exception) {
+            if (gen == my) fail(ctx, "Update download failed. Check your internet and try again.")
+        } finally {
+            try { conn?.disconnect() } catch (e: Exception) { }
         }
+    }
+
+    private fun publish(ctx: Context) {
+        try { ctx.getSystemService(NotificationManager::class.java).notify(NOTIF_ID, progressNotification(ctx)) } catch (e: Exception) { }
+        changed()
     }
 
     private fun finish(ctx: Context) {
+        prefs(ctx).edit().putBoolean("done", true).apply()
         state = State.READY
         percent = 100
+        speed = 0
+        stopService(ctx)
         notifyReady(ctx)
         changed()
         main.post {
-            // a person who is blocked by a forced update gets the installer straight away
-            val i = info
-            if (i != null && dlg?.isShowing == true && mustUpdate(ctx, i)) install(ctx)
+            // the card is open: go straight to the installer
+            if (info != null && dlg?.isShowing == true) install(ctx)
         }
     }
 
     private fun fail(ctx: Context, msg: String) {
+        stopService(ctx)
         clear(ctx)
         main.post { Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show() }
         changed()
+    }
+
+    private fun stopService(ctx: Context) {
+        try { ctx.stopService(Intent(ctx, UpdateService::class.java)) } catch (e: Exception) { }
+    }
+
+    // ------------------------------------------------------------------ notifications (with the Vidro icon)
+
+    private fun appIcon(c: Context): Bitmap? {
+        iconBmp?.let { return it }
+        return try {
+            val d = ContextCompat.getDrawable(c, R.mipmap.ic_launcher) ?: return null
+            val bmp = Bitmap.createBitmap(160, 160, Bitmap.Config.ARGB_8888)
+            d.setBounds(0, 0, 160, 160)
+            d.draw(Canvas(bmp))
+            iconBmp = bmp
+            bmp
+        } catch (e: Exception) { null }
+    }
+
+    private fun openApp(c: Context): PendingIntent? {
+        val li = c.packageManager.getLaunchIntentForPackage(c.packageName) ?: return null
+        return PendingIntent.getActivity(c, 0, li, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    /** The ongoing "Downloading Vidro x.y.z" notification. Also used by UpdateService as its foreground notification. */
+    fun progressNotification(c: Context): Notification {
+        val nm = c.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CHANNEL_DL, "Update download", NotificationManager.IMPORTANCE_LOW))
+        val n = info?.name?.ifEmpty { null } ?: ""
+        val b = Notification.Builder(c, CHANNEL_DL)
+            .setSmallIcon(R.drawable.ic_stat_vidro)
+            .setContentTitle("Downloading Vidro $n".trim())
+            .setContentText(detail())
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .setProgress(100, percent, totalBytes <= 0)
+        appIcon(c)?.let { b.setLargeIcon(it) }
+        openApp(c)?.let { b.setContentIntent(it) }
+        if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+        return b.build()
+    }
+
+    private fun notifyReady(c: Context) {
+        val f = apk ?: return
+        try {
+            val nm = c.getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_DONE, "App updates", NotificationManager.IMPORTANCE_HIGH))
+            val pi = PendingIntent.getActivity(c, READY_ID, installIntent(c, f), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val b = Notification.Builder(c, CHANNEL_DONE)
+                .setSmallIcon(R.drawable.ic_stat_vidro)
+                .setContentTitle("Vidro " + (info?.name ?: "") + " is ready")
+                .setContentText("Tap to install the update")
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+            appIcon(c)?.let { b.setLargeIcon(it) }
+            nm.notify(READY_ID, b.build())
+        } catch (e: Exception) { }
     }
 
     // ------------------------------------------------------------------ install
@@ -344,22 +417,6 @@ object AppUpdater {
         return Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, "application/vnd.android.package-archive")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-
-    private fun notifyReady(c: Context) {
-        val f = apk ?: return
-        try {
-            val nm = c.getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "App updates", NotificationManager.IMPORTANCE_HIGH))
-            val pi = PendingIntent.getActivity(c, NOTIF_ID, installIntent(c, f), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            nm.notify(NOTIF_ID, Notification.Builder(c, CHANNEL)
-                .setSmallIcon(android.R.drawable.stat_sys_download_done)
-                .setContentTitle("Vidro " + (info?.name ?: "") + " is ready")
-                .setContentText("Tap to install the update")
-                .setContentIntent(pi)
-                .setAutoCancel(true)
-                .build())
-        } catch (e: Exception) { }
     }
 
     /** Opens the Android installer for the downloaded update. */
@@ -405,7 +462,7 @@ object AppUpdater {
             }
             State.DOWNLOADING -> {
                 v.bar.visibility = View.VISIBLE; v.bar.progress = percent
-                v.status.visibility = View.VISIBLE; v.status.text = "Downloading...  $percent%"
+                v.status.visibility = View.VISIBLE; v.status.text = detail() + (if (totalBytes > 0) "\n" + fmtSize(gotBytes) + " of " + fmtSize(totalBytes) else "")
                 v.primary.text = "Downloading..."; v.primary.alpha = 0.5f; v.primary.isEnabled = false
                 v.later?.text = "Hide"
             }
