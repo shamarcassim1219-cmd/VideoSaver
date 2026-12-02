@@ -147,6 +147,7 @@ object AppUpdater {
         info?.let { i ->
             if (i.code > cur) { maybeShow(a, i) } else { info = null }
         }
+        if (state == State.IDLE) cancelNotifs(app)
         val now = System.currentTimeMillis()
         if (now - lastCheck < 60_000) return
         lastCheck = now
@@ -208,6 +209,7 @@ object AppUpdater {
         val path = prefs(c).getString("path", "") ?: ""
         if (path.isNotEmpty()) try { File(path).delete() } catch (e: Exception) { }
         prefs(c).edit().clear().apply()
+        cancelNotifs(c)
         state = State.IDLE
         percent = 0; speed = 0; gotBytes = 0; totalBytes = 0
         apk = null
@@ -352,6 +354,15 @@ object AppUpdater {
         changed()
     }
 
+    /** Removes the "downloading" and "ready" notifications (an old one must never come back after the update). */
+    private fun cancelNotifs(c: Context) {
+        try {
+            val nm = c.getSystemService(NotificationManager::class.java)
+            nm.cancel(NOTIF_ID)
+            nm.cancel(READY_ID)
+        } catch (e: Exception) { }
+    }
+
     private fun stopService(ctx: Context) {
         try { ctx.stopService(Intent(ctx, UpdateService::class.java)) } catch (e: Exception) { }
     }
@@ -432,6 +443,7 @@ object AppUpdater {
         }
         if (!canInstall(c)) return
         try {
+            cancelNotifs(c)
             c.startActivity(installIntent(c, f))
         } catch (e: Exception) {
             Toast.makeText(c, "Could not open the installer (FileProvider missing in AndroidManifest?)", Toast.LENGTH_LONG).show()
