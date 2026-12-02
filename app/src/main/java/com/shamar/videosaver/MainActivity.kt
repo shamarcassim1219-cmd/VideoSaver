@@ -2805,6 +2805,8 @@ class MainActivity : AppCompatActivity() {
             if (item != null) {
                 d.dismiss()
                 item.run()
+                // the download page opens so the person sees it running
+                startActivity(Intent(this@MainActivity, DownloadsActivity::class.java))
             }
         }
         d.setOnDismissListener {

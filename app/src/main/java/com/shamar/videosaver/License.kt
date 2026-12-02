@@ -321,7 +321,7 @@ class LicenseActivity : AppCompatActivity() {
     private lateinit var btn: TextView
     private lateinit var reqBox: LinearLayout
     private lateinit var reqText: TextView
-    private lateinit var supportLink: TextView
+    private lateinit var helpDot: View   // red dot on the help icon when support has replied
     private var busy = false
     private lateinit var freeBtn: TextView
     private lateinit var freeHint: TextView
@@ -487,7 +487,7 @@ class LicenseActivity : AppCompatActivity() {
         // push everything below to the bottom of the screen
         col.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f))
 
-        // small device id at the bottom + support message
+        // small device id at the bottom (support is the help icon in the top-right corner)
         val dev = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -497,19 +497,37 @@ class LicenseActivity : AppCompatActivity() {
         devText.addView(label("Device ID", 9f, cMuted, true, false))
         devText.addView(label(License.deviceId(this), 10f, cMuted, false, false))
         dev.addView(devText, LinearLayout.LayoutParams(0, -2, 1f))
-        supportLink = label("Contact support", 12f, cBlue, true).apply {
-            setPadding(px(8), px(8), px(8), px(8))
-            setOnClickListener { startActivity(Intent(this@LicenseActivity, SupportActivity::class.java)) }
-        }
-        dev.addView(supportLink, LinearLayout.LayoutParams(-2, -2))
         dev.addView(
             copyIcon { copyText("Device ID", License.deviceId(this@LicenseActivity)) }.apply {
-                setPadding(px(6), px(6), px(6), px(6))
+                setPadding(px(4), px(4), px(4), px(4))
             },
-            LinearLayout.LayoutParams(px(32), px(32)).apply { leftMargin = px(6) }
+            LinearLayout.LayoutParams(px(22), px(22)).apply { leftMargin = px(6) }
         )
         col.addView(dev, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(28) })
-        setContentView(scroll)
+        // help icon in the top-right corner: opens the chat with a support agent
+        helpDot = View(this).apply {
+            background = shape(Color.parseColor("#E5484D"), 8)
+            visibility = View.GONE
+        }
+        val help = android.widget.FrameLayout(this).apply {
+            background = shape(cCard, 20, cLine)
+            contentDescription = "Help - chat with support"
+            addView(ImageView(this@LicenseActivity).apply {
+                setImageResource(R.drawable.ic_help)
+                setColorFilter(cBlue)
+                setPadding(px(8), px(8), px(8), px(8))
+            }, android.widget.FrameLayout.LayoutParams(-1, -1))
+            addView(helpDot, android.widget.FrameLayout.LayoutParams(px(9), px(9), Gravity.TOP or Gravity.END).apply {
+                topMargin = px(5); rightMargin = px(5)
+            })
+            setOnClickListener { startActivity(Intent(this@LicenseActivity, SupportActivity::class.java)) }
+        }
+        val root = android.widget.FrameLayout(this)
+        root.addView(scroll, android.widget.FrameLayout.LayoutParams(-1, -1))
+        root.addView(help, android.widget.FrameLayout.LayoutParams(px(40), px(40), Gravity.TOP or Gravity.END).apply {
+            topMargin = px(12); rightMargin = px(14)
+        })
+        setContentView(root)
         loadFreeInfo()
         autoStoredKey(st)
 
@@ -529,7 +547,7 @@ class LicenseActivity : AppCompatActivity() {
         val appCtx = applicationContext
         thread {
             if (Support.hasUnread(appCtx)) {
-                runOnUiThread { if (!isFinishing) supportLink.text = "Support replied - tap to read" }
+                runOnUiThread { if (!isFinishing) helpDot.visibility = View.VISIBLE }
             }
         }
     }

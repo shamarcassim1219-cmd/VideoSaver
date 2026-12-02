@@ -338,7 +338,7 @@ class SupportActivity : AppCompatActivity() {
         }
 
         col.addView(backIcon(), LinearLayout.LayoutParams(px(35), px(35)).apply { bottomMargin = px(14) })
-        col.addView(label("Contact support", 21f, cText, true))
+        col.addView(label("Live chat", 21f, cText, true))
         col.addView(label("Tell us what is wrong. We read every message and reply here.", 14f, cMuted).apply {
             setPadding(0, px(6), 0, px(14))
         })
@@ -453,8 +453,8 @@ class SupportActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         header.addView(backIcon(), LinearLayout.LayoutParams(px(35), px(35)).apply { rightMargin = px(12) })
-        header.addView(label("Support", 19f, cText, true), LinearLayout.LayoutParams(0, -2, 1f))
-        closeBtn = label("Close request", 13f, Color.parseColor("#D9857D"), true).apply {
+        header.addView(label("Live chat", 19f, cText, true), LinearLayout.LayoutParams(0, -2, 1f))
+        closeBtn = label("Close chat", 13f, Color.parseColor("#D9857D"), true).apply {
             setPadding(px(10), px(8), px(4), px(8))
             setOnClickListener { confirmClose() }
         }
@@ -666,7 +666,12 @@ class SupportActivity : AppCompatActivity() {
         composer.visibility = if (open) View.VISIBLE else View.GONE
         closedBar.visibility = if (open) View.GONE else View.VISIBLE
         updateAttach()
-        chatStatus.text = if (open) "We reply here. You can close this request any time." else "This request is closed."
+        val pos = r.optInt("queue_pos", 0)
+        chatStatus.text = when {
+            !open -> "This request is closed."
+            pos > 1 -> "You are number $pos in the queue (${pos - 1} before you). An agent joins when it is your turn. You can leave a message now."
+            else -> "An agent is with you. We reply here. You can close this chat any time."
+        }
 
         val arr = r.optJSONArray("messages") ?: JSONArray()
         val lastId = if (arr.length() > 0) arr.getJSONObject(arr.length() - 1).optLong("id") else 0L
