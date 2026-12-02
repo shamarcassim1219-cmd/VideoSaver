@@ -45,7 +45,8 @@ function ensureSchema(DB) {
         DB.prepare("CREATE TABLE IF NOT EXISTS recovery (code TEXT PRIMARY KEY, license_key TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, used_at INTEGER, used_device TEXT)"),
         DB.prepare("CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id TEXT NOT NULL, sender TEXT NOT NULL, text TEXT NOT NULL DEFAULT '', image TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL)"),
         DB.prepare("CREATE TABLE IF NOT EXISTS free_claims (id INTEGER PRIMARY KEY AUTOINCREMENT, device TEXT NOT NULL, day TEXT NOT NULL, device_name TEXT NOT NULL DEFAULT '', started_at INTEGER NOT NULL, claimed_at INTEGER, license_key TEXT NOT NULL DEFAULT '', expires_at INTEGER, ads INTEGER NOT NULL DEFAULT 0)"),
-        DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_free_dev_day ON free_claims(device, day)"),
+        DB.prepare("DROP INDEX IF EXISTS idx_free_dev_day"),
+        DB.prepare("CREATE INDEX IF NOT EXISTS idx_free_dev ON free_claims(device, id)"),
         DB.prepare("CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL DEFAULT '')"),
         DB.prepare("CREATE TABLE IF NOT EXISTS invite_codes (device TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL)"),
         DB.prepare("CREATE TABLE IF NOT EXISTS referrals (id INTEGER PRIMARY KEY AUTOINCREMENT, inviter TEXT NOT NULL, invitee TEXT NOT NULL UNIQUE, invitee_name TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, license_key TEXT NOT NULL DEFAULT '')"),
@@ -321,11 +322,11 @@ async function sweepSupport(DB, force) {
   await run(DB, "DELETE FROM tickets WHERE COALESCE((SELECT MAX(m.created_at) FROM messages m WHERE m.ticket_id = tickets.id), created_at) < ?", cut);
 }
 
-// ---- FREE KEY: watch rewarded ads, get a key that ends at midnight (Sri Lanka time) ----
+// ---- FREE KEY: watch rewarded ads, get a key that works for 1 hour (free_minutes). When it has ended, the phone can watch ads again for the next one ----
 const TZ = 19800000; // UTC+5:30, no daylight saving
 const dayOf = (t) => new Date(t + TZ).toISOString().slice(0, 10);
 const midnightAfter = (t) => (Math.floor((t + TZ) / DAY) + 1) * DAY - TZ;
-const FREE_DEF = { free_enabled: "1", free_ads: "5", free_cap: "0", free_min_sec: "40", free_game_id: "", free_placement: "Rewarded_Android", free_test: "1" };
+const FREE_DEF = { free_enabled: "1", free_ads: "5", free_cap: "0", free_min_sec: "40", free_minutes: "60", free_game_id: "", free_placement: "Rewarded_Android", free_test: "1" };
 async function freeCfg(DB) {
   const { results } = await DB.prepare("SELECT k, v FROM settings WHERE k LIKE 'free_%'").all();
   const m = Object.assign({}, FREE_DEF);
@@ -334,9 +335,10 @@ async function freeCfg(DB) {
     enabled: m.free_enabled === "1", ads: Math.max(1, Math.min(10, parseInt(m.free_ads, 10) || 5)),
     cap: Math.max(0, parseInt(m.free_cap, 10) || 0), minSec: Math.max(0, Math.min(600, parseInt(m.free_min_sec, 10) || 0)),
     gameId: String(m.free_game_id || ""), placement: String(m.free_placement || "Rewarded_Android"), test: m.free_test === "1",
+    minutes: Math.max(1, Math.min(1440, parseInt(m.free_minutes, 10) || 60)),
   };
 }
-const freePublic = (c) => ({ enabled: c.enabled && !!c.gameId, ads: c.ads, game_id: c.gameId, placement: c.placement, test: c.test });
+const freePublic = (c) => ({ enabled: c.enabled && !!c.gameId, ads: c.ads, minutes: c.minutes, game_id: c.gameId, placement: c.placement, test: c.test });
 
 async function free(p, req, env) {
   const DB = env.DB;
@@ -345,8 +347,10 @@ async function free(p, req, env) {
   if (!dev) return J({ ok: false, error: "Missing device" }, 400);
   await ensureSchema(DB);
   const cfg = await freeCfg(DB), now = Date.now(), day = dayOf(now);
-  const row = await first(DB, "SELECT * FROM free_claims WHERE device = ? AND day = ?", dev, day);
-  const have = row && row.claimed_at ? { key: row.license_key, expires: row.expires_at } : null;
+  // the phone's newest record: a key that is still running = no new key yet; an ended key (or none) = ads can be watched again
+  const row = await first(DB, "SELECT * FROM free_claims WHERE device = ? ORDER BY id DESC LIMIT 1", dev);
+  const have = row && row.claimed_at && row.expires_at > now ? { key: row.license_key, expires: row.expires_at } : null;
+  const open = row && !row.claimed_at ? row : null;   // ads were started but not finished
   const capped = async () => cfg.cap > 0 && (await first(DB, "SELECT COUNT(*) AS n FROM free_claims WHERE day = ? AND claimed_at IS NOT NULL", day)).n >= cfg.cap;
 
   if (p === "/api/free/status") {
@@ -357,24 +361,25 @@ async function free(p, req, env) {
   if (await capped()) return J({ ok: false, error: "Today's free keys are finished. Try again tomorrow." });
 
   if (p === "/api/free/start") {
-    await run(DB, "INSERT INTO free_claims (device, day, started_at) VALUES (?, ?, ?) ON CONFLICT(device, day) DO UPDATE SET started_at = excluded.started_at WHERE claimed_at IS NULL", dev, day, now);
+    if (open) await run(DB, "UPDATE free_claims SET started_at = ? WHERE id = ? AND claimed_at IS NULL", now, open.id);
+    else await run(DB, "INSERT INTO free_claims (device, day, started_at) VALUES (?, ?, ?)", dev, day, now);
     return J({ ok: true, ads: cfg.ads });
   }
   if (p === "/api/free/claim") {
-    if (!row) return J({ ok: false, error: "Please start again." });
+    if (!open) return J({ ok: false, error: "Please start again." });
     if ((parseInt(b.ads, 10) || 0) < cfg.ads) return J({ ok: false, error: "Watch all " + cfg.ads + " ads first." });
-    if (now - row.started_at < cfg.minSec * 1000) return J({ ok: false, error: "Ads were skipped too fast. Please watch them fully." });
+    if (now - open.started_at < cfg.minSec * 1000) return J({ ok: false, error: "Ads were skipped too fast. Please watch them fully." });
     // take the claim first (atomic), so two taps cannot make two keys
-    const upd = await run(DB, "UPDATE free_claims SET claimed_at = ? WHERE id = ? AND claimed_at IS NULL", now, row.id);
+    const upd = await run(DB, "UPDATE free_claims SET claimed_at = ? WHERE id = ? AND claimed_at IS NULL", now, open.id);
     if (!upd.meta || !upd.meta.changes) {
-      const r2 = await first(DB, "SELECT * FROM free_claims WHERE id = ?", row.id);
+      const r2 = await first(DB, "SELECT * FROM free_claims WHERE id = ?", open.id);
       return J({ ok: true, claimed: true, key: r2.license_key, expires: r2.expires_at });
     }
-    const exp = midnightAfter(now), mins = Math.max(1, Math.ceil((exp - now) / MIN));
+    const mins = cfg.minutes, exp = now + mins * MIN;
     const k = genKey();
     const name = String(b.device_name || "").replace(/[<>\\"']/g, "").trim().slice(0, 80);
     await run(DB, "INSERT INTO licenses (license_key, note, days, duration_min, max_devices, created_at, activated_at, expires_at) VALUES (?, ?, 1, ?, 1, ?, ?, ?)", k, "FREE " + day, mins, now, now, exp);
-    await run(DB, "UPDATE free_claims SET license_key = ?, expires_at = ?, ads = ?, device_name = ? WHERE id = ?", k, exp, cfg.ads, name, row.id);
+    await run(DB, "UPDATE free_claims SET license_key = ?, expires_at = ?, ads = ?, device_name = ? WHERE id = ?", k, exp, cfg.ads, name, open.id);
     await run(DB, "DELETE FROM free_claims WHERE started_at < ?", now - 60 * DAY);
     return J({ ok: true, claimed: true, key: k, expires: exp });
   }
@@ -1155,7 +1160,7 @@ html{overflow-x:hidden}
 
 <section id="v-free" hidden>
 <div class="stats" id="fstats"></div>
-<div class="pn"><h2>Free key settings <span class="m" style="font-weight:400">Ads are watched in the app; the key ends at midnight (Sri Lanka time)</span></h2><div class="pb">
+<div class="pn"><h2>Free key settings <span class="m" style="font-weight:400">Ads are watched in the app; each key works for 1 hour, then the phone can watch the ads again</span></h2><div class="pb">
 <div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end">
 <label>Free keys<select id="fe"><option value="1">On</option><option value="0">Off</option></select></label>
 <label>Ads to watch<input id="fads" type="number" min="1" max="10" style="width:90px"></label>

@@ -619,7 +619,7 @@ class LicenseActivity : AppCompatActivity() {
         }
     }
 
-    // ---- free key: watch ads, get a key that ends at midnight ----
+    // ---- free key: watch ads, get a key for 1 hour (watch again when it ends) ----
     private fun loadFreeInfo() {
         val c = applicationContext
         thread {
@@ -631,11 +631,15 @@ class LicenseActivity : AppCompatActivity() {
                 freeBtn.visibility = View.VISIBLE
                 freeHint.visibility = View.VISIBLE
                 if (have) {
-                    freeBtn.text = "Use today's free key"
-                    freeHint.text = "You already got today's free key. It works until midnight."
+                    val left = if (info.expires > info.now && info.now > 0) ((info.expires - info.now) / 60000L).coerceAtLeast(1L) else 0L
+                    freeBtn.text = "Use your free key"
+                    freeHint.text = if (left > 0) "Your free key is active · about $left min left. When it ends, watch the ads again for a new one."
+                        else "Your free key is active."
                 } else {
+                    val m = info.minutes
+                    val dur = if (m % 60 == 0) (m / 60).toString() + (if (m == 60) " hour" else " hours") else "$m minutes"
                     freeBtn.text = "Get free key"
-                    freeHint.text = "Watch ${info.ads} short ads · the key works until midnight"
+                    freeHint.text = "Watch ${info.ads} short ads · the key works for $dur"
                 }
             }
         }

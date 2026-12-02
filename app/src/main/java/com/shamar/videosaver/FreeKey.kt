@@ -16,13 +16,14 @@ import java.net.URL
 
 /**
  * Free key: the person watches N rewarded ads (Unity Ads), then the server gives one key that
- * ends at midnight (Sri Lanka time). One key per phone per day. The Game ID, placement and the
+ * works for a limited time (1 hour). When it has ended the phone can watch the ads again. The Game ID, placement and the
  * number of ads come from the server (admin panel -> Free keys), so no rebuild is needed.
  */
 object FreeKey {
     class Info(
         val enabled: Boolean, val ads: Int, val gameId: String, val placement: String,
         val test: Boolean, val claimed: Boolean, val capped: Boolean, val key: String,
+        val minutes: Int = 60, val expires: Long = 0L, val now: Long = 0L,
     )
 
     /** Background thread only. Returns null when the server cannot be reached. */
@@ -51,6 +52,7 @@ object FreeKey {
             gameId = r.optString("game_id"), placement = r.optString("placement", "Rewarded_Android"),
             test = r.optBoolean("test", true), claimed = r.optBoolean("claimed"),
             capped = r.optBoolean("capped"), key = r.optString("key"),
+            minutes = r.optInt("minutes", 60).coerceIn(1, 1440), expires = r.optLong("expires", 0L), now = r.optLong("now", 0L),
         )
     }
 
