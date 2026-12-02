@@ -153,6 +153,23 @@ pre{white-space:pre-wrap;margin:6px 0;font:12px ui-monospace,monospace;color:var
 .rp{padding:12px 16px;border-top:1px solid var(--ln)}
 .rp textarea{min-height:56px;margin:8px 0}
 .qr{display:flex;gap:6px;flex-wrap:wrap}
+.tt{display:flex;gap:4px;background:var(--soft);border-radius:10px;padding:3px;margin-top:10px}
+.tt button{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;border:0;background:none;border-radius:8px;padding:7px;font-weight:600;font-size:13px;color:var(--mut);cursor:pointer}
+.tt button.on{background:var(--pn);color:var(--tx);box-shadow:var(--sh)}
+.kp{padding:14px 16px;overflow-y:auto;flex:1}
+.ks{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px}
+.ks div{background:var(--soft);border-radius:10px;padding:8px 10px;min-width:0}
+.ks span{display:block;font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--mut)}
+.ks b{display:block;font-size:13px;margin-top:2px;word-break:break-word}.okc{color:var(--ok)}.bdc{color:var(--bd)}
+.kt{background:var(--soft);border-radius:12px;padding:10px 12px;margin-bottom:10px}
+.kth{display:flex;align-items:center;gap:6px;font-weight:700;font-size:13px;margin-bottom:8px}.kth .i{width:16px;height:16px}
+.kl{margin-top:8px}.kth+.kl{margin-top:0}
+.kl span{display:block;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--mut);margin-bottom:4px}
+.kc{display:flex;gap:8px}.kc select,.kc input{flex:1;width:auto;min-width:0}.kc .bt{flex:0 0 auto}
+.kx{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.qr{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}.qr::-webkit-scrollbar{display:none}.qr .chip{white-space:nowrap;flex:0 0 auto}
+.ra{display:flex;gap:8px;align-items:center}.ra .pri{flex:1}
+
 .back{display:none}
 
 #toasts{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;z-index:60;align-items:center;pointer-events:none}
@@ -329,7 +346,7 @@ textarea{min-height:56px}
 </defs></svg>
 
 <script>
-var PW=sessionStorage.getItem("pw")||"",ALL=[],SKEW=0,VIEW="dash",TAB="all",SORT="new",SEL={},DK=null,DINFO=null,ACT=[],DEVLOG=[],TK=[],MS=[],TSEL=null,TF="open",LASTMSG=null,DRAFT={},OPENN=0;
+var PW=sessionStorage.getItem("pw")||"",ALL=[],SKEW=0,VIEW="dash",TAB="all",SORT="new",SEL={},DK=null,DINFO=null,ACT=[],DEVLOG=[],TK=[],MS=[],TSEL=null,TF="open",TT="chat",LASTMSG=null,DRAFT={},OPENN=0;
 var PRESETS=[["1 min",1,"minute"],["5 min",5,"minute"],["30 min",30,"minute"],["1 hour",1,"hour"],["6 hours",6,"hour"],["1 day",1,"day"],["7 days",7,"day"],["30 days",30,"day"],["90 days",90,"day"],["1 year",365,"day"],["Lifetime",0,"lifetime"]];
 var QUICK=[["1 min test",1,"minute"],["1 hour",1,"hour"],["1 day",1,"day"],["7 days",7,"day"],["30 days",30,"day"],["Lifetime",0,"lifetime"]];
 var NAV=[["dash","Dashboard","dash"],["keys","Keys","keys"],["devices","Device log","phone"],["new","New key","plus"],["support","Support","chat"],["reset","Phone reset","phone"]];
@@ -343,7 +360,7 @@ function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return
 function toast(t){var e=document.createElement("div");e.className="toast";e.textContent=t;$("toasts").appendChild(e);setTimeout(function(){e.remove()},2200)}
 function copy(t){function fb(){var a=document.createElement("textarea");a.value=t;document.body.appendChild(a);a.select();try{document.execCommand("copy");toast("Copied")}catch(e){}a.remove()}try{navigator.clipboard.writeText(t).then(function(){toast("Copied")},fb)}catch(e){fb()}}
 var PHOTO={};
-function photoUi(id){var b=$("pb_"+id);if(!b)return;var on=!!PHOTO[id];b.className="bt"+(on?" pri":"");b.lastChild.textContent=on?"Photo added - tap to remove":"Photo"}
+function photoUi(id){var b=$("pb_"+id);if(!b)return;var on=!!PHOTO[id];b.className="bt ic"+(on?" pri":"");b.title=on?"Photo added - tap to remove":"Photo"}
 function shrinkPhoto(file){return new Promise(function(ok,no){var u=URL.createObjectURL(file),im=new Image();im.onerror=function(){URL.revokeObjectURL(u);no()};im.onload=function(){URL.revokeObjectURL(u);var sc=Math.min(1,1280/Math.max(im.width,im.height)),q=.82,out="";for(var n=0;n<8;n++){var c=document.createElement("canvas");c.width=Math.max(1,Math.round(im.width*sc));c.height=Math.max(1,Math.round(im.height*sc));c.getContext("2d").drawImage(im,0,0,c.width,c.height);out=c.toDataURL("image/jpeg",q).split(",")[1];if(out.length<380000)break;q=Math.max(.4,q-.1);sc*=.85}out.length<400000?ok(out):no()};im.src=u})}
 function api(op,body){return fetch("/admin/api/"+op,{method:"POST",headers:{"Authorization":"Bearer "+PW,"Content-Type":"application/json"},body:JSON.stringify(body||{})}).then(function(r){if(r.status==401)throw new Error("Wrong password");return r.json()}).then(function(d){if(d.error)throw new Error(d.error);return d})}
 function bad(e){toast(e.message||"Error")}
@@ -460,13 +477,23 @@ if(!t){$("tpane").innerHTML='<div class="empty" style="margin:auto">Pick a reque
 var s=tstate(t),inf={};try{inf=JSON.parse(t.info||"{}")}catch(e){}var w=wa(t.contact),id=esc(t.id);
 var meta=[inf.model,inf.android?"Android "+inf.android:"",inf.app?"app "+inf.app:"",inf.code?"error: "+inf.code:"",inf.req?"request "+inf.req:""].filter(Boolean).join(", ");
 var ch=MS.filter(function(m){return m.ticket_id==t.id}).map(function(m){if(m.sender=="sys")return'<div class="sys">'+esc(m.text)+"</div>";return'<div class="bub '+m.sender+'">'+esc(m.text)+(m.img?'<div style="margin-top:6px"><button class="bt sm" data-a="timg" data-m="'+m.id+'">View photo</button><div id="im_'+m.id+'"></div></div>':"")+"<small>"+ago(m.created_at)+"</small></div>"}).join("");
+var kl=t.license_key?ALL.filter(function(l){return l.key==t.license_key})[0]:null,tt=(s.open&&TT=="key")?"key":"chat";
 var p='<div class="th"><div class="row"><button class="bt sm back" data-a="tback">'+ic("back")+'Back</button><b style="font-size:15px">'+esc(CATN[t.category]||t.category)+'</b><span class="st s-'+(!s.open?"ok":s.wait?"wn":"un")+'">'+(!s.open?"Closed":s.wait?"Waiting for you":"Replied")+'</span></div>'
-+'<div class="m" style="margin-top:6px">'+(t.license_key?'<a href="#" data-a="openkey" data-k="'+esc(t.license_key)+'" class="mono">'+esc(t.license_key)+"</a>":"no key")+(t.contact?" · "+esc(t.contact)+(w?' · <a href="'+w+'" target="_blank" rel="noopener">WhatsApp</a>':""):"")+(meta?"<br>"+esc(meta):"")+"</div></div>"
-+'<div class="chat" id="chat">'+ch+"</div>";
-if(s.open){p+='<div class="rp">'+(t.license_key?'<div class="row" style="margin-bottom:8px"><select id="te_'+id+'"><option value="1d">Extend +1 day</option><option value="7d">Extend +7 days</option><option value="30d">Extend +30 days</option><option value="1h">Extend +1 hour</option><option value="6h">Extend +6 hours</option></select><button class="bt pri" data-a="textend" data-t="'+id+'">Extend &amp; send same key</button><button class="bt" data-a="tkeyagain" data-t="'+id+'">Send key again</button></div>':'')+'<div class="row" style="margin-bottom:8px"><select id="tn_'+id+'"><option value="1d">New key 1 day</option><option value="7d">New key 7 days</option><option value="30d">New key 30 days</option><option value="1h">New key 1 hour</option></select><button class="bt" data-a="tnew" data-t="'+id+'">Create &amp; send new key</button></div>'+(t.license_key?'':'<div class="row" style="margin-bottom:8px"><input id="tl_'+id+'" placeholder="Link customer key  VID-XXXX-XXXX-XXXX-XXXX" style="flex:1"><button class="bt" data-a="tlink" data-t="'+id+'">Link key</button></div>')+'<div class="qr">'+CANNED.map(function(q,i){return'<button class="chip" data-a="qr" data-i="'+i+'">'+esc(q[0])+"</button>"}).join("")+'</div><textarea id="r_'+id+'" placeholder="Write a reply  (Ctrl+Enter to send)"></textarea><input type="file" accept="image/*" id="f_'+id+'" hidden><div class="row"><button class="bt pri" data-a="tsend" data-t="'+id+'">Send reply</button><button class="bt" data-a="tphoto" data-t="'+id+'" id="pb_'+id+'"><svg class="i"><use href="#i-img"/></svg>Photo</button>'+(t.license_key&&t.device?'<button class="bt" data-a="tauth" data-t="'+id+'">Authorize this phone</button>':"")+'<button class="bt" data-a="tdone" data-t="'+id+'">Close</button><button class="bt bad" data-a="tdel" data-t="'+id+'" style="margin-left:auto">Delete</button></div></div>'}
-else p+='<div class="rp"><div class="row"><button class="bt" data-a="topen" data-t="'+id+'">Reopen</button><button class="bt bad" data-a="tdel" data-t="'+id+'" style="margin-left:auto">Delete</button></div></div>';
++'<div class="m" style="margin-top:6px">'+(t.license_key?'<a href="#" data-a="openkey" data-k="'+esc(t.license_key)+'" class="mono">'+esc(t.license_key)+"</a>":"no key")+(t.contact?" · "+esc(t.contact)+(w?' · <a href="'+w+'" target="_blank" rel="noopener">WhatsApp</a>':""):"")+(meta?"<br>"+esc(meta):"")+"</div>"
++(s.open?'<div class="tt"><button data-tt="chat" class="'+(tt=="chat"?"on":"")+'">'+ic("chat")+'Chat</button><button data-tt="key" class="'+(tt=="key"?"on":"")+'">'+ic("keys")+'Key</button></div>':"")+"</div>";
+if(tt=="key"){var kt='';
+if(t.license_key){var nn=now(),st=kl?(kl.revoked?"Disabled":!kl.expires?(kl.mins?"Not started":"Lifetime"):kl.expires<nn?"Expired":"Active"):"-";
+kt+='<div class="ks"><div><span>Status</span><b class="'+(st=="Expired"||st=="Disabled"?"bdc":"okc")+'">'+st+'</b></div><div><span>Expires</span><b>'+(kl&&kl.expires?fmt(kl.expires):"-")+'</b></div><div><span>Phones</span><b>'+(kl?kl.devices+" / "+kl.max:"-")+'</b></div></div>';
+kt+='<div class="kl"><span>Extend this key</span><div class="kc"><select id="te_'+id+'"><option value="1d">1 day</option><option value="7d">7 days</option><option value="30d">30 days</option><option value="1h">1 hour</option><option value="6h">6 hours</option></select><button class="bt pri" data-a="textend" data-t="'+id+'">Extend &amp; send</button></div></div>'}
+kt+='<div class="kl"><span>New key</span><div class="kc"><select id="tn_'+id+'"><option value="1d">1 day</option><option value="7d">7 days</option><option value="30d">30 days</option><option value="1h">1 hour</option></select><button class="bt" data-a="tnew" data-t="'+id+'">Create &amp; send</button></div></div>';
+if(t.license_key)kt+='<div class="kx"><button class="bt sm" data-a="tkeyagain" data-t="'+id+'">Send key again</button>'+(t.device?'<button class="bt sm" data-a="tauth" data-t="'+id+'">Authorize this phone</button>':'')+'</div>';
+else kt+='<div class="kl"><span>Customer key</span><div class="kc"><input id="tl_'+id+'" placeholder="VID-XXXX-XXXX-XXXX-XXXX"><button class="bt" data-a="tlink" data-t="'+id+'">Link</button></div></div>';
+p+='<div class="kp">'+kt+'<div class="m" style="margin-top:12px">The customer gets the key and all details in the chat. You will be taken back to Chat after sending.</div></div>'}
+else{p+='<div class="chat" id="chat">'+ch+"</div>";
+if(s.open)p+='<div class="rp"><div class="qr">'+CANNED.map(function(q,i){return'<button class="chip" data-a="qr" data-i="'+i+'">'+esc(q[0])+"</button>"}).join("")+'</div><textarea id="r_'+id+'" placeholder="Write a reply  (Ctrl+Enter to send)"></textarea><input type="file" accept="image/*" id="f_'+id+'" hidden><div class="ra"><button class="bt pri" data-a="tsend" data-t="'+id+'">Send reply</button><button class="bt ic" data-a="tphoto" data-t="'+id+'" id="pb_'+id+'" title="Photo"><svg class="i"><use href="#i-img"/></svg></button><button class="bt" data-a="tdone" data-t="'+id+'">Close</button><button class="bt bad" data-a="tdel" data-t="'+id+'">Delete</button></div></div>';
+else p+='<div class="rp"><div class="row"><button class="bt" data-a="topen" data-t="'+id+'">Reopen</button><button class="bt bad" data-a="tdel" data-t="'+id+'" style="margin-left:auto">Delete</button></div></div>'}
 var cc=$("chat"),stick=!cc||cc.scrollHeight-cc.scrollTop-cc.clientHeight<60,same=cc&&cc.getAttribute("data-t")==t.id;
-$("tpane").innerHTML=p;$("chat").setAttribute("data-t",t.id);var r=$("r_"+t.id);if(r&&DRAFT[t.id])r.value=DRAFT[t.id];photoUi(t.id);if(stick||!same)$("chat").scrollTop=$("chat").scrollHeight}
+$("tpane").innerHTML=p;if(tt=="key")return;$("chat").setAttribute("data-t",t.id);var r=$("r_"+t.id);if(r&&DRAFT[t.id])r.value=DRAFT[t.id];photoUi(t.id);if(stick||!same)$("chat").scrollTop=$("chat").scrollHeight}
 
 /* ---------- phone reset tool ---------- */
 function showCustomer(d,dv,code){var l=d.license,s=status(l),reg=dv&&d.devices&&d.devices.some(function(x){return x.device==dv});
@@ -489,6 +516,7 @@ function selKeys(){return Object.keys(SEL).filter(function(k){return SEL[k]})}
 document.addEventListener("click",function(e){
 var v=e.target.closest&&e.target.closest("[data-v]");if(v){go(v.getAttribute("data-v"));return}
 var tb=e.target.closest&&e.target.closest("[data-tab]");if(tb){TAB=tb.getAttribute("data-tab");drawKeys();return}
+var tt=e.target.closest&&e.target.closest("[data-tt]");if(tt){TT=tt.getAttribute("data-tt");drawSupport();return}
 var tf=e.target.closest&&e.target.closest("[data-tf]");if(tf){TF=tf.getAttribute("data-tf");drawSupport();return}
 var ch=e.target.closest&&e.target.closest("[data-p]");if(ch){var i=ch.getAttribute("data-p"),p=PRESETS[i];$("amt").value=p[1]||1;$("unit").value=p[2];hint();Array.prototype.forEach.call($("chips").children,function(c){c.className="chip"+(c.getAttribute("data-p")==i?" on":"")});return}
 if(e.target.id=="veil"){closeKey();return}
@@ -527,8 +555,8 @@ if(a=="delete"||a=="revoke"||a=="restore"||a=="reset"||a=="extend"||a=="authoriz
   if(a=="authorize"&&bd.code)$("supres").innerHTML='<div class="res"><b>Done.</b> Phone authorized for '+esc(k)+". Tell the customer to tap Activate in the app.</div>";
   return after(m).then(function(){if((a=="reset"||a=="restore"||a=="authorize")&&$("sup").value&&!bd.code)findCustomer()})}).catch(bad);return}
 /* support */
-if(a=="tsel"){TSEL=t;drawSupport();return}
-if(a=="tback"){TSEL=null;drawSupport();return}
+if(a=="tsel"){TSEL=t;TT="chat";drawSupport();return}
+if(a=="tback"){TSEL=null;TT="chat";drawSupport();return}
 if(a=="alerts"){try{Notification.requestPermission().then(function(p){toast(p=="granted"?"Alerts on while this page is open":"Alerts blocked in browser settings")})}catch(x){toast("Not supported in this browser")}return}
 if(a=="trefresh"){loadTickets();return}
 if(a=="qr"){var r=$("r_"+TSEL);if(r){r.value=CANNED[b.getAttribute("data-i")][1];r.focus();DRAFT[TSEL]=r.value}return}
@@ -536,9 +564,9 @@ if(a=="timg"){var mid=b.getAttribute("data-m");api("mimg",{id:mid}).then(functio
 var tk=TK.filter(function(x){return x.id==t})[0];
 if(a=="tphoto"){if(PHOTO[t]){delete PHOTO[t];photoUi(t)}else{$("f_"+t).click()}return}
 if(a=="tsend"){var rr=$("r_"+t).value.trim(),ph=PHOTO[t]||"";if(!rr&&!ph)return;api("treply",{id:t,reply:rr,image:ph}).then(function(){DRAFT[t]="";delete PHOTO[t];$("r_"+t).value="";toast(ph?"Reply and photo sent":"Reply sent");return loadTickets()}).catch(bad);return}
-if(a=="textend"&&tk&&tk.license_key){var sel=$("te_"+t),dd=splitDur(sel.value),addTxt=sel.options[sel.selectedIndex].text.replace("Extend +","");if(!confirm("Extend the existing key "+tk.license_key+" by "+addTxt+" and send the details to this customer?"))return;var oldExp;api("info",{license_key:tk.license_key}).then(function(d0){oldExp=d0.license.expires;return api("extend",{license_key:tk.license_key,amount:dd.amount,unit:dd.unit})}).then(function(){return api("info",{license_key:tk.license_key})}).then(function(d){SKEW=d.now-Date.now();return api("treply",{id:t,reply:keyMsg("Your Vidro key has been extended!",d.license,"",oldExp,addTxt,"")})}).then(function(){toast("Key extended and full details sent in chat");load();return loadTickets()}).catch(bad);return}
-if(a=="tkeyagain"&&tk&&tk.license_key){api("info",{license_key:tk.license_key}).then(function(d){SKEW=d.now-Date.now();return api("treply",{id:t,reply:keyMsg("Here is your Vidro key again.",d.license)})}).then(function(){toast("Key details sent in chat");return loadTickets()}).catch(bad);return}
-if(a=="tnew"&&tk){var ns=$("tn_"+t),nd=splitDur(ns.value),nTxt=ns.options[ns.selectedIndex].text.replace("New key ","");if(!confirm("Create a new key ("+nTxt+") and send it in this chat?"))return;api("create",{amount:nd.amount,unit:nd.unit,count:1,max_devices:1,note:("Support "+(tk.contact||t)).slice(0,80)}).then(function(r){var k=r.keys[0];return api("tsetkey",{id:t,license_key:k}).then(function(){return api("info",{license_key:k})}).then(function(d){SKEW=d.now-Date.now();return api("treply",{id:t,reply:keyMsg("Here is your new Vidro key!",d.license,"")})})}).then(function(){toast("New key created and sent in chat");load();return loadTickets()}).catch(bad);return}
+if(a=="textend"&&tk&&tk.license_key){var sel=$("te_"+t),dd=splitDur(sel.value),addTxt=sel.options[sel.selectedIndex].text.replace("Extend +","");if(!confirm("Extend the existing key "+tk.license_key+" by "+addTxt+" and send the details to this customer?"))return;var oldExp;api("info",{license_key:tk.license_key}).then(function(d0){oldExp=d0.license.expires;return api("extend",{license_key:tk.license_key,amount:dd.amount,unit:dd.unit})}).then(function(){return api("info",{license_key:tk.license_key})}).then(function(d){SKEW=d.now-Date.now();return api("treply",{id:t,reply:keyMsg("Your Vidro key has been extended!",d.license,"",oldExp,addTxt,"")})}).then(function(){toast("Key extended and full details sent in chat");load();TT="chat";return loadTickets()}).catch(bad);return}
+if(a=="tkeyagain"&&tk&&tk.license_key){api("info",{license_key:tk.license_key}).then(function(d){SKEW=d.now-Date.now();return api("treply",{id:t,reply:keyMsg("Here is your Vidro key again.",d.license)})}).then(function(){toast("Key details sent in chat");TT="chat";return loadTickets()}).catch(bad);return}
+if(a=="tnew"&&tk){var ns=$("tn_"+t),nd=splitDur(ns.value),nTxt=ns.options[ns.selectedIndex].text.replace("New key ","");if(!confirm("Create a new key ("+nTxt+") and send it in this chat?"))return;api("create",{amount:nd.amount,unit:nd.unit,count:1,max_devices:1,note:("Support "+(tk.contact||t)).slice(0,80)}).then(function(r){var k=r.keys[0];return api("tsetkey",{id:t,license_key:k}).then(function(){return api("info",{license_key:k})}).then(function(d){SKEW=d.now-Date.now();return api("treply",{id:t,reply:keyMsg("Here is your new Vidro key!",d.license,"")})})}).then(function(){toast("New key created and sent in chat");load();TT="chat";return loadTickets()}).catch(bad);return}
 if(a=="tlink"){var lk=$("tl_"+t).value.trim().toUpperCase();if(!lk)return;api("tsetkey",{id:t,license_key:lk}).then(function(){toast("Key linked");return loadTickets()}).catch(bad);return}
 if(a=="tauth"&&tk){api("authorize",{license_key:tk.license_key,device:tk.device}).then(function(){return api("treply",{id:t,reply:"Your phone is approved. Open Vidro and tap Activate."})}).then(function(){return api("tdone",{id:t})}).then(function(){toast("Phone authorized and customer told");load();return loadTickets()}).catch(bad);return}
 if(a=="tdone"||a=="topen"){api("tdone",{id:t,reopen:a=="topen"}).then(loadTickets).catch(bad);return}
