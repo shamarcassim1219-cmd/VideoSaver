@@ -463,6 +463,11 @@ class LicenseActivity : AppCompatActivity() {
         card.addView(freeBtn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(10) })
         freeHint = label("", 11f, cMuted).apply { visibility = View.GONE; setPadding(0, px(8), 0, 0) }
         card.addView(freeHint, LinearLayout.LayoutParams(-1, -2))
+        val inviteLink = label("Invite friends \u00B7 enter invite code", 13f, cBlue, true).apply {
+            setPadding(0, px(12), 0, px(2))
+            setOnClickListener { startActivity(Intent(this@LicenseActivity, InviteActivity::class.java)) }
+        }
+        card.addView(inviteLink, LinearLayout.LayoutParams(-1, -2))
         col.addView(card, LinearLayout.LayoutParams(-1, -2))
 
         // request code (appears after "key already in use"): send it to support
@@ -511,6 +516,7 @@ class LicenseActivity : AppCompatActivity() {
         col.addView(dev, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(28) })
         setContentView(scroll)
         loadFreeInfo()
+        autoStoredKey(st)
 
         // what to tell the user right now
         val last = License.lastReason(this)
@@ -636,6 +642,21 @@ class LicenseActivity : AppCompatActivity() {
                     freeBtn.text = "Get free key"
                     freeHint.text = "Watch ${info.ads} short ads · the key works until midnight"
                 }
+            }
+        }
+    }
+
+    /** Locked: if the invite key store holds a waiting key, use it automatically. */
+    private fun autoStoredKey(st: License.Status) {
+        if (st == License.Status.STALE) return          // still verifying the current key
+        val c = applicationContext
+        thread {
+            val s = Invite.status(c) ?: return@thread
+            val k = s.keys.firstOrNull { it.status == "unused" }?.key ?: return@thread
+            runOnUiThread {
+                if (isFinishing || busy || freeBusy) return@runOnUiThread
+                Toast.makeText(this, "Using a key from your invite store...", Toast.LENGTH_LONG).show()
+                useFreeKey(k)
             }
         }
     }

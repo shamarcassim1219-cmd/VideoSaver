@@ -111,6 +111,12 @@ object AppUpdater {
         return if (Build.VERSION.SDK_INT >= 28) p.longVersionCode.toInt() else p.versionCode
     }
 
+    private fun versionName(c: Context): String =
+        try { c.packageManager.getPackageInfo(c.packageName, 0).versionName ?: "" } catch (e: Exception) { "" }
+
+    /** Newer than what is installed. The version NAME is checked too, so an app that was just updated never offers itself again. */
+    private fun newer(c: Context, i: Info) = i.code > currentCode(c) && !(i.name.isNotEmpty() && i.name == versionName(c))
+
     /** Settings screen: get told when the state or the percent changes (runs on the main thread). */
     fun listen(l: () -> Unit) { if (!listeners.contains(l)) listeners.add(l) }
     fun unlisten(l: () -> Unit) { listeners.remove(l) }
@@ -123,7 +129,7 @@ object AppUpdater {
         return when {
             state == State.DOWNLOADING -> "Downloading $n  \u2022  " + detail()
             state == State.READY -> "Update $n is ready  \u2022  tap to install"
-            i != null && i.code > currentCode(c) -> "Update $n available  \u2022  tap to update"
+            i != null && newer(c, i) -> "Update $n available  \u2022  tap to update"
             else -> "Version " + (try { c.packageManager.getPackageInfo(c.packageName, 0).versionName } catch (e: Exception) { "" })
         }
     }
@@ -134,7 +140,7 @@ object AppUpdater {
         when {
             state == State.READY -> install(a)
             state == State.DOWNLOADING -> showDialog(a)
-            info != null && info!!.code > currentCode(a) -> showDialog(a)
+            info != null && newer(a, info!!) -> showDialog(a)
             else -> checkNow(a)
         }
     }
@@ -145,7 +151,7 @@ object AppUpdater {
         restore(app)
         val cur = currentCode(app)
         info?.let { i ->
-            if (i.code > cur) { maybeShow(a, i) } else { info = null }
+            if (newer(app, i)) { maybeShow(a, i) } else { info = null }
         }
         if (state == State.IDLE) cancelNotifs(app)
         val now = System.currentTimeMillis()
@@ -154,7 +160,7 @@ object AppUpdater {
         thread {
             val i = fetch() ?: return@thread            // offline / server down: do not block the person
             main.post {
-                if (i.url.isEmpty() || i.code <= cur) { info = null; changed(); return@post }
+                if (i.url.isEmpty() || !newer(app, i)) { info = null; changed(); return@post }
                 if (state != State.IDLE && prefs(app).getInt("code", 0) != i.code) discard(app)
                 info = i
                 changed()
@@ -176,7 +182,7 @@ object AppUpdater {
                 if (a.isFinishing || a.isDestroyed) return@post
                 when {
                     i == null -> Toast.makeText(a, "Could not check. Check your internet and try again.", Toast.LENGTH_LONG).show()
-                    i.url.isEmpty() || i.code <= cur -> Toast.makeText(a, "You are on the latest version", Toast.LENGTH_LONG).show()
+                    i.url.isEmpty() || !newer(app, i) -> Toast.makeText(a, "You are on the latest version", Toast.LENGTH_LONG).show()
                     else -> { info = i; changed(); shownFor = i.code; showDialog(a) }
                 }
             }
@@ -228,7 +234,8 @@ object AppUpdater {
         val p = prefs(c)
         val code = p.getInt("code", 0)
         if (code == 0) return
-        if (code <= currentCode(c)) { clear(c); return }      // already installed
+        val savedName = p.getString("name", "") ?: ""
+        if (code <= currentCode(c) || (savedName.isNotEmpty() && savedName == versionName(c))) { clear(c); return }      // already installed
         val f = File(p.getString("path", "") ?: "")
         if (p.getBoolean("done", false) && f.exists() && f.length() > 0) {
             info = Info(code, p.getString("name", "") ?: "", p.getString("url", "") ?: "", p.getString("notes", "") ?: "",

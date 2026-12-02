@@ -193,6 +193,28 @@ fun Activity.showSettingsDialog() {
         addView(checkCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         addView(tv("›", 22f, cSub))
     }
+    // invite friends row (above "Check update")
+    val inviteRow = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = roundBg(cCard, 14f)
+        setPadding(px(16), 0, px(16), 0)
+        isClickable = true
+        isFocusable = true
+        addView(ImageView(this@showSettingsDialog).apply {
+            setImageResource(R.drawable.ic_invite)
+            setColorFilter(Color.parseColor("#0F9D6E"))
+        }, LinearLayout.LayoutParams(px(22), px(22)))
+        addView(LinearLayout(this@showSettingsDialog).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(12), 0, 0, 0)
+            addView(tv("Invite friends", 15f, cText, true))
+            addView(tv("1 friend = 1 day free key", 12f, cSub).apply { setPadding(0, px(2), 0, 0) })
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        addView(tv("\u203A", 22f, cSub))
+        setOnClickListener { startActivity(Intent(this@showSettingsDialog, InviteActivity::class.java)) }
+    }
+
     // the row shows the live state (version / downloading with speed / ready) and opens the update card
     fun refreshUpdateRow() { versionText.text = AppUpdater.statusLine(this) }
     val updListener: () -> Unit = { refreshUpdateRow() }
@@ -210,6 +232,7 @@ fun Activity.showSettingsDialog() {
     val footer = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(px(14), 0, px(14), px(14))
+        addView(inviteRow, LinearLayout.LayoutParams(-1, px(51)).apply { bottomMargin = px(10) })
         addView(checkRow, LinearLayout.LayoutParams(-1, px(51)))
     }
     val panel = LinearLayout(this).apply {

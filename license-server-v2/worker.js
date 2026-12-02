@@ -47,6 +47,9 @@ function ensureSchema(DB) {
         DB.prepare("CREATE TABLE IF NOT EXISTS free_claims (id INTEGER PRIMARY KEY AUTOINCREMENT, device TEXT NOT NULL, day TEXT NOT NULL, device_name TEXT NOT NULL DEFAULT '', started_at INTEGER NOT NULL, claimed_at INTEGER, license_key TEXT NOT NULL DEFAULT '', expires_at INTEGER, ads INTEGER NOT NULL DEFAULT 0)"),
         DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_free_dev_day ON free_claims(device, day)"),
         DB.prepare("CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL DEFAULT '')"),
+        DB.prepare("CREATE TABLE IF NOT EXISTS invite_codes (device TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL)"),
+        DB.prepare("CREATE TABLE IF NOT EXISTS referrals (id INTEGER PRIMARY KEY AUTOINCREMENT, inviter TEXT NOT NULL, invitee TEXT NOT NULL UNIQUE, invitee_name TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, license_key TEXT NOT NULL DEFAULT '')"),
+        DB.prepare("CREATE INDEX IF NOT EXISTS idx_ref_inviter ON referrals(inviter, id)"),
         DB.prepare("CREATE TABLE IF NOT EXISTS tickets (id TEXT PRIMARY KEY, license_key TEXT NOT NULL DEFAULT '', device TEXT NOT NULL, category TEXT NOT NULL, message TEXT NOT NULL DEFAULT '', contact TEXT NOT NULL DEFAULT '', info TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'open', reply TEXT NOT NULL DEFAULT '', replied_at INTEGER)"),
       ]);
       const cols = (await DB.prepare("PRAGMA table_info(licenses)").all()).results.map((r) => r.name);
@@ -642,6 +645,78 @@ async function admin(op, req, env) {
   }
 }
 
+// ---- INVITE: 1 invited friend = one 1-day key, kept in the inviter's "key store" (max 5 waiting keys) ----
+// The key starts its 24 hours only when it is first used (duration_min=1440, no expires_at yet).
+// If the store already holds 5 unused keys, new invites are still counted and their keys are added later, when there is room.
+const INV_MAX = 5, INV_DAY_CAP = 20;
+async function invite(p, req, env) {
+  const DB = env.DB;
+  const b = await readBody(req);
+  const dev = String((b && b.device) || "").trim().toLowerCase().slice(0, 80);
+  if (!dev) return J({ ok: false, error: "Missing device" }, 400);
+  await ensureSchema(DB);
+  const now = Date.now();
+  const name = String(b.device_name || "").replace(/[<>\\"']/g, "").trim().slice(0, 80) || "Android device";
+
+  async function myCode() {
+    let r = await first(DB, "SELECT code FROM invite_codes WHERE device = ?", dev);
+    if (r) return r.code;
+    for (let i = 0; i < 8; i++) {
+      try { await run(DB, "INSERT INTO invite_codes (device, code, created_at) VALUES (?, ?, ?)", dev, rand(6), now); } catch { /* code clash or raced */ }
+      r = await first(DB, "SELECT code FROM invite_codes WHERE device = ?", dev);
+      if (r) return r.code;
+    }
+    return "";
+  }
+
+  // turns waiting invites into stored keys while the store has room
+  async function grant(who) {
+    const un = await first(DB, "SELECT COUNT(*) AS n FROM referrals r JOIN licenses l ON l.license_key = r.license_key WHERE r.inviter = ? AND l.activated_at IS NULL AND l.revoked = 0", who);
+    const room = INV_MAX - un.n;
+    if (room <= 0) return;
+    const { results } = await DB.prepare("SELECT id FROM referrals WHERE inviter = ? AND license_key = '' ORDER BY id LIMIT ?").bind(who, room).all();
+    for (const r of results) {
+      const k = genKey();
+      const up = await run(DB, "UPDATE referrals SET license_key = ? WHERE id = ? AND license_key = ''", k, r.id);   // atomic: one key per invite
+      if (!up.meta || !up.meta.changes) continue;
+      await run(DB, "INSERT INTO licenses (license_key, note, days, duration_min, max_devices, created_at) VALUES (?, ?, 1, 1440, 1, ?)", k, "INVITE " + who.slice(0, 8), now);
+    }
+  }
+
+  if (p === "/api/invite/apply") {
+    const code = String(b.code || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
+    if (code.length < 4) return J({ ok: false, error: "Enter the invite code your friend sent you." });
+    const owner = await first(DB, "SELECT device FROM invite_codes WHERE code = ?", code);
+    if (!owner) { await sleep(400); return J({ ok: false, error: "Invite code not found. Check it and try again." }); }
+    if (owner.device === dev) return J({ ok: false, error: "You cannot use your own invite code." });
+    if (await first(DB, "SELECT 1 AS x FROM referrals WHERE invitee = ?", dev)) return J({ ok: false, error: "You already used an invite code on this phone." });
+    if (await first(DB, "SELECT 1 AS x FROM referrals WHERE inviter = ? AND invitee = ?", dev, owner.device)) return J({ ok: false, error: "This invite code cannot be used." });
+    const today = await first(DB, "SELECT COUNT(*) AS n FROM referrals WHERE inviter = ? AND created_at > ?", owner.device, now - DAY);
+    if (today.n >= INV_DAY_CAP) return J({ ok: false, error: "This invite code reached today's limit. Try again tomorrow." });
+    try {
+      await run(DB, "INSERT INTO referrals (inviter, invitee, invitee_name, created_at) VALUES (?, ?, ?, ?)", owner.device, dev, name, now);
+    } catch { return J({ ok: false, error: "You already used an invite code on this phone." }); }
+    await grant(owner.device);
+    return J({ ok: true, message: "Invite accepted. Thank you!" });
+  }
+
+  if (p === "/api/invite/status") {
+    const code = await myCode();
+    await grant(dev);
+    const total = (await first(DB, "SELECT COUNT(*) AS n FROM referrals WHERE inviter = ?", dev)).n;
+    const pending = (await first(DB, "SELECT COUNT(*) AS n FROM referrals WHERE inviter = ? AND license_key = ''", dev)).n;
+    const people = (await DB.prepare("SELECT invitee_name AS name, created_at AS at, license_key AS k FROM referrals WHERE inviter = ? ORDER BY id DESC LIMIT 100").bind(dev).all()).results
+      .map((r) => ({ name: r.name, at: r.at, rewarded: !!r.k }));
+    const keys = (await DB.prepare("SELECT l.license_key AS k, l.activated_at AS a, l.expires_at AS e, l.revoked AS rv FROM referrals r JOIN licenses l ON l.license_key = r.license_key WHERE r.inviter = ? ORDER BY r.id DESC LIMIT 60").bind(dev).all()).results
+      .filter((r) => !r.rv)
+      .map((r) => ({ key: r.k, status: r.a == null ? "unused" : (r.e != null && r.e <= now ? "expired" : "active"), expires: r.e || 0 }));
+    const by = await first(DB, "SELECT 1 AS x FROM referrals WHERE invitee = ?", dev);
+    const share = env.SHARE_URL || (env.GITHUB_REPO ? "https://github.com/" + env.GITHUB_REPO + "/releases/latest" : "");
+    return J({ ok: true, now, code, total, pending, store_max: INV_MAX, keys, invited: people, invited_by: !!by, share_url: share });
+  }
+  return J({ error: "Not found" }, 404);
+}
+
 // ---- auto update info from the newest GitHub Release (cached 2 minutes) ----
 let relCache = null, relAt = 0;
 async function latestRelease(repo) {
@@ -695,6 +770,7 @@ export default {
       }
       if (req.method === "POST" && p === "/api/activate") return await activate(req, env);
       if (req.method === "POST" && p.startsWith("/api/free/")) return await free(p, req, env);
+      if (req.method === "POST" && p.startsWith("/api/invite/")) return await invite(p, req, env);
       if (req.method === "POST" && p === "/api/support") return await support(req, env, ctx);
       if (req.method === "POST" && p === "/api/support/msg") return await supportMsg(req, env, ctx);
       if (req.method === "POST" && p === "/api/support/thread") return await supportThread(req, env);
