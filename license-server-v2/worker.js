@@ -555,8 +555,9 @@ export default {
         });
       }
       if (req.method === "GET" && p === "/api/update") {
-        // Set these as plain-text variables on the Worker: UPDATE_CODE (number, = versionCode), UPDATE_NAME, UPDATE_URL, UPDATE_NOTES
-        return J({ code: parseInt(env.UPDATE_CODE || "0", 10) || 0, name: env.UPDATE_NAME || "", url: env.UPDATE_URL || "", notes: env.UPDATE_NOTES || "" });
+        // Set these as plain-text variables on the Worker: UPDATE_CODE (number, = versionCode), UPDATE_NAME, UPDATE_URL (direct .apk link), UPDATE_NOTES,
+        // UPDATE_FORCE ("1" = everyone must update) and/or UPDATE_MIN_CODE (every app with a lower versionCode must update)
+        return J({ code: parseInt(env.UPDATE_CODE || "0", 10) || 0, name: env.UPDATE_NAME || "", url: env.UPDATE_URL || "", notes: env.UPDATE_NOTES || "", force: env.UPDATE_FORCE === "1", min: parseInt(env.UPDATE_MIN_CODE || "0", 10) || 0 });
       }
       if (p.startsWith("/api/support") || p.startsWith("/admin/api/")) {
         await ensureSchema(env.DB);
