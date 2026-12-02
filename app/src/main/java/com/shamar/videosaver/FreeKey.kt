@@ -91,7 +91,7 @@ class FreeAds(
         progress(0, info.ads)
         if (info.gameId.isBlank()) { end(false, "Ads are not set up yet (no Game ID)."); return }
         val tag = info.gameId + "|" + info.test
-        if (initedFor == tag && UnityAds.isInitialized()) { next(); return }
+        if (initedFor == tag && UnityAds.isInitialized) { next(); return }
         UnityAds.initialize(activity.applicationContext, info.gameId, info.test, object : IUnityAdsInitializationListener {
             override fun onInitializationComplete() { initedFor = tag; ui.post { if (alive()) next() } }
             override fun onInitializationFailed(error: UnityAds.UnityAdsInitializationError?, message: String?) {
