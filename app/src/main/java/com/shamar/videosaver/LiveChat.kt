@@ -38,7 +38,7 @@ import kotlin.concurrent.thread
 
 /**
  * LIVE CHAT (Settings -> Live chat). A separate flow from the support tickets:
- * real time, WhatsApp style, own server endpoints (/api/chat/*).
+ * real time, WhatsApp style, own server endpoints (/api/chat/...).
  * When all agent slots are busy the customer waits in a queue and sees the position and the estimated wait.
  */
 object LiveChat {
