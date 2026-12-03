@@ -520,7 +520,7 @@ class LicenseActivity : AppCompatActivity() {
             addView(helpDot, android.widget.FrameLayout.LayoutParams(px(9), px(9), Gravity.TOP or Gravity.END).apply {
                 topMargin = px(5); rightMargin = px(5)
             })
-            setOnClickListener { startActivity(Intent(this@LicenseActivity, SupportActivity::class.java)) }
+            setOnClickListener { startActivity(Intent(this@LicenseActivity, LiveChatActivity::class.java)) }
         }
         val root = android.widget.FrameLayout(this)
         root.addView(scroll, android.widget.FrameLayout.LayoutParams(-1, -1))
@@ -628,7 +628,7 @@ class LicenseActivity : AppCompatActivity() {
                         // 3 failed tries in a row: open the support page
                         if (r.code != "empty" && License.addFail(this@LicenseActivity) >= 3) {
                             License.clearFails(this@LicenseActivity)
-                            startActivity(Intent(this@LicenseActivity, SupportActivity::class.java))
+                            startActivity(Intent(this@LicenseActivity, LiveChatActivity::class.java))
                         }
                     }
                     is License.Result.NetworkError -> renderNetwork(r)

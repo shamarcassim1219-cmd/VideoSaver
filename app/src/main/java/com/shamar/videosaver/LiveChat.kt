@@ -155,6 +155,8 @@ class LiveChatActivity : AppCompatActivity() {
     private lateinit var input: EditText
     private lateinit var attachBtn: ImageView
     private lateinit var closedBar: LinearLayout
+    private lateinit var offBar: LinearLayout
+    private var lcOpen = true       // false = the admin closed the live chat (or is not there): customers only see "Closed"
 
     private val pickImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) attach(uri)
@@ -310,6 +312,17 @@ class LiveChatActivity : AppCompatActivity() {
             setOnClickListener { startNewChat() }
         }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(10) })
         root.addView(closedBar, LinearLayout.LayoutParams(-1, -2))
+
+        // ---- "Closed" bar (live chat switched off by the admin) ----
+        offBar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setBackgroundColor(cBar)
+            setPadding(px(16), px(16), px(16), px(18))
+            visibility = View.GONE
+        }
+        offBar.addView(label("Closed", 17f, Color.WHITE, true))
+        root.addView(offBar, LinearLayout.LayoutParams(-1, -2))
 
         setContentView(root)
         welcome()
@@ -479,6 +492,7 @@ class LiveChatActivity : AppCompatActivity() {
     private fun applyPoll(r: JSONObject, since: Long) {
         val chat = r.optJSONObject("chat")
         val online = r.optBoolean("agent_online")
+        lcOpen = r.optBoolean("open", true)
         if (chat == null || (fresh && chat.optString("status") == "done")) {
             status = ""
             setHeader("", online, false, 0, 0)
@@ -525,6 +539,7 @@ class LiveChatActivity : AppCompatActivity() {
 
     private fun setHeader(st: String, online: Boolean, typing: Boolean, pos: Int, eta: Int) {
         subView.text = when {
+            !lcOpen -> "Closed"
             st == "done" -> "Chat ended"
             typing -> "typing..."
             st == "wait" -> "Waiting in queue"
@@ -532,12 +547,9 @@ class LiveChatActivity : AppCompatActivity() {
             else -> "Live chat"
         }
         when {
+            !lcOpen -> banner.visibility = View.GONE
             st == "wait" -> {
                 banner.text = "You are number $pos in line. Estimated wait: about $eta min.\nKeep writing if you like: an agent will read everything when your turn comes."
-                banner.visibility = View.VISIBLE
-            }
-            (st == "live" || st == "") && !online -> {
-                banner.text = "Support is offline right now. Leave your message and we will reply here as soon as we are back."
                 banner.visibility = View.VISIBLE
             }
             else -> banner.visibility = View.GONE
@@ -547,8 +559,9 @@ class LiveChatActivity : AppCompatActivity() {
 
     private fun showBars() {
         val ended = status == "done" && !fresh
-        composer.visibility = if (ended) View.GONE else View.VISIBLE
-        closedBar.visibility = if (ended) View.VISIBLE else View.GONE
+        composer.visibility = if (ended || !lcOpen) View.GONE else View.VISIBLE
+        closedBar.visibility = if (ended && lcOpen) View.VISIBLE else View.GONE
+        offBar.visibility = if (lcOpen) View.GONE else View.VISIBLE
     }
 
     private fun startNewChat() {
@@ -581,6 +594,10 @@ class LiveChatActivity : AppCompatActivity() {
                     updateAttach()
                     if (starting) { fresh = false; welcomeReset() }
                     poll()
+                } else if (r.optString("code") == "off") {
+                    lcOpen = false
+                    showBars()
+                    toast("Live chat is closed right now.")
                 } else if (r.optString("code") == "closed") {
                     status = "done"
                     showBars()
