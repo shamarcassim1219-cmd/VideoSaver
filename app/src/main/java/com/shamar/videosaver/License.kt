@@ -72,7 +72,7 @@ object License {
 
     fun savedKey(c: Context): String = prefs(c).getString("key", "") ?: ""
 
-    /** Failed tries in a row on the lock screen (3 opens the support page). */
+    /** Failed tries in a row on the lock screen (counted only). */
     fun addFail(c: Context): Int {
         val p = prefs(c)
         val n = p.getInt("fails", 0) + 1
@@ -88,7 +88,7 @@ object License {
         return Pair(code, p.getString("lastMsg", "") ?: "")
     }
 
-    /** 8-digit request code the server gave after "key already in use" (send it to support), or "". */
+    /** 8-digit request code the server gave after "key already in use", or "". */
     fun lastRequest(c: Context): String = prefs(c).getString("lastReq", "") ?: ""
 
     /** Pull a key or recovery code out of whatever the user pasted (a whole WhatsApp message is fine). */
@@ -165,7 +165,7 @@ object License {
 
     /**
      * Call from a background thread. key = null re-checks the saved key.
-     * key may also be a recovery code (REC-XXXX-XXXX) that support gave you after a phone reset.
+     * key may also be a recovery code (REC-XXXX-XXXX) that the admin gave you after a phone reset.
      */
     fun activate(c: Context, key: String?, recheck: Boolean = key == null): Result {
         if (SERVER.contains("YOUR-APP")) {
@@ -464,7 +464,7 @@ class LicenseActivity : AppCompatActivity() {
         card.addView(freeHint, LinearLayout.LayoutParams(-1, -2))
         col.addView(card, LinearLayout.LayoutParams(-1, -2))
 
-        // request code (appears after "key already in use"): send it to support
+        // request code (appears after "key already in use")
         reqBox = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -473,7 +473,7 @@ class LicenseActivity : AppCompatActivity() {
             visibility = View.GONE
         }
         val reqCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        reqCol.addView(label("Request code - send this to support", 11f, cMuted, true, false))
+        reqCol.addView(label("Request code - send this to the person who gave you the key", 11f, cMuted, true, false))
         reqText = label("", 23f, cText, true, false).apply { letterSpacing = 0.08f }
         reqCol.addView(reqText)
         reqBox.addView(reqCol, LinearLayout.LayoutParams(0, -2, 1f))
@@ -486,7 +486,7 @@ class LicenseActivity : AppCompatActivity() {
         // push everything below to the bottom of the screen
         col.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f))
 
-        // small device id at the bottom (support is the help icon in the top-right corner)
+        // small device id at the bottom
         val dev = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -541,11 +541,11 @@ class LicenseActivity : AppCompatActivity() {
             "expired" -> render("bad", "LOCKED", "Key expired",
                 "")
             "invalid" -> render("bad", "LOCKED", "Invalid key",
-                "This key was not found. Check that you pasted it fully, or contact support.")
+                "This key was not found. Check that you pasted it fully.")
             "reset" -> render("warn", "SIGNED OUT", "Signed out",
                 "This phone was signed out by the admin. Tap Activate to sign in again.")
             "devices" -> render("warn", "IN USE", "Key already in use",
-                "This key is already used on another phone. If you reset or changed your phone, send the request code below to support so they can authorize this phone.")
+                "This key is already used on another phone. If you reset or changed your phone, send the request code below to the person who gave you the key so they can authorize this phone.")
             "recovery" -> render("warn", "RECOVERY", "Recovery code not accepted", message)
             "config", "sig", "server" -> render("bad", "SERVER", "Server problem", message)
             else -> render("warn", "ERROR", "Could not activate", message)
@@ -555,7 +555,7 @@ class LicenseActivity : AppCompatActivity() {
     private fun renderNetwork(r: License.Result.NetworkError) {
         if (r.online) {
             render("warn", "SERVER", "Cannot reach the license server",
-                "Your internet works, but the license server (${r.host}) did not answer (${r.why}). Try again in a minute. If it keeps happening, contact support.")
+                "Your internet works, but the license server (${r.host}) did not answer (${r.why}). Try again in a minute.")
         } else {
             render("warn", "OFFLINE", "No internet connection",
                 "Turn on mobile data or Wi-Fi, then tap Activate again.")
