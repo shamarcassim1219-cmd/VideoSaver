@@ -335,10 +335,10 @@ class InviteActivity : AppCompatActivity() {
 
     private fun share(i: Invite.Info) {
         val text = buildString {
-            append("Vidro - video downloader\n")
-            if (i.shareUrl.isNotEmpty()) append("Get the app: ").append(i.shareUrl).append("\n")
-            append("My invite code: ").append(i.code)
-            append("\n(Install from the link and the code is added for you.)")
+            append("I am using Vidro to save videos from any site, and I invited you.\n")
+            append("Download it with my link and your invite is added for you.\n\n")
+            if (i.shareUrl.isNotEmpty()) append(i.shareUrl).append("\n\n")
+            append("Invite code: ").append(i.code)
         }
         try {
             startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
