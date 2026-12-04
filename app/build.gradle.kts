@@ -9,8 +9,8 @@ android {
         applicationId = "com.shamar.videosaver"
         minSdk = 29
         targetSdk = 34
-        versionCode = 92
-        versionName = "1.1.43"
+        versionCode = 93
+        versionName = "1.1.45"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     signingConfigs {
@@ -43,5 +43,6 @@ dependencies {
     implementation("com.unity3d.ads:unity-ads:4.20.1")
     implementation("io.github.junkfood02.youtubedl-android:library:0.17.4")
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.17.4")
+    implementation("io.github.junkfood02.youtubedl-android:aria2c:0.17.4")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
 }

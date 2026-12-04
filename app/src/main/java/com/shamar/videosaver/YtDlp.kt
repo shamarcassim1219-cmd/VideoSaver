@@ -1,6 +1,7 @@
 package com.shamar.videosaver
 
 import android.content.Context
+import com.yausername.aria2c.Aria2c
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -31,6 +32,8 @@ object YtDlp {
     )
 
     @Volatile private var ready = false
+    /** aria2c (many connections for one file) is available. If it fails to start, yt-dlp's own downloader is used. */
+    @Volatile private var ariaReady = false
 
     /** Starts yt-dlp (and its update) in the background when the app opens, so the first link does not wait for it. */
     fun warmUp(ctx: Context) {
@@ -85,6 +88,7 @@ object YtDlp {
         val app = ctx.applicationContext
         YoutubeDL.getInstance().init(app)
         try { FFmpeg.getInstance().init(app) } catch (e: Exception) { }
+        try { Aria2c.getInstance().init(app); ariaReady = true } catch (e: Throwable) { ariaReady = false }
         ready = true
         // keep yt-dlp fresh in the background (Facebook / Instagram change often and old yt-dlp stops working)
         val sp = app.getSharedPreferences("ytdlp", Context.MODE_PRIVATE)
@@ -271,6 +275,23 @@ object YtDlp {
         recode: Boolean = false
     ): File {
         ensure(ctx)
+        // first try with aria2c (16 connections per file = much faster on a slow / throttled link);
+        // if that fails for any reason (not a cancel), run again with yt-dlp's own downloader
+        if (ariaReady && !cancelled()) {
+            try {
+                return runDownload(ctx, url, selector, audio, base, cancelled, hold, onProgress, recode, true)
+            } catch (e: Exception) {
+                if (cancelled()) throw e
+            }
+        }
+        return runDownload(ctx, url, selector, audio, base, cancelled, hold, onProgress, recode, false)
+    }
+
+    private fun runDownload(
+        ctx: Context, url: String, selector: String, audio: Boolean, base: String,
+        cancelled: () -> Boolean, hold: () -> Unit, onProgress: (Int, String) -> Unit,
+        recode: Boolean, aria: Boolean
+    ): File {
         val dir = ctx.cacheDir
         val req = YoutubeDLRequest(url)
         req.addOption("-f", selector)
@@ -282,6 +303,13 @@ object YtDlp {
         req.addOption("--fragment-retries", "10")
         req.addOption("--concurrent-fragments", "16")
         req.addOption("--buffer-size", "256K")
+        if (aria) {
+            // plain files (Facebook / Instagram / TikTok mp4, separate video + sound) go through aria2c;
+            // streams made of fragments (DASH / HLS) keep yt-dlp's own fast fragment downloader
+            req.addOption("--downloader", "libaria2c.so")
+            req.addOption("--downloader", "dash,m3u8:native")
+            req.addOption("--external-downloader-args", "aria2c:-x 16 -s 16 -k 1M --file-allocation=none --summary-interval=1 --console-log-level=warn")
+        }
         if (audio) {
             req.addOption("-x")
             req.addOption("--audio-format", "m4a")
@@ -295,22 +323,30 @@ object YtDlp {
 
         val pid = "vs_$base"
         val speedRe = Regex("at\\s+([0-9.]+\\s?[KMG]?i?B/s)")
+        val ariaSpeedRe = Regex("DL:([0-9.]+\\s?[KMG]?i?B)")
+        val ariaPctRe = Regex("\\((\\d{1,3})%\\)")
         var lastPct = -1
         shared { YoutubeDL.getInstance().execute(req, pid) { p, _, line ->
             if (cancelled()) {
                 try { YoutubeDL.getInstance().destroyProcessById(pid) } catch (e: Exception) { }
             } else {
                 hold()
-                val pct = p.toInt()
-                val sp = speedRe.find(line)?.groupValues?.get(1) ?: ""
-                if (pct >= 0 && pct != lastPct) {
+                var pct = p.toInt()
+                var sp = speedRe.find(line)?.groupValues?.get(1) ?: ""
+                if (aria && line.startsWith("[#")) {
+                    // aria2c's own progress line: [#abc123 3.1MiB/20MiB(15%) CN:16 DL:2.4MiB ETA:7s]
+                    ariaPctRe.find(line)?.groupValues?.get(1)?.toIntOrNull()?.let { pct = it.coerceAtMost(99) }
+                    ariaSpeedRe.find(line)?.groupValues?.get(1)?.let { sp = "$it/s" }
+                }
+                if (pct >= 0 && (pct != lastPct || sp.isNotEmpty())) {
                     lastPct = pct
                     onProgress(pct, sp)
                 }
             }
         } }
         val cands = dir.listFiles { x ->
-            x.name.startsWith("$base.") && !x.name.endsWith(".part") && !x.name.endsWith(".ytdl") && !x.name.contains(".part-")
+            x.name.startsWith("$base.") && !x.name.endsWith(".part") && !x.name.endsWith(".ytdl") && !x.name.contains(".part-") &&
+                !x.name.endsWith(".aria2")
         }?.toList() ?: emptyList()
         // a video download must give the video file, never a loose sound-only stream
         val vids = cands.filter { it.extension.lowercase() in setOf("mp4", "mkv", "webm", "mov") }

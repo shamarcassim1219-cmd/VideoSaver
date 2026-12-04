@@ -103,6 +103,23 @@ object Slideshow {
         0L
     }
 
+    /** Length of the first audio track, read from the track itself (used when the metadata reader gives nothing). */
+    private fun trackDurationUs(f: File): Long = try {
+        val ex = MediaExtractor()
+        try {
+            ex.setDataSource(f.path)
+            var d = 0L
+            for (i in 0 until ex.trackCount) {
+                val fm = ex.getTrackFormat(i)
+                if (fm.getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true && fm.containsKey(MediaFormat.KEY_DURATION)) {
+                    d = fm.getLong(MediaFormat.KEY_DURATION)
+                    break
+                }
+            }
+            d
+        } finally { ex.release() }
+    } catch (e: Exception) { 0L }
+
     /** Decodes a picture and scales it so it fits inside w x h (the rest stays black). */
     private fun load(f: File, w: Int, h: Int): Bitmap? {
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -284,9 +301,13 @@ object Slideshow {
         val h = if (landscape) 720 else 1280
 
         val n = photos.size
-        val audioUs = if (audio != null) durationUs(audio) else 0L
+        var audioUs = if (audio != null) durationUs(audio) else 0L
+        if (audio != null && audioUs <= 0L) audioUs = trackDurationUs(audio)
+        if (audioUs > 600_000_000L) audioUs = 600_000_000L   // safety: never longer than 10 minutes
+        // the video is as long as the whole song: every picture is shown for (song length / number of pictures),
+        // so the song is never cut after a few seconds. Without a song: 3 seconds per picture.
         var per = 3.0
-        if (audioUs > 0 && audioUs / 1e6 < n * per) per = maxOf(1.5, audioUs / 1e6 / n)
+        if (audioUs > 0) per = maxOf(1.5, audioUs / 1e6 / n)
         val perFrames = (per * FPS).toInt().coerceAtLeast(FADE + 2)
         val totalUs = perFrames.toLong() * n * 1_000_000L / FPS
 
@@ -424,7 +445,7 @@ object Slideshow {
                     val sz = x.readSampleData(buf, 0)
                     if (sz < 0) break
                     val t = x.sampleTime
-                    if (t > totalUs) break
+                    if (t > totalUs + 500_000L) break
                     bi.set(0, sz, t,
                         if (x.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
                     m.writeSampleData(aTrack, buf, bi)
