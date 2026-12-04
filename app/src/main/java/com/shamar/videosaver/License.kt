@@ -321,7 +321,6 @@ class LicenseActivity : AppCompatActivity() {
     private lateinit var btn: TextView
     private lateinit var reqBox: LinearLayout
     private lateinit var reqText: TextView
-    private lateinit var helpDot: View   // red dot on the help icon when support has replied
     private var busy = false
     private lateinit var freeBtn: TextView
     private lateinit var freeHint: TextView
@@ -504,30 +503,7 @@ class LicenseActivity : AppCompatActivity() {
             LinearLayout.LayoutParams(px(22), px(22)).apply { leftMargin = px(6) }
         )
         col.addView(dev, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(28) })
-        // help icon in the top-right corner: opens the chat with a support agent
-        helpDot = View(this).apply {
-            background = shape(Color.parseColor("#E5484D"), 8)
-            visibility = View.GONE
-        }
-        val help = android.widget.FrameLayout(this).apply {
-            background = shape(cCard, 20, cLine)
-            contentDescription = "Help - chat with support"
-            addView(ImageView(this@LicenseActivity).apply {
-                setImageResource(R.drawable.ic_help)
-                setColorFilter(cBlue)
-                setPadding(px(8), px(8), px(8), px(8))
-            }, android.widget.FrameLayout.LayoutParams(-1, -1))
-            addView(helpDot, android.widget.FrameLayout.LayoutParams(px(9), px(9), Gravity.TOP or Gravity.END).apply {
-                topMargin = px(5); rightMargin = px(5)
-            })
-            setOnClickListener { startActivity(Intent(this@LicenseActivity, LiveChatActivity::class.java)) }
-        }
-        val root = android.widget.FrameLayout(this)
-        root.addView(scroll, android.widget.FrameLayout.LayoutParams(-1, -1))
-        root.addView(help, android.widget.FrameLayout.LayoutParams(px(40), px(40), Gravity.TOP or Gravity.END).apply {
-            topMargin = px(12); rightMargin = px(14)
-        })
-        setContentView(root)
+        setContentView(scroll)
         loadFreeInfo()
         autoStoredKey(st)
 
@@ -542,14 +518,6 @@ class LicenseActivity : AppCompatActivity() {
             else -> render("info", "LICENSE", "Activate Vidro", "Paste your license key to continue.")
         }
         if (st == License.Status.STALE) activate(true)
-
-        // tell the user when support has answered
-        val appCtx = applicationContext
-        thread {
-            if (Support.hasUnread(appCtx)) {
-                runOnUiThread { if (!isFinishing) helpDot.visibility = View.VISIBLE }
-            }
-        }
     }
 
     /** kind: info / warn / bad */
@@ -625,11 +593,6 @@ class LicenseActivity : AppCompatActivity() {
                     is License.Result.Rejected -> {
                         showRequest(if (r.code == "devices") r.req else "")
                         renderReason(r.code, r.message)
-                        // 3 failed tries in a row: open the support page
-                        if (r.code != "empty" && License.addFail(this@LicenseActivity) >= 3) {
-                            License.clearFails(this@LicenseActivity)
-                            startActivity(Intent(this@LicenseActivity, LiveChatActivity::class.java))
-                        }
                     }
                     is License.Result.NetworkError -> renderNetwork(r)
                 }
