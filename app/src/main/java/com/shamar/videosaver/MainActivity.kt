@@ -1321,6 +1321,12 @@ class MainActivity : AppCompatActivity() {
                     val photoShare = if (mode == 0) 30 else 95
 
                     val photos = ArrayList<File>()
+                    val gotBytes = AtomicLong(0)
+                    fun mbText(): String {
+                        val g = gotBytes.get()
+                        return if (s.bytes > 0) String.format("%.1f / %.1f MB", g / 1048576.0, maxOf(s.bytes, g) / 1048576.0)
+                        else String.format("%.1f MB", g / 1048576.0)
+                    }
                     if (wantPhotos) {
                         val pool = java.util.concurrent.Executors.newFixedThreadPool(minOf(6, s.images.size))
                         try {
@@ -1330,11 +1336,13 @@ class MainActivity : AppCompatActivity() {
                                 pool.submit(java.util.concurrent.Callable {
                                     var last: Exception? = null
                                     for (attempt in 1..2) {
+                                        val co = CountOut(f.outputStream(), gotBytes)
                                         try {
-                                            f.outputStream().use { o -> pipe(u, s.referer, o) }
+                                            co.use { o -> pipe(u, s.referer, o) }
                                             last = null
                                             break
                                         } catch (e: Exception) {
+                                            gotBytes.addAndGet(-co.mine)
                                             last = e
                                         }
                                     }
@@ -1344,12 +1352,18 @@ class MainActivity : AppCompatActivity() {
                             }
                             futs.forEachIndexed { i, fu ->
                                 dl.checkpoint()
-                                try {
-                                    photos.add(fu.get())
-                                } catch (e: java.util.concurrent.ExecutionException) {
-                                    throw Exception(e.cause?.message ?: "Photo download failed")
+                                while (true) {
+                                    try {
+                                        photos.add(fu.get(300, java.util.concurrent.TimeUnit.MILLISECONDS))
+                                        break
+                                    } catch (e: java.util.concurrent.TimeoutException) {
+                                        dl.checkpoint()
+                                        progress(dl, "Downloading photos ${i + 1}/${s.images.size}  •  ${mbText()}")
+                                    } catch (e: java.util.concurrent.ExecutionException) {
+                                        throw Exception(e.cause?.message ?: "Photo download failed")
+                                    }
                                 }
-                                yp(dl, (i + 1) * photoShare / s.images.size, "Downloading photos ${i + 1}/${s.images.size}")
+                                yp(dl, (i + 1) * photoShare / s.images.size, "Downloading photos ${i + 1}/${s.images.size}  •  ${mbText()}")
                             }
                         } finally {
                             pool.shutdownNow()
@@ -2252,10 +2266,26 @@ class MainActivity : AppCompatActivity() {
             val name = Uri.parse(u).lastPathSegment?.substringBeforeLast('.')?.take(80).orEmpty().ifBlank { "Photo" }
             return slideResult(Slide(name, listOf(u), "", "", ""))
         }
+        var quick: PageInfo? = null
         if (YtDlp.supports(host)) {
-            // yt-dlp first (Facebook / Instagram / TikTok); if it cannot read the link the older methods below still run
-            val yi = try { YtDlp.info(applicationContext, u, host) } catch (e: Throwable) { null }
+            // yt-dlp (Facebook / Instagram / TikTok) and the quick page reader run AT THE SAME TIME. A photo post is shown
+            // as soon as the quick reader finds it, so we no longer wait for yt-dlp to fail with "Unsupported URL".
+            val ytRef = AtomicReference<YtDlp.Info?>(null)
+            val ytDone = java.util.concurrent.atomic.AtomicBoolean(false)
+            val qRef = AtomicReference<PageInfo?>(null)
+            val qDone = java.util.concurrent.atomic.AtomicBoolean(false)
+            thread { try { ytRef.set(YtDlp.info(applicationContext, u, host)) } catch (e: Throwable) { }; ytDone.set(true) }
+            thread { try { qRef.set(inspect(u)) } catch (e: Throwable) { }; qDone.set(true) }
+            while (!ytDone.get()) {
+                val q = qRef.get()
+                val qs = q?.slide
+                if (qDone.get() && qs != null) return slideResult(qs)
+                Thread.sleep(40)
+            }
+            val yi = ytRef.get()
             if (yi != null) return ytdlpResult(u, yi)
+            while (!qDone.get()) Thread.sleep(40)
+            quick = qRef.get()
         } else {
             // any other website (a page found with Google, Twitter/X, Reddit, Vimeo...): yt-dlp first, then the older methods
             val yi = try { YtDlp.info(applicationContext, u, host, true, 40) } catch (e: Throwable) { null }
@@ -2264,6 +2294,7 @@ class MainActivity : AppCompatActivity() {
         val social = host.contains("instagram.com") || host.contains("facebook.com") || host.contains("fb.watch") ||
             host.contains("fb.com") || host.contains("threads.net")
         var found: PageInfo? = if (social) cobalt(u) else null
+        if (found == null) found = quick
         if (found == null) found = inspect(u)
         if (found == null && !social) found = cobalt(u)
         val page: PageInfo = found ?: throw Exception("NOVIDEO")
@@ -2449,14 +2480,49 @@ class MainActivity : AppCompatActivity() {
     private fun slideResult(s: Slide): PResult {
         val n = s.images.size
         val hasMusic = s.music.isNotEmpty()
+        if (s.bytes < 0) s.bytes = photoBytes(s)
+        val sz = if (s.bytes > 0) String.format("  •  %.1f MB", s.bytes / 1048576.0) else ""
         val items = ArrayList<PItem>()
-        if (!hasMusic) items.add(PItem(if (n == 1) "Photo (JPG)" else "Photos  •  $n images") { startSlideDownload(s, 1) })
+        if (!hasMusic) items.add(PItem((if (n == 1) "Photo (JPG)" else "Photos  •  $n images") + sz) { startSlideDownload(s, 1) })
         if (hasMusic || n > 1) items.add(PItem("Slideshow video (MP4)  •  $n photos" + (if (hasMusic) " + music" else "")) { startSlideDownload(s, 0) })
-        if (hasMusic) items.add(PItem("Photos only  •  $n images") { startSlideDownload(s, 1) })
+        if (hasMusic) items.add(PItem("Photos only  •  $n images" + sz) { startSlideDownload(s, 1) })
         if (hasMusic) items.add(PItem("Music only" + (if (s.musicTitle.isNotBlank()) "  •  " + s.musicTitle.take(40) else "")) { startSlideDownload(s, 2) })
         val pills = arrayListOf("Photo post", if (n == 1) "1 photo" else "$n photos")
+        if (s.bytes > 0) pills.add(String.format("%.1f MB", s.bytes / 1048576.0))
         if (hasMusic) pills.add("Music")
         return PResult(s.title, s.images[0], pills, listOf(PGroup("", items)))
+    }
+
+    /** Full size of all photos: every picture is asked at the same time (about a second), -1 when a server does not tell. */
+    private fun photoBytes(s: Slide): Long {
+        if (s.images.isEmpty() || s.images.size > 30) return -1L
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(minOf(8, s.images.size))
+        return try {
+            val futs = pool.invokeAll(s.images.map { img ->
+                java.util.concurrent.Callable<Long> {
+                    var len = -1L
+                    try {
+                        val c = open(img, s.referer, 4000)
+                        c.requestMethod = "HEAD"
+                        if (c.responseCode in 200..299) len = c.contentLengthLong
+                        c.disconnect()
+                    } catch (e: Exception) { }
+                    if (len <= 0) len = probeRange(Video(img, s.referer))
+                    len
+                }
+            }, 3, java.util.concurrent.TimeUnit.SECONDS)
+            var sum = 0L
+            for (f in futs) {
+                val v = try { if (f.isCancelled) -1L else f.get() } catch (e: Exception) { -1L }
+                if (v <= 0) return -1L
+                sum += v
+            }
+            sum
+        } catch (e: Exception) {
+            -1L
+        } finally {
+            pool.shutdownNow()
+        }
     }
 
     private fun openPaste(initial: String = "") {
@@ -2782,12 +2848,7 @@ class MainActivity : AppCompatActivity() {
                         if (got != null) {
                             statusTv.visibility = View.GONE
                             val h2 = (Uri.parse(u).host ?: "").lowercase()
-                            // yt-dlp could not read this link and an older method did: show why, so it can be fixed
-                            val shown = if (YtDlp.supports(h2) && !got.pills.contains("No watermark")) {
-                                val er = YtDlp.lastError
-                                PResult(got.title, got.thumb, got.pills + ("yt-dlp: " + (if (er.isEmpty()) "not used" else er.take(50))), got.groups, got.preview)
-                            } else got
-                            show(shown)
+                            show(got)
                         } else {
                             val msg = failed?.message ?: failed?.javaClass?.simpleName ?: "error"
                             val h = (Uri.parse(u).host ?: "").lowercase()

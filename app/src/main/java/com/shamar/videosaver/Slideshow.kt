@@ -21,7 +21,19 @@ class Slide(
     val music: String,
     val musicTitle: String,
     val referer: String
-)
+) {
+    /** Total size of all the photos in bytes, -1 when the server does not tell. */
+    @Volatile var bytes: Long = -1L
+}
+
+/** Counts the bytes written through it (shown as "1.2 / 4.2 MB" while photos download). */
+class CountOut(private val o: java.io.OutputStream, private val total: java.util.concurrent.atomic.AtomicLong) : java.io.OutputStream() {
+    var mine = 0L
+    override fun write(b: Int) { o.write(b); mine++; total.incrementAndGet() }
+    override fun write(b: ByteArray, off: Int, len: Int) { o.write(b, off, len); mine += len; total.addAndGet(len.toLong()) }
+    override fun flush() = o.flush()
+    override fun close() = o.close()
+}
 
 /** What was found inside a pasted page. */
 class PageInfo(val title: String, val image: String, val video: String?, val slide: Slide?)
