@@ -92,6 +92,8 @@ fun slideFromJson(json: String, referer: String): Slide? {
         val author = item.optJSONObject("author")
         val h = author?.optString("uniqueId").orEmpty()
         val nick = author?.optString("nickname").orEmpty()
+        // the post already holds the creator's picture: remember it for the profile card
+        TikTokAvatar.remember(h, author?.optString("avatarLarger").orEmpty().ifEmpty { author?.optString("avatarMedium").orEmpty() })
         return Slide(title, imgs, if (mu.startsWith("http")) mu else "", mt, referer, h, nick)
     } catch (e: Exception) {
         return null

@@ -137,14 +137,7 @@ class ProfileActivity : AppCompatActivity() {
             background = rounded(Color.parseColor("#29372F"), 10f)
             setOnClickListener { finish() }
         }
-        val avatar = TextView(this).apply {
-            text = (name.trimStart('@').firstOrNull() ?: 'T').uppercaseChar().toString()
-            textSize = 20f
-            setTextColor(Color.WHITE)
-            setTypeface(typeface, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF3D8062.toInt(), 0xFF1F5A44.toInt())).apply { shape = GradientDrawable.OVAL }
-        }
+        val avatar = TikTokAvatar.view(this, name, handle, px(46), 20f)
         val titles = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(TextView(this@ProfileActivity).apply {

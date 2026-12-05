@@ -2749,17 +2749,7 @@ class MainActivity : AppCompatActivity() {
             if (r.profile.isNotEmpty()) {
                 // creator card: round avatar + name, and a button on the right side that opens all their videos
                 val who = r.creator.ifBlank { "@" + r.handle }
-                val av = TextView(this).apply {
-                    text = (who.trimStart('@').firstOrNull() ?: 'T').uppercaseChar().toString()
-                    textSize = 17f
-                    setTextColor(Color.WHITE)
-                    setTypeface(typeface, android.graphics.Typeface.BOLD)
-                    gravity = Gravity.CENTER
-                    background = android.graphics.drawable.GradientDrawable(
-                        android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                        intArrayOf(0xFF3D8062.toInt(), 0xFF1F5A44.toInt())
-                    ).apply { shape = android.graphics.drawable.GradientDrawable.OVAL }
-                }
+                val av = TikTokAvatar.view(this, who, r.handle, px(42), 17f)
                 val names = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     addView(TextView(this@MainActivity).apply {
