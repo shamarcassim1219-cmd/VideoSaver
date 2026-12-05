@@ -815,7 +815,10 @@ class LicenseActivity : AppCompatActivity() {
         val next: Intent? = if (Build.VERSION.SDK_INT >= 33)
             intent.getParcelableExtra("next", Intent::class.java)
         else @Suppress("DEPRECATION") intent.getParcelableExtra("next")
-        startActivity((next ?: Intent(this, MainActivity::class.java)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        // after a new key the app always opens on the main page. The screen that was open when the key ran out
+        // (for example Downloads) is not reopened; only a link shared to the main page is kept.
+        val toMain = next != null && next.component?.className == MainActivity::class.java.name
+        startActivity((if (toMain) next!! else Intent(this, MainActivity::class.java)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         finish()
     }
 }
