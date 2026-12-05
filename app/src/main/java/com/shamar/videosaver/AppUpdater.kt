@@ -8,6 +8,9 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
+import android.content.ComponentName
+import android.app.job.JobScheduler
+import android.app.job.JobInfo
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
@@ -60,6 +63,9 @@ object AppUpdater {
     private const val CHANNEL_DONE = "vidro_update"
     const val NOTIF_ID = 77
     private const val READY_ID = 78
+    private const val NEW_ID = 79
+    private const val JOB_ID = 7801
+    private const val CHANNEL_NEW = "vidro_update_new"
     private val main = Handler(Looper.getMainLooper())
     private val listeners = ArrayList<() -> Unit>()
 
@@ -165,9 +171,73 @@ object AppUpdater {
     }
 
     /** Call from onResume of every screen that should enforce updates. Safe to call often. */
+    /** Starts the background check (about every 3 hours, only with internet, survives a restart of the phone). */
+    fun scheduleChecks(c: Context) {
+        try {
+            val js = c.getSystemService(JobScheduler::class.java)
+            if (js.getPendingJob(JOB_ID) != null) return
+            js.schedule(
+                JobInfo.Builder(JOB_ID, ComponentName(c, UpdateCheckJob::class.java))
+                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                    .setPeriodic(3L * 60 * 60 * 1000)
+                    .setPersisted(true)
+                    .build()
+            )
+        } catch (e: Exception) { }
+    }
+
+    /** Runs in the background (app closed): when a newer version exists, show one notification for it. */
+    fun backgroundCheck(c: Context) {
+        restore(c)
+        if (state != State.IDLE) return                       // already downloading / ready to install
+        val i = fetch() ?: return
+        if (i.url.isEmpty() || !newer(c, i)) return
+        announce(c, i.code, i.name, i.notes, i.force)
+    }
+
+    /** Shows the "new update" notification (once per version). Used by the background check and by the push message. */
+    fun announce(c: Context, code: Int, name: String, notes: String, force: Boolean) {
+        if (code <= currentCode(c)) return                     // not newer than the installed version
+        restore(c)
+        if (state != State.IDLE) return
+        val p = prefs(c)
+        if (p.getInt("notified_code", 0) == code) return       // this version was already announced
+        try {
+            val nm = c.getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_NEW, "New versions", NotificationManager.IMPORTANCE_HIGH))
+            val open = Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            val pi = PendingIntent.getActivity(c, NEW_ID, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val line = notes.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+            val ver = if (name.isNotEmpty()) " (v$name)" else ""
+            val b = Notification.Builder(c, CHANNEL_NEW)
+                .setSmallIcon(R.drawable.ic_stat_vidro)
+                .setColor(0xFF0F9D6E.toInt())
+                .setContentTitle(if (force) "Vidro update required$ver" else "New Vidro update$ver")
+                .setContentText(if (line.isNotEmpty()) line else "Tap to update")
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+            appIcon(c)?.let { b.setLargeIcon(it) }
+            nm.notify(NEW_ID, b.build())
+            p.edit().putInt("notified_code", code).apply()
+        } catch (e: Exception) { }
+    }
+
+    /** Signs this phone up for the "updates" push topic (instant notification when a release is published). Once. */
+    fun subscribePush(c: Context) {
+        try {
+            val p = prefs(c)
+            if (p.getBoolean("push_sub", false)) return
+            com.google.firebase.messaging.FirebaseMessaging.getInstance().subscribeToTopic("updates")
+                .addOnSuccessListener { p.edit().putBoolean("push_sub", true).apply() }
+        } catch (e: Throwable) { }   // no google-services.json yet / no Google services on this phone
+    }
+
     fun check(a: Activity) {
         val app = a.applicationContext
         restore(app)
+        scheduleChecks(app)
+        subscribePush(app)
+        try { a.getSystemService(NotificationManager::class.java).cancel(NEW_ID) } catch (e: Exception) { }
         val cur = currentCode(app)
         info?.let { i ->
             if (newer(app, i)) { maybeShow(a, i) } else { info = null }
