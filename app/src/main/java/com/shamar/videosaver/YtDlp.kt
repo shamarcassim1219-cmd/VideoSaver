@@ -28,8 +28,17 @@ object YtDlp {
         val title: String,
         val thumb: String,
         val duration: Double,
-        val fmts: List<Fmt>
+        val fmts: List<Fmt>,
+        /** The creator of the post (TikTok): display name and @handle, "" when unknown. */
+        val uploader: String = "",
+        val handle: String = ""
     )
+
+    /** One video of a creator's profile page. [thumb] can be "" (the profile screen then asks TikTok for it). */
+    class Entry(val id: String, val url: String, val title: String, val thumb: String, val views: Long, val duration: Double)
+
+    private val handleRe = Regex("tiktok\\.com/@([A-Za-z0-9._]+)")
+    fun tiktokHandle(s: String): String = handleRe.find(s)?.groupValues?.get(1) ?: ""
 
     @Volatile private var ready = false
     /** aria2c (many connections for one file) is available. If it fails to start, yt-dlp's own downloader is used. */
@@ -260,9 +269,86 @@ object YtDlp {
             Fmt("${it.h}p", it.h, it.size, sel, if (plain) it.furl else "", if (plain) it.ref.ifBlank { url } else "")
         }
         val list = if (fmts.isNotEmpty()) fmts else listOf(Fmt("Original quality", 0, -1L, "b"))
-        val res = Info(siteName(host), title, thumb, dur, list)
+        // who made it (only TikTok profiles are listed in the app)
+        var handle = ""
+        var who = ""
+        if (host.contains("tiktok")) {
+            handle = tiktokHandle(j.optString("uploader_url"))
+            if (handle.isEmpty()) handle = tiktokHandle(j.optString("webpage_url"))
+            if (handle.isEmpty()) handle = tiktokHandle(url)
+            if (handle.isEmpty()) handle = j.optString("uploader").takeIf { it.isNotBlank() && !it.all { c -> c.isDigit() } && !it.contains(' ') } ?: ""
+            who = j.optString("channel").ifBlank { j.optString("creator") }.ifBlank { j.optString("uploader") }
+            if (who.all { it.isDigit() }) who = ""
+        }
+        val res = Info(siteName(host), title, thumb, dur, list, who, handle)
         rememberInfo(url, res)
         return res
+    }
+
+    /**
+     * The videos on a creator's profile page, newest first: items [from]..[to] (1 based). Background thread only.
+     * Only the list is read (no video is opened), so it is quick. Throws when yt-dlp cannot read the profile.
+     */
+    fun profile(ctx: Context, profileUrl: String, handle: String, from: Int, to: Int): List<Entry> {
+        lastError = ""
+        try { ensure(ctx) } catch (e: Throwable) { lastError = shortError(e); throw e }
+        fun request(): YoutubeDLRequest {
+            val req = YoutubeDLRequest(profileUrl)
+            req.addOption("--flat-playlist")
+            req.addOption("--dump-single-json")
+            req.addOption("--playlist-items", "$from:$to")
+            req.addOption("--no-warnings")
+            req.addOption("--socket-timeout", "15")
+            req.addOption("--extractor-retries", "1")
+            addCookies(ctx, req, profileUrl)
+            return req
+        }
+        val pid = "vs_prof_" + System.nanoTime()
+        val wd = thread(isDaemon = true) {
+            try {
+                Thread.sleep(75_000L)
+                YoutubeDL.getInstance().destroyProcessById(pid)
+            } catch (e: Exception) { }
+        }
+        val out = try {
+            try {
+                shared { YoutubeDL.getInstance().execute(request(), pid).out }
+            } catch (e: Throwable) {
+                val m = e.message ?: ""
+                val app = ctx.applicationContext
+                if (isBroken(m) && repair(app)) {
+                    updateNow(app)
+                    shared { YoutubeDL.getInstance().execute(request(), "vs_prof_retry_" + System.nanoTime()).out }
+                } else if (!updatedThisRun && looksOutdated(m) && updateNow(app)) {
+                    shared { YoutubeDL.getInstance().execute(request(), "vs_prof_retry_" + System.nanoTime()).out }
+                } else throw e
+            }
+        } catch (e: Throwable) {
+            lastError = shortError(e)
+            throw e
+        } finally {
+            wd.interrupt()
+        }
+        val at = out.indexOf('{')
+        if (at < 0) return emptyList()
+        val arr = JSONObject(out.substring(at)).optJSONArray("entries") ?: return emptyList()
+        val list = ArrayList<Entry>()
+        for (i in 0 until arr.length()) {
+            val e = arr.optJSONObject(i) ?: continue
+            val id = e.optString("id")
+            var link = e.optString("url").ifBlank { e.optString("webpage_url") }
+            if (!link.startsWith("http")) {
+                if (id.isEmpty()) continue
+                link = "https://www.tiktok.com/@" + handle + "/video/" + id
+            }
+            var th = e.optString("thumbnail")
+            if (th.isBlank()) {
+                val ts = e.optJSONArray("thumbnails")
+                if (ts != null && ts.length() > 0) th = ts.optJSONObject(ts.length() - 1)?.optString("url").orEmpty()
+            }
+            list.add(Entry(id.ifEmpty { link }, link, e.optString("title"), th, e.optLong("view_count", -1L), e.optDouble("duration", -1.0)))
+        }
+        return list
     }
 
     /**

@@ -9,6 +9,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
@@ -77,6 +78,7 @@ object AppUpdater {
 
     private var lastCheck = 0L
     private var shownFor = 0
+    private var autoTried = false
     private var apk: File? = null
     @Volatile private var gen = 0     // bumped when a download is thrown away, so the old worker stops
     private var iconBmp: Bitmap? = null
@@ -171,6 +173,10 @@ object AppUpdater {
             if (newer(app, i)) { maybeShow(a, i) } else { info = null }
         }
         if (state == State.IDLE) cancelNotifs(app)
+        if (state == State.READY && !autoTried) {
+            val i = info
+            if (i != null && newer(app, i)) { autoTried = true; install(a) }
+        }
         val now = System.currentTimeMillis()
         if (now - lastCheck < 60_000) return
         lastCheck = now
@@ -371,12 +377,9 @@ object AppUpdater {
         percent = 100
         speed = 0
         stopService(ctx)
-        notifyReady(ctx)
         changed()
-        main.post {
-            // the card is open: go straight to the installer
-            if (info != null && dlg?.isShowing == true) install(ctx)
-        }
+        // install by itself: no tap needed (the "tap to install" notification only appears if this fails)
+        main.post { if (info != null) install(ctx) }
     }
 
     private fun fail(ctx: Context, msg: String) {
@@ -464,7 +467,37 @@ object AppUpdater {
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
-    /** Opens the Android installer for the downloaded update. */
+    /** Tells the person the install screen could not open on its own (used by the install result receiver too). */
+    fun notifyConfirm(c: Context, confirm: Intent) {
+        try {
+            val nm = c.getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_DONE, "App updates", NotificationManager.IMPORTANCE_HIGH))
+            val pi = PendingIntent.getActivity(c, READY_ID, confirm, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val b = Notification.Builder(c, CHANNEL_DONE)
+                .setSmallIcon(R.drawable.ic_stat_vidro)
+                .setColor(0xFF0F9D6E.toInt())
+                .setContentTitle("Vidro update is ready")
+                .setContentText("Tap to install the update")
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+            appIcon(c)?.let { b.setLargeIcon(it) }
+            nm.notify(READY_ID, b.build())
+        } catch (e: Exception) { }
+    }
+
+    /** True while one of the app's screens is on top (the installer screen may open straight away then). */
+    fun inForeground(c: Context): Boolean = try {
+        val st = android.app.ActivityManager.RunningAppProcessInfo()
+        android.app.ActivityManager.getMyMemoryState(st)
+        st.importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+    } catch (e: Exception) { false }
+
+    /**
+     * Installs the downloaded update through Android's PackageInstaller.
+     * Android 12+ : when Vidro itself installed the current version, the update goes in with no screen at all.
+     * Otherwise (first time, older Android) the system asks for one tap on "Install"; the result comes back to
+     * [UpdateInstallReceiver]. If anything fails here, the normal installer screen is opened instead.
+     */
     private fun install(c: Context) {
         val f = apk
         if (f == null || !f.exists()) {
@@ -474,11 +507,41 @@ object AppUpdater {
             return
         }
         if (!canInstall(c)) return
-        try {
-            cancelNotifs(c)
-            c.startActivity(installIntent(c, f))
-        } catch (e: Exception) {
-            Toast.makeText(c, "Could not open the installer (FileProvider missing in AndroidManifest?)", Toast.LENGTH_LONG).show()
+        cancelNotifs(c)
+        val app = c.applicationContext
+        thread {
+            try {
+                val pi = app.packageManager.packageInstaller
+                val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+                params.setAppPackageName(app.packageName)
+                if (Build.VERSION.SDK_INT >= 31)
+                    params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+                val id = pi.createSession(params)
+                val session = pi.openSession(id)
+                try {
+                    session.openWrite("vidro.apk", 0, f.length()).use { out ->
+                        f.inputStream().use { it.copyTo(out, 256 * 1024) }
+                        session.fsync(out)
+                    }
+                    val i = Intent(app, UpdateInstallReceiver::class.java).setAction("com.shamar.videosaver.INSTALL_RESULT")
+                    val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+                    session.commit(PendingIntent.getBroadcast(app, id, i, flags).intentSender)
+                } catch (e: Exception) {
+                    try { session.abandon() } catch (e2: Exception) { }
+                    throw e
+                } finally {
+                    try { session.close() } catch (e: Exception) { }
+                }
+            } catch (e: Exception) {
+                main.post {
+                    try {
+                        app.startActivity(installIntent(app, f))
+                    } catch (e2: Exception) {
+                        Toast.makeText(app, "Could not open the installer", Toast.LENGTH_LONG).show()
+                        notifyReady(app)
+                    }
+                }
+            }
         }
     }
 
