@@ -2198,6 +2198,7 @@ class MainActivity : AppCompatActivity() {
 
     private var lastClip = ""
     private var pasteOpen = false
+    private var pasteDlg: android.app.Dialog? = null
 
     /** When the app comes to the front and the clipboard holds a video link, offer to open it. */
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -2315,7 +2316,9 @@ class MainActivity : AppCompatActivity() {
         val pills = arrayListOf(yi.site)
         if (YtDlp.supports(Uri.parse(u).host ?: "")) pills.add("No watermark")
         if (yi.duration > 0) pills.add(fmtDur(yi.duration))
-        return PResult(yi.title.take(120), yi.thumb, pills, groups)
+        val h = yi.handle
+        return PResult(yi.title.take(120), yi.thumb, pills, groups, null,
+            if (h.isNotEmpty()) "https://www.tiktok.com/@$h" else "", h, yi.uploader)
     }
 
     /** Downloads a Facebook / Instagram / TikTok post with yt-dlp. A network error continues from the part already saved. */
@@ -2490,7 +2493,9 @@ class MainActivity : AppCompatActivity() {
         val pills = arrayListOf("Photo post", if (n == 1) "1 photo" else "$n photos")
         if (s.bytes > 0) pills.add(String.format("%.1f MB", s.bytes / 1048576.0))
         if (hasMusic) pills.add("Music")
-        return PResult(s.title, s.images[0], pills, listOf(PGroup("", items)))
+        val sh = s.handle.ifEmpty { YtDlp.tiktokHandle(s.referer) }
+        return PResult(s.title, s.images[0], pills, listOf(PGroup("", items)), null,
+            if (sh.isNotEmpty()) "https://www.tiktok.com/@$sh" else "", sh, s.creator)
     }
 
     /** Full size of all photos: every picture is asked at the same time (about a second), -1 when a server does not tell. */
@@ -2533,7 +2538,9 @@ class MainActivity : AppCompatActivity() {
         val cSel = Color.parseColor("#203B30")
         val cAccent = Color.parseColor("#3D8062")
         val cSub = Color.parseColor("#A3AEA5")
+        pasteDlg?.let { try { it.dismiss() } catch (e: Exception) { } }
         val d = android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar)
+        pasteDlg = d
         val mw = LinearLayout.LayoutParams.MATCH_PARENT
         val wc = LinearLayout.LayoutParams.WRAP_CONTENT
 
@@ -2739,6 +2746,62 @@ class MainActivity : AppCompatActivity() {
                 }, LinearLayout.LayoutParams(wc, wc).apply { rightMargin = px(8) })
             }
             resultBox.addView(pills)
+            if (r.profile.isNotEmpty()) {
+                // creator card: round avatar + name, and a button on the right side that opens all their videos
+                val who = r.creator.ifBlank { "@" + r.handle }
+                val av = TextView(this).apply {
+                    text = (who.trimStart('@').firstOrNull() ?: 'T').uppercaseChar().toString()
+                    textSize = 17f
+                    setTextColor(Color.WHITE)
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    gravity = Gravity.CENTER
+                    background = android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                        intArrayOf(0xFF3D8062.toInt(), 0xFF1F5A44.toInt())
+                    ).apply { shape = android.graphics.drawable.GradientDrawable.OVAL }
+                }
+                val names = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(TextView(this@MainActivity).apply {
+                        text = who
+                        textSize = 15f
+                        setTextColor(Color.WHITE)
+                        setTypeface(typeface, android.graphics.Typeface.BOLD)
+                        maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                    })
+                    addView(TextView(this@MainActivity).apply {
+                        text = if (r.handle.isNotEmpty()) "@" + r.handle else "TikTok creator"
+                        textSize = 12f
+                        setTextColor(cSub)
+                        maxLines = 1
+                    })
+                }
+                val go = TextView(this).apply {
+                    text = "Videos  \u203A"
+                    textSize = 13.5f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.WHITE)
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    setPadding(px(16), 0, px(16), 0)
+                    background = rounded(cAccent, 18f)
+                }
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(px(12), px(10), px(12), px(10))
+                    background = rounded(cCard, 14f)
+                    isClickable = true
+                    addView(av, LinearLayout.LayoutParams(px(42), px(42)).apply { rightMargin = px(12) })
+                    addView(names, LinearLayout.LayoutParams(0, wc, 1f))
+                    addView(go, LinearLayout.LayoutParams(wc, px(36)).apply { leftMargin = px(8) })
+                    setOnClickListener {
+                        startActivity(Intent(this@MainActivity, ProfileActivity::class.java)
+                            .putExtra("url", r.profile).putExtra("handle", r.handle).putExtra("name", r.creator))
+                    }
+                }
+                resultBox.addView(card, LinearLayout.LayoutParams(mw, wc).apply { topMargin = px(14) })
+            }
             resultBox.addView(TextView(this).apply {
                 text = "SELECT QUALITY"
                 textSize = 12f

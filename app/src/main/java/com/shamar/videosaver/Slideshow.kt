@@ -20,7 +20,10 @@ class Slide(
     val images: List<String>,
     val music: String,
     val musicTitle: String,
-    val referer: String
+    val referer: String,
+    /** TikTok creator of the post: @handle (without @) and display name, "" when unknown. */
+    val handle: String = "",
+    val creator: String = ""
 ) {
     /** Total size of all the photos in bytes, -1 when the server does not tell. */
     @Volatile var bytes: Long = -1L
@@ -48,7 +51,11 @@ class PResult(
     val thumb: String,
     val pills: List<String>,
     val groups: List<PGroup>,
-    val preview: Video? = null
+    val preview: Video? = null,
+    /** TikTok creator of this post: profile link, @handle (without @) and display name. "" = unknown. */
+    val profile: String = "",
+    val handle: String = "",
+    val creator: String = ""
 )
 
 /** Reads the TikTok page data (the "__UNIVERSAL_DATA_FOR_REHYDRATION__" json) and returns the photo post in it, if any. */
@@ -82,7 +89,10 @@ fun slideFromJson(json: String, referer: String): Slide? {
         val mt = music?.optString("title") ?: ""
         val desc = item.optString("desc")
         val title = desc.ifBlank { mt }.ifBlank { "TikTok photos" }
-        return Slide(title, imgs, if (mu.startsWith("http")) mu else "", mt, referer)
+        val author = item.optJSONObject("author")
+        val h = author?.optString("uniqueId").orEmpty()
+        val nick = author?.optString("nickname").orEmpty()
+        return Slide(title, imgs, if (mu.startsWith("http")) mu else "", mt, referer, h, nick)
     } catch (e: Exception) {
         return null
     }
