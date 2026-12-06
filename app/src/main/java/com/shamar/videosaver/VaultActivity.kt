@@ -122,9 +122,20 @@ class VaultActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
-        // leaving the app locks the vault again (but not while a video from the vault is playing)
-        if (!isChangingConfigurations && !playing) { unlocked = false; lockScreen() }
+        // the fingerprint window itself can hide this screen on some phones: that must not lock it again
+        if (authBusy || isChangingConfigurations || playing) return
+        // leaving the app locks the vault; the lock screen is drawn when the person comes back
+        unlocked = false
+        relock = true
     }
+
+    override fun onStart() {
+        super.onStart()
+        if (relock && !unlocked) { relock = false; lockScreen() }
+    }
+
+    private var authBusy = false
+    private var relock = false
 
     private var playing = false
     override fun onRestart() { super.onRestart(); playing = false }
@@ -235,17 +246,28 @@ class VaultActivity : AppCompatActivity() {
     }
 
     private fun fingerprint() {
+        if (authBusy || unlocked) return
         try {
+            authBusy = true
             val bp = android.hardware.biometrics.BiometricPrompt.Builder(this)
                 .setTitle("Unlock vault")
-                .setNegativeButton("Use PIN", mainExecutor) { _, _ -> }
+                .setNegativeButton("Use passcode", mainExecutor) { _, _ -> authBusy = false }
                 .build()
             bp.authenticate(CancellationSignal(), mainExecutor, object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(r: android.hardware.biometrics.BiometricPrompt.AuthenticationResult?) {
-                    unlocked = true; showFiles()
+                    authBusy = false
+                    relock = false
+                    unlocked = true
+                    showFiles()
+                }
+
+                override fun onAuthenticationError(code: Int, msg: CharSequence?) {
+                    authBusy = false
                 }
             })
-        } catch (e: Exception) { }
+        } catch (e: Exception) {
+            authBusy = false
+        }
     }
 
     private val durations = HashMap<String, String>()
