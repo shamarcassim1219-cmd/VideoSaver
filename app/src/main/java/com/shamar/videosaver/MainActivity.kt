@@ -277,10 +277,18 @@ class MainActivity : AppCompatActivity() {
             }
 
             @android.webkit.JavascriptInterface
+            fun vid(href: String) {
+                offer(href, null)
+            }
+
+            @android.webkit.JavascriptInterface
             fun media(playing: Boolean) {
                 runOnUiThread { setMediaPlaying(playing) }
             }
         }, "VSAndroid")
+        // many video sites treat the default WebView browser name differently and refuse to play; look like normal Chrome
+        web.settings.userAgentString = web.settings.userAgentString.replace("; wv", "").replace("Version/4.0 ", "")
+        web.settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
         ua = web.settings.userAgentString
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
 
@@ -301,10 +309,12 @@ class MainActivity : AppCompatActivity() {
                 refreshBtn(url)
                 urlBox.setText(url)
                 view?.evaluateJavascript(bgJs, null)
+                view?.evaluateJavascript(sniffJs, null)
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 view?.evaluateJavascript(bgJs, null)
+                view?.evaluateJavascript(sniffJs, null)
                 if (YouTube.isYoutubePage(url)) {
                     view?.evaluateJavascript(injectJs, null)
                 } else {
@@ -337,35 +347,7 @@ class MainActivity : AppCompatActivity() {
                 if (isAdHost(r.url.host ?: "")) {
                     return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
                 }
-                val u = stripRange(r.url.toString())
-                val p = u.substringBefore("?").lowercase()
-                // TikTok-style video links have no file extension, they say "video" in the address instead
-                if (p.endsWith(".mp4") || p.endsWith(".m3u8") || p.endsWith(".webm") ||
-                    u.contains("mime_type=video") || u.contains("/video/tos/")) {
-                    val k = normKey(u)
-                    if (!isAdUrl(u) && !isJunkSegment(u) && !isAudioOnlyStream(u) && found.none { normKey(it.url) == k }) {
-                        val ref = r.requestHeaders["Referer"] ?: pageUrl
-                        val vid = Video(u, ref)
-                        found.add(vid)
-                        runOnUiThread { refreshBtn(web.url); grabPoster() }
-                        thread {
-                            try {
-                                if (p.endsWith(".m3u8")) {
-                                    // a master playlist lists the quality playlists; hide those so only one entry shows
-                                    val t = fetchText(u, ref)
-                                    plText[u] = t
-                                    hideMaps(t, u)
-                                    if (t.contains("#EXT-X-STREAM-INF")) hideChildren(t, u)
-                                } else {
-                                    // find out the real size so tiny helper files do not show up as videos
-                                    probe(vid, infos.getOrPut(u) { VInfo() })
-                                }
-                            } catch (e: Exception) {
-                            }
-                            runOnUiThread { refreshBtn(web.url) }
-                        }
-                    }
-                }
+                offer(r.url.toString(), r.requestHeaders["Referer"])
                 return null
             }
         }
@@ -381,7 +363,7 @@ class MainActivity : AppCompatActivity() {
             b.minimumWidth = 0
             b.setPadding(px(12), 0, px(12), 0)
             if (primary) {
-                b.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#336F55"))
+                b.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#2FB350"))
                 b.setTextColor(Color.WHITE)
             }
             return b
@@ -389,10 +371,10 @@ class MainActivity : AppCompatActivity() {
 
         fun iconBtn(res: Int, desc: String, onClick: () -> Unit) = ImageView(this).apply {
             setImageResource(res)
-            setColorFilter(Color.parseColor("#EDF1EA"))
+            setColorFilter(Color.parseColor("#FFFFFF"))
             contentDescription = desc
             scaleType = ImageView.ScaleType.CENTER
-            background = rounded(Color.parseColor("#29372F"), 10f)
+            background = rounded(Color.parseColor("#2C2C2E"), 14f)
             setOnClickListener { onClick() }
         }
         val iconLp = { LinearLayout.LayoutParams(px(38), px(38)).apply { setMargins(px(3), 0, px(3), 0) } }
@@ -404,19 +386,19 @@ class MainActivity : AppCompatActivity() {
             textSize = 14f
             inputType = InputType.TYPE_TEXT_VARIATION_URI
             imeOptions = EditorInfo.IME_ACTION_GO
-            setTextColor(Color.parseColor("#EDF1EA"))
-            setHintTextColor(Color.parseColor("#77847A"))
-            background = rounded(Color.parseColor("#101715"), 10f, Color.parseColor("#324139"), 1f)
+            setTextColor(Color.parseColor("#FFFFFF"))
+            setHintTextColor(Color.parseColor("#636366"))
+            background = rounded(Color.parseColor("#000000"), 14f, Color.parseColor("#38383A"), 1f)
             setPadding(px(14), 0, px(14), 0)
             setOnEditorActionListener { _, _, _ -> go(); true }
         }
         val goBtn = iconBtn(R.drawable.ic_go, "Go") { go() }
         goBtn.setColorFilter(Color.WHITE)
-        goBtn.background = rounded(Color.parseColor("#3D8062"), 14f)
+        goBtn.background = rounded(Color.parseColor("#34C759"), 18f)
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.parseColor("#18211E"))
+            setBackgroundColor(Color.parseColor("#111113"))
             setPadding(px(6), px(8), px(6), px(8))
             addView(back, iconLp())
             addView(reload, iconLp())
@@ -426,7 +408,7 @@ class MainActivity : AppCompatActivity() {
         progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             visibility = View.GONE
-            progressTintList = ColorStateList.valueOf(Color.parseColor("#3D8062"))
+            progressTintList = ColorStateList.valueOf(Color.parseColor("#34C759"))
         }
         fun bigBtn(t: String, onClick: () -> Unit) = TextView(this).apply {
             text = t
@@ -446,7 +428,7 @@ class MainActivity : AppCompatActivity() {
         status = TextView(this).apply {
             gravity = Gravity.CENTER
             textSize = 11f
-            setTextColor(Color.parseColor("#A3AEA5"))
+            setTextColor(Color.parseColor("#8E8E93"))
             setPadding(0, px(4), 0, 0)
             visibility = View.GONE
         }
@@ -465,7 +447,7 @@ class MainActivity : AppCompatActivity() {
         }
         val bottomPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#18211E"))
+            setBackgroundColor(Color.parseColor("#111113"))
             addView(status, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             addView(bottomRow, LinearLayout.LayoutParams(
@@ -487,8 +469,8 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
         setContentView(container)
-        window.statusBarColor = Color.parseColor("#18211E")
-        window.navigationBarColor = Color.parseColor("#18211E")
+        window.statusBarColor = Color.parseColor("#111113")
+        window.navigationBarColor = Color.parseColor("#111113")
         WindowInsetsControllerCompat(window, container).apply {
             isAppearanceLightStatusBars = false
             isAppearanceLightNavigationBars = false
@@ -520,6 +502,58 @@ class MainActivity : AppCompatActivity() {
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         WindowInsetsControllerCompat(window, container).show(WindowInsetsCompat.Type.systemBars())
     }
+
+    /** A link the page loaded or the page script reported: add it to the found list when it looks like a real video. */
+    private fun offer(raw: String, referer: String?) {
+        val u = stripRange(raw)
+        val p = u.substringBefore("?").lowercase()
+        if (p.endsWith(".mp4") || p.endsWith(".m3u8") || p.endsWith(".webm") ||
+            u.contains("mime_type=video") || u.contains("/video/tos/")) {
+            val k = normKey(u)
+            if (!isAdUrl(u) && !isJunkSegment(u) && !isAudioOnlyStream(u) && found.none { normKey(it.url) == k }) {
+                val ref = referer ?: pageUrl
+                val vid = Video(u, ref)
+                found.add(vid)
+                runOnUiThread { refreshBtn(web.url); grabPoster() }
+                thread {
+                    try {
+                        if (p.endsWith(".m3u8")) {
+                            val t = fetchText(u, ref)
+                            plText[u] = t
+                            hideMaps(t, u)
+                            if (t.contains("#EXT-X-STREAM-INF")) hideChildren(t, u)
+                        } else {
+                            probe(vid, infos.getOrPut(u) { VInfo() })
+                        }
+                    } catch (e: Exception) {
+                    }
+                    runOnUiThread { refreshBtn(web.url) }
+                }
+            }
+        }
+    }
+
+    /** Page script that reports video links the plain request watcher misses (players that fetch from script, links inside the page data). */
+    private val sniffJs = """
+(function(){
+ if(window.__vsSniff)return; window.__vsSniff=1;
+ var seen={};
+ function rep(u){ try{ if(!u||typeof u!=='string')return; u=u.replace(/\\\//g,'/'); if(u.indexOf('//')===0)u=location.protocol+u; if(!/^https?:/.test(u))return; if(seen[u])return; seen[u]=1; VSAndroid.vid(u);}catch(e){} }
+ function chk(u){ if(u&&/\.(mp4|m3u8|webm)(\?|${'$'})/i.test(String(u).split('#')[0]))rep(String(u)); }
+ try{ var xo=XMLHttpRequest.prototype.open; XMLHttpRequest.prototype.open=function(m,u){ try{chk(u)}catch(e){} return xo.apply(this,arguments); }; }catch(e){}
+ try{ var f=window.fetch; if(f)window.fetch=function(a){ try{ chk(typeof a==='string'?a:(a&&a.url)); }catch(e){} return f.apply(this,arguments); }; }catch(e){}
+ function scan(){
+  try{
+   var v=document.querySelectorAll('video');
+   for(var i=0;i<v.length;i++){ chk(v[i].currentSrc); chk(v[i].src); var s=v[i].querySelectorAll('source'); for(var j=0;j<s.length;j++)chk(s[j].src); }
+   var h=document.documentElement.innerHTML.replace(/\\\//g,'/');
+   var m=h.match(/https?:\/\/[^\s"'<>\\)]+?\.(?:mp4|m3u8)(?:\?[^\s"'<>\\)]*)?/g);
+   if(m){ for(var k=0;k<m.length&&k<40;k++)rep(m[k]); }
+  }catch(e){}
+ }
+ setInterval(scan,2000); scan();
+})();
+"""
 
     private fun isAdHost(host: String): Boolean =
         adHosts.any { host == it || host.endsWith(".$it") }
@@ -946,19 +980,19 @@ class MainActivity : AppCompatActivity() {
     private fun showYtQuality(title: String, thumbUrl: String, opts: List<YtOption>) {
         val dp = resources.displayMetrics.density
         fun px(v: Int) = (v * dp).toInt()
-        val cBg = Color.parseColor("#101715")
-        val cCard = Color.parseColor("#1D2924")
-        val cSel = Color.parseColor("#203B30")
-        val cAccent = Color.parseColor("#3D8062")
-        val cSub = Color.parseColor("#A3AEA5")
+        val cBg = Color.parseColor("#000000")
+        val cCard = Color.parseColor("#1C1C1E")
+        val cSel = Color.parseColor("#12301F")
+        val cAccent = Color.parseColor("#34C759")
+        val cSub = Color.parseColor("#8E8E93")
         val d = android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar)
 
         val backBtn = ImageView(this).apply {
             setImageResource(R.drawable.ic_back)
-            setColorFilter(Color.parseColor("#EDF1EA"))
+            setColorFilter(Color.parseColor("#FFFFFF"))
             contentDescription = "Back"
             scaleType = ImageView.ScaleType.CENTER
-            background = rounded(Color.parseColor("#29372F"), 10f)
+            background = rounded(Color.parseColor("#2C2C2E"), 14f)
             setOnClickListener { d.dismiss() }
         }
         val barTitle = TextView(this).apply {
@@ -977,7 +1011,7 @@ class MainActivity : AppCompatActivity() {
 
         val img = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            background = rounded(Color.parseColor("#26342D"), 16f)
+            background = rounded(Color.parseColor("#2C2C2E"), 20f)
             outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
             clipToOutline = true
         }
@@ -995,7 +1029,7 @@ class MainActivity : AppCompatActivity() {
                 textSize = 12f
                 setTextColor(Color.WHITE)
                 setPadding(px(12), px(5), px(12), px(5))
-                background = rounded(cCard, 20f)
+                background = rounded(cCard, 26f)
             }, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 rightMargin = px(8)
@@ -1027,7 +1061,7 @@ class MainActivity : AppCompatActivity() {
                     gravity = Gravity.CENTER
                     setTextColor(Color.WHITE)
                     setTypeface(typeface, android.graphics.Typeface.BOLD)
-                    background = if (on) rounded(cAccent, 12f) else rounded(cCard, 12f)
+                    background = if (on) rounded(cAccent, 16f) else rounded(cCard, 16f)
                     setOnClickListener { cur = list; sel = 0; drawTabs(); draw() }
                 }, LinearLayout.LayoutParams(0, px(34), 1f).apply { rightMargin = px(8) })
             }
@@ -1040,9 +1074,9 @@ class MainActivity : AppCompatActivity() {
                 qBox.addView(TextView(this).apply {
                     text = if (i == 0) o.label + "  •  Highest" else o.label
                     textSize = 15f
-                    setTextColor(if (on) Color.WHITE else Color.parseColor("#C9D3CA"))
+                    setTextColor(if (on) Color.WHITE else Color.parseColor("#E5E5EA"))
                     setPadding(px(16), px(14), px(16), px(14))
-                    background = if (on) rounded(cSel, 12f, cAccent, 1.5f) else rounded(cCard, 12f)
+                    background = if (on) rounded(cSel, 16f, cAccent, 1.5f) else rounded(cCard, 16f)
                     setOnClickListener { sel = i; draw() }
                 }, LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -1058,7 +1092,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.WHITE)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
-            background = rounded(cAccent, 14f)
+            background = rounded(cAccent, 18f)
             setOnClickListener {
                 d.dismiss()
                 startYtDownload(title, thumbUrl, cur[sel.coerceIn(0, cur.size - 1)])
@@ -1533,9 +1567,9 @@ class MainActivity : AppCompatActivity() {
         }
         val dp = resources.displayMetrics.density
         fun px(x: Int) = (x * dp).toInt()
-        val cCard = Color.parseColor("#1D2924")
-        val cAccent = Color.parseColor("#3D8062")
-        val cSub = Color.parseColor("#A3AEA5")
+        val cCard = Color.parseColor("#1C1C1E")
+        val cAccent = Color.parseColor("#34C759")
+        val cSub = Color.parseColor("#8E8E93")
         val listAdapter = object : BaseAdapter() {
             override fun getCount() = shown.size
             override fun getItem(i: Int) = shown[i]
@@ -1545,7 +1579,7 @@ class MainActivity : AppCompatActivity() {
                 val info = infos[v.url]
                 val img = ImageView(this@MainActivity).apply {
                     scaleType = ImageView.ScaleType.CENTER_CROP
-                    background = rounded(Color.parseColor("#26342D"), 10f)
+                    background = rounded(Color.parseColor("#2C2C2E"), 14f)
                     outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
                     clipToOutline = true
                 }
@@ -1595,9 +1629,9 @@ class MainActivity : AppCompatActivity() {
         d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
         val lv = ListView(this).apply {
             adapter = listAdapter
-            divider = android.graphics.drawable.ColorDrawable(Color.parseColor("#324139"))
+            divider = android.graphics.drawable.ColorDrawable(Color.parseColor("#38383A"))
             dividerHeight = 1
-            selector = android.graphics.drawable.ColorDrawable(Color.parseColor("#203B30"))
+            selector = android.graphics.drawable.ColorDrawable(Color.parseColor("#12301F"))
         }
         val titleTv = TextView(this).apply {
             text = "Choose a video to download"
@@ -1608,7 +1642,7 @@ class MainActivity : AppCompatActivity() {
         }
         val gearBtn = ImageView(this).apply {
             setImageResource(R.drawable.ic_settings)
-            setColorFilter(Color.parseColor("#A3AEA5"))
+            setColorFilter(Color.parseColor("#8E8E93"))
             contentDescription = "Settings"
             scaleType = ImageView.ScaleType.CENTER
             setOnClickListener { showSettingsDialog() }
@@ -1625,12 +1659,12 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-            background = rounded(Color.parseColor("#324139"), 12f)
+            background = rounded(Color.parseColor("#38383A"), 16f)
             setOnClickListener { d.dismiss() }
         }
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(Color.parseColor("#18211E"), 18f)
+            background = rounded(Color.parseColor("#111113"), 22f)
             addView(titleRow)
             addView(lv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(80)))
             addView(closeBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(40)).apply {
@@ -1716,11 +1750,11 @@ class MainActivity : AppCompatActivity() {
     private fun openDetail(v: Video) {
         val dp = resources.displayMetrics.density
         fun px(x: Int) = (x * dp).toInt()
-        val cBg = Color.parseColor("#101715")
-        val cCard = Color.parseColor("#1D2924")
-        val cSel = Color.parseColor("#203B30")
-        val cAccent = Color.parseColor("#3D8062")
-        val cSub = Color.parseColor("#A3AEA5")
+        val cBg = Color.parseColor("#000000")
+        val cCard = Color.parseColor("#1C1C1E")
+        val cSel = Color.parseColor("#12301F")
+        val cAccent = Color.parseColor("#34C759")
+        val cSub = Color.parseColor("#8E8E93")
         val title = (web.title ?: "").trim()
             .ifEmpty { Uri.parse(v.url).lastPathSegment ?: "video" }.take(120)
         val info = infos.getOrPut(v.url) { VInfo() }
@@ -1729,10 +1763,10 @@ class MainActivity : AppCompatActivity() {
         // top bar
         val backBtn = ImageView(this).apply {
             setImageResource(R.drawable.ic_back)
-            setColorFilter(Color.parseColor("#EDF1EA"))
+            setColorFilter(Color.parseColor("#FFFFFF"))
             contentDescription = "Back"
             scaleType = ImageView.ScaleType.CENTER
-            background = rounded(Color.parseColor("#29372F"), 10f)
+            background = rounded(Color.parseColor("#2C2C2E"), 14f)
             setOnClickListener { d.dismiss() }
         }
         val barTitle = TextView(this).apply {
@@ -1752,7 +1786,7 @@ class MainActivity : AppCompatActivity() {
         // thumbnail (rounded)
         val img = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            background = rounded(Color.parseColor("#26342D"), 16f)
+            background = rounded(Color.parseColor("#2C2C2E"), 20f)
             outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
             clipToOutline = true
         }
@@ -1786,7 +1820,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 12f
             setTextColor(Color.WHITE)
             setPadding(px(12), px(5), px(12), px(5))
-            background = rounded(cCard, 20f)
+            background = rounded(cCard, 26f)
         }
         fun refreshMeta() {
             pills.removeAllViews()
@@ -1823,7 +1857,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.WHITE)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
-            background = rounded(cAccent, 14f)
+            background = rounded(cAccent, 18f)
         }
         fun drawCards(labels: List<String>) {
             qBox.removeAllViews()
@@ -1832,9 +1866,9 @@ class MainActivity : AppCompatActivity() {
                 val card = TextView(this).apply {
                     text = l
                     textSize = 15f
-                    setTextColor(if (on) Color.WHITE else Color.parseColor("#C9D3CA"))
+                    setTextColor(if (on) Color.WHITE else Color.parseColor("#E5E5EA"))
                     setPadding(px(16), px(14), px(16), px(14))
-                    background = if (on) rounded(cSel, 12f, cAccent, 1.5f) else rounded(cCard, 12f)
+                    background = if (on) rounded(cSel, 16f, cAccent, 1.5f) else rounded(cCard, 16f)
                     setOnClickListener {
                         selIdx = i
                         drawCards(labels)
@@ -2543,11 +2577,11 @@ class MainActivity : AppCompatActivity() {
     private fun openPaste(initial: String = "") {
         val dp = resources.displayMetrics.density
         fun px(v: Int) = (v * dp).toInt()
-        val cBg = Color.parseColor("#101715")
-        val cCard = Color.parseColor("#1D2924")
-        val cSel = Color.parseColor("#203B30")
-        val cAccent = Color.parseColor("#3D8062")
-        val cSub = Color.parseColor("#A3AEA5")
+        val cBg = Color.parseColor("#000000")
+        val cCard = Color.parseColor("#1C1C1E")
+        val cSel = Color.parseColor("#12301F")
+        val cAccent = Color.parseColor("#34C759")
+        val cSub = Color.parseColor("#8E8E93")
         pasteDlg?.let { try { it.dismiss() } catch (e: Exception) { } }
         val d = android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar)
         pasteDlg = d
@@ -2556,10 +2590,10 @@ class MainActivity : AppCompatActivity() {
 
         val backBtn = ImageView(this).apply {
             setImageResource(R.drawable.ic_back)
-            setColorFilter(Color.parseColor("#EDF1EA"))
+            setColorFilter(Color.parseColor("#FFFFFF"))
             contentDescription = "Back"
             scaleType = ImageView.ScaleType.CENTER
-            background = rounded(Color.parseColor("#29372F"), 10f)
+            background = rounded(Color.parseColor("#2C2C2E"), 14f)
             setOnClickListener { d.dismiss() }
         }
         val barTitle = TextView(this).apply {
@@ -2578,14 +2612,14 @@ class MainActivity : AppCompatActivity() {
 
         val input = EditText(this).apply {
             hint = "Paste one link, or many links at once"
-            setHintTextColor(Color.parseColor("#77847A"))
+            setHintTextColor(Color.parseColor("#636366"))
             setTextColor(Color.WHITE)
             textSize = 15f
             setSingleLine(true)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             imeOptions = EditorInfo.IME_ACTION_GO
             setPadding(px(14), px(0), px(14), px(0))
-            background = rounded(cCard, 12f)
+            background = rounded(cCard, 16f)
         }
         val pasteB = TextView(this).apply {
             text = "Paste"
@@ -2593,7 +2627,7 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-            background = rounded(cAccent, 12f)
+            background = rounded(cAccent, 16f)
         }
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -2627,7 +2661,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 14f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            background = rounded(cCard, 12f)
+            background = rounded(cCard, 16f)
             visibility = View.GONE
         }
         val serverBtn = TextView(this).apply {
@@ -2650,7 +2684,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.WHITE)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
-            background = rounded(cAccent, 14f)
+            background = rounded(cAccent, 18f)
             visibility = View.GONE
         }
         val root = LinearLayout(this).apply {
@@ -2690,7 +2724,7 @@ class MainActivity : AppCompatActivity() {
                     gravity = Gravity.CENTER
                     setTextColor(Color.WHITE)
                     setTypeface(typeface, android.graphics.Typeface.BOLD)
-                    background = rounded(if (i == gi) cAccent else cCard, 12f)
+                    background = rounded(if (i == gi) cAccent else cCard, 16f)
                     setOnClickListener { gi = i; sel = 0; drawTabs(); drawList() }
                 }, LinearLayout.LayoutParams(0, px(34), 1f).apply { rightMargin = px(8) })
             }
@@ -2703,9 +2737,9 @@ class MainActivity : AppCompatActivity() {
                 qBox.addView(TextView(this).apply {
                     text = it.label
                     textSize = 15f
-                    setTextColor(if (on) Color.WHITE else Color.parseColor("#C9D3CA"))
+                    setTextColor(if (on) Color.WHITE else Color.parseColor("#E5E5EA"))
                     setPadding(px(16), px(14), px(16), px(14))
-                    background = if (on) rounded(cSel, 12f, cAccent, 1.5f) else rounded(cCard, 12f)
+                    background = if (on) rounded(cSel, 16f, cAccent, 1.5f) else rounded(cCard, 16f)
                     setOnClickListener { sel = i; drawList() }
                 }, LinearLayout.LayoutParams(mw, wc).apply { bottomMargin = px(8) })
             }
@@ -2720,7 +2754,7 @@ class MainActivity : AppCompatActivity() {
             sel = 0
             val img = ImageView(this).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
-                background = rounded(Color.parseColor("#26342D"), 16f)
+                background = rounded(Color.parseColor("#2C2C2E"), 20f)
                 outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
                 clipToOutline = true
             }
@@ -2752,7 +2786,7 @@ class MainActivity : AppCompatActivity() {
                     textSize = 12f
                     setTextColor(Color.WHITE)
                     setPadding(px(12), px(5), px(12), px(5))
-                    background = rounded(cCard, 20f)
+                    background = rounded(cCard, 26f)
                 }, LinearLayout.LayoutParams(wc, wc).apply { rightMargin = px(8) })
             }
             resultBox.addView(pills)
@@ -2787,13 +2821,13 @@ class MainActivity : AppCompatActivity() {
                     setTextColor(Color.WHITE)
                     setTypeface(typeface, android.graphics.Typeface.BOLD)
                     setPadding(px(16), 0, px(16), 0)
-                    background = rounded(cAccent, 18f)
+                    background = rounded(cAccent, 22f)
                 }
                 val card = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                     setPadding(px(12), px(10), px(12), px(10))
-                    background = rounded(cCard, 14f)
+                    background = rounded(cCard, 18f)
                     isClickable = true
                     addView(av, LinearLayout.LayoutParams(px(42), px(42)).apply { rightMargin = px(12) })
                     addView(names, LinearLayout.LayoutParams(0, wc, 1f))

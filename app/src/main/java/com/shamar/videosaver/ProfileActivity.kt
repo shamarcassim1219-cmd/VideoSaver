@@ -40,10 +40,10 @@ import kotlin.concurrent.thread
  * Extras: "url" = profile link, "handle" = name without @, "name" = display name.
  */
 class ProfileActivity : AppCompatActivity() {
-    private val cBg = Color.parseColor("#101715")
-    private val cCard = Color.parseColor("#1D2924")
-    private val cAccent = Color.parseColor("#3D8062")
-    private val cSub = Color.parseColor("#A3AEA5")
+    private val cBg = Color.parseColor("#000000")
+    private val cCard = Color.parseColor("#1C1C1E")
+    private val cAccent = Color.parseColor("#34C759")
+    private val cSub = Color.parseColor("#8E8E93")
 
     private val dp by lazy { resources.displayMetrics.density }
     private fun px(v: Int) = (v * dp).toInt()
@@ -100,14 +100,14 @@ class ProfileActivity : AppCompatActivity() {
         }
         val caption = TextView(this@ProfileActivity).apply {
             textSize = 11f
-            setTextColor(Color.parseColor("#C9D3CA"))
+            setTextColor(Color.parseColor("#E5E5EA"))
             gravity = Gravity.CENTER
             maxLines = 5
             ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(px(8), px(8), px(8), px(8))
         }
         init {
-            background = rounded(cCard, 10f)
+            background = rounded(cCard, 14f)
             outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, 10 * dp) }
             }
@@ -149,10 +149,10 @@ class ProfileActivity : AppCompatActivity() {
         // ---- header: back, round avatar with the first letter, name, @handle
         val back = ImageView(this).apply {
             setImageResource(R.drawable.ic_back)
-            setColorFilter(Color.parseColor("#EDF1EA"))
+            setColorFilter(Color.parseColor("#FFFFFF"))
             contentDescription = "Back"
             scaleType = ImageView.ScaleType.CENTER
-            background = rounded(Color.parseColor("#29372F"), 10f)
+            background = rounded(Color.parseColor("#2C2C2E"), 14f)
             setOnClickListener { finish() }
         }
         val avatar = TikTokAvatar.view(this, name, if (isIg) "ig:$handle" else handle, px(46), 20f)
@@ -225,7 +225,7 @@ class ProfileActivity : AppCompatActivity() {
         // ---- message (first load failed / no videos)
         msgText = TextView(this).apply {
             textSize = 14.5f
-            setTextColor(Color.parseColor("#C9D3CA"))
+            setTextColor(Color.parseColor("#E5E5EA"))
             gravity = Gravity.CENTER
             setLineSpacing(0f, 1.15f)
         }
@@ -235,7 +235,7 @@ class ProfileActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             setTypeface(typeface, Typeface.BOLD)
-            background = rounded(fill, 14f)
+            background = rounded(fill, 18f)
             setOnClickListener { run() }
         }
         msgBox = LinearLayout(this).apply {
@@ -399,7 +399,7 @@ class ProfileActivity : AppCompatActivity() {
             setColorFilter(Color.WHITE)
             contentDescription = "Close"
             scaleType = ImageView.ScaleType.CENTER
-            background = rounded(0x99000000.toInt(), 12f)
+            background = rounded(0x99000000.toInt(), 16f)
             setOnClickListener { closePlayer() }
         }
         val title = TextView(this).apply {
@@ -433,7 +433,7 @@ class ProfileActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             setTypeface(typeface, Typeface.BOLD)
-            background = rounded(cAccent, 14f)
+            background = rounded(cAccent, 18f)
             setOnClickListener { entries.getOrNull(playIdx)?.let { openVideo(it) } }
         }
         ov.addView(dl, FrameLayout.LayoutParams(-1, px(48), Gravity.BOTTOM).apply {
