@@ -43,6 +43,9 @@
             android:name=".ProfileActivity"
             android:exported="false" />
         <activity
+            android:name=".StatusActivity"
+            android:exported="false" />
+        <activity
             android:name=".DownloadsActivity"
             android:exported="false" />
         <activity
