@@ -54,6 +54,29 @@ object Vault {
     }
     fun pinLen(c: Context) = prefs(c).getInt("len", 0)
 
+    val questions = listOf(
+        "Mother's first name", "Father's first name", "Name of your first school",
+        "Your best friend's name", "Name of your first pet", "City where you were born"
+    )
+    private fun norm(a: String) = a.trim().lowercase().replace(Regex("\\s+"), " ")
+
+    fun hasRecovery(c: Context) = prefs(c).contains("a1")
+    fun recoveryQuestions(c: Context) = listOf(prefs(c).getString("q1", "") ?: "", prefs(c).getString("q2", "") ?: "")
+    fun setRecovery(c: Context, q1: String, a1: String, q2: String, a2: String) {
+        val salt = prefs(c).getString("salt", "") ?: ""
+        prefs(c).edit().putString("q1", q1).putString("a1", hash(salt + "q1", norm(a1)))
+            .putString("q2", q2).putString("a2", hash(salt + "q2", norm(a2))).apply()
+    }
+    fun checkRecovery(c: Context, a1: String, a2: String): Boolean {
+        val p = prefs(c); val salt = p.getString("salt", "") ?: ""
+        return hash(salt + "q1", norm(a1)) == p.getString("a1", null) && hash(salt + "q2", norm(a2)) == p.getString("a2", null)
+    }
+    /** New passcode after the recovery answers were right; the answers stay valid. */
+    fun resetPin(c: Context, pin: String) {
+        val p = prefs(c); val salt = p.getString("salt", "") ?: ""
+        p.edit().putString("pin", hash(salt, pin)).putInt("len", pin.length).apply()
+    }
+
     fun checkPin(c: Context, pin: String): Boolean {
         val p = prefs(c)
         return hash(p.getString("salt", "") ?: "", pin) == p.getString("pin", null)
@@ -165,19 +188,21 @@ class VaultActivity : AppCompatActivity() {
     }
 
     private fun onDigits() {
-        val setting = !Vault.hasPin(this)
-        val need = if (setting) 4 else Vault.pinLen(this).takeIf { it > 0 } ?: 4
+        val setting = !Vault.hasPin(this) || resetting
+        val need = if (setting) 6 else Vault.pinLen(this).takeIf { it > 0 } ?: 4
         drawDots(entered.length, maxOf(need, entered.length).coerceAtMost(8))
         if (setting) {
-            if (entered.length < 4) return
+            if (entered.length < 6) return
             val p = entered
             content.postDelayed({
                 if (firstPin == null) {
-                    firstPin = p; entered = ""; lockTitle.text = "Enter it again"; drawDots(0, 4)
+                    firstPin = p; entered = ""; lockTitle.text = "Enter it again"; drawDots(0, 6)
                 } else if (firstPin == p) {
-                    Vault.setPin(this, p); firstPin = null; entered = ""; unlocked = true; showFiles()
+                    if (resetting) Vault.resetPin(this, p) else Vault.setPin(this, p)
+                    firstPin = null; entered = ""; unlocked = true
+                    if (resetting || Vault.hasRecovery(this)) { resetting = false; showFiles() } else recoverySetup()
                 } else {
-                    firstPin = null; entered = ""; lockTitle.text = "Not the same. Set a 4-digit passcode"; shake(); drawDots(0, 4)
+                    firstPin = null; entered = ""; lockTitle.text = "Not the same. Try again"; shake(); drawDots(0, 6)
                 }
             }, 150)
             return
@@ -185,7 +210,7 @@ class VaultActivity : AppCompatActivity() {
         if (entered.length < need && Vault.pinLen(this) > 0) return
         if (entered.length < 4) return
         if (Vault.checkPin(this, entered)) {
-            entered = ""; unlocked = true; content.postDelayed({ showFiles() }, 120)
+            entered = ""; unlocked = true; content.postDelayed({ if (Vault.hasRecovery(this)) showFiles() else recoverySetup() }, 120)
         } else if (Vault.pinLen(this) > 0 || entered.length >= 8) {
             content.postDelayed({ entered = ""; lockTitle.text = "Wrong passcode"; shake(); drawDots(0, need) }, 150)
         }
@@ -196,10 +221,10 @@ class VaultActivity : AppCompatActivity() {
         entered = ""
         content.removeAllViews()
         content.gravity = Gravity.CENTER_HORIZONTAL
-        val setting = !Vault.hasPin(this)
+        val setting = !Vault.hasPin(this) || resetting
         content.addView(ImageView(this).apply { setImageResource(R.drawable.ic_lock); setColorFilter(cGreen) },
             LinearLayout.LayoutParams(px(34), px(34)).apply { topMargin = px(30); bottomMargin = px(12) })
-        lockTitle = tv(if (setting) "Set a 4-digit passcode" else "Enter passcode", 18f, cText, true)
+        lockTitle = tv(if (resetting) "Set a new 6-digit passcode" else if (setting) "Set a 6-digit passcode" else "Enter passcode", 18f, cText, true)
         content.addView(lockTitle)
         if (setting) content.addView(tv("If you forget it, the vault cannot be opened.", 12f, cSub).apply { setPadding(0, px(4), 0, 0) })
         val dotRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
@@ -210,7 +235,7 @@ class VaultActivity : AppCompatActivity() {
             dotRow.addView(v, LinearLayout.LayoutParams(px(13), px(13)).apply { setMargins(px(9), 0, px(9), 0) })
         }
         content.addView(dotRow, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(22); bottomMargin = px(36) })
-        drawDots(0, if (setting) 4 else Vault.pinLen(this).takeIf { it > 0 } ?: 4)
+        drawDots(0, if (setting) 6 else Vault.pinLen(this).takeIf { it > 0 } ?: 4)
 
         val size = px(74)
         fun key(label: String, onTap: () -> Unit) = TextView(this).apply {
@@ -242,7 +267,81 @@ class VaultActivity : AppCompatActivity() {
             addView(digit("0"), LinearLayout.LayoutParams(size, size).apply { setMargins(px(12), 0, px(12), 0) })
             addView(del, LinearLayout.LayoutParams(size, size).apply { setMargins(px(12), 0, px(12), 0) })
         }, LinearLayout.LayoutParams(-1, -2))
+        if (!setting) content.addView(tv("Forgot passcode?", 14f, cGreen, true).apply {
+            gravity = Gravity.CENTER; setPadding(0, px(22), 0, px(10)); setOnClickListener { forgot() }
+        }, LinearLayout.LayoutParams(-1, -2))
         if (!setting) fingerprint()
+    }
+
+    private var resetting = false
+
+    private fun field(h: String) = android.widget.EditText(this).apply {
+        hint = h; textSize = 15f; setTextColor(cText); setHintTextColor(cSub); setSingleLine()
+        background = shape(cCard, 12); setPadding(px(14), px(12), px(14), px(12))
+    }
+
+    private fun picker(start: String, onPick: (String) -> Unit) = tv(start, 15f, cText, true).apply {
+        background = shape(Color.parseColor("#2C2C2E"), 12); setPadding(px(14), px(12), px(14), px(12))
+        setOnClickListener {
+            android.app.AlertDialog.Builder(this@VaultActivity).setTitle("Choose a question")
+                .setItems(Vault.questions.toTypedArray()) { _, i -> text = Vault.questions[i] + "  \u25BE"; onPick(Vault.questions[i]) }
+                .show()
+        }
+    }
+
+    /** Two questions and answers that can reset a forgotten passcode. */
+    private fun recoverySetup() {
+        content.removeAllViews()
+        content.gravity = Gravity.NO_GRAVITY
+        var q1 = Vault.questions[0]; var q2 = Vault.questions[1]
+        content.addView(tv("Recovery questions", 20f, cText, true).apply { setPadding(0, px(16), 0, px(4)) })
+        content.addView(tv("If you forget your passcode, these answers let you set a new one. Use answers only you know.", 13f, cSub).apply { setPadding(0, 0, 0, px(16)) })
+        val a1 = field("Answer"); val a2 = field("Answer")
+        content.addView(picker(q1 + "  \u25BE") { q1 = it }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(6) })
+        content.addView(a1, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(16) })
+        content.addView(picker(q2 + "  \u25BE") { q2 = it }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(6) })
+        content.addView(a2, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(18) })
+        content.addView(btn("Save", true) {
+            when {
+                q1 == q2 -> toast("Choose two different questions")
+                a1.text.trim().length < 2 || a2.text.trim().length < 2 -> toast("Fill in both answers")
+                else -> { Vault.setRecovery(this, q1, a1.text.toString(), q2, a2.text.toString()); toast("Saved"); showFiles() }
+            }
+        }, LinearLayout.LayoutParams(-1, -2))
+    }
+
+    private var forgotTries = 0
+    private var forgotBlockUntil = 0L
+
+    private fun forgot() {
+        if (!Vault.hasRecovery(this)) {
+            android.app.AlertDialog.Builder(this).setTitle("No recovery questions")
+                .setMessage("Recovery questions were not set for this vault, so the passcode cannot be reset.")
+                .setPositiveButton("OK", null).show()
+            return
+        }
+        content.removeAllViews()
+        content.gravity = Gravity.NO_GRAVITY
+        val qs = Vault.recoveryQuestions(this)
+        content.addView(tv("Forgot passcode", 20f, cText, true).apply { setPadding(0, px(16), 0, px(4)) })
+        content.addView(tv("Answer your recovery questions to set a new passcode.", 13f, cSub).apply { setPadding(0, 0, 0, px(16)) })
+        val a1 = field("Answer"); val a2 = field("Answer")
+        content.addView(tv(qs[0], 14f, cText, true).apply { setPadding(px(2), 0, 0, px(6)) })
+        content.addView(a1, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(16) })
+        content.addView(tv(qs[1], 14f, cText, true).apply { setPadding(px(2), 0, 0, px(6)) })
+        content.addView(a2, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(18) })
+        content.addView(btn("Continue", true) {
+            val now = System.currentTimeMillis()
+            if (now < forgotBlockUntil) { toast("Too many tries. Wait a few minutes."); return@btn }
+            if (Vault.checkRecovery(this, a1.text.toString(), a2.text.toString())) {
+                forgotTries = 0; resetting = true; firstPin = null; lockScreen()
+            } else {
+                forgotTries++
+                if (forgotTries >= 5) { forgotTries = 0; forgotBlockUntil = now + 5 * 60_000 }
+                toast("Wrong answers")
+            }
+        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(8) })
+        content.addView(btn("Back", false) { lockScreen() }, LinearLayout.LayoutParams(-1, -2))
     }
 
     private fun fingerprint() {
@@ -258,7 +357,7 @@ class VaultActivity : AppCompatActivity() {
                     authBusy = false
                     relock = false
                     unlocked = true
-                    showFiles()
+                    if (Vault.hasRecovery(this@VaultActivity)) showFiles() else recoverySetup()
                 }
 
                 override fun onAuthenticationError(code: Int, msg: CharSequence?) {
