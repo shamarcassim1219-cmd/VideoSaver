@@ -2791,6 +2791,8 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 resultBox.addView(card, LinearLayout.LayoutParams(mw, wc).apply { topMargin = px(14) })
+                // read the creator's first videos now, so the profile page opens at once
+                if (r.handle.isNotEmpty()) YtDlp.prefetchProfile(applicationContext, r.profile, r.handle)
             }
             resultBox.addView(TextView(this).apply {
                 text = "SELECT QUALITY"

@@ -46,6 +46,8 @@ class PreviewPlayer(
     private var released = false
     /** true = repeat the video (small preview), false = play once (full player) */
     var loop = true
+    /** called when the video could not be opened or played */
+    var onFail: (() -> Unit)? = null
 
     private val hideLabel = Runnable { label.visibility = View.GONE }
     private val tick = object : Runnable {
@@ -158,6 +160,7 @@ class PreviewPlayer(
         vv.setOnErrorListener { _, _, _ ->
             poster.visibility = View.VISIBLE
             say("Preview not available", 2000)
+            onFail?.invoke()
             true
         }
         try {

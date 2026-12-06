@@ -1,6 +1,7 @@
 package com.shamar.videosaver
 
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -21,6 +22,8 @@ import android.widget.FrameLayout
 import android.widget.GridView
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.Toast
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
@@ -53,6 +56,7 @@ class ProfileActivity : AppCompatActivity() {
     private var more = true
     private var failed = false
 
+    private lateinit var frame: FrameLayout
     private lateinit var grid: GridView
     private lateinit var adapter: Adapter
     private lateinit var msgBox: LinearLayout
@@ -164,7 +168,7 @@ class ProfileActivity : AppCompatActivity() {
             addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
         }
         val label = TextView(this).apply {
-            text = "VIDEOS  \u2022  tap one to download it"
+            text = "VIDEOS  \u2022  tap one to play it"
             textSize = 12f
             letterSpacing = 0.1f
             setTextColor(cSub)
@@ -186,8 +190,8 @@ class ProfileActivity : AppCompatActivity() {
             overScrollMode = View.OVER_SCROLL_NEVER
             this.adapter = this@ProfileActivity.adapter
             setOnItemClickListener { _, _, pos, _ ->
-                val e = entries.getOrNull(pos) ?: return@setOnItemClickListener
-                openVideo(e)
+                if (entries.getOrNull(pos) == null) return@setOnItemClickListener
+                openPlayer(pos)
             }
             setOnScrollListener(object : AbsListView.OnScrollListener {
                 override fun onScrollStateChanged(v: AbsListView?, s: Int) {}
@@ -244,7 +248,9 @@ class ProfileActivity : AppCompatActivity() {
             addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(footer, LinearLayout.LayoutParams(-1, -2))
         }
-        setContentView(root)
+        frame = FrameLayout(this)
+        frame.addView(root, FrameLayout.LayoutParams(-1, -1))
+        setContentView(frame)
 
         // the grey placeholders breathe while the first page is loading
         pulse = ValueAnimator.ofFloat(0.45f, 1f).apply {
@@ -265,6 +271,7 @@ class ProfileActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        player?.release()
         pulse?.cancel()
         pool.shutdownNow()
     }
@@ -286,11 +293,13 @@ class ProfileActivity : AppCompatActivity() {
         footer.visibility = if (first) View.GONE else View.VISIBLE
         adapter.notifyDataSetChanged()
         val from = entries.size + 1
+        val want = if (first) YtDlp.FIRST_PAGE else pageSize
         thread {
             var got: List<YtDlp.Entry>? = null
             var err = ""
             try {
-                got = YtDlp.profile(applicationContext, profileUrl, handle, from, from + pageSize - 1)
+                got = if (first) YtDlp.profileFirstPage(applicationContext, profileUrl, handle)
+                else YtDlp.profile(applicationContext, profileUrl, handle, from, from + want - 1)
             } catch (e: Throwable) {
                 err = YtDlp.lastError.ifEmpty { e.message ?: "" }
             }
@@ -304,8 +313,8 @@ class ProfileActivity : AppCompatActivity() {
                 } else {
                     var added = 0
                     for (e in list) if (seen.add(e.id)) { entries.add(e); added++ }
-                    if (list.size < pageSize || added == 0) more = false
-                    if (entries.isEmpty()) showError("") 
+                    if (list.size < want || added == 0) more = false
+                    if (entries.isEmpty()) showError("")
                 }
                 adapter.notifyDataSetChanged()
             }
@@ -323,6 +332,172 @@ class ProfileActivity : AppCompatActivity() {
         }
         msgBox.visibility = View.VISIBLE
         adapter.notifyDataSetChanged()
+    }
+
+    // ------------------------------------------------------------------ player (plays the video right here)
+
+    private var overlay: FrameLayout? = null
+    private var stage: FrameLayout? = null
+    private var ovTitle: TextView? = null
+    private var player: PreviewPlayer? = null
+    private var playIdx = -1
+    private var playGen = 0
+    private val streams = ConcurrentHashMap<String, TikTokStream.Stream>()
+
+    private fun statusBarHeight(): Int {
+        val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id) else px(24)
+    }
+
+    private fun roundBtn(t: String, run: () -> Unit) = TextView(this).apply {
+        text = t
+        textSize = 17f
+        gravity = Gravity.CENTER
+        setTextColor(Color.WHITE)
+        background = GradientDrawable().apply { setColor(0x99000000.toInt()); shape = GradientDrawable.OVAL }
+        setOnClickListener { run() }
+    }
+
+    private fun buildOverlay(): FrameLayout {
+        val ov = FrameLayout(this).apply { setBackgroundColor(Color.BLACK); isClickable = true }
+        val st = FrameLayout(this)
+        ov.addView(st, FrameLayout.LayoutParams(-1, -1))
+        stage = st
+
+        val close = ImageView(this).apply {
+            setImageResource(R.drawable.ic_back)
+            setColorFilter(Color.WHITE)
+            contentDescription = "Close"
+            scaleType = ImageView.ScaleType.CENTER
+            background = rounded(0x99000000.toInt(), 12f)
+            setOnClickListener { closePlayer() }
+        }
+        val title = TextView(this).apply {
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setShadowLayer(5f, 0f, 1f, Color.BLACK)
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        ovTitle = title
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(px(10), statusBarHeight() + px(8), px(14), px(8))
+            addView(close, LinearLayout.LayoutParams(px(40), px(40)).apply { rightMargin = px(10) })
+            addView(title, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        ov.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+
+        // previous / next video of this creator
+        val side = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(roundBtn("\u25B2") { step(-1) }, LinearLayout.LayoutParams(px(44), px(44)))
+            addView(roundBtn("\u25BC") { step(1) }, LinearLayout.LayoutParams(px(44), px(44)).apply { topMargin = px(12) })
+        }
+        ov.addView(side, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = px(12) })
+
+        val dl = TextView(this).apply {
+            text = "Download"
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setTypeface(typeface, Typeface.BOLD)
+            background = rounded(cAccent, 14f)
+            setOnClickListener { entries.getOrNull(playIdx)?.let { openVideo(it) } }
+        }
+        ov.addView(dl, FrameLayout.LayoutParams(-1, px(48), Gravity.BOTTOM).apply {
+            setMargins(px(16), 0, px(16), px(26))
+        })
+        return ov
+    }
+
+    private fun closePlayer() {
+        playGen++
+        player?.release()
+        player = null
+        stage?.removeAllViews()
+        overlay?.visibility = View.GONE
+    }
+
+    private fun step(d: Int) {
+        val n = playIdx + d
+        if (n < 0) return
+        if (n >= entries.size) {
+            Toast.makeText(this, "Loading more...", Toast.LENGTH_SHORT).show()
+            loadPage()
+            return
+        }
+        openPlayer(n)
+        if (n >= entries.size - 3) loadPage()
+    }
+
+    /** Looks up the next video's address while this one plays, so "next" starts at once. */
+    private fun prefetch(idx: Int) {
+        val e = entries.getOrNull(idx) ?: return
+        if (streams.containsKey(e.url)) return
+        thread { TikTokStream.quick(e.url)?.let { streams[e.url] = it } }
+    }
+
+    /** Plays entry [idx] full screen on top of the grid. [viaYt] = second try with yt-dlp (slower, surer). */
+    private fun openPlayer(idx: Int, viaYt: Boolean = false) {
+        val e = entries.getOrNull(idx) ?: return
+        val ov = overlay ?: buildOverlay().also {
+            overlay = it
+            frame.addView(it, FrameLayout.LayoutParams(-1, -1))
+        }
+        ov.visibility = View.VISIBLE
+        playIdx = idx
+        val gen = ++playGen
+        player?.release()
+        player = null
+        val st = stage ?: return
+        st.removeAllViews()
+        ovTitle?.text = e.title
+
+        // the cover picture is shown at once, the video replaces it as soon as it is ready
+        val poster = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setBackgroundColor(Color.BLACK)
+        }
+        cache.get(e.id)?.let { poster.setImageBitmap(it) }
+        st.addView(poster, FrameLayout.LayoutParams(-1, -1))
+        val spin = ProgressBar(this).apply { indeterminateTintList = ColorStateList.valueOf(Color.WHITE) }
+        st.addView(spin, FrameLayout.LayoutParams(px(44), px(44), Gravity.CENTER))
+
+        thread {
+            val s = if (viaYt) TikTokStream.viaYtDlp(applicationContext, e.url)
+            else (streams[e.url] ?: TikTokStream.quick(e.url))
+            if (s != null && !viaYt) streams[e.url] = s
+            runOnUiThread {
+                if (gen != playGen || isFinishing || isDestroyed) return@runOnUiThread
+                if (s == null) {
+                    if (!viaYt) openPlayer(idx, true)
+                    else {
+                        st.removeView(spin)
+                        Toast.makeText(this, "Could not play this video", Toast.LENGTH_LONG).show()
+                    }
+                    return@runOnUiThread
+                }
+                st.removeView(spin)
+                val pp = PreviewPlayer(this, s.url, s.headers, poster) { }
+                pp.hideFullscreenButton()
+                pp.onFail = {
+                    if (gen == playGen) {
+                        if (!viaYt) { streams.remove(e.url); openPlayer(idx, true) }
+                        else Toast.makeText(this, "Could not play this video", Toast.LENGTH_LONG).show()
+                    }
+                }
+                player = pp
+                st.addView(pp, FrameLayout.LayoutParams(-1, -1))
+                prefetch(idx + 1)
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (overlay?.visibility == View.VISIBLE) closePlayer() else super.onBackPressed()
     }
 
     /** Hands the video's link to the Paste screen (it shows the preview and the quality list, then Download). */

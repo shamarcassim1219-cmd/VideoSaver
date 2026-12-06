@@ -38,6 +38,38 @@ object YtDlp {
     class Entry(val id: String, val url: String, val title: String, val thumb: String, val views: Long, val duration: Double)
 
     private val handleRe = Regex("tiktok\\.com/@([A-Za-z0-9._]+)")
+    /** How many videos the first page of a profile holds (small = it arrives fast; more are read while scrolling). */
+    const val FIRST_PAGE = 12
+    private val firstPages = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<List<Entry>>>()
+
+    /** Starts reading a creator's first page in the background, so the profile screen can open with it already there. */
+    fun prefetchProfile(ctx: Context, profileUrl: String, handle: String) {
+        val f = java.util.concurrent.CompletableFuture<List<Entry>>()
+        if (firstPages.putIfAbsent(profileUrl, f) != null) return
+        val app = ctx.applicationContext
+        thread(isDaemon = true) {
+            try {
+                val r = profile(app, profileUrl, handle, 1, FIRST_PAGE)
+                if (r.isEmpty()) firstPages.remove(profileUrl)
+                f.complete(r)
+            } catch (e: Throwable) {
+                firstPages.remove(profileUrl)   // a failed read is tried again next time
+                f.completeExceptionally(e)
+            }
+        }
+    }
+
+    /** The first page: from the background read when it exists (waits for it), otherwise read now. */
+    fun profileFirstPage(ctx: Context, profileUrl: String, handle: String): List<Entry> {
+        prefetchProfile(ctx, profileUrl, handle)
+        val f = firstPages[profileUrl] ?: return profile(ctx, profileUrl, handle, 1, FIRST_PAGE)
+        try {
+            return f.get(90, java.util.concurrent.TimeUnit.SECONDS)
+        } catch (e: java.util.concurrent.ExecutionException) {
+            throw e.cause ?: e
+        }
+    }
+
     fun tiktokHandle(s: String): String = handleRe.find(s)?.groupValues?.get(1) ?: ""
 
     @Volatile private var ready = false
