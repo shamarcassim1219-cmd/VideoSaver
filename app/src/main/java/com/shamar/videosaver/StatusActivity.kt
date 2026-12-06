@@ -207,7 +207,7 @@ class StatusActivity : AppCompatActivity() {
         val cols = 3
         val w = (resources.displayMetrics.widthPixels - px(28) - px(8) * (cols - 1)) / cols
         var row: LinearLayout? = null
-        list.forEachIndexed { idx, it ->
+        list.forEachIndexed { idx, item ->
             if (idx % cols == 0) {
                 row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                 content.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(8) })
@@ -216,15 +216,15 @@ class StatusActivity : AppCompatActivity() {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 background = shape(cCard, 12)
                 clipToOutline = true
-                setOnClickListener { actions(it) }
+                setOnClickListener { actions(item) }
             }
             val tile = FrameLayout(this).apply {
                 addView(iv, FrameLayout.LayoutParams(w, (w * 1.4f).toInt()))
-                if (it.mime.startsWith("video/")) addView(tv("▶", 20f, Color.WHITE, true),
+                if (item.mime.startsWith("video/")) addView(tv("▶", 20f, Color.WHITE, true),
                     FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
             }
             row!!.addView(tile, LinearLayout.LayoutParams(w, -2).apply { rightMargin = if (idx % cols < cols - 1) px(8) else 0 })
-            loadThumb(it, iv, w)
+            loadThumb(item, iv, w)
         }
     }
 
