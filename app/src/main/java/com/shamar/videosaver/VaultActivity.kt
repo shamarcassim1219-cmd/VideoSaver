@@ -48,6 +48,7 @@ object Vault {
         MessageDigest.getInstance("SHA-256").digest((salt + pin).toByteArray()).joinToString("") { "%02x".format(it) }
 
     fun hasPin(c: Context) = prefs(c).contains("pin")
+    fun clear(c: Context) = prefs(c).edit().clear().apply()
     fun setPin(c: Context, pin: String) {
         val salt = java.util.UUID.randomUUID().toString()
         prefs(c).edit().putString("salt", salt).putString("pin", hash(salt, pin)).putInt("len", pin.length).apply()
@@ -130,6 +131,8 @@ class VaultActivity : AppCompatActivity() {
             addView(ScrollView(this@VaultActivity).apply { addView(content, FrameLayout.LayoutParams(-1, -2)) },
                 LinearLayout.LayoutParams(-1, 0, 1f))
         })
+        // an old passcode made before recovery questions existed, with nothing in the vault: start over with the new setup
+        if (Vault.hasPin(this) && !Vault.hasRecovery(this) && (Vault.dir(this).listFiles()?.isEmpty() != false)) Vault.clear(this)
         lockScreen()
     }
 
@@ -171,9 +174,10 @@ class VaultActivity : AppCompatActivity() {
     private fun drawDots(n: Int, total: Int) {
         dots.forEachIndexed { i, v ->
             v.visibility = if (i < total) View.VISIBLE else View.GONE
+            (v as TextView).text = if (i < n) "\u25CF" else ""
             v.background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                if (i < n) setColor(Color.WHITE) else { setColor(Color.TRANSPARENT); setStroke(px(1), Color.WHITE) }
+                setColor(cCard); cornerRadius = px(10).toFloat()
+                setStroke(px(if (i == n) 2 else 1), if (i == n) cGreen else Color.parseColor("#48484A"))
             }
         }
     }
@@ -210,7 +214,7 @@ class VaultActivity : AppCompatActivity() {
         if (entered.length < need && Vault.pinLen(this) > 0) return
         if (entered.length < 4) return
         if (Vault.checkPin(this, entered)) {
-            entered = ""; unlocked = true; content.postDelayed({ if (Vault.hasRecovery(this)) showFiles() else recoverySetup() }, 120)
+            entered = ""; unlocked = true; content.postDelayed({ showFiles() }, 120)
         } else if (Vault.pinLen(this) > 0 || entered.length >= 8) {
             content.postDelayed({ entered = ""; lockTitle.text = "Wrong passcode"; shake(); drawDots(0, need) }, 150)
         }
@@ -230,9 +234,9 @@ class VaultActivity : AppCompatActivity() {
         val dotRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         dots.clear()
         repeat(8) {
-            val v = View(this)
+            val v = TextView(this).apply { gravity = Gravity.CENTER; textSize = 16f; setTextColor(cText) }
             dots.add(v)
-            dotRow.addView(v, LinearLayout.LayoutParams(px(13), px(13)).apply { setMargins(px(9), 0, px(9), 0) })
+            dotRow.addView(v, LinearLayout.LayoutParams(px(42), px(50)).apply { setMargins(px(4), 0, px(4), 0) })
         }
         content.addView(dotRow, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(22); bottomMargin = px(36) })
         drawDots(0, if (setting) 6 else Vault.pinLen(this).takeIf { it > 0 } ?: 4)
@@ -357,7 +361,7 @@ class VaultActivity : AppCompatActivity() {
                     authBusy = false
                     relock = false
                     unlocked = true
-                    if (Vault.hasRecovery(this@VaultActivity)) showFiles() else recoverySetup()
+                    showFiles()
                 }
 
                 override fun onAuthenticationError(code: Int, msg: CharSequence?) {
