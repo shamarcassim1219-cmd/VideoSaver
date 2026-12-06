@@ -188,6 +188,8 @@ object License {
                 .take(80).ifBlank { "Android device" }
             val body = JSONObject().put("device", dev).put("device_name", deviceName)
             if (rec != null) body.put("recovery", rec) else body.put("key", k)
+            val nonce = java.util.UUID.randomUUID().toString().replace("-", "")
+            body.put("nonce", nonce)
             if (recheck) body.put("recheck", true)
             conn.outputStream.use { it.write(body.toString().toByteArray()) }
             val http = conn.responseCode
@@ -203,6 +205,9 @@ object License {
                 val serverKey = j.optString("k")
                 if (!verify(payload, sig)) {
                     return Result.Rejected("Could not verify the server answer. The PUBLIC_KEY in the app must match the SIGNING_KEY secret of your Worker.", "sig")
+                }
+                if (j.optString("n") != nonce) {
+                    return Result.Rejected("Invalid server response (old answer). Try again.", "sig")
                 }
                 if (j.optString("d") != dev || (rec == null && serverKey != k)) {
                     return Result.Rejected("Invalid server response", "sig")

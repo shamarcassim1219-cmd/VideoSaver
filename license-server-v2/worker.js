@@ -202,7 +202,8 @@ async function activate(req, env) {
   }
   if (rec) await run(DB, "UPDATE recovery SET used_at = ?, used_device = ? WHERE code = ?", now, dev, rec.code);
 
-  const payload = JSON.stringify({ k: key, d: dev, exp: exp || 0, t: now });
+  const nonce = String(b.nonce || "").replace(/[^A-Za-z0-9]/g, "").slice(0, 64);
+  const payload = JSON.stringify({ k: key, d: dev, exp: exp || 0, t: now, n: nonce });
   return J({ ok: true, payload, sig: await sign(env, payload) });
 }
 
@@ -871,7 +872,18 @@ export default {
       if (req.method === "POST" && p === "/api/support/close") return await supportClose(req, env);
       if (req.method === "POST" && p === "/api/support/image") return await supportImage(req, env);
       if (req.method === "POST" && p.startsWith("/admin/api/")) {
-        if (!(await isAdmin(req, env))) { await sleep(500); return J({ error: "Unauthorized" }, 401); }
+        const ip = req.headers.get("cf-connecting-ip") || "x";
+        const lk = "adm_fail_" + ip;
+        await ensureSchema(env.DB);
+        const lr = await first(env.DB, "SELECT v FROM settings WHERE k = ?", lk);
+        const [lc, lt] = lr ? String(lr.v).split(":").map(Number) : [0, 0];
+        if (lc >= 8 && Date.now() - lt < 15 * 60_000) { await sleep(500); return J({ error: "Too many wrong passwords. Try again in 15 minutes." }, 429); }
+        if (!(await isAdmin(req, env))) {
+          const n = (Date.now() - lt < 15 * 60_000 ? lc : 0) + 1;
+          await run(env.DB, "INSERT OR REPLACE INTO settings (k, v) VALUES (?, ?)", lk, n + ":" + Date.now());
+          await sleep(500); return J({ error: "Unauthorized" }, 401);
+        }
+        if (lc) await run(env.DB, "DELETE FROM settings WHERE k = ?", lk);
         return await admin(p.slice("/admin/api/".length), req, env);
       }
       if (p === "/") return new Response("Vidro license server");
