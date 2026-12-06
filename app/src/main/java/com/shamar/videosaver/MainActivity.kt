@@ -3367,6 +3367,19 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             if (video == null) video = findVideo(html)
+            if (video == null && (isFb || isIg)) {
+                // public posts: the link-preview crawler and the plain phone page often hold the video even when the normal page asks for a login
+                val agents = listOf(
+                    "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)",
+                    "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+                    "Mozilla/5.0 (compatible; Twitterbot/1.0)"
+                )
+                for (ag in agents) {
+                    val h2 = try { fetchHtml(page, ag) } catch (e: Exception) { null } ?: continue
+                    video = findVideo(h2)
+                    if (video != null) break
+                }
+            }
             if (video == null && isIg) {
                 // Instagram hides posts behind a login, but the public embed page of a post still holds the video / pictures
                 val code = Regex("instagram\\.com/(?:[^/?#]+/)?(?:p|reel|reels|tv)/([A-Za-z0-9_-]+)").find(page)?.groupValues?.get(1)
