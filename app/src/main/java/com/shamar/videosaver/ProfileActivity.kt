@@ -54,6 +54,8 @@ class ProfileActivity : AppCompatActivity() {
     private val pageSize = 24
     private var loading = false
     private var more = true
+    private var cursor = "0"
+    private var viaTikwm = true
     private var failed = false
 
     private lateinit var frame: FrameLayout
@@ -64,6 +66,7 @@ class ProfileActivity : AppCompatActivity() {
     private lateinit var footer: TextView
     private lateinit var profileUrl: String
     private lateinit var handle: String
+    private var isIg = false
 
     // thumbnails: a small memory cache + 4 loader threads
     private val cache = object : LruCache<String, Bitmap>(((Runtime.getRuntime().maxMemory() / 1024) / 8).toInt()) {
@@ -95,6 +98,14 @@ class ProfileActivity : AppCompatActivity() {
             setShadowLayer(4f, 0f, 1f, Color.BLACK)
             setPadding(px(7), px(6), px(7), 0)
         }
+        val caption = TextView(this@ProfileActivity).apply {
+            textSize = 11f
+            setTextColor(Color.parseColor("#C9D3CA"))
+            gravity = Gravity.CENTER
+            maxLines = 5
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(px(8), px(8), px(8), px(8))
+        }
         init {
             background = rounded(cCard, 10f)
             outlineProvider = object : ViewOutlineProvider() {
@@ -102,6 +113,7 @@ class ProfileActivity : AppCompatActivity() {
             }
             clipToOutline = true
             addView(img, LayoutParams(-1, -1))
+            addView(caption, LayoutParams(-1, -1))
             // soft dark band at the bottom so the numbers can be read on any picture
             addView(View(this@ProfileActivity).apply {
                 background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x00000000, 0xAA000000.toInt()))
@@ -117,6 +129,8 @@ class ProfileActivity : AppCompatActivity() {
         handle = intent.getStringExtra("handle").orEmpty().ifEmpty { YtDlp.tiktokHandle(profileUrl) }
         if (profileUrl.isEmpty() && handle.isNotEmpty()) profileUrl = "https://www.tiktok.com/@$handle"
         if (profileUrl.isEmpty()) { finish(); return }
+        isIg = profileUrl.contains("instagram.com")
+        viaTikwm = !isIg
         val name = intent.getStringExtra("name").orEmpty().ifEmpty { if (handle.isNotEmpty()) "@$handle" else "Profile" }
 
         window.statusBarColor = cBg
@@ -141,7 +155,7 @@ class ProfileActivity : AppCompatActivity() {
             background = rounded(Color.parseColor("#29372F"), 10f)
             setOnClickListener { finish() }
         }
-        val avatar = TikTokAvatar.view(this, name, handle, px(46), 20f)
+        val avatar = TikTokAvatar.view(this, name, if (isIg) "ig:$handle" else handle, px(46), 20f)
         val titles = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(TextView(this@ProfileActivity).apply {
@@ -153,7 +167,7 @@ class ProfileActivity : AppCompatActivity() {
                 ellipsize = android.text.TextUtils.TruncateAt.END
             })
             addView(TextView(this@ProfileActivity).apply {
-                text = if (handle.isNotEmpty()) "@$handle  \u2022  TikTok" else "TikTok"
+                text = (if (handle.isNotEmpty()) "@$handle  \u2022  " else "") + (if (isIg) "Instagram" else "TikTok")
                 textSize = 12.5f
                 setTextColor(cSub)
                 maxLines = 1
@@ -232,7 +246,10 @@ class ProfileActivity : AppCompatActivity() {
             addView(msgText, LinearLayout.LayoutParams(-1, -2))
             addView(pill("Try again", cAccent) { retry() }, LinearLayout.LayoutParams(-1, px(46)).apply { topMargin = px(22) })
             addView(pill("Open profile in the browser", cCard) {
-                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(profileUrl))) } catch (e: Exception) { }
+                // shows the page in the app browser: tap a video there and the app picks it up
+                startActivity(Intent(this, MainActivity::class.java).putExtra("browse_url", profileUrl)
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+                finish()
             }, LinearLayout.LayoutParams(-1, px(46)).apply { topMargin = px(10) })
         }
 
@@ -293,13 +310,25 @@ class ProfileActivity : AppCompatActivity() {
         footer.visibility = if (first) View.GONE else View.VISIBLE
         adapter.notifyDataSetChanged()
         val from = entries.size + 1
-        val want = if (first) YtDlp.FIRST_PAGE else pageSize
         thread {
             var got: List<YtDlp.Entry>? = null
+            var hasMore: Boolean? = null
             var err = ""
             try {
-                got = if (first) YtDlp.profileFirstPage(applicationContext, profileUrl, handle)
-                else YtDlp.profile(applicationContext, profileUrl, handle, from, from + want - 1)
+                if (first) {
+                    val pg = ProfileFeed.firstPage(applicationContext, profileUrl, handle)
+                    got = pg.items; viaTikwm = pg.viaTikwm; cursor = pg.next; hasMore = pg.more
+                } else if (viaTikwm) {
+                    val pg = ProfileFeed.tikwm(handle, cursor, 20)
+                    if (pg != null && pg.items.isNotEmpty()) {
+                        got = pg.items; cursor = pg.next; hasMore = pg.more
+                    } else {
+                        viaTikwm = false   // tikwm did not answer: yt-dlp continues from here
+                        got = YtDlp.profile(applicationContext, profileUrl, handle, from, from + pageSize - 1)
+                    }
+                } else {
+                    got = YtDlp.profile(applicationContext, profileUrl, handle, from, from + pageSize - 1)
+                }
             } catch (e: Throwable) {
                 err = YtDlp.lastError.ifEmpty { e.message ?: "" }
             }
@@ -313,7 +342,8 @@ class ProfileActivity : AppCompatActivity() {
                 } else {
                     var added = 0
                     for (e in list) if (seen.add(e.id)) { entries.add(e); added++ }
-                    if (list.size < want || added == 0) more = false
+                    val hm = hasMore
+                    more = if (hm != null) hm && added > 0 else !(list.size < pageSize || added == 0)
                     if (entries.isEmpty()) showError("")
                 }
                 adapter.notifyDataSetChanged()
@@ -325,10 +355,10 @@ class ProfileActivity : AppCompatActivity() {
         failed = true
         val w = why.lowercase()
         msgText.text = when {
-            w.contains("login") || w.contains("cookies") || w.contains("private") ->
-                "TikTok does not show this profile without a login.\n\nOpen any TikTok link in the app browser, log in there one time, then try again."
+            w.contains("login") || w.contains("cookies") || w.contains("private") || w.contains("rate-limit") || w.contains("empty media") ->
+                (if (isIg) "Instagram" else "TikTok") + " does not show this profile without a login.\n\nOpen any " + (if (isIg) "Instagram" else "TikTok") + " link in the app browser, log in there one time, then try again."
             why.isEmpty() -> "No videos were found on this profile.\n\nIt may be private or empty."
-            else -> "Could not load the videos of this profile.\n\nTikTok may be blocking the list for a moment. Try again in a minute."
+            else -> "Could not load the videos of this profile.\n\n" + (if (isIg) "Instagram" else "TikTok") + " may be blocking the list for a moment. Try again in a minute."
         }
         msgBox.visibility = View.VISIBLE
         adapter.notifyDataSetChanged()
@@ -432,16 +462,32 @@ class ProfileActivity : AppCompatActivity() {
         if (n >= entries.size - 3) loadPage()
     }
 
+    /** Nothing played: an Instagram post may be a photo or carousel, so it opens on the download page instead. */
+    private fun giveUp(e: YtDlp.Entry) {
+        if (isIg) {
+            Toast.makeText(this, "Opening on the download page", Toast.LENGTH_SHORT).show()
+            openVideo(e)
+        } else Toast.makeText(this, "Could not play this video", Toast.LENGTH_LONG).show()
+    }
+
     /** Looks up the next video's address while this one plays, so "next" starts at once. */
     private fun prefetch(idx: Int) {
         val e = entries.getOrNull(idx) ?: return
-        if (streams.containsKey(e.url)) return
+        if (e.play.isNotEmpty() || e.photo || streams.containsKey(e.url)) return
         thread { TikTokStream.quick(e.url)?.let { streams[e.url] = it } }
     }
 
-    /** Plays entry [idx] full screen on top of the grid. [viaYt] = second try with yt-dlp (slower, surer). */
-    private fun openPlayer(idx: Int, viaYt: Boolean = false) {
+    /** The address to play at this try: 0 = the plain MP4 the list already gave, 1 = read from the video page, 2 = yt-dlp. */
+    private fun streamFor(e: YtDlp.Entry, level: Int): TikTokStream.Stream? = when (level) {
+        0 -> if (e.play.isNotEmpty()) TikTokStream.Stream(e.play, mapOf("User-Agent" to YouTube.UA)) else null
+        1 -> if (isIg) null else (streams[e.url] ?: TikTokStream.quick(e.url)?.also { streams[e.url] = it })
+        else -> TikTokStream.viaYtDlp(applicationContext, e.url)
+    }
+
+    /** Plays entry [idx] full screen on top of the grid. [level] = which way to get the video (see streamFor). */
+    private fun openPlayer(idx: Int, level: Int = 0) {
         val e = entries.getOrNull(idx) ?: return
+        if (e.photo) { openVideo(e); return }   // a photo post has no video: the download page handles it
         val ov = overlay ?: buildOverlay().also {
             overlay = it
             frame.addView(it, FrameLayout.LayoutParams(-1, -1))
@@ -466,16 +512,14 @@ class ProfileActivity : AppCompatActivity() {
         st.addView(spin, FrameLayout.LayoutParams(px(44), px(44), Gravity.CENTER))
 
         thread {
-            val s = if (viaYt) TikTokStream.viaYtDlp(applicationContext, e.url)
-            else (streams[e.url] ?: TikTokStream.quick(e.url))
-            if (s != null && !viaYt) streams[e.url] = s
+            val s = streamFor(e, level)
             runOnUiThread {
                 if (gen != playGen || isFinishing || isDestroyed) return@runOnUiThread
                 if (s == null) {
-                    if (!viaYt) openPlayer(idx, true)
+                    if (level < 2) openPlayer(idx, level + 1)
                     else {
                         st.removeView(spin)
-                        Toast.makeText(this, "Could not play this video", Toast.LENGTH_LONG).show()
+                        giveUp(e)
                     }
                     return@runOnUiThread
                 }
@@ -484,8 +528,8 @@ class ProfileActivity : AppCompatActivity() {
                 pp.hideFullscreenButton()
                 pp.onFail = {
                     if (gen == playGen) {
-                        if (!viaYt) { streams.remove(e.url); openPlayer(idx, true) }
-                        else Toast.makeText(this, "Could not play this video", Toast.LENGTH_LONG).show()
+                        if (level < 2) { if (level == 1) streams.remove(e.url); openPlayer(idx, level + 1) }
+                        else giveUp(e)
                     }
                 }
                 player = pp
@@ -518,7 +562,7 @@ class ProfileActivity : AppCompatActivity() {
         c.connectTimeout = 10_000
         c.readTimeout = 15_000
         c.setRequestProperty("User-Agent", YouTube.UA)
-        c.setRequestProperty("Referer", "https://www.tiktok.com/")
+        c.setRequestProperty("Referer", if (isIg) "https://www.instagram.com/" else "https://www.tiktok.com/")
         val bytes = c.inputStream.use { it.readBytes() }
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
@@ -530,6 +574,7 @@ class ProfileActivity : AppCompatActivity() {
     /** TikTok's own small "oEmbed" answer holds the cover picture of one video. */
     private fun coverFor(e: YtDlp.Entry): String {
         if (e.thumb.isNotBlank()) return e.thumb
+        if (isIg) return ""   // Instagram has no cover look-up: the tile shows the caption instead
         oembed[e.id]?.let { return it }
         val t = try {
             val c = URL("https://www.tiktok.com/oembed?url=" + Uri.encode(e.url)).openConnection() as HttpURLConnection
@@ -590,6 +635,7 @@ class ProfileActivity : AppCompatActivity() {
                 cell.img.setImageDrawable(null)
                 cell.views.text = ""
                 cell.dur.text = ""
+                cell.caption.text = ""
                 cell.alpha = pulseAlpha
             } else {
                 cell.placeholder = false
@@ -597,6 +643,7 @@ class ProfileActivity : AppCompatActivity() {
                 cell.key = e.id
                 cell.views.text = if (e.views >= 0) "\u25B6 " + fmtViews(e.views) else ""
                 cell.dur.text = if (e.duration > 0) fmtDur(e.duration) else ""
+                cell.caption.text = if (e.thumb.isEmpty() && isIg) e.title.ifEmpty { "Post" } else ""
                 loadThumb(e, cell)
             }
             return cell

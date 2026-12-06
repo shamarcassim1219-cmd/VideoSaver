@@ -42,9 +42,10 @@ object TikTokStream {
 
     /** Slower way (a few seconds): ask yt-dlp for the plain MP4 address. Used when the quick way fails. */
     fun viaYtDlp(ctx: Context, pageUrl: String): Stream? {
-        val info = try { YtDlp.info(ctx, pageUrl, "tiktok.com") } catch (e: Throwable) { null } ?: return null
+        val host = android.net.Uri.parse(pageUrl).host ?: "tiktok.com"
+        val info = try { YtDlp.info(ctx, pageUrl, host) } catch (e: Throwable) { null } ?: return null
         val all = info.fmts.filter { it.direct.isNotEmpty() }
         val f = all.filter { it.height in 1..720 }.maxByOrNull { it.height } ?: all.firstOrNull() ?: return null
-        return Stream(f.direct, mapOf("User-Agent" to YouTube.UA, "Referer" to f.referer.ifEmpty { "https://www.tiktok.com/" }))
+        return Stream(f.direct, mapOf("User-Agent" to YouTube.UA, "Referer" to f.referer.ifEmpty { "https://" + host + "/" }))
     }
 }

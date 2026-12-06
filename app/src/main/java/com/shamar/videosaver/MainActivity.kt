@@ -500,8 +500,8 @@ class MainActivity : AppCompatActivity() {
         web.loadUrl("https://www.google.com")
 
         // links shared from other apps open the paste page
-        addOnNewIntentListener { handleShare(it) }
-        container.post { handleShare(intent) }
+        addOnNewIntentListener { handleShare(it); handleBrowse(it) }
+        container.post { handleShare(intent); handleBrowse(intent) }
     }
 
     @Suppress("DEPRECATION")
@@ -2223,6 +2223,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** A link shared from another app (Share -> VideoSaver) opens the paste page with the link filled in. */
+    /** The profile page asked to show a creator's page in the app browser. */
+    private fun handleBrowse(i: Intent?) {
+        if (i == null) return
+        val u = i.getStringExtra("browse_url") ?: return
+        i.removeExtra("browse_url")
+        pasteDlg?.let { try { it.dismiss() } catch (e: Exception) { } }
+        urlBox.setText(u)
+        web.loadUrl(u)
+        watchForVideo()
+    }
+
     private fun handleShare(i: Intent?) {
         if (i == null || i.action != Intent.ACTION_SEND) return
         val text = i.getStringExtra(Intent.EXTRA_TEXT) ?: return
@@ -2317,8 +2328,7 @@ class MainActivity : AppCompatActivity() {
         if (YtDlp.supports(Uri.parse(u).host ?: "")) pills.add("No watermark")
         if (yi.duration > 0) pills.add(fmtDur(yi.duration))
         val h = yi.handle
-        return PResult(yi.title.take(120), yi.thumb, pills, groups, null,
-            if (h.isNotEmpty()) "https://www.tiktok.com/@$h" else "", h, yi.uploader)
+        return PResult(yi.title.take(120), yi.thumb, pills, groups, null, yi.profileUrl, h, yi.uploader)
     }
 
     /** Downloads a Facebook / Instagram / TikTok post with yt-dlp. A network error continues from the part already saved. */
@@ -2748,8 +2758,11 @@ class MainActivity : AppCompatActivity() {
             resultBox.addView(pills)
             if (r.profile.isNotEmpty()) {
                 // creator card: round avatar + name, and a button on the right side that opens all their videos
-                val who = r.creator.ifBlank { "@" + r.handle }
-                val av = TikTokAvatar.view(this, who, r.handle, px(42), 17f)
+                val isTt = r.profile.contains("tiktok.com")
+                val isIg = r.profile.contains("instagram.com")
+                val hasGrid = isTt || isIg   // TikTok and Instagram: grid of their videos. Facebook: opens the page in the browser.
+                val who = r.creator.ifBlank { if (r.handle.isNotEmpty()) "@" + r.handle else "Profile" }
+                val av = TikTokAvatar.view(this, who, if (isTt) r.handle else if (isIg) "ig:" + r.handle else "", px(42), 17f)
                 val names = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     addView(TextView(this@MainActivity).apply {
@@ -2761,14 +2774,14 @@ class MainActivity : AppCompatActivity() {
                         ellipsize = android.text.TextUtils.TruncateAt.END
                     })
                     addView(TextView(this@MainActivity).apply {
-                        text = if (r.handle.isNotEmpty()) "@" + r.handle else "TikTok creator"
+                        text = if (r.handle.isNotEmpty()) "@" + r.handle else if (isTt) "TikTok creator" else if (isIg) "Instagram" else "Facebook"
                         textSize = 12f
                         setTextColor(cSub)
                         maxLines = 1
                     })
                 }
                 val go = TextView(this).apply {
-                    text = "Videos  \u203A"
+                    text = if (hasGrid) "Videos  \u203A" else "Open  \u203A"
                     textSize = 13.5f
                     gravity = Gravity.CENTER
                     setTextColor(Color.WHITE)
@@ -2786,13 +2799,21 @@ class MainActivity : AppCompatActivity() {
                     addView(names, LinearLayout.LayoutParams(0, wc, 1f))
                     addView(go, LinearLayout.LayoutParams(wc, px(36)).apply { leftMargin = px(8) })
                     setOnClickListener {
-                        startActivity(Intent(this@MainActivity, ProfileActivity::class.java)
-                            .putExtra("url", r.profile).putExtra("handle", r.handle).putExtra("name", r.creator))
+                        if (hasGrid) {
+                            startActivity(Intent(this@MainActivity, ProfileActivity::class.java)
+                                .putExtra("url", r.profile).putExtra("handle", r.handle).putExtra("name", r.creator))
+                        } else {
+                            // Facebook: open the page in the app browser (tap a video there and the app picks it up)
+                            d.dismiss()
+                            urlBox.setText(r.profile)
+                            web.loadUrl(r.profile)
+                            watchForVideo()
+                        }
                     }
                 }
                 resultBox.addView(card, LinearLayout.LayoutParams(mw, wc).apply { topMargin = px(14) })
                 // read the creator's first videos now, so the profile page opens at once
-                if (r.handle.isNotEmpty()) YtDlp.prefetchProfile(applicationContext, r.profile, r.handle)
+                if (isTt && r.handle.isNotEmpty()) ProfileFeed.prefetch(applicationContext, r.profile, r.handle)   // not for Instagram: it limits how often a list may be read
             }
             resultBox.addView(TextView(this).apply {
                 text = "SELECT QUALITY"
@@ -3286,6 +3307,7 @@ class MainActivity : AppCompatActivity() {
         val isIg = host0 == "instagram.com" || host0.endsWith(".instagram.com")
         val html = (try { fetchHtml(page) } catch (e: Exception) { null })
             ?: (if (isFb || isIg) "" else return (if (isTt) tikwm(page) else null))
+        if (isTt) TikTokAvatar.learnFrom(html)
         val title = metaOf(html, "og:title")
             ?: Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
                 .find(html)?.groupValues?.get(1)?.let { htmlDecode(it).trim() } ?: ""

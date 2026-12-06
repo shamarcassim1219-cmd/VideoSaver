@@ -31,11 +31,19 @@ object YtDlp {
         val fmts: List<Fmt>,
         /** The creator of the post (TikTok): display name and @handle, "" when unknown. */
         val uploader: String = "",
-        val handle: String = ""
+        val handle: String = "",
+        /** link of the creator's profile / page (TikTok, Instagram, Facebook), "" when unknown */
+        val profileUrl: String = ""
     )
 
     /** One video of a creator's profile page. [thumb] can be "" (the profile screen then asks TikTok for it). */
-    class Entry(val id: String, val url: String, val title: String, val thumb: String, val views: Long, val duration: Double)
+    class Entry(
+        val id: String, val url: String, val title: String, val thumb: String, val views: Long, val duration: Double,
+        /** plain MP4 address when the source already knows it (tikwm), else "" */
+        val play: String = "",
+        /** a photo post (slideshow): it opens on the download page, not in the player */
+        val photo: Boolean = false
+    )
 
     private val handleRe = Regex("tiktok\\.com/@([A-Za-z0-9._]+)")
     /** How many videos the first page of a profile holds (small = it arrives fast; more are read while scrolling). */
@@ -304,6 +312,7 @@ object YtDlp {
         // who made it (only TikTok profiles are listed in the app)
         var handle = ""
         var who = ""
+        var profileUrl = ""
         if (host.contains("tiktok")) {
             handle = tiktokHandle(j.optString("uploader_url"))
             if (handle.isEmpty()) handle = tiktokHandle(j.optString("webpage_url"))
@@ -311,8 +320,25 @@ object YtDlp {
             if (handle.isEmpty()) handle = j.optString("uploader").takeIf { it.isNotBlank() && !it.all { c -> c.isDigit() } && !it.contains(' ') } ?: ""
             who = j.optString("channel").ifBlank { j.optString("creator") }.ifBlank { j.optString("uploader") }
             if (who.all { it.isDigit() }) who = ""
+            if (handle.isNotEmpty()) profileUrl = "https://www.tiktok.com/@$handle"
+        } else if (host.contains("instagram")) {
+            val seg = Regex("instagram\\.com/([A-Za-z0-9._]+)").find(j.optString("uploader_url"))?.groupValues?.get(1) ?: ""
+            handle = if (seg.isNotEmpty() && seg !in setOf("p", "reel", "reels", "tv", "stories", "explore")) seg
+            else (j.optString("channel").ifBlank { j.optString("uploader_id") })
+                .takeIf { it.isNotBlank() && !it.all { c -> c.isDigit() } && !it.contains(' ') } ?: ""
+            who = j.optString("uploader").ifBlank { j.optString("channel") }
+            if (who.all { it.isDigit() }) who = ""
+            if (handle.isNotEmpty()) profileUrl = "https://www.instagram.com/$handle/"
+        } else if (host.contains("facebook") || host.contains("fb.watch") || host.contains("fb.com")) {
+            who = j.optString("uploader")
+            if (who.all { it.isDigit() }) who = ""
+            profileUrl = j.optString("uploader_url").ifBlank { j.optString("channel_url") }
+            if (profileUrl.isBlank()) {
+                val id = j.optString("uploader_id")
+                if (id.isNotBlank() && id.all { it.isDigit() }) profileUrl = "https://www.facebook.com/$id"
+            }
         }
-        val res = Info(siteName(host), title, thumb, dur, list, who, handle)
+        val res = Info(siteName(host), title, thumb, dur, list, who, handle, profileUrl)
         rememberInfo(url, res)
         return res
     }
@@ -371,7 +397,8 @@ object YtDlp {
             var link = e.optString("url").ifBlank { e.optString("webpage_url") }
             if (!link.startsWith("http")) {
                 if (id.isEmpty()) continue
-                link = "https://www.tiktok.com/@" + handle + "/video/" + id
+                link = if (profileUrl.contains("instagram.com")) "https://www.instagram.com/p/$id/"
+                else "https://www.tiktok.com/@" + handle + "/video/" + id
             }
             var th = e.optString("thumbnail")
             if (th.isBlank()) {

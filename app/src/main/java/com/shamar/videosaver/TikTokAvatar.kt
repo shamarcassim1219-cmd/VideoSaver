@@ -30,23 +30,68 @@ object TikTokAvatar {
         if (handle.isNotEmpty() && url.startsWith("http")) urls[handle] = url
     }
 
-    /** Address of the picture, read from the creator's public TikTok page. "" when it cannot be found. */
+    private fun unesc(s: String) = s.replace("\\u002F", "/").replace("\\/", "/").replace("\\u0026", "&").replace("&amp;", "&")
+
+    /** A TikTok video page (already loaded by the app) tells who made it and shows that creator's picture address. */
+    fun learnFrom(html: String) {
+        try {
+            val t = unesc(html)
+            val i = t.indexOf("\"author\":{")
+            if (i < 0) return
+            val w = t.substring(i, minOf(t.length, i + 2500))
+            val h = Regex("\"uniqueId\":\"([^\"]+)\"").find(w)?.groupValues?.get(1) ?: return
+            val a = (Regex("\"avatarLarger\":\"([^\"]+)\"").find(w) ?: Regex("\"avatarMedium\":\"([^\"]+)\"").find(w)
+                ?: Regex("\"avatarThumb\":\"([^\"]+)\"").find(w))?.groupValues?.get(1) ?: return
+            remember(h, a)
+        } catch (e: Exception) { }
+    }
+
+    private fun fromTikwm(handle: String): String = try {
+        val c = URL("https://www.tikwm.com/api/user/info?unique_id=" + java.net.URLEncoder.encode(handle, "UTF-8")).openConnection() as HttpURLConnection
+        c.connectTimeout = 8_000
+        c.readTimeout = 10_000
+        c.setRequestProperty("User-Agent", YouTube.UA)
+        val u = org.json.JSONObject(c.inputStream.bufferedReader().use { it.readText() }).optJSONObject("data")?.optJSONObject("user")
+        val a = u?.optString("avatarLarger").orEmpty().ifEmpty { u?.optString("avatarMedium").orEmpty() }.ifEmpty { u?.optString("avatarThumb").orEmpty() }
+        if (a.startsWith("/")) "https://www.tikwm.com$a" else a
+    } catch (e: Exception) { "" }
+
+    private fun fromPage(handle: String): String = try {
+        val c = URL("https://www.tiktok.com/@$handle").openConnection() as HttpURLConnection
+        c.connectTimeout = 10_000
+        c.readTimeout = 15_000
+        c.setRequestProperty("User-Agent", YouTube.UA)
+        c.setRequestProperty("Accept-Language", "en-US,en;q=0.9")
+        val html = c.inputStream.bufferedReader().use { it.readText() }
+        val t = unesc(html)
+        (Regex("\"avatarLarger\":\"([^\"]+)\"").find(t) ?: Regex("\"avatarMedium\":\"([^\"]+)\"").find(t)
+            ?: Regex("\"avatarThumb\":\"([^\"]+)\"").find(t))?.groupValues?.get(1) ?: ""
+    } catch (e: Exception) { "" }
+
+    private fun fromInstagram(user: String): String = try {
+        val c = URL("https://i.instagram.com/api/v1/users/web_profile_info/?username=" + java.net.URLEncoder.encode(user, "UTF-8")).openConnection() as HttpURLConnection
+        c.connectTimeout = 8_000
+        c.readTimeout = 10_000
+        c.setRequestProperty("User-Agent", YouTube.UA)
+        c.setRequestProperty("X-IG-App-ID", "936619743392459")
+        android.webkit.CookieManager.getInstance().getCookie("https://www.instagram.com")?.let { c.setRequestProperty("Cookie", it) }
+        val u = org.json.JSONObject(c.inputStream.bufferedReader().use { it.readText() }).optJSONObject("data")?.optJSONObject("user")
+        u?.optString("profile_pic_url_hd").orEmpty().ifEmpty { u?.optString("profile_pic_url").orEmpty() }
+    } catch (e: Exception) { "" }
+
+    /** Address of the picture: already known, else tikwm, else the creator's public TikTok page. "" = not found.
+     *  A key that starts with "ig:" is an Instagram name. */
     private fun urlFor(handle: String): String {
         urls[handle]?.let { return it }
-        val u = try {
-            val c = URL("https://www.tiktok.com/@$handle").openConnection() as HttpURLConnection
-            c.connectTimeout = 10_000
-            c.readTimeout = 15_000
-            c.setRequestProperty("User-Agent", YouTube.UA)
-            c.setRequestProperty("Accept-Language", "en-US,en;q=0.9")
-            val html = c.inputStream.bufferedReader().use { it.readText() }
-            val m = Regex("\"avatarLarger\":\"([^\"]+)\"").find(html)
-                ?: Regex("\"avatarMedium\":\"([^\"]+)\"").find(html)
-                ?: Regex("\"avatarThumb\":\"([^\"]+)\"").find(html)
-            m?.groupValues?.get(1)?.replace("\\u002F", "/")?.replace("\\/", "/")?.replace("&amp;", "&") ?: ""
-        } catch (e: Exception) { "" }
+        if (handle.startsWith("ig:")) {
+            val i = fromInstagram(handle.removePrefix("ig:"))
+            if (i.startsWith("http")) urls[handle] = i
+            return if (i.startsWith("http")) i else ""
+        }
+        var u = fromTikwm(handle)
+        if (!u.startsWith("http")) u = fromPage(handle)
         if (u.startsWith("http")) urls[handle] = u
-        return u
+        return if (u.startsWith("http")) u else ""
     }
 
     private fun download(url: String, size: Int): Bitmap? = try {
@@ -54,7 +99,7 @@ object TikTokAvatar {
         c.connectTimeout = 10_000
         c.readTimeout = 15_000
         c.setRequestProperty("User-Agent", YouTube.UA)
-        c.setRequestProperty("Referer", "https://www.tiktok.com/")
+        c.setRequestProperty("Referer", if (url.contains("instagram") || url.contains("fbcdn")) "https://www.instagram.com/" else "https://www.tiktok.com/")
         val bytes = c.inputStream.use { it.readBytes() }
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
