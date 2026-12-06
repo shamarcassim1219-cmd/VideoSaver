@@ -153,6 +153,7 @@ class DownloadsActivity : AppCompatActivity() {
                 else visibleFiles.forEach { selected.add(it.uri.toString()) }
                 updateBar(); adapter.notifyDataSetChanged()
             }, lp())
+            addView(iconBtn(R.drawable.ic_lock, "Move to vault") { moveToVault() }, lp())
             addView(iconBtn(R.drawable.ic_share, "Share") { shareSelected() }, lp())
             addView(iconBtn(R.drawable.ic_delete, "Delete") { confirmDeleteSelected() }, lp())
         }
@@ -586,6 +587,29 @@ class DownloadsActivity : AppCompatActivity() {
             startActivity(Intent.createChooser(i, "Share"))
         } catch (e: Exception) {
             Toast.makeText(this, "Could not share", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** Moves the selected files into the private vault (app storage, not shown in the gallery). */
+    private fun moveToVault() {
+        val items = files.filter { selected.contains(it.uri.toString()) }
+        if (items.isEmpty()) return
+        darkConfirm(
+            if (items.size == 1) "Move to private vault?" else "Move ${items.size} files to private vault?",
+            "They will be hidden from the gallery. Open them from Settings > Private vault.",
+            "Move", "Cancel"
+        ) {
+            thread {
+                var ok = 0
+                for (f in items) if (Vault.add(this, f.uri, f.name)) {
+                    try { contentResolver.delete(f.uri, null, null) } catch (e: Exception) { }
+                    ok++
+                }
+                runOnUiThread {
+                    selected.clear(); loadFiles(); rebuild(); updateBar()
+                    Toast.makeText(this, "Moved $ok to vault", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
     }
 

@@ -236,6 +236,26 @@ fun Activity.showSettingsDialog() {
         addView(tv("\u203A", 22f, cSub))
         setOnClickListener { startActivity(Intent(this@showSettingsDialog, StatusActivity::class.java)) }
     }
+    val vaultRow = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = roundBg(cCard, 14f)
+        setPadding(px(16), 0, px(16), 0)
+        isClickable = true
+        isFocusable = true
+        addView(ImageView(this@showSettingsDialog).apply {
+            setImageResource(R.drawable.ic_lock)
+            setColorFilter(Color.parseColor("#0F9D6E"))
+        }, LinearLayout.LayoutParams(px(22), px(22)))
+        addView(LinearLayout(this@showSettingsDialog).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(12), 0, 0, 0)
+            addView(tv("Private vault", 15f, cText, true))
+            addView(tv("Hidden, locked videos", 12f, cSub).apply { setPadding(0, px(2), 0, 0) })
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        addView(tv("\u203A", 22f, cSub))
+        setOnClickListener { startActivity(Intent(this@showSettingsDialog, VaultActivity::class.java)) }
+    }
 
     // the row shows the live state (version / downloading with speed / ready) and opens the update card
     fun refreshUpdateRow() { versionText.text = AppUpdater.statusLine(this) }
@@ -254,6 +274,7 @@ fun Activity.showSettingsDialog() {
     val footer = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(px(14), 0, px(14), px(14))
+        addView(vaultRow, LinearLayout.LayoutParams(-1, px(51)).apply { bottomMargin = px(10) })
         addView(statusRow, LinearLayout.LayoutParams(-1, px(51)).apply { bottomMargin = px(10) })
         addView(inviteRow, LinearLayout.LayoutParams(-1, px(51)).apply { bottomMargin = px(10) })
         addView(checkRow, LinearLayout.LayoutParams(-1, px(51)))

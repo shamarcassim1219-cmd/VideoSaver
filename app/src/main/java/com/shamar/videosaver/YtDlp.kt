@@ -417,25 +417,25 @@ object YtDlp {
     fun download(
         ctx: Context, url: String, selector: String, audio: Boolean, base: String,
         cancelled: () -> Boolean, hold: () -> Unit, onProgress: (Int, String) -> Unit,
-        recode: Boolean = false
+        recode: Boolean = false, audioFmt: String = "m4a"
     ): File {
         ensure(ctx)
         // first try with aria2c (16 connections per file = much faster on a slow / throttled link);
         // if that fails for any reason (not a cancel), run again with yt-dlp's own downloader
         if (ariaReady && !cancelled()) {
             try {
-                return runDownload(ctx, url, selector, audio, base, cancelled, hold, onProgress, recode, true)
+                return runDownload(ctx, url, selector, audio, base, cancelled, hold, onProgress, recode, true, audioFmt)
             } catch (e: Exception) {
                 if (cancelled()) throw e
             }
         }
-        return runDownload(ctx, url, selector, audio, base, cancelled, hold, onProgress, recode, false)
+        return runDownload(ctx, url, selector, audio, base, cancelled, hold, onProgress, recode, false, audioFmt)
     }
 
     private fun runDownload(
         ctx: Context, url: String, selector: String, audio: Boolean, base: String,
         cancelled: () -> Boolean, hold: () -> Unit, onProgress: (Int, String) -> Unit,
-        recode: Boolean, aria: Boolean
+        recode: Boolean, aria: Boolean, audioFmt: String = "m4a"
     ): File {
         val dir = ctx.cacheDir
         val req = YoutubeDLRequest(url)
@@ -457,7 +457,8 @@ object YtDlp {
         }
         if (audio) {
             req.addOption("-x")
-            req.addOption("--audio-format", "m4a")
+            req.addOption("--audio-format", audioFmt)
+            if (audioFmt == "mp3") req.addOption("--audio-quality", "0")
         } else {
             req.addOption("--merge-output-format", "mp4")
             // last resort for a video this phone cannot show (for example AV1 / HEVC): convert it to H.264

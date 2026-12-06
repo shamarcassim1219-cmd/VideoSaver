@@ -2357,7 +2357,9 @@ class MainActivity : AppCompatActivity() {
             PItem(l) { startYtDlpDownload(u, yi, f.selector, f.label, false, f) }
         }
         val groups = arrayListOf(PGroup("Video", items))
-        groups.add(PGroup("Audio only", listOf(PItem("Audio (M4A)  •  sound only") { startYtDlpDownload(u, yi, "ba/b", "Audio (M4A)", true) })))
+        groups.add(PGroup("Audio only", listOf(
+            PItem("MP3  •  works everywhere") { startYtDlpDownload(u, yi, "ba/b", "MP3", true) },
+            PItem("Audio (M4A)  •  sound only") { startYtDlpDownload(u, yi, "ba/b", "Audio (M4A)", true) })))
         val pills = arrayListOf(yi.site)
         if (YtDlp.supports(Uri.parse(u).host ?: "")) pills.add("No watermark")
         if (yi.duration > 0) pills.add(fmtDur(yi.duration))
@@ -2428,7 +2430,7 @@ class MainActivity : AppCompatActivity() {
                                 dl.speed = sp
                                 dl.percent = pct
                                 progress(dl, "$pct%")
-                            })
+                            }, audioFmt = if (label == "MP3") "mp3" else "m4a")
                     } catch (e: Exception) {
                         // cancelling stops the yt-dlp process, which shows up here as an error
                         if (dl.cancelled) throw DlCancelled()
@@ -2459,7 +2461,7 @@ class MainActivity : AppCompatActivity() {
                 dl.percent = 99
                 progress(dl, "Saving")
                 val ext = f.extension.lowercase().ifEmpty { if (audio) "m4a" else "mp4" }
-                val mime = if (audio) "audio/mp4" else if (ext == "webm") "video/webm" else "video/mp4"
+                val mime = if (audio) (if (ext == "mp3") "audio/mpeg" else "audio/mp4") else if (ext == "webm") "video/webm" else "video/mp4"
                 val safe = yi.title.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().take(80).ifEmpty { "video" }
                 f.inputStream().use { inp -> createOut(ext, mime, safe, dl).use { out -> inp.copyTo(out, 1048576) } }
                 }
