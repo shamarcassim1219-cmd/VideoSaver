@@ -13,12 +13,10 @@ import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.Environment
 import android.provider.MediaStore
-import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.MimeTypeMap
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -52,8 +50,10 @@ object Vault {
     fun hasPin(c: Context) = prefs(c).contains("pin")
     fun setPin(c: Context, pin: String) {
         val salt = java.util.UUID.randomUUID().toString()
-        prefs(c).edit().putString("salt", salt).putString("pin", hash(salt, pin)).apply()
+        prefs(c).edit().putString("salt", salt).putString("pin", hash(salt, pin)).putInt("len", pin.length).apply()
     }
+    fun pinLen(c: Context) = prefs(c).getInt("len", 0)
+
     fun checkPin(c: Context, pin: String): Boolean {
         val p = prefs(c)
         return hash(p.getString("salt", "") ?: "", pin) == p.getString("pin", null)
@@ -129,52 +129,109 @@ class VaultActivity : AppCompatActivity() {
     private var playing = false
     override fun onRestart() { super.onRestart(); playing = false }
 
-    private fun pinBox() = EditText(this).apply {
-        inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
-        textSize = 22f
-        gravity = Gravity.CENTER
-        letterSpacing = 0.4f
-        setTextColor(cText)
-        setHintTextColor(cSub)
-        hint = "PIN"
-        background = shape(cCard, 14)
-        setPadding(px(14), px(14), px(14), px(14))
-        filters = arrayOf(android.text.InputFilter.LengthFilter(8))
+    private var entered = ""
+    private var firstPin: String? = null
+    private val dots = ArrayList<View>()
+    private lateinit var lockTitle: TextView
+
+    private fun drawDots(n: Int, total: Int) {
+        dots.forEachIndexed { i, v ->
+            v.visibility = if (i < total) View.VISIBLE else View.GONE
+            v.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                if (i < n) setColor(Color.WHITE) else { setColor(Color.TRANSPARENT); setStroke(px(1), Color.WHITE) }
+            }
+        }
+    }
+
+    private fun shake() {
+        val row = dots.firstOrNull()?.parent as? View ?: return
+        row.animate().translationX(px(14).toFloat()).setDuration(50).withEndAction {
+            row.animate().translationX(-px(14).toFloat()).setDuration(50).withEndAction {
+                row.animate().translationX(0f).setDuration(50).start()
+            }.start()
+        }.start()
+    }
+
+    private fun onDigits() {
+        val setting = !Vault.hasPin(this)
+        val need = if (setting) 4 else Vault.pinLen(this).takeIf { it > 0 } ?: 4
+        drawDots(entered.length, maxOf(need, entered.length).coerceAtMost(8))
+        if (setting) {
+            if (entered.length < 4) return
+            val p = entered
+            content.postDelayed({
+                if (firstPin == null) {
+                    firstPin = p; entered = ""; lockTitle.text = "Enter it again"; drawDots(0, 4)
+                } else if (firstPin == p) {
+                    Vault.setPin(this, p); firstPin = null; entered = ""; unlocked = true; showFiles()
+                } else {
+                    firstPin = null; entered = ""; lockTitle.text = "Not the same. Set a 4-digit passcode"; shake(); drawDots(0, 4)
+                }
+            }, 150)
+            return
+        }
+        if (entered.length < need && Vault.pinLen(this) > 0) return
+        if (entered.length < 4) return
+        if (Vault.checkPin(this, entered)) {
+            entered = ""; unlocked = true; content.postDelayed({ showFiles() }, 120)
+        } else if (Vault.pinLen(this) > 0 || entered.length >= 8) {
+            content.postDelayed({ entered = ""; lockTitle.text = "Wrong passcode"; shake(); drawDots(0, need) }, 150)
+        }
     }
 
     private fun lockScreen() {
         if (unlocked) { showFiles(); return }
+        entered = ""
         content.removeAllViews()
         content.gravity = Gravity.CENTER_HORIZONTAL
+        val setting = !Vault.hasPin(this)
         content.addView(ImageView(this).apply { setImageResource(R.drawable.ic_lock); setColorFilter(cGreen) },
-            LinearLayout.LayoutParams(px(48), px(48)).apply { topMargin = px(40); bottomMargin = px(14) })
-        if (!Vault.hasPin(this)) {
-            content.addView(tv("Set a PIN for your vault", 18f, cText, true))
-            content.addView(tv("4 to 8 digits. If you forget it, the files in the vault cannot be opened.", 13f, cSub).apply {
-                gravity = Gravity.CENTER; setPadding(0, px(6), 0, px(16))
-            })
-            val a = pinBox(); val b = pinBox().apply { hint = "Repeat PIN" }
-            content.addView(a, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(8) })
-            content.addView(b, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(14) })
-            content.addView(btn("Save PIN", true) {
-                val p = a.text.toString()
-                when {
-                    p.length < 4 -> toast("PIN must be at least 4 digits")
-                    p != b.text.toString() -> toast("The two PINs are not the same")
-                    else -> { Vault.setPin(this, p); unlocked = true; showFiles() }
-                }
-            }, LinearLayout.LayoutParams(-1, -2))
-            return
+            LinearLayout.LayoutParams(px(34), px(34)).apply { topMargin = px(30); bottomMargin = px(12) })
+        lockTitle = tv(if (setting) "Set a 4-digit passcode" else "Enter passcode", 18f, cText, true)
+        content.addView(lockTitle)
+        if (setting) content.addView(tv("If you forget it, the vault cannot be opened.", 12f, cSub).apply { setPadding(0, px(4), 0, 0) })
+        val dotRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        dots.clear()
+        repeat(8) {
+            val v = View(this)
+            dots.add(v)
+            dotRow.addView(v, LinearLayout.LayoutParams(px(13), px(13)).apply { setMargins(px(9), 0, px(9), 0) })
         }
-        content.addView(tv("Enter PIN", 18f, cText, true).apply { setPadding(0, 0, 0, px(14)) })
-        val box = pinBox()
-        content.addView(box, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(14) })
-        content.addView(btn("Unlock", true) {
-            if (Vault.checkPin(this, box.text.toString())) { unlocked = true; showFiles() }
-            else { box.setText(""); toast("Wrong PIN") }
-        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(8) })
-        content.addView(btn("Use fingerprint", false) { fingerprint() }, LinearLayout.LayoutParams(-1, -2))
-        fingerprint()
+        content.addView(dotRow, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(22); bottomMargin = px(36) })
+        drawDots(0, if (setting) 4 else Vault.pinLen(this).takeIf { it > 0 } ?: 4)
+
+        val size = px(74)
+        fun key(label: String, onTap: () -> Unit) = TextView(this).apply {
+            text = label; textSize = 28f; gravity = Gravity.CENTER; setTextColor(cText)
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#2C2C2E")) }
+            setOnClickListener { onTap() }
+        }
+        fun digit(d: String) = key(d) { if (entered.length < 8) { entered += d; onDigits() } }
+        val rows = listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"))
+        for (r in rows) {
+            content.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+                r.forEach { addView(digit(it), LinearLayout.LayoutParams(size, size).apply { setMargins(px(12), 0, px(12), 0) }) }
+            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(14) })
+        }
+        val fp = ImageView(this).apply {
+            setImageResource(R.drawable.ic_lock); setColorFilter(cGreen); scaleType = ImageView.ScaleType.CENTER
+            contentDescription = "Fingerprint"
+            visibility = if (setting) View.INVISIBLE else View.VISIBLE
+            setOnClickListener { fingerprint() }
+        }
+        val del = TextView(this).apply {
+            text = "\u232B"; textSize = 24f; gravity = Gravity.CENTER; setTextColor(cText)
+            setOnClickListener { if (entered.isNotEmpty()) { entered = entered.dropLast(1); onDigits() } }
+        }
+        content.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+            addView(fp, LinearLayout.LayoutParams(size, size).apply { setMargins(px(12), 0, px(12), 0) })
+            addView(digit("0"), LinearLayout.LayoutParams(size, size).apply { setMargins(px(12), 0, px(12), 0) })
+            addView(del, LinearLayout.LayoutParams(size, size).apply { setMargins(px(12), 0, px(12), 0) })
+        }, LinearLayout.LayoutParams(-1, -2))
+        if (!setting) fingerprint()
     }
 
     private fun fingerprint() {
@@ -191,6 +248,35 @@ class VaultActivity : AppCompatActivity() {
         } catch (e: Exception) { }
     }
 
+    private val durations = HashMap<String, String>()
+
+    private fun sizeText(b: Long) = if (b >= 1L shl 30) "%.1f GB".format(b / 1073741824.0) else "%.0f MB".format(b / 1048576.0)
+
+    private fun badge(t: String) = tv(t, 10f, Color.WHITE, true).apply {
+        background = shape(Color.parseColor("#99000000"), 5)
+        setPadding(px(5), px(1), px(5), px(1))
+    }
+
+    private fun tile(file: File, w: Int, h: Int, big: Boolean): View {
+        val iv = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = shape(Color.parseColor("#2C2C2E"), if (big) 16 else 8)
+            clipToOutline = true
+        }
+        val dur = badge(durations[file.absolutePath] ?: "")
+        dur.visibility = if (dur.text.isEmpty()) View.GONE else View.VISIBLE
+        val m = Vault.mime(file)
+        return FrameLayout(this).apply {
+            addView(iv, FrameLayout.LayoutParams(w, h))
+            if (m.startsWith("audio/")) addView(tv("\u266B", if (big) 40f else 24f, cGreen, true), FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+            else if (big) addView(tv("\u25B6", 34f, Color.WHITE, true), FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+            if (big) addView(badge("Last added"), FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(px(8), px(8), 0, 0) })
+            addView(dur, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, px(5), px(5)) })
+            setOnClickListener { actions(file) }
+            loadThumb(file, iv, dur)
+        }
+    }
+
     private fun showFiles() {
         content.removeAllViews()
         content.gravity = Gravity.NO_GRAVITY
@@ -200,47 +286,48 @@ class VaultActivity : AppCompatActivity() {
             content.addView(tv("Go to Downloads, hold a video to select it, then tap the lock icon to move it here.", 14f, cSub))
             return
         }
-        content.addView(tv("${files.size} file(s). Tap to open.", 13f, cSub).apply { setPadding(0, 0, 0, px(10)) })
-        val cols = 2
-        val w = (resources.displayMetrics.widthPixels - px(28) - px(8)) / cols
+        content.addView(tv("${files.size} files \u2022 " + sizeText(files.sumOf { it.length() }), 13f, cSub).apply { setPadding(px(2), 0, 0, px(10)) })
+        val full = resources.displayMetrics.widthPixels - px(28)
+        content.addView(tile(files[0], full, (full * 0.56f).toInt(), true), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(16) })
+        content.addView(tv("All", 17f, cText, true).apply { setPadding(px(2), 0, 0, px(8)) })
+        val cols = 3
+        val gap = px(3)
+        val w = (full - gap * (cols - 1)) / cols
         var row: LinearLayout? = null
         files.forEachIndexed { idx, file ->
             if (idx % cols == 0) {
                 row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                content.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(8) })
+                content.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = gap })
             }
-            val iv = ImageView(this).apply {
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                background = shape(cCard, 12)
-                clipToOutline = true
-            }
-            val cell = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(iv, LinearLayout.LayoutParams(w, (w * 0.62f).toInt()))
-                addView(tv(file.name, 12f, cText).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, px(4), 0, 0) })
-                setOnClickListener { actions(file) }
-            }
-            row!!.addView(cell, LinearLayout.LayoutParams(w, -2).apply { rightMargin = if (idx % cols == 0) px(8) else 0 })
-            loadThumb(file, iv)
+            row!!.addView(tile(file, w, w, false), LinearLayout.LayoutParams(w, w).apply { rightMargin = if (idx % cols < cols - 1) gap else 0 })
         }
     }
 
-    private fun loadThumb(file: File, iv: ImageView) {
+    private fun loadThumb(file: File, iv: ImageView, dur: TextView) {
         val k = file.absolutePath
         if (thumbs.containsKey(k)) { iv.setImageBitmap(thumbs[k]); return }
         thread {
             var bmp: Bitmap? = null
+            var d = ""
             try {
                 val m = Vault.mime(file)
-                if (m.startsWith("video/")) {
+                if (m.startsWith("video/") || m.startsWith("audio/")) {
                     val r = MediaMetadataRetriever()
-                    try { r.setDataSource(file.absolutePath); bmp = r.getFrameAtTime(1_000_000) } finally { try { r.release() } catch (e: Exception) { } }
+                    try {
+                        r.setDataSource(file.absolutePath)
+                        val ms = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                        if (ms > 0) { val sec = ms / 1000; d = "%d:%02d".format(sec / 60, sec % 60) }
+                        if (m.startsWith("video/")) bmp = r.getFrameAtTime(1_000_000)
+                    } finally { try { r.release() } catch (e: Exception) { } }
                 } else if (m.startsWith("image/")) {
                     val o = android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }
                     bmp = android.graphics.BitmapFactory.decodeFile(file.absolutePath, o)
                 }
             } catch (e: Exception) { }
-            runOnUiThread { thumbs[k] = bmp; iv.setImageBitmap(bmp) }
+            runOnUiThread {
+                thumbs[k] = bmp; durations[k] = d; iv.setImageBitmap(bmp)
+                dur.text = d; dur.visibility = if (d.isEmpty()) View.GONE else View.VISIBLE
+            }
         }
     }
 
