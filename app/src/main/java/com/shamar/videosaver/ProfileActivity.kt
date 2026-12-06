@@ -247,7 +247,7 @@ class ProfileActivity : AppCompatActivity() {
             addView(pill("Try again", cAccent) { retry() }, LinearLayout.LayoutParams(-1, px(46)).apply { topMargin = px(22) })
             addView(pill("Open profile in the browser", cCard) {
                 // shows the page in the app browser: tap a video there and the app picks it up
-                startActivity(Intent(this, MainActivity::class.java).putExtra("browse_url", profileUrl)
+                startActivity(Intent(this@ProfileActivity, MainActivity::class.java).putExtra("browse_url", profileUrl)
                     .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP))
                 finish()
             }, LinearLayout.LayoutParams(-1, px(46)).apply { topMargin = px(10) })
