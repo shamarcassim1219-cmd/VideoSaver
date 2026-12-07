@@ -47,6 +47,17 @@ object Vault {
     private fun hash(salt: String, pin: String) =
         MessageDigest.getInstance("SHA-256").digest((salt + pin).toByteArray()).joinToString("") { "%02x".format(it) }
 
+    const val MAX_TRIES = 5
+    fun fails(c: Context) = prefs(c).getInt("fails", 0)
+    fun setFails(c: Context, n: Int) = prefs(c).edit().putInt("fails", n).commit()
+
+    /** Deletes every file in the vault and its passcode, questions and hint. */
+    fun erase(c: Context) {
+        dir(c).listFiles()?.forEach { it.deleteRecursively() }
+        val keep = prefs(c)
+        keep.edit().clear().commit()
+    }
+
     fun hasPin(c: Context) = prefs(c).contains("pin")
     fun clear(c: Context) = prefs(c).edit().clear().apply()
     fun setPin(c: Context, pin: String) {
@@ -247,6 +258,7 @@ class VaultActivity : AppCompatActivity() {
         if (entered.length < need && Vault.pinLen(this) > 0) return
         if (entered.length < 4) return
         if (Vault.checkPin(this, entered)) {
+            Vault.setFails(this, 0)
             if (verifyingOld) {
                 // changing the passcode: the old one was right, now the new one
                 verifyingOld = false; entered = ""; resetting = true; firstPin = null
@@ -255,7 +267,37 @@ class VaultActivity : AppCompatActivity() {
             }
             entered = ""; unlocked = true; content.postDelayed({ showFiles() }, 120)
         } else if (Vault.pinLen(this) > 0 || entered.length >= 6) {
-            content.postDelayed({ entered = ""; lockTitle.text = "Wrong passcode"; shake(); drawDots(0, 6) }, 150)
+            content.postDelayed({ entered = ""; shake(); drawDots(0, 6); wrongPasscode() }, 150)
+        }
+    }
+
+    /**
+     * A wrong passcode. The count is kept on the phone (closing the app does not reset it). The last 2 tries
+     * show a warning; the 5th wrong passcode erases everything in the vault.
+     */
+    private fun wrongPasscode() {
+        val n = Vault.fails(this) + 1
+        Vault.setFails(this, n)
+        val left = Vault.MAX_TRIES - n
+        if (left <= 0) {
+            Vault.erase(this)
+            resetting = false; verifyingOld = false; changing = false; firstPin = null
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Vault erased")
+                .setMessage("The passcode was wrong ${Vault.MAX_TRIES} times, so everything in the vault was deleted.")
+                .setPositiveButton("OK") { _, _ -> lockScreen() }
+                .setCancelable(false)
+                .show()
+            return
+        }
+        lockTitle.text = "Wrong passcode \u2022 $left " + (if (left == 1) "try" else "tries") + " left"
+        if (left <= 2) {
+            android.app.AlertDialog.Builder(this)
+                .setTitle(if (left == 1) "Last try" else "Warning")
+                .setMessage(if (left == 1) "One more wrong passcode deletes everything in the vault for good."
+                    else "$left tries left. After ${Vault.MAX_TRIES} wrong passcodes, everything in the vault is deleted for good.")
+                .setPositiveButton("OK", null)
+                .show()
         }
     }
 
@@ -277,6 +319,10 @@ class VaultActivity : AppCompatActivity() {
         content.addView(ImageView(this).apply { setImageResource(R.drawable.ic_lock); setColorFilter(cGreen) },
             LinearLayout.LayoutParams(px(34), px(34)).apply { topMargin = px(30); bottomMargin = px(12) })
         lockTitle = tv(if (verifyingOld) "Enter your current passcode" else if (resetting) "Set a new 6-digit passcode" else if (setting) "Set a 6-digit passcode" else "Enter passcode", 18f, cText, true)
+        if (!setting && Vault.fails(this) > 0) {
+            val left = Vault.MAX_TRIES - Vault.fails(this)
+            lockTitle.text = lockTitle.text.toString() + " \u2022 $left " + (if (left == 1) "try" else "tries") + " left"
+        }
         content.addView(lockTitle)
         if (setting) content.addView(tv("If you forget it, the vault cannot be opened.", 12f, cSub).apply { setPadding(0, px(4), 0, 0) })
         val dotRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
@@ -427,6 +473,7 @@ class VaultActivity : AppCompatActivity() {
             bp.authenticate(CancellationSignal(), mainExecutor, object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(r: android.hardware.biometrics.BiometricPrompt.AuthenticationResult?) {
                     authBusy = false
+                    Vault.setFails(this@VaultActivity, 0)
                     relock = false
                     unlocked = true
                     showFiles()
