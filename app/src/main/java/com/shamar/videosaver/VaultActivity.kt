@@ -95,7 +95,9 @@ class VaultActivity : AppCompatActivity() {
     private val cCard = Color.parseColor("#1C1C1E")
     private val cText = Color.parseColor("#FFFFFF")
     private val cSub = Color.parseColor("#8E8E93")
-    private val cGreen = Color.parseColor("#34C759")
+    /** the vault's own colour (chosen inside the vault) */
+    private var accent = Color.parseColor("#34C759")
+    private val cGreen get() = accent
 
     private lateinit var content: LinearLayout
     private var unlocked = false
@@ -118,6 +120,7 @@ class VaultActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!requireLicense()) return
+        accent = getSharedPreferences("vault", MODE_PRIVATE).getInt("color", accent)
         window.statusBarColor = cBg
         window.navigationBarColor = cBg
         // no screenshots / no preview in the recent-apps list
@@ -135,6 +138,18 @@ class VaultActivity : AppCompatActivity() {
                 visibility = View.GONE
                 setOnClickListener { askSource() }
             }
+            selBtn = tv("Select", 15f, cGreen, true).apply {
+                gravity = Gravity.CENTER; visibility = View.GONE
+                setPadding(px(6), 0, px(6), 0)
+                setOnClickListener { selecting = !selecting; picked.clear(); showFiles() }
+            }
+            addView(selBtn, LinearLayout.LayoutParams(-2, px(44)))
+            gearBtn = tv("\u2699", 22f, cGreen, true).apply {
+                gravity = Gravity.CENTER; visibility = View.GONE
+                contentDescription = "Vault settings"
+                setOnClickListener { vaultSettings() }
+            }
+            addView(gearBtn, LinearLayout.LayoutParams(px(40), px(44)))
             addView(addBtn, LinearLayout.LayoutParams(px(44), px(44)))
         }
         setContentView(LinearLayout(this).apply {
@@ -166,6 +181,8 @@ class VaultActivity : AppCompatActivity() {
         // leaving the app locks the vault; the lock screen is drawn when the person comes back
         unlocked = false
         relock = true
+        if (changing) { changing = false; verifyingOld = false; resetting = false; firstPin = null }
+        selecting = false; picked.clear()
     }
 
     override fun onStart() {
@@ -216,6 +233,7 @@ class VaultActivity : AppCompatActivity() {
                     firstPin = p; entered = ""; lockTitle.text = "Enter it again"; drawDots(0, 6)
                 } else if (firstPin == p) {
                     if (resetting) Vault.resetPin(this, p) else Vault.setPin(this, p)
+                    if (changing) { changing = false; toast("Passcode changed") }
                     firstPin = null; entered = ""; unlocked = true
                     if (resetting || Vault.hasRecovery(this)) { resetting = false; showFiles() } else recoverySetup()
                 } else {
@@ -227,14 +245,28 @@ class VaultActivity : AppCompatActivity() {
         if (entered.length < need && Vault.pinLen(this) > 0) return
         if (entered.length < 4) return
         if (Vault.checkPin(this, entered)) {
+            if (verifyingOld) {
+                // changing the passcode: the old one was right, now the new one
+                verifyingOld = false; entered = ""; resetting = true; firstPin = null
+                content.postDelayed({ lockScreen() }, 120)
+                return
+            }
             entered = ""; unlocked = true; content.postDelayed({ showFiles() }, 120)
         } else if (Vault.pinLen(this) > 0 || entered.length >= 6) {
             content.postDelayed({ entered = ""; lockTitle.text = "Wrong passcode"; shake(); drawDots(0, 6) }, 150)
         }
     }
 
+    private fun topTools(on: Boolean) {
+        if (!::addBtn.isInitialized) return
+        val v = if (on) View.VISIBLE else View.GONE
+        addBtn.visibility = v; selBtn.visibility = v; gearBtn.visibility = v
+        addBtn.setTextColor(cGreen); selBtn.setTextColor(cGreen); gearBtn.setTextColor(cGreen)
+        selBtn.text = if (selecting) "Done" else "Select"
+    }
+
     private fun lockScreen() {
-        if (::addBtn.isInitialized) addBtn.visibility = View.GONE
+        topTools(false)
         if (unlocked) { showFiles(); return }
         entered = ""
         content.removeAllViews()
@@ -242,7 +274,7 @@ class VaultActivity : AppCompatActivity() {
         val setting = !Vault.hasPin(this) || resetting
         content.addView(ImageView(this).apply { setImageResource(R.drawable.ic_lock); setColorFilter(cGreen) },
             LinearLayout.LayoutParams(px(34), px(34)).apply { topMargin = px(30); bottomMargin = px(12) })
-        lockTitle = tv(if (resetting) "Set a new 6-digit passcode" else if (setting) "Set a 6-digit passcode" else "Enter passcode", 18f, cText, true)
+        lockTitle = tv(if (verifyingOld) "Enter your current passcode" else if (resetting) "Set a new 6-digit passcode" else if (setting) "Set a 6-digit passcode" else "Enter passcode", 18f, cText, true)
         content.addView(lockTitle)
         if (setting) content.addView(tv("If you forget it, the vault cannot be opened.", 12f, cSub).apply { setPadding(0, px(4), 0, 0) })
         val dotRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
@@ -285,6 +317,13 @@ class VaultActivity : AppCompatActivity() {
             addView(digit("0"), LinearLayout.LayoutParams(size, size).apply { setMargins(px(12), 0, px(12), 0) })
             addView(del, LinearLayout.LayoutParams(size, size).apply { setMargins(px(12), 0, px(12), 0) })
         }, LinearLayout.LayoutParams(-1, -2))
+        if (changing) {
+            content.addView(tv("Cancel", 14f, cGreen, true).apply {
+                gravity = Gravity.CENTER; setPadding(0, px(22), 0, px(10))
+                setOnClickListener { changing = false; verifyingOld = false; resetting = false; firstPin = null; unlocked = true; showFiles() }
+            }, LinearLayout.LayoutParams(-1, -2))
+            return
+        }
         if (!setting) content.addView(tv("Forgot passcode?", 14f, cGreen, true).apply {
             gravity = Gravity.CENTER; setPadding(0, px(22), 0, px(10)); setOnClickListener { forgot() }
         }, LinearLayout.LayoutParams(-1, -2))
@@ -328,7 +367,7 @@ class VaultActivity : AppCompatActivity() {
                 a1.text.trim().length < 2 || a2.text.trim().length < 2 -> toast("Fill in both answers")
                 else -> {
                     Vault.setRecovery(this, q1, a1.text.toString(), q2, a2.text.toString(), hint.text.toString())
-                    toast("Vault created")
+                    toast(if (unlocked) "Saved" else "Vault created")
                     showFiles()
                 }
             }
@@ -424,14 +463,74 @@ class VaultActivity : AppCompatActivity() {
             else if (big) addView(tv("\u25B6", 34f, Color.WHITE, true), FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
             if (big) addView(badge("Last added"), FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(px(8), px(8), 0, 0) })
             addView(dur, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, px(5), px(5)) })
-            setOnClickListener { actions(file) }
+            if (selecting) {
+                val on = picked.contains(file.absolutePath)
+                if (on) foreground = GradientDrawable().apply { setColor(Color.parseColor("#55000000")); setStroke(px(3), cGreen); cornerRadius = px(if (big) 16 else 8).toFloat() }
+                addView(tv(if (on) "\u2713" else "", 13f, Color.WHITE, true).apply {
+                    gravity = Gravity.CENTER
+                    background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(if (on) cGreen else Color.parseColor("#66000000")); setStroke(px(2), Color.WHITE) }
+                }, FrameLayout.LayoutParams(px(24), px(24), Gravity.TOP or Gravity.END).apply { setMargins(0, px(6), px(6), 0) })
+            }
+            setOnLongClickListener { if (!selecting) { selecting = true; picked.clear(); picked.add(file.absolutePath); showFiles() }; true }
+            setOnClickListener {
+                if (selecting) {
+                    if (!picked.remove(file.absolutePath)) picked.add(file.absolutePath)
+                    showFiles()
+                } else actions(file)
+            }
             loadThumb(file, iv, dur)
         }
     }
 
+    private lateinit var selBtn: TextView
+    private lateinit var gearBtn: TextView
+    private var selecting = false
+    private val picked = LinkedHashSet<String>()
+    private var changing = false
+    private var verifyingOld = false
+
+    private fun pickedFiles() = picked.map { File(it) }.filter { it.exists() }
+
+    private fun moveOutPicked() {
+        val list = pickedFiles()
+        if (list.isEmpty()) return
+        toast("Moving ${list.size}...")
+        thread {
+            var n = 0
+            for (f in list) if (restoreOne(f)) n++
+            runOnUiThread { picked.clear(); selecting = false; toast("Moved $n to Downloads/VideoSaver"); showFiles() }
+        }
+    }
+
+    private fun deletePicked() {
+        val list = pickedFiles()
+        if (list.isEmpty()) return
+        android.app.AlertDialog.Builder(this).setTitle("Delete ${list.size} for good?")
+            .setPositiveButton("Delete") { _, _ -> list.forEach { it.delete() }; picked.clear(); selecting = false; showFiles() }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    /** Vault settings: passcode, recovery questions, colour. */
+    private fun vaultSettings() {
+        val colours = listOf("Green" to "#34C759", "Blue" to "#0A84FF", "Purple" to "#BF5AF2", "Pink" to "#FF375F", "Orange" to "#FF9F0A", "Teal" to "#40C8E0")
+        android.app.AlertDialog.Builder(this).setTitle("Vault settings")
+            .setItems(arrayOf("Change passcode", "Change recovery questions", "Vault colour")) { _, w ->
+                when (w) {
+                    0 -> { changing = true; verifyingOld = true; resetting = false; firstPin = null; unlocked = false; lockScreen() }
+                    1 -> recoverySetup()
+                    else -> android.app.AlertDialog.Builder(this).setTitle("Vault colour")
+                        .setItems(colours.map { it.first }.toTypedArray()) { _, c ->
+                            accent = Color.parseColor(colours[c].second)
+                            getSharedPreferences("vault", MODE_PRIVATE).edit().putInt("color", accent).apply()
+                            showFiles()
+                        }.show()
+                }
+            }.show()
+    }
+
     private fun showFiles() {
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-        addBtn.visibility = View.VISIBLE
+        topTools(true)
         content.removeAllViews()
         content.gravity = Gravity.NO_GRAVITY
         val files = Vault.dir(this).listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() } ?: emptyList()
@@ -444,7 +543,20 @@ class VaultActivity : AppCompatActivity() {
             content.addView(tv("You can also hold a video in Downloads and tap the lock icon.", 13f, cSub))
             return
         }
-        content.addView(tv("${files.size} files \u2022 " + sizeText(files.sumOf { it.length() }), 13f, cSub).apply { setPadding(px(2), 0, 0, px(10)) })
+        if (selecting) {
+            picked.retainAll(files.map { it.absolutePath }.toSet())
+            content.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                background = shape(cCard, 14); setPadding(px(12), px(8), px(8), px(8))
+                addView(tv(if (picked.isEmpty()) "Tap to select" else "${picked.size} selected", 15f, cText, true), LinearLayout.LayoutParams(0, -2, 1f))
+                addView(tv(if (picked.size == files.size) "None" else "All", 14f, cGreen, true).apply {
+                    setPadding(px(10), px(6), px(10), px(6))
+                    setOnClickListener { if (picked.size == files.size) picked.clear() else picked.addAll(files.map { it.absolutePath }); showFiles() }
+                })
+                addView(tv("Move out", 14f, cGreen, true).apply { setPadding(px(10), px(6), px(10), px(6)); setOnClickListener { moveOutPicked() } })
+                addView(tv("Delete", 14f, Color.parseColor("#FF453A"), true).apply { setPadding(px(10), px(6), px(6), px(6)); setOnClickListener { deletePicked() } })
+            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(12) })
+        } else content.addView(tv("${files.size} files \u2022 " + sizeText(files.sumOf { it.length() }), 13f, cSub).apply { setPadding(px(2), 0, 0, px(10)) })
         val full = resources.displayMetrics.widthPixels - px(28)
         content.addView(tile(files[0], full, (full * 0.56f).toInt(), true), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(16) })
         content.addView(tv("All", 17f, cText, true).apply { setPadding(px(2), 0, 0, px(8)) })
@@ -519,22 +631,25 @@ class VaultActivity : AppCompatActivity() {
             .putExtra("uri", Uri.fromFile(file).toString()).putExtra("name", file.name).putExtra("mime", m))
     }
 
+    private fun restoreOne(file: File): Boolean = try {
+        val v = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, file.name)
+            put(MediaStore.Downloads.MIME_TYPE, Vault.mime(file))
+            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/VideoSaver")
+        }
+        val dst = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: throw Exception()
+        file.inputStream().use { i -> contentResolver.openOutputStream(dst)!!.use { o -> i.copyTo(o) } }
+        file.delete()
+        true
+    } catch (e: Exception) { false }
+
     private fun restore(file: File) {
         thread {
-            val ok = try {
-                val v = ContentValues().apply {
-                    put(MediaStore.Downloads.DISPLAY_NAME, file.name)
-                    put(MediaStore.Downloads.MIME_TYPE, Vault.mime(file))
-                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/VideoSaver")
-                }
-                val dst = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: throw Exception()
-                file.inputStream().use { i -> contentResolver.openOutputStream(dst)!!.use { o -> i.copyTo(o) } }
-                file.delete()
-                true
-            } catch (e: Exception) { false }
+            val ok = restoreOne(file)
             runOnUiThread { toast(if (ok) "Moved to Downloads/VideoSaver" else "Could not move"); showFiles() }
         }
     }
+
     private lateinit var addBtn: TextView
     private var picking = false
     private var lastImported: List<Uri> = emptyList()
@@ -630,10 +745,13 @@ class VaultActivity : AppCompatActivity() {
         if (uris.isEmpty()) return
         toast("Adding ${uris.size}...")
         thread {
-            val done = ArrayList<Uri>()
-            for (u in uris) if (Vault.add(this, u, nameOf(u))) done.add(u)
+            val done = ArrayList<Picked>()
+            for (u in uris) {
+                val p = picked(u)
+                if (Vault.add(this, u, p.name)) done.add(p)
+            }
             runOnUiThread {
-                lastImported = done
+                lastImported = done.map { it.uri }
                 showFiles()
                 if (done.isEmpty()) { toast("Could not add the files"); return@runOnUiThread }
                 darkConfirm("Added ${done.size} to vault", "Delete the originals from your gallery too, so they are only in the vault?",
@@ -642,11 +760,70 @@ class VaultActivity : AppCompatActivity() {
         }
     }
 
+    private class Picked(val uri: Uri, val name: String, val size: Long)
+
+    private fun picked(u: Uri): Picked {
+        var name = ""; var size = -1L
+        try {
+            contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst()) { name = c.getString(0) ?: ""; size = if (c.isNull(1)) -1L else c.getLong(1) }
+            }
+        } catch (e: Exception) { }
+        return Picked(u, name.ifBlank { "file_" + System.currentTimeMillis() }, size)
+    }
+
+    private var toDelete: List<Picked> = emptyList()
+
+    private fun mediaPerms(): Array<String> = if (android.os.Build.VERSION.SDK_INT >= 33)
+        arrayOf(android.Manifest.permission.READ_MEDIA_IMAGES, android.Manifest.permission.READ_MEDIA_VIDEO, android.Manifest.permission.READ_MEDIA_AUDIO)
+    else arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+
+    /**
+     * The gallery's own entry for each picked file. Gallery / file pickers hand over a copy link that cannot be deleted,
+     * so the same file (same name and size) is looked up in the phone's media list.
+     */
+    private fun galleryUris(list: List<Picked>): List<Uri> {
+        val out = LinkedHashSet<Uri>()
+        val files = MediaStore.Files.getContentUri("external")
+        for (p in list) {
+            if (p.uri.authority == "media" && !p.uri.path.orEmpty().contains("picker")) { out.add(p.uri); continue }
+            val direct = try { MediaStore.getMediaUri(this, p.uri) } catch (e: Exception) { null }
+            if (direct != null) { out.add(direct); continue }
+            val sel = StringBuilder(MediaStore.MediaColumns.DISPLAY_NAME + "=?")
+            val args = arrayListOf(p.name)
+            if (p.size > 0) { sel.append(" AND " + MediaStore.MediaColumns.SIZE + "=?"); args.add(p.size.toString()) }
+            try {
+                contentResolver.query(files, arrayOf(MediaStore.Files.FileColumns._ID, MediaStore.Files.FileColumns.MEDIA_TYPE),
+                    sel.toString(), args.toTypedArray(), null)?.use { c ->
+                    while (c.moveToNext()) {
+                        val id = c.getLong(0)
+                        val base = when (c.getInt(1)) {
+                            MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                            MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                            MediaStore.Files.FileColumns.MEDIA_TYPE_AUDIO -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                            else -> files
+                        }
+                        out.add(android.content.ContentUris.withAppendedId(base, id))
+                    }
+                }
+            } catch (e: Exception) { }
+        }
+        return out.toList()
+    }
+
     /** Android asks the person to confirm before an app removes gallery files. */
-    private fun deleteOriginals(list: List<Uri>) {
+    private fun deleteOriginals(list: List<Picked>) {
         if (android.os.Build.VERSION.SDK_INT < 30) { toast("Delete them in the gallery."); return }
-        val media = list.mapNotNull { u -> try { MediaStore.getMediaUri(this, u) } catch (e: Exception) { null } }
-        if (media.isEmpty()) { toast("Could not delete. Delete them in the gallery."); return }
+        // reading the gallery list needs the photos / videos permission once
+        val need = mediaPerms().filter { checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED }
+        if (need.isNotEmpty() && list.any { it.uri.authority != "media" || it.uri.path.orEmpty().contains("picker") }) {
+            toDelete = list
+            picking = true
+            requestPermissions(need.toTypedArray(), 94)
+            return
+        }
+        val media = galleryUris(list)
+        if (media.isEmpty()) { toast("Could not find them in the gallery. Delete them there."); return }
         try {
             val pi = MediaStore.createDeleteRequest(contentResolver, media)
             picking = true
@@ -655,5 +832,23 @@ class VaultActivity : AppCompatActivity() {
             picking = false
             toast("Could not delete. Delete them in the gallery.")
         }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != 94) return
+        picking = false
+        val list = toDelete
+        toDelete = emptyList()
+        if (grantResults.isNotEmpty() && grantResults.any { it == android.content.pm.PackageManager.PERMISSION_GRANTED }) {
+            // asked once; deleteOriginals goes straight on now
+            val media = galleryUris(list)
+            if (media.isEmpty()) { toast("Could not find them in the gallery. Delete them there."); return }
+            try {
+                val pi = MediaStore.createDeleteRequest(contentResolver, media)
+                picking = true
+                startIntentSenderForResult(pi.intentSender, 92, null, 0, 0, 0)
+            } catch (e: Exception) { picking = false; toast("Could not delete. Delete them in the gallery.") }
+        } else toast("Allow photos and videos so Vidro can remove them from the gallery")
     }
 }
