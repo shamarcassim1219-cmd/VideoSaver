@@ -29,6 +29,8 @@ import kotlin.math.abs
 class BubbleService : Service() {
     companion object {
         private const val CH = "bubble"
+        var inst: BubbleService? = null
+            private set
         fun isOn(c: Context) = c.getSharedPreferences("vidro", Context.MODE_PRIVATE).getBoolean("bubble_on", false)
 
         /** Turns the button on (asks for the "show over other apps" permission first when needed) or off. */
@@ -57,8 +59,11 @@ class BubbleService : Service() {
         }
     }
 
-    private var view: TextView? = null
+    private var view: android.widget.FrameLayout? = null
     private lateinit var wm: WindowManager
+    private lateinit var lp: WindowManager.LayoutParams
+    private var busy = false
+    private var lastUrl = ""
 
     override fun onBind(i: Intent?): IBinder? = null
 
@@ -70,7 +75,7 @@ class BubbleService : Service() {
         val n = Notification.Builder(this, CH)
             .setSmallIcon(R.drawable.ic_stat_vidro)
             .setContentTitle("Vidro floating button is on")
-            .setContentText("Copy a video link, then tap the button")
+            .setContentText("Tap it while a video plays to download it")
             .setContentIntent(stop)
             .setOngoing(true)
             .build()
@@ -78,24 +83,31 @@ class BubbleService : Service() {
         else startForeground(41, n)
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return }
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        inst = this
         show()
     }
 
     private fun show() {
         val d = resources.displayMetrics.density
-        val size = (54 * d).toInt()
-        val v = TextView(this).apply {
-            text = "V"
-            textSize = 22f
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            setTypeface(typeface, Typeface.BOLD)
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#34C759")); setStroke((2 * d).toInt(), Color.WHITE) }
-            elevation = 8 * d
+        val size = (56 * d).toInt()
+        val icon = android.widget.ImageView(this).apply {
+            setImageDrawable(packageManager.getApplicationIcon(packageName))
+            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.WHITE) }
+            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+            clipToOutline = true
         }
-        val lp = WindowManager.LayoutParams(
+        val v = android.widget.FrameLayout(this).apply {
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.WHITE); setStroke((2 * d).toInt(), Color.parseColor("#34C759")) }
+            val pad = (3 * d).toInt()
+            setPadding(pad, pad, pad, pad)
+            elevation = 8 * d
+            addView(icon, android.widget.FrameLayout.LayoutParams(-1, -1))
+        }
+        lp = WindowManager.LayoutParams(
             size, size, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -106,32 +118,21 @@ class BubbleService : Service() {
         var sx = 0f; var sy = 0f; var ox = 0; var oy = 0; var moved = false
         v.setOnTouchListener { _, e ->
             when (e.action) {
-                MotionEvent.ACTION_DOWN -> { sx = e.rawX; sy = e.rawY; ox = lp.x; oy = lp.y; moved = false; v.alpha = 0.8f }
+                MotionEvent.ACTION_DOWN -> { sx = e.rawX; sy = e.rawY; ox = lp.x; oy = lp.y; moved = false; v.scaleX = 0.9f; v.scaleY = 0.9f }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = e.rawX - sx; val dy = e.rawY - sy
                     if (abs(dx) > 12 * d || abs(dy) > 12 * d) moved = true
                     if (moved) { lp.x = ox + dx.toInt(); lp.y = oy + dy.toInt(); try { wm.updateViewLayout(v, lp) } catch (x: Exception) { } }
                 }
-                MotionEvent.ACTION_UP -> {
-                    v.alpha = 1f
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.scaleX = 1f; v.scaleY = 1f
                     if (moved) {
                         // stick to the nearest side
                         val w = resources.displayMetrics.widthPixels
                         lp.x = if (lp.x + size / 2 < w / 2) 0 else w - size
                         try { wm.updateViewLayout(v, lp) } catch (x: Exception) { }
                         getSharedPreferences("vidro", Context.MODE_PRIVATE).edit().putInt("bubble_x", lp.x).putInt("bubble_y", lp.y).apply()
-                    } else {
-                        val auto = AutoShareService.inst
-                        if (auto == null) openClip()
-                        else {
-                            v.text = "\u2026"
-                            auto.grab { ok ->
-                                v.text = "V"
-                                if (!ok) Toast.makeText(this, "Could not tap Copy link here. Using the link you copied.", Toast.LENGTH_SHORT).show()
-                                openClip()
-                            }
-                        }
-                    }
+                    } else if (e.action == MotionEvent.ACTION_UP) tapped()
                 }
             }
             true
@@ -139,11 +140,83 @@ class BubbleService : Service() {
         try { wm.addView(v, lp); view = v } catch (e: Exception) { stopSelf() }
     }
 
-    private fun openClip() {
-        startActivity(Intent(this, BubbleClipActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+    private fun working(on: Boolean) {
+        val v = view ?: return
+        v.animate().cancel()
+        if (on) v.animate().rotationBy(3600f).setDuration(10_000).setInterpolator(android.view.animation.LinearInterpolator()).start()
+        else v.rotation = 0f
+    }
+
+    /** Tap: Share > Copy link is tapped in the other app (when the helper is on), then the copied link is downloaded. */
+    private fun tapped() {
+        if (busy) return
+        busy = true
+        working(true)
+        val auto = AutoShareService.inst
+        if (auto == null) {
+            readClip { t -> busy = false; working(false); handle(t, quiet = false, fresh = false) }
+            return
+        }
+        auto.grab { ok ->
+            readClip { t -> busy = false; working(false); handle(t, quiet = false, fresh = ok) }
+        }
+    }
+
+    /** Called by the helper when the person taps "Copy link" in another app. */
+    fun copiedInOtherApp() {
+        if (busy) return
+        readClip { t -> handle(t, quiet = true, fresh = true) }
+    }
+
+    private fun handle(text: String?, quiet: Boolean, fresh: Boolean) {
+        val url = Regex("https?://\\S+").find(text ?: "")?.value
+        if (url == null || (!fresh && url == lastUrl)) {
+            if (!quiet) Toast.makeText(this,
+                if (AutoShareService.inst == null) "Tap Share > Copy link in the video first, then tap the button"
+                else "Could not get this video's link. Tap Share > Copy link, then tap the button", Toast.LENGTH_LONG).show()
+            return
+        }
+        lastUrl = url
+        if (QuickDownloadService.isSocial(url)) {
+            QuickDownloadService.start(this, url)
+            Toast.makeText(this, "Downloading in the best quality...", Toast.LENGTH_SHORT).show()
+        } else {
+            startActivity(Intent(this, MainActivity::class.java)
+                .setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+        }
+    }
+
+    /**
+     * Android lets an app read the copied text only while one of its windows has focus. The button's own window
+     * takes focus for a moment (no screen opens, so it also works on phones that block pop-up screens), reads, and lets go.
+     */
+    private fun readClip(cb: (String?) -> Unit) {
+        val v = view
+        if (v == null) { cb(null); return }
+        var fired = false
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        lateinit var l: android.view.ViewTreeObserver.OnWindowFocusChangeListener
+        val finish = {
+            if (!fired) {
+                fired = true
+                try { v.viewTreeObserver.removeOnWindowFocusChangeListener(l) } catch (e: Exception) { }
+                val t = try { cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString() } catch (e: Exception) { null }
+                lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                try { wm.updateViewLayout(v, lp) } catch (e: Exception) { }
+                cb(t)
+            }
+        }
+        l = android.view.ViewTreeObserver.OnWindowFocusChangeListener { has -> if (has) v.postDelayed({ finish() }, 80) }
+        v.viewTreeObserver.addOnWindowFocusChangeListener(l)
+        lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        try { wm.updateViewLayout(v, lp) } catch (e: Exception) { }
+        v.requestFocus()
+        v.postDelayed({ finish() }, 900)
     }
 
     override fun onDestroy() {
+        if (inst === this) inst = null
         view?.let { try { wm.removeView(it) } catch (e: Exception) { } }
         view = null
         super.onDestroy()

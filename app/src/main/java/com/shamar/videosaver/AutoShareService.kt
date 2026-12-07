@@ -37,6 +37,7 @@ class AutoShareService : AccessibilityService() {
     }
 
     private fun readClip() {
+        BubbleService.inst?.let { it.copiedInOtherApp(); return }
         startActivity(android.content.Intent(this, BubbleClipActivity::class.java).putExtra("auto_best", true).putExtra("quiet", true)
             .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_NO_ANIMATION))
     }
@@ -81,15 +82,17 @@ class AutoShareService : AccessibilityService() {
     fun grab(done0: (Boolean) -> Unit) {
         busy = true
         val done: (Boolean) -> Unit = { ok -> h.postDelayed({ busy = false }, 1500); done0(ok) }
-        val root = rootInActiveWindow
-        if (root == null || root.packageName == packageName) { done(false); return }
+        val roots = (listOfNotNull(rootInActiveWindow) + windows.mapNotNull { it.root })
+            .filter { it.packageName?.toString() != packageName }
+        if (roots.isEmpty()) { done(false); return }
         // the Share button of the video that fills the screen: the lowest one on the right side
-        val shares = findAll(root) { isShare(it) }
+        val shares = roots.flatMap { r -> findAll(r) { isShare(it) } }
         val share = shares.maxByOrNull { val r = android.graphics.Rect(); it.getBoundsInScreen(r); r.top }
         if (share == null || !click(share)) { done(false); return }
         var tries = 0
         fun look() {
-            val copy = findAll(rootInActiveWindow) { isCopy(it) }.firstOrNull()
+            val copy = (listOfNotNull(rootInActiveWindow) + windows.mapNotNull { it.root })
+                .flatMap { r -> findAll(r) { isCopy(it) } }.firstOrNull()
             if (copy != null) {
                 val ok = click(copy)
                 h.postDelayed({ done(ok) }, 450)
