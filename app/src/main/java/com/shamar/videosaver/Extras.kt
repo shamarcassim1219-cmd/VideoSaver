@@ -26,7 +26,7 @@ fun siteFolder(url: String?): String {
  * (a half surrogate pair), and cuts to [max] letters without splitting an emoji in two.
  */
 fun safeFileName(title: String, max: Int = 80, fallback: String = "video"): String {
-    val cleaned = title.replace(Regex("[\\/:*?"<>|\u0000-\u001F]"), "_")
+    val cleaned = title.replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001F]"), "_")
     val sb = StringBuilder(cleaned.length)
     var i = 0
     while (i < cleaned.length) {

@@ -34,6 +34,8 @@ class AutoShareService : AccessibilityService() {
         if (now - lastAuto < 3000) return
         lastAuto = now
         h.postDelayed({ readClip() }, 500)
+        // the person tapped Copy link themselves: close the leftover share sheet so they land back on the post
+        h.postDelayed({ if (foreground() != packageName) performGlobalAction(GLOBAL_ACTION_BACK) }, 350)
     }
 
     private fun readClip() {
