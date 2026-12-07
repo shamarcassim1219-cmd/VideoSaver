@@ -154,18 +154,28 @@ class BubbleService : Service() {
         working(true)
         val auto = AutoShareService.inst
         if (auto == null) {
-            readClip { t -> busy = false; working(false); handle(t, quiet = false, fresh = false) }
+            readClip { t -> busy = false; working(false); if (t == null) openClip() else handle(t, quiet = false, fresh = false) }
             return
         }
         auto.grab { ok ->
-            readClip { t -> busy = false; working(false); handle(t, quiet = false, fresh = ok) }
+            var tries = 0
+            fun attempt() {
+                readClip { t ->
+                    val u = Regex("https?://\\S+").find(t ?: "")?.value
+                    if (ok && (u == null || u == lastUrl) && ++tries < 4) { view?.postDelayed({ attempt() }, 400); return@readClip }
+                    busy = false; working(false)
+                    if (t == null) { openClip(); return@readClip }
+                    handle(t, quiet = false, fresh = ok && u != lastUrl)
+                }
+            }
+            attempt()
         }
     }
 
     /** Called by the helper when the person taps "Copy link" in another app. */
     fun copiedInOtherApp() {
         if (busy) return
-        readClip { t -> handle(t, quiet = true, fresh = true) }
+        readClip { t -> if (t == null) openClip() else handle(t, quiet = true, fresh = true) }
     }
 
     private fun handle(text: String?, quiet: Boolean, fresh: Boolean) {
@@ -178,8 +188,15 @@ class BubbleService : Service() {
         }
         lastUrl = url
         if (QuickDownloadService.isSocial(url)) {
-            QuickDownloadService.start(this, url)
-            Toast.makeText(this, "Downloading in the best quality...", Toast.LENGTH_SHORT).show()
+            try {
+                QuickDownloadService.start(this, url, force = true)
+                Toast.makeText(this, "Downloading in the best quality...", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                // the phone did not let the background download start: do it in the app instead
+                startActivity(Intent(this, MainActivity::class.java)
+                    .setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url).putExtra("auto_best", true)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+            }
         } else {
             startActivity(Intent(this, MainActivity::class.java)
                 .setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
@@ -247,7 +264,10 @@ class BubbleClipActivity : Activity() {
             if (!intent.getBooleanExtra("quiet", false)) Toast.makeText(this, "Copy a video link first (Share > Copy link)", Toast.LENGTH_LONG).show()
         } else if (intent.getBooleanExtra("auto_best", true) && QuickDownloadService.isSocial(url)) {
             // downloads in the background in the best quality; the app does not open
-            QuickDownloadService.start(this, url)
+            try { QuickDownloadService.start(this, url, force = true) } catch (e: Exception) {
+                startActivity(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, url).putExtra("auto_best", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+            }
             if (!intent.getBooleanExtra("quiet", false)) Toast.makeText(this, "Downloading in the best quality...", Toast.LENGTH_SHORT).show()
         } else {
             startActivity(Intent(this, MainActivity::class.java)

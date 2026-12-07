@@ -31,10 +31,10 @@ class QuickDownloadService : Service() {
             return listOf("tiktok", "facebook", "fb.watch", "fb.com", "instagram", "youtube", "youtu.be", "twitter", "x.com", "threads").any { h.contains(it) }
         }
 
-        fun start(c: Context, url: String) {
+        fun start(c: Context, url: String, force: Boolean = false) {
             synchronized(recent) {
                 val now = System.currentTimeMillis()
-                if (now - (recent[url] ?: 0L) < 60_000) return       // the same link copied twice
+                if (!force && now - (recent[url] ?: 0L) < 20_000) return       // the same link copied twice
                 recent[url] = now
             }
             c.startForegroundService(Intent(c, QuickDownloadService::class.java).putExtra("url", url))
@@ -82,7 +82,12 @@ class QuickDownloadService : Service() {
         return START_NOT_STICKY
     }
 
+    private fun say(t: String) {
+        android.os.Handler(android.os.Looper.getMainLooper()).post { android.widget.Toast.makeText(applicationContext, t, android.widget.Toast.LENGTH_LONG).show() }
+    }
+
     private fun done(title: String, text: String, tap: Intent) {
+        say(title + if (text.isNotEmpty()) ": " + text.take(60) else "")
         val pi = PendingIntent.getActivity(this, text.hashCode(), tap.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = Notification.Builder(this, CH + "_done").setSmallIcon(R.drawable.ic_stat_vidro)
             .setContentTitle(title).setContentText(text).setContentIntent(pi).setAutoCancel(true).build()
@@ -91,14 +96,15 @@ class QuickDownloadService : Service() {
 
     private fun runOne(u: String) {
         val openPage = Intent(this, MainActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, u)
-        if (License.status(this) != License.Status.OK) {
+        val st = License.status(this)
+        if (st == License.Status.NONE || st == License.Status.EXPIRED) {
             done("Vidro key needed", "Open Vidro to activate your key", Intent(this, MainActivity::class.java)); return
         }
         nm.notify(NID, note("Getting the video...", u, -1))
         val yi = try { YtDlp.info(applicationContext, u, android.net.Uri.parse(u).host ?: "") } catch (e: Exception) { null }
         val f = yi?.fmts?.firstOrNull()
         if (yi == null || f == null) {
-            done("Could not download this one", "Tap to open it in Vidro", openPage); return
+            done("Could not read this video", YtDlp.lastError.take(80).ifEmpty { "Tap to open it in Vidro" }, openPage); return
         }
         val name = yi.title.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().take(80).ifEmpty { "video" }
         val base = "vsq_" + Integer.toHexString(u.hashCode())
@@ -120,7 +126,7 @@ class QuickDownloadService : Service() {
             done("Saved • " + f.label, name, Intent(this, DownloadsActivity::class.java))
         } catch (e: Exception) {
             try { YtDlp.cleanup(applicationContext, base) } catch (x: Exception) { }
-            done("Download failed", "Tap to try again in Vidro", openPage)
+            done("Download failed", (e.message ?: "").take(80).ifEmpty { "Tap to try again in Vidro" }, openPage)
         }
     }
 }
