@@ -106,6 +106,12 @@ class ProfileActivity : AppCompatActivity() {
             ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(px(8), px(8), px(8), px(8))
         }
+        val check = TextView(this@ProfileActivity).apply {
+            text = "\u2713"; textSize = 14f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+            setTypeface(typeface, Typeface.BOLD)
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#34C759")); setStroke(px(2), Color.WHITE) }
+            visibility = View.GONE
+        }
         init {
             background = rounded(cCard, 14f)
             outlineProvider = object : ViewOutlineProvider() {
@@ -120,7 +126,36 @@ class ProfileActivity : AppCompatActivity() {
             }, LayoutParams(-1, px(44), Gravity.BOTTOM))
             addView(views, LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START))
             addView(dur, LayoutParams(-2, -2, Gravity.TOP or Gravity.END))
+            addView(check, LayoutParams(px(26), px(26), Gravity.TOP or Gravity.START).apply { setMargins(px(6), px(6), 0, 0) })
         }
+    }
+
+    // ---- select several videos and download them together
+    private var selecting = false
+    private val picked = LinkedHashSet<String>()
+    private lateinit var selPill: TextView
+    private lateinit var dlBar: TextView
+
+    private fun setSelecting(on: Boolean) {
+        selecting = on
+        if (!on) picked.clear()
+        selPill.text = if (on) "Cancel" else "Select"
+        updateSel()
+        adapter.notifyDataSetChanged()
+    }
+
+    private fun updateSel() {
+        dlBar.visibility = if (selecting) View.VISIBLE else View.GONE
+        dlBar.text = if (picked.isEmpty()) "Tap videos to select" else "Download ${picked.size} video" + (if (picked.size > 1) "s" else "")
+        dlBar.alpha = if (picked.isEmpty()) 0.6f else 1f
+    }
+
+    private fun downloadPicked() {
+        val urls = ArrayList(entries.filter { picked.contains(it.id) && !it.photo }.map { it.url })
+        if (urls.isEmpty()) return
+        startActivity(Intent(this, MainActivity::class.java).putStringArrayListExtra("batch_urls", urls)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+        finish()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -180,6 +215,33 @@ class ProfileActivity : AppCompatActivity() {
             addView(back, LinearLayout.LayoutParams(px(40), px(40)).apply { rightMargin = px(12) })
             addView(avatar, LinearLayout.LayoutParams(px(46), px(46)).apply { rightMargin = px(12) })
             addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
+            if (!isIg && handle.isNotEmpty()) {
+                val f = TextView(this@ProfileActivity).apply {
+                    textSize = 12.5f; gravity = Gravity.CENTER; setTypeface(typeface, Typeface.BOLD)
+                    setPadding(px(12), px(7), px(12), px(7))
+                }
+                fun paint() {
+                    val on = Follow.isFollowing(this@ProfileActivity, handle)
+                    f.text = if (on) "Following" else "Follow"
+                    f.setTextColor(if (on) Color.WHITE else Color.BLACK)
+                    f.background = rounded(if (on) Color.parseColor("#2C2C2E") else Color.WHITE, 16f)
+                }
+                paint()
+                f.setOnClickListener {
+                    val on = Follow.toggle(this@ProfileActivity, handle, entries.firstOrNull()?.id ?: "")
+                    paint()
+                    android.widget.Toast.makeText(this@ProfileActivity,
+                        if (on) "You will get a notification when @$handle posts" else "Unfollowed", android.widget.Toast.LENGTH_SHORT).show()
+                }
+                addView(f, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = px(6) })
+            }
+            selPill = TextView(this@ProfileActivity).apply {
+                text = "Select"; textSize = 12.5f; gravity = Gravity.CENTER; setTypeface(typeface, Typeface.BOLD)
+                setTextColor(Color.parseColor("#34C759"))
+                setPadding(px(10), px(7), px(4), px(7))
+                setOnClickListener { setSelecting(!selecting) }
+            }
+            addView(selPill, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = px(4) })
         }
         val label = TextView(this).apply {
             text = "VIDEOS  \u2022  tap one to play it"
@@ -204,7 +266,14 @@ class ProfileActivity : AppCompatActivity() {
             overScrollMode = View.OVER_SCROLL_NEVER
             this.adapter = this@ProfileActivity.adapter
             setOnItemClickListener { _, _, pos, _ ->
-                if (entries.getOrNull(pos) == null) return@setOnItemClickListener
+                val e = entries.getOrNull(pos) ?: return@setOnItemClickListener
+                if (selecting) {
+                    if (e.photo) { android.widget.Toast.makeText(this@ProfileActivity, "Photo posts are not added", android.widget.Toast.LENGTH_SHORT).show(); return@setOnItemClickListener }
+                    if (!picked.remove(e.id)) picked.add(e.id)
+                    updateSel()
+                    adapter.notifyDataSetChanged()
+                    return@setOnItemClickListener
+                }
                 openPlayer(pos)
             }
             setOnScrollListener(object : AbsListView.OnScrollListener {
@@ -264,6 +333,13 @@ class ProfileActivity : AppCompatActivity() {
             addView(label, LinearLayout.LayoutParams(-1, -2))
             addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(footer, LinearLayout.LayoutParams(-1, -2))
+            dlBar = TextView(this@ProfileActivity).apply {
+                textSize = 15f; gravity = Gravity.CENTER; setTextColor(Color.WHITE); setTypeface(typeface, Typeface.BOLD)
+                background = rounded(Color.parseColor("#34C759"), 16f)
+                visibility = View.GONE
+                setOnClickListener { downloadPicked() }
+            }
+            addView(dlBar, LinearLayout.LayoutParams(-1, px(50)).apply { setMargins(px(12), px(6), px(12), px(12)) })
         }
         frame = FrameLayout(this)
         frame.addView(root, FrameLayout.LayoutParams(-1, -1))
@@ -637,7 +713,9 @@ class ProfileActivity : AppCompatActivity() {
                 cell.dur.text = ""
                 cell.caption.text = ""
                 cell.alpha = pulseAlpha
+                cell.check.visibility = View.GONE
             } else {
+                cell.check.visibility = if (selecting && picked.contains(e.id)) View.VISIBLE else View.GONE
                 cell.placeholder = false
                 cell.alpha = 1f
                 cell.key = e.id

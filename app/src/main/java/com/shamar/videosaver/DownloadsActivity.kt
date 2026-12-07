@@ -153,6 +153,7 @@ class DownloadsActivity : AppCompatActivity() {
                 else visibleFiles.forEach { selected.add(it.uri.toString()) }
                 updateBar(); adapter.notifyDataSetChanged()
             }, lp())
+            addView(iconBtn(R.drawable.ic_tools, "Video tools") { toolsSelected() }, lp())
             addView(iconBtn(R.drawable.ic_lock, "Move to vault") { moveToVault() }, lp())
             addView(iconBtn(R.drawable.ic_share, "Share") { shareSelected() }, lp())
             addView(iconBtn(R.drawable.ic_delete, "Delete") { confirmDeleteSelected() }, lp())
@@ -588,6 +589,17 @@ class DownloadsActivity : AppCompatActivity() {
         } catch (e: Exception) {
             Toast.makeText(this, "Could not share", Toast.LENGTH_LONG).show()
         }
+    }
+
+    /** WhatsApp status parts / smaller file / GIF for one selected video. */
+    private fun toolsSelected() {
+        val f = files.firstOrNull { selected.contains(it.uri.toString()) } ?: return
+        if (!f.mime.startsWith("video/")) { Toast.makeText(this, "Select a video", Toast.LENGTH_SHORT).show(); return }
+        val names = arrayOf("WhatsApp status (30 sec parts)", "Make it smaller", "Make a GIF (first 6 sec)")
+        android.app.AlertDialog.Builder(this).setTitle("Video tools")
+            .setItems(names) { _, i ->
+                Tools.run(this, f.uri, f.name, listOf("status", "small", "gif")[i]) { selected.clear(); loadFiles(); rebuild(); updateBar() }
+            }.show()
     }
 
     /** Moves the selected files into the private vault (app storage, not shown in the gallery). */

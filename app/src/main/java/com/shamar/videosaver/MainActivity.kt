@@ -482,8 +482,8 @@ class MainActivity : AppCompatActivity() {
         web.loadUrl("https://www.google.com")
 
         // links shared from other apps open the paste page
-        addOnNewIntentListener { handleShare(it); handleBrowse(it) }
-        container.post { handleShare(intent); handleBrowse(intent) }
+        addOnNewIntentListener { handleShare(it); handleBrowse(it); handleBatch(it) }
+        container.post { handleShare(intent); handleBrowse(intent); handleBatch(intent) }
     }
 
     @Suppress("DEPRECATION")
@@ -2266,6 +2266,25 @@ class MainActivity : AppCompatActivity() {
         urlBox.setText(u)
         web.loadUrl(u)
         watchForVideo()
+    }
+
+    /** Several videos picked on a creator's page: each one is read and downloaded in the best quality, one after another. */
+    private fun handleBatch(i: Intent?) {
+        val urls = i?.getStringArrayListExtra("batch_urls") ?: return
+        i.removeExtra("batch_urls")
+        if (urls.isEmpty()) return
+        toast("Adding ${urls.size} videos to downloads...")
+        thread {
+            var n = 0
+            for (u in urls) {
+                val yi = try { YtDlp.info(applicationContext, u, Uri.parse(u).host ?: "") } catch (e: Exception) { null } ?: continue
+                val f = yi.fmts.firstOrNull() ?: continue
+                n++
+                runOnUiThread { startYtDlpDownload(u, yi, f.selector, f.label, false, f) }
+            }
+            val failed = urls.size - n
+            runOnUiThread { if (failed > 0) toast("$failed video(s) could not be read") }
+        }
     }
 
     private fun handleShare(i: Intent?) {

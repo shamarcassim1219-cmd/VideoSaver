@@ -132,6 +132,9 @@ object YtDlp {
         } catch (e: Exception) { }
     }
 
+    /** Makes sure yt-dlp and ffmpeg are unpacked (the video tools use the same ffmpeg). */
+    fun prepare(ctx: Context) = ensure(ctx)
+
     @Synchronized private fun ensure(ctx: Context) {
         if (ready) return
         val app = ctx.applicationContext
