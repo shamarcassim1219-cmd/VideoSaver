@@ -196,6 +196,25 @@ class BubbleService : Service() {
         busy = true
         working(true)
         val auto = AutoShareService.inst
+        // a WhatsApp status is open: save that status instead of looking for a link
+        val pkg = auto?.foreground()
+        if (StatusQuick.isWhatsApp(pkg)) {
+            kotlin.concurrent.thread {
+                val r = StatusQuick.saveViewed(applicationContext, pkg!!)
+                view?.post {
+                    busy = false; working(false)
+                    when (r) {
+                        "ok" -> Toast.makeText(this, "Status saved to Downloads/VideoSaver/Status", Toast.LENGTH_SHORT).show()
+                        "noaccess" -> {
+                            Toast.makeText(this, "Allow the WhatsApp status folder once in Status saver", Toast.LENGTH_LONG).show()
+                            startActivity(Intent(this, StatusActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }
+                        else -> Toast.makeText(this, "Open the status first, then tap the button", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            return
+        }
         if (auto == null) {
             readClip { t -> busy = false; working(false); if (t == null) openClip() else handle(t, quiet = false, fresh = false) }
             return

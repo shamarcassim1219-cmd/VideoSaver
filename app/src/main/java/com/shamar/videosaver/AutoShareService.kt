@@ -78,6 +78,9 @@ class AutoShareService : AccessibilityService() {
         return l.contains("copy link") || l == "copy" || l == "link copy" || l.contains("copy url")
     }
 
+    /** The app on screen right now (package name). */
+    fun foreground(): String? = try { rootInActiveWindow?.packageName?.toString() } catch (e: Exception) { null }
+
     /** Taps Share, waits for the share sheet, taps Copy link. [done] gets true when Copy link was tapped. */
     fun grab(done0: (Boolean) -> Unit) {
         busy = true
