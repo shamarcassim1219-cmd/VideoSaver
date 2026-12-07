@@ -1568,6 +1568,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun showList() {
         YouTube.videoUrl(web.url)?.let { showYouTube(it); return }
+        // big video sites: the full engine gives every quality (1080p...) and the fastest download
+        val h = (Uri.parse(web.url ?: "").host ?: "").lowercase()
+        if (YtDlp.isTube(h) && (web.url ?: "").let { it.contains("view_video") || it.contains("/video") || it.contains("viewkey") || it.matches(Regex(".*/[0-9]{4,}.*")) }) {
+            openPaste(web.url!!)
+            return
+        }
         val snap = visible()
         if (snap.isEmpty()) {
             deepScan()

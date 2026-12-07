@@ -224,8 +224,15 @@ object YtDlp {
     }
 
     fun supports(host: String): Boolean =
-        listOf("facebook.com", "fb.watch", "fb.com", "instagram.com", "tiktok.com")
+        (listOf("facebook.com", "fb.watch", "fb.com", "instagram.com", "tiktok.com") + tubeSites)
             .any { host == it || host.endsWith(".$it") }
+
+    /** Big video sites yt-dlp reads fully (every quality up to 1080p / 4K) and downloads in 16 parallel parts. */
+    private val tubeSites = listOf("pornhub.com", "pornhub.org", "xhamster.com", "xhamster.desi", "xvideos.com", "xnxx.com",
+        "redtube.com", "youporn.com", "spankbang.com", "eporner.com", "tube8.com", "txxx.com", "beeg.com", "porntrex.com",
+        "dailymotion.com", "vimeo.com", "twitch.tv", "bilibili.com", "rumble.com")
+
+    fun isTube(host: String) = tubeSites.any { host == it || host.endsWith(".$it") }
 
     private fun siteName(host: String): String = when {
         host.contains("tiktok") -> "TikTok"
