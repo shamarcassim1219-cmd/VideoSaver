@@ -121,6 +121,9 @@ class QuickDownloadService : Service() {
         }
         Pending.add(this, u, sel0, job.label, job.audio)
         nm.notify(NID, note("Getting the video...", u, -1))
+        // the Downloads screen shows it right away, like a download started in the app
+        val wait = Dl(siteFolder(u) + " video").apply { text = "Getting the video..."; folder = siteFolder(u) }
+        Store.downloads.add(wait)
         var yi: YtDlp.Info? = null
         for (k in 1..4) {
             waitOnline("Getting the video")
@@ -128,9 +131,11 @@ class QuickDownloadService : Service() {
             if (yi != null) break
             Thread.sleep(2000L * k)
         }
+        Store.downloads.remove(wait)
         val f = yi?.fmts?.firstOrNull()
         if (yi == null || (f == null && sel0.isEmpty())) {
             Pending.remove(this, u, sel0)
+            if (wait.cancelled) return
             done("Could not read this video", YtDlp.lastError.take(80).ifEmpty { "Tap to open it in Vidro" }, openPage); return
         }
         val sel = sel0.ifEmpty { f!!.selector }
@@ -138,6 +143,14 @@ class QuickDownloadService : Service() {
         val name = yi.title.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().take(80).ifEmpty { "video" }
         // same name as the in-app download, so a download stopped by an update goes on from its saved part
         val base = if (sel0.isNotEmpty()) "vsdl_" + Integer.toHexString((u + "|" + sel0).hashCode()) else "vsq_" + Integer.toHexString(u.hashCode())
+        val dl = Dl(yi.title.take(80).ifEmpty { "video" }).apply {
+            thumb = yi.thumb
+            sub = yi.site + " " + label
+            folder = if (job.audio) "Audio" else siteFolder(u)
+            text = "Starting..."
+            percent = -1
+        }
+        Store.downloads.add(dl)
         try {
             var last = 0L
             var got: java.io.File? = null
@@ -146,16 +159,22 @@ class QuickDownloadService : Service() {
                 waitOnline(name)
                 try {
                     // a dropped connection: yt-dlp goes on from the part already saved
-                    got = YtDlp.download(applicationContext, u, sel, job.audio, base, { false }, { }, { pct, sp ->
+                    got = YtDlp.download(applicationContext, u, sel, job.audio, base, { dl.cancelled },
+                        { while (dl.paused && !dl.cancelled) Thread.sleep(200) }, { pct, sp ->
+                        dl.percent = pct; dl.speed = sp
+                        dl.base = "$pct%"; dl.text = if (sp.isNotEmpty()) "$pct% • $sp" else "$pct%"
                         val now = System.currentTimeMillis()
                         if (now - last > 700) { last = now; nm.notify(NID, note("Downloading • $pct%", name + if (sp.isNotEmpty()) "  •  $sp" else "", pct)) }
                     }, audioFmt = if (label == "MP3") "mp3" else "m4a")
                 } catch (e: Exception) {
+                    if (dl.cancelled) throw DlCancelled()
+                    if (!online()) { dl.text = "Waiting for internet..."; dl.percent = -1 }
                     if (online() && ++tries >= 4) throw e
                     Thread.sleep(3000)
                 }
             }
             val file = got
+            dl.percent = 99; dl.text = "Saving"
             val ext = file.extension.lowercase().ifEmpty { if (job.audio) "m4a" else "mp4" }
             val v = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, "$name.$ext")
@@ -166,11 +185,26 @@ class QuickDownloadService : Service() {
             file.inputStream().use { i -> contentResolver.openOutputStream(dst)!!.use { o -> i.copyTo(o, 1048576) } }
             try { YtDlp.cleanup(applicationContext, base) } catch (e: Exception) { }
             Pending.remove(this, u, sel0)
+            dl.uri = dst.toString(); dl.mime = v.getAsString(MediaStore.Downloads.MIME_TYPE)
+            dl.percent = 100; dl.speed = ""
+            dl.text = "Completed. Saved in Downloads/VideoSaver/${dl.folder}"
+            dl.state = 1
             done("Saved • " + label, name, Intent(this, DownloadsActivity::class.java))
-        } catch (e: Exception) {
+        } catch (e: DlCancelled) {
             try { YtDlp.cleanup(applicationContext, base) } catch (x: Exception) { }
             Pending.remove(this, u, sel0)
-            done("Download failed", (e.message ?: "").take(80).ifEmpty { "Tap to try again in Vidro" }, openPage)
+            Store.downloads.remove(dl)
+            say("Download cancelled")
+        } catch (e: Throwable) {
+            try { YtDlp.cleanup(applicationContext, base) } catch (x: Exception) { }
+            Pending.remove(this, u, sel0)
+            if (dl.cancelled) { Store.downloads.remove(dl); say("Download cancelled"); return }
+            val m = (e.message ?: "").lines().lastOrNull { it.isNotBlank() }?.take(80) ?: ""
+            dl.text = "Failed: " + m.ifEmpty { "error" }
+            dl.speed = ""
+            dl.state = 2
+            dl.retry = { start(applicationContext, u, force = true, selector = sel0, label = job.label, audio = job.audio) }
+            done("Download failed", m.ifEmpty { "Tap to try again in Vidro" }, openPage)
         }
     }
 }
