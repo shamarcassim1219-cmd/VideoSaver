@@ -365,7 +365,8 @@ object AppUpdater {
         val dir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
         if (dir == null) { Toast.makeText(a, "No storage available for the update", Toast.LENGTH_LONG).show(); return }
         val f = File(dir, "Vidro-" + i.code + ".apk")
-        f.delete()
+        // a part already downloaded for this same version is kept: the download goes on from there
+        if (prefs(ctx).getBoolean("done", false)) f.delete()
         if (Build.VERSION.SDK_INT >= 33 && a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             a.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 77)
         gen++
@@ -384,56 +385,87 @@ object AppUpdater {
         }
     }
 
+    private fun online(ctx: Context): Boolean = try {
+        val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java)
+        cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    } catch (e: Exception) { true }
+
+    /**
+     * Downloads the APK. When the connection drops (or data / Wi-Fi is turned off) it waits for the internet and goes on
+     * from the bytes already saved (HTTP Range), instead of starting again from 0.
+     */
     private fun runDownload(ctx: Context, i: Info, f: File, my: Int) {
-        var conn: HttpURLConnection? = null
-        try {
-            conn = URL(i.url).openConnection() as HttpURLConnection
-            conn.connectTimeout = 15_000
-            conn.readTimeout = 20_000
-            conn.instanceFollowRedirects = true
-            conn.setRequestProperty("Accept-Encoding", "identity")      // so the size matches the real file
-            val http = conn.responseCode
-            if (http !in 200..299) { if (gen == my) fail(ctx, "Update server answered $http. Try again later."); return }
-            val total = conn.contentLengthLong
-            totalBytes = total
-            val buf = ByteArray(64 * 1024)
-            var read = 0L
-            var lastT = SystemClock.elapsedRealtime()
-            var lastB = 0L
-            var ema = 0.0
-            conn.inputStream.use { inp ->
-                f.outputStream().use { out ->
-                    while (true) {
-                        if (gen != my) { f.delete(); return }          // thrown away
-                        val n = inp.read(buf)
-                        if (n < 0) break
-                        out.write(buf, 0, n)
-                        read += n
-                        val now = SystemClock.elapsedRealtime()
-                        if (now - lastT >= 500) {
-                            val inst = (read - lastB) * 1000.0 / (now - lastT)
-                            ema = if (ema == 0.0) inst else ema * 0.7 + inst * 0.3
-                            lastT = now; lastB = read
-                            gotBytes = read
-                            speed = ema.toLong()
-                            percent = if (total > 0) (read * 100 / total).toInt().coerceIn(0, 100) else 0
-                            publish(ctx)
+        var fails = 0
+        var total = -1L
+        val buf = ByteArray(64 * 1024)
+        var ema = 0.0
+        while (true) {
+            if (gen != my) return
+            if (!online(ctx)) {
+                speed = 0
+                publish(ctx)
+                while (!online(ctx)) { if (gen != my) return; Thread.sleep(1500) }
+            }
+            var conn: HttpURLConnection? = null
+            try {
+                val have = if (f.exists()) f.length() else 0L
+                if (total > 0 && have >= total) break
+                conn = URL(i.url).openConnection() as HttpURLConnection
+                conn.connectTimeout = 15_000
+                conn.readTimeout = 20_000
+                conn.instanceFollowRedirects = true
+                conn.setRequestProperty("Accept-Encoding", "identity")      // so the size matches the real file
+                if (have > 0) conn.setRequestProperty("Range", "bytes=$have-")
+                val http = conn.responseCode
+                if (http == 416 && have > 0) break                          // the whole file is already here
+                if (http !in 200..299) { if (gen == my) fail(ctx, "Update server answered $http. Try again later."); return }
+                val append = http == 206 && have > 0
+                total = if (append) {
+                    conn.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: (have + conn.contentLengthLong)
+                } else conn.contentLengthLong
+                totalBytes = total
+                var read = if (append) have else 0L
+                var lastT = SystemClock.elapsedRealtime()
+                var lastB = read
+                conn.inputStream.use { inp ->
+                    java.io.FileOutputStream(f, append).use { out ->
+                        while (true) {
+                            if (gen != my) { f.delete(); return }          // thrown away
+                            val n = inp.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            read += n
+                            val now = SystemClock.elapsedRealtime()
+                            if (now - lastT >= 500) {
+                                val inst = (read - lastB) * 1000.0 / (now - lastT)
+                                ema = if (ema == 0.0) inst else ema * 0.7 + inst * 0.3
+                                lastT = now; lastB = read
+                                gotBytes = read
+                                speed = ema.toLong()
+                                percent = if (total > 0) (read * 100 / total).toInt().coerceIn(0, 100) else 0
+                                publish(ctx)
+                            }
                         }
                     }
                 }
+                if (total <= 0 || f.length() >= total) break
+                // the stream ended early: go on from here
+            } catch (e: Exception) {
+                if (gen != my) return
+                // no internet: wait as long as it takes; a real error while online: a few tries
+                if (online(ctx) && ++fails >= 6) { fail(ctx, "Update download failed. Check your internet and try again."); return }
+                try { Thread.sleep(2000) } catch (x: Exception) { }
+            } finally {
+                try { conn?.disconnect() } catch (e: Exception) { }
             }
-            if (gen != my) return
-            if (total > 0 && f.length() != total) { fail(ctx, "Download was cut off. Check your internet and try again."); return }
-            val head = ByteArray(2)
-            val ok = f.inputStream().use { it.read(head) == 2 } && head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte()
-            if (!ok) { fail(ctx, "The update link is not an APK file. Tell the developer."); return }
-            gotBytes = f.length()
-            finish(ctx)
-        } catch (e: Exception) {
-            if (gen == my) fail(ctx, "Update download failed. Check your internet and try again.")
-        } finally {
-            try { conn?.disconnect() } catch (e: Exception) { }
         }
+        if (gen != my) return
+        if (total > 0 && f.length() != total) { f.delete(); fail(ctx, "Download was cut off. Check your internet and try again."); return }
+        val head = ByteArray(2)
+        val ok = f.inputStream().use { it.read(head) == 2 } && head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte()
+        if (!ok) { f.delete(); fail(ctx, "The update link is not an APK file. Tell the developer."); return }
+        gotBytes = f.length()
+        finish(ctx)
     }
 
     private fun publish(ctx: Context) {
