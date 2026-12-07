@@ -59,6 +59,9 @@ object Pending {
 /** Android sends this right after Vidro was updated: unfinished downloads go on in the background. */
 class ResumeReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
-        if (i.action == Intent.ACTION_MY_PACKAGE_REPLACED || i.action == Intent.ACTION_BOOT_COMPLETED) Pending.resumeAll(c)
+        if (i.action == Intent.ACTION_MY_PACKAGE_REPLACED || i.action == Intent.ACTION_BOOT_COMPLETED) {
+            Pending.resumeAll(c)
+            BubbleService.ensure(c)
+        }
     }
 }

@@ -214,6 +214,7 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onResume() {
         super.onResume()
+        BubbleService.ensure(applicationContext)
         AppUpdater.check(this)
         if (requireLicense()) {
             License.refreshIfDue(this, 15_000)

@@ -33,12 +33,40 @@ class BubbleService : Service() {
             private set
         fun isOn(c: Context) = c.getSharedPreferences("vidro", Context.MODE_PRIVATE).getBoolean("bubble_on", false)
 
+        /** The button is switched on but the phone stopped it (battery saver, app swiped away, restart...): bring it back. */
+        fun ensure(c: Context) {
+            if (!isOn(c)) return
+            try { watch(c) } catch (e: Exception) { }
+            if (inst != null || !Settings.canDrawOverlays(c)) return
+            try { c.startForegroundService(Intent(c, BubbleService::class.java)) } catch (e: Exception) { }
+        }
+
+        /** A check every 15 minutes that brings the button back if the phone stopped it. */
+        fun watch(c: Context) {
+            val js = c.getSystemService(android.app.job.JobScheduler::class.java) ?: return
+            if (js.getPendingJob(7803) != null) return
+            js.schedule(android.app.job.JobInfo.Builder(7803, android.content.ComponentName(c, BubbleWatchJob::class.java))
+                .setPeriodic(15 * 60 * 1000L).setPersisted(true).build())
+        }
+
+        /** Asks once to let Vidro run in the background, so the phone does not stop the button. */
+        fun askBattery(a: Activity) {
+            val pm = a.getSystemService(android.os.PowerManager::class.java)
+            if (pm.isIgnoringBatteryOptimizations(a.packageName)) return
+            try {
+                a.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:" + a.packageName)))
+            } catch (e: Exception) {
+                try { a.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (x: Exception) { }
+            }
+        }
+
         /** Turns the button on (asks for the "show over other apps" permission first when needed) or off. */
         fun toggle(a: Activity) {
             val sp = a.getSharedPreferences("vidro", Context.MODE_PRIVATE)
             if (isOn(a)) {
                 sp.edit().putBoolean("bubble_on", false).apply()
                 a.stopService(Intent(a, BubbleService::class.java))
+                try { a.getSystemService(android.app.job.JobScheduler::class.java)?.cancel(7803) } catch (e: Exception) { }
                 Toast.makeText(a, "Floating button off", Toast.LENGTH_SHORT).show()
                 return
             }
@@ -49,6 +77,8 @@ class BubbleService : Service() {
             }
             sp.edit().putBoolean("bubble_on", true).apply()
             a.startForegroundService(Intent(a, BubbleService::class.java))
+            watch(a)
+            askBattery(a)
             if (AutoShareService.inst == null) {
                 a.darkConfirm("Copy the link for you?",
                     "Turn on \"Vidro auto copy link\" in Accessibility. Then tapping the button while a video plays taps Share and Copy link for you. " +
@@ -66,6 +96,19 @@ class BubbleService : Service() {
     private var lastUrl = ""
 
     override fun onBind(i: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+
+    /** The app was swiped away from recent apps: some phones stop the button with it, so it comes back a moment later. */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        if (!isOn(this)) return
+        try {
+            val pi = PendingIntent.getForegroundService(this, 46, Intent(this, BubbleService::class.java), PendingIntent.FLAG_IMMUTABLE)
+            getSystemService(android.app.AlarmManager::class.java).set(android.app.AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                android.os.SystemClock.elapsedRealtime() + 1500, pi)
+        } catch (e: Exception) { }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -284,4 +327,14 @@ class BubbleClipActivity : Activity() {
         finish()
         overridePendingTransition(0, 0)
     }
+}
+
+/** Runs every 15 minutes while the floating button is on: brings it back if the phone stopped it. */
+class BubbleWatchJob : android.app.job.JobService() {
+    override fun onStartJob(p: android.app.job.JobParameters): Boolean {
+        BubbleService.ensure(applicationContext)
+        return false
+    }
+
+    override fun onStopJob(p: android.app.job.JobParameters): Boolean = true
 }
