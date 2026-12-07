@@ -285,7 +285,7 @@ class VaultActivity : AppCompatActivity() {
             resetting = false; verifyingOld = false; changing = false; firstPin = null
             android.app.AlertDialog.Builder(this)
                 .setTitle("Vault erased")
-                .setMessage("The passcode was wrong ${Vault.MAX_TRIES} times, so everything in the vault was deleted.")
+                .setMessage("The passcode was entered wrong ${Vault.MAX_TRIES} times. Under Vidro's security policy, everything in the vault was deleted to protect your private files.")
                 .setPositiveButton("OK") { _, _ -> lockScreen() }
                 .setCancelable(false)
                 .show()
@@ -295,8 +295,8 @@ class VaultActivity : AppCompatActivity() {
         if (left <= 2) {
             android.app.AlertDialog.Builder(this)
                 .setTitle(if (left == 1) "Last try" else "Warning")
-                .setMessage(if (left == 1) "One more wrong passcode deletes everything in the vault for good."
-                    else "$left tries left. After ${Vault.MAX_TRIES} wrong passcodes, everything in the vault is deleted for good.")
+                .setMessage(if (left == 1) "Security policy: one more wrong passcode deletes everything in the vault for good."
+                    else "$left tries left. Security policy: after ${Vault.MAX_TRIES} wrong passcodes, everything in the vault is deleted for good.")
                 .setPositiveButton("OK", null)
                 .show()
         }
