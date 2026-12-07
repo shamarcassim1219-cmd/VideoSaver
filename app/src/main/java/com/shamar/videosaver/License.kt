@@ -41,9 +41,9 @@ import kotlin.concurrent.thread
  */
 object License {
     /** Your Cloudflare Worker address (no trailing slash), e.g. https://vidro-license.yourname.workers.dev */
-    const val SERVER = "https://vidro-license.shamarcassim05.workers.dev"
+    val SERVER: String get() = Secrets.server
 
-    private const val PUBLIC_KEY = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEzdnCBgI0c933KnTdVgNkyk/0WgDjQrFl+bfjYgW4puKeT5nUS2HbPFGONPp3oeeNDxuABgIXiJSSfi8W8YkoEg=="
+    private val PUBLIC_KEY: String get() = Secrets.publicKey
 
     private const val PREFS = "license"
     private const val RECHECK_MS = 2L * 60_000       // ask the server every 2 minutes while the app is open
@@ -167,6 +167,11 @@ object License {
      * Call from a background thread. key = null re-checks the saved key.
      * key may also be a recovery code (REC-XXXX-XXXX) that the admin gave you after a phone reset.
      */
+    private fun appVersion(c: Context): Int = try {
+        val pi = c.packageManager.getPackageInfo(c.packageName, 0)
+        if (android.os.Build.VERSION.SDK_INT >= 28) pi.longVersionCode.toInt() else @Suppress("DEPRECATION") pi.versionCode
+    } catch (e: Exception) { 0 }
+
     fun activate(c: Context, key: String?, recheck: Boolean = key == null): Result {
         if (SERVER.contains("YOUR-APP")) {
             return Result.Rejected("License server address is not set. Put your Worker URL in License.SERVER (License.kt) and rebuild the app.", "config")
@@ -187,6 +192,7 @@ object License {
                 .map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(" ")
                 .take(80).ifBlank { "Android device" }
             val body = JSONObject().put("device", dev).put("device_name", deviceName)
+                .put("v", appVersion(c)).put("a", Tamper.sigHash(c))
             if (rec != null) body.put("recovery", rec) else body.put("key", k)
             val nonce = java.util.UUID.randomUUID().toString().replace("-", "")
             body.put("nonce", nonce)
@@ -308,6 +314,17 @@ object License {
 
 /** Put at the top of onCreate / onResume. Returns false (and opens the lock screen) when not licensed. */
 fun Activity.requireLicense(): Boolean {
+    // a modified / re-signed copy of Vidro stops here (the device is never touched)
+    if (Integrity.isEmulator()) {
+        android.widget.Toast.makeText(this, "Vidro does not run on emulators.", android.widget.Toast.LENGTH_LONG).show()
+        finishAffinity()
+        return false
+    }
+    if (!Tamper.ok(this)) {
+        android.widget.Toast.makeText(this, "This copy of Vidro has been modified and cannot run. Install the official app.", android.widget.Toast.LENGTH_LONG).show()
+        finishAffinity()
+        return false
+    }
     if (License.status(this) == License.Status.OK) return true
     startActivity(
         Intent(this, LicenseActivity::class.java)
