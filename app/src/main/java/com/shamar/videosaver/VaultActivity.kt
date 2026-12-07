@@ -55,23 +55,29 @@ object Vault {
     }
     fun pinLen(c: Context) = prefs(c).getInt("len", 0)
 
-    val questions = listOf(
-        "Mother's first name", "Father's first name", "Name of your first school",
-        "Your best friend's name", "Name of your first pet", "City where you were born"
-    )
     private fun norm(a: String) = a.trim().lowercase().replace(Regex("\\s+"), " ")
 
+    val questions = listOf(
+        "Mother's first name", "Father's first name", "Name of your first school", "Your best friend's name",
+        "Name of your first pet", "City where you were born", "Your favourite teacher's name", "Your childhood nickname"
+    )
+
+    /** Recovery: two questions only the person knows, and an optional hint. */
     fun hasRecovery(c: Context) = prefs(c).contains("a1")
+    fun hint(c: Context) = prefs(c).getString("hint", "") ?: ""
     fun recoveryQuestions(c: Context) = listOf(prefs(c).getString("q1", "") ?: "", prefs(c).getString("q2", "") ?: "")
-    fun setRecovery(c: Context, q1: String, a1: String, q2: String, a2: String) {
+
+    fun setRecovery(c: Context, q1: String, a1: String, q2: String, a2: String, hint: String) {
         val salt = prefs(c).getString("salt", "") ?: ""
         prefs(c).edit().putString("q1", q1).putString("a1", hash(salt + "q1", norm(a1)))
-            .putString("q2", q2).putString("a2", hash(salt + "q2", norm(a2))).apply()
+            .putString("q2", q2).putString("a2", hash(salt + "q2", norm(a2))).putString("hint", hint.trim()).apply()
     }
+
     fun checkRecovery(c: Context, a1: String, a2: String): Boolean {
         val p = prefs(c); val salt = p.getString("salt", "") ?: ""
         return hash(salt + "q1", norm(a1)) == p.getString("a1", null) && hash(salt + "q2", norm(a2)) == p.getString("a2", null)
     }
+
     /** New passcode after the recovery answers were right; the answers stay valid. */
     fun resetPin(c: Context, pin: String) {
         val p = prefs(c); val salt = p.getString("salt", "") ?: ""
@@ -123,6 +129,13 @@ class VaultActivity : AppCompatActivity() {
             setPadding(px(10), px(12), px(14), px(8))
             addView(tv("‹", 30f, cText, true).apply { setPadding(px(8), 0, px(14), px(4)); setOnClickListener { finish() } })
             addView(tv("Private vault", 20f, cText, true), LinearLayout.LayoutParams(0, -2, 1f))
+            addBtn = tv("+", 30f, cGreen, true).apply {
+                gravity = Gravity.CENTER
+                contentDescription = "Add from gallery"
+                visibility = View.GONE
+                setOnClickListener { askSource() }
+            }
+            addView(addBtn, LinearLayout.LayoutParams(px(44), px(44)))
         }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -149,7 +162,7 @@ class VaultActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         // the fingerprint window itself can hide this screen on some phones: that must not lock it again
-        if (authBusy || isChangingConfigurations || playing) return
+        if (authBusy || isChangingConfigurations || playing || picking) return
         // leaving the app locks the vault; the lock screen is drawn when the person comes back
         unlocked = false
         relock = true
@@ -194,7 +207,7 @@ class VaultActivity : AppCompatActivity() {
     private fun onDigits() {
         val setting = !Vault.hasPin(this) || resetting
         val need = if (setting) 6 else Vault.pinLen(this).takeIf { it > 0 } ?: 4
-        drawDots(entered.length, maxOf(need, entered.length).coerceAtMost(8))
+        drawDots(entered.length, 6)
         if (setting) {
             if (entered.length < 6) return
             val p = entered
@@ -215,12 +228,13 @@ class VaultActivity : AppCompatActivity() {
         if (entered.length < 4) return
         if (Vault.checkPin(this, entered)) {
             entered = ""; unlocked = true; content.postDelayed({ showFiles() }, 120)
-        } else if (Vault.pinLen(this) > 0 || entered.length >= 8) {
-            content.postDelayed({ entered = ""; lockTitle.text = "Wrong passcode"; shake(); drawDots(0, need) }, 150)
+        } else if (Vault.pinLen(this) > 0 || entered.length >= 6) {
+            content.postDelayed({ entered = ""; lockTitle.text = "Wrong passcode"; shake(); drawDots(0, 6) }, 150)
         }
     }
 
     private fun lockScreen() {
+        if (::addBtn.isInitialized) addBtn.visibility = View.GONE
         if (unlocked) { showFiles(); return }
         entered = ""
         content.removeAllViews()
@@ -233,13 +247,13 @@ class VaultActivity : AppCompatActivity() {
         if (setting) content.addView(tv("If you forget it, the vault cannot be opened.", 12f, cSub).apply { setPadding(0, px(4), 0, 0) })
         val dotRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         dots.clear()
-        repeat(8) {
+        repeat(6) {
             val v = TextView(this).apply { gravity = Gravity.CENTER; textSize = 16f; setTextColor(cText) }
             dots.add(v)
             dotRow.addView(v, LinearLayout.LayoutParams(px(42), px(50)).apply { setMargins(px(4), 0, px(4), 0) })
         }
         content.addView(dotRow, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(22); bottomMargin = px(36) })
-        drawDots(0, if (setting) 6 else Vault.pinLen(this).takeIf { it > 0 } ?: 4)
+        drawDots(0, 6)
 
         val size = px(74)
         fun key(label: String, onTap: () -> Unit) = TextView(this).apply {
@@ -247,7 +261,7 @@ class VaultActivity : AppCompatActivity() {
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#2C2C2E")) }
             setOnClickListener { onTap() }
         }
-        fun digit(d: String) = key(d) { if (entered.length < 8) { entered += d; onDigits() } }
+        fun digit(d: String) = key(d) { if (entered.length < 6) { entered += d; onDigits() } }
         val rows = listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"))
         for (r in rows) {
             content.addView(LinearLayout(this).apply {
@@ -284,7 +298,7 @@ class VaultActivity : AppCompatActivity() {
         background = shape(cCard, 12); setPadding(px(14), px(12), px(14), px(12))
     }
 
-    private fun picker(start: String, onPick: (String) -> Unit) = tv(start, 15f, cText, true).apply {
+    private fun picker(start: String, onPick: (String) -> Unit) = tv(start + "  \u25BE", 15f, cText, true).apply {
         background = shape(Color.parseColor("#2C2C2E"), 12); setPadding(px(14), px(12), px(14), px(12))
         setOnClickListener {
             android.app.AlertDialog.Builder(this@VaultActivity).setTitle("Choose a question")
@@ -293,23 +307,30 @@ class VaultActivity : AppCompatActivity() {
         }
     }
 
-    /** Two questions and answers that can reset a forgotten passcode. */
+    /** Right after the first passcode: two questions (and a hint) so a forgotten passcode can be reset. */
     private fun recoverySetup() {
         content.removeAllViews()
         content.gravity = Gravity.NO_GRAVITY
         var q1 = Vault.questions[0]; var q2 = Vault.questions[1]
-        content.addView(tv("Recovery questions", 20f, cText, true).apply { setPadding(0, px(16), 0, px(4)) })
-        content.addView(tv("If you forget your passcode, these answers let you set a new one. Use answers only you know.", 13f, cSub).apply { setPadding(0, 0, 0, px(16)) })
+        content.addView(tv("If you forget your passcode", 20f, cText, true).apply { setPadding(0, px(16), 0, px(4)) })
+        content.addView(tv("Answer two questions only you know. They let you set a new passcode later. Your files stay.", 13f, cSub).apply { setPadding(0, 0, 0, px(16)) })
         val a1 = field("Answer"); val a2 = field("Answer")
-        content.addView(picker(q1 + "  \u25BE") { q1 = it }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(6) })
+        content.addView(picker(q1) { q1 = it }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(6) })
         content.addView(a1, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(16) })
-        content.addView(picker(q2 + "  \u25BE") { q2 = it }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(6) })
-        content.addView(a2, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(18) })
-        content.addView(btn("Save", true) {
+        content.addView(picker(q2) { q2 = it }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(6) })
+        content.addView(a2, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(16) })
+        content.addView(tv("Hint (not required)", 14f, cText, true).apply { setPadding(px(2), 0, 0, px(6)) })
+        val hint = field("Something that helps you remember the passcode")
+        content.addView(hint, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(20) })
+        content.addView(btn("Create vault", true) {
             when {
                 q1 == q2 -> toast("Choose two different questions")
                 a1.text.trim().length < 2 || a2.text.trim().length < 2 -> toast("Fill in both answers")
-                else -> { Vault.setRecovery(this, q1, a1.text.toString(), q2, a2.text.toString()); toast("Saved"); showFiles() }
+                else -> {
+                    Vault.setRecovery(this, q1, a1.text.toString(), q2, a2.text.toString(), hint.text.toString())
+                    toast("Vault created")
+                    showFiles()
+                }
             }
         }, LinearLayout.LayoutParams(-1, -2))
     }
@@ -327,14 +348,20 @@ class VaultActivity : AppCompatActivity() {
         content.removeAllViews()
         content.gravity = Gravity.NO_GRAVITY
         val qs = Vault.recoveryQuestions(this)
-        content.addView(tv("Forgot passcode", 20f, cText, true).apply { setPadding(0, px(16), 0, px(4)) })
-        content.addView(tv("Answer your recovery questions to set a new passcode.", 13f, cSub).apply { setPadding(0, 0, 0, px(16)) })
+        content.addView(tv("Forgot passcode", 20f, cText, true).apply { setPadding(0, px(16), 0, px(12)) })
+        val h = Vault.hint(this)
+        if (h.isNotEmpty()) {
+            content.addView(tv("Your hint", 13f, cSub).apply { setPadding(px(2), 0, 0, px(4)) })
+            content.addView(tv(h, 16f, cText, true).apply { background = shape(cCard, 12); setPadding(px(14), px(12), px(14), px(12)) },
+                LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(16) })
+        }
+        content.addView(tv("Answer your questions to set a new passcode. Your files stay.", 13f, cSub).apply { setPadding(0, 0, 0, px(12)) })
         val a1 = field("Answer"); val a2 = field("Answer")
         content.addView(tv(qs[0], 14f, cText, true).apply { setPadding(px(2), 0, 0, px(6)) })
-        content.addView(a1, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(16) })
+        content.addView(a1, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(14) })
         content.addView(tv(qs[1], 14f, cText, true).apply { setPadding(px(2), 0, 0, px(6)) })
         content.addView(a2, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(18) })
-        content.addView(btn("Continue", true) {
+        content.addView(btn("Set a new passcode", true) {
             val now = System.currentTimeMillis()
             if (now < forgotBlockUntil) { toast("Too many tries. Wait a few minutes."); return@btn }
             if (Vault.checkRecovery(this, a1.text.toString(), a2.text.toString())) {
@@ -403,12 +430,17 @@ class VaultActivity : AppCompatActivity() {
     }
 
     private fun showFiles() {
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        addBtn.visibility = View.VISIBLE
         content.removeAllViews()
         content.gravity = Gravity.NO_GRAVITY
         val files = Vault.dir(this).listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() } ?: emptyList()
         if (files.isEmpty()) {
             content.addView(tv("Your vault is empty", 18f, cText, true).apply { setPadding(0, px(30), 0, px(8)) })
-            content.addView(tv("Go to Downloads, hold a video to select it, then tap the lock icon to move it here.", 14f, cSub))
+            content.addView(tv("Add photos and videos here. They are hidden from the gallery and locked with your passcode.", 14f, cSub).apply { setPadding(0, 0, 0, px(18)) })
+            content.addView(btn("Add from gallery", true) { pickFiles(gallery = true) }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(8) })
+            content.addView(btn("Add from files", false) { pickFiles(gallery = false) }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(14) })
+            content.addView(tv("You can also hold a video in Downloads and tap the lock icon.", 13f, cSub))
             return
         }
         content.addView(tv("${files.size} files \u2022 " + sizeText(files.sumOf { it.length() }), 13f, cSub).apply { setPadding(px(2), 0, 0, px(10)) })
@@ -500,6 +532,89 @@ class VaultActivity : AppCompatActivity() {
                 true
             } catch (e: Exception) { false }
             runOnUiThread { toast(if (ok) "Moved to Downloads/VideoSaver" else "Could not move"); showFiles() }
+        }
+    }
+    private lateinit var addBtn: TextView
+    private var picking = false
+    private var lastImported: List<Uri> = emptyList()
+
+    /** "+" button: gallery or files. */
+    private fun askSource() {
+        android.app.AlertDialog.Builder(this).setTitle("Add to vault")
+            .setItems(arrayOf("From gallery", "From files")) { _, w -> pickFiles(gallery = w == 0) }
+            .show()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun pickFiles(gallery: Boolean = false) {
+        val i = if (gallery && android.os.Build.VERSION.SDK_INT >= 33) {
+            Intent(MediaStore.ACTION_PICK_IMAGES).putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, MediaStore.getPickImagesMaxLimit())
+        } else if (gallery) {
+            Intent(Intent.ACTION_GET_CONTENT).apply {
+                type = "*/*"
+                putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            }
+        } else Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*", "audio/*"))
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        }
+        picking = true
+        try { startActivityForResult(i, 91) } catch (e: Exception) { picking = false; toast("No file picker on this phone") }
+    }
+
+    private fun nameOf(u: Uri): String {
+        try {
+            contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0)?.let { if (it.isNotBlank()) return it }
+            }
+        } catch (e: Exception) { }
+        return "file_" + System.currentTimeMillis()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 92) {
+            picking = false
+            if (resultCode == RESULT_OK) toast("Removed from gallery")
+            return
+        }
+        if (requestCode != 91) return
+        picking = false
+        if (resultCode != RESULT_OK || data == null) return
+        val uris = ArrayList<Uri>()
+        data.clipData?.let { cd -> for (k in 0 until cd.itemCount) uris.add(cd.getItemAt(k).uri) }
+        if (uris.isEmpty()) data.data?.let { uris.add(it) }
+        if (uris.isEmpty()) return
+        toast("Adding ${uris.size}...")
+        thread {
+            val done = ArrayList<Uri>()
+            for (u in uris) if (Vault.add(this, u, nameOf(u))) done.add(u)
+            runOnUiThread {
+                lastImported = done
+                showFiles()
+                if (done.isEmpty()) { toast("Could not add the files"); return@runOnUiThread }
+                darkConfirm("Added ${done.size} to vault", "Delete the originals from your gallery too, so they are only in the vault?",
+                    "Delete originals", "Keep") { deleteOriginals(done) }
+            }
+        }
+    }
+
+    /** Android asks the person to confirm before an app removes gallery files. */
+    private fun deleteOriginals(list: List<Uri>) {
+        if (android.os.Build.VERSION.SDK_INT < 30) { toast("Delete them in the gallery."); return }
+        val media = list.mapNotNull { u -> try { MediaStore.getMediaUri(this, u) } catch (e: Exception) { null } }
+        if (media.isEmpty()) { toast("Could not delete. Delete them in the gallery."); return }
+        try {
+            val pi = MediaStore.createDeleteRequest(contentResolver, media)
+            picking = true
+            startIntentSenderForResult(pi.intentSender, 92, null, 0, 0, 0)
+        } catch (e: Exception) {
+            picking = false
+            toast("Could not delete. Delete them in the gallery.")
         }
     }
 }
