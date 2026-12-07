@@ -483,7 +483,7 @@ class MainActivity : AppCompatActivity() {
 
         // links shared from other apps open the paste page
         addOnNewIntentListener { handleShare(it); handleBrowse(it); handleBatch(it) }
-        container.post { handleShare(intent); handleBrowse(intent); handleBatch(intent) }
+        container.post { handleShare(intent); handleBrowse(intent); handleBatch(intent); Pending.resumeAll(applicationContext) }
     }
 
     @Suppress("DEPRECATION")
@@ -2210,13 +2210,20 @@ class MainActivity : AppCompatActivity() {
                 }
                 dl.percent = -1
                 dl.pause(false)
-                dl.text = "Connection problem - retrying ($attempt/3)"
-                refreshStatus()
-                var waited = 0
-                while (!online() && waited < 120) {
-                    dl.checkpoint()
-                    Thread.sleep(1000)
-                    waited++
+                if (!online()) {
+                    // no internet (data / Wi-Fi off): wait as long as it takes, it goes on by itself
+                    attempt--
+                    dl.text = "Waiting for internet..."
+                    refreshStatus()
+                    while (!online()) {
+                        dl.checkpoint()
+                        Thread.sleep(1000)
+                    }
+                    dl.text = "Resuming..."
+                    refreshStatus()
+                } else {
+                    dl.text = "Connection problem - retrying ($attempt/3)"
+                    refreshStatus()
                 }
                 for (i in 1..attempt * 2) {
                     dl.checkpoint()
@@ -2455,6 +2462,7 @@ class MainActivity : AppCompatActivity() {
             startForegroundService(Intent(this, KeepAliveService::class.java))
         }
         val base = "vsdl_" + Integer.toHexString((u + "|" + selector).hashCode())
+        Pending.add(applicationContext, u, selector, label, audio)
         thread {
             var gotSlot = false
             try {
@@ -2538,8 +2546,10 @@ class MainActivity : AppCompatActivity() {
                 dl.text = "Completed. Saved in Downloads/VideoSaver/${dl.folder}"
                 dl.state = 1
                 notifyDone("Download complete: ${yi.title.take(50)}", dl)
+                Pending.remove(applicationContext, u, selector)
                 ui { toast("Saved to Downloads/VideoSaver") }
             } catch (e: DlCancelled) {
+                Pending.remove(applicationContext, u, selector)
                 removePartial(dl)
                 Store.downloads.remove(dl)
                 ui { toast("Download cancelled") }
@@ -2549,6 +2559,7 @@ class MainActivity : AppCompatActivity() {
                 dl.text = "Failed: $m"
                 dl.state = 2
                 notifyDone("Download failed: $m")
+                Pending.remove(applicationContext, u, selector)
                 ui { toast("Failed: $m") }
             } finally {
                 if (dl.state != 0 || dl.cancelled) YtDlp.cleanup(applicationContext, base)

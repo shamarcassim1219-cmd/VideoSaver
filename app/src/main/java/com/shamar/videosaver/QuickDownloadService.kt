@@ -31,17 +31,19 @@ class QuickDownloadService : Service() {
             return listOf("tiktok", "facebook", "fb.watch", "fb.com", "instagram", "youtube", "youtu.be", "twitter", "x.com", "threads").any { h.contains(it) }
         }
 
-        fun start(c: Context, url: String, force: Boolean = false) {
+        fun start(c: Context, url: String, force: Boolean = false, selector: String = "", label: String = "", audio: Boolean = false) {
             synchronized(recent) {
                 val now = System.currentTimeMillis()
                 if (!force && now - (recent[url] ?: 0L) < 20_000) return       // the same link copied twice
                 recent[url] = now
             }
-            c.startForegroundService(Intent(c, QuickDownloadService::class.java).putExtra("url", url))
+            c.startForegroundService(Intent(c, QuickDownloadService::class.java).putExtra("url", url)
+                .putExtra("sel", selector).putExtra("label", label).putExtra("audio", audio))
         }
     }
 
-    private val queue = LinkedBlockingQueue<String>()
+    private class Job(val u: String, val sel: String, val label: String, val audio: Boolean)
+    private val queue = LinkedBlockingQueue<Job>()
     private var worker: Thread? = null
     private lateinit var nm: NotificationManager
 
@@ -69,11 +71,13 @@ class QuickDownloadService : Service() {
     }
 
     override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
-        i?.getStringExtra("url")?.let { queue.add(it) }
+        i?.getStringExtra("url")?.let {
+            queue.add(Job(it, i.getStringExtra("sel").orEmpty(), i.getStringExtra("label").orEmpty(), i.getBooleanExtra("audio", false)))
+        }
         if (worker == null) worker = thread {
             while (true) {
-                val u = queue.poll() ?: break
-                runOne(u)
+                val j = queue.poll() ?: break
+                runOne(j)
             }
             worker = null
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -94,38 +98,77 @@ class QuickDownloadService : Service() {
         try { nm.notify(System.currentTimeMillis().toInt(), n) } catch (e: SecurityException) { }
     }
 
-    private fun runOne(u: String) {
+    private fun online(): Boolean = try {
+        val cm = getSystemService(android.net.ConnectivityManager::class.java)
+        cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    } catch (e: Exception) { true }
+
+    /** No internet: waits (as long as it takes) instead of failing. */
+    private fun waitOnline(name: String) {
+        if (online()) return
+        nm.notify(NID, note("Waiting for internet...", name, -1))
+        while (!online()) Thread.sleep(2000)
+    }
+
+    private fun runOne(job: Job) {
+        val u = job.u
+        val sel0 = job.sel
         val openPage = Intent(this, MainActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, u)
         val st = License.status(this)
         if (st == License.Status.NONE || st == License.Status.EXPIRED) {
             done("Vidro key needed", "Open Vidro to activate your key", Intent(this, MainActivity::class.java)); return
         }
+        Pending.add(this, u, sel0, job.label, job.audio)
         nm.notify(NID, note("Getting the video...", u, -1))
-        val yi = try { YtDlp.info(applicationContext, u, android.net.Uri.parse(u).host ?: "") } catch (e: Exception) { null }
+        var yi: YtDlp.Info? = null
+        for (k in 1..4) {
+            waitOnline("Getting the video")
+            yi = try { YtDlp.info(applicationContext, u, android.net.Uri.parse(u).host ?: "") } catch (e: Exception) { null }
+            if (yi != null) break
+            Thread.sleep(2000L * k)
+        }
         val f = yi?.fmts?.firstOrNull()
-        if (yi == null || f == null) {
+        if (yi == null || (f == null && sel0.isEmpty())) {
+            Pending.remove(this, u, sel0)
             done("Could not read this video", YtDlp.lastError.take(80).ifEmpty { "Tap to open it in Vidro" }, openPage); return
         }
+        val sel = sel0.ifEmpty { f!!.selector }
+        val label = job.label.ifEmpty { f?.label ?: "Best" }
         val name = yi.title.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().take(80).ifEmpty { "video" }
-        val base = "vsq_" + Integer.toHexString(u.hashCode())
+        // same name as the in-app download, so a download stopped by an update goes on from its saved part
+        val base = if (sel0.isNotEmpty()) "vsdl_" + Integer.toHexString((u + "|" + sel0).hashCode()) else "vsq_" + Integer.toHexString(u.hashCode())
         try {
             var last = 0L
-            val file = YtDlp.download(applicationContext, u, f.selector, false, base, { false }, { }, { pct, sp ->
-                val now = System.currentTimeMillis()
-                if (now - last > 700) { last = now; nm.notify(NID, note("Downloading • $pct%", name + if (sp.isNotEmpty()) "  •  $sp" else "", pct)) }
-            })
-            val ext = file.extension.lowercase().ifEmpty { "mp4" }
+            var got: java.io.File? = null
+            var tries = 0
+            while (got == null) {
+                waitOnline(name)
+                try {
+                    // a dropped connection: yt-dlp goes on from the part already saved
+                    got = YtDlp.download(applicationContext, u, sel, job.audio, base, { false }, { }, { pct, sp ->
+                        val now = System.currentTimeMillis()
+                        if (now - last > 700) { last = now; nm.notify(NID, note("Downloading • $pct%", name + if (sp.isNotEmpty()) "  •  $sp" else "", pct)) }
+                    }, audioFmt = if (label == "MP3") "mp3" else "m4a")
+                } catch (e: Exception) {
+                    if (online() && ++tries >= 4) throw e
+                    Thread.sleep(3000)
+                }
+            }
+            val file = got
+            val ext = file.extension.lowercase().ifEmpty { if (job.audio) "m4a" else "mp4" }
             val v = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, "$name.$ext")
-                put(MediaStore.Downloads.MIME_TYPE, if (ext == "webm") "video/webm" else "video/mp4")
-                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/VideoSaver/" + siteFolder(u))
+                put(MediaStore.Downloads.MIME_TYPE, if (job.audio) (if (ext == "mp3") "audio/mpeg" else "audio/mp4") else if (ext == "webm") "video/webm" else "video/mp4")
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/VideoSaver/" + if (job.audio) "Audio" else siteFolder(u))
             }
             val dst = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: throw Exception("save")
             file.inputStream().use { i -> contentResolver.openOutputStream(dst)!!.use { o -> i.copyTo(o, 1048576) } }
             try { YtDlp.cleanup(applicationContext, base) } catch (e: Exception) { }
-            done("Saved • " + f.label, name, Intent(this, DownloadsActivity::class.java))
+            Pending.remove(this, u, sel0)
+            done("Saved • " + label, name, Intent(this, DownloadsActivity::class.java))
         } catch (e: Exception) {
             try { YtDlp.cleanup(applicationContext, base) } catch (x: Exception) { }
+            Pending.remove(this, u, sel0)
             done("Download failed", (e.message ?: "").take(80).ifEmpty { "Tap to try again in Vidro" }, openPage)
         }
     }
