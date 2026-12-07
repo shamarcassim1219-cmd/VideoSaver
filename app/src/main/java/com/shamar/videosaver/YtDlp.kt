@@ -147,7 +147,8 @@ object YtDlp {
         ready = true
         // keep yt-dlp fresh in the background (Facebook / Instagram change often and old yt-dlp stops working)
         val sp = app.getSharedPreferences("ytdlp", Context.MODE_PRIVATE)
-        if (System.currentTimeMillis() - sp.getLong("upd", 0L) > 12L * 3600 * 1000) {
+        // nightly yt-dlp: fixes for TikTok / Facebook / Instagram changes come within a day, so check often
+        if (System.currentTimeMillis() - sp.getLong("upd", 0L) > 6L * 3600 * 1000) {
             thread(isDaemon = true) { updateNow(app) }
         }
     }
@@ -172,7 +173,9 @@ object YtDlp {
         val l = execLock.writeLock()
         l.lock()
         try {
-            YoutubeDL.getInstance().updateYoutubeDL(app)
+            // the nightly build has the newest site fixes; the stable one when nightly cannot be reached
+            try { YoutubeDL.getInstance().updateYoutubeDL(app, YoutubeDL.UpdateChannel.NIGHTLY) }
+            catch (e: Throwable) { if (isBroken(e.message ?: "")) throw e; YoutubeDL.getInstance().updateYoutubeDL(app) }
             val chk = YoutubeDLRequest(emptyList<String>())
             chk.addOption("--version")
             YoutubeDL.getInstance().execute(chk)
@@ -267,6 +270,16 @@ object YtDlp {
                     shared { YoutubeDL.getInstance().execute(req, "vs_info_retry_" + System.nanoTime()).out }
                 } else if (!generic && !updatedThisRun && looksOutdated(m) && updateNow(app)) {
                     shared { YoutubeDL.getInstance().execute(req, "vs_info_retry_" + System.nanoTime()).out }
+                } else if (!m.contains("Unsupported URL", true)) {
+                    // one more try another way: IPv4 only, other YouTube players, a phone browser name
+                    val alt = YoutubeDLRequest(url)
+                    alt.addOption("--dump-single-json"); alt.addOption("--no-playlist"); alt.addOption("--no-warnings")
+                    alt.addOption("--socket-timeout", "20"); alt.addOption("--force-ipv4")
+                    alt.addOption("--extractor-retries", "2")
+                    if (host.contains("youtu")) alt.addOption("--extractor-args", "youtube:player_client=default,mweb,android,ios")
+                    else alt.addOption("--user-agent", "Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
+                    addCookies(ctx, alt, url)
+                    try { shared { YoutubeDL.getInstance().execute(alt, "vs_info_alt_" + System.nanoTime()).out } } catch (x: Throwable) { throw e }
                 } else throw e
             }
         } catch (e: Throwable) {
