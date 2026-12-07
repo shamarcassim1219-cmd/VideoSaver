@@ -47,7 +47,13 @@ class BubbleService : Service() {
             }
             sp.edit().putBoolean("bubble_on", true).apply()
             a.startForegroundService(Intent(a, BubbleService::class.java))
-            Toast.makeText(a, "Floating button on. Copy a link and tap it.", Toast.LENGTH_LONG).show()
+            if (AutoShareService.inst == null) {
+                a.darkConfirm("Copy the link for you?",
+                    "Turn on \"Vidro auto copy link\" in Accessibility. Then tapping the button while a video plays taps Share and Copy link for you. " +
+                        "Without it, copy the link yourself and tap the button.", "Open settings", "Not now", false) {
+                    a.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                }
+            } else Toast.makeText(a, "Floating button on. Tap it while a video plays.", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -115,13 +121,26 @@ class BubbleService : Service() {
                         try { wm.updateViewLayout(v, lp) } catch (x: Exception) { }
                         getSharedPreferences("vidro", Context.MODE_PRIVATE).edit().putInt("bubble_x", lp.x).putInt("bubble_y", lp.y).apply()
                     } else {
-                        startActivity(Intent(this, BubbleClipActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+                        val auto = AutoShareService.inst
+                        if (auto == null) openClip()
+                        else {
+                            v.text = "\u2026"
+                            auto.grab { ok ->
+                                v.text = "V"
+                                if (!ok) Toast.makeText(this, "Could not tap Copy link here. Using the link you copied.", Toast.LENGTH_SHORT).show()
+                                openClip()
+                            }
+                        }
                     }
                 }
             }
             true
         }
         try { wm.addView(v, lp); view = v } catch (e: Exception) { stopSelf() }
+    }
+
+    private fun openClip() {
+        startActivity(Intent(this, BubbleClipActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
     }
 
     override fun onDestroy() {
