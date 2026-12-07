@@ -34,7 +34,10 @@ class QuickDownloadService : Service() {
         fun start(c: Context, url: String, force: Boolean = false, selector: String = "", label: String = "", audio: Boolean = false) {
             synchronized(recent) {
                 val now = System.currentTimeMillis()
-                if (!force && now - (recent[url] ?: 0L) < 20_000) return       // the same link copied twice
+                val gap = now - (recent[url] ?: 0L)
+                // the same link twice: a normal re-copy within 20 s is ignored; even a forced one is ignored
+                // within 8 s, so one tap (Share -> Copy link, which the helper also sees) never downloads twice
+                if (gap < (if (force) 8_000 else 20_000)) return
                 recent[url] = now
             }
             Pending.markHandled(c, url)

@@ -84,7 +84,7 @@ class AutoShareService : AccessibilityService() {
     /** Taps Share, waits for the share sheet, taps Copy link. [done] gets true when Copy link was tapped. */
     fun grab(done0: (Boolean) -> Unit) {
         busy = true
-        val done: (Boolean) -> Unit = { ok -> h.postDelayed({ busy = false }, 1500); done0(ok) }
+        val done: (Boolean) -> Unit = { ok -> h.postDelayed({ busy = false }, 3500); done0(ok) }
         val roots = (listOfNotNull(rootInActiveWindow) + windows.mapNotNull { it.root })
             .filter { it.packageName?.toString() != packageName }
         if (roots.isEmpty()) { done(false); return }
