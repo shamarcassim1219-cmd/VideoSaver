@@ -14,17 +14,19 @@ object Tamper {
     // SHA-256 of the real signing certificate
     private const val GOOD = "A37974F4EC0AF23FBC5C662B3101E5F58D8C2D1D19600DEE5EC64E0729E10179"
 
-    private fun certs(c: Context): List<ByteArray> = try {
-        val pm = c.packageManager
-        if (Build.VERSION.SDK_INT >= 28) {
-            val info = pm.getPackageInfo(c.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
-            val s = info.signingInfo ?: return emptyList()
-            (if (s.hasMultipleSigners()) s.apkContentsSigners else s.signingCertificateHistory).map { it.toByteArray() }
-        } else {
-            @Suppress("DEPRECATION", "PackageManagerGetSignatures")
-            pm.getPackageInfo(c.packageName, PackageManager.GET_SIGNATURES).signatures.map { it.toByteArray() }
-        }
-    } catch (e: Exception) { emptyList() }
+    private fun certs(c: Context): List<ByteArray> {
+        return try {
+            val pm = c.packageManager
+            if (Build.VERSION.SDK_INT >= 28) {
+                val info = pm.getPackageInfo(c.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+                val s = info.signingInfo ?: return emptyList()
+                (if (s.hasMultipleSigners()) s.apkContentsSigners else s.signingCertificateHistory).map { it.toByteArray() }
+            } else {
+                @Suppress("DEPRECATION", "PackageManagerGetSignatures")
+                pm.getPackageInfo(c.packageName, PackageManager.GET_SIGNATURES).signatures.map { it.toByteArray() }
+            }
+        } catch (e: Exception) { emptyList() }
+    }
 
     private fun sha256(b: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02X".format(it) }
