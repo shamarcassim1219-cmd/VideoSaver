@@ -46,6 +46,11 @@ class PreviewPlayer(
     private var released = false
     /** true = repeat the video (small preview), false = play once (full player) */
     var loop = true
+    /** called when a video that does not repeat reaches its end */
+    var onEnd: (() -> Unit)? = null
+    val position: Int get() = try { vv.currentPosition } catch (e: Exception) { 0 }
+    val isPlaying: Boolean get() = try { vv.isPlaying } catch (e: Exception) { false }
+
     /** called when the video could not be opened or played */
     var onFail: (() -> Unit)? = null
 
@@ -153,6 +158,7 @@ class PreviewPlayer(
             // some devices never send the "first frame" event
             h.postDelayed({ if (!released) poster.visibility = View.GONE }, 700)
         }
+        vv.setOnCompletionListener { if (!loop) onEnd?.invoke() }
         vv.setOnInfoListener { _, what, _ ->
             if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) poster.visibility = View.GONE
             false

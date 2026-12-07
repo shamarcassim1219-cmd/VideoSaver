@@ -52,6 +52,12 @@ class PlayerActivity : AppCompatActivity() {
         val name = intent.getStringExtra("name") ?: ""
         val mime = intent.getStringExtra("mime") ?: "video/*"
         val uri = Uri.parse(uriStr)
+        val qu = intent.getStringArrayExtra("q_uris"); val qn = intent.getStringArrayExtra("q_names"); val qm = intent.getStringArrayExtra("q_mimes")
+        if (qu != null && qn != null && qm != null && qu.size == qn.size && qu.size == qm.size)
+            queue = qu.indices.map { MusicService.Track(qu[it], qn[it], qm[it]) }
+        at = intent.getIntExtra("q_at", 0)
+        // a song is already playing in the background: this video takes over
+        MusicService.inst?.pause()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         val dp = resources.displayMetrics.density
@@ -102,6 +108,7 @@ class PlayerActivity : AppCompatActivity() {
             addView(other, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, px(35)).apply {
                 rightMargin = px(4)
             })
+            if (queue.isNotEmpty()) addView(icon(R.drawable.ic_headphones) { toBackground() }, lp())
             addView(icon(R.drawable.ic_share) {
                 val i = Intent(Intent.ACTION_SEND).setType(mime)
                     .putExtra(Intent.EXTRA_STREAM, uri)
@@ -112,6 +119,7 @@ class PlayerActivity : AppCompatActivity() {
         val poster = ImageView(this).apply { setBackgroundColor(Color.BLACK) }
         val p = PreviewPlayer(this, uriStr, emptyMap(), poster) { setFull(!full) }
         p.loop = false
+        p.onEnd = { playNext() }
         player = p
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -126,6 +134,45 @@ class PlayerActivity : AppCompatActivity() {
             insets
         }
         setContentView(root)
+    }
+
+    private var queue: List<MusicService.Track> = emptyList()
+    private var at = 0
+    private var handedOff = false
+
+    /** The video ended: the next file of the downloads list plays. */
+    private fun playNext() {
+        val n = queue.getOrNull(at + 1) ?: return
+        if (n.mime.startsWith("audio/")) {
+            MusicService.start(this, queue, at + 1)
+            startActivity(Intent(this, MusicActivity::class.java))
+        } else {
+            startActivity(Intent(this, PlayerActivity::class.java)
+                .putExtra("uri", n.uri).putExtra("name", n.name).putExtra("mime", n.mime)
+                .putExtra("q_uris", queue.map { it.uri }.toTypedArray())
+                .putExtra("q_names", queue.map { it.name }.toTypedArray())
+                .putExtra("q_mimes", queue.map { it.mime }.toTypedArray())
+                .putExtra("q_at", at + 1))
+            overridePendingTransition(0, 0)
+        }
+        finish()
+    }
+
+    /** Keep listening with the screen off / in other apps: the sound goes on in the background player. */
+    private fun toBackground() {
+        if (queue.isEmpty() || handedOff) return
+        handedOff = true
+        val pos = player?.position ?: 0
+        player?.release()
+        MusicService.start(this, queue, at, pos)
+        android.widget.Toast.makeText(this, "Playing in the background", android.widget.Toast.LENGTH_SHORT).show()
+        finish()
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // the Home button while a video plays: it goes on as sound
+        if (player?.isPlaying == true && queue.isNotEmpty()) toBackground()
     }
 
     override fun onDestroy() {

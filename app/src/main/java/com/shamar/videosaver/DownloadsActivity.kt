@@ -549,10 +549,22 @@ class DownloadsActivity : AppCompatActivity() {
     }
 
     private fun play(f: FileItem) {
+        // the list on screen is the play order: when one ends, the next one plays
+        val q = visibleFiles.filter { it.mime.startsWith("audio/") || it.mime.startsWith("video/") }
+        val at = q.indexOfFirst { it.uri == f.uri }.coerceAtLeast(0)
+        if (f.mime.startsWith("audio/")) {
+            MusicService.start(this, q.map { MusicService.Track(it.uri.toString(), it.name, it.mime) }, at)
+            startActivity(Intent(this, MusicActivity::class.java))
+            return
+        }
         startActivity(Intent(this, PlayerActivity::class.java)
             .putExtra("uri", f.uri.toString())
             .putExtra("name", f.name)
-            .putExtra("mime", f.mime))
+            .putExtra("mime", f.mime)
+            .putExtra("q_uris", q.map { it.uri.toString() }.toTypedArray())
+            .putExtra("q_names", q.map { it.name }.toTypedArray())
+            .putExtra("q_mimes", q.map { it.mime }.toTypedArray())
+            .putExtra("q_at", at))
     }
 
     private fun drawChips() {

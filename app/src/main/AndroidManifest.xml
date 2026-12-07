@@ -139,5 +139,13 @@
             android:name=".QuickDownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <service
+            android:name=".MusicService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+        <activity
+            android:name=".MusicActivity"
+            android:exported="false"
+            android:launchMode="singleTop" />
     </application>
 </manifest>
