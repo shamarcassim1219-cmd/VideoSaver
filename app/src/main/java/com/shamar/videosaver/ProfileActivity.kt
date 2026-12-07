@@ -141,7 +141,7 @@ class ProfileActivity : AppCompatActivity() {
         if (!on) picked.clear()
         selPill.text = if (on) "Cancel" else "Select"
         updateSel()
-        adapter.notifyDataSetChanged()
+        this@ProfileActivity.adapter.notifyDataSetChanged()
     }
 
     private fun updateSel() {
@@ -283,7 +283,7 @@ class ProfileActivity : AppCompatActivity() {
                     if (e.photo) { android.widget.Toast.makeText(this@ProfileActivity, "Photo posts are not added", android.widget.Toast.LENGTH_SHORT).show(); return@setOnItemClickListener }
                     if (!picked.remove(e.id)) picked.add(e.id)
                     updateSel()
-                    adapter.notifyDataSetChanged()
+                    this@ProfileActivity.adapter.notifyDataSetChanged()
                     return@setOnItemClickListener
                 }
                 openPlayer(pos)
@@ -396,7 +396,7 @@ class ProfileActivity : AppCompatActivity() {
         val first = entries.isEmpty()
         footer.text = if (first) "" else "Loading more..."
         footer.visibility = if (first) View.GONE else View.VISIBLE
-        adapter.notifyDataSetChanged()
+        this@ProfileActivity.adapter.notifyDataSetChanged()
         val from = entries.size + 1
         thread {
             var got: List<YtDlp.Entry>? = null
@@ -434,7 +434,7 @@ class ProfileActivity : AppCompatActivity() {
                     more = if (hm != null) hm && added > 0 else !(list.size < pageSize || added == 0)
                     if (entries.isEmpty()) showError("")
                 }
-                adapter.notifyDataSetChanged()
+                this@ProfileActivity.adapter.notifyDataSetChanged()
             }
         }
     }
@@ -449,7 +449,7 @@ class ProfileActivity : AppCompatActivity() {
             else -> "Could not load the videos of this profile.\n\n" + (if (isIg) "Instagram" else "TikTok") + " may be blocking the list for a moment. Try again in a minute."
         }
         msgBox.visibility = View.VISIBLE
-        adapter.notifyDataSetChanged()
+        this@ProfileActivity.adapter.notifyDataSetChanged()
     }
 
     // ------------------------------------------------------------------ player (plays the video right here)
