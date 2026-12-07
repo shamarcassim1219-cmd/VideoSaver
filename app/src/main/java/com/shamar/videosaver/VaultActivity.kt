@@ -167,6 +167,7 @@ class VaultActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         AppUpdater.check(this)
+        afterSettings?.let { m -> afterSettings = null; picking = false; content.post { sendDelete(m) } }
         License.watch(this)
     }
 
@@ -825,6 +826,31 @@ class VaultActivity : AppCompatActivity() {
         }
         val media = galleryUris(list)
         if (media.isEmpty()) { toast("Could not find them in the gallery. Delete them there."); return }
+        // "Media management" lets Vidro remove the originals with no question each time (asked once)
+        if (android.os.Build.VERSION.SDK_INT >= 31 && !MediaStore.canManageMedia(this) &&
+            !getSharedPreferences("vault", MODE_PRIVATE).getBoolean("asked_manage", false)) {
+            getSharedPreferences("vault", MODE_PRIVATE).edit().putBoolean("asked_manage", true).apply()
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Delete without asking every time?")
+                .setMessage("Turn on \"Allow media management\" for Vidro. Then moving files to the vault removes them from the gallery straight away.")
+                .setPositiveButton("Turn on") { _, _ ->
+                    afterSettings = media
+                    picking = true
+                    try {
+                        startActivity(Intent(android.provider.Settings.ACTION_REQUEST_MANAGE_MEDIA, Uri.parse("package:$packageName")))
+                    } catch (e: Exception) { picking = false; afterSettings = null; sendDelete(media) }
+                }
+                .setNegativeButton("Not now") { _, _ -> sendDelete(media) }
+                .setCancelable(false)
+                .show()
+            return
+        }
+        sendDelete(media)
+    }
+
+    private var afterSettings: List<Uri>? = null
+
+    private fun sendDelete(media: List<Uri>) {
         try {
             val pi = MediaStore.createDeleteRequest(contentResolver, media)
             picking = true
@@ -843,13 +869,7 @@ class VaultActivity : AppCompatActivity() {
         toDelete = emptyList()
         if (grantResults.isNotEmpty() && grantResults.any { it == android.content.pm.PackageManager.PERMISSION_GRANTED }) {
             // asked once; deleteOriginals goes straight on now
-            val media = galleryUris(list)
-            if (media.isEmpty()) { toast("Could not find them in the gallery. Delete them there."); return }
-            try {
-                val pi = MediaStore.createDeleteRequest(contentResolver, media)
-                picking = true
-                startIntentSenderForResult(pi.intentSender, 92, null, 0, 0, 0)
-            } catch (e: Exception) { picking = false; toast("Could not delete. Delete them in the gallery.") }
+            deleteOriginals(list)
         } else toast("Allow photos and videos so Vidro can remove them from the gallery")
     }
 }
