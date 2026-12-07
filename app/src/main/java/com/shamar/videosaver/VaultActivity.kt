@@ -33,7 +33,7 @@ object Vault {
     fun dir(c: Context) = File(c.filesDir, "vault").apply { mkdirs() }
 
     fun add(c: Context, src: Uri, name: String): Boolean = try {
-        var f = File(dir(c), name.replace(Regex("[\\\\/:*?\"<>|]"), "_"))
+        var f = File(dir(c), safeFileName(name, 120, "file"))
         var n = 1
         while (f.exists()) { f = File(dir(c), "${n}_" + f.name); n++ }
         c.contentResolver.openInputStream(src)!!.use { i -> VaultCrypto.encrypt(c, i, f) }

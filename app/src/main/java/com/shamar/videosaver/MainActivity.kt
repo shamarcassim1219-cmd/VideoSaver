@@ -1180,7 +1180,7 @@ class MainActivity : AppCompatActivity() {
                 gotSlot = true
                 withRetry(dl) {
                 val stamp = System.nanoTime()
-                val safe = title.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().take(80).ifEmpty { "youtube" }
+                val safe = safeFileName(title, 80, "youtube")
                 val result: File
                 if (o.video != null && o.audio != null) {
                     val vf = File(cacheDir, "yt_v_$stamp"); tmp.add(vf)
@@ -1280,7 +1280,7 @@ class MainActivity : AppCompatActivity() {
                 gotSlot = true
                 withRetry(dl) {
                     val stamp = System.nanoTime()
-                    val safe = title.replace(Regex("[\\\\/:*?\"<>|\n\r]"), "_").trim().take(60).ifEmpty { "audio" }
+                    val safe = safeFileName(title, 60, "audio")
                     val src = File(cacheDir, "au_$stamp")
                     tmp.add(src)
                     if (isHls(v)) downloadHls(v, dl, null, src)
@@ -1349,7 +1349,7 @@ class MainActivity : AppCompatActivity() {
                 gotSlot = true
                 withRetry(dl) {
                     val stamp = System.nanoTime()
-                    val safe = s.title.replace(Regex("[\\\\/:*?\"<>|\\n\\r]"), "_").trim().take(60).ifEmpty { "photos" }
+                    val safe = safeFileName(s.title, 60, "photos")
                     val wantPhotos = mode != 2
                     val wantMusic = mode != 1 && s.music.isNotEmpty()
                     if (mode == 2 && s.music.isEmpty()) throw Exception("This post has no music")
@@ -2529,7 +2529,7 @@ class MainActivity : AppCompatActivity() {
                 // server refuses, the normal yt-dlp download below runs instead.
                 var fast = false
                 if (!audio && fmt != null && fmt.direct.isNotEmpty()) {
-                    dl.fileName = yi.title.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().take(80).ifEmpty { "video" }
+                    dl.fileName = safeFileName(yi.title)
                     val vid = Video(fmt.direct, fmt.referer)
                     try {
                         downloadDirect(vid, dl)
@@ -2596,7 +2596,7 @@ class MainActivity : AppCompatActivity() {
                 progress(dl, "Saving")
                 val ext = f.extension.lowercase().ifEmpty { if (audio) "m4a" else "mp4" }
                 val mime = if (audio) (if (ext == "mp3") "audio/mpeg" else "audio/mp4") else if (ext == "webm") "video/webm" else "video/mp4"
-                val safe = yi.title.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().take(80).ifEmpty { "video" }
+                val safe = safeFileName(yi.title)
                 f.inputStream().use { inp -> createOut(ext, mime, safe, dl).use { out -> inp.copyTo(out, 1048576) } }
                 }
                 dl.percent = 100
@@ -3667,7 +3667,7 @@ class MainActivity : AppCompatActivity() {
         val type = if (isHls(v)) "M3U8" else "MP4"
         val dl = if (!title.isNullOrEmpty()) Dl(title).also { it.sub = type + (if (q != null) " " + q else "") }
         else Dl(type + (if (q != null) " " + q else "") + " • " + (Uri.parse(v.url).lastPathSegment ?: v.url).take(40))
-        val fn = title?.replace(Regex("[\\\\/:*?\"<>|]"), "_")?.trim()?.take(80)
+        val fn = title?.let { safeFileName(it, 80, "") }?.ifEmpty { null }
         dl.fileName = if (fn.isNullOrEmpty()) null else fn
         dl.folder = siteFolder(if (v.referer.isNotEmpty()) v.referer else v.url)
         dl.retry = { startDownload(v, plOverride, q, title) }

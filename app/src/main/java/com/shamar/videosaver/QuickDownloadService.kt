@@ -189,10 +189,10 @@ class QuickDownloadService : Service() {
         }
         val sel = sel0.ifEmpty { f!!.selector }
         val label = job.label.ifEmpty { f?.label ?: "Best" }
-        val name = yi.title.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().take(80).ifEmpty { "video" }
+        val name = safeFileName(yi.title)
         // same name as the in-app download, so a download stopped by an update goes on from its saved part
         val base = if (sel0.isNotEmpty()) "vsdl_" + Integer.toHexString((u + "|" + sel0).hashCode()) else "vsq_" + Integer.toHexString(u.hashCode())
-        val dl = Dl(yi.title.take(80).ifEmpty { "video" }).apply {
+        val dl = Dl(safeFileName(yi.title, 80, "video")).apply {
             thumb = yi.thumb
             sub = yi.site + " " + label
             folder = if (job.audio) "Audio" else siteFolder(u)
