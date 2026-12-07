@@ -98,7 +98,9 @@ class AutoShareService : AccessibilityService() {
                 .flatMap { r -> findAll(r) { isCopy(it) } }.firstOrNull()
             if (copy != null) {
                 val ok = click(copy)
-                h.postDelayed({ done(ok) }, 450)
+                // close the share sheet so the person goes straight back to the video
+                if (ok) h.postDelayed({ if (foreground() != packageName) performGlobalAction(GLOBAL_ACTION_BACK) }, 350)
+                h.postDelayed({ done(ok) }, 650)
             } else if (++tries < 12) {
                 // the share sheet may hold Copy link further along a row: move the rows on
                 if (tries % 3 == 0) findAll(rootInActiveWindow) { it.isScrollable }.forEach {
