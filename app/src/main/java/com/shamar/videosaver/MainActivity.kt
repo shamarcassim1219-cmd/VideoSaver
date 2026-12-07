@@ -1542,11 +1542,35 @@ class MainActivity : AppCompatActivity() {
         else String.format("%d:%02d", t / 60, t % 60)
     }
 
+    /**
+     * Nothing caught while the page played (streams in pieces, blob: players, players inside a frame...):
+     * the page goes through the full engine instead: yt-dlp (1800+ sites and a general page reader, with the
+     * browser's login), then the page reader and cobalt. A player inside a frame (embed) is tried first.
+     */
+    private fun deepScan() {
+        val page = web.url ?: return
+        if (!page.startsWith("http")) { toast("Open a page with a video first"); return }
+        toast("Looking for the video with the deep engine...")
+        val js = "(function(){var a=[];document.querySelectorAll('iframe').forEach(function(f){var s=f.src||'';" +
+            "var r=f.getBoundingClientRect();if(/^https?:/.test(s)&&r.width>200&&r.height>120&&/(embed|player|video|watch|vid|stream)/i.test(s))a.push(s)});" +
+            "return JSON.stringify(a.slice(0,3));})()"
+        web.evaluateJavascript(js) { res ->
+            val frames = try {
+                val j = org.json.JSONArray(org.json.JSONTokener(res).nextValue() as String)
+                (0 until j.length()).map { j.getString(it) }
+            } catch (e: Exception) { emptyList() }
+            val pageHost = Uri.parse(page).host ?: ""
+            // a video player from another site inside this page: that player's own link reads best
+            val frame = frames.firstOrNull { (Uri.parse(it).host ?: "") != pageHost }
+            openPaste(frame ?: page)
+        }
+    }
+
     private fun showList() {
         YouTube.videoUrl(web.url)?.let { showYouTube(it); return }
         val snap = visible()
         if (snap.isEmpty()) {
-            toast("No video links detected yet. Play the video first.")
+            deepScan()
             return
         }
         grabPoster()
@@ -2412,7 +2436,7 @@ class MainActivity : AppCompatActivity() {
             PItem("MP3  •  works everywhere") { startYtDlpDownload(u, yi, "ba/b", "MP3", true) },
             PItem("Audio (M4A)  •  sound only") { startYtDlpDownload(u, yi, "ba/b", "Audio (M4A)", true) })
         if ((Uri.parse(u).host ?: "").contains("tiktok") || yi.track.isNotBlank())
-            audioItems.add(0, PItem("Find the full song  •  MP3") { findFullSong(u, yi) })
+            audioItems.add(0, PItem("Find the full song  •  MP3 / video") { findFullSong(u, yi) })
         groups.add(PGroup("Audio only", audioItems))
         val pills = arrayListOf(yi.site)
         if (YtDlp.supports(Uri.parse(u).host ?: "")) pills.add("No watermark")
@@ -2431,16 +2455,27 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) { SongFinder.why = "Could not find the song. Check the internet."; null }
             runOnUiThread {
                 if (song == null) { toast(SongFinder.why); return@runOnUiThread }
-                darkConfirm("Found: " + song.name, (if (song.artist.isNotEmpty()) song.artist + "\n\n" else "") +
-                    "Full song on YouTube:\n" + song.ytTitle + "\n\nDownload it as MP3?", "Download", "Cancel", false) {
-                    toast("Download started...")
-                    thread {
-                        val yi = try { YtDlp.info(applicationContext, song.ytUrl, "youtube.com") } catch (e: Exception) { null }
-                        runOnUiThread {
-                            if (yi == null) toast("Could not read the song") else startYtDlpDownload(song.ytUrl, yi, "ba/b", "MP3", true)
+                val opts = arrayOf("Full song  \u2022  MP3", "Full music video  \u2022  MP4 (best quality)")
+                android.app.AlertDialog.Builder(this)
+                    // a message would hide the list, so the song and singer go in the title
+                    .setTitle("Found: " + song.name + (if (song.artist.isNotEmpty()) " \u2022 " + song.artist else ""))
+                    .setItems(opts) { _, which ->
+                        toast("Getting the full song...")
+                        thread {
+                            val yi = try { YtDlp.info(applicationContext, song.ytUrl, "youtube.com") } catch (e: Exception) { null }
+                            runOnUiThread {
+                                val f = yi?.fmts?.firstOrNull()
+                                when {
+                                    yi == null -> toast("Could not read the song")
+                                    which == 0 -> startYtDlpDownload(song.ytUrl, yi, "ba/b", "MP3", true)
+                                    f != null -> startYtDlpDownload(song.ytUrl, yi, f.selector, f.label, false, f)
+                                    else -> toast("Could not read the video")
+                                }
+                            }
                         }
                     }
-                }
+                    .setNegativeButton("Cancel", null)
+                    .show()
             }
         }
     }
