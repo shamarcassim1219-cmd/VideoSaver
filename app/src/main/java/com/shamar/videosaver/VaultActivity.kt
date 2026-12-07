@@ -438,7 +438,8 @@ class VaultActivity : AppCompatActivity() {
         if (files.isEmpty()) {
             content.addView(tv("Your vault is empty", 18f, cText, true).apply { setPadding(0, px(30), 0, px(8)) })
             content.addView(tv("Add photos and videos here. They are hidden from the gallery and locked with your passcode.", 14f, cSub).apply { setPadding(0, 0, 0, px(18)) })
-            content.addView(btn("Add from gallery", true) { pickFiles(gallery = true) }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(8) })
+            content.addView(btn("Add from Vidro downloads", true) { pickDownloads() }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(8) })
+            content.addView(btn("Add from gallery", false) { pickFiles(gallery = true) }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(8) })
             content.addView(btn("Add from files", false) { pickFiles(gallery = false) }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(14) })
             content.addView(tv("You can also hold a video in Downloads and tap the lock icon.", 13f, cSub))
             return
@@ -538,10 +539,48 @@ class VaultActivity : AppCompatActivity() {
     private var picking = false
     private var lastImported: List<Uri> = emptyList()
 
-    /** "+" button: gallery or files. */
+    /** Files saved by Vidro (Downloads/VideoSaver): pick some, they move into the vault. */
+    private fun pickDownloads() {
+        val items = ArrayList<Pair<Uri, String>>()
+        try {
+            contentResolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.Downloads._ID, MediaStore.Downloads.DISPLAY_NAME, MediaStore.Downloads.MIME_TYPE),
+                MediaStore.Downloads.RELATIVE_PATH + " LIKE ?", arrayOf("%Download/VideoSaver%"),
+                MediaStore.Downloads.DATE_ADDED + " DESC")?.use { c ->
+                while (c.moveToNext()) {
+                    val mime = c.getString(2) ?: ""
+                    if (!(mime.startsWith("video/") || mime.startsWith("audio/") || mime.startsWith("image/"))) continue
+                    items.add(android.content.ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, c.getLong(0)) to (c.getString(1) ?: "file"))
+                }
+            }
+        } catch (e: Exception) { }
+        if (items.isEmpty()) { toast("No Vidro downloads found"); return }
+        val checked = BooleanArray(items.size)
+        android.app.AlertDialog.Builder(this).setTitle("Move to vault")
+            .setMultiChoiceItems(items.map { it.second }.toTypedArray(), checked) { _, w, on -> checked[w] = on }
+            .setPositiveButton("Move") { _, _ ->
+                val pick = items.filterIndexed { i, _ -> checked[i] }
+                if (pick.isEmpty()) return@setPositiveButton
+                toast("Moving ${pick.size}...")
+                thread {
+                    var n = 0
+                    for ((u, name) in pick) if (Vault.add(this, u, name)) {
+                        try { contentResolver.delete(u, null, null) } catch (e: Exception) { }
+                        n++
+                    }
+                    runOnUiThread { toast("Moved $n to vault"); showFiles() }
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    /** "+" button: Vidro downloads, gallery or files. */
     private fun askSource() {
         android.app.AlertDialog.Builder(this).setTitle("Add to vault")
-            .setItems(arrayOf("From gallery", "From files")) { _, w -> pickFiles(gallery = w == 0) }
+            .setItems(arrayOf("From Vidro downloads", "From gallery", "From files")) { _, w ->
+                if (w == 0) pickDownloads() else pickFiles(gallery = w == 1)
+            }
             .show()
     }
 
