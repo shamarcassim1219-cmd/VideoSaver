@@ -1697,8 +1697,20 @@ class MainActivity : AppCompatActivity() {
             background = rounded(Color.parseColor("#111113"), 22f)
             addView(titleRow)
             addView(lv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(80)))
+            // the caught links may be small copies: the full engine reads the page itself (every quality)
+            addView(TextView(this@MainActivity).apply {
+                text = "Find all qualities (deep engine)"
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                background = rounded(cAccent, 16f)
+                setOnClickListener { d.dismiss(); deepScan() }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(40)).apply {
+                setMargins(px(16), px(12), px(16), 0)
+            })
             addView(closeBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(40)).apply {
-                setMargins(px(16), px(12), px(16), px(16))
+                setMargins(px(16), px(8), px(16), px(16))
             })
         }
         // keep the list shorter than the screen so the Close button is always visible
