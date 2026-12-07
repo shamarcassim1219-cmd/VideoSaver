@@ -147,5 +147,12 @@
             android:name=".MusicActivity"
             android:exported="false"
             android:launchMode="singleTop" />
+        <receiver
+            android:name=".ResumeReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>
