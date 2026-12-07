@@ -179,4 +179,9 @@ class PlayerActivity : AppCompatActivity() {
         super.onDestroy()
         player?.release()
     }
+
+    override fun onResume() {
+        super.onResume()
+        AppUpdater.check(this)
+    }
 }

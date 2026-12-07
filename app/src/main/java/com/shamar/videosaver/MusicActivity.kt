@@ -150,6 +150,6 @@ class MusicActivity : AppCompatActivity() {
         }
     }
 
-    override fun onResume() { super.onResume(); shownIndex = -1; h.post(tick) }
+    override fun onResume() { super.onResume(); AppUpdater.check(this); shownIndex = -1; h.post(tick) }
     override fun onPause() { h.removeCallbacks(tick); super.onPause() }
 }

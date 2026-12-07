@@ -435,6 +435,7 @@ class DownloadsActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        AppUpdater.check(this)
         if (!requireLicense()) return
         License.refreshIfDue(this, 15_000)
         License.watch(this)

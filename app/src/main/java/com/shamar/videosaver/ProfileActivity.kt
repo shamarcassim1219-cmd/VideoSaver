@@ -739,4 +739,9 @@ class ProfileActivity : AppCompatActivity() {
             return cell
         }
     }
+
+    override fun onResume() {
+        super.onResume()
+        AppUpdater.check(this)
+    }
 }

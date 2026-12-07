@@ -239,6 +239,8 @@ object AppUpdater {
         subscribePush(app)
         try { a.getSystemService(NotificationManager::class.java).cancel(NEW_ID) } catch (e: Exception) { }
         val cur = currentCode(app)
+        // a required update seen before (even with the internet off now)
+        if (info == null) savedForced(app)?.let { info = it }
         info?.let { i ->
             if (newer(app, i)) { maybeShow(a, i) } else { info = null }
         }
@@ -254,6 +256,7 @@ object AppUpdater {
             val i = fetch() ?: return@thread            // offline / server down: do not block the person
             main.post {
                 if (i.url.isEmpty() || !newer(app, i)) { info = null; changed(); return@post }
+                rememberForced(app, i)
                 if (state != State.IDLE && prefs(app).getInt("code", 0) != i.code) discard(app)
                 info = i
                 changed()
@@ -294,6 +297,27 @@ object AppUpdater {
     } catch (e: Exception) { null }
 
     private fun mustUpdate(c: Context, i: Info) = i.force || currentCode(c) < i.min
+
+    // A required update is remembered on the phone, so turning the internet off (or using only the floating button)
+    // does not get around it. Kept apart from the download state, which is cleared on errors.
+    private fun fp(c: Context) = c.getSharedPreferences("upd_force", Context.MODE_PRIVATE)
+
+    private fun rememberForced(c: Context, i: Info) {
+        if (!mustUpdate(c, i)) return
+        fp(c).edit().putInt("code", i.code).putString("name", i.name).putString("url", i.url).putString("notes", i.notes).apply()
+    }
+
+    private fun savedForced(c: Context): Info? {
+        val p = fp(c)
+        val code = p.getInt("code", 0)
+        if (code <= currentCode(c)) { if (code != 0) p.edit().clear().apply(); return null }
+        val url = p.getString("url", "") ?: ""
+        if (url.isEmpty()) return null
+        return Info(code, p.getString("name", "") ?: "", url, p.getString("notes", "") ?: "", true, 0)
+    }
+
+    /** true while a required update is not installed yet: downloads stop until it is. */
+    fun mustUpdateNow(c: Context): Boolean = savedForced(c) != null
 
     // ------------------------------------------------------------------ saved state (survives the app being closed)
 

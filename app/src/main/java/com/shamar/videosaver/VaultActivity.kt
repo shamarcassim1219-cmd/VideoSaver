@@ -166,6 +166,7 @@ class VaultActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        AppUpdater.check(this)
         License.watch(this)
     }
 

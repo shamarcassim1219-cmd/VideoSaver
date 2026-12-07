@@ -152,6 +152,9 @@ class QuickDownloadService : Service() {
         if (st == License.Status.NONE || st == License.Status.EXPIRED) {
             done("Vidro key needed", "Open Vidro to activate your key", Intent(this, MainActivity::class.java)); return
         }
+        if (AppUpdater.mustUpdateNow(this)) {
+            done("Update Vidro to keep downloading", "A required update is ready. Tap to update.", Intent(this, MainActivity::class.java)); return
+        }
         Pending.add(this, u, sel0, job.label, job.audio)
         nm.notify(NID, note("Getting the video...", u, -1))
         // the Downloads screen shows it right away, like a download started in the app
