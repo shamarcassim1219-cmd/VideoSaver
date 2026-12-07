@@ -235,6 +235,18 @@ class ProfileActivity : AppCompatActivity() {
                 }
                 addView(f, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = px(6) })
             }
+            if (isIg && handle.isNotEmpty()) addView(TextView(this@ProfileActivity).apply {
+                text = "Stories"; textSize = 12.5f; gravity = Gravity.CENTER; setTypeface(typeface, Typeface.BOLD)
+                setTextColor(Color.BLACK); background = rounded(Color.WHITE, 16f)
+                setPadding(px(12), px(7), px(12), px(7))
+                setOnClickListener {
+                    // stories need an Instagram login: the app browser keeps it, and the video finder picks up each story
+                    android.widget.Toast.makeText(this@ProfileActivity, "Log in to Instagram if asked, then play a story and tap Found", android.widget.Toast.LENGTH_LONG).show()
+                    startActivity(Intent(this@ProfileActivity, MainActivity::class.java).putExtra("browse_url", "https://www.instagram.com/stories/$handle/")
+                        .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+                    finish()
+                }
+            }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = px(6) })
             selPill = TextView(this@ProfileActivity).apply {
                 text = "Select"; textSize = 12.5f; gravity = Gravity.CENTER; setTypeface(typeface, Typeface.BOLD)
                 setTextColor(Color.parseColor("#34C759"))

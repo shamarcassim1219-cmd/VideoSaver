@@ -2376,14 +2376,37 @@ class MainActivity : AppCompatActivity() {
             PItem(l) { startYtDlpDownload(u, yi, f.selector, f.label, false, f) }
         }
         val groups = arrayListOf(PGroup("Video", items))
-        groups.add(PGroup("Audio only", listOf(
+        val audioItems = arrayListOf(
             PItem("MP3  •  works everywhere") { startYtDlpDownload(u, yi, "ba/b", "MP3", true) },
-            PItem("Audio (M4A)  •  sound only") { startYtDlpDownload(u, yi, "ba/b", "Audio (M4A)", true) })))
+            PItem("Audio (M4A)  •  sound only") { startYtDlpDownload(u, yi, "ba/b", "Audio (M4A)", true) })
+        if ((Uri.parse(u).host ?: "").contains("tiktok")) audioItems.add(0, PItem("Find the full song  •  MP3") { findFullSong(u) })
+        groups.add(PGroup("Audio only", audioItems))
         val pills = arrayListOf(yi.site)
         if (YtDlp.supports(Uri.parse(u).host ?: "")) pills.add("No watermark")
         if (yi.duration > 0) pills.add(fmtDur(yi.duration))
         val h = yi.handle
         return PResult(yi.title.take(120), yi.thumb, pills, groups, null, yi.profileUrl, h, yi.uploader)
+    }
+
+    /** The song a TikTok video uses: its name is looked up, the full song is found on YouTube and saved as MP3. */
+    private fun findFullSong(u: String) {
+        toast("Finding the song...")
+        thread {
+            val song = try { SongFinder.find(u) } catch (e: Exception) { SongFinder.why = "Could not find the song. Check the internet."; null }
+            runOnUiThread {
+                if (song == null) { toast(SongFinder.why); return@runOnUiThread }
+                darkConfirm("Found: " + song.name, (if (song.artist.isNotEmpty()) song.artist + "\n\n" else "") +
+                    "Full song on YouTube:\n" + song.ytTitle + "\n\nDownload it as MP3?", "Download", "Cancel", false) {
+                    toast("Download started...")
+                    thread {
+                        val yi = try { YtDlp.info(applicationContext, song.ytUrl, "youtube.com") } catch (e: Exception) { null }
+                        runOnUiThread {
+                            if (yi == null) toast("Could not read the song") else startYtDlpDownload(song.ytUrl, yi, "ba/b", "MP3", true)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /** Downloads a Facebook / Instagram / TikTok post with yt-dlp. A network error continues from the part already saved. */

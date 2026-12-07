@@ -140,6 +140,17 @@ object YouTube {
         return "https://www.youtube.com/watch?v=$id"
     }
 
+    /** First YouTube video for a search (a song: 1 to 15 minutes long first). Returns (link, title) or null. */
+    @Synchronized
+    fun searchFirst(q: String): Pair<String, String>? {
+        NewPipe.init(YtHttp())
+        val ex = org.schabi.newpipe.extractor.ServiceList.YouTube.getSearchExtractor(q)
+        ex.fetchPage()
+        val items = ex.initialPage.items.filterIsInstance<org.schabi.newpipe.extractor.stream.StreamInfoItem>()
+        val hit = items.firstOrNull { it.duration in 60..900 } ?: items.firstOrNull() ?: return null
+        return hit.url to hit.name
+    }
+
     @Synchronized
     fun load(watchUrl: String): StreamInfo {
         NewPipe.init(YtHttp())
