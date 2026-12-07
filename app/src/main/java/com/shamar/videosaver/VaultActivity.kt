@@ -847,6 +847,7 @@ class VaultActivity : AppCompatActivity() {
     }
 
     private var toDelete: List<Picked> = emptyList()
+    private var permAsked = false
 
     private fun mediaPerms(): Array<String> = if (android.os.Build.VERSION.SDK_INT >= 33)
         arrayOf(android.Manifest.permission.READ_MEDIA_IMAGES, android.Manifest.permission.READ_MEDIA_VIDEO, android.Manifest.permission.READ_MEDIA_AUDIO)
@@ -859,28 +860,48 @@ class VaultActivity : AppCompatActivity() {
     private fun galleryUris(list: List<Picked>): List<Uri> {
         val out = LinkedHashSet<Uri>()
         val files = MediaStore.Files.getContentUri("external")
-        for (p in list) {
-            if (p.uri.authority == "media" && !p.uri.path.orEmpty().contains("picker")) { out.add(p.uri); continue }
-            val direct = try { MediaStore.getMediaUri(this, p.uri) } catch (e: Exception) { null }
-            if (direct != null) { out.add(direct); continue }
-            val sel = StringBuilder(MediaStore.MediaColumns.DISPLAY_NAME + "=?")
-            val args = arrayListOf(p.name)
-            if (p.size > 0) { sel.append(" AND " + MediaStore.MediaColumns.SIZE + "=?"); args.add(p.size.toString()) }
+        fun byType(mime: String, id: Long): Uri = android.content.ContentUris.withAppendedId(when {
+            mime.startsWith("video/") -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            mime.startsWith("audio/") -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+            else -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        }, id)
+        fun query(sel: String, args: Array<String>): List<Uri> {
+            val r = ArrayList<Uri>()
             try {
-                contentResolver.query(files, arrayOf(MediaStore.Files.FileColumns._ID, MediaStore.Files.FileColumns.MEDIA_TYPE),
-                    sel.toString(), args.toTypedArray(), null)?.use { c ->
-                    while (c.moveToNext()) {
-                        val id = c.getLong(0)
-                        val base = when (c.getInt(1)) {
-                            MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-                            MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-                            MediaStore.Files.FileColumns.MEDIA_TYPE_AUDIO -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-                            else -> files
-                        }
-                        out.add(android.content.ContentUris.withAppendedId(base, id))
-                    }
+                contentResolver.query(files, arrayOf(MediaStore.Files.FileColumns._ID, MediaStore.Files.FileColumns.MIME_TYPE), sel, args, null)?.use { c ->
+                    while (c.moveToNext()) r.add(byType(c.getString(1) ?: "", c.getLong(0)))
                 }
             } catch (e: Exception) { }
+            return r
+        }
+        for (p in list) {
+            val u = p.uri
+            val path = u.path.orEmpty()
+            // 1) already the gallery's own link
+            if (u.authority == "media" && !path.contains("picker")) { out.add(u); continue }
+            // 2) a document link Android can turn into the gallery link
+            val direct = try { MediaStore.getMediaUri(this, u) } catch (e: Exception) { null }
+            if (direct != null) { out.add(direct); continue }
+            // 3) Google Photos and some galleries keep the gallery link inside their own link
+            val dec = Uri.decode(Uri.decode(u.toString()))
+            val inner = Regex("content://media/external[^/]*/(images|video|audio)/media/(\\d+)").find(dec)
+            if (inner != null) {
+                val type = inner.groupValues[1]
+                out.add(byType(if (type == "video") "video/" else if (type == "audio") "audio/" else "image/", inner.groupValues[2].toLong()))
+                continue
+            }
+            // 4) Android's photo picker: the last part of its link is the gallery number of the file
+            if (path.contains("picker")) {
+                val id = u.lastPathSegment?.toLongOrNull()
+                if (id != null) { out.add(byType(contentResolver.getType(u) ?: "image/", id)); continue }
+            }
+            // 5) same name (and size) in the gallery
+            if (p.size > 0) {
+                val hit = query(MediaStore.MediaColumns.DISPLAY_NAME + "=? AND " + MediaStore.MediaColumns.SIZE + "=?", arrayOf(p.name, p.size.toString()))
+                if (hit.isNotEmpty()) { out.addAll(hit); continue }
+            }
+            val byName = query(MediaStore.MediaColumns.DISPLAY_NAME + "=?", arrayOf(p.name))
+            if (byName.size == 1) out.addAll(byName)
         }
         return out.toList()
     }
@@ -890,7 +911,8 @@ class VaultActivity : AppCompatActivity() {
         if (android.os.Build.VERSION.SDK_INT < 30) { toast("Delete them in the gallery."); return }
         // reading the gallery list needs the photos / videos permission once
         val need = mediaPerms().filter { checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED }
-        if (need.isNotEmpty() && list.any { it.uri.authority != "media" || it.uri.path.orEmpty().contains("picker") }) {
+        if (need.isNotEmpty() && !permAsked && list.any { it.uri.authority != "media" || it.uri.path.orEmpty().contains("picker") }) {
+            permAsked = true
             toDelete = list
             picking = true
             requestPermissions(need.toTypedArray(), 94)
@@ -922,7 +944,10 @@ class VaultActivity : AppCompatActivity() {
 
     private var afterSettings: List<Uri>? = null
 
-    private fun sendDelete(media: List<Uri>) {
+    private fun sendDelete(media0: List<Uri>) {
+        // keep only links the phone really has (a guessed link that does not exist would stop the whole request)
+        val media = media0.filter { m -> try { contentResolver.query(m, arrayOf(MediaStore.MediaColumns._ID), null, null, null)?.use { it.count > 0 } ?: true } catch (e: SecurityException) { true } catch (e: Exception) { false } }
+        if (media.isEmpty()) { toast("Could not find them in the gallery. Delete them there."); return }
         try {
             val pi = MediaStore.createDeleteRequest(contentResolver, media)
             picking = true
@@ -942,6 +967,10 @@ class VaultActivity : AppCompatActivity() {
         if (grantResults.isNotEmpty() && grantResults.any { it == android.content.pm.PackageManager.PERMISSION_GRANTED }) {
             // asked once; deleteOriginals goes straight on now
             deleteOriginals(list)
-        } else toast("Allow photos and videos so Vidro can remove them from the gallery")
+        } else {
+            // no read permission: the picked links can still lead to the gallery files
+            val media = galleryUris(list)
+            if (media.isEmpty()) toast("Allow photos and videos so Vidro can remove them from the gallery") else sendDelete(media)
+        }
     }
 }
