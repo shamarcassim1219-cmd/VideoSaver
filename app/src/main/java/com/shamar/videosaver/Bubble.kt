@@ -156,6 +156,7 @@ class BubbleClipActivity : Activity() {
         } else {
             startActivity(Intent(this, MainActivity::class.java)
                 .setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
+                .putExtra("auto_best", intent.getBooleanExtra("auto_best", true))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP))
         }
         finish()

@@ -2292,7 +2292,30 @@ class MainActivity : AppCompatActivity() {
         val text = i.getStringExtra(Intent.EXTRA_TEXT) ?: return
         val m = Regex("https?://\\S+").find(text) ?: return
         i.removeExtra(Intent.EXTRA_TEXT)
+        if (i.getBooleanExtra("auto_best", false)) {
+            i.removeExtra("auto_best")
+            autoBest(m.value)
+            return
+        }
         openPaste(m.value)
+    }
+
+    /** Floating button: the copied link is downloaded right away in the highest quality, then the person goes back to the other app. */
+    private fun autoBest(u: String) {
+        toast("Downloading in the best quality...")
+        moveTaskToBack(true)
+        thread {
+            val yi = try { YtDlp.info(applicationContext, u, Uri.parse(u).host ?: "") } catch (e: Exception) { null }
+            val f = yi?.fmts?.firstOrNull()
+            runOnUiThread {
+                if (yi != null && f != null) startYtDlpDownload(u, yi, f.selector, f.label, false, f)
+                else {
+                    // not a plain video (photo post, unknown site...): show the normal download page instead
+                    startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+                    openPaste(u)
+                }
+            }
+        }
     }
 
     private fun isDirectVideoUrl(u: String): Boolean {
@@ -2379,7 +2402,8 @@ class MainActivity : AppCompatActivity() {
         val audioItems = arrayListOf(
             PItem("MP3  •  works everywhere") { startYtDlpDownload(u, yi, "ba/b", "MP3", true) },
             PItem("Audio (M4A)  •  sound only") { startYtDlpDownload(u, yi, "ba/b", "Audio (M4A)", true) })
-        if ((Uri.parse(u).host ?: "").contains("tiktok")) audioItems.add(0, PItem("Find the full song  •  MP3") { findFullSong(u) })
+        if ((Uri.parse(u).host ?: "").contains("tiktok") || yi.track.isNotBlank())
+            audioItems.add(0, PItem("Find the full song  •  MP3") { findFullSong(u, yi) })
         groups.add(PGroup("Audio only", audioItems))
         val pills = arrayListOf(yi.site)
         if (YtDlp.supports(Uri.parse(u).host ?: "")) pills.add("No watermark")
@@ -2389,10 +2413,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** The song a TikTok video uses: its name is looked up, the full song is found on YouTube and saved as MP3. */
-    private fun findFullSong(u: String) {
+    private fun findFullSong(u: String, yi: YtDlp.Info) {
         toast("Finding the song...")
         thread {
-            val song = try { SongFinder.find(u) } catch (e: Exception) { SongFinder.why = "Could not find the song. Check the internet."; null }
+            val song = try {
+                if ((Uri.parse(u).host ?: "").contains("tiktok")) SongFinder.find(u) ?: SongFinder.fromName(yi.track, yi.artist).takeIf { yi.track.isNotBlank() }
+                else SongFinder.fromName(yi.track, yi.artist)
+            } catch (e: Exception) { SongFinder.why = "Could not find the song. Check the internet."; null }
             runOnUiThread {
                 if (song == null) { toast(SongFinder.why); return@runOnUiThread }
                 darkConfirm("Found: " + song.name, (if (song.artist.isNotEmpty()) song.artist + "\n\n" else "") +
