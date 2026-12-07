@@ -99,19 +99,19 @@ class AutoShareService : AccessibilityService() {
             if (copy != null) {
                 val ok = click(copy)
                 // close the share sheet so the person goes straight back to the video
-                if (ok) h.postDelayed({ if (foreground() != packageName) performGlobalAction(GLOBAL_ACTION_BACK) }, 350)
-                h.postDelayed({ done(ok) }, 650)
+                if (ok) h.postDelayed({ if (foreground() != packageName) performGlobalAction(GLOBAL_ACTION_BACK) }, 150)
+                h.postDelayed({ done(ok) }, 400)
             } else if (++tries < 12) {
                 // the share sheet may hold Copy link further along a row: move the rows on
                 if (tries % 3 == 0) findAll(rootInActiveWindow) { it.isScrollable }.forEach {
                     it.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
                 }
-                h.postDelayed({ look() }, 300)
+                h.postDelayed({ look() }, 180)
             } else {
                 performGlobalAction(GLOBAL_ACTION_BACK)
                 done(false)
             }
         }
-        h.postDelayed({ look() }, 450)
+        h.postDelayed({ look() }, 250)
     }
 }
