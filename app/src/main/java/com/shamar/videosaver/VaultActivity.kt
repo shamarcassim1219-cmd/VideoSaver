@@ -36,8 +36,8 @@ object Vault {
         var f = File(dir(c), name.replace(Regex("[\\\\/:*?\"<>|]"), "_"))
         var n = 1
         while (f.exists()) { f = File(dir(c), "${n}_" + f.name); n++ }
-        c.contentResolver.openInputStream(src)!!.use { i -> f.outputStream().use { o -> i.copyTo(o) } }
-        f.length() > 0
+        c.contentResolver.openInputStream(src)!!.use { i -> VaultCrypto.encrypt(c, i, f) }
+        VaultCrypto.plainSize(f) > 0
     } catch (e: Exception) { false }
 
     fun mime(f: File): String =
@@ -191,6 +191,7 @@ class VaultActivity : AppCompatActivity() {
         super.onStop()
         // the fingerprint window itself can hide this screen on some phones: that must not lock it again
         if (authBusy || isChangingConfigurations || playing || picking) return
+        clearPlayCopies()
         // leaving the app locks the vault; the lock screen is drawn when the person comes back
         unlocked = false
         relock = true
@@ -207,7 +208,7 @@ class VaultActivity : AppCompatActivity() {
     private var relock = false
 
     private var playing = false
-    override fun onRestart() { super.onRestart(); playing = false }
+    override fun onRestart() { super.onRestart(); playing = false; clearPlayCopies() }
 
     private var entered = ""
     private var firstPin: String? = null
@@ -578,11 +579,12 @@ class VaultActivity : AppCompatActivity() {
     }
 
     private fun showFiles() {
+        migrate()
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         topTools(true)
         content.removeAllViews()
         content.gravity = Gravity.NO_GRAVITY
-        val files = Vault.dir(this).listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() } ?: emptyList()
+        val files = Vault.dir(this).listFiles()?.filter { it.isFile && !it.name.endsWith(".enc_tmp") }?.sortedByDescending { it.lastModified() } ?: emptyList()
         if (files.isEmpty()) {
             content.addView(tv("Your vault is empty", 18f, cText, true).apply { setPadding(0, px(30), 0, px(8)) })
             content.addView(tv("Add photos and videos here. They are hidden from the gallery and locked with your passcode.", 14f, cSub).apply { setPadding(0, 0, 0, px(18)) })
@@ -633,14 +635,14 @@ class VaultActivity : AppCompatActivity() {
                 if (m.startsWith("video/") || m.startsWith("audio/")) {
                     val r = MediaMetadataRetriever()
                     try {
-                        r.setDataSource(file.absolutePath)
+                        r.setDataSource(VaultCrypto.Source(this, file))
                         val ms = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
                         if (ms > 0) { val sec = ms / 1000; d = "%d:%02d".format(sec / 60, sec % 60) }
                         if (m.startsWith("video/")) bmp = r.getFrameAtTime(1_000_000)
                     } finally { try { r.release() } catch (e: Exception) { } }
                 } else if (m.startsWith("image/")) {
                     val o = android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }
-                    bmp = android.graphics.BitmapFactory.decodeFile(file.absolutePath, o)
+                    bmp = VaultCrypto.open(this, file).use { android.graphics.BitmapFactory.decodeStream(it, null, o) }
                 }
             } catch (e: Exception) { }
             runOnUiThread {
@@ -675,9 +677,32 @@ class VaultActivity : AppCompatActivity() {
     private fun play(file: File) {
         val m = Vault.mime(file)
         if (!m.startsWith("video/") && !m.startsWith("audio/")) { toast("Only videos and sound can be opened here"); return }
-        playing = true
-        startActivity(Intent(this, PlayerActivity::class.java)
-            .putExtra("uri", Uri.fromFile(file).toString()).putExtra("name", file.name).putExtra("mime", m))
+        // the file is encrypted: a plain copy is made in the app's own cache for the player and removed afterwards
+        toast("Opening...")
+        thread {
+            val out = File(playDir(), file.name)
+            val ok = try { out.outputStream().use { o -> VaultCrypto.decryptTo(this, file, o) }; true } catch (e: Exception) { out.delete(); false }
+            runOnUiThread {
+                if (!ok) { toast("Could not open the file"); return@runOnUiThread }
+                playing = true
+                startActivity(Intent(this, PlayerActivity::class.java)
+                    .putExtra("uri", Uri.fromFile(out).toString()).putExtra("name", file.name).putExtra("mime", m))
+            }
+        }
+    }
+
+    private fun playDir() = File(cacheDir, "vplay").apply { mkdirs() }
+    private fun clearPlayCopies() { try { File(cacheDir, "vplay").deleteRecursively() } catch (e: Exception) { } }
+
+    @Volatile private var migrated = false
+
+    /** Files saved before encryption existed are encrypted once, in the background. */
+    private fun migrate() {
+        if (migrated) return
+        migrated = true
+        thread {
+            Vault.dir(this).listFiles()?.filter { it.isFile && !it.name.endsWith(".enc_tmp") }?.forEach { VaultCrypto.encryptInPlace(this, it) }
+        }
     }
 
     private fun restoreOne(file: File): Boolean = try {
@@ -687,7 +712,7 @@ class VaultActivity : AppCompatActivity() {
             put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/VideoSaver")
         }
         val dst = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: throw Exception()
-        file.inputStream().use { i -> contentResolver.openOutputStream(dst)!!.use { o -> i.copyTo(o) } }
+        contentResolver.openOutputStream(dst)!!.use { o -> VaultCrypto.decryptTo(this, file, o) }
         file.delete()
         true
     } catch (e: Exception) { false }
