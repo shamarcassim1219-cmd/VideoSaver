@@ -30,6 +30,15 @@ object Pending {
         if (j.has(key(u, sel))) { j.remove(key(u, sel)); write(c, j) }
     }
 
+    /** Links already downloaded (floating button, copy link, paste page): the app does not offer them again from the clipboard. */
+    @Synchronized fun markHandled(c: Context, u: String) {
+        val list = (sp(c).getString("handled", "") ?: "").split('\n').filter { it.isNotBlank() && it != u }.takeLast(60) + u
+        sp(c).edit().putString("handled", list.joinToString("\n")).apply()
+    }
+
+    @Synchronized fun isHandled(c: Context, u: String) =
+        (sp(c).getString("handled", "") ?: "").split('\n').any { it == u || it.trimEnd('/') == u.trimEnd('/') }
+
     /** Once per app start: hands every unfinished download to the background downloader. */
     fun resumeAll(c: Context) {
         if (restored) return

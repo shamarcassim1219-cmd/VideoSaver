@@ -37,6 +37,7 @@ class QuickDownloadService : Service() {
                 if (!force && now - (recent[url] ?: 0L) < 20_000) return       // the same link copied twice
                 recent[url] = now
             }
+            Pending.markHandled(c, url)
             c.startForegroundService(Intent(c, QuickDownloadService::class.java).putExtra("url", url)
                 .putExtra("sel", selector).putExtra("label", label).putExtra("audio", audio))
         }

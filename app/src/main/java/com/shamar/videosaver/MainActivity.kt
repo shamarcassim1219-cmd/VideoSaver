@@ -2247,6 +2247,8 @@ class MainActivity : AppCompatActivity() {
         if (!hasFocus || pasteOpen) return
         val l = clipLink().trimEnd(')', ']', '.', ',', '"', '\'')
         if (l.isEmpty() || l == lastClip) return
+        // already downloaded with the floating button / Copy link: no "Link in the clipboard" question
+        if (Pending.isHandled(applicationContext, l)) { lastClip = l; return }
         val host = (Uri.parse(l).host ?: "").lowercase()
         val known = listOf("youtube.com", "youtu.be", "tiktok.com", "facebook.com", "fb.watch", "instagram.com",
             "twitter.com", "x.com", "v.redd.it", "vimeo.com", "pinterest.com", "pin.it",
@@ -2463,6 +2465,7 @@ class MainActivity : AppCompatActivity() {
         }
         val base = "vsdl_" + Integer.toHexString((u + "|" + selector).hashCode())
         Pending.add(applicationContext, u, selector, label, audio)
+        Pending.markHandled(applicationContext, u)
         thread {
             var gotSlot = false
             try {
