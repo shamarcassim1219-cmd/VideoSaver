@@ -232,6 +232,12 @@ class BubbleService : Service() {
         v.postDelayed({ finish() }, 900)
     }
 
+    /** Fallback when the button could not read the copied link itself: a see-through screen reads it. */
+    private fun openClip() {
+        startActivity(Intent(this, BubbleClipActivity::class.java).putExtra("auto_best", true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+    }
+
     override fun onDestroy() {
         if (inst === this) inst = null
         view?.let { try { wm.removeView(it) } catch (e: Exception) { } }
