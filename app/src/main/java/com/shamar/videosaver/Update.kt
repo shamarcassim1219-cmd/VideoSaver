@@ -299,7 +299,8 @@ fun Activity.showSettingsDialog() {
         orientation = LinearLayout.VERTICAL
         setPadding(px(14), 0, px(14), px(14))
         addView(bubbleRow, LinearLayout.LayoutParams(-1, px(51)).apply { bottomMargin = px(10) })
-        addView(vaultRow, LinearLayout.LayoutParams(-1, px(51)).apply { bottomMargin = px(10) })
+        // the vault is switched off for now; it only shows for people who already keep files in it
+        if (Vault.dir(this@showSettingsDialog).listFiles()?.isNotEmpty() == true) addView(vaultRow, LinearLayout.LayoutParams(-1, px(51)).apply { bottomMargin = px(10) })
         addView(statusRow, LinearLayout.LayoutParams(-1, px(51)).apply { bottomMargin = px(10) })
         addView(inviteRow, LinearLayout.LayoutParams(-1, px(51)).apply { bottomMargin = px(10) })
         addView(checkRow, LinearLayout.LayoutParams(-1, px(51)))

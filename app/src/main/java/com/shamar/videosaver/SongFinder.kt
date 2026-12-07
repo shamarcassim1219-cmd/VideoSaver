@@ -15,6 +15,15 @@ object SongFinder {
     /** null = no song name (an "original sound") or nothing found; [why] then says which */
     var why = ""
 
+    /** A song name the site gave (yt-dlp "track" / "artist"): look for the full song on YouTube. */
+    fun fromName(name: String, artist: String): Song? {
+        why = ""
+        if (name.isBlank()) { why = "This video does not say which song it uses."; return null }
+        val hit = YouTube.searchFirst("$name $artist".trim())
+        if (hit == null) { why = "The song \"$name\" was not found on YouTube."; return null }
+        return Song(name, artist, hit.first, hit.second)
+    }
+
     fun find(tiktokUrl: String): Song? {
         why = ""
         val c = URL("https://www.tikwm.com/api/?url=" + URLEncoder.encode(tiktokUrl, "UTF-8")).openConnection() as HttpURLConnection

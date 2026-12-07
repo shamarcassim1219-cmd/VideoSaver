@@ -33,7 +33,10 @@ object YtDlp {
         val uploader: String = "",
         val handle: String = "",
         /** link of the creator's profile / page (TikTok, Instagram, Facebook), "" when unknown */
-        val profileUrl: String = ""
+        val profileUrl: String = "",
+        /** the song the post uses, when the site tells it (YouTube music, some Instagram / Facebook reels) */
+        val track: String = "",
+        val artist: String = ""
     )
 
     /** One video of a creator's profile page. [thumb] can be "" (the profile screen then asks TikTok for it). */
@@ -341,7 +344,9 @@ object YtDlp {
                 if (id.isNotBlank() && id.all { it.isDigit() }) profileUrl = "https://www.facebook.com/$id"
             }
         }
-        val res = Info(siteName(host), title, thumb, dur, list, who, handle, profileUrl)
+        val track = j.optString("track").ifBlank { j.optString("alt_title") }.trim()
+        val artist = j.optString("artist").ifBlank { j.optJSONArray("artists")?.optString(0).orEmpty() }.trim()
+        val res = Info(siteName(host), title, thumb, dur, list, who, handle, profileUrl, track, artist)
         rememberInfo(url, res)
         return res
     }

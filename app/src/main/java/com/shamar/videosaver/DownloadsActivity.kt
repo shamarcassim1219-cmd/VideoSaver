@@ -25,6 +25,9 @@ import androidx.appcompat.app.AppCompatActivity
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
 
+/** Private vault on / off (off for now; the code stays for later). */
+const val VAULT_ON = false
+
 class FileItem(val uri: Uri, val name: String, val size: Long, val mime: String, val folder: String = "")
 
 class DownloadsActivity : AppCompatActivity() {
@@ -154,7 +157,7 @@ class DownloadsActivity : AppCompatActivity() {
                 updateBar(); adapter.notifyDataSetChanged()
             }, lp())
             addView(iconBtn(R.drawable.ic_tools, "Video tools") { toolsSelected() }, lp())
-            addView(iconBtn(R.drawable.ic_lock, "Move to vault") { moveToVault() }, lp())
+            if (VAULT_ON) addView(iconBtn(R.drawable.ic_lock, "Move to vault") { moveToVault() }, lp())
             addView(iconBtn(R.drawable.ic_share, "Share") { shareSelected() }, lp())
             addView(iconBtn(R.drawable.ic_delete, "Delete") { confirmDeleteSelected() }, lp())
         }
