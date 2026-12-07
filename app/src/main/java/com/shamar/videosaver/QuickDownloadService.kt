@@ -111,6 +111,39 @@ class QuickDownloadService : Service() {
         while (!online()) Thread.sleep(2000)
     }
 
+    /** A photo post (no video): its pictures are saved. Returns false when the page had none. */
+    private fun savePhotos(u: String): Boolean {
+        nm.notify(NID, note("Getting the photos...", u, -1))
+        val list = try { PhotoGrab.find(u) } catch (e: Exception) { emptyList() }
+        if (list.isEmpty()) return false
+        val folder = siteFolder(u)
+        val stamp = System.currentTimeMillis().toString().takeLast(6)
+        var n = 0
+        list.forEachIndexed { i, img ->
+            nm.notify(NID, note("Saving photos \u2022 ${i + 1}/${list.size}", folder, (i * 100) / list.size))
+            val b = PhotoGrab.bytes(img) ?: return@forEachIndexed
+            val low = img.substringBefore('?').lowercase()
+            val (ext, mime) = when {
+                low.endsWith(".png") -> "png" to "image/png"
+                low.endsWith(".webp") -> "webp" to "image/webp"
+                else -> "jpg" to "image/jpeg"
+            }
+            try {
+                val v = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, "${folder}_photo_${stamp}_${i + 1}.$ext")
+                    put(MediaStore.Downloads.MIME_TYPE, mime)
+                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/VideoSaver/" + folder)
+                }
+                val dst = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: return@forEachIndexed
+                contentResolver.openOutputStream(dst)!!.use { it.write(b) }
+                n++
+            } catch (e: Exception) { }
+        }
+        if (n == 0) return false
+        done("Saved \u2022 $n photo" + (if (n > 1) "s" else ""), folder, Intent(this, DownloadsActivity::class.java))
+        return true
+    }
+
     private fun runOne(job: Job) {
         val u = job.u
         val sel0 = job.sel
@@ -124,6 +157,12 @@ class QuickDownloadService : Service() {
         // the Downloads screen shows it right away, like a download started in the app
         val wait = Dl(siteFolder(u) + " video").apply { text = "Getting the video..."; folder = siteFolder(u) }
         Store.downloads.add(wait)
+        // a Facebook photo link: pictures straight away (yt-dlp only reads videos)
+        val low = u.lowercase()
+        if ((low.contains("facebook.com") || low.contains("fb.com")) && (low.contains("/photo") || low.contains("photo.php") || low.contains("/photos/"))) {
+            waitOnline("Getting the photos")
+            if (savePhotos(u)) { Store.downloads.remove(wait); Pending.remove(this, u, sel0); return }
+        }
         var yi: YtDlp.Info? = null
         for (k in 1..4) {
             waitOnline("Getting the video")
@@ -133,6 +172,10 @@ class QuickDownloadService : Service() {
         }
         Store.downloads.remove(wait)
         val f = yi?.fmts?.firstOrNull()
+        if ((yi == null || (f == null && sel0.isEmpty())) && !wait.cancelled && savePhotos(u)) {
+            Pending.remove(this, u, sel0)
+            return
+        }
         if (yi == null || (f == null && sel0.isEmpty())) {
             Pending.remove(this, u, sel0)
             if (wait.cancelled) return
