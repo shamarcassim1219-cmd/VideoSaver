@@ -26,7 +26,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
 
 /** Private vault on / off (off for now; the code stays for later). */
-const val VAULT_ON = false
+const val VAULT_ON = true
 
 class FileItem(val uri: Uri, val name: String, val size: Long, val mime: String, val folder: String = "")
 
