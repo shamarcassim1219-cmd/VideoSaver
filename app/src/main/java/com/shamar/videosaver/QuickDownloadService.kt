@@ -1,0 +1,126 @@
+package com.shamar.videosaver
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.Environment
+import android.os.IBinder
+import android.provider.MediaStore
+import java.util.concurrent.LinkedBlockingQueue
+import kotlin.concurrent.thread
+
+/**
+ * Downloads a copied social media link in the best quality without opening the app. Shows its progress as a
+ * notification; the file goes to Downloads/VideoSaver/<site> like every other download.
+ */
+class QuickDownloadService : Service() {
+    companion object {
+        private const val CH = "quick"
+        private const val NID = 42
+        private val recent = HashMap<String, Long>()
+
+        fun isSocial(u: String): Boolean {
+            val h = try { android.net.Uri.parse(u).host?.lowercase() ?: "" } catch (e: Exception) { "" }
+            return listOf("tiktok", "facebook", "fb.watch", "fb.com", "instagram", "youtube", "youtu.be", "twitter", "x.com", "threads").any { h.contains(it) }
+        }
+
+        fun start(c: Context, url: String) {
+            synchronized(recent) {
+                val now = System.currentTimeMillis()
+                if (now - (recent[url] ?: 0L) < 60_000) return       // the same link copied twice
+                recent[url] = now
+            }
+            c.startForegroundService(Intent(c, QuickDownloadService::class.java).putExtra("url", url))
+        }
+    }
+
+    private val queue = LinkedBlockingQueue<String>()
+    private var worker: Thread? = null
+    private lateinit var nm: NotificationManager
+
+    override fun onBind(i: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CH, "Quick downloads", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(CH + "_done", "Quick download finished", NotificationManager.IMPORTANCE_DEFAULT))
+        val n = note("Getting the video...", "", -1)
+        if (Build.VERSION.SDK_INT >= 29) startForeground(NID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else startForeground(NID, n)
+    }
+
+    private fun note(title: String, text: String, pct: Int): Notification {
+        val open = PendingIntent.getActivity(this, 71, Intent(this, DownloadsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
+        return Notification.Builder(this, CH)
+            .setSmallIcon(R.drawable.ic_stat_vidro)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(open)
+            .setOngoing(true)
+            .setProgress(100, pct.coerceAtLeast(0), pct < 0)
+            .build()
+    }
+
+    override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
+        i?.getStringExtra("url")?.let { queue.add(it) }
+        if (worker == null) worker = thread {
+            while (true) {
+                val u = queue.poll() ?: break
+                runOne(u)
+            }
+            worker = null
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun done(title: String, text: String, tap: Intent) {
+        val pi = PendingIntent.getActivity(this, text.hashCode(), tap.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = Notification.Builder(this, CH + "_done").setSmallIcon(R.drawable.ic_stat_vidro)
+            .setContentTitle(title).setContentText(text).setContentIntent(pi).setAutoCancel(true).build()
+        try { nm.notify(System.currentTimeMillis().toInt(), n) } catch (e: SecurityException) { }
+    }
+
+    private fun runOne(u: String) {
+        val openPage = Intent(this, MainActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, u)
+        if (License.status(this) != License.Status.OK) {
+            done("Vidro key needed", "Open Vidro to activate your key", Intent(this, MainActivity::class.java)); return
+        }
+        nm.notify(NID, note("Getting the video...", u, -1))
+        val yi = try { YtDlp.info(applicationContext, u, android.net.Uri.parse(u).host ?: "") } catch (e: Exception) { null }
+        val f = yi?.fmts?.firstOrNull()
+        if (yi == null || f == null) {
+            done("Could not download this one", "Tap to open it in Vidro", openPage); return
+        }
+        val name = yi.title.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().take(80).ifEmpty { "video" }
+        val base = "vsq_" + Integer.toHexString(u.hashCode())
+        try {
+            var last = 0L
+            val file = YtDlp.download(applicationContext, u, f.selector, false, base, { false }, { }, { pct, sp ->
+                val now = System.currentTimeMillis()
+                if (now - last > 700) { last = now; nm.notify(NID, note("Downloading • $pct%", name + if (sp.isNotEmpty()) "  •  $sp" else "", pct)) }
+            })
+            val ext = file.extension.lowercase().ifEmpty { "mp4" }
+            val v = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, "$name.$ext")
+                put(MediaStore.Downloads.MIME_TYPE, if (ext == "webm") "video/webm" else "video/mp4")
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/VideoSaver/" + siteFolder(u))
+            }
+            val dst = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: throw Exception("save")
+            file.inputStream().use { i -> contentResolver.openOutputStream(dst)!!.use { o -> i.copyTo(o, 1048576) } }
+            try { YtDlp.cleanup(applicationContext, base) } catch (e: Exception) { }
+            done("Saved • " + f.label, name, Intent(this, DownloadsActivity::class.java))
+        } catch (e: Exception) {
+            try { YtDlp.cleanup(applicationContext, base) } catch (x: Exception) { }
+            done("Download failed", "Tap to try again in Vidro", openPage)
+        }
+    }
+}

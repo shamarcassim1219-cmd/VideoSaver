@@ -20,7 +20,26 @@ class AutoShareService : AccessibilityService() {
 
     override fun onServiceConnected() { inst = this }
     override fun onDestroy() { inst = null; super.onDestroy() }
-    override fun onAccessibilityEvent(e: AccessibilityEvent?) {}
+    private var busy = false
+    private var lastAuto = 0L
+
+    /** The person tapped "Copy link" in TikTok / Facebook / Instagram...: the link is downloaded in the background. */
+    override fun onAccessibilityEvent(e: AccessibilityEvent?) {
+        if (e == null || e.eventType != AccessibilityEvent.TYPE_VIEW_CLICKED || busy) return
+        if (e.packageName?.toString() == packageName) return
+        val t = (e.text.joinToString(" ") + " " + (e.contentDescription ?: "") + " " + (e.source?.let { label(it) } ?: "")).lowercase()
+        if (!t.contains("copy link") && !t.contains("copy url") && !t.trim().equals("copy")) return
+        if (!getSharedPreferences("vidro", MODE_PRIVATE).getBoolean("auto_copy_dl", true)) return
+        val now = System.currentTimeMillis()
+        if (now - lastAuto < 3000) return
+        lastAuto = now
+        h.postDelayed({ readClip() }, 500)
+    }
+
+    private fun readClip() {
+        startActivity(android.content.Intent(this, BubbleClipActivity::class.java).putExtra("auto_best", true).putExtra("quiet", true)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_NO_ANIMATION))
+    }
     override fun onInterrupt() {}
 
     private fun label(n: AccessibilityNodeInfo) = ((n.contentDescription ?: n.text)?.toString() ?: "").trim().lowercase()
@@ -48,17 +67,20 @@ class AutoShareService : AccessibilityService() {
 
     private fun isShare(n: AccessibilityNodeInfo): Boolean {
         val l = label(n)
-        return l == "share" || l.startsWith("share ") || l.startsWith("share,") || l.startsWith("share video") ||
-            l == "send" || l == "send post" || l.startsWith("share this")
+        if (l.isEmpty() || l.length > 60) return false
+        return l == "share" || l.startsWith("share") || l == "send" || l == "send post" ||
+            (l.contains("share") && (l.contains("button") || l.contains("reel") || l.contains("video")))
     }
 
     private fun isCopy(n: AccessibilityNodeInfo): Boolean {
         val l = label(n)
-        return l == "copy link" || l.startsWith("copy link") || l == "copy" || l == "link copy"
+        return l.contains("copy link") || l == "copy" || l == "link copy" || l.contains("copy url")
     }
 
     /** Taps Share, waits for the share sheet, taps Copy link. [done] gets true when Copy link was tapped. */
-    fun grab(done: (Boolean) -> Unit) {
+    fun grab(done0: (Boolean) -> Unit) {
+        busy = true
+        val done: (Boolean) -> Unit = { ok -> h.postDelayed({ busy = false }, 1500); done0(ok) }
         val root = rootInActiveWindow
         if (root == null || root.packageName == packageName) { done(false); return }
         // the Share button of the video that fills the screen: the lowest one on the right side
@@ -71,8 +93,12 @@ class AutoShareService : AccessibilityService() {
             if (copy != null) {
                 val ok = click(copy)
                 h.postDelayed({ done(ok) }, 450)
-            } else if (++tries < 10) {
-                h.postDelayed({ look() }, 250)
+            } else if (++tries < 12) {
+                // the share sheet may hold Copy link further along a row: move the rows on
+                if (tries % 3 == 0) findAll(rootInActiveWindow) { it.isScrollable }.forEach {
+                    it.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                }
+                h.postDelayed({ look() }, 300)
             } else {
                 performGlobalAction(GLOBAL_ACTION_BACK)
                 done(false)

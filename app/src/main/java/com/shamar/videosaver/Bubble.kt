@@ -171,7 +171,11 @@ class BubbleClipActivity : Activity() {
         val text = if (clip != null && clip.itemCount > 0) clip.getItemAt(0).coerceToText(this).toString() else ""
         val url = Regex("https?://\\S+").find(text)?.value
         if (url == null) {
-            Toast.makeText(this, "Copy a video link first (Share > Copy link)", Toast.LENGTH_LONG).show()
+            if (!intent.getBooleanExtra("quiet", false)) Toast.makeText(this, "Copy a video link first (Share > Copy link)", Toast.LENGTH_LONG).show()
+        } else if (intent.getBooleanExtra("auto_best", true) && QuickDownloadService.isSocial(url)) {
+            // downloads in the background in the best quality; the app does not open
+            QuickDownloadService.start(this, url)
+            if (!intent.getBooleanExtra("quiet", false)) Toast.makeText(this, "Downloading in the best quality...", Toast.LENGTH_SHORT).show()
         } else {
             startActivity(Intent(this, MainActivity::class.java)
                 .setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)

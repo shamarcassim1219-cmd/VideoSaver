@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="auto_share_desc">Lets the Vidro floating button tap Share and Copy link in TikTok, Instagram or Facebook for you, only when you tap the button. Nothing is read or sent anywhere else.</string>
+    <string name="auto_share_desc">When you tap Copy link in TikTok, Facebook or Instagram, Vidro downloads that video in the best quality in the background. The floating button can also tap Share and Copy link for you. Nothing is read or sent anywhere else.</string>
 </resources>

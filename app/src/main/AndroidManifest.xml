@@ -135,5 +135,9 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/auto_share" />
         </service>
+        <service
+            android:name=".QuickDownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
     </application>
 </manifest>
