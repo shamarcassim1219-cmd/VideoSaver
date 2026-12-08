@@ -6,8 +6,10 @@ import os from 'node:os'
 import path from 'node:path'
 
 const YTDLP = process.env.YTDLP_PATH || 'yt-dlp'
+let ytOk = null   // checked once: "yt-dlp --version" takes seconds on a phone, so not on every download
 export const ytdlpReady = () => {
-  try { return spawnSync(YTDLP, ['--version'], { stdio: 'ignore' }).status === 0 } catch { return false }
+  if (ytOk === null) { try { ytOk = spawnSync(YTDLP, ['--version'], { stdio: 'ignore' }).status === 0 } catch { ytOk = false } }
+  return ytOk
 }
 
 function viaYtdlp(url, kind, maxMb) {

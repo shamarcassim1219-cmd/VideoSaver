@@ -46,10 +46,12 @@ export async function speak(text, lang, getBuffer) {
 }
 
 // mp3 -> ogg/opus so WhatsApp shows it as a real voice message (needs ffmpeg; returns null without it)
+let ffOk = null
 export function toVoice(mp3) {
   return new Promise((resolve) => {
     try {
-      if (spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status !== 0) return resolve(null)
+      if (ffOk === null) ffOk = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0
+      if (!ffOk) return resolve(null)
       const p = spawn('ffmpeg', ['-v', 'error', '-i', 'pipe:0', '-c:a', 'libopus', '-b:a', '32k', '-f', 'ogg', 'pipe:1'], { stdio: ['pipe', 'pipe', 'ignore'] })
       const out = []
       p.stdout.on('data', (d) => out.push(d))

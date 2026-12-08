@@ -506,9 +506,11 @@ export function createTelegramBot(id, token, hooks = {}) {
   }
 
   // ---------------- messages ----------------
+  const lastSticker = new Map()   // chatId -> last sticker sent there (so /toimg works without replying)
   async function onMessage(msg) {
     const chat = msg.chat
     const chatId = chat.id
+    if (msg.sticker) { lastSticker.set(chatId, msg.sticker); if (lastSticker.size > 500) lastSticker.clear() }
     const from = msg.from || {}
     if (from.is_bot) return
     const isGroup = chat.type === 'group' || chat.type === 'supergroup'
@@ -815,8 +817,8 @@ export function createTelegramBot(id, token, hooks = {}) {
 
       case 'toimg': {
         if (!sharp) return reply('⚠️ Image tools are not installed on the server.')
-        const st = msg.reply_to_message?.sticker
-        if (!st) return reply('Reply to a sticker with /toimg')
+        const st = msg.reply_to_message?.sticker || lastSticker.get(chatId)
+        if (!st) return reply('Send a sticker, then reply to it with /toimg')
         if (st.is_animated || st.is_video) return reply('❌ Animated stickers are not supported yet.')
         const png = await sharp(await fileBuffer(st.file_id)).png().toBuffer()
         return upload(token, 'sendPhoto', { chat_id: chatId }, 'photo', png, 'sticker.png', 'image/png')
