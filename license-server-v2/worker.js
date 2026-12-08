@@ -139,6 +139,16 @@ async function activate(req, env) {
   const deviceName = String(b.device_name || "Android device").replace(/[<>\\"']/g, "").trim().slice(0, 80) || "Android device";
   const manualLogin = b.recheck !== true;
   if (!dev || (!key && !recCode)) return J({ ok: false, code: "bad", error: "Missing key or device" }, 400);
+
+  // Server-side app protection: block old/cracked builds and copies signed with another certificate.
+  const minV = parseInt(env.MIN_APP_VERSION || "0", 10) || 0;
+  if (minV && (parseInt(b.v, 10) || 0) < minV) {
+    return J({ ok: false, code: "update", error: "Please update Vidro to the latest version to continue." });
+  }
+  if (env.APK_SIG && String(b.a || "") && String(b.a).toUpperCase() !== env.APK_SIG.toUpperCase()) {
+    return J({ ok: false, code: "blocked", error: "This copy of Vidro is not the official app." });
+  }
+
   await ensureSchema(DB);
 
   const now = Date.now();
@@ -805,6 +815,19 @@ async function latestRelease(repo) {
   } catch { return null; }
 }
 
+// Once any release is published with [force], that version becomes a permanent floor: a later NORMAL release
+// (no [force], no [min=]) must never look like the forced requirement went away. The floor only ever goes up.
+async function forceFloor(DB, code, force) {
+  try {
+    await ensureSchema(DB);
+    const row = await first(DB, "SELECT v FROM settings WHERE k = 'force_floor'");
+    const floor = parseInt((row && row.v) || "0", 10) || 0;
+    const next = force ? Math.max(floor, code) : floor;
+    if (next !== floor) await run(DB, "INSERT INTO settings (k, v) VALUES ('force_floor', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", String(next));
+    return next;
+  } catch { return 0; }
+}
+
 export default {
   async fetch(req, env, ctx) {
     const p = new URL(req.url).pathname;
@@ -855,9 +878,15 @@ export default {
         // MANUAL mode (no GITHUB_REPO, or GitHub unreachable): UPDATE_CODE, UPDATE_NAME, UPDATE_URL, UPDATE_NOTES, UPDATE_FORCE ("1"), UPDATE_MIN_CODE
         if (env.GITHUB_REPO) {
           const r = await latestRelease(env.GITHUB_REPO);
-          if (r) return J(Object.assign({}, r, { url: new URL(req.url).origin + "/apk" }));   // the app downloads from THIS domain
+          if (r) {
+            const floor = await forceFloor(env.DB, r.code, r.force);
+            return J(Object.assign({}, r, { min: Math.max(r.min || 0, floor), url: new URL(req.url).origin + "/apk" }));   // the app downloads from THIS domain
+          }
         }
-        return J({ code: parseInt(env.UPDATE_CODE || "0", 10) || 0, name: env.UPDATE_NAME || "", url: env.UPDATE_URL || "", notes: env.UPDATE_NOTES || "", force: env.UPDATE_FORCE === "1", min: parseInt(env.UPDATE_MIN_CODE || "0", 10) || 0 });
+        const mCode = parseInt(env.UPDATE_CODE || "0", 10) || 0;
+        const mForce = env.UPDATE_FORCE === "1";
+        const mFloor = await forceFloor(env.DB, mCode, mForce);
+        return J({ code: mCode, name: env.UPDATE_NAME || "", url: env.UPDATE_URL || "", notes: env.UPDATE_NOTES || "", force: mForce, min: Math.max(parseInt(env.UPDATE_MIN_CODE || "0", 10) || 0, mFloor) });
       }
       if (p.startsWith("/api/support") || p.startsWith("/admin/api/")) {
         await ensureSchema(env.DB);

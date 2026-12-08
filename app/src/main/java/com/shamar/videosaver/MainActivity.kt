@@ -2332,7 +2332,7 @@ class MainActivity : AppCompatActivity() {
                 val yi = try { YtDlp.info(applicationContext, u, Uri.parse(u).host ?: "") } catch (e: Exception) { null } ?: continue
                 val f = yi.fmts.firstOrNull() ?: continue
                 n++
-                runOnUiThread { startYtDlpDownload(u, yi, f.selector, f.label, false, f) }
+                runOnUiThread { startYtDlpDownload(u, yi, f.selector, f.label, false, f, confirmDup = false) }
             }
             val failed = urls.size - n
             runOnUiThread { if (failed > 0) toast("$failed video(s) could not be read") }
@@ -2500,7 +2500,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Downloads a Facebook / Instagram / TikTok post with yt-dlp. A network error continues from the part already saved. */
-    private fun startYtDlpDownload(u: String, yi: YtDlp.Info, selector: String, label: String, audio: Boolean, fmt: YtDlp.Fmt? = null) {
+    private fun startYtDlpDownload(u: String, yi: YtDlp.Info, selector: String, label: String, audio: Boolean, fmt: YtDlp.Fmt? = null, confirmDup: Boolean = true) {
+        if (confirmDup && DlHistory.has(applicationContext, u)) {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Already downloaded")
+                .setMessage("You already downloaded this video before. Download it again?")
+                .setPositiveButton("Download again") { _, _ -> startYtDlpDownload(u, yi, selector, label, audio, fmt, confirmDup = false) }
+                .setNegativeButton("Cancel", null)
+                .show()
+            return
+        }
         val dk = "ytdlp|" + normKey(u) + "|" + label
         if (!activeKeys.add(dk)) {
             toast("This video is already downloading")
@@ -2511,7 +2520,7 @@ class MainActivity : AppCompatActivity() {
         dl.thumb = yi.thumb
         dl.sub = yi.site + " " + label
         dl.folder = if (audio) "Audio" else siteFolder(u)
-        dl.retry = { startYtDlpDownload(u, yi, selector, label, audio, fmt) }
+        dl.retry = { startYtDlpDownload(u, yi, selector, label, audio, fmt, confirmDup = false) }
         downloads.add(dl)
         refreshStatus()
         if (active.getAndIncrement() == 0) {
@@ -2520,6 +2529,7 @@ class MainActivity : AppCompatActivity() {
         val base = "vsdl_" + Integer.toHexString((u + "|" + selector).hashCode())
         Pending.add(applicationContext, u, selector, label, audio)
         Pending.markHandled(applicationContext, u)
+        DlHistory.add(applicationContext, u)
         thread {
             var gotSlot = false
             try {

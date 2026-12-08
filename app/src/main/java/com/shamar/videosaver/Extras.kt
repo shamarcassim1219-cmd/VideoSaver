@@ -1,5 +1,6 @@
 package com.shamar.videosaver
 
+import android.content.Context
 import android.net.Uri
 
 /** Folder name (inside Downloads/VideoSaver) for a page / video address, e.g. "YouTube", "Facebook". */
@@ -44,4 +45,28 @@ fun safeFileName(title: String, max: Int = 80, fallback: String = "video"): Stri
         r = r.trim()
     }
     return r.ifEmpty { fallback }
+}
+
+/** Remembers links already downloaded (any quality), so the person can be asked "download it again?" before
+ *  the same video is fetched twice by mistake. Kept apart from [Pending]'s short "handled" list, which only
+ *  stops the floating-button links from being offered again from the clipboard. */
+object DlHistory {
+    private fun sp(c: Context) = c.getSharedPreferences("dl_history", Context.MODE_PRIVATE)
+    private fun norm(u: String): String {
+        val x = try { Uri.parse(u) } catch (e: Exception) { null }
+        return ((x?.host ?: "") + (x?.path ?: "")).trimEnd('/')
+    }
+
+    fun has(c: Context, u: String): Boolean {
+        val n = norm(u)
+        if (n.isEmpty()) return false
+        return (sp(c).getString("urls", "") ?: "").split('\n').any { it == n }
+    }
+
+    fun add(c: Context, u: String) {
+        val n = norm(u)
+        if (n.isEmpty()) return
+        val list = (sp(c).getString("urls", "") ?: "").split('\n').filter { it.isNotBlank() && it != n }.takeLast(400) + n
+        sp(c).edit().putString("urls", list.joinToString("\n")).apply()
+    }
 }
