@@ -4,7 +4,7 @@ export default {
   PREFIX: '.',
   // Server eke owner kiyanne bot eka link karapu number ekamai (eka user kenekta eka bot ekak)
   // 'public' = hamotama commands, 'private' = owner witharai
-  DEFAULT_MODE: 'public',
+  DEFAULT_MODE: 'private',
 
   // .founder command eke pennana details
   FOUNDER: {

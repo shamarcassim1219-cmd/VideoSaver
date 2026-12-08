@@ -114,38 +114,6 @@ function quotedMsg(m) {
   }
 }
 
-// View once photo / video / voice eka quote eken eliyata ganna
-function viewOnceOf(message = {}, any = false) {
-  let msg = unwrap(message)
-  let wrapped = false
-  for (let i = 0; i < 3; i++) {
-    const next = msg.viewOnceMessage?.message || msg.viewOnceMessageV2?.message ||
-      msg.viewOnceMessageV2Extension?.message
-    if (!next) break
-    msg = unwrap(next)
-    wrapped = true
-  }
-  const type = ['imageMessage', 'videoMessage', 'audioMessage'].find((k) => msg[k])
-  if (!type) return null
-  if (!any && !wrapped && !msg[type].viewOnce) return null   // normal photo, not view once
-  return { [type]: { ...msg[type], viewOnce: false } }
-}
-
-// Media key eken kelinma download karanawa (downloadMediaMessage fail unoth)
-async function directViewOnce(vo) {
-  const type = Object.keys(vo)[0]
-  const media = vo[type]
-  const kind = type.replace('Message', '')
-  const stream = await downloadContentFromMessage(media, kind)
-  const chunks = []
-  for await (const c of stream) chunks.push(c)
-  const buffer = Buffer.concat(chunks)
-  if (!buffer.length) throw new Error('empty media')
-  if (type === 'imageMessage') return { image: buffer, caption: media.caption || '' }
-  if (type === 'videoMessage') return { video: buffer, caption: media.caption || '' }
-  return { audio: buffer, mimetype: media.mimetype || 'audio/mp4', ptt: !!media.ptt }
-}
-
 const streamToBuffer = (stream) => new Promise((res, rej) => {
   const chunks = []
   stream.on('data', (c) => chunks.push(c))
@@ -175,7 +143,6 @@ const defaults = {
   anticall: false,       // calls auto reject
   alwaysonline: false,
   autobio: false,        // bio eka uptime ekka auto update
-  antiviewonce: false,   // hama view once ekakma owner chat ekata save wenawa
   antidelete: false,     // "delete for everyone" karapu messages owner chat ekata yawanawa
   welcome: [],
   antilink: [],
@@ -351,8 +318,6 @@ async function startBot() {
     for (const { key, update } of updates) {
       // deleted for everyone (some WhatsApp versions send it like this)
       if (settings.antidelete && update && update.message === null && key?.id && !key.fromMe) onDeleted(sock, key.id).catch(() => {})
-      const vo = update?.message && !key.fromMe && viewOnceOf(update.message)
-      if (vo) grabViewOnce(sock, { key, message: update.message }, vo).catch(() => {})
     }
   })
 
@@ -417,14 +382,7 @@ async function startBot() {
   })
 
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
-    if (type !== 'notify') {
-      // view once synced from the phone (for example after it was opened there): keep a copy
-      for (const m of messages) {
-        const vo = m.message && !m.key.fromMe && viewOnceOf(m.message)
-        if (vo) grabViewOnce(sock, m, vo).catch(() => {})
-      }
-      return
-    }
+    if (type !== 'notify') return
     for (const m of messages) {
       try {
         await handle(sock, m)
@@ -433,62 +391,6 @@ async function startBot() {
       }
     }
   })
-}
-
-// ---------------- View once cache ----------------
-// View once copies are kept on disk (bot's own folder), so .vv works later and after a restart.
-// Nothing is sent anywhere until the owner asks with .vv / .vv2 (or turns on Auto save).
-const voDir = path.join(dir, 'viewonce')
-fs.mkdirSync(voDir, { recursive: true })
-const voSafe = (mid) => String(mid || '').replace(/[^A-Za-z0-9_-]/g, '')
-const voCache = {
-  has: (mid) => fs.existsSync(path.join(voDir, voSafe(mid) + '.json')),
-  get: (mid) => {
-    try {
-      const meta = JSON.parse(fs.readFileSync(path.join(voDir, voSafe(mid) + '.json'), 'utf8'))
-      const buf = fs.readFileSync(path.join(voDir, voSafe(mid) + '.bin'))
-      const c = meta.kind === 'image' ? { image: buf, caption: meta.caption || '' }
-        : meta.kind === 'video' ? { video: buf, caption: meta.caption || '' }
-        : { audio: buf, mimetype: meta.mimetype || 'audio/mp4', ptt: !!meta.ptt }
-      return { content: c }
-    } catch { return null }
-  },
-  set: (mid, content) => {
-    try {
-      const kind = content.image ? 'image' : content.video ? 'video' : 'audio'
-      const buf = content.image || content.video || content.audio
-      fs.writeFileSync(path.join(voDir, voSafe(mid) + '.bin'), buf)
-      fs.writeFileSync(path.join(voDir, voSafe(mid) + '.json'), JSON.stringify({ kind, caption: content.caption || '', mimetype: content.mimetype || '', ptt: !!content.ptt, at: Date.now() }))
-      // keep the newest 100, and nothing older than 7 days
-      const files = fs.readdirSync(voDir).filter((f) => f.endsWith('.json'))
-        .map((f) => ({ f, t: fs.statSync(path.join(voDir, f)).mtimeMs })).sort((a, b) => b.t - a.t)
-      files.forEach((x, i) => {
-        if (i >= 100 || Date.now() - x.t > 7 * 86400_000) {
-          fs.rmSync(path.join(voDir, x.f), { force: true })
-          fs.rmSync(path.join(voDir, x.f.replace('.json', '.bin')), { force: true })
-        }
-      })
-    } catch (e) { console.log(`[${id}] view once not stored: ${e.message}`) }
-  }
-}
-async function grabViewOnce(sock, m, vo) {
-  if (voCache.has(m.key.id)) return
-  // view once eka open karana kalin ikmanin download karanna one – fail unoth 4 parak try karanawa
-  let content = null
-  for (let i = 0; i < 4 && !content; i++) {
-    try { content = await mediaToContent(sock, { ...m, message: vo }) } catch {}
-    if (!content) { try { content = await directViewOnce(vo) } catch (e) { if (i === 3) console.log(`[${id}] view once not saved: ${e.message}`) } }
-    if (!content) await new Promise((r) => setTimeout(r, 1500))
-  }
-  if (!content) return
-  voCache.set(m.key.id, content)
-  console.log(`[${id}] view once saved (${Object.keys(content)[0]})`)
-  if (settings.antiviewonce) {
-    const who = num(m.key.participantAlt || m.key.participant || m.key.remoteJidAlt || m.key.remoteJid)
-    const c = { ...content }
-    if (c.image || c.video) c.caption = (c.caption ? c.caption + '\n\n' : '') + `👁️ View once from +${who}`
-    await sock.sendMessage(jidNormalizedUser(sock.user.id), c).catch(() => {})
-  }
 }
 
 // ---------------- Anti delete ----------------
@@ -548,9 +450,6 @@ async function handle(sock, m) {
   }
   if (settings.antidelete && !m.key.fromMe && m.key.remoteJid !== 'status@broadcast' &&
       !m.key.remoteJid.endsWith('@newsletter') && !proto) keepForDelete(m)
-  // View once ekak awa gaman copy ekak thiyaganawa (WhatsApp eka photo eka me device ekata ewuwoth)
-  const voNow = viewOnceOf(m.message)
-  if (voNow && !m.key.fromMe) grabViewOnce(sock, m, voNow)
   const from = m.key.remoteJid
   const myJid = jidNormalizedUser(sock.user.id)
 
@@ -815,11 +714,6 @@ ${p}statussend on/off
 ${p}autostatus on/off
 ${p}statusreact on/off
 
-*👁️ VIEW ONCE*
-${p}vv (reply to a view once)
-${p}vv2 (send it to your own chat)
-${p}antiviewonce on/off
-
 *🗑️ ANTI DELETE*
 ${p}antidelete on/off
 
@@ -930,41 +824,6 @@ ${p}owner  ${p}jid  ${p}calc <sum>`, { mentions: [sender] })
     }
     case 'autobio': return toggle('autobio', '📝 Auto bio')
     case 'antidelete': return toggle('antidelete', '🗑️ Anti delete')
-    case 'antiviewonce':
-    case 'antivv': return toggle('antiviewonce', '👁️ Auto save view once')
-
-    // ================= VIEW ONCE =================
-    case 'vv':
-    case 'vv2':
-    case 'viewonce': {
-      if (!isOwner) return reply('⛔ Owner command ekak.')
-      if (!quoted) return reply(`Reply to a view-once photo, video or voice note with ${config.PREFIX}vv`)
-      await react('⏳')
-      // 1) copy saved when it arrived  2) download from the reply  3) download with the media key
-      let content = voCache.get(quoted.ctx.stanzaId)?.content || null
-      if (!content) {
-        const vo = viewOnceOf(quoted.msg.message, true)
-        if (!vo) { await react('❌'); return reply('❌ That is not a view-once photo, video or voice note.') }
-        try { content = await mediaToContent(sock, { ...quoted.msg, message: vo }) } catch (e) { console.log(`[${id}] vv: ${e.message}`) }
-        if (!content) { try { content = await directViewOnce(vo) } catch (e) { console.log(`[${id}] vv direct: ${e.message}`) } }
-      }
-      if (!content) {
-        // what WhatsApp actually sent in the reply (no media keys printed)
-        try {
-          const qm = viewOnceOf(quoted.msg.message, true)
-          const media = qm && Object.values(qm)[0]
-          console.log(`[${id}] vv debug: quoted=${JSON.stringify(Object.keys(quoted.msg.message || {}))} ` +
-            `mediaKey=${!!media?.mediaKey?.length} directPath=${!!media?.directPath} url=${!!media?.url}`)
-        } catch {}
-        await react('❌')
-        return reply('❌ The bot does not have this one yet.\n\nWhatsApp gives a view-once photo to the bot only after you open it on your phone. Open it once, then reply to it with ' + config.PREFIX + 'vv again.')
-      }
-      const out = { ...content }
-      if (out.image || out.video) out.caption = (out.caption ? out.caption + '\n\n' : '') + '👁️ View once'
-      if (cmd === 'vv2') await sock.sendMessage(myJid, out)
-      else await sock.sendMessage(from, out, { quoted: m })
-      return react('✅')
-    }
 
     // ================= IMAGE =================
     case 'removebg':

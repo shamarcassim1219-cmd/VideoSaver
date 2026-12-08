@@ -1087,7 +1087,6 @@ class BotActivity : AppCompatActivity() {
             Triple("alwaysonline", "Always online", "Keeps you shown as online"),
             Triple("anticall", "Anti call", "Rejects incoming calls"),
             Triple("autobio", "Auto bio", "Updates your about with the bot uptime"),
-            Triple("antiviewonce", "Auto save view once", "Saves every view-once photo and video to your own chat"),
             Triple("antidelete", "Anti delete", "When someone deletes a message for everyone, it is sent to your own chat")
         ).forEach { (k, t, d) -> put(JSONObject().put("key", k).put("title", t).put("desc", d)) }
     }
@@ -1095,7 +1094,6 @@ class BotActivity : AppCompatActivity() {
     private fun fallbackGroups(): JSONArray = JSONArray().apply {
         listOf(
             Triple("status", "Status saver", "Save statuses by replying “save”"),
-            Triple("viewonce", "View once", "Open view-once photos, videos and voice notes"),
             Triple("download", "Downloads", "Songs and videos from YouTube"),
             Triple("sticker", "Stickers", "Make and edit stickers"),
             Triple("image", "Photo tools", "HD and effects for photos"),

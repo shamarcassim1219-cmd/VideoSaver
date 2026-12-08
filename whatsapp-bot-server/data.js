@@ -65,13 +65,11 @@ export const AUTO = [
   ['alwaysonline', 'Always online', 'Keeps you shown as online'],
   ['anticall', 'Anti call', 'Rejects incoming calls'],
   ['autobio', 'Auto bio', 'Updates your about with the bot uptime'],
-  ['antiviewonce', 'Auto save view once', 'Saves every view-once photo and video to your own chat'],
   ['antidelete', 'Anti delete', 'When someone deletes a message for everyone, it is sent to your own chat']
 ]
 
 export const GROUPS = [
   ['status', 'Status saver', 'Save statuses by replying "save"', [['send / save', 'Reply to a status to save it'], ['.save', 'Save a status or message']], ['save']],
-  ['viewonce', 'View once', 'Open view-once photos, videos and voice notes', [['.vv', 'Reply to a view-once message to open it in the chat'], ['.vv2', 'Same, but sends it to your own chat']], ['vv', 'vv2', 'viewonce']],
   ['download', 'Downloads', 'Songs and videos from YouTube', [['.song <name>', 'Download a song'], ['.video <name>', 'Download a video'], ['.yts <name>', 'Search YouTube']], ['song', 'play', 'video', 'yts']],
   ['sticker', 'Stickers', 'Make and edit stickers', [['.sticker', 'Photo or video to sticker'], ['.take pack|author', 'Rename a sticker'], ['.toimg', 'Sticker to photo'], ['.getpp @user', 'Get a profile picture']], ['sticker', 's', 'take', 'toimg', 'getpp']],
   ['image', 'Photo tools', 'HD and effects for photos', [['.enhance', 'Make a photo sharper'], ['.removebg', 'Remove the background'], ['.blur / .grey / .invert', 'Photo effects']], ['enhance', 'hd', 'removebg', 'rmbg', 'blur', 'grey', 'gray', 'invert']],
