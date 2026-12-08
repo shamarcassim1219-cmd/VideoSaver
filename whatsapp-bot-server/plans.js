@@ -122,18 +122,42 @@ export function deleteKey(key) {
   return true
 }
 
-/** Adds the key's days to this number. Returns the new plan, or an error string. */
+export const KEY_MAX_NUMBERS = 3
+
+/** Adds the key's days to this number. One key can be used on up to 3 different numbers (all end together). */
 export function redeem(n, rawKey) {
   const c = cleanKey(rawKey)
   const key = Object.keys(db.keys).find((k) => cleanKey(k) === c)
   if (!key) return { error: 'bad_key', message: 'This bot key is not valid. Check it and try again.' }
   const k = db.keys[key]
-  if (k.usedBy) return { error: 'used_key', message: 'This bot key was already used.' }
-  addDays(n, k.days, false)
-  k.usedBy = n
-  k.usedAt = Date.now()
+  const now = Date.now()
+  // keys used before this change: the one number that used it counts as the first
+  if (!k.users) k.users = k.usedBy ? [k.usedBy] : []
+  if (!k.end && k.usedBy) k.end = (k.usedAt || now) + k.days * DAY
+  if (k.users.includes(n)) {
+    // the same number again (for example after unlinking and linking it back): nothing is added twice
+    if (k.end && k.end <= now) return { error: 'used_key', message: 'This bot key has already ended.' }
+    return { ok: true, days: Math.max(1, Math.round(((k.end || now) - now) / DAY)), plan: planOf(n) }
+  }
+  if (k.users.length >= KEY_MAX_NUMBERS) {
+    return { error: 'used_key', message: `This bot key was already used on ${KEY_MAX_NUMBERS} numbers.` }
+  }
+  if (!k.users.length) {
+    // first number: the days are added from now (on top of any plan it still has)
+    addDays(n, k.days, false)
+    k.end = db.numbers[n].paidUntil
+    k.usedBy = n
+    k.usedAt = now
+  } else {
+    if (k.end <= now) return { error: 'used_key', message: 'This bot key has already ended.' }
+    // the other numbers end together with the first one
+    const r = rec(n)
+    r.paidUntil = Math.max(r.paidUntil || 0, k.end)
+    if (!r.trialStart) r.trialStart = now
+  }
+  k.users.push(n)
   save()
-  return { ok: true, days: k.days, plan: planOf(n) }
+  return { ok: true, days: Math.max(1, Math.round((k.end - now) / DAY)), plan: planOf(n) }
 }
 
 export function addDays(n, days, store = true) {
