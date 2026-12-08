@@ -236,6 +236,65 @@ fun Activity.showSettingsDialog() {
         addView(tv("\u203A", 22f, cSub))
         setOnClickListener { startActivity(Intent(this@showSettingsDialog, StatusActivity::class.java)) }
     }
+    // "Bots" row: tap to open the list of bots right under it (WhatsApp Bot now, more bots can be added below)
+    val botsArrow = tv("\u203A", 22f, cSub)
+    val botsList = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        visibility = View.GONE
+        background = roundBg(cCard, 14f)
+        setPadding(px(10), px(6), px(10), px(6))
+    }
+    fun botItem(title: String, sub: String, subColor: Int, iconBg: Int, open: () -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(px(8), px(8), px(6), px(8))
+        isClickable = true
+        isFocusable = true
+        addView(FrameLayout(this@showSettingsDialog).apply {
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(iconBg) }
+            addView(ImageView(this@showSettingsDialog).apply {
+                setImageResource(R.drawable.ic_wa_bot)
+                setColorFilter(Color.WHITE)
+            }, FrameLayout.LayoutParams(px(12), px(12), Gravity.CENTER))
+        }, LinearLayout.LayoutParams(px(20), px(20)))
+        addView(LinearLayout(this@showSettingsDialog).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(10), 0, 0, 0)
+            addView(tv(title, 13f, cText, true))
+            addView(tv(sub, 10f, subColor))
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        addView(tv("\u203A", 18f, cSub))
+        setOnClickListener { open() }
+    }
+    botsList.addView(botItem("WhatsApp Bot",
+        if (Bot.linked(this)) "Linked \u2022 +" + Bot.number(this) else "Not linked",
+        if (Bot.linked(this)) Color.parseColor("#0F9D6E") else cSub,
+        Color.parseColor("#25D366")) { startActivity(Intent(this@showSettingsDialog, BotActivity::class.java)) })
+    val botRow = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = roundBg(cCard, 14f)
+        setPadding(px(16), 0, px(16), 0)
+        isClickable = true
+        isFocusable = true
+        addView(ImageView(this@showSettingsDialog).apply {
+            setImageResource(R.drawable.ic_wa_bot)
+            setColorFilter(Color.parseColor("#0F9D6E"))
+        }, LinearLayout.LayoutParams(px(22), px(22)))
+        addView(LinearLayout(this@showSettingsDialog).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(12), 0, 0, 0)
+            addView(tv("Bots", 15f, cText, true))
+            addView(tv(if (Bot.linked(this@showSettingsDialog)) "1 bot linked" else "Add a bot to your account", 12f, cSub).apply { setPadding(0, px(2), 0, 0) })
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        addView(botsArrow)
+        setOnClickListener {
+            val open = botsList.visibility != View.VISIBLE
+            botsList.visibility = if (open) View.VISIBLE else View.GONE
+            botsArrow.animate().rotation(if (open) 90f else 0f).setDuration(150).start()
+            if (open) { botsList.alpha = 0f; botsList.translationY = -px(8).toFloat(); botsList.animate().alpha(1f).translationY(0f).setDuration(180).start() }
+        }
+    }
     val bubbleSub = tv(if (BubbleService.isOn(this)) "On \u2022 tap to turn off" else "Off \u2022 tap to turn on", 12f, cSub).apply { setPadding(0, px(2), 0, 0) }
     val bubbleRow = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -298,6 +357,8 @@ fun Activity.showSettingsDialog() {
     val footer = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(px(14), 0, px(14), px(14))
+        addView(botRow, LinearLayout.LayoutParams(-1, px(51)).apply { bottomMargin = px(6) })
+        addView(botsList, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(10) })
         addView(bubbleRow, LinearLayout.LayoutParams(-1, px(51)).apply { bottomMargin = px(10) })
         addView(vaultRow, LinearLayout.LayoutParams(-1, px(51)).apply { bottomMargin = px(10) })
         addView(statusRow, LinearLayout.LayoutParams(-1, px(51)).apply { bottomMargin = px(10) })

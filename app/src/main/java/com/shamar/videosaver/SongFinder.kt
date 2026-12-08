@@ -19,7 +19,7 @@ object SongFinder {
     fun fromName(name: String, artist: String): Song? {
         why = ""
         if (name.isBlank()) { why = "This video does not say which song it uses."; return null }
-        val hit = YouTube.searchFirst("$name $artist".trim())
+        val hit = YouTube.searchFirst("$name $artist".trim(), name, artist)
         if (hit == null) { why = "The song \"$name\" was not found on YouTube."; return null }
         return Song(name, artist, hit.first, hit.second)
     }
@@ -37,7 +37,7 @@ object SongFinder {
         val original = m?.optBoolean("original") == true || name.lowercase().startsWith("original sound") ||
             name.lowercase().startsWith("son original") || name.isEmpty()
         if (original) { why = "This video uses its own sound, not a known song."; return null }
-        val hit = YouTube.searchFirst("$name $artist")
+        val hit = YouTube.searchFirst("$name $artist", name, artist)
         if (hit == null) { why = "The song \"$name\" was not found on YouTube."; return null }
         return Song(name, artist, hit.first, hit.second)
     }

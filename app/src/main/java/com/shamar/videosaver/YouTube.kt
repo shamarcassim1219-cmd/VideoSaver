@@ -142,14 +142,29 @@ object YouTube {
 
     /** First YouTube video for a search (a song: 1 to 15 minutes long first). Returns (link, title) or null. */
     @Synchronized
-    fun searchFirst(q: String): Pair<String, String>? {
+    fun searchFirst(q: String, name: String = "", artist: String = ""): Pair<String, String>? {
         NewPipe.init(YtHttp())
         val ex = org.schabi.newpipe.extractor.ServiceList.YouTube.getSearchExtractor(q)
         ex.fetchPage()
-        val items = ex.initialPage.items.filterIsInstance<org.schabi.newpipe.extractor.stream.StreamInfoItem>()
-        val hit = items.firstOrNull { it.duration in 60..900 } ?: items.firstOrNull() ?: return null
+        val items = ex.initialPage.items.filterIsInstance<org.schabi.newpipe.extractor.stream.StreamInfoItem>().take(12)
+        if (items.isEmpty()) return null
+        // the real song: its name (and singer) in the title, a song's length, the official upload first
+        val n = name.lowercase().trim(); val a = artist.lowercase().trim()
+        fun score(i: org.schabi.newpipe.extractor.stream.StreamInfoItem): Int {
+            val t = (i.name + " " + (i.uploaderName ?: "")).lowercase()
+            var sc = 0
+            if (n.isNotEmpty() && t.contains(n)) sc += 4
+            if (a.isNotEmpty() && t.contains(a.split(' ').first())) sc += 2
+            if (i.duration in 90..600) sc += 2 else if (i.duration in 60..900) sc += 1
+            if (t.contains("official")) sc += 1
+            if (t.contains("lyric") || t.contains("cover") || t.contains("remix") || t.contains("slowed") || t.contains("sped up")) sc -= 1
+            if (t.contains("#shorts") || i.duration in 1..59) sc -= 3
+            return sc
+        }
+        val hit = items.maxByOrNull { score(it) } ?: return null
         return hit.url to hit.name
     }
+
 
     @Synchronized
     fun load(watchUrl: String): StreamInfo {
