@@ -67,6 +67,13 @@ object Bot {
         return call("POST", "/api/pair", body)
     }
 
+    /** Free day: tell the server the ads start / finished (it measures the time). */
+    fun trialStart(c: Context, number: String) = call("POST", "/api/trial/start", JSONObject().put("number", number).put("did", License.deviceId(c)))
+    fun trialClaim(c: Context, number: String) = call("POST", "/api/trial/claim", JSONObject().put("number", number).put("did", License.deviceId(c)))
+
+    /** Plans with prices (set in the admin panel). */
+    fun offers() = call("GET", "/api/offers")
+
     /** Adds a paid bot key's days to this number. */
     fun redeem(number: String, key: String) = call("POST", "/api/redeem", JSONObject().put("number", number).put("key", key))
 

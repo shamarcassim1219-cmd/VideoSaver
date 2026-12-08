@@ -16,7 +16,7 @@ export const TRIAL_MS = (+process.env.TRIAL_HOURS || 24) * 60 * 60 * 1000
 const FREE = new Set([config.FOUNDER?.number, ...(process.env.FREE_NUMBERS || '').split(',')]
   .map((n) => String(n || '').replace(/[^0-9]/g, '')).filter(Boolean))
 
-let db = { numbers: {}, devices: {}, keys: {} }
+let db = { numbers: {}, devices: {}, keys: {}, offers: [] }
 try { db = { ...db, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) } } catch {}
 const save = () => {
   fs.mkdirSync(path.dirname(path.resolve(FILE)), { recursive: true })
@@ -39,12 +39,47 @@ export function planOf(n) {
   return { type: 'new', until: 0, active: true }
 }
 
-/** Can this number (on this phone) link a bot right now? */
-export function canLink(n, device) {
+export const TRIAL_ADS = Math.max(1, Math.min(10, +process.env.TRIAL_ADS || 3))
+const ADS_VALID_MS = 60 * 60 * 1000   // after the ads, the bot must be linked within 1 hour
+
+/** 'ok' = can link now, 'need_ads' = watch ads for the free day, 'need_key' = must buy a plan */
+export function linkState(n, device) {
   const p = planOf(n)
-  if (p.type !== 'new') return p.active
+  if (p.type !== 'new') return p.active ? 'ok' : 'need_key'
   // a phone that already used its free day does not get another one with a new number
-  return !(device && db.devices[device])
+  if (device && db.devices[device] && db.devices[device] !== n) return 'need_key'
+  const a = db.numbers[n]?.adsOk || 0
+  return Date.now() - a < ADS_VALID_MS ? 'ok' : 'need_ads'
+}
+
+// ads: the server measures the time between start and claim, so the free day cannot be taken without watching
+const adsRun = new Map()   // number -> start time
+export function adsStart(n) { adsRun.set(n, Date.now()) }
+export function adsClaim(n, device) {
+  const st = linkState(n, device)
+  if (st === 'need_key') return { error: 'need_key', message: 'The free day was already used. Choose a plan to continue.' }
+  const t = adsRun.get(n)
+  if (!t || Date.now() - t < TRIAL_ADS * 10_000) return { error: 'too_fast', message: 'Watch all the ads to get your free day.' }
+  adsRun.delete(n)
+  rec(n).adsOk = Date.now()
+  save()
+  return { ok: true }
+}
+
+const DEFAULT_OFFERS = [
+  { name: 'Weekly', days: 7, price: '' },
+  { name: 'Monthly', days: 30, price: '' },
+  { name: '3 Months', days: 90, price: '' }
+]
+export function getOffers() { return db.offers?.length ? db.offers : DEFAULT_OFFERS }
+export function setOffers(list) {
+  db.offers = (Array.isArray(list) ? list : []).slice(0, 8).map((o) => ({
+    name: String(o.name || '').slice(0, 30) || 'Plan',
+    days: Math.max(1, Math.min(3650, Math.floor(+o.days || 30))),
+    price: String(o.price || '').slice(0, 30)
+  }))
+  save()
+  return getOffers()
 }
 
 /** Called when the bot connects. Starts the free day the first time. */
@@ -112,3 +147,5 @@ export function keyStats() {
   const all = Object.values(db.keys)
   return { keys: all.length, unused: all.filter((k) => !k.usedBy).length }
 }
+
+export const wasPaid = (n) => !!db.numbers[n]?.paidUntil

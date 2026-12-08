@@ -513,6 +513,7 @@ class BotActivity : AppCompatActivity() {
                 when {
                     r == null -> onError(if (Err.online(this)) Err.SERVER else Err.NO_NET)
                     r.json.optString("error") == "need_key" -> showNeedKey(number, true)
+                    r.json.optString("error") == "need_ads" -> showFreeDay(number, r.json.optInt("ads", 3))
                     !r.ok -> onError(r.message(Err.SERVER))
                     else -> {
                         Bot.save(this, number, r.json.optString("token"))
@@ -801,9 +802,11 @@ class BotActivity : AppCompatActivity() {
         setPadding(px(14), px(13), px(14), px(13))
     }
 
-    private fun buyKey(number: String) {
+    private fun buyKey(number: String, plan: JSONObject? = null) {
         val fNum = info?.optJSONObject("founder")?.optString("number")?.ifEmpty { null } ?: "94703327225"
-        val msg = "Hi, I want a VIDRO-MD bot key for +$number"
+        val msg = if (plan == null) "Hi, I want a VIDRO-MD bot key for +$number"
+            else "Hi, I want the VIDRO-MD ${plan.optString("name")} plan (${plan.optInt("days")} days" +
+                (plan.optString("price").let { if (it.isNotEmpty()) ", $it" else "" }) + ") for +$number"
         try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$fNum?text=" + Uri.encode(msg)))) }
         catch (e: Exception) { toast("WhatsApp isn't installed") }
     }
@@ -831,7 +834,7 @@ class BotActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_HORIZONTAL
             addView(botIcon(64), LinearLayout.LayoutParams(px(64), px(64)))
             addView(tv("Your free day has ended", 19f, cText, true).apply { gravity = Gravity.CENTER; setPadding(0, px(14), 0, 0) }, lp())
-            addView(tv("Get a bot key from $credit to keep using your WhatsApp bot. Your settings are kept.", 14f, cSub).apply {
+            addView(tv("Choose a plan below to keep using your WhatsApp bot, then enter the bot key you get. Your settings are kept.", 14f, cSub).apply {
                 gravity = Gravity.CENTER; setPadding(0, px(6), 0, 0)
             }, lp())
             val input = keyInput()
@@ -851,9 +854,119 @@ class BotActivity : AppCompatActivity() {
                     } else { showLoading("Opening your bot…"); refresh() }
                 }
             }, lp(14))
-            addView(btn("Get a key on WhatsApp", 1) { buyKey(number) }, lp(10))
         }, lp(24))
+        addPlans(number)
         content.addView(tv("+$number", 13f, cSub).apply { gravity = Gravity.CENTER; setPadding(0, px(14), 0, 0) }, lp())
+    }
+
+    /** "Choose a plan": loads the plans and prices from the server. Buy opens WhatsApp with the plan filled in. */
+    private fun addPlans(number: String) {
+        content.addView(section("Choose a plan"))
+        val box = card(0)
+        box.addView(tv("Loading plans…", 13f, cSub).apply { setPadding(px(16), px(16), px(16), px(16)) })
+        content.addView(box, lp())
+        content.addView(tv("Tap Buy to message $credit on WhatsApp. You get a bot key to enter here.", 12f, cSub).apply {
+            setPadding(px(6), px(10), px(6), 0)
+        }, lp())
+        thread {
+            val r = try { Bot.offers() } catch (e: Exception) { null }
+            runOnUiThread {
+                if (!alive) return@runOnUiThread
+                box.removeAllViews()
+                val list = r?.json?.optJSONArray("offers")
+                if (list == null || list.length() == 0) {
+                    box.addView(btn("Get a key on WhatsApp", 1) { buyKey(number) }.apply { }, lp())
+                    return@runOnUiThread
+                }
+                for (i in 0 until list.length()) {
+                    val o = list.getJSONObject(i)
+                    if (i > 0) box.addView(divider(), LinearLayout.LayoutParams(-1, 1).apply { leftMargin = px(16) })
+                    box.addView(LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(px(16), px(14), px(12), px(14))
+                        addView(LinearLayout(this@BotActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            addView(tv(o.optString("name"), 15f, cText, true))
+                            addView(tv("${o.optInt("days")} days" + o.optString("price").let { if (it.isNotEmpty()) "  •  $it" else "" }, 13f, cWa, true).apply { setPadding(0, px(3), 0, 0) })
+                        }, LinearLayout.LayoutParams(0, -2, 1f))
+                        addView(btn("Buy", 0) { buyKey(number, o) }.apply { textSize = 13f; setPadding(px(18), px(9), px(18), px(9)) })
+                    })
+                }
+            }
+        }
+    }
+
+    /** New number: watch a few ads, then the bot is free for 1 day. */
+    private fun showFreeDay(number: String, ads: Int) {
+        reset("freeday")
+        stopLoop()
+        content.addView(card(20).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            addView(botIcon(64), LinearLayout.LayoutParams(px(64), px(64)))
+            addView(tv("Get your free day", 19f, cText, true).apply { gravity = Gravity.CENTER; setPadding(0, px(14), 0, 0) }, lp())
+            addView(tv("Watch $ads short ads and use your WhatsApp bot free for 1 day.", 14f, cSub).apply {
+                gravity = Gravity.CENTER; setPadding(0, px(6), 0, 0)
+            }, lp())
+            val err = tv("", 13f, cRed).apply { visibility = View.GONE; gravity = Gravity.CENTER; setPadding(0, px(10), 0, 0) }
+            addView(err, lp())
+            addView(btn("Watch $ads ads", 0) { b ->
+                fun fail(m: String) { b.isEnabled = true; b.alpha = 1f; b.text = "Watch $ads ads"; err.text = m; err.visibility = View.VISIBLE }
+                b.isEnabled = false; b.alpha = 0.7f; b.text = "Please wait…"; err.visibility = View.GONE
+                thread {
+                    val fi = FreeKey.status(applicationContext)
+                    val st = try { Bot.trialStart(this, number) } catch (e: Exception) { null }
+                    runOnUiThread {
+                        if (!alive) return@runOnUiThread
+                        when {
+                            st == null -> fail(if (Err.online(this)) Err.SERVER else Err.NO_NET)
+                            st.json.optString("error") == "need_key" -> showNeedKey(number, true)
+                            !st.ok -> fail(st.message(Err.SERVER))
+                            fi == null || fi.gameId.isBlank() -> fail("Ads are not available right now. Please try again in a moment.")
+                            else -> FreeAds(this, FreeKey.Info(true, st.json.optInt("ads", ads), fi.gameId, fi.placement, fi.test, false, false, ""),
+                                progress = { n, total -> b.text = if (n < total) "Watching ad ${n + 1} of $total…" else "Almost done…" },
+                                finished = { ok, msg ->
+                                    if (!ok) fail(if (msg.startsWith("Please watch")) "Please watch the whole ad to get your free day." else "Ads could not load. Please try again in a moment.")
+                                    else {
+                                        b.text = "Getting your free day…"
+                                        thread {
+                                            val c = try { Bot.trialClaim(this, number) } catch (e: Exception) { null }
+                                            runOnUiThread {
+                                                if (!alive) return@runOnUiThread
+                                                when {
+                                                    c == null -> fail(if (Err.online(this)) Err.SERVER else Err.NO_NET)
+                                                    !c.ok -> fail(c.message(Err.SERVER))
+                                                    else -> { toast("Free day unlocked"); showLoading("Getting your code…"); requestCode(number) { m -> showNumber(m) } }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }).begin()
+                        }
+                    }
+                }
+            }, lp(18))
+        }, lp(24))
+
+        // already has a key
+        content.addView(section("Have a bot key?"))
+        content.addView(card().apply {
+            val input = keyInput()
+            addView(input, lp())
+            val err = tv("", 13f, cRed).apply { visibility = View.GONE; setPadding(0, px(8), 0, 0) }
+            addView(err, lp())
+            addView(btn("Activate key", 1) { b ->
+                b.isEnabled = false; b.text = "Checking…"
+                sendKey(number, input.text.toString()) { e, days ->
+                    b.isEnabled = true; b.text = "Activate key"
+                    if (e != null) { err.text = e; err.visibility = View.VISIBLE; return@sendKey }
+                    toast("Bot key added: $days days")
+                    showLoading("Getting your code…")
+                    requestCode(number) { m -> showNumber(m) }
+                }
+            }, lp(12))
+        }, lp())
+        addPlans(number)
     }
 
     private fun planCard(plan: JSONObject?): View? {

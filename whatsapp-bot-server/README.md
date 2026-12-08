@@ -85,7 +85,9 @@ Header: `x-admin-key: <ADMIN_KEY>`
 
 ## WhatsApp bot plans (1 day free, then a bot key)
 
-- New number: the bot works free for 24 hours from the moment it connects. One free day per number and per phone.
+- New number: the user watches a few rewarded ads (`TRIAL_ADS`, default 3; Game ID from the license admin panel → Free keys), then the bot works free for 24 hours from the moment it connects. One free day per number and per phone.
+- 1 hour before the end the bot sends a reminder in WhatsApp; at the end it sends "Your bot is now offline" with the plans and goes offline.
+- Plans and prices: admin panel → Bots → **Plans and prices**. The app shows them with a Buy button (opens WhatsApp to the owner).
 - After that the bot pauses (the login is kept) and the app asks for a **bot key**.
 - Make keys in the admin panel → **Bots → Bot keys** (1 day to 1 year). The user enters it in the app; the days are added.
 - Admin panel can also **Add days** to any bot.
@@ -96,6 +98,9 @@ Header: `x-admin-key: <ADMIN_KEY>`
 | Method | Path | Body | |
 |---|---|---|---|
 | POST | `/api/redeem` | `{number, key}` | adds the key's days |
+| POST | `/api/trial/start`, `/api/trial/claim` | `{number, did}` | free day after the ads |
+| GET | `/api/offers` | – | plans and prices |
+| GET/POST | `/admin/offers` | POST `{offers:[{name,days,price}]}` | edit plans |
 | GET/POST | `/admin/botkeys` | POST `{days, count, note}` | list / make keys |
 | POST | `/admin/botkeys/delete` | `{key}` | delete an unused key |
 | POST | `/admin/bot` | `{kind:"wa", id, action:"adddays", days}` | add days to a bot |

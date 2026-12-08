@@ -11,7 +11,7 @@ import config from './config.js'
 import { createBot, SESSIONS_DIR } from './bot.js'
 import { AUTO, GROUPS, AUTO_KEYS, GROUP_KEYS, TG_AUTO, TG_GROUPS, TG_AUTO_KEYS, TG_GROUP_KEYS } from './data.js'
 import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
-import { planOf, canLink, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats } from './plans.js'
+import { planOf, wasPaid, linkState, adsStart, adsClaim, TRIAL_ADS, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats } from './plans.js'
 
 const PORT = +process.env.PORT || 3000
 const APP_KEY = process.env.APP_KEY || ''            // App eke Bot.kt eke APP_KEY ekama
@@ -212,6 +212,10 @@ async function adminRoute(req, res, url) {
       }
       return send(res, 200, { keys: listKeys() })
     }
+    if (url.pathname === '/admin/offers') {
+      if (req.method === 'POST') { const body = await readBody(req); return send(res, 200, { ok: true, offers: setOffers(body.offers) }) }
+      return send(res, 200, { offers: getOffers() })
+    }
     if (url.pathname === '/admin/botkeys/delete' && req.method === 'POST') {
       const body = await readBody(req)
       return deleteKey(String(body.key || '')) ? send(res, 200, { ok: true }) : send(res, 400, { error: 'cant_delete', message: 'This key was used or does not exist.' })
@@ -317,7 +321,9 @@ const server = http.createServer(async (req, res) => {
 
         // 1 day free, then a bot key
         const did = String(body.did || '').slice(0, 80)
-        if (!canLink(n, did)) return send(res, 402, { error: 'need_key', message: 'Your free day has ended. Enter a bot key to continue.' })
+        const ls = linkState(n, did)
+        if (ls === 'need_key') return send(res, 402, { error: 'need_key', message: 'Your free day has ended. Choose a plan to continue.' })
+        if (ls === 'need_ads') return send(res, 402, { error: 'need_ads', ads: TRIAL_ADS, message: 'Watch a few short ads to get your free day.' })
 
         if (existing) existing.stop()
         fs.rmSync(path.join(SESSIONS_DIR, n), { recursive: true, force: true })
@@ -354,6 +360,26 @@ const server = http.createServer(async (req, res) => {
           settings: publicSettings(s)
         })
       }
+
+      // Free day: ads balanna kalin / balala iwara unama
+      case '/api/trial/start':
+      case '/api/trial/claim': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = cleanNumber(body.number)
+        if (!/^\d{9,15}$/.test(n)) return send(res, 400, { error: 'bad_number', message: 'Enter the number with its country code, like 94711234567.' })
+        const did = String(body.did || '').slice(0, 80)
+        if (url.pathname === '/api/trial/start') {
+          if (linkState(n, did) === 'need_key') return send(res, 402, { error: 'need_key', message: 'The free day was already used. Choose a plan to continue.' })
+          adsStart(n)
+          return send(res, 200, { ok: true, ads: TRIAL_ADS })
+        }
+        const out = adsClaim(n, did)
+        return send(res, out.ok ? 200 : 400, out)
+      }
+
+      // Plans (prices) the app shows
+      case '/api/offers':
+        return send(res, 200, { offers: getOffers(), contact: config.FOUNDER.number, ads: TRIAL_ADS })
 
       // Bot key eka dala dawas add karanawa
       case '/api/redeem': {
@@ -508,20 +534,37 @@ server.listen(PORT, () => {
   if (!APP_KEY) console.log('⚠️  APP_KEY set karala naha – kawuruth API eka use karanna puluwan.')
 })
 
-// Free day / bot key iwara unama bot eka nawaththanawa (login eka thiyenawa, key ekak dammama aye start wenawa)
+// Free day / plan iwara wenna paya 1kata kalin mathak karanawa, iwara unama bot eka offline karanawa
+// (login eka thiyenawa, key ekak dammama aye start wenawa)
+const warned = new Set()
+const offersText = () => getOffers().map((o) => `• *${o.name}* – ${o.days} days${o.price ? ' – ' + o.price : ''}`).join('\n')
+const selfJid = (s) => String(s.sock?.user?.id || '').split(':')[0].split('@')[0] + '@s.whatsapp.net'
 setInterval(async () => {
   for (const [n, s] of sessions) {
     if (s.status !== 'connected') continue
     startTrialIfNew(n, readMeta(n)?.did)   // bots linked before plans existed
     const p = planOf(n)
-    if (p.active) continue
-    console.log(`[${n}] plan ended, bot stopped`)
+    if (p.active) {
+      const left = p.until - Date.now()
+      const tag = n + ':' + p.until
+      if (p.type !== 'free' && left > 0 && left < 60 * 60_000 && !warned.has(tag)) {
+        warned.add(tag)
+        await s.sock.sendMessage(selfJid(s), {
+          text: `⏳ *Your ${config.BOT_NAME} bot goes offline in about ${Math.max(1, Math.round(left / 60_000))} minutes.*\n\n` +
+            `To keep it running, choose a plan:\n${offersText()}\n\n` +
+            `Buy a plan: wa.me/${config.FOUNDER.number}\nThen enter your bot key in the Vidro app (Settings → Bots → WhatsApp Bot).`
+        }).catch(() => {})
+      }
+      continue
+    }
+    console.log(`[${n}] plan ended, bot offline`)
     try {
-      const me = String(s.sock?.user?.id || '').split(':')[0].split('@')[0] + '@s.whatsapp.net'
-      await s.sock.sendMessage(me, {
-        text: `⏰ *Your ${config.BOT_NAME} time has ended.*\n\n` +
-          `Your bot is paused. To keep using it, get a bot key and enter it in the Vidro app (Settings → Bots → WhatsApp Bot).\n\n` +
-          `Contact ${config.FOUNDER.name}: wa.me/${config.FOUNDER.number}\n\nThank you for using our service! 💚`
+      await s.sock.sendMessage(selfJid(s), {
+        text: `🔴 *Your ${config.BOT_NAME} bot is now offline.*\n\n` +
+          `Your ${wasPaid(n) ? 'plan' : 'free day'} has ended. Your settings are kept.\n\n` +
+          `Choose a plan to turn it back on:\n${offersText()}\n\n` +
+          `Buy a plan: wa.me/${config.FOUNDER.number}\nThen enter your bot key in the Vidro app (Settings → Bots → WhatsApp Bot).\n\n` +
+          `Thank you for using our service! 💚`
       })
     } catch {}
     s.stop()
