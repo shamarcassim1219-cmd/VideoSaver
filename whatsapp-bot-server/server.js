@@ -11,6 +11,7 @@ import config from './config.js'
 import { createBot, SESSIONS_DIR } from './bot.js'
 import { AUTO, GROUPS, AUTO_KEYS, GROUP_KEYS, TG_AUTO, TG_GROUPS, TG_AUTO_KEYS, TG_GROUP_KEYS } from './data.js'
 import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
+import { planOf, canLink, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats } from './plans.js'
 
 const PORT = +process.env.PORT || 3000
 const APP_KEY = process.env.APP_KEY || ''            // App eke Bot.kt eke APP_KEY ekama
@@ -100,6 +101,7 @@ function startSession(n) {
   const s = createBot(n, {
     onStatus: (status) => {
       console.log(`[${n}] ${status}`)
+      if (status === 'connected') startTrialIfNew(n, readMeta(n)?.did)
       if (['expired', 'logged_out'].includes(status)) sessions.delete(n)
     },
     onError: (e) => console.log(`[${n}] error: ${e.message}`)
@@ -108,7 +110,7 @@ function startSession(n) {
   return s
 }
 
-function waitForCode(s, ms = 25_000) {
+function waitForCode(s, ms = 35_000) {
   return new Promise((resolve) => {
     const t0 = Date.now()
     const iv = setInterval(() => {
@@ -154,7 +156,8 @@ function listWhatsApp() {
       disabled: !!meta.disabled,
       created: meta.created || null,
       device: meta.device || '',
-      uptime: s ? s.uptime() : ''
+      uptime: s ? s.uptime() : '',
+      plan: planOf(n)
     }
   })
 }
@@ -198,8 +201,20 @@ async function adminRoute(req, res, url) {
           telegram: tg.length, telegramOnline: tg.filter((b) => b.status === 'connected').length,
           telegramUsers: tg.reduce((a, b) => a + b.users, 0), disabled: [...wa, ...tg].filter((b) => b.disabled).length
         },
+        keys: keyStats(),
         server: { uptime: Math.floor(process.uptime()), memoryMB: Math.round(process.memoryUsage().rss / 1048576) }
       })
+    }
+    if (url.pathname === '/admin/botkeys') {
+      if (req.method === 'POST') {
+        const body = await readBody(req)
+        return send(res, 200, { ok: true, keys: createKeys(body.days, body.count, body.note) })
+      }
+      return send(res, 200, { keys: listKeys() })
+    }
+    if (url.pathname === '/admin/botkeys/delete' && req.method === 'POST') {
+      const body = await readBody(req)
+      return deleteKey(String(body.key || '')) ? send(res, 200, { ok: true }) : send(res, 400, { error: 'cant_delete', message: 'This key was used or does not exist.' })
     }
     if (url.pathname === '/admin/bot' && req.method === 'POST') {
       const body = await readBody(req)
@@ -213,7 +228,10 @@ async function adminRoute(req, res, url) {
           sessions.get(id)?.stop(); sessions.delete(id)
         } else if (body.action === 'enable') {
           writeMeta(id, { ...meta, disabled: false })
-          if (!sessions.has(id) && isRegistered(id)) startSession(id)
+          if (!sessions.has(id) && isRegistered(id) && planOf(id).active) startSession(id)
+        } else if (body.action === 'adddays') {
+          addDays(id, Math.max(1, Math.min(3650, +body.days || 30)))
+          if (!sessions.has(id) && isRegistered(id) && !meta.disabled) startSession(id)
         } else if (body.action === 'remove') {
           const s = sessions.get(id)
           if (s) await s.logout()
@@ -297,12 +315,16 @@ const server = http.createServer(async (req, res) => {
           return send(res, 409, { error: 'already_linked', message: 'A bot is already linked to this number. Unlink it from the phone that linked it first.' })
         }
 
+        // 1 day free, then a bot key
+        const did = String(body.did || '').slice(0, 80)
+        if (!canLink(n, did)) return send(res, 402, { error: 'need_key', message: 'Your free day has ended. Enter a bot key to continue.' })
+
         if (existing) existing.stop()
         fs.rmSync(path.join(SESSIONS_DIR, n), { recursive: true, force: true })
         if (sessions.size >= MAX_SESSIONS) return send(res, 503, { error: 'full', message: 'The bot server is full right now. Try again later.' })
 
         const token = crypto.randomBytes(24).toString('hex')
-        writeMeta(n, { token, created: Date.now(), device: String(body.device || '').slice(0, 64) })
+        writeMeta(n, { token, created: Date.now(), device: String(body.device || '').slice(0, 64), did })
         const s = startSession(n)
         const code = await waitForCode(s)
         if (!code) {
@@ -318,9 +340,12 @@ const server = http.createServer(async (req, res) => {
         const n = auth(body)
         if (!n) return send(res, 401, { error: 'bad_token' })
         if (readMeta(n)?.disabled) return send(res, 200, { status: 'disabled' })
+        const plan = { ...planOf(n), now: Date.now() }
         const s = sessions.get(n)
-        if (!s) return send(res, 200, { status: isRegistered(n) ? 'offline' : 'not_linked' })
+        if (!plan.active && isRegistered(n)) return send(res, 200, { status: 'need_key', plan })
+        if (!s) return send(res, 200, { status: isRegistered(n) ? 'offline' : 'not_linked', plan })
         return send(res, 200, {
+          plan,
           status: s.status,
           code: s.code,
           uptime: s.uptime(),
@@ -328,6 +353,19 @@ const server = http.createServer(async (req, res) => {
           number: n,
           settings: publicSettings(s)
         })
+      }
+
+      // Bot key eka dala dawas add karanawa
+      case '/api/redeem': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = cleanNumber(body.number)
+        if (!/^\d{9,15}$/.test(n)) return send(res, 400, { error: 'bad_number', message: 'Enter the number with its country code, like 94711234567.' })
+        if (rateLimited('k:' + ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
+        const out = redeem(n, body.key)
+        if (out.error) return send(res, 400, out)
+        const meta = readMeta(n)
+        if (isRegistered(n) && !sessions.has(n) && !meta?.disabled) startSession(n)
+        return send(res, 200, { ...out, plan: { ...out.plan, now: Date.now() } })
       }
 
       // App eke switch ekak on/off kala
@@ -455,7 +493,7 @@ const server = http.createServer(async (req, res) => {
 
 // Server eka restart unama kalin link wela thibba bots okkoma aye start karanawa
 for (const n of fs.readdirSync(SESSIONS_DIR)) {
-  if (isRegistered(n)) { if (!readMeta(n)?.disabled) startSession(n) }
+  if (isRegistered(n)) { if (!readMeta(n)?.disabled && planOf(n).active) startSession(n) }
   else fs.rmSync(path.join(SESSIONS_DIR, n), { recursive: true, force: true })
 }
 
@@ -469,5 +507,26 @@ server.listen(PORT, () => {
   if (!ADMIN_KEY) console.log('⚠️  ADMIN_KEY set karala naha – admin panel eken bots balanna ba.')
   if (!APP_KEY) console.log('⚠️  APP_KEY set karala naha – kawuruth API eka use karanna puluwan.')
 })
+
+// Free day / bot key iwara unama bot eka nawaththanawa (login eka thiyenawa, key ekak dammama aye start wenawa)
+setInterval(async () => {
+  for (const [n, s] of sessions) {
+    if (s.status !== 'connected') continue
+    startTrialIfNew(n, readMeta(n)?.did)   // bots linked before plans existed
+    const p = planOf(n)
+    if (p.active) continue
+    console.log(`[${n}] plan ended, bot stopped`)
+    try {
+      const me = String(s.sock?.user?.id || '').split(':')[0].split('@')[0] + '@s.whatsapp.net'
+      await s.sock.sendMessage(me, {
+        text: `⏰ *Your ${config.BOT_NAME} time has ended.*\n\n` +
+          `Your bot is paused. To keep using it, get a bot key and enter it in the Vidro app (Settings → Bots → WhatsApp Bot).\n\n` +
+          `Contact ${config.FOUNDER.name}: wa.me/${config.FOUNDER.number}\n\nThank you for using our service! 💚`
+      })
+    } catch {}
+    s.stop()
+    sessions.delete(n)
+  }
+}, 60_000)
 
 process.on('unhandledRejection', (e) => console.log('Unhandled:', e?.message || e))

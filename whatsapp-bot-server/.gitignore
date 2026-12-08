@@ -1,3 +1,5 @@
 node_modules/
 sessions/
 tg-sessions/
+plans.json
+plans.json.tmp

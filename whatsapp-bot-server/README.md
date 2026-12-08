@@ -82,3 +82,20 @@ Header: `x-admin-key: <ADMIN_KEY>`
 |---|---|---|---|
 | GET | `/admin/bots` | – | WhatsApp + Telegram bots okkoma, status, users, totals |
 | POST | `/admin/bot` | `{kind: "wa"\|"tg", id, action: "disable"\|"enable"\|"remove"}` | Off karoth login eka thiyenawa, aye on karama user ta kisi deyak karanna one naha |
+
+## WhatsApp bot plans (1 day free, then a bot key)
+
+- New number: the bot works free for 24 hours from the moment it connects. One free day per number and per phone.
+- After that the bot pauses (the login is kept) and the app asks for a **bot key**.
+- Make keys in the admin panel → **Bots → Bot keys** (1 day to 1 year). The user enters it in the app; the days are added.
+- Admin panel can also **Add days** to any bot.
+- Owner number (`config.js` → `FOUNDER.number`) is always free. More free numbers: `FREE_NUMBERS=9471...,9477...`
+- Data file: `PLANS_FILE` (default `./plans.json`). **Do not delete it**, or everyone gets a new free day.
+- Telegram bots are free.
+
+| Method | Path | Body | |
+|---|---|---|---|
+| POST | `/api/redeem` | `{number, key}` | adds the key's days |
+| GET/POST | `/admin/botkeys` | POST `{days, count, note}` | list / make keys |
+| POST | `/admin/botkeys/delete` | `{key}` | delete an unused key |
+| POST | `/admin/bot` | `{kind:"wa", id, action:"adddays", days}` | add days to a bot |

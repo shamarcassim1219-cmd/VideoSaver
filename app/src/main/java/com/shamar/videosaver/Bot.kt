@@ -61,11 +61,14 @@ object Bot {
     private fun auth(c: Context) = JSONObject().put("number", number(c)).put("token", token(c))
 
     fun pair(c: Context, number: String): Resp {
-        val body = JSONObject().put("number", number).put("device", android.os.Build.MODEL ?: "")
+        val body = JSONObject().put("number", number).put("device", android.os.Build.MODEL ?: "").put("did", License.deviceId(c))
         // resend our token if this is the number we linked before, so the server lets us back in
         if (number == number(c)) body.put("token", token(c))
         return call("POST", "/api/pair", body)
     }
+
+    /** Adds a paid bot key's days to this number. */
+    fun redeem(number: String, key: String) = call("POST", "/api/redeem", JSONObject().put("number", number).put("key", key))
 
     fun status(c: Context) = call("GET", "/api/status?number=${enc(number(c))}&token=${enc(token(c))}")
     fun set(c: Context, key: String, value: Any) = call("POST", "/api/settings", auth(c).put("key", key).put("value", value))

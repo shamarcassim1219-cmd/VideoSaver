@@ -232,20 +232,29 @@ async function startBot() {
   })
 
   session.sock = sock
+  let askCode = null
 
   // Pairing code eka app ekata yawanawa. Minithu 3k athuladi link karanna one.
   if (!sock.authState.creds.registered && !session.code) {
     setStatus('pairing')
-    setTimeout(async () => {
-      if (stopped) return
+    // WhatsApp socket eka ready unama (qr event eka awama) witharai code eka illanne
+    let asking = false, tries = 0
+    askCode = async () => {
+      if (asking || stopped || session.code || sock.authState.creds.registered) return
+      asking = true
       try {
         const code = await sock.requestPairingCode(id)
         session.code = code?.match(/.{1,4}/g)?.join('-') || code
+        console.log(`[${id}] pairing code ready`)
         hooks.onCode?.(session.code, session)
       } catch (e) {
         hooks.onError?.(e, session)
+        if (++tries < 3) setTimeout(() => { asking = false; askCode() }, 3000)
+        return
       }
-    }, 2500)
+      asking = false
+    }
+    setTimeout(() => askCode(), 8000)   // qr event eka awe nathnam
     pairTimer = setTimeout(() => {
       if (session.status === 'connected') return
       session.stop()
@@ -256,12 +265,14 @@ async function startBot() {
 
   sock.ev.on('creds.update', saveCreds)
 
-  sock.ev.on('connection.update', async ({ connection, lastDisconnect }) => {
+  sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
+    if (qr && askCode) askCode()
     if (connection === 'close') {
       clearInterval(onlineTimer)
       clearInterval(bioTimer)
       if (stopped) return
       const code = lastDisconnect?.error?.output?.statusCode
+      console.log(`[${id}] connection closed (${code || lastDisconnect?.error?.message || 'unknown'})`)
       if (code === DisconnectReason.loggedOut) {
         // User WhatsApp eken unlink kala
         stopped = true
@@ -285,8 +296,9 @@ async function startBot() {
       if (firstTime) {
         await sock.sendMessage(jidNormalizedUser(sock.user.id), {
           text: `✅ *${config.BOT_NAME} connected!*\n\n` +
-            `Bot eka dan oyage WhatsApp eke wada karanawa 🎉\n` +
-            `Prefix: *${config.PREFIX}*\nCommands balanna: *${config.PREFIX}menu*\n\n` +
+            `Your bot is now active on this WhatsApp 🎉\n\n` +
+            `Prefix: *${config.PREFIX}*\nType *${config.PREFIX}menu* to see all commands.\n\n` +
+            `Thank you for using our service! 💚\n` +
             `👑 Made by ${config.FOUNDER.name}`
         }).catch(() => {})
       }

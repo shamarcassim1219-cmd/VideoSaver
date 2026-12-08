@@ -248,6 +248,7 @@ class BotActivity : AppCompatActivity() {
                     Bot.clear(this); showNumber("Your bot session ended. Link it again."); return@runOnUiThread
                 }
                 when (r.json.optString("status")) {
+                    "need_key" -> if (screen != "needkey") showNeedKey(Bot.number(this), false)
                     "disabled" -> showMessage("Bot turned off",
                         "The Vidro team turned off this bot. Contact $credit if you think this is a mistake.", null)
                     "connected", "reconnecting", "offline", "starting" -> {
@@ -511,6 +512,7 @@ class BotActivity : AppCompatActivity() {
                 if (!alive) return@runOnUiThread
                 when {
                     r == null -> onError(if (Err.online(this)) Err.SERVER else Err.NO_NET)
+                    r.json.optString("error") == "need_key" -> showNeedKey(number, true)
                     !r.ok -> onError(r.message(Err.SERVER))
                     else -> {
                         Bot.save(this, number, r.json.optString("token"))
@@ -660,6 +662,7 @@ class BotActivity : AppCompatActivity() {
             }, LinearLayout.LayoutParams(0, -2, 1f))
         }, lp(6))
         updateDash(j)
+        planCard(j.optJSONObject("plan"))?.let { content.addView(it, lp(10)) }
 
         content.addView(tv("Type  ${inf?.optString("prefix")?.ifEmpty { null } ?: "."}menu  in any WhatsApp chat to see every command. Anything you turn off here is blocked in WhatsApp too.", 12f, cSub).apply {
             setPadding(px(6), px(10), px(6), 0)
@@ -785,6 +788,121 @@ class BotActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    // ---------- plans: 1 day free, then a bot key
+
+    private fun keyInput() = EditText(this).apply {
+        hint = "BOT-XXXX-XXXX"; textSize = 17f; setTextColor(cText); setHintTextColor(Color.parseColor("#636366"))
+        gravity = Gravity.CENTER; isAllCaps = true
+        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        background = shape(cCard2, 12)
+        setPadding(px(14), px(13), px(14), px(13))
+    }
+
+    private fun buyKey(number: String) {
+        val fNum = info?.optJSONObject("founder")?.optString("number")?.ifEmpty { null } ?: "94703327225"
+        val msg = "Hi, I want a VIDRO-MD bot key for +$number"
+        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$fNum?text=" + Uri.encode(msg)))) }
+        catch (e: Exception) { toast("WhatsApp isn't installed") }
+    }
+
+    /** Sends a key to the server. [done] gets null when it worked, or the message to show. */
+    private fun sendKey(number: String, key: String, done: (String?, Int) -> Unit) {
+        if (key.filter { it.isLetterOrDigit() }.length < 8) { done("Enter the whole bot key.", 0); return }
+        thread {
+            val r = try { Bot.redeem(number, key.trim()) } catch (e: Exception) { null }
+            runOnUiThread {
+                if (!alive) return@runOnUiThread
+                when {
+                    r == null -> done(if (Err.online(this)) Err.SERVER else Err.NO_NET, 0)
+                    !r.ok -> done(r.message(Err.SERVER), 0)
+                    else -> done(null, r.json.optInt("days"))
+                }
+            }
+        }
+    }
+
+    private fun showNeedKey(number: String, pairAfter: Boolean) {
+        reset("needkey")
+        stopLoop()
+        content.addView(card(20).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            addView(botIcon(64), LinearLayout.LayoutParams(px(64), px(64)))
+            addView(tv("Your free day has ended", 19f, cText, true).apply { gravity = Gravity.CENTER; setPadding(0, px(14), 0, 0) }, lp())
+            addView(tv("Get a bot key from $credit to keep using your WhatsApp bot. Your settings are kept.", 14f, cSub).apply {
+                gravity = Gravity.CENTER; setPadding(0, px(6), 0, 0)
+            }, lp())
+            val input = keyInput()
+            addView(input, lp(18))
+            val err = tv("", 13f, cRed).apply { visibility = View.GONE; gravity = Gravity.CENTER; setPadding(0, px(8), 0, 0) }
+            addView(err, lp())
+            addView(btn("Activate key", 0) { b ->
+                (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(input.windowToken, 0)
+                b.isEnabled = false; b.text = "Checking…"; b.alpha = 0.7f
+                sendKey(number, input.text.toString()) { e, days ->
+                    b.isEnabled = true; b.text = "Activate key"; b.alpha = 1f
+                    if (e != null) { err.text = e; err.visibility = View.VISIBLE; return@sendKey }
+                    toast("Bot key added: $days days")
+                    if (pairAfter) {
+                        showLoading("Getting your code…")
+                        requestCode(number) { m -> showNumber(m) }
+                    } else { showLoading("Opening your bot…"); refresh() }
+                }
+            }, lp(14))
+            addView(btn("Get a key on WhatsApp", 1) { buyKey(number) }, lp(10))
+        }, lp(24))
+        content.addView(tv("+$number", 13f, cSub).apply { gravity = Gravity.CENTER; setPadding(0, px(14), 0, 0) }, lp())
+    }
+
+    private fun planCard(plan: JSONObject?): View? {
+        val type = plan?.optString("type") ?: return null
+        val until = plan.optLong("until")
+        val now = plan.optLong("now").takeIf { it > 0 } ?: System.currentTimeMillis()
+        val (title, sub, color) = when (type) {
+            "trial" -> {
+                val m = ((until - now) / 60000).coerceAtLeast(0)
+                Triple("Free trial", "%dh %02dm left".format(m / 60, m % 60), cOrange)
+            }
+            "paid" -> Triple("Bot key active", "Until " + java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.ENGLISH).format(java.util.Date(until)), cWa)
+            "free" -> Triple("Free forever", "No key needed", cWa)
+            else -> return null
+        }
+        return card(14).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(LinearLayout(this@BotActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(tv("●  $title", 14f, color, true))
+                addView(tv(sub, 13f, cSub).apply { setPadding(0, px(3), 0, 0) })
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            if (type != "free") addView(btn(if (type == "trial") "Get key" else "Add key", 1) { addKeyDialog() }.apply {
+                textSize = 13f; setPadding(px(14), px(9), px(14), px(9))
+            })
+        }
+    }
+
+    private fun addKeyDialog() {
+        val number = Bot.number(this)
+        val input = keyInput()
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(20), px(8), px(20), 0)
+            addView(input, lp())
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Add a bot key")
+            .setMessage("The key's days are added to your bot.")
+            .setView(box)
+            .setNeutralButton("Get a key") { _, _ -> buyKey(number) }
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Activate") { _, _ ->
+                sendKey(number, input.text.toString()) { e, days ->
+                    if (e != null) toast(e) else { toast("Bot key added: $days days"); showLoading("Opening your bot…"); refresh() }
+                }
+            }
+            .show()
     }
 
     private fun confirmUnlink() {

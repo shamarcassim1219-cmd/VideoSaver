@@ -7,7 +7,7 @@ WORKDIR /app
 COPY package.json ./
 RUN npm install --omit=dev
 COPY . .
-ENV PORT=3000 SESSIONS_DIR=/data/sessions TG_DIR=/data/tg-sessions
+ENV PORT=3000 SESSIONS_DIR=/data/sessions TG_DIR=/data/tg-sessions PLANS_FILE=/data/plans.json
 VOLUME /data
 EXPOSE 3000
 CMD ["node", "server.js"]
