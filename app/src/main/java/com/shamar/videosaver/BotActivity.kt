@@ -239,7 +239,7 @@ class BotActivity : AppCompatActivity() {
             runOnUiThread {
                 if (!alive) return@runOnUiThread
                 if (r == null) {
-                    if (screen == "loading") showMessage("Can't reach the bot server", "Check your internet and try again.") {
+                    if (screen == "loading") showMessage(if (Err.online(this)) "Server error" else "No internet connection", Err.TRY) {
                         showLoading("Checking your bot…"); refresh()
                     } else if (pill != null) setPill("Server unreachable", cSub)
                     return@runOnUiThread
@@ -514,7 +514,7 @@ class BotActivity : AppCompatActivity() {
             runOnUiThread {
                 if (!alive) return@runOnUiThread
                 when {
-                    r == null -> onError("Can't reach the bot server. Check your internet.")
+                    r == null -> onError(if (Err.online(this)) Err.SERVER else Err.NO_NET)
                     !r.ok -> onError(r.message(Err.SERVER))
                     else -> {
                         Bot.save(this, number, r.json.optString("token"))
@@ -537,7 +537,32 @@ class BotActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(0, px(10), 0, 0)
-            addView(botIcon(60), LinearLayout.LayoutParams(px(60), px(60)))
+            // pulsing rings around the bot: plays until the phone is linked
+            addView(FrameLayout(this@BotActivity).apply {
+                for (i in 0 until 3) {
+                    val ring = View(this@BotActivity).apply {
+                        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setStroke(px(2), cWa) }
+                        alpha = 0f
+                    }
+                    addView(ring, FrameLayout.LayoutParams(px(60), px(60), Gravity.CENTER))
+                    keep(ObjectAnimator.ofPropertyValuesHolder(ring,
+                        PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 2.1f),
+                        PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 2.1f),
+                        PropertyValuesHolder.ofFloat(View.ALPHA, 0.7f, 0f)).apply {
+                        duration = 2100; startDelay = i * 700L
+                        repeatCount = ValueAnimator.INFINITE
+                        interpolator = DecelerateInterpolator()
+                    }).start()
+                }
+                val icon = botIcon(60)
+                addView(icon, FrameLayout.LayoutParams(px(60), px(60), Gravity.CENTER))
+                keep(ObjectAnimator.ofPropertyValuesHolder(icon,
+                    PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.08f),
+                    PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.08f)).apply {
+                    duration = 1050; repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.REVERSE
+                    interpolator = AccelerateDecelerateInterpolator()
+                }).start()
+            }, LinearLayout.LayoutParams(px(140), px(140)))
             addView(tv("Enter this code in WhatsApp", 19f, cText, true).apply { gravity = Gravity.CENTER; setPadding(0, px(12), 0, 0) })
             addView(tv("Step 2 of 2 • +" + Bot.number(this@BotActivity), 13f, cSub).apply { setPadding(0, px(4), 0, 0) })
         }, lp())
@@ -592,11 +617,6 @@ class BotActivity : AppCompatActivity() {
             }
         }, lp())
 
-        content.addView(tv("Cancel", 15f, cSub, true).apply {
-            gravity = Gravity.CENTER
-            setPadding(0, px(18), 0, px(6))
-            setOnClickListener { stopLoop(); Bot.clear(this@BotActivity); showNumber(null) }
-        }, lp(6))
         startLoop()
     }
 

@@ -237,7 +237,7 @@ class TelegramBotActivity : AppCompatActivity() {
             runOnUiThread {
                 if (!alive) return@runOnUiThread
                 if (r == null) {
-                    if (screen == "loading") showMessage("Can't reach the bot server", "Check your internet and try again.", "Try again") {
+                    if (screen == "loading") showMessage(if (Err.online(this)) "Server error" else "No internet connection", Err.TRY, "Try again") {
                         showLoading("Checking your bot…"); refresh()
                     } else if (pill != null) setPill("Server unreachable", cSub)
                     return@runOnUiThread
@@ -516,7 +516,7 @@ class TelegramBotActivity : AppCompatActivity() {
             runOnUiThread {
                 if (!alive) return@runOnUiThread
                 when {
-                    r == null -> onError("Can't reach the bot server. Check your internet.")
+                    r == null -> onError(if (Err.online(this)) Err.SERVER else Err.NO_NET)
                     !r.ok -> onError(r.message(Err.SERVER))
                     else -> {
                         val j = r.json
