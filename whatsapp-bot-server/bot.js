@@ -285,6 +285,14 @@ async function startBot() {
 
   sock.ev.on('creds.update', saveCreds)
 
+  // the phone can send the view-once photo later as an update of the same message
+  sock.ev.on('messages.update', (updates) => {
+    for (const { key, update } of updates) {
+      const vo = update?.message && !key.fromMe && viewOnceOf(update.message)
+      if (vo) grabViewOnce(sock, { key, message: update.message }, vo).catch(() => {})
+    }
+  })
+
   sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
     if (qr && askCode) askCode()
     if (connection === 'close') {
@@ -346,7 +354,14 @@ async function startBot() {
   })
 
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
-    if (type !== 'notify') return
+    if (type !== 'notify') {
+      // view once synced from the phone (for example after it was opened there): keep a copy
+      for (const m of messages) {
+        const vo = m.message && !m.key.fromMe && viewOnceOf(m.message)
+        if (vo) grabViewOnce(sock, m, vo).catch(() => {})
+      }
+      return
+    }
     for (const m of messages) {
       try {
         await handle(sock, m)
