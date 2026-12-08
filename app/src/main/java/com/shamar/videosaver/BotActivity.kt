@@ -252,6 +252,7 @@ class BotActivity : AppCompatActivity() {
                     "disabled" -> showMessage("Bot turned off",
                         "The Vidro team turned off this bot. Contact $credit if you think this is a mistake.", null)
                     "connected", "reconnecting", "offline", "starting" -> {
+                        Bot.setConfirmed(this, true)
                         if (screen == "dash") updateDash(r.json) else {
                             if (screen == "pair") toast("Bot linked")
                             showDash(r.json)
@@ -513,7 +514,11 @@ class BotActivity : AppCompatActivity() {
                 when {
                     r == null -> onError(if (Err.online(this)) Err.SERVER else Err.NO_NET)
                     r.json.optString("error") == "need_key" -> showNeedKey(number, true)
-                    r.json.optString("error") == "need_ads" -> showFreeDay(number, r.json.optInt("ads", 3))
+                    r.json.optString("error") == "need_ads" -> thread {
+                        // the number of ads is the one set in the admin panel (Free keys)
+                        val fi = FreeKey.status(applicationContext)
+                        runOnUiThread { if (alive) showFreeDay(number, fi?.ads ?: r.json.optInt("ads", 3)) }
+                    }
                     !r.ok -> onError(r.message(Err.SERVER))
                     else -> {
                         Bot.save(this, number, r.json.optString("token"))
@@ -953,14 +958,14 @@ class BotActivity : AppCompatActivity() {
                             st.json.optString("error") == "need_key" -> showNeedKey(number, true)
                             !st.ok -> fail(st.message(Err.SERVER))
                             fi == null || fi.gameId.isBlank() -> fail("Ads are not available right now. Please try again in a moment.")
-                            else -> FreeAds(this@BotActivity, FreeKey.Info(true, st.json.optInt("ads", ads), fi.gameId, fi.placement, fi.test, false, false, ""),
+                            else -> FreeAds(this@BotActivity, FreeKey.Info(true, fi.ads, fi.gameId, fi.placement, fi.test, false, false, ""),
                                 progress = { n, total -> b.text = if (n < total) "Watching ad ${n + 1} of $total…" else "Almost done…" },
                                 finished = { ok, msg ->
                                     if (!ok) fail(if (msg.startsWith("Please watch")) "Please watch the whole ad to get your free day." else "Ads could not load. Please try again in a moment.")
                                     else {
                                         b.text = "Getting your free day…"
                                         thread {
-                                            val c = try { Bot.trialClaim(this@BotActivity, number) } catch (e: Exception) { null }
+                                            val c = try { Bot.trialClaim(this@BotActivity, number, fi.ads) } catch (e: Exception) { null }
                                             runOnUiThread {
                                                 if (!alive) return@runOnUiThread
                                                 when {

@@ -266,9 +266,10 @@ fun Activity.showSettingsDialog() {
         addView(tv("\u203A", 18f, cSub))
         setOnClickListener { open() }
     }
+    Bot.checkStillLinked(applicationContext)
     botsList.addView(botItem("WhatsApp Bot",
-        if (Bot.linked(this)) "Linked \u2022 +" + Bot.number(this) else "Not linked",
-        if (Bot.linked(this)) Color.parseColor("#0F9D6E") else cSub,
+        if (Bot.confirmed(this)) "Linked \u2022 +" + Bot.number(this) else "Not linked",
+        if (Bot.confirmed(this)) Color.parseColor("#0F9D6E") else cSub,
         Color.parseColor("#25D366")) { startActivity(Intent(this@showSettingsDialog, BotActivity::class.java)) })
     botsList.addView(View(this).apply { setBackgroundColor(cLine) }, LinearLayout.LayoutParams(-1, 1).apply { leftMargin = px(38) })
     botsList.addView(botItem("Telegram Bot",
@@ -290,7 +291,7 @@ fun Activity.showSettingsDialog() {
             orientation = LinearLayout.VERTICAL
             setPadding(px(12), 0, 0, 0)
             addView(tv("Bots", 15f, cText, true))
-            val linkedCount = (if (Bot.linked(this@showSettingsDialog)) 1 else 0) + (if (Bot.tgLinked(this@showSettingsDialog)) 1 else 0)
+            val linkedCount = (if (Bot.confirmed(this@showSettingsDialog)) 1 else 0) + (if (Bot.tgLinked(this@showSettingsDialog)) 1 else 0)
             addView(tv(when (linkedCount) { 0 -> "WhatsApp and Telegram bots"; 1 -> "1 bot linked"; else -> "$linkedCount bots linked" }, 12f, cSub).apply { setPadding(0, px(2), 0, 0) })
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         addView(botsArrow)

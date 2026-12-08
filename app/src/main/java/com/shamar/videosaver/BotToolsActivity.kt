@@ -82,6 +82,11 @@ class BotToolsActivity : DarkUi() {
             trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(cWa, Color.parseColor("#3A3A3C")))
         }
         val busyText = input("I'm busy right now. I'll reply soon.", multi = true).apply { setText(j.optString("busyText")) }
+        val fwdSw = Switch(this).apply {
+            isChecked = j.optBoolean("busyForward", true)
+            thumbTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(Color.WHITE, Color.parseColor("#D1D1D6")))
+            trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(cWa, Color.parseColor("#3A3A3C")))
+        }
         content.addView(card().apply {
             addView(LinearLayout(this@BotToolsActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -94,6 +99,17 @@ class BotToolsActivity : DarkUi() {
                 addView(busySw)
             })
             addView(busyText, lp(12))
+            addView(LinearLayout(this@BotToolsActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, px(14), 0, 0)
+                addView(LinearLayout(this@BotToolsActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(tv("Send me what I missed", 15f, cText, true))
+                    addView(tv("Messages that got no auto reply are copied to your own chat (Message yourself)", 12f, cSub).apply { setPadding(0, px(2), px(8), 0) })
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(fwdSw)
+            })
         }, lp())
 
         // auto replies
@@ -136,7 +152,7 @@ class BotToolsActivity : DarkUi() {
             if (busySw.isChecked && busyText.text.isBlank()) { toast("Write your busy message first"); return@btn }
             b.isEnabled = false; b.text = "Saving…"
             thread {
-                val r = try { Bot.setTools(this, busySw.isChecked, busyText.text.toString().trim(), arr) } catch (e: Exception) { null }
+                val r = try { Bot.setTools(this, busySw.isChecked, busyText.text.toString().trim(), fwdSw.isChecked, arr) } catch (e: Exception) { null }
                 runOnUiThread {
                     if (!alive) return@runOnUiThread
                     b.isEnabled = true; b.text = "Save"

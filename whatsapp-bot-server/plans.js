@@ -55,11 +55,12 @@ export function linkState(n, device) {
 // ads: the server measures the time between start and claim, so the free day cannot be taken without watching
 const adsRun = new Map()   // number -> start time
 export function adsStart(n) { adsRun.set(n, Date.now()) }
-export function adsClaim(n, device) {
+export function adsClaim(n, device, ads = TRIAL_ADS) {
   const st = linkState(n, device)
   if (st === 'need_key') return { error: 'need_key', message: 'The free day was already used. Choose a plan to continue.' }
   const t = adsRun.get(n)
-  if (!t || Date.now() - t < TRIAL_ADS * 10_000) return { error: 'too_fast', message: 'Watch all the ads to get your free day.' }
+  const count = Math.max(1, Math.min(10, Math.floor(+ads || TRIAL_ADS)))
+  if (!t || Date.now() - t < count * 8_000) return { error: 'too_fast', message: 'Watch all the ads to get your free day.' }
   adsRun.delete(n)
   rec(n).adsOk = Date.now()
   save()
@@ -149,3 +150,14 @@ export function keyStats() {
 }
 
 export const wasPaid = (n) => !!db.numbers[n]?.paidUntil
+
+/** Unlinked (from the app, from WhatsApp or by the admin): the free day ends for good. A paid key keeps its days. */
+export function endTrial(n) {
+  if (FREE.has(n)) return
+  const r = db.numbers[n]
+  if (!r || !r.trialStart) return
+  if ((r.paidUntil || 0) > Date.now()) return
+  r.trialStart = Math.min(r.trialStart, Date.now() - TRIAL_MS - 1000)
+  r.adsOk = 0
+  save()
+}

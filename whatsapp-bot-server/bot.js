@@ -185,6 +185,7 @@ const defaults = {
   applock: {},           // auto features the app turned off (WhatsApp can't turn them back on)
   busy: false,           // busy mode: auto reply to private chats
   busyText: '',
+  busyForward: true,     // busy mode: copy unanswered messages to your own chat
   replies: [],           // [{ k: 'hi', r: 'Hello! ...' }] word → answer (set in the app)
   schedules: []          // [{ id, to, text, at }] messages sent at a time
 }
@@ -250,9 +251,10 @@ const spamTrack = new Map()
       if (key === 'alwaysonline') await sock.sendPresenceUpdate(value ? 'available' : 'unavailable').catch(() => {})
       if (key === 'autobio' && value) await updateBio(sock)
     },
-    tools: () => ({ busy: !!settings.busy, busyText: settings.busyText || '', replies: settings.replies || [], schedules: settings.schedules || [] }),
+    tools: () => ({ busy: !!settings.busy, busyText: settings.busyText || '', busyForward: settings.busyForward !== false, replies: settings.replies || [], schedules: settings.schedules || [] }),
     setTools: (t = {}) => {
       if (typeof t.busy === 'boolean') settings.busy = t.busy
+      if (typeof t.busyForward === 'boolean') settings.busyForward = t.busyForward
       if (typeof t.busyText === 'string') settings.busyText = t.busyText.slice(0, 1000)
       if (Array.isArray(t.replies)) {
         settings.replies = t.replies.slice(0, 50)
@@ -555,9 +557,23 @@ async function handle(sock, m) {
     const ans = findReply(body)
     if (ans && !recently(from + '|' + body.toLowerCase().trim(), 60_000)) {
       await sock.sendMessage(from, { text: ans }, { quoted: m }).catch(() => {})
-    } else if (!ans && settings.busy && settings.busyText && !recently(from + '|busy', 30 * 60_000)) {
-      await sock.sendMessage(from, { text: settings.busyText }).catch(() => {})
+    } else if (!ans && settings.busy) {
+      if (settings.busyText && !recently(from + '|busy', 30 * 60_000)) {
+        await sock.sendMessage(from, { text: settings.busyText }).catch(() => {})
+      }
+      // copy the message to your own chat, so nothing is missed while you are busy
+      if (settings.busyForward !== false) {
+        const who = '+' + num(m.key.remoteJidAlt || from) + (m.pushName ? ` (${m.pushName})` : '')
+        await sock.sendMessage(myJid, { text: `📩 *Message while you were busy*\nFrom: ${who}\n\n${body}` }).catch(() => {})
+      }
     }
+  } else if (!isGroup && !m.key.fromMe && !body && settings.busy && settings.busyForward !== false &&
+      !from.endsWith('@newsletter') && !unwrap(m.message).reactionMessage) {
+    // photo / voice / sticker while busy: forward it as it is
+    const who = '+' + num(m.key.remoteJidAlt || from) + (m.pushName ? ` (${m.pushName})` : '')
+    await sock.sendMessage(myJid, { text: `📩 *Message while you were busy*\nFrom: ${who}` }).catch(() => {})
+    await sock.sendMessage(myJid, { forward: m }).catch(() => {})
+    if (settings.busyText && !recently(from + '|busy', 30 * 60_000)) await sock.sendMessage(from, { text: settings.busyText }).catch(() => {})
   }
 
   if (settings.autoread && !m.key.fromMe) await sock.readMessages([m.key]).catch(() => {})

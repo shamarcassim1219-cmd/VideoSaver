@@ -30,6 +30,22 @@ object Bot {
     fun number(c: Context) = prefs(c).getString("number", "") ?: ""
     fun token(c: Context) = prefs(c).getString("token", "") ?: ""
     fun linked(c: Context) = token(c).isNotEmpty() && number(c).isNotEmpty()
+    /** True only after WhatsApp really linked the bot (a code that was asked for but never used does not count). */
+    fun confirmed(c: Context) = linked(c) && prefs(c).getBoolean("confirmed", false)
+    fun setConfirmed(c: Context, v: Boolean) { prefs(c).edit().putBoolean("confirmed", v).apply() }
+
+    /** Background check: when the bot was unlinked in WhatsApp (or the code was never used), forget it here too. */
+    fun checkStillLinked(c: Context) {
+        if (!linked(c)) return
+        Thread {
+            try {
+                val r = status(c)
+                val st = r.json.optString("status")
+                if (r.code == 401 || st == "not_linked" || st == "logged_out" || st == "expired") clear(c)
+                else if (st == "connected" || st == "reconnecting" || st == "offline" || st == "need_key") setConfirmed(c, true)
+            } catch (e: Exception) { }
+        }.start()
+    }
     fun save(c: Context, number: String, token: String) {
         prefs(c).edit().putString("number", number).putString("token", token).apply()
     }
@@ -69,12 +85,12 @@ object Bot {
 
     /** Free day: tell the server the ads start / finished (it measures the time). */
     fun trialStart(c: Context, number: String) = call("POST", "/api/trial/start", JSONObject().put("number", number).put("did", License.deviceId(c)))
-    fun trialClaim(c: Context, number: String) = call("POST", "/api/trial/claim", JSONObject().put("number", number).put("did", License.deviceId(c)))
+    fun trialClaim(c: Context, number: String, ads: Int) = call("POST", "/api/trial/claim", JSONObject().put("number", number).put("did", License.deviceId(c)).put("ads", ads))
 
     /** Busy mode, auto replies and scheduled messages. */
     fun tools(c: Context) = call("GET", "/api/tools?number=${enc(number(c))}&token=${enc(token(c))}")
-    fun setTools(c: Context, busy: Boolean, busyText: String, replies: org.json.JSONArray) =
-        call("POST", "/api/tools", auth(c).put("busy", busy).put("busyText", busyText).put("replies", replies))
+    fun setTools(c: Context, busy: Boolean, busyText: String, busyForward: Boolean, replies: org.json.JSONArray) =
+        call("POST", "/api/tools", auth(c).put("busy", busy).put("busyText", busyText).put("busyForward", busyForward).put("replies", replies))
     fun schedule(c: Context, to: String, text: String, at: Long) =
         call("POST", "/api/schedule", auth(c).put("to", to).put("text", text).put("at", at))
     fun unschedule(c: Context, id: String) = call("POST", "/api/schedule", auth(c).put("delete", id))

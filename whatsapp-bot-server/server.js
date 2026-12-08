@@ -11,7 +11,7 @@ import config from './config.js'
 import { createBot, SESSIONS_DIR } from './bot.js'
 import { AUTO, GROUPS, AUTO_KEYS, GROUP_KEYS, TG_AUTO, TG_GROUPS, TG_AUTO_KEYS, TG_GROUP_KEYS } from './data.js'
 import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
-import { planOf, wasPaid, linkState, adsStart, adsClaim, TRIAL_ADS, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats } from './plans.js'
+import { planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats } from './plans.js'
 
 const PORT = +process.env.PORT || 3000
 const APP_KEY = process.env.APP_KEY || ''            // App eke Bot.kt eke APP_KEY ekama
@@ -102,6 +102,7 @@ function startSession(n) {
     onStatus: (status) => {
       console.log(`[${n}] ${status}`)
       if (status === 'connected') startTrialIfNew(n, readMeta(n)?.did)
+      if (status === 'logged_out') endTrial(n)
       if (['expired', 'logged_out'].includes(status)) sessions.delete(n)
     },
     onError: (e) => console.log(`[${n}] error: ${e.message}`)
@@ -146,7 +147,8 @@ function adminCors(res) {
 }
 
 function listWhatsApp() {
-  return fs.readdirSync(SESSIONS_DIR).map((n) => {
+  // unlinked numbers (old pairing tries) are not shown
+  return fs.readdirSync(SESSIONS_DIR).filter((n) => isRegistered(n) || sessions.has(n)).map((n) => {
     const meta = readMeta(n) || {}
     const s = sessions.get(n)
     return {
@@ -241,6 +243,7 @@ async function adminRoute(req, res, url) {
           if (s) await s.logout()
           fs.rmSync(path.join(SESSIONS_DIR, id), { recursive: true, force: true })
           sessions.delete(id)
+          endTrial(id)
         } else return send(res, 400, { error: 'bad_action' })
         return send(res, 200, { ok: true })
       }
@@ -375,7 +378,7 @@ const server = http.createServer(async (req, res) => {
           adsStart(n)
           return send(res, 200, { ok: true, ads: TRIAL_ADS })
         }
-        const out = adsClaim(n, did)
+        const out = adsClaim(n, did, body.ads)
         return send(res, out.ok ? 200 : 400, out)
       }
 
@@ -443,6 +446,7 @@ const server = http.createServer(async (req, res) => {
         if (s) await s.logout()
         fs.rmSync(path.join(SESSIONS_DIR, n), { recursive: true, force: true })
         sessions.delete(n)
+        endTrial(n)
         return send(res, 200, { ok: true })
       }
 
