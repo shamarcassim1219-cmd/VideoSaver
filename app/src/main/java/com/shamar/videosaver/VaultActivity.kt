@@ -644,7 +644,7 @@ class VaultActivity : AppCompatActivity() {
                     val o = android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }
                     bmp = VaultCrypto.open(this, file).use { android.graphics.BitmapFactory.decodeStream(it, null, o) }
                 }
-            } catch (e: Exception) { }
+            } catch (e: Throwable) { }   // Throwable: also OutOfMemoryError
             runOnUiThread {
                 thumbs[k] = bmp; durations[k] = d; iv.setImageBitmap(bmp)
                 dur.text = d; dur.visibility = if (d.isEmpty()) View.GONE else View.VISIBLE

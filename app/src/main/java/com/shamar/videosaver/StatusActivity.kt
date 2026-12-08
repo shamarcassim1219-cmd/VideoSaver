@@ -246,7 +246,7 @@ class StatusActivity : AppCompatActivity() {
                     val o2 = BitmapFactory.Options().apply { inSampleSize = ss }
                     bmp = contentResolver.openInputStream(it.uri)?.use { s -> BitmapFactory.decodeStream(s, null, o2) }
                 }
-            } catch (e: Exception) { }
+            } catch (e: Throwable) { }   // Throwable: a huge picture must not stop the whole app (OutOfMemoryError)
             runOnUiThread { thumbs[k] = bmp; iv.setImageBitmap(bmp) }
         }
     }

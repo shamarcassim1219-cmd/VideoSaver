@@ -31,7 +31,11 @@ object CallReminders {
 
     fun all(c: Context): List<Item> = try {
         val a = JSONArray(prefs(c).getString("list", "[]"))
-        (0 until a.length()).map { a.getJSONObject(it) }.map { Item(it.getInt("id"), it.optString("name"), it.getString("number"), it.getLong("at")) }
+        val every = (0 until a.length()).map { a.getJSONObject(it) }.map { Item(it.getInt("id"), it.optString("name"), it.getString("number"), it.getLong("at")) }
+        // a reminder that rang more than 30 minutes ago is done: it does not stay in the list
+        val keep = every.filter { it.at > System.currentTimeMillis() - 30 * 60_000 }
+        if (keep.size != every.size) store(c, keep)
+        keep
     } catch (e: Exception) { emptyList() }
 
     private fun store(c: Context, list: List<Item>) {
@@ -111,6 +115,10 @@ object CallReminders {
             .setContentIntent(full)
             .setFullScreenIntent(full, true)
             .setAutoCancel(true)
+            // swiping the notification away clears the reminder too
+            .setDeleteIntent(PendingIntent.getBroadcast(c, item.id + 2,
+                Intent(c, CallReminderReceiver::class.java).setAction("com.shamar.videosaver.CALL_DISMISS").putExtra("id", item.id),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .addAction(Notification.Action.Builder(null, "Call now", call).build())
             .build()
         try { c.getSystemService(NotificationManager::class.java).notify(item.id, n) } catch (e: SecurityException) { }
@@ -122,6 +130,7 @@ class CallReminderReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         when (i.action) {
             Intent.ACTION_BOOT_COMPLETED, "android.intent.action.MY_PACKAGE_REPLACED" -> CallReminders.rescheduleAll(c)
+            "com.shamar.videosaver.CALL_DISMISS" -> CallReminders.remove(c, i.getIntExtra("id", -1))
             else -> {
                 val item = CallReminders.find(c, i.getIntExtra("id", -1)) ?: return
                 CallReminders.notifyNow(c, item)

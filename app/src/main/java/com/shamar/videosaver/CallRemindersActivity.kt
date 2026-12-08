@@ -21,6 +21,13 @@ class CallRemindersActivity : DarkUi() {
         show()
     }
 
+    private var resumedOnce = false
+    override fun onResume() {
+        super.onResume()
+        if (resumedOnce) show()   // a reminder dismissed on the alarm screen disappears from this list
+        resumedOnce = true
+    }
+
     private fun askPermissions() {
         val need = mutableListOf<String>()
         if (checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) need.add(Manifest.permission.CALL_PHONE)

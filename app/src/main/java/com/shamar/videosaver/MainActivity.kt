@@ -491,7 +491,16 @@ class MainActivity : AppCompatActivity() {
     override fun onBackPressed() {
         if (customView != null) hideCustom()
         else if (web.canGoBack()) web.goBack()
-        else super.onBackPressed()
+        else {
+            // Back on the first page leaves the app: stop any video / sound of the page and close the screen, so nothing
+            // goes on in the background (Android 12+ would otherwise only hide the app and let the video play on)
+            try { web.evaluateJavascript("document.querySelectorAll('video,audio').forEach(function(m){try{m.pause()}catch(e){}})", null) } catch (e: Exception) { }
+            try { web.onPause() } catch (e: Exception) { }
+            web.removeCallbacks(mediaStop)
+            mediaOn = false
+            try { stopService(Intent(this, PlaybackService::class.java)) } catch (e: Exception) { }
+            finish()
+        }
     }
 
     private fun hideCustom() {

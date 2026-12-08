@@ -135,7 +135,7 @@ class MusicActivity : AppCompatActivity() {
                 r.setDataSource(this, Uri.parse(u))
                 val pic = r.embeddedPicture
                 b = if (pic != null) android.graphics.BitmapFactory.decodeByteArray(pic, 0, pic.size) else r.getFrameAtTime(2_000_000)
-            } catch (e: Exception) { } finally { try { r.release() } catch (e: Exception) { } }
+            } catch (e: Throwable) { } finally { try { r.release() } catch (e: Exception) { } }   // Throwable: also OutOfMemoryError
             runOnUiThread { if (MusicService.queue.getOrNull(MusicService.index)?.uri == u) art.setImageBitmap(b) }
         }
         list.removeAllViews()
