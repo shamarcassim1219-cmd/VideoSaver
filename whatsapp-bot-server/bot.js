@@ -113,6 +113,20 @@ function quotedMsg(m) {
   }
 }
 
+// View once photo / video / voice eka quote eken eliyata ganna
+function viewOnceOf(message = {}) {
+  let msg = unwrap(message)
+  for (let i = 0; i < 3; i++) {
+    const next = msg.viewOnceMessage?.message || msg.viewOnceMessageV2?.message ||
+      msg.viewOnceMessageV2Extension?.message
+    if (!next) break
+    msg = unwrap(next)
+  }
+  const type = ['imageMessage', 'videoMessage', 'audioMessage'].find((k) => msg[k])
+  if (!type) return null
+  return { [type]: { ...msg[type], viewOnce: false } }
+}
+
 const streamToBuffer = (stream) => new Promise((res, rej) => {
   const chunks = []
   stream.on('data', (c) => chunks.push(c))
@@ -554,6 +568,10 @@ ${p}statussend on/off
 ${p}autostatus on/off
 ${p}statusreact on/off
 
+*👁️ VIEW ONCE*
+${p}vv (view once ekakata reply)
+${p}vv2 (oyage chat ekata yawanna)
+
 *🎵 DOWNLOAD*
 ${p}song <name>
 ${p}video <name>
@@ -660,6 +678,27 @@ ${p}owner  ${p}jid  ${p}calc <sum>`, { mentions: [sender] })
       return react('✅')
     }
     case 'autobio': return toggle('autobio', '📝 Auto bio')
+
+    // ================= VIEW ONCE =================
+    case 'vv':
+    case 'vv2':
+    case 'viewonce': {
+      if (!isOwner) return reply('⛔ Owner command ekak.')
+      if (!quoted) return reply(`View once photo / video / voice ekakata reply karala ${config.PREFIX}vv gahanna.`)
+      const vo = viewOnceOf(quoted.msg.message)
+      if (!vo) return reply('❌ Eka view once photo, video or voice ekak nemei.')
+      await react('⏳')
+      try {
+        const content = await mediaToContent(sock, { ...quoted.msg, message: vo }, '\n\n👁️ View once')
+        if (!content) return reply('❌ Open karanna bari una.')
+        if (cmd === 'vv2') await sock.sendMessage(myJid, content)
+        else await sock.sendMessage(from, content, { quoted: m })
+        return react('✅')
+      } catch {
+        await react('❌')
+        return reply('❌ Download karanna bari una. Photo eka parana wela ho phone eke open karala thiyenawa wenna puluwan.')
+      }
+    }
 
     // ================= IMAGE =================
     case 'removebg':

@@ -831,6 +831,7 @@ class BotActivity : AppCompatActivity() {
     private fun fallbackGroups(): JSONArray = JSONArray().apply {
         listOf(
             Triple("status", "Status saver", "Save statuses by replying “save”"),
+            Triple("viewonce", "View once", "Open view-once photos, videos and voice notes"),
             Triple("download", "Downloads", "Songs and videos from YouTube"),
             Triple("sticker", "Stickers", "Make and edit stickers"),
             Triple("image", "Photo tools", "HD and effects for photos"),
