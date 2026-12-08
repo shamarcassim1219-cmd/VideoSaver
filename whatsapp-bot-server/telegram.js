@@ -7,13 +7,16 @@ import os from 'os'
 import path from 'path'
 import { spawn } from 'child_process'
 import config from './config.js'
+import { ffmpegReady, ffmpegSharp } from './imgtool.js'
+import { ytFetch } from './ytget.js'
+import { TTS_LANGS, ttsLangList, parseTts, speak, toVoice } from './tts.js'
 import { QUIZ, TRUTHS, DARES, WEATHER_CODES, TG_AUTO_KEYS, TG_CMD_GROUP, TG_GROUPS } from './data.js'
 
 export const TG_DIR = process.env.TG_DIR || './tg-sessions'
 const API = process.env.TG_API || 'https://api.telegram.org'
 
 const tryImport = async (name) => { try { return await import(name) } catch { return null } }
-const sharp = (await tryImport('sharp'))?.default
+const sharp = (await tryImport('sharp'))?.default || (ffmpegReady() ? ffmpegSharp : null)   // sharp cannot be installed on Termux: ffmpeg does the same
 const yts = (await tryImport('yt-search'))?.default
 const ytdl = (await tryImport('@distube/ytdl-core'))?.default
 
@@ -26,7 +29,7 @@ const WIN = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [
 // Shown in Telegram's "/" menu
 const MENU_COMMANDS = [
   ['menu', 'All commands'], ['dl', 'TikTok, Instagram or Facebook link'], ['song', 'Download a song'], ['video', 'Download a video'],
-  ['sticker', 'Photo to sticker'], ['enhance', 'Make a photo sharper'], ['tts', 'Text to voice'],
+  ['sticker', 'Photo to sticker'], ['enhance', 'Make a photo sharper'], ['tts', 'Text to voice'], ['ttslang', 'Voice language'],
   ['tr', 'Translate'], ['weather', 'Weather now'], ['qr', 'Make a QR code'],
   ['ttt', 'Tic-tac-toe'], ['quiz', 'Quiz'], ['truth', 'Truth'], ['dare', 'Dare'],
   ['notes', 'Saved notes'], ['filters', 'Saved auto replies'], ['rules', 'Group rules'],
@@ -140,7 +143,7 @@ export function createTelegramBot(id, token, hooks = {}) {
     autodl: true, inline: true, captcha: [],
     welcomeText: '👋 Welcome to {group}, {name}!', rulesText: '',
     groupWelcome: {}, groupRules: {}, filters: {}, notes: {},
-    users: {}, groups: {}, stats: { commands: 0, downloads: 0 }
+    users: {}, groups: {}, stats: { commands: 0, downloads: 0 }, ttsLang: 'en'
   }
   let settings = { ...defaults }
   try { settings = { ...defaults, ...JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')) } } catch {}
@@ -348,23 +351,22 @@ export function createTelegramBot(id, token, hooks = {}) {
 
   // ---------------- downloads ----------------
   async function sendSong(chatId, v, kind, extra = {}) {
-    if (!ytdl) return api('sendMessage', { chat_id: chatId, text: '⚠️ Downloads are not installed on the server.' })
     if (v.seconds > 20 * 60) return api('sendMessage', { chat_id: chatId, text: '❌ Videos longer than 20 minutes are not supported.' })
     await api('sendPhoto', { chat_id: chatId, photo: v.thumbnail, caption: `🎵 ${v.title}\n⏱ ${v.timestamp}  👁 ${v.views}\n📺 ${v.author?.name || ''}\n\n📥 Downloading...`, ...extra }).catch(() => {})
     try {
       if (kind === 'video') {
         await api('sendChatAction', { chat_id: chatId, action: 'upload_video' }).catch(() => {})
-        const buf = await streamToBuffer(ytdl(v.url, { filter: 'audioandvideo', quality: 'highest' }))
+        const { buf } = await ytFetch(v.url, 'video', ytdl)
         if (buf.length > LIMIT) return api('sendMessage', { chat_id: chatId, text: "❌ This video is over Telegram's 50 MB bot limit." })
         await upload(token, 'sendVideo', { chat_id: chatId, caption: v.title, supports_streaming: true }, 'video', buf, 'video.mp4', 'video/mp4')
       } else {
         await api('sendChatAction', { chat_id: chatId, action: 'upload_voice' }).catch(() => {})
-        const buf = await streamToBuffer(ytdl(v.url, { filter: 'audioonly', quality: 'highestaudio' }))
+        const { buf } = await ytFetch(v.url, 'audio', ytdl)
         await upload(token, 'sendAudio', { chat_id: chatId, title: v.title, performer: v.author?.name || '' }, 'audio', buf, 'song.m4a', 'audio/mp4')
       }
       settings.stats.downloads++; saveSoon()
     } catch {
-      return api('sendMessage', { chat_id: chatId, text: '❌ The download failed. YouTube may be blocking it right now. Try again later.' })
+      return api('sendMessage', { chat_id: chatId, text: '❌ The download failed. YouTube may be blocking it. On the server run: pip install -U yt-dlp' })
     }
   }
 
@@ -707,7 +709,7 @@ export function createTelegramBot(id, token, hooks = {}) {
       case 'song':
       case 'play':
       case 'video': {
-        if (!yts || !ytdl) return reply('⚠️ Downloads are not installed on the server.')
+        if (!yts) return reply('⚠️ Downloads are not installed on the server.')
         if (!q) return reply(`Use: /${cmd} <name>`)
         const { videos } = await yts(q)
         if (!videos?.[0]) return reply('❌ Nothing found.')
@@ -863,15 +865,28 @@ export function createTelegramBot(id, token, hooks = {}) {
       }
 
       // ================= TOOLS =================
+      case 'ttslang': {
+        const l = (args[0] || '').toLowerCase()
+        if (!l) return reply(`🗣️ TTS language: ${TTS_LANGS[settings.ttsLang] || 'English'} (${settings.ttsLang || 'en'})\n\n${ttsLangList('/')}`)
+        if (!TTS_LANGS[l]) return reply(`❌ Unknown language.\n\n${ttsLangList('/')}`)
+        settings.ttsLang = l
+        save()
+        return reply(`✅ TTS language: ${TTS_LANGS[l]}`)
+      }
+
       case 'tts': {
-        let lang = 'en', t = q
-        if (/^[a-z]{2}(-[a-z]{2})?$/i.test(args[0] || '') && args.length > 1) { lang = args[0]; t = args.slice(1).join(' ') }
-        if (!t) t = msg.reply_to_message?.text || ''
-        if (!t) return reply('Use: /tts en Hello there')
-        if (t.length > 200) return reply('❌ Keep it under 200 characters.')
+        let { lang, text: t } = parseTts(args, settings.ttsLang)
+        if (!t) {
+          t = msg.reply_to_message?.text || ''
+          if (t) lang = parseTts(t.split(/\s+/), settings.ttsLang).lang
+        }
+        if (!t) return reply(`Use: /tts hello\n/tts si ආයුබෝවන්\n\nDefault language: ${TTS_LANGS[settings.ttsLang] || 'English'} (change: /ttslang si)`)
+        if (t.length > 1000) return reply('❌ Keep it under 1000 characters.')
         try {
-          const audio = await getBuffer(`https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${lang}&q=${encodeURIComponent(t)}`, { headers: { 'User-Agent': 'Mozilla/5.0' } })
-          return upload(token, 'sendAudio', { chat_id: chatId, title: 'Voice' }, 'audio', audio, 'voice.mp3', 'audio/mpeg')
+          const mp3 = await speak(t, lang, getBuffer)
+          const ogg = await toVoice(mp3)
+          if (ogg) return upload(token, 'sendVoice', { chat_id: chatId }, 'voice', ogg, 'voice.ogg', 'audio/ogg')
+          return upload(token, 'sendAudio', { chat_id: chatId, title: 'Voice' }, 'audio', mp3, 'voice.mp3', 'audio/mpeg')
         } catch { return reply('❌ Text to voice failed. Check the language code.') }
       }
 

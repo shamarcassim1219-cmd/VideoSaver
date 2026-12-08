@@ -11,6 +11,9 @@ import pino from 'pino'
 import path from 'path'
 import fs from 'fs'
 import config from './config.js'
+import { ffmpegReady, ffmpegSharp } from './imgtool.js'
+import { ytFetch } from './ytget.js'
+import { TTS_LANGS, ttsLangList, parseTts, speak, toVoice } from './tts.js'
 import { QUIZ, TRUTHS, DARES, WEATHER_CODES, CMD_GROUP, AUTO_KEYS } from './data.js'
 
 const logger = pino({ level: 'silent' })
@@ -23,7 +26,7 @@ const ytsLib = await tryImport('yt-search')
 const ytdlLib = await tryImport('@distube/ytdl-core')
 const Sticker = stickerLib?.Sticker || stickerLib?.default?.Sticker
 const StickerTypes = stickerLib?.StickerTypes || stickerLib?.default?.StickerTypes
-const sharp = sharpLib?.default
+const sharp = sharpLib?.default || (ffmpegReady() ? ffmpegSharp : null)   // sharp cannot be installed on Termux: ffmpeg does the same
 const yts = ytsLib?.default
 const ytdl = ytdlLib?.default
 
@@ -155,7 +158,9 @@ const defaults = {
   busyText: '',
   busyForward: true,     // busy mode: copy unanswered messages to your own chat
   replies: [],           // [{ k: 'hi', r: 'Hello! ...' }] word → answer (set in the app)
-  schedules: []          // [{ id, to, text, at }] messages sent at a time
+  schedules: [],         // [{ id, to, text, at }] messages sent at a time
+  ttsLang: 'en',         // default language of the tts command
+  audience: []           // people who get your posted statuses (everyone who messaged or is in your contacts)
 }
 let settings = { ...defaults }
 try {
@@ -318,6 +323,14 @@ async function startBot() {
   }
 
   sock.ev.on('creds.update', saveCreds)
+  const addAudience = (jids) => {
+    const set = new Set(settings.audience || [])
+    let n = set.size
+    for (const j of jids) if (typeof j === 'string' && j.endsWith('@s.whatsapp.net')) set.add(j)
+    if (set.size !== n) { settings.audience = [...set].slice(-3000); try { save() } catch {} }
+  }
+  sock.ev.on('contacts.upsert', (cs) => addAudience(cs.map((c) => c.id)))
+  sock.ev.on('contacts.set', (d) => addAudience((d?.contacts || []).map((c) => c.id)))
 
   // the phone can send the view-once photo later as an update of the same message
   sock.ev.on('messages.update', (updates) => {
@@ -458,6 +471,7 @@ async function handle(sock, m) {
       !m.key.remoteJid.endsWith('@newsletter') && !proto) keepForDelete(m)
   const from = m.key.remoteJid
   const myJid = jidNormalizedUser(sock.user.id)
+  if (from.endsWith('@s.whatsapp.net') && from !== myJid && !(settings.audience || []).includes(from)) { settings.audience = [...(settings.audience || []), from].slice(-3000); try { save() } catch {} }
 
   // ===== Status updates =====
   if (from === 'status@broadcast') {
@@ -740,7 +754,9 @@ ${p}blur  ${p}grey  ${p}invert
 (photo ekakata reply karanna)
 
 *🛠️ TOOLS*
-${p}tts [lang] <text>
+${p}tts <text>  (Sinhala auto)
+${p}ttslang si  (default language)
+${p}poststatus  (photo/video reply = post to status)
 ${p}tr <lang> <text> (or reply)
 ${p}weather <city>
 ${p}qr <text>
@@ -874,17 +890,53 @@ ${p}owner  ${p}jid  ${p}calc <sum>`, { mentions: [sender] })
     }
 
     // ================= TOOLS =================
+    case 'ttslang': {
+      const l = (args[0] || '').toLowerCase()
+      if (!l) return reply(`🗣️ TTS language: *${TTS_LANGS[settings.ttsLang] || 'English'}* (${settings.ttsLang || 'en'})\n\n${ttsLangList(config.PREFIX)}`)
+      if (!TTS_LANGS[l]) return reply(`❌ Unknown language.\n\n${ttsLangList(config.PREFIX)}`)
+      settings.ttsLang = l
+      save()
+      return reply(`✅ TTS language: *${TTS_LANGS[l]}*\nDan ${config.PREFIX}tts <text> kiyala gahuwama e language ekata katha karanawa.`)
+    }
+
+    case 'poststatus':
+    case 'setstatus': {
+      if (!isOwner) return reply('⛔ Owner command ekak.')
+      const src = quoted?.msg || m
+      const inner = unwrap(src.message)
+      const cap = (quoted ? q : q) || inner.imageMessage?.caption || inner.videoMessage?.caption || ''
+      let content
+      if (inner.imageMessage || inner.videoMessage) {
+        await react('⏳')
+        const buf = await downloadMediaMessage({ ...src, message: inner }, 'buffer', {}, { logger, reuploadRequest: sock.updateMediaMessage })
+        content = inner.videoMessage ? { video: buf, caption: cap } : { image: buf, caption: cap }
+      } else {
+        const text = q || inner.conversation || inner.extendedTextMessage?.text || ''
+        if (!text) return reply(`📤 Status ekata dana widiya:\n• Photo/video ekakata reply karala ${config.PREFIX}poststatus\n• ${config.PREFIX}poststatus <text>  (text status)\n• Caption ekak oni nam: ${config.PREFIX}poststatus caption eka`)
+        content = { text }
+      }
+      const list = [...new Set([myJid, ...(settings.audience || [])])]
+      await sock.sendMessage('status@broadcast', content, {
+        statusJidList: list,
+        backgroundColor: '#128C7E', font: 2
+      })
+      await react('✅')
+      return reply(`✅ Status ekata dammā (${list.length - 1} kenekta pennanawa).`)
+    }
+
     case 'tts': {
-      let lang = 'en', text = q
-      if (/^[a-z]{2}(-[a-z]{2})?$/i.test(args[0] || '') && args.length > 1) { lang = args[0]; text = args.slice(1).join(' ') }
-      if (!text && quoted) text = unwrap(quoted.ctx.quotedMessage).conversation || unwrap(quoted.ctx.quotedMessage).extendedTextMessage?.text || ''
-      if (!text) return reply(`Use: ${config.PREFIX}tts si ආයුබෝවන්\n${config.PREFIX}tts hello`)
-      if (text.length > 200) return reply('❌ Characters 200ta adu wenna one.')
+      let { lang, text } = parseTts(args, settings.ttsLang)
+      if (!text && quoted) {
+        text = unwrap(quoted.ctx.quotedMessage).conversation || unwrap(quoted.ctx.quotedMessage).extendedTextMessage?.text || ''
+        lang = parseTts(text.split(/\s+/), settings.ttsLang).lang
+      }
+      if (!text) return reply(`Use: ${config.PREFIX}tts hello\n${config.PREFIX}tts si ආයුබෝවන්\n\nDefault language: ${TTS_LANGS[settings.ttsLang] || 'English'} (change: ${config.PREFIX}ttslang si)`)
+      if (text.length > 1000) return reply('❌ Characters 1000ta adu wenna one.')
       try {
-        const audio = await getBuffer(`https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${lang}&q=${encodeURIComponent(text)}`,
-          { headers: { 'User-Agent': 'Mozilla/5.0' } })
-        return sock.sendMessage(from, { audio, mimetype: 'audio/mpeg' }, { quoted: m })
-      } catch { return reply('❌ TTS fail una. Language code eka hari da balanna.') }
+        const mp3 = await speak(text, lang, getBuffer)
+        const ogg = await toVoice(mp3)
+        return sock.sendMessage(from, ogg ? { audio: ogg, mimetype: 'audio/ogg; codecs=opus', ptt: true } : { audio: mp3, mimetype: 'audio/mpeg' }, { quoted: m })
+      } catch { return reply('❌ TTS fail una. Internet ekath language code ekath balanna.') }
     }
 
     case 'tr':
@@ -1018,7 +1070,7 @@ ${WEATHER_CODES[c.weather_code] || '🌡️'}
     case 'song':
     case 'play':
     case 'video': {
-      if (!yts || !ytdl) return reply('⚠️ yt-search / ytdl-core install wela naha (npm install).')
+      if (!yts) return reply('⚠️ yt-search install wela naha (npm install).')
       if (!q) return reply(`Use: ${config.PREFIX}${cmd} <name or link>`)
       await react('⏳')
       const { videos } = await yts(q)
@@ -1031,16 +1083,16 @@ ${WEATHER_CODES[c.weather_code] || '🌡️'}
       }, { quoted: m })
       try {
         if (cmd === 'video') {
-          const buf = await streamToBuffer(ytdl(v.url, { filter: 'audioandvideo', quality: 'highest' }))
+          const { buf } = await ytFetch(v.url, 'video', ytdl)
           await sock.sendMessage(from, { video: buf, mimetype: 'video/mp4', caption: v.title }, { quoted: m })
         } else {
-          const buf = await streamToBuffer(ytdl(v.url, { filter: 'audioonly', quality: 'highestaudio' }))
+          const { buf } = await ytFetch(v.url, 'audio', ytdl)
           await sock.sendMessage(from, { audio: buf, mimetype: 'audio/mp4' }, { quoted: m })
         }
         return react('✅')
       } catch (e) {
         await react('❌')
-        return reply('❌ Download fail una (YouTube block karanna athi). ytdl-core update karala balanna:\nnpm i @distube/ytdl-core@latest')
+        return reply('❌ Download fail una (YouTube block karanna athi). Termux eke meka danna:\npip install -U yt-dlp')
       }
     }
 
