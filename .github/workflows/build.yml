@@ -1,0 +1,76 @@
+name: Build APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+
+      # Same signing key on every build, so an update installs over the old app
+      - name: Use fixed signing key
+        run: |
+          mkdir -p ~/.android
+          cp debug.keystore ~/.android/debug.keystore
+
+      - run: gradle assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VideoSaver-apk
+          path: app/build/outputs/apk/debug/*.apk
+
+      # Release tag = v<versionName>-<versionCode> (the format the in-app updater reads)
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+          FCM_SA: ${{ secrets.FCM_SERVICE_ACCOUNT }}
+        run: |
+          F=$(ls app/build.gradle app/build.gradle.kts 2>/dev/null | head -1)
+          CODE=$(grep -oP 'versionCode\s*=?\s*\K\d+' "$F" | head -1)
+          NAME=$(grep -oP 'versionName\s*=?\s*"\K[0-9.]+' "$F" | head -1)
+          if [ -z "$CODE" ] || [ -z "$NAME" ]; then echo "versionName/versionCode not found in $F"; exit 1; fi
+          TAG="v$NAME-$CODE"
+          APK=$(ls app/build/outputs/apk/debug/*.apk | head -1)
+          cp "$APK" "Vidro-$NAME.apk"
+          NOTES=$(printf '%s' "$COMMIT_MSG" | head -c 300)
+          [ -z "$NOTES" ] && NOTES="Vidro $NAME"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "Vidro-$NAME.apk" --clobber
+          else
+            gh release create "$TAG" "Vidro-$NAME.apk" --title "Vidro $NAME" --notes "$NOTES" --latest --target "$GITHUB_SHA"
+          fi
+
+          # Instant push to every phone that has the app (only when the FCM_SERVICE_ACCOUNT secret is set)
+          if [ -n "$FCM_SA" ]; then
+            export NAME CODE NOTES
+            pip install -q google-auth requests
+            python3 - <<'PY' || echo "push failed (the release itself is fine)"
+          import os, json, requests
+          from google.oauth2 import service_account
+          from google.auth.transport.requests import Request
+          sa = json.loads(os.environ["FCM_SA"])
+          cr = service_account.Credentials.from_service_account_info(sa, scopes=["https://www.googleapis.com/auth/firebase.messaging"])
+          cr.refresh(Request())
+          notes = (os.environ.get("NOTES", "").splitlines() or [""])[0][:120]
+          body = {"message": {"topic": "updates", "android": {"priority": "HIGH"},
+                  "data": {"type": "update", "name": os.environ["NAME"], "code": os.environ["CODE"], "notes": notes, "force": "0"}}}
+          r = requests.post("https://fcm.googleapis.com/v1/projects/%s/messages:send" % sa["project_id"],
+                            headers={"Authorization": "Bearer " + cr.token}, json=body, timeout=30)
+          print("FCM", r.status_code, r.text)
+          PY
+          fi
