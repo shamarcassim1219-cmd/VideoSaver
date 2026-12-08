@@ -33,10 +33,21 @@ class AutoShareService : AccessibilityService() {
         val now = System.currentTimeMillis()
         if (now - lastAuto < 3000) return
         lastAuto = now
-        h.postDelayed({ readClip() }, 500)
-        // the person tapped Copy link themselves: close the leftover share sheet so they land back on the post
-        h.postDelayed({ if (foreground() != packageName) performGlobalAction(GLOBAL_ACTION_BACK) }, 350)
+        h.postDelayed({ readClip() }, 250)
+        // the person tapped Copy link themselves: close the leftover share sheet so they land back on the post.
+        // TikTok leaves the sheet open, Facebook closes it by itself: only go back while the sheet is still there,
+        // otherwise Back would leave the post as well.
+        h.postDelayed({
+            if (foreground() != packageName && sheetOpen()) performGlobalAction(GLOBAL_ACTION_BACK)
+        }, 300)
     }
+
+    /** The share sheet (with its Copy link button) is still on screen. */
+    private fun sheetOpen(): Boolean = try {
+        (listOfNotNull(rootInActiveWindow) + windows.mapNotNull { it.root })
+            .filter { it.packageName?.toString() != packageName }
+            .any { r -> findAll(r) { isCopy(it) }.isNotEmpty() }
+    } catch (e: Exception) { true }
 
     private fun readClip() {
         BubbleService.inst?.let { it.copiedInOtherApp(); return }

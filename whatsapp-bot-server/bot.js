@@ -162,6 +162,12 @@ try {
   settings = { ...defaults, ...JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')) }
 } catch {}
 const save = () => fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2))
+// one time: sessions made before owner-only mode was the default were saved as "public"; make them private once
+if (!settings.modeMigrated) {
+  settings.mode = 'private'
+  settings.modeMigrated = true
+  try { save() } catch {}
+}
 
 
 

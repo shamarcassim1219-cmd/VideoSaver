@@ -450,11 +450,19 @@ object YtDlp {
         ensure(ctx)
         // first try with aria2c (16 connections per file = much faster on a slow / throttled link);
         // if that fails for any reason (not a cancel), run again with yt-dlp's own downloader
-        if (ariaReady && !cancelled()) {
+        val host = try { android.net.Uri.parse(url).host?.lowercase() ?: "" } catch (e: Exception) { "" }
+        val sp = ctx.getSharedPreferences("vidro", Context.MODE_PRIVATE)
+        val key = "ariafail_$host"
+        // a site where aria2c failed twice in a row is not tried with it again (that run only wasted time);
+        // one failure can be a dropped connection, so it is counted, not trusted
+        if (ariaReady && !cancelled() && sp.getInt(key, 0) < 2) {
             try {
-                return runDownload(ctx, url, selector, audio, base, cancelled, hold, onProgress, recode, true, audioFmt)
+                val f = runDownload(ctx, url, selector, audio, base, cancelled, hold, onProgress, recode, true, audioFmt)
+                if (host.isNotEmpty()) sp.edit().remove(key).apply()
+                return f
             } catch (e: Exception) {
                 if (cancelled()) throw e
+                if (host.isNotEmpty()) sp.edit().putInt(key, sp.getInt(key, 0) + 1).apply()
             }
         }
         return runDownload(ctx, url, selector, audio, base, cancelled, hold, onProgress, recode, false, audioFmt)
