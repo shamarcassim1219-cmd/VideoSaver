@@ -791,6 +791,8 @@ async function invite(p, req, env) {
 }
 
 // ---- auto update info from the newest GitHub Release (cached 2 minutes) ----
+// the GitHub repo that builds the app; the Worker variable GITHUB_REPO can override it
+const repoOf = (env) => (env && env.GITHUB_REPO) || "shamarcassim1219-cmd/VideoSaver";
 let relCache = null, relAt = 0;
 async function latestRelease(repo) {
   if (relCache && relCache.repo === repo && Date.now() - relAt < 120000) return relCache.data;
@@ -840,7 +842,7 @@ export default {
       }
       // The APK is served from this domain (GitHub only builds it). /apk always gives the newest release.
       if ((req.method === "GET" || req.method === "HEAD") && (p === "/apk" || p === "/vidro.apk")) {
-        const rel = env.GITHUB_REPO ? await latestRelease(env.GITHUB_REPO) : null;
+        const rel = await latestRelease(repoOf(env));
         const src = rel && rel.url ? rel.url : (env.UPDATE_URL || "");
         if (!src) return J({ error: "No APK published yet" }, 404);
         const up = await fetch(src, { redirect: "follow", headers: { "user-agent": "vidro-license-server" } });
@@ -857,7 +859,7 @@ export default {
       if (req.method === "GET" && /^\/i\/[A-Za-z0-9]{4,12}$/.test(p)) {
         const code = p.slice(3).toUpperCase();
         let dl = env.SHARE_URL || "";
-        if (env.GITHUB_REPO || env.UPDATE_URL) dl = new URL(req.url).origin + "/apk";
+        dl = new URL(req.url).origin + "/apk";   // always the newest release
         const html = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
           + '<title>Vidro invite</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#F4F1EA;font-family:system-ui,sans-serif;color:#16231E}'
           + '.c{background:#fff;border:1px solid #E4E0D6;border-radius:24px;padding:28px 22px;max-width:340px;text-align:center}'
@@ -876,8 +878,8 @@ export default {
         //   APK      the first .apk attached to the release
         //   notes    the release description  ([force] anywhere in it = everyone must update, [min=55] = apps older than 55 must update)
         // MANUAL mode (no GITHUB_REPO, or GitHub unreachable): UPDATE_CODE, UPDATE_NAME, UPDATE_URL, UPDATE_NOTES, UPDATE_FORCE ("1"), UPDATE_MIN_CODE
-        if (env.GITHUB_REPO) {
-          const r = await latestRelease(env.GITHUB_REPO);
+        if (repoOf(env)) {
+          const r = await latestRelease(repoOf(env));
           if (r) {
             const floor = await forceFloor(env.DB, r.code, r.force);
             return J(Object.assign({}, r, { min: Math.max(r.min || 0, floor), url: new URL(req.url).origin + "/apk" }));   // the app downloads from THIS domain
