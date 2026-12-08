@@ -291,7 +291,7 @@ object AppUpdater {
             main.post {
                 if (a.isFinishing || a.isDestroyed) return@post
                 when {
-                    i == null -> Toast.makeText(a, "Could not check. Check your internet and try again.", Toast.LENGTH_LONG).show()
+                    i == null -> Toast.makeText(a, if (Err.online(a)) Err.SERVER else Err.NO_NET, Toast.LENGTH_LONG).show()
                     i.url.isEmpty() || !newer(app, i) -> Toast.makeText(a, "You are on the latest version", Toast.LENGTH_LONG).show()
                     else -> { info = i; changed(); shownFor = i.code; showDialog(a) }
                 }

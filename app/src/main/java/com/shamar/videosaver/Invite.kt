@@ -360,7 +360,7 @@ class InviteActivity : AppCompatActivity() {
                     when (r) {
                         is License.Result.Ok -> { Toast.makeText(this, "Key activated · " + License.timeLeftText(this), Toast.LENGTH_LONG).show(); load() }
                         is License.Result.Rejected -> Toast.makeText(this, r.message, Toast.LENGTH_LONG).show()
-                        is License.Result.NetworkError -> Toast.makeText(this, "No connection. Check your internet.", Toast.LENGTH_LONG).show()
+                        is License.Result.NetworkError -> Toast.makeText(this, Err.NO_NET, Toast.LENGTH_LONG).show()
                     }
                 }
             }

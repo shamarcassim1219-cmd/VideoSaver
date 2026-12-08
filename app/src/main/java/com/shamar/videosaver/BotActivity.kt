@@ -515,7 +515,7 @@ class BotActivity : AppCompatActivity() {
                 if (!alive) return@runOnUiThread
                 when {
                     r == null -> onError("Can't reach the bot server. Check your internet.")
-                    !r.ok -> onError(r.message("Something went wrong (${r.code}). Try again."))
+                    !r.ok -> onError(r.message(Err.SERVER))
                     else -> {
                         Bot.save(this, number, r.json.optString("token"))
                         if (r.json.optString("status") == "pairing") {
@@ -785,7 +785,7 @@ class BotActivity : AppCompatActivity() {
                 if (!alive) return@runOnUiThread
                 if (r == null || !r.ok) {
                     revert()
-                    toast(if (r == null) "No connection" else r.message("Couldn't change it (${r.code})"))
+                    toast(if (r == null) Err.NO_NET else r.message(Err.SERVER))
                 }
             }
         }
@@ -803,7 +803,7 @@ class BotActivity : AppCompatActivity() {
                     val r = try { Bot.logout(this) } catch (e: Exception) { null }
                     runOnUiThread {
                         if (!alive) return@runOnUiThread
-                        if (r == null) { toast("No connection"); showLoading("Checking your bot…"); refresh() }
+                        if (r == null) { toast(Err.NO_NET); showLoading("Checking your bot…"); refresh() }
                         else { Bot.clear(this); toast("Bot unlinked"); showWelcome() }
                     }
                 }

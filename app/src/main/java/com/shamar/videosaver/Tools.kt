@@ -75,7 +75,7 @@ object Tools {
                     }
                 }
             } catch (e: Exception) {
-                msg = "Could not do it: " + (e.message ?: "error")
+                msg = Err.APP
             }
             dir.deleteRecursively()
             a.runOnUiThread { wait.cancel(); Toast.makeText(a, msg, Toast.LENGTH_LONG).show(); done() }

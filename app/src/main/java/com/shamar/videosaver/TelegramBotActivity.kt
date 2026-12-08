@@ -517,7 +517,7 @@ class TelegramBotActivity : AppCompatActivity() {
                 if (!alive) return@runOnUiThread
                 when {
                     r == null -> onError("Can't reach the bot server. Check your internet.")
-                    !r.ok -> onError(r.message("Something went wrong (${r.code}). Try again."))
+                    !r.ok -> onError(r.message(Err.SERVER))
                     else -> {
                         val j = r.json
                         Bot.tgSave(this, j.optString("id"), j.optString("token"), j.optString("username"))
@@ -715,7 +715,7 @@ class TelegramBotActivity : AppCompatActivity() {
                     runOnUiThread {
                         if (!alive) return@runOnUiThread
                         b.isEnabled = true; b.alpha = 1f
-                        toast(if (r?.ok == true) "Saved" else r?.message("Couldn't save") ?: "No connection")
+                        toast(if (r?.ok == true) "Saved" else r?.message("Couldn't save") ?: Err.NO_NET)
                     }
                 }
             }, lp(14))
@@ -772,7 +772,7 @@ class TelegramBotActivity : AppCompatActivity() {
                                     bLine.visibility = View.VISIBLE
                                     bLine.text = "Sending\u2026 0/${bc?.optInt("total") ?: 0}"
                                     toast("Broadcast started")
-                                } else toast(r?.message("Couldn't send") ?: "No connection")
+                                } else toast(r?.message("Couldn't send") ?: Err.NO_NET)
                             }
                         }
                     }
@@ -869,7 +869,7 @@ class TelegramBotActivity : AppCompatActivity() {
                 if (!alive) return@runOnUiThread
                 if (r == null || !r.ok) {
                     revert()
-                    toast(if (r == null) "No connection" else r.message("Couldn't change it (${r.code})"))
+                    toast(if (r == null) Err.NO_NET else r.message(Err.SERVER))
                 }
             }
         }
@@ -887,7 +887,7 @@ class TelegramBotActivity : AppCompatActivity() {
                     val r = try { Bot.tgLogout(this) } catch (e: Exception) { null }
                     runOnUiThread {
                         if (!alive) return@runOnUiThread
-                        if (r == null) { toast("No connection"); showLoading("Checking your bot…"); refresh() }
+                        if (r == null) { toast(Err.NO_NET); showLoading("Checking your bot…"); refresh() }
                         else { Bot.tgClear(this); toast("Bot removed"); showWelcome() }
                     }
                 }

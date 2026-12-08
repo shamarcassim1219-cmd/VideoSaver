@@ -55,6 +55,9 @@
             android:name=".LicenseActivity"
             android:exported="false" />
         <activity
+            android:name=".OfflineActivity"
+            android:exported="false" />
+        <activity
             android:name=".InviteActivity"
             android:exported="false" />
         <activity

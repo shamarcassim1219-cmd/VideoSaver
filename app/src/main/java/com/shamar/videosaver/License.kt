@@ -259,7 +259,7 @@ object License {
         if (System.currentTimeMillis() - prefs(c).getLong("lastOk", 0) < minAgeMs) return
         thread {
             if (activate(c, null) is Result.Rejected) {
-                a.runOnUiThread { if (!a.isFinishing) a.requireLicense() }
+                a.runOnUiThread { if (!a.isFinishing) a.requireLicense(net = false) }
             }
         }
     }
@@ -273,7 +273,7 @@ object License {
         val r = object : Runnable {
             override fun run() {
                 if (a.isFinishing || a.isDestroyed) return
-                if (!a.requireLicense()) return
+                if (!a.requireLicense(net = false)) return
                 refreshIfDue(a)
                 ui.postDelayed(this, 30_000)
             }
@@ -312,8 +312,9 @@ object License {
     }
 }
 
-/** Put at the top of onCreate / onResume. Returns false (and opens the lock screen) when not licensed. */
-fun Activity.requireLicense(): Boolean {
+/** Put at the top of onCreate / onResume. Returns false (and opens the lock screen) when not licensed.
+ *  [net] = also needs internet: without it the app does not open (the offline screen is shown). */
+fun Activity.requireLicense(net: Boolean = true): Boolean {
     // a modified / re-signed copy of Vidro stops here (the device is never touched)
     if (Integrity.isEmulator()) {
         android.widget.Toast.makeText(this, "Vidro does not run on emulators.", android.widget.Toast.LENGTH_LONG).show()
@@ -323,6 +324,15 @@ fun Activity.requireLicense(): Boolean {
     if (!Tamper.ok(this)) {
         android.widget.Toast.makeText(this, "This copy of Vidro has been modified and cannot run. Install the official app.", android.widget.Toast.LENGTH_LONG).show()
         finishAffinity()
+        return false
+    }
+    if (net && !Err.online(this)) {
+        startActivity(
+            Intent(this, OfflineActivity::class.java)
+                .putExtra("next", Intent(intent))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        )
+        finish()
         return false
     }
     if (License.status(this) == License.Status.OK) return true
@@ -569,15 +579,14 @@ class LicenseActivity : AppCompatActivity() {
             "devices" -> render("warn", "IN USE", "Key already in use",
                 "This key is already used on another phone. If you reset or changed your phone, send the request code below to the person who gave you the key so they can authorize this phone.")
             "recovery" -> render("warn", "RECOVERY", "Recovery code not accepted", message)
-            "config", "sig", "server" -> render("bad", "SERVER", "Server problem", message)
-            else -> render("warn", "ERROR", "Could not activate", message)
+            "config", "sig", "server" -> render("bad", "SERVER", "Server error", Err.TRY)
+            else -> render("warn", "ERROR", "Could not activate", Err.TRY)
         }
     }
 
     private fun renderNetwork(r: License.Result.NetworkError) {
         if (r.online) {
-            render("warn", "SERVER", "Cannot reach the license server",
-                "Your internet works, but the license server (${r.host}) did not answer (${r.why}). Try again in a minute.")
+            render("warn", "SERVER", "Server error", Err.TRY)
         } else {
             render("warn", "OFFLINE", "No internet connection",
                 "Turn on mobile data or Wi-Fi, then tap Activate again.")
@@ -686,7 +695,7 @@ class LicenseActivity : AppCompatActivity() {
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
                 when {
-                    info == null -> freeFail("Cannot reach the server. Check your internet.")
+                    info == null -> freeFail(if (Err.online(this)) Err.SERVER else Err.NO_NET)
                     info.claimed && info.key.isNotEmpty() -> useFreeKey(info.key)
                     !info.enabled -> freeFail("Free keys are not available right now.")
                     info.capped -> freeFail("Today's free keys are finished. Try again tomorrow.")

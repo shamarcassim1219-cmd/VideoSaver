@@ -962,7 +962,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showYouTube(watchUrl: String) {
-        toast("Getting YouTube qualities...")
         thread {
             try {
                 val info = YouTube.load(watchUrl)
@@ -972,7 +971,7 @@ class MainActivity : AppCompatActivity() {
                 val thumb = YouTube.thumbUrl(watchUrl)
                 ui { showYtQuality(title, thumb, opts) }
             } catch (e: Throwable) {
-                ui { toast("YouTube error: ${e.message ?: e.javaClass.simpleName}") }
+                ui { toast(Err.text(applicationContext, e)) }
             }
         }
     }
@@ -1161,7 +1160,6 @@ class MainActivity : AppCompatActivity() {
             toast("This video is already downloading")
             return
         }
-        toast("Download started...")
         val dl = Dl(title)
         dl.thumb = thumbUrl
         dl.sub = o.label
@@ -1231,18 +1229,16 @@ class MainActivity : AppCompatActivity() {
                 dl.text = "Completed. Saved in Downloads/VideoSaver/${dl.folder}"
                 dl.state = 1
                 notifyDone("Download complete: ${title.take(50)}", dl)
-                ui { toast("Saved to Downloads/VideoSaver") }
             } catch (e: DlCancelled) {
                 removePartial(dl)
                 Store.downloads.remove(dl)
-                ui { toast("Download cancelled") }
             } catch (e: Throwable) {
-                val m = e.message ?: e.javaClass.simpleName
+                val m = Err.text(applicationContext, e)
                 removePartial(dl)
-                dl.text = "Failed: $m"
+                dl.text = "Failed. $m"
                 dl.state = 2
-                notifyDone("Download failed: $m")
-                ui { toast("Failed: $m") }
+                notifyDone("Download failed. $m")
+                ui { toast(m) }
             } finally {
                 tmp.forEach { it.delete() }
                 if (gotSlot) Store.slots.release()
@@ -1262,7 +1258,6 @@ class MainActivity : AppCompatActivity() {
             toast("This is already downloading")
             return
         }
-        toast("Download started...")
         val dl = Dl(title.take(80))
         dl.sub = "Audio (M4A)"
         dl.folder = "Audio"
@@ -1299,18 +1294,16 @@ class MainActivity : AppCompatActivity() {
                 dl.text = "Completed. Saved in Downloads/VideoSaver/${dl.folder}"
                 dl.state = 1
                 notifyDone("Download complete: ${title.take(50)}", dl)
-                ui { toast("Saved to Downloads/VideoSaver") }
             } catch (e: DlCancelled) {
                 removePartial(dl)
                 Store.downloads.remove(dl)
-                ui { toast("Download cancelled") }
             } catch (e: Throwable) {
-                val m = e.message ?: e.javaClass.simpleName
+                val m = Err.text(applicationContext, e)
                 removePartial(dl)
-                dl.text = "Failed: $m"
+                dl.text = "Failed. $m"
                 dl.state = 2
-                notifyDone("Download failed: $m")
-                ui { toast("Failed: $m") }
+                notifyDone("Download failed. $m")
+                ui { toast(m) }
             } finally {
                 tmp.forEach { it.delete() }
                 if (gotSlot) Store.slots.release()
@@ -1330,7 +1323,6 @@ class MainActivity : AppCompatActivity() {
             toast("This is already downloading")
             return
         }
-        toast("Download started...")
         val dl = Dl(s.title.take(80))
         dl.thumb = s.images[0]
         dl.sub = when (mode) { 0 -> "Slideshow MP4"; 1 -> "Photos"; else -> "Music" }
@@ -1504,18 +1496,16 @@ class MainActivity : AppCompatActivity() {
                 dl.text = "Completed. Saved in Downloads/VideoSaver/${dl.folder}"
                 dl.state = 1
                 notifyDone("Download complete: ${s.title.take(50)}", dl)
-                ui { toast("Saved to Downloads/VideoSaver") }
             } catch (e: DlCancelled) {
                 removePartial(dl)
                 Store.downloads.remove(dl)
-                ui { toast("Download cancelled") }
             } catch (e: Throwable) {
-                val m = e.message ?: e.javaClass.simpleName
+                val m = Err.text(applicationContext, e)
                 removePartial(dl)
-                dl.text = "Failed: $m"
+                dl.text = "Failed. $m"
                 dl.state = 2
-                notifyDone("Download failed: $m")
-                ui { toast("Failed: $m") }
+                notifyDone("Download failed. $m")
+                ui { toast(m) }
             } finally {
                 tmp.forEach { it.delete() }
                 if (gotSlot) Store.slots.release()
@@ -1551,7 +1541,6 @@ class MainActivity : AppCompatActivity() {
     private fun deepScan() {
         val page = web.url ?: return
         if (!page.startsWith("http")) { toast("Open a page with a video first"); return }
-        toast("Looking for the video with the deep engine...")
         val js = "(function(){var a=[];document.querySelectorAll('iframe').forEach(function(f){var s=f.src||'';" +
             "var r=f.getBoundingClientRect();if(/^https?:/.test(s)&&r.width>200&&r.height>120&&/(embed|player|video|watch|vid|stream)/i.test(s))a.push(s)});" +
             "return JSON.stringify(a.slice(0,3));})()"
@@ -2171,7 +2160,6 @@ class MainActivity : AppCompatActivity() {
             startDownload(v)
             return
         }
-        toast("Checking available qualities...")
         thread {
             try {
                 val text = fetchText(v.url, v.referer)
@@ -2325,7 +2313,6 @@ class MainActivity : AppCompatActivity() {
         val urls = i?.getStringArrayListExtra("batch_urls") ?: return
         i.removeExtra("batch_urls")
         if (urls.isEmpty()) return
-        toast("Adding ${urls.size} videos to downloads...")
         thread {
             var n = 0
             for (u in urls) {
@@ -2354,7 +2341,6 @@ class MainActivity : AppCompatActivity() {
 
     /** Floating button: the copied link is downloaded right away in the highest quality, then the person goes back to the other app. */
     private fun autoBest(u: String) {
-        toast("Downloading in the best quality...")
         moveTaskToBack(true)
         thread {
             val yi = try { YtDlp.info(applicationContext, u, Uri.parse(u).host ?: "") } catch (e: Exception) { null }
@@ -2466,7 +2452,6 @@ class MainActivity : AppCompatActivity() {
 
     /** The song a TikTok video uses: its name is looked up, the full song is found on YouTube and saved as MP3. */
     private fun findFullSong(u: String, yi: YtDlp.Info) {
-        toast("Finding the song...")
         thread {
             val song = try {
                 if ((Uri.parse(u).host ?: "").contains("tiktok")) SongFinder.find(u) ?: SongFinder.fromName(yi.track, yi.artist).takeIf { yi.track.isNotBlank() }
@@ -2479,7 +2464,6 @@ class MainActivity : AppCompatActivity() {
                     // a message would hide the list, so the song and singer go in the title
                     .setTitle("Found: " + song.name + (if (song.artist.isNotEmpty()) " \u2022 " + song.artist else ""))
                     .setItems(opts) { _, which ->
-                        toast("Getting the full song...")
                         thread {
                             val yi = try { YtDlp.info(applicationContext, song.ytUrl, "youtube.com") } catch (e: Exception) { null }
                             runOnUiThread {
@@ -2515,7 +2499,6 @@ class MainActivity : AppCompatActivity() {
             toast("This video is already downloading")
             return
         }
-        toast("Download started...")
         val dl = Dl(yi.title.take(80))
         dl.thumb = yi.thumb
         dl.sub = yi.site + " " + label
@@ -2614,20 +2597,18 @@ class MainActivity : AppCompatActivity() {
                 dl.state = 1
                 notifyDone("Download complete: ${yi.title.take(50)}", dl)
                 Pending.remove(applicationContext, u, selector)
-                ui { toast("Saved to Downloads/VideoSaver") }
             } catch (e: DlCancelled) {
                 Pending.remove(applicationContext, u, selector)
                 removePartial(dl)
                 Store.downloads.remove(dl)
-                ui { toast("Download cancelled") }
             } catch (e: Throwable) {
-                val m = (e.message ?: e.javaClass.simpleName).lines().lastOrNull { it.isNotBlank() }?.take(160) ?: "error"
+                val m = Err.text(applicationContext, e)
                 removePartial(dl)
-                dl.text = "Failed: $m"
+                dl.text = "Failed. $m"
                 dl.state = 2
-                notifyDone("Download failed: $m")
+                notifyDone("Download failed. $m")
                 Pending.remove(applicationContext, u, selector)
-                ui { toast("Failed: $m") }
+                ui { toast(m) }
             } finally {
                 if (dl.state != 0 || dl.cancelled) YtDlp.cleanup(applicationContext, base)
                 if (gotSlot) Store.slots.release()
@@ -3116,7 +3097,7 @@ class MainActivity : AppCompatActivity() {
                                 "Could not read this post directly. Tap the button below to open it in the browser, press play on the video, then tap Found video. (Logging in once also works.)"
                             else if (msg == "NOVIDEO")
                                 "No video found in this link. It may need a login, or the post has no video."
-                            else "Could not load this link: $msg"
+                            else Err.text(applicationContext, failed)
                             val yd = if (YtDlp.supports(h)) YtDlp.lastError else ""
                             if (yd.contains("login required", true) || yd.contains("rate-limit", true) || yd.contains("cookies", true)) {
                                 // yt-dlp needs the person to be logged in: say how, in plain words
@@ -3673,7 +3654,6 @@ class MainActivity : AppCompatActivity() {
             toast("This video is already downloading")
             return
         }
-        toast("Download started...")
         val type = if (isHls(v)) "M3U8" else "MP4"
         val dl = if (!title.isNullOrEmpty()) Dl(title).also { it.sub = type + (if (q != null) " " + q else "") }
         else Dl(type + (if (q != null) " " + q else "") + " • " + (Uri.parse(v.url).lastPathSegment ?: v.url).take(40))
@@ -3695,17 +3675,15 @@ class MainActivity : AppCompatActivity() {
                 dl.text = "Completed. Saved in Downloads/VideoSaver/${dl.folder}"
                 dl.state = 1
                 notifyDone("Download complete (Downloads/VideoSaver)", dl)
-                ui { toast("Saved to Downloads/VideoSaver") }
             } catch (e: DlCancelled) {
                 removePartial(dl)
                 Store.downloads.remove(dl)
-                ui { toast("Download cancelled") }
             } catch (e: Exception) {
                 removePartial(dl)
-                dl.text = "Failed: ${e.message}"
+                dl.text = "Failed. ${Err.text(applicationContext, e)}"
                 dl.state = 2
-                notifyDone("Download failed: ${e.message}")
-                ui { toast("Failed: ${e.message}") }
+                notifyDone("Download failed. ${Err.text(applicationContext, e)}")
+                ui { toast(Err.text(applicationContext, e)) }
             } finally {
                 if (gotSlot) Store.slots.release()
                 activeKeys.remove(dk)

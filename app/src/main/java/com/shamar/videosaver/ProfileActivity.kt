@@ -446,7 +446,7 @@ class ProfileActivity : AppCompatActivity() {
             w.contains("login") || w.contains("cookies") || w.contains("private") || w.contains("rate-limit") || w.contains("empty media") ->
                 (if (isIg) "Instagram" else "TikTok") + " does not show this profile without a login.\n\nOpen any " + (if (isIg) "Instagram" else "TikTok") + " link in the app browser, log in there one time, then try again."
             why.isEmpty() -> "No videos were found on this profile.\n\nIt may be private or empty."
-            else -> "Could not load the videos of this profile.\n\n" + (if (isIg) "Instagram" else "TikTok") + " may be blocking the list for a moment. Try again in a minute."
+            else -> if (Err.online(this)) Err.SERVER else Err.NO_NET
         }
         msgBox.visibility = View.VISIBLE
         this@ProfileActivity.adapter.notifyDataSetChanged()

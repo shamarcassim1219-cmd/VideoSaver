@@ -94,8 +94,8 @@ class QuickDownloadService : Service() {
         android.os.Handler(android.os.Looper.getMainLooper()).post { android.widget.Toast.makeText(applicationContext, t, android.widget.Toast.LENGTH_LONG).show() }
     }
 
-    private fun done(title: String, text: String, tap: Intent) {
-        say(title + if (text.isNotEmpty()) ": " + text.take(60) else "")
+    private fun done(title: String, text: String, tap: Intent, popup: Boolean = false) {
+        if (popup) say(title + if (text.isNotEmpty()) ". " + text.take(60) else "")
         val pi = PendingIntent.getActivity(this, text.hashCode(), tap.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = Notification.Builder(this, CH + "_done").setSmallIcon(R.drawable.ic_stat_vidro)
             .setContentTitle(title).setContentText(text).setContentIntent(pi).setAutoCancel(true).build()
@@ -185,7 +185,7 @@ class QuickDownloadService : Service() {
         if (yi == null || (f == null && sel0.isEmpty())) {
             Pending.remove(this, u, sel0)
             if (wait.cancelled) return
-            done("Could not read this video", YtDlp.lastError.take(80).ifEmpty { "Tap to open it in Vidro" }, openPage); return
+            done("Could not read this video", if (online()) Err.SERVER else Err.NO_NET, openPage, popup = true); return
         }
         val sel = sel0.ifEmpty { f!!.selector }
         val label = job.label.ifEmpty { f?.label ?: "Best" }
@@ -243,17 +243,16 @@ class QuickDownloadService : Service() {
             try { YtDlp.cleanup(applicationContext, base) } catch (x: Exception) { }
             Pending.remove(this, u, sel0)
             Store.downloads.remove(dl)
-            say("Download cancelled")
         } catch (e: Throwable) {
             try { YtDlp.cleanup(applicationContext, base) } catch (x: Exception) { }
             Pending.remove(this, u, sel0)
-            if (dl.cancelled) { Store.downloads.remove(dl); say("Download cancelled"); return }
-            val m = (e.message ?: "").lines().lastOrNull { it.isNotBlank() }?.take(80) ?: ""
-            dl.text = "Failed: " + m.ifEmpty { "error" }
+            if (dl.cancelled) { Store.downloads.remove(dl); return }
+            val m = Err.text(applicationContext, e)
+            dl.text = "Failed. $m"
             dl.speed = ""
             dl.state = 2
             dl.retry = { start(applicationContext, u, force = true, selector = sel0, label = job.label, audio = job.audio) }
-            done("Download failed", m.ifEmpty { "Tap to try again in Vidro" }, openPage)
+            done("Download failed", m, openPage, popup = true)
         }
     }
 }
