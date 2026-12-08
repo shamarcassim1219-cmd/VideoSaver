@@ -158,6 +158,38 @@ class BubbleService : Service() {
             x = sp.getInt("bubble_x", resources.displayMetrics.widthPixels - size)
             y = sp.getInt("bubble_y", (resources.displayMetrics.heightPixels * 0.35f).toInt())
         }
+        // "drag down to turn off": a small circle appears at the bottom middle of the screen while dragging;
+        // drop the button on it and the floating button turns itself off, like a chat-head remove zone.
+        val removeSize = (72 * d).toInt()
+        val removeBg = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#CC222222")) }
+        val remove = TextView(this).apply {
+            text = "✕"
+            textSize = 22f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = removeBg
+        }
+        val removeLp = WindowManager.LayoutParams(
+            removeSize, removeSize, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; y = (28 * d).toInt() }
+        var removeShown = false
+        fun showRemove() { if (!removeShown) { removeShown = true; try { wm.addView(remove, removeLp) } catch (x: Exception) { } } }
+        fun hideRemove() { if (removeShown) { removeShown = false; removeBg.setColor(Color.parseColor("#CC222222")); remove.scaleX = 1f; remove.scaleY = 1f; try { wm.removeView(remove) } catch (x: Exception) { } } }
+        fun overRemove(): Boolean {
+            if (!removeShown) return false
+            val loc = IntArray(2); try { remove.getLocationOnScreen(loc) } catch (x: Exception) { return false }
+            val cx = lp.x + size / 2; val cy = lp.y + size / 2
+            val pad = 20 * d
+            return cx >= loc[0] - pad && cx <= loc[0] + removeSize + pad && cy >= loc[1] - pad && cy <= loc[1] + removeSize + pad
+        }
+        fun turnOff() {
+            getSharedPreferences("vidro", Context.MODE_PRIVATE).edit().putBoolean("bubble_on", false).apply()
+            try { getSystemService(android.app.job.JobScheduler::class.java)?.cancel(7803) } catch (x: Exception) { }
+            Toast.makeText(this, "Floating button off", Toast.LENGTH_SHORT).show()
+            stopSelf()
+        }
         var sx = 0f; var sy = 0f; var ox = 0; var oy = 0; var moved = false
         v.setOnTouchListener { _, e ->
             when (e.action) {
@@ -165,17 +197,30 @@ class BubbleService : Service() {
                 MotionEvent.ACTION_MOVE -> {
                     val dx = e.rawX - sx; val dy = e.rawY - sy
                     if (abs(dx) > 12 * d || abs(dy) > 12 * d) moved = true
-                    if (moved) { lp.x = ox + dx.toInt(); lp.y = oy + dy.toInt(); try { wm.updateViewLayout(v, lp) } catch (x: Exception) { } }
+                    if (moved) {
+                        lp.x = ox + dx.toInt(); lp.y = oy + dy.toInt(); try { wm.updateViewLayout(v, lp) } catch (x: Exception) { }
+                        showRemove()
+                        if (overRemove()) {
+                            removeBg.setColor(Color.parseColor("#D9FF3B30")); remove.scaleX = 1.25f; remove.scaleY = 1.25f
+                            v.scaleX = 0.7f; v.scaleY = 0.7f
+                        } else {
+                            removeBg.setColor(Color.parseColor("#CC222222")); remove.scaleX = 1f; remove.scaleY = 1f
+                            v.scaleX = 0.9f; v.scaleY = 0.9f
+                        }
+                    }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     v.scaleX = 1f; v.scaleY = 1f
                     if (moved) {
+                        val drop = overRemove()
+                        hideRemove()
+                        if (drop && e.action == MotionEvent.ACTION_UP) { turnOff(); return@setOnTouchListener true }
                         // stick to the nearest side
                         val w = resources.displayMetrics.widthPixels
                         lp.x = if (lp.x + size / 2 < w / 2) 0 else w - size
                         try { wm.updateViewLayout(v, lp) } catch (x: Exception) { }
                         getSharedPreferences("vidro", Context.MODE_PRIVATE).edit().putInt("bubble_x", lp.x).putInt("bubble_y", lp.y).apply()
-                    } else if (e.action == MotionEvent.ACTION_UP) tapped()
+                    } else { hideRemove(); if (e.action == MotionEvent.ACTION_UP) tapped() }
                 }
             }
             true
