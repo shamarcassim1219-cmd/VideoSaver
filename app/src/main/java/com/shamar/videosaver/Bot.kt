@@ -13,8 +13,8 @@ import java.net.URLEncoder
  */
 object Bot {
     /** Bot server address (where whatsapp-bot-server is deployed), no slash at the end.
-     *  Running on this same phone with Termux right now, so plain localhost works. */
-    const val SERVER = "http://127.0.0.1:3000"
+     *  The server runs in Termux and is reached through the Cloudflare Tunnel "vidro-bot". */
+    const val SERVER = "https://bot.handloom.online"
 
     /** Must be the same as the APP_KEY environment variable on the server. */
     const val APP_KEY = "ThinalishamarTSTEAM@2008/12/8"
