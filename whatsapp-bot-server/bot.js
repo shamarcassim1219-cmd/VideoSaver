@@ -360,11 +360,18 @@ async function startBot() {
 // ---------------- View once cache ----------------
 const voCache = new Map()   // message id -> content
 async function grabViewOnce(sock, m, vo) {
+  if (voCache.has(m.key.id)) return
+  // view once eka open karana kalin ikmanin download karanna one – fail unoth 4 parak try karanawa
   let content = null
-  try { content = await mediaToContent(sock, { ...m, message: vo }) } catch {}
-  if (!content) { try { content = await directViewOnce(vo) } catch (e) { console.log(`[${id}] view once not saved: ${e.message}`); return } }
+  for (let i = 0; i < 4 && !content; i++) {
+    try { content = await mediaToContent(sock, { ...m, message: vo }) } catch {}
+    if (!content) { try { content = await directViewOnce(vo) } catch (e) { if (i === 3) console.log(`[${id}] view once not saved: ${e.message}`) } }
+    if (!content) await new Promise((r) => setTimeout(r, 1500))
+  }
+  if (!content) return
   voCache.set(m.key.id, { content, from: m.key.participant || m.key.remoteJid })
-  while (voCache.size > 30) voCache.delete(voCache.keys().next().value)
+  while (voCache.size > 40) voCache.delete(voCache.keys().next().value)
+  console.log(`[${id}] view once saved (${Object.keys(content)[0]})`)
   if (settings.antiviewonce) {
     const who = num(m.key.participantAlt || m.key.participant || m.key.remoteJidAlt || m.key.remoteJid)
     const c = { ...content }
@@ -749,6 +756,13 @@ ${p}owner  ${p}jid  ${p}calc <sum>`, { mentions: [sender] })
         if (!content) { try { content = await directViewOnce(vo) } catch (e) { console.log(`[${id}] vv direct: ${e.message}`) } }
       }
       if (!content) {
+        // what WhatsApp actually sent in the reply (no media keys printed)
+        try {
+          const qm = viewOnceOf(quoted.msg.message, true)
+          const media = qm && Object.values(qm)[0]
+          console.log(`[${id}] vv debug: quoted=${JSON.stringify(Object.keys(quoted.msg.message || {}))} ` +
+            `mediaKey=${!!media?.mediaKey?.length} directPath=${!!media?.directPath} url=${!!media?.url}`)
+        } catch {}
         await react('❌')
         return reply('❌ Could not open it. WhatsApp did not send this photo to the bot.\n\nTip: turn on *Auto save view once* in the Vidro app (or type ' + config.PREFIX + 'antiviewonce on). New view-once photos are then saved the moment they arrive.')
       }
