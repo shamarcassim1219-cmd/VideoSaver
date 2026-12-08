@@ -589,7 +589,7 @@ class LicenseActivity : AppCompatActivity() {
             "devices" -> render("warn", "IN USE", "Key already in use",
                 "This key is already used on another phone. If you reset or changed your phone, send the request code below to the person who gave you the key so they can authorize this phone.")
             "recovery" -> render("warn", "RECOVERY", "Recovery code not accepted", message)
-            "config", "sig", "server" -> render("bad", "SERVER", "Server error", Err.TRY)
+            "config", "sig", "server" -> render("bad", "SERVER", "Server error", Err.TRY + (if (message.isNotBlank()) "\n(" + message.take(160) + ")" else ""))
             else -> render("warn", "ERROR", "Could not activate", Err.TRY)
         }
     }
