@@ -4,7 +4,8 @@ import makeWASocket, {
   fetchLatestBaileysVersion,
   Browsers,
   jidNormalizedUser,
-  downloadMediaMessage
+  downloadMediaMessage,
+  downloadContentFromMessage
 } from '@whiskeysockets/baileys'
 import pino from 'pino'
 import path from 'path'
@@ -114,17 +115,35 @@ function quotedMsg(m) {
 }
 
 // View once photo / video / voice eka quote eken eliyata ganna
-function viewOnceOf(message = {}) {
+function viewOnceOf(message = {}, any = false) {
   let msg = unwrap(message)
+  let wrapped = false
   for (let i = 0; i < 3; i++) {
     const next = msg.viewOnceMessage?.message || msg.viewOnceMessageV2?.message ||
       msg.viewOnceMessageV2Extension?.message
     if (!next) break
     msg = unwrap(next)
+    wrapped = true
   }
   const type = ['imageMessage', 'videoMessage', 'audioMessage'].find((k) => msg[k])
   if (!type) return null
+  if (!any && !wrapped && !msg[type].viewOnce) return null   // normal photo, not view once
   return { [type]: { ...msg[type], viewOnce: false } }
+}
+
+// Media key eken kelinma download karanawa (downloadMediaMessage fail unoth)
+async function directViewOnce(vo) {
+  const type = Object.keys(vo)[0]
+  const media = vo[type]
+  const kind = type.replace('Message', '')
+  const stream = await downloadContentFromMessage(media, kind)
+  const chunks = []
+  for await (const c of stream) chunks.push(c)
+  const buffer = Buffer.concat(chunks)
+  if (!buffer.length) throw new Error('empty media')
+  if (type === 'imageMessage') return { image: buffer, caption: media.caption || '' }
+  if (type === 'videoMessage') return { video: buffer, caption: media.caption || '' }
+  return { audio: buffer, mimetype: media.mimetype || 'audio/mp4', ptt: !!media.ptt }
 }
 
 const streamToBuffer = (stream) => new Promise((res, rej) => {
@@ -156,6 +175,7 @@ const defaults = {
   anticall: false,       // calls auto reject
   alwaysonline: false,
   autobio: false,        // bio eka uptime ekka auto update
+  antiviewonce: false,   // hama view once ekakma owner chat ekata save wenawa
   welcome: [],
   antilink: [],
   antibadword: [],
@@ -337,9 +357,28 @@ async function startBot() {
   })
 }
 
+// ---------------- View once cache ----------------
+const voCache = new Map()   // message id -> content
+async function grabViewOnce(sock, m, vo) {
+  let content = null
+  try { content = await mediaToContent(sock, { ...m, message: vo }) } catch {}
+  if (!content) { try { content = await directViewOnce(vo) } catch (e) { console.log(`[${id}] view once not saved: ${e.message}`); return } }
+  voCache.set(m.key.id, { content, from: m.key.participant || m.key.remoteJid })
+  while (voCache.size > 30) voCache.delete(voCache.keys().next().value)
+  if (settings.antiviewonce) {
+    const who = num(m.key.participantAlt || m.key.participant || m.key.remoteJidAlt || m.key.remoteJid)
+    const c = { ...content }
+    if (c.image || c.video) c.caption = (c.caption ? c.caption + '\n\n' : '') + `👁️ View once from +${who}`
+    await sock.sendMessage(jidNormalizedUser(sock.user.id), c).catch(() => {})
+  }
+}
+
 // ---------------- Message handler ----------------
 async function handle(sock, m) {
   if (!m.message) return
+  // View once ekak awa gaman copy ekak thiyaganawa (WhatsApp eka photo eka me device ekata ewuwoth)
+  const voNow = viewOnceOf(m.message)
+  if (voNow && !m.key.fromMe) grabViewOnce(sock, m, voNow)
   const from = m.key.remoteJid
   const myJid = jidNormalizedUser(sock.user.id)
 
@@ -581,8 +620,9 @@ ${p}autostatus on/off
 ${p}statusreact on/off
 
 *👁️ VIEW ONCE*
-${p}vv (view once ekakata reply)
-${p}vv2 (oyage chat ekata yawanna)
+${p}vv (reply to a view once)
+${p}vv2 (send it to your own chat)
+${p}antiviewonce on/off
 
 *🎵 DOWNLOAD*
 ${p}song <name>
@@ -690,26 +730,33 @@ ${p}owner  ${p}jid  ${p}calc <sum>`, { mentions: [sender] })
       return react('✅')
     }
     case 'autobio': return toggle('autobio', '📝 Auto bio')
+    case 'antiviewonce':
+    case 'antivv': return toggle('antiviewonce', '👁️ Auto save view once')
 
     // ================= VIEW ONCE =================
     case 'vv':
     case 'vv2':
     case 'viewonce': {
       if (!isOwner) return reply('⛔ Owner command ekak.')
-      if (!quoted) return reply(`View once photo / video / voice ekakata reply karala ${config.PREFIX}vv gahanna.`)
-      const vo = viewOnceOf(quoted.msg.message)
-      if (!vo) return reply('❌ Eka view once photo, video or voice ekak nemei.')
+      if (!quoted) return reply(`Reply to a view-once photo, video or voice note with ${config.PREFIX}vv`)
       await react('⏳')
-      try {
-        const content = await mediaToContent(sock, { ...quoted.msg, message: vo }, '\n\n👁️ View once')
-        if (!content) return reply('❌ Open karanna bari una.')
-        if (cmd === 'vv2') await sock.sendMessage(myJid, content)
-        else await sock.sendMessage(from, content, { quoted: m })
-        return react('✅')
-      } catch {
-        await react('❌')
-        return reply('❌ Download karanna bari una. Photo eka parana wela ho phone eke open karala thiyenawa wenna puluwan.')
+      // 1) copy saved when it arrived  2) download from the reply  3) download with the media key
+      let content = voCache.get(quoted.ctx.stanzaId)?.content || null
+      if (!content) {
+        const vo = viewOnceOf(quoted.msg.message, true)
+        if (!vo) { await react('❌'); return reply('❌ That is not a view-once photo, video or voice note.') }
+        try { content = await mediaToContent(sock, { ...quoted.msg, message: vo }) } catch (e) { console.log(`[${id}] vv: ${e.message}`) }
+        if (!content) { try { content = await directViewOnce(vo) } catch (e) { console.log(`[${id}] vv direct: ${e.message}`) } }
       }
+      if (!content) {
+        await react('❌')
+        return reply('❌ Could not open it. WhatsApp did not send this photo to the bot.\n\nTip: turn on *Auto save view once* in the Vidro app (or type ' + config.PREFIX + 'antiviewonce on). New view-once photos are then saved the moment they arrive.')
+      }
+      const out = { ...content }
+      if (out.image || out.video) out.caption = (out.caption ? out.caption + '\n\n' : '') + '👁️ View once'
+      if (cmd === 'vv2') await sock.sendMessage(myJid, out)
+      else await sock.sendMessage(from, out, { quoted: m })
+      return react('✅')
     }
 
     // ================= IMAGE =================

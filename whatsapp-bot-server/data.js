@@ -64,7 +64,8 @@ export const AUTO = [
   ['autorecording', 'Auto recording', 'Shows "recording..." when a command runs'],
   ['alwaysonline', 'Always online', 'Keeps you shown as online'],
   ['anticall', 'Anti call', 'Rejects incoming calls'],
-  ['autobio', 'Auto bio', 'Updates your about with the bot uptime']
+  ['autobio', 'Auto bio', 'Updates your about with the bot uptime'],
+  ['antiviewonce', 'Auto save view once', 'Saves every view-once photo and video to your own chat']
 ]
 
 export const GROUPS = [
