@@ -415,8 +415,6 @@ class TelegramBotActivity : AppCompatActivity() {
         go.animate().alpha(1f).translationY(0f).setStartDelay(2700).setDuration(600)
             .setInterpolator(OvershootInterpolator(1.4f)).start()
 
-        stage.addView(tv("✕", 18f, cSub, true).apply { gravity = Gravity.CENTER; setOnClickListener { finish() } },
-            FrameLayout.LayoutParams(px(44), px(44), Gravity.TOP or Gravity.END).apply { topMargin = px(10); rightMargin = px(8) })
     }
 
     // ---------- 1) token
