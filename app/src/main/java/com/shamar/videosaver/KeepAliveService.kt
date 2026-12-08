@@ -15,16 +15,20 @@ import android.graphics.Canvas
 class KeepAliveService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
+    // startForeground is called as early as possible (onCreate too): when a download ends within milliseconds,
+    // stopService() must not arrive before it ("did not then call startForeground" would stop the whole app)
+    private fun goForeground() {
+        try {
+            getSystemService(NotificationManager::class.java)
+                .createNotificationChannel(NotificationChannel(CH, "Downloads", NotificationManager.IMPORTANCE_LOW))
+            startForeground(ID, build(this, "Download started...", true), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } catch (e: Exception) { }
+    }
+
+    override fun onCreate() { super.onCreate(); goForeground() }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(
-            NotificationChannel(CH, "Downloads", NotificationManager.IMPORTANCE_LOW)
-        )
-        startForeground(
-            ID,
-            build(this, "Download started...", true),
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-        )
+        goForeground()
         return START_NOT_STICKY
     }
 

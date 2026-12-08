@@ -178,7 +178,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var container: FrameLayout
     private var customView: View? = null
     private var customCb: WebChromeClient.CustomViewCallback? = null
-    private val active = AtomicInteger(0)
+    private val active: AtomicInteger get() = DlCount.n
     private val downloads: CopyOnWriteArrayList<Dl> get() = Store.downloads
     private lateinit var progressBar: ProgressBar
     private val thumbs = java.util.concurrent.ConcurrentHashMap<String, Bitmap>()
@@ -3996,3 +3996,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 }
+
+/** Running downloads of the whole app (shared by every MainActivity instance, so a recreated screen does not stop the service). */
+object DlCount { val n = java.util.concurrent.atomic.AtomicInteger(0) }

@@ -29,7 +29,8 @@ object Tools {
             put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/VideoSaver/Edited")
         }
         val dst = c.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: throw Exception()
-        f.inputStream().use { i -> c.contentResolver.openOutputStream(dst)!!.use { o -> i.copyTo(o) } }
+        try { f.inputStream().use { i -> c.contentResolver.openOutputStream(dst)!!.use { o -> i.copyTo(o) } } }
+        catch (e: Exception) { try { c.contentResolver.delete(dst, null, null) } catch (x: Exception) { }; throw e }
         true
     } catch (e: Exception) { false }
 

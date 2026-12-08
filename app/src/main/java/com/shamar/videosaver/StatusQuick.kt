@@ -43,7 +43,8 @@ object StatusQuick {
                 put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/VideoSaver/Status")
             }
             val dst = c.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: return "none"
-            c.contentResolver.openInputStream(f.uri)!!.use { i -> c.contentResolver.openOutputStream(dst)!!.use { o -> i.copyTo(o) } }
+            try { c.contentResolver.openInputStream(f.uri)!!.use { i -> c.contentResolver.openOutputStream(dst)!!.use { o -> i.copyTo(o) } } }
+            catch (e: Exception) { try { c.contentResolver.delete(dst, null, null) } catch (x: Exception) { }; throw e }
             "ok"
         } catch (e: Exception) { "none" }
     }

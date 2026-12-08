@@ -287,7 +287,8 @@ class StatusActivity : AppCompatActivity() {
             put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/VideoSaver/Status")
         }
         val dst = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: throw Exception("insert")
-        contentResolver.openInputStream(it.uri)!!.use { i -> contentResolver.openOutputStream(dst)!!.use { o -> i.copyTo(o) } }
+        try { contentResolver.openInputStream(it.uri)!!.use { i -> contentResolver.openOutputStream(dst)!!.use { o -> i.copyTo(o) } } }
+        catch (e: Exception) { try { contentResolver.delete(dst, null, null) } catch (x: Exception) { }; throw e }
         true
     } catch (e: Exception) { false }
 

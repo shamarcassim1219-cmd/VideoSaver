@@ -712,7 +712,8 @@ class VaultActivity : AppCompatActivity() {
             put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/VideoSaver")
         }
         val dst = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: throw Exception()
-        contentResolver.openOutputStream(dst)!!.use { o -> VaultCrypto.decryptTo(this, file, o) }
+        try { contentResolver.openOutputStream(dst)!!.use { o -> VaultCrypto.decryptTo(this, file, o) } }
+        catch (e: Exception) { try { contentResolver.delete(dst, null, null) } catch (x: Exception) { }; throw e }
         file.delete()
         true
     } catch (e: Exception) { false }

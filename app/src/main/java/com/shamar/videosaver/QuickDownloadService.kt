@@ -31,13 +31,14 @@ class QuickDownloadService : Service() {
             return listOf("tiktok", "facebook", "fb.watch", "fb.com", "instagram", "youtube", "youtu.be", "twitter", "x.com", "threads").any { h.contains(it) }
         }
 
-        fun start(c: Context, url: String, force: Boolean = false, selector: String = "", label: String = "", audio: Boolean = false) {
+        fun start(c: Context, url: String, force: Boolean = false, selector: String = "", label: String = "", audio: Boolean = false, retry: Boolean = false) {
             synchronized(recent) {
                 val now = System.currentTimeMillis()
                 val gap = now - (recent[url] ?: 0L)
                 // the exact same link is never downloaded again within 90 s (covers a delayed duplicate
                 // "copy link" accessibility event, the share-sheet echo, or the person tapping twice by mistake)
-                if (gap < 90_000) return
+                if (gap < 90_000 && !retry) return   // a Retry the person tapped is never ignored
+                recent.entries.removeAll { now - it.value > 90_000 }
                 recent[url] = now
             }
             Pending.markHandled(c, url)
@@ -111,7 +112,7 @@ class QuickDownloadService : Service() {
 
     private fun done(title: String, text: String, tap: Intent, popup: Boolean = false) {
         if (popup) say(title + if (text.isNotEmpty()) ". " + text.take(60) else "")
-        val pi = PendingIntent.getActivity(this, text.hashCode(), tap.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val pi = PendingIntent.getActivity(this, System.nanoTime().toInt(), tap.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = Notification.Builder(this, CH + "_done").setSmallIcon(R.drawable.ic_stat_vidro)
             .setContentTitle(title).setContentText(text).setContentIntent(pi).setAutoCancel(true).build()
         try { nm.notify(System.currentTimeMillis().toInt(), n) } catch (e: SecurityException) { }
@@ -153,7 +154,8 @@ class QuickDownloadService : Service() {
                     put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/VideoSaver/" + folder)
                 }
                 val dst = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: return@forEachIndexed
-                contentResolver.openOutputStream(dst)!!.use { it.write(b) }
+                try { contentResolver.openOutputStream(dst)!!.use { it.write(b) } }
+                catch (e: Exception) { try { contentResolver.delete(dst, null, null) } catch (x: Exception) { }; return@forEachIndexed }
                 n++
             } catch (e: Exception) { }
         }
@@ -246,7 +248,9 @@ class QuickDownloadService : Service() {
                 put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/VideoSaver/" + if (job.audio) "Audio" else siteFolder(u))
             }
             val dst = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: throw Exception("save")
-            file.inputStream().use { i -> contentResolver.openOutputStream(dst)!!.use { o -> i.copyTo(o, 1048576) } }
+            try {
+                file.inputStream().use { i -> contentResolver.openOutputStream(dst)!!.use { o -> i.copyTo(o, 1048576) } }
+            } catch (e: Throwable) { try { contentResolver.delete(dst, null, null) } catch (x: Exception) { }; throw e }
             try { YtDlp.cleanup(applicationContext, base) } catch (e: Exception) { }
             Pending.remove(this, u, sel0)
             dl.uri = dst.toString(); dl.mime = v.getAsString(MediaStore.Downloads.MIME_TYPE)
@@ -266,7 +270,7 @@ class QuickDownloadService : Service() {
             dl.text = "Failed. $m"
             dl.speed = ""
             dl.state = 2
-            dl.retry = { start(applicationContext, u, force = true, selector = sel0, label = job.label, audio = job.audio) }
+            dl.retry = { start(applicationContext, u, force = true, selector = sel0, label = job.label, audio = job.audio, retry = true) }
             done("Download failed", m, openPage, popup = true)
         }
     }

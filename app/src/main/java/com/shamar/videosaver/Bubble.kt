@@ -116,8 +116,11 @@ class BubbleService : Service() {
         if (!isOn(this)) return
         try {
             val pi = PendingIntent.getForegroundService(this, 46, Intent(this, BubbleService::class.java), PendingIntent.FLAG_IMMUTABLE)
-            getSystemService(android.app.AlarmManager::class.java).set(android.app.AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                android.os.SystemClock.elapsedRealtime() + 1500, pi)
+            val am = getSystemService(android.app.AlarmManager::class.java)
+            val at = android.os.SystemClock.elapsedRealtime() + 1500
+            // an exact alarm may start a foreground service from the background (USE_EXACT_ALARM is in the manifest)
+            try { am.setExactAndAllowWhileIdle(android.app.AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pi) }
+            catch (e: SecurityException) { am.set(android.app.AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pi) }
         } catch (e: Exception) { }
     }
 
@@ -133,8 +136,10 @@ class BubbleService : Service() {
             .setContentIntent(stop)
             .setOngoing(true)
             .build()
-        if (Build.VERSION.SDK_INT >= 34) startForeground(41, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        else startForeground(41, n)
+        try {
+            if (Build.VERSION.SDK_INT >= 34) startForeground(41, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            else startForeground(41, n)
+        } catch (e: Exception) { stopSelf(); return }   // the phone did not allow it now: no crash, the 15-minute check brings the button back
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return }
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         inst = this

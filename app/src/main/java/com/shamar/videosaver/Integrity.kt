@@ -25,10 +25,10 @@ object Integrity {
         val hw = Build.HARDWARE.lowercase()
         val prod = Build.PRODUCT.lowercase()
         val mfr = Build.MANUFACTURER.lowercase()
-        return fp.startsWith("generic") || fp.contains("vbox") || fp.contains("emulator") ||
+        return fp.contains("vbox") || fp.contains("emulator") ||
             model.contains("emulator") || model.contains("android sdk") || model.contains("sdk_gphone") ||
             hw.contains("goldfish") || hw.contains("ranchu") || hw.contains("vbox") ||
-            prod.contains("sdk") || prod.contains("emulator") || prod.contains("simulator") ||
+            prod.contains("emulator") || prod.contains("simulator") || prod.startsWith("sdk_gphone") ||
             mfr.contains("genymotion") || Build.BOARD.lowercase().contains("unknown") && fp.contains("test-keys")
     }
 }
