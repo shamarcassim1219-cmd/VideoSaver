@@ -74,18 +74,33 @@ class QuickDownloadService : Service() {
             .build()
     }
 
+    private val lock = Any()
+    private var lastStart = 0
+
     override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
-        i?.getStringExtra("url")?.let {
-            queue.add(Job(it, i.getStringExtra("sel").orEmpty(), i.getStringExtra("label").orEmpty(), i.getBooleanExtra("audio", false)))
-        }
-        if (worker == null) worker = thread {
-            while (true) {
-                val j = queue.poll() ?: break
-                runOne(j)
+        // every start request must reach startForeground (even when the service was already running),
+        // otherwise Android stops the whole app ("did not then call startForeground")
+        try {
+            val n = note("Getting the video...", "", -1)
+            if (Build.VERSION.SDK_INT >= 29) startForeground(NID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else startForeground(NID, n)
+        } catch (e: Exception) { }
+        synchronized(lock) {
+            lastStart = id
+            i?.getStringExtra("url")?.let {
+                queue.add(Job(it, i.getStringExtra("sel").orEmpty(), i.getStringExtra("label").orEmpty(), i.getBooleanExtra("audio", false)))
             }
-            worker = null
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            if (worker == null) worker = thread {
+                while (true) {
+                    val j = synchronized(lock) {
+                        val next = queue.poll()
+                        if (next == null) worker = null   // decided under the same lock a new job is added with: no job is lost
+                        next
+                    } ?: break
+                    try { runOne(j) } catch (e: Throwable) { }
+                }
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf(synchronized(lock) { lastStart })   // only stops when no newer start request came in
+            }
         }
         return START_NOT_STICKY
     }
