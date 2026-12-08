@@ -915,26 +915,26 @@ class BotActivity : AppCompatActivity() {
                 b.isEnabled = false; b.alpha = 0.7f; b.text = "Please wait…"; err.visibility = View.GONE
                 thread {
                     val fi = FreeKey.status(applicationContext)
-                    val st = try { Bot.trialStart(this, number) } catch (e: Exception) { null }
+                    val st = try { Bot.trialStart(this@BotActivity, number) } catch (e: Exception) { null }
                     runOnUiThread {
                         if (!alive) return@runOnUiThread
                         when {
-                            st == null -> fail(if (Err.online(this)) Err.SERVER else Err.NO_NET)
+                            st == null -> fail(if (Err.online(this@BotActivity)) Err.SERVER else Err.NO_NET)
                             st.json.optString("error") == "need_key" -> showNeedKey(number, true)
                             !st.ok -> fail(st.message(Err.SERVER))
                             fi == null || fi.gameId.isBlank() -> fail("Ads are not available right now. Please try again in a moment.")
-                            else -> FreeAds(this, FreeKey.Info(true, st.json.optInt("ads", ads), fi.gameId, fi.placement, fi.test, false, false, ""),
+                            else -> FreeAds(this@BotActivity, FreeKey.Info(true, st.json.optInt("ads", ads), fi.gameId, fi.placement, fi.test, false, false, ""),
                                 progress = { n, total -> b.text = if (n < total) "Watching ad ${n + 1} of $total…" else "Almost done…" },
                                 finished = { ok, msg ->
                                     if (!ok) fail(if (msg.startsWith("Please watch")) "Please watch the whole ad to get your free day." else "Ads could not load. Please try again in a moment.")
                                     else {
                                         b.text = "Getting your free day…"
                                         thread {
-                                            val c = try { Bot.trialClaim(this, number) } catch (e: Exception) { null }
+                                            val c = try { Bot.trialClaim(this@BotActivity, number) } catch (e: Exception) { null }
                                             runOnUiThread {
                                                 if (!alive) return@runOnUiThread
                                                 when {
-                                                    c == null -> fail(if (Err.online(this)) Err.SERVER else Err.NO_NET)
+                                                    c == null -> fail(if (Err.online(this@BotActivity)) Err.SERVER else Err.NO_NET)
                                                     !c.ok -> fail(c.message(Err.SERVER))
                                                     else -> { toast("Free day unlocked"); showLoading("Getting your code…"); requestCode(number) { m -> showNumber(m) } }
                                                 }

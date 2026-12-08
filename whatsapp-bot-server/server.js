@@ -273,7 +273,8 @@ async function adminRoute(req, res, url) {
 // ---------- routes ----------
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x')
-  const ip = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim()
+  // x-forwarded-for is trusted only behind your own proxy (Caddy/Nginx): TRUST_PROXY=1. Otherwise anyone could fake it to skip the limits.
+  const ip = ((process.env.TRUST_PROXY && req.headers['x-forwarded-for']) || req.socket.remoteAddress || '').split(',')[0].trim()
 
   if (url.pathname === '/' || url.pathname === '/health') {
     return send(res, 200, { ok: true, name: config.BOT_NAME, whatsapp: sessions.size, telegram: tgBots.size })
