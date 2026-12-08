@@ -192,7 +192,19 @@ object AppUpdater {
         if (state != State.IDLE) return                       // already downloading / ready to install
         val i = fetch() ?: return
         if (i.url.isEmpty() || !newer(c, i)) return
+        // this must be remembered even if the person never opens the app again (only the floating button):
+        // otherwise a forced update found only here would never be enforced
+        rememberForced(c, i)
+        if (mustUpdate(c, i)) disableBubble(c)
         announce(c, i.code, i.name, i.notes, i.force)
+    }
+
+    /** A forced update is outstanding: the floating button cannot keep working around it, so it turns itself off. */
+    private fun disableBubble(c: Context) {
+        if (!BubbleService.isOn(c)) return
+        c.getSharedPreferences("vidro", Context.MODE_PRIVATE).edit().putBoolean("bubble_on", false).apply()
+        try { c.getSystemService(JobScheduler::class.java)?.cancel(7803) } catch (e: Exception) { }
+        try { BubbleService.inst?.stopSelf() } catch (e: Exception) { }
     }
 
     /** Shows the "new update" notification (once per version). Used by the background check and by the push message. */
@@ -241,6 +253,7 @@ object AppUpdater {
         val cur = currentCode(app)
         // a required update seen before (even with the internet off now)
         if (info == null) savedForced(app)?.let { info = it }
+        if (mustUpdateNow(app)) disableBubble(app)
         info?.let { i ->
             if (newer(app, i)) { maybeShow(a, i) } else { info = null }
         }
@@ -257,6 +270,7 @@ object AppUpdater {
             main.post {
                 if (i.url.isEmpty() || !newer(app, i)) { info = null; changed(); return@post }
                 rememberForced(app, i)
+                if (mustUpdate(app, i)) disableBubble(app)
                 if (state != State.IDLE && prefs(app).getInt("code", 0) != i.code) discard(app)
                 info = i
                 changed()

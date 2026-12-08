@@ -36,6 +36,13 @@ class BubbleService : Service() {
         /** The button is switched on but the phone stopped it (battery saver, app swiped away, restart...): bring it back. */
         fun ensure(c: Context) {
             if (!isOn(c)) return
+            if (AppUpdater.mustUpdateNow(c)) {
+                // a forced update is outstanding: do not bring the button back, and turn the toggle off
+                c.getSharedPreferences("vidro", Context.MODE_PRIVATE).edit().putBoolean("bubble_on", false).apply()
+                try { c.getSystemService(android.app.job.JobScheduler::class.java)?.cancel(7803) } catch (e: Exception) { }
+                try { inst?.stopSelf() } catch (e: Exception) { }
+                return
+            }
             try { watch(c) } catch (e: Exception) { }
             if (inst != null || !Settings.canDrawOverlays(c)) return
             try { c.startForegroundService(Intent(c, BubbleService::class.java)) } catch (e: Exception) { }
@@ -68,6 +75,10 @@ class BubbleService : Service() {
                 a.stopService(Intent(a, BubbleService::class.java))
                 try { a.getSystemService(android.app.job.JobScheduler::class.java)?.cancel(7803) } catch (e: Exception) { }
                 Toast.makeText(a, "Floating button off", Toast.LENGTH_SHORT).show()
+                return
+            }
+            if (AppUpdater.mustUpdateNow(a)) {
+                Toast.makeText(a, "Update Vidro first to use the floating button", Toast.LENGTH_LONG).show()
                 return
             }
             if (!Settings.canDrawOverlays(a)) {
@@ -238,6 +249,13 @@ class BubbleService : Service() {
     /** Tap: Share > Copy link is tapped in the other app (when the helper is on), then the copied link is downloaded. */
     private fun tapped() {
         if (busy) return
+        if (AppUpdater.mustUpdateNow(this)) {
+            getSharedPreferences("vidro", Context.MODE_PRIVATE).edit().putBoolean("bubble_on", false).apply()
+            try { getSystemService(android.app.job.JobScheduler::class.java)?.cancel(7803) } catch (e: Exception) { }
+            Toast.makeText(this, "Update Vidro to keep using the floating button", Toast.LENGTH_LONG).show()
+            stopSelf()
+            return
+        }
         busy = true
         working(true)
         val auto = AutoShareService.inst
