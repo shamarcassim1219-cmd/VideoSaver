@@ -71,6 +71,14 @@ object Bot {
     fun trialStart(c: Context, number: String) = call("POST", "/api/trial/start", JSONObject().put("number", number).put("did", License.deviceId(c)))
     fun trialClaim(c: Context, number: String) = call("POST", "/api/trial/claim", JSONObject().put("number", number).put("did", License.deviceId(c)))
 
+    /** Busy mode, auto replies and scheduled messages. */
+    fun tools(c: Context) = call("GET", "/api/tools?number=${enc(number(c))}&token=${enc(token(c))}")
+    fun setTools(c: Context, busy: Boolean, busyText: String, replies: org.json.JSONArray) =
+        call("POST", "/api/tools", auth(c).put("busy", busy).put("busyText", busyText).put("replies", replies))
+    fun schedule(c: Context, to: String, text: String, at: Long) =
+        call("POST", "/api/schedule", auth(c).put("to", to).put("text", text).put("at", at))
+    fun unschedule(c: Context, id: String) = call("POST", "/api/schedule", auth(c).put("delete", id))
+
     /** Plans with prices (set in the admin panel). */
     fun offers() = call("GET", "/api/offers")
 

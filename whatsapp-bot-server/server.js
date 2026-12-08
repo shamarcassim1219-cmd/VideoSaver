@@ -396,6 +396,32 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { ...out, plan: { ...out.plan, now: Date.now() } })
       }
 
+      // Busy mode, auto replies, scheduled messages (app → Bot tools)
+      case '/api/tools': {
+        const n = auth(body)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        if (req.method === 'POST') return send(res, 200, { ok: true, ...s.setTools(body) })
+        return send(res, 200, { ok: true, ...s.tools() })
+      }
+      case '/api/schedule': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        if (body.delete) return send(res, 200, { ok: true, ...s.delSchedule(String(body.delete)) })
+        const to = cleanNumber(body.to)
+        const at = +body.at
+        const text = String(body.text || '').trim()
+        if (!/^\d{9,15}$/.test(to)) return send(res, 400, { error: 'bad_number', message: 'Enter the number with its country code, like 94711234567.' })
+        if (!text) return send(res, 400, { error: 'empty', message: 'Write a message first.' })
+        if (!(at > Date.now() - 60_000 && at < Date.now() + 366 * 86400_000)) return send(res, 400, { error: 'bad_time', message: 'Pick a time in the future.' })
+        if ((s.tools().schedules || []).length >= 50) return send(res, 400, { error: 'full', message: 'You can have 50 scheduled messages at a time.' })
+        return send(res, 200, { ok: true, ...s.addSchedule(to, text, at) })
+      }
+
       // App eke switch ekak on/off kala
       case '/api/settings': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })

@@ -182,7 +182,11 @@ const defaults = {
   antispam: [],
   warns: {},             // { groupJid: { number: count } }
   off: [],               // command groups turned off from the app
-  applock: {}            // auto features the app turned off (WhatsApp can't turn them back on)
+  applock: {},           // auto features the app turned off (WhatsApp can't turn them back on)
+  busy: false,           // busy mode: auto reply to private chats
+  busyText: '',
+  replies: [],           // [{ k: 'hi', r: 'Hello! ...' }] word → answer (set in the app)
+  schedules: []          // [{ id, to, text, at }] messages sent at a time
 }
 let settings = { ...defaults }
 try {
@@ -191,6 +195,35 @@ try {
 const save = () => fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2))
 
 
+
+// Scheduled messages: checked every 20 seconds
+const schedTimer = setInterval(async () => {
+  const sock = session.sock
+  if (!sock || session.status !== 'connected' || !settings.schedules?.length) return
+  const now = Date.now()
+  const due = settings.schedules.filter((x) => x.at <= now)
+  if (!due.length) return
+  settings.schedules = settings.schedules.filter((x) => x.at > now)
+  save()
+  for (const x of due) {
+    if (now - x.at > 6 * 60 * 60_000) continue   // more than 6 hours late (bot was off): skip
+    await sock.sendMessage(`${x.to}@s.whatsapp.net`, { text: x.text }).catch((e) => console.log(`[${id}] schedule failed: ${e.message}`))
+  }
+}, 20_000)
+
+// Busy mode / auto replies: one reply per person per word, not more often than this
+const replied = new Map()
+const recently = (k, ms) => { const t = replied.get(k); if (t && Date.now() - t < ms) return true; replied.set(k, Date.now()); if (replied.size > 2000) replied.clear(); return false }
+const escRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+function findReply(text) {
+  const t = String(text || '').toLowerCase().trim()
+  if (!t) return null
+  for (const x of settings.replies || []) {
+    const k = x.k.toLowerCase()
+    if (t === k || new RegExp('(^|[^\\p{L}\\p{N}])' + escRe(k) + '($|[^\\p{L}\\p{N}])', 'u').test(t)) return x.r
+  }
+  return null
+}
 
 // Games & antispam state
 const tttGames = new Map()
@@ -217,13 +250,38 @@ const spamTrack = new Map()
       if (key === 'alwaysonline') await sock.sendPresenceUpdate(value ? 'available' : 'unavailable').catch(() => {})
       if (key === 'autobio' && value) await updateBio(sock)
     },
+    tools: () => ({ busy: !!settings.busy, busyText: settings.busyText || '', replies: settings.replies || [], schedules: settings.schedules || [] }),
+    setTools: (t = {}) => {
+      if (typeof t.busy === 'boolean') settings.busy = t.busy
+      if (typeof t.busyText === 'string') settings.busyText = t.busyText.slice(0, 1000)
+      if (Array.isArray(t.replies)) {
+        settings.replies = t.replies.slice(0, 50)
+          .map((x) => ({ k: String(x.k || '').trim().slice(0, 60), r: String(x.r || '').slice(0, 1000) }))
+          .filter((x) => x.k && x.r)
+      }
+      save()
+      return session.tools()
+    },
+    addSchedule: (to, text, at) => {
+      settings.schedules = (settings.schedules || []).slice(-49)
+      settings.schedules.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), to, text: String(text).slice(0, 2000), at })
+      save()
+      return session.tools()
+    },
+    delSchedule: (sid) => {
+      settings.schedules = (settings.schedules || []).filter((x) => x.id !== sid)
+      save()
+      return session.tools()
+    },
     stop: () => {
       stopped = true
+      clearInterval(schedTimer)
       clearInterval(onlineTimer); clearInterval(bioTimer); clearTimeout(pairTimer)
       try { session.sock?.end(undefined) } catch {}
     },
     logout: async () => {
       stopped = true
+      clearInterval(schedTimer)
       clearInterval(onlineTimer); clearInterval(bioTimer); clearTimeout(pairTimer)
       try { await session.sock?.logout() } catch {}
       fs.rmSync(dir, { recursive: true, force: true })
@@ -373,7 +431,41 @@ async function startBot() {
 }
 
 // ---------------- View once cache ----------------
-const voCache = new Map()   // message id -> content
+// View once copies are kept on disk (bot's own folder), so .vv works later and after a restart.
+// Nothing is sent anywhere until the owner asks with .vv / .vv2 (or turns on Auto save).
+const voDir = path.join(dir, 'viewonce')
+fs.mkdirSync(voDir, { recursive: true })
+const voSafe = (mid) => String(mid || '').replace(/[^A-Za-z0-9_-]/g, '')
+const voCache = {
+  has: (mid) => fs.existsSync(path.join(voDir, voSafe(mid) + '.json')),
+  get: (mid) => {
+    try {
+      const meta = JSON.parse(fs.readFileSync(path.join(voDir, voSafe(mid) + '.json'), 'utf8'))
+      const buf = fs.readFileSync(path.join(voDir, voSafe(mid) + '.bin'))
+      const c = meta.kind === 'image' ? { image: buf, caption: meta.caption || '' }
+        : meta.kind === 'video' ? { video: buf, caption: meta.caption || '' }
+        : { audio: buf, mimetype: meta.mimetype || 'audio/mp4', ptt: !!meta.ptt }
+      return { content: c }
+    } catch { return null }
+  },
+  set: (mid, content) => {
+    try {
+      const kind = content.image ? 'image' : content.video ? 'video' : 'audio'
+      const buf = content.image || content.video || content.audio
+      fs.writeFileSync(path.join(voDir, voSafe(mid) + '.bin'), buf)
+      fs.writeFileSync(path.join(voDir, voSafe(mid) + '.json'), JSON.stringify({ kind, caption: content.caption || '', mimetype: content.mimetype || '', ptt: !!content.ptt, at: Date.now() }))
+      // keep the newest 100, and nothing older than 7 days
+      const files = fs.readdirSync(voDir).filter((f) => f.endsWith('.json'))
+        .map((f) => ({ f, t: fs.statSync(path.join(voDir, f)).mtimeMs })).sort((a, b) => b.t - a.t)
+      files.forEach((x, i) => {
+        if (i >= 100 || Date.now() - x.t > 7 * 86400_000) {
+          fs.rmSync(path.join(voDir, x.f), { force: true })
+          fs.rmSync(path.join(voDir, x.f.replace('.json', '.bin')), { force: true })
+        }
+      })
+    } catch (e) { console.log(`[${id}] view once not stored: ${e.message}`) }
+  }
+}
 async function grabViewOnce(sock, m, vo) {
   if (voCache.has(m.key.id)) return
   // view once eka open karana kalin ikmanin download karanna one – fail unoth 4 parak try karanawa
@@ -384,8 +476,7 @@ async function grabViewOnce(sock, m, vo) {
     if (!content) await new Promise((r) => setTimeout(r, 1500))
   }
   if (!content) return
-  voCache.set(m.key.id, { content, from: m.key.participant || m.key.remoteJid })
-  while (voCache.size > 40) voCache.delete(voCache.keys().next().value)
+  voCache.set(m.key.id, content)
   console.log(`[${id}] view once saved (${Object.keys(content)[0]})`)
   if (settings.antiviewonce) {
     const who = num(m.key.participantAlt || m.key.participant || m.key.remoteJidAlt || m.key.remoteJid)
@@ -458,6 +549,16 @@ async function handle(sock, m) {
     }
   }
 
+
+  // ===== Auto replies (words set in the app) and busy mode – private chats only =====
+  if (!isGroup && !m.key.fromMe && body && !body.startsWith(config.PREFIX) && !from.endsWith('@newsletter')) {
+    const ans = findReply(body)
+    if (ans && !recently(from + '|' + body.toLowerCase().trim(), 60_000)) {
+      await sock.sendMessage(from, { text: ans }, { quoted: m }).catch(() => {})
+    } else if (!ans && settings.busy && settings.busyText && !recently(from + '|busy', 30 * 60_000)) {
+      await sock.sendMessage(from, { text: settings.busyText }).catch(() => {})
+    }
+  }
 
   if (settings.autoread && !m.key.fromMe) await sock.readMessages([m.key]).catch(() => {})
   if (settings.autoreact && !m.key.fromMe) {
@@ -779,7 +880,7 @@ ${p}owner  ${p}jid  ${p}calc <sum>`, { mentions: [sender] })
             `mediaKey=${!!media?.mediaKey?.length} directPath=${!!media?.directPath} url=${!!media?.url}`)
         } catch {}
         await react('❌')
-        return reply('❌ Could not open it. WhatsApp did not send this photo to the bot.\n\nTip: turn on *Auto save view once* in the Vidro app (or type ' + config.PREFIX + 'antiviewonce on). New view-once photos are then saved the moment they arrive.')
+        return reply('❌ The bot does not have this one yet.\n\nWhatsApp gives a view-once photo to the bot only after you open it on your phone. Open it once, then reply to it with ' + config.PREFIX + 'vv again.')
       }
       const out = { ...content }
       if (out.image || out.video) out.caption = (out.caption ? out.caption + '\n\n' : '') + '👁️ View once'

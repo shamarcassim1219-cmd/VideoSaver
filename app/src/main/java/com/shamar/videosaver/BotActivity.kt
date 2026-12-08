@@ -670,6 +670,36 @@ class BotActivity : AppCompatActivity() {
             setLineSpacing(px(2).toFloat(), 1f)
         }, lp())
 
+        // tools: busy mode & replies, scheduled messages, call reminders
+        content.addView(section("Tools"))
+        content.addView(card(0).apply {
+            fun row(icon: String, title: String, desc: String, go: () -> Unit) = LinearLayout(this@BotActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(px(16), px(13), px(12), px(13))
+                addView(tv(icon, 20f, cText).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(px(34), -2))
+                addView(LinearLayout(this@BotActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(px(10), 0, 0, 0)
+                    addView(tv(title, 15f, cText, true))
+                    addView(tv(desc, 12f, cSub).apply { setPadding(0, px(2), 0, 0) })
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(tv("›", 20f, cSub).apply { setPadding(px(6), 0, px(4), 0) })
+                setOnClickListener { go() }
+            }
+            addView(row("💬", "Busy mode & auto replies", "Your own answer when someone says “hi” or “what are you doing”") {
+                startActivity(Intent(this@BotActivity, BotToolsActivity::class.java).putExtra("mode", "replies"))
+            })
+            addView(divider(), LinearLayout.LayoutParams(-1, 1).apply { leftMargin = px(60) })
+            addView(row("🕒", "Scheduled messages", "Send a message at a time you pick") {
+                startActivity(Intent(this@BotActivity, BotToolsActivity::class.java).putExtra("mode", "schedule"))
+            })
+            addView(divider(), LinearLayout.LayoutParams(-1, 1).apply { leftMargin = px(60) })
+            addView(row("📞", "Call reminders", "Rings at the time and lets you call with one tap") {
+                startActivity(Intent(this@BotActivity, CallRemindersActivity::class.java))
+            })
+        }, lp())
+
         // automatic features
         content.addView(section("Automatic"))
         val autos = inf?.optJSONArray("auto") ?: fallbackAuto()

@@ -104,3 +104,15 @@ Header: `x-admin-key: <ADMIN_KEY>`
 | GET/POST | `/admin/botkeys` | POST `{days, count, note}` | list / make keys |
 | POST | `/admin/botkeys/delete` | `{key}` | delete an unused key |
 | POST | `/admin/bot` | `{kind:"wa", id, action:"adddays", days}` | add days to a bot |
+
+## Bot tools (app → Bots → WhatsApp Bot → Tools)
+
+- **Busy mode:** private chats get your busy message (once every 30 minutes per person).
+- **Auto replies:** "when someone says X, reply Y" (up to 50). A word also matches inside a sentence. Private chats only.
+- **Scheduled messages:** the bot sends a message from your WhatsApp at a chosen time (checked every 20 s; skipped if more than 6 h late).
+- **Call reminders** live only in the app (alarm + "Call now"), not on the server.
+
+| Method | Path | Body | |
+|---|---|---|---|
+| GET/POST | `/api/tools` | `{number, token, busy, busyText, replies:[{k,r}]}` | read / save |
+| POST | `/api/schedule` | `{number, token, to, text, at}` or `{number, token, delete:id}` | add / delete |
