@@ -80,3 +80,27 @@ export const GROUPS = [
 export const AUTO_KEYS = AUTO.map((a) => a[0])
 export const GROUP_KEYS = GROUPS.map((g) => g[0])
 export const CMD_GROUP = Object.fromEntries(GROUPS.flatMap(([key, , , , cmds]) => cmds.map((c) => [c, key])))
+
+// ======================= Telegram bot =======================
+export const TG_AUTO = [
+  ['autoreact', 'Auto react', 'Reacts to messages with a random emoji'],
+  ['autotyping', 'Typing indicator', 'Shows "typing..." while a command runs'],
+  ['welcome', 'Welcome messages', 'Greets people who join or leave your groups'],
+  ['autodl', 'Auto download links', 'Sends the video when someone posts a TikTok, Instagram or Facebook link'],
+  ['inline', 'Inline search', 'Search YouTube from any chat by typing @yourbot (turn on inline mode in BotFather)']
+]
+
+export const TG_GROUPS = [
+  ['social', 'Social downloads', 'TikTok, Instagram and Facebook', [['/dl <link>', 'Download from a link'], ['Send a link', 'Downloads by itself when Auto download links is on']], ['dl', 'tiktok', 'tt', 'ig', 'insta', 'fb']],
+  ['download', 'YouTube', 'Songs and videos from YouTube', [['/song <name>', 'Download a song'], ['/video <name>', 'Download a video'], ['/yts <name>', 'Search YouTube']], ['song', 'play', 'video', 'yts']],
+  ['sticker', 'Stickers', 'Make stickers and get profile photos', [['/sticker', 'Reply to a photo to make a sticker'], ['/toimg', 'Reply to a sticker to get a photo'], ['/getpp', 'Get a profile photo']], ['sticker', 's', 'toimg', 'getpp']],
+  ['image', 'Photo tools', 'HD and effects for photos', [['/enhance', 'Make a photo sharper'], ['/removebg', 'Remove the background'], ['/blur /grey /invert', 'Photo effects']], ['enhance', 'hd', 'removebg', 'rmbg', 'blur', 'grey', 'gray', 'invert']],
+  ['tools', 'Tools', 'Voice, translate, weather and more', [['/tts en <text>', 'Text to voice'], ['/tr en <text>', 'Translate'], ['/weather <city>', 'Weather now'], ['/qr <text>', 'Make a QR code'], ['/calc 5*3', 'Calculator'], ['/id', 'Show chat and user IDs']], ['tts', 'tr', 'translate', 'weather', 'qr', 'calc', 'id']],
+  ['games', 'Games', 'Tic-tac-toe, quiz, truth or dare', [['/ttt', 'Tic-tac-toe with buttons'], ['/quiz', 'Quiz poll'], ['/truth /dare', 'Truth or dare']], ['ttt', 'tictactoe', 'quiz', 'truth', 'dare']],
+  ['notes', 'Filters and notes', 'Saved auto replies and notes', [['/filter <word> <reply>', 'Auto reply when someone says a word (or reply to a message)'], ['/stop <word>', 'Delete a filter'], ['/filters', 'List filters'], ['/save <name> <text>', 'Save a note (or reply to a message)'], ['#name or /get name', 'Show a note'], ['/notes', 'List notes'], ['/clear <name>', 'Delete a note']], ['filter', 'stop', 'filters', 'save', 'get', 'notes', 'clear']],
+  ['group', 'Group tools', 'Admin tools (make the bot an admin)', [['/captcha on|off', 'New members must tap a button or get removed'], ['/setwelcome <text>', 'Custom welcome, use {name} and {group}'], ['/setrules <text>', 'Set the group rules'], ['/rules', 'Show the rules'], ['/antilink on|off', 'Delete invite links'], ['/antispam on|off', 'Stop flooding'], ['/antibadword on|off', 'Delete bad words'], ['/warn', 'Reply to warn (3 warns = kick)'], ['/kick /ban /unban', 'Remove members'], ['/promote /demote', 'Admin rights'], ['/mute /unmute', 'Lock the group'], ['/pin /unpin', 'Pin a message'], ['/link /ginfo', 'Invite link and info']], ['captcha', 'setwelcome', 'setrules', 'rules', 'antilink', 'antispam', 'antibadword', 'warn', 'unwarn', 'resetwarn', 'warns', 'kick', 'ban', 'unban', 'promote', 'demote', 'mute', 'unmute', 'pin', 'unpin', 'link', 'ginfo']]
+]
+
+export const TG_AUTO_KEYS = TG_AUTO.map((a) => a[0])
+export const TG_GROUP_KEYS = TG_GROUPS.map((g) => g[0])
+export const TG_CMD_GROUP = Object.fromEntries(TG_GROUPS.flatMap(([key, , , , cmds]) => cmds.map((c) => [c, key])))

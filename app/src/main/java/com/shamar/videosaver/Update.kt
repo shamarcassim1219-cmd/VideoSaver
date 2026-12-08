@@ -270,6 +270,11 @@ fun Activity.showSettingsDialog() {
         if (Bot.linked(this)) "Linked \u2022 +" + Bot.number(this) else "Not linked",
         if (Bot.linked(this)) Color.parseColor("#0F9D6E") else cSub,
         Color.parseColor("#25D366")) { startActivity(Intent(this@showSettingsDialog, BotActivity::class.java)) })
+    botsList.addView(View(this).apply { setBackgroundColor(cLine) }, LinearLayout.LayoutParams(-1, 1).apply { leftMargin = px(38) })
+    botsList.addView(botItem("Telegram Bot",
+        if (Bot.tgLinked(this)) "Connected \u2022 @" + Bot.tgUsername(this) else "Not connected",
+        if (Bot.tgLinked(this)) Color.parseColor("#2AABEE") else cSub,
+        Color.parseColor("#2AABEE")) { startActivity(Intent(this@showSettingsDialog, TelegramBotActivity::class.java)) })
     val botRow = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -285,10 +290,16 @@ fun Activity.showSettingsDialog() {
             orientation = LinearLayout.VERTICAL
             setPadding(px(12), 0, 0, 0)
             addView(tv("Bots", 15f, cText, true))
-            addView(tv(if (Bot.linked(this@showSettingsDialog)) "1 bot linked" else "Add a bot to your account", 12f, cSub).apply { setPadding(0, px(2), 0, 0) })
+            val linkedCount = (if (Bot.linked(this@showSettingsDialog)) 1 else 0) + (if (Bot.tgLinked(this@showSettingsDialog)) 1 else 0)
+            addView(tv(when (linkedCount) { 0 -> "WhatsApp and Telegram bots"; 1 -> "1 bot linked"; else -> "$linkedCount bots linked" }, 12f, cSub).apply { setPadding(0, px(2), 0, 0) })
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         addView(botsArrow)
-        setOnClickListener { startActivity(Intent(this@showSettingsDialog, BotActivity::class.java)) }
+        setOnClickListener {
+            val open = botsList.visibility != View.VISIBLE
+            botsList.visibility = if (open) View.VISIBLE else View.GONE
+            botsArrow.animate().rotation(if (open) 90f else 0f).setDuration(150).start()
+            if (open) { botsList.alpha = 0f; botsList.translationY = -px(8).toFloat(); botsList.animate().alpha(1f).translationY(0f).setDuration(180).start() }
+        }
     }
     val bubbleSub = tv(if (BubbleService.isOn(this)) "On \u2022 tap to turn off" else "Off \u2022 tap to turn on", 12f, cSub).apply { setPadding(0, px(2), 0, 0) }
     val bubbleRow = LinearLayout(this).apply {

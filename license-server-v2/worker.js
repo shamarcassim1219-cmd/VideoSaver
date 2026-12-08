@@ -1284,6 +1284,18 @@ textarea{min-height:56px}
 <div class="pn" id="tpane"><div class="empty" style="margin:auto">Pick a request on the left.</div></div>
 </div></section>
 
+<section id="v-bots" hidden>
+<div class="stats" id="bstats"></div>
+<div class="pn" id="botcfgp" hidden style="margin-bottom:16px;max-width:640px"><h2>Bot server <span class="m" style="font-weight:400">the server that runs the WhatsApp and Telegram bots</span></h2><div class="pb">
+<label>Server address<input id="botsrv" placeholder="https://your-bot-server.com" autocomplete="off"></label>
+<label style="margin-top:10px">Admin key (ADMIN_KEY on the bot server)<input id="botkey" type="password" placeholder="ADMIN_KEY" autocomplete="off"></label>
+<div class="row" style="margin-top:12px"><button class="bt pri" data-a="botsave">Save and connect</button></div></div></div>
+<div class="pn"><h2>All bots <span class="m" style="font-weight:400" id="bserver"></span></h2><div class="pb">
+<div class="row" style="margin-bottom:10px"><input id="botq" placeholder="Search number, @username, name or owner" style="flex:1;min-width:200px"><button class="bt" data-a="botrefresh">Refresh</button><button class="bt" data-a="botcfg">Server settings</button></div>
+<div class="row" id="bseg" style="margin-bottom:10px"></div>
+<div class="list" id="botlist"></div></div></div>
+</section>
+
 <section id="v-more" hidden>
 <div class="mg" id="mgrid"></div>
 </section>
@@ -1318,17 +1330,18 @@ textarea{min-height:56px}
 <symbol id="i-copy" viewBox="0 0 24 24"><path d="M9 9h11v11H9zM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></symbol>
 <symbol id="i-down" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
 <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol>
+<symbol id="i-bot" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4M9 14h.01M15 14h.01M2 13v3M22 13v3"/></symbol>
 </defs></svg>
 
 <script>
 var PW=sessionStorage.getItem("pw")||(function(){try{return localStorage.getItem("pwr")||""}catch(e){return ""}})(),ALL=[],SKEW=0,VIEW="dash",TAB="all",SORT="new",SEL={},DK=null,DINFO=null,ACT=[],DEVLOG=[],FREE=null,TK=[],MS=[],TSEL=null,TF="open",TT="chat",LASTMSG=null,DRAFT={},OPENN=0;
 var PRESETS=[["1 min",1,"minute"],["5 min",5,"minute"],["30 min",30,"minute"],["1 hour",1,"hour"],["6 hours",6,"hour"],["1 day",1,"day"],["7 days",7,"day"],["30 days",30,"day"],["90 days",90,"day"],["1 year",365,"day"],["Lifetime",0,"lifetime"]];
 var QUICK=[["1 min test",1,"minute"],["1 hour",1,"hour"],["1 day",1,"day"],["7 days",7,"day"],["30 days",30,"day"],["Lifetime",0,"lifetime"]];
-var NAV=[["dash","Dashboard","dash"],["keys","Keys","keys"],["devices","Device log","list"],["free","Free keys","gift"],["new","New key","plus"],["support","Live chat","chat"],["reset","Phone reset","phone"]];
+var NAV=[["dash","Dashboard","dash"],["keys","Keys","keys"],["devices","Device log","list"],["free","Free keys","gift"],["new","New key","plus"],["support","Live chat","chat"],["reset","Phone reset","phone"],["bots","Bots","bot"]];
 var TABS=[["dash","Home","dash"],["keys","Keys","keys"],["more","More","more"]];
-var MORE=[["support","Live chat","Customers wait in a queue, you chat with one at a time","chat"],["devices","Device log","Who signed in, on which phone and when","list"],["free","Free keys","Ads limit, keys given, Reset ads","gift"],["new","New key","Make one or many keys","plus"],["reset","Phone reset","Authorize a customer's new phone","phone"]];
+var MORE=[["support","Live chat","Customers wait in a queue, you chat with one at a time","chat"],["devices","Device log","Who signed in, on which phone and when","list"],["free","Free keys","Ads limit, keys given, Reset ads","gift"],["new","New key","Make one or many keys","plus"],["reset","Phone reset","Authorize a customer's new phone","phone"],["bots","Bots","WhatsApp and Telegram bots: see users, turn bots off or on","bot"]];
 function inMore(v){return v=="more"||MORE.some(function(m){return m[0]==v})}
-var TITLES={more:"More",dash:"Dashboard",keys:"Keys",devices:"Device log",free:"Free keys",new:"New key",support:"Live chat",reset:"Phone reset"};
+var TITLES={more:"More",dash:"Dashboard",keys:"Keys",devices:"Device log",free:"Free keys",new:"New key",support:"Live chat",reset:"Phone reset",bots:"Bots"};
 var CATN={device:"Changed or reset phone",key:"Key not working",renew:"Key expired or renew",payment:"Payment or buying a key",other:"Other"};
 var CANNED=[["Phone approved","Your phone is approved. Open Vidro and tap Activate."],["Send screenshot","Please send a screenshot of what you see on the screen."],["Key extended","Your key was extended. Open Vidro so it can refresh."],["Payment info","Thanks! Please send your payment receipt and I will send your key."],["Closing","Thanks for contacting us. Closing this request, write again any time."]];
 
@@ -1365,7 +1378,24 @@ function loadDeviceLogs(){return api("device-logs").then(function(d){DEVLOG=d.it
 function drawAll(){drawNav();drawDash();drawKeys();drawDeviceLogs();drawDrawerLive();if(VIEW=="support")drawSupport()}
 
 /* ---------- navigation ---------- */
-function go(v){VIEW=v;["dash","keys","devices","free","new","support","reset","more"].forEach(function(x){$("v-"+x).hidden=x!=v});$("vt").textContent=TITLES[v];drawNav();if(v=="more")drawMore();if(v=="support")loadTickets();if(v=="dash"){drawDash();loadActivity()}if(v=="keys")drawKeys();if(v=="devices")loadDeviceLogs();if(v=="free")loadFree();if(v=="new")hint();window.scrollTo(0,0)}
+var BOTS=null,BF="all",BQ="";
+function botCfg(){try{return{url:(localStorage.getItem("botsrv")||"").replace(/\/+$/,""),key:localStorage.getItem("botkey")||""}}catch(e){return{url:"",key:""}}}
+function botApi(path,body){var c=botCfg();if(!c.url||!c.key)return Promise.reject(new Error("Add the bot server address and key first"));return fetch(c.url+path,{method:body?"POST":"GET",headers:{"x-admin-key":c.key,"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined}).then(function(r){if(r.status==401)throw new Error("Wrong bot server key");return r.json()}).then(function(d){if(d.error)throw new Error(d.message||d.error);return d})}
+function loadBots(){var c=botCfg();$("botsrv").value=c.url;$("botkey").value=c.key;if(!c.url||!c.key){$("botcfgp").hidden=false;$("bstats").innerHTML="";$("bseg").innerHTML="";$("botlist").innerHTML='<div class="empty">Add your bot server address and its ADMIN_KEY above to see the bots.</div>';return}
+if(!BOTS)$("botlist").innerHTML='<div class="empty">Loading...</div>';
+botApi("/admin/bots").then(function(d){BOTS=d;drawBots()}).catch(function(e){$("botcfgp").hidden=false;$("botlist").innerHTML='<div class="empty">'+esc(e.message=="Failed to fetch"?"Can't reach the bot server. Check the address.":e.message)+"</div>"})}
+function botStatus(b){return b.disabled?["Turned off","s-ex"]:b.status=="connected"?["Online","s-ok"]:b.status=="pairing"?["Pairing","s-wn"]:b.status=="reconnecting"?["Reconnecting","s-wn"]:b.status=="invalid"?["Token revoked","s-ex"]:["Offline","s-un"]}
+function drawBots(){var d=BOTS;if(!d)return;var t=d.totals,q=BQ.toLowerCase(),all=d.whatsapp.concat(d.telegram);
+$("bstats").innerHTML=[["WhatsApp bots",t.whatsapp,"#25D366"],["Telegram bots",t.telegram,"#2AABEE"],["Online now",t.whatsappOnline+t.telegramOnline,"var(--ok)"],["Telegram users",t.telegramUsers,"var(--pri)"],["Turned off",t.disabled,"var(--bd)"]].map(function(s){return'<div class="pn stat" style="--c:'+s[2]+'"><b>'+s[1]+"</b><span>"+s[0]+"</span></div>"}).join("");
+$("bseg").innerHTML=[["all","All",all.length],["wa","WhatsApp",d.whatsapp.length],["tg","Telegram",d.telegram.length],["off","Turned off",t.disabled]].map(function(x){return'<button class="bt'+(BF==x[0]?" pri":"")+'" data-a="botf" data-t="'+x[0]+'">'+x[1]+" <b>"+x[2]+"</b></button>"}).join("");
+var list=all.filter(function(b){if(BF=="wa"&&b.kind!="wa")return false;if(BF=="tg"&&b.kind!="tg")return false;if(BF=="off"&&!b.disabled)return false;if(q&&(b.id+" "+(b.name||"")+" "+(b.username||"")+" "+(b.owner||"")).toLowerCase().indexOf(q)<0)return false;return true});
+$("botlist").innerHTML=list.map(function(b){var s=botStatus(b),wa=b.kind=="wa",title=wa?"+"+b.number+(b.name?" · "+b.name:""):"@"+b.username+(b.name?" · "+b.name:""),
+sub=wa?"WhatsApp"+(b.device?" · "+b.device:"")+(b.uptime?" · up "+b.uptime:""):"Telegram · owner "+(b.owner||"not claimed yet")+" · "+b.users+" users · "+b.groups+" groups · "+b.commands+" commands · "+b.downloads+" downloads"+(b.uptime?" · up "+b.uptime:"");
+return'<div class="li" style="flex-wrap:wrap;cursor:default"><span class="dot" style="--c:'+(wa?"#25D366":"#2AABEE")+'"></span><div class="sp" style="flex:1 1 230px"><div class="k1">'+esc(title)+'</div><div class="nt" style="white-space:normal">'+esc(sub)+(b.created?" · since "+esc(fmt(b.created)):"")+'</div></div><span class="st '+s[1]+'">'+s[0]+"</span>"+
+'<button class="bt" data-a="botx" data-k="'+b.kind+'" data-t="'+(b.disabled?"enable":"disable")+'" data-id="'+esc(b.id)+'">'+(b.disabled?"Turn on":"Turn off")+"</button>"+
+'<button class="bt" style="color:var(--bd)" data-a="botx" data-k="'+b.kind+'" data-t="remove" data-id="'+esc(b.id)+'">Remove</button></div>'}).join("")||'<div class="empty">No bots here.</div>';
+$("bserver").textContent="server up "+Math.round(d.server.uptime/3600)+"h · "+d.server.memoryMB+" MB memory"}
+function go(v){VIEW=v;["dash","keys","devices","free","new","support","reset","more","bots"].forEach(function(x){$("v-"+x).hidden=x!=v});$("vt").textContent=TITLES[v];drawNav();if(v=="more")drawMore();if(v=="support")loadTickets();if(v=="dash"){drawDash();loadActivity()}if(v=="keys")drawKeys();if(v=="devices")loadDeviceLogs();if(v=="free")loadFree();if(v=="new")hint();if(v=="bots")loadBots();window.scrollTo(0,0)}
 function drawMore(){$("mgrid").innerHTML=MORE.map(function(m){return'<button class="mc" data-v="'+m[0]+'"><span class="mi">'+ic(m[3])+'</span><b>'+m[1]+(m[0]=="support"&&OPENN?' <span class="bdg" style="position:static;margin-left:6px">'+OPENN+"</span>":"")+'</b><span class="m">'+m[2]+"</span></button>"}).join("")}
 function drawNav(){var h="",t="";NAV.forEach(function(n){var b=n[0]=="support"&&OPENN?'<span class="bdg">'+OPENN+"</span>":"";h+='<button class="nv'+(VIEW==n[0]?" on":"")+'" data-v="'+n[0]+'">'+ic(n[2])+n[1]+b+"</button>";});TABS.forEach(function(n){var b=n[0]=="more"&&OPENN?'<span class="bdg">'+OPENN+"</span>":"",on=n[0]=="more"?inMore(VIEW):VIEW==n[0];t+='<button class="'+(on?"on":"")+'" data-v="'+n[0]+'">'+ic(n[2])+n[1]+b+"</button>"});$("nav").innerHTML=h;$("tabbar").innerHTML=t;document.title=(OPENN?"("+OPENN+") ":"")+"Vidro admin"}
 
@@ -1524,6 +1554,11 @@ var a=b.getAttribute("data-a"),k=b.getAttribute("data-k"),t=b.getAttribute("data
 if(a=="chk")return;
 if(a=="refresh"){load();if(VIEW=="support")loadTickets();if(VIEW=="devices")loadDeviceLogs();if(VIEW=="free")loadFree();return}
 if(a=="devrefresh"){loadDeviceLogs();return}
+if(a=="botsave"){try{localStorage.setItem("botsrv",$("botsrv").value.trim());localStorage.setItem("botkey",$("botkey").value.trim())}catch(x){}$("botcfgp").hidden=true;BOTS=null;loadBots();return}
+if(a=="botcfg"){$("botcfgp").hidden=!$("botcfgp").hidden;return}
+if(a=="botrefresh"){loadBots();return}
+if(a=="botf"){BF=t;drawBots();return}
+if(a=="botx"){var bid=b.getAttribute("data-id"),bm=t=="remove"?"Remove this bot? It is unlinked and its owner has to set it up again.":t=="disable"?"Turn off this bot? It stops working until you turn it on again, and its owner sees that the Vidro team turned it off.":"Turn this bot back on?";if(!confirm(bm))return;botApi("/admin/bot",{kind:k,id:bid,action:t}).then(function(){toast(t=="enable"?"Bot turned on":t=="disable"?"Bot turned off":"Bot removed");loadBots()}).catch(bad);return}
 if(a=="freerefresh"){loadFree();return}
 if(a=="freesave"){api("free-set",{free_enabled:$("fe").value,free_ads:$("fads").value,free_cap:$("fcap").value,free_min_sec:$("fmin").value,free_minutes:$("fdur").value,free_game_id:$("fgid").value,free_placement:$("fpl").value,free_test:$("ftest").value}).then(function(){toast("Saved");loadFree()}).catch(bad);return}
 if(a=="freedevreset"){if(!confirm("Reset the ad limit for this phone? Its running free key is ended and it can watch the ads again right now."))return;api("free-reset-device",{device:b.getAttribute("data-d")}).then(function(){toast("Phone reset. It can watch ads again");loadFree();load()}).catch(bad);return}
@@ -1594,6 +1629,8 @@ $("mk").onclick=function(){makeKeys({note:$("note").value,amount:$("amt").value,
 $("find").onclick=findCustomer;
 $("go").onclick=function(){PW=$("pw").value;load()};
 $("pws").onclick=function(){var p=$("pw"),s=p.type=="password";p.type=s?"text":"password";this.textContent=s?"Hide":"Show"};
+$("botq").addEventListener("input",function(){BQ=this.value;drawBots()});
+setInterval(function(){if(!$("app").hidden&&!document.hidden&&VIEW=="bots"&&BOTS)loadBots()},30000);
 try{if(localStorage.getItem("pwr")!==null)$("rem").checked=true}catch(e){}
 $("pw").onkeydown=function(e){if(e.key=="Enter")$("go").onclick()};
 try{var th=localStorage.getItem("theme");if(th)document.documentElement.setAttribute("data-theme",th)}catch(e){}

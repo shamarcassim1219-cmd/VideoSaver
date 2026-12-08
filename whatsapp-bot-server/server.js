@@ -9,10 +9,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import config from './config.js'
 import { createBot, SESSIONS_DIR } from './bot.js'
-import { AUTO, GROUPS, AUTO_KEYS, GROUP_KEYS } from './data.js'
+import { AUTO, GROUPS, AUTO_KEYS, GROUP_KEYS, TG_AUTO, TG_GROUPS, TG_AUTO_KEYS, TG_GROUP_KEYS } from './data.js'
+import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
 
 const PORT = +process.env.PORT || 3000
 const APP_KEY = process.env.APP_KEY || ''            // App eke Bot.kt eke APP_KEY ekama
+const ADMIN_KEY = process.env.ADMIN_KEY || ''        // Admin panel eke "Bot server key" ekata danna
 const MAX_SESSIONS = +process.env.MAX_SESSIONS || 100
 const VERSION = '1.0.0'
 
@@ -20,6 +22,40 @@ const sessions = new Map()   // number -> session
 const FEATURE_KEYS = new Set([...AUTO_KEYS, ...GROUP_KEYS])
 
 fs.mkdirSync(SESSIONS_DIR, { recursive: true })
+fs.mkdirSync(TG_DIR, { recursive: true })
+
+// ---------- Telegram bots ----------
+const tgBots = new Map()   // bot id -> session
+const TG_KEYS = new Set([...TG_AUTO_KEYS, ...TG_GROUP_KEYS])
+const tgMetaFile = (id) => path.join(TG_DIR, String(id), 'meta.json')
+const tgMeta = (id) => { try { return JSON.parse(fs.readFileSync(tgMetaFile(id), 'utf8')) } catch { return null } }
+const tgSaveMeta = (id, meta) => {
+  fs.mkdirSync(path.join(TG_DIR, String(id)), { recursive: true })
+  fs.writeFileSync(tgMetaFile(id), JSON.stringify(meta))
+}
+function startTg(id, botToken, claimCode) {
+  const s = createTelegramBot(id, botToken, {
+    claimCode,
+    onStatus: (st) => {
+      console.log(`[tg ${id}] ${st}`)
+      if (st === 'removed') tgBots.delete(String(id))
+    }
+  })
+  tgBots.set(String(id), s)
+  return s
+}
+const tgAuth = (body) => {
+  const id = String(body.id || '').replace(/[^0-9]/g, '')
+  const meta = id && tgMeta(id)
+  if (!meta || !safeEqual(meta.appToken, body.token)) return null
+  return { id, meta }
+}
+const tgSettings = (s) => {
+  const out = {}
+  for (const k of TG_AUTO_KEYS) out[k] = !!s.settings[k]
+  for (const k of TG_GROUP_KEYS) out[k] = !s.settings.off.includes(k)
+  return out
+}
 
 // ---------- helpers ----------
 const metaFile = (n) => path.join(SESSIONS_DIR, n, 'meta.json')
@@ -98,14 +134,129 @@ function auth(body) {
   return n
 }
 
+// ---------- admin (Vidro team) ----------
+// The admin panel calls these with the x-admin-key header. Turning a bot off keeps its login,
+// so turning it back on needs nothing from the user.
+function adminCors(res) {
+  res.setHeader('Access-Control-Allow-Origin', '*')
+  res.setHeader('Access-Control-Allow-Headers', 'content-type, x-admin-key')
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+}
+
+function listWhatsApp() {
+  return fs.readdirSync(SESSIONS_DIR).map((n) => {
+    const meta = readMeta(n) || {}
+    const s = sessions.get(n)
+    return {
+      kind: 'wa', id: n, number: n,
+      name: s?.sock?.user?.name || meta.name || '',
+      status: meta.disabled ? 'disabled' : (s?.status || (isRegistered(n) ? 'offline' : 'not_linked')),
+      disabled: !!meta.disabled,
+      created: meta.created || null,
+      device: meta.device || '',
+      uptime: s ? s.uptime() : ''
+    }
+  })
+}
+
+function listTelegram() {
+  return fs.readdirSync(TG_DIR).map((id) => {
+    const meta = tgMeta(id) || {}
+    const s = tgBots.get(id)
+    let st = { users: 0, groups: 0, commands: 0, downloads: 0 }
+    let owner = ''
+    if (s) { st = s.stats(); owner = s.settings.ownerName || '' } else {
+      try {
+        const saved = JSON.parse(fs.readFileSync(path.join(TG_DIR, id, 'settings.json'), 'utf8'))
+        owner = saved.ownerName || ''
+        st = { users: Object.keys(saved.users || {}).length, groups: Object.keys(saved.groups || {}).length, commands: saved.stats?.commands || 0, downloads: saved.stats?.downloads || 0 }
+      } catch {}
+    }
+    return {
+      kind: 'tg', id, username: meta.username || '', name: meta.name || '', owner,
+      status: meta.disabled ? 'disabled' : (s?.status || 'offline'),
+      disabled: !!meta.disabled,
+      created: meta.created || null,
+      uptime: s ? s.uptime() : '',
+      ...st
+    }
+  })
+}
+
+async function adminRoute(req, res, url) {
+  adminCors(res)
+  if (req.method === 'OPTIONS') { res.writeHead(204); return res.end() }
+  if (!ADMIN_KEY) return send(res, 503, { error: 'no_admin_key', message: 'Set ADMIN_KEY on the bot server first.' })
+  if (!safeEqual(req.headers['x-admin-key'], ADMIN_KEY)) return send(res, 401, { error: 'bad_admin_key' })
+  try {
+    if (url.pathname === '/admin/bots') {
+      const wa = listWhatsApp(), tg = listTelegram()
+      return send(res, 200, {
+        whatsapp: wa, telegram: tg,
+        totals: {
+          whatsapp: wa.length, whatsappOnline: wa.filter((b) => b.status === 'connected').length,
+          telegram: tg.length, telegramOnline: tg.filter((b) => b.status === 'connected').length,
+          telegramUsers: tg.reduce((a, b) => a + b.users, 0), disabled: [...wa, ...tg].filter((b) => b.disabled).length
+        },
+        server: { uptime: Math.floor(process.uptime()), memoryMB: Math.round(process.memoryUsage().rss / 1048576) }
+      })
+    }
+    if (url.pathname === '/admin/bot' && req.method === 'POST') {
+      const body = await readBody(req)
+      const id = String(body.id || '').replace(/[^0-9]/g, '')
+      if (!id) return send(res, 400, { error: 'bad_id' })
+      if (body.kind === 'wa') {
+        const meta = readMeta(id)
+        if (!meta) return send(res, 404, { error: 'not_found' })
+        if (body.action === 'disable') {
+          writeMeta(id, { ...meta, disabled: true })
+          sessions.get(id)?.stop(); sessions.delete(id)
+        } else if (body.action === 'enable') {
+          writeMeta(id, { ...meta, disabled: false })
+          if (!sessions.has(id) && isRegistered(id)) startSession(id)
+        } else if (body.action === 'remove') {
+          const s = sessions.get(id)
+          if (s) await s.logout()
+          fs.rmSync(path.join(SESSIONS_DIR, id), { recursive: true, force: true })
+          sessions.delete(id)
+        } else return send(res, 400, { error: 'bad_action' })
+        return send(res, 200, { ok: true })
+      }
+      if (body.kind === 'tg') {
+        const meta = tgMeta(id)
+        if (!meta) return send(res, 404, { error: 'not_found' })
+        if (body.action === 'disable') {
+          tgSaveMeta(id, { ...meta, disabled: true })
+          tgBots.get(id)?.stop(); tgBots.delete(id)
+        } else if (body.action === 'enable') {
+          tgSaveMeta(id, { ...meta, disabled: false })
+          if (!tgBots.has(id)) startTg(id, meta.botToken, meta.claimCode || null)
+        } else if (body.action === 'remove') {
+          const s = tgBots.get(id)
+          if (s) await s.remove()
+          fs.rmSync(path.join(TG_DIR, id), { recursive: true, force: true })
+          tgBots.delete(id)
+        } else return send(res, 400, { error: 'bad_action' })
+        return send(res, 200, { ok: true })
+      }
+      return send(res, 400, { error: 'bad_kind' })
+    }
+    return send(res, 404, { error: 'not_found' })
+  } catch (e) {
+    console.log('Admin error:', e)
+    return send(res, 500, { error: 'server' })
+  }
+}
+
 // ---------- routes ----------
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x')
   const ip = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim()
 
   if (url.pathname === '/' || url.pathname === '/health') {
-    return send(res, 200, { ok: true, name: config.BOT_NAME, sessions: sessions.size })
+    return send(res, 200, { ok: true, name: config.BOT_NAME, whatsapp: sessions.size, telegram: tgBots.size })
   }
+  if (url.pathname.startsWith('/admin/')) return adminRoute(req, res, url)
   if (!url.pathname.startsWith('/api/')) return send(res, 404, { error: 'not_found' })
   if (APP_KEY && !safeEqual(req.headers['x-app-key'], APP_KEY)) return send(res, 401, { error: 'bad_app_key' })
 
@@ -121,11 +272,16 @@ const server = http.createServer(async (req, res) => {
           prefix: config.PREFIX,
           founder: config.FOUNDER,
           auto: AUTO.map(([key, title, desc]) => ({ key, title, desc })),
-          groups: GROUPS.map(([key, title, desc, items]) => ({ key, title, desc, items: items.map(([cmd, d]) => ({ cmd, desc: d })) }))
+          groups: GROUPS.map(([key, title, desc, items]) => ({ key, title, desc, items: items.map(([cmd, d]) => ({ cmd, desc: d })) })),
+          telegram: {
+            auto: TG_AUTO.map(([key, title, desc]) => ({ key, title, desc })),
+            groups: TG_GROUPS.map(([key, title, desc, items]) => ({ key, title, desc, items: items.map(([cmd, d]) => ({ cmd, desc: d })) }))
+          }
         })
 
       // Number eka dila pairing code eka ganna
       case '/api/pair': {
+        if (readMeta(cleanNumber(body.number))?.disabled) return send(res, 403, { error: 'disabled', message: 'The bot for this number was turned off by the Vidro team.' })
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
         const n = cleanNumber(body.number)
         if (!/^\d{9,15}$/.test(n)) return send(res, 400, { error: 'bad_number', message: 'Enter the number with its country code, like 94711234567.' })
@@ -161,6 +317,7 @@ const server = http.createServer(async (req, res) => {
       case '/api/status': {
         const n = auth(body)
         if (!n) return send(res, 401, { error: 'bad_token' })
+        if (readMeta(n)?.disabled) return send(res, 200, { status: 'disabled' })
         const s = sessions.get(n)
         if (!s) return send(res, 200, { status: isRegistered(n) ? 'offline' : 'not_linked' })
         return send(res, 200, {
@@ -196,6 +353,98 @@ const server = http.createServer(async (req, res) => {
         sessions.delete(n)
         return send(res, 200, { ok: true })
       }
+
+      // ================= Telegram =================
+      // Paste a BotFather token → the server starts that bot
+      case '/api/tg/link': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const botToken = String(body.botToken || '').trim()
+        if (!/^\d{5,}:[A-Za-z0-9_-]{30,}$/.test(botToken)) return send(res, 400, { error: 'bad_token', message: "That doesn't look like a bot token. Copy the whole token from @BotFather." })
+        if (rateLimited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
+        let me
+        try { me = await getMe(botToken) } catch (e) {
+          return send(res, e.code === 401 ? 400 : 502, { error: 'telegram', message: e.code === 401 ? 'Telegram says this token is not valid. Copy it again from @BotFather.' : "Couldn't reach Telegram. Try again." })
+        }
+        const id = String(me.id)
+        if (tgMeta(id)?.disabled) return send(res, 403, { error: 'disabled', message: 'This bot was turned off by the Vidro team.' })
+        const old = tgBots.get(id)
+        if (old) old.stop()
+        if (!old && tgBots.size >= MAX_SESSIONS) return send(res, 503, { error: 'full', message: 'The bot server is full right now. Try again later.' })
+        // whoever has the token controls the bot: new app token + new owner claim
+        const appToken = crypto.randomBytes(24).toString('hex')
+        const claimCode = crypto.randomBytes(6).toString('hex')
+        tgSaveMeta(id, { appToken, botToken, claimCode, username: me.username, name: me.first_name, created: Date.now() })
+        const s = startTg(id, botToken, claimCode)
+        s.resetOwner(claimCode)
+        return send(res, 200, { id, username: me.username, name: me.first_name, token: appToken, claimLink: `https://t.me/${me.username}?start=${claimCode}` })
+      }
+
+      case '/api/tg/status': {
+        const a = tgAuth(body)
+        if (!a) return send(res, 401, { error: 'bad_token' })
+        if (a.meta.disabled) return send(res, 200, { status: 'disabled', username: a.meta.username, name: a.meta.name })
+        const s = tgBots.get(a.id)
+        if (!s) return send(res, 200, { status: 'offline', username: a.meta.username, name: a.meta.name })
+        return send(res, 200, {
+          stats: s.stats(),
+          texts: { welcome: s.settings.welcomeText, rules: s.settings.rulesText },
+          inlineEnabled: !!s.me?.supports_inline_queries,
+          broadcast: s.bcast,
+          status: s.status,
+          id: a.id,
+          username: s.me?.username || a.meta.username,
+          name: s.me?.first_name || a.meta.name,
+          owner: s.settings.ownerName || null,
+          claimLink: s.claimCode && !s.settings.owner ? `https://t.me/${s.me?.username || a.meta.username}?start=${s.claimCode}` : null,
+          uptime: s.uptime(),
+          settings: tgSettings(s)
+        })
+      }
+
+      case '/api/tg/settings': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const a = tgAuth(body)
+        if (!a) return send(res, 401, { error: 'bad_token' })
+        const s = tgBots.get(a.id)
+        if (!s) return send(res, 404, { error: 'not_running' })
+        if (!TG_KEYS.has(body.key)) return send(res, 400, { error: 'bad_key' })
+        await s.set(body.key, !!body.value)
+        return send(res, 200, { ok: true, settings: tgSettings(s) })
+      }
+
+      case '/api/tg/texts': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const a = tgAuth(body)
+        if (!a) return send(res, 401, { error: 'bad_token' })
+        const s = tgBots.get(a.id)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        s.setTexts(body.welcome, body.rules)
+        return send(res, 200, { ok: true })
+      }
+
+      case '/api/tg/broadcast': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const a = tgAuth(body)
+        if (!a) return send(res, 401, { error: 'bad_token' })
+        const s = tgBots.get(a.id)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        const text = String(body.text || '').trim().slice(0, 4000)
+        if (!text) return send(res, 400, { error: 'empty', message: 'Write a message first.' })
+        const b = s.broadcast(text, ['users', 'groups'].includes(body.target) ? body.target : 'all')
+        if (!b) return send(res, 409, { error: 'busy', message: 'A broadcast is already running.' })
+        return send(res, 200, { ok: true, broadcast: b })
+      }
+
+      case '/api/tg/logout': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const a = tgAuth(body)
+        if (!a) return send(res, 401, { error: 'bad_token' })
+        const s = tgBots.get(a.id)
+        if (s) await s.remove()
+        fs.rmSync(path.join(TG_DIR, a.id), { recursive: true, force: true })
+        tgBots.delete(a.id)
+        return send(res, 200, { ok: true })
+      }
     }
     return send(res, 404, { error: 'not_found' })
   } catch (e) {
@@ -206,12 +455,18 @@ const server = http.createServer(async (req, res) => {
 
 // Server eka restart unama kalin link wela thibba bots okkoma aye start karanawa
 for (const n of fs.readdirSync(SESSIONS_DIR)) {
-  if (isRegistered(n)) startSession(n)
+  if (isRegistered(n)) { if (!readMeta(n)?.disabled) startSession(n) }
   else fs.rmSync(path.join(SESSIONS_DIR, n), { recursive: true, force: true })
 }
 
+for (const id of fs.readdirSync(TG_DIR)) {
+  const meta = tgMeta(id)
+  if (meta?.botToken && !meta.disabled) startTg(id, meta.botToken, meta.claimCode || null)
+}
+
 server.listen(PORT, () => {
-  console.log(`✅ ${config.BOT_NAME} server running on :${PORT} (${sessions.size} bots restored)`)
+  console.log(`✅ ${config.BOT_NAME} server running on :${PORT} (${sessions.size} WhatsApp + ${tgBots.size} Telegram bots restored)`)
+  if (!ADMIN_KEY) console.log('⚠️  ADMIN_KEY set karala naha – admin panel eken bots balanna ba.')
   if (!APP_KEY) console.log('⚠️  APP_KEY set karala naha – kawuruth API eka use karanna puluwan.')
 })
 

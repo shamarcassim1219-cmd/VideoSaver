@@ -17,6 +17,8 @@ APP_KEY=oyage-secret-ekak PORT=3000 npm start
 | `APP_KEY` | App eke `Bot.kt` → `APP_KEY` ekama danna. Nathnam kawuruth API eka use karanna puluwan. |
 | `PORT` | Default `3000` |
 | `SESSIONS_DIR` | Users la link wela inna data save wena folder eka (default `./sessions`). **Delete karanna epa**, delete kaloth okkotama aye link karanna wenawa. |
+| `ADMIN_KEY` | Admin panel eke **Bots** tab eke danna one key eka. Meken bots okkoma balanna, off/on karanna puluwan. |
+| `YTDLP_PATH` | yt-dlp eka PATH eke nathnam eke path eka (TikTok/IG/FB downloads walata). Docker image eke dan thiyenawa. |
 | `MAX_SESSIONS` | Ekama welawe run wena bots keeyada (default 100). Ekka bot ekakata RAM ~40–80MB witharai yanne. |
 
 Docker: `docker build -t vidro-md . && docker run -d -p 3000:3000 -e APP_KEY=... -v vidro-md:/data vidro-md`
@@ -49,3 +51,34 @@ const val APP_KEY = "oyage-secret-ekak"
 Hama request ekakama `x-app-key` header eka one. `token` eka pair weddi witharai labenne, eka thiyena kenata witharai e bot eka control karanna puluwan.
 
 Bot name, founder, sticker pack wage ewa `config.js` eke, quiz / truth / dare / app eke switches / command list eka `data.js` eke wenas karanna puluwan.
+
+## Telegram bots
+
+Me server ekama Telegram bots run karanawa (official Bot API, ban risk naha).
+User @BotFather eken bot ekak hadala token eka app eke paste karanawa → server eka bot eka run karanawa →
+app eke "Open @bot" tap karama Telegram eke Start obuwama e user bot eke owner wenawa.
+
+| Method | Path | Body / query | Response |
+|---|---|---|---|
+| POST | `/api/tg/link` | `{botToken}` | `{id, username, name, token, claimLink}` |
+| GET | `/api/tg/status` | `?id&token` | `{status, username, name, owner, claimLink, uptime, settings}` |
+| POST | `/api/tg/settings` | `{id, token, key, value}` | `{ok, settings}` |
+| POST | `/api/tg/logout` | `{id, token}` | `{ok}` |
+
+Bot tokens save wenne `TG_DIR` (default `./tg-sessions`) eke. Eka private thiyaganna.
+
+### Telegram bot features
+
+Social downloads (TikTok/IG/FB + auto link download), inline search (`@bot song name` – BotFather eke `/setinline` on karanna one),
+button menu, captcha, filters & notes, custom welcome & rules, broadcast & stats.
+
+App API: `POST /api/tg/texts {id, token, welcome, rules}`, `POST /api/tg/broadcast {id, token, text, target: all|users|groups}`.
+
+## Admin API (admin panel → Bots tab)
+
+Header: `x-admin-key: <ADMIN_KEY>`
+
+| Method | Path | Body | |
+|---|---|---|---|
+| GET | `/admin/bots` | – | WhatsApp + Telegram bots okkoma, status, users, totals |
+| POST | `/admin/bot` | `{kind: "wa"\|"tg", id, action: "disable"\|"enable"\|"remove"}` | Off karoth login eka thiyenawa, aye on karama user ta kisi deyak karanna one naha |

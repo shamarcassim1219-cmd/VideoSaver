@@ -1,0 +1,1030 @@
+// =====================================================================
+//  VIDRO-MD for Telegram – official Bot API (no ban risk), one engine for many bots.
+//  Each Vidro user makes a bot in @BotFather, pastes the token in the app, and this file runs it.
+// =====================================================================
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
+import { spawn } from 'child_process'
+import config from './config.js'
+import { QUIZ, TRUTHS, DARES, WEATHER_CODES, TG_AUTO_KEYS, TG_CMD_GROUP, TG_GROUPS } from './data.js'
+
+export const TG_DIR = process.env.TG_DIR || './tg-sessions'
+const API = process.env.TG_API || 'https://api.telegram.org'
+
+const tryImport = async (name) => { try { return await import(name) } catch { return null } }
+const sharp = (await tryImport('sharp'))?.default
+const yts = (await tryImport('yt-search'))?.default
+const ytdl = (await tryImport('@distube/ytdl-core'))?.default
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const pick = (a) => a[Math.floor(Math.random() * a.length)]
+const onOff = (v) => (v ? '✅ ON' : '❌ OFF')
+const REACTIONS = ['❤', '🔥', '👍', '😁', '🎉', '🤩', '💯', '👏']
+const WIN = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]]
+
+// Shown in Telegram's "/" menu
+const MENU_COMMANDS = [
+  ['menu', 'All commands'], ['dl', 'TikTok, Instagram or Facebook link'], ['song', 'Download a song'], ['video', 'Download a video'],
+  ['sticker', 'Photo to sticker'], ['enhance', 'Make a photo sharper'], ['tts', 'Text to voice'],
+  ['tr', 'Translate'], ['weather', 'Weather now'], ['qr', 'Make a QR code'],
+  ['ttt', 'Tic-tac-toe'], ['quiz', 'Quiz'], ['truth', 'Truth'], ['dare', 'Dare'],
+  ['notes', 'Saved notes'], ['filters', 'Saved auto replies'], ['rules', 'Group rules'],
+  ['warn', 'Warn a member'], ['ginfo', 'Group info'], ['founder', 'Who made this bot']
+].map(([command, description]) => ({ command, description }))
+
+function uptimeOf(start) {
+  let s = Math.floor((Date.now() - start) / 1000)
+  const d = Math.floor(s / 86400); s %= 86400
+  const h = Math.floor(s / 3600); s %= 3600
+  const m = Math.floor(s / 60); s %= 60
+  return `${d ? d + 'd ' : ''}${h}h ${m}m ${s}s`
+}
+
+// ---------- Telegram Bot API ----------
+async function call(token, method, params = {}, signal) {
+  const r = await fetch(`${API}/bot${token}/${method}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(params),
+    signal
+  })
+  const j = await r.json().catch(() => ({ ok: false, error_code: r.status, description: 'Bad response' }))
+  if (!j.ok) {
+    const e = new Error(j.description || 'Telegram error')
+    e.code = j.error_code
+    e.retry = j.parameters?.retry_after
+    throw e
+  }
+  return j.result
+}
+
+async function upload(token, method, params, field, buffer, filename, mime) {
+  const fd = new FormData()
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined) fd.append(k, typeof v === 'object' ? JSON.stringify(v) : String(v))
+  }
+  fd.append(field, new Blob([buffer], { type: mime }), filename)
+  const r = await fetch(`${API}/bot${token}/${method}`, { method: 'POST', body: fd })
+  const j = await r.json().catch(() => ({ ok: false, description: 'Bad response' }))
+  if (!j.ok) throw new Error(j.description || 'Upload failed')
+  return j.result
+}
+
+export const getMe = (token) => call(token, 'getMe')
+
+const streamToBuffer = (stream) => new Promise((res, rej) => {
+  const chunks = []
+  stream.on('data', (c) => chunks.push(c))
+  stream.on('end', () => res(Buffer.concat(chunks)))
+  stream.on('error', rej)
+})
+
+const getJSON = async (url) => (await fetch(url)).json()
+const getBuffer = async (url, opts) => {
+  const r = await fetch(url, opts)
+  if (!r.ok) throw new Error('HTTP ' + r.status)
+  return Buffer.from(await r.arrayBuffer())
+}
+
+// ---------- social downloads (TikTok via tikwm, the rest via yt-dlp) ----------
+const SOCIAL_RE = /https?:\/\/(?:[a-z0-9-]+\.)*(?:tiktok\.com|instagram\.com|facebook\.com|fb\.watch)\/[^\s]+/i
+const YTDLP = process.env.YTDLP_PATH || 'yt-dlp'
+const LIMIT = 49 * 1024 * 1024
+const abs = (u) => (u && u.startsWith('/') ? 'https://www.tikwm.com' + u : u)
+
+async function tikwm(url) {
+  const j = await getJSON('https://www.tikwm.com/api/?hd=1&url=' + encodeURIComponent(url))
+  if (j.code !== 0 || !j.data) throw new Error(j.msg || 'tikwm failed')
+  return j.data
+}
+
+function ytdlpFile(url) {
+  return new Promise((resolve, reject) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dl-'))
+    const p = spawn(YTDLP, ['-f', 'best[ext=mp4][filesize<49M]/best[filesize<49M]/best', '--no-playlist',
+      '--max-filesize', '49M', '-o', path.join(dir, 'media.%(ext)s'), url])
+    let err = ''
+    const kill = setTimeout(() => p.kill('SIGKILL'), 150_000)
+    p.stderr.on('data', (d) => { err = (err + d).slice(-400) })
+    p.on('error', (e) => { clearTimeout(kill); reject(e) })
+    p.on('close', (code) => {
+      clearTimeout(kill)
+      const f = fs.readdirSync(dir).find((n) => n.startsWith('media.'))
+      if (code !== 0 || !f) { fs.rmSync(dir, { recursive: true, force: true }); return reject(new Error(err || 'yt-dlp failed')) }
+      resolve({ file: path.join(dir, f), dir })
+    })
+  })
+}
+
+const chunk = (a, n) => a.reduce((r, x, i) => (i % n ? r[r.length - 1].push(x) : r.push([x]), r), [])
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const CAT_ICON = { social: '📲', download: '🎵', sticker: '🖼️', image: '🎨', tools: '🛠️', games: '🎮', notes: '📝', group: '👥' }
+const ALL_PERMS = (on) => ({
+  can_send_messages: on, can_send_audios: on, can_send_documents: on, can_send_photos: on,
+  can_send_videos: on, can_send_video_notes: on, can_send_voice_notes: on, can_send_polls: on,
+  can_send_other_messages: on, can_add_web_page_previews: on
+})
+
+const nameOf = (u = {}) => [u.first_name, u.last_name].filter(Boolean).join(' ') || (u.username ? '@' + u.username : 'there')
+
+// =====================================================================
+export function createTelegramBot(id, token, hooks = {}) {
+  const dir = path.join(TG_DIR, String(id))
+  fs.mkdirSync(dir, { recursive: true })
+  const SETTINGS_FILE = path.join(dir, 'settings.json')
+  const defaults = {
+    autoreact: false, autotyping: true, welcome: true,
+    off: [], antilink: [], antibadword: [], antispam: [], warns: {},
+    owner: null, ownerName: '',
+    autodl: true, inline: true, captcha: [],
+    welcomeText: '👋 Welcome to {group}, {name}!', rulesText: '',
+    groupWelcome: {}, groupRules: {}, filters: {}, notes: {},
+    users: {}, groups: {}, stats: { commands: 0, downloads: 0 }
+  }
+  let settings = { ...defaults }
+  try { settings = { ...defaults, ...JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')) } } catch {}
+  const save = () => fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings))
+  let saveTimer = null
+  const saveSoon = () => { if (!saveTimer) saveTimer = setTimeout(() => { saveTimer = null; save() }, 5000) }
+
+  const startTime = Date.now()
+  let stopped = false
+  let offset = 0
+  let me = null
+  let ctrl = null
+  const tttGames = new Map()
+  const spamTrack = new Map()
+  const adminCache = new Map()
+  const captchas = new Map()
+  let meAt = 0
+
+  const api = (method, params) => call(token, method, params)
+
+  const session = {
+    id, kind: 'tg', status: 'starting', settings, me: null,
+    claimCode: hooks.claimCode || null,
+    uptime: () => uptimeOf(startTime),
+    set: async (key, value) => {
+      if (TG_AUTO_KEYS.includes(key)) settings[key] = !!value
+      else {
+        settings.off = settings.off.filter((g) => g !== key)
+        if (!value) settings.off.push(key)
+      }
+      save()
+    },
+    resetOwner: (code) => {
+      settings.owner = null; settings.ownerName = ''; save()
+      session.claimCode = code
+    },
+    bcast: null,
+    setTexts: (welcome, rules) => {
+      if (typeof welcome === 'string') settings.welcomeText = welcome.slice(0, 1000)
+      if (typeof rules === 'string') settings.rulesText = rules.slice(0, 2000)
+      save()
+    },
+    stats: () => ({
+      users: Object.keys(settings.users).length,
+      groups: Object.keys(settings.groups).length,
+      commands: settings.stats.commands,
+      downloads: settings.stats.downloads
+    }),
+    // Owner/app broadcast to everyone who uses the bot. Runs in the background; progress in session.bcast.
+    broadcast: (text, target = 'all') => {
+      if (session.bcast?.running) return null
+      const ids = [
+        ...(target !== 'groups' ? Object.keys(settings.users) : []),
+        ...(target !== 'users' ? Object.keys(settings.groups) : [])
+      ]
+      const b = session.bcast = { running: true, total: ids.length, sent: 0, failed: 0, target, at: Date.now() }
+      ;(async () => {
+        for (const cid of ids) {
+          if (stopped) break
+          try { await api('sendMessage', { chat_id: cid, text }); b.sent++ } catch (e) {
+            b.failed++
+            if (e.code === 403 || e.code === 400) { delete settings.users[cid]; delete settings.groups[cid] }
+            if (e.retry) await sleep(e.retry * 1000)
+          }
+          await sleep(60)
+        }
+        b.running = false
+        save()
+      })()
+      return b
+    },
+    stop: () => { stopped = true; try { ctrl?.abort() } catch {}; if (saveTimer) { clearTimeout(saveTimer); save() } },
+    remove: async () => {
+      session.stop()
+      await api('deleteMyCommands', {}).catch(() => {})
+      fs.rmSync(dir, { recursive: true, force: true })
+      setStatus('removed')
+    }
+  }
+  const setStatus = (s) => { session.status = s; hooks.onStatus?.(s, session) }
+
+  // ---------------- polling loop ----------------
+  async function loop() {
+    while (!stopped) {
+      try {
+        if (me && Date.now() - meAt > 5 * 60_000) { me = await api('getMe').catch(() => me); session.me = me; meAt = Date.now() }
+        if (!me) {
+          me = await api('getMe')
+          meAt = Date.now()
+          session.me = me
+          await api('deleteWebhook', { drop_pending_updates: false }).catch(() => {})
+          await api('setMyCommands', { commands: MENU_COMMANDS }).catch(() => {})
+          setStatus('connected')
+        }
+        ctrl = new AbortController()
+        const updates = await call(token, 'getUpdates',
+          { offset, timeout: 30, allowed_updates: ['message', 'callback_query', 'inline_query', 'my_chat_member'] }, ctrl.signal)
+        if (session.status !== 'connected') setStatus('connected')
+        for (const u of updates) {
+          offset = u.update_id + 1
+          handleUpdate(u).catch((e) => console.log(`[tg ${id}] ${e.message}`))
+        }
+      } catch (e) {
+        if (stopped) break
+        if (e.code === 401 || e.code === 404) {   // token revoked in BotFather
+          stopped = true
+          setStatus('invalid')
+          break
+        }
+        if (e.code === 409) await api('deleteWebhook', {}).catch(() => {})
+        if (session.status === 'connected') setStatus('reconnecting')
+        await sleep((e.retry || 5) * 1000)
+      }
+    }
+  }
+
+  async function handleUpdate(u) {
+    if (u.callback_query) return onButton(u.callback_query)
+    if (u.inline_query) return onInline(u.inline_query)
+    if (u.my_chat_member) return onMembership(u.my_chat_member)
+    if (u.message) return onMessage(u.message)
+  }
+
+  const fileBuffer = async (fileId) => {
+    const f = await api('getFile', { file_id: fileId })
+    return getBuffer(`${API}/file/bot${token}/${f.file_path}`)
+  }
+
+  const isAdminOf = async (chatId, userId) => {
+    const k = `${chatId}:${userId}`
+    const c = adminCache.get(k)
+    if (c && Date.now() - c.t < 60_000) return c.v
+    const m = await api('getChatMember', { chat_id: chatId, user_id: userId }).catch(() => null)
+    const v = ['administrator', 'creator'].includes(m?.status)
+    adminCache.set(k, { v, t: Date.now() })
+    return v
+  }
+
+  // ---------------- tic-tac-toe buttons ----------------
+  const board = (b, done) => done ? undefined : ({
+    inline_keyboard: [0, 1, 2].map((r) => [0, 1, 2].map((c) => {
+      const i = r * 3 + c
+      return { text: b[i] || '·', callback_data: `ttt:${i}` }
+    }))
+  })
+  const boardText = (b) => [0, 3, 6].map((i) => b.slice(i, i + 3).map((v) => v || '⬜').join('')).join('\n')
+
+  // ---------------- button menu ----------------
+  const cats = () => TG_GROUPS.filter((g) => !settings.off.includes(g[0]))
+  const menuHome = () => ({
+    text: `╭━━〔 ${me.first_name} 〕━━\n┃ ⏱ Uptime: ${session.uptime()}\n┃ 👑 Made by ${config.FOUNDER.name}\n╰━━━━━━━━━━━━━\n\nPick a category 👇`,
+    reply_markup: {
+      inline_keyboard: [
+        ...chunk(cats().map((g) => ({ text: `${CAT_ICON[g[0]] || '•'} ${g[1]}`, callback_data: 'menu:' + g[0] })), 2),
+        [{ text: `👑 Made by ${config.FOUNDER.name}`, callback_data: 'menu:about' }]
+      ]
+    }
+  })
+  const menuPage = (key) => {
+    if (key === 'about') {
+      return {
+        text: `👑 ${me.first_name}\n\nMade by ${config.FOUNDER.name}\n${config.FOUNDER.about}\n\nRuns on Vidro.`,
+        reply_markup: { inline_keyboard: [[{ text: '⬅️ Back', callback_data: 'menu:home' }]] }
+      }
+    }
+    const g = TG_GROUPS.find((x) => x[0] === key)
+    if (!g || settings.off.includes(key)) return menuHome()
+    return {
+      text: `${CAT_ICON[key] || ''} ${g[1]}\n${g[2]}\n\n` + g[3].map(([c, d]) => `${c}\n   ${d}`).join('\n\n'),
+      reply_markup: { inline_keyboard: [[{ text: '⬅️ Back', callback_data: 'menu:home' }]] }
+    }
+  }
+
+  // ---------------- inline search: @bot <song name> ----------------
+  async function onInline(iq) {
+    const answer = (results, extra = {}) => api('answerInlineQuery', { inline_query_id: iq.id, results, cache_time: 300, ...extra })
+    if (!settings.inline || !yts) return answer([], { cache_time: 10 })
+    const q = (iq.query || '').trim()
+    if (q.length < 2) return answer([], { cache_time: 5 })
+    const { videos } = await yts(q)
+    return answer(videos.slice(0, 20).map((v) => ({
+      type: 'article',
+      id: v.videoId,
+      title: v.title.slice(0, 120),
+      description: `${v.timestamp} • ${v.author?.name || ''}`,
+      thumbnail_url: v.thumbnail,
+      input_message_content: { message_text: `🎵 ${v.title}\n⏱ ${v.timestamp}\n${v.url}` },
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: '▶️ Watch', url: v.url }],
+          [{ text: '🎧 Get the song', url: `https://t.me/${me.username}?start=song_${v.videoId}` }]
+        ]
+      }
+    })))
+  }
+
+  // the bot was added to / removed from a chat, or a user blocked it
+  async function onMembership(u) {
+    const st = u.new_chat_member?.status
+    const cid = u.chat.id
+    if (['left', 'kicked'].includes(st)) { delete settings.users[cid]; delete settings.groups[cid] }
+    else if (u.chat.type !== 'private') settings.groups[cid] = { title: u.chat.title || '' }
+    saveSoon()
+  }
+
+  // ---------------- downloads ----------------
+  async function sendSong(chatId, v, kind, extra = {}) {
+    if (!ytdl) return api('sendMessage', { chat_id: chatId, text: '⚠️ Downloads are not installed on the server.' })
+    if (v.seconds > 20 * 60) return api('sendMessage', { chat_id: chatId, text: '❌ Videos longer than 20 minutes are not supported.' })
+    await api('sendPhoto', { chat_id: chatId, photo: v.thumbnail, caption: `🎵 ${v.title}\n⏱ ${v.timestamp}  👁 ${v.views}\n📺 ${v.author?.name || ''}\n\n📥 Downloading...`, ...extra }).catch(() => {})
+    try {
+      if (kind === 'video') {
+        await api('sendChatAction', { chat_id: chatId, action: 'upload_video' }).catch(() => {})
+        const buf = await streamToBuffer(ytdl(v.url, { filter: 'audioandvideo', quality: 'highest' }))
+        if (buf.length > LIMIT) return api('sendMessage', { chat_id: chatId, text: "❌ This video is over Telegram's 50 MB bot limit." })
+        await upload(token, 'sendVideo', { chat_id: chatId, caption: v.title, supports_streaming: true }, 'video', buf, 'video.mp4', 'video/mp4')
+      } else {
+        await api('sendChatAction', { chat_id: chatId, action: 'upload_voice' }).catch(() => {})
+        const buf = await streamToBuffer(ytdl(v.url, { filter: 'audioonly', quality: 'highestaudio' }))
+        await upload(token, 'sendAudio', { chat_id: chatId, title: v.title, performer: v.author?.name || '' }, 'audio', buf, 'song.m4a', 'audio/mp4')
+      }
+      settings.stats.downloads++; saveSoon()
+    } catch {
+      return api('sendMessage', { chat_id: chatId, text: '❌ The download failed. YouTube may be blocking it right now. Try again later.' })
+    }
+  }
+
+  async function sendSocial(chatId, url, extra = {}) {
+    await api('sendChatAction', { chat_id: chatId, action: 'upload_video' }).catch(() => {})
+    const caption = `✅ Downloaded by @${me.username}`
+    // TikTok: tikwm gives the no-watermark video, or the photos + music of a slideshow
+    if (/tiktok\.com/i.test(url)) {
+      try {
+        const d = await tikwm(url)
+        if (d.images?.length) {
+          for (const part of chunk(d.images.slice(0, 30), 10)) {
+            await api('sendMediaGroup', { chat_id: chatId, media: part.map((img, i) => ({ type: 'photo', media: abs(img), ...(i === 0 ? { caption } : {}) })) })
+          }
+          if (d.music) await api('sendAudio', { chat_id: chatId, audio: abs(d.music), title: d.music_info?.title || 'Sound' }).catch(() => {})
+        } else {
+          const buf = await getBuffer(abs(d.hdplay || d.play))
+          if (buf.length > LIMIT) throw new Error('too big')
+          await upload(token, 'sendVideo', { chat_id: chatId, caption: d.title ? `${d.title.slice(0, 900)}\n\n${caption}` : caption, supports_streaming: true, ...extra }, 'video', buf, 'tiktok.mp4', 'video/mp4')
+        }
+        settings.stats.downloads++; saveSoon()
+        return
+      } catch {}
+    }
+    let got
+    try {
+      got = await ytdlpFile(url)
+      const buf = fs.readFileSync(got.file)
+      if (buf.length > LIMIT) return api('sendMessage', { chat_id: chatId, text: "❌ This video is over Telegram's 50 MB bot limit." })
+      const ext = path.extname(got.file).slice(1).toLowerCase()
+      if (['jpg', 'jpeg', 'png', 'webp'].includes(ext)) await upload(token, 'sendPhoto', { chat_id: chatId, caption, ...extra }, 'photo', buf, 'photo.' + ext, 'image/' + (ext === 'jpg' ? 'jpeg' : ext))
+      else await upload(token, 'sendVideo', { chat_id: chatId, caption, supports_streaming: true, ...extra }, 'video', buf, 'video.' + ext, 'video/mp4')
+      settings.stats.downloads++; saveSoon()
+    } catch {
+      return api('sendMessage', { chat_id: chatId, text: "❌ Couldn't download that link. It may be private, or the site is blocking downloads right now.", ...extra })
+    } finally {
+      if (got) fs.rmSync(got.dir, { recursive: true, force: true })
+    }
+  }
+
+  // ---------------- saved replies (filters + notes) ----------------
+  const savedFrom = (m, fallback) => {
+    if (!m) return fallback ? { type: 'text', text: fallback } : null
+    const cap = m.caption || fallback || ''
+    if (m.photo?.length) return { type: 'photo', file: m.photo[m.photo.length - 1].file_id, text: cap }
+    if (m.video) return { type: 'video', file: m.video.file_id, text: cap }
+    if (m.animation) return { type: 'animation', file: m.animation.file_id, text: cap }
+    if (m.sticker) return { type: 'sticker', file: m.sticker.file_id }
+    if (m.document) return { type: 'document', file: m.document.file_id, text: cap }
+    if (m.audio) return { type: 'audio', file: m.audio.file_id, text: cap }
+    if (m.voice) return { type: 'voice', file: m.voice.file_id, text: cap }
+    const t = fallback || m.text
+    return t ? { type: 'text', text: t } : null
+  }
+  const sendSaved = (chatId, item, extra = {}) => {
+    if (item.type === 'text') return api('sendMessage', { chat_id: chatId, text: item.text, ...extra })
+    const method = { photo: 'sendPhoto', video: 'sendVideo', animation: 'sendAnimation', sticker: 'sendSticker', document: 'sendDocument', audio: 'sendAudio', voice: 'sendVoice' }[item.type]
+    return api(method, { chat_id: chatId, [item.type]: item.file, ...(item.text ? { caption: item.text } : {}), ...extra })
+  }
+
+  // ---------------- welcome + captcha ----------------
+  const fill = (t, user, chat) => t.replace(/\{name\}/g, nameOf(user)).replace(/\{group\}/g, chat.title || 'the group')
+  const welcomeFor = (chat, user) => {
+    const rules = settings.groupRules[chat.id] || settings.rulesText
+    return fill(settings.groupWelcome[chat.id] || settings.welcomeText, user, chat) + (rules ? '\n\n📜 Send /rules to read the group rules.' : '')
+  }
+
+  async function startCaptcha(chat, user) {
+    const k = `${chat.id}:${user.id}`
+    await api('restrictChatMember', { chat_id: chat.id, user_id: user.id, permissions: ALL_PERMS(false) }).catch(() => {})
+    const sent = await api('sendMessage', {
+      chat_id: chat.id,
+      text: `👋 ${nameOf(user)}, welcome to ${chat.title || 'the group'}!\nTap the button within 2 minutes to show you're human.`,
+      reply_markup: { inline_keyboard: [[{ text: "✅ I'm human", callback_data: `cap:${user.id}` }]] }
+    })
+    const timer = setTimeout(async () => {
+      if (!captchas.has(k)) return
+      captchas.delete(k)
+      await api('deleteMessage', { chat_id: chat.id, message_id: sent.message_id }).catch(() => {})
+      await api('banChatMember', { chat_id: chat.id, user_id: user.id }).catch(() => {})
+      await api('unbanChatMember', { chat_id: chat.id, user_id: user.id, only_if_banned: true }).catch(() => {})
+      await api('sendMessage', { chat_id: chat.id, text: `🚫 ${nameOf(user)} didn't pass the captcha and was removed.` }).catch(() => {})
+    }, 120_000)
+    captchas.set(k, { timer, msgId: sent.message_id, user })
+  }
+
+  async function onButton(q) {
+    const msg = q.message
+    const answer = (text, alert = false) => api('answerCallbackQuery', { callback_query_id: q.id, ...(text ? { text, show_alert: alert } : {}) })
+    if (!msg || !q.data) return answer()
+
+    if (q.data.startsWith('menu:')) {
+      const page = q.data === 'menu:home' ? menuHome() : menuPage(q.data.slice(5))
+      await api('editMessageText', { chat_id: msg.chat.id, message_id: msg.message_id, ...page }).catch(() => {})
+      return answer()
+    }
+
+    if (q.data.startsWith('cap:')) {
+      const uid = +q.data.slice(4)
+      if (q.from.id !== uid) return answer("This button isn't for you.", true)
+      const k = `${msg.chat.id}:${uid}`
+      const c = captchas.get(k)
+      if (!c) return answer('Already done.')
+      clearTimeout(c.timer)
+      captchas.delete(k)
+      const chatInfo = await api('getChat', { chat_id: msg.chat.id }).catch(() => null)
+      await api('restrictChatMember', { chat_id: msg.chat.id, user_id: uid, permissions: chatInfo?.permissions || ALL_PERMS(true) }).catch(() => {})
+      await api('deleteMessage', { chat_id: msg.chat.id, message_id: msg.message_id }).catch(() => {})
+      if (settings.welcome) await api('sendMessage', { chat_id: msg.chat.id, text: welcomeFor(msg.chat, q.from) }).catch(() => {})
+      return answer('Verified ✅')
+    }
+
+    if (!q.data.startsWith('ttt:')) return answer()
+    const key = `${msg.chat.id}:${msg.message_id}`
+    const g = tttGames.get(key)
+    if (!g) return api('answerCallbackQuery', { callback_query_id: q.id, text: 'This game is over.' })
+    const who = q.from
+    if (!g.players[1] && who.id !== g.players[0].id) g.players[1] = who
+    const cur = g.players[g.turn]
+    if (!cur || cur.id !== who.id) return api('answerCallbackQuery', { callback_query_id: q.id, text: 'Not your turn.' })
+    const i = +q.data.split(':')[1]
+    if (g.b[i]) return api('answerCallbackQuery', { callback_query_id: q.id, text: 'That spot is taken.' })
+    g.b[i] = g.turn === 0 ? '❌' : '⭕'
+    const won = WIN.some((l) => l.every((x) => g.b[x] === g.b[i]))
+    const draw = g.b.every(Boolean)
+    let text
+    if (won || draw) {
+      tttGames.delete(key)
+      text = `🎮 Tic-tac-toe\n\n${boardText(g.b)}\n\n${won ? `🏆 ${nameOf(cur)} wins!` : '🤝 Draw!'}`
+    } else {
+      g.turn = 1 - g.turn
+      const next = g.players[g.turn]
+      text = `🎮 Tic-tac-toe\n❌ ${nameOf(g.players[0])}  vs  ⭕ ${g.players[1] ? nameOf(g.players[1]) : 'anyone'}\n\n👉 ${next ? nameOf(next) : 'Anyone'} (${g.turn === 0 ? '❌' : '⭕'}) to play`
+    }
+    await api('editMessageText', { chat_id: msg.chat.id, message_id: msg.message_id, text, reply_markup: board(g.b, won || draw) }).catch(() => {})
+    return api('answerCallbackQuery', { callback_query_id: q.id })
+  }
+
+  // ---------------- messages ----------------
+  async function onMessage(msg) {
+    const chat = msg.chat
+    const chatId = chat.id
+    const from = msg.from || {}
+    if (from.is_bot) return
+    const isGroup = chat.type === 'group' || chat.type === 'supergroup'
+    const text = msg.text || msg.caption || ''
+    const groupsOn = !settings.off.includes('group')
+
+    const send = (t, extra = {}) => api('sendMessage', { chat_id: chatId, text: t, ...extra })
+    const reply = (t, extra = {}) => send(t, { reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true }, ...extra })
+    const replyTo = { reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true } }
+
+    // who uses the bot (for stats and broadcast)
+    if (chat.type === 'private' && !settings.users[chatId]) { settings.users[chatId] = { n: nameOf(from), t: Date.now() }; saveSoon() }
+    if (isGroup && !settings.groups[chatId]) { settings.groups[chatId] = { title: chat.title || '' }; saveSoon() }
+
+    // joins: captcha first, then the welcome
+    if (msg.new_chat_members) {
+      const useCaptcha = groupsOn && settings.captcha.includes(chatId) && await isAdminOf(chatId, me.id)
+      for (const m of msg.new_chat_members) {
+        if (m.id === me.id) { await send(`👋 Thanks for adding me!\nMake me an admin to use the group tools. Send /menu to see everything I can do.`); continue }
+        if (m.is_bot) continue
+        if (useCaptcha) await startCaptcha(chat, m)
+        else if (settings.welcome) await send(welcomeFor(chat, m))
+      }
+      return
+    }
+    if (msg.left_chat_member) {
+      if (msg.left_chat_member.id === me.id) { delete settings.groups[chatId]; saveSoon(); return }
+      if (settings.welcome) return send(`👋 Bye, ${nameOf(msg.left_chat_member)}!`)
+      return
+    }
+    if (!text) return
+
+    let isAdmin = false, botAdmin = false
+    if (isGroup) {
+      isAdmin = await isAdminOf(chatId, from.id)
+      botAdmin = await isAdminOf(chatId, me.id)
+    }
+
+    if (settings.autoreact) {
+      api('setMessageReaction', { chat_id: chatId, message_id: msg.message_id, reaction: [{ type: 'emoji', emoji: pick(REACTIONS) }] }).catch(() => {})
+    }
+
+    const kickUser = async (userId) => {
+      await api('banChatMember', { chat_id: chatId, user_id: userId })
+      await api('unbanChatMember', { chat_id: chatId, user_id: userId, only_if_banned: true }).catch(() => {})
+    }
+
+    const addWarn = async (user, reason) => {
+      const g = (settings.warns[chatId] ||= {})
+      g[user.id] = (g[user.id] || 0) + 1
+      if (g[user.id] >= config.MAX_WARNS) {
+        delete g[user.id]; save()
+        if (!botAdmin) return send(`⚠️ ${nameOf(user)} reached ${config.MAX_WARNS} warns, but I need to be an admin to remove them.`)
+        await kickUser(user.id).catch(() => {})
+        return send(`🚫 ${nameOf(user)} was removed after ${config.MAX_WARNS} warns.`)
+      }
+      save()
+      return send(`⚠️ ${nameOf(user)} warned (${g[user.id]}/${config.MAX_WARNS})\nReason: ${reason}`)
+    }
+
+    // ---- group protection ----
+    if (isGroup && groupsOn && !isAdmin) {
+      if (settings.antispam.includes(chatId)) {
+        const k = `${chatId}:${from.id}`
+        const now = Date.now()
+        const times = (spamTrack.get(k) || []).filter((t) => now - t < 5000)
+        times.push(now)
+        spamTrack.set(k, times)
+        if (times.length >= 6) { spamTrack.delete(k); return addWarn(from, 'Spam') }
+      }
+      if (settings.antibadword.includes(chatId) && config.BAD_WORDS.some((w) => w && text.toLowerCase().includes(w.toLowerCase()))) {
+        if (botAdmin) await api('deleteMessage', { chat_id: chatId, message_id: msg.message_id }).catch(() => {})
+        return addWarn(from, 'Bad word')
+      }
+      if (settings.antilink.includes(chatId) && /(t\.me\/(\+|joinchat)|telegram\.me\/|chat\.whatsapp\.com\/)/i.test(text)) {
+        if (botAdmin) await api('deleteMessage', { chat_id: chatId, message_id: msg.message_id }).catch(() => {})
+        return send(`🚫 ${nameOf(from)}, invite links aren't allowed here.`)
+      }
+    }
+
+    // ---- not a command: links, #notes, filters ----
+    const m = text.match(/^[/.]([a-zA-Z0-9_]+)(?:@(\w+))?(?:\s+([\s\S]*))?$/)
+    if (!m) {
+      const link = text.match(SOCIAL_RE)?.[0]
+      if (link && settings.autodl && !settings.off.includes('social') && (!isGroup || text.trim() === link)) {
+        return sendSocial(chatId, link, replyTo)
+      }
+      if (!settings.off.includes('notes')) {
+        const tag = text.match(/^#([\w-]{1,40})$/)
+        const note = tag && settings.notes[chatId]?.[tag[1].toLowerCase()]
+        if (note) return sendSaved(chatId, note, replyTo)
+        const fl = settings.filters[chatId]
+        if (fl) {
+          for (const kw of Object.keys(fl)) {
+            if (new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRe(kw)}($|[^\\p{L}\\p{N}])`, 'iu').test(text)) return sendSaved(chatId, fl[kw], replyTo)
+          }
+        }
+      }
+      return
+    }
+    if (m[2] && m[2].toLowerCase() !== (me.username || '').toLowerCase()) return
+    const cmd = m[1].toLowerCase()
+    const q = (m[3] || '').trim()
+    const args = q.split(/\s+/).filter(Boolean)
+    const arg = (args[0] || '').toLowerCase()
+
+    // owner claim from the Vidro app link: t.me/<bot>?start=<code>
+    if (cmd === 'start') {
+      // "Get the song" button from inline search
+      if (args[0]?.startsWith('song_') && !settings.off.includes('download') && yts) {
+        const v = await yts({ videoId: args[0].slice(5) }).catch(() => null)
+        if (v) return sendSong(chatId, { ...v, url: v.url || `https://youtu.be/${v.videoId}`, thumbnail: v.thumbnail || v.image }, 'song', replyTo)
+      }
+      if (chat.type === 'private' && args[0] && session.claimCode && args[0] === session.claimCode && !settings.owner) {
+        settings.owner = from.id
+        settings.ownerName = nameOf(from)
+        save()
+        session.claimCode = null
+        hooks.onClaim?.(session)
+        return reply(`👑 You're now the owner of ${me.first_name}.\nYou can manage it from the Vidro app.\n\nSend /menu to see everything I can do.`)
+      }
+      return send(`👋 Hi ${nameOf(from)}! I'm ${me.first_name}.\n\nWhat I can do 👇`, { ...menuHome(), text: `👋 Hi ${nameOf(from)}! I'm ${me.first_name}.\n\nPick a category to see what I can do 👇` })
+    }
+
+    const group = TG_CMD_GROUP[cmd]
+    if (group && settings.off.includes(group)) return reply('🔒 This command is turned off in the Vidro app.')
+    settings.stats.commands++
+    saveSoon()
+    const isOwner = settings.owner && from.id === settings.owner
+    if (settings.autotyping) api('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {})
+
+    const target = msg.reply_to_message?.from || (msg.entities || []).find((e) => e.type === 'text_mention')?.user
+    const needGroup = () => { if (!isGroup) { reply('👥 This works in groups only.'); return false } return true }
+    const needAdmin = () => { if (!isAdmin) { reply('⛔ Only group admins can do this.'); return false } return true }
+    const needBotAdmin = () => { if (!botAdmin) { reply('⚠️ Make me an admin first.'); return false } return true }
+
+    const groupToggle = (key, label) => {
+      if (!needGroup() || !needAdmin()) return
+      if (arg !== 'on' && arg !== 'off') return reply(`Use: /${cmd} on or /${cmd} off\nNow: ${onOff(settings[key].includes(chatId))}`)
+      settings[key] = settings[key].filter((c) => c !== chatId)
+      if (arg === 'on') settings[key].push(chatId)
+      save()
+      return reply(`${label} ${onOff(arg === 'on')}`)
+    }
+
+    const photoOf = (mm) => {
+      if (!mm) return null
+      if (mm.photo?.length) return mm.photo[mm.photo.length - 1].file_id
+      if (mm.document?.mime_type?.startsWith('image/')) return mm.document.file_id
+      return null
+    }
+    const getImage = async () => {
+      const fid = photoOf(msg) || photoOf(msg.reply_to_message)
+      return fid ? fileBuffer(fid) : null
+    }
+
+    switch (cmd) {
+      // ================= GENERAL =================
+      case 'menu':
+      case 'help':
+        return send('', { ...menuHome(), ...replyTo })
+
+      case 'alive':
+        return reply(`🤖 ${me.first_name} is alive!\n⏱ Uptime: ${session.uptime()}`)
+
+      case 'ping': {
+        const t = Date.now()
+        const sent = await reply('🏓 Pinging...')
+        return api('editMessageText', { chat_id: chatId, message_id: sent.message_id, text: `🏓 Pong! ${Date.now() - t}ms` })
+      }
+
+      case 'founder':
+      case 'creator':
+      case 'dev': {
+        const f = config.FOUNDER
+        await reply(`👑 ${me.first_name}\n\nMade by ${f.name}\n${f.about}${f.github ? `\nGitHub: ${f.github}` : ''}`)
+        if (f.number) await api('sendContact', { chat_id: chatId, phone_number: '+' + f.number, first_name: f.name }).catch(() => {})
+        return
+      }
+
+      case 'id':
+        return reply(`Chat ID: ${chatId}\nYour ID: ${from.id}${target ? `\n${nameOf(target)}: ${target.id}` : ''}`)
+
+      case 'calc': {
+        if (!/^[0-9+\-*/().%\s]+$/.test(q)) return reply('Use: /calc 5*(3+2)')
+        try { return reply(`🧮 ${q} = ${Function(`"use strict";return (${q})`)()}`) } catch { return reply('❌ That sum is not valid.') }
+      }
+
+      // ================= DOWNLOAD =================
+      case 'yts': {
+        if (!yts) return reply('⚠️ Search is not installed on the server.')
+        if (!q) return reply('Use: /yts <name>')
+        const { videos } = await yts(q)
+        if (!videos.length) return reply('❌ Nothing found.')
+        return reply(videos.slice(0, 8).map((v, i) => `${i + 1}. ${v.title}\n⏱ ${v.timestamp} | 👁 ${v.views}\n${v.url}`).join('\n\n'), { link_preview_options: { is_disabled: true } })
+      }
+
+      case 'song':
+      case 'play':
+      case 'video': {
+        if (!yts || !ytdl) return reply('⚠️ Downloads are not installed on the server.')
+        if (!q) return reply(`Use: /${cmd} <name>`)
+        const { videos } = await yts(q)
+        if (!videos?.[0]) return reply('❌ Nothing found.')
+        return sendSong(chatId, videos[0], cmd === 'video' ? 'video' : 'song', replyTo)
+      }
+
+      // ================= SOCIAL =================
+      case 'dl':
+      case 'tiktok':
+      case 'tt':
+      case 'ig':
+      case 'insta':
+      case 'fb': {
+        const link = (q || msg.reply_to_message?.text || '').match(SOCIAL_RE)?.[0]
+        if (!link) return reply('Use: /dl <TikTok, Instagram or Facebook link>')
+        return sendSocial(chatId, link, replyTo)
+      }
+
+      // ================= FILTERS & NOTES =================
+      case 'filter':
+      case 'save': {
+        if (isGroup && !needAdmin()) return
+        const key = (args[0] || '').toLowerCase()
+        if (!key) return reply(cmd === 'filter' ? 'Use: /filter <word> <reply>\nOr reply to a message with /filter <word>' : 'Use: /save <name> <text>\nOr reply to a message with /save <name>')
+        const item = savedFrom(msg.reply_to_message, args.slice(1).join(' ') || null)
+        if (!item) return reply('Add the reply text, or reply to a message.')
+        const store = cmd === 'filter' ? settings.filters : settings.notes
+        const box = (store[chatId] ||= {})
+        if (!box[key] && Object.keys(box).length >= 150) return reply('❌ This chat has too many saved items. Delete some first.')
+        box[key] = item
+        save()
+        return reply(cmd === 'filter' ? `✅ Filter saved. I'll reply when someone says "${key}".` : `✅ Note saved. Get it with #${key}`)
+      }
+
+      case 'stop':
+      case 'clear': {
+        if (isGroup && !needAdmin()) return
+        const key = (args[0] || '').toLowerCase()
+        const store = cmd === 'stop' ? settings.filters : settings.notes
+        if (!key || !store[chatId]?.[key]) return reply(`❌ No ${cmd === 'stop' ? 'filter' : 'note'} called "${key}".`)
+        delete store[chatId][key]
+        save()
+        return reply(`🗑️ Deleted "${key}"`)
+      }
+
+      case 'filters':
+      case 'notes': {
+        const box = (cmd === 'filters' ? settings.filters : settings.notes)[chatId] || {}
+        const keys = Object.keys(box)
+        if (!keys.length) return reply(cmd === 'filters' ? 'No filters in this chat yet. Add one with /filter' : 'No notes in this chat yet. Add one with /save')
+        return reply((cmd === 'filters' ? '📝 Filters\n\n' : '📒 Notes\n\n') + keys.map((k) => (cmd === 'notes' ? `#${k}` : `• ${k}`)).join('\n'))
+      }
+
+      case 'get': {
+        const note = settings.notes[chatId]?.[(args[0] || '').toLowerCase()]
+        if (!note) return reply('❌ No note with that name. See /notes')
+        return sendSaved(chatId, note, replyTo)
+      }
+
+      // ================= WELCOME, RULES, CAPTCHA =================
+      case 'captcha': return groupToggle('captcha', '🤖 Captcha')
+
+      case 'setwelcome':
+      case 'setrules': {
+        if (!needGroup() || !needAdmin()) return
+        const store = cmd === 'setwelcome' ? settings.groupWelcome : settings.groupRules
+        if (!q) return reply(cmd === 'setwelcome' ? 'Use: /setwelcome Welcome {name} to {group}!\nSend /setwelcome reset to go back to the default.' : 'Use: /setrules <rules>\nSend /setrules reset to clear them.')
+        if (q.toLowerCase() === 'reset') delete store[chatId]
+        else store[chatId] = q.slice(0, cmd === 'setwelcome' ? 1000 : 2000)
+        save()
+        return reply(cmd === 'setwelcome' ? `✅ Welcome message saved.\n\nPreview:\n${welcomeFor(chat, from)}` : '✅ Rules saved. Members can read them with /rules')
+      }
+
+      case 'rules': {
+        const r = settings.groupRules[chatId] || settings.rulesText
+        return reply(r ? `📜 Rules\n\n${r}` : 'No rules have been set yet.')
+      }
+
+      // ================= OWNER =================
+      case 'broadcast': {
+        if (!isOwner || isGroup) return reply('⛔ Only the bot owner can do this, in a private chat.')
+        if (!q) return reply('Use: /broadcast <message>')
+        const b = session.broadcast(q, 'all')
+        if (!b) return reply('⏳ A broadcast is already running.')
+        return reply(`📣 Sending to ${b.total} chats...`)
+      }
+
+      case 'stats': {
+        if (!isOwner) return reply('⛔ Only the bot owner can do this.')
+        const st = session.stats()
+        return reply(`📊 Stats\n\n👤 Users: ${st.users}\n👥 Groups: ${st.groups}\n⌨️ Commands run: ${st.commands}\n📥 Downloads: ${st.downloads}\n⏱ Uptime: ${session.uptime()}`)
+      }
+
+      // ================= STICKERS =================
+      case 'sticker':
+      case 's': {
+        if (!sharp) return reply('⚠️ Image tools are not installed on the server.')
+        const buf = await getImage()
+        if (!buf) return reply('🖼️ Reply to a photo with /sticker')
+        const webp = await sharp(buf).resize(512, 512, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).webp().toBuffer()
+        return upload(token, 'sendSticker', { chat_id: chatId }, 'sticker', webp, 'sticker.webp', 'image/webp')
+      }
+
+      case 'toimg': {
+        if (!sharp) return reply('⚠️ Image tools are not installed on the server.')
+        const st = msg.reply_to_message?.sticker
+        if (!st) return reply('Reply to a sticker with /toimg')
+        if (st.is_animated || st.is_video) return reply('❌ Animated stickers are not supported yet.')
+        const png = await sharp(await fileBuffer(st.file_id)).png().toBuffer()
+        return upload(token, 'sendPhoto', { chat_id: chatId }, 'photo', png, 'sticker.png', 'image/png')
+      }
+
+      case 'getpp': {
+        const who = target || from
+        const photos = await api('getUserProfilePhotos', { user_id: who.id, limit: 1 }).catch(() => null)
+        const p = photos?.photos?.[0]
+        if (!p) return reply(`❌ ${nameOf(who)} has no profile photo I can see.`)
+        return api('sendPhoto', { chat_id: chatId, photo: p[p.length - 1].file_id, caption: `📸 ${nameOf(who)}`, ...replyTo })
+      }
+
+      // ================= PHOTO TOOLS =================
+      case 'removebg':
+      case 'rmbg': {
+        if (!config.REMOVEBG_KEY) return reply('⚠️ Background removal is not set up on the server.')
+        const buf = await getImage()
+        if (!buf) return reply('🖼️ Reply to a photo with /removebg')
+        const fd = new FormData()
+        fd.append('size', 'auto')
+        fd.append('image_file', new Blob([buf]), 'image.jpg')
+        const r = await fetch('https://api.remove.bg/v1.0/removebg', { method: 'POST', headers: { 'X-Api-Key': config.REMOVEBG_KEY }, body: fd })
+        if (!r.ok) return reply(`❌ Background removal failed (${r.status}).`)
+        return upload(token, 'sendDocument', { chat_id: chatId, caption: '✅ Background removed' }, 'document', Buffer.from(await r.arrayBuffer()), 'removebg.png', 'image/png')
+      }
+
+      case 'enhance':
+      case 'hd':
+      case 'blur':
+      case 'grey':
+      case 'gray':
+      case 'invert': {
+        if (!sharp) return reply('⚠️ Image tools are not installed on the server.')
+        const buf = await getImage()
+        if (!buf) return reply(`🖼️ Reply to a photo with /${cmd}`)
+        let img = sharp(buf)
+        if (cmd === 'enhance' || cmd === 'hd') {
+          const { width = 1000 } = await sharp(buf).metadata()
+          img = img.resize({ width: Math.min(width * 2, 4096), kernel: 'lanczos3' }).sharpen({ sigma: 1.2 }).modulate({ saturation: 1.1 })
+        } else if (cmd === 'blur') img = img.blur(10)
+        else if (cmd === 'invert') img = img.negate({ alpha: false })
+        else img = img.grayscale()
+        const out = await img.jpeg({ quality: 95 }).toBuffer()
+        return upload(token, 'sendPhoto', { chat_id: chatId, caption: `✅ ${cmd}` }, 'photo', out, 'photo.jpg', 'image/jpeg')
+      }
+
+      // ================= TOOLS =================
+      case 'tts': {
+        let lang = 'en', t = q
+        if (/^[a-z]{2}(-[a-z]{2})?$/i.test(args[0] || '') && args.length > 1) { lang = args[0]; t = args.slice(1).join(' ') }
+        if (!t) t = msg.reply_to_message?.text || ''
+        if (!t) return reply('Use: /tts en Hello there')
+        if (t.length > 200) return reply('❌ Keep it under 200 characters.')
+        try {
+          const audio = await getBuffer(`https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${lang}&q=${encodeURIComponent(t)}`, { headers: { 'User-Agent': 'Mozilla/5.0' } })
+          return upload(token, 'sendAudio', { chat_id: chatId, title: 'Voice' }, 'audio', audio, 'voice.mp3', 'audio/mpeg')
+        } catch { return reply('❌ Text to voice failed. Check the language code.') }
+      }
+
+      case 'tr':
+      case 'translate': {
+        const lang = args[0] || 'en'
+        const t = args.slice(1).join(' ') || msg.reply_to_message?.text || ''
+        if (!t) return reply('Use: /tr en Bonjour\nOr reply to a message with /tr en')
+        try {
+          const data = await getJSON(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${lang}&dt=t&q=${encodeURIComponent(t)}`)
+          return reply(`🌐 ${data[2]} → ${lang}\n\n${data[0].map((x) => x[0]).join('')}`)
+        } catch { return reply('❌ Translation failed.') }
+      }
+
+      case 'weather': {
+        if (!q) return reply('Use: /weather Colombo')
+        try {
+          const geo = await getJSON(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=1`)
+          const place = geo.results?.[0]
+          if (!place) return reply('❌ City not found.')
+          const w = await getJSON(`https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1`)
+          const c = w.current, d = w.daily
+          return reply(
+`🌍 ${place.name}, ${place.country}
+
+${WEATHER_CODES[c.weather_code] || '🌡️'}
+🌡️ ${c.temperature_2m}°C (feels ${c.apparent_temperature}°C)
+📈 High/low: ${d.temperature_2m_max[0]}° / ${d.temperature_2m_min[0]}°
+💧 Humidity: ${c.relative_humidity_2m}%
+🌬️ Wind: ${c.wind_speed_10m} km/h
+☔ Rain chance: ${d.precipitation_probability_max[0] ?? '-'}%`)
+        } catch { return reply('❌ Couldn\'t get the weather.') }
+      }
+
+      case 'qr':
+        if (!q) return reply('Use: /qr <text or link>')
+        return api('sendPhoto', { chat_id: chatId, photo: `https://api.qrserver.com/v1/create-qr-code/?size=600x600&margin=10&data=${encodeURIComponent(q)}`, caption: '✅ QR code', ...replyTo })
+
+      // ================= GAMES =================
+      case 'ttt':
+      case 'tictactoe': {
+        const b = Array(9).fill(null)
+        const opp = target && target.id !== from.id && !target.is_bot ? target : null
+        const sent = await send(`🎮 Tic-tac-toe\n❌ ${nameOf(from)}  vs  ⭕ ${opp ? nameOf(opp) : 'anyone (tap to join)'}\n\n👉 ${nameOf(from)} (❌) to play`, { reply_markup: board(b) })
+        tttGames.set(`${chatId}:${sent.message_id}`, { b, players: [from, opp], turn: 0 })
+        return
+      }
+
+      case 'quiz': {
+        const item = pick(QUIZ)
+        return api('sendPoll', {
+          chat_id: chatId, question: item.q, type: 'quiz', is_anonymous: false, open_period: 30,
+          options: item.o.map((text) => ({ text })), correct_option_id: 'ABCD'.indexOf(item.a)
+        })
+      }
+
+      case 'truth': return reply(`🤔 TRUTH\n\n${pick(TRUTHS)}`)
+      case 'dare': return reply(`😈 DARE\n\n${pick(DARES)}`)
+
+      // ================= GROUP =================
+      case 'antilink': return groupToggle('antilink', '🔗 Antilink')
+      case 'antispam': return groupToggle('antispam', '🚫 Antispam')
+      case 'antibadword': return groupToggle('antibadword', '🤬 Antibadword')
+
+      case 'warn': {
+        if (!needGroup() || !needAdmin()) return
+        if (!target) return reply('Reply to someone\'s message with /warn [reason]')
+        return addWarn(target, q || 'Admin warning')
+      }
+
+      case 'unwarn':
+      case 'resetwarn': {
+        if (!needGroup() || !needAdmin()) return
+        if (!target) return reply(`Reply to someone's message with /${cmd}`)
+        const g = (settings.warns[chatId] ||= {})
+        if (cmd === 'resetwarn' || (g[target.id] || 0) <= 1) delete g[target.id]
+        else g[target.id] -= 1
+        save()
+        return reply(`✅ ${nameOf(target)} warns: ${g[target.id] || 0}/${config.MAX_WARNS}`)
+      }
+
+      case 'warns': {
+        if (!needGroup()) return
+        const who = target || from
+        return reply(`⚠️ ${nameOf(who)} warns: ${settings.warns[chatId]?.[who.id] || 0}/${config.MAX_WARNS}`)
+      }
+
+      case 'kick':
+      case 'ban':
+      case 'unban': {
+        if (!needGroup() || !needAdmin() || !needBotAdmin()) return
+        if (!target) return reply(`Reply to someone's message with /${cmd}`)
+        if (cmd === 'kick') await kickUser(target.id)
+        else if (cmd === 'ban') await api('banChatMember', { chat_id: chatId, user_id: target.id })
+        else await api('unbanChatMember', { chat_id: chatId, user_id: target.id, only_if_banned: true })
+        return reply(`✅ ${cmd === 'kick' ? 'Removed' : cmd === 'ban' ? 'Banned' : 'Unbanned'} ${nameOf(target)}`)
+      }
+
+      case 'promote':
+      case 'demote': {
+        if (!needGroup() || !needAdmin() || !needBotAdmin()) return
+        if (!target) return reply(`Reply to someone's message with /${cmd}`)
+        const on = cmd === 'promote'
+        await api('promoteChatMember', {
+          chat_id: chatId, user_id: target.id,
+          can_delete_messages: on, can_restrict_members: on, can_pin_messages: on, can_invite_users: on, can_manage_chat: on
+        })
+        adminCache.delete(`${chatId}:${target.id}`)
+        return reply(`✅ ${on ? 'Promoted' : 'Demoted'} ${nameOf(target)}`)
+      }
+
+      case 'mute':
+      case 'unmute': {
+        if (!needGroup() || !needAdmin() || !needBotAdmin()) return
+        const open = cmd === 'unmute'
+        await api('setChatPermissions', {
+          chat_id: chatId,
+          permissions: {
+            can_send_messages: open, can_send_audios: open, can_send_documents: open, can_send_photos: open,
+            can_send_videos: open, can_send_video_notes: open, can_send_voice_notes: open, can_send_polls: open,
+            can_send_other_messages: open, can_add_web_page_previews: open
+          }
+        })
+        return reply(open ? '🔊 Everyone can send messages again.' : '🔇 Only admins can send messages now.')
+      }
+
+      case 'pin':
+      case 'unpin': {
+        if (!needGroup() || !needAdmin() || !needBotAdmin()) return
+        const r = msg.reply_to_message
+        if (cmd === 'pin') {
+          if (!r) return reply('Reply to a message with /pin')
+          await api('pinChatMessage', { chat_id: chatId, message_id: r.message_id })
+          return reply('📌 Pinned')
+        }
+        await api('unpinChatMessage', { chat_id: chatId, ...(r ? { message_id: r.message_id } : {}) })
+        return reply('📌 Unpinned')
+      }
+
+      case 'link': {
+        if (!needGroup() || !needBotAdmin()) return
+        return reply(`🔗 ${await api('exportChatInviteLink', { chat_id: chatId })}`)
+      }
+
+      case 'ginfo': {
+        if (!needGroup()) return
+        const info = await api('getChat', { chat_id: chatId })
+        const count = await api('getChatMemberCount', { chat_id: chatId }).catch(() => '-')
+        return reply(`👥 ${info.title}\n🆔 ${chatId}\n👤 Members: ${count}${info.username ? `\n🔗 @${info.username}` : ''}\n\n📝 ${info.description || 'No description'}`)
+      }
+    }
+  }
+
+  loop()
+  return session
+}

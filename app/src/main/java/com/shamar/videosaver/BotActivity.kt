@@ -248,6 +248,8 @@ class BotActivity : AppCompatActivity() {
                     Bot.clear(this); showNumber("Your bot session ended. Link it again."); return@runOnUiThread
                 }
                 when (r.json.optString("status")) {
+                    "disabled" -> showMessage("Bot turned off",
+                        "The Vidro team turned off this bot. Contact $credit if you think this is a mistake.", null)
                     "connected", "reconnecting", "offline", "starting" -> {
                         if (screen == "dash") updateDash(r.json) else {
                             if (screen == "pair") toast("Bot linked")

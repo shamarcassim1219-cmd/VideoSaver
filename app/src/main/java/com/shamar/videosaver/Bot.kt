@@ -12,11 +12,12 @@ import java.net.URLEncoder
  * Call everything except the prefs helpers from a background thread.
  */
 object Bot {
-    /** Bot server address (where whatsapp-bot-server is deployed), no slash at the end. */
-    const val SERVER = "https://YOUR-BOT-SERVER.example.com"
+    /** Bot server address (where whatsapp-bot-server is deployed), no slash at the end.
+     *  Running on this same phone with Termux right now, so plain localhost works. */
+    const val SERVER = "http://127.0.0.1:3000"
 
     /** Must be the same as the APP_KEY environment variable on the server. */
-    const val APP_KEY = "change-me"
+    const val APP_KEY = "ThinalishamarTSTEAM@2008/12/8"
 
     fun configured() = !SERVER.contains("YOUR-BOT-SERVER")
 
@@ -70,4 +71,23 @@ object Bot {
     fun set(c: Context, key: String, value: Any) = call("POST", "/api/settings", auth(c).put("key", key).put("value", value))
     fun logout(c: Context) = call("POST", "/api/logout", auth(c))
     fun info() = call("GET", "/api/info")
+
+    // ---------------- Telegram bot ----------------
+    private fun tgPrefs(c: Context) = c.getSharedPreferences("vidro_tg_bot", Context.MODE_PRIVATE)
+    fun tgId(c: Context) = tgPrefs(c).getString("id", "") ?: ""
+    fun tgToken(c: Context) = tgPrefs(c).getString("token", "") ?: ""
+    fun tgUsername(c: Context) = tgPrefs(c).getString("username", "") ?: ""
+    fun tgLinked(c: Context) = tgId(c).isNotEmpty() && tgToken(c).isNotEmpty()
+    fun tgSave(c: Context, id: String, token: String, username: String) {
+        tgPrefs(c).edit().putString("id", id).putString("token", token).putString("username", username).apply()
+    }
+    fun tgClear(c: Context) { tgPrefs(c).edit().clear().apply() }
+    private fun tgAuth(c: Context) = JSONObject().put("id", tgId(c)).put("token", tgToken(c))
+
+    fun tgLink(botToken: String) = call("POST", "/api/tg/link", JSONObject().put("botToken", botToken))
+    fun tgStatus(c: Context) = call("GET", "/api/tg/status?id=${enc(tgId(c))}&token=${enc(tgToken(c))}")
+    fun tgSet(c: Context, key: String, value: Boolean) = call("POST", "/api/tg/settings", tgAuth(c).put("key", key).put("value", value))
+    fun tgLogout(c: Context) = call("POST", "/api/tg/logout", tgAuth(c))
+    fun tgTexts(c: Context, welcome: String, rules: String) = call("POST", "/api/tg/texts", tgAuth(c).put("welcome", welcome).put("rules", rules))
+    fun tgBroadcast(c: Context, text: String, target: String) = call("POST", "/api/tg/broadcast", tgAuth(c).put("text", text).put("target", target))
 }
