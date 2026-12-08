@@ -172,7 +172,17 @@ object License {
         if (android.os.Build.VERSION.SDK_INT >= 28) pi.longVersionCode.toInt() else @Suppress("DEPRECATION") pi.versionCode
     } catch (e: Exception) { 0 }
 
+    /** One try, and when the connection dropped while the phone is online (weak signal, slow mobile data) one more try. */
     fun activate(c: Context, key: String?, recheck: Boolean = key == null): Result {
+        val first = activateOnce(c, key, recheck)
+        if (first is Result.NetworkError && first.online) {
+            try { Thread.sleep(1500) } catch (e: InterruptedException) { }
+            return activateOnce(c, key, recheck)
+        }
+        return first
+    }
+
+    private fun activateOnce(c: Context, key: String?, recheck: Boolean = key == null): Result {
         if (SERVER.contains("YOUR-APP")) {
             return Result.Rejected("License server address is not set. Put your Worker URL in License.SERVER (License.kt) and rebuild the app.", "config")
         }
@@ -184,8 +194,8 @@ object License {
         return try {
             val conn = URL("$SERVER/api/activate").openConnection() as HttpURLConnection
             conn.requestMethod = "POST"
-            conn.connectTimeout = 10_000
-            conn.readTimeout = 10_000
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 15_000
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json")
             val deviceName = listOf(Build.MANUFACTURER, Build.MODEL)
@@ -586,7 +596,7 @@ class LicenseActivity : AppCompatActivity() {
 
     private fun renderNetwork(r: License.Result.NetworkError) {
         if (r.online) {
-            render("warn", "SERVER", "Server error", Err.TRY)
+            render("warn", "SERVER", "Server error", Err.TRY + "\n(" + r.why + ")")
         } else {
             render("warn", "OFFLINE", "No internet connection",
                 "Turn on mobile data or Wi-Fi, then tap Activate again.")
