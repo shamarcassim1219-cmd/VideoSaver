@@ -176,6 +176,7 @@ const defaults = {
   alwaysonline: false,
   autobio: false,        // bio eka uptime ekka auto update
   antiviewonce: false,   // hama view once ekakma owner chat ekata save wenawa
+  antidelete: false,     // "delete for everyone" karapu messages owner chat ekata yawanawa
   welcome: [],
   antilink: [],
   antibadword: [],
@@ -348,6 +349,8 @@ async function startBot() {
   // the phone can send the view-once photo later as an update of the same message
   sock.ev.on('messages.update', (updates) => {
     for (const { key, update } of updates) {
+      // deleted for everyone (some WhatsApp versions send it like this)
+      if (settings.antidelete && update && update.message === null && key?.id && !key.fromMe) onDeleted(sock, key.id).catch(() => {})
       const vo = update?.message && !key.fromMe && viewOnceOf(update.message)
       if (vo) grabViewOnce(sock, { key, message: update.message }, vo).catch(() => {})
     }
@@ -488,9 +491,63 @@ async function grabViewOnce(sock, m, vo) {
   }
 }
 
+// ---------------- Anti delete ----------------
+// Recent messages are kept in memory (with their media keys) so a deleted one can still be shown.
+const recent = new Map()   // message id -> { m, at }
+const deletedDone = new Set()
+function keepForDelete(m) {
+  recent.set(m.key.id, { m, at: Date.now() })
+  if (recent.size > 400) {
+    const cut = Date.now() - 12 * 60 * 60_000
+    for (const [k, v] of recent) { if (v.at < cut || recent.size > 400) recent.delete(k); else break }
+  }
+}
+async function onDeleted(sock, mid) {
+  if (deletedDone.has(mid)) return
+  const hit = recent.get(mid)
+  if (!hit) return
+  deletedDone.add(mid); if (deletedDone.size > 500) deletedDone.clear()
+  recent.delete(mid)
+  const m = hit.m
+  const me = jidNormalizedUser(sock.user.id)
+  const chat = m.key.remoteJid
+  const isGroup = chat.endsWith('@g.us')
+  const who = '+' + num(m.key.participantAlt || m.key.participant || m.key.remoteJidAlt || chat) + (m.pushName ? ` (${m.pushName})` : '')
+  let where = ''
+  if (isGroup) { const g = await sock.groupMetadata(chat).catch(() => null); where = `\nGroup: ${g?.subject || 'a group'}` }
+  const sent = new Date(hit.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Colombo' })
+  const head = `🗑️ *Deleted message*\nFrom: ${who}${where}\nSent at: ${sent}`
+  console.log(`[${id}] deleted message caught from ${who}`)
+  const text = getText(m)
+  const inner = unwrap(m.message)
+  const hasMedia = ['imageMessage', 'videoMessage', 'audioMessage', 'stickerMessage', 'documentMessage'].some((k) => inner[k])
+  if (!hasMedia) {
+    if (text) await sock.sendMessage(me, { text: `${head}\n\n${text}` }).catch(() => {})
+    return
+  }
+  let content = null
+  try { content = await mediaToContent(sock, m) } catch (e) { console.log(`[${id}] deleted media not saved: ${e.message}`) }
+  if (!content) { await sock.sendMessage(me, { text: `${head}\n\n(A photo / video / voice that could not be downloaded)` }).catch(() => {}); return }
+  if (content.image || content.video || content.document) {
+    content.caption = head + (content.caption ? `\n\n${content.caption}` : '')
+    await sock.sendMessage(me, content).catch(() => {})
+  } else {
+    await sock.sendMessage(me, { text: head }).catch(() => {})
+    await sock.sendMessage(me, content).catch(() => {})
+  }
+}
+
 // ---------------- Message handler ----------------
 async function handle(sock, m) {
   if (!m.message) return
+  // ===== Anti delete =====
+  const proto = unwrap(m.message).protocolMessage
+  if (proto && (proto.type === 0 || proto.type === 'REVOKE') && proto.key?.id) {
+    if (settings.antidelete) await onDeleted(sock, proto.key.id)
+    return
+  }
+  if (settings.antidelete && !m.key.fromMe && m.key.remoteJid !== 'status@broadcast' &&
+      !m.key.remoteJid.endsWith('@newsletter') && !proto) keepForDelete(m)
   // View once ekak awa gaman copy ekak thiyaganawa (WhatsApp eka photo eka me device ekata ewuwoth)
   const voNow = viewOnceOf(m.message)
   if (voNow && !m.key.fromMe) grabViewOnce(sock, m, voNow)
@@ -763,6 +820,9 @@ ${p}vv (reply to a view once)
 ${p}vv2 (send it to your own chat)
 ${p}antiviewonce on/off
 
+*🗑️ ANTI DELETE*
+${p}antidelete on/off
+
 *🎵 DOWNLOAD*
 ${p}song <name>
 ${p}video <name>
@@ -869,6 +929,7 @@ ${p}owner  ${p}jid  ${p}calc <sum>`, { mentions: [sender] })
       return react('✅')
     }
     case 'autobio': return toggle('autobio', '📝 Auto bio')
+    case 'antidelete': return toggle('antidelete', '🗑️ Anti delete')
     case 'antiviewonce':
     case 'antivv': return toggle('antiviewonce', '👁️ Auto save view once')
 
