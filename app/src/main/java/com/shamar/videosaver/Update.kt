@@ -288,12 +288,7 @@ fun Activity.showSettingsDialog() {
             addView(tv(if (Bot.linked(this@showSettingsDialog)) "1 bot linked" else "Add a bot to your account", 12f, cSub).apply { setPadding(0, px(2), 0, 0) })
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         addView(botsArrow)
-        setOnClickListener {
-            val open = botsList.visibility != View.VISIBLE
-            botsList.visibility = if (open) View.VISIBLE else View.GONE
-            botsArrow.animate().rotation(if (open) 90f else 0f).setDuration(150).start()
-            if (open) { botsList.alpha = 0f; botsList.translationY = -px(8).toFloat(); botsList.animate().alpha(1f).translationY(0f).setDuration(180).start() }
-        }
+        setOnClickListener { startActivity(Intent(this@showSettingsDialog, BotActivity::class.java)) }
     }
     val bubbleSub = tv(if (BubbleService.isOn(this)) "On \u2022 tap to turn off" else "Off \u2022 tap to turn on", 12f, cSub).apply { setPadding(0, px(2), 0, 0) }
     val bubbleRow = LinearLayout(this).apply {
