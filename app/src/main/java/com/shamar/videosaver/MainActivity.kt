@@ -474,11 +474,11 @@ class MainActivity : AppCompatActivity() {
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         setContentView(container)
-        window.statusBarColor = Color.parseColor("#111113")
-        window.navigationBarColor = Color.parseColor("#111113")
+        window.statusBarColor = Color.parseColor("#F4F1EA")
+        window.navigationBarColor = Color.parseColor("#F4F1EA")
         WindowInsetsControllerCompat(window, container).apply {
-            isAppearanceLightStatusBars = false
-            isAppearanceLightNavigationBars = false
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
         }
         if (Build.VERSION.SDK_INT >= 33) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
@@ -501,14 +501,15 @@ class MainActivity : AppCompatActivity() {
     private fun buildHome(): View {
         val dp = resources.displayMetrics.density
         fun px(v: Int) = (v * dp).toInt()
-        val cBg = Color.parseColor("#000000")
-        val cBar = Color.parseColor("#111113")
-        val cCard = Color.parseColor("#1C1C1E")
-        val cField = Color.parseColor("#2C2C2E")
-        val cAccent = Color.parseColor("#34C759")
-        val cSub = Color.parseColor("#8E8E93")
-        val cChip = Color.parseColor("#324139")
-        val cLine = Color.parseColor("#2C2C2E")
+        val cBg = Color.parseColor("#F4F1EA")
+        val cBar = Color.parseColor("#F4F1EA")
+        val cCard = Color.parseColor("#FFFFFF")
+        val cField = Color.parseColor("#F4F1EA")
+        val cAccent = Color.parseColor("#0F9D6E")
+        val cText = Color.parseColor("#16231E")
+        val cSub = Color.parseColor("#6B756F")
+        val cChip = Color.parseColor("#F4F1EA")
+        val cLine = Color.parseColor("#E4E0D6")
         val act = this
         lateinit var scroll: ScrollView
         lateinit var renderTiles: (Boolean) -> Unit
@@ -525,8 +526,8 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             minimumHeight = px(40)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            background = if (filled) rounded(cAccent, 12f) else buttonBg(12f)
+            setTextColor(if (filled) Color.WHITE else cText)
+            background = rounded(if (filled) cAccent else cField, 12f)
             setOnClickListener { onClick() }
         }
         fun detach(v: View) { (v.parent as? android.view.ViewGroup)?.removeView(v) }
@@ -541,7 +542,7 @@ class MainActivity : AppCompatActivity() {
             val t = License.timeLeftLive(act)
             keyTv.text = "Key: $t"
             keyTv.setTextColor(when (t) {
-                "Expired", "No active key" -> Color.parseColor("#FF453A")
+                "Expired", "No active key" -> Color.parseColor("#C0392B")
                 "Lifetime" -> cAccent
                 else -> cSub
             })
@@ -549,10 +550,10 @@ class MainActivity : AppCompatActivity() {
         refreshKey()
         val settingsBtn = ImageView(this).apply {
             setImageResource(R.drawable.ic_settings)
-            setColorFilter(Color.WHITE)
+            setColorFilter(cText)
             contentDescription = "Settings"
             scaleType = ImageView.ScaleType.CENTER
-            background = buttonBg(12f)
+            background = rounded(cCard, 14f)
             setOnClickListener { showSettingsDialog() }
         }
         val header = LinearLayout(this).apply {
@@ -571,7 +572,7 @@ class MainActivity : AppCompatActivity() {
             addView(LinearLayout(act).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(px(12), 0, 0, 0)
-                addView(tv("Vidro", 17f, Color.WHITE, true))
+                addView(tv("Vidro", 17f, cText, true))
                 addView(keyTv)
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(settingsBtn, LinearLayout.LayoutParams(px(38), px(38)))
@@ -582,7 +583,7 @@ class MainActivity : AppCompatActivity() {
         val linkBox = EditText(this).apply {
             hint = "Paste one link, or many links at once"
             textSize = 14f
-            setTextColor(Color.WHITE)
+            setTextColor(cText)
             setHintTextColor(cSub)
             setSingleLine(true)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
@@ -605,7 +606,7 @@ class MainActivity : AppCompatActivity() {
                     val t = linkBox.text.toString().trim()
                     if (!t.contains("http", true)) {
                         msg.text = "That is not a link. A video link starts with http"
-                        msg.setTextColor(Color.parseColor("#FF453A"))
+                        msg.setTextColor(Color.parseColor("#C0392B"))
                     } else {
                         linkBox.setText("")
                         openPaste(t)
@@ -630,7 +631,7 @@ class MainActivity : AppCompatActivity() {
             addView(LinearLayout(act).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(px(10), 0, 0, 0)
-                addView(tv(title, 14f, Color.WHITE, true))
+                addView(tv(title, 14f, cText, true))
                 addView(tv(sub, 11f, subColor).apply { setPadding(0, px(1), 0, 0) })
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(tv("›", 20f, cSub))
@@ -655,7 +656,7 @@ class MainActivity : AppCompatActivity() {
         val bubblePill = FrameLayout(this).apply { addView(bubbleKnob, FrameLayout.LayoutParams(px(22), px(22)).apply { topMargin = px(2) }) }
         fun paintPill(animate: Boolean) {
             val on = BubbleService.isOn(act)
-            bubblePill.background = rounded(if (on) cAccent else Color.parseColor("#3A3A3C"), 13f)
+            bubblePill.background = rounded(if (on) cAccent else cLine, 13f)
             val x = if (on) px(24).toFloat() else px(2).toFloat()
             if (animate) bubbleKnob.animate().translationX(x).setDuration(120).start() else bubbleKnob.translationX = x
         }
@@ -666,7 +667,7 @@ class MainActivity : AppCompatActivity() {
             LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                addView(tv("Show the button", 13f, Color.WHITE, true), LinearLayout.LayoutParams(0, -2, 1f))
+                addView(tv("Show the button", 13f, cText, true), LinearLayout.LayoutParams(0, -2, 1f))
                 addView(bubblePill, LinearLayout.LayoutParams(px(48), px(26)))
             }
         )
@@ -697,13 +698,14 @@ class MainActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER
                 isClickable = true
                 isFocusable = true
-                setPadding(px(6), px(8), px(6), px(6))
+                setPadding(px(6), px(10), px(6), px(10))
+                minimumHeight = px(80)
                 addView(FrameLayout(act).apply {
                     background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(cChip) }
-                    addView(ImageView(act).apply { setImageResource(t.icon); setColorFilter(Color.WHITE) },
-                        FrameLayout.LayoutParams(px(19), px(19), Gravity.CENTER))
-                }, LinearLayout.LayoutParams(px(38), px(38)))
-                addView(tv(t.title, 12.5f, Color.WHITE, true).apply { gravity = Gravity.CENTER; maxLines = 1; setPadding(0, px(6), 0, 0) })
+                    addView(ImageView(act).apply { setImageResource(t.icon); setColorFilter(cAccent) },
+                        FrameLayout.LayoutParams(px(18), px(18), Gravity.CENTER))
+                }, LinearLayout.LayoutParams(px(36), px(36)))
+                addView(tv(t.title, 12.5f, cText, true).apply { gravity = Gravity.CENTER; maxLines = 1; setPadding(0, px(6), 0, 0) })
                 val b = tv("", 10.5f, cSub).apply { gravity = Gravity.CENTER; maxLines = 1; setPadding(0, px(1), 0, 0) }
                 badgeViews[t.title] = b
                 addView(b)
@@ -720,7 +722,7 @@ class MainActivity : AppCompatActivity() {
             addView(LinearLayout(act).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                addView(tv(t.title, 15f, Color.WHITE, true), LinearLayout.LayoutParams(0, -2, 1f))
+                addView(tv(t.title, 15f, cText, true), LinearLayout.LayoutParams(0, -2, 1f))
                 addView(tv("✕", 14f, cSub).apply {
                     setPadding(px(10), px(4), px(2), px(4))
                     setOnClickListener { openTile = null; renderTiles(false) }
@@ -743,11 +745,11 @@ class MainActivity : AppCompatActivity() {
                 pair.forEachIndexed { k, t ->
                     val v = tileView(t)
                     detach(v)
-                    v.background = buttonBg(16f).apply { if (openTile == t.title) setStroke(px(2), cAccent) }
-                    row.addView(v, LinearLayout.LayoutParams(0, px(84), 1f).apply { if (k == 0) rightMargin = px(5) else leftMargin = px(5) })
+                    v.background = rounded(cCard, 16f).apply { if (openTile == t.title) setStroke(px(2), cAccent) }
+                    row.addView(v, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { if (k == 0) rightMargin = px(5) else leftMargin = px(5) })
                 }
-                if (pair.size == 1) row.addView(View(act), LinearLayout.LayoutParams(0, px(84), 1f).apply { leftMargin = px(5) })
-                gridBox.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(10) })
+                if (pair.size == 1) row.addView(View(act), LinearLayout.LayoutParams(0, 0, 1f).apply { leftMargin = px(5) })
+                gridBox.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(8) })
                 val open = pair.firstOrNull { it.title == openTile }
                 if (open != null) {
                     val dv = detailView(open)
@@ -765,7 +767,7 @@ class MainActivity : AppCompatActivity() {
         val search = EditText(this).apply {
             hint = "Search"
             textSize = 14f
-            setTextColor(Color.WHITE)
+            setTextColor(cText)
             setHintTextColor(cSub)
             setSingleLine(true)
             background = rounded(cCard, 14f)
@@ -783,7 +785,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(px(14), px(12), px(14), px(14))
             addView(search, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(14) })
-            addView(tv("My tools", 14f, Color.WHITE, true).apply { setPadding(px(4), 0, 0, px(8)) })
+            addView(tv("My tools", 14f, cText, true).apply { setPadding(px(4), 0, 0, px(8)) })
             addView(gridBox, LinearLayout.LayoutParams(-1, -2))
             addView(emptyNote, LinearLayout.LayoutParams(-1, -2))
         }
