@@ -55,11 +55,15 @@ class DownloadsActivity : AppCompatActivity() {
     private lateinit var sortBtn: TextView
     private val sortNames = listOf("Newest", "Oldest", "Name", "Largest")
 
-    private val cBg = Color.parseColor("#101715")
-    private val cCard = Color.parseColor("#1D2924")
-    private val cSel = Color.parseColor("#203B30")
-    private val cAccent = Color.parseColor("#3D8062")
-    private val cSub = Color.parseColor("#A3AEA5")
+    // same look as the Vidro home screen: cream page, white cards, green accent
+    private val cBg = Color.parseColor("#F4F1EA")
+    private val cCard = Color.parseColor("#FFFFFF")
+    private val cSel = Color.parseColor("#DCEFE7")
+    private val cAccent = Color.parseColor("#0F9D6E")
+    private val cSub = Color.parseColor("#6B756F")
+    private val cText = Color.parseColor("#16231E")
+    private val cLine = Color.parseColor("#E4E0D6")
+    private val cChip = Color.parseColor("#EDE9DF")
 
     private val tick = object : Runnable {
         override fun run() {
@@ -109,15 +113,20 @@ class DownloadsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!requireLicense()) return
+        window.statusBarColor = cBg
+        window.navigationBarColor = cBg
+        androidx.core.view.WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = true; isAppearanceLightNavigationBars = true
+        }
         val dp = resources.displayMetrics.density
         fun px(v: Int) = (v * dp).toInt()
 
         fun iconBtn(res: Int, desc: String, onClick: () -> Unit) = ImageView(this).apply {
             setImageResource(res)
-            setColorFilter(Color.WHITE)
+            setColorFilter(cText)
             contentDescription = desc
             scaleType = ImageView.ScaleType.CENTER
-            background = rounded(cCard, 12f)
+            background = rounded(cCard, 12f, cLine)
             setOnClickListener { onClick() }
         }
         fun lp() = LinearLayout.LayoutParams(px(35), px(35)).apply { setMargins(px(4), 0, px(4), 0) }
@@ -126,7 +135,7 @@ class DownloadsActivity : AppCompatActivity() {
         val title = TextView(this).apply {
             text = "Downloads"
             textSize = 18f
-            setTextColor(Color.WHITE)
+            setTextColor(cText)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setPadding(px(8), 0, 0, 0)
         }
@@ -139,7 +148,7 @@ class DownloadsActivity : AppCompatActivity() {
         // selection top bar: close, count, select all, delete
         selCount = TextView(this).apply {
             textSize = 16f
-            setTextColor(Color.WHITE)
+            setTextColor(cText)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setPadding(px(8), 0, 0, 0)
         }
@@ -176,10 +185,10 @@ class DownloadsActivity : AppCompatActivity() {
         val searchBox = android.widget.EditText(this).apply {
             hint = "Search downloads"
             setHintTextColor(cSub)
-            setTextColor(Color.WHITE)
+            setTextColor(cText)
             textSize = 14f
             setSingleLine()
-            background = rounded(cCard, 12f)
+            background = rounded(cCard, 12f, cLine)
             setPadding(px(14), 0, px(14), 0)
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
@@ -194,8 +203,8 @@ class DownloadsActivity : AppCompatActivity() {
             text = "Sort: " + sortNames[0]
             textSize = 13f
             gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            background = rounded(cCard, 12f)
+            setTextColor(cText)
+            background = rounded(cCard, 12f, cLine)
             setPadding(px(12), 0, px(12), 0)
             setOnClickListener {
                 sortMode = (sortMode + 1) % sortNames.size
@@ -239,11 +248,11 @@ class DownloadsActivity : AppCompatActivity() {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                     setPadding(px(10), px(10), px(12), px(10))
-                    background = if (isSel) rounded(cSel, 12f, cAccent) else rounded(cCard, 12f)
+                    background = if (isSel) rounded(cSel, 12f, cAccent) else rounded(cCard, 12f, cLine)
                 }
                 fun thumbView() = ImageView(this@DownloadsActivity).apply {
                     scaleType = ImageView.ScaleType.CENTER_CROP
-                    background = rounded(Color.parseColor("#26342D"), 10f)
+                    background = rounded(cChip, 10f)
                     outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
                     clipToOutline = true
                 }
@@ -261,7 +270,7 @@ class DownloadsActivity : AppCompatActivity() {
                         text = r.name
                         textSize = 14f
                         maxLines = 2
-                        setTextColor(Color.WHITE)
+                        setTextColor(cText)
                         ellipsize = android.text.TextUtils.TruncateAt.END
                         setTypeface(typeface, android.graphics.Typeface.BOLD)
                     })
@@ -276,6 +285,10 @@ class DownloadsActivity : AppCompatActivity() {
                             max = 100
                             if (r.percent >= 0) { isIndeterminate = false; progress = r.percent }
                             else isIndeterminate = true
+                            val green = android.content.res.ColorStateList.valueOf(cAccent)
+                            progressTintList = green
+                            indeterminateTintList = green
+                            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(cChip)
                         }, LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
                         col.addView(TextView(this@DownloadsActivity).apply {
@@ -283,7 +296,7 @@ class DownloadsActivity : AppCompatActivity() {
                             // some download paths already start their text with the percent: show it only once
                             text = (if (r.percent >= 0 && !body.startsWith("${r.percent}%")) "${r.percent}% • " else "") + body
                             textSize = 12f
-                            setTextColor(if (r.paused) Color.parseColor("#D6AD70") else cSub)
+                            setTextColor(if (r.paused) Color.parseColor("#B7791F") else cSub)
                         })
                         fun action(res: Int, label: String, fill: Int, onTap: () -> Unit) =
                             LinearLayout(this@DownloadsActivity).apply {
@@ -315,11 +328,11 @@ class DownloadsActivity : AppCompatActivity() {
                             addView(action(
                                 if (r.paused) R.drawable.ic_play else R.drawable.ic_pause,
                                 if (r.paused) "Resume" else "Pause",
-                                Color.parseColor("#324139")
+                                Color.parseColor("#3B4A43")
                             ) { r.pause(!r.paused); rebuild() },
                                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                                     .apply { rightMargin = px(6) })
-                            addView(action(R.drawable.ic_close, "Cancel", Color.parseColor("#75423C")) {
+                            addView(action(R.drawable.ic_close, "Cancel", Color.parseColor("#C0392B")) {
                                 confirmCancel(r)
                             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                         })
@@ -327,7 +340,7 @@ class DownloadsActivity : AppCompatActivity() {
                         col.addView(TextView(this@DownloadsActivity).apply {
                             text = r.text + "\nTap to remove"
                             textSize = 12f
-                            setTextColor(Color.parseColor("#D9857D"))
+                            setTextColor(Color.parseColor("#C0392B"))
                         })
                         val again = r.retry
                         if (again != null) {
@@ -368,7 +381,7 @@ class DownloadsActivity : AppCompatActivity() {
                             textSize = 14f
                             maxLines = 2
                             ellipsize = android.text.TextUtils.TruncateAt.END
-                            setTextColor(Color.WHITE)
+                            setTextColor(cText)
                             setTypeface(typeface, android.graphics.Typeface.BOLD)
                         })
                         addView(TextView(this@DownloadsActivity).apply {
@@ -386,7 +399,7 @@ class DownloadsActivity : AppCompatActivity() {
                                 setImageResource(R.drawable.ic_check)
                                 background = rounded(cAccent, 13f)
                             } else {
-                                background = rounded(Color.TRANSPARENT, 13f, Color.parseColor("#526257"))
+                                background = rounded(Color.TRANSPARENT, 13f, cLine)
                             }
                         }
                         row.addView(box, LinearLayout.LayoutParams(px(26), px(26)))
@@ -578,8 +591,8 @@ class DownloadsActivity : AppCompatActivity() {
                 text = label
                 textSize = 13f
                 gravity = Gravity.CENTER
-                setTextColor(Color.WHITE)
-                background = if (on) rounded(cAccent, 18f) else rounded(cCard, 18f)
+                setTextColor(if (on) Color.WHITE else cText)
+                background = if (on) rounded(cAccent, 18f) else rounded(cCard, 18f, cLine)
                 setPadding((14 * dp).toInt(), 0, (14 * dp).toInt(), 0)
                 setOnClickListener { folderFilter = value; drawChips(); rebuild() }
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, (34 * dp).toInt()).apply {

@@ -102,12 +102,14 @@ object Vault {
 }
 
 class VaultActivity : AppCompatActivity() {
-    private val cBg = Color.parseColor("#000000")
-    private val cCard = Color.parseColor("#1C1C1E")
-    private val cText = Color.parseColor("#FFFFFF")
-    private val cSub = Color.parseColor("#8E8E93")
+    // same look as the Vidro home screen: cream page, white cards, green accent
+    private val cBg = Color.parseColor("#F4F1EA")
+    private val cCard = Color.parseColor("#FFFFFF")
+    private val cText = Color.parseColor("#16231E")
+    private val cSub = Color.parseColor("#6B756F")
+    private val cChip = Color.parseColor("#EDE9DF")
     /** the vault's own colour (chosen inside the vault) */
-    private var accent = Color.parseColor("#34C759")
+    private var accent = Color.parseColor("#0F9D6E")
     private val cGreen get() = accent
 
     private lateinit var content: LinearLayout
@@ -120,9 +122,9 @@ class VaultActivity : AppCompatActivity() {
         text = t; textSize = size; setTextColor(color)
         if (bold) setTypeface(typeface, Typeface.BOLD)
     }
-    private fun btn(t: String, primary: Boolean, onClick: () -> Unit) = tv(t, 15f, Color.WHITE, true).apply {
+    private fun btn(t: String, primary: Boolean, onClick: () -> Unit) = tv(t, 15f, if (primary) Color.WHITE else cText, true).apply {
         gravity = Gravity.CENTER
-        background = shape(if (primary) cGreen else Color.parseColor("#2C2C2E"), 16)
+        background = shape(if (primary) cGreen else cChip, 16)
         setPadding(px(14), px(14), px(14), px(14))
         setOnClickListener { onClick() }
     }
@@ -134,6 +136,9 @@ class VaultActivity : AppCompatActivity() {
         accent = getSharedPreferences("vault", MODE_PRIVATE).getInt("color", accent)
         window.statusBarColor = cBg
         window.navigationBarColor = cBg
+        androidx.core.view.WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = true; isAppearanceLightNavigationBars = true
+        }
         // no screenshots / no preview in the recent-apps list
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(14), px(8), px(14), px(20)) }
@@ -221,7 +226,7 @@ class VaultActivity : AppCompatActivity() {
             (v as TextView).text = if (i < n) "\u25CF" else ""
             v.background = GradientDrawable().apply {
                 setColor(cCard); cornerRadius = px(10).toFloat()
-                setStroke(px(if (i == n) 2 else 1), if (i == n) cGreen else Color.parseColor("#48484A"))
+                setStroke(px(if (i == n) 2 else 1), if (i == n) cGreen else Color.parseColor("#C9C4B6"))
             }
         }
     }
@@ -339,7 +344,7 @@ class VaultActivity : AppCompatActivity() {
         val size = px(74)
         fun key(label: String, onTap: () -> Unit) = TextView(this).apply {
             text = label; textSize = 28f; gravity = Gravity.CENTER; setTextColor(cText)
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#2C2C2E")) }
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(cChip) }
             setOnClickListener { onTap() }
         }
         fun digit(d: String) = key(d) { if (entered.length < 6) { entered += d; onDigits() } }
@@ -387,7 +392,7 @@ class VaultActivity : AppCompatActivity() {
     }
 
     private fun picker(start: String, onPick: (String) -> Unit) = tv(start + "  \u25BE", 15f, cText, true).apply {
-        background = shape(Color.parseColor("#2C2C2E"), 12); setPadding(px(14), px(12), px(14), px(12))
+        background = shape(cChip, 12); setPadding(px(14), px(12), px(14), px(12))
         setOnClickListener {
             android.app.AlertDialog.Builder(this@VaultActivity).setTitle("Choose a question")
                 .setItems(Vault.questions.toTypedArray()) { _, i -> text = Vault.questions[i] + "  \u25BE"; onPick(Vault.questions[i]) }
@@ -501,7 +506,7 @@ class VaultActivity : AppCompatActivity() {
     private fun tile(file: File, w: Int, h: Int, big: Boolean): View {
         val iv = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            background = shape(Color.parseColor("#2C2C2E"), if (big) 16 else 8)
+            background = shape(Color.parseColor("#E9E5DA"), if (big) 16 else 8)
             clipToOutline = true
         }
         val dur = badge(durations[file.absolutePath] ?: "")
@@ -562,7 +567,7 @@ class VaultActivity : AppCompatActivity() {
 
     /** Vault settings: passcode, recovery questions, colour. */
     private fun vaultSettings() {
-        val colours = listOf("Green" to "#34C759", "Blue" to "#0A84FF", "Purple" to "#BF5AF2", "Pink" to "#FF375F", "Orange" to "#FF9F0A", "Teal" to "#40C8E0")
+        val colours = listOf("Green" to "#0F9D6E", "Blue" to "#0A84FF", "Purple" to "#BF5AF2", "Pink" to "#FF375F", "Orange" to "#FF9F0A", "Teal" to "#40C8E0")
         android.app.AlertDialog.Builder(this).setTitle("Vault settings")
             .setItems(arrayOf("Change passcode", "Change recovery questions", "Vault colour")) { _, w ->
                 when (w) {
@@ -605,7 +610,7 @@ class VaultActivity : AppCompatActivity() {
                     setOnClickListener { if (picked.size == files.size) picked.clear() else picked.addAll(files.map { it.absolutePath }); showFiles() }
                 })
                 addView(tv("Move out", 14f, cGreen, true).apply { setPadding(px(10), px(6), px(10), px(6)); setOnClickListener { moveOutPicked() } })
-                addView(tv("Delete", 14f, Color.parseColor("#FF453A"), true).apply { setPadding(px(10), px(6), px(6), px(6)); setOnClickListener { deletePicked() } })
+                addView(tv("Delete", 14f, Color.parseColor("#C0392B"), true).apply { setPadding(px(10), px(6), px(6), px(6)); setOnClickListener { deletePicked() } })
             }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(12) })
         } else content.addView(tv("${files.size} files \u2022 " + sizeText(files.sumOf { it.length() }), 13f, cSub).apply { setPadding(px(2), 0, 0, px(10)) })
         val full = resources.displayMetrics.widthPixels - px(28)

@@ -77,6 +77,8 @@ class QuickDownloadService : Service() {
 
     private val lock = Any()
     private var lastStart = 0
+    private var workers = 0
+    private val maxWorkers = 3
 
     override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
         // every start request must reach startForeground (even when the service was already running),
@@ -90,20 +92,30 @@ class QuickDownloadService : Service() {
             i?.getStringExtra("url")?.let {
                 queue.add(Job(it, i.getStringExtra("sel").orEmpty(), i.getStringExtra("label").orEmpty(), i.getBooleanExtra("audio", false)))
             }
-            if (worker == null) worker = thread {
-                while (true) {
-                    val j = synchronized(lock) {
-                        val next = queue.poll()
-                        if (next == null) worker = null   // decided under the same lock a new job is added with: no job is lost
-                        next
-                    } ?: break
-                    try { runOne(j) } catch (e: Throwable) { }
-                }
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf(synchronized(lock) { lastStart })   // only stops when no newer start request came in
+            // up to 3 links are worked on at the same time, so one slow link never keeps the others waiting
+            if (workers < maxWorkers) {
+                workers++
+                thread { workerLoop() }
             }
         }
         return START_NOT_STICKY
+    }
+
+    private fun workerLoop() {
+        while (true) {
+            val j = synchronized(lock) {
+                val next = queue.poll()
+                if (next == null) workers--   // decided under the same lock a new job is added with: no job is lost
+                next
+            } ?: break
+            try { runOne(j) } catch (e: Throwable) { }
+        }
+        // the last worker out closes the service (and only when no newer start request came in)
+        val last = synchronized(lock) { if (workers == 0) lastStart else -1 }
+        if (last >= 0) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf(last)
+        }
     }
 
     private fun say(t: String) {
@@ -164,6 +176,51 @@ class QuickDownloadService : Service() {
         return true
     }
 
+    /** TikTok without yt-dlp: the play address written in the video page, downloaded in parts. True when saved. */
+    private fun runTikTokQuick(job: Job): Boolean {
+        val u = job.u
+        val stream = try { TikTokStream.quick(u) } catch (e: Throwable) { null } ?: return false
+        val dl = Dl("TikTok video").apply { sub = "TikTok"; folder = siteFolder(u); text = "Starting..."; percent = -1 }
+        Store.downloads.add(dl)
+        val tmp = java.io.File(cacheDir, "vsq_" + Integer.toHexString(u.hashCode()) + ".mp4")
+        var last = 0L
+        try {
+            FastGet.download(stream.url, stream.headers, tmp, { dl.cancelled }, { while (dl.paused && !dl.cancelled) Thread.sleep(200) }) { pct, sp ->
+                dl.percent = pct; dl.speed = sp
+                dl.base = "$pct%"; dl.text = if (sp.isNotEmpty()) "$pct% • $sp" else "$pct%"
+                val now = System.currentTimeMillis()
+                if (now - last > 700) { last = now; nm.notify(NID, note("Downloading • $pct%", "TikTok" + if (sp.isNotEmpty()) "  •  $sp" else "", pct)) }
+            }
+            if (tmp.length() < 10_000L) throw Exception("empty")
+            dl.percent = 99; dl.text = "Saving"
+            val name = "TikTok_" + System.currentTimeMillis().toString().takeLast(8)
+            val v = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, "$name.mp4")
+                put(MediaStore.Downloads.MIME_TYPE, "video/mp4")
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/VideoSaver/" + siteFolder(u))
+            }
+            val dst = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: throw Exception("save")
+            try {
+                tmp.inputStream().use { i -> contentResolver.openOutputStream(dst)!!.use { o -> i.copyTo(o, 1048576) } }
+            } catch (e: Throwable) { try { contentResolver.delete(dst, null, null) } catch (x: Exception) { }; throw e }
+            try { tmp.delete() } catch (e: Exception) { }
+            dl.uri = dst.toString(); dl.mime = "video/mp4"
+            dl.percent = 100; dl.speed = ""
+            dl.text = "Completed. Saved in Downloads/VideoSaver/${dl.folder}"
+            dl.state = 1
+            done("Saved \u2022 TikTok", name, Intent(this, DownloadsActivity::class.java))
+            return true
+        } catch (e: DlCancelled) {
+            try { tmp.delete() } catch (x: Exception) { }
+            Store.downloads.remove(dl)
+            return true   // the person cancelled: nothing more to try
+        } catch (e: Throwable) {
+            try { tmp.delete() } catch (x: Exception) { }
+            Store.downloads.remove(dl)
+            return false  // the normal error message / photo check follows
+        }
+    }
+
     private fun runOne(job: Job) {
         val u = job.u
         val sel0 = job.sel
@@ -187,13 +244,23 @@ class QuickDownloadService : Service() {
             if (savePhotos(u)) { Store.downloads.remove(wait); Pending.remove(this, u, sel0); return }
         }
         var yi: YtDlp.Info? = null
-        for (k in 1..4) {
+        val tiktok = low.contains("tiktok.com")
+        val tries = if (tiktok) 2 else 3
+        for (k in 1..tries) {
+            if (wait.cancelled) break
             waitOnline("Getting the video")
-            yi = try { YtDlp.info(applicationContext, u, android.net.Uri.parse(u).host ?: "") } catch (e: Exception) { null }
+            // 40 s at most for one try (it used to be 90 s x 4, which looked like a download that never starts)
+            yi = try { YtDlp.info(applicationContext, u, android.net.Uri.parse(u).host ?: "", timeoutSec = 40) } catch (e: Exception) { null }
             if (yi != null) break
-            Thread.sleep(2000L * k)
+            if (k < tries) Thread.sleep(1500L * k)
         }
         Store.downloads.remove(wait)
+        // TikTok: yt-dlp could not read it (or was too slow): the video page itself is read and the file is
+        // fetched in many parts at once
+        if (yi == null && tiktok && !wait.cancelled && runTikTokQuick(job)) {
+            Pending.remove(this, u, sel0)
+            return
+        }
         val f = yi?.fmts?.firstOrNull()
         if ((yi == null || (f == null && sel0.isEmpty())) && !wait.cancelled && savePhotos(u)) {
             Pending.remove(this, u, sel0)

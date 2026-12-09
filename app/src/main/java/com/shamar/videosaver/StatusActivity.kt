@@ -34,11 +34,13 @@ import kotlin.concurrent.thread
 class StatusActivity : AppCompatActivity() {
     private class Item(val uri: Uri, val name: String, val mime: String, val modified: Long)
 
-    private val cBg = Color.parseColor("#000000")
-    private val cCard = Color.parseColor("#1C1C1E")
-    private val cText = Color.parseColor("#FFFFFF")
-    private val cSub = Color.parseColor("#8E8E93")
-    private val cGreen = Color.parseColor("#34C759")
+    // same look as the Vidro home screen: cream page, white cards, green accent
+    private val cBg = Color.parseColor("#F4F1EA")
+    private val cCard = Color.parseColor("#FFFFFF")
+    private val cText = Color.parseColor("#16231E")
+    private val cSub = Color.parseColor("#6B756F")
+    private val cGreen = Color.parseColor("#0F9D6E")
+    private val cChip = Color.parseColor("#EDE9DF")
 
     private lateinit var content: LinearLayout
     private lateinit var scroll: ScrollView
@@ -61,7 +63,7 @@ class StatusActivity : AppCompatActivity() {
 
     private fun btn(t: String, primary: Boolean, onClick: () -> Unit) = tv(t, 15f, if (primary) Color.WHITE else cText, true).apply {
         gravity = Gravity.CENTER
-        background = shape(if (primary) cGreen else Color.parseColor("#2C2C2E"), 16)
+        background = shape(if (primary) cGreen else cChip, 16)
         setPadding(px(14), px(14), px(14), px(14))
         setOnClickListener { onClick() }
     }
@@ -71,6 +73,9 @@ class StatusActivity : AppCompatActivity() {
         if (!requireLicense()) return
         window.statusBarColor = cBg
         window.navigationBarColor = cBg
+        androidx.core.view.WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = true; isAppearanceLightNavigationBars = true
+        }
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(14), px(8), px(14), px(20)) }
         scroll = ScrollView(this).apply { addView(content, FrameLayout.LayoutParams(-1, -2)) }
         val back = tv("‹", 30f, cText, true).apply {

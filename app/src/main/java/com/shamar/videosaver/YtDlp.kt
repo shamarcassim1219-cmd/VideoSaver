@@ -171,11 +171,26 @@ object YtDlp {
         val sp = app.getSharedPreferences("ytdlp", Context.MODE_PRIVATE)
         if (sp.getBoolean("noupd", false)) return false
         val l = execLock.writeLock()
-        l.lock()
+        // never queue behind a running download / link check: a waiting writer made every new link wait too
+        // (that was the "Getting the video..." that never ended). Busy now = try the update another time.
+        if (!l.tryLock()) return false
         try {
-            // the nightly build has the newest site fixes; the stable one when nightly cannot be reached
-            try { YoutubeDL.getInstance().updateYoutubeDL(app, YoutubeDL.UpdateChannel.NIGHTLY) }
-            catch (e: Throwable) { if (isBroken(e.message ?: "")) throw e; YoutubeDL.getInstance().updateYoutubeDL(app) }
+            // the nightly build has the newest site fixes; the stable one when nightly cannot be reached.
+            // A slow / blocked connection must not freeze the app's downloads: give the update 45 s at most.
+            val box = java.util.concurrent.atomic.AtomicReference<Throwable?>(null)
+            val worker = thread(isDaemon = true) {
+                try {
+                    try { YoutubeDL.getInstance().updateYoutubeDL(app, YoutubeDL.UpdateChannel.NIGHTLY) }
+                    catch (e: Throwable) { if (isBroken(e.message ?: "")) throw e; YoutubeDL.getInstance().updateYoutubeDL(app) }
+                } catch (e: Throwable) { box.set(e) }
+            }
+            worker.join(45_000L)
+            if (worker.isAlive) {
+                // too slow: leave it, and do not try again for a while
+                sp.edit().putLong("upd", System.currentTimeMillis()).apply()
+                return false
+            }
+            box.get()?.let { throw it }
             val chk = YoutubeDLRequest(emptyList<String>())
             chk.addOption("--version")
             YoutubeDL.getInstance().execute(chk)
