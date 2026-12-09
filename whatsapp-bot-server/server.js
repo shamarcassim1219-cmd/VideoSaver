@@ -143,6 +143,22 @@ const publicSettings = (s) => {
   return out
 }
 
+// ---------- Tools the admin can switch off (for everybody, or for one number) ----------
+const TOOL_LIST = [
+  ['chats', 'Chats'], ['locked', 'Locked chats'], ['blocked', 'Blocked contacts'], ['meme', 'Meme sticker'],
+  ['replies', 'Busy mode & auto replies'], ['schedule', 'Scheduled messages'], ['callrem', 'Call reminders'],
+  ['calls', 'Calls'], ['statuses', 'Statuses']
+]
+const TOOL_KEYS = new Set(TOOL_LIST.map((t) => t[0]))
+// kept next to (not inside) the sessions folder, because unknown things inside it are cleaned on start
+const TOOLS_FILE = process.env.ADMIN_TOOLS_FILE || path.join(path.resolve(SESSIONS_DIR), '..', 'vidro-tools-off.json')
+let globalOff = []
+try { globalOff = JSON.parse(fs.readFileSync(TOOLS_FILE, 'utf8')).off.filter((k) => TOOL_KEYS.has(k)) } catch {}
+const cleanTools = (arr) => [...new Set((Array.isArray(arr) ? arr : []).map(String).filter((k) => TOOL_KEYS.has(k)))]
+const setGlobalOff = (arr) => { globalOff = cleanTools(arr); try { fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff })) } catch (e) { console.log('Could not save ' + TOOLS_FILE + ': ' + e.message) } }
+/** Tools that are off for this number: the ones off for everybody + the ones off for this number only. */
+const toolsOffFor = (n) => [...new Set([...globalOff, ...cleanTools(readMeta(n)?.toolsOff)])]
+
 // A token lives 30 days. The new app asks for a new one (x-rot header) when it is older; the old one keeps working
 // until the new one is used once (max 7 days), so a lost response never locks the person out.
 const TOKEN_TTL = 30 * 24 * 3600_000
@@ -180,6 +196,7 @@ function listWhatsApp() {
       name: s?.sock?.user?.name || meta.name || '',
       status: meta.disabled ? 'disabled' : (s?.status || (isRegistered(n) ? 'offline' : 'not_linked')),
       disabled: !!meta.disabled,
+      toolsOff: cleanTools(meta.toolsOff),
       created: meta.created || null,
       agreedAt: meta.agreedAt || 0,
       device: meta.device || '',
@@ -232,6 +249,10 @@ async function adminRoute(req, res, url) {
         server: { uptime: Math.floor(process.uptime()), memoryMB: Math.round(process.memoryUsage().rss / 1048576) }
       })
     }
+    if (url.pathname === '/admin/tools') {
+      if (req.method === 'POST') { const body = await readBody(req); setGlobalOff(body.off) }
+      return send(res, 200, { ok: true, tools: TOOL_LIST.map(([key, title]) => ({ key, title })), off: globalOff })
+    }
     if (url.pathname === '/admin/botkeys') {
       if (req.method === 'POST') {
         const body = await readBody(req)
@@ -275,6 +296,8 @@ async function adminRoute(req, res, url) {
         } else if (body.action === 'adddays') {
           addDays(id, Math.max(1, Math.min(3650, +body.days || 30)))
           if (!sessions.has(id) && isRegistered(id) && !meta.disabled) startSession(id)
+        } else if (body.action === 'tools') {
+          writeMeta(id, { ...meta, toolsOff: cleanTools(body.off) })
         } else if (body.action === 'remove') {
           const s = sessions.get(id)
           if (s) await s.logout()
@@ -335,6 +358,24 @@ const server = http.createServer(async (req, res) => {
   if (req.headers['x-id'] && body.id == null) body.id = String(req.headers['x-id']).slice(0, 40)
   if (req.headers['x-token'] && body.token == null) body.token = String(req.headers['x-token']).slice(0, 100)
   const wantsRot = req.headers['x-rot'] === '1'
+
+  // a tool the admin switched off answers "tool_off" (the app also hides it)
+  {
+    const p = url.pathname
+    const toolOf = p === '/api/chats' ? (body.locked === true || body.locked === '1' ? 'locked' : 'chats')
+      : (p === '/api/chat' || p === '/api/chat/send') ? 'chats'
+      : p === '/api/blocked' ? 'blocked' : p === '/api/meme' ? 'meme' : p === '/api/schedule' ? 'schedule'
+      : p === '/api/calls' ? 'calls' : p === '/api/statuses' ? 'statuses'
+      : (p === '/api/tools' && req.method === 'POST') ? 'replies' : null
+    if (toolOf || p === '/api/media') {
+      const n0 = auth(body)
+      if (n0) {
+        const off = toolsOffFor(n0)
+        if ((toolOf && off.includes(toolOf)) || (p === '/api/media' && off.includes('chats') && off.includes('statuses')))
+          return send(res, 403, { error: 'tool_off', message: 'The Vidro team turned this tool off.' })
+      }
+    }
+  }
 
   try {
     switch (url.pathname) {
@@ -407,7 +448,7 @@ const server = http.createServer(async (req, res) => {
           m0.token = crypto.randomBytes(24).toString('hex'); m0.tokenAt = Date.now()
           writeMeta(n, m0); newToken = m0.token
         }
-        const out = (o) => send(res, 200, newToken ? { ...o, newToken } : o)
+        const out = (o) => send(res, 200, { ...o, toolsOff: toolsOffFor(n), ...(newToken ? { newToken } : {}) })
         if (readMeta(n)?.disabled) return out({ status: 'disabled' })
         const plan = { ...planOf(n), now: Date.now() }
         const s = sessions.get(n)

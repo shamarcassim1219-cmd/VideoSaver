@@ -70,6 +70,7 @@ class BotActivity : AppCompatActivity() {
     private var info: JSONObject? = null
     private var pairDeadline = 0L
     private var alive = true
+    private var offSig = ""
 
     private var pill: TextView? = null
     private var uptimeText: TextView? = null
@@ -253,7 +254,9 @@ class BotActivity : AppCompatActivity() {
                         "The Vidro team turned off this bot. Contact $credit if you think this is a mistake.", null)
                     "connected", "reconnecting", "offline", "starting" -> {
                         Bot.setConfirmed(this, true)
-                        if (screen == "dash") updateDash(r.json) else {
+                        if (screen == "dash") {
+                            if (offTools(r.json).sorted().joinToString(",") != offSig) showDash(r.json) else updateDash(r.json)
+                        } else {
                             if (screen == "pair") toast("Bot linked")
                             showDash(r.json)
                         }
@@ -707,6 +710,12 @@ class BotActivity : AppCompatActivity() {
         }
     }
 
+    /** Tools the Vidro admin switched off (for everybody or for this number). */
+    private fun offTools(j: JSONObject): Set<String> {
+        val a = j.optJSONArray("toolsOff") ?: return emptySet()
+        return (0 until a.length()).map { a.optString(it) }.toSet()
+    }
+
     private fun updateDash(j: JSONObject) {
         when (j.optString("status")) {
             "connected" -> setPill("Online", cWa)
@@ -748,59 +757,57 @@ class BotActivity : AppCompatActivity() {
             setLineSpacing(px(2).toFloat(), 1f)
         }, lp())
 
-        // tools: busy mode & replies, scheduled messages, call reminders
-        content.addView(section("Tools"))
-        content.addView(card(0).apply {
-            fun row(icon: String, title: String, desc: String, go: () -> Unit) = LinearLayout(this@BotActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(px(16), px(13), px(12), px(13))
-                addView(tv(icon, 20f, cText).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(px(34), -2))
-                addView(LinearLayout(this@BotActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(px(10), 0, 0, 0)
-                    addView(tv(title, 15f, cText, true))
-                    addView(tv(desc, 12f, cSub).apply { setPadding(0, px(2), 0, 0) })
-                }, LinearLayout.LayoutParams(0, -2, 1f))
-                addView(tv("›", 20f, cSub).apply { setPadding(px(6), 0, px(4), 0) })
-                setOnClickListener { go() }
-            }
-            addView(row("💬", "Chats", "Read and reply to your WhatsApp chats here") {
-                startActivity(Intent(this@BotActivity, ChatsActivity::class.java))
-            })
-            addView(divider(), LinearLayout.LayoutParams(-1, 1).apply { leftMargin = px(60) })
-            addView(row("🔒", "Locked chats", "Chats you locked in WhatsApp (opens with your phone lock)") {
-                startActivity(Intent(this@BotActivity, ChatsActivity::class.java).putExtra("locked", true))
-            })
-            addView(divider(), LinearLayout.LayoutParams(-1, 1).apply { leftMargin = px(60) })
-            addView(row("📞", "Calls", "Incoming calls your WhatsApp got (missed, answered, rejected)") {
-                startActivity(Intent(this@BotActivity, BotCallsActivity::class.java))
-            })
-            addView(divider(), LinearLayout.LayoutParams(-1, 1).apply { leftMargin = px(60) })
-            addView(row("🟢", "Statuses", "Statuses your contacts posted in the last 24 hours") {
-                startActivity(Intent(this@BotActivity, BotStatusActivity::class.java))
-            })
-            addView(divider(), LinearLayout.LayoutParams(-1, 1).apply { leftMargin = px(60) })
-            addView(row("🚫", "Blocked contacts", "See who you blocked and unblock them") {
-                startActivity(Intent(this@BotActivity, BlockedActivity::class.java))
-            })
-            addView(divider(), LinearLayout.LayoutParams(-1, 1).apply { leftMargin = px(60) })
-            addView(row("😂", "Meme sticker", "Photo + your voice → a sticker with sound for WhatsApp") {
-                startActivity(Intent(this@BotActivity, MemeStickerActivity::class.java))
-            })
-            addView(divider(), LinearLayout.LayoutParams(-1, 1).apply { leftMargin = px(60) })
-            addView(row("🔕", "Busy mode & auto replies", "Your own answer when someone says “hi” or “what are you doing”") {
-                startActivity(Intent(this@BotActivity, BotToolsActivity::class.java).putExtra("mode", "replies"))
-            })
-            addView(divider(), LinearLayout.LayoutParams(-1, 1).apply { leftMargin = px(60) })
-            addView(row("🕒", "Scheduled messages", "Send a message at a time you pick") {
-                startActivity(Intent(this@BotActivity, BotToolsActivity::class.java).putExtra("mode", "schedule"))
-            })
-            addView(divider(), LinearLayout.LayoutParams(-1, 1).apply { leftMargin = px(60) })
-            addView(row("📞", "Call reminders", "Rings at the time and lets you call with one tap") {
-                startActivity(Intent(this@BotActivity, CallRemindersActivity::class.java))
-            })
-        }, lp())
+        // tools: busy mode & replies, scheduled messages, call reminders, calls, statuses
+        // (the Vidro admin can switch any of them off: they are hidden here, and the server refuses them too)
+        val toolsOff = offTools(j)
+        offSig = toolsOff.sorted().joinToString(",")
+        fun go(c: Class<*>, mode: String? = null, locked: Boolean = false) = {
+            startActivity(Intent(this@BotActivity, c).apply { if (mode != null) putExtra("mode", mode); if (locked) putExtra("locked", true) })
+        }
+        val toolRows = listOf(
+            arrayOf("chats", "💬", "Chats", "Read and reply to your WhatsApp chats here"),
+            arrayOf("locked", "🔒", "Locked chats", "Chats you locked in WhatsApp (opens with your phone lock)"),
+            arrayOf("calls", "📞", "Calls", "Incoming calls your WhatsApp got (missed, answered, rejected)"),
+            arrayOf("statuses", "🟢", "Statuses", "Statuses your contacts posted in the last 24 hours"),
+            arrayOf("blocked", "🚫", "Blocked contacts", "See who you blocked and unblock them"),
+            arrayOf("meme", "😂", "Meme sticker", "Photo + your voice → a sticker with sound for WhatsApp"),
+            arrayOf("replies", "🔕", "Busy mode & auto replies", "Your own answer when someone says “hi” or “what are you doing”"),
+            arrayOf("schedule", "🕒", "Scheduled messages", "Send a message at a time you pick"),
+            arrayOf("callrem", "📞", "Call reminders", "Rings at the time and lets you call with one tap")
+        ).filter { it[0] !in toolsOff }
+        val actions = mapOf<String, () -> Unit>(
+            "chats" to go(ChatsActivity::class.java),
+            "locked" to go(ChatsActivity::class.java, locked = true),
+            "calls" to go(BotCallsActivity::class.java),
+            "statuses" to go(BotStatusActivity::class.java),
+            "blocked" to go(BlockedActivity::class.java),
+            "meme" to go(MemeStickerActivity::class.java),
+            "replies" to go(BotToolsActivity::class.java, "replies"),
+            "schedule" to go(BotToolsActivity::class.java, "schedule"),
+            "callrem" to go(CallRemindersActivity::class.java)
+        )
+        if (toolRows.isNotEmpty()) {
+            content.addView(section("Tools"))
+            content.addView(card(0).apply {
+                toolRows.forEachIndexed { idx, r ->
+                    if (idx > 0) addView(divider(), LinearLayout.LayoutParams(-1, 1).apply { leftMargin = px(60) })
+                    addView(LinearLayout(this@BotActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(px(16), px(13), px(12), px(13))
+                        addView(tv(r[1], 20f, cText).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(px(34), -2))
+                        addView(LinearLayout(this@BotActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            setPadding(px(10), 0, 0, 0)
+                            addView(tv(r[2], 15f, cText, true))
+                            addView(tv(r[3], 12f, cSub).apply { setPadding(0, px(2), 0, 0) })
+                        }, LinearLayout.LayoutParams(0, -2, 1f))
+                        addView(tv("›", 20f, cSub).apply { setPadding(px(6), 0, px(4), 0) })
+                        setOnClickListener { actions[r[0]]?.invoke() }
+                    })
+                }
+            }, lp())
+        }
 
         // automatic features
         content.addView(section("Automatic"))
