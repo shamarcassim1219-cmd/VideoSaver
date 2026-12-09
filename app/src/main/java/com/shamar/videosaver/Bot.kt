@@ -101,6 +101,13 @@ object Bot {
     /** Adds a paid bot key's days to this number. */
     fun redeem(number: String, key: String) = call("POST", "/api/redeem", JSONObject().put("number", number).put("key", key))
 
+    /** Chats (A): the owner's OWN linked WhatsApp, shown only to the owner. */
+    fun chats(c: Context) = call("GET", "/api/chats?number=${enc(number(c))}&token=${enc(token(c))}")
+    fun chat(c: Context, jid: String, read: Boolean = false) =
+        call("POST", "/api/chat", auth(c).put("jid", jid).put("read", read))
+    fun sendChat(c: Context, jid: String, text: String) =
+        call("POST", "/api/chat/send", auth(c).put("jid", jid).put("text", text))
+
     fun status(c: Context) = call("GET", "/api/status?number=${enc(number(c))}&token=${enc(token(c))}")
     fun set(c: Context, key: String, value: Any) = call("POST", "/api/settings", auth(c).put("key", key).put("value", value))
     fun logout(c: Context) = call("POST", "/api/logout", auth(c))

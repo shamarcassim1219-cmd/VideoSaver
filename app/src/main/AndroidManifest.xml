@@ -80,6 +80,13 @@
             android:name=".OfflineActivity"
             android:exported="false" />
         <activity
+            android:name=".ChatsActivity"
+            android:exported="false" />
+        <activity
+            android:name=".ChatThreadActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
             android:name=".BotToolsActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />

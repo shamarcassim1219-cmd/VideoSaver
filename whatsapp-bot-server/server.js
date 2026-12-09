@@ -400,6 +400,35 @@ const server = http.createServer(async (req, res) => {
       }
 
       // Busy mode, auto replies, scheduled messages (app → Bot tools)
+      case '/api/chats': {
+        const n = auth(body)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        return send(res, 200, { ok: true, chats: s.chats() })
+      }
+      case '/api/chat': {
+        const n = auth(body)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        const jid = String(body.jid || '')
+        if (!jid) return send(res, 400, { error: 'no_jid' })
+        if (body.read) s.readChat(jid)
+        return send(res, 200, { ok: true, ...s.chatMsgs(jid) })
+      }
+      case '/api/chat/send': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        const jid = String(body.jid || ''); const text = String(body.text || '').trim()
+        if (!jid) return send(res, 400, { error: 'no_jid' })
+        if (!text) return send(res, 400, { error: 'empty', message: 'Write a message first.' })
+        try { await s.sendText(jid, text) } catch (e) { return send(res, 500, { error: 'send_failed', message: e.message }) }
+        return send(res, 200, { ok: true, ...s.chatMsgs(jid) })
+      }
       case '/api/tools': {
         const n = auth(body)
         if (!n) return send(res, 401, { error: 'bad_token' })

@@ -692,7 +692,11 @@ class BotActivity : AppCompatActivity() {
                 addView(tv("›", 20f, cSub).apply { setPadding(px(6), 0, px(4), 0) })
                 setOnClickListener { go() }
             }
-            addView(row("💬", "Busy mode & auto replies", "Your own answer when someone says “hi” or “what are you doing”") {
+            addView(row("💬", "Chats", "Read and reply to your WhatsApp chats here") {
+                startActivity(Intent(this@BotActivity, ChatsActivity::class.java))
+            })
+            addView(divider(), LinearLayout.LayoutParams(-1, 1).apply { leftMargin = px(60) })
+            addView(row("🔕", "Busy mode & auto replies", "Your own answer when someone says “hi” or “what are you doing”") {
                 startActivity(Intent(this@BotActivity, BotToolsActivity::class.java).putExtra("mode", "replies"))
             })
             addView(divider(), LinearLayout.LayoutParams(-1, 1).apply { leftMargin = px(60) })

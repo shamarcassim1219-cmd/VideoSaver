@@ -261,6 +261,43 @@ const spamTrack = new Map()
   let stopped = false
   let pairTimer = null
 
+  // ---- Chat store (A): the owner's OWN linked WhatsApp, shown only to the owner in the app ----
+  const CHAT_MAX = 60        // how many chats to keep
+  const MSG_MAX = 40         // messages kept per chat
+  const chatStore = new Map()   // jid -> { jid, name, at, unread, last, fromMe, msgs:[{id,text,at,fromMe,kind}] }
+  const kindOf = (inner) => inner.imageMessage ? 'image' : inner.videoMessage ? 'video' : inner.audioMessage ? 'audio' : (inner.stickerMessage ? 'sticker' : (inner.documentMessage ? 'document' : 'text'))
+  const recordMsg = (m, nameHint) => {
+    try {
+      const jid = m.key.remoteJid
+      if (!jid || jid === 'status@broadcast' || jid.endsWith('@newsletter') || jid.endsWith('@broadcast')) return
+      const inner = unwrap(m.message); if (!inner) return
+      if (inner.protocolMessage || inner.reactionMessage) return
+      const fromMe = !!m.key.fromMe
+      const kind = kindOf(inner)
+      let text = getText(m)
+      if (!text && kind !== 'text') text = ({ image: '📷 Photo', video: '🎥 Video', audio: '🎤 Voice', sticker: '🖼️ Sticker', document: '📄 File' })[kind] || ''
+      if (!text) return
+      const c = chatStore.get(jid) || { jid, name: '', at: 0, unread: 0, last: '', fromMe: false, msgs: [] }
+      if (nameHint && !jid.endsWith('@g.us')) c.name = nameHint
+      c.msgs.push({ id: m.key.id, text: String(text).slice(0, 2000), at: (Number(m.messageTimestamp) || Math.floor(Date.now() / 1000)) * 1000, fromMe, kind })
+      if (c.msgs.length > MSG_MAX) c.msgs = c.msgs.slice(-MSG_MAX)
+      c.last = String(text).slice(0, 120); c.at = c.msgs[c.msgs.length - 1].at; c.fromMe = fromMe
+      if (!fromMe) c.unread = (c.unread || 0) + 1
+      chatStore.set(jid, c)
+      if (chatStore.size > CHAT_MAX) {   // drop the oldest chat
+        let oldK = null, oldAt = Infinity
+        for (const [k, v] of chatStore) if (v.at < oldAt) { oldAt = v.at; oldK = k }
+        if (oldK) chatStore.delete(oldK)
+      }
+    } catch {}
+  }
+  const chatName = (jid) => {
+    const c = chatStore.get(jid)
+    if (c?.name) return c.name
+    if (jid.endsWith('@g.us')) return 'Group'
+    return '+' + jid.split('@')[0].split(':')[0]
+  }
+
   const session = {
     id, status: 'starting', code: null, sock: null, settings, uptime,
     set: async (key, value) => {
@@ -289,6 +326,21 @@ const spamTrack = new Map()
       }
       save()
       return session.tools()
+    },
+    chats: () => [...chatStore.values()]
+      .sort((a, b) => b.at - a.at)
+      .map((c) => ({ jid: c.jid, name: chatName(c.jid), last: c.last, at: c.at, unread: c.unread || 0, fromMe: c.fromMe, group: c.jid.endsWith('@g.us') })),
+    chatMsgs: (jid) => {
+      const c = chatStore.get(jid)
+      return c ? { jid, name: chatName(jid), group: jid.endsWith('@g.us'), msgs: c.msgs.slice(-MSG_MAX) } : { jid, name: chatName(jid), group: jid.endsWith('@g.us'), msgs: [] }
+    },
+    readChat: (jid) => { const c = chatStore.get(jid); if (c) c.unread = 0; return true },
+    sendText: async (jid, text) => {
+      const sock = session.sock
+      if (!sock) throw new Error('not_running')
+      await sock.sendMessage(jid, { text: String(text).slice(0, 4000) })
+      recordMsg({ key: { remoteJid: jid, id: 'app' + Date.now(), fromMe: true }, message: { conversation: String(text).slice(0, 4000) }, messageTimestamp: Math.floor(Date.now() / 1000) })
+      return true
     },
     addSchedule: (to, text, at) => {
       settings.schedules = (settings.schedules || []).slice(-49)
@@ -518,6 +570,7 @@ async function handle(sock, m) {
       !m.key.remoteJid.endsWith('@newsletter') && !proto) keepForDelete(m)
   const from = m.key.remoteJid
   const myJid = jidNormalizedUser(sock.user.id)
+  recordMsg(m, m.pushName)
   if (from.endsWith('@s.whatsapp.net') && from !== myJid && !(settings.audience || []).includes(from)) { settings.audience = [...(settings.audience || []), from].slice(-3000); try { save() } catch {} }
 
   // ===== Status updates =====
