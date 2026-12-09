@@ -5,7 +5,8 @@ import makeWASocket, {
   Browsers,
   jidNormalizedUser,
   downloadMediaMessage,
-  downloadContentFromMessage
+  downloadContentFromMessage,
+  BufferJSON
 } from '@whiskeysockets/baileys'
 import pino from 'pino'
 import path from 'path'
@@ -297,6 +298,18 @@ const spamTrack = new Map()
   const lidToPn = new Map()   // 123@lid -> 9471...@s.whatsapp.net
   for (const [k, v] of contactStore) if (v.lid) lidToPn.set(v.lid, k)
 
+  // media messages (photo / voice / video / sticker) kept so the app can open them later; last 400 only
+  const MEDIA_FILE = path.join(dir, 'media.json')
+  const MEDIA_MAX = 400
+  const mediaStore = new Map(Object.entries((() => { try { return JSON.parse(fs.readFileSync(MEDIA_FILE, 'utf8'), BufferJSON.reviver) } catch { return {} } })()))
+  const keepMedia = (jid, m, inner) => {
+    if (!m.key?.id || mediaStore.has(m.key.id)) return
+    const type = ['imageMessage', 'videoMessage', 'audioMessage', 'stickerMessage', 'documentMessage'].find((k) => inner[k])
+    if (!type) return
+    mediaStore.set(m.key.id, { jid, key: m.key, message: { [type]: { ...inner[type], jpegThumbnail: undefined, contextInfo: undefined } } })
+    while (mediaStore.size > MEDIA_MAX) mediaStore.delete(mediaStore.keys().next().value)
+  }
+
   let saveTimer = null
   const saveChats = () => {
     if (saveTimer) return
@@ -304,6 +317,7 @@ const spamTrack = new Map()
       saveTimer = null
       try { fs.writeFileSync(CHATS_FILE, JSON.stringify(Object.fromEntries(chatStore))) } catch {}
       try { fs.writeFileSync(CONTACTS_FILE, JSON.stringify(Object.fromEntries(contactStore))) } catch {}
+      try { fs.writeFileSync(MEDIA_FILE, JSON.stringify(Object.fromEntries(mediaStore), BufferJSON.replacer)) } catch {}
     }, 3000)
   }
 
@@ -383,7 +397,17 @@ const spamTrack = new Map()
         const pj = normJid(m.key.participant, m.key.participantAlt)
         who = (pj && (contactStore.get(pj)?.name || m.pushName || contactStore.get(pj)?.notify)) || ''
       }
-      c.msgs.push({ id: m.key.id, text: String(text).slice(0, 2000), at, fromMe, kind, who })
+      const msg = { id: m.key.id, text: String(text).slice(0, 2000), at, fromMe, kind, who }
+      if (kind !== 'text') {
+        keepMedia(jid, m, inner)
+        const md = inner[kind + 'Message']
+        if (md?.seconds) msg.secs = md.seconds
+        if (md?.ptt) msg.ptt = true
+        if (md?.fileName) msg.file = String(md.fileName).slice(0, 80)
+        // the caption is the text; "📷 Photo" style labels are not shown under a photo
+        msg.caption = (md?.caption || '').slice(0, 2000)
+      }
+      c.msgs.push(msg)
       c.msgs.sort((x, y) => x.at - y.at)
       if (c.msgs.length > MSG_MAX) c.msgs = c.msgs.slice(-MSG_MAX)
       const lastM = c.msgs[c.msgs.length - 1]
@@ -480,6 +504,17 @@ const spamTrack = new Map()
       .sort((a, b) => b.at - a.at)
       .map((c, i) => ({ jid: c.jid, name: chatName(c.jid), last: c.last, at: c.at, unread: c.unread || 0, fromMe: c.fromMe, group: c.jid.endsWith('@g.us'),
         me: myIds().includes(c.jid), locked: !!contactStore.get(c.jid)?.locked, pic: i < 80 ? picOf(c.jid) : (contactStore.get(c.jid)?.pic || '') })),
+    // download one kept photo / voice / video / sticker for the app
+    media: async (mid) => {
+      const sock = session.sock
+      const x = mediaStore.get(String(mid))
+      if (!x) return null
+      const type = Object.keys(x.message)[0]
+      const md = x.message[type]
+      if (type === 'videoMessage' && Number(md.fileLength) > 40 * 1048576) throw new Error('too_big')
+      const buf = await downloadMediaMessage({ key: x.key, message: x.message }, 'buffer', {}, { logger, reuploadRequest: sock?.updateMediaMessage })
+      return { buf, mime: md.mimetype || ({ imageMessage: 'image/jpeg', videoMessage: 'video/mp4', audioMessage: 'audio/ogg', stickerMessage: 'image/webp' })[type] || 'application/octet-stream' }
+    },
     lockedCount: () => [...chatStore.keys()].filter((j) => contactStore.get(j)?.locked).length,
     // blocked contacts of the owner's own WhatsApp
     blocked: async () => {

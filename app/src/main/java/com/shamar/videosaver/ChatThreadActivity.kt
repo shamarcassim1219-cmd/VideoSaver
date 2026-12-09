@@ -109,7 +109,7 @@ class ChatThreadActivity : AppCompatActivity() {
     }
 
     override fun onResume() { super.onResume(); load(true); h.postDelayed(tick, 5000) }
-    override fun onPause() { super.onPause(); h.removeCallbacks(tick) }
+    override fun onPause() { super.onPause(); h.removeCallbacks(tick); stopPlayer() }
     private val tick = object : Runnable { override fun run() { load(false); h.postDelayed(this, 5000) } }
 
     private fun load(markRead: Boolean) {
@@ -123,21 +123,31 @@ class ChatThreadActivity : AppCompatActivity() {
         }
     }
 
+    private var lastJson = ""
     private fun render(arr: org.json.JSONArray) {
+        val key = arr.toString()
+        if (key == lastJson) return          // nothing new: keep photos / players as they are
+        lastJson = key
         val atBottom = !scroll.canScrollVertically(1)
         val newCount = arr.length()
         msgsBox.removeAllViews()
         for (i in 0 until arr.length()) {
             val m = arr.optJSONObject(i) ?: continue
-            val who = m.optString("who")
-            val body = m.optString("text")
-            msgsBox.addView(bubble(if (who.isNotEmpty()) "~ $who\n$body" else body, m.optBoolean("fromMe"), m.optLong("at")))
+            msgsBox.addView(bubble(m))
         }
         if (atBottom || newCount != lastCount) h.post { scroll.fullScroll(View.FOCUS_DOWN) }
         lastCount = newCount
     }
 
-    private fun bubble(text: String, fromMe: Boolean, at: Long): View {
+    private fun bubble(text: String, fromMe: Boolean, at: Long): View =
+        bubble(org.json.JSONObject().put("text", text).put("fromMe", fromMe).put("at", at).put("kind", "text"))
+
+    private fun bubble(m: org.json.JSONObject): View {
+        val fromMe = m.optBoolean("fromMe")
+        val at = m.optLong("at")
+        val kind = m.optString("kind", "text")
+        val who = m.optString("who")
+        val id = m.optString("id")
         val wrap = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = if (fromMe) Gravity.END else Gravity.START
@@ -146,12 +156,29 @@ class ChatThreadActivity : AppCompatActivity() {
         val bub = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply { setColor(if (fromMe) cOut else cIn); cornerRadius = px(10).toFloat() }
-            setPadding(px(10), px(6), px(10), px(6))
-            addView(TextView(this@ChatThreadActivity).apply { this.text = text; textSize = 15f; setTextColor(cText) })
+            setPadding(px(if (kind == "image" || kind == "sticker") 4 else 10), px(6), px(if (kind == "image" || kind == "sticker") 4 else 10), px(6))
+            if (who.isNotEmpty()) addView(TextView(this@ChatThreadActivity).apply {
+                this.text = "~ $who"; textSize = 12f; setTextColor(cWa); setTypeface(typeface, Typeface.BOLD)
+                setPadding(px(4), 0, px(4), px(2))
+            })
+            val caption = m.optString("caption")
+            when (kind) {
+                "image", "sticker" -> {
+                    addView(photoView(id, kind == "sticker"))
+                    if (caption.isNotEmpty()) addView(textView(caption).apply { setPadding(px(6), px(4), px(6), 0) })
+                }
+                "audio" -> addView(voiceView(id, m.optInt("secs"), m.optBoolean("ptt")))
+                "video" -> {
+                    addView(mediaButton("🎥  Video" + secsText(m.optInt("secs")) + "  ·  tap to play") { openVideo(id, it) })
+                    if (caption.isNotEmpty()) addView(textView(caption).apply { setPadding(0, px(4), 0, 0) })
+                }
+                "document" -> addView(textView("📄 " + m.optString("file").ifEmpty { "File" }))
+                else -> addView(textView(m.optString("text")))
+            }
             addView(TextView(this@ChatThreadActivity).apply {
                 this.text = if (at > 0) DateUtils.formatDateTime(this@ChatThreadActivity, at, DateUtils.FORMAT_SHOW_TIME) else ""
-                textSize = 10f; setTextColor(cSub); gravity = Gravity.END; setPadding(px(10), px(2), 0, 0)
-            })
+                textSize = 10f; setTextColor(cSub); gravity = Gravity.END; setPadding(px(10), px(2), px(4), 0)
+            }, LinearLayout.LayoutParams(-1, -2))
         }
         val lp = LinearLayout.LayoutParams(-2, -2)
         lp.leftMargin = if (fromMe) px(50) else 0
@@ -160,6 +187,142 @@ class ChatThreadActivity : AppCompatActivity() {
         wrap.addView(bub)
         return wrap
     }
+
+    private fun textView(t: String) = TextView(this).apply { text = t; textSize = 15f; setTextColor(cText) }
+    private fun secsText(s: Int) = if (s > 0) "  %d:%02d".format(s / 60, s % 60) else ""
+
+    // ================= media =================
+    private val mediaDir by lazy { java.io.File(cacheDir, "chat-media").apply { mkdirs() } }
+    private val photoCache = android.util.LruCache<String, android.graphics.Bitmap>(40)
+    private val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+
+    /** Downloads once into the cache folder, then reuses the file. */
+    private fun fetch(id: String, ext: String, done: (java.io.File?) -> Unit) {
+        val f = java.io.File(mediaDir, id.filter { it.isLetterOrDigit() } + "." + ext)
+        if (f.exists() && f.length() > 0) { done(f); return }
+        pool.execute {
+            val bytes = try { Bot.media(this, id) } catch (e: Exception) { null }
+            if (bytes != null && bytes.isNotEmpty()) f.writeBytes(bytes)
+            h.post { if (!isFinishing) done(if (f.exists() && f.length() > 0) f else null) }
+        }
+    }
+
+    private fun photoView(id: String, sticker: Boolean): View {
+        val size = if (sticker) px(140) else px(230)
+        val iv = ImageView(this).apply {
+            scaleType = if (sticker) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
+            background = GradientDrawable().apply { setColor(if (sticker) Color.TRANSPARENT else Color.parseColor("#11000000")); cornerRadius = px(8).toFloat() }
+            clipToOutline = true
+            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+        }
+        val label = TextView(this).apply { text = if (sticker) "🖼️" else "📷 Loading…"; textSize = 13f; setTextColor(cSub); gravity = Gravity.CENTER }
+        val box = FrameLayout(this).apply {
+            addView(label, FrameLayout.LayoutParams(-1, -1))
+            addView(iv, FrameLayout.LayoutParams(-1, -1))
+            layoutParams = LinearLayout.LayoutParams(size, if (sticker) size else px(230))
+        }
+        val cached = photoCache.get(id)
+        if (cached != null) { iv.setImageBitmap(cached); label.visibility = View.GONE }
+        else fetch(id, if (sticker) "webp" else "jpg") { f ->
+            if (f == null) { label.text = if (sticker) "🖼️ Sticker" else "📷 Photo\n(no longer available)"; return@fetch }
+            pool.execute {
+                val bmp = decode(f, 700)
+                h.post {
+                    if (bmp == null) { label.text = "📷 Photo"; return@post }
+                    photoCache.put(id, bmp); iv.setImageBitmap(bmp); label.visibility = View.GONE
+                }
+            }
+        }
+        if (!sticker) box.setOnClickListener {
+            fetch(id, "jpg") { f -> if (f != null) showPhoto(f) else Toast.makeText(this, "Photo is no longer available", Toast.LENGTH_SHORT).show() }
+        }
+        return box
+    }
+
+    private fun decode(f: java.io.File, max: Int): android.graphics.Bitmap? = try {
+        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(f.absolutePath, o)
+        var sample = 1
+        while (maxOf(o.outWidth, o.outHeight) / (sample * 2) >= max) sample *= 2
+        android.graphics.BitmapFactory.decodeFile(f.absolutePath, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+    } catch (e: Exception) { null }
+
+    /** Full screen photo, tap to close. */
+    private fun showPhoto(f: java.io.File) {
+        val d = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        val iv = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER; setBackgroundColor(Color.BLACK)
+            setOnClickListener { d.dismiss() }
+        }
+        d.setContentView(iv)
+        d.show()
+        pool.execute { val b = decode(f, 2000); h.post { if (b != null) iv.setImageBitmap(b) } }
+    }
+
+    private fun mediaButton(t: String, onClick: (TextView) -> Unit) = TextView(this).apply {
+        text = t; textSize = 14f; setTextColor(cText); setTypeface(typeface, Typeface.BOLD)
+        setPadding(px(4), px(6), px(4), px(6))
+        setOnClickListener { onClick(this) }
+    }
+
+    // ---- voice / audio ----
+    private var player: android.media.MediaPlayer? = null
+    private var playingBtn: TextView? = null
+    private var playingLabel = ""
+
+    private fun voiceView(id: String, secs: Int, ptt: Boolean): View {
+        val label = (if (ptt) "🎤  Voice" else "🎵  Audio") + secsText(secs)
+        return mediaButton("▶   $label") { btn ->
+            if (playingBtn === btn) { stopPlayer(); return@mediaButton }
+            stopPlayer()
+            btn.text = "⏳   $label"
+            fetch(id, "ogg") { f ->
+                if (f == null) { btn.text = "▶   $label"; Toast.makeText(this, "Voice is no longer available", Toast.LENGTH_SHORT).show(); return@fetch }
+                try {
+                    player = android.media.MediaPlayer().apply {
+                        setDataSource(f.absolutePath)
+                        setOnCompletionListener { stopPlayer() }
+                        prepare(); start()
+                    }
+                    playingBtn = btn; playingLabel = label
+                    btn.text = "⏸   $label"
+                } catch (e: Exception) { btn.text = "▶   $label"; stopPlayer(); Toast.makeText(this, "Can't play this voice", Toast.LENGTH_SHORT).show() }
+            }
+        }
+    }
+
+    private fun stopPlayer() {
+        try { player?.stop() } catch (e: Exception) {}
+        try { player?.release() } catch (e: Exception) {}
+        player = null
+        playingBtn?.text = "▶   $playingLabel"
+        playingBtn = null
+    }
+
+    // ---- video ----
+    private fun openVideo(id: String, btn: TextView) {
+        val old = btn.text
+        btn.text = "⏳  Loading video…"
+        fetch(id, "mp4") { f ->
+            btn.text = old
+            if (f == null) { Toast.makeText(this, "Video is no longer available or too big", Toast.LENGTH_SHORT).show(); return@fetch }
+            stopPlayer()
+            val d = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+            val vv = android.widget.VideoView(this)
+            val box = FrameLayout(this).apply {
+                setBackgroundColor(Color.BLACK)
+                addView(vv, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
+            }
+            vv.setMediaController(android.widget.MediaController(this).apply { setAnchorView(vv) })
+            vv.setVideoPath(f.absolutePath)
+            vv.setOnPreparedListener { vv.start() }
+            d.setContentView(box)
+            d.setOnDismissListener { vv.stopPlayback() }
+            d.show()
+        }
+    }
+
+    override fun onDestroy() { stopPlayer(); pool.shutdownNow(); super.onDestroy() }
 
     private fun send() {
         val text = input.text.toString().trim()

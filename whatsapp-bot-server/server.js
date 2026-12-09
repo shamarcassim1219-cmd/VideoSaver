@@ -423,6 +423,20 @@ const server = http.createServer(async (req, res) => {
         const locked = body.locked === true || body.locked === '1'
         return send(res, 200, { ok: true, chats: s.chats(locked), lockedCount: s.lockedCount() })
       }
+      case '/api/media': {
+        const n = auth(body)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        try {
+          const r = await s.media(body.id)
+          if (!r) return send(res, 404, { error: 'gone', message: 'This file is no longer available.' })
+          res.writeHead(200, { 'Content-Type': r.mime, 'Content-Length': r.buf.length, 'Cache-Control': 'private, max-age=86400' })
+          return res.end(r.buf)
+        } catch (e) {
+          return send(res, e.message === 'too_big' ? 413 : 500, { error: 'failed', message: e.message === 'too_big' ? 'This video is too big to open here.' : 'Could not open this file. It may be too old.' })
+        }
+      }
       case '/api/blocked': {
         const n = auth(body)
         if (!n) return send(res, 401, { error: 'bad_token' })

@@ -43,6 +43,15 @@ class ChatsActivity : AppCompatActivity() {
     private val lockedMode get() = intent.getBooleanExtra("locked", false)
     private var unlocked = false
     private var lockedCount = 0
+    private var tab = "all"                       // all / unread / favs / groups
+    private var lastChats: org.json.JSONArray? = null
+    private var lastErr: String? = null
+    private val tabViews = HashMap<String, TextView>()
+    private fun favs(): MutableSet<String> = HashSet(getSharedPreferences("vidro_chat_favs", MODE_PRIVATE).getStringSet("jids", emptySet()) ?: emptySet())
+    private fun setFav(jid: String, on: Boolean) {
+        val f = favs(); if (on) f.add(jid) else f.remove(jid)
+        getSharedPreferences("vidro_chat_favs", MODE_PRIVATE).edit().putStringSet("jids", f).apply()
+    }
 
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
@@ -68,6 +77,23 @@ class ChatsActivity : AppCompatActivity() {
                 setOnClickListener { load() }
             }, LinearLayout.LayoutParams(px(40), px(40)))
         })
+        if (!lockedMode) root.addView(android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(LinearLayout(this@ChatsActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(px(12), px(4), px(12), px(10))
+                for ((k, label) in listOf("all" to "All", "unread" to "Unread", "favs" to "Favourites", "groups" to "Groups")) {
+                    val t = TextView(this@ChatsActivity).apply {
+                        text = label; textSize = 14f; setTypeface(typeface, Typeface.BOLD)
+                        setPadding(px(16), px(7), px(16), px(7))
+                        setOnClickListener { tab = k; paintTabs(); lastJson = ""; render(lastChats, lastErr) }
+                    }
+                    tabViews[k] = t
+                    addView(t, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = px(8) })
+                }
+            })
+        })
+        paintTabs()
         root.addView(View(this).apply { setBackgroundColor(cLine) }, LinearLayout.LayoutParams(-1, 1))
 
         spinner = ProgressBar(this).apply { visibility = View.GONE }
@@ -89,6 +115,14 @@ class ChatsActivity : AppCompatActivity() {
 
         setContentView(root)
         if (lockedMode) askUnlock()
+    }
+
+    private fun paintTabs() {
+        for ((k, t) in tabViews) {
+            val on = k == tab
+            t.setTextColor(if (on) Color.parseColor("#04220F") else cSub)
+            t.background = GradientDrawable().apply { cornerRadius = px(18).toFloat(); setColor(if (on) cWa else cCard) }
+        }
     }
 
     // Locked chats open only after the phone's own lock (fingerprint / PIN / pattern)
@@ -134,8 +168,24 @@ class ChatsActivity : AppCompatActivity() {
     }
 
     private var lastJson = ""
-    private fun render(chats: org.json.JSONArray?, err: String?) {
-        val key = chats?.toString() ?: ("err:" + err)
+    private fun render(all: org.json.JSONArray?, err: String?) {
+        lastChats = all; lastErr = err
+        val favSet = favs()
+        val chats = all?.let { src ->
+            val out = org.json.JSONArray()
+            for (i in 0 until src.length()) {
+                val c = src.optJSONObject(i) ?: continue
+                val keep = when (tab) {
+                    "unread" -> c.optInt("unread") > 0
+                    "favs" -> c.optString("jid") in favSet
+                    "groups" -> c.optBoolean("group")
+                    else -> true
+                }
+                if (keep) out.put(c.put("fav", c.optString("jid") in favSet))
+            }
+            out
+        }
+        val key = tab + (chats?.toString() ?: ("err:" + err))
         if (key == lastJson && list.childCount > 0) return   // nothing new: keep the list as it is (no blinking)
         lastJson = key
         list.removeAllViews()
@@ -144,7 +194,7 @@ class ChatsActivity : AppCompatActivity() {
             empty.text = err ?: "Couldn't load chats"
             return
         }
-        if (!lockedMode && lockedCount > 0) {
+        if (!lockedMode && lockedCount > 0 && tab == "all") {
             list.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -163,7 +213,10 @@ class ChatsActivity : AppCompatActivity() {
         }
         if (chats.length() == 0) {
             empty.visibility = View.VISIBLE
-            empty.text = if (lockedMode) "No locked chats.\nChats you lock in WhatsApp (press a chat → Lock chat) show up here."
+            empty.text = if (tab == "favs") "No favourites yet.\nPress and hold a chat → Add to favourites."
+                else if (tab == "unread") "No unread chats 🎉"
+                else if (tab == "groups") "No group chats yet."
+                else if (lockedMode) "No locked chats.\nChats you lock in WhatsApp (press a chat → Lock chat) show up here."
                 else "No chats yet.\nWhen someone messages your WhatsApp, it shows up here."
             return
         }
@@ -186,6 +239,7 @@ class ChatsActivity : AppCompatActivity() {
         val fromMe = c.optBoolean("fromMe")
         val me = c.optBoolean("me")
         val pic = c.optString("pic")
+        val fav = c.optBoolean("fav")
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -210,7 +264,7 @@ class ChatsActivity : AppCompatActivity() {
                 orientation = LinearLayout.VERTICAL
                 setPadding(px(12), 0, px(8), 0)
                 addView(TextView(this@ChatsActivity).apply {
-                    text = name; textSize = 16f; setTextColor(cText)
+                    text = if (fav) "$name  ⭐" else name; textSize = 16f; setTextColor(cText)
                     if (unread > 0) setTypeface(typeface, Typeface.BOLD)
                     maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
                 })
@@ -237,6 +291,14 @@ class ChatsActivity : AppCompatActivity() {
                     setPadding(px(6), px(2), px(6), px(2))
                 }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(4); gravity = Gravity.END })
             }, LinearLayout.LayoutParams(-2, -2))
+            setOnLongClickListener {
+                android.app.AlertDialog.Builder(this@ChatsActivity)
+                    .setTitle(name)
+                    .setItems(arrayOf(if (fav) "Remove from favourites" else "Add to favourites ⭐")) { _, _ ->
+                        setFav(jid, !fav); lastJson = ""; render(lastChats, lastErr)
+                    }.show()
+                true
+            }
             setOnClickListener {
                 startActivity(Intent(this@ChatsActivity, ChatThreadActivity::class.java)
                     .putExtra("jid", jid).putExtra("name", name).putExtra("pic", pic))

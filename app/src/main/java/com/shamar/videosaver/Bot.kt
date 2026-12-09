@@ -109,6 +109,17 @@ object Bot {
 
     /** Chats (A): the owner's OWN linked WhatsApp, shown only to the owner. */
     fun chats(c: Context, locked: Boolean = false) = call("GET", "/api/chats?number=${enc(number(c))}&token=${enc(token(c))}" + (if (locked) "&locked=1" else ""))
+    /** A photo / voice / video / sticker from a chat, as bytes (null when it is gone). Background thread only. */
+    fun media(c: Context, id: String): ByteArray? {
+        val conn = URL("$SERVER/api/media?number=${enc(number(c))}&token=${enc(token(c))}&id=${enc(id)}").openConnection() as HttpURLConnection
+        conn.connectTimeout = 15_000
+        conn.readTimeout = 90_000
+        conn.setRequestProperty("x-app-key", APP_KEY)
+        return try {
+            if (conn.responseCode != 200) null else conn.inputStream.use { it.readBytes() }
+        } finally { conn.disconnect() }
+    }
+
     /** Blocked contacts of the owner's own WhatsApp; [unblock] = jid to unblock first. */
     fun blocked(c: Context) = call("GET", "/api/blocked?number=${enc(number(c))}&token=${enc(token(c))}")
     fun unblock(c: Context, jid: String) = call("POST", "/api/blocked", auth(c).put("unblock", jid))
