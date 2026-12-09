@@ -129,7 +129,7 @@ object CallReminders {
 class CallReminderReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         when (i.action) {
-            Intent.ACTION_BOOT_COMPLETED, "android.intent.action.MY_PACKAGE_REPLACED" -> CallReminders.rescheduleAll(c)
+            Intent.ACTION_BOOT_COMPLETED, "android.intent.action.MY_PACKAGE_REPLACED" -> { CallReminders.rescheduleAll(c); PlanReminder.schedule(c) }
             "com.shamar.videosaver.CALL_DISMISS" -> CallReminders.remove(c, i.getIntExtra("id", -1))
             else -> {
                 val item = CallReminders.find(c, i.getIntExtra("id", -1)) ?: return

@@ -49,7 +49,7 @@ object Bot {
     fun save(c: Context, number: String, token: String) {
         prefs(c).edit().putString("number", number).putString("token", token).apply()
     }
-    fun clear(c: Context) { prefs(c).edit().clear().apply() }
+    fun clear(c: Context) { prefs(c).edit().clear().apply(); PlanReminder.cancel(c) }
 
     /** The user accepted the linking terms (shown once before linking). */
     fun agreed(c: Context) = prefs(c).getBoolean("agreed", false)
@@ -133,6 +133,8 @@ object Bot {
     fun unblock(c: Context, jid: String) = call("POST", "/api/blocked", auth(c).put("unblock", jid))
     /** Call log and statuses seen by the bot (Calls / Statuses screens). */
     fun calls(c: Context) = call("GET", "/api/calls", null, hdr(c))
+    /** Daily ('day') or weekly ('week') summary for the Reports screen. */
+    fun report(c: Context, period: String) = call("GET", "/api/report?period=" + enc(period), null, hdr(c))
     fun statuses(c: Context) = call("GET", "/api/statuses", null, hdr(c))
     fun chat(c: Context, jid: String, read: Boolean = false) =
         call("POST", "/api/chat", auth(c).put("jid", jid).put("read", read))
@@ -148,6 +150,8 @@ object Bot {
         // the server renews the token every 30 days: keep the new one at once
         val nt = r.json.optString("newToken")
         if (r.ok && nt.isNotEmpty()) prefs(c).edit().putString("token", nt).apply()
+        // 1 hour before the free day / bot key ends the phone shows a notification (set here from the plan time)
+        if (r.ok) PlanReminder.sync(c, r.json.optJSONObject("plan"))
         return r
     }
     fun set(c: Context, key: String, value: Any) = call("POST", "/api/settings", auth(c).put("key", key).put("value", value))

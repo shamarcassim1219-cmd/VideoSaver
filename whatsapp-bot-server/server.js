@@ -156,7 +156,7 @@ const BOTS_OFF_MSG = 'The bots are turned off by the Vidro team right now.'
 const TOOL_LIST = [
   ['chats', 'Chats'], ['locked', 'Locked chats'], ['blocked', 'Blocked contacts'], ['meme', 'Meme sticker'],
   ['replies', 'Busy mode & auto replies'], ['schedule', 'Scheduled messages'], ['callrem', 'Call reminders'],
-  ['calls', 'Calls'], ['statuses', 'Statuses']
+  ['calls', 'Calls'], ['statuses', 'Statuses'], ['report', 'Reports']
 ]
 const TOOL_KEYS = new Set(TOOL_LIST.map((t) => t[0]))
 // kept next to (not inside) the sessions folder, because unknown things inside it are cleaned on start
@@ -395,7 +395,7 @@ const server = http.createServer(async (req, res) => {
     const toolOf = p === '/api/chats' ? (body.locked === true || body.locked === '1' ? 'locked' : 'chats')
       : (p === '/api/chat' || p === '/api/chat/send') ? 'chats'
       : p === '/api/blocked' ? 'blocked' : p === '/api/meme' ? 'meme' : p === '/api/schedule' ? 'schedule'
-      : p === '/api/calls' ? 'calls' : p === '/api/statuses' ? 'statuses'
+      : p === '/api/calls' ? 'calls' : p === '/api/statuses' ? 'statuses' : p === '/api/report' ? 'report'
       : (p === '/api/tools' && req.method === 'POST') ? 'replies' : null
     if (toolOf || p === '/api/media') {
       const n0 = auth(body, req)
@@ -559,6 +559,13 @@ const server = http.createServer(async (req, res) => {
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
         return send(res, 200, url.pathname === '/api/calls' ? { ok: true, calls: s.calls() } : { ok: true, statuses: s.statuses() })
+      }
+      case '/api/report': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        return send(res, 200, { ok: true, report: s.report(body.period === 'week' ? 'week' : 'day') })
       }
       case '/api/blocked': {
         const n = auth(body, req)
@@ -790,14 +797,7 @@ setInterval(async () => {
     if (p.active) {
       const left = p.until - Date.now()
       const tag = n + ':' + p.until
-      if (p.type !== 'free' && left > 0 && left < 60 * 60_000 && !warned.has(tag)) {
-        warned.add(tag)
-        await s.sock.sendMessage(selfJid(s), {
-          text: `⏳ *Your ${config.BOT_NAME} bot goes offline in about ${Math.max(1, Math.round(left / 60_000))} minutes.*\n\n` +
-            `To keep it running, choose a plan:\n${offersText()}\n\n` +
-            `Buy a plan: wa.me/${config.FOUNDER.number}\nThen enter your bot key in the Vidro app (Settings → Bots → WhatsApp Bot).`
-        }).catch(() => {})
-      }
+      // the 1-hour reminder is an app notification now (the Vidro app schedules it from the plan time), not a WhatsApp message
       continue
     }
     console.log(`[${n}] plan ended, bot offline`)

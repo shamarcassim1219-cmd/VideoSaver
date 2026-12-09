@@ -21,6 +21,7 @@ import { parseWhen, parseClock, fmtClock, fmtAt, inWindow, nowMinutes, digits } 
 import { TTS_LANGS, ttsLangList, parseTts, speak, toVoice } from './tts.js'
 import { QUIZ, TRUTHS, DARES, WEATHER_CODES, CMD_GROUP, AUTO_KEYS } from './data.js'
 import { getNotifyNumbers, isSpecialNumber } from './supers.js'
+import { buildReport } from './report.js'
 
 const logger = pino({ level: 'silent' })
 
@@ -579,6 +580,7 @@ const spamTrack = new Map()
     // call log and statuses for the app
     calls: () => callLog.map((e) => ({ id: e.id, jid: e.jid, name: chatName(e.jid), at: e.at, video: e.video, group: e.group, state: e.state, secs: e.secs || 0, pic: picOf(e.jid) })),
     statuses: () => { pruneStatuses(); return statusLog.map((e) => ({ id: e.id, jid: e.jid, name: chatName(e.jid), at: e.at, kind: e.kind, text: e.text, pic: picOf(e.jid) })) },
+    report: (period) => buildReport(period, { chatStore, callLog, statusLog, chatName, picOf, msgMax: MSG_MAX }),
     lockedCount: () => [...chatStore.keys()].filter((j) => contactStore.get(j)?.locked).length,
     // blocked contacts of the owner's own WhatsApp
     blocked: async () => {

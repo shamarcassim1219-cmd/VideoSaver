@@ -97,6 +97,12 @@
             android:name=".BotStatusActivity"
             android:exported="false" />
         <activity
+            android:name=".BotReportActivity"
+            android:exported="false" />
+        <receiver
+            android:name=".PlanReminderReceiver"
+            android:exported="false" />
+        <activity
             android:name=".MemeStickerActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
