@@ -326,6 +326,45 @@ fun Activity.showSettingsDialog() {
             bubbleSub.text = if (BubbleService.isOn(this@showSettingsDialog)) "On \u2022 tap to turn off" else "Off \u2022 tap to turn on"
         }
     }
+    val hideSub = tv(if (HideIcon.isHidden(this)) "Hidden \u2022 tap to show" else "Remove the icon from the home screen", 12f, cSub).apply { setPadding(0, px(2), 0, 0) }
+    val hideRow = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = roundBg(cCard, 14f)
+        setPadding(px(16), 0, px(16), 0)
+        isClickable = true
+        isFocusable = true
+        addView(ImageView(this@showSettingsDialog).apply {
+            setImageResource(R.drawable.ic_lock)
+            setColorFilter(Color.parseColor("#0F9D6E"))
+        }, LinearLayout.LayoutParams(px(22), px(22)))
+        addView(LinearLayout(this@showSettingsDialog).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(12), 0, 0, 0)
+            addView(tv("Hide app icon", 15f, cText, true))
+            addView(hideSub)
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        addView(tv("\u203A", 22f, cSub))
+        setOnClickListener {
+            val act = this@showSettingsDialog
+            if (HideIcon.isHidden(act)) {
+                HideIcon.set(act, false)
+                hideSub.text = "Remove the icon from the home screen"
+                android.widget.Toast.makeText(act, "Icon is back", android.widget.Toast.LENGTH_SHORT).show()
+            } else {
+                android.app.AlertDialog.Builder(act)
+                    .setTitle("Hide app icon?")
+                    .setMessage("The icon disappears from the home screen and app list. The app keeps working.\n\nTo open it again, dial " + HideIcon.CODE + " in the Phone app. If that does not work on your phone, open Settings > Apps > Vidro > Open.")
+                    .setPositiveButton("Hide") { _, _ ->
+                        HideIcon.set(act, true)
+                        hideSub.text = "Hidden \u2022 tap to show"
+                        android.widget.Toast.makeText(act, "Icon hidden. Dial " + HideIcon.CODE + " to open", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
+        }
+    }
     val vaultRow = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -370,6 +409,7 @@ fun Activity.showSettingsDialog() {
         addView(vaultRow, LinearLayout.LayoutParams(-1, px(51)).apply { bottomMargin = px(10) })
         addView(statusRow, LinearLayout.LayoutParams(-1, px(51)).apply { bottomMargin = px(10) })
         addView(inviteRow, LinearLayout.LayoutParams(-1, px(51)).apply { bottomMargin = px(10) })
+        addView(hideRow, LinearLayout.LayoutParams(-1, px(51)).apply { bottomMargin = px(10) })
         addView(checkRow, LinearLayout.LayoutParams(-1, px(51)))
     }
     val panel = LinearLayout(this).apply {
