@@ -382,7 +382,7 @@ class MainActivity : AppCompatActivity() {
         val back = iconBtn(R.drawable.ic_back, "Back") { if (web.canGoBack()) web.goBack() }
         val reload = iconBtn(R.drawable.ic_reload, "Reload") { web.reload() }
         urlBox = EditText(this).apply {
-            hint = "Enter URL or search"
+            hint = "Enter a link"
             isSingleLine = true
             textSize = 14f
             inputType = InputType.TYPE_TEXT_VARIATION_URI
@@ -480,7 +480,7 @@ class MainActivity : AppCompatActivity() {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
 
-        web.loadUrl("https://www.google.com")
+        web.loadUrl("about:blank")
 
         // links shared from other apps open the paste page
         addOnNewIntentListener { handleShare(it); handleBrowse(it); handleBatch(it) }
@@ -606,8 +606,8 @@ class MainActivity : AppCompatActivity() {
         val t = urlBox.text.toString().trim()
         if (t.isEmpty()) return
         val target = if (t.startsWith("http://") || t.startsWith("https://")) t
-        else if (t.contains(".") && !t.contains(" ")) "https://$t"
-        else "https://www.google.com/search?q=" + Uri.encode(t)
+            else if (t.contains(".") && !t.contains(" ")) "https://$t"
+            else { toast("Enter a link, like example.com"); return }
         web.loadUrl(target)
     }
 
