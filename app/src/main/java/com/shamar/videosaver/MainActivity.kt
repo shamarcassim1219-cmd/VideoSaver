@@ -214,6 +214,7 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onResume() {
         super.onResume()
+        homeRefresh()
         BubbleService.ensure(applicationContext)
         AppUpdater.check(this)
         if (requireLicense()) {
@@ -469,6 +470,9 @@ class MainActivity : AppCompatActivity() {
             addView(root, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
+        container.addView(buildHome(), FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         setContentView(container)
         window.statusBarColor = Color.parseColor("#111113")
         window.navigationBarColor = Color.parseColor("#111113")
@@ -487,10 +491,320 @@ class MainActivity : AppCompatActivity() {
         container.post { handleShare(intent); handleBrowse(intent); handleBatch(intent); Pending.resumeAll(applicationContext) }
     }
 
+    // ---------------------------------------------------------------------------------------------
+    //  Home screen: no browser, no "Found video". Search box + small tiles for every feature.
+    //  Tap a tile with a flow (Paste link, Bots, Floating button) and it opens right under its row.
+    //  (The page engine is still there underneath, because the paste page uses it to read links.)
+    // ---------------------------------------------------------------------------------------------
+    private var homeRefresh: () -> Unit = {}
+
+    private fun buildHome(): View {
+        val dp = resources.displayMetrics.density
+        fun px(v: Int) = (v * dp).toInt()
+        val cBg = Color.parseColor("#000000")
+        val cBar = Color.parseColor("#111113")
+        val cCard = Color.parseColor("#1C1C1E")
+        val cField = Color.parseColor("#2C2C2E")
+        val cAccent = Color.parseColor("#34C759")
+        val cSub = Color.parseColor("#8E8E93")
+        val cChip = Color.parseColor("#324139")
+        val cLine = Color.parseColor("#2C2C2E")
+        val act = this
+        lateinit var scroll: ScrollView
+        lateinit var renderTiles: (Boolean) -> Unit
+        var openTile: String? = null
+        var query = ""
+
+        fun tv(t: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
+            text = t; textSize = size; setTextColor(color)
+            if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        fun btn(label: String, filled: Boolean, onClick: () -> Unit) = TextView(this).apply {
+            text = label
+            textSize = 13f
+            gravity = Gravity.CENTER
+            minimumHeight = px(40)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            background = if (filled) rounded(cAccent, 12f) else buttonBg(12f)
+            setOnClickListener { onClick() }
+        }
+        fun detach(v: View) { (v.parent as? android.view.ViewGroup)?.removeView(v) }
+        fun stack(vararg v: View) = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            v.forEachIndexed { i, x -> addView(x, LinearLayout.LayoutParams(-1, -2).apply { if (i > 0) topMargin = px(10) }) }
+        }
+
+        // header: logo, name + key time, settings
+        val keyTv = tv("", 11f, cSub)
+        fun refreshKey() {
+            val t = License.timeLeftLive(act)
+            keyTv.text = "Key: $t"
+            keyTv.setTextColor(when (t) {
+                "Expired", "No active key" -> Color.parseColor("#FF453A")
+                "Lifetime" -> cAccent
+                else -> cSub
+            })
+        }
+        refreshKey()
+        val settingsBtn = ImageView(this).apply {
+            setImageResource(R.drawable.ic_settings)
+            setColorFilter(Color.WHITE)
+            contentDescription = "Settings"
+            scaleType = ImageView.ScaleType.CENTER
+            background = buttonBg(12f)
+            setOnClickListener { showSettingsDialog() }
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(cBar)
+            setPadding(px(14), px(10), px(14), px(10))
+            addView(ImageView(act).apply {
+                setImageResource(R.mipmap.ic_launcher)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                outlineProvider = object : android.view.ViewOutlineProvider() {
+                    override fun getOutline(v: View, o: android.graphics.Outline) { o.setOval(0, 0, v.width, v.height) }
+                }
+                clipToOutline = true
+            }, LinearLayout.LayoutParams(px(38), px(38)))
+            addView(LinearLayout(act).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(px(12), 0, 0, 0)
+                addView(tv("Vidro", 17f, Color.WHITE, true))
+                addView(keyTv)
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(settingsBtn, LinearLayout.LayoutParams(px(38), px(38)))
+        }
+
+        // ---- flows that open inside a tile ----
+        // Paste link
+        val linkBox = EditText(this).apply {
+            hint = "Paste one link, or many links at once"
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setHintTextColor(cSub)
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+            background = rounded(cField, 12f)
+            setPadding(px(12), px(10), px(12), px(10))
+        }
+        val msg = tv("Paste a video link, then tap Download.", 12f, cSub)
+        val pasteContent = stack(
+            linkBox,
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(btn("Paste", false) {
+                    try {
+                        val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        val t = cm.primaryClip?.getItemAt(0)?.coerceToText(act)?.toString() ?: ""
+                        if (t.isNotBlank()) { linkBox.setText(t.trim()); msg.text = "Paste a video link, then tap Download."; msg.setTextColor(cSub) } else toast("Nothing copied yet")
+                    } catch (e: Exception) { }
+                }, LinearLayout.LayoutParams(0, px(40), 1f).apply { rightMargin = px(8) })
+                addView(btn("Download", true) {
+                    val t = linkBox.text.toString().trim()
+                    if (!t.contains("http", true)) {
+                        msg.text = "That is not a link. A video link starts with http"
+                        msg.setTextColor(Color.parseColor("#FF453A"))
+                    } else {
+                        linkBox.setText("")
+                        openPaste(t)
+                    }
+                }, LinearLayout.LayoutParams(0, px(40), 1f))
+            },
+            msg
+        )
+        // Bots
+        fun botItem(title: String, sub: String, subColor: Int, iconBg: Int, open: () -> Unit) = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(cField, 12f)
+            setPadding(px(10), px(10), px(10), px(10))
+            isClickable = true
+            isFocusable = true
+            addView(FrameLayout(act).apply {
+                background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(iconBg) }
+                addView(ImageView(act).apply { setImageResource(R.drawable.ic_wa_bot); setColorFilter(Color.WHITE) },
+                    FrameLayout.LayoutParams(px(15), px(15), Gravity.CENTER))
+            }, LinearLayout.LayoutParams(px(28), px(28)))
+            addView(LinearLayout(act).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(px(10), 0, 0, 0)
+                addView(tv(title, 14f, Color.WHITE, true))
+                addView(tv(sub, 11f, subColor).apply { setPadding(0, px(1), 0, 0) })
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(tv("›", 20f, cSub))
+            setOnClickListener { open() }
+        }
+        val botsContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun fillBots() {
+            botsContent.removeAllViews()
+            Bot.checkStillLinked(applicationContext)
+            botsContent.addView(botItem("WhatsApp Bot",
+                if (Bot.confirmed(act)) "Linked • +" + Bot.number(act) else "Not linked",
+                if (Bot.confirmed(act)) cAccent else cSub, Color.parseColor("#25D366")) { startActivity(Intent(act, BotActivity::class.java)) },
+                LinearLayout.LayoutParams(-1, -2))
+            botsContent.addView(botItem("Telegram Bot",
+                if (Bot.tgLinked(act)) "Connected • @" + Bot.tgUsername(act) else "Not connected",
+                if (Bot.tgLinked(act)) Color.parseColor("#2AABEE") else cSub, Color.parseColor("#2AABEE")) { startActivity(Intent(act, TelegramBotActivity::class.java)) },
+                LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(10) })
+        }
+        fillBots()
+        // Floating button
+        val bubbleKnob = View(this).apply { background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(Color.WHITE) } }
+        val bubblePill = FrameLayout(this).apply { addView(bubbleKnob, FrameLayout.LayoutParams(px(22), px(22)).apply { topMargin = px(2) }) }
+        fun paintPill(animate: Boolean) {
+            val on = BubbleService.isOn(act)
+            bubblePill.background = rounded(if (on) cAccent else Color.parseColor("#3A3A3C"), 13f)
+            val x = if (on) px(24).toFloat() else px(2).toFloat()
+            if (animate) bubbleKnob.animate().translationX(x).setDuration(120).start() else bubbleKnob.translationX = x
+        }
+        paintPill(false)
+        bubblePill.setOnClickListener { BubbleService.toggle(act); paintPill(true); homeRefresh() }
+        val bubbleContent = stack(
+            tv("A small button that floats over other apps. Copy a link, tap it, and the video is downloaded for you.", 12f, cSub),
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(tv("Show the button", 13f, Color.WHITE, true), LinearLayout.LayoutParams(0, -2, 1f))
+                addView(bubblePill, LinearLayout.LayoutParams(px(48), px(26)))
+            }
+        )
+
+        // ---- tiles ----
+        class Tile(val title: String, val icon: Int, val words: String, val badge: () -> Pair<String, Int>,
+                   val content: View?, val open: (() -> Unit)?)
+        val tiles = listOf(
+            Tile("Paste link", R.drawable.ic_copy, "download url video link", { "Download" to cSub }, pasteContent, null),
+            Tile("Downloads", R.drawable.ic_play, "files videos saved", { "Videos and files" to cSub }, null) { startActivity(Intent(act, DownloadsActivity::class.java)) },
+            Tile("Bots", R.drawable.ic_wa_bot, "whatsapp telegram bot", {
+                val n = (if (Bot.confirmed(act)) 1 else 0) + (if (Bot.tgLinked(act)) 1 else 0)
+                (if (n == 0) "None linked" else "$n linked") to (if (n > 0) cAccent else cSub)
+            }, botsContent, null),
+            Tile("Floating button", R.drawable.ic_go, "bubble overlay", {
+                if (BubbleService.isOn(act)) "On" to cAccent else "Off" to cSub
+            }, bubbleContent, null),
+            Tile("Music", R.drawable.ic_headphones, "songs player audio", { "Player" to cSub }, null) { startActivity(Intent(act, MusicActivity::class.java)) },
+            Tile("Private vault", R.drawable.ic_lock, "locked hidden secret", { "Locked videos" to cSub }, null) { startActivity(Intent(act, VaultActivity::class.java)) },
+            Tile("Status saver", R.drawable.ic_share, "whatsapp status save", { "WhatsApp" to cSub }, null) { startActivity(Intent(act, StatusActivity::class.java)) },
+            Tile("Invite friends", R.drawable.ic_invite, "free key share", { "+1 day free" to cSub }, null) { startActivity(Intent(act, InviteActivity::class.java)) }
+        )
+        val tileViews = HashMap<String, LinearLayout>()
+        val badgeViews = HashMap<String, TextView>()
+        fun tileView(t: Tile): LinearLayout = tileViews.getOrPut(t.title) {
+            LinearLayout(act).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                isClickable = true
+                isFocusable = true
+                setPadding(px(6), px(8), px(6), px(6))
+                addView(FrameLayout(act).apply {
+                    background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(cChip) }
+                    addView(ImageView(act).apply { setImageResource(t.icon); setColorFilter(Color.WHITE) },
+                        FrameLayout.LayoutParams(px(19), px(19), Gravity.CENTER))
+                }, LinearLayout.LayoutParams(px(38), px(38)))
+                addView(tv(t.title, 12.5f, Color.WHITE, true).apply { gravity = Gravity.CENTER; maxLines = 1; setPadding(0, px(6), 0, 0) })
+                val b = tv("", 10.5f, cSub).apply { gravity = Gravity.CENTER; maxLines = 1; setPadding(0, px(1), 0, 0) }
+                badgeViews[t.title] = b
+                addView(b)
+                setOnClickListener {
+                    if (t.content == null) t.open?.invoke()
+                    else { openTile = if (openTile == t.title) null else t.title; renderTiles(openTile != null) }
+                }
+            }
+        }
+        fun detailView(t: Tile) = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(cCard, 16f)
+            setPadding(px(14), px(12), px(14), px(14))
+            addView(LinearLayout(act).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(tv(t.title, 15f, Color.WHITE, true), LinearLayout.LayoutParams(0, -2, 1f))
+                addView(tv("✕", 14f, cSub).apply {
+                    setPadding(px(10), px(4), px(2), px(4))
+                    setOnClickListener { openTile = null; renderTiles(false) }
+                })
+            })
+            addView(View(act).apply { setBackgroundColor(cLine) }, LinearLayout.LayoutParams(-1, 1).apply { topMargin = px(10); bottomMargin = px(12) })
+            detach(t.content!!)
+            addView(t.content, LinearLayout.LayoutParams(-1, -2))
+        }
+        val gridBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val emptyNote = tv("Nothing found", 12f, cSub).apply { gravity = Gravity.CENTER; visibility = View.GONE; setPadding(0, px(10), 0, px(10)) }
+        fun render(scrollTo: Boolean) {
+            gridBox.removeAllViews()
+            val q = query.trim().lowercase()
+            val vis = tiles.filter { q.isEmpty() || (it.title + " " + it.words).lowercase().contains(q) }
+            var i = 0
+            while (i < vis.size) {
+                val pair = vis.subList(i, minOf(i + 2, vis.size))
+                val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
+                pair.forEachIndexed { k, t ->
+                    val v = tileView(t)
+                    detach(v)
+                    v.background = buttonBg(16f).apply { if (openTile == t.title) setStroke(px(2), cAccent) }
+                    row.addView(v, LinearLayout.LayoutParams(0, px(84), 1f).apply { if (k == 0) rightMargin = px(5) else leftMargin = px(5) })
+                }
+                if (pair.size == 1) row.addView(View(act), LinearLayout.LayoutParams(0, px(84), 1f).apply { leftMargin = px(5) })
+                gridBox.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(10) })
+                val open = pair.firstOrNull { it.title == openTile }
+                if (open != null) {
+                    val dv = detailView(open)
+                    gridBox.addView(dv, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(10) })
+                    if (scrollTo) dv.postDelayed({ scroll.smoothScrollTo(0, (gridBox.top + dv.top - px(10)).coerceAtLeast(0)) }, 120)
+                }
+                i += 2
+            }
+            emptyNote.visibility = if (vis.isEmpty()) View.VISIBLE else View.GONE
+            for (t in tiles) { val (txt, col) = t.badge(); badgeViews[t.title]?.let { it.text = txt; it.setTextColor(col) } }
+        }
+        renderTiles = { sc -> render(sc) }
+        homeRefresh = { refreshKey(); fillBots(); paintPill(false); for (t in tiles) { val (txt, col) = t.badge(); badgeViews[t.title]?.let { it.text = txt; it.setTextColor(col) } } }
+
+        val search = EditText(this).apply {
+            hint = "Search"
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setHintTextColor(cSub)
+            setSingleLine(true)
+            background = rounded(cCard, 14f)
+            setPadding(px(16), px(10), px(16), px(10))
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun afterTextChanged(s: android.text.Editable?) { query = s?.toString() ?: ""; renderTiles(false) }
+                override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
+                override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
+            })
+        }
+        openTile = "Paste link"      // the most used one starts open
+        render(false)
+
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(14), px(12), px(14), px(14))
+            addView(search, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(14) })
+            addView(tv("My tools", 14f, Color.WHITE, true).apply { setPadding(px(4), 0, 0, px(8)) })
+            addView(gridBox, LinearLayout.LayoutParams(-1, -2))
+            addView(emptyNote, LinearLayout.LayoutParams(-1, -2))
+        }
+        scroll = ScrollView(this).apply { isFillViewport = true; addView(content, FrameLayout.LayoutParams(-1, -2)) }
+        val home = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(cBg)
+            isClickable = true      // the page engine underneath must not get any touch
+            addView(header, LinearLayout.LayoutParams(-1, -2))
+            addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        }
+        val tick = object : Runnable {
+            override fun run() { refreshKey(); if (home.isAttachedToWindow) home.postDelayed(this, 1000) }
+        }
+        home.post(tick)
+        return home
+    }
+
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
         if (customView != null) hideCustom()
-        else if (web.canGoBack()) web.goBack()
         else {
             // Back on the first page leaves the app: stop any video / sound of the page and close the screen, so nothing
             // goes on in the background (Android 12+ would otherwise only hide the app and let the video play on)
