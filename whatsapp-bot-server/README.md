@@ -16,6 +16,8 @@ APP_KEY=oyage-secret-ekak PORT=3000 npm start
 |---|---|
 | `APP_KEY` | App eke `Bot.kt` → `APP_KEY` ekama danna. Nathnam kawuruth API eka use karanna puluwan. |
 | `PORT` | Default `3000` |
+| `DATA_KEY` | Any long secret. Chats, contacts, calls and statuses saved on this server are encrypted with it (AES-256). Keep it safe: if you lose it that saved data cannot be read. Without it, a random key file `.vidro-datakey` is made next to the sessions folder - back it up too. |
+| `TRUST_PROXY` | Set to `1` behind Cloudflare Tunnel / Caddy / Nginx, so wrong-token blocking works per real IP. |
 | `SESSIONS_DIR` | Users la link wela inna data save wena folder eka (default `./sessions`). **Delete karanna epa**, delete kaloth okkotama aye link karanna wenawa. |
 | `ADMIN_KEY` | Admin panel eke **Bots** tab eke danna one key eka. Meken bots okkoma balanna, off/on karanna puluwan. |
 | `YTDLP_PATH` | yt-dlp eka PATH eke nathnam eke path eka (TikTok/IG/FB downloads walata). Docker image eke dan thiyenawa. |

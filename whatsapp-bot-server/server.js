@@ -87,6 +87,19 @@ function readBody(req, max = 10_000) {
   })
 }
 
+// Wrong tokens / keys: one IP gets 30 per 10 minutes, then it is blocked for the rest of that time.
+// (Not applied to 127.0.0.1 - behind a tunnel without TRUST_PROXY every user looks like it, so one bad guy would block everyone.)
+const failHits = new Map()
+const isLoopback = (ip) => ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1'
+function failCount(ip) {
+  const now = Date.now()
+  const list = (failHits.get(ip) || []).filter((t) => now - t < 10 * 60_000)
+  failHits.set(ip, list)
+  if (failHits.size > 5000) for (const [k, v] of failHits) if (!v.length || now - v[v.length - 1] > 10 * 60_000) failHits.delete(k)
+  return list.length
+}
+function addFail(ip) { const l = failHits.get(ip) || []; l.push(Date.now()); failHits.set(ip, l) }
+
 // Pairing walata IP ekakin minithu 10ta 5 parak witharai
 const pairHits = new Map()
 function rateLimited(ip) {
@@ -130,10 +143,21 @@ const publicSettings = (s) => {
   return out
 }
 
+// A token lives 30 days. The new app asks for a new one (x-rot header) when it is older; the old one keeps working
+// until the new one is used once (max 7 days), so a lost response never locks the person out.
+const TOKEN_TTL = 30 * 24 * 3600_000
+function tokenOk(n, meta, tok) {
+  if (!meta || !tok) return false
+  if (safeEqual(meta.token, tok)) {
+    if (meta.prevToken) { delete meta.prevToken; delete meta.rotatedAt; try { writeMeta(n, meta) } catch {} }
+    return true
+  }
+  return !!(meta.prevToken && safeEqual(meta.prevToken, tok) && Date.now() - (meta.rotatedAt || 0) < 7 * 24 * 3600_000)
+}
 function auth(body) {
   const n = cleanNumber(body.number)
   const meta = readMeta(n)
-  if (!n || !meta || !safeEqual(meta.token, body.token)) return null
+  if (!n || !tokenOk(n, meta, body.token)) return null
   return n
 }
 
@@ -142,7 +166,7 @@ function auth(body) {
 // so turning it back on needs nothing from the user.
 function adminCors(res) {
   res.setHeader('Access-Control-Allow-Origin', '*')
-  res.setHeader('Access-Control-Allow-Headers', 'content-type, x-admin-key')
+  res.setHeader('Access-Control-Allow-Headers', 'content-type, x-admin-key, x-app-key, x-number, x-id, x-token, x-rot')
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
 }
 
@@ -298,9 +322,19 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname.startsWith('/admin/')) return adminRoute(req, res, url)
   if (!url.pathname.startsWith('/api/')) return send(res, 404, { error: 'not_found' })
+  const limited = !isLoopback(ip) || !!process.env.TRUST_PROXY
+  if (limited) {
+    if (failCount(ip) >= 30) return send(res, 429, { error: 'too_many', message: 'Too many wrong tries. Wait a few minutes.' })
+    res.on('finish', () => { if (res.statusCode === 401) addFail(ip) })
+  }
   if (APP_KEY && !safeEqual(req.headers['x-app-key'], APP_KEY)) return send(res, 401, { error: 'bad_app_key' })
 
   const body = req.method === 'POST' ? await readBody(req, url.pathname === '/api/meme' ? 4_000_000 : 10_000) : Object.fromEntries(url.searchParams)
+  // the app sends number / token in headers (they stay out of URLs and logs); the old way (body / query) still works
+  if (req.headers['x-number'] && body.number == null) body.number = String(req.headers['x-number']).slice(0, 20)
+  if (req.headers['x-id'] && body.id == null) body.id = String(req.headers['x-id']).slice(0, 40)
+  if (req.headers['x-token'] && body.token == null) body.token = String(req.headers['x-token']).slice(0, 100)
+  const wantsRot = req.headers['x-rot'] === '1'
 
   try {
     switch (url.pathname) {
@@ -329,7 +363,7 @@ const server = http.createServer(async (req, res) => {
 
         const meta = readMeta(n)
         const existing = sessions.get(n)
-        const owns = meta && safeEqual(meta.token, body.token)
+        const owns = meta && tokenOk(n, meta, body.token)
 
         // Dan link wela thiyena number ekak – token eka thiyena kenata witharai
         if (isRegistered(n)) {
@@ -365,12 +399,21 @@ const server = http.createServer(async (req, res) => {
       case '/api/status': {
         const n = auth(body)
         if (!n) return send(res, 401, { error: 'bad_token' })
-        if (readMeta(n)?.disabled) return send(res, 200, { status: 'disabled' })
+        // token older than 30 days: hand the new app a fresh one
+        let newToken
+        const m0 = readMeta(n)
+        if (wantsRot && m0 && Date.now() - (m0.tokenAt || m0.created || 0) > TOKEN_TTL) {
+          m0.prevToken = m0.token; m0.rotatedAt = Date.now()
+          m0.token = crypto.randomBytes(24).toString('hex'); m0.tokenAt = Date.now()
+          writeMeta(n, m0); newToken = m0.token
+        }
+        const out = (o) => send(res, 200, newToken ? { ...o, newToken } : o)
+        if (readMeta(n)?.disabled) return out({ status: 'disabled' })
         const plan = { ...planOf(n), now: Date.now() }
         const s = sessions.get(n)
-        if (!plan.active && isRegistered(n)) return send(res, 200, { status: 'need_key', plan })
-        if (!s) return send(res, 200, { status: isRegistered(n) ? 'offline' : 'not_linked', plan })
-        return send(res, 200, {
+        if (!plan.active && isRegistered(n)) return out({ status: 'need_key', plan })
+        if (!s) return out({ status: isRegistered(n) ? 'offline' : 'not_linked', plan })
+        return out({
           plan,
           status: s.status,
           code: s.code,
@@ -436,6 +479,14 @@ const server = http.createServer(async (req, res) => {
         } catch (e) {
           return send(res, e.message === 'too_big' ? 413 : 500, { error: 'failed', message: e.message === 'too_big' ? 'This video is too big to open here.' : 'Could not open this file. It may be too old.' })
         }
+      }
+      case '/api/calls':
+      case '/api/statuses': {
+        const n = auth(body)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        return send(res, 200, url.pathname === '/api/calls' ? { ok: true, calls: s.calls() } : { ok: true, statuses: s.statuses() })
       }
       case '/api/blocked': {
         const n = auth(body)

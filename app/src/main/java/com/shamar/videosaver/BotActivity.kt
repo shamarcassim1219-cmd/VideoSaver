@@ -209,8 +209,8 @@ class BotActivity : AppCompatActivity() {
             override fun run() {
                 if (!alive) return
                 when (screen) {
-                    "pair" -> { updateCountdown(); if (n % 3 == 0) refresh() }
-                    "dash" -> if (n > 0 && n % 20 == 0) refresh()
+                    "pair" -> { updateCountdown(); if (n % 2 == 0) refresh() }
+                    "dash" -> if (n > 0 && n % (if (pill?.text?.toString()?.contains("Online") == true) 20 else 5) == 0) refresh()
                 }
                 n++
                 ui.postDelayed(this, 1000)
@@ -262,9 +262,16 @@ class BotActivity : AppCompatActivity() {
                         val code = r.json.optString("code")
                         if (code.isEmpty()) showLoading("Waiting for the code…") else showPair(code)
                     }
-                    else -> {
+                    "not_linked", "logged_out", "expired" -> {
                         Bot.clear(this)
                         if (screen == "pair") showNumber("The code expired. Get a new one.") else showWelcome()
+                    }
+                    else -> {
+                        // an empty / unknown status (server restarting, session still starting after the link):
+                        // keep the link and keep showing the status instead of throwing it away
+                        if (Bot.confirmed(this) || screen == "dash") {
+                            if (screen == "dash") setPill("Reconnecting", cOrange) else showDash(r.json)
+                        } else if (screen == "loading") showLoading("Opening your bot…")
                     }
                 }
             }
@@ -764,6 +771,14 @@ class BotActivity : AppCompatActivity() {
             addView(divider(), LinearLayout.LayoutParams(-1, 1).apply { leftMargin = px(60) })
             addView(row("🔒", "Locked chats", "Chats you locked in WhatsApp (opens with your phone lock)") {
                 startActivity(Intent(this@BotActivity, ChatsActivity::class.java).putExtra("locked", true))
+            })
+            addView(divider(), LinearLayout.LayoutParams(-1, 1).apply { leftMargin = px(60) })
+            addView(row("📞", "Calls", "Incoming calls your WhatsApp got (missed, answered, rejected)") {
+                startActivity(Intent(this@BotActivity, BotCallsActivity::class.java))
+            })
+            addView(divider(), LinearLayout.LayoutParams(-1, 1).apply { leftMargin = px(60) })
+            addView(row("🟢", "Statuses", "Statuses your contacts posted in the last 24 hours") {
+                startActivity(Intent(this@BotActivity, BotStatusActivity::class.java))
             })
             addView(divider(), LinearLayout.LayoutParams(-1, 1).apply { leftMargin = px(60) })
             addView(row("🚫", "Blocked contacts", "See who you blocked and unblock them") {

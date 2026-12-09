@@ -91,6 +91,12 @@
             android:name=".BlockedActivity"
             android:exported="false" />
         <activity
+            android:name=".BotCallsActivity"
+            android:exported="false" />
+        <activity
+            android:name=".BotStatusActivity"
+            android:exported="false" />
+        <activity
             android:name=".MemeStickerActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />

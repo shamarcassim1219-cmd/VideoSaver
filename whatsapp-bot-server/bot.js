@@ -14,6 +14,7 @@ import fs from 'fs'
 import os from 'os'
 import { spawn } from 'node:child_process'
 import config from './config.js'
+import { readSecure, writeSecure } from './vault.js'
 import { ffmpegReady, ffmpegSharp } from './imgtool.js'
 import { ytFetch } from './ytget.js'
 import { parseWhen, parseClock, fmtClock, fmtAt, inWindow, nowMinutes, digits } from './extras.js'
@@ -291,7 +292,7 @@ const spamTrack = new Map()
   const MSG_MAX = 60         // messages kept per chat
   const CHATS_FILE = path.join(dir, 'chats.json')
   const CONTACTS_FILE = path.join(dir, 'contacts.json')
-  const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')) } catch { return d } }
+  const readJson = readSecure
   const chatStore = new Map(Object.entries(readJson(CHATS_FILE, {})))   // jid -> { jid, name, at, unread, last, fromMe, msgs:[{id,text,at,fromMe,kind}] }
   // contacts: jid -> { name: saved name in the phone, notify: their own WhatsApp name, pic, picAt }
   const contactStore = new Map(Object.entries(readJson(CONTACTS_FILE, {})))
@@ -310,13 +311,63 @@ const spamTrack = new Map()
     while (mediaStore.size > MEDIA_MAX) mediaStore.delete(mediaStore.keys().next().value)
   }
 
+  // ---- Call log + status log (shown in the app: Calls and Statuses screens) ----
+  const CALLS_FILE = path.join(dir, 'calls.json')
+  const STATUS_FILE = path.join(dir, 'statuses.json')
+  const callLog = readJson(CALLS_FILE, [])       // [{ id, jid, at, video, group, state: ringing|missed|answered|rejected, secs }]
+  let statusLog = readJson(STATUS_FILE, [])      // [{ id, jid, at, kind, text }]  (WhatsApp keeps a status 24 hours)
+  const STATUS_KEEP = 26 * 3600_000
+  const saveLogs = () => {
+    try { writeSecure(CALLS_FILE, callLog) } catch {}
+    try { writeSecure(STATUS_FILE, statusLog) } catch {}
+  }
+  const pruneStatuses = () => { const cut = Date.now() - STATUS_KEEP; statusLog = statusLog.filter((x) => x.at > cut) }
+  const logCall = (c) => {
+    if (!c?.id) return
+    let e = callLog.find((x) => x.id === c.id)
+    if (c.status === 'offer') {
+      if (e) return
+      const from = String(c.from || c.chatId || '')
+      e = { id: c.id, jid: normJid(from), at: c.date ? new Date(c.date).getTime() : Date.now(), video: !!c.isVideo, group: !!c.isGroup, state: 'ringing', secs: 0 }
+      callLog.unshift(e)
+      if (callLog.length > 200) callLog.length = 200
+    } else if (e) {
+      if (c.status === 'accept') { e.state = 'answered'; e.acceptAt = Date.now() }
+      else if (c.status === 'reject') e.state = 'rejected'
+      else if (c.status === 'timeout') e.state = 'missed'
+      else if (c.status === 'terminate') {
+        if (e.state === 'ringing') e.state = 'missed'
+        if (e.state === 'answered' && e.acceptAt) e.secs = Math.round((Date.now() - e.acceptAt) / 1000)
+      }
+    } else return
+    saveLogs()
+  }
+  const logStatus = (m, posterRaw, poster) => {
+    const id = m.key?.id
+    if (!id || statusLog.some((x) => x.id === id)) return
+    const jid = normJid(String(poster || posterRaw), posterRaw !== poster ? posterRaw : undefined)
+    const inner = unwrap(m.message) || {}
+    const kind = kindOf(inner)
+    const text = String(getText(m) || inner.imageMessage?.caption || inner.videoMessage?.caption || '').slice(0, 700)
+    if (kind !== 'text') keepMedia(jid, m, inner)
+    if (m.pushName) {
+      const ct = contactStore.get(jid) || {}
+      if (!ct.notify) { ct.notify = String(m.pushName).slice(0, 80); contactStore.set(jid, ct) }
+    }
+    const at = (Number(m.messageTimestamp?.low ?? m.messageTimestamp) || Math.floor(Date.now() / 1000)) * 1000
+    statusLog.unshift({ id, jid, at, kind, text })
+    pruneStatuses()
+    if (statusLog.length > 300) statusLog.length = 300
+    saveLogs(); saveChats()
+  }
+
   let saveTimer = null
   const saveChats = () => {
     if (saveTimer) return
     saveTimer = setTimeout(() => {
       saveTimer = null
-      try { fs.writeFileSync(CHATS_FILE, JSON.stringify(Object.fromEntries(chatStore))) } catch {}
-      try { fs.writeFileSync(CONTACTS_FILE, JSON.stringify(Object.fromEntries(contactStore))) } catch {}
+      try { writeSecure(CHATS_FILE, Object.fromEntries(chatStore)) } catch {}
+      try { writeSecure(CONTACTS_FILE, Object.fromEntries(contactStore)) } catch {}
       try { fs.writeFileSync(MEDIA_FILE, JSON.stringify(Object.fromEntries(mediaStore), BufferJSON.replacer)) } catch {}
     }, 3000)
   }
@@ -515,6 +566,9 @@ const spamTrack = new Map()
       const buf = await downloadMediaMessage({ key: x.key, message: x.message }, 'buffer', {}, { logger, reuploadRequest: sock?.updateMediaMessage })
       return { buf, mime: md.mimetype || ({ imageMessage: 'image/jpeg', videoMessage: 'video/mp4', audioMessage: 'audio/ogg', stickerMessage: 'image/webp' })[type] || 'application/octet-stream' }
     },
+    // call log and statuses for the app
+    calls: () => callLog.map((e) => ({ id: e.id, jid: e.jid, name: chatName(e.jid), at: e.at, video: e.video, group: e.group, state: e.state, secs: e.secs || 0, pic: picOf(e.jid) })),
+    statuses: () => { pruneStatuses(); return statusLog.map((e) => ({ id: e.id, jid: e.jid, name: chatName(e.jid), at: e.at, kind: e.kind, text: e.text, pic: picOf(e.jid) })) },
     lockedCount: () => [...chatStore.keys()].filter((j) => contactStore.get(j)?.locked).length,
     // blocked contacts of the owner's own WhatsApp
     blocked: async () => {
@@ -761,10 +815,10 @@ async function startBot() {
 
   // Anti call
   sock.ev.on('call', async (calls) => {
-    if (!settings.anticall) return
     for (const c of calls) {
-      if (c.status !== 'offer') continue
-      await sock.rejectCall(c.id, c.from).catch(() => {})
+      try { logCall(c) } catch {}
+      if (!settings.anticall || c.status !== 'offer') continue
+      await sock.rejectCall(c.id, c.from).then(() => { try { logCall({ id: c.id, status: 'reject' }) } catch {} }).catch(() => {})
       await sock.sendMessage(c.from, { text: '📵 Calls auto reject wenawa. Message ekak dapan.' }).catch(() => {})
     }
   })
@@ -779,9 +833,25 @@ async function startBot() {
     }
   })
 
+  const statusSeen = new Set()
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
-    if (type !== 'notify') { for (const m of messages) recordMsg(m, m.pushName, true); return }
+    if (type !== 'notify') {
+      for (const m of messages) {
+        // WhatsApp often delivers statuses (and anything that arrived while the bot was offline) as "append":
+        // handle fresh statuses too, otherwise they never show up
+        if (m.key?.remoteJid === 'status@broadcast' && !m.key.fromMe && m.key.id && !statusSeen.has(m.key.id) &&
+            Date.now() - (Number(m.messageTimestamp?.low ?? m.messageTimestamp) || 0) * 1000 < 6 * 3600_000) {
+          statusSeen.add(m.key.id); if (statusSeen.size > 500) statusSeen.clear()
+          try { await handle(sock, m) } catch (e) { console.log('Error:', e.message) }
+        } else recordMsg(m, m.pushName, true)
+      }
+      return
+    }
     for (const m of messages) {
+      if (m.key?.remoteJid === 'status@broadcast' && m.key.id) {
+        if (statusSeen.has(m.key.id)) continue
+        statusSeen.add(m.key.id); if (statusSeen.size > 500) statusSeen.clear()
+      }
       try {
         await handle(sock, m)
       } catch (e) {
@@ -856,17 +926,28 @@ async function handle(sock, m) {
   // ===== Status updates =====
   if (from === 'status@broadcast') {
     if (m.key.fromMe || m.message.protocolMessage) return
+    // the poster as WhatsApp sent it (can be a @lid), and the phone-number form when WhatsApp gave it
+    const posterRaw = m.key.participant || m.key.participantAlt
     const poster = m.key.participantAlt || m.key.participant
-    if (settings.autostatus) await sock.readMessages([m.key]).catch(() => {})
+    if (!posterRaw) return
+    console.log(`[${id}] status from ${num(poster)}`)
+    try { logStatus(m, posterRaw, poster) } catch (e) { console.log(`[${id}] status log failed: ${e.message}`) }
+    if (settings.autostatus) {
+      // the key must carry the poster, exactly as received
+      await sock.readMessages([{ remoteJid: from, id: m.key.id, participant: posterRaw, fromMe: false }])
+        .catch((e) => console.log(`[${id}] status view failed: ${e.message}`))
+    }
     if (settings.statusreact) {
-      await sock.sendMessage(from, { react: { text: '💚', key: m.key } },
-        { statusJidList: [poster, myJid] }).catch(() => {})
+      const list = [...new Set([posterRaw, poster, myJid].filter(Boolean))]
+      await sock.sendMessage(from, { react: { text: '💚', key: { remoteJid: from, id: m.key.id, participant: posterRaw, fromMe: false } } },
+        { statusJidList: list })
+        .catch((e) => console.log(`[${id}] status react failed: ${e.message}`))
     }
     if (settings.autosavestatus) {
-      const content = await mediaToContent(sock, m, `\n\n📥 Status from @${num(poster)}`).catch(() => null)
+      const content = await mediaToContent(sock, m, `\n\n📥 Status from @${num(poster)}`).catch((e) => { console.log(`[${id}] status save failed: ${e.message}`); return null })
       if (content) {
         if (content.caption !== undefined || content.text !== undefined) content.mentions = [poster]
-        await sock.sendMessage(myJid, content).catch(() => {})
+        await sock.sendMessage(myJid, content).catch((e) => console.log(`[${id}] status save send failed: ${e.message}`))
       }
     }
     return

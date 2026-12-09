@@ -59,13 +59,14 @@ object Bot {
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
     /** Throws java.io.IOException when there is no connection or the server is down. */
-    private fun call(method: String, path: String, body: JSONObject? = null): Resp {
+    private fun call(method: String, path: String, body: JSONObject? = null, headers: Map<String, String> = emptyMap()): Resp {
         val conn = URL(SERVER + path).openConnection() as HttpURLConnection
         conn.requestMethod = method
         conn.connectTimeout = 15_000
         conn.readTimeout = 40_000   // /api/pair waits for WhatsApp to give the code
         conn.setRequestProperty("x-app-key", APP_KEY)
         conn.setRequestProperty("Accept", "application/json")
+        for ((k, v) in headers) conn.setRequestProperty(k, v)
         if (body != null) {
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json")
@@ -78,6 +79,10 @@ object Bot {
         val json = try { JSONObject(text) } catch (e: Exception) { JSONObject() }
         return Resp(code, json)
     }
+
+    /** number + token go in headers (not in the URL, so they stay out of server logs). x-rot: this app can take a new token. */
+    private fun hdr(c: Context) = mapOf("x-number" to number(c), "x-token" to token(c), "x-rot" to "1")
+    private fun tgHdr(c: Context) = mapOf("x-id" to tgId(c), "x-token" to tgToken(c))
 
     private fun auth(c: Context) = JSONObject().put("number", number(c)).put("token", token(c))
 
@@ -94,7 +99,7 @@ object Bot {
     fun trialClaim(c: Context, number: String, ads: Int) = call("POST", "/api/trial/claim", JSONObject().put("number", number).put("did", License.deviceId(c)).put("ads", ads))
 
     /** Busy mode, auto replies and scheduled messages. */
-    fun tools(c: Context) = call("GET", "/api/tools?number=${enc(number(c))}&token=${enc(token(c))}")
+    fun tools(c: Context) = call("GET", "/api/tools", null, hdr(c))
     fun setTools(c: Context, busy: Boolean, busyText: String, busyForward: Boolean, replies: org.json.JSONArray, busyWindow: org.json.JSONObject?) =
         call("POST", "/api/tools", auth(c).put("busy", busy).put("busyText", busyText).put("busyForward", busyForward).put("replies", replies).put("busyWindow", busyWindow ?: org.json.JSONObject.NULL))
     fun schedule(c: Context, to: String, text: String, at: Long) =
@@ -108,10 +113,11 @@ object Bot {
     fun redeem(number: String, key: String) = call("POST", "/api/redeem", JSONObject().put("number", number).put("key", key))
 
     /** Chats (A): the owner's OWN linked WhatsApp, shown only to the owner. */
-    fun chats(c: Context, locked: Boolean = false) = call("GET", "/api/chats?number=${enc(number(c))}&token=${enc(token(c))}" + (if (locked) "&locked=1" else ""))
+    fun chats(c: Context, locked: Boolean = false) = call("GET", "/api/chats" + (if (locked) "?locked=1" else ""), null, hdr(c))
     /** A photo / voice / video / sticker from a chat, as bytes (null when it is gone). Background thread only. */
     fun media(c: Context, id: String): ByteArray? {
-        val conn = URL("$SERVER/api/media?number=${enc(number(c))}&token=${enc(token(c))}&id=${enc(id)}").openConnection() as HttpURLConnection
+        val conn = URL("$SERVER/api/media?id=${enc(id)}").openConnection() as HttpURLConnection
+        for ((k, v) in hdr(c)) conn.setRequestProperty(k, v)
         conn.connectTimeout = 15_000
         conn.readTimeout = 90_000
         conn.setRequestProperty("x-app-key", APP_KEY)
@@ -121,8 +127,11 @@ object Bot {
     }
 
     /** Blocked contacts of the owner's own WhatsApp; [unblock] = jid to unblock first. */
-    fun blocked(c: Context) = call("GET", "/api/blocked?number=${enc(number(c))}&token=${enc(token(c))}")
+    fun blocked(c: Context) = call("GET", "/api/blocked", null, hdr(c))
     fun unblock(c: Context, jid: String) = call("POST", "/api/blocked", auth(c).put("unblock", jid))
+    /** Call log and statuses seen by the bot (Calls / Statuses screens). */
+    fun calls(c: Context) = call("GET", "/api/calls", null, hdr(c))
+    fun statuses(c: Context) = call("GET", "/api/statuses", null, hdr(c))
     fun chat(c: Context, jid: String, read: Boolean = false) =
         call("POST", "/api/chat", auth(c).put("jid", jid).put("read", read))
     fun sendChat(c: Context, jid: String, text: String) =
@@ -132,7 +141,13 @@ object Bot {
     fun meme(c: Context, stickerB64: String, audioB64: String?, to: String) =
         call("POST", "/api/meme", auth(c).put("sticker", stickerB64).put("audio", audioB64 ?: JSONObject.NULL).put("to", to))
 
-    fun status(c: Context) = call("GET", "/api/status?number=${enc(number(c))}&token=${enc(token(c))}")
+    fun status(c: Context): Resp {
+        val r = call("GET", "/api/status", null, hdr(c))
+        // the server renews the token every 30 days: keep the new one at once
+        val nt = r.json.optString("newToken")
+        if (r.ok && nt.isNotEmpty()) prefs(c).edit().putString("token", nt).apply()
+        return r
+    }
     fun set(c: Context, key: String, value: Any) = call("POST", "/api/settings", auth(c).put("key", key).put("value", value))
     fun logout(c: Context) = call("POST", "/api/logout", auth(c))
     fun info() = call("GET", "/api/info")
@@ -150,7 +165,7 @@ object Bot {
     private fun tgAuth(c: Context) = JSONObject().put("id", tgId(c)).put("token", tgToken(c))
 
     fun tgLink(botToken: String) = call("POST", "/api/tg/link", JSONObject().put("botToken", botToken))
-    fun tgStatus(c: Context) = call("GET", "/api/tg/status?id=${enc(tgId(c))}&token=${enc(tgToken(c))}")
+    fun tgStatus(c: Context) = call("GET", "/api/tg/status", null, tgHdr(c))
     fun tgSet(c: Context, key: String, value: Boolean) = call("POST", "/api/tg/settings", tgAuth(c).put("key", key).put("value", value))
     fun tgLogout(c: Context) = call("POST", "/api/tg/logout", tgAuth(c))
     fun tgTexts(c: Context, welcome: String, rules: String) = call("POST", "/api/tg/texts", tgAuth(c).put("welcome", welcome).put("rules", rules))
