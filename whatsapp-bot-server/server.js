@@ -47,10 +47,13 @@ function startTg(id, botToken, claimCode) {
   tgBots.set(String(id), s)
   return s
 }
-const tgAuth = (body) => {
-  const id = String(body.id || '').replace(/[^0-9]/g, '')
+const tgAuth = (body, req) => {
+  // Android sends Telegram credentials in headers for GET status requests.
+  // Accept headers and body so GET and POST endpoints authenticate consistently.
+  const id = String(body.id || req?.headers?.['x-id'] || '').replace(/[^0-9]/g, '')
+  const tok = body.token || req?.headers?.['x-token']
   const meta = id && tgMeta(id)
-  if (!meta || !safeEqual(meta.appToken, body.token)) return null
+  if (!meta || !safeEqual(meta.appToken, tok)) return null
   return { id, meta }
 }
 const tgSettings = (s) => {
@@ -681,7 +684,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       case '/api/tg/status': {
-        const a = tgAuth(body)
+        const a = tgAuth(body, req)
         if (!a) return send(res, 401, { error: 'bad_token' })
         if (a.meta.disabled) return send(res, 200, { status: 'disabled', username: a.meta.username, name: a.meta.name })
         const s = tgBots.get(a.id)
@@ -704,7 +707,7 @@ const server = http.createServer(async (req, res) => {
 
       case '/api/tg/settings': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
-        const a = tgAuth(body)
+        const a = tgAuth(body, req)
         if (!a) return send(res, 401, { error: 'bad_token' })
         const s = tgBots.get(a.id)
         if (!s) return send(res, 404, { error: 'not_running' })
@@ -715,7 +718,7 @@ const server = http.createServer(async (req, res) => {
 
       case '/api/tg/texts': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
-        const a = tgAuth(body)
+        const a = tgAuth(body, req)
         if (!a) return send(res, 401, { error: 'bad_token' })
         const s = tgBots.get(a.id)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
@@ -725,7 +728,7 @@ const server = http.createServer(async (req, res) => {
 
       case '/api/tg/broadcast': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
-        const a = tgAuth(body)
+        const a = tgAuth(body, req)
         if (!a) return send(res, 401, { error: 'bad_token' })
         const s = tgBots.get(a.id)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
@@ -738,7 +741,7 @@ const server = http.createServer(async (req, res) => {
 
       case '/api/tg/logout': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
-        const a = tgAuth(body)
+        const a = tgAuth(body, req)
         if (!a) return send(res, 401, { error: 'bad_token' })
         const s = tgBots.get(a.id)
         if (s) await s.remove()

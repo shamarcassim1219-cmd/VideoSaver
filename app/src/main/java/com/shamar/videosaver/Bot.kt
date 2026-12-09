@@ -169,7 +169,7 @@ object Bot {
     private fun tgAuth(c: Context) = JSONObject().put("id", tgId(c)).put("token", tgToken(c))
 
     fun tgLink(botToken: String) = call("POST", "/api/tg/link", JSONObject().put("botToken", botToken))
-    fun tgStatus(c: Context) = call("GET", "/api/tg/status", null, tgHdr(c))
+    fun tgStatus(c: Context) = call("GET", "/api/tg/status?t=" + System.currentTimeMillis(), null, tgHdr(c))
     fun tgSet(c: Context, key: String, value: Boolean) = call("POST", "/api/tg/settings", tgAuth(c).put("key", key).put("value", value))
     fun tgLogout(c: Context) = call("POST", "/api/tg/logout", tgAuth(c))
     fun tgTexts(c: Context, welcome: String, rules: String) = call("POST", "/api/tg/texts", tgAuth(c).put("welcome", welcome).put("rules", rules))
