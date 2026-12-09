@@ -1292,6 +1292,14 @@ textarea{min-height:56px}
 <label>Server address<input id="botsrv" placeholder="https://your-bot-server.com" autocomplete="off"></label>
 <label style="margin-top:10px">Admin key (ADMIN_KEY on the bot server)<input id="botkey" type="password" placeholder="ADMIN_KEY" autocomplete="off"></label>
 <div class="row" style="margin-top:12px"><button class="bt pri" data-a="botsave">Save and connect</button></div></div></div>
+<div class="pn" id="supersp" style="margin-bottom:16px;max-width:640px"><h2>Admin notify numbers <span class="m" style="font-weight:400">these WhatsApp numbers get a plain message when any bot connects. No command access, not owners.</span></h2><div class="pb">
+<label>WhatsApp numbers with country code (separate with commas)<input id="supersin" placeholder="94711234567, 94771234567" autocomplete="off"></label>
+<div class="row" style="margin-top:12px"><button class="bt pri" data-a="supersave">Save</button></div></div></div>
+<div class="pn" id="specialp" style="margin-bottom:16px;max-width:640px"><h2>Special numbers <span class="m" style="font-weight:400">these numbers cannot use any bot command, and never get the "connected" message.</span></h2><div class="pb">
+<label>Add a number with country code (several: separate with commas)<input id="specialin" placeholder="94711234567" autocomplete="off"></label>
+<div class="row" style="margin-top:12px"><button class="bt pri" data-a="specialsave">Save</button></div>
+<div class="m" style="margin-top:14px;font-weight:600">Saved special numbers</div>
+<div class="row" id="speciallist" style="margin-top:8px;gap:8px;flex-wrap:wrap"></div></div></div>
 <div class="pn" id="toolsp" style="margin-bottom:16px"><h2>Tools <span class="m" style="font-weight:400">turn a tool off for every user. It disappears from the app and the server refuses it.</span></h2><div class="pb"><div class="row" id="toolslist" style="gap:8px;flex-wrap:wrap"></div></div></div>
 <div class="pn"><h2>All bots <span class="m" style="font-weight:400" id="bserver"></span></h2><div class="pb">
 <div class="row" style="margin-bottom:10px"><input id="botq" placeholder="Search number, @username, name or owner" style="flex:1;min-width:200px"><button class="bt" data-a="botrefresh">Refresh</button><button class="bt" data-a="botcfg">Server settings</button></div>
@@ -1386,8 +1394,12 @@ function botCfg(){try{return{url:(localStorage.getItem("botsrv")||"").replace(/\
 function botApi(path,body){var c=botCfg();if(!c.url||!c.key)return Promise.reject(new Error("Add the bot server address and key first"));return fetch(c.url+path,{method:body?"POST":"GET",headers:{"x-admin-key":c.key,"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined}).then(function(r){if(r.status==401)throw new Error("Wrong bot server key");return r.json()}).then(function(d){if(d.error)throw new Error(d.message||d.error);return d})}
 function loadBots(){var c=botCfg();$("botsrv").value=c.url;$("botkey").value=c.key;if(!c.url||!c.key){$("botcfgp").hidden=false;$("bstats").innerHTML="";$("bseg").innerHTML="";$("botlist").innerHTML='<div class="empty">Add your bot server address and its ADMIN_KEY above to see the bots.</div>';return}
 if(!BOTS)$("botlist").innerHTML='<div class="empty">Loading...</div>';
-loadTools();botApi("/admin/bots").then(function(d){BOTS=d;drawBots()}).catch(function(e){$("botcfgp").hidden=false;$("botlist").innerHTML='<div class="empty">'+esc(e.message=="Failed to fetch"?"Can't reach the bot server. Check the address.":e.message)+"</div>"})}
+loadTools();loadSupers();loadSpecial();botApi("/admin/bots").then(function(d){BOTS=d;drawBots()}).catch(function(e){$("botcfgp").hidden=false;$("botlist").innerHTML='<div class="empty">'+esc(e.message=="Failed to fetch"?"Can't reach the bot server. Check the address.":e.message)+"</div>"})}
 var TOOLS=null,BTOPEN="";
+var SPECIAL=[];
+function drawSpecial(nums){SPECIAL=nums||[];var h="";SPECIAL.forEach(function(n){h+='<span style="display:inline-flex;align-items:center;gap:8px;padding:6px 6px 6px 12px;border-radius:99px;border:1px solid var(--ln);background:var(--in);font-size:13px;font-weight:600">+'+esc(n)+'<button class="bt" data-a="specialdel" data-k="'+esc(n)+'" style="padding:2px 9px;min-height:0">&#10005;</button></span>'});$("speciallist").innerHTML=h||'<span class="m">None yet</span>'}
+function loadSpecial(){botApi("/admin/special").then(function(d){drawSpecial(d.numbers)}).catch(function(){})}
+function loadSupers(){botApi("/admin/notify").then(function(d){$("supersin").value=(d.numbers||[]).join(", ")}).catch(function(){})}
 function loadTools(){botApi("/admin/tools").then(function(d){TOOLS=d;drawTools()}).catch(function(){})}
 function drawTools(){if(!TOOLS)return;$("toolslist").innerHTML=TOOLS.tools.map(function(t){var off=TOOLS.off.indexOf(t.key)>=0;return'<button class="bt'+(off?"":" pri")+'" data-a="tooltg" data-t="'+t.key+'">'+esc(t.title)+": "+(off?"OFF":"ON")+"</button>"}).join("")}
 function botToolsHtml(b){if(!TOOLS)return"";var off=b.toolsOff||[];return'<div class="row" style="flex-basis:100%;gap:6px;flex-wrap:wrap;padding:8px 0 2px"><span class="m">Tools for this number:</span>'+TOOLS.tools.map(function(t){var g=TOOLS.off.indexOf(t.key)>=0,o=off.indexOf(t.key)>=0;return'<button class="bt sm'+(g||o?"":" pri")+'"'+(g?" disabled":"")+' data-a="bottool" data-id="'+esc(b.id)+'" data-t="'+t.key+'">'+esc(t.title)+": "+(g?"OFF (all)":o?"OFF":"ON")+"</button>"}).join("")+"</div>"}
@@ -1564,6 +1576,9 @@ if(a=="refresh"){load();if(VIEW=="support")loadTickets();if(VIEW=="devices")load
 if(a=="devrefresh"){loadDeviceLogs();return}
 if(a=="botsave"){try{localStorage.setItem("botsrv",$("botsrv").value.trim());localStorage.setItem("botkey",$("botkey").value.trim())}catch(x){}$("botcfgp").hidden=true;BOTS=null;loadBots();return}
 if(a=="botcfg"){$("botcfgp").hidden=!$("botcfgp").hidden;return}
+if(a=="specialsave"){var add=$("specialin").value.trim();if(!add){toast("Type a number first");return}botApi("/admin/special",{numbers:SPECIAL.concat([add]).join(",")}).then(function(d){$("specialin").value="";drawSpecial(d.numbers);toast("Saved. This number can no longer use commands")}).catch(bad);return}
+if(a=="specialdel"){botApi("/admin/special",{numbers:SPECIAL.filter(function(n){return n!=k}).join(",")}).then(function(d){drawSpecial(d.numbers);toast("Removed. This number can use commands again")}).catch(bad);return}
+if(a=="supersave"){botApi("/admin/notify",{numbers:$("supersin").value}).then(function(d){$("supersin").value=(d.numbers||[]).join(", ");toast(d.numbers.length?"Saved. These numbers will get a message when a bot connects":"Saved. No notify numbers")}).catch(bad);return}
 if(a=="tooltg"){if(!TOOLS)return;var tk=t,i0=TOOLS.off.indexOf(tk),nx=TOOLS.off.slice();if(i0>=0)nx.splice(i0,1);else nx.push(tk);botApi("/admin/tools",{off:nx}).then(function(d){TOOLS=d;drawTools();toast(i0>=0?"Tool turned on for everybody":"Tool turned off for everybody");loadBots()}).catch(bad);return}
 if(a=="bottools"){var tid=b.getAttribute("data-id");BTOPEN=BTOPEN==tid?"":tid;drawBots();return}
 if(a=="bottool"){var bid2=b.getAttribute("data-id"),bb=null;BOTS.whatsapp.forEach(function(x){if(x.id==bid2)bb=x});if(!bb)return;var o2=(bb.toolsOff||[]).slice(),k2=o2.indexOf(t);if(k2>=0)o2.splice(k2,1);else o2.push(t);botApi("/admin/bot",{kind:"wa",id:bid2,action:"tools",off:o2}).then(function(){toast("Saved");loadBots()}).catch(bad);return}
