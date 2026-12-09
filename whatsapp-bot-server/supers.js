@@ -30,12 +30,16 @@ let special = []
 try { special = clean(JSON.parse(fs.readFileSync(SPECIAL_FILE, 'utf8')).numbers) } catch {}
 
 export const getSpecialNumbers = () => special.slice()
+// 0703327225, 94703327225, +94 70 332 7225 are all the same number: compare the last 9 digits
+const tail = (n) => String(n || '').replace(/[^0-9]/g, '').slice(-9)
 export const isSpecialNumber = (n) => {
-  const d = String(n || '').replace(/[^0-9]/g, '')
-  return !!d && special.includes(d)
+  const t = tail(n)
+  return t.length >= 9 && special.some((x) => tail(x) === t)
 }
+// local Sri Lanka format 07XXXXXXXX -> 947XXXXXXXX
+const fixLocal = (n) => (/^0\d{9}$/.test(n) ? '94' + n.slice(1) : n)
 export function setSpecialNumbers(a) {
-  special = clean(a)
+  special = clean(a).map(fixLocal)
   try { fs.writeFileSync(SPECIAL_FILE, JSON.stringify({ numbers: special })) } catch (e) { console.log('Could not save ' + SPECIAL_FILE + ': ' + e.message) }
   return special.slice()
 }
