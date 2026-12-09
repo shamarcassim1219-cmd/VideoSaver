@@ -95,8 +95,8 @@ object Bot {
 
     /** Busy mode, auto replies and scheduled messages. */
     fun tools(c: Context) = call("GET", "/api/tools?number=${enc(number(c))}&token=${enc(token(c))}")
-    fun setTools(c: Context, busy: Boolean, busyText: String, busyForward: Boolean, replies: org.json.JSONArray) =
-        call("POST", "/api/tools", auth(c).put("busy", busy).put("busyText", busyText).put("busyForward", busyForward).put("replies", replies))
+    fun setTools(c: Context, busy: Boolean, busyText: String, busyForward: Boolean, replies: org.json.JSONArray, busyWindow: org.json.JSONObject?) =
+        call("POST", "/api/tools", auth(c).put("busy", busy).put("busyText", busyText).put("busyForward", busyForward).put("replies", replies).put("busyWindow", busyWindow ?: org.json.JSONObject.NULL))
     fun schedule(c: Context, to: String, text: String, at: Long) =
         call("POST", "/api/schedule", auth(c).put("to", to).put("text", text).put("at", at))
     fun unschedule(c: Context, id: String) = call("POST", "/api/schedule", auth(c).put("delete", id))

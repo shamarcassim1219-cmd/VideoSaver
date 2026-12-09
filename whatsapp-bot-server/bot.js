@@ -314,11 +314,18 @@ const spamTrack = new Map()
       if (key === 'alwaysonline') await sock.sendPresenceUpdate(value ? 'available' : 'unavailable').catch(() => {})
       if (key === 'autobio' && value) await updateBio(sock)
     },
-    tools: () => ({ busy: !!settings.busy, busyText: settings.busyText || '', busyForward: settings.busyForward !== false, replies: settings.replies || [], schedules: settings.schedules || [] }),
+    tools: () => ({ busy: !!settings.busy, busyText: settings.busyText || '', busyForward: settings.busyForward !== false, busyWindow: settings.busyWindow || null, replies: settings.replies || [], schedules: settings.schedules || [] }),
     setTools: (t = {}) => {
       if (typeof t.busy === 'boolean') settings.busy = t.busy
       if (typeof t.busyForward === 'boolean') settings.busyForward = t.busyForward
       if (typeof t.busyText === 'string') settings.busyText = t.busyText.slice(0, 1000)
+      // daily busy window from the app: { from, to } minutes of the day, or null to turn it off
+      if ('busyWindow' in t) {
+        const w = t.busyWindow
+        if (w && Number.isInteger(w.from) && Number.isInteger(w.to) && w.from >= 0 && w.from < 1440 && w.to >= 0 && w.to < 1440)
+          settings.busyWindow = { from: w.from, to: w.to }
+        else settings.busyWindow = null
+      }
       if (Array.isArray(t.replies)) {
         settings.replies = t.replies.slice(0, 50)
           .map((x) => ({ k: String(x.k || '').trim().slice(0, 60), r: String(x.r || '').slice(0, 1000) }))
@@ -832,84 +839,71 @@ async function handle(sock, m) {
       const p = config.PREFIX
       return reply(
 `╭━━〔 *${config.BOT_NAME}* 〕━━
-┃ 👤 User: @${num(sender)}
-┃ 🔒 Mode: ${settings.mode}
-┃ ⏱ Uptime: ${uptime()}
+┃ 👋 Hi @${num(sender)}
+┃ ⏱ Online: ${uptime()}
 ╰━━━━━━━━━━━━━
 
-*📥 STATUS*
-Status ekakata reply karala: send / save
-${p}autosavestatus on/off
-${p}statussend on/off
-${p}autostatus on/off
-${p}statusreact on/off
+Command ekak use karanna '${p}' eka ekka type karanna.
+Udaharana: *${p}song adariye*
 
-*🗑️ ANTI DELETE*
-${p}antidelete on/off
+*📥 DOWNLOAD*
+${p}song <name> — song eka (audio) download
+${p}video <name> — video eka download
+${p}yts <name> — YouTube eka search
 
-*🎵 DOWNLOAD*
-${p}song <name>
-${p}video <name>
-${p}yts <name>
+*📲 STATUS*
+Friend kenekge status ekakata reply karala *save* — eka save karanna
+${p}poststatus — obe status ekata photo/video damanna (reply karala)
+${p}poststatus 21:30 — thora welawata status eka damanna
 
-*🖼️ CONVERT*
-${p}sticker (img/video reply)
-${p}take <pack|author> (sticker reply)
-${p}toimg (sticker reply)
-${p}getpp @user
+*🖼️ STICKER & PHOTO*
+${p}sticker — photo/video eka sticker ekak karanna (reply)
+${p}toimg — sticker eka photo ekak karanna (reply)
+${p}removebg — background eka ain karanna
+${p}enhance — photo eka clear karanna
+${p}blur / ${p}grey / ${p}invert — effects
+${p}getpp @user — kenekge profile photo eka
 
-*🎨 IMAGE*
-${p}removebg  ${p}enhance
-${p}blur  ${p}grey  ${p}invert
-(photo ekakata reply karanna)
+*🎙️ VOICE & TEXT*
+${p}tts <text> — type karana eka kathawata harawanna (Sinhala auto)
+${p}ttslang si — kathaa karana language eka thoranna
+${p}tr <lang> <text> — translate (${p}tr en ආයුබෝවන්)
+${p}lyrics <song> — song ekak gana
 
-*🛠️ TOOLS*
-${p}tts <text>  (Sinhala auto)
-${p}ttslang si  (default language)
-${p}poststatus [21:30]  (photo/video reply = post to status)
-${p}statuslist  ${p}statuscancel <id>
-${p}busy on/off [22:00]  ${p}busy daily 22:00 06:00
-${p}autoreply <number> <text>
-${p}remind 30m <text>
-${p}lyrics <song>
-${p}tr <lang> <text> (or reply)
-${p}weather <city>
-${p}qr <text>
+*🔔 HELPERS*
+${p}busy on / off — busy unama auto reply ekak yawanna
+${p}busy daily 22:00 06:00 — raeta auto busy
+${p}autoreply <number> <text> — kenekta auto reply ekak
+${p}remind 30m <text> — obatama mathak kirimak
+${p}weather <city> — kaalaguna
+${p}qr <text> — QR code ekak
+${p}calc <sum> — ganan (${p}calc 50*4)
 
-*🎮 GAMES*
-${p}ttt @user  ${p}tttend
-${p}quiz
-${p}truth  ${p}dare
+*🎮 FUN*
+${p}ttt @user — tic-tac-toe
+${p}quiz — prashna
+${p}truth / ${p}dare
 
-*⚙️ SETTINGS (owner)*
-${p}autobio on/off
-${p}autoread on/off
-${p}autotyping on/off
-${p}autorecording on/off
-${p}autoreact on/off
-${p}anticall on/off
-${p}alwaysonline on/off
-${p}mode public/private
+*⚙️ OWNER ONLY*
+${p}mode public/private — hemotama da, obata vitharak da
+${p}settings — hema setting ekakma
+${p}antidelete on/off — delete karana msg balanna
+${p}autoread, ${p}autotyping, ${p}alwaysonline... (${p}settings balanna)
 ${p}block / ${p}unblock @user
-${p}settings
 
-*👥 GROUP (admin)*
-${p}antilink on/off
-${p}welcome on/off
-${p}antibadword on/off
-${p}antispam on/off
-${p}warn / ${p}unwarn @user
-${p}warns @user  ${p}resetwarn @user
-${p}tagall [msg]
-${p}hidetag [msg]
+*👥 GROUP ADMIN*
+${p}tagall [msg] — hemotama tag
+${p}antilink on/off — link block
+${p}welcome on/off — aluth ayata welcome
 ${p}kick / ${p}promote / ${p}demote @user
-${p}mute / ${p}unmute
-${p}link / ${p}revoke
-${p}ginfo
+${p}mute / ${p}unmute — group eka
+${p}warn @user — anaturu angaweema
+(hema group command ekakma: ${p}menu group... nethnam ${p}settings)
 
-*ℹ️ OTHER*
-${p}alive  ${p}ping  ${p}founder
-${p}owner  ${p}jid  ${p}calc <sum>`, { mentions: [sender] })
+*ℹ️ MORE*
+${p}alive  ${p}ping  ${p}owner  ${p}founder
+
+Help ona nam founder ta message karanna: ${p}founder`, { mentions: [sender] })
     }
 
     case 'alive':

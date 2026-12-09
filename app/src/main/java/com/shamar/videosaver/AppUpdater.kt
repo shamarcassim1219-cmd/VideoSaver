@@ -61,6 +61,7 @@ object AppUpdater {
 
     private const val CHANNEL_DL = "vidro_update_dl"
     private const val CHANNEL_DONE = "vidro_update"
+    const val ACTION_CANCEL = "com.shamar.videosaver.UPDATE_CANCEL"
     const val NOTIF_ID = 77
     private const val READY_ID = 78
     private const val NEW_ID = 79
@@ -360,6 +361,12 @@ object AppUpdater {
         clear(c)
     }
 
+    /** The person pressed Cancel (in the notification or in Settings) during a download. */
+    fun cancel(c: Context) {
+        discard(c)
+        changed()
+    }
+
     /** Picks up a finished download from an earlier run (a half download cannot be continued after the app was killed). */
     private fun restore(c: Context) {
         val p = prefs(c)
@@ -576,6 +583,10 @@ object AppUpdater {
             .setProgress(100, percent, totalBytes <= 0)
         appIcon(c)?.let { b.setLargeIcon(it) }
         openApp(c)?.let { b.setContentIntent(it) }
+        // Cancel button in the notification
+        val cancelIntent = Intent(c, UpdateActionReceiver::class.java).setAction(ACTION_CANCEL)
+        val cpi = PendingIntent.getBroadcast(c, 91, cancelIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        b.addAction(Notification.Action.Builder(null, "Cancel", cpi).build())
         if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
         return b.build()
     }
@@ -712,7 +723,7 @@ object AppUpdater {
             State.DOWNLOADING -> {
                 v.bar.visibility = View.VISIBLE; v.bar.progress = percent
                 v.status.visibility = View.VISIBLE; v.status.text = detail() + (if (totalBytes > 0) "\n" + fmtSize(gotBytes) + " of " + fmtSize(totalBytes) else "")
-                v.primary.text = "Downloading..."; v.primary.alpha = 0.5f; v.primary.isEnabled = false
+                v.primary.text = "Cancel"; v.primary.alpha = 1f; v.primary.isEnabled = true
                 v.later?.text = "Hide"
             }
             State.READY -> {
@@ -803,7 +814,7 @@ object AppUpdater {
             when (state) {
                 State.IDLE -> start(a)
                 State.READY -> install(a)
-                State.DOWNLOADING -> { }
+                State.DOWNLOADING -> { cancel(a.applicationContext); Toast.makeText(a, "Update download cancelled", Toast.LENGTH_SHORT).show() }
             }
         }
         view = V(bar, status, primary, later)

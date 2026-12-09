@@ -112,6 +112,57 @@ class BotToolsActivity : DarkUi() {
             })
         }, lp())
 
+        // busy schedule (daily window) — turn busy mode on/off automatically at set times
+        val bw = j.optJSONObject("busyWindow")
+        var winFrom = bw?.optInt("from", 22 * 60) ?: (22 * 60)
+        var winTo = bw?.optInt("to", 6 * 60) ?: (6 * 60)
+        fun hhmm(min: Int) = String.format("%02d:%02d", min / 60, min % 60)
+        val schedSw = Switch(this).apply {
+            isChecked = bw != null
+            thumbTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(Color.WHITE, Color.parseColor("#D1D1D6")))
+            trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(cWa, Color.parseColor("#3A3A3C")))
+        }
+        val fromVal = tv(hhmm(winFrom), 16f, cWa, true)
+        val toVal = tv(hhmm(winTo), 16f, cWa, true)
+        fun pick(initial: Int, onSet: (Int) -> Unit) {
+            android.app.TimePickerDialog(this, { _, h, mm -> onSet(h * 60 + mm) }, initial / 60, initial % 60, true).show()
+        }
+        content.addView(section("Auto busy schedule"))
+        content.addView(card().apply {
+            addView(LinearLayout(this@BotToolsActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(LinearLayout(this@BotToolsActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(tv("Busy automatically every day", 15f, cText, true))
+                    addView(tv("Busy mode turns on and off by itself at these times (e.g. at night)", 12f, cSub).apply { setPadding(0, px(2), px(8), 0) })
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(schedSw)
+            })
+            addView(LinearLayout(this@BotToolsActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, px(14), 0, 0)
+                addView(tv("From", 15f, cText), LinearLayout.LayoutParams(0, -2, 1f))
+                addView(fromVal.apply {
+                    setPadding(px(16), px(8), px(16), px(8))
+                    background = shape(cCard2, 10)
+                    setOnClickListener { pick(winFrom) { winFrom = it; text = hhmm(it) } }
+                })
+            })
+            addView(LinearLayout(this@BotToolsActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, px(10), 0, 0)
+                addView(tv("To", 15f, cText), LinearLayout.LayoutParams(0, -2, 1f))
+                addView(toVal.apply {
+                    setPadding(px(16), px(8), px(16), px(8))
+                    background = shape(cCard2, 10)
+                    setOnClickListener { pick(winTo) { winTo = it; text = hhmm(it) } }
+                })
+            })
+        }, lp())
+
         // auto replies
         content.addView(section("Auto replies"))
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -152,7 +203,8 @@ class BotToolsActivity : DarkUi() {
             if (busySw.isChecked && busyText.text.isBlank()) { toast("Write your busy message first"); return@btn }
             b.isEnabled = false; b.text = "Saving…"
             thread {
-                val r = try { Bot.setTools(this, busySw.isChecked, busyText.text.toString().trim(), fwdSw.isChecked, arr) } catch (e: Exception) { null }
+                val win = if (schedSw.isChecked) JSONObject().put("from", winFrom).put("to", winTo) else null
+                val r = try { Bot.setTools(this, busySw.isChecked, busyText.text.toString().trim(), fwdSw.isChecked, arr, win) } catch (e: Exception) { null }
                 runOnUiThread {
                     if (!alive) return@runOnUiThread
                     b.isEnabled = true; b.text = "Save"
