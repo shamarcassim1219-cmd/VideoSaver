@@ -1568,30 +1568,8 @@ ${WEATHER_CODES[c.weather_code] || '🌡️'}
     case 'song':
     case 'play':
     case 'video': {
-      if (!yts) return reply('⚠️ yt-search install wela naha (npm install).')
-      if (!q) return reply(`Use: ${config.PREFIX}${cmd} <name or link>`)
-      await react('⏳')
-      const { videos } = await yts(q)
-      const v = videos?.[0]
-      if (!v) return reply('❌ Hambune naha.')
-      if (v.seconds > 20 * 60) return reply('❌ Minutes 20ta wadi ewa download karanna ba.')
-      await sock.sendMessage(from, {
-        image: { url: v.thumbnail },
-        caption: `🎵 *${v.title}*\n⏱ ${v.timestamp}\n👁 ${v.views}\n📺 ${v.author?.name}\n\n📥 Downloading...`
-      }, { quoted: m })
-      try {
-        if (cmd === 'video') {
-          const { buf } = await ytFetch(v.url, 'video', ytdl)
-          await sock.sendMessage(from, { video: buf, mimetype: 'video/mp4', caption: v.title }, { quoted: m })
-        } else {
-          const { buf } = await ytFetch(v.url, 'audio', ytdl)
-          await sock.sendMessage(from, { audio: buf, mimetype: 'audio/mp4' }, { quoted: m })
-        }
-        return react('✅')
-      } catch (e) {
-        await react('❌')
-        return reply('❌ Download fail una (YouTube block karanna athi). Termux eke meka danna:\npip install -U yt-dlp')
-      }
+      // YouTube downloads turned off (search still works with .yts)
+      return reply(`⚠️ YouTube download eka dan meken naha.\n🔎 Search karanna: ${config.PREFIX}yts <name> — link eka YouTube eken witharak open karanna.`)
     }
 
     // ================= CONVERT =================

@@ -971,18 +971,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showYouTube(watchUrl: String) {
-        thread {
-            try {
-                val info = YouTube.load(watchUrl)
-                val opts = YouTube.options(info)
-                if (opts.isEmpty()) throw Exception("No downloadable streams found")
-                val title = info.name ?: "YouTube video"
-                val thumb = YouTube.thumbUrl(watchUrl)
-                ui { showYtQuality(title, thumb, opts) }
-            } catch (e: Throwable) {
-                ui { toast(Err.text(applicationContext, e)) }
-            }
-        }
+        // YouTube downloads turned off
+        toast("YouTube download is not available in this app.")
     }
 
     /** Same dark page as the normal download page: picture, title, quality cards and a Download button. */
@@ -2378,22 +2368,7 @@ class MainActivity : AppCompatActivity() {
     /** Works out what a pasted link holds. Runs on a background thread. Throws "NOVIDEO" when nothing was found. */
     private fun resolveLink(u: String): PResult {
         val host = (Uri.parse(u).host ?: "").lowercase()
-        if (host.contains("youtube.com") || host.contains("youtu.be")) {
-            val info = YouTube.load(u)
-            val opts = YouTube.options(info)
-            if (opts.isEmpty()) throw Exception("No downloadable streams found")
-            val title = info.name ?: "YouTube video"
-            val thumb = YouTube.thumbUrl(u)
-            fun items(l: List<YtOption>) = l.mapIndexed { i, o ->
-                PItem(if (i == 0) o.label + "  •  Highest" else o.label) { startYtDownload(title, thumb, o) }
-            }
-            val groups = ArrayList<PGroup>()
-            val vO = opts.filter { it.video != null }
-            val aO = opts.filter { it.video == null }
-            if (vO.isNotEmpty()) groups.add(PGroup("Video", items(vO)))
-            if (aO.isNotEmpty()) groups.add(PGroup("Audio only", items(aO)))
-            return PResult(title, thumb, listOf("YouTube", "${opts.size} qualities"), groups)
-        }
+        if (host.contains("youtube.com") || host.contains("youtu.be")) throw Exception("YOUTUBE_DISABLED")
         if (isDirectVideoUrl(u)) {
             return videoResult(Video(u, ""), "", "")
         }
@@ -3102,12 +3077,14 @@ class MainActivity : AppCompatActivity() {
                             val msg = failed?.message ?: failed?.javaClass?.simpleName ?: "error"
                             val h = (Uri.parse(u).host ?: "").lowercase()
                             val needsLogin = h.contains("instagram.com") || h.contains("facebook.com") || h.contains("fb.watch")
-                            statusTv.text = if (msg == "NOVIDEO" && needsLogin)
+                            statusTv.text = if (msg == "YOUTUBE_DISABLED")
+                                "YouTube downloads are not available in this app."
+                            else if (msg == "NOVIDEO" && needsLogin)
                                 "Could not read this post directly. Tap the button below to open it in the browser, press play on the video, then tap Found video. (Logging in once also works.)"
                             else if (msg == "NOVIDEO")
                                 "No video found in this link. It may need a login, or the post has no video."
                             else Err.text(applicationContext, failed)
-                            val yd = if (YtDlp.supports(h)) YtDlp.lastError else ""
+                            val yd = if (msg != "YOUTUBE_DISABLED" && YtDlp.supports(h)) YtDlp.lastError else ""
                             if (yd.contains("login required", true) || yd.contains("rate-limit", true) || yd.contains("cookies", true)) {
                                 // yt-dlp needs the person to be logged in: say how, in plain words
                                 val site = if (h.contains("instagram")) "Instagram" else if (h.contains("tiktok")) "TikTok" else "Facebook"
