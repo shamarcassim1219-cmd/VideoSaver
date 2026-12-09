@@ -11,6 +11,7 @@ import config from './config.js'
 import { createBot, SESSIONS_DIR } from './bot.js'
 import { AUTO, GROUPS, AUTO_KEYS, GROUP_KEYS, TG_AUTO, TG_GROUPS, TG_AUTO_KEYS, TG_GROUP_KEYS } from './data.js'
 import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
+import { getNotifyNumbers, setNotifyNumbers } from './supers.js'
 import { planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats } from './plans.js'
 
 const PORT = +process.env.PORT || 3000
@@ -259,6 +260,11 @@ async function adminRoute(req, res, url) {
         keys: keyStats(),
         server: { uptime: Math.floor(process.uptime()), memoryMB: Math.round(process.memoryUsage().rss / 1048576) }
       })
+    }
+    // Admin notify numbers: get a plain WhatsApp text when any bot connects. No command access, not owners.
+    if (url.pathname === '/admin/notify') {
+      if (req.method === 'POST') { const body = await readBody(req); return send(res, 200, { ok: true, numbers: setNotifyNumbers(body.numbers) }) }
+      return send(res, 200, { numbers: getNotifyNumbers() })
     }
     if (url.pathname === '/admin/tools') {
       if (req.method === 'POST') { const body = await readBody(req); setGlobalOff(body.off) }

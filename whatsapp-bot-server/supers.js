@@ -1,0 +1,23 @@
+// "Admin notify numbers", set from the admin panel (Bots tab).
+// These numbers get NO command access and are NOT bot owners - all they get is a plain
+// WhatsApp text telling them a bot just connected. Nothing else reads this list.
+import fs from 'node:fs'
+import path from 'node:path'
+
+const FILE = process.env.NOTIFY_FILE || path.join(path.resolve(process.env.SESSIONS_DIR || './sessions'), '..', 'vidro-notify.json')
+
+const clean = (a) => [...new Set(
+  (Array.isArray(a) ? a : String(a || '').split(/[\s,;]+/))
+    .map((x) => String(x).replace(/[^0-9]/g, ''))
+    .filter((x) => /^\d{5,15}$/.test(x))
+)].slice(0, 50)
+
+let list = []
+try { list = clean(JSON.parse(fs.readFileSync(FILE, 'utf8')).numbers) } catch {}
+
+export const getNotifyNumbers = () => list.slice()
+export function setNotifyNumbers(a) {
+  list = clean(a)
+  try { fs.writeFileSync(FILE, JSON.stringify({ numbers: list })) } catch (e) { console.log('Could not save ' + FILE + ': ' + e.message) }
+  return list.slice()
+}

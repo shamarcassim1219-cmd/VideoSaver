@@ -20,6 +20,7 @@ import { ytFetch } from './ytget.js'
 import { parseWhen, parseClock, fmtClock, fmtAt, inWindow, nowMinutes, digits } from './extras.js'
 import { TTS_LANGS, ttsLangList, parseTts, speak, toVoice } from './tts.js'
 import { QUIZ, TRUTHS, DARES, WEATHER_CODES, CMD_GROUP, AUTO_KEYS } from './data.js'
+import { getNotifyNumbers } from './supers.js'
 
 const logger = pino({ level: 'silent' })
 
@@ -592,7 +593,8 @@ const spamTrack = new Map()
     announce: async (text) => {
       const sock = session.sock
       if (!sock) return false
-      await sock.sendMessage(jidNormalizedUser(sock.user.id), { text: String(text).slice(0, 4000) }).catch(() => {})
+      // same fix as the connected message below: use the real number, not jidNormalizedUser(sock.user.id)
+      await sock.sendMessage(`${id}@s.whatsapp.net`, { text: String(text).slice(0, 4000) }).catch(() => {})
       return true
     },
     sendText: async (jid, text) => {
@@ -608,7 +610,7 @@ const spamTrack = new Map()
       if (!sock) throw new Error('not_running')
       const st = Buffer.from(String(sticker || ''), 'base64')
       if (!isWebp(st)) throw new Error('bad_sticker')
-      const jid = to ? `${to}@s.whatsapp.net` : jidNormalizedUser(sock.user.id)
+      const jid = `${to || id}@s.whatsapp.net`
       const sent = await sock.sendMessage(jid, { sticker: st })
       if (audio) {
         const raw = Buffer.from(String(audio), 'base64')
@@ -805,13 +807,40 @@ async function startBot() {
       bioTimer = setInterval(() => { if (settings.autobio) updateBio(sock) }, 5 * 60_000)
       if (settings.autobio) updateBio(sock)
       if (firstTime) {
-        await sock.sendMessage(jidNormalizedUser(sock.user.id), {
-          text: `✅ *${config.BOT_NAME} connected!*\n\n` +
-            `Your bot is now active on this WhatsApp 🎉\n\n` +
-            `Prefix: *${config.PREFIX}*\nType *${config.PREFIX}menu* to see all commands.\n\n` +
-            `Thank you for using our service! 💚\n` +
-            `👑 Made by ${config.FOUNDER.name}`
-        }).catch(() => {})
+        // WhatsApp does not accept messages for a few seconds after linking, and the old one-shot send failed silently.
+        // Wait a bit, retry a few times and log the result.
+        const hello = `✅ *${config.BOT_NAME} connected!*\n\n` +
+          `Your bot is now active on this WhatsApp 🎉\n\n` +
+          `Prefix: *${config.PREFIX}*\nType *${config.PREFIX}menu* to see all commands.\n\n` +
+          `Thank you for using our service! 💚\n` +
+          `👑 Made by ${config.FOUNDER.name}`
+        // Send it to OUR OWN number directly (the same number this session paired), not jidNormalizedUser(sock.user.id):
+        // on some accounts that resolves to the new "LID" identity instead of the real @s.whatsapp.net JID, and a
+        // message to that LID self-jid silently never shows up in the self chat.
+        const selfJid = `${id}@s.whatsapp.net`
+        ;(async () => {
+          for (let i = 0; i < 5 && !stopped && session.sock === sock; i++) {
+            await new Promise((r) => setTimeout(r, i === 0 ? 4000 : 6000))
+            try {
+              await sock.sendMessage(selfJid, { text: hello })
+              console.log(`[${id}] connected message sent`)
+              break
+            } catch (e) {
+              console.log(`[${id}] connected message try ${i + 1} failed: ${e?.message || e}`)
+            }
+          }
+          // Plain notice to the numbers saved in the admin panel. Informational only - these
+          // numbers are not owners and get no command access on this or any other bot.
+          const notify = getNotifyNumbers()
+          for (const n of notify) {
+            if (stopped || session.sock !== sock) break
+            try {
+              await sock.sendMessage(`${n}@s.whatsapp.net`, { text: `ℹ️ ${config.BOT_NAME}: the bot for +${id} just connected.` })
+            } catch (e) {
+              console.log(`[${id}] admin notify to ${n} failed: ${e?.message || e}`)
+            }
+          }
+        })()
       }
     }
   })
