@@ -289,8 +289,8 @@ const spamTrack = new Map()
 
   // ---- Chat store (A): the owner's OWN linked WhatsApp, shown only to the owner in the app ----
   // Saved to chats.json / contacts.json in the session folder, so a restart of the server does not empty the list.
-  const CHAT_MAX = 300       // how many chats to keep
-  const MSG_MAX = 60         // messages kept per chat
+  const CHAT_MAX = 1000      // how many chats to keep
+  const MSG_MAX = 400        // messages kept per chat
   const CHATS_FILE = path.join(dir, 'chats.json')
   const CONTACTS_FILE = path.join(dir, 'contacts.json')
   const readJson = readSecure
@@ -318,6 +318,16 @@ const spamTrack = new Map()
   const callLog = readJson(CALLS_FILE, [])       // [{ id, jid, at, video, group, state: ringing|missed|answered|rejected, secs }]
   let statusLog = readJson(STATUS_FILE, [])      // [{ id, jid, at, kind, text }]  (WhatsApp keeps a status 24 hours)
   const STATUS_KEEP = 26 * 3600_000
+  // Blocked-contacts log: WhatsApp gives no block time, so we record when each number was FIRST SEEN blocked / unblocked.
+  const BLOCKLOG_FILE = path.join(dir, 'blocklog.json')
+  const blockLog = readJson(BLOCKLOG_FILE, {})   // jid -> { since, unblockedAt }
+  const saveBlockLog = () => { try { writeSecure(BLOCKLOG_FILE, blockLog) } catch {} }
+  const syncBlockLog = (list) => {
+    const now = Date.now(); const cur = new Set(list)
+    for (const j of cur) { const e = blockLog[j]; if (!e) blockLog[j] = { since: now }; else if (e.unblockedAt) { e.since = now; delete e.unblockedAt } }
+    for (const [j, e] of Object.entries(blockLog)) if (!cur.has(j) && !e.unblockedAt) e.unblockedAt = now
+    saveBlockLog()
+  }
   const saveLogs = () => {
     try { writeSecure(CALLS_FILE, callLog) } catch {}
     try { writeSecure(STATUS_FILE, statusLog) } catch {}
@@ -331,7 +341,7 @@ const spamTrack = new Map()
       const from = String(c.from || c.chatId || '')
       e = { id: c.id, jid: normJid(from), at: c.date ? new Date(c.date).getTime() : Date.now(), video: !!c.isVideo, group: !!c.isGroup, state: 'ringing', secs: 0 }
       callLog.unshift(e)
-      if (callLog.length > 200) callLog.length = 200
+      if (callLog.length > 1000) callLog.length = 1000
     } else if (e) {
       if (c.status === 'accept') { e.state = 'answered'; e.acceptAt = Date.now() }
       else if (c.status === 'reject') e.state = 'rejected'
@@ -575,7 +585,9 @@ const spamTrack = new Map()
       const sock = session.sock
       if (!sock) throw new Error('not_running')
       const list = await sock.fetchBlocklist()
-      return (list || []).filter(Boolean).map((j) => normJid(String(j))).map((jid) => ({ jid, name: chatName(jid), pic: picOf(jid) }))
+      const jids = (list || []).filter(Boolean).map((j) => normJid(String(j)))
+      syncBlockLog(jids)
+      return jids.map((jid) => ({ jid, name: chatName(jid), pic: picOf(jid), since: blockLog[jid]?.since || 0 }))
     },
     unblock: async (jid) => {
       const sock = session.sock
@@ -747,6 +759,19 @@ async function startBot() {
     contactStore.set(jid, ct)
     saveChats()
   }
+  // live block / unblock changes -> exact time in blocklog.json
+  sock.ev.on('blocklist.set', ({ blocklist } = {}) => { try { syncBlockLog((blocklist || []).map((j) => normJid(String(j)))) } catch {} })
+  sock.ev.on('blocklist.update', ({ blocklist, type } = {}) => {
+    try {
+      const now = Date.now()
+      for (const j0 of blocklist || []) {
+        const j = normJid(String(j0))
+        if (type === 'add') blockLog[j] = { since: now }
+        else if (blockLog[j]) blockLog[j].unblockedAt = now; else blockLog[j] = { since: 0, unblockedAt: now }
+      }
+      saveBlockLog()
+    } catch {}
+  })
   sock.ev.on('chats.lock', (x) => { for (const u of [].concat(x || [])) setLocked(u?.id, u?.locked) })
   sock.ev.on('chats.upsert', (cs) => { for (const c of cs || []) if (typeof c?.locked === 'boolean') setLocked(c.id, c.locked) })
   // read on the phone = read here too

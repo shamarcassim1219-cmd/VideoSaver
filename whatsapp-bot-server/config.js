@@ -8,7 +8,7 @@ export default {
 
   // true = all bots (WhatsApp + Telegram) are OFF: no session starts, no new number can be linked.
   // Set to false (or run the server with BOTS_OFF=0) to turn the bots back on.
-  BOTS_OFF: true,
+  BOTS_OFF: false,
 
   // .founder command eke pennana details
   FOUNDER: {

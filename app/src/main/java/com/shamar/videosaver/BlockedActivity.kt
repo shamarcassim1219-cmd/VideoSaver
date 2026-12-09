@@ -67,12 +67,12 @@ class BlockedActivity : DarkUi() {
             for (i in 0 until list.length()) {
                 val b = list.optJSONObject(i) ?: continue
                 if (i > 0) addView(View(this@BlockedActivity).apply { setBackgroundColor(cLine) }, LinearLayout.LayoutParams(-1, 1).apply { leftMargin = px(70) })
-                addView(row(b.optString("jid"), b.optString("name"), b.optString("pic")))
+                addView(row(b.optString("jid"), b.optString("name"), b.optString("pic"), b.optLong("since", 0L)))
             }
         }, lp())
     }
 
-    private fun row(jid: String, name: String, pic: String) = LinearLayout(this).apply {
+    private fun row(jid: String, name: String, pic: String, since: Long = 0L) = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(px(14), px(12), px(12), px(12))
@@ -95,6 +95,7 @@ class BlockedActivity : DarkUi() {
             addView(tv(name, 15f, cText, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
             val n = jid.substringBefore("@").substringBefore(":")
             if (jid.endsWith("@s.whatsapp.net") && !name.contains(n)) addView(tv("+$n", 12f, cSub))
+            if (since > 0L) addView(tv("Seen blocked since " + java.text.SimpleDateFormat("d MMM yyyy, h:mm a", java.util.Locale.getDefault()).format(java.util.Date(since)), 11f, cSub))
         }, LinearLayout.LayoutParams(0, -2, 1f))
         addView(tv("Unblock", 13f, cWa, true).apply {
             background = shape(cCard2, 12)
