@@ -182,10 +182,13 @@ function tokenOk(n, meta, tok) {
   }
   return !!(meta.prevToken && safeEqual(meta.prevToken, tok) && Date.now() - (meta.rotatedAt || 0) < 7 * 24 * 3600_000)
 }
-function auth(body) {
-  const n = cleanNumber(body.number)
+function auth(body, req) {
+  // Accept both the current header-based app requests and older body/query requests.
+  // Read headers directly as a fallback so proxy/body parsing cannot drop credentials.
+  const n = cleanNumber(body.number || req?.headers?.['x-number'])
+  const tok = body.token || req?.headers?.['x-token']
   const meta = readMeta(n)
-  if (!n || !tokenOk(n, meta, body.token)) return null
+  if (!n || !tokenOk(n, meta, tok)) return null
   return n
 }
 
@@ -362,6 +365,10 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname.startsWith('/admin/')) return adminRoute(req, res, url)
   if (!url.pathname.startsWith('/api/')) return send(res, 404, { error: 'not_found' })
+  // Pairing/status responses contain live session state and must never be cached by a proxy.
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate')
+  res.setHeader('Pragma', 'no-cache')
+  res.setHeader('Expires', '0')
   const limited = !isLoopback(ip) || !!process.env.TRUST_PROXY
   if (limited) {
     if (failCount(ip) >= 30) return send(res, 429, { error: 'too_many', message: 'Too many wrong tries. Wait a few minutes.' })
@@ -385,7 +392,7 @@ const server = http.createServer(async (req, res) => {
       : p === '/api/calls' ? 'calls' : p === '/api/statuses' ? 'statuses'
       : (p === '/api/tools' && req.method === 'POST') ? 'replies' : null
     if (toolOf || p === '/api/media') {
-      const n0 = auth(body)
+      const n0 = auth(body, req)
       if (n0) {
         const off = toolsOffFor(n0)
         if ((toolOf && off.includes(toolOf)) || (p === '/api/media' && off.includes('chats') && off.includes('statuses')))
@@ -456,7 +463,7 @@ const server = http.createServer(async (req, res) => {
 
       // Bot eka connect da, settings mokakda
       case '/api/status': {
-        const n = auth(body)
+        const n = auth(body, req)
         if (!n) return send(res, 401, { error: 'bad_token' })
         // token older than 30 days: hand the new app a fresh one
         let newToken
@@ -518,7 +525,7 @@ const server = http.createServer(async (req, res) => {
 
       // Busy mode, auto replies, scheduled messages (app → Bot tools)
       case '/api/chats': {
-        const n = auth(body)
+        const n = auth(body, req)
         if (!n) return send(res, 401, { error: 'bad_token' })
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
@@ -526,7 +533,7 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { ok: true, chats: s.chats(locked), lockedCount: s.lockedCount() })
       }
       case '/api/media': {
-        const n = auth(body)
+        const n = auth(body, req)
         if (!n) return send(res, 401, { error: 'bad_token' })
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
@@ -541,14 +548,14 @@ const server = http.createServer(async (req, res) => {
       }
       case '/api/calls':
       case '/api/statuses': {
-        const n = auth(body)
+        const n = auth(body, req)
         if (!n) return send(res, 401, { error: 'bad_token' })
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
         return send(res, 200, url.pathname === '/api/calls' ? { ok: true, calls: s.calls() } : { ok: true, statuses: s.statuses() })
       }
       case '/api/blocked': {
-        const n = auth(body)
+        const n = auth(body, req)
         if (!n) return send(res, 401, { error: 'bad_token' })
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
@@ -558,7 +565,7 @@ const server = http.createServer(async (req, res) => {
         } catch (e) { return send(res, 500, { error: 'failed', message: 'Could not load the blocked list. Please try again.' }) }
       }
       case '/api/chat': {
-        const n = auth(body)
+        const n = auth(body, req)
         if (!n) return send(res, 401, { error: 'bad_token' })
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
@@ -569,7 +576,7 @@ const server = http.createServer(async (req, res) => {
       }
       case '/api/chat/send': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
-        const n = auth(body)
+        const n = auth(body, req)
         if (!n) return send(res, 401, { error: 'bad_token' })
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
@@ -581,7 +588,7 @@ const server = http.createServer(async (req, res) => {
       }
       case '/api/meme': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
-        const n = auth(body)
+        const n = auth(body, req)
         if (!n) return send(res, 401, { error: 'bad_token' })
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
@@ -598,7 +605,7 @@ const server = http.createServer(async (req, res) => {
         }
       }
       case '/api/tools': {
-        const n = auth(body)
+        const n = auth(body, req)
         if (!n) return send(res, 401, { error: 'bad_token' })
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
@@ -607,7 +614,7 @@ const server = http.createServer(async (req, res) => {
       }
       case '/api/schedule': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
-        const n = auth(body)
+        const n = auth(body, req)
         if (!n) return send(res, 401, { error: 'bad_token' })
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
@@ -625,7 +632,7 @@ const server = http.createServer(async (req, res) => {
       // App eke switch ekak on/off kala
       case '/api/settings': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
-        const n = auth(body)
+        const n = auth(body, req)
         if (!n) return send(res, 401, { error: 'bad_token' })
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running' })
@@ -637,7 +644,7 @@ const server = http.createServer(async (req, res) => {
       // Bot eka unlink karanna
       case '/api/logout': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
-        const n = auth(body)
+        const n = auth(body, req)
         if (!n) return send(res, 401, { error: 'bad_token' })
         const s = sessions.get(n)
         if (s) await s.logout()
