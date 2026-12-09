@@ -64,6 +64,13 @@ class ChatThreadActivity : AppCompatActivity() {
                     text = name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "+"
                     setTextColor(Color.WHITE); textSize = 16f; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
                 }, FrameLayout.LayoutParams(-1, -1))
+                clipToOutline = true
+                outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+                val pic = intent.getStringExtra("pic") ?: ""
+                if (pic.isNotEmpty()) addView(ImageView(this@ChatThreadActivity).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    Avatars.load(pic, this)
+                }, FrameLayout.LayoutParams(-1, -1))
             }, LinearLayout.LayoutParams(px(38), px(38)))
             addView(TextView(this@ChatThreadActivity).apply {
                 text = name; textSize = 17f; setTextColor(cText); setTypeface(typeface, Typeface.BOLD)
@@ -122,7 +129,9 @@ class ChatThreadActivity : AppCompatActivity() {
         msgsBox.removeAllViews()
         for (i in 0 until arr.length()) {
             val m = arr.optJSONObject(i) ?: continue
-            msgsBox.addView(bubble(m.optString("text"), m.optBoolean("fromMe"), m.optLong("at")))
+            val who = m.optString("who")
+            val body = m.optString("text")
+            msgsBox.addView(bubble(if (who.isNotEmpty()) "~ $who\n$body" else body, m.optBoolean("fromMe"), m.optLong("at")))
         }
         if (atBottom || newCount != lastCount) h.post { scroll.fullScroll(View.FOCUS_DOWN) }
         lastCount = newCount

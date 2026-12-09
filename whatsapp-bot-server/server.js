@@ -79,10 +79,10 @@ function send(res, code, obj) {
   res.end(JSON.stringify(obj))
 }
 
-function readBody(req) {
+function readBody(req, max = 10_000) {
   return new Promise((resolve) => {
     let data = ''
-    req.on('data', (c) => { data += c; if (data.length > 10_000) req.destroy() })
+    req.on('data', (c) => { data += c; if (data.length > max) req.destroy() })
     req.on('end', () => { try { resolve(JSON.parse(data || '{}')) } catch { resolve({}) } })
   })
 }
@@ -300,7 +300,7 @@ const server = http.createServer(async (req, res) => {
   if (!url.pathname.startsWith('/api/')) return send(res, 404, { error: 'not_found' })
   if (APP_KEY && !safeEqual(req.headers['x-app-key'], APP_KEY)) return send(res, 401, { error: 'bad_app_key' })
 
-  const body = req.method === 'POST' ? await readBody(req) : Object.fromEntries(url.searchParams)
+  const body = req.method === 'POST' ? await readBody(req, url.pathname === '/api/meme' ? 4_000_000 : 10_000) : Object.fromEntries(url.searchParams)
 
   try {
     switch (url.pathname) {
@@ -420,7 +420,18 @@ const server = http.createServer(async (req, res) => {
         if (!n) return send(res, 401, { error: 'bad_token' })
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
-        return send(res, 200, { ok: true, chats: s.chats() })
+        const locked = body.locked === true || body.locked === '1'
+        return send(res, 200, { ok: true, chats: s.chats(locked), lockedCount: s.lockedCount() })
+      }
+      case '/api/blocked': {
+        const n = auth(body)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        try {
+          if (req.method === 'POST' && body.unblock) await s.unblock(String(body.unblock))
+          return send(res, 200, { ok: true, blocked: await s.blocked() })
+        } catch (e) { return send(res, 500, { error: 'failed', message: 'Could not load the blocked list. Please try again.' }) }
       }
       case '/api/chat': {
         const n = auth(body)
@@ -443,6 +454,24 @@ const server = http.createServer(async (req, res) => {
         if (!text) return send(res, 400, { error: 'empty', message: 'Write a message first.' })
         try { await s.sendText(jid, text) } catch (e) { return send(res, 500, { error: 'send_failed', message: e.message }) }
         return send(res, 200, { ok: true, ...s.chatMsgs(jid) })
+      }
+      case '/api/meme': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        const to = body.to ? cleanNumber(body.to) : ''
+        if (to && !/^\d{9,15}$/.test(to)) return send(res, 400, { error: 'bad_number', message: 'Enter the number with its country code, like 94711234567.' })
+        if (!body.sticker) return send(res, 400, { error: 'no_photo', message: 'Pick a photo first.' })
+        try {
+          const r = await s.sendMeme({ sticker: body.sticker, audio: body.audio, to })
+          return send(res, 200, { ok: true, ...r })
+        } catch (e) {
+          const msg = e.message === 'no_ffmpeg' ? 'The sticker was sent, but the voice could not be made. The bot server needs ffmpeg (pkg install ffmpeg).'
+            : e.message === 'bad_sticker' ? 'The sticker could not be read. Please try again.' : 'Could not send. Please try again in a moment.'
+          return send(res, 500, { error: 'send_failed', message: msg })
+        }
       }
       case '/api/tools': {
         const n = auth(body)

@@ -762,6 +762,18 @@ class BotActivity : AppCompatActivity() {
                 startActivity(Intent(this@BotActivity, ChatsActivity::class.java))
             })
             addView(divider(), LinearLayout.LayoutParams(-1, 1).apply { leftMargin = px(60) })
+            addView(row("🔒", "Locked chats", "Chats you locked in WhatsApp (opens with your phone lock)") {
+                startActivity(Intent(this@BotActivity, ChatsActivity::class.java).putExtra("locked", true))
+            })
+            addView(divider(), LinearLayout.LayoutParams(-1, 1).apply { leftMargin = px(60) })
+            addView(row("🚫", "Blocked contacts", "See who you blocked and unblock them") {
+                startActivity(Intent(this@BotActivity, BlockedActivity::class.java))
+            })
+            addView(divider(), LinearLayout.LayoutParams(-1, 1).apply { leftMargin = px(60) })
+            addView(row("😂", "Meme sticker", "Photo + your voice → a sticker with sound for WhatsApp") {
+                startActivity(Intent(this@BotActivity, MemeStickerActivity::class.java))
+            })
+            addView(divider(), LinearLayout.LayoutParams(-1, 1).apply { leftMargin = px(60) })
             addView(row("🔕", "Busy mode & auto replies", "Your own answer when someone says “hi” or “what are you doing”") {
                 startActivity(Intent(this@BotActivity, BotToolsActivity::class.java).putExtra("mode", "replies"))
             })

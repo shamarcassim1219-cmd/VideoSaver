@@ -108,11 +108,18 @@ object Bot {
     fun redeem(number: String, key: String) = call("POST", "/api/redeem", JSONObject().put("number", number).put("key", key))
 
     /** Chats (A): the owner's OWN linked WhatsApp, shown only to the owner. */
-    fun chats(c: Context) = call("GET", "/api/chats?number=${enc(number(c))}&token=${enc(token(c))}")
+    fun chats(c: Context, locked: Boolean = false) = call("GET", "/api/chats?number=${enc(number(c))}&token=${enc(token(c))}" + (if (locked) "&locked=1" else ""))
+    /** Blocked contacts of the owner's own WhatsApp; [unblock] = jid to unblock first. */
+    fun blocked(c: Context) = call("GET", "/api/blocked?number=${enc(number(c))}&token=${enc(token(c))}")
+    fun unblock(c: Context, jid: String) = call("POST", "/api/blocked", auth(c).put("unblock", jid))
     fun chat(c: Context, jid: String, read: Boolean = false) =
         call("POST", "/api/chat", auth(c).put("jid", jid).put("read", read))
     fun sendChat(c: Context, jid: String, text: String) =
         call("POST", "/api/chat/send", auth(c).put("jid", jid).put("text", text))
+
+    /** Meme sticker: webp sticker (+ voice) sent by the bot to your own chat, or to [to] when given. */
+    fun meme(c: Context, stickerB64: String, audioB64: String?, to: String) =
+        call("POST", "/api/meme", auth(c).put("sticker", stickerB64).put("audio", audioB64 ?: JSONObject.NULL).put("to", to))
 
     fun status(c: Context) = call("GET", "/api/status?number=${enc(number(c))}&token=${enc(token(c))}")
     fun set(c: Context, key: String, value: Any) = call("POST", "/api/settings", auth(c).put("key", key).put("value", value))

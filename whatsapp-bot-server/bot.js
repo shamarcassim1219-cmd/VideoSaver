@@ -10,6 +10,8 @@ import makeWASocket, {
 import pino from 'pino'
 import path from 'path'
 import fs from 'fs'
+import os from 'os'
+import { spawn } from 'node:child_process'
 import config from './config.js'
 import { ffmpegReady, ffmpegSharp } from './imgtool.js'
 import { ytFetch } from './ytget.js'
@@ -117,6 +119,27 @@ function quotedMsg(m) {
     }
   }
 }
+
+// Meme sticker eke voice eka: seconds 10ta kapala WhatsApp voice note (opus) ekak karanawa.
+// Temp file ekak use karanne: phone eke record karana m4a files pipe ekakin kiyawanna bari nisa.
+function toStickerVoice(input) {
+  return new Promise((resolve) => {
+    if (!ffmpegReady()) return resolve(null)
+    const tmp = path.join(os.tmpdir(), 'meme-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8))
+    const done = (v) => { try { fs.unlinkSync(tmp) } catch {} ; resolve(v) }
+    try {
+      fs.writeFileSync(tmp, input)
+      const p = spawn('ffmpeg', ['-v', 'error', '-i', tmp, '-t', '10', '-vn', '-ac', '1', '-ar', '48000', '-c:a', 'libopus', '-b:a', '48k', '-f', 'ogg', 'pipe:1'], { stdio: ['ignore', 'pipe', 'ignore'] })
+      const out = []
+      const kill = setTimeout(() => p.kill('SIGKILL'), 60_000)
+      p.stdout.on('data', (d) => out.push(d))
+      p.on('close', (c) => { clearTimeout(kill); done(c === 0 && out.length ? Buffer.concat(out) : null) })
+      p.on('error', () => { clearTimeout(kill); done(null) })
+    } catch { done(null) }
+  })
+}
+
+const isWebp = (b) => b.length > 12 && b.slice(0, 4).toString() === 'RIFF' && b.slice(8, 12).toString() === 'WEBP'
 
 const streamToBuffer = (stream) => new Promise((res, rej) => {
   const chunks = []
@@ -262,14 +285,84 @@ const spamTrack = new Map()
   let pairTimer = null
 
   // ---- Chat store (A): the owner's OWN linked WhatsApp, shown only to the owner in the app ----
-  const CHAT_MAX = 60        // how many chats to keep
-  const MSG_MAX = 40         // messages kept per chat
-  const chatStore = new Map()   // jid -> { jid, name, at, unread, last, fromMe, msgs:[{id,text,at,fromMe,kind}] }
+  // Saved to chats.json / contacts.json in the session folder, so a restart of the server does not empty the list.
+  const CHAT_MAX = 300       // how many chats to keep
+  const MSG_MAX = 60         // messages kept per chat
+  const CHATS_FILE = path.join(dir, 'chats.json')
+  const CONTACTS_FILE = path.join(dir, 'contacts.json')
+  const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')) } catch { return d } }
+  const chatStore = new Map(Object.entries(readJson(CHATS_FILE, {})))   // jid -> { jid, name, at, unread, last, fromMe, msgs:[{id,text,at,fromMe,kind}] }
+  // contacts: jid -> { name: saved name in the phone, notify: their own WhatsApp name, pic, picAt }
+  const contactStore = new Map(Object.entries(readJson(CONTACTS_FILE, {})))
+  const lidToPn = new Map()   // 123@lid -> 9471...@s.whatsapp.net
+  for (const [k, v] of contactStore) if (v.lid) lidToPn.set(v.lid, k)
+
+  let saveTimer = null
+  const saveChats = () => {
+    if (saveTimer) return
+    saveTimer = setTimeout(() => {
+      saveTimer = null
+      try { fs.writeFileSync(CHATS_FILE, JSON.stringify(Object.fromEntries(chatStore))) } catch {}
+      try { fs.writeFileSync(CONTACTS_FILE, JSON.stringify(Object.fromEntries(contactStore))) } catch {}
+    }, 3000)
+  }
+
+  const myIds = () => {
+    const u = session.sock?.user
+    return u ? [jidNormalizedUser(u.id), u.lid ? jidNormalizedUser(u.lid) : null].filter(Boolean) : []
+  }
+  const isPn = (j) => typeof j === 'string' && j.endsWith('@s.whatsapp.net')
+  /** One key per person: @lid chats are moved to the phone-number jid when we know it. */
+  const normJid = (jid, alt) => {
+    if (!jid) return jid
+    jid = jidNormalizedUser(jid)
+    if (jid.endsWith('@lid')) {
+      const pn = isPn(alt) ? jidNormalizedUser(alt) : lidToPn.get(jid)
+      if (pn) { lidToPn.set(jid, pn); return pn }
+      const me = myIds()
+      if (me[1] === jid) return me[0]
+    }
+    return jid
+  }
+  /** A @lid chat that we now know the number of: join it into the number chat. */
+  const mergeLid = (lid, pn) => {
+    const old = chatStore.get(lid)
+    if (!old) return
+    chatStore.delete(lid)
+    const c = chatStore.get(pn)
+    if (!c) { chatStore.set(pn, { ...old, jid: pn }); return }
+    const seen = new Set(c.msgs.map((x) => x.id))
+    c.msgs = [...c.msgs, ...old.msgs.filter((x) => !seen.has(x.id))].sort((x, y) => x.at - y.at).slice(-MSG_MAX)
+    c.unread = (c.unread || 0) + (old.unread || 0)
+    if (old.at > c.at) { c.at = old.at; c.last = old.last; c.fromMe = old.fromMe }
+    if (!c.name) c.name = old.name
+  }
+  const addContact = (ct) => {
+    if (!ct) return
+    let id = ct.id ? jidNormalizedUser(ct.id) : null
+    const pn = [ct.phoneNumber, ct.jid, id].find(isPn)
+    const lid = [ct.lid, id].find((j) => j && j.endsWith('@lid'))
+    if (lid && pn) { lidToPn.set(jidNormalizedUser(lid), jidNormalizedUser(pn)); mergeLid(jidNormalizedUser(lid), jidNormalizedUser(pn)) }
+    id = pn ? jidNormalizedUser(pn) : id
+    if (!id || id.endsWith('@broadcast') || id.endsWith('@newsletter')) return
+    const c = contactStore.get(id) || {}
+    if (ct.name) c.name = String(ct.name).slice(0, 80)                       // the name saved in the phone
+    if (ct.notify) c.notify = String(ct.notify).slice(0, 80)                 // their own WhatsApp name
+    if (!c.notify && ct.verifiedName) c.notify = String(ct.verifiedName).slice(0, 80)
+    if (id.endsWith('@g.us') && ct.subject) c.name = String(ct.subject).slice(0, 80)
+    if (lid) c.lid = jidNormalizedUser(lid)
+    contactStore.set(id, c)
+    saveChats()
+  }
+
   const kindOf = (inner) => inner.imageMessage ? 'image' : inner.videoMessage ? 'video' : inner.audioMessage ? 'audio' : (inner.stickerMessage ? 'sticker' : (inner.documentMessage ? 'document' : 'text'))
-  const recordMsg = (m, nameHint) => {
+  /** history = true for old messages from the phone (no unread count). */
+  const recordMsg = (m, nameHint, history = false) => {
     try {
-      const jid = m.key.remoteJid
-      if (!jid || jid === 'status@broadcast' || jid.endsWith('@newsletter') || jid.endsWith('@broadcast')) return
+      const raw = m.key?.remoteJid
+      if (!raw || raw === 'status@broadcast' || raw.endsWith('@newsletter') || raw.endsWith('@broadcast')) return
+      const jid = normJid(raw, m.key.remoteJidAlt)
+      if (raw !== jid && raw.endsWith('@lid')) mergeLid(jidNormalizedUser(raw), jid)
       const inner = unwrap(m.message); if (!inner) return
       if (inner.protocolMessage || inner.reactionMessage) return
       const fromMe = !!m.key.fromMe
@@ -278,24 +371,71 @@ const spamTrack = new Map()
       if (!text && kind !== 'text') text = ({ image: '📷 Photo', video: '🎥 Video', audio: '🎤 Voice', sticker: '🖼️ Sticker', document: '📄 File' })[kind] || ''
       if (!text) return
       const c = chatStore.get(jid) || { jid, name: '', at: 0, unread: 0, last: '', fromMe: false, msgs: [] }
-      if (nameHint && !jid.endsWith('@g.us')) c.name = nameHint
-      c.msgs.push({ id: m.key.id, text: String(text).slice(0, 2000), at: (Number(m.messageTimestamp) || Math.floor(Date.now() / 1000)) * 1000, fromMe, kind })
+      // the sender's own WhatsApp name – only from THEIR messages (a message from you carries YOUR name)
+      if (nameHint && !fromMe && !jid.endsWith('@g.us')) {
+        const ct = contactStore.get(jid) || {}
+        if (ct.notify !== nameHint) { ct.notify = String(nameHint).slice(0, 80); contactStore.set(jid, ct) }
+      }
+      if (c.msgs.some((x) => x.id === m.key.id)) return
+      const at = (Number(m.messageTimestamp?.low ?? m.messageTimestamp) || Math.floor(Date.now() / 1000)) * 1000
+      let who = ''
+      if (jid.endsWith('@g.us') && !fromMe) {
+        const pj = normJid(m.key.participant, m.key.participantAlt)
+        who = (pj && (contactStore.get(pj)?.name || m.pushName || contactStore.get(pj)?.notify)) || ''
+      }
+      c.msgs.push({ id: m.key.id, text: String(text).slice(0, 2000), at, fromMe, kind, who })
+      c.msgs.sort((x, y) => x.at - y.at)
       if (c.msgs.length > MSG_MAX) c.msgs = c.msgs.slice(-MSG_MAX)
-      c.last = String(text).slice(0, 120); c.at = c.msgs[c.msgs.length - 1].at; c.fromMe = fromMe
-      if (!fromMe) c.unread = (c.unread || 0) + 1
+      const lastM = c.msgs[c.msgs.length - 1]
+      c.last = (lastM.who ? lastM.who + ': ' : '') + lastM.text.slice(0, 120); c.at = lastM.at; c.fromMe = lastM.fromMe
+      if (fromMe && !history) c.unread = 0                     // you replied from the phone = read
+      else if (!fromMe && !history) c.unread = (c.unread || 0) + 1
       chatStore.set(jid, c)
       if (chatStore.size > CHAT_MAX) {   // drop the oldest chat
         let oldK = null, oldAt = Infinity
         for (const [k, v] of chatStore) if (v.at < oldAt) { oldAt = v.at; oldK = k }
         if (oldK) chatStore.delete(oldK)
       }
+      saveChats()
     } catch {}
   }
   const chatName = (jid) => {
-    const c = chatStore.get(jid)
-    if (c?.name) return c.name
-    if (jid.endsWith('@g.us')) return 'Group'
-    return '+' + jid.split('@')[0].split(':')[0]
+    if (myIds().includes(jid)) return 'You (message yourself)'
+    const ct = contactStore.get(jid)
+    if (ct?.name) return ct.name                                // saved name, like in the phone
+    if (jid.endsWith('@g.us')) return chatStore.get(jid)?.name || 'Group'
+    const n = '+' + jid.split('@')[0].split(':')[0]
+    if (ct?.notify) return jid.endsWith('@lid') ? '~ ' + ct.notify : `${n} ~${ct.notify}`
+    return jid.endsWith('@lid') ? 'Unknown number' : n
+  }
+
+  // ---- Profile photos: fetched slowly in the background (WhatsApp limits this), kept 12 hours ----
+  const PIC_TTL = 12 * 3600_000
+  const picQueue = []
+  let picBusy = false
+  const picOf = (jid) => {
+    const ct = contactStore.get(jid)
+    if (!ct || !ct.picAt || Date.now() - ct.picAt > PIC_TTL) {
+      if (!picQueue.includes(jid) && picQueue.length < 400) picQueue.push(jid)
+      runPics()
+    }
+    return ct?.pic || ''
+  }
+  const runPics = async () => {
+    if (picBusy) return
+    picBusy = true
+    try {
+      while (picQueue.length && session.sock && session.status === 'connected') {
+        const jid = picQueue.shift()
+        let url = ''
+        try { url = await session.sock.profilePictureUrl(jid, 'preview') || '' } catch {}
+        const ct = contactStore.get(jid) || {}
+        ct.pic = url; ct.picAt = Date.now()
+        contactStore.set(jid, ct)
+        saveChats()
+        await new Promise((r) => setTimeout(r, 700))
+      }
+    } finally { picBusy = false }
   }
 
   const session = {
@@ -334,14 +474,32 @@ const spamTrack = new Map()
       save()
       return session.tools()
     },
-    chats: () => [...chatStore.values()]
+    // locked = false: normal list (locked chats hidden, like on the phone); true: only the locked chats
+    chats: (locked = false) => [...chatStore.values()]
+      .filter((c) => !!contactStore.get(c.jid)?.locked === !!locked)
       .sort((a, b) => b.at - a.at)
-      .map((c) => ({ jid: c.jid, name: chatName(c.jid), last: c.last, at: c.at, unread: c.unread || 0, fromMe: c.fromMe, group: c.jid.endsWith('@g.us') })),
-    chatMsgs: (jid) => {
-      const c = chatStore.get(jid)
-      return c ? { jid, name: chatName(jid), group: jid.endsWith('@g.us'), msgs: c.msgs.slice(-MSG_MAX) } : { jid, name: chatName(jid), group: jid.endsWith('@g.us'), msgs: [] }
+      .map((c, i) => ({ jid: c.jid, name: chatName(c.jid), last: c.last, at: c.at, unread: c.unread || 0, fromMe: c.fromMe, group: c.jid.endsWith('@g.us'),
+        me: myIds().includes(c.jid), locked: !!contactStore.get(c.jid)?.locked, pic: i < 80 ? picOf(c.jid) : (contactStore.get(c.jid)?.pic || '') })),
+    lockedCount: () => [...chatStore.keys()].filter((j) => contactStore.get(j)?.locked).length,
+    // blocked contacts of the owner's own WhatsApp
+    blocked: async () => {
+      const sock = session.sock
+      if (!sock) throw new Error('not_running')
+      const list = await sock.fetchBlocklist()
+      return (list || []).filter(Boolean).map((j) => normJid(String(j))).map((jid) => ({ jid, name: chatName(jid), pic: picOf(jid) }))
     },
-    readChat: (jid) => { const c = chatStore.get(jid); if (c) c.unread = 0; return true },
+    unblock: async (jid) => {
+      const sock = session.sock
+      if (!sock) throw new Error('not_running')
+      await sock.updateBlockStatus(jid, 'unblock')
+      return true
+    },
+    chatMsgs: (jid) => {
+      jid = normJid(jid)
+      const c = chatStore.get(jid)
+      return { jid, name: chatName(jid), group: jid.endsWith('@g.us'), pic: contactStore.get(jid)?.pic || '', msgs: c ? c.msgs.slice(-MSG_MAX) : [] }
+    },
+    readChat: (jid) => { const c = chatStore.get(normJid(jid)); if (c && c.unread) { c.unread = 0; saveChats() } return true },
     // admin announcement: send a message to this bot's OWNER (their own WhatsApp), not to their contacts
     announce: async (text) => {
       const sock = session.sock
@@ -355,6 +513,22 @@ const spamTrack = new Map()
       await sock.sendMessage(jid, { text: String(text).slice(0, 4000) })
       recordMsg({ key: { remoteJid: jid, id: 'app' + Date.now(), fromMe: true }, message: { conversation: String(text).slice(0, 4000) }, messageTimestamp: Math.floor(Date.now() / 1000) })
       return true
+    },
+    // Meme sticker from the Vidro app: sticker (512x512 webp made in the app) + its voice, sent to the owner's own chat or a number
+    sendMeme: async ({ sticker, audio, to }) => {
+      const sock = session.sock
+      if (!sock) throw new Error('not_running')
+      const st = Buffer.from(String(sticker || ''), 'base64')
+      if (!isWebp(st)) throw new Error('bad_sticker')
+      const jid = to ? `${to}@s.whatsapp.net` : jidNormalizedUser(sock.user.id)
+      const sent = await sock.sendMessage(jid, { sticker: st })
+      if (audio) {
+        const raw = Buffer.from(String(audio), 'base64')
+        const ogg = await toStickerVoice(raw)
+        if (!ogg) throw new Error('no_ffmpeg')
+        await sock.sendMessage(jid, { audio: ogg, mimetype: 'audio/ogg; codecs=opus', ptt: true }, { quoted: sent })
+      }
+      return { to: num(jid) }
     },
     addSchedule: (to, text, at) => {
       settings.schedules = (settings.schedules || []).slice(-49)
@@ -442,8 +616,50 @@ async function startBot() {
     for (const j of jids) if (typeof j === 'string' && j.endsWith('@s.whatsapp.net')) set.add(j)
     if (set.size !== n) { settings.audience = [...set].slice(-3000); try { save() } catch {} }
   }
-  sock.ev.on('contacts.upsert', (cs) => addAudience(cs.map((c) => c.id)))
-  sock.ev.on('contacts.set', (d) => addAudience((d?.contacts || []).map((c) => c.id)))
+  sock.ev.on('contacts.upsert', (cs) => { addAudience(cs.map((c) => c.id)); cs.forEach(addContact) })
+  sock.ev.on('contacts.set', (d) => { addAudience((d?.contacts || []).map((c) => c.id)); (d?.contacts || []).forEach(addContact) })
+  sock.ev.on('contacts.update', (cs) => (cs || []).forEach(addContact))
+  sock.ev.on('lid-mapping.update', (u) => {
+    for (const x of [].concat(u || [])) if (x?.lid && x?.pn) addContact({ id: x.pn, lid: x.lid })
+  })
+  sock.ev.on('groups.upsert', (gs) => (gs || []).forEach((g) => addContact({ id: g.id, subject: g.subject })))
+  sock.ev.on('groups.update', (gs) => (gs || []).forEach((g) => g.subject && addContact({ id: g.id, subject: g.subject })))
+  // old chats + saved names that the phone sends after linking (and sometimes after a reconnect)
+  sock.ev.on('messaging-history.set', ({ chats = [], contacts = [], messages = [] }) => {
+    contacts.forEach(addContact)
+    for (const ch of chats) {
+      if (!ch?.id) continue
+      if (ch.name) addContact({ id: ch.id, [ch.id.endsWith('@g.us') ? 'subject' : 'name']: ch.name })
+      if (ch.lidJid && ch.pnJid) addContact({ id: ch.pnJid, lid: ch.lidJid })
+      if (typeof ch.locked === 'boolean') setLocked(ch.id, ch.locked)
+    }
+    for (const m of messages) recordMsg(m, m.pushName, true)
+    for (const ch of chats) {
+      const c = chatStore.get(normJid(ch.id))
+      if (c && typeof ch.unreadCount === 'number') c.unread = Math.max(0, ch.unreadCount)
+    }
+    saveChats()
+  })
+  // Chat lock (set on the phone) – those chats go to the app's "Locked chats" screen
+  const setLocked = (rawId, locked) => {
+    if (!rawId) return
+    const jid = normJid(String(rawId))
+    const ct = contactStore.get(jid) || {}
+    if (!!ct.locked === !!locked) return
+    if (locked) ct.locked = true; else delete ct.locked
+    contactStore.set(jid, ct)
+    saveChats()
+  }
+  sock.ev.on('chats.lock', (x) => { for (const u of [].concat(x || [])) setLocked(u?.id, u?.locked) })
+  sock.ev.on('chats.upsert', (cs) => { for (const c of cs || []) if (typeof c?.locked === 'boolean') setLocked(c.id, c.locked) })
+  // read on the phone = read here too
+  sock.ev.on('chats.update', (ups) => {
+    for (const u of ups || []) {
+      const c = u?.id && chatStore.get(normJid(u.id))
+      if (u?.id && typeof u.locked === 'boolean') setLocked(u.id, u.locked)
+      if (c && typeof u.unreadCount === 'number' && u.unreadCount <= 0) { c.unread = 0; saveChats() }
+    }
+  })
 
   // the phone can send the view-once photo later as an update of the same message
   sock.ev.on('messages.update', (updates) => {
@@ -475,6 +691,21 @@ async function startBot() {
       const firstTime = session.status === 'pairing'
       session.code = null
       setStatus('connected')
+      // group names + saved contact names for the Chats screen (once, a little after connecting)
+      setTimeout(async () => {
+        try {
+          const gs = await sock.groupFetchAllParticipating()
+          for (const g of Object.values(gs || {})) addContact({ id: g.id, subject: g.subject })
+        } catch {}
+        const named = [...contactStore.values()].filter((c) => c.name).length
+        // saved names (contacts) and chat-lock state come from WhatsApp's app-state; read it again once
+        if ((named < 5 || !settings.lockSynced) && typeof sock.resyncAppState === 'function') {
+          try {
+            await sock.resyncAppState(['critical_block', 'critical_unblock_low', 'regular_high', 'regular_low', 'regular'], true)
+            settings.lockSynced = true; save()
+          } catch {}
+        }
+      }, 6000)
       onlineTimer = setInterval(() => {
         if (settings.alwaysonline) sock.sendPresenceUpdate('available').catch(() => {})
       }, 30_000)
@@ -514,7 +745,7 @@ async function startBot() {
   })
 
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
-    if (type !== 'notify') return
+    if (type !== 'notify') { for (const m of messages) recordMsg(m, m.pushName, true); return }
     for (const m of messages) {
       try {
         await handle(sock, m)

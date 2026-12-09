@@ -40,6 +40,9 @@ class ChatsActivity : AppCompatActivity() {
     private val dp get() = resources.displayMetrics.density
     private fun px(v: Int) = (v * dp).toInt()
     private var loading = false
+    private val lockedMode get() = intent.getBooleanExtra("locked", false)
+    private var unlocked = false
+    private var lockedCount = 0
 
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
@@ -56,7 +59,7 @@ class ChatsActivity : AppCompatActivity() {
                 setOnClickListener { finish() }
             }, LinearLayout.LayoutParams(px(40), px(40)))
             addView(TextView(this@ChatsActivity).apply {
-                text = "Chats"; textSize = 20f; setTextColor(cText); setTypeface(typeface, Typeface.BOLD)
+                text = if (lockedMode) "🔒 Locked chats" else "Chats"; textSize = 20f; setTextColor(cText); setTypeface(typeface, Typeface.BOLD)
                 setPadding(px(6), 0, 0, 0)
             }, LinearLayout.LayoutParams(0, -2, 1f))
             addView(ImageView(this@ChatsActivity).apply {
@@ -85,6 +88,25 @@ class ChatsActivity : AppCompatActivity() {
         }, LinearLayout.LayoutParams(-1, 0, 1f))
 
         setContentView(root)
+        if (lockedMode) askUnlock()
+    }
+
+    // Locked chats open only after the phone's own lock (fingerprint / PIN / pattern)
+    private fun askUnlock() {
+        val km = getSystemService(KEYGUARD_SERVICE) as android.app.KeyguardManager
+        @Suppress("DEPRECATION")
+        val i = if (km.isDeviceSecure) km.createConfirmDeviceCredentialIntent("Locked chats", "Unlock to see your locked chats") else null
+        if (i == null) { unlocked = true; load(); return }
+        @Suppress("DEPRECATION")
+        startActivityForResult(i, 77)
+    }
+
+    @Deprecated("unlock result")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 77) {
+            if (resultCode == RESULT_OK) { unlocked = true; load() } else finish()
+        }
     }
 
     override fun onResume() { super.onResume(); load(); h.postDelayed(tick, 8000) }
@@ -92,6 +114,7 @@ class ChatsActivity : AppCompatActivity() {
     private val tick = object : Runnable { override fun run() { load(); h.postDelayed(this, 8000) } }
 
     private fun load() {
+        if (lockedMode && !unlocked) return
         if (loading) return
         loading = true
         if (list.childCount == 0) spinner.visibility = View.VISIBLE
@@ -99,8 +122,8 @@ class ChatsActivity : AppCompatActivity() {
             var err: String? = null
             var chats: org.json.JSONArray? = null
             try {
-                val r = Bot.chats(this)
-                if (r.ok) chats = r.json.optJSONArray("chats") else err = r.message("Couldn't load chats")
+                val r = Bot.chats(this, lockedMode)
+                if (r.ok) { chats = r.json.optJSONArray("chats"); lockedCount = r.json.optInt("lockedCount") } else err = r.message("Couldn't load chats")
             } catch (e: Exception) { err = "No connection" }
             h.post {
                 loading = false
@@ -110,16 +133,38 @@ class ChatsActivity : AppCompatActivity() {
         }
     }
 
+    private var lastJson = ""
     private fun render(chats: org.json.JSONArray?, err: String?) {
+        val key = chats?.toString() ?: ("err:" + err)
+        if (key == lastJson && list.childCount > 0) return   // nothing new: keep the list as it is (no blinking)
+        lastJson = key
         list.removeAllViews()
         if (chats == null) {
             empty.visibility = View.VISIBLE
             empty.text = err ?: "Couldn't load chats"
             return
         }
+        if (!lockedMode && lockedCount > 0) {
+            list.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(px(14), px(14), px(14), px(14))
+                addView(TextView(this@ChatsActivity).apply {
+                    text = "🔒"; textSize = 20f; gravity = Gravity.CENTER
+                }, LinearLayout.LayoutParams(px(46), -2))
+                addView(TextView(this@ChatsActivity).apply {
+                    text = "Locked chats"; textSize = 16f; setTextColor(cText); setTypeface(typeface, Typeface.BOLD)
+                    setPadding(px(12), 0, 0, 0)
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(TextView(this@ChatsActivity).apply { text = "$lockedCount  ›"; textSize = 14f; setTextColor(cSub) })
+                setOnClickListener { startActivity(Intent(this@ChatsActivity, ChatsActivity::class.java).putExtra("locked", true)) }
+            })
+            list.addView(View(this).apply { setBackgroundColor(cLine) }, LinearLayout.LayoutParams(-1, 1))
+        }
         if (chats.length() == 0) {
             empty.visibility = View.VISIBLE
-            empty.text = "No chats yet.\nWhen someone messages your WhatsApp, it shows up here."
+            empty.text = if (lockedMode) "No locked chats.\nChats you lock in WhatsApp (press a chat → Lock chat) show up here."
+                else "No chats yet.\nWhen someone messages your WhatsApp, it shows up here."
             return
         }
         empty.visibility = View.GONE
@@ -139,18 +184,27 @@ class ChatsActivity : AppCompatActivity() {
         val group = c.optBoolean("group")
         val jid = c.optString("jid")
         val fromMe = c.optBoolean("fromMe")
+        val me = c.optBoolean("me")
+        val pic = c.optString("pic")
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(px(14), px(12), px(14), px(12))
             isClickable = true; isFocusable = true
-            // avatar circle with initial
+            // avatar: profile photo (when WhatsApp gives one), otherwise a circle with the first letter
             addView(FrameLayout(this@ChatsActivity).apply {
-                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(if (group) Color.parseColor("#3A3A3C") else cWa) }
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(if (group) Color.parseColor("#3A3A3C") else if (me) Color.parseColor("#0A84FF") else cWa) }
+                clipToOutline = true
+                outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
                 addView(TextView(this@ChatsActivity).apply {
-                    text = if (group) "#" else name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "+"
+                    text = when { me -> "★"; group -> "#"; else -> name.firstOrNull { it.isLetter() }?.uppercase() ?: "👤" }
                     setTextColor(Color.WHITE); textSize = 18f; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
                 }, FrameLayout.LayoutParams(-1, -1))
+                if (pic.isNotEmpty()) {
+                    val iv = ImageView(this@ChatsActivity).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+                    addView(iv, FrameLayout.LayoutParams(-1, -1))
+                    Avatars.load(pic, iv)
+                }
             }, LinearLayout.LayoutParams(px(46), px(46)))
             addView(LinearLayout(this@ChatsActivity).apply {
                 orientation = LinearLayout.VERTICAL
@@ -185,8 +239,38 @@ class ChatsActivity : AppCompatActivity() {
             }, LinearLayout.LayoutParams(-2, -2))
             setOnClickListener {
                 startActivity(Intent(this@ChatsActivity, ChatThreadActivity::class.java)
-                    .putExtra("jid", jid).putExtra("name", name))
+                    .putExtra("jid", jid).putExtra("name", name).putExtra("pic", pic))
             }
+        }
+    }
+}
+
+/** Small memory cache for WhatsApp profile photos (round avatars in Chats). */
+object Avatars {
+    private val cache = android.util.LruCache<String, android.graphics.Bitmap>(150)
+    private val failed = java.util.Collections.synchronizedSet(HashSet<String>())
+    private val pool = java.util.concurrent.Executors.newFixedThreadPool(3)
+    private val main = Handler(Looper.getMainLooper())
+
+    fun load(url: String, into: ImageView) {
+        into.tag = url
+        cache.get(url)?.let { into.setImageBitmap(it); return }
+        if (url in failed) return
+        pool.execute {
+            val bmp = try {
+                val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+                conn.connectTimeout = 10_000; conn.readTimeout = 15_000
+                val bytes = conn.inputStream.use { it.readBytes() }
+                conn.disconnect()
+                val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+                var sample = 1
+                while (o.outWidth / (sample * 2) >= 160) sample *= 2
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+            } catch (e: Exception) { null }
+            if (bmp == null) { failed.add(url); return@execute }
+            cache.put(url, bmp)
+            main.post { if (into.tag == url) into.setImageBitmap(bmp) }
         }
     }
 }
