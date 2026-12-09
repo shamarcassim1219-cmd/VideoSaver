@@ -415,7 +415,7 @@ class BotActivity : AppCompatActivity() {
         stage.addView(center, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER).apply { bottomMargin = px(70) })
 
         // continue button slides up
-        val go = btn("Continue", 0) { showNumber(null) }.apply { alpha = 0f; translationY = px(60).toFloat() }
+        val go = btn("Continue", 0) { showAgreement() }.apply { alpha = 0f; translationY = px(60).toFloat() }
         stage.addView(go, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
             leftMargin = px(22); rightMargin = px(22); bottomMargin = px(34)
         })
@@ -425,6 +425,72 @@ class BotActivity : AppCompatActivity() {
     }
 
     // ---------- 1) number
+
+    // ---------- 1a) agreement (shown once, before linking) ----------
+    private fun showAgreement() {
+        if (Bot.agreed(this)) { showNumber(null); return }
+        reset("agree")
+        content.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(cWaDark, cCard)).apply { cornerRadius = px(20).toFloat() }
+            setPadding(px(16), px(16), px(16), px(16))
+            addView(botIcon(52), LinearLayout.LayoutParams(px(52), px(52)))
+            addView(LinearLayout(this@BotActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(px(14), 0, 0, 0)
+                addView(tv("Before you link", 18f, cText, true))
+                addView(tv("Please read and agree", 13f, Color.parseColor("#B8E8CB")).apply { setPadding(0, px(3), 0, 0) })
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+        }, lp(6))
+
+        content.addView(section("Terms"))
+        content.addView(card(16).apply {
+            listOf(
+                "This is an unofficial WhatsApp bot. It connects as a linked device on your WhatsApp.",
+                "WhatsApp may ban or block numbers that use unofficial tools. If your number gets banned, that is your own responsibility — we are not responsible for it.",
+                "Use a spare number if you can. Do not use it to spam people.",
+                "You can unlink the bot any time from here or from WhatsApp → Linked devices.",
+                "By agreeing, you confirm this is your own WhatsApp number and you are linking it yourself."
+            ).forEachIndexed { i, s ->
+                addView(LinearLayout(this@BotActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, if (i == 0) 0 else px(12), 0, 0)
+                    addView(tv("•", 14f, cWa, true))
+                    addView(tv(s, 13f, cSub).apply { setPadding(px(10), 0, 0, 0) }, LinearLayout.LayoutParams(0, -2, 1f))
+                })
+            }
+        }, lp())
+
+        var checked = false
+        lateinit var agreeBtn: TextView
+        val box = tv("", 16f, cWa, true).apply { gravity = Gravity.CENTER }
+        fun paintBox() {
+            box.text = if (checked) "✓" else ""
+            box.background = shape(if (checked) cWa else cCard2, 6, if (checked) 0 else 1)
+            agreeBtn.alpha = if (checked) 1f else 0.5f
+        }
+        content.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(px(6), px(18), px(6), 0)
+            isClickable = true
+            addView(box, LinearLayout.LayoutParams(px(26), px(26)))
+            addView(tv("I have read and I agree to these terms.", 14f, cText).apply { setPadding(px(12), 0, 0, 0) }, LinearLayout.LayoutParams(0, -2, 1f))
+            setOnClickListener { checked = !checked; paintBox() }
+        }, lp())
+
+        agreeBtn = btn("Agree & continue", 0) {
+            if (!checked) { toast("Please tick the box to agree"); return@btn }
+            Bot.setAgreed(this)
+            showNumber(null)
+        }
+        content.addView(agreeBtn, lp(20))
+        paintBox()
+        content.addView(tv("Made by $credit", 12f, Color.parseColor("#636366"), true).apply {
+            gravity = Gravity.CENTER; setPadding(0, px(22), 0, 0)
+        }, lp())
+    }
 
     private fun showNumber(note: String?) {
         reset("number")

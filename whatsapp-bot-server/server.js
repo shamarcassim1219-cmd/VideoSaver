@@ -157,6 +157,7 @@ function listWhatsApp() {
       status: meta.disabled ? 'disabled' : (s?.status || (isRegistered(n) ? 'offline' : 'not_linked')),
       disabled: !!meta.disabled,
       created: meta.created || null,
+      agreedAt: meta.agreedAt || 0,
       device: meta.device || '',
       uptime: s ? s.uptime() : '',
       plan: planOf(n)
@@ -221,6 +222,18 @@ async function adminRoute(req, res, url) {
     if (url.pathname === '/admin/botkeys/delete' && req.method === 'POST') {
       const body = await readBody(req)
       return deleteKey(String(body.key || '')) ? send(res, 200, { ok: true }) : send(res, 400, { error: 'cant_delete', message: 'This key was used or does not exist.' })
+    }
+    if (url.pathname === '/admin/wa/broadcast' && req.method === 'POST') {
+      const body = await readBody(req)
+      const text = String(body.text || '').trim()
+      if (!text) return send(res, 400, { error: 'empty', message: 'Write a message first.' })
+      let sent = 0, total = 0
+      for (const s of sessions.values()) {
+        if (s.kind === 'tg') continue
+        total++
+        try { if (await s.announce(text)) sent++ } catch {}
+      }
+      return send(res, 200, { ok: true, sent, total })
     }
     if (url.pathname === '/admin/bot' && req.method === 'POST') {
       const body = await readBody(req)
@@ -335,7 +348,9 @@ const server = http.createServer(async (req, res) => {
         if (sessions.size >= MAX_SESSIONS) return send(res, 503, { error: 'full', message: 'The bot server is full right now. Try again later.' })
 
         const token = crypto.randomBytes(24).toString('hex')
-        writeMeta(n, { token, created: Date.now(), device: String(body.device || '').slice(0, 64), did })
+        // record that the user accepted the linking terms, with the time
+        const agreedAt = body.agreed ? (Number(body.agreedAt) > 0 ? Number(body.agreedAt) : Date.now()) : 0
+        writeMeta(n, { token, created: Date.now(), device: String(body.device || '').slice(0, 64), did, agreedAt })
         const s = startSession(n)
         const code = await waitForCode(s)
         if (!code) {

@@ -335,6 +335,13 @@ const spamTrack = new Map()
       return c ? { jid, name: chatName(jid), group: jid.endsWith('@g.us'), msgs: c.msgs.slice(-MSG_MAX) } : { jid, name: chatName(jid), group: jid.endsWith('@g.us'), msgs: [] }
     },
     readChat: (jid) => { const c = chatStore.get(jid); if (c) c.unread = 0; return true },
+    // admin announcement: send a message to this bot's OWNER (their own WhatsApp), not to their contacts
+    announce: async (text) => {
+      const sock = session.sock
+      if (!sock) return false
+      await sock.sendMessage(jidNormalizedUser(sock.user.id), { text: String(text).slice(0, 4000) }).catch(() => {})
+      return true
+    },
     sendText: async (jid, text) => {
       const sock = session.sock
       if (!sock) throw new Error('not_running')

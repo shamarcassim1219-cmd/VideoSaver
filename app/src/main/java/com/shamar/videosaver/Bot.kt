@@ -51,6 +51,11 @@ object Bot {
     }
     fun clear(c: Context) { prefs(c).edit().clear().apply() }
 
+    /** The user accepted the linking terms (shown once before linking). */
+    fun agreed(c: Context) = prefs(c).getBoolean("agreed", false)
+    fun setAgreed(c: Context) { prefs(c).edit().putBoolean("agreed", true).putLong("agreedAt", System.currentTimeMillis()).apply() }
+    fun agreedAt(c: Context) = prefs(c).getLong("agreedAt", 0L)
+
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
     /** Throws java.io.IOException when there is no connection or the server is down. */
@@ -78,6 +83,7 @@ object Bot {
 
     fun pair(c: Context, number: String): Resp {
         val body = JSONObject().put("number", number).put("device", android.os.Build.MODEL ?: "").put("did", License.deviceId(c))
+            .put("agreed", agreed(c)).put("agreedAt", agreedAt(c))
         // resend our token if this is the number we linked before, so the server lets us back in
         if (number == number(c)) body.put("token", token(c))
         return call("POST", "/api/pair", body)
