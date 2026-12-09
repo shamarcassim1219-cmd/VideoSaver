@@ -13,6 +13,7 @@ import fs from 'fs'
 import config from './config.js'
 import { ffmpegReady, ffmpegSharp } from './imgtool.js'
 import { ytFetch } from './ytget.js'
+import { parseWhen, parseClock, fmtClock, fmtAt, inWindow, nowMinutes, digits } from './extras.js'
 import { TTS_LANGS, ttsLangList, parseTts, speak, toVoice } from './tts.js'
 import { QUIZ, TRUTHS, DARES, WEATHER_CODES, CMD_GROUP, AUTO_KEYS } from './data.js'
 
@@ -160,6 +161,10 @@ const defaults = {
   replies: [],           // [{ k: 'hi', r: 'Hello! ...' }] word → answer (set in the app)
   schedules: [],         // [{ id, to, text, at }] messages sent at a time
   ttsLang: 'en',         // default language of the tts command
+  statusJobs: [],        // [{ id, at, kind, file, text, caption }] statuses to post at a time
+  busyJobs: [],          // [{ id, at, on }] busy mode on/off at a time
+  busyWindow: null,      // { from, to } minutes of the day: busy mode on every day in this window
+  contactReplies: {},    // { number: text } auto reply for one contact
   audience: []           // people who get your posted statuses (everyone who messaged or is in your contacts)
 }
 let settings = { ...defaults }
@@ -189,6 +194,48 @@ const schedTimer = setInterval(async () => {
     if (now - x.at > 6 * 60 * 60_000) continue   // more than 6 hours late (bot was off): skip
     await sock.sendMessage(`${x.to}@s.whatsapp.net`, { text: x.text }).catch((e) => console.log(`[${id}] schedule failed: ${e.message}`))
   }
+}, 20_000)
+
+// Timed things: statuses, busy mode on/off, daily busy window (checked every 20 seconds)
+let lastWin = null
+const extraTimer = setInterval(async () => {
+  const sock = session.sock
+  const now = Date.now()
+  try {
+    // busy mode: one-time jobs
+    const bj = (settings.busyJobs || []).filter((x) => x.at <= now)
+    if (bj.length) {
+      settings.busyJobs = settings.busyJobs.filter((x) => x.at > now)
+      for (const x of bj) if (now - x.at < 6 * 60 * 60_000) settings.busy = x.on
+      save()
+    }
+    // busy mode: daily window (only changes it when the window starts or ends)
+    if (settings.busyWindow) {
+      const w = inWindow(settings.busyWindow.from, settings.busyWindow.to)
+      if (lastWin !== null && w !== lastWin) { settings.busy = w; save() }
+      if (lastWin === null && w && !settings.busy) { settings.busy = true; save() }
+      lastWin = w
+    } else lastWin = null
+    // scheduled statuses
+    if (sock && session.status === 'connected' && settings.statusJobs?.length) {
+      const due = settings.statusJobs.filter((x) => x.at <= now)
+      if (due.length) {
+        settings.statusJobs = settings.statusJobs.filter((x) => x.at > now)
+        save()
+        const myJid = jidNormalizedUser(sock.user.id)
+        for (const x of due) {
+          try {
+            if (now - x.at > 6 * 60 * 60_000) throw new Error('late')
+            const content = x.kind === 'text' ? { text: x.text }
+              : { [x.kind]: fs.readFileSync(path.join(dir, 'statusq', x.file)), caption: x.caption || '' }
+            await sock.sendMessage('status@broadcast', content, { statusJidList: [...new Set([myJid, ...(settings.audience || [])])], backgroundColor: '#128C7E', font: 2 })
+            await sock.sendMessage(myJid, { text: `✅ Scheduled status posted (${fmtAt(x.at)})` }).catch(() => {})
+          } catch (e) { console.log(`[${id}] status job failed: ${e.message}`) }
+          if (x.file) fs.rmSync(path.join(dir, 'statusq', x.file), { force: true })
+        }
+      }
+    }
+  } catch (e) { console.log(`[${id}] timer: ${e.message}`) }
 }, 20_000)
 
 // Busy mode / auto replies: one reply per person per word, not more often than this
@@ -256,7 +303,7 @@ const spamTrack = new Map()
     },
     stop: () => {
       stopped = true
-      clearInterval(schedTimer)
+      clearInterval(schedTimer); clearInterval(extraTimer)
       clearInterval(onlineTimer); clearInterval(bioTimer); clearTimeout(pairTimer)
       try { session.sock?.end(undefined) } catch {}
     },
@@ -530,6 +577,9 @@ async function handle(sock, m) {
 
   // ===== Auto replies (words set in the app) and busy mode – private chats only =====
   if (!isGroup && !m.key.fromMe && body && !body.startsWith(config.PREFIX) && !from.endsWith('@newsletter')) {
+    const cr = settings.contactReplies || {}
+    const crText = cr[digits(from)] || cr[digits(m.key.remoteJidAlt)]
+    if (crText && !recently(from + '|contact', 30 * 60_000)) await sock.sendMessage(from, { text: crText }, { quoted: m }).catch(() => {})
     const ans = findReply(body)
     if (ans && !recently(from + '|' + body.toLowerCase().trim(), 60_000)) {
       await sock.sendMessage(from, { text: ans }, { quoted: m }).catch(() => {})
@@ -756,7 +806,12 @@ ${p}blur  ${p}grey  ${p}invert
 *🛠️ TOOLS*
 ${p}tts <text>  (Sinhala auto)
 ${p}ttslang si  (default language)
-${p}poststatus  (photo/video reply = post to status)
+${p}poststatus [21:30]  (photo/video reply = post to status)
+${p}statuslist  ${p}statuscancel <id>
+${p}busy on/off [22:00]  ${p}busy daily 22:00 06:00
+${p}autoreply <number> <text>
+${p}remind 30m <text>
+${p}lyrics <song>
 ${p}tr <lang> <text> (or reply)
 ${p}weather <city>
 ${p}qr <text>
@@ -899,20 +954,143 @@ ${p}owner  ${p}jid  ${p}calc <sum>`, { mentions: [sender] })
       return reply(`✅ TTS language: *${TTS_LANGS[l]}*\nDan ${config.PREFIX}tts <text> kiyala gahuwama e language ekata katha karanawa.`)
     }
 
+    // ================= TIMED / EXTRA (owner) =================
+    case 'busy': {
+      if (!isOwner) return reply('⛔ Owner command ekak.')
+      const P = config.PREFIX
+      const a1 = arg, rest = args.slice(1)
+      const help = `🔕 *Busy mode* (now: ${settings.busy ? 'ON' : 'OFF'})\n${P}busy on / off\n${P}busy on 22:00  (thorapu welawata on)\n${P}busy off 06:30  (thorapu welawata off)\n${P}busy daily 22:00 06:00  (dawal ekama welawata on/off)\n${P}busy daily off\n${P}busy text <message eka>\n${P}busy list`
+      if (!a1) return reply(help)
+      if (a1 === 'list') {
+        const jobs = (settings.busyJobs || []).map((x) => `• ${x.on ? 'ON' : 'OFF'} at ${fmtAt(x.at)}  (id ${x.id})`).join('\n')
+        const w = settings.busyWindow ? `Daily: ${fmtClock(settings.busyWindow.from)} → ${fmtClock(settings.busyWindow.to)}` : 'Daily window: nathi'
+        return reply(`🔕 Busy: *${settings.busy ? 'ON' : 'OFF'}*\n${w}\n${jobs || 'Scheduled: nathi'}\nMessage: ${settings.busyText || '(nathi)'}\n\nCancel: ${P}busy cancel <id>`)
+      }
+      if (a1 === 'cancel') { settings.busyJobs = (settings.busyJobs || []).filter((x) => x.id !== rest[0]); save(); return reply('✅ Cancel kala.') }
+      if (a1 === 'text') {
+        if (!rest.length) return reply(`Use: ${P}busy text Mama dan busy, passe katha karannam`)
+        settings.busyText = rest.join(' ').slice(0, 1000); save()
+        return reply('✅ Busy message eka save una.')
+      }
+      if (a1 === 'daily') {
+        if (rest[0] === 'off') { settings.busyWindow = null; save(); return reply('✅ Daily busy window eka ain kala.') }
+        const f = parseClock(rest[0]), t = parseClock(rest[1])
+        if (f === null || t === null) return reply(`Use: ${P}busy daily 22:00 06:00`)
+        settings.busyWindow = { from: f, to: t }
+        if (inWindow(f, t)) settings.busy = true
+        save()
+        return reply(`✅ Dawal ${fmtClock(f)} idan ${fmtClock(t)} wenakan busy mode ON.${inWindow(f, t) ? '\nDan window eke inna nisa busy ON kala.' : ''}`)
+      }
+      if (a1 === 'on' || a1 === 'off') {
+        const on = a1 === 'on'
+        if (!rest.length) { settings.busy = on; save(); return reply(`🔕 Busy mode: *${on ? 'ON' : 'OFF'}*`) }
+        const at = parseWhen(rest.join(''))
+        if (!at) return reply(`❌ Welawa hariyata denna: 22:00, 9.30pm, +30m, +2h`)
+        settings.busyJobs = [...(settings.busyJobs || []).slice(-19), { id: Date.now().toString(36), at, on }]
+        save()
+        return reply(`✅ Busy mode *${on ? 'ON' : 'OFF'}* wenawa: ${fmtAt(at)}`)
+      }
+      return reply(help)
+    }
+
+    case 'autoreply': {
+      if (!isOwner) return reply('⛔ Owner command ekak.')
+      const P = config.PREFIX
+      const cr = settings.contactReplies = settings.contactReplies || {}
+      if (!arg || arg === 'list') {
+        const rows = Object.entries(cr).map(([n, t]) => `• +${n}: ${t.slice(0, 60)}`).join('\n')
+        return reply(`💬 *Contact auto replies*\n${rows || '(nathi)'}\n\n${P}autoreply 9477xxxxxxx <message>\n${P}autoreply here <message>  (me chat ekata)\n${P}autoreply off 9477xxxxxxx\n${P}autoreply off here`)
+      }
+      const me = from.endsWith('@s.whatsapp.net') ? digits(from) : ''
+      if (arg === 'off' || arg === 'remove') {
+        const n = args[1] === 'here' ? me : digits(args[1])
+        if (!n || !cr[n]) return reply('❌ E number ekata auto reply naha.')
+        delete cr[n]; save()
+        return reply(`✅ +${n} ta auto reply ain kala.`)
+      }
+      const n = arg === 'here' ? me : digits(args[0])
+      const text = args.slice(1).join(' ')
+      if (!n || n.length < 7) return reply(`❌ Number eka hariyata denna.\n${P}autoreply 9477xxxxxxx Hello, mama passe katha karannam`)
+      if (!text) return reply('❌ Reply eka liyanna.')
+      if (Object.keys(cr).length >= 100 && !cr[n]) return reply('❌ 100ta wadi baha.')
+      cr[n] = text.slice(0, 1000); save()
+      return reply(`✅ +${n} message karama auto reply yanawa (30 min ekakata eka parak).`)
+    }
+
+    case 'remind': {
+      if (!isOwner) return reply('⛔ Owner command ekak.')
+      const at = parseWhen(args[0])
+      const text = args.slice(1).join(' ')
+      if (!at || !text) return reply(`Use: ${config.PREFIX}remind 30m call mama\n${config.PREFIX}remind 21:30 medicine`)
+      session.addSchedule(num(myJid), `⏰ Reminder: ${text}`, at)
+      return reply(`✅ Meka mathak karannam: ${fmtAt(at)}`)
+    }
+
+    case 'statuslist': {
+      if (!isOwner) return reply('⛔ Owner command ekak.')
+      const j = settings.statusJobs || []
+      if (!j.length) return reply('📤 Schedule karapu status naha.')
+      return reply('📤 *Scheduled statuses*\n' + j.map((x) => `• ${fmtAt(x.at)}  ${x.kind}  (id ${x.id})`).join('\n') + `\n\nCancel: ${config.PREFIX}statuscancel <id>`)
+    }
+    case 'statuscancel': {
+      if (!isOwner) return reply('⛔ Owner command ekak.')
+      const x = (settings.statusJobs || []).find((s) => s.id === args[0])
+      if (!x) return reply('❌ E id eka hambune naha.')
+      if (x.file) fs.rmSync(path.join(dir, 'statusq', x.file), { force: true })
+      settings.statusJobs = settings.statusJobs.filter((s) => s.id !== x.id); save()
+      return reply('✅ Cancel kala.')
+    }
+
+    case 'lyrics':
+    case 'songinfo': {
+      if (!yts) return reply('⚠️ yt-search install wela naha (npm install).')
+      if (!q) return reply(`Use: ${config.PREFIX}lyrics <song name>`)
+      const { videos } = await yts(q)
+      const v = videos?.[0]
+      if (!v) return reply('❌ Hambune naha.')
+      const t = v.title.replace(/\(.*?\)|\[.*?\]|official|audio|video|lyrics?|\|.*$/gi, ' ').replace(/\s+/g, ' ').trim()
+      return sock.sendMessage(from, {
+        image: { url: v.thumbnail },
+        caption: `🎵 *${v.title}*\n👤 ${v.author?.name || ''}\n⏱ ${v.timestamp}   👁 ${v.views}\n📅 ${v.ago || ''}\n\n▶️ ${v.url}\n📝 Lyrics: https://genius.com/search?q=${encodeURIComponent(t)}\n\n${config.PREFIX}song ${t}  (download karanna)`
+      }, { quoted: m })
+    }
+
     case 'poststatus':
     case 'setstatus': {
       if (!isOwner) return reply('⛔ Owner command ekak.')
+      // ".poststatus 21:30 caption" -> post it later
+      let when = null, qq = q
+      if (args[0] && /^(\+?\d{1,4}\s*(m|min|h|hr)|\d{1,2}([:.]\d{2})?\s*(am|pm)|\d{1,2}[:.]\d{2})$/i.test(args[0])) {
+        when = parseWhen(args[0]); qq = args.slice(1).join(' ')
+        if (!when) return reply('❌ Welawa hariyata denna: 21:30, 9.30pm, +30m')
+      }
       const src = quoted?.msg || m
       const inner = unwrap(src.message)
-      const cap = (quoted ? q : q) || inner.imageMessage?.caption || inner.videoMessage?.caption || ''
+      const cap = qq || inner.imageMessage?.caption || inner.videoMessage?.caption || ''
       let content
       if (inner.imageMessage || inner.videoMessage) {
         await react('⏳')
         const buf = await downloadMediaMessage({ ...src, message: inner }, 'buffer', {}, { logger, reuploadRequest: sock.updateMediaMessage })
         content = inner.videoMessage ? { video: buf, caption: cap } : { image: buf, caption: cap }
+        if (when) {
+          if ((settings.statusJobs || []).length >= 10) return reply('❌ Schedule 10ta wadi baha. .statuslist / .statuscancel')
+          const kind = inner.videoMessage ? 'video' : 'image'
+          const fid = Date.now().toString(36) + Math.random().toString(36).slice(2, 5)
+          fs.mkdirSync(path.join(dir, 'statusq'), { recursive: true })
+          fs.writeFileSync(path.join(dir, 'statusq', fid), buf)
+          settings.statusJobs = [...(settings.statusJobs || []), { id: fid, at: when, kind, file: fid, caption: cap }]
+          save()
+          await react('✅')
+          return reply(`✅ Status eka schedule kala: ${fmtAt(when)}  (id ${fid})\n${config.PREFIX}statuslist`)
+        }
       } else {
-        const text = q || inner.conversation || inner.extendedTextMessage?.text || ''
+        const text = qq || inner.conversation || inner.extendedTextMessage?.text || ''
         if (!text) return reply(`📤 Status ekata dana widiya:\n• Photo/video ekakata reply karala ${config.PREFIX}poststatus\n• ${config.PREFIX}poststatus <text>  (text status)\n• Caption ekak oni nam: ${config.PREFIX}poststatus caption eka`)
+        if (when) {
+          settings.statusJobs = [...(settings.statusJobs || []), { id: Date.now().toString(36), at: when, kind: 'text', text }]
+          save()
+          return reply(`✅ Status eka schedule kala: ${fmtAt(when)}`)
+        }
         content = { text }
       }
       const list = [...new Set([myJid, ...(settings.audience || [])])]
