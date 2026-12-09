@@ -62,7 +62,6 @@ export const AUTO = [
   ['autoreact', 'Auto react', 'Reacts to messages with a random emoji'],
   ['autotyping', 'Auto typing', 'Shows "typing..." when a command runs'],
   ['autorecording', 'Auto recording', 'Shows "recording..." when a command runs'],
-  ['alwaysonline', 'Always online', 'Keeps you shown as online'],
   ['anticall', 'Anti call', 'Rejects incoming calls'],
   ['autobio', 'Auto bio', 'Updates your about with the bot uptime'],
   ['antidelete', 'Anti delete', 'When someone deletes a message for everyone, it is sent to your own chat']

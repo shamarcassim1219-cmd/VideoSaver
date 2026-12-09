@@ -170,7 +170,6 @@ const defaults = {
   autorecording: false,
   autoreact: false,
   anticall: false,       // calls auto reject
-  alwaysonline: false,
   autobio: false,        // bio eka uptime ekka auto update
   antidelete: false,     // "delete for everyone" karapu messages owner chat ekata yawanawa
   welcome: [],
@@ -196,6 +195,7 @@ let settings = { ...defaults }
 try {
   settings = { ...defaults, ...JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')) }
 } catch {}
+delete settings.alwaysonline // always-online feature removed
 const save = () => fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2))
 // one time: sessions made before owner-only mode was the default were saved as "public"; make them private once
 if (!settings.modeMigrated) {
@@ -526,7 +526,6 @@ const spamTrack = new Map()
       save()
       const sock = session.sock
       if (!sock) return
-      if (key === 'alwaysonline') await sock.sendPresenceUpdate(value ? 'available' : 'unavailable').catch(() => {})
       if (key === 'autobio' && value) await updateBio(sock)
     },
     tools: () => ({ busy: !!settings.busy, busyText: settings.busyText || '', busyForward: settings.busyForward !== false, busyWindow: settings.busyWindow || null, replies: settings.replies || [], schedules: settings.schedules || [] }),
@@ -795,9 +794,6 @@ async function startBot() {
           } catch {}
         }
       }, 6000)
-      onlineTimer = setInterval(() => {
-        if (settings.alwaysonline) sock.sendPresenceUpdate('available').catch(() => {})
-      }, 30_000)
       // WhatsApp limit nisa bio eka minithu 5ta sarayak witharai update wenne
       bioTimer = setInterval(() => { if (settings.autobio) updateBio(sock) }, 5 * 60_000)
       if (settings.autobio) updateBio(sock)
@@ -1157,7 +1153,6 @@ async function handle(sock, m) {
     }
     settings[key] = arg === 'on'
     save()
-    if (key === 'alwaysonline') await sock.sendPresenceUpdate(settings[key] ? 'available' : 'unavailable').catch(() => {})
     if (key === 'autobio' && settings[key]) await updateBio(sock)
     return reply(`${label} ${onOff(settings[key])}`)
   }
@@ -1235,7 +1230,7 @@ ${p}truth / ${p}dare
 ${p}mode public/private — hemotama da, obata vitharak da
 ${p}settings — hema setting ekakma
 ${p}antidelete on/off — delete karana msg balanna
-${p}autoread, ${p}autotyping, ${p}alwaysonline... (${p}settings balanna)
+${p}autoread, ${p}autotyping... (${p}settings balanna)
 ${p}block / ${p}unblock @user
 
 *👥 GROUP ADMIN*
@@ -1702,7 +1697,6 @@ ${WEATHER_CODES[c.weather_code] || '🌡️'}
     case 'autorecording': return toggle('autorecording', '🎙️ Auto recording')
     case 'autoreact': return toggle('autoreact', '😍 Auto react')
     case 'anticall': return toggle('anticall', '📵 Anti call')
-    case 'alwaysonline': return toggle('alwaysonline', '🟢 Always online')
 
     case 'mode': {
       if (!isOwner) return reply('⛔ Owner command ekak.')
@@ -1734,8 +1728,7 @@ ${WEATHER_CODES[c.weather_code] || '🌡️'}
 ⌨️ Auto typing: ${onOff(settings.autotyping)}
 🎙️ Auto recording: ${onOff(settings.autorecording)}
 😍 Auto react: ${onOff(settings.autoreact)}
-📵 Anti call: ${onOff(settings.anticall)}
-🟢 Always online: ${onOff(settings.alwaysonline)}` +
+📵 Anti call: ${onOff(settings.anticall)}` +
         (isGroup ? `\n🔗 Antilink: ${onOff(settings.antilink.includes(from))}\n👋 Welcome: ${onOff(settings.welcome.includes(from))}\n🤬 Antibadword: ${onOff(settings.antibadword.includes(from))}\n🚫 Antispam: ${onOff(settings.antispam.includes(from))}` : ''))
 
     // ================= GROUP =================

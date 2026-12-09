@@ -1188,7 +1188,6 @@ class BotActivity : AppCompatActivity() {
             Triple("autoreact", "Auto react", "Reacts to messages with a random emoji"),
             Triple("autotyping", "Auto typing", "Shows “typing…” when a command runs"),
             Triple("autorecording", "Auto recording", "Shows “recording…” when a command runs"),
-            Triple("alwaysonline", "Always online", "Keeps you shown as online"),
             Triple("anticall", "Anti call", "Rejects incoming calls"),
             Triple("autobio", "Auto bio", "Updates your about with the bot uptime"),
             Triple("antidelete", "Anti delete", "When someone deletes a message for everyone, it is sent to your own chat")

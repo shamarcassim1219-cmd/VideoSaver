@@ -35,6 +35,7 @@ const tgSaveMeta = (id, meta) => {
   fs.writeFileSync(tgMetaFile(id), JSON.stringify(meta))
 }
 function startTg(id, botToken, claimCode) {
+  if (BOTS_OFF) return null
   const s = createTelegramBot(id, botToken, {
     claimCode,
     onStatus: (st) => {
@@ -111,6 +112,7 @@ function rateLimited(ip) {
 }
 
 function startSession(n) {
+  if (BOTS_OFF) return null
   const s = createBot(n, {
     onStatus: (status) => {
       console.log(`[${n}] ${status}`)
@@ -143,6 +145,10 @@ const publicSettings = (s) => {
   return out
 }
 
+// Master switch: bots off for everybody (config.js BOTS_OFF, or env BOTS_OFF=1 / BOTS_OFF=0)
+const BOTS_OFF = process.env.BOTS_OFF === '0' ? false : (process.env.BOTS_OFF === '1' || config.BOTS_OFF === true)
+const BOTS_OFF_MSG = 'The bots are turned off by the Vidro team right now.'
+
 // ---------- Tools the admin can switch off (for everybody, or for one number) ----------
 const TOOL_LIST = [
   ['chats', 'Chats'], ['locked', 'Locked chats'], ['blocked', 'Blocked contacts'], ['meme', 'Meme sticker'],
@@ -153,7 +159,12 @@ const TOOL_KEYS = new Set(TOOL_LIST.map((t) => t[0]))
 // kept next to (not inside) the sessions folder, because unknown things inside it are cleaned on start
 const TOOLS_FILE = process.env.ADMIN_TOOLS_FILE || path.join(path.resolve(SESSIONS_DIR), '..', 'vidro-tools-off.json')
 let globalOff = []
-try { globalOff = JSON.parse(fs.readFileSync(TOOLS_FILE, 'utf8')).off.filter((k) => TOOL_KEYS.has(k)) } catch {}
+try { globalOff = JSON.parse(fs.readFileSync(TOOLS_FILE, 'utf8')).off.filter((k) => TOOL_KEYS.has(k)) }
+catch {
+  // no saved switches yet (first start): every tool is OFF for everybody; the admin can turn tools on later
+  globalOff = [...TOOL_KEYS]
+  try { fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff })) } catch {}
+}
 const cleanTools = (arr) => [...new Set((Array.isArray(arr) ? arr : []).map(String).filter((k) => TOOL_KEYS.has(k)))]
 const setGlobalOff = (arr) => { globalOff = cleanTools(arr); try { fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff })) } catch (e) { console.log('Could not save ' + TOOLS_FILE + ': ' + e.message) } }
 /** Tools that are off for this number: the ones off for everybody + the ones off for this number only. */
@@ -396,6 +407,7 @@ const server = http.createServer(async (req, res) => {
 
       // Number eka dila pairing code eka ganna
       case '/api/pair': {
+        if (BOTS_OFF) return send(res, 503, { error: 'bots_off', message: BOTS_OFF_MSG })
         if (readMeta(cleanNumber(body.number))?.disabled) return send(res, 403, { error: 'disabled', message: 'The bot for this number was turned off by the Vidro team.' })
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
         const n = cleanNumber(body.number)
@@ -640,6 +652,7 @@ const server = http.createServer(async (req, res) => {
         try { me = await getMe(botToken) } catch (e) {
           return send(res, e.code === 401 ? 400 : 502, { error: 'telegram', message: e.code === 401 ? 'Telegram says this token is not valid. Copy it again from @BotFather.' : "Couldn't reach Telegram. Try again." })
         }
+        if (BOTS_OFF) return send(res, 503, { error: 'bots_off', message: BOTS_OFF_MSG })
         const id = String(me.id)
         if (tgMeta(id)?.disabled) return send(res, 403, { error: 'disabled', message: 'This bot was turned off by the Vidro team.' })
         const old = tgBots.get(id)

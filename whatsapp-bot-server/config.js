@@ -6,6 +6,10 @@ export default {
   // 'public' = hamotama commands, 'private' = owner witharai
   DEFAULT_MODE: 'private',
 
+  // true = all bots (WhatsApp + Telegram) are OFF: no session starts, no new number can be linked.
+  // Set to false (or run the server with BOTS_OFF=0) to turn the bots back on.
+  BOTS_OFF: true,
+
   // .founder command eke pennana details
   FOUNDER: {
     name: 'TS TEAM',
