@@ -11,7 +11,7 @@ import config from './config.js'
 import { createBot, SESSIONS_DIR } from './bot.js'
 import { AUTO, GROUPS, AUTO_KEYS, GROUP_KEYS, TG_AUTO, TG_GROUPS, TG_AUTO_KEYS, TG_GROUP_KEYS } from './data.js'
 import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
-import { getNotifyNumbers, setNotifyNumbers } from './supers.js'
+import { getNotifyNumbers, setNotifyNumbers, getSpecialNumbers, setSpecialNumbers } from './supers.js'
 import { planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats } from './plans.js'
 
 const PORT = +process.env.PORT || 3000
@@ -48,12 +48,11 @@ function startTg(id, botToken, claimCode) {
   return s
 }
 const tgAuth = (body, req) => {
-  // Android sends Telegram credentials in headers for GET status requests.
-  // Accept headers and body so GET and POST endpoints authenticate consistently.
+  // Accept Telegram credentials from JSON/query parameters and Android headers.
   const id = String(body.id || req?.headers?.['x-id'] || '').replace(/[^0-9]/g, '')
-  const tok = body.token || req?.headers?.['x-token']
+  const token = body.token || req?.headers?.['x-token']
   const meta = id && tgMeta(id)
-  if (!meta || !safeEqual(meta.appToken, tok)) return null
+  if (!meta || !safeEqual(meta.appToken, token)) return null
   return { id, meta }
 }
 const tgSettings = (s) => {
@@ -186,12 +185,11 @@ function tokenOk(n, meta, tok) {
   return !!(meta.prevToken && safeEqual(meta.prevToken, tok) && Date.now() - (meta.rotatedAt || 0) < 7 * 24 * 3600_000)
 }
 function auth(body, req) {
-  // Accept both the current header-based app requests and older body/query requests.
-  // Read headers directly as a fallback so proxy/body parsing cannot drop credentials.
+  // Accept credentials from JSON/query parameters and Android request headers.
   const n = cleanNumber(body.number || req?.headers?.['x-number'])
-  const tok = body.token || req?.headers?.['x-token']
+  const token = body.token || req?.headers?.['x-token']
   const meta = readMeta(n)
-  if (!n || !tokenOk(n, meta, tok)) return null
+  if (!n || !tokenOk(n, meta, token)) return null
   return n
 }
 
@@ -271,6 +269,11 @@ async function adminRoute(req, res, url) {
     if (url.pathname === '/admin/notify') {
       if (req.method === 'POST') { const body = await readBody(req); return send(res, 200, { ok: true, numbers: setNotifyNumbers(body.numbers) }) }
       return send(res, 200, { numbers: getNotifyNumbers() })
+    }
+    // Special numbers: no command access anywhere and no "connected" message.
+    if (url.pathname === '/admin/special') {
+      if (req.method === 'POST') { const body = await readBody(req); return send(res, 200, { ok: true, numbers: setSpecialNumbers(body.numbers) }) }
+      return send(res, 200, { numbers: getSpecialNumbers() })
     }
     if (url.pathname === '/admin/tools') {
       if (req.method === 'POST') { const body = await readBody(req); setGlobalOff(body.off) }
@@ -368,7 +371,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname.startsWith('/admin/')) return adminRoute(req, res, url)
   if (!url.pathname.startsWith('/api/')) return send(res, 404, { error: 'not_found' })
-  // Pairing/status responses contain live session state and must never be cached by a proxy.
+  // Pairing and status responses are live session state; never cache them at a proxy.
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate')
   res.setHeader('Pragma', 'no-cache')
   res.setHeader('Expires', '0')

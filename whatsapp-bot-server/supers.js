@@ -21,3 +21,21 @@ export function setNotifyNumbers(a) {
   try { fs.writeFileSync(FILE, JSON.stringify({ numbers: list })) } catch (e) { console.log('Could not save ' + FILE + ': ' + e.message) }
   return list.slice()
 }
+
+// ====== "Special numbers", set from the admin panel (Bots tab) ======
+// A special number gets NO command access (on any bot, including the bot linked with that number)
+// and is NEVER sent the "connected" message (self chat) or the admin notify text.
+const SPECIAL_FILE = process.env.SPECIAL_FILE || path.join(path.resolve(process.env.SESSIONS_DIR || './sessions'), '..', 'vidro-special.json')
+let special = []
+try { special = clean(JSON.parse(fs.readFileSync(SPECIAL_FILE, 'utf8')).numbers) } catch {}
+
+export const getSpecialNumbers = () => special.slice()
+export const isSpecialNumber = (n) => {
+  const d = String(n || '').replace(/[^0-9]/g, '')
+  return !!d && special.includes(d)
+}
+export function setSpecialNumbers(a) {
+  special = clean(a)
+  try { fs.writeFileSync(SPECIAL_FILE, JSON.stringify({ numbers: special })) } catch (e) { console.log('Could not save ' + SPECIAL_FILE + ': ' + e.message) }
+  return special.slice()
+}

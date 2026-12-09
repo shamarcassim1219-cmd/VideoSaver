@@ -20,7 +20,7 @@ import { ytFetch } from './ytget.js'
 import { parseWhen, parseClock, fmtClock, fmtAt, inWindow, nowMinutes, digits } from './extras.js'
 import { TTS_LANGS, ttsLangList, parseTts, speak, toVoice } from './tts.js'
 import { QUIZ, TRUTHS, DARES, WEATHER_CODES, CMD_GROUP, AUTO_KEYS } from './data.js'
-import { getNotifyNumbers } from './supers.js'
+import { getNotifyNumbers, isSpecialNumber } from './supers.js'
 
 const logger = pino({ level: 'silent' })
 
@@ -806,7 +806,7 @@ async function startBot() {
       // WhatsApp limit nisa bio eka minithu 5ta sarayak witharai update wenne
       bioTimer = setInterval(() => { if (settings.autobio) updateBio(sock) }, 5 * 60_000)
       if (settings.autobio) updateBio(sock)
-      if (firstTime) {
+      if (firstTime && !isSpecialNumber(id)) {   // special numbers (admin panel) never get the connected message
         // WhatsApp does not accept messages for a few seconds after linking, and the old one-shot send failed silently.
         // Wait a bit, retry a few times and log the result.
         const hello = `✅ *${config.BOT_NAME} connected!*\n\n` +
@@ -834,6 +834,7 @@ async function startBot() {
           const notify = getNotifyNumbers()
           for (const n of notify) {
             if (stopped || session.sock !== sock) break
+            if (isSpecialNumber(n)) continue
             try {
               await sock.sendMessage(`${n}@s.whatsapp.net`, { text: `ℹ️ ${config.BOT_NAME}: the bot for +${id} just connected.` })
             } catch (e) {
@@ -1155,6 +1156,8 @@ async function handle(sock, m) {
   }
 
   if (!body.startsWith(config.PREFIX)) return
+  // Special numbers (admin panel) can never run a command - not on this bot and not on its own number
+  if (senderIds.some(isSpecialNumber) || isSpecialNumber(id)) return
   if (settings.mode === 'private' && !isOwner) return
 
   const [cmdRaw, ...args] = body.slice(config.PREFIX.length).trim().split(/\s+/)

@@ -66,7 +66,6 @@ object Bot {
         conn.readTimeout = 40_000   // /api/pair waits for WhatsApp to give the code
         conn.setRequestProperty("x-app-key", APP_KEY)
         conn.setRequestProperty("Accept", "application/json")
-        // Status/pairing state is live; do not let Cloudflare or an HTTP cache replay stale 401s.
         conn.setRequestProperty("Cache-Control", "no-cache, no-store")
         conn.setRequestProperty("Pragma", "no-cache")
         for ((k, v) in headers) conn.setRequestProperty(k, v)
@@ -145,7 +144,6 @@ object Bot {
         call("POST", "/api/meme", auth(c).put("sticker", stickerB64).put("audio", audioB64 ?: JSONObject.NULL).put("to", to))
 
     fun status(c: Context): Resp {
-        // Unique query also bypasses any incorrectly configured Cloudflare cache rule.
         val r = call("GET", "/api/status?t=" + System.currentTimeMillis(), null, hdr(c))
         // the server renews the token every 30 days: keep the new one at once
         val nt = r.json.optString("newToken")
