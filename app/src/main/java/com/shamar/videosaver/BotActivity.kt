@@ -69,6 +69,7 @@ class BotActivity : AppCompatActivity() {
     private var screen = ""
     private var info: JSONObject? = null
     private var pairDeadline = 0L
+    private var shownCode = ""
     private var alive = true
     private var offSig = ""
 
@@ -269,9 +270,15 @@ class BotActivity : AppCompatActivity() {
                             showDash(r.json)
                         }
                     }
-                    "pairing" -> if (screen != "pair") {
+                    "pairing" -> {
                         val code = r.json.optString("code")
-                        if (code.isEmpty()) showLoading("Waiting for the code…") else showPair(code)
+                        if (screen != "pair") {
+                            if (code.isEmpty()) showLoading("Waiting for the code…") else showPair(code)
+                        } else if (code.isNotEmpty() && code != shownCode) {
+                            // the server asked WhatsApp for a fresh code (the old socket dropped): show the new one
+                            showPair(code)
+                            toast("New code, use this one")
+                        }
                     }
                     "not_linked", "logged_out", "expired" -> {
                         Bot.clear(this)
@@ -620,6 +627,7 @@ class BotActivity : AppCompatActivity() {
 
     private fun showPair(code: String) {
         reset("pair")
+        shownCode = code
         if (pairDeadline < System.currentTimeMillis()) pairDeadline = System.currentTimeMillis() + 170_000
         content.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

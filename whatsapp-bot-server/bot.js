@@ -669,7 +669,11 @@ async function startBot() {
   let askCode = null
 
   // Pairing code eka app ekata yawanawa. Minithu 3k athuladi link karanna one.
-  if (!sock.authState.creds.registered && !session.code) {
+  // A pairing code only works on the socket that asked for it. If WhatsApp drops the socket while the user is
+  // still typing the code (408 / 428 / 515 ...), the next startBot() makes a NEW socket, so the old code is dead:
+  // ask for a fresh code on every new socket while not linked yet (the app shows the new one).
+  if (!sock.authState.creds.registered && !sock.authState.creds.me) {
+    session.code = null
     setStatus('pairing')
     // WhatsApp socket eka ready unama (qr event eka awama) witharai code eka illanne
     let asking = false, tries = 0
@@ -682,6 +686,7 @@ async function startBot() {
         console.log(`[${id}] pairing code ready`)
         hooks.onCode?.(session.code, session)
       } catch (e) {
+        console.log(`[${id}] pairing code error: ${e?.message || e}`)
         hooks.onError?.(e, session)
         if (++tries < 3) setTimeout(() => { asking = false; askCode() }, 3000)
         return
@@ -689,8 +694,10 @@ async function startBot() {
       asking = false
     }
     setTimeout(() => askCode(), 8000)   // qr event eka awe nathnam
-    pairTimer = setTimeout(() => {
+    // the 3 minute window starts once (not again on every reconnect)
+    if (!pairTimer) pairTimer = setTimeout(() => {
       if (session.status === 'connected') return
+      console.log(`[${id}] pairing window ended (3 min) - code was never used`)
       session.stop()
       fs.rmSync(dir, { recursive: true, force: true })
       setStatus('expired')
