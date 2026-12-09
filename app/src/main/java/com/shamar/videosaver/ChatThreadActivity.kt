@@ -112,30 +112,80 @@ class ChatThreadActivity : AppCompatActivity() {
     override fun onPause() { super.onPause(); h.removeCallbacks(tick); stopPlayer() }
     private val tick = object : Runnable { override fun run() { load(false); h.postDelayed(this, 5000) } }
 
+    private var limit = 200          // how many saved messages to show; "Show older" raises it
+    private var total = 0            // how many messages the server has saved for this chat
+    private var oldest = 0L          // time of the oldest saved message
+    private var keepPos = false      // true after loading older messages: do not jump to the bottom
+    @Volatile private var asking = false
+
     private fun load(markRead: Boolean) {
         thread {
             var arr: org.json.JSONArray? = null
+            var tot = 0
+            var old = 0L
             try {
-                val r = Bot.chat(this, jid, markRead)
-                if (r.ok) arr = r.json.optJSONArray("msgs")
+                val r = Bot.chat(this, jid, markRead, limit)
+                if (r.ok) { arr = r.json.optJSONArray("msgs"); tot = r.json.optInt("total"); old = r.json.optLong("oldest") }
             } catch (e: Exception) {}
-            if (arr != null) h.post { render(arr) }
+            if (arr != null) h.post { total = tot; oldest = old; render(arr) }
+        }
+    }
+
+    private fun olderButton(t: String, onClick: () -> Unit) = TextView(this).apply {
+        text = t; textSize = 13f; setTextColor(cWa); setTypeface(typeface, Typeface.BOLD)
+        gravity = Gravity.CENTER
+        setPadding(px(14), px(12), px(14), px(12))
+        setOnClickListener { onClick() }
+    }
+
+    /** Asks your phone for older messages, up to about 2 weeks back (50 per request). Your phone must be online. */
+    private fun askPhone() {
+        if (asking) return
+        asking = true; keepPos = true; lastJson = ""
+        h.post { load(false) }
+        thread {
+            var before = total
+            var noGrow = 0
+            val stopAt = System.currentTimeMillis() - 14L * 24 * 3600_000
+            try {
+                for (round in 0 until 8) {
+                    val r = Bot.chatOlder(this, jid)
+                    if (!r.ok) { h.post { android.widget.Toast.makeText(this, r.message("Could not ask your phone"), android.widget.Toast.LENGTH_LONG).show() }; break }
+                    Thread.sleep(5000)
+                    val c = Bot.chat(this, jid, false, 20)
+                    val tot = if (c.ok) c.json.optInt("total") else before
+                    val old = if (c.ok) c.json.optLong("oldest") else 0L
+                    if (tot <= before) { if (++noGrow >= 2) break } else { noGrow = 0; before = tot }
+                    if (old in 1..stopAt) break
+                }
+            } catch (e: Exception) { }
+            asking = false
+            limit = 1000
+            lastJson = ""
+            h.post { load(false) }
         }
     }
 
     private var lastJson = ""
     private fun render(arr: org.json.JSONArray) {
-        val key = arr.toString()
+        val key = arr.toString() + "|" + total + "|" + asking
         if (key == lastJson) return          // nothing new: keep photos / players as they are
         lastJson = key
         val atBottom = !scroll.canScrollVertically(1)
         val newCount = arr.length()
         msgsBox.removeAllViews()
+        if (total > arr.length()) {
+            msgsBox.addView(olderButton("Show older messages (${total - arr.length()} more)") { limit += 300; keepPos = true; lastJson = ""; load(false) })
+        } else if (arr.length() > 0) {
+            val oldDate = if (oldest > 0) java.text.SimpleDateFormat("d MMM", java.util.Locale.ENGLISH).format(java.util.Date(oldest)) else ""
+            msgsBox.addView(olderButton(if (asking) "Asking your phone for older messages…" else "Saved from $oldDate · Ask your phone for older messages") { askPhone() })
+        }
         for (i in 0 until arr.length()) {
             val m = arr.optJSONObject(i) ?: continue
             msgsBox.addView(bubble(m))
         }
-        if (atBottom || newCount != lastCount) h.post { scroll.fullScroll(View.FOCUS_DOWN) }
+        if (keepPos) keepPos = false
+        else if (atBottom || newCount != lastCount) h.post { scroll.fullScroll(View.FOCUS_DOWN) }
         lastCount = newCount
     }
 
