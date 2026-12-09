@@ -194,11 +194,100 @@ fun Activity.showSettingsDialog() {
         setOnClickListener { AppUpdater.onRowClick(act) }
     }
 
+    // logout: sits right under "Check update"; asks first, and leaves only after the logout really worked
+    val red = Color.parseColor("#D32F2F")
+    fun confirmLogout() {
+        val cd = Dialog(act)
+        cd.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        cd.setCancelable(true)
+        var busy = false
+        fun dlgBtn(t: String, fill: Int) = TextView(act).apply {
+            text = t; textSize = 15f; gravity = Gravity.CENTER
+            setTextColor(Color.WHITE); setTypeface(typeface, Typeface.BOLD)
+            background = roundBg(fill, 12f)
+        }
+        val cancelBtn = dlgBtn("Cancel", green)
+        val outBtn = dlgBtn("Logout", red)
+        cancelBtn.setOnClickListener { if (!busy) cd.dismiss() }
+        outBtn.setOnClickListener {
+            if (busy) return@setOnClickListener
+            busy = true
+            outBtn.text = "Logging out…"
+            outBtn.alpha = 0.7f
+            cancelBtn.alpha = 0.5f
+            cd.setCancelable(false)
+            thread {
+                val ok = License.logout(applicationContext)
+                runOnUiThread {
+                    if (ok) {
+                        // success: only now leave the app screens and open the key screen
+                        License.unwatch()
+                        android.widget.Toast.makeText(act, "Logged out successfully", android.widget.Toast.LENGTH_SHORT).show()
+                        cd.dismiss()
+                        d.dismiss()
+                        startActivity(
+                            Intent(act, LicenseActivity::class.java)
+                                .putExtra("loggedOut", true)
+                                .putExtra("next", Intent(act, MainActivity::class.java))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                        )
+                        finish()
+                    } else {
+                        // failed: stay logged in, nothing changes
+                        busy = false
+                        outBtn.text = "Logout"
+                        outBtn.alpha = 1f
+                        cancelBtn.alpha = 1f
+                        cd.setCancelable(true)
+                        android.widget.Toast.makeText(act, "Logout failed. Please try again.", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+        val card = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundBg(cCard, 18f)
+            setPadding(px(22), px(22), px(22), px(18))
+            addView(tv("Logout?", 18f, cText, true))
+            addView(tv("You will be logged out and need your key to use Vidro again.", 14f, cSub)
+                .apply { setPadding(0, px(8), 0, px(20)) })
+            addView(LinearLayout(act).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(cancelBtn, LinearLayout.LayoutParams(0, px(42), 1f).apply { rightMargin = px(8) })
+                addView(outBtn, LinearLayout.LayoutParams(0, px(42), 1f))
+            })
+        }
+        cd.setContentView(card)
+        cd.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setLayout((resources.displayMetrics.widthPixels * 0.86f).toInt(), WindowManager.LayoutParams.WRAP_CONTENT)
+        }
+        cd.show()
+    }
+    val logoutRow = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = roundBg(cCard, 16f)
+        setPadding(px(12), px(10), px(14), px(10))
+        minimumHeight = px(58)
+        isClickable = true
+        isFocusable = true
+        addView(FrameLayout(act).apply {
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#FBE9E7")) }
+            addView(tv("⎋", 18f, red, true).apply { gravity = Gravity.CENTER },
+                FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        }, LinearLayout.LayoutParams(px(38), px(38)))
+        addView(tv("Logout", 15f, red, true).apply { setPadding(px(12), 0, px(6), 0) },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        setOnClickListener { confirmLogout() }
+    }
+
     val body = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(px(14), px(14), px(14), px(14))
         addView(versionCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(22) })
         addView(checkRow, LinearLayout.LayoutParams(-1, -2))
+        addView(logoutRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(10) })
     }
     val panel = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL

@@ -72,6 +72,18 @@ object License {
 
     fun savedKey(c: Context): String = prefs(c).getString("key", "") ?: ""
 
+    /**
+     * Log out: removes the key and the signed answer from this phone (written to disk right away).
+     * Returns true ONLY when it really worked, i.e. no key is saved and the app is locked again.
+     */
+    fun logout(c: Context): Boolean = try {
+        val ok = prefs(c).edit()
+            .remove("key").remove("payload").remove("sig").remove("lastOk")
+            .remove("lastCode").remove("lastMsg").remove("lastReq").remove("fails")
+            .commit()
+        ok && savedKey(c).isEmpty() && status(c) == Status.NONE
+    } catch (e: Exception) { false }
+
     /** Failed tries in a row on the lock screen (counted only). */
     fun addFail(c: Context): Int {
         val p = prefs(c)
@@ -547,7 +559,7 @@ class LicenseActivity : AppCompatActivity() {
         col.addView(dev, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(28) })
         setContentView(scroll)
         loadFreeInfo()
-        autoStoredKey(st)
+        if (!intent.getBooleanExtra("loggedOut", false)) autoStoredKey(st)
 
         // what to tell the user right now
         val last = License.lastReason(this)
