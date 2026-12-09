@@ -253,6 +253,14 @@ class BotActivity : AppCompatActivity() {
                     "disabled" -> showMessage("Bot turned off",
                         "The Vidro team turned off this bot. Contact $credit if you think this is a mistake.", null)
                     "connected", "reconnecting", "offline", "starting" -> {
+                        // a code was asked for but not used yet: stay on the code screen, don't jump to the dashboard
+                        if (r.json.optString("status") != "connected" && !Bot.confirmed(this) && screen != "dash") {
+                            if (screen == "loading") {
+                                showLoading("Waiting for the code…")
+                                content.postDelayed({ if (alive && screen == "loading") refresh() }, 2000)
+                            }
+                            return@runOnUiThread
+                        }
                         Bot.setConfirmed(this, true)
                         if (screen == "dash") {
                             if (offTools(r.json).sorted().joinToString(",") != offSig) showDash(r.json) else updateDash(r.json)
