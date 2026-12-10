@@ -24,7 +24,8 @@ class BotDeletedActivity : DarkUi() {
                 if (!alive) return@runOnUiThread
                 when {
                     r == null -> message(if (Err.online(this)) Err.SERVER else Err.NO_NET)
-                    !r.ok -> message(r.message("Could not load the deleted messages."))
+                    !r.ok -> message(r.message("Could not load the deleted messages. HTTP ${r.code}"))
+                    r.json.optJSONArray("deleted") == null -> message("The bot server returned an old or incomplete response. Update and restart the WhatsApp bot server, then try again.")
                     else -> show(r.json.optJSONArray("deleted") ?: JSONArray())
                 }
             }

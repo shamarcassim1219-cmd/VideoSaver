@@ -508,8 +508,20 @@ const spamTrack = new Map()
   // later is still found after a server restart. Every deleted message goes into deleted.json (shown in the app). ----
   const DELETED_FILE = path.join(dir, 'deleted.json')
   const MSGCACHE_FILE = path.join(dir, 'msgcache.json')
-  const deletedLog = readJson(DELETED_FILE, [])        // [{ id, jid, who, name, sentAt, at, kind, text, group }]
-  const msgCache = new Map(Object.entries(readJson(MSGCACHE_FILE, {})))   // id -> { jid, who, name, at, kind, text }
+  // Be tolerant of data written by older builds. A malformed legacy file must not
+  // make s.deleted() throw and break the entire /api/deleted response.
+  const deletedRaw = readJson(DELETED_FILE, [])
+  const deletedLog = Array.isArray(deletedRaw) ? deletedRaw.filter((x) => x && typeof x === 'object') : []
+  const msgCacheRaw = readJson(MSGCACHE_FILE, {})
+  const msgCache = new Map(Object.entries(msgCacheRaw && typeof msgCacheRaw === 'object' && !Array.isArray(msgCacheRaw) ? msgCacheRaw : {}))
+  // Keep the most recent records only, and normalise optional legacy fields.
+  for (const e of deletedLog) {
+    if (!e.who) e.who = e.participant || e.sender || e.from || e.jid || ''
+    if (!e.kind) e.kind = 'text'
+    if (!Number.isFinite(Number(e.at))) e.at = Number(e.sentAt) || 0
+    if (typeof e.text !== 'string') e.text = ''
+  }
+  if (deletedLog.length > 400) deletedLog.length = 400
   let cacheTimer = null
   const saveCacheSoon = () => {
     if (cacheTimer) return
@@ -545,13 +557,14 @@ const spamTrack = new Map()
   }
 
   const chatName = (jid) => {
+    if (typeof jid !== 'string' || !jid) return 'Unknown'
     if (myIds().includes(jid)) return 'You (message yourself)'
     const ct = contactStore.get(jid)
     if (ct?.name) return ct.name                                // saved name, like in the phone
     if (jid.endsWith('@g.us')) return chatStore.get(jid)?.name || 'Group'
     const n = '+' + jid.split('@')[0].split(':')[0]
     if (ct?.notify) return jid.endsWith('@lid') ? '~ ' + ct.notify : `${n} ~${ct.notify}`
-    return jid.endsWith('@lid') ? 'Unknown number' : n
+    return jid.endsWith('@lid') ? (ct?.notify || 'Unknown contact') : n
   }
 
   // Profile photos are fetched only when the app actually displays a contact.
@@ -619,15 +632,25 @@ const spamTrack = new Map()
     // a call still "ringing" after 2 minutes never got its end event (for example the bot was restarting): it was missed
     calls: () => callLog.map((e) => ({ id: e.id, jid: e.jid, name: chatName(e.jid), at: e.at, video: e.video, group: e.group,
       state: e.state === 'ringing' && Date.now() - e.at > 120_000 ? 'missed' : e.state, secs: e.secs || 0, pic: picOf(e.jid) })),
-    // deleted messages the bot caught (newest first)
-    deleted: () => deletedLog.map((e) => ({ ...e, name: chatName(e.who) || e.name, chat: chatName(e.jid), pic: picOf(e.who) })),
+    // Deleted messages the bot caught (newest first). A legacy row with a missing
+    // sender must never crash the whole cloud list.
+    deleted: () => deletedLog.slice(0, 400).map((e) => {
+      const who = typeof e.who === 'string' ? e.who : ''
+      const jid = typeof e.jid === 'string' ? e.jid : ''
+      return { ...e, who, jid, name: (who ? chatName(who) : '') || e.name || 'Unknown',
+        chat: jid ? chatName(jid) : '', pic: who ? picOf(who) : '' }
+    }),
     // Current and recent presence visible to this linked WhatsApp account.
     presence: () => {
       const contacts = presenceContacts().map((jid) => {
         const p = presenceStore.get(jid) || {}
         return {
           jid, name: chatName(jid), pic: contactStore.get(jid)?.pic || '',
+          // Never label a stale state as live while the WhatsApp socket is disconnected.
+          // Keep the last event separately so the app can show useful historical information.
           state: session.status === 'connected' ? (p.state || 'unknown') : 'unknown',
+          lastState: (Array.isArray(p.events) && p.events[0]?.state) || (p.state !== 'unknown' ? p.state : null),
+          lastEventAt: (Array.isArray(p.events) && Number(p.events[0]?.at)) || p.updatedAt || 0,
           onlineAt: p.onlineAt || 0, offlineAt: p.offlineAt || 0, updatedAt: p.updatedAt || 0,
           watching: presenceSubscribed.has(jid), events: Array.isArray(p.events) ? p.events.slice(0, PRESENCE_EVENT_MAX) : []
         }
@@ -643,76 +666,104 @@ const spamTrack = new Map()
       const sock = session.sock
       if (!sock || session.status !== 'connected') throw new Error('not_connected')
       const jid = normJid(String(jid0 || ''))
-      if (!privatePresenceJid(jid) || (!contactStore.has(jid) && !chatStore.has(jid) && !presenceStore.has(jid))) throw new Error('not_a_contact')
+      if (!privatePresenceJid(jid)) throw new Error('not_a_contact')
+      // A sender reached from a deleted group message may not have been in contacts
+      // before the profile was opened. It is still a real sender JID, so remember it.
+      if (!contactStore.has(jid) && !chatStore.has(jid) && !presenceStore.has(jid)) addContact({ id: jid })
       await sock.presenceSubscribe(jid)
       presenceSubscribed.add(jid)
       return true
     },
-    // One contact's profile details. Photos use profilePhoto() so the Android app never relies on
-    // short-lived WhatsApp CDN URLs and never saves a photo to the gallery automatically.
+    // One contact's profile details. Return saved history even while the linked
+    // device is reconnecting; only live fields are omitted during a disconnect.
     profile: async (jid0) => {
-      const sock = session.sock
-      if (!sock || session.status !== 'connected') throw new Error('not_connected')
-      const j = normJid(String(jid0))
-      if (!j || j.endsWith('@g.us')) throw new Error('bad_jid')
-      const cachedPic = contactStore.get(j)
-      const pic = cachedPic?.pic && cachedPic.picAt && Date.now() - cachedPic.picAt < PIC_TTL ? cachedPic.pic : ''
-      let about = ''
-      try {
-        const r = await sock.fetchStatus(j)
-        const x = Array.isArray(r) ? r[0] : r
-        about = String(x?.status?.status ?? x?.status ?? '').slice(0, 300)
-      } catch {}
-      let tracked = presenceStore.get(j)
-      let history = Array.isArray(tracked?.events) ? tracked.events.slice(0, PRESENCE_EVENT_MAX) : []
-      let presence = tracked?.state === 'online' ? 'available' : tracked?.state === 'offline' ? 'unavailable' : null
-      let lastSeen = tracked?.offlineAt || null
-      // Only wait for a new WhatsApp update when we have no previously received history.
-      // This keeps the profile screen responsive and avoids showing old online events as current.
-      if (!presence && history.length === 0) {
+      const j = normJid(String(jid0 || ''))
+      if (!privatePresenceJid(j)) throw new Error('bad_jid')
+      const ct = contactStore.get(j) || {}
+      if (!contactStore.has(j)) addContact({ id: j })
+      const sock = session.sock && session.status === 'connected' ? session.sock : null
+      let about = String(ct.about || '').slice(0, 300)
+      let tracked = presenceStore.get(j) || {}
+      let history = Array.isArray(tracked.events) ? tracked.events.slice(0, PRESENCE_EVENT_MAX) : []
+      let presence = tracked.state === 'online' ? 'available' : tracked.state === 'offline' ? 'unavailable' : null
+      let lastSeen = tracked.offlineAt || null
+
+      if (sock) {
         try {
-          await sock.presenceSubscribe(j)
-          const got = await new Promise((resolve) => {
-            const done = (v) => { clearTimeout(t); sock.ev.off('presence.update', on); resolve(v) }
-            const on = (u) => {
-              const ps = u?.presences || {}
-              const key = Object.keys(ps).find((k) => normJid(k) === j) || (normJid(String(u.id)) === j ? Object.keys(ps)[0] : null)
-              if (key) done(ps[key])
-            }
-            const t = setTimeout(() => done(null), 3500)
-            sock.ev.on('presence.update', on)
-          })
-          if (got) { presence = got.lastKnownPresence || null; lastSeen = got.lastSeen ? Number(got.lastSeen) * 1000 : lastSeen }
+          const r = await sock.fetchStatus(j)
+          const x = Array.isArray(r) ? r[0] : r
+          const freshAbout = String(x?.status?.status ?? x?.status ?? '').slice(0, 300)
+          if (freshAbout) {
+            about = freshAbout
+            const latest = contactStore.get(j) || {}
+            latest.about = freshAbout
+            latest.aboutAt = Date.now()
+            contactStore.set(j, latest)
+            saveChats()
+          }
         } catch {}
-        tracked = presenceStore.get(j)
-        history = Array.isArray(tracked?.events) ? tracked.events.slice(0, PRESENCE_EVENT_MAX) : []
+
+        // Listen BEFORE subscribing: Baileys may deliver the first presence update
+        // immediately after presenceSubscribe resolves. The previous order missed it.
+        if (!presence) {
+          const got = await new Promise((resolve) => {
+            let settled = false
+            const finish = (value) => {
+              if (settled) return
+              settled = true
+              clearTimeout(timer)
+              sock.ev.off('presence.update', onPresence)
+              resolve(value)
+            }
+            const onPresence = (u = {}) => {
+              const ps = u?.presences || {}
+              const key = Object.keys(ps).find((k) => normJid(k) === j)
+              if (key) finish(ps[key])
+            }
+            const timer = setTimeout(() => finish(null), 3500)
+            sock.ev.on('presence.update', onPresence)
+            try {
+              Promise.resolve(sock.presenceSubscribe(j))
+                .then(() => presenceSubscribed.add(j))
+                .catch(() => finish(null))
+            } catch {
+              finish(null)
+            }
+          })
+          if (got) {
+            const raw = String(got.lastKnownPresence || '').toLowerCase()
+            if (['available', 'composing', 'recording'].includes(raw)) presence = raw
+            else if (raw === 'unavailable') presence = 'unavailable'
+            if (got.lastSeen) lastSeen = Number(got.lastSeen) * 1000
+          }
+        }
+        tracked = presenceStore.get(j) || tracked
+        history = Array.isArray(tracked.events) ? tracked.events.slice(0, PRESENCE_EVENT_MAX) : history
+        if (tracked.state === 'online') presence = 'available'
+        else if (tracked.state === 'offline') { presence = 'unavailable'; lastSeen = tracked.offlineAt || lastSeen }
       }
-      if (tracked?.state === 'online') presence = 'available'
-      else if (tracked?.state === 'offline') { presence = 'unavailable'; lastSeen = tracked.offlineAt || lastSeen }
-      // After a reconnect the current state is deliberately reset to unknown. Keep the last
-      // observed transition visible as history, but never present an old online event as live.
+
       const lastEvent = history[0]
       const lastPresence = lastEvent?.state || null
       const lastPresenceAt = Number(lastEvent?.at) || 0
-      if (!presence && !lastSeen && lastPresence === 'offline') lastSeen = lastPresenceAt || null
-      sock.sendPresenceUpdate('unavailable').catch(() => {})   // looking at a profile must not make the owner show online
-      return { jid: j, name: chatName(j), pic, about, presence, lastSeen, lastPresence, lastPresenceAt,
+      if (!lastSeen && lastPresence === 'offline') lastSeen = lastPresenceAt || null
+      if (sock) sock.sendPresenceUpdate('unavailable').catch(() => {})
+      return { jid: j, name: chatName(j), pic: ct.pic || '', about, presence, lastSeen,
+        lastPresence, lastPresenceAt, connected: !!sock,
         hidden: !presence && !lastSeen && !lastPresence, presenceHistory: history }
     },
     // Return the profile picture bytes through the authenticated app API. The WhatsApp CDN URL
     // stays on the server and is refreshed when expired; Android only keeps an in-memory bitmap.
     profilePhoto: async (jid0) => {
-      const sock = session.sock
-      if (!sock || session.status !== 'connected') throw new Error('not_connected')
-      const j = normJid(String(jid0))
-      if (!j || j.endsWith('@g.us') || myIds().includes(j) || !(j.endsWith('@s.whatsapp.net') || j.endsWith('@lid'))) throw new Error('bad_jid')
+      const j = normJid(String(jid0 || ''))
+      if (!privatePresenceJid(j)) throw new Error('bad_jid')
       const cached = profilePhotoCache.get(j)
       if (cached && Date.now() - cached.at < 10 * 60_000) return { buf: cached.buf, mime: cached.mime }
+      const sock = session.sock && session.status === 'connected' ? session.sock : null
       const ct = contactStore.get(j) || {}
-      let url = ct.pic && ct.picAt && Date.now() - ct.picAt < PIC_TTL ? ct.pic : ''
       const download = async (u) => {
         if (!u) return null
-        const response = await fetch(u, { signal: AbortSignal.timeout(15_000) })
+        const response = await fetch(u, { signal: AbortSignal.timeout(15_000), headers: { Accept: 'image/*' } })
         if (!response.ok) return null
         const mime = (response.headers.get('content-type') || 'image/jpeg').split(';')[0]
         if (!mime.startsWith('image/')) return null
@@ -720,9 +771,12 @@ const spamTrack = new Map()
         if (!buf.length || buf.length > 8 * 1024 * 1024) return null
         return { buf, mime }
       }
+      // Try the last known URL even while WhatsApp is reconnecting. Refresh it only
+      // when the socket is live; expired CDN URLs are never returned to Android.
+      let url = ct.pic || ''
       let photo = null
       try { photo = await download(url) } catch {}
-      if (!photo) {
+      if (!photo && sock) {
         url = ''
         try { url = await sock.profilePictureUrl(j, 'image') || '' } catch {}
         if (!url) { try { url = await sock.profilePictureUrl(j, 'preview') || '' } catch {} }
@@ -834,7 +888,10 @@ const spamTrack = new Map()
   }
   const setStatus = (s) => { session.status = s; hooks.onStatus?.(s, session) }
 
-  const privatePresenceJid = (jid) => typeof jid === 'string' && jid.endsWith('@s.whatsapp.net') && !myIds().includes(jid)
+  // WhatsApp increasingly uses LID JIDs before a phone-number mapping is known.
+  // Track them too when they belong to a saved contact/chat; normJid maps them to PN later.
+  const privatePresenceJid = (jid) => typeof jid === 'string' &&
+    (jid.endsWith('@s.whatsapp.net') || jid.endsWith('@lid')) && !myIds().includes(jid)
   const presenceContacts = () => [...new Set([...contactStore.keys(), ...chatStore.keys(), ...presenceStore.keys()])]
     .map((j) => normJid(j))
     .filter((j) => privatePresenceJid(j))
@@ -1045,9 +1102,14 @@ async function startBot() {
 
   // the phone can send the view-once photo later as an update of the same message
   sock.ev.on('messages.update', (updates) => {
-    for (const { key, update } of updates) {
-      // deleted for everyone (some WhatsApp versions send it like this)
-      if (settings.antidelete && update && update.message === null && key?.id && !key.fromMe) onDeleted(sock, key.id).catch(() => {})
+    for (const { key, update } of updates || []) {
+      // WA/Baileys versions report revoke in slightly different shapes:
+      // a null message update, or a protocolMessage carrying REVOKE.
+      const updatedMessage = update?.message ? unwrap(update.message) : null
+      const revoke = updatedMessage?.protocolMessage
+      const isRevoke = update?.message === null || revoke?.type === 0 || revoke?.type === 'REVOKE'
+      const targetId = revoke?.key?.id || key?.id
+      if (settings.antidelete && isRevoke && targetId && !key?.fromMe) onDeleted(sock, targetId).catch(() => {})
     }
   })
 
@@ -1165,7 +1227,15 @@ async function startBot() {
             Date.now() - (Number(m.messageTimestamp?.low ?? m.messageTimestamp) || 0) * 1000 < 6 * 3600_000) {
           statusSeen.add(m.key.id); if (statusSeen.size > 500) statusSeen.clear()
           try { await handle(sock, m) } catch (e) { console.log('Error:', e.message) }
-        } else recordMsg(m, m.pushName, true)
+        } else {
+          // History/append messages can still be deleted after a relink. Keep a bounded
+          // anti-delete cache for them as well as the normal chat history.
+          if (settings.antidelete && m?.message && !m.key?.fromMe && m.key?.remoteJid !== 'status@broadcast' &&
+              !String(m.key?.remoteJid || '').endsWith('@newsletter') && !String(m.key?.remoteJid || '').endsWith('@broadcast')) {
+            keepForDelete(m, sock)
+          }
+          recordMsg(m, m.pushName, true)
+        }
       }
       return
     }

@@ -1,0 +1,34 @@
+VIDRO BOT SERVER UPDATE - VERSION 1.3.78
+
+IMPORTANT: The Android APK and the live WhatsApp bot server are two separate deployments.
+Pushing ~/videosaver to GitHub only builds/publishes the Android app. It does NOT update
+the separate Node.js process that runs the linked WhatsApp session.
+
+This release fixes:
+- /api/profile and /api/profile/photo handling while the WhatsApp socket reconnects.
+- Presence listener ordering so the listener is attached before presenceSubscribe is called.
+- LID/private JID handling for recent WhatsApp account formats.
+- Presence history display: stale data is labelled "Last detected ... (not live)" and is
+  never shown as currently online while the bot is disconnected.
+- /api/deleted resilience against old or incomplete deleted-message rows.
+- Better app-side errors for missing API versions, disabled Chats feature, expired tokens,
+  and disconnected WhatsApp sessions.
+
+DEPLOY THE LIVE SERVER SEPARATELY:
+1. Copy whatsapp-bot-server/bot.js and whatsapp-bot-server/server.js to the directory
+   where the currently running bot server lives (for example ~/vidro-bot).
+2. Do NOT delete or replace config.js, .env, sessions/, node_modules/, .vidro-datakey,
+   plans.json, account data, or any other existing runtime data.
+3. Run: node --check bot.js && node --check server.js
+4. Restart the EXISTING Node process using the same start command/process manager used before.
+5. Keep the WhatsApp phone linked and the bot session connected.
+
+Do not delete sessions/ or .vidro-datakey. That can unlink WhatsApp or make encrypted
+chat/deleted/presence history unreadable.
+
+Deleted messages can only be retained if Anti delete was enabled when the original
+message arrived and the bot received/cached the message before it was revoked. Older
+messages that were never cached cannot be reconstructed after the fact.
+
+Profile pictures and presence remain subject to the WhatsApp account's privacy settings,
+network availability, and whether the linked session can obtain those updates.

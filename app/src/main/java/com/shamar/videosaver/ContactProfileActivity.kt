@@ -48,6 +48,10 @@ class ContactProfileActivity : DarkUi() {
             addView(img, android.widget.FrameLayout.LayoutParams(-1, -1))
         }
         content.addView(holder, lp(8, -1, px(300)))
+        // Use an already-known avatar as an immediate fallback while the server refreshes
+        // the full-size image. This is display-only; nothing is saved to the phone gallery.
+        val smallPic = intent.getStringExtra("pic") ?: ""
+        if (smallPic.isNotBlank()) Avatars.load(smallPic, img)
         val who = tv(name.ifEmpty { number() }, 20f, cText, true).apply { setPadding(px(4), px(14), px(4), 0) }
         content.addView(who, lp())
         if (jid.endsWith("@s.whatsapp.net")) content.addView(tv(number(), 14f, cSub).apply { setPadding(px(4), px(2), px(4), 0) }, lp())
@@ -55,6 +59,7 @@ class ContactProfileActivity : DarkUi() {
         val seen = tv("Checking…", 15f, cText)
         content.addView(section("Last seen"))
         content.addView(card().apply { addView(seen) }, lp())
+        content.addView(btn("Refresh profile and photo", 0) { build() }, lp(8))
         val presenceHistoryBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(section("Online / offline history"))
         presenceHistoryBox.addView(card().apply { addView(tv("Loading history…", 13f, cSub)) })
@@ -118,8 +123,8 @@ class ContactProfileActivity : DarkUi() {
             } catch (_: Exception) { null } else null
             runOnUiThread {
                 if (!alive) return@runOnUiThread
-                if (bytes != null && bmp != null) { img.setImageBitmap(bmp); photo = bytes; save.visibility = View.VISIBLE }
-                else if (img.drawable == null) holder.addView(tv("No profile photo available", 14f, cSub).apply { gravity = Gravity.CENTER }, android.widget.FrameLayout.LayoutParams(-1, -1))
+                if (bytes != null && bmp != null) { img.tag = "profile:$jid"; img.setImageBitmap(bmp); photo = bytes; save.visibility = View.VISIBLE }
+                else if (img.drawable == null && smallPic.isEmpty()) holder.addView(tv("Profile photo is unavailable or hidden. Update the bot server and retry.", 14f, cSub).apply { gravity = Gravity.CENTER; setPadding(px(18), px(12), px(18), px(12)) }, android.widget.FrameLayout.LayoutParams(-1, -1))
             }
         }
 
@@ -129,7 +134,15 @@ class ContactProfileActivity : DarkUi() {
             runOnUiThread {
                 if (!alive) return@runOnUiThread
                 fillCalls(callsBox, calls?.takeIf { it.ok }?.json?.optJSONArray("calls"))
-                fillDeleted(delBox, del?.takeIf { it.ok }?.json?.optJSONArray("deleted"))
+                if (del == null) {
+                    fillDeletedError(delBox, if (Err.online(this)) Err.SERVER else Err.NO_NET)
+                } else if (!del.ok) {
+                    fillDeletedError(delBox, del.message("Could not load deleted messages. HTTP ${del.code}"))
+                } else {
+                    val deleted = del.json.optJSONArray("deleted")
+                    if (deleted == null) fillDeletedError(delBox, "The bot server returned an incomplete deleted-messages response. Update and restart the bot server.")
+                    else fillDeleted(delBox, deleted)
+                }
             }
         }
     }
@@ -203,6 +216,11 @@ class ContactProfileActivity : DarkUi() {
                 addView(tv(fmtTime(c.optLong("at")), 12f, cSub))
             }
         })
+    }
+
+    private fun fillDeletedError(box: LinearLayout, error: String) {
+        box.removeAllViews()
+        box.addView(card().apply { addView(tv(error, 13f, cSub)) }, lp())
     }
 
     private fun fillDeleted(box: LinearLayout, all: JSONArray?) {

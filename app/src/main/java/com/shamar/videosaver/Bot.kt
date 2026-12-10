@@ -23,7 +23,24 @@ object Bot {
 
     class Resp(val code: Int, val json: JSONObject) {
         val ok get() = code in 200..299
-        fun message(fallback: String) = json.optString("message").ifEmpty { fallback }
+        fun message(fallback: String): String {
+            json.optString("message").takeIf { it.isNotBlank() }?.let { return it }
+            return when (json.optString("error")) {
+                "not_found" -> "This bot server is missing the required API. Update the running WhatsApp bot server and restart it."
+                "not_running" -> "Your WhatsApp bot session is not running. Reconnect the bot and try again."
+                "bad_token" -> "The bot login token was rejected. Reconnect the WhatsApp bot from Vidro."
+                "tool_off" -> "This feature is disabled in the bot settings. Enable Chats / Deleted messages and try again."
+                "not_connected" -> "Your linked WhatsApp is reconnecting. Try again after it is connected."
+                else -> when (code) {
+                    401 -> "The bot login was not accepted. Reconnect the WhatsApp bot from Vidro."
+                    403 -> "This feature is disabled for this bot. Enable Chats in the bot settings."
+                    404 -> "The running bot server does not have this API yet. Update its server.js and bot.js, then restart it."
+                    409 -> "Your linked WhatsApp is reconnecting. Try again after it is connected."
+                    in 500..599 -> "The WhatsApp bot server returned error $code. Please restart the bot server and try again."
+                    else -> fallback
+                }
+            }
+        }
     }
 
     private fun prefs(c: Context) = c.getSharedPreferences("vidro_bot", Context.MODE_PRIVATE)

@@ -71,7 +71,7 @@ class LastSeenActivity : DarkUi() {
                         if (contacts.length() == 0) renderError(lastError) else render()
                     }
                     !r.ok -> {
-                        lastError = r.message("Could not load presence data.")
+                        lastError = r.message("Could not load presence data. HTTP ${r.code}")
                         invalidateLivePresence()
                         if (contacts.length() == 0) renderError(lastError) else render()
                     }
@@ -193,10 +193,16 @@ class LastSeenActivity : DarkUi() {
         val jid = c.optString("jid")
         val name = c.optString("name").ifEmpty { "+" + jid.substringBefore("@") }
         val state = c.optString("state")
+        val lastState = c.optString("lastState")
+        val lastAt = c.optLong("lastEventAt")
         val line = when (state) {
             "online" -> "● Online now" + if (c.optLong("onlineAt") > 0) "  •  since ${fmtTime(c.optLong("onlineAt"))}" else ""
             "offline" -> "○ Offline" + if (c.optLong("offlineAt") > 0) "  •  detected ${fmtTime(c.optLong("offlineAt"))}" else ""
-            else -> if (c.optBoolean("watching")) "Waiting for a WhatsApp presence update" else "No presence update received yet"
+            else -> when (lastState) {
+                "online" -> "Last detected online" + (if (lastAt > 0) "  •  ${fmtTime(lastAt)}" else "") + "  •  not live"
+                "offline" -> "Last detected offline" + (if (lastAt > 0) "  •  ${fmtTime(lastAt)}" else "") + "  •  not live"
+                else -> if (c.optBoolean("watching")) "Waiting for a WhatsApp presence update" else "No presence update received yet"
+            }
         }
         val tint = if (state == "online") cWa else cSub
         return LinearLayout(this).apply {
@@ -267,10 +273,16 @@ class LastSeenActivity : DarkUi() {
         val name = c.optString("name").ifEmpty { "+" + c.optString("jid").substringBefore("@") }
         content.addView(section("Activity details  •  $name"))
         val state = c.optString("state")
+        val lastState = c.optString("lastState")
+        val lastAt = c.optLong("lastEventAt")
         val stateText = when (state) {
             "online" -> "🟢 Online now"
             "offline" -> "⚪ Offline"
-            else -> "Status not available"
+            else -> when (lastState) {
+                "online" -> "Last detected online${if (lastAt > 0) " • ${fmtTime(lastAt)}" else ""} (not live)"
+                "offline" -> "Last detected offline${if (lastAt > 0) " • ${fmtTime(lastAt)}" else ""} (not live)"
+                else -> "Status not available"
+            }
         }
         content.addView(card().apply {
             addView(tv(stateText, 16f, if (state == "online") cWa else cText, true))

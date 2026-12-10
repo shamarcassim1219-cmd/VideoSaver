@@ -1,0 +1,11 @@
+VIDRO BOT SERVER FILE UPDATE ONLY
+
+Copy ONLY bot.js and server.js into the existing running bot folder.
+Preserve config.js, .env, sessions/, node_modules/, .vidro-datakey, plans.json,
+all user/account data, and all existing environment settings.
+
+Then:
+  node --check bot.js && node --check server.js
+
+Restart the same existing Node service/process. Do not create a new WhatsApp session
+and do not delete the old sessions directory.
