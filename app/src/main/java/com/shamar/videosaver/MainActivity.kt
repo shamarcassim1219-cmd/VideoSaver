@@ -217,6 +217,7 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onResume() {
         super.onResume()
+        if (::web.isInitialized) { try { web.onResume() } catch (e: Exception) { } }
         homeRefresh()
         BubbleService.ensure(applicationContext)
         AppUpdater.check(this)
@@ -228,6 +229,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         License.unwatch()
+        // nothing keeps playing once the app is left or the screen turns off
+        if (::web.isInitialized) {
+            try { web.evaluateJavascript("document.querySelectorAll('video,audio').forEach(function(m){try{m.pause()}catch(e){}})", null) } catch (e: Exception) { }
+            try { web.onPause() } catch (e: Exception) { }
+        }
         super.onPause()
     }
 
@@ -313,12 +319,10 @@ class MainActivity : AppCompatActivity() {
                 posterBmp = null
                 refreshBtn(url)
                 urlBox.setText(url)
-                view?.evaluateJavascript(bgJs, null)
                 view?.evaluateJavascript(sniffJs, null)
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
-                view?.evaluateJavascript(bgJs, null)
                 view?.evaluateJavascript(sniffJs, null)
                 if (YouTube.isYoutubePage(url)) {
                     view?.evaluateJavascript(injectJs, null)
@@ -688,7 +692,7 @@ class MainActivity : AppCompatActivity() {
             Tile("Floating button", R.drawable.ic_go, "bubble overlay", {
                 if (BubbleService.isOn(act)) "On" to cAccent else "Off" to cSub
             }, bubbleContent, null),
-            Tile("Music", R.drawable.ic_headphones, "songs player audio search", { "Songs on this phone" to cSub }, null) { startActivity(Intent(act, MusicLibraryActivity::class.java)) },
+            Tile("Music", R.drawable.ic_headphones, "songs player audio search", { "Coming soon" to cSub }, null) { toast("Music is coming soon") },
             Tile("Private vault", R.drawable.ic_lock, "locked hidden secret", { "Locked videos" to cSub }, null) { startActivity(Intent(act, VaultActivity::class.java)) },
             Tile("Status saver", R.drawable.ic_share, "whatsapp status save", { "WhatsApp" to cSub }, null) { startActivity(Intent(act, StatusActivity::class.java)) },
             Tile("Invite friends", R.drawable.ic_invite, "free key share", { "+1 day free" to cSub }, null) { startActivity(Intent(act, InviteActivity::class.java)) }
@@ -703,6 +707,7 @@ class MainActivity : AppCompatActivity() {
                 isFocusable = true
                 setPadding(px(6), px(10), px(6), px(10))
                 minimumHeight = px(80)
+                if (t.title == "Music") alpha = 0.4f   // greyed out while Music is off
                 addView(FrameLayout(act).apply {
                     background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(cChip) }
                     addView(ImageView(act).apply { setImageResource(t.icon); setColorFilter(cAccent) },
@@ -1258,7 +1263,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val BG_PLAY = false   // background playback is switched off
     private fun setMediaPlaying(playing: Boolean) {
+        // background playback is switched off: no foreground playback service, the page stops when the app is left
+        if (!BG_PLAY) return
         if (playing) {
             web.removeCallbacks(mediaStop)
             if (!mediaOn) {

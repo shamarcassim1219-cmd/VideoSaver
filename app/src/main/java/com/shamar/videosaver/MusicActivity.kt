@@ -67,6 +67,7 @@ class MusicActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (MusicGate.block(this)) return
         window.navigationBarColor = cBg
         val w = resources.displayMetrics.widthPixels - px(56)
 

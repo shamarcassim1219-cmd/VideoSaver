@@ -7,6 +7,9 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.View
+import android.view.ViewOutlineProvider
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import org.json.JSONArray
@@ -23,6 +26,7 @@ class LastSeenActivity : DarkUi() {
     private var watchingCount = 0
     private var onlineCount = 0
     private var lastError = ""
+    private var photoBudget = 0   // profile photos requested per screen draw (keeps WhatsApp requests low)
 
     private val refreshTask = object : Runnable {
         override fun run() {
@@ -107,6 +111,7 @@ class LastSeenActivity : DarkUi() {
 
     private fun render() {
         content.removeAllViews()
+        photoBudget = 60
         content.addView(tv("See the contacts whose WhatsApp presence is shared with your linked account.", 13f, cSub).apply {
             setPadding(px(5), px(5), px(5), px(8))
             setLineSpacing(px(2).toFloat(), 1f)
@@ -209,14 +214,22 @@ class LastSeenActivity : DarkUi() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(px(14), px(13), px(14), px(13))
-            addView(LinearLayout(this@LastSeenActivity).apply {
-                gravity = Gravity.CENTER
+            val letter = name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "•"
+            val wantPhoto = photoBudget > 0 && (jid.endsWith("@s.whatsapp.net") || jid.endsWith("@lid"))
+            if (wantPhoto) photoBudget--
+            addView(FrameLayout(this@LastSeenActivity).apply {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
                     setColor(if (state == "online") Color.parseColor("#173A2A") else Color.parseColor("#303034"))
+                    if (state == "online") setStroke(px(2), cWa)
                 }
-                addView(tv(name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "•", 17f, cText, true),
-                    LinearLayout.LayoutParams(px(42), px(42)).apply { gravity = Gravity.CENTER })
+                clipToOutline = true
+                outlineProvider = ViewOutlineProvider.BACKGROUND
+                addView(tv(letter, 17f, cText, true).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-1, -1))
+                if (wantPhoto) addView(ImageView(this@LastSeenActivity).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    Avatars.loadContact(this@LastSeenActivity, jid, this)
+                }, FrameLayout.LayoutParams(-1, -1))
             }, LinearLayout.LayoutParams(px(42), px(42)))
             addView(LinearLayout(this@LastSeenActivity).apply {
                 orientation = LinearLayout.VERTICAL

@@ -22,8 +22,8 @@ import kotlin.concurrent.thread
  */
 class QuickDownloadService : Service() {
     companion object {
-        private const val CH = "quick"
-        private const val DONE_CH = "quick_done_silent"
+        private const val CH = "quick_min"
+        private const val DONE_CH = "quick_done_min"
         private const val NID = 42
         private val recent = HashMap<String, Long>()
 
@@ -58,10 +58,11 @@ class QuickDownloadService : Service() {
     override fun onCreate() {
         super.onCreate()
         nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CH, "Quick downloads", NotificationManager.IMPORTANCE_LOW))
+        for (old in listOf("quick", "quick_done_silent")) { try { nm.deleteNotificationChannel(old) } catch (e: Exception) { } }
+        nm.createNotificationChannel(NotificationChannel(CH, "Quick downloads", NotificationManager.IMPORTANCE_MIN))
         // the old "finished" channel (sound + pop-up from the top) is removed; the new one is silent, it only shows in the notification bar
         try { nm.deleteNotificationChannel(CH + "_done") } catch (e: Exception) { }
-        nm.createNotificationChannel(NotificationChannel(DONE_CH, "Quick download finished", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(DONE_CH, "Quick download finished", NotificationManager.IMPORTANCE_MIN))
         val n = note("Getting the video...", "", -1)
         if (Build.VERSION.SDK_INT >= 29) startForeground(NID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else startForeground(NID, n)
     }

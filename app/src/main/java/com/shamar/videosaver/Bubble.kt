@@ -342,6 +342,13 @@ class BubbleService : Service() {
      * come up, a notification is shown: one tap opens the same page.
      */
     private fun openDownloadPage(url: String) {
+        // Social links (TikTok, Facebook, Instagram, X...) are looked up and downloaded in the background:
+        // the app does not open, and no pop-up notification is shown.
+        if (QuickDownloadService.isSocial(url)) {
+            QuickDownloadService.start(this, url, force = true)
+            Toast.makeText(this, "Downloading in the background...", Toast.LENGTH_SHORT).show()
+            return
+        }
         val i = Intent(this, MainActivity::class.java)
             .setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url).putExtra("auto_page", true)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -349,21 +356,7 @@ class BubbleService : Service() {
         try { startActivity(i) } catch (e: Exception) { }
         view?.postDelayed({
             if (MainActivity.autoAt >= t0) return@postDelayed
-            try {
-                val nm = getSystemService(NotificationManager::class.java)
-                nm.createNotificationChannel(NotificationChannel("bubble_open", "Tap to download", NotificationManager.IMPORTANCE_HIGH))
-                val pi = PendingIntent.getActivity(this, 47, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-                val n = Notification.Builder(this, "bubble_open")
-                    .setSmallIcon(R.drawable.ic_stat_vidro)
-                    .setContentTitle("Tap to download this video")
-                    .setContentText(url.take(80))
-                    .setContentIntent(pi)
-                    .setFullScreenIntent(pi, true)
-                    .setAutoCancel(true)
-                    .build()
-                nm.notify(48, n)
-            } catch (e: Exception) { }
-            Toast.makeText(this, "Tap the notification to download. To open it by itself, allow \"Display pop-up windows while running in the background\" for Vidro in the phone settings.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "The app could not open by itself. Allow \"Display pop-up windows while running in the background\" for Vidro in the phone settings.", Toast.LENGTH_LONG).show()
         }, 1800)
     }
 
@@ -431,6 +424,9 @@ class BubbleClipActivity : Activity() {
         val url = Regex("https?://\\S+").find(text)?.value
         if (url == null) {
             if (!intent.getBooleanExtra("quiet", false)) Toast.makeText(this, "Copy a video link first (Share > Copy link)", Toast.LENGTH_LONG).show()
+        } else if (QuickDownloadService.isSocial(url)) {
+            QuickDownloadService.start(this, url, force = true)
+            Toast.makeText(this, "Downloading in the background...", Toast.LENGTH_SHORT).show()
         } else {
             startActivity(Intent(this, MainActivity::class.java)
                 .setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)

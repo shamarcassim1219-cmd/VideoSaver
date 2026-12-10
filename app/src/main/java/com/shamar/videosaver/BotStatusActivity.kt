@@ -88,7 +88,7 @@ class BotStatusActivity : DarkUi() {
             text = name.firstOrNull { it.isLetter() }?.uppercase() ?: "👤"
             setTextColor(Color.WHITE); textSize = 16f; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
         }, FrameLayout.LayoutParams(-1, -1))
-        if (loadPhoto && jid.endsWith("@s.whatsapp.net")) addView(ImageView(this@BotStatusActivity).apply {
+        if (loadPhoto && (jid.endsWith("@s.whatsapp.net") || jid.endsWith("@lid"))) addView(ImageView(this@BotStatusActivity).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             Avatars.loadContact(this@BotStatusActivity, jid, this)
         }, FrameLayout.LayoutParams(-1, -1))
@@ -146,14 +146,83 @@ class BotStatusActivity : DarkUi() {
     }
 
     private fun openButton(t: String, id: String, ext: String, mime: String) = btn(t, 1) { b ->
+        if (mime.startsWith("audio/") && playingBtn === b) { stopAudio(); b.text = t; return@btn }
         b.text = "Loading…"
         fetch(id, ext) { f ->
             b.text = t
-            if (f == null) toast("No longer available") else open(f, mime)
+            if (f == null) { toast("No longer available"); return@fetch }
+            when {
+                mime.startsWith("image/") -> showPhoto(f)
+                mime.startsWith("video/") -> playVideo(f, mime)
+                mime.startsWith("audio/") -> playAudio(f, b, t)
+                else -> openExternal(f, mime)
+            }
         }
     }
 
-    private fun open(f: File, mime: String) {
+    // ---- in-app viewing (no other app needed) ----
+    private val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+    private var audio: android.media.MediaPlayer? = null
+    private var playingBtn: TextView? = null
+    private var playingLabel = ""
+
+    private fun decode(f: File, max: Int): Bitmap? = try {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(f.absolutePath, o)
+        var sample = 1
+        while (maxOf(o.outWidth, o.outHeight) / (sample * 2) >= max) sample *= 2
+        BitmapFactory.decodeFile(f.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+    } catch (e: Exception) { null }
+
+    /** Full screen photo inside the app, tap to close. */
+    private fun showPhoto(f: File) {
+        val d = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        val iv = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER; setBackgroundColor(Color.BLACK)
+            setOnClickListener { d.dismiss() }
+        }
+        d.setContentView(iv)
+        d.show()
+        pool.execute {
+            val bmp = decode(f, 2000)
+            h.post { if (bmp != null) iv.setImageBitmap(bmp) else { d.dismiss(); toast("Can't open this photo") } }
+        }
+    }
+
+    private fun playVideo(f: File, mime: String) {
+        try {
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", f)
+            startActivity(Intent(this, PlayerActivity::class.java)
+                .putExtra("uri", uri.toString()).putExtra("name", "Status video").putExtra("mime", mime)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        } catch (e: Exception) { toast("Can't play this video") }
+    }
+
+    private fun playAudio(f: File, b: TextView, label: String) {
+        stopAudio()
+        try {
+            audio = android.media.MediaPlayer().apply {
+                setDataSource(f.absolutePath)
+                setOnCompletionListener { stopAudio() }
+                prepare(); start()
+            }
+            playingBtn = b; playingLabel = label
+            b.text = "⏸  Stop"
+        } catch (e: Exception) { stopAudio(); toast("Can't play this voice") }
+    }
+
+    private fun stopAudio() {
+        try { audio?.stop() } catch (_: Exception) {}
+        try { audio?.release() } catch (_: Exception) {}
+        audio = null
+        playingBtn?.text = playingLabel
+        playingBtn = null
+    }
+
+    override fun onPause() { stopAudio(); super.onPause() }
+    override fun onDestroy() { stopAudio(); super.onDestroy() }
+
+    private fun openExternal(f: File, mime: String) {
         try {
             val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", f)
             startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))

@@ -56,7 +56,7 @@ class MusicService : Service() {
         var repeat = 0
 
         fun start(c: Context, list: List<Track>, at: Int, positionMs: Int = 0) {
-            if (list.isEmpty()) return
+            if (MusicGate.OFF || list.isEmpty()) return
             queue = list
             index = at.coerceIn(0, list.size - 1)
             c.startForegroundService(Intent(c, MusicService::class.java).setAction("play_new").putExtra("pos", positionMs))

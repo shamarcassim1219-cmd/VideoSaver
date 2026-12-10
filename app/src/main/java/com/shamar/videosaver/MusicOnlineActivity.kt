@@ -68,6 +68,7 @@ class MusicOnlineActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (MusicGate.block(this)) return
         window.statusBarColor = cBg
         window.navigationBarColor = cBg
 

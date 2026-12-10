@@ -19,8 +19,9 @@ class KeepAliveService : Service() {
     // stopService() must not arrive before it ("did not then call startForeground" would stop the whole app)
     private fun goForeground() {
         try {
-            getSystemService(NotificationManager::class.java)
-                .createNotificationChannel(NotificationChannel(CH, "Downloads", NotificationManager.IMPORTANCE_LOW))
+            val nm = getSystemService(NotificationManager::class.java)
+            try { nm.deleteNotificationChannel("dl") } catch (e: Exception) { }
+            nm.createNotificationChannel(NotificationChannel(CH, "Downloads", NotificationManager.IMPORTANCE_MIN))
             startForeground(ID, build(this, "Download started...", true), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } catch (e: Exception) { }
     }
@@ -33,7 +34,7 @@ class KeepAliveService : Service() {
     }
 
     companion object {
-        const val CH = "dl"
+        const val CH = "dl_min"
         const val ID = 1
 
         private var cachedIcon: Bitmap? = null
