@@ -166,6 +166,40 @@ object YouTube {
     }
 
 
+    /** Songs for a search: YouTube Music's "songs" filter first, an ordinary search (no shorts, no hour-long mixes) as the fallback. */
+    @Synchronized
+    fun searchSongs(q: String): List<org.schabi.newpipe.extractor.stream.StreamInfoItem> {
+        NewPipe.init(YtHttp())
+        val yt = org.schabi.newpipe.extractor.ServiceList.YouTube
+        var items: List<org.schabi.newpipe.extractor.stream.StreamInfoItem> = emptyList()
+        try {
+            val handler = yt.searchQHFactory.fromQuery(q, listOf("music_songs"), "")
+            val ex = yt.getSearchExtractor(handler)
+            ex.fetchPage()
+            items = ex.initialPage.items.filterIsInstance<org.schabi.newpipe.extractor.stream.StreamInfoItem>()
+        } catch (e: Exception) { }
+        if (items.size < 4) {
+            try {
+                val ex = yt.getSearchExtractor(q)
+                ex.fetchPage()
+                val more = ex.initialPage.items.filterIsInstance<org.schabi.newpipe.extractor.stream.StreamInfoItem>()
+                    .filter { it.duration in 61..900 }
+                items = (items + more).distinctBy { it.url }
+            } catch (e: Exception) { if (items.isEmpty()) throw e }
+        }
+        return items
+    }
+
+    /** Best sound-only stream that the phone's player can open (AAC / m4a first). */
+    fun bestAudio(info: StreamInfo): AudioStream? {
+        val a = info.audioStreams.filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+        return a.filter { it.format?.suffix == "m4a" }.maxByOrNull { it.averageBitrate }
+            ?: a.maxByOrNull { it.averageBitrate }
+    }
+
+    /** Headers a googlevideo link wants when a player (not the downloader) opens it. */
+    fun playHeaders(url: String): Map<String, String> = mapOf("User-Agent" to clientUa(url))
+
     @Synchronized
     fun load(watchUrl: String): StreamInfo {
         NewPipe.init(YtHttp())

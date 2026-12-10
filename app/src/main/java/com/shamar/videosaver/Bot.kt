@@ -127,6 +127,19 @@ object Bot {
             if (conn.responseCode != 200) null else conn.inputStream.use { it.readBytes() }
         } finally { conn.disconnect() }
     }
+    /** Profile photo bytes from the bot server; never writes them to public storage. */
+    fun profilePhoto(c: Context, jid: String): ByteArray? {
+        val conn = URL("$SERVER/api/profile/photo?jid=${enc(jid)}").openConnection() as HttpURLConnection
+        for ((k, v) in hdr(c)) conn.setRequestProperty(k, v)
+        conn.setRequestProperty("x-app-key", APP_KEY)
+        conn.setRequestProperty("Accept", "image/*")
+        conn.connectTimeout = 15_000
+        conn.readTimeout = 30_000
+        return try {
+            if (conn.responseCode !in 200..299 || !(conn.contentType ?: "").startsWith("image/")) null
+            else conn.inputStream.use { it.readBytes().takeIf { bytes -> bytes.isNotEmpty() && bytes.size <= 8 * 1024 * 1024 } }
+        } finally { conn.disconnect() }
+    }
 
     /** Blocked contacts of the owner's own WhatsApp; [unblock] = jid to unblock first. */
     fun blocked(c: Context) = call("GET", "/api/blocked", null, hdr(c))
@@ -136,6 +149,17 @@ object Bot {
     /** Daily ('day') or weekly ('week') summary for the Reports screen. */
     fun report(c: Context, period: String) = call("GET", "/api/report?period=" + enc(period), null, hdr(c))
     fun statuses(c: Context) = call("GET", "/api/statuses", null, hdr(c))
+    /** Presence history from the linked WhatsApp account; only status updates WhatsApp shares are returned. */
+    fun presence(c: Context) = call("GET", "/api/presence?t=" + System.currentTimeMillis(), null, hdr(c))
+    fun watchPresence(c: Context, jid: String) = call("POST", "/api/presence", auth(c).put("jid", jid), hdr(c))
+    /** One contact: full size photo, about text and last seen / online. */
+    fun profile(c: Context, jid: String) = call("GET", "/api/profile?jid=" + enc(jid), null, hdr(c))
+    /** Deleted messages the bot caught. */
+    fun deleted(c: Context) = call("GET", "/api/deleted", null, hdr(c))
+    /** Explicitly named accessors used by the contact/deleted-message screens. */
+    fun loadDeletedMessages(c: Context): Resp = call("GET", "/api/deleted", null, hdr(c))
+    fun loadContactProfile(c: Context, jid: String): Resp =
+        call("GET", "/api/profile?jid=" + enc(jid), null, hdr(c))
     fun chat(c: Context, jid: String, read: Boolean = false, limit: Int = 200) =
         call("POST", "/api/chat", auth(c).put("jid", jid).put("read", read).put("limit", limit))
     /** Asks the owner's phone for 50 older messages of this chat (they show up a few seconds later). */

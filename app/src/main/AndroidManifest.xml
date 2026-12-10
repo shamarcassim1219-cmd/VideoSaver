@@ -84,6 +84,9 @@
             android:name=".ChatsActivity"
             android:exported="false" />
         <activity
+            android:name=".LastSeenActivity"
+            android:exported="false" />
+        <activity
             android:name=".ChatThreadActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
@@ -92,6 +95,12 @@
             android:exported="false" />
         <activity
             android:name=".BotCallsActivity"
+            android:exported="false" />
+        <activity
+            android:name=".ContactProfileActivity"
+            android:exported="false" />
+        <activity
+            android:name=".BotDeletedActivity"
             android:exported="false" />
         <activity
             android:name=".BotStatusActivity"
@@ -248,6 +257,13 @@
             android:name=".MusicActivity"
             android:exported="false"
             android:launchMode="singleTop" />
+        <activity
+            android:name=".MusicLibraryActivity"
+            android:exported="false" />
+        <activity
+            android:name=".MusicOnlineActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
         <receiver
             android:name=".ResumeReceiver"
             android:exported="false">

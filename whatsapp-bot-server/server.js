@@ -393,7 +393,7 @@ const server = http.createServer(async (req, res) => {
   {
     const p = url.pathname
     const toolOf = p === '/api/chats' ? (body.locked === true || body.locked === '1' ? 'locked' : 'chats')
-      : (p === '/api/chat' || p === '/api/chat/send' || p === '/api/chat/older') ? 'chats'
+      : (p === '/api/chat' || p === '/api/chat/send' || p === '/api/chat/older' || p === '/api/profile' || p === '/api/profile/photo' || p === '/api/deleted') ? 'chats'
       : p === '/api/blocked' ? 'blocked' : p === '/api/meme' ? 'meme' : p === '/api/schedule' ? 'schedule'
       : p === '/api/calls' ? 'calls' : p === '/api/statuses' ? 'statuses' : p === '/api/report' ? 'report'
       : (p === '/api/tools' && req.method === 'POST') ? 'replies' : null
@@ -552,6 +552,27 @@ const server = http.createServer(async (req, res) => {
           return send(res, e.message === 'too_big' ? 413 : 500, { error: 'failed', message: e.message === 'too_big' ? 'This video is too big to open here.' : 'Could not open this file. It may be too old.' })
         }
       }
+      case '/api/presence': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        if (req.method === 'POST') {
+          try {
+            await s.watchPresence(String(body.jid || '').slice(0, 100))
+            return send(res, 200, { ok: true, ...s.presence() })
+          } catch (e) {
+            const code = e.message === 'not_connected' ? 409 : e.message === 'not_a_contact' ? 400 : 502
+            const message = e.message === 'not_connected'
+              ? 'Your linked WhatsApp is reconnecting. Try again when it is connected.'
+              : e.message === 'not_a_contact' ? 'Choose a private contact from your WhatsApp contacts.'
+              : 'WhatsApp did not accept the presence request. Try again shortly.'
+            return send(res, code, { error: e.message || 'presence_failed', message })
+          }
+        }
+        if (req.method !== 'GET') return send(res, 405, { error: 'method' })
+        return send(res, 200, { ok: true, ...s.presence() })
+      }
       case '/api/calls':
       case '/api/statuses': {
         const n = auth(body, req)
@@ -586,6 +607,36 @@ const server = http.createServer(async (req, res) => {
         if (!jid) return send(res, 400, { error: 'no_jid' })
         if (body.read) s.readChat(jid)
         return send(res, 200, { ok: true, ...s.chatMsgs(jid, body.limit) })
+      }
+      case '/api/profile/photo': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        try {
+          const photo = await s.profilePhoto(String(body.jid || '').slice(0, 100))
+          if (!photo) return send(res, 404, { error: 'no_photo', message: 'This contact has no visible profile photo.' })
+          res.writeHead(200, { 'Content-Type': photo.mime, 'Content-Length': photo.buf.length, 'Cache-Control': 'private, max-age=600' })
+          return res.end(photo.buf)
+        } catch (e) {
+          const code = e.message === 'not_connected' ? 409 : e.message === 'bad_jid' ? 400 : 502
+          return send(res, code, { error: e.message || 'photo_failed', message: e.message === 'not_connected' ? 'Your linked WhatsApp is reconnecting.' : 'Could not load this profile photo right now.' })
+        }
+      }
+      case '/api/profile': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        try { return send(res, 200, { ok: true, ...(await s.profile(String(body.jid || '').slice(0, 100))) }) }
+        catch (e) { return send(res, e.message === 'not_connected' ? 409 : 502, { error: 'failed', message: e.message === 'bad_jid' ? 'Groups have no last seen.' : e.message === 'not_connected' ? 'Your linked WhatsApp is reconnecting.' : 'Could not load this profile right now.' }) }
+      }
+      case '/api/deleted': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        return send(res, 200, { ok: true, deleted: s.deleted() })
       }
       case '/api/chat/older': {
         const n = auth(body, req)

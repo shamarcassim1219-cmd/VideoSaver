@@ -66,16 +66,20 @@ class ChatThreadActivity : AppCompatActivity() {
                 }, FrameLayout.LayoutParams(-1, -1))
                 clipToOutline = true
                 outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
-                val pic = intent.getStringExtra("pic") ?: ""
-                if (pic.isNotEmpty()) addView(ImageView(this@ChatThreadActivity).apply {
+                if (jid.endsWith("@s.whatsapp.net")) addView(ImageView(this@ChatThreadActivity).apply {
                     scaleType = ImageView.ScaleType.CENTER_CROP
-                    Avatars.load(pic, this)
+                    Avatars.loadContact(this@ChatThreadActivity, jid, this)
                 }, FrameLayout.LayoutParams(-1, -1))
             }, LinearLayout.LayoutParams(px(38), px(38)))
             addView(TextView(this@ChatThreadActivity).apply {
                 text = name; textSize = 17f; setTextColor(cText); setTypeface(typeface, Typeface.BOLD)
                 setPadding(px(10), 0, 0, 0); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
             }, LinearLayout.LayoutParams(0, -2, 1f))
+            // tap the picture or the name: profile photo, last seen, calls and deleted messages of this contact
+            if (!jid.endsWith("@g.us")) setOnClickListener {
+                startActivity(android.content.Intent(this@ChatThreadActivity, ContactProfileActivity::class.java)
+                    .putExtra("jid", jid).putExtra("name", name).putExtra("pic", intent.getStringExtra("pic") ?: ""))
+            }
         })
 
         // messages

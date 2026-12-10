@@ -223,13 +223,13 @@ class ChatsActivity : AppCompatActivity() {
         empty.visibility = View.GONE
         for (i in 0 until chats.length()) {
             val c = chats.optJSONObject(i) ?: continue
-            list.addView(chatRow(c))
+            list.addView(chatRow(c, i < 80))
             if (i < chats.length() - 1)
                 list.addView(View(this).apply { setBackgroundColor(cLine) }, LinearLayout.LayoutParams(-1, 1).apply { leftMargin = px(74) })
         }
     }
 
-    private fun chatRow(c: org.json.JSONObject): View {
+    private fun chatRow(c: org.json.JSONObject, loadAvatar: Boolean): View {
         val name = c.optString("name")
         val last = c.optString("last")
         val at = c.optLong("at")
@@ -254,10 +254,10 @@ class ChatsActivity : AppCompatActivity() {
                     text = when { me -> "★"; group -> "#"; else -> name.firstOrNull { it.isLetter() }?.uppercase() ?: "👤" }
                     setTextColor(Color.WHITE); textSize = 18f; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
                 }, FrameLayout.LayoutParams(-1, -1))
-                if (pic.isNotEmpty()) {
+                if (loadAvatar && !group && !me && jid.endsWith("@s.whatsapp.net")) {
                     val iv = ImageView(this@ChatsActivity).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
                     addView(iv, FrameLayout.LayoutParams(-1, -1))
-                    Avatars.load(pic, iv)
+                    Avatars.loadContact(this@ChatsActivity, jid, iv)
                 }
             }, LinearLayout.LayoutParams(px(46), px(46)))
             addView(LinearLayout(this@ChatsActivity).apply {
@@ -307,17 +307,47 @@ class ChatsActivity : AppCompatActivity() {
     }
 }
 
-/** Small memory cache for WhatsApp profile photos (round avatars in Chats). */
+/** Small in-memory cache for WhatsApp profile photos. Images are requested only when a visible
+ * contact row needs them; failed requests expire so a temporary network issue can be retried. */
 object Avatars {
     private val cache = android.util.LruCache<String, android.graphics.Bitmap>(150)
-    private val failed = java.util.Collections.synchronizedSet(HashSet<String>())
+    private val failedUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val inFlight = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
     private val pool = java.util.concurrent.Executors.newFixedThreadPool(3)
     private val main = Handler(Looper.getMainLooper())
 
+    fun loadContact(context: Context, jid: String, into: ImageView) {
+        val key = "contact:$jid"
+        into.tag = key
+        cache.get(key)?.let { into.setImageBitmap(it); return }
+        if ((failedUntil[key] ?: 0L) > System.currentTimeMillis() || !inFlight.add(key)) return
+        pool.execute {
+            val bmp = try {
+                val bytes = Bot.profilePhoto(context.applicationContext, jid) ?: throw java.io.IOException("no photo")
+                val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+                var sample = 1
+                while (o.outWidth / (sample * 2) >= 160) sample *= 2
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size,
+                    android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+                    ?: throw java.io.IOException("bad image")
+            } catch (_: Exception) { null } finally { inFlight.remove(key) }
+            if (bmp == null) {
+                failedUntil[key] = System.currentTimeMillis() + 60_000
+                return@execute
+            }
+            failedUntil.remove(key)
+            cache.put(key, bmp)
+            main.post { if (into.tag == key) into.setImageBitmap(bmp) }
+        }
+    }
+
+    /** Legacy URL loader retained for existing non-contact image URLs. */
     fun load(url: String, into: ImageView) {
+        if (url.isEmpty()) return
         into.tag = url
         cache.get(url)?.let { into.setImageBitmap(it); return }
-        if (url in failed) return
+        if ((failedUntil[url] ?: 0L) > System.currentTimeMillis()) return
         pool.execute {
             val bmp = try {
                 val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
@@ -328,9 +358,11 @@ object Avatars {
                 android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
                 var sample = 1
                 while (o.outWidth / (sample * 2) >= 160) sample *= 2
-                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
-            } catch (e: Exception) { null }
-            if (bmp == null) { failed.add(url); return@execute }
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size,
+                    android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+            } catch (_: Exception) { null }
+            if (bmp == null) { failedUntil[url] = System.currentTimeMillis() + 60_000; return@execute }
+            failedUntil.remove(url)
             cache.put(url, bmp)
             main.post { if (into.tag == url) into.setImageBitmap(bmp) }
         }

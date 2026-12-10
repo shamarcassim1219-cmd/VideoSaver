@@ -23,6 +23,7 @@ import kotlin.concurrent.thread
 class QuickDownloadService : Service() {
     companion object {
         private const val CH = "quick"
+        private const val DONE_CH = "quick_done_silent"
         private const val NID = 42
         private val recent = HashMap<String, Long>()
 
@@ -58,7 +59,9 @@ class QuickDownloadService : Service() {
         super.onCreate()
         nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH, "Quick downloads", NotificationManager.IMPORTANCE_LOW))
-        nm.createNotificationChannel(NotificationChannel(CH + "_done", "Quick download finished", NotificationManager.IMPORTANCE_DEFAULT))
+        // the old "finished" channel (sound + pop-up from the top) is removed; the new one is silent, it only shows in the notification bar
+        try { nm.deleteNotificationChannel(CH + "_done") } catch (e: Exception) { }
+        nm.createNotificationChannel(NotificationChannel(DONE_CH, "Quick download finished", NotificationManager.IMPORTANCE_LOW))
         val n = note("Getting the video...", "", -1)
         if (Build.VERSION.SDK_INT >= 29) startForeground(NID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else startForeground(NID, n)
     }
@@ -125,7 +128,7 @@ class QuickDownloadService : Service() {
     private fun done(title: String, text: String, tap: Intent, popup: Boolean = false) {
         if (popup) say(title + if (text.isNotEmpty()) ". " + text.take(60) else "")
         val pi = PendingIntent.getActivity(this, System.nanoTime().toInt(), tap.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val n = Notification.Builder(this, CH + "_done").setSmallIcon(R.drawable.ic_stat_vidro)
+        val n = Notification.Builder(this, DONE_CH).setSmallIcon(R.drawable.ic_stat_vidro)
             .setContentTitle(title).setContentText(text).setContentIntent(pi).setAutoCancel(true).build()
         try { nm.notify(System.currentTimeMillis().toInt(), n) } catch (e: SecurityException) { }
     }

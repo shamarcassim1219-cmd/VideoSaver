@@ -19,7 +19,7 @@ class BotDeletedActivity : DarkUi() {
         content.removeAllViews()
         content.addView(tv("Loading…", 14f, cSub).apply { gravity = Gravity.CENTER; setPadding(0, px(40), 0, 0) }, lp())
         thread {
-            val r = try { Bot.deleted(this) } catch (e: Exception) { null }
+            val r: Bot.Resp? = try { Bot.loadDeletedMessages(this) } catch (e: Exception) { null }
             runOnUiThread {
                 if (!alive) return@runOnUiThread
                 when {

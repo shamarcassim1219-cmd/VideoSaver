@@ -55,6 +55,10 @@ class ContactProfileActivity : DarkUi() {
         val seen = tv("Checking…", 15f, cText)
         content.addView(section("Last seen"))
         content.addView(card().apply { addView(seen) }, lp())
+        val presenceHistoryBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(section("Online / offline history"))
+        presenceHistoryBox.addView(card().apply { addView(tv("Loading history…", 13f, cSub)) })
+        content.addView(presenceHistoryBox, lp())
 
         val about = tv("", 15f, cText)
         val aboutCard = card().apply { addView(about) }
@@ -82,51 +86,46 @@ class ContactProfileActivity : DarkUi() {
         callsBox.addView(card().apply { addView(tv("Loading…", 14f, cSub)) })
         delBox.addView(card().apply { addView(tv("Loading…", 14f, cSub)) })
 
-        // the small picture from the chat list shows at once while the full size one loads
-        val smallPic = intent.getStringExtra("pic") ?: ""
-        if (smallPic.isNotEmpty()) Avatars.load(smallPic, img)
-
+        // Load the full-size photo through the authenticated server proxy. Nothing is saved to gallery.
         thread {
-            val r = try { Bot.profile(this, jid) } catch (e: Exception) { null }
-            var bmp: Bitmap? = null
-            var bytes: ByteArray? = null
-            val pic = r?.json?.optString("pic").orEmpty()
-            if (r != null && r.ok && pic.isNotEmpty()) {
-                try {
-                    val conn = java.net.URL(pic).openConnection() as java.net.HttpURLConnection
-                    conn.connectTimeout = 10_000; conn.readTimeout = 20_000
-                    bytes = conn.inputStream.use { it.readBytes() }
-                    conn.disconnect()
-                    val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
-                    var sample = 1
-                    while (o.outWidth / (sample * 2) >= 1400) sample *= 2
-                    bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
-                } catch (e: Exception) { }
-            }
+            val r: Bot.Resp? = try { Bot.loadContactProfile(this, jid) } catch (_: Exception) { null }
             runOnUiThread {
                 if (!alive) return@runOnUiThread
                 when {
-                    r == null -> seen.text = if (Err.online(this)) Err.SERVER else Err.NO_NET
-                    !r.ok -> seen.text = r.message("Could not load this profile.")
+                    r == null -> seen.text = if (Err.online(this)) "Profile details are temporarily unavailable. Try again." else Err.NO_NET
+                    !r.ok -> seen.text = r.message("Profile details are temporarily unavailable. Try again.")
                     else -> {
                         seen.text = seenText(r.json)
+                        fillPresenceHistory(presenceHistoryBox, r.json)
                         val a = r.json.optString("about")
                         if (a.isNotEmpty()) { about.text = "About\n" + a; aboutCard.visibility = View.VISIBLE }
                         val n = r.json.optString("name")
                         if (name.isEmpty() && n.isNotEmpty()) who.text = n
                     }
                 }
-                if (bmp != null && bytes != null) { img.setImageBitmap(bmp); photo = bytes; save.visibility = View.VISIBLE }
-                else if (smallPic.isEmpty()) {
-                    holder.addView(tv("No profile photo\n(or it is hidden from you)", 14f, cSub).apply { gravity = Gravity.CENTER }, android.widget.FrameLayout.LayoutParams(-1, -1))
-                }
+            }
+        }
+
+        // Fetch bytes only to prepare the explicit Save button. Nothing is written to the gallery here.
+        thread {
+            val bytes = try { Bot.profilePhoto(this, jid) } catch (_: Exception) { null }
+            val bmp = if (bytes != null) try {
+                val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+                var sample = 1
+                while (o.outWidth / (sample * 2) >= 1400) sample *= 2
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+            } catch (_: Exception) { null } else null
+            runOnUiThread {
+                if (!alive) return@runOnUiThread
+                if (bytes != null && bmp != null) { img.setImageBitmap(bmp); photo = bytes; save.visibility = View.VISIBLE }
+                else if (img.drawable == null) holder.addView(tv("No profile photo available", 14f, cSub).apply { gravity = Gravity.CENTER }, android.widget.FrameLayout.LayoutParams(-1, -1))
             }
         }
 
         thread {
             val calls = try { Bot.calls(this) } catch (e: Exception) { null }
-            val del = try { Bot.deleted(this) } catch (e: Exception) { null }
+            val del: Bot.Resp? = try { Bot.loadDeletedMessages(this) } catch (e: Exception) { null }
             runOnUiThread {
                 if (!alive) return@runOnUiThread
                 fillCalls(callsBox, calls?.takeIf { it.ok }?.json?.optJSONArray("calls"))
@@ -138,14 +137,38 @@ class ContactProfileActivity : DarkUi() {
     private fun seenText(j: JSONObject): String {
         val p = j.optString("presence")
         val ls = j.optLong("lastSeen", 0L)
+        val oldState = j.optString("lastPresence")
+        val oldAt = j.optLong("lastPresenceAt")
         return when {
             p == "available" -> "🟢  Online now"
             p == "composing" -> "🟢  Online, typing…"
             p == "recording" -> "🟢  Online, recording audio…"
             ls > 0 -> "Last seen " + fmtTime(ls)
-            p == "unavailable" -> "Offline (the time is hidden by this person)"
-            else -> "Hidden. This person's privacy settings do not show last seen / online to you."
+            p == "unavailable" -> "Offline now (exact last-seen time was not shared)"
+            oldState == "offline" && oldAt > 0 -> "Last seen " + fmtTime(oldAt) + " (last detected offline)"
+            oldState == "online" && oldAt > 0 -> "Last detected online " + fmtTime(oldAt) + " (current status unavailable)"
+            else -> "Last seen / online is not currently shared with this account."
         }
+    }
+
+    private fun fillPresenceHistory(box: LinearLayout, profile: JSONObject) {
+        box.removeAllViews()
+        val events = profile.optJSONArray("presenceHistory") ?: JSONArray()
+        if (events.length() == 0) {
+            box.addView(card().apply { addView(tv("No presence history received yet. The history appears when WhatsApp shares online/offline updates with the linked account.", 13f, cSub)) })
+            return
+        }
+        box.addView(card().apply {
+            for (i in 0 until events.length()) {
+                val e = events.optJSONObject(i) ?: continue
+                val online = e.optString("state") == "online"
+                addView(tv(if (online) "🟢 Came online" else "⚪ Went offline", 14f, if (online) cWa else cText, true).apply {
+                    setPadding(0, px(7), 0, px(2))
+                })
+                addView(tv(fmtTime(e.optLong("at")), 12f, cSub))
+                if (i < events.length() - 1) addView(View(this@ContactProfileActivity).apply { setBackgroundColor(cLine) }, LinearLayout.LayoutParams(-1, px(1)).apply { topMargin = px(7) })
+            }
+        })
     }
 
     private fun savePhoto(bytes: ByteArray) {
@@ -155,7 +178,10 @@ class ContactProfileActivity : DarkUi() {
             put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Vidro")
         }
         val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v) ?: throw Exception("no uri")
-        contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: throw Exception("no stream")
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: throw Exception("bad image")
+        contentResolver.openOutputStream(uri)?.use { stream ->
+            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 94, stream)) throw Exception("encode failed")
+        } ?: throw Exception("no stream")
     }
 
     private fun fillCalls(box: LinearLayout, all: JSONArray?) {

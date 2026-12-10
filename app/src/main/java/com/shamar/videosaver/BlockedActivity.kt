@@ -67,12 +67,12 @@ class BlockedActivity : DarkUi() {
             for (i in 0 until list.length()) {
                 val b = list.optJSONObject(i) ?: continue
                 if (i > 0) addView(View(this@BlockedActivity).apply { setBackgroundColor(cLine) }, LinearLayout.LayoutParams(-1, 1).apply { leftMargin = px(70) })
-                addView(row(b.optString("jid"), b.optString("name"), b.optString("pic"), b.optLong("since", 0L)))
+                addView(row(b.optString("jid"), b.optString("name"), b.optString("pic"), b.optLong("since", 0L), i < 60))
             }
         }, lp())
     }
 
-    private fun row(jid: String, name: String, pic: String, since: Long = 0L) = LinearLayout(this).apply {
+    private fun row(jid: String, name: String, pic: String, since: Long = 0L, loadPhoto: Boolean = true) = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(px(14), px(12), px(12), px(12))
@@ -84,9 +84,9 @@ class BlockedActivity : DarkUi() {
                 text = name.firstOrNull { it.isLetter() }?.uppercase() ?: "👤"
                 setTextColor(Color.WHITE); textSize = 17f; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
             }, FrameLayout.LayoutParams(-1, -1))
-            if (pic.isNotEmpty()) addView(ImageView(this@BlockedActivity).apply {
+            if (loadPhoto && jid.endsWith("@s.whatsapp.net")) addView(ImageView(this@BlockedActivity).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
-                Avatars.load(pic, this)
+                Avatars.loadContact(this@BlockedActivity, jid, this)
             }, FrameLayout.LayoutParams(-1, -1))
         }, LinearLayout.LayoutParams(px(44), px(44)))
         addView(LinearLayout(this@BlockedActivity).apply {

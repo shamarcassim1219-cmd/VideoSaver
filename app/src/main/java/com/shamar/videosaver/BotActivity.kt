@@ -782,21 +782,25 @@ class BotActivity : AppCompatActivity() {
         }
         val toolRows = listOf(
             arrayOf("chats", "💬", "Chats", "Read and reply to your WhatsApp chats here"),
+            arrayOf("lastseen", "🕘", "Last Seen", "Live contact presence and online/offline history shared by WhatsApp"),
             arrayOf("locked", "🔒", "Locked chats", "Chats you locked in WhatsApp (opens with your phone lock)"),
             arrayOf("calls", "📞", "Calls", "Incoming calls your WhatsApp got (missed, answered, rejected)"),
             arrayOf("statuses", "🟢", "Statuses", "Statuses your contacts posted in the last 24 hours"),
+            arrayOf("deleted", "🗑️", "Deleted messages", "Messages people deleted in your chats"),
             arrayOf("report", "📊", "Reports", "Daily and weekly summary of your chats and calls"),
             arrayOf("blocked", "🚫", "Blocked contacts", "See who you blocked and unblock them"),
             arrayOf("meme", "😂", "Meme sticker", "Photo + your voice → a sticker with sound for WhatsApp"),
             arrayOf("replies", "🔕", "Busy mode & auto replies", "Your own answer when someone says “hi” or “what are you doing”"),
             arrayOf("schedule", "🕒", "Scheduled messages", "Send a message at a time you pick"),
             arrayOf("callrem", "📞", "Call reminders", "Rings at the time and lets you call with one tap")
-        ).filter { it[0] !in toolsOff }
+        ).filter { it[0] !in toolsOff && !(it[0] == "deleted" && "chats" in toolsOff) }
         val actions = mapOf<String, () -> Unit>(
             "chats" to go(ChatsActivity::class.java),
+            "lastseen" to go(LastSeenActivity::class.java),
             "locked" to go(ChatsActivity::class.java, locked = true),
             "calls" to go(BotCallsActivity::class.java),
             "statuses" to go(BotStatusActivity::class.java),
+            "deleted" to go(BotDeletedActivity::class.java),
             "report" to go(BotReportActivity::class.java),
             "blocked" to go(BlockedActivity::class.java),
             "meme" to go(MemeStickerActivity::class.java),

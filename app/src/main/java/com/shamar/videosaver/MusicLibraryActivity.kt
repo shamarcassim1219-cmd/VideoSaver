@@ -96,7 +96,7 @@ class MusicLibraryActivity : AppCompatActivity() {
             })
         }
 
-        val discover = pill("🌐  Free music online  •  search, play and download", Color.parseColor("#12301F"), cGreen) {
+        val discover = pill("🎵  Search music online  •  YouTube, no sign-up", Color.parseColor("#12301F"), cGreen) {
             startActivity(Intent(this, MusicOnlineActivity::class.java))
         }
 
@@ -252,7 +252,7 @@ class MusicLibraryActivity : AppCompatActivity() {
                 miniBar.visibility = View.GONE
             } else {
                 miniBar.visibility = View.VISIBLE
-                miniTitle.text = t.name.substringBeforeLast('.')
+                miniTitle.text = t.title
                 miniSub.text = if (s.playing) "Playing  •  tap to open" else "Paused  •  tap to open"
                 miniPlay.setImageResource(if (s.playing) R.drawable.ic_pause else R.drawable.ic_play)
                 if (lastPlayingUri != t.uri) { lastPlayingUri = t.uri; (list.adapter as Adapter).notifyDataSetChanged() }

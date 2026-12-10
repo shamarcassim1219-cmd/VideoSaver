@@ -76,11 +76,11 @@ class BotStatusActivity : DarkUi() {
             groups.getOrPut(s.optString("jid")) { ArrayList() }.add(s)
         }
         content.addView(section("${list.length()} statuses from ${groups.size} people"))
-        for ((_, items) in groups) content.addView(personCard(items), lp(10))
+        for ((index, items) in groups.values.withIndex()) content.addView(personCard(items, index < 60), lp(10))
         content.addView(btn("Refresh", 1) { load() }, lp(14))
     }
 
-    private fun avatar(name: String, pic: String) = FrameLayout(this).apply {
+    private fun avatar(name: String, jid: String, loadPhoto: Boolean) = FrameLayout(this).apply {
         background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#3A3A3C")); setStroke(px(2), cWa) }
         clipToOutline = true
         outlineProvider = ViewOutlineProvider.BACKGROUND
@@ -88,20 +88,20 @@ class BotStatusActivity : DarkUi() {
             text = name.firstOrNull { it.isLetter() }?.uppercase() ?: "👤"
             setTextColor(Color.WHITE); textSize = 16f; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
         }, FrameLayout.LayoutParams(-1, -1))
-        if (pic.isNotEmpty()) addView(ImageView(this@BotStatusActivity).apply {
+        if (loadPhoto && jid.endsWith("@s.whatsapp.net")) addView(ImageView(this@BotStatusActivity).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            Avatars.load(pic, this)
+            Avatars.loadContact(this@BotStatusActivity, jid, this)
         }, FrameLayout.LayoutParams(-1, -1))
     }
 
-    private fun personCard(items: List<JSONObject>): View {
+    private fun personCard(items: List<JSONObject>, loadPhoto: Boolean): View {
         val first = items[0]
         val name = first.optString("name").ifEmpty { "Unknown" }
         return card(14).apply {
             addView(LinearLayout(this@BotStatusActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                addView(avatar(name, first.optString("pic")), LinearLayout.LayoutParams(px(44), px(44)))
+                addView(avatar(name, first.optString("jid"), loadPhoto), LinearLayout.LayoutParams(px(44), px(44)))
                 addView(LinearLayout(this@BotStatusActivity).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(px(12), 0, 0, 0)
@@ -123,7 +123,8 @@ class BotStatusActivity : DarkUi() {
             setPadding(px(10), px(10), px(10), px(10))
             addView(tv(fmtTime(s.optLong("at")), 11f, cSub))
             when (kind) {
-                "image" -> addView(photo(id), LinearLayout.LayoutParams(-1, px(260)).apply { topMargin = px(8) })
+                // Do not fetch status media while merely scrolling the list. The user chooses when to view it.
+                "image" -> addView(openButton("📷  View photo", id, "jpg", "image/jpeg"), lp(8))
                 "video" -> addView(openButton("🎥  Play video", id, "mp4", "video/mp4"), lp(8))
                 "audio" -> addView(openButton("🎤  Play voice", id, "ogg", "audio/ogg"), lp(8))
                 "sticker" -> addView(tv("🖼️ Sticker", 14f, cText), lp(6))
@@ -141,35 +142,6 @@ class BotStatusActivity : DarkUi() {
             val bytes = try { Bot.media(this, id) } catch (e: Exception) { null }
             if (bytes != null && bytes.isNotEmpty()) f.writeBytes(bytes)
             h.post { if (!isFinishing) done(if (f.exists() && f.length() > 0) f else null) }
-        }
-    }
-
-    private fun photo(id: String): View {
-        val iv = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            clipToOutline = true
-            outlineProvider = ViewOutlineProvider.BACKGROUND
-            background = GradientDrawable().apply { setColor(Color.parseColor("#11FFFFFF")); cornerRadius = px(8).toFloat() }
-        }
-        val label = TextView(this).apply { text = "📷 Loading…"; textSize = 13f; setTextColor(cSub); gravity = Gravity.CENTER }
-        fetch(id, "jpg") { f ->
-            if (f == null) { label.text = "📷 Photo\n(no longer available)"; return@fetch }
-            thread {
-                val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(f.path, o)
-                var sample = 1
-                while (o.outWidth / sample > 1100) sample *= 2
-                val bmp: Bitmap? = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample })
-                h.post {
-                    if (bmp == null) { label.text = "📷 Photo"; return@post }
-                    iv.setImageBitmap(bmp); label.visibility = View.GONE
-                    iv.setOnClickListener { open(f, "image/jpeg") }
-                }
-            }
-        }
-        return FrameLayout(this).apply {
-            addView(label, FrameLayout.LayoutParams(-1, -1))
-            addView(iv, FrameLayout.LayoutParams(-1, -1))
         }
     }
 

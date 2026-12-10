@@ -96,7 +96,21 @@ class BubbleService : Service() {
                         "Without it, copy the link yourself and tap the button.", "Open settings", "Not now", false) {
                     a.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                 }
-            } else Toast.makeText(a, "Floating button on. Tap it while a video plays.", Toast.LENGTH_LONG).show()
+            } else {
+                Toast.makeText(a, "Floating button on. Tap it while a video plays.", Toast.LENGTH_LONG).show()
+                val m = Build.MANUFACTURER.lowercase()
+                if (m.contains("xiaomi") || m.contains("redmi") || m.contains("poco") || m.contains("oppo") || m.contains("vivo") || m.contains("realme")) {
+                    a.darkConfirm("Let the button open the app",
+                        "On this phone, allow \"Display pop-up windows while running in the background\" for Vidro. Without it the app cannot open by itself when you tap the button.",
+                        "Open settings", "Not now", false) {
+                        try {
+                            a.startActivity(Intent("miui.intent.action.APP_PERM_EDITOR").setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity").putExtra("extra_pkgname", a.packageName))
+                        } catch (e: Exception) {
+                            a.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + a.packageName)))
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -317,21 +331,40 @@ class BubbleService : Service() {
             return
         }
         lastUrl = url
-        if (QuickDownloadService.isSocial(url)) {
+        // the link goes to the app's download page, is looked up there and downloaded by itself
+        Toast.makeText(this, "Getting the video...", Toast.LENGTH_SHORT).show()
+        openDownloadPage(url)
+    }
+
+    /**
+     * Opens the app on the "Paste link" page with the link filled in (it searches and downloads by itself).
+     * Some phones (Xiaomi, Oppo, Vivo...) do not let a button over other apps open a screen. When the app did not
+     * come up, a notification is shown: one tap opens the same page.
+     */
+    private fun openDownloadPage(url: String) {
+        val i = Intent(this, MainActivity::class.java)
+            .setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url).putExtra("auto_page", true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val t0 = System.currentTimeMillis()
+        try { startActivity(i) } catch (e: Exception) { }
+        view?.postDelayed({
+            if (MainActivity.autoAt >= t0) return@postDelayed
             try {
-                QuickDownloadService.start(this, url, force = true)
-                Toast.makeText(this, "Downloading in the best quality...", Toast.LENGTH_SHORT).show()
-            } catch (e: Exception) {
-                // the phone did not let the background download start: do it in the app instead
-                startActivity(Intent(this, MainActivity::class.java)
-                    .setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url).putExtra("auto_best", true)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
-            }
-        } else {
-            startActivity(Intent(this, MainActivity::class.java)
-                .setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
-        }
+                val nm = getSystemService(NotificationManager::class.java)
+                nm.createNotificationChannel(NotificationChannel("bubble_open", "Tap to download", NotificationManager.IMPORTANCE_HIGH))
+                val pi = PendingIntent.getActivity(this, 47, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                val n = Notification.Builder(this, "bubble_open")
+                    .setSmallIcon(R.drawable.ic_stat_vidro)
+                    .setContentTitle("Tap to download this video")
+                    .setContentText(url.take(80))
+                    .setContentIntent(pi)
+                    .setFullScreenIntent(pi, true)
+                    .setAutoCancel(true)
+                    .build()
+                nm.notify(48, n)
+            } catch (e: Exception) { }
+            Toast.makeText(this, "Tap the notification to download. To open it by itself, allow \"Display pop-up windows while running in the background\" for Vidro in the phone settings.", Toast.LENGTH_LONG).show()
+        }, 1800)
     }
 
     /**
@@ -398,17 +431,10 @@ class BubbleClipActivity : Activity() {
         val url = Regex("https?://\\S+").find(text)?.value
         if (url == null) {
             if (!intent.getBooleanExtra("quiet", false)) Toast.makeText(this, "Copy a video link first (Share > Copy link)", Toast.LENGTH_LONG).show()
-        } else if (intent.getBooleanExtra("auto_best", true) && QuickDownloadService.isSocial(url)) {
-            // downloads in the background in the best quality; the app does not open
-            try { QuickDownloadService.start(this, url, force = true) } catch (e: Exception) {
-                startActivity(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain")
-                    .putExtra(Intent.EXTRA_TEXT, url).putExtra("auto_best", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
-            }
-            if (!intent.getBooleanExtra("quiet", false)) Toast.makeText(this, "Downloading in the best quality...", Toast.LENGTH_SHORT).show()
         } else {
             startActivity(Intent(this, MainActivity::class.java)
                 .setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
-                .putExtra("auto_best", intent.getBooleanExtra("auto_best", true))
+                .putExtra("auto_page", intent.getBooleanExtra("auto_best", true))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP))
         }
         finish()
