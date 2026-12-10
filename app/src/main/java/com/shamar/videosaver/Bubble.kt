@@ -317,21 +317,11 @@ class BubbleService : Service() {
             return
         }
         lastUrl = url
-        if (QuickDownloadService.isSocial(url)) {
-            try {
-                QuickDownloadService.start(this, url, force = true)
-                Toast.makeText(this, "Downloading in the best quality...", Toast.LENGTH_SHORT).show()
-            } catch (e: Exception) {
-                // the phone did not let the background download start: do it in the app instead
-                startActivity(Intent(this, MainActivity::class.java)
-                    .setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url).putExtra("auto_best", true)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
-            }
-        } else {
-            startActivity(Intent(this, MainActivity::class.java)
-                .setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
-        }
+        // the link goes to the app's download page, is looked up there and downloaded by itself
+        Toast.makeText(this, "Getting the video...", Toast.LENGTH_SHORT).show()
+        startActivity(Intent(this, MainActivity::class.java)
+            .setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url).putExtra("auto_page", true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
     }
 
     /**
@@ -398,17 +388,10 @@ class BubbleClipActivity : Activity() {
         val url = Regex("https?://\\S+").find(text)?.value
         if (url == null) {
             if (!intent.getBooleanExtra("quiet", false)) Toast.makeText(this, "Copy a video link first (Share > Copy link)", Toast.LENGTH_LONG).show()
-        } else if (intent.getBooleanExtra("auto_best", true) && QuickDownloadService.isSocial(url)) {
-            // downloads in the background in the best quality; the app does not open
-            try { QuickDownloadService.start(this, url, force = true) } catch (e: Exception) {
-                startActivity(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain")
-                    .putExtra(Intent.EXTRA_TEXT, url).putExtra("auto_best", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
-            }
-            if (!intent.getBooleanExtra("quiet", false)) Toast.makeText(this, "Downloading in the best quality...", Toast.LENGTH_SHORT).show()
         } else {
             startActivity(Intent(this, MainActivity::class.java)
                 .setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
-                .putExtra("auto_best", intent.getBooleanExtra("auto_best", true))
+                .putExtra("auto_page", intent.getBooleanExtra("auto_best", true))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP))
         }
         finish()
