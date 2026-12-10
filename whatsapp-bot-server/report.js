@@ -1,5 +1,10 @@
 // Daily / weekly report for the app (Reports screen). Pure function: built from the stores kept in bot.js.
 // period 'day' = last 24 hours, 'week' = last 7 days.
+// The server runs in UTC; "busiest hour" must be the hour on the owner's clock.
+const TZ = 'Asia/Colombo'
+const hourFmt = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: TZ })
+const localHour = (ms) => Number(hourFmt.format(new Date(ms))) % 24
+
 export function buildReport(period, { chatStore, callLog, statusLog, chatName, picOf, msgMax }) {
   const now = Date.now()
   const week = period === 'week'
@@ -18,7 +23,7 @@ export function buildReport(period, { chatStore, callLog, statusLog, chatName, p
       n++
       if (m.fromMe) sent++; else received++
       kinds[m.kind || 'text'] = (kinds[m.kind || 'text'] || 0) + 1
-      hours[new Date(m.at).getHours()]++
+      hours[localHour(m.at)]++
     }
     if (n) byChat.set(c.jid, { jid: c.jid, name: chatName(c.jid), pic: picOf(c.jid), group: String(c.jid).endsWith('@g.us'), count: n })
   }
@@ -30,20 +35,22 @@ export function buildReport(period, { chatStore, callLog, statusLog, chatName, p
   for (const e of callLog) {
     if (e.at < since) continue
     cs.total++
-    if (e.state === 'missed') cs.missed++
-    else if (e.state === 'answered') cs.answered++
-    else if (e.state === 'rejected') cs.rejected++
+    // a call still "ringing" after 2 minutes never got an end event: it was missed (same rule as the Calls screen)
+    const state = e.state === 'ringing' && now - e.at > 120_000 ? 'missed' : e.state
+    if (state === 'missed') cs.missed++
+    else if (state === 'answered') cs.answered++
+    else if (state === 'rejected') cs.rejected++
     if (e.video) cs.video++
     cs.secs += e.secs || 0
     const k = callers.get(e.jid) || { jid: e.jid, name: chatName(e.jid), count: 0, missed: 0 }
     k.count++
-    if (e.state === 'missed') k.missed++
+    if (state === 'missed') k.missed++
     callers.set(e.jid, k)
   }
   const topCallers = [...callers.values()].sort((a, b) => b.count - a.count).slice(0, 5)
 
   return {
-    period: week ? 'week' : 'day', since, until: now, truncated,
+    period: week ? 'week' : 'day', since, until: now, truncated, msgMax,
     msgs: { sent, received, total: sent + received, chats: byChat.size, kinds, busyHour: sent + received ? busy : -1 },
     top,
     calls: cs, topCallers,

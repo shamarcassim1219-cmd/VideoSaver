@@ -303,6 +303,10 @@ const spamTrack = new Map()
   // Only transitions received from WhatsApp are recorded; no status is fabricated when WhatsApp hides it.
   const PRESENCE_EVENT_MAX = 80
   const PRESENCE_WATCH_MAX = 250
+  // WhatsApp only pushes contacts' online/offline updates to a linked device that is "available" itself.
+  // With PRESENCE_ONLINE on (default) the linked account stays available so Last Seen history can be recorded;
+  // set PRESENCE_ONLINE=0 in the environment to hide the account again (no live updates then).
+  const PRESENCE_ONLINE = process.env.PRESENCE_ONLINE !== '0'
   const presenceStore = new Map(Object.entries(readJson(PRESENCE_FILE, {})))
   const presenceSubscribed = new Set()
   let presenceSaveTimer = null
@@ -747,7 +751,7 @@ const spamTrack = new Map()
       const lastPresence = lastEvent?.state || null
       const lastPresenceAt = Number(lastEvent?.at) || 0
       if (!lastSeen && lastPresence === 'offline') lastSeen = lastPresenceAt || null
-      if (sock) sock.sendPresenceUpdate('unavailable').catch(() => {})
+      if (sock && !PRESENCE_ONLINE) sock.sendPresenceUpdate('unavailable').catch(() => {})
       return { jid: j, name: chatName(j), pic: ct.pic || '', about, presence, lastSeen,
         lastPresence, lastPresenceAt, connected: !!sock,
         hidden: !presence && !lastSeen && !lastPresence, presenceHistory: history }
@@ -944,7 +948,7 @@ async function startBot() {
     auth: state,
     logger,
     browser: Browsers.ubuntu('Chrome'),
-    markOnlineOnConnect: false
+    markOnlineOnConnect: PRESENCE_ONLINE
   })
 
   session.sock = sock
@@ -986,6 +990,7 @@ async function startBot() {
   // bot tells WhatsApp it is "unavailable" again (offline) a moment later.
   let offTimer
   const goOffline = () => {
+    if (PRESENCE_ONLINE) return
     clearTimeout(offTimer)
     offTimer = setTimeout(() => { sock.sendPresenceUpdate('unavailable').catch(() => {}) }, 1500)
   }
@@ -1134,7 +1139,13 @@ async function startBot() {
       setTimeout(startBot, 3000)
     } else if (connection === 'open') {
       clearTimeout(pairTimer)
-      setTimeout(goOffline, 1000)
+      if (PRESENCE_ONLINE) {
+        // become available so WhatsApp starts sending contacts' presence, keep it that way, then (re)subscribe
+        sock.sendPresenceUpdate('available').catch(() => {})
+        clearInterval(onlineTimer)
+        onlineTimer = setInterval(() => { if (sock === session.sock) sock.sendPresenceUpdate('available').catch(() => {}) }, 4 * 60_000)
+        setTimeout(() => schedulePresenceSubscriptions(sock), 3000)
+      } else setTimeout(goOffline, 1000)
       const firstTime = session.status === 'pairing'
       session.code = null
       setStatus('connected')
