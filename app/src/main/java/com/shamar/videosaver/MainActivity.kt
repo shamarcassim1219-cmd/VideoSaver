@@ -685,7 +685,7 @@ class MainActivity : AppCompatActivity() {
             Tile("Floating button", R.drawable.ic_go, "bubble overlay", {
                 if (BubbleService.isOn(act)) "On" to cAccent else "Off" to cSub
             }, bubbleContent, null),
-            Tile("Music", R.drawable.ic_headphones, "songs player audio search", { "Songs on this phone" to cSub }, null) { startActivity(Intent(act, MusicLibraryActivity::class.java)) },
+            Tile("Music", R.drawable.ic_headphones, "songs player audio", { "Player" to cSub }, null) { startActivity(Intent(act, MusicActivity::class.java)) },
             Tile("Private vault", R.drawable.ic_lock, "locked hidden secret", { "Locked videos" to cSub }, null) { startActivity(Intent(act, VaultActivity::class.java)) },
             Tile("Status saver", R.drawable.ic_share, "whatsapp status save", { "WhatsApp" to cSub }, null) { startActivity(Intent(act, StatusActivity::class.java)) },
             Tile("Invite friends", R.drawable.ic_invite, "free key share", { "+1 day free" to cSub }, null) { startActivity(Intent(act, InviteActivity::class.java)) }
@@ -2585,8 +2585,6 @@ class MainActivity : AppCompatActivity() {
 
     private var lastClip = ""
     private var pasteOpen = false
-    /** true only while the floating button starts its download: no "Already downloaded" question (it would hide behind the Downloads page) */
-    private var autoForce = false
     private var pasteDlg: android.app.Dialog? = null
 
     /** When the app comes to the front and the clipboard holds a video link, offer to open it. */
@@ -2648,13 +2646,6 @@ class MainActivity : AppCompatActivity() {
         val text = i.getStringExtra(Intent.EXTRA_TEXT) ?: return
         val m = Regex("https?://\\S+").find(text) ?: return
         i.removeExtra(Intent.EXTRA_TEXT)
-        if (i.getBooleanExtra("auto_page", false)) {
-            // floating button: the link goes into the "Paste link" page, is looked up and downloaded by itself
-            i.removeExtra("auto_page")
-            lastClip = m.value.trimEnd(')', ']', '.', ',', '"', '\'')   // so the "Link in the clipboard" question does not pop up on top
-            openPaste(m.value, autoDl = true)
-            return
-        }
         if (i.getBooleanExtra("auto_best", false)) {
             i.removeExtra("auto_best")
             autoBest(m.value)
@@ -2794,7 +2785,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Downloads a Facebook / Instagram / TikTok post with yt-dlp. A network error continues from the part already saved. */
     private fun startYtDlpDownload(u: String, yi: YtDlp.Info, selector: String, label: String, audio: Boolean, fmt: YtDlp.Fmt? = null, confirmDup: Boolean = true) {
-        if (confirmDup && !autoForce && DlHistory.has(applicationContext, u)) {
+        if (confirmDup && DlHistory.has(applicationContext, u)) {
             android.app.AlertDialog.Builder(this)
                 .setTitle("Already downloaded")
                 .setMessage("You already downloaded this video before. Download it again?")
@@ -3013,7 +3004,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun openPaste(initial: String = "", autoDl: Boolean = false) {
+    private fun openPaste(initial: String = "") {
         val dp = resources.displayMetrics.density
         fun px(v: Int) = (v * dp).toInt()
         val cBg = Color.parseColor("#000000")
@@ -3146,7 +3137,6 @@ class MainActivity : AppCompatActivity() {
 
         var gen = 0
         var lastUrl = ""
-        var autoNext = autoDl   // floating button: press Download by itself once the link is read
         var player: PreviewPlayer? = null
         var groups: List<PGroup> = emptyList()
         var gi = 0
@@ -3200,8 +3190,7 @@ class MainActivity : AppCompatActivity() {
             }
             val box = FrameLayout(this)
             box.addView(img, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-            // floating button (autoDl): no preview player, so the video does not play (with sound) while it downloads
-            val pv = if (autoDl) null else r.preview
+            val pv = r.preview
             if (pv != null) {
                 val hdr = HashMap<String, String>()
                 hdr["User-Agent"] = ua
@@ -3400,18 +3389,6 @@ class MainActivity : AppCompatActivity() {
                             statusTv.visibility = View.GONE
                             val h2 = (Uri.parse(u).host ?: "").lowercase()
                             show(got)
-                            if (autoNext) {
-                                autoNext = false
-                                // floating button: start the best quality download right now, then show the Downloads page
-                                val item = groups.firstOrNull()?.items?.firstOrNull()
-                                if (item != null) {
-                                    autoForce = true
-                                    try { d.dismiss(); item.run() }
-                                    catch (e: Throwable) { toast("Could not start the download") }
-                                    finally { autoForce = false }
-                                    startActivity(Intent(this@MainActivity, DownloadsActivity::class.java))
-                                }
-                            }
                         } else {
                             val msg = failed?.message ?: failed?.javaClass?.simpleName ?: "error"
                             val h = (Uri.parse(u).host ?: "").lowercase()

@@ -393,7 +393,7 @@ const server = http.createServer(async (req, res) => {
   {
     const p = url.pathname
     const toolOf = p === '/api/chats' ? (body.locked === true || body.locked === '1' ? 'locked' : 'chats')
-      : (p === '/api/chat' || p === '/api/chat/send' || p === '/api/chat/older') ? 'chats'
+      : (p === '/api/chat' || p === '/api/chat/send') ? 'chats'
       : p === '/api/blocked' ? 'blocked' : p === '/api/meme' ? 'meme' : p === '/api/schedule' ? 'schedule'
       : p === '/api/calls' ? 'calls' : p === '/api/statuses' ? 'statuses' : p === '/api/report' ? 'report'
       : (p === '/api/tools' && req.method === 'POST') ? 'replies' : null
@@ -585,17 +585,7 @@ const server = http.createServer(async (req, res) => {
         const jid = String(body.jid || '')
         if (!jid) return send(res, 400, { error: 'no_jid' })
         if (body.read) s.readChat(jid)
-        return send(res, 200, { ok: true, ...s.chatMsgs(jid, body.limit) })
-      }
-      case '/api/chat/older': {
-        const n = auth(body, req)
-        if (!n) return send(res, 401, { error: 'bad_token' })
-        const s = sessions.get(n)
-        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
-        const jid = String(body.jid || '')
-        if (!jid) return send(res, 400, { error: 'no_jid' })
-        try { await s.loadOlder(jid); return send(res, 200, { ok: true }) }
-        catch (e) { return send(res, 400, { error: 'older_failed', message: 'Could not ask your phone. Keep WhatsApp open on it and try again.' }) }
+        return send(res, 200, { ok: true, ...s.chatMsgs(jid) })
       }
       case '/api/chat/send': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })

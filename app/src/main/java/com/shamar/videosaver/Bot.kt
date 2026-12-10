@@ -136,10 +136,8 @@ object Bot {
     /** Daily ('day') or weekly ('week') summary for the Reports screen. */
     fun report(c: Context, period: String) = call("GET", "/api/report?period=" + enc(period), null, hdr(c))
     fun statuses(c: Context) = call("GET", "/api/statuses", null, hdr(c))
-    fun chat(c: Context, jid: String, read: Boolean = false, limit: Int = 200) =
-        call("POST", "/api/chat", auth(c).put("jid", jid).put("read", read).put("limit", limit))
-    /** Asks the owner's phone for 50 older messages of this chat (they show up a few seconds later). */
-    fun chatOlder(c: Context, jid: String) = call("POST", "/api/chat/older", auth(c).put("jid", jid))
+    fun chat(c: Context, jid: String, read: Boolean = false) =
+        call("POST", "/api/chat", auth(c).put("jid", jid).put("read", read))
     fun sendChat(c: Context, jid: String, text: String) =
         call("POST", "/api/chat/send", auth(c).put("jid", jid).put("text", text))
 

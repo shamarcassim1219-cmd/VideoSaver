@@ -248,13 +248,6 @@
             android:name=".MusicActivity"
             android:exported="false"
             android:launchMode="singleTop" />
-        <activity
-            android:name=".MusicLibraryActivity"
-            android:exported="false" />
-        <activity
-            android:name=".MusicOnlineActivity"
-            android:exported="false"
-            android:windowSoftInputMode="adjustResize" />
         <receiver
             android:name=".ResumeReceiver"
             android:exported="false">
