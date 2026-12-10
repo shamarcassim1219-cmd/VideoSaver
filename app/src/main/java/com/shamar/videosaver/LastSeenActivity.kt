@@ -134,7 +134,7 @@ class LastSeenActivity : DarkUi() {
             addView(tv("$onlineCount online now  •  Watching $watchingCount contacts", 13f, cSub).apply {
                 setPadding(0, px(9), 0, 0)
             })
-            addView(tv("For WhatsApp to share contacts' online / offline updates, your linked WhatsApp stays online. This screen records the updates WhatsApp sends to your account.", 12f, cSub).apply {
+            addView(tv("This screen records the contact online / offline updates that WhatsApp sends to your account.", 12f, cSub).apply {
                 setPadding(0, px(7), 0, 0)
                 setLineSpacing(px(2).toFloat(), 1f)
             })

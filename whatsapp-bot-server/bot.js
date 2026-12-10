@@ -304,9 +304,9 @@ const spamTrack = new Map()
   const PRESENCE_EVENT_MAX = 80
   const PRESENCE_WATCH_MAX = 250
   // WhatsApp only pushes contacts' online/offline updates to a linked device that is "available" itself.
-  // With PRESENCE_ONLINE on (default) the linked account stays available so Last Seen history can be recorded;
-  // set PRESENCE_ONLINE=0 in the environment to hide the account again (no live updates then).
-  const PRESENCE_ONLINE = process.env.PRESENCE_ONLINE !== '0'
+  // With PRESENCE_ONLINE=1 in the environment the linked account stays available so Last Seen history can be recorded
+  // (contacts then see you online). Default is OFF: the account stays hidden, as before.
+  const PRESENCE_ONLINE = process.env.PRESENCE_ONLINE === '1'
   const presenceStore = new Map(Object.entries(readJson(PRESENCE_FILE, {})))
   const presenceSubscribed = new Set()
   let presenceSaveTimer = null
@@ -318,6 +318,41 @@ const spamTrack = new Map()
       presenceSaveTimer = null
       try { writeSecure(PRESENCE_FILE, Object.fromEntries(presenceStore)) } catch {}
     }, 700)
+  }
+  // ---- Message counters for the Reports screen ----
+  // Chats keep only their last MSG_MAX messages, so counting from them undercounts busy chats (a chat showed exactly 800).
+  // Every new message is counted ONCE here, in 10-minute buckets, and kept for 8 days.
+  const STATS_FILE = path.join(dir, 'msgstats.json')
+  const STATS_KEEP = 8 * 24 * 3600_000
+  const STATS_BUCKET = 600_000
+  const statsRaw = readJson(STATS_FILE, {})
+  const msgStats = (statsRaw.b && typeof statsRaw.b === 'object') ? statsRaw.b : {}   // bucketStart(ms) -> { jid -> { s, r, k:{kind:n} } }
+  const statsIds = new Map(Array.isArray(statsRaw.ids) ? statsRaw.ids : [])          // message id -> time (never count one twice)
+  const statsStartedAt = Number(statsRaw.startedAt) || Date.now()
+  let statsTimer = null
+  const saveStats = () => {
+    if (statsTimer) return
+    statsTimer = setTimeout(() => {
+      statsTimer = null
+      const cut = Date.now() - STATS_KEEP
+      for (const k of Object.keys(msgStats)) if (Number(k) < cut) delete msgStats[k]
+      for (const [k, t] of statsIds) if (t < cut) statsIds.delete(k)
+      try { writeSecure(STATS_FILE, { startedAt: statsStartedAt, b: msgStats, ids: [...statsIds] }) } catch {}
+    }, 10_000)
+  }
+  const countMsg = (id, jid, at, fromMe, kind) => {
+    if (!id || !jid || statsIds.has(id) || !(at >= Date.now() - STATS_KEEP)) return
+    statsIds.set(id, at)
+    const hs = String(Math.floor(at / STATS_BUCKET) * STATS_BUCKET)
+    const b = msgStats[hs] || (msgStats[hs] = {})
+    const e = b[jid] || (b[jid] = { s: 0, r: 0, k: {} })
+    if (fromMe) e.s++; else e.r++
+    e.k[kind || 'text'] = (e.k[kind || 'text'] || 0) + 1
+    saveStats()
+  }
+  if (!statsRaw.startedAt) {   // first run of this version: start from the messages already kept
+    for (const c of chatStore.values()) for (const m of c.msgs || []) countMsg(m.id, c.jid, m.at, m.fromMe, m.kind)
+    saveStats()
   }
   const lidToPn = new Map()   // 123@lid -> 9471...@s.whatsapp.net
   for (const [k, v] of contactStore) if (v.lid) lidToPn.set(v.lid, k)
@@ -477,6 +512,7 @@ const spamTrack = new Map()
       }
       if (c.msgs.some((x) => x.id === m.key.id)) return
       const at = (Number(m.messageTimestamp?.low ?? m.messageTimestamp) || Math.floor(Date.now() / 1000)) * 1000
+      countMsg(m.key.id, jid, at, fromMe, kind)
       let who = ''
       if (jid.endsWith('@g.us') && !fromMe) {
         const pj = normJid(m.key.participant, m.key.participantAlt)
@@ -793,7 +829,7 @@ const spamTrack = new Map()
       return photo
     },
     statuses: () => { pruneStatuses(); return statusLog.map((e) => ({ id: e.id, jid: e.jid, name: chatName(e.jid), at: e.at, kind: e.kind, text: e.text, pic: picOf(e.jid) })) },
-    report: (period) => buildReport(period, { chatStore, callLog, statusLog, chatName, picOf, msgMax: MSG_MAX }),
+    report: (period) => buildReport(period, { chatStore, callLog, statusLog, chatName, picOf, msgMax: MSG_MAX, msgStats, statsStartedAt }),
     lockedCount: () => [...chatStore.keys()].filter((j) => contactStore.get(j)?.locked).length,
     // blocked contacts of the owner's own WhatsApp
     blocked: async () => {

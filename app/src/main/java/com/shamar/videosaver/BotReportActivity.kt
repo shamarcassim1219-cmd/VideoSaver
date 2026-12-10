@@ -129,6 +129,10 @@ class BotReportActivity : DarkUi() {
 
         var note = "Counted from what the bot saw while it was linked" + if (week) ". The app keeps the latest 400 messages per chat, so a very busy chat may show less than it really had." else "."
         if (r.optBoolean("truncated") && !week) note = "Counted from what the bot saw. A very busy chat may show less than it really had."
+        if (r.optBoolean("exact")) {
+            note = "Every message is counted once by the bot while it is linked."
+            if (r.optBoolean("partial")) note += " Exact counting started ${fmtTime(r.optLong("trackedSince"))}; before that, only the messages the bot had kept are included."
+        }
         content.addView(tv(note, 12f, cSub).apply { setPadding(px(6), px(14), px(6), 0) }, lp())
         content.addView(btn("Refresh", 1) { load() }, lp(14))
     }
