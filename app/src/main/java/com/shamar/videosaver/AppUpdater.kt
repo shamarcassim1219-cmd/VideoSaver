@@ -69,6 +69,7 @@ object AppUpdater {
     private const val CHANNEL_NEW = "vidro_update_new"
     private val main = Handler(Looper.getMainLooper())
     private val listeners = ArrayList<() -> Unit>()
+    @Volatile private var pushSubscribeInProgress = false
 
     @Volatile var state = State.IDLE
         private set
@@ -217,6 +218,10 @@ object AppUpdater {
         if (p.getInt("notified_code", 0) == code) return       // this version was already announced
         try {
             val nm = c.getSystemService(NotificationManager::class.java)
+            if (!nm.areNotificationsEnabled()) {
+                android.util.Log.w("VidroPush", "Notification permission/channel is disabled; cannot show release alert")
+                return
+            }
             nm.createNotificationChannel(NotificationChannel(CHANNEL_NEW, "New versions", NotificationManager.IMPORTANCE_HIGH))
             val open = Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             val pi = PendingIntent.getActivity(c, NEW_ID, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -235,14 +240,35 @@ object AppUpdater {
         } catch (e: Exception) { }
     }
 
-    /** Signs this phone up for the "updates" push topic (instant notification when a release is published). Once. */
+    /** Subscribe this installation to release announcements. Failed attempts are retried on the next app open. */
     fun subscribePush(c: Context) {
+        val p = prefs(c)
+        if (p.getBoolean("push_sub", false)) return
+        synchronized(this) {
+            if (pushSubscribeInProgress || p.getBoolean("push_sub", false)) return
+            pushSubscribeInProgress = true
+        }
         try {
-            val p = prefs(c)
-            if (p.getBoolean("push_sub", false)) return
             com.google.firebase.messaging.FirebaseMessaging.getInstance().subscribeToTopic("updates")
-                .addOnSuccessListener { p.edit().putBoolean("push_sub", true).apply() }
-        } catch (e: Throwable) { }   // no google-services.json yet / no Google services on this phone
+                .addOnCompleteListener { task ->
+                    if (task.isSuccessful) {
+                        p.edit().putBoolean("push_sub", true).apply()
+                        android.util.Log.i("VidroPush", "Subscribed to updates topic")
+                    } else {
+                        android.util.Log.w("VidroPush", "Could not subscribe to updates topic", task.exception)
+                    }
+                    synchronized(this) { pushSubscribeInProgress = false }
+                }
+        } catch (e: Throwable) {
+            synchronized(this) { pushSubscribeInProgress = false }
+            android.util.Log.w("VidroPush", "Firebase push subscription unavailable", e)
+        }
+    }
+
+    /** FCM may rotate its token; clear the local flag and subscribe the new token again. */
+    fun resubscribePush(c: Context) {
+        prefs(c).edit().putBoolean("push_sub", false).apply()
+        subscribePush(c)
     }
 
     fun check(a: Activity) {

@@ -1,0 +1,37 @@
+name: Notify Vidro users about new releases
+
+on:
+  # Polling also works when another workflow creates the GitHub Release with GITHUB_TOKEN.
+  # GitHub does not start a second workflow for release events created by GITHUB_TOKEN.
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: vidro-release-push-notifications
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out notification sender
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Firebase authentication libraries
+        run: python -m pip install --disable-pip-version-check requests google-auth
+
+      - name: Notify subscribed Vidro installations
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ github.token }}
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+        run: python scripts/notify_latest_release.py
