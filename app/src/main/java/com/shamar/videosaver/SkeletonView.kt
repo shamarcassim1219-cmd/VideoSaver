@@ -16,7 +16,7 @@ import android.view.animation.AccelerateDecelerateInterpolator
  * The loading page: the result page's own layout (picture, title, tags, quality rows, Download button)
  * drawn as grey boxes with a soft light band sliding across them. Nothing spins.
  */
-class SkeletonView(ctx: Context) : View(ctx) {
+class SkeletonView(ctx: Context, private val songs: Boolean = false) : View(ctx) {
     private val d = ctx.resources.displayMetrics.density
     private val base = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1E2B24.toInt() }
     private val btn = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF2A4A3B.toInt() }
@@ -36,7 +36,7 @@ class SkeletonView(ctx: Context) : View(ctx) {
     private fun dp(v: Float) = v * d
 
     override fun onMeasure(w: Int, h: Int) {
-        setMeasuredDimension(MeasureSpec.getSize(w), dp(536f).toInt())
+        setMeasuredDimension(MeasureSpec.getSize(w), dp(if (songs) 8 * 72f + 8f else 536f).toInt())
     }
 
     override fun onAttachedToWindow() { super.onAttachedToWindow(); if (isShown) anim.start() }
@@ -55,6 +55,15 @@ class SkeletonView(ctx: Context) : View(ctx) {
     override fun onDraw(c: Canvas) {
         val full = width / d - 32f          // usable width in dp (16 dp each side)
         all.reset()
+        if (songs) {
+            // the song list: a round-cornered cover, a title line and a singer line, eight times
+            for (i in 0 until 8) {
+                val y = 8f + i * 72f
+                box(c, 16f, y, 56f, 56f, 10f, base)
+                box(c, 84f, y + 8f, full * (0.78f - (i % 3) * 0.1f), 15f, 6f, base)
+                box(c, 84f, y + 32f, full * (0.45f - (i % 2) * 0.08f), 12f, 5f, base)
+            }
+        } else {
         box(c, 16f, 8f, full, 168f, 16f, base)                       // picture
         box(c, 16f, 192f, full * 0.85f, 16f, 6f, base)               // title, line 1
         box(c, 16f, 216f, full * 0.55f, 16f, 6f, base)               // title, line 2
@@ -65,6 +74,7 @@ class SkeletonView(ctx: Context) : View(ctx) {
         box(c, 16f, 367f, full, 46f, 12f, base)
         box(c, 16f, 421f, full, 46f, 12f, base)
         box(c, 16f, 483f, full, 45f, 14f, btn)                       // Download button
+        }
 
         // the light band, only over the boxes
         val bw = width * 0.6f

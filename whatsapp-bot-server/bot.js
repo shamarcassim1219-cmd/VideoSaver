@@ -486,6 +486,46 @@ const spamTrack = new Map()
       saveChats()
     } catch {}
   }
+  // ---- Deleted messages: the text of every message is kept on disk (7 days), so a message that is deleted
+  // later is still found after a server restart. Every deleted message goes into deleted.json (shown in the app). ----
+  const DELETED_FILE = path.join(dir, 'deleted.json')
+  const MSGCACHE_FILE = path.join(dir, 'msgcache.json')
+  const deletedLog = readJson(DELETED_FILE, [])        // [{ id, jid, who, name, sentAt, at, kind, text, group }]
+  const msgCache = new Map(Object.entries(readJson(MSGCACHE_FILE, {})))   // id -> { jid, who, name, at, kind, text }
+  let cacheTimer = null
+  const saveCacheSoon = () => {
+    if (cacheTimer) return
+    cacheTimer = setTimeout(() => {
+      cacheTimer = null
+      const cut = Date.now() - 7 * 86400_000
+      for (const [k, v] of msgCache) { if (v.at < cut || msgCache.size > 4000) msgCache.delete(k); else break }
+      try { writeSecure(MSGCACHE_FILE, Object.fromEntries(msgCache)) } catch {}
+    }, 20_000)
+  }
+  const describeMsg = (m) => {
+    const inner = unwrap(m.message) || {}
+    const kind = kindOf(inner)
+    const text = String(getText(m) || inner.imageMessage?.caption || inner.videoMessage?.caption || '').slice(0, 1500)
+    const raw = m.key.participantAlt || m.key.participant || m.key.remoteJidAlt || m.key.remoteJid
+    return { jid: m.key.remoteJid, who: normJid(String(raw), m.key.participantAlt || m.key.remoteJidAlt), name: m.pushName || '', kind, text }
+  }
+  const cacheMsg = (m) => {
+    try {
+      const mid = m.key?.id; if (!mid) return
+      const d = describeMsg(m)
+      if (!d.text && d.kind === 'text') return
+      msgCache.set(mid, { ...d, at: Date.now() })
+      saveCacheSoon()
+    } catch {}
+  }
+  const logDeleted = (mid, d, sentAt) => {
+    try {
+      deletedLog.unshift({ id: mid, jid: d.jid, who: d.who, name: d.name || '', sentAt: sentAt || 0, at: Date.now(), kind: d.kind, text: d.text || '', group: String(d.jid).endsWith('@g.us') })
+      if (deletedLog.length > 400) deletedLog.length = 400
+      writeSecure(DELETED_FILE, deletedLog)
+    } catch {}
+  }
+
   const chatName = (jid) => {
     if (myIds().includes(jid)) return 'You (message yourself)'
     const ct = contactStore.get(jid)
@@ -578,7 +618,43 @@ const spamTrack = new Map()
       return { buf, mime: md.mimetype || ({ imageMessage: 'image/jpeg', videoMessage: 'video/mp4', audioMessage: 'audio/ogg', stickerMessage: 'image/webp' })[type] || 'application/octet-stream' }
     },
     // call log and statuses for the app
-    calls: () => callLog.map((e) => ({ id: e.id, jid: e.jid, name: chatName(e.jid), at: e.at, video: e.video, group: e.group, state: e.state, secs: e.secs || 0, pic: picOf(e.jid) })),
+    // a call still "ringing" after 2 minutes never got its end event (for example the bot was restarting): it was missed
+    calls: () => callLog.map((e) => ({ id: e.id, jid: e.jid, name: chatName(e.jid), at: e.at, video: e.video, group: e.group,
+      state: e.state === 'ringing' && Date.now() - e.at > 120_000 ? 'missed' : e.state, secs: e.secs || 0, pic: picOf(e.jid) })),
+    // deleted messages the bot caught (newest first)
+    deleted: () => deletedLog.map((e) => ({ ...e, name: chatName(e.who) || e.name, chat: chatName(e.jid), pic: picOf(e.who) })),
+    // one contact: full size photo, about text and last seen / online (only what WhatsApp lets this account see)
+    profile: async (jid0) => {
+      const sock = session.sock
+      if (!sock || session.status !== 'connected') throw new Error('not_connected')
+      const j = normJid(String(jid0))
+      if (!j || j.endsWith('@g.us')) throw new Error('bad_jid')
+      let pic = ''
+      try { pic = (await sock.profilePictureUrl(j, 'image')) || '' } catch {}
+      let about = ''
+      try {
+        const r = await sock.fetchStatus(j)
+        const x = Array.isArray(r) ? r[0] : r
+        about = String(x?.status?.status ?? x?.status ?? '').slice(0, 300)
+      } catch {}
+      let presence = null, lastSeen = null
+      try {
+        await sock.presenceSubscribe(j)
+        const got = await new Promise((resolve) => {
+          const done = (v) => { clearTimeout(t); sock.ev.off('presence.update', on); resolve(v) }
+          const on = (u) => {
+            const ps = u?.presences || {}
+            const key = Object.keys(ps).find((k) => normJid(k) === j) || (normJid(String(u.id)) === j ? Object.keys(ps)[0] : null)
+            if (key) done(ps[key])
+          }
+          const t = setTimeout(() => done(null), 7000)
+          sock.ev.on('presence.update', on)
+        })
+        if (got) { presence = got.lastKnownPresence || null; lastSeen = got.lastSeen ? Number(got.lastSeen) * 1000 : null }
+      } catch {}
+      sock.sendPresenceUpdate('unavailable').catch(() => {})   // looking at a profile must not make the owner show online
+      return { jid: j, name: chatName(j), pic, about, presence, lastSeen, hidden: !presence && !lastSeen }
+    },
     statuses: () => { pruneStatuses(); return statusLog.map((e) => ({ id: e.id, jid: e.jid, name: chatName(e.jid), at: e.at, kind: e.kind, text: e.text, pic: picOf(e.jid) })) },
     report: (period) => buildReport(period, { chatStore, callLog, statusLog, chatName, picOf, msgMax: MSG_MAX }),
     lockedCount: () => [...chatStore.keys()].filter((j) => contactStore.get(j)?.locked).length,
@@ -696,6 +772,23 @@ async function startBot() {
 
   session.sock = sock
   let askCode = null
+
+  // Never show "online" on WhatsApp. markOnlineOnConnect:false is not enough: a linked device also shows the account
+  // as online each time it sends or reads a message. So after every send / read (and once when connected) the
+  // bot tells WhatsApp it is "unavailable" again (offline) a moment later.
+  let offTimer
+  const goOffline = () => {
+    clearTimeout(offTimer)
+    offTimer = setTimeout(() => { sock.sendPresenceUpdate('unavailable').catch(() => {}) }, 1500)
+  }
+  sock.cacheMsg = cacheMsg
+  sock.cachedMsg = (mid) => msgCache.get(mid)
+  sock.logDeletedMsg = (m, at) => logDeleted(m.key.id, describeMsg(m), at)
+  sock.logDeletedCached = (mid, c) => logDeleted(mid, c, c.at)
+  for (const fn of ['sendMessage', 'readMessages', 'sendReceipt', 'sendReceipts']) {
+    const orig = typeof sock[fn] === 'function' ? sock[fn].bind(sock) : null
+    if (orig) sock[fn] = async (...args) => { try { return await orig(...args) } finally { goOffline() } }
+  }
 
   // Pairing code eka app ekata yawanawa. Minithu 3k athuladi link karanna one.
   // A pairing code only works on the socket that asked for it. If WhatsApp drops the socket while the user is
@@ -825,6 +918,7 @@ async function startBot() {
       setTimeout(startBot, 3000)
     } else if (connection === 'open') {
       clearTimeout(pairTimer)
+      setTimeout(goOffline, 1000)
       const firstTime = session.status === 'pairing'
       session.code = null
       setStatus('connected')
@@ -938,7 +1032,8 @@ async function startBot() {
 // Recent messages are kept in memory (with their media keys) so a deleted one can still be shown.
 const recent = new Map()   // message id -> { m, at }
 const deletedDone = new Set()
-function keepForDelete(m) {
+function keepForDelete(m, sock) {
+  try { sock?.cacheMsg?.(m) } catch {}
   recent.set(m.key.id, { m, at: Date.now() })
   if (recent.size > 400) {
     const cut = Date.now() - 12 * 60 * 60_000
@@ -948,8 +1043,19 @@ function keepForDelete(m) {
 async function onDeleted(sock, mid) {
   if (deletedDone.has(mid)) return
   const hit = recent.get(mid)
-  if (!hit) return
+  if (!hit) {
+    // not in memory any more (server restarted): the text kept on disk is still there
+    const c = sock.cachedMsg?.(mid)
+    if (!c) return
+    deletedDone.add(mid)
+    sock.logDeletedCached?.(mid, c)
+    const me0 = jidNormalizedUser(sock.user.id)
+    const w = '+' + num(c.who) + (c.name ? ` (${c.name})` : '')
+    if (c.text) await sock.sendMessage(me0, { text: `🗑️ *Deleted message*\nFrom: ${w}\n\n${c.text}` }).catch(() => {})
+    return
+  }
   deletedDone.add(mid); if (deletedDone.size > 500) deletedDone.clear()
+  try { sock.logDeletedMsg?.(hit.m, hit.at) } catch {}
   recent.delete(mid)
   const m = hit.m
   const me = jidNormalizedUser(sock.user.id)
@@ -990,7 +1096,7 @@ async function handle(sock, m) {
     return
   }
   if (settings.antidelete && !m.key.fromMe && m.key.remoteJid !== 'status@broadcast' &&
-      !m.key.remoteJid.endsWith('@newsletter') && !proto) keepForDelete(m)
+      !m.key.remoteJid.endsWith('@newsletter') && !proto) keepForDelete(m, sock)
   const from = m.key.remoteJid
   const myJid = jidNormalizedUser(sock.user.id)
   recordMsg(m, m.pushName)

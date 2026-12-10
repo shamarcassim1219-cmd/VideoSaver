@@ -393,7 +393,7 @@ const server = http.createServer(async (req, res) => {
   {
     const p = url.pathname
     const toolOf = p === '/api/chats' ? (body.locked === true || body.locked === '1' ? 'locked' : 'chats')
-      : (p === '/api/chat' || p === '/api/chat/send' || p === '/api/chat/older') ? 'chats'
+      : (p === '/api/chat' || p === '/api/chat/send' || p === '/api/chat/older' || p === '/api/profile' || p === '/api/deleted') ? 'chats'
       : p === '/api/blocked' ? 'blocked' : p === '/api/meme' ? 'meme' : p === '/api/schedule' ? 'schedule'
       : p === '/api/calls' ? 'calls' : p === '/api/statuses' ? 'statuses' : p === '/api/report' ? 'report'
       : (p === '/api/tools' && req.method === 'POST') ? 'replies' : null
@@ -586,6 +586,21 @@ const server = http.createServer(async (req, res) => {
         if (!jid) return send(res, 400, { error: 'no_jid' })
         if (body.read) s.readChat(jid)
         return send(res, 200, { ok: true, ...s.chatMsgs(jid, body.limit) })
+      }
+      case '/api/profile': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        try { return send(res, 200, { ok: true, ...(await s.profile(String(body.jid || '').slice(0, 80))) }) }
+        catch (e) { return send(res, 502, { error: 'failed', message: e.message === 'bad_jid' ? 'Groups have no last seen.' : 'Could not load this profile. Is your bot connected?' }) }
+      }
+      case '/api/deleted': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        return send(res, 200, { ok: true, deleted: s.deleted() })
       }
       case '/api/chat/older': {
         const n = auth(body, req)

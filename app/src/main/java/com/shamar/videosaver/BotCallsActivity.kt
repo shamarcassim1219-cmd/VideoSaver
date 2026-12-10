@@ -88,6 +88,9 @@ class BotCallsActivity : DarkUi() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(px(14), px(12), px(14), px(12))
+            if (jid.endsWith("@s.whatsapp.net")) setOnClickListener {
+                startActivity(Intent(this@BotCallsActivity, ContactProfileActivity::class.java).putExtra("jid", jid).putExtra("name", name).putExtra("pic", pic))
+            }
             addView(FrameLayout(this@BotCallsActivity).apply {
                 background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#3A3A3C")) }
                 clipToOutline = true
