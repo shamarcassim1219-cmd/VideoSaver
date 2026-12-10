@@ -685,7 +685,7 @@ class MainActivity : AppCompatActivity() {
             Tile("Floating button", R.drawable.ic_go, "bubble overlay", {
                 if (BubbleService.isOn(act)) "On" to cAccent else "Off" to cSub
             }, bubbleContent, null),
-            Tile("Music", R.drawable.ic_headphones, "songs player audio", { "Player" to cSub }, null) { startActivity(Intent(act, MusicActivity::class.java)) },
+            Tile("Music", R.drawable.ic_headphones, "songs player audio search", { "Songs on this phone" to cSub }, null) { startActivity(Intent(act, MusicLibraryActivity::class.java)) },
             Tile("Private vault", R.drawable.ic_lock, "locked hidden secret", { "Locked videos" to cSub }, null) { startActivity(Intent(act, VaultActivity::class.java)) },
             Tile("Status saver", R.drawable.ic_share, "whatsapp status save", { "WhatsApp" to cSub }, null) { startActivity(Intent(act, StatusActivity::class.java)) },
             Tile("Invite friends", R.drawable.ic_invite, "free key share", { "+1 day free" to cSub }, null) { startActivity(Intent(act, InviteActivity::class.java)) }
