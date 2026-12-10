@@ -291,7 +291,7 @@ const spamTrack = new Map()
   // ---- Chat store (A): the owner's OWN linked WhatsApp, shown only to the owner in the app ----
   // Saved to chats.json / contacts.json in the session folder, so a restart of the server does not empty the list.
   const CHAT_MAX = 1000      // how many chats to keep
-  const MSG_MAX = 400        // messages kept per chat
+  const MSG_MAX = 800        // messages kept per chat
   const CHATS_FILE = path.join(dir, 'chats.json')
   const CONTACTS_FILE = path.join(dir, 'contacts.json')
   const readJson = readSecure
@@ -460,7 +460,7 @@ const spamTrack = new Map()
         const pj = normJid(m.key.participant, m.key.participantAlt)
         who = (pj && (contactStore.get(pj)?.name || m.pushName || contactStore.get(pj)?.notify)) || ''
       }
-      const msg = { id: m.key.id, text: String(text).slice(0, 2000), at, fromMe, kind, who }
+      const msg = { id: m.key.id, text: String(text).slice(0, 2000), at, fromMe, kind, who, rj: raw, ...(m.key.participant ? { part: m.key.participant } : {}) }
       if (kind !== 'text') {
         keepMedia(jid, m, inner)
         const md = inner[kind + 'Message']
@@ -597,10 +597,23 @@ const spamTrack = new Map()
       await sock.updateBlockStatus(jid, 'unblock')
       return true
     },
-    chatMsgs: (jid) => {
+    chatMsgs: (jid, limit = 200) => {
       jid = normJid(jid)
       const c = chatStore.get(jid)
-      return { jid, name: chatName(jid), group: jid.endsWith('@g.us'), pic: contactStore.get(jid)?.pic || '', msgs: c ? c.msgs.slice(-MSG_MAX) : [] }
+      const lim = Math.max(20, Math.min(MSG_MAX, Math.floor(+limit) || 200))
+      return { jid, name: chatName(jid), group: jid.endsWith('@g.us'), pic: contactStore.get(jid)?.pic || '',
+        msgs: c ? c.msgs.slice(-lim) : [], total: c ? c.msgs.length : 0, oldest: c?.msgs?.[0]?.at || 0 }
+    },
+    // asks the owner's phone for 50 older messages of this chat; they arrive a few seconds later (messaging-history.set)
+    loadOlder: async (jid) => {
+      const sock = session.sock
+      if (!sock || typeof sock.fetchMessageHistory !== 'function') throw new Error('not_running')
+      jid = normJid(jid)
+      const old = chatStore.get(jid)?.msgs?.[0]
+      if (!old) throw new Error('no_messages')
+      const key = { remoteJid: old.rj || jid, id: old.id, fromMe: !!old.fromMe, ...(old.part ? { participant: old.part } : {}) }
+      await sock.fetchMessageHistory(50, key, Math.floor(old.at / 1000))
+      return true
     },
     readChat: (jid) => { const c = chatStore.get(normJid(jid)); if (c && c.unread) { c.unread = 0; saveChats() } return true },
     // admin announcement: send a message to this bot's OWNER (their own WhatsApp), not to their contacts
