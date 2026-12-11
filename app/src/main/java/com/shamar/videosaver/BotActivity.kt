@@ -75,6 +75,36 @@ class BotActivity : AppCompatActivity() {
 
     private var pill: TextView? = null
     private var uptimeText: TextView? = null
+    private var uptimeBaseSec = -1L      // uptime the server last reported, in seconds (-1 = none)
+    private var uptimeAt = 0L            // phone clock when that was reported
+    private var uptimeLive = false       // only counts up while the bot is connected
+
+    /** "1d 2h 3m 4s" / "0h 0m 13s" -> seconds, or -1. */
+    private fun parseUptime(t: String): Long {
+        var total = 0L; var any = false
+        Regex("(\\d+)\\s*([dhms])").findAll(t).forEach {
+            val n = it.groupValues[1].toLongOrNull() ?: return@forEach
+            any = true
+            total += n * when (it.groupValues[2]) { "d" -> 86400L; "h" -> 3600L; "m" -> 60L; else -> 1L }
+        }
+        return if (any) total else -1
+    }
+
+    private fun fmtUptime(sec: Long): String {
+        var s = sec
+        val d = s / 86400; s %= 86400
+        val h = s / 3600; s %= 3600
+        val m = s / 60; s %= 60
+        return (if (d > 0) "${d}d " else "") + "${h}h ${m}m ${s}s"
+    }
+
+    /** Called every second: the uptime counts up live between server updates. */
+    private fun tickUptime() {
+        val tv = uptimeText ?: return
+        if (!uptimeLive || uptimeBaseSec < 0) return
+        val extra = (android.os.SystemClock.elapsedRealtime() - uptimeAt) / 1000
+        tv.text = "Uptime  " + fmtUptime(uptimeBaseSec + extra)
+    }
     private var countdown: TextView? = null
 
     private fun px(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -212,7 +242,7 @@ class BotActivity : AppCompatActivity() {
                 if (!alive) return
                 when (screen) {
                     "pair" -> { updateCountdown(); if (n % 2 == 0) refresh() }
-                    "dash" -> if (n > 0 && n % (if (pill?.text?.toString()?.contains("Online") == true) 20 else 5) == 0) refresh()
+                    "dash" -> { tickUptime(); if (n > 0 && n % (if (pill?.text?.toString()?.contains("Online") == true) 20 else 5) == 0) refresh() }
                 }
                 n++
                 ui.postDelayed(this, 1000)
@@ -739,6 +769,9 @@ class BotActivity : AppCompatActivity() {
             else -> setPill("Offline", cSub)
         }
         uptimeText?.text = if (j.optString("uptime").isNotEmpty()) "Uptime  " + j.optString("uptime") else ""
+        uptimeBaseSec = parseUptime(j.optString("uptime"))
+        uptimeAt = android.os.SystemClock.elapsedRealtime()
+        uptimeLive = j.optString("status") == "connected"
     }
 
     private fun showDash(j: JSONObject) {
