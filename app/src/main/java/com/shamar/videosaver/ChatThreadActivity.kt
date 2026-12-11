@@ -220,6 +220,10 @@ class ChatThreadActivity : AppCompatActivity() {
                 setPadding(px(4), 0, px(4), px(2))
             })
             val caption = m.optString("caption")
+            if (m.optBoolean("vo")) addView(TextView(this@ChatThreadActivity).apply {
+                text = "View once"; textSize = 11f; setTextColor(cWa); setTypeface(typeface, Typeface.BOLD)
+                setPadding(px(6), px(2), px(6), px(3))
+            })
             when (kind) {
                 "image", "sticker" -> {
                     addView(photoView(id, kind == "sticker"))

@@ -62,6 +62,9 @@ function unwrap(message = {}) {
   let msg = message
   for (let i = 0; i < 3; i++) {
     const next = msg.ephemeralMessage?.message ||
+      msg.viewOnceMessage?.message ||
+      msg.viewOnceMessageV2?.message ||
+      msg.viewOnceMessageV2Extension?.message ||
       msg.documentWithCaptionMessage?.message
     if (!next) break
     msg = next
@@ -69,6 +72,14 @@ function unwrap(message = {}) {
   return msg
 }
 
+
+// a view-once photo / video / voice (wrapped, or flagged inside the media itself)
+function isViewOnce(message = {}, inner = {}) {
+  if (message.viewOnceMessage || message.viewOnceMessageV2 || message.viewOnceMessageV2Extension) return true
+  const e = message.ephemeralMessage?.message
+  if (e && (e.viewOnceMessage || e.viewOnceMessageV2 || e.viewOnceMessageV2Extension)) return true
+  return !!(inner.imageMessage?.viewOnce || inner.videoMessage?.viewOnce || inner.audioMessage?.viewOnce)
+}
 
 function getText(m) {
   const inner = unwrap(m.message)
@@ -389,6 +400,30 @@ const spamTrack = new Map()
     while (mediaStore.size > MEDIA_MAX) mediaStore.delete(mediaStore.keys().next().value)
   }
 
+  // View-once media: WhatsApp removes the file from its servers soon after it is opened, so the bytes are downloaded the
+  // moment the message arrives and kept on this server (last 150 files). The app opens them like any other photo / video.
+  const VO_DIR = path.join(dir, 'viewonce')
+  const VO_MAX = 150
+  const voPath = (mid) => path.join(VO_DIR, String(mid).replace(/[^A-Za-z0-9_-]/g, '_'))
+  const saveViewOnce = async (m, inner) => {
+    try {
+      const type = ['imageMessage', 'videoMessage', 'audioMessage'].find((k) => inner[k])
+      if (!type || !m.key?.id) return
+      const f = voPath(m.key.id)
+      if (fs.existsSync(f)) return
+      const md = inner[type]
+      if (type === 'videoMessage' && Number(md.fileLength) > 40 * 1048576) return
+      const sock = session.sock
+      const buf = await downloadMediaMessage({ key: m.key, message: { [type]: md } }, 'buffer', {}, { logger, reuploadRequest: sock?.updateMediaMessage })
+      if (!buf || !buf.length) return
+      fs.mkdirSync(VO_DIR, { recursive: true })
+      fs.writeFileSync(f, buf)
+      fs.writeFileSync(f + '.mime', md.mimetype || ({ imageMessage: 'image/jpeg', videoMessage: 'video/mp4', audioMessage: 'audio/ogg' })[type])
+      const files = fs.readdirSync(VO_DIR).filter((n) => !n.endsWith('.mime')).map((n) => ({ n, t: fs.statSync(path.join(VO_DIR, n)).mtimeMs })).sort((a, b) => a.t - b.t)
+      while (files.length > VO_MAX) { const o = files.shift().n; for (const x of [o, o + '.mime']) try { fs.unlinkSync(path.join(VO_DIR, x)) } catch {} }
+    } catch (e) { console.log(`[view-once] not saved: ${e.message}`) }
+  }
+
   // ---- Call log + status log (shown in the app: Calls and Statuses screens) ----
   const CALLS_FILE = path.join(dir, 'calls.json')
   const STATUS_FILE = path.join(dir, 'statuses.json')
@@ -521,6 +556,7 @@ const spamTrack = new Map()
       if (inner.protocolMessage || inner.reactionMessage) return
       const fromMe = !!m.key.fromMe
       const kind = kindOf(inner)
+      const vo = kind !== 'text' && isViewOnce(m.message, inner)
       let text = getText(m)
       if (!text && kind !== 'text') text = ({ image: '📷 Photo', video: '🎥 Video', audio: '🎤 Voice', sticker: '🖼️ Sticker', document: '📄 File' })[kind] || ''
       if (!text) return
@@ -543,7 +579,8 @@ const spamTrack = new Map()
         const pj = normJid(m.key.participant, m.key.participantAlt)
         who = (pj && (contactStore.get(pj)?.name || m.pushName || contactStore.get(pj)?.notify)) || ''
       }
-      const msg = { id: m.key.id, text: String(text).slice(0, 2000), at, fromMe, kind, who, rj: raw, ...(m.key.participant ? { part: m.key.participant } : {}) }
+      if (vo && !history) saveViewOnce(m, inner)
+      const msg = { id: m.key.id, text: String(text).slice(0, 2000), at, fromMe, kind, who, rj: raw, ...(vo ? { vo: true } : {}), ...(m.key.participant ? { part: m.key.participant } : {}) }
       if (kind !== 'text') {
         keepMedia(jid, m, inner)
         const md = inner[kind + 'Message']
@@ -685,6 +722,10 @@ const spamTrack = new Map()
     // download one kept photo / voice / video / sticker for the app
     media: async (mid) => {
       const sock = session.sock
+      try {
+        const f = voPath(mid)
+        if (fs.existsSync(f)) return { buf: fs.readFileSync(f), mime: fs.readFileSync(f + '.mime', 'utf8') }
+      } catch {}
       const x = mediaStore.get(String(mid))
       if (!x) return null
       const type = Object.keys(x.message)[0]
