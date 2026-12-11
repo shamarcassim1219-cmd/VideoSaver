@@ -1,10 +1,13 @@
 package com.shamar.videosaver
 
+import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
@@ -91,7 +94,81 @@ class ViewOnceActivity : DarkUi() {
                 "audio" -> addView(openButton("Play voice", id, "ogg", "audio/ogg"), lp(10))
                 else -> addView(openButton("View photo", id, "jpg", "image/jpeg"), lp(10))
             }
+            addView(LinearLayout(this@ViewOnceActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                val m = px(4)
+                addView(btn("Save", 1) { withFile(o) { f -> savePublic(f, kind, id) } },
+                    LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = m })
+                addView(btn("Share", 1) { withFile(o) { f -> shareFile(f, mimeOf(kind)) } },
+                    LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = m; rightMargin = m })
+                addView(btn("Delete", 2) { deleteItem(o) },
+                    LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = m })
+            }, lp(8))
         }
+    }
+
+    private fun extOf(kind: String) = when (kind) { "video" -> "mp4"; "audio" -> "ogg"; else -> "jpg" }
+    private fun mimeOf(kind: String) = when (kind) { "video" -> "video/mp4"; "audio" -> "audio/ogg"; else -> "image/jpeg" }
+
+    /** Downloads the item from the server (once) and hands over the local file. */
+    private fun withFile(o: JSONObject, done: (File) -> Unit) {
+        toast("Please wait...")
+        fetch(o.optString("id"), extOf(o.optString("kind"))) { f ->
+            if (f == null) toast("No longer available") else done(f)
+        }
+    }
+
+    /** Saves a copy to the phone's gallery / music folder under a "Vidro" folder (no permission needed on Android 10+). */
+    private fun savePublic(f: File, kind: String, id: String) {
+        try {
+            val collection = when (kind) {
+                "video" -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                "audio" -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                else -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            }
+            val dir = when (kind) { "video" -> Environment.DIRECTORY_MOVIES; "audio" -> Environment.DIRECTORY_MUSIC; else -> Environment.DIRECTORY_PICTURES }
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, "ViewOnce_" + id.takeLast(10) + "." + extOf(kind))
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeOf(kind))
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "$dir/Vidro")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(collection, values) ?: throw Exception("no uri")
+            contentResolver.openOutputStream(uri)?.use { out -> f.inputStream().use { it.copyTo(out) } }
+            values.clear()
+            values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+            contentResolver.update(uri, values, null, null)
+            toast("Saved in $dir/Vidro")
+        } catch (e: Exception) { toast("Could not save this") }
+    }
+
+    private fun shareFile(f: File, mime: String) {
+        try {
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", f)
+            startActivity(Intent.createChooser(
+                Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share"))
+        } catch (e: Exception) { toast("Can't share this") }
+    }
+
+    /** Removes the item from the server (and the copy cached on this phone). */
+    private fun deleteItem(o: JSONObject) {
+        val id = o.optString("id")
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Delete this item?")
+            .setMessage("It is removed from your server. This cannot be undone.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Delete") { _, _ ->
+                thread {
+                    val r = try { Bot.viewOnceDelete(this, id) } catch (e: Exception) { null }
+                    runOnUiThread {
+                        if (!alive) return@runOnUiThread
+                        if (r != null && r.ok) {
+                            for (e in listOf("jpg", "mp4", "ogg")) File(mediaDir, "vo_" + id.filter { c -> c.isLetterOrDigit() } + "." + e).delete()
+                            load()
+                        } else toast("Could not delete")
+                    }
+                }
+            }.show()
     }
 
     private fun fetch(id: String, ext: String, done: (File?) -> Unit) {

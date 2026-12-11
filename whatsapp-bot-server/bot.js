@@ -767,6 +767,11 @@ const spamTrack = new Map()
         return out.sort((a, b) => b.at - a.at).slice(0, VO_MAX)
       } catch { return [] }
     },
+    viewOnceDelete: (id) => {
+      let ok = false
+      for (const x of ['', '.mime', '.json']) { try { fs.unlinkSync(voPath(id) + x); ok = true } catch {} }
+      return ok
+    },
     // call log and statuses for the app
     // a call still "ringing" after 2 minutes never got its end event (for example the bot was restarting): it was missed
     calls: () => callLog.map((e) => ({ id: e.id, jid: e.jid, name: chatName(e.jid), at: e.at, video: e.video, group: e.group,
