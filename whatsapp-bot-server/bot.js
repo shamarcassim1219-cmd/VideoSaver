@@ -62,9 +62,6 @@ function unwrap(message = {}) {
   let msg = message
   for (let i = 0; i < 3; i++) {
     const next = msg.ephemeralMessage?.message ||
-      msg.viewOnceMessage?.message ||
-      msg.viewOnceMessageV2?.message ||
-      msg.viewOnceMessageV2Extension?.message ||
       msg.documentWithCaptionMessage?.message
     if (!next) break
     msg = next
@@ -72,19 +69,6 @@ function unwrap(message = {}) {
   return msg
 }
 
-
-// true when the message arrived as a "view once" photo / video / voice
-function isViewOnce(message = {}) {
-  let msg = message
-  for (let i = 0; i < 3; i++) {
-    if (msg.viewOnceMessage || msg.viewOnceMessageV2 || msg.viewOnceMessageV2Extension) return true
-    const next = msg.ephemeralMessage?.message || msg.documentWithCaptionMessage?.message
-    if (!next) break
-    msg = next
-  }
-  const inner = unwrap(message)
-  return !!(inner.imageMessage?.viewOnce || inner.videoMessage?.viewOnce || inner.audioMessage?.viewOnce)
-}
 
 function getText(m) {
   const inner = unwrap(m.message)
@@ -208,7 +192,6 @@ const defaults = {
   anticall: false,       // calls auto reject
   autobio: false,        // bio eka uptime ekka auto update
   antidelete: false,     // "delete for everyone" karapu messages owner chat ekata yawanawa
-  antiviewonce: false,   // view-once photo / video / voice owner chat ekata save wenawa
   welcome: [],
   antilink: [],
   antibadword: [],
@@ -630,22 +613,6 @@ const spamTrack = new Map()
       saveCacheSoon()
     } catch {}
   }
-  // ---- View-once messages: the file is saved on disk at once, the list is shown in the app's "Once view" screen ----
-  const VO_FILE = path.join(dir, 'viewonce.json')
-  const VO_DIR = path.join(dir, 'viewonce')
-  const VO_MAX = 150
-  fs.mkdirSync(VO_DIR, { recursive: true })
-  const voRaw = readJson(VO_FILE, [])
-  const viewOnceLog = Array.isArray(voRaw) ? voRaw.filter((x) => x && typeof x === 'object' && x.id) : []
-  const voPath = (vid) => path.join(VO_DIR, String(vid).replace(/[^A-Za-z0-9]/g, '') + '.bin')
-  const logViewOnce = (entry, buffer) => {
-    try {
-      fs.writeFileSync(voPath(entry.id), buffer, { mode: 0o600 })
-      viewOnceLog.unshift({ ...entry, size: buffer.length, savedAt: Date.now() })
-      while (viewOnceLog.length > VO_MAX) { const old = viewOnceLog.pop(); try { fs.unlinkSync(voPath(old.id)) } catch {} }
-      writeSecure(VO_FILE, viewOnceLog)
-    } catch (e) { console.log(`[${id}] view-once log failed: ${e.message}`) }
-  }
   const logDeleted = (mid, d, sentAt) => {
     try {
       deletedLog.unshift({ id: mid, jid: d.jid, who: d.who, name: d.name || '', sentAt: sentAt || 0, at: Date.now(), kind: d.kind, text: d.text || '', group: String(d.jid).endsWith('@g.us') })
@@ -730,22 +697,6 @@ const spamTrack = new Map()
     // a call still "ringing" after 2 minutes never got its end event (for example the bot was restarting): it was missed
     calls: () => callLog.map((e) => ({ id: e.id, jid: e.jid, name: chatName(e.jid), at: e.at, video: e.video, group: e.group,
       state: e.state === 'ringing' && Date.now() - e.at > 120_000 ? 'missed' : e.state, secs: e.secs || 0, pic: picOf(e.jid) })),
-    // View-once photos / videos / voices saved for the app (newest first)
-    viewonce: () => viewOnceLog.map((e) => ({ ...e, name: (e.who ? chatName(e.who) : '') || e.name || 'Unknown',
-      chat: e.jid ? chatName(e.jid) : '', pic: e.who ? picOf(e.who) : '' })),
-    viewonceFile: (vid) => {
-      const e = viewOnceLog.find((x) => x.id === String(vid))
-      if (!e) return null
-      try { return { buf: fs.readFileSync(voPath(e.id)), mime: e.mime || 'application/octet-stream' } } catch { return null }
-    },
-    viewonceDelete: (vid) => {
-      const i = viewOnceLog.findIndex((x) => x.id === String(vid))
-      if (i < 0) return false
-      const [e] = viewOnceLog.splice(i, 1)
-      try { fs.unlinkSync(voPath(e.id)) } catch {}
-      try { writeSecure(VO_FILE, viewOnceLog) } catch {}
-      return true
-    },
     // Deleted messages the bot caught (newest first). A legacy row with a missing
     // sender must never crash the whole cloud list.
     deleted: () => deletedLog.slice(0, 400).map((e) => {
@@ -1474,45 +1425,6 @@ async function onDeleted(sock, mid) {
   }
 }
 
-// ---------------- Anti view-once ----------------
-// Every view-once photo / video / voice sent to you is downloaded the moment it arrives (it can disappear from
-// WhatsApp's servers once opened) and kept for the app's "Once view" screen. With `.antiviewonce on` a copy is also
-// sent to your own chat.
-const viewOnceDone = new Set()
-async function saveViewOnce(sock, m, chat, me) {
-  const mid = m.key.id
-  if (!mid || viewOnceDone.has(mid)) return
-  viewOnceDone.add(mid); if (viewOnceDone.size > 500) viewOnceDone.clear()
-  const inner = unwrap(m.message)
-  const type = ['imageMessage', 'videoMessage', 'audioMessage'].find((k) => inner[k])
-  if (!type) return
-  const md = inner[type]
-  const buffer = await downloadMediaMessage({ ...m, message: inner }, 'buffer', {}, { logger, reuploadRequest: sock.updateMediaMessage })
-  const raw = m.key.participantAlt || m.key.participant || m.key.remoteJidAlt || chat
-  const kind = type === 'imageMessage' ? 'image' : type === 'videoMessage' ? 'video' : 'audio'
-  const mime = md.mimetype || ({ image: 'image/jpeg', video: 'video/mp4', audio: 'audio/ogg' })[kind]
-  logViewOnce({
-    id: mid, jid: chat, who: normJid(String(raw), m.key.participantAlt || m.key.remoteJidAlt), name: m.pushName || '',
-    kind, mime, caption: String(md.caption || '').slice(0, 1000), secs: md.seconds || 0, group: chat.endsWith('@g.us'),
-    at: (Number(m.messageTimestamp?.low ?? m.messageTimestamp) || Math.floor(Date.now() / 1000)) * 1000
-  }, buffer)
-  console.log(`[${id}] view-once saved from ${num(raw)}`)
-  if (!settings.antiviewonce) return
-  const who = '+' + num(raw) + (m.pushName ? ` (${m.pushName})` : '')
-  let where = ''
-  if (chat.endsWith('@g.us')) { const g = await sock.groupMetadata(chat).catch(() => null); where = `\nGroup: ${g?.subject || 'a group'}` }
-  const head = `👁️ *View once saved*\nFrom: ${who}${where}`
-  const content = await mediaToContent(sock, m)
-  if (!content) return
-  if (content.image || content.video) {
-    content.caption = head + (content.caption ? `\n\n${content.caption}` : '')
-    await sock.sendMessage(me, content)
-  } else {
-    await sock.sendMessage(me, { text: head })
-    await sock.sendMessage(me, content)
-  }
-}
-
 // ---------------- Message handler ----------------
 async function handle(sock, m) {
   if (!m.message) return
@@ -1526,11 +1438,6 @@ async function handle(sock, m) {
       !m.key.remoteJid.endsWith('@newsletter') && !proto) keepForDelete(m, sock)
   const from = m.key.remoteJid
   const myJid = jidNormalizedUser(sock.user.id)
-  // ===== Anti view-once =====
-  if (!m.key.fromMe && from !== 'status@broadcast' && !from.endsWith('@newsletter') &&
-      !from.endsWith('@broadcast') && isViewOnce(m.message)) {
-    saveViewOnce(sock, m, from, myJid).catch((e) => console.log(`[${id}] view-once not saved: ${e.message}`))
-  }
   recordMsg(m, m.pushName)
   if (from.endsWith('@s.whatsapp.net') && from !== myJid && !(settings.audience || []).includes(from)) { settings.audience = [...(settings.audience || []), from].slice(-3000); try { save() } catch {} }
 
@@ -1847,7 +1754,6 @@ ${p}truth / ${p}dare
 ${p}mode public/private — hemotama da, obata vitharak da
 ${p}settings — hema setting ekakma
 ${p}antidelete on/off — delete karana msg balanna
-${p}antiviewonce on/off — view once photo/video save karanna
 ${p}autoread, ${p}autotyping... (${p}settings balanna)
 ${p}block / ${p}unblock @user
 
@@ -1915,8 +1821,6 @@ Help ona nam founder ta message karanna: ${p}founder`, { mentions: [sender] })
     }
     case 'autobio': return toggle('autobio', '📝 Auto bio')
     case 'antidelete': return toggle('antidelete', '🗑️ Anti delete')
-    case 'antiviewonce':
-    case 'antivv': return toggle('antiviewonce', '👁️ Anti view once')
 
     // ================= IMAGE =================
     case 'removebg':
@@ -2348,8 +2252,7 @@ ${WEATHER_CODES[c.weather_code] || '🌡️'}
 ⌨️ Auto typing: ${onOff(settings.autotyping)}
 🎙️ Auto recording: ${onOff(settings.autorecording)}
 😍 Auto react: ${onOff(settings.autoreact)}
-📵 Anti call: ${onOff(settings.anticall)}
-👁️ Anti view once: ${onOff(settings.antiviewonce)}` +
+📵 Anti call: ${onOff(settings.anticall)}` +
         (isGroup ? `\n🔗 Antilink: ${onOff(settings.antilink.includes(from))}\n👋 Welcome: ${onOff(settings.welcome.includes(from))}\n🤬 Antibadword: ${onOff(settings.antibadword.includes(from))}\n🚫 Antispam: ${onOff(settings.antispam.includes(from))}` : ''))
 
     // ================= GROUP =================
