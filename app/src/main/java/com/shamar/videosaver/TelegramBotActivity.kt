@@ -311,7 +311,7 @@ class TelegramBotActivity : AppCompatActivity() {
         val h = resources.displayMetrics.heightPixels
 
         // little paper planes and emoji drifting across the screen
-        val bits = listOf("✈️", "🎵", "🎮", "💬", "🖼️", "⚡", "🌐", "✨")
+        val bits = listOf("", "", "", "", "", "", "", "")
         for (i in 0 until 14) {
             val chip = tv(bits[i % bits.size], 15f + Random.nextInt(10), cText).apply {
                 gravity = Gravity.CENTER

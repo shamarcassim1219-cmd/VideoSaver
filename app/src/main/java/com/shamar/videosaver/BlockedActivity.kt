@@ -37,7 +37,7 @@ class BlockedActivity : DarkUi() {
                     r == null -> message("No connection. Please try again.")
                     !r.ok -> message(r.message("Could not load the blocked list."))
                     else -> {
-                        if (unblockJid != null) toast("Unblocked ✅")
+                        if (unblockJid != null) toast("Unblocked")
                         show(r.json.optJSONArray("blocked") ?: JSONArray())
                     }
                 }
@@ -81,7 +81,7 @@ class BlockedActivity : DarkUi() {
             clipToOutline = true
             outlineProvider = ViewOutlineProvider.BACKGROUND
             addView(TextView(this@BlockedActivity).apply {
-                text = name.firstOrNull { it.isLetter() }?.uppercase() ?: "👤"
+                text = name.firstOrNull { it.isLetter() }?.uppercase() ?: "?"
                 setTextColor(Color.WHITE); textSize = 17f; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
             }, FrameLayout.LayoutParams(-1, -1))
             if (loadPhoto && jid.endsWith("@s.whatsapp.net")) addView(ImageView(this@BlockedActivity).apply {

@@ -68,7 +68,7 @@ class ChatsActivity : AppCompatActivity() {
                 setOnClickListener { finish() }
             }, LinearLayout.LayoutParams(px(40), px(40)))
             addView(TextView(this@ChatsActivity).apply {
-                text = if (lockedMode) "🔒 Locked chats" else "Chats"; textSize = 20f; setTextColor(cText); setTypeface(typeface, Typeface.BOLD)
+                text = if (lockedMode) "Locked chats" else "Chats"; textSize = 20f; setTextColor(cText); setTypeface(typeface, Typeface.BOLD)
                 setPadding(px(6), 0, 0, 0)
             }, LinearLayout.LayoutParams(0, -2, 1f))
             addView(ImageView(this@ChatsActivity).apply {
@@ -199,9 +199,9 @@ class ChatsActivity : AppCompatActivity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(px(14), px(14), px(14), px(14))
-                addView(TextView(this@ChatsActivity).apply {
-                    text = "🔒"; textSize = 20f; gravity = Gravity.CENTER
-                }, LinearLayout.LayoutParams(px(46), -2))
+                addView(android.widget.ImageView(this@ChatsActivity).apply {
+                    setImageResource(R.drawable.ic_lock); setColorFilter(cText)
+                }, LinearLayout.LayoutParams(px(24), px(24)).apply { leftMargin = px(10); rightMargin = px(12) })
                 addView(TextView(this@ChatsActivity).apply {
                     text = "Locked chats"; textSize = 16f; setTextColor(cText); setTypeface(typeface, Typeface.BOLD)
                     setPadding(px(12), 0, 0, 0)
@@ -214,7 +214,7 @@ class ChatsActivity : AppCompatActivity() {
         if (chats.length() == 0) {
             empty.visibility = View.VISIBLE
             empty.text = if (tab == "favs") "No favourites yet.\nPress and hold a chat → Add to favourites."
-                else if (tab == "unread") "No unread chats 🎉"
+                else if (tab == "unread") "No unread chats"
                 else if (tab == "groups") "No group chats yet."
                 else if (lockedMode) "No locked chats.\nChats you lock in WhatsApp (press a chat → Lock chat) show up here."
                 else "No chats yet.\nWhen someone messages your WhatsApp, it shows up here."
@@ -251,7 +251,7 @@ class ChatsActivity : AppCompatActivity() {
                 clipToOutline = true
                 outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
                 addView(TextView(this@ChatsActivity).apply {
-                    text = when { me -> "★"; group -> "#"; else -> name.firstOrNull { it.isLetter() }?.uppercase() ?: "👤" }
+                    text = when { me -> ""; group -> "#"; else -> name.firstOrNull { it.isLetter() }?.uppercase() ?: "?" }
                     setTextColor(Color.WHITE); textSize = 18f; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
                 }, FrameLayout.LayoutParams(-1, -1))
                 if (loadAvatar && !group && !me && jid.endsWith("@s.whatsapp.net")) {
@@ -264,7 +264,7 @@ class ChatsActivity : AppCompatActivity() {
                 orientation = LinearLayout.VERTICAL
                 setPadding(px(12), 0, px(8), 0)
                 addView(TextView(this@ChatsActivity).apply {
-                    text = if (fav) "$name  ⭐" else name; textSize = 16f; setTextColor(cText)
+                    text = if (fav) "$name" else name; textSize = 16f; setTextColor(cText)
                     if (unread > 0) setTypeface(typeface, Typeface.BOLD)
                     maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
                 })
@@ -294,7 +294,7 @@ class ChatsActivity : AppCompatActivity() {
             setOnLongClickListener {
                 android.app.AlertDialog.Builder(this@ChatsActivity)
                     .setTitle(name)
-                    .setItems(arrayOf(if (fav) "Remove from favourites" else "Add to favourites ⭐")) { _, _ ->
+                    .setItems(arrayOf(if (fav) "Remove from favourites" else "Add to favourites")) { _, _ ->
                         setFav(jid, !fav); lastJson = ""; render(lastChats, lastErr)
                     }.show()
                 true

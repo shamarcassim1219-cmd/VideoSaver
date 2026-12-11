@@ -24,20 +24,20 @@ object YtMusic {
     class Genre(val name: String, val query: String, val color: Int, val emoji: String)
 
     val genres = listOf(
-        Genre("Sinhala", "sinhala new songs", Color.parseColor("#E8115B"), "🎤"),
-        Genre("Top hits", "top hits 2026", Color.parseColor("#1E3264"), "🔥"),
-        Genre("Pop", "pop hits", Color.parseColor("#8D67AB"), "🎧"),
-        Genre("Hip hop", "hip hop hits", Color.parseColor("#BC5900"), "🎙️"),
-        Genre("Rock", "rock classics", Color.parseColor("#E13300"), "🎸"),
-        Genre("Chill", "chill songs", Color.parseColor("#477D95"), "🌙"),
-        Genre("Love songs", "romantic love songs", Color.parseColor("#DC148C"), "💘"),
-        Genre("Tamil", "tamil hit songs", Color.parseColor("#148A08"), "🥁"),
-        Genre("Hindi", "bollywood hit songs", Color.parseColor("#B49BC8"), "🎬"),
-        Genre("Workout", "workout music", Color.parseColor("#503750"), "💪"),
-        Genre("Party", "party songs", Color.parseColor("#AF2896"), "🪩"),
-        Genre("Acoustic", "acoustic songs", Color.parseColor("#509BF5"), "🪕"),
-        Genre("K-pop", "kpop hits", Color.parseColor("#0D73EC"), "✨"),
-        Genre("Lofi", "lofi beats", Color.parseColor("#608108"), "☕")
+        Genre("Sinhala", "sinhala new songs", Color.parseColor("#E8115B"), ""),
+        Genre("Top hits", "top hits 2026", Color.parseColor("#1E3264"), ""),
+        Genre("Pop", "pop hits", Color.parseColor("#8D67AB"), ""),
+        Genre("Hip hop", "hip hop hits", Color.parseColor("#BC5900"), ""),
+        Genre("Rock", "rock classics", Color.parseColor("#E13300"), ""),
+        Genre("Chill", "chill songs", Color.parseColor("#477D95"), ""),
+        Genre("Love songs", "romantic love songs", Color.parseColor("#DC148C"), ""),
+        Genre("Tamil", "tamil hit songs", Color.parseColor("#148A08"), ""),
+        Genre("Hindi", "bollywood hit songs", Color.parseColor("#B49BC8"), ""),
+        Genre("Workout", "workout music", Color.parseColor("#503750"), ""),
+        Genre("Party", "party songs", Color.parseColor("#AF2896"), ""),
+        Genre("Acoustic", "acoustic songs", Color.parseColor("#509BF5"), ""),
+        Genre("K-pop", "kpop hits", Color.parseColor("#0D73EC"), ""),
+        Genre("Lofi", "lofi beats", Color.parseColor("#608108"), "")
     )
 
     fun fromItem(i: StreamInfoItem) = Song(i.url, i.name, cleanArtist(i.uploaderName), i.duration.toInt())

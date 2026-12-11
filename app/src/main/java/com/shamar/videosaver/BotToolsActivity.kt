@@ -222,7 +222,7 @@ class BotToolsActivity : DarkUi() {
         val num = input("Number  (071 234 5678)", phone = true)
         val msg = input("Message", multi = true)
         val timeBtn = btn("Pick date and time", 1) {}
-        timeBtn.setOnClickListener { pickTime(at) { t -> at = t; timeBtn.text = "⏰  " + fmtTime(t) } }
+        timeBtn.setOnClickListener { pickTime(at) { t -> at = t; timeBtn.text = "" + fmtTime(t) } }
 
         content.addView(section("New message"))
         content.addView(card().apply {

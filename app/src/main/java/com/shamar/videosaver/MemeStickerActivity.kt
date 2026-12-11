@@ -82,7 +82,7 @@ class MemeStickerActivity : DarkUi() {
         content.addView(section("1. Photo"))
         val box = FrameLayout(this).apply { background = shape(cCard, 18) }
         preview = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER; setPadding(px(18), px(18), px(18), px(18)) }
-        hint = tv("🖼️\nTap to pick a photo", 15f, cSub, true).apply { gravity = Gravity.CENTER }
+        hint = tv("Tap to pick a photo", 15f, cSub, true).apply { gravity = Gravity.CENTER }
         box.addView(preview, FrameLayout.LayoutParams(-1, -1))
         box.addView(hint, FrameLayout.LayoutParams(-1, -1))
         box.setOnClickListener { pickPhoto() }
@@ -109,13 +109,13 @@ class MemeStickerActivity : DarkUi() {
         // ---------- voice ----------
         content.addView(section("3. Voice"))
         voiceInfo = tv("Record up to 10 seconds, or pick a sound from your phone.", 13f, cSub)
-        recBtn = btn("🎙️  Record voice", 0) { if (recorder == null) startRec() else stopRec() }
+        recBtn = btn("Record voice", 0) { if (recorder == null) startRec() else stopRec() }
         playBtn = btn("▶  Play", 1) { play() }
         removeBtn = btn("Remove", 2) { clearAudio() }
         content.addView(card().apply {
             addView(voiceInfo, lp())
             addView(recBtn, lp(12))
-            addView(btn("🎵  Pick a sound file", 1) { pickAudio() }, lp(10))
+            addView(btn("Pick a sound file", 1) { pickAudio() }, lp(10))
             addView(LinearLayout(this@MemeStickerActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 addView(playBtn, LinearLayout.LayoutParams(0, -2, 1f))
@@ -133,7 +133,7 @@ class MemeStickerActivity : DarkUi() {
             addView(toNum, lp())
             addView(sendBtn, lp(12))
             addView(openWa, lp(10))
-            addView(tv("💾 To keep it: in WhatsApp, press the sticker and tap ⭐ Add to favourites. The voice comes as a reply right under the sticker.", 12f, cSub).apply {
+            addView(tv("To keep it: in WhatsApp, press the sticker and tap Add to favourites. The voice comes as a reply right under the sticker.", 12f, cSub).apply {
                 setPadding(px(4), px(12), px(4), 0)
             }, lp())
         }, lp())
@@ -281,7 +281,7 @@ class MemeStickerActivity : DarkUi() {
     private fun tick() {
         if (recorder == null || !alive) return
         val s = ((System.currentTimeMillis() - recStart) / 1000).toInt()
-        recBtn.text = "⏹  Stop  (${s}s / 10s)"
+        recBtn.text = "Stop (${s}s / 10s)"
         ui.postDelayed({ tick() }, 250)
     }
 
@@ -325,7 +325,7 @@ class MemeStickerActivity : DarkUi() {
                 if (bytes == null) { toast("Sound file is too big (max 2.5 MB) or could not be opened"); return@runOnUiThread }
                 stopPlay()
                 audioBytes = bytes
-                audioName = "🎵 Sound file (first 10 seconds are used)"
+                audioName = "Sound file (first 10 seconds are used)"
                 recFile = File(cacheDir, "meme-picked").apply { writeBytes(bytes) }
                 refreshVoice()
             }
@@ -341,7 +341,7 @@ class MemeStickerActivity : DarkUi() {
                 setOnCompletionListener { stopPlay() }
                 prepare(); start()
             }
-            playBtn.text = "⏸  Stop"
+            playBtn.text = "Stop"
         } catch (e: Exception) { stopPlay(); toast("Could not play this sound") }
     }
 
@@ -361,8 +361,8 @@ class MemeStickerActivity : DarkUi() {
 
     private fun refreshVoice() {
         val has = audioBytes != null
-        if (recorder == null) recBtn.text = if (has) "🎙️  Record again" else "🎙️  Record voice"
-        voiceInfo.text = if (has) "✅ $audioName" else "Record up to 10 seconds, or pick a sound from your phone."
+        if (recorder == null) recBtn.text = if (has) "Record again" else "Record voice"
+        voiceInfo.text = if (has) "$audioName" else "Record up to 10 seconds, or pick a sound from your phone."
         voiceInfo.setTextColor(if (has) cWa else cSub)
         playBtn.visibility = if (has) View.VISIBLE else View.GONE
         removeBtn.visibility = if (has) View.VISIBLE else View.GONE
@@ -394,7 +394,7 @@ class MemeStickerActivity : DarkUi() {
                 when {
                     r == null -> toast("Server error. Please try again in a moment.")
                     r.ok -> {
-                        toast(if (to.isEmpty()) "Sent to your own WhatsApp chat ✅" else "Sent ✅")
+                        toast(if (to.isEmpty()) "Sent to your own WhatsApp chat" else "Sent")
                         lastTo = to
                         openWa.visibility = View.VISIBLE
                     }

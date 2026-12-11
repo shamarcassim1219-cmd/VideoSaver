@@ -341,7 +341,7 @@ class BotActivity : AppCompatActivity() {
         val h = resources.displayMetrics.heightPixels
 
         // floating feature bubbles drifting up behind everything
-        val chips = listOf("📥", "🎵", "🖼️", "🎮", "🌐", "👥", "⚡", "🎨", "💬", "✨")
+        val chips = listOf("", "", "", "", "", "", "", "", "", "")
         for (i in 0 until 14) {
             val chip = tv(chips[i % chips.size], 16f + Random.nextInt(10), cText).apply {
                 gravity = Gravity.CENTER
@@ -781,18 +781,18 @@ class BotActivity : AppCompatActivity() {
             startActivity(Intent(this@BotActivity, c).apply { if (mode != null) putExtra("mode", mode); if (locked) putExtra("locked", true) })
         }
         val toolRows = listOf(
-            arrayOf("chats", "💬", "Chats", "Read and reply to your WhatsApp chats here"),
-            arrayOf("lastseen", "🕘", "Last Seen", "Live contact presence and online/offline history shared by WhatsApp"),
-            arrayOf("locked", "🔒", "Locked chats", "Chats you locked in WhatsApp (opens with your phone lock)"),
-            arrayOf("calls", "📞", "Calls", "Incoming calls your WhatsApp got (missed, answered, rejected)"),
-            arrayOf("statuses", "🟢", "Statuses", "Statuses your contacts posted in the last 24 hours"),
-            arrayOf("deleted", "🗑️", "Deleted messages", "Messages people deleted in your chats"),
-            arrayOf("report", "📊", "Reports", "Daily and weekly summary of your chats and calls"),
-            arrayOf("blocked", "🚫", "Blocked contacts", "See who you blocked and unblock them"),
-            arrayOf("meme", "😂", "Meme sticker", "Photo + your voice → a sticker with sound for WhatsApp"),
-            arrayOf("replies", "🔕", "Busy mode & auto replies", "Your own answer when someone says “hi” or “what are you doing”"),
-            arrayOf("schedule", "🕒", "Scheduled messages", "Send a message at a time you pick"),
-            arrayOf("callrem", "📞", "Call reminders", "Rings at the time and lets you call with one tap")
+            arrayOf("chats", "ic_row_chat", "Chats", "Read and reply to your WhatsApp chats here"),
+            arrayOf("lastseen", "ic_row_seen", "Last Seen", "Live contact presence and online/offline history shared by WhatsApp"),
+            arrayOf("locked", "ic_lock", "Locked chats", "Chats you locked in WhatsApp (opens with your phone lock)"),
+            arrayOf("calls", "ic_row_call", "Calls", "Incoming calls your WhatsApp got (missed, answered, rejected)"),
+            arrayOf("statuses", "ic_row_status", "Statuses", "Statuses your contacts posted in the last 24 hours"),
+            arrayOf("deleted", "ic_delete", "Deleted messages", "Messages people deleted in your chats"),
+            arrayOf("report", "ic_row_report", "Reports", "Daily and weekly summary of your chats and calls"),
+            arrayOf("blocked", "ic_row_block", "Blocked contacts", "See who you blocked and unblock them"),
+            arrayOf("meme", "ic_row_image", "Meme sticker", "Photo + your voice → a sticker with sound for WhatsApp"),
+            arrayOf("replies", "ic_row_reply", "Busy mode & auto replies", "Your own answer when someone says “hi” or “what are you doing”"),
+            arrayOf("schedule", "ic_row_clock", "Scheduled messages", "Send a message at a time you pick"),
+            arrayOf("callrem", "ic_row_bell", "Call reminders", "Rings at the time and lets you call with one tap")
         ).filter { it[0] !in toolsOff && !(it[0] == "deleted" && "chats" in toolsOff) }
         val actions = mapOf<String, () -> Unit>(
             "chats" to go(ChatsActivity::class.java),
@@ -817,7 +817,10 @@ class BotActivity : AppCompatActivity() {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
                         setPadding(px(16), px(13), px(12), px(13))
-                        addView(tv(r[1], 20f, cText).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(px(34), -2))
+                        addView(android.widget.ImageView(this@BotActivity).apply {
+                            setImageResource(resources.getIdentifier(r[1], "drawable", packageName))
+                            setColorFilter(cText)
+                        }, LinearLayout.LayoutParams(px(24), px(24)).apply { leftMargin = px(5); rightMargin = px(5) })
                         addView(LinearLayout(this@BotActivity).apply {
                             orientation = LinearLayout.VERTICAL
                             setPadding(px(10), 0, 0, 0)

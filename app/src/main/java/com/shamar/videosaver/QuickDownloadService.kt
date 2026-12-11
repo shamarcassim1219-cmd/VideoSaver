@@ -38,7 +38,8 @@ class QuickDownloadService : Service() {
                 val gap = now - (recent[url] ?: 0L)
                 // the exact same link is never downloaded again within 90 s (covers a delayed duplicate
                 // "copy link" accessibility event, the share-sheet echo, or the person tapping twice by mistake)
-                if (gap < 90_000 && !retry) return   // a Retry the person tapped is never ignored
+                // a tap on the floating button (force) only ignores a double tap within 5 s, so tapping again after a failed try works
+                if (gap < (if (force) 5_000 else 90_000) && !retry) return   // a Retry the person tapped is never ignored
                 recent.entries.removeAll { now - it.value > 90_000 }
                 recent[url] = now
             }
@@ -231,10 +232,10 @@ class QuickDownloadService : Service() {
         val openPage = Intent(this, MainActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, u)
         val st = License.status(this)
         if (st == License.Status.NONE || st == License.Status.EXPIRED) {
-            done("Vidro key needed", "Open Vidro to activate your key", Intent(this, MainActivity::class.java)); return
+            done("Vidro key needed", "Open Vidro to activate your key", Intent(this, MainActivity::class.java), popup = true); return
         }
         if (AppUpdater.mustUpdateNow(this)) {
-            done("Update Vidro to keep downloading", "A required update is ready. Tap to update.", Intent(this, MainActivity::class.java)); return
+            done("Update Vidro to keep downloading", "A required update is ready. Open Vidro to update.", Intent(this, MainActivity::class.java), popup = true); return
         }
         Pending.add(this, u, sel0, job.label, job.audio)
         nm.notify(NID, note("Getting the video...", u, -1))

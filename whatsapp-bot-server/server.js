@@ -552,6 +552,14 @@ const server = http.createServer(async (req, res) => {
           return send(res, e.message === 'too_big' ? 413 : 500, { error: 'failed', message: e.message === 'too_big' ? 'This video is too big to open here.' : 'Could not open this file. It may be too old.' })
         }
       }
+      case '/api/presence/mode': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        if (req.method === 'POST') return send(res, 200, { ok: true, ...s.setPresenceMode(body.online === true || body.online === 'true') })
+        return send(res, 200, { ok: true, ...s.presence() })
+      }
       case '/api/presence': {
         const n = auth(body, req)
         if (!n) return send(res, 401, { error: 'bad_token' })

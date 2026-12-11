@@ -35,7 +35,7 @@ class OfflineActivity : AppCompatActivity() {
             setPadding(px(32), px(32), px(32), px(32))
         }
         val icon = TextView(this).apply {
-            text = "📡"; textSize = 54f; gravity = Gravity.CENTER
+            text = ""; textSize = 54f; gravity = Gravity.CENTER
         }
         val title = TextView(this).apply {
             text = "No internet connection"; textSize = 22f; gravity = Gravity.CENTER

@@ -153,9 +153,9 @@ class ContactProfileActivity : DarkUi() {
         val oldState = j.optString("lastPresence")
         val oldAt = j.optLong("lastPresenceAt")
         return when {
-            p == "available" -> "🟢  Online now"
-            p == "composing" -> "🟢  Online, typing…"
-            p == "recording" -> "🟢  Online, recording audio…"
+            p == "available" -> "Online now"
+            p == "composing" -> "Online, typing…"
+            p == "recording" -> "Online, recording audio…"
             ls > 0 -> "Last seen " + fmtTime(ls)
             p == "unavailable" -> "Offline now (exact last-seen time was not shared)"
             oldState == "offline" && oldAt > 0 -> "Last seen " + fmtTime(oldAt) + " (last detected offline)"
@@ -175,7 +175,7 @@ class ContactProfileActivity : DarkUi() {
             for (i in 0 until events.length()) {
                 val e = events.optJSONObject(i) ?: continue
                 val online = e.optString("state") == "online"
-                addView(tv(if (online) "🟢 Came online" else "⚪ Went offline", 14f, if (online) cWa else cText, true).apply {
+                addView(tv(if (online) "Came online" else "Went offline", 14f, if (online) cWa else cText, true).apply {
                     setPadding(0, px(7), 0, px(2))
                 })
                 addView(tv(fmtTime(e.optLong("at")), 12f, cSub))

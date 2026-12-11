@@ -1,5 +1,6 @@
 package com.shamar.videosaver
 
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -11,6 +12,7 @@ import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.Switch
 import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
@@ -25,6 +27,7 @@ class LastSeenActivity : DarkUi() {
     private var connected = false
     private var watchingCount = 0
     private var onlineCount = 0
+    private var trackOnline = false   // server keeps the WhatsApp account online so contact presence can be recorded
     private var lastError = ""
     private var photoBudget = 0   // profile photos requested per screen draw (keeps WhatsApp requests low)
 
@@ -85,8 +88,28 @@ class LastSeenActivity : DarkUi() {
                         connected = r.json.optBoolean("connected")
                         watchingCount = r.json.optInt("watchingCount")
                         onlineCount = r.json.optInt("onlineCount")
+                        trackOnline = r.json.optBoolean("trackOnline", false)
                         render()
                     }
+                }
+            }
+        }
+    }
+
+    private fun setTracking(on: Boolean, sw: Switch) {
+        if (on == trackOnline) return
+        sw.isEnabled = false
+        thread {
+            val r = try { Bot.presenceMode(this, on) } catch (_: Exception) { null }
+            runOnUiThread {
+                if (!alive) return@runOnUiThread
+                if (r != null && r.ok) {
+                    trackOnline = r.json.optBoolean("trackOnline", on)
+                    render()
+                    load(false)
+                } else {
+                    toast("Could not change this. Try again.")
+                    render()
                 }
             }
         }
@@ -140,6 +163,35 @@ class LastSeenActivity : DarkUi() {
             })
             if (lastError.isNotEmpty()) addView(tv(lastError, 12f, cRed).apply { setPadding(0, px(8), 0, 0) })
         }, lp(8))
+
+        content.addView(card().apply {
+            val sw = Switch(this@LastSeenActivity).apply {
+                isChecked = trackOnline
+                thumbTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(Color.WHITE, Color.parseColor("#D1D1D6")))
+                trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(cWa, Color.parseColor("#3A3A3C")))
+            }
+            addView(LinearLayout(this@LastSeenActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(tv("Track online / offline", 15f, cText, true), LinearLayout.LayoutParams(0, -2, 1f))
+                addView(sw)
+            })
+            addView(tv(
+                if (trackOnline) "On. Your WhatsApp stays online so WhatsApp sends your contacts' online and offline times. Your contacts can see you as online while this is on."
+                else "Off. Your WhatsApp stays hidden, so nobody sees you online. Turn this on to record when your contacts go online and offline.",
+                12f, cSub).apply { setPadding(0, px(8), 0, 0); setLineSpacing(px(2).toFloat(), 1f) })
+            sw.setOnCheckedChangeListener { _, on -> setTracking(on, sw) }
+        }, lp(8))
+
+        if (!trackOnline) {
+            content.addView(card().apply {
+                addView(tv("Last seen is turned off", 15f, cText, true))
+                addView(tv("While Track online / offline is off, your contacts' last seen and online status is not shown or recorded here. Turn it on above to see it.", 13f, cSub).apply {
+                    setPadding(0, px(8), 0, 0); setLineSpacing(px(2).toFloat(), 1f)
+                })
+            }, lp(8))
+            return
+        }
 
         val online = ArrayList<JSONObject>()
         val recent = ArrayList<JSONObject>()
@@ -289,8 +341,8 @@ class LastSeenActivity : DarkUi() {
         val lastState = c.optString("lastState")
         val lastAt = c.optLong("lastEventAt")
         val stateText = when (state) {
-            "online" -> "🟢 Online now"
-            "offline" -> "⚪ Offline"
+            "online" -> "Online now"
+            "offline" -> "Offline"
             else -> when (lastState) {
                 "online" -> "Last detected online${if (lastAt > 0) " • ${fmtTime(lastAt)}" else ""} (not live)"
                 "offline" -> "Last detected offline${if (lastAt > 0) " • ${fmtTime(lastAt)}" else ""} (not live)"

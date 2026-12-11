@@ -162,7 +162,7 @@ class CallAlarmActivity : DarkUi() {
             gravity = Gravity.CENTER
             setBackgroundColor(cBg)
             setPadding(px(28), px(28), px(28), px(28))
-            addView(tv("📞", 64f, cText).apply { gravity = Gravity.CENTER }, lp())
+            addView(tv("", 64f, cText).apply { gravity = Gravity.CENTER }, lp())
             addView(tv("Time to call", 16f, cSub).apply { gravity = Gravity.CENTER }, lp(18))
             addView(tv(who, 28f, cText, true).apply { gravity = Gravity.CENTER }, lp(6))
             if (item.name.isNotEmpty()) addView(tv("+" + item.number, 15f, cSub).apply { gravity = Gravity.CENTER }, lp(4))

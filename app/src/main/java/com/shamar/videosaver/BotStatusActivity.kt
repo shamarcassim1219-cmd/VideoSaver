@@ -85,7 +85,7 @@ class BotStatusActivity : DarkUi() {
         clipToOutline = true
         outlineProvider = ViewOutlineProvider.BACKGROUND
         addView(TextView(this@BotStatusActivity).apply {
-            text = name.firstOrNull { it.isLetter() }?.uppercase() ?: "👤"
+            text = name.firstOrNull { it.isLetter() }?.uppercase() ?: "?"
             setTextColor(Color.WHITE); textSize = 16f; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
         }, FrameLayout.LayoutParams(-1, -1))
         if (loadPhoto && (jid.endsWith("@s.whatsapp.net") || jid.endsWith("@lid"))) addView(ImageView(this@BotStatusActivity).apply {
@@ -124,11 +124,11 @@ class BotStatusActivity : DarkUi() {
             addView(tv(fmtTime(s.optLong("at")), 11f, cSub))
             when (kind) {
                 // Do not fetch status media while merely scrolling the list. The user chooses when to view it.
-                "image" -> addView(openButton("📷  View photo", id, "jpg", "image/jpeg"), lp(8))
-                "video" -> addView(openButton("🎥  Play video", id, "mp4", "video/mp4"), lp(8))
-                "audio" -> addView(openButton("🎤  Play voice", id, "ogg", "audio/ogg"), lp(8))
-                "sticker" -> addView(tv("🖼️ Sticker", 14f, cText), lp(6))
-                "document" -> addView(tv("📄 File", 14f, cText), lp(6))
+                "image" -> addView(openButton("View photo", id, "jpg", "image/jpeg"), lp(8))
+                "video" -> addView(openButton("Play video", id, "mp4", "video/mp4"), lp(8))
+                "audio" -> addView(openButton("Play voice", id, "ogg", "audio/ogg"), lp(8))
+                "sticker" -> addView(tv("Sticker", 14f, cText), lp(6))
+                "document" -> addView(tv("File", 14f, cText), lp(6))
             }
             if (text.isNotEmpty()) addView(tv(text, 14f, cText).apply { setPadding(0, px(8), 0, 0) })
             if (kind == "text" && text.isEmpty()) addView(tv("(text status)", 13f, cSub), lp(6))
@@ -207,7 +207,7 @@ class BotStatusActivity : DarkUi() {
                 prepare(); start()
             }
             playingBtn = b; playingLabel = label
-            b.text = "⏸  Stop"
+            b.text = "Stop"
         } catch (e: Exception) { stopAudio(); toast("Can't play this voice") }
     }
 

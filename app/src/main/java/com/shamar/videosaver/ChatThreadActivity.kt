@@ -223,10 +223,10 @@ class ChatThreadActivity : AppCompatActivity() {
                 }
                 "audio" -> addView(voiceView(id, m.optInt("secs"), m.optBoolean("ptt")))
                 "video" -> {
-                    addView(mediaButton("🎥  Video" + secsText(m.optInt("secs")) + "  ·  tap to play") { openVideo(id, it) })
+                    addView(mediaButton("Video" + secsText(m.optInt("secs")) + "  ·  tap to play") { openVideo(id, it) })
                     if (caption.isNotEmpty()) addView(textView(caption).apply { setPadding(0, px(4), 0, 0) })
                 }
-                "document" -> addView(textView("📄 " + m.optString("file").ifEmpty { "File" }))
+                "document" -> addView(textView("" + m.optString("file").ifEmpty { "File" }))
                 else -> addView(textView(m.optString("text")))
             }
             addView(TextView(this@ChatThreadActivity).apply {
@@ -269,7 +269,7 @@ class ChatThreadActivity : AppCompatActivity() {
             clipToOutline = true
             outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
         }
-        val label = TextView(this).apply { text = if (sticker) "🖼️" else "📷 Loading…"; textSize = 13f; setTextColor(cSub); gravity = Gravity.CENTER }
+        val label = TextView(this).apply { text = if (sticker) "" else "Loading…"; textSize = 13f; setTextColor(cSub); gravity = Gravity.CENTER }
         val box = FrameLayout(this).apply {
             addView(label, FrameLayout.LayoutParams(-1, -1))
             addView(iv, FrameLayout.LayoutParams(-1, -1))
@@ -278,11 +278,11 @@ class ChatThreadActivity : AppCompatActivity() {
         val cached = photoCache.get(id)
         if (cached != null) { iv.setImageBitmap(cached); label.visibility = View.GONE }
         else fetch(id, if (sticker) "webp" else "jpg") { f ->
-            if (f == null) { label.text = if (sticker) "🖼️ Sticker" else "📷 Photo\n(no longer available)"; return@fetch }
+            if (f == null) { label.text = if (sticker) "Sticker" else "Photo\n(no longer available)"; return@fetch }
             pool.execute {
                 val bmp = decode(f, 700)
                 h.post {
-                    if (bmp == null) { label.text = "📷 Photo"; return@post }
+                    if (bmp == null) { label.text = "Photo"; return@post }
                     photoCache.put(id, bmp); iv.setImageBitmap(bmp); label.visibility = View.GONE
                 }
             }
@@ -325,11 +325,11 @@ class ChatThreadActivity : AppCompatActivity() {
     private var playingLabel = ""
 
     private fun voiceView(id: String, secs: Int, ptt: Boolean): View {
-        val label = (if (ptt) "🎤  Voice" else "🎵  Audio") + secsText(secs)
+        val label = (if (ptt) "Voice" else "Audio") + secsText(secs)
         return mediaButton("▶   $label") { btn ->
             if (playingBtn === btn) { stopPlayer(); return@mediaButton }
             stopPlayer()
-            btn.text = "⏳   $label"
+            btn.text = "$label"
             fetch(id, "ogg") { f ->
                 if (f == null) { btn.text = "▶   $label"; Toast.makeText(this, "Voice is no longer available", Toast.LENGTH_SHORT).show(); return@fetch }
                 try {
@@ -339,7 +339,7 @@ class ChatThreadActivity : AppCompatActivity() {
                         prepare(); start()
                     }
                     playingBtn = btn; playingLabel = label
-                    btn.text = "⏸   $label"
+                    btn.text = "$label"
                 } catch (e: Exception) { btn.text = "▶   $label"; stopPlayer(); Toast.makeText(this, "Can't play this voice", Toast.LENGTH_SHORT).show() }
             }
         }
@@ -356,7 +356,7 @@ class ChatThreadActivity : AppCompatActivity() {
     // ---- video ----
     private fun openVideo(id: String, btn: TextView) {
         val old = btn.text
-        btn.text = "⏳  Loading video…"
+        btn.text = "Loading video…"
         fetch(id, "mp4") { f ->
             btn.text = old
             if (f == null) { Toast.makeText(this, "Video is no longer available or too big", Toast.LENGTH_SHORT).show(); return@fetch }

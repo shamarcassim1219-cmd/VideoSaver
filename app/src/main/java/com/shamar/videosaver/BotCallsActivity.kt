@@ -124,7 +124,7 @@ class BotCallsActivity : DarkUi() {
                 clipToOutline = true
                 outlineProvider = ViewOutlineProvider.BACKGROUND
                 addView(TextView(this@BotCallsActivity).apply {
-                    text = name.firstOrNull { it.isLetter() }?.uppercase() ?: "👤"
+                    text = name.firstOrNull { it.isLetter() }?.uppercase() ?: "?"
                     setTextColor(Color.WHITE); textSize = 17f; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
                 }, FrameLayout.LayoutParams(-1, -1))
                 if (loadAvatar && jid.endsWith("@s.whatsapp.net")) addView(ImageView(this@BotCallsActivity).apply {

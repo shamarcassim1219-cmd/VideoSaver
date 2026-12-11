@@ -97,7 +97,7 @@ class MusicLibraryActivity : AppCompatActivity() {
             })
         }
 
-        val discover = pill("🎵  Search music online  •  YouTube, no sign-up", Color.parseColor("#12301F"), cGreen) {
+        val discover = pill("Search music online • YouTube, no sign-up", Color.parseColor("#12301F"), cGreen) {
             startActivity(Intent(this, MusicOnlineActivity::class.java))
         }
 
