@@ -393,7 +393,7 @@ const server = http.createServer(async (req, res) => {
   {
     const p = url.pathname
     const toolOf = p === '/api/chats' ? (body.locked === true || body.locked === '1' ? 'locked' : 'chats')
-      : (p === '/api/chat' || p === '/api/chat/send' || p === '/api/chat/older' || p === '/api/profile' || p === '/api/profile/photo' || p === '/api/deleted') ? 'chats'
+      : (p === '/api/chat' || p === '/api/chat/send' || p === '/api/chat/older' || p === '/api/profile' || p === '/api/profile/photo' || p === '/api/deleted' || p === '/api/viewonce' || p === '/api/viewonce/file') ? 'chats'
       : p === '/api/blocked' ? 'blocked' : p === '/api/meme' ? 'meme' : p === '/api/schedule' ? 'schedule'
       : p === '/api/calls' ? 'calls' : p === '/api/statuses' ? 'statuses' : p === '/api/report' ? 'report'
       : (p === '/api/tools' && req.method === 'POST') ? 'replies' : null
@@ -645,6 +645,25 @@ const server = http.createServer(async (req, res) => {
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
         return send(res, 200, { ok: true, deleted: s.deleted() })
+      }
+      // View-once photos / videos / voices the bot saved (the app's "Once view" screen)
+      case '/api/viewonce': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        if (req.method === 'POST' && body.delete) return send(res, 200, { ok: s.viewonceDelete(String(body.delete)) })
+        return send(res, 200, { ok: true, items: s.viewonce() })
+      }
+      case '/api/viewonce/file': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        const r = s.viewonceFile(body.id)
+        if (!r) return send(res, 404, { error: 'gone', message: 'This file is no longer available.' })
+        res.writeHead(200, { 'Content-Type': r.mime, 'Content-Length': r.buf.length, 'Cache-Control': 'private, no-store' })
+        return res.end(r.buf)
       }
       case '/api/chat/older': {
         const n = auth(body, req)

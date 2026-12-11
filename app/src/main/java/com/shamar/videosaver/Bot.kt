@@ -172,6 +172,20 @@ object Bot {
     fun watchPresence(c: Context, jid: String) = call("POST", "/api/presence", auth(c).put("jid", jid), hdr(c))
     /** One contact: full size photo, about text and last seen / online. */
     fun profile(c: Context, jid: String) = call("GET", "/api/profile?jid=" + enc(jid), null, hdr(c))
+    /** View-once photos / videos / voices the bot saved ("Once view" screen). */
+    fun viewOnce(c: Context) = call("GET", "/api/viewonce?t=" + System.currentTimeMillis(), null, hdr(c))
+    fun viewOnceDelete(c: Context, id: String) = call("POST", "/api/viewonce", auth(c).put("delete", id))
+    /** The saved file of one view-once message (null when it is gone). Background thread only. */
+    fun viewOnceFile(c: Context, id: String): ByteArray? {
+        val conn = URL("$SERVER/api/viewonce/file?id=${enc(id)}").openConnection() as HttpURLConnection
+        for ((k, v) in hdr(c)) conn.setRequestProperty(k, v)
+        conn.setRequestProperty("x-app-key", APP_KEY)
+        conn.connectTimeout = 15_000
+        conn.readTimeout = 90_000
+        return try {
+            if (conn.responseCode != 200) null else conn.inputStream.use { it.readBytes() }
+        } finally { conn.disconnect() }
+    }
     /** Deleted messages the bot caught. */
     fun deleted(c: Context) = call("GET", "/api/deleted", null, hdr(c))
     /** Explicitly named accessors used by the contact/deleted-message screens. */
