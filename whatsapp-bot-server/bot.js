@@ -143,6 +143,24 @@ function toStickerVoice(input) {
   })
 }
 
+// A voice note sent from the Vidro app: any recorded format -> WhatsApp voice note (ogg/opus), up to 10 minutes.
+function toVoiceNote(input) {
+  return new Promise((resolve) => {
+    if (!ffmpegReady()) return resolve(null)
+    const tmp = path.join(os.tmpdir(), 'voice-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8))
+    const done = (v) => { try { fs.unlinkSync(tmp) } catch {} ; resolve(v) }
+    try {
+      fs.writeFileSync(tmp, input)
+      const p = spawn('ffmpeg', ['-v', 'error', '-i', tmp, '-t', '600', '-vn', '-ac', '1', '-ar', '48000', '-c:a', 'libopus', '-b:a', '32k', '-f', 'ogg', 'pipe:1'], { stdio: ['ignore', 'pipe', 'ignore'] })
+      const out = []
+      const kill = setTimeout(() => p.kill('SIGKILL'), 90_000)
+      p.stdout.on('data', (d) => out.push(d))
+      p.on('close', (c) => { clearTimeout(kill); done(c === 0 && out.length ? Buffer.concat(out) : null) })
+      p.on('error', () => { clearTimeout(kill); done(null) })
+    } catch { done(null) }
+  })
+}
+
 const isWebp = (b) => b.length > 12 && b.slice(0, 4).toString() === 'RIFF' && b.slice(8, 12).toString() === 'WEBP'
 
 const streamToBuffer = (stream) => new Promise((res, rej) => {
@@ -514,6 +532,11 @@ const spamTrack = new Map()
       }
       if (c.msgs.some((x) => x.id === m.key.id)) return
       const at = (Number(m.messageTimestamp?.low ?? m.messageTimestamp) || Math.floor(Date.now() / 1000)) * 1000
+      // the copy recorded when the app sent it (id "app...") and WhatsApp's echo of the same message are ONE message
+      if (fromMe && !String(m.key.id).startsWith('app')) {
+        const dup = c.msgs.find((x) => x.fromMe && String(x.id).startsWith('app') && x.text === String(text).slice(0, 2000) && Math.abs(x.at - at) < 60_000)
+        if (dup) { dup.id = m.key.id; return }
+      }
       countMsg(m.key.id, jid, at, fromMe, kind)
       let who = ''
       if (jid.endsWith('@g.us') && !fromMe) {
@@ -738,6 +761,13 @@ const spamTrack = new Map()
       let about = String(ct.about || '').slice(0, 300)
       let tracked = presenceStore.get(j) || {}
       let history = Array.isArray(tracked.events) ? tracked.events.slice(0, PRESENCE_EVENT_MAX) : []
+      if (!history.length) {
+        const syn = []
+        if (tracked.offlineAt) syn.push({ state: 'offline', at: tracked.offlineAt })
+        if (tracked.onlineAt) syn.push({ state: 'online', at: tracked.onlineAt })
+        if (!syn.length && tracked.state && tracked.updatedAt) syn.push({ state: tracked.state, at: tracked.updatedAt })
+        history = syn.sort((x, y) => y.at - x.at)
+      }
       let presence = tracked.state === 'online' ? 'available' : tracked.state === 'offline' ? 'unavailable' : null
       let lastSeen = tracked.offlineAt || null
 
@@ -889,8 +919,30 @@ const spamTrack = new Map()
     sendText: async (jid, text) => {
       const sock = session.sock
       if (!sock) throw new Error('not_running')
-      await sock.sendMessage(jid, { text: String(text).slice(0, 4000) })
-      recordMsg({ key: { remoteJid: jid, id: 'app' + Date.now(), fromMe: true }, message: { conversation: String(text).slice(0, 4000) }, messageTimestamp: Math.floor(Date.now() / 1000) })
+      const sent = await sock.sendMessage(jid, { text: String(text).slice(0, 4000) })
+      // use the id WhatsApp gave the message: the copy WhatsApp echoes back is then recognised and not shown twice
+      recordMsg({ key: { remoteJid: jid, id: sent?.key?.id || ('app' + Date.now()), fromMe: true }, message: { conversation: String(text).slice(0, 4000) }, messageTimestamp: Math.floor(Date.now() / 1000) })
+      return true
+    },
+    // Photo or voice note sent from the Vidro app's chat screen.
+    sendMedia: async (jid, { kind, data, caption, secs }) => {
+      const sock = session.sock
+      if (!sock) throw new Error('not_running')
+      const buf = Buffer.from(String(data || ''), 'base64')
+      if (buf.length < 100 || buf.length > 6_000_000) throw new Error('bad_media')
+      let content
+      if (kind === 'image') {
+        const cap = String(caption || '').slice(0, 1000)
+        content = cap ? { image: buf, caption: cap } : { image: buf }
+      } else if (kind === 'audio') {
+        const ogg = ffmpegReady() ? await toVoiceNote(buf) : (buf.slice(0, 4).toString() === 'OggS' ? buf : null)
+        if (!ogg) throw new Error('no_ffmpeg')
+        content = { audio: ogg, mimetype: 'audio/ogg; codecs=opus', ptt: true }
+      } else throw new Error('bad_kind')
+      const sent = await sock.sendMessage(jid, content)
+      recordMsg({ key: { remoteJid: jid, id: sent?.key?.id || ('app' + Date.now()), fromMe: true },
+        message: sent?.message || (kind === 'image' ? { imageMessage: { caption: String(caption || '') } } : { audioMessage: { ptt: true, seconds: Number(secs) || 1 } }),
+        messageTimestamp: Math.floor(Date.now() / 1000) })
       return true
     },
     // Meme sticker from the Vidro app: sticker (512x512 webp made in the app) + its voice, sent to the owner's own chat or a number

@@ -93,6 +93,8 @@ class ChatThreadActivity : AppCompatActivity() {
             gravity = Gravity.BOTTOM
             setBackgroundColor(cBg)
             setPadding(px(8), px(6), px(8), px(8))
+            attachBtn = roundBtn(R.drawable.ic_attach, cBar, 42) { if (recorder != null) stopRec(false) else pickPhoto() }
+            addView(attachBtn, LinearLayout.LayoutParams(px(42), px(42)).apply { rightMargin = px(6) })
             input = EditText(this@ChatThreadActivity).apply {
                 hint = "Message"; setHintTextColor(cSub); setTextColor(cText); textSize = 15f
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
@@ -101,6 +103,8 @@ class ChatThreadActivity : AppCompatActivity() {
                 setPadding(px(16), px(10), px(16), px(10))
             }
             addView(input, LinearLayout.LayoutParams(0, -2, 1f))
+            micBtn = roundBtn(R.drawable.ic_mic, cBar, 46) { if (recorder == null) startRec() else stopRec(true) }
+            addView(micBtn, LinearLayout.LayoutParams(px(46), px(46)).apply { leftMargin = px(8) })
             addView(FrameLayout(this@ChatThreadActivity).apply {
                 background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(cWa) }
                 addView(ImageView(this@ChatThreadActivity).apply { setImageResource(R.drawable.ic_send); setColorFilter(Color.WHITE) },
@@ -113,7 +117,7 @@ class ChatThreadActivity : AppCompatActivity() {
     }
 
     override fun onResume() { super.onResume(); load(true); h.postDelayed(tick, 5000) }
-    override fun onPause() { super.onPause(); h.removeCallbacks(tick); stopPlayer() }
+    override fun onPause() { if (recorder != null) stopRec(false); super.onPause(); h.removeCallbacks(tick); stopPlayer() }
     private val tick = object : Runnable { override fun run() { load(false); h.postDelayed(this, 5000) } }
 
     private var limit = 200          // how many saved messages to show; "Show older" raises it
@@ -376,7 +380,164 @@ class ChatThreadActivity : AppCompatActivity() {
         }
     }
 
-    override fun onDestroy() { stopPlayer(); pool.shutdownNow(); super.onDestroy() }
+    override fun onDestroy() { if (recorder != null) stopRec(false); stopPlayer(); pool.shutdownNow(); super.onDestroy() }
+
+    // ================= photo + voice =================
+    private val REQ_PHOTO = 72
+    private val REQ_MIC = 73
+    private var recorder: android.media.MediaRecorder? = null
+    private var recFile: java.io.File? = null
+    private var recStart = 0L
+    private lateinit var attachBtn: FrameLayout
+    private lateinit var micBtn: FrameLayout
+
+    private fun roundBtn(icon: Int, color: Int, size: Int, onClick: () -> Unit) = FrameLayout(this).apply {
+        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
+        addView(ImageView(this@ChatThreadActivity).apply { setImageResource(icon); setColorFilter(Color.WHITE) },
+            FrameLayout.LayoutParams(px(22), px(22), Gravity.CENTER))
+        setOnClickListener { onClick() }
+        minimumWidth = px(size); minimumHeight = px(size)
+    }
+
+    private fun setRecUi(on: Boolean) {
+        (micBtn.background as GradientDrawable).setColor(if (on) Color.parseColor("#E5484D") else cBar)
+        (attachBtn.getChildAt(0) as ImageView).setImageResource(if (on) R.drawable.ic_close else R.drawable.ic_attach)
+        input.isEnabled = !on
+        if (!on) input.hint = "Message"
+    }
+
+    @Suppress("DEPRECATION")
+    private fun pickPhoto() {
+        if (busy) return
+        try {
+            startActivityForResult(android.content.Intent(android.content.Intent.ACTION_GET_CONTENT)
+                .setType("image/*").addCategory(android.content.Intent.CATEGORY_OPENABLE), REQ_PHOTO)
+        } catch (e: Exception) { Toast.makeText(this, "No photo picker found", Toast.LENGTH_SHORT).show() }
+    }
+
+    @Deprecated("simple picker")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_PHOTO && resultCode == RESULT_OK) data?.data?.let { sendPhoto(it) }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_MIC) {
+            if (grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) startRec()
+            else Toast.makeText(this, "Allow the microphone to send a voice message", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** The photo shrunk to 1600 px, upright, as JPEG. */
+    private fun shrink(uri: android.net.Uri): ByteArray? {
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 1600) sample *= 2
+        var bmp = contentResolver.openInputStream(uri)?.use {
+            android.graphics.BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+        } ?: return null
+        val orient = try {
+            contentResolver.openInputStream(uri)?.use { android.media.ExifInterface(it).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1) } ?: 1
+        } catch (e: Exception) { 1 }
+        val deg = when (orient) { 6 -> 90f; 3 -> 180f; 8 -> 270f; else -> 0f }
+        if (deg != 0f) bmp = android.graphics.Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, android.graphics.Matrix().apply { postRotate(deg) }, true)
+        val bos = java.io.ByteArrayOutputStream()
+        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, bos)
+        return bos.toByteArray()
+    }
+
+    private fun sendPhoto(uri: android.net.Uri) {
+        if (busy) return
+        val caption = input.text.toString().trim()
+        busy = true
+        if (caption.isNotEmpty()) input.setText("")
+        msgsBox.addView(bubble("Sending photo...", true, System.currentTimeMillis()))
+        h.post { scroll.fullScroll(View.FOCUS_DOWN) }
+        thread {
+            val bytes = try { shrink(uri) } catch (e: Exception) { null }
+            if (bytes == null) {
+                h.post { busy = false; dropLastBubble(); Toast.makeText(this, "Can't read this photo", Toast.LENGTH_SHORT).show() }
+                return@thread
+            }
+            postMedia("image", bytes, caption, 0)
+        }
+    }
+
+    private fun dropLastBubble() { if (msgsBox.childCount > 0) msgsBox.removeViewAt(msgsBox.childCount - 1) }
+
+    private fun postMedia(kind: String, bytes: ByteArray, caption: String, secs: Int) {
+        var arr: org.json.JSONArray? = null
+        var err: String? = null
+        try {
+            val r = Bot.sendChatMedia(this, jid, kind, bytes, caption, secs)
+            if (r.ok) arr = r.json.optJSONArray("msgs") else err = r.message("Couldn't send")
+        } catch (e: Exception) { err = "No connection" }
+        h.post {
+            busy = false
+            if (arr != null) render(arr)
+            else { dropLastBubble(); Toast.makeText(this, err ?: "Couldn't send", Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    private fun startRec() {
+        if (busy) return
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), REQ_MIC)
+            return
+        }
+        val f = java.io.File(cacheDir, "chat-voice.m4a").apply { delete() }
+        try {
+            @Suppress("DEPRECATION")
+            val r = if (android.os.Build.VERSION.SDK_INT >= 31) android.media.MediaRecorder(this) else android.media.MediaRecorder()
+            r.setAudioSource(android.media.MediaRecorder.AudioSource.MIC)
+            r.setOutputFormat(android.media.MediaRecorder.OutputFormat.MPEG_4)
+            r.setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC)
+            r.setAudioSamplingRate(44100)
+            r.setAudioEncodingBitRate(64000)
+            r.setAudioChannels(1)
+            r.setMaxDuration(300_000)
+            r.setOutputFile(f.absolutePath)
+            r.setOnInfoListener { _, what, _ ->
+                if (what == android.media.MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) h.post { stopRec(true) }
+            }
+            r.prepare()
+            r.start()
+            recorder = r; recFile = f; recStart = System.currentTimeMillis()
+            setRecUi(true)
+            tickRec()
+        } catch (e: Exception) {
+            recorder = null
+            Toast.makeText(this, "Could not start the microphone", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun tickRec() {
+        if (recorder == null) return
+        val s = ((System.currentTimeMillis() - recStart) / 1000).toInt()
+        input.hint = "Recording  %d:%02d   tap the mic to send".format(s / 60, s % 60)
+        h.postDelayed({ tickRec() }, 250)
+    }
+
+    /** send = true: the voice message is sent; false: the recording is thrown away. */
+    private fun stopRec(send: Boolean) {
+        val r = recorder ?: return
+        recorder = null
+        val ms = System.currentTimeMillis() - recStart
+        try { r.stop() } catch (e: Exception) { }
+        try { r.release() } catch (e: Exception) { }
+        setRecUi(false)
+        val f = recFile
+        if (!send) { f?.delete(); return }
+        if (f == null || !f.exists() || f.length() == 0L || ms < 700) { Toast.makeText(this, "Too short. Hold on a little longer", Toast.LENGTH_SHORT).show(); return }
+        if (busy) return
+        busy = true
+        msgsBox.addView(bubble("Sending voice message...", true, System.currentTimeMillis()))
+        h.post { scroll.fullScroll(View.FOCUS_DOWN) }
+        val secs = (ms / 1000).toInt().coerceAtLeast(1)
+        thread { postMedia("audio", f.readBytes(), "", secs) }
+    }
 
     private fun send() {
         val text = input.text.toString().trim()

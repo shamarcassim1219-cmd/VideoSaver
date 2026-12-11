@@ -254,6 +254,7 @@ class QuickDownloadService : Service() {
         for (k in 1..tries) {
             if (wait.cancelled) break
             waitOnline("Getting the video")
+            wait.text = "Getting the video... (try $k/$tries)"
             // 40 s at most for one try (it used to be 90 s x 4, which looked like a download that never starts)
             yi = try { YtDlp.info(applicationContext, u, android.net.Uri.parse(u).host ?: "", timeoutSec = 40) } catch (e: Exception) { null }
             if (yi != null) break
@@ -274,7 +275,11 @@ class QuickDownloadService : Service() {
         if (yi == null || (f == null && sel0.isEmpty())) {
             Pending.remove(this, u, sel0)
             if (wait.cancelled) return
-            done("Could not read this video", if (online()) Err.SERVER else Err.NO_NET, openPage, popup = true); return
+            val why = YtDlp.lastError.take(80)
+            done("Could not read this video", if (!online()) Err.NO_NET else if (why.isNotEmpty()) why else Err.SERVER, openPage, popup = true)
+            // the background way did not work: the app's own screen takes over (needs the pop-up permission the bubble already uses)
+            try { startActivity(Intent(openPage).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { }
+            return
         }
         val sel = sel0.ifEmpty { f!!.selector }
         val label = job.label.ifEmpty { f?.label ?: "Best" }
@@ -344,6 +349,7 @@ class QuickDownloadService : Service() {
             dl.state = 2
             dl.retry = { start(applicationContext, u, force = true, selector = sel0, label = job.label, audio = job.audio, retry = true) }
             done("Download failed", m, openPage, popup = true)
+            try { startActivity(Intent(openPage).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { }
         }
     }
 }

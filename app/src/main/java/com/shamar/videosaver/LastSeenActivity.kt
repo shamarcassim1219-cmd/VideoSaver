@@ -297,9 +297,8 @@ class LastSeenActivity : DarkUi() {
             }, LinearLayout.LayoutParams(0, -2, 1f))
             addView(tv("›", 22f, cSub))
             setOnClickListener {
-                selectedJid = jid
-                if (!c.optBoolean("watching") && state == "unknown") watch(c)
-                else render()
+                startActivity(android.content.Intent(this@LastSeenActivity, ContactProfileActivity::class.java)
+                    .putExtra("jid", jid).putExtra("name", name))
             }
         }
     }

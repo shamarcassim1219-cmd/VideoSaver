@@ -182,6 +182,10 @@ object Bot {
         call("POST", "/api/chat", auth(c).put("jid", jid).put("read", read).put("limit", limit))
     /** Asks the owner's phone for 50 older messages of this chat (they show up a few seconds later). */
     fun chatOlder(c: Context, jid: String) = call("POST", "/api/chat/older", auth(c).put("jid", jid))
+    /** Photo (kind "image", JPEG bytes) or voice note (kind "audio", any recorded format) sent from the chat screen. */
+    fun sendChatMedia(c: Context, jid: String, kind: String, data: ByteArray, caption: String, secs: Int) =
+        call("POST", "/api/chat/send-media", auth(c).put("jid", jid).put("kind", kind)
+            .put("data", android.util.Base64.encodeToString(data, android.util.Base64.NO_WRAP)).put("caption", caption).put("secs", secs))
     fun sendChat(c: Context, jid: String, text: String) =
         call("POST", "/api/chat/send", auth(c).put("jid", jid).put("text", text))
 

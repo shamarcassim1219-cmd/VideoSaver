@@ -382,7 +382,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (APP_KEY && !safeEqual(req.headers['x-app-key'], APP_KEY)) return send(res, 401, { error: 'bad_app_key' })
 
-  const body = req.method === 'POST' ? await readBody(req, url.pathname === '/api/meme' ? 4_000_000 : 10_000) : Object.fromEntries(url.searchParams)
+  const body = req.method === 'POST' ? await readBody(req, url.pathname === '/api/meme' ? 4_000_000 : (url.pathname === '/api/chat/send-media' ? 8_000_000 : 10_000)) : Object.fromEntries(url.searchParams)
   // the app sends number / token in headers (they stay out of URLs and logs); the old way (body / query) still works
   if (req.headers['x-number'] && body.number == null) body.number = String(req.headers['x-number']).slice(0, 20)
   if (req.headers['x-id'] && body.id == null) body.id = String(req.headers['x-id']).slice(0, 40)
@@ -666,6 +666,21 @@ const server = http.createServer(async (req, res) => {
         if (!jid) return send(res, 400, { error: 'no_jid' })
         if (!text) return send(res, 400, { error: 'empty', message: 'Write a message first.' })
         try { await s.sendText(jid, text) } catch (e) { return send(res, 500, { error: 'send_failed', message: e.message }) }
+        return send(res, 200, { ok: true, ...s.chatMsgs(jid) })
+      }
+      case '/api/chat/send-media': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        const jid = String(body.jid || '')
+        if (!jid) return send(res, 400, { error: 'no_jid' })
+        try { await s.sendMedia(jid, { kind: String(body.kind || ''), data: body.data, caption: body.caption, secs: body.secs }) }
+        catch (e) {
+          const m = e.message === 'no_ffmpeg' ? 'The server cannot convert voice notes (ffmpeg is missing).' : e.message === 'bad_media' ? 'That file is empty or too big.' : e.message
+          return send(res, 500, { error: 'send_failed', message: m })
+        }
         return send(res, 200, { ok: true, ...s.chatMsgs(jid) })
       }
       case '/api/meme': {
