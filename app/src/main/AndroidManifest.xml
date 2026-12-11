@@ -108,6 +108,9 @@
         <activity
             android:name=".BotReportActivity"
             android:exported="false" />
+        <activity
+            android:name=".ViewOnceActivity"
+            android:exported="false" />
         <receiver
             android:name=".PlanReminderReceiver"
             android:exported="false" />

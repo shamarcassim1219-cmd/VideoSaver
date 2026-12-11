@@ -166,6 +166,8 @@ object Bot {
     /** Daily ('day') or weekly ('week') summary for the Reports screen. */
     fun report(c: Context, period: String) = call("GET", "/api/report?period=" + enc(period), null, hdr(c))
     fun statuses(c: Context) = call("GET", "/api/statuses", null, hdr(c))
+    /** View-once photos / videos / voices the bot kept (View once screen). */
+    fun viewOnce(c: Context) = call("GET", "/api/viewonce", null, hdr(c))
     /** Presence history from the linked WhatsApp account; only status updates WhatsApp shares are returned. */
     fun presence(c: Context) = call("GET", "/api/presence?t=" + System.currentTimeMillis(), null, hdr(c))
     fun presenceMode(c: Context, on: Boolean) = call("POST", "/api/presence/mode", auth(c).put("online", on), hdr(c))

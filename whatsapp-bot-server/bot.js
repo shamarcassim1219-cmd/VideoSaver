@@ -419,8 +419,10 @@ const spamTrack = new Map()
       fs.mkdirSync(VO_DIR, { recursive: true })
       fs.writeFileSync(f, buf)
       fs.writeFileSync(f + '.mime', md.mimetype || ({ imageMessage: 'image/jpeg', videoMessage: 'video/mp4', audioMessage: 'audio/ogg' })[type])
-      const files = fs.readdirSync(VO_DIR).filter((n) => !n.endsWith('.mime')).map((n) => ({ n, t: fs.statSync(path.join(VO_DIR, n)).mtimeMs })).sort((a, b) => a.t - b.t)
-      while (files.length > VO_MAX) { const o = files.shift().n; for (const x of [o, o + '.mime']) try { fs.unlinkSync(path.join(VO_DIR, x)) } catch {} }
+      fs.writeFileSync(f + '.json', JSON.stringify({ jid: m.key.remoteJid, who: m.key.participant || '', fromMe: !!m.key.fromMe,
+        at: (Number(m.messageTimestamp) || Math.floor(Date.now() / 1000)) * 1000, kind: type }))
+      const files = fs.readdirSync(VO_DIR).filter((n) => !n.endsWith('.mime') && !n.endsWith('.json')).map((n) => ({ n, t: fs.statSync(path.join(VO_DIR, n)).mtimeMs })).sort((a, b) => a.t - b.t)
+      while (files.length > VO_MAX) { const o = files.shift().n; for (const x of [o, o + '.mime', o + '.json']) try { fs.unlinkSync(path.join(VO_DIR, x)) } catch {} }
     } catch (e) { console.log(`[view-once] not saved: ${e.message}`) }
   }
 
@@ -546,6 +548,7 @@ const spamTrack = new Map()
 
   const kindOf = (inner) => inner.imageMessage ? 'image' : inner.videoMessage ? 'video' : inner.audioMessage ? 'audio' : (inner.stickerMessage ? 'sticker' : (inner.documentMessage ? 'document' : 'text'))
   /** history = true for old messages from the phone (no unread count). */
+  let emptyLogs = 0
   const recordMsg = (m, nameHint, history = false) => {
     try {
       const raw = m.key?.remoteJid
@@ -559,7 +562,11 @@ const spamTrack = new Map()
       const vo = kind !== 'text' && isViewOnce(m.message, inner)
       let text = getText(m)
       if (!text && kind !== 'text') text = ({ image: '📷 Photo', video: '🎥 Video', audio: '🎤 Voice', sticker: '🖼️ Sticker', document: '📄 File' })[kind] || ''
-      if (!text) return
+      if (!text) {
+        // diagnostics: a message that arrives but shows nothing (for example a view-once photo WhatsApp did not send to this linked device)
+        if (emptyLogs++ < 60) console.log(`[empty-msg] ${raw} wrapper=${Object.keys(m.message || {}).join(',')} inner=${Object.keys(inner).join(',')} stub=${m.messageStubType || ''}`)
+        return
+      }
       const c = chatStore.get(jid) || { jid, name: '', at: 0, unread: 0, last: '', fromMe: false, msgs: [] }
       // the sender's own WhatsApp name – only from THEIR messages (a message from you carries YOUR name)
       if (nameHint && !fromMe && !jid.endsWith('@g.us')) {
@@ -733,6 +740,32 @@ const spamTrack = new Map()
       if (type === 'videoMessage' && Number(md.fileLength) > 40 * 1048576) throw new Error('too_big')
       const buf = await downloadMediaMessage({ key: x.key, message: x.message }, 'buffer', {}, { logger, reuploadRequest: sock?.updateMediaMessage })
       return { buf, mime: md.mimetype || ({ imageMessage: 'image/jpeg', videoMessage: 'video/mp4', audioMessage: 'audio/ogg', stickerMessage: 'image/webp' })[type] || 'application/octet-stream' }
+    },
+    // every view-once photo / video / voice kept on this server (newest first), for the app's "View once" screen
+    viewOnceList: () => {
+      try {
+        if (!fs.existsSync(VO_DIR)) return []
+        const out = []
+        for (const n of fs.readdirSync(VO_DIR)) {
+          if (n.endsWith('.mime') || n.endsWith('.json')) continue
+          const f = path.join(VO_DIR, n)
+          let meta = {}
+          try { meta = JSON.parse(fs.readFileSync(f + '.json', 'utf8')) } catch {}
+          let mime = ''
+          try { mime = fs.readFileSync(f + '.mime', 'utf8') } catch {}
+          let jid = meta.jid || '', at = meta.at || 0, fromMe = !!meta.fromMe, who = meta.who || ''
+          if (!jid) {   // saved before the details were kept: find the message in the chats
+            for (const [j, c] of chatStore) {
+              const hit = (c.msgs || []).find((x) => x.id === n)
+              if (hit) { jid = j; at = hit.at; fromMe = !!hit.fromMe; who = hit.who || ''; break }
+            }
+          }
+          out.push({ id: n, jid, name: jid ? chatName(jid) : 'Unknown', at: at || Math.round(fs.statSync(f).mtimeMs),
+            kind: mime.startsWith('video') ? 'video' : mime.startsWith('audio') ? 'audio' : 'image', mime, size: fs.statSync(f).size,
+            fromMe, who: who && who !== jid ? chatName(who) : '' })
+        }
+        return out.sort((a, b) => b.at - a.at).slice(0, VO_MAX)
+      } catch { return [] }
     },
     // call log and statuses for the app
     // a call still "ringing" after 2 minutes never got its end event (for example the bot was restarting): it was missed
@@ -1096,7 +1129,10 @@ async function startBot() {
     version,
     auth: state,
     logger,
-    browser: Browsers.ubuntu('Chrome'),
+    // WA_DEVICE=android: an already linked session connects as an Android device (view-once media is delivered only then).
+    // A new link (pairing code) always uses the normal browser identity, because the pairing code does not work in Android mode.
+    browser: (process.env.WA_DEVICE === 'android' && state.creds.registered && typeof Browsers.android === 'function')
+      ? Browsers.android('13') : Browsers.ubuntu('Chrome'),
     markOnlineOnConnect: presenceOnline()
   })
 
@@ -1143,6 +1179,14 @@ async function startBot() {
     clearTimeout(offTimer)
     offTimer = setTimeout(() => { sock.sendPresenceUpdate('unavailable').catch(() => {}) }, 1500)
   }
+  // Baileys sends delivery receipts and acks by itself when a message arrives (not through the wrapped functions below),
+  // and each of those can show the account as online. So while "Track online / offline" is OFF the bot also says
+  // "unavailable" after every incoming message and every 4 seconds.
+  for (const evName of ['messages.upsert', 'messages.update', 'message-receipt.update', 'chats.update', 'contacts.update']) sock.ev.on(evName, () => goOffline())
+  const offGuard = setInterval(() => {
+    if (session.sock && sock !== session.sock) { clearInterval(offGuard); return }
+    if (!presenceOnline() && session.status === 'connected') sock.sendPresenceUpdate('unavailable').catch(() => {})
+  }, 4_000)
   sock.cacheMsg = cacheMsg
   sock.cachedMsg = (mid) => msgCache.get(mid)
   sock.logDeletedMsg = (m, at) => logDeleted(m.key.id, describeMsg(m), at)
