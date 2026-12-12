@@ -181,6 +181,8 @@ export function createTelegramBot(id, token, hooks = {}) {
       session.claimCode = code
     },
     bcast: null,
+    // Sends a plain text alert to whoever claimed this Telegram bot (its owner). Fails silently if no owner yet.
+    notifyOwner: (text) => { if (settings.owner) return api('sendMessage', { chat_id: settings.owner, text }).catch(() => {}); return null },
     setTexts: (welcome, rules) => {
       if (typeof welcome === 'string') settings.welcomeText = welcome.slice(0, 1000)
       if (typeof rules === 'string') settings.rulesText = rules.slice(0, 2000)

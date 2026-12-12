@@ -114,13 +114,20 @@ function rateLimited(ip) {
   return list.length > 5
 }
 
+// A WhatsApp number's bot was unlinked (phone's Linked devices > Log out, or WhatsApp force-logged it out).
+// Tell whoever owns a Telegram bot on this server, since re-linking needs a human (scan QR / enter a pairing code).
+function notifyOwnersLoggedOut(n) {
+  const text = `⚠️ VIDRO-MD: the WhatsApp bot for ${n} was logged out (unlinked). It will not reconnect by itself — please link it again from the app.`
+  for (const t of tgBots.values()) { try { t.notifyOwner?.(text) } catch {} }
+}
+
 function startSession(n) {
   if (BOTS_OFF) return null
   const s = createBot(n, {
     onStatus: (status) => {
       console.log(`[${n}] ${status}`)
       if (status === 'connected') startTrialIfNew(n, readMeta(n)?.did)
-      if (status === 'logged_out') endTrial(n)
+      if (status === 'logged_out') { endTrial(n); notifyOwnersLoggedOut(n) }
       if (['expired', 'logged_out'].includes(status)) sessions.delete(n)
     },
     onError: (e) => console.log(`[${n}] error: ${e.message}`)

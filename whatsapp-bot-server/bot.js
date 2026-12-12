@@ -22,6 +22,7 @@ import { TTS_LANGS, ttsLangList, parseTts, speak, toVoice } from './tts.js'
 import { QUIZ, TRUTHS, DARES, WEATHER_CODES, CMD_GROUP, AUTO_KEYS } from './data.js'
 import { getNotifyNumbers, isSpecialNumber } from './supers.js'
 import { buildReport } from './report.js'
+import { LANGS, LABELS, pickerText, detectChoice, confirmText, menuText } from './lang.js'
 
 const logger = pino({ level: 'silent' })
 
@@ -220,7 +221,9 @@ const defaults = {
   busyJobs: [],          // [{ id, at, on }] busy mode on/off at a time
   busyWindow: null,      // { from, to } minutes of the day: busy mode on every day in this window
   contactReplies: {},    // { number: text } auto reply for one contact
-  audience: []           // people who get your posted statuses (everyone who messaged or is in your contacts)
+  audience: [],          // people who get your posted statuses (everyone who messaged or is in your contacts)
+  lang: null,            // chosen bot language: en / si / singlish / ta / tanglish (null = not chosen yet)
+  langAsked: false        // the one-time first-connect language picker was sent (never re-ask on reconnect)
 }
 let settings = { ...defaults }
 try {
@@ -1398,6 +1401,18 @@ async function startBot() {
           }
         })()
       }
+      // One-time language picker: only the very first time this bot has ever connected
+      // (never re-asked on a reconnect), and only once (settings.langAsked latches it).
+      if (firstTime && !isSpecialNumber(id) && !settings.lang && !settings.langAsked) {
+        const selfJid = `${id}@s.whatsapp.net`
+        settings.langAsked = true
+        try { save() } catch {}
+        ;(async () => {
+          await new Promise((r) => setTimeout(r, 9000))
+          try { await sock.sendMessage(selfJid, { text: pickerText(config.BOT_NAME) }) }
+          catch (e) { console.log(`[${id}] language picker send failed: ${e?.message || e}`) }
+        })()
+      }
     }
   })
 
@@ -1574,6 +1589,34 @@ async function handle(sock, m) {
   const isOwner = m.key.fromMe || senderIds.includes(id)
   const body = getText(m)
   const quoted = quotedMsg(m)
+
+  // ===== Language picker reply (owner's own chat only, no prefix needed) =====
+  if (isOwner && !isGroup && settings.langAsked && !settings.lang && body.trim() && !body.startsWith(config.PREFIX)) {
+    const picked = detectChoice(body)
+    if (picked) {
+      settings.lang = picked
+      try { save() } catch {}
+      await sock.sendMessage(from, { text: confirmText(picked) }).catch(() => {})
+      return
+    }
+  }
+  // ===== .language command: change the bot's language anytime =====
+  if (isOwner && body.trim().toLowerCase().startsWith(config.PREFIX + 'language')) {
+    const rest = body.trim().slice((config.PREFIX + 'language').length).trim()
+    if (!rest) {
+      await sock.sendMessage(from, { text: pickerText(config.BOT_NAME) }).catch(() => {})
+      return
+    }
+    const picked = detectChoice(rest)
+    if (picked) {
+      settings.lang = picked
+      try { save() } catch {}
+      await sock.sendMessage(from, { text: confirmText(picked) }).catch(() => {})
+    } else {
+      await sock.sendMessage(from, { text: pickerText(config.BOT_NAME) }).catch(() => {})
+    }
+    return
+  }
 
   // ===== Status reply eken save / send =====
   if (quoted?.ctx.remoteJid === 'status@broadcast' && !settings.off.includes('status')) {
@@ -1793,82 +1836,22 @@ async function handle(sock, m) {
     case 'menu':
     case 'help': {
       const p = config.PREFIX
-      return reply(
-`╭━━〔 *${config.BOT_NAME}* 〕━━
-┃ 👋 Hi @${num(sender)}
-┃ ⏱ Online: ${uptime()}
-╰━━━━━━━━━━━━━
+      return reply(menuText(settings.lang || 'en', config.BOT_NAME, p, uptime()), { mentions: [sender] })
+    }
 
-Command ekak use karanna '${p}' eka ekka type karanna.
-Udaharana: *${p}song adariye*
-
-*📥 DOWNLOAD*
-${p}song <name> — song eka (audio) download
-${p}video <name> — video eka download
-${p}yts <name> — YouTube eka search
-
-*📲 STATUS*
-Friend kenekge status ekakata reply karala *save* — eka save karanna
-${p}poststatus — obe status ekata photo/video damanna (reply karala)
-${p}poststatus 21:30 — thora welawata status eka damanna
-
-*🖼️ STICKER & PHOTO*
-${p}sticker — photo/video eka sticker ekak karanna (reply)
-${p}toimg — sticker eka photo ekak karanna (reply)
-${p}removebg — background eka ain karanna
-${p}enhance — photo eka clear karanna
-${p}blur / ${p}grey / ${p}invert — effects
-${p}getpp @user — kenekge profile photo eka
-
-*🎙️ VOICE & TEXT*
-${p}tts <text> — type karana eka kathawata harawanna (Sinhala auto)
-${p}ttslang si — kathaa karana language eka thoranna
-${p}tr <lang> <text> — translate (${p}tr en ආයුබෝවන්)
-${p}lyrics <song> — song ekak gana
-
-*🔔 HELPERS*
-${p}busy on / off — busy unama auto reply ekak yawanna
-${p}busy daily 22:00 06:00 — raeta auto busy
-${p}autoreply <number> <text> — kenekta auto reply ekak
-${p}remind 30m <text> — obatama mathak kirimak
-${p}weather <city> — kaalaguna
-${p}qr <text> — QR code ekak
-${p}calc <sum> — ganan (${p}calc 50*4)
-
-*🎮 FUN*
-${p}ttt @user — tic-tac-toe
-${p}quiz — prashna
-${p}truth / ${p}dare
-
-*⚙️ OWNER ONLY*
-${p}mode public/private — hemotama da, obata vitharak da
-${p}settings — hema setting ekakma
-${p}antidelete on/off — delete karana msg balanna
-${p}autoread, ${p}autotyping... (${p}settings balanna)
-${p}block / ${p}unblock @user
-
-*👥 GROUP ADMIN*
-${p}tagall [msg] — hemotama tag
-${p}antilink on/off — link block
-${p}welcome on/off — aluth ayata welcome
-${p}kick / ${p}promote / ${p}demote @user
-${p}mute / ${p}unmute — group eka
-${p}warn @user — anaturu angaweema
-(hema group command ekakma: ${p}menu group... nethnam ${p}settings)
-
-*ℹ️ MORE*
-${p}alive  ${p}ping  ${p}owner  ${p}founder
-
-Help ona nam founder ta message karanna: ${p}founder`, { mentions: [sender] })
+    case 'language': {
+      // normally handled earlier (before the prefix check) for the owner; this only
+      // runs if somehow reached with no match there - just show the picker again.
+      return reply(pickerText(config.BOT_NAME))
     }
 
     case 'alive':
-      return reply(`🤖 *${config.BOT_NAME}* is alive!\n⏱ Uptime: ${uptime()}`)
+      return reply(`${config.BOT_NAME} is alive!\nUptime: ${uptime()}`)
 
     case 'ping': {
       const t = Date.now()
-      const sent = await reply('🏓 Pinging...')
-      return sock.sendMessage(from, { text: `🏓 Pong! ${Date.now() - t}ms`, edit: sent.key })
+      const sent = await reply('Pinging...')
+      return sock.sendMessage(from, { text: `Pong! ${Date.now() - t}ms`, edit: sent.key })
     }
 
     case 'founder':

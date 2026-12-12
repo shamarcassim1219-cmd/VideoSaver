@@ -826,7 +826,8 @@ class BotActivity : AppCompatActivity() {
             arrayOf("meme", "ic_row_image", "Meme sticker", "Photo + your voice → a sticker with sound for WhatsApp"),
             arrayOf("replies", "ic_row_reply", "Busy mode & auto replies", "Your own answer when someone says “hi” or “what are you doing”"),
             arrayOf("schedule", "ic_row_clock", "Scheduled messages", "Send a message at a time you pick"),
-            arrayOf("callrem", "ic_row_bell", "Call reminders", "Rings at the time and lets you call with one tap")
+            arrayOf("callrem", "ic_row_bell", "Call reminders", "Rings at the time and lets you call with one tap"),
+            arrayOf("language", "ic_row_lang", "Language", "Which language your bot replies in on WhatsApp")
         ).filter { it[0] !in toolsOff && !(it[0] == "deleted" && "chats" in toolsOff) }
         val actions = mapOf<String, () -> Unit>(
             "chats" to go(ChatsActivity::class.java),
@@ -841,7 +842,8 @@ class BotActivity : AppCompatActivity() {
             "meme" to go(MemeStickerActivity::class.java),
             "replies" to go(BotToolsActivity::class.java, "replies"),
             "schedule" to go(BotToolsActivity::class.java, "schedule"),
-            "callrem" to go(CallRemindersActivity::class.java)
+            "callrem" to go(CallRemindersActivity::class.java),
+            "language" to go(LanguageActivity::class.java)
         )
         if (toolRows.isNotEmpty()) {
             content.addView(section("Tools"))

@@ -169,6 +169,8 @@ object Bot {
     /** View-once photos / videos / voices the bot kept (View once screen). */
     fun viewOnce(c: Context) = call("GET", "/api/viewonce", null, hdr(c))
     fun viewOnceDelete(c: Context, id: String) = call("POST", "/api/viewonce/delete", auth(c).put("id", id))
+    fun language(c: Context) = call("POST", "/api/language", auth(c))
+    fun setLanguage(c: Context, lang: String) = call("POST", "/api/language", auth(c).put("lang", lang))
     /** Presence history from the linked WhatsApp account; only status updates WhatsApp shares are returned. */
     fun presence(c: Context) = call("GET", "/api/presence?t=" + System.currentTimeMillis(), null, hdr(c))
     fun presenceMode(c: Context, on: Boolean) = call("POST", "/api/presence/mode", auth(c).put("online", on), hdr(c))
