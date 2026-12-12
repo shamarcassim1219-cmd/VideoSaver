@@ -39,7 +39,8 @@ class LanguageActivity : DarkUi() {
                 if (!alive) return@runOnUiThread
                 when {
                     r == null -> message(if (Err.online(this)) Err.SERVER else Err.NO_NET)
-                    !r.ok -> message(r.message("Could not load the language setting."))
+                    // TEMP DEBUG (language rollout): show the raw code + body instead of the friendly message.
+                    !r.ok -> message("DEBUG code=${r.code} body=${r.json}")
                     else -> { current = r.json.optString("lang").ifEmpty { null }; show() }
                 }
             }
