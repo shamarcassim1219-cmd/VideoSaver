@@ -11,8 +11,8 @@ android {
         applicationId = "com.shamar.videosaver"
         minSdk = 29
         targetSdk = 34
-        versionCode = 262
-        versionName = "1.4.0-debug"
+        versionCode = 263
+        versionName = "1.4.1-debug"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     signingConfigs {

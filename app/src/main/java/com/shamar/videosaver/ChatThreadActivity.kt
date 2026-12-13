@@ -160,6 +160,17 @@ class ChatThreadActivity : AppCompatActivity() {
     private fun toggleWatch() {
         val want = !watching
         thread {
+            if (want) {
+                // typing / recording only reach the server while "Track online / offline" is on
+                val p = try { Bot.presence(this) } catch (_: Exception) { null }
+                if (p != null && p.ok && p.json.has("trackOnline") && !p.json.optBoolean("trackOnline")) {
+                    h.post {
+                        Toast.makeText(this, "Turn on \"Track online / offline\" first. Opening Last Seen\u2026", Toast.LENGTH_LONG).show()
+                        startActivity(android.content.Intent(this, LastSeenActivity::class.java))
+                    }
+                    return@thread
+                }
+            }
             val r = try { Bot.chatWatch(this, jid, want) } catch (_: Exception) { null }
             h.post {
                 if (r != null && r.ok) {

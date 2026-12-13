@@ -36,6 +36,7 @@ class FavoritesActivity : DarkUi() {
     private var alertPush = false
     private var kindStatus = true
     private var kindProfile = true
+    private var trackOn = true            // "Track online / offline" on the Last Seen screen
     private var loading = false
     private var firstLoad = true
     private lateinit var numberInput: EditText
@@ -56,6 +57,7 @@ class FavoritesActivity : DarkUi() {
         history = j.optJSONArray("history") ?: JSONArray()
         alertMode = j.optString("alertMode", alertMode)
         alertPush = j.optBoolean("alertPush")
+        trackOn = j.optBoolean("trackOnline", true)
         j.optJSONObject("alertKinds")?.let { kindStatus = it.optBoolean("status", true); kindProfile = it.optBoolean("profile", true) }
     }
 
@@ -107,6 +109,11 @@ class FavoritesActivity : DarkUi() {
 
     private fun render() {
         content.removeAllViews()
+        if (!trackOn) content.addView(card().apply {
+            addView(tv("Track online / offline is OFF", 15f, cRed, true))
+            addView(tv("Alerts cannot work until it is switched on in Last Seen.", 12f, cSub).apply { setPadding(0, px(6), 0, 0) })
+            addView(btn("Open Last Seen", 0) { startActivity(android.content.Intent(this@FavoritesActivity, LastSeenActivity::class.java)) }, lp(10))
+        }, lp(8))
         content.addView(card().apply {
             addView(btn("Choose from my contacts", 0) { pickContact() })
             addView(tv("or type a number", 12f, cSub).apply { setPadding(px(4), px(14), 0, px(6)) })
@@ -241,7 +248,16 @@ class FavoritesActivity : DarkUi() {
 
     // ---- adding ----
 
+    /** Alerts cannot work while "Track online / offline" is off: say so and open the Last Seen screen to switch it on. */
+    private fun needTracking(): Boolean {
+        if (trackOn) return false
+        toast("Turn on \"Track online / offline\" first. Opening Last Seen\u2026")
+        startActivity(android.content.Intent(this, LastSeenActivity::class.java))
+        return true
+    }
+
     private fun addTyped() {
+        if (needTracking()) return
         val raw = numberInput.text.toString().trim()
         val n = cleanNumber(raw)
         if (n.length !in 8..15) { toast("Enter the number with the country code"); return }
@@ -253,6 +269,7 @@ class FavoritesActivity : DarkUi() {
     }
 
     private fun pickContact() {
+        if (needTracking()) return
         val taken = HashSet<String>().also { for (i in 0 until favs.length()) it.add(favs.optJSONObject(i)?.optString("jid") ?: "") }
         val items = ArrayList<JSONObject>()
         for (i in 0 until contacts.length()) {
