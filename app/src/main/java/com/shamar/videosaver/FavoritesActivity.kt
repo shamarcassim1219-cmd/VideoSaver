@@ -107,11 +107,6 @@ class FavoritesActivity : DarkUi() {
 
     private fun render() {
         content.removeAllViews()
-        content.addView(tv("Choose people you care about. When one of them comes online (inside the time you set) you get “online ආවා” in your own WhatsApp chat and / or as an app notification.", 13f, cSub).apply {
-            setPadding(px(6), px(6), px(6), px(4)); setLineSpacing(px(2).toFloat(), 1f)
-        }, lp())
-
-        content.addView(section("Add a favorite"))
         content.addView(card().apply {
             addView(btn("Choose from my contacts", 0) { pickContact() })
             addView(tv("or type a number", 12f, cSub).apply { setPadding(px(4), px(14), 0, px(6)) })

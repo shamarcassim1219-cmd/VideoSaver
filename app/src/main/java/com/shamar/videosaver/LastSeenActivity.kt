@@ -179,9 +179,18 @@ class LastSeenActivity : DarkUi() {
     private fun render() {
         content.removeAllViews()
         photoBudget = 60
-        content.addView(tv("See the contacts whose WhatsApp presence is shared with your linked account.", 13f, cSub).apply {
-            setPadding(px(5), px(5), px(5), px(8))
-            setLineSpacing(px(2).toFloat(), 1f)
+        content.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(tv("See the contacts whose WhatsApp presence is shared with your linked account.", 13f, cSub).apply {
+                setPadding(px(5), px(5), px(8), px(8))
+                setLineSpacing(px(2).toFloat(), 1f)
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(tv("\u21BB", 22f, cText, true).apply {
+                gravity = Gravity.CENTER
+                background = shape(cCard2, 14)
+                setOnClickListener { toast("Refreshing\u2026"); load(true) }
+            }, LinearLayout.LayoutParams(px(46), px(46)))
         }, lp())
 
         content.addView(card().apply {
@@ -225,18 +234,6 @@ class LastSeenActivity : DarkUi() {
                 else "Off. Your WhatsApp stays hidden, so nobody sees you online. Turn this on to record when your contacts go online and offline.",
                 12f, cSub).apply { setPadding(0, px(8), 0, 0); setLineSpacing(px(2).toFloat(), 1f) })
             sw.setOnCheckedChangeListener { _, on -> setTracking(on, sw) }
-        }, lp(8))
-
-        content.addView(card().apply {
-            addView(tv("\uD83D\uDD14 Online alerts  \u2022  $alertCount contact${if (alertCount == 1) "" else "s"}", 15f, cText, true))
-            val where = when (alertMode) { "app" -> "App notification only"; "chat" -> "Your own WhatsApp chat only"; else -> "App notification + own chat" }
-            addView(tv("Get an \"X online ආවා\" alert when a chosen contact comes online. Long-press a contact below to turn it on or off (\uD83D\uDD14 shows next to the name).", 12f, cSub).apply {
-                setPadding(0, px(8), 0, 0); setLineSpacing(px(2).toFloat(), 1f)
-            })
-            if (!alertPush && alertMode != "chat") addView(tv("App push is not set up on the server yet (FCM_SERVICE_ACCOUNT_JSON). Alerts go to your own chat until then.", 11f, cRed).apply {
-                setPadding(0, px(6), 0, 0)
-            })
-            addView(btn("Send alerts to: $where", 1) { cycleAlertMode() }, lp(10))
         }, lp(8))
 
         if (!trackOnline) {
