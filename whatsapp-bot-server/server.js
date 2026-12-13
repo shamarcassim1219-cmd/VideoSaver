@@ -388,6 +388,7 @@ const server = http.createServer(async (req, res) => {
     res.on('finish', () => { if (res.statusCode === 401) addFail(ip) })
   }
   if (APP_KEY && !safeEqual(req.headers['x-app-key'], APP_KEY)) return send(res, 401, { error: 'bad_app_key' })
+  // TEMP DEBUG (language rollout): remove once confirmed working.
 
   const body = req.method === 'POST' ? await readBody(req, url.pathname === '/api/meme' ? 4_000_000 : (url.pathname === '/api/chat/send-media' ? 8_000_000 : 10_000)) : Object.fromEntries(url.searchParams)
   // the app sends number / token in headers (they stay out of URLs and logs); the old way (body / query) still works
@@ -610,6 +611,31 @@ const server = http.createServer(async (req, res) => {
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
         return send(res, 200, { ok: true, items: s.viewOnceList ? s.viewOnceList() : [] })
+      }
+      case '/api/language': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        if (body.lang) {
+          if (!s.setLanguage || !s.setLanguage(String(body.lang))) return send(res, 400, { error: 'bad_language' })
+          return send(res, 200, { ok: true, lang: body.lang })
+        }
+        return send(res, 200, { ok: true, ...(s.language ? s.language() : { lang: null, langs: [], labels: {} }) })
+      }
+      case '/api/hide-online': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        if (req.method === 'POST') {
+          if (body.add) {
+            if (!s.addHiddenOnline || !s.addHiddenOnline(String(body.add))) return send(res, 400, { error: 'bad_jid' })
+          } else if (body.remove) {
+            s.removeHiddenOnline && s.removeHiddenOnline(String(body.remove))
+          }
+        }
+        return send(res, 200, { ok: true, hidden: s.hiddenOnline ? s.hiddenOnline() : [] })
       }
       case '/api/report': {
         const n = auth(body, req)

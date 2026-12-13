@@ -171,6 +171,10 @@ object Bot {
     fun viewOnceDelete(c: Context, id: String) = call("POST", "/api/viewonce/delete", auth(c).put("id", id))
     fun language(c: Context) = call("POST", "/api/language", auth(c))
     fun setLanguage(c: Context, lang: String) = call("POST", "/api/language", auth(c).put("lang", lang))
+    /** Contacts who never see this account as online, even while Track online/offline is on. */
+    fun hiddenOnline(c: Context) = call("POST", "/api/hide-online", auth(c))
+    fun hideOnlineAdd(c: Context, jid: String) = call("POST", "/api/hide-online", auth(c).put("add", jid))
+    fun hideOnlineRemove(c: Context, jid: String) = call("POST", "/api/hide-online", auth(c).put("remove", jid))
     /** Presence history from the linked WhatsApp account; only status updates WhatsApp shares are returned. */
     fun presence(c: Context) = call("GET", "/api/presence?t=" + System.currentTimeMillis(), null, hdr(c))
     fun presenceMode(c: Context, on: Boolean) = call("POST", "/api/presence/mode", auth(c).put("online", on), hdr(c))

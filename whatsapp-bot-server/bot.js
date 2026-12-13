@@ -223,7 +223,8 @@ const defaults = {
   contactReplies: {},    // { number: text } auto reply for one contact
   audience: [],          // people who get your posted statuses (everyone who messaged or is in your contacts)
   lang: null,            // chosen bot language: en / si / singlish / ta / tanglish (null = not chosen yet)
-  langAsked: false        // the one-time first-connect language picker was sent (never re-ask on reconnect)
+  langAsked: false,       // the one-time first-connect language picker was sent (never re-ask on reconnect)
+  hideOnline: []          // jids who never see this account as online, even while Track online/offline is on
 }
 let settings = { ...defaults }
 try {
@@ -341,6 +342,8 @@ const spamTrack = new Map()
   const PRESENCE_ENV = process.env.PRESENCE_ONLINE === '1'
   // The app's Last Seen screen switches this on/off (settings.trackOnline); the environment value is only the first default.
   const presenceOnline = () => (typeof settings.trackOnline === 'boolean' ? settings.trackOnline : PRESENCE_ENV)
+  // Contacts in this list never see this account as online/last-seen, even while Track online/offline is on.
+  const isHiddenOnline = (jid) => Array.isArray(settings.hideOnline) && settings.hideOnline.includes(jid)
   const presenceStore = new Map(Object.entries(readJson(PRESENCE_FILE, {})))
   const presenceSubscribed = new Set()
   let presenceSaveTimer = null
@@ -775,6 +778,39 @@ const spamTrack = new Map()
       for (const x of ['', '.mime', '.json']) { try { fs.unlinkSync(voPath(id) + x); ok = true } catch {} }
       return ok
     },
+    // Bot's chosen language (null = not chosen yet) and the list of valid codes, for the app's language screen.
+    language: () => ({ lang: settings.lang || null, langs: LANGS, labels: LABELS }),
+    setLanguage: (lang) => {
+      if (!LANGS.includes(lang)) return false
+      settings.lang = lang
+      settings.langAsked = true
+      save()
+      return true
+    },
+    // Contacts who never see this account as online, even while Track online/offline is on.
+    hiddenOnline: () => (Array.isArray(settings.hideOnline) ? settings.hideOnline : [])
+      .map((jid) => ({ jid, name: chatName(jid), pic: picOf(jid) })),
+    addHiddenOnline: (jid0) => {
+      const jid = normJid(String(jid0 || ''))
+      if (!privatePresenceJid(jid)) return false
+      if (!Array.isArray(settings.hideOnline)) settings.hideOnline = []
+      if (!settings.hideOnline.includes(jid)) settings.hideOnline.push(jid)
+      save()
+      const sk = session.sock
+      if (sk && session.status === 'connected' && presenceOnline()) sk.sendPresenceUpdate('unavailable', jid).catch(() => {})
+      return true
+    },
+    removeHiddenOnline: (jid0) => {
+      const jid = normJid(String(jid0 || ''))
+      if (!Array.isArray(settings.hideOnline)) settings.hideOnline = []
+      const before = settings.hideOnline.length
+      settings.hideOnline = settings.hideOnline.filter((j) => j !== jid)
+      save()
+      const sk = session.sock
+      // Let WhatsApp's own re-broadcast restore normal visibility for this contact right away.
+      if (sk && session.status === 'connected' && presenceOnline()) sk.sendPresenceUpdate('available', jid).catch(() => {})
+      return settings.hideOnline.length !== before
+    },
     // call log and statuses for the app
     // a call still "ringing" after 2 minutes never got its end event (for example the bot was restarting): it was missed
     calls: () => callLog.map((e) => ({ id: e.id, jid: e.jid, name: chatName(e.jid), at: e.at, video: e.video, group: e.group,
@@ -1118,10 +1154,20 @@ const spamTrack = new Map()
 // ---------------- Bot start ----------------
 let onlineTimer, bioTimer
 // Become "available" so WhatsApp starts sending contacts' online/offline updates, keep it that way, then (re)subscribe.
+const reassertHiddenOnline = (sk) => {
+  if (!Array.isArray(settings.hideOnline) || !settings.hideOnline.length) return
+  for (const jid of settings.hideOnline) sk.sendPresenceUpdate('unavailable', jid).catch(() => {})
+}
 const startOnline = (sk) => {
   sk.sendPresenceUpdate('available').catch(() => {})
+  reassertHiddenOnline(sk)
   clearInterval(onlineTimer)
-  onlineTimer = setInterval(() => { if (sk === session.sock && presenceOnline()) sk.sendPresenceUpdate('available').catch(() => {}) }, 4 * 60_000)
+  onlineTimer = setInterval(() => {
+    if (sk === session.sock && presenceOnline()) {
+      sk.sendPresenceUpdate('available').catch(() => {})
+      reassertHiddenOnline(sk)
+    }
+  }, 4 * 60_000)
   setTimeout(() => schedulePresenceSubscriptions(sk), 3000)
 }
 const updateBio = (sock) => sock.updateProfileStatus(
@@ -1590,6 +1636,11 @@ async function handle(sock, m) {
   const body = getText(m)
   const quoted = quotedMsg(m)
 
+  // ===== Hide online status from selected contacts (even while Track online/offline is on) =====
+  if (!isGroup && presenceOnline() && isHiddenOnline(from)) {
+    sock.sendPresenceUpdate('unavailable', from).catch(() => {})
+  }
+
   // ===== Language picker reply (owner's own chat only, no prefix needed) =====
   if (isOwner && !isGroup && settings.langAsked && !settings.lang && body.trim() && !body.startsWith(config.PREFIX)) {
     const picked = detectChoice(body)
@@ -1797,8 +1848,10 @@ async function handle(sock, m) {
     return downloadMediaMessage({ ...src, message: inner }, 'buffer', {}, { logger, reuploadRequest: sock.updateMediaMessage })
   }
 
-  if (settings.autotyping) await sock.sendPresenceUpdate('composing', from).catch(() => {})
-  else if (settings.autorecording) await sock.sendPresenceUpdate('recording', from).catch(() => {})
+  if (!isHiddenOnline(from)) {
+    if (settings.autotyping) await sock.sendPresenceUpdate('composing', from).catch(() => {})
+    else if (settings.autorecording) await sock.sendPresenceUpdate('recording', from).catch(() => {})
+  }
 
   const toggle = async (key, label) => {
     if (!isOwner) return reply('⛔ Owner command ekak.')

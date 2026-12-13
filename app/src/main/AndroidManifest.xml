@@ -114,6 +114,9 @@
         <activity
             android:name=".LanguageActivity"
             android:exported="false" />
+        <activity
+            android:name=".HideOnlineActivity"
+            android:exported="false" />
         <receiver
             android:name=".PlanReminderReceiver"
             android:exported="false" />

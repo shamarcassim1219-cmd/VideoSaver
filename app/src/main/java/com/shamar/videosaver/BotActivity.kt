@@ -827,7 +827,8 @@ class BotActivity : AppCompatActivity() {
             arrayOf("replies", "ic_row_reply", "Busy mode & auto replies", "Your own answer when someone says “hi” or “what are you doing”"),
             arrayOf("schedule", "ic_row_clock", "Scheduled messages", "Send a message at a time you pick"),
             arrayOf("callrem", "ic_row_bell", "Call reminders", "Rings at the time and lets you call with one tap"),
-            arrayOf("language", "ic_row_lang", "Language", "Which language your bot replies in on WhatsApp")
+            arrayOf("language", "ic_row_lang", "Language", "Which language your bot replies in on WhatsApp"),
+            arrayOf("hideonline", "ic_row_hide", "Hide online from", "Chosen people never see you online, even while others do")
         ).filter { it[0] !in toolsOff && !(it[0] == "deleted" && "chats" in toolsOff) }
         val actions = mapOf<String, () -> Unit>(
             "chats" to go(ChatsActivity::class.java),
@@ -843,7 +844,8 @@ class BotActivity : AppCompatActivity() {
             "replies" to go(BotToolsActivity::class.java, "replies"),
             "schedule" to go(BotToolsActivity::class.java, "schedule"),
             "callrem" to go(CallRemindersActivity::class.java),
-            "language" to go(LanguageActivity::class.java)
+            "language" to go(LanguageActivity::class.java),
+            "hideonline" to go(HideOnlineActivity::class.java)
         )
         if (toolRows.isNotEmpty()) {
             content.addView(section("Tools"))
