@@ -23,3 +23,9 @@ Server files to redeploy: bot.js, server.js (fcm.js unchanged).
 Favorites also alert when they post a status (fresh ones only), change their profile photo or their about text.
 Switches on the Favorite chats screen. Photo changes come from WhatsApp events; photo + about are also compared every
 10 minutes (first sight only stores the value). Redeploy bot.js and server.js.
+
+## 1.4.0: chat watch (typing / recording / edits)
+In a chat: live "typing…" / "recording audio…" under the name, edited messages keep their earlier versions, and a
+"typed something, sent nothing" note appears between messages. The bell (top right) turns push alerts on for that chat:
+typing, recording, typed-and-not-sent, and edits ("old" -> "new"). Last Seen: refresh button added, the Online alerts
+card was removed (use Favorite chats). Redeploy bot.js and server.js.
