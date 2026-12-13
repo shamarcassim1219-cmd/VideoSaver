@@ -11,3 +11,10 @@ Deploy:
 2. For app push: set env FCM_SERVICE_ACCOUNT_JSON on the host (service-account JSON, raw or base64; same account
    as the release-notification one, role Firebase Cloud Messaging API Admin). Without it, chat alerts still work.
 3. Build the new APK (new files: OnlineAlert.kt; changed: Bot.kt, PushService.kt, LastSeenActivity.kt).
+
+## Favorite chats (1.3.100)
+Bot -> Favorite chats: choose a contact (searchable list) or type a number (0xx = Sri Lanka, or +country code; the server
+checks it is on WhatsApp), pick "All day" or "Only between" two times, and get the alert only when they come online in
+that window. Saved favorites (tap Edit to change the window / remove) and the alert history are listed on the same screen.
+Also fixed: contacts that showed twice (same person as @lid and as phone number) are merged on the server.
+Server files to redeploy: bot.js, server.js (fcm.js unchanged).

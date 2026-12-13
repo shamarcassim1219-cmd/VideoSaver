@@ -228,7 +228,9 @@ const defaults = {
   hideOnline: [],         // jids who never see this account as online, even while Track online/offline is on
   onlineAlerts: [],       // jids the owner chose: alert when they come online
   alertMode: 'both',      // where the alert goes: 'app' (push) | 'chat' (own WhatsApp chat) | 'both'
-  alertToken: ''          // FCM token of the owner's app (set by the app)
+  alertToken: '',         // FCM token of the owner's app (set by the app)
+  alertWindows: {},       // { jid: { from, to } } minutes of the day: only alert inside this window (none = all day)
+  alertHistory: []        // [{ jid, name, at }] alerts that fired (newest first, last 100)
 }
 let settings = { ...defaults }
 try {
@@ -362,11 +364,35 @@ const spamTrack = new Map()
   const ALERT_COOLDOWN = 3 * 60_000   // a contact flipping on/off quickly must not spam
   const alertLast = new Map()
   const alertOn = (jid) => Array.isArray(settings.onlineAlerts) && settings.onlineAlerts.includes(jid)
+  const setAlertFor = (jid0, on, win) => {
+    const jid = normJid(String(jid0 || ''))
+    if (!privatePresenceJid(jid)) return false
+    if (!Array.isArray(settings.onlineAlerts)) settings.onlineAlerts = []
+    if (!settings.alertWindows || typeof settings.alertWindows !== 'object') settings.alertWindows = {}
+    settings.onlineAlerts = settings.onlineAlerts.filter((j) => j !== jid)
+    if (on) {
+      settings.onlineAlerts.push(jid)
+      if (validWin(win)) settings.alertWindows[jid] = { from: win.from, to: win.to }
+      else delete settings.alertWindows[jid]
+      if (!contactStore.has(jid) && !chatStore.has(jid) && !presenceStore.has(jid)) addContact({ id: jid })
+      const sk = session.sock   // make sure WhatsApp is sending this contact's presence
+      if (sk && session.status === 'connected' && !presenceSubscribed.has(jid)) sk.presenceSubscribe(jid).then(() => presenceSubscribed.add(jid)).catch(() => {})
+    } else delete settings.alertWindows[jid]
+    save()
+    return true
+  }
+  const validWin = (w) => w && Number.isInteger(w.from) && Number.isInteger(w.to) && w.from >= 0 && w.from < 1440 && w.to >= 0 && w.to < 1440 && w.from !== w.to
   const fireOnlineAlert = async (jid) => {
     const now = Date.now()
+    const w = settings.alertWindows?.[jid]
+    if (validWin(w) && !inWindow(w.from, w.to)) return          // outside the chosen time window
     if (now - (alertLast.get(jid) || 0) < ALERT_COOLDOWN) return
     alertLast.set(jid, now)
     const name = chatName(jid)
+    if (!Array.isArray(settings.alertHistory)) settings.alertHistory = []
+    settings.alertHistory.unshift({ jid, name, at: now })
+    if (settings.alertHistory.length > 100) settings.alertHistory.length = 100
+    save()
     const mode = settings.alertMode || 'both'
     const time = new Date(now).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Colombo' })
     if (mode !== 'chat' && settings.alertToken && fcmReady()) {
@@ -937,7 +963,8 @@ const spamTrack = new Map()
     // Current and recent presence visible to this linked WhatsApp account.
     presence: () => {
       const contacts = presenceContacts().map((jid) => {
-        const p = presenceStore.get(jid) || {}
+        const lid = lidOf(jid)
+        const p = [presenceStore.get(jid), lid && presenceStore.get(lid)].filter(Boolean).sort((x, y) => (y.updatedAt || 0) - (x.updatedAt || 0))[0] || {}
         return {
           jid, name: chatName(jid), pic: contactStore.get(jid)?.pic || '',
           // Never label a stale state as live while the WhatsApp socket is disconnected.
@@ -946,29 +973,46 @@ const spamTrack = new Map()
           lastState: (Array.isArray(p.events) && p.events[0]?.state) || (p.state !== 'unknown' ? p.state : null),
           lastEventAt: (Array.isArray(p.events) && Number(p.events[0]?.at)) || p.updatedAt || 0,
           onlineAt: p.onlineAt || 0, offlineAt: p.offlineAt || 0, updatedAt: p.updatedAt || 0,
-          alert: alertOn(jid), watching: presenceSubscribed.has(jid), events: Array.isArray(p.events) ? p.events.slice(0, PRESENCE_EVENT_MAX) : []
+          alert: alertOn(jid) || (!!lid && alertOn(lid)), win: settings.alertWindows?.[jid] || null, watching: presenceSubscribed.has(jid), events: Array.isArray(p.events) ? p.events.slice(0, PRESENCE_EVENT_MAX) : []
         }
       })
       contacts.sort((a, b) => {
         const rank = (x) => x.state === 'online' ? 0 : (x.state === 'offline' ? 1 : 2)
         return rank(a) - rank(b) || (b.updatedAt - a.updatedAt) || a.name.localeCompare(b.name)
       })
-      return { connected: session.status === 'connected', trackOnline: presenceOnline(), alertMode: settings.alertMode || 'both', alertPush: fcmReady(), alertCount: (settings.onlineAlerts || []).length, watchingCount: presenceSubscribed.size,
+      return { connected: session.status === 'connected', trackOnline: presenceOnline(), alertMode: settings.alertMode || 'both', alertPush: fcmReady(), alertCount: (settings.onlineAlerts || []).length, history: (settings.alertHistory || []).slice(0, 100),
+        favs: (settings.onlineAlerts || []).map((jid) => ({ jid, name: chatName(jid), win: settings.alertWindows?.[jid] || null,
+          state: session.status === 'connected' ? (presenceStore.get(jid)?.state || 'unknown') : 'unknown', onlineAt: presenceStore.get(jid)?.onlineAt || 0, offlineAt: presenceStore.get(jid)?.offlineAt || 0 })),
+        watchingCount: presenceSubscribed.size,
         onlineCount: contacts.filter((x) => x.state === 'online').length, contacts: contacts.slice(0, 500) }
     },
     // Turn "stay online so contacts' online/offline can be recorded" on or off (from the app's Last Seen screen).
-    setOnlineAlert: (jid0, on) => {
+    setOnlineAlert: (jid0, on, win) => setAlertFor(jid0, on, win),
+    setAlertWindow: (jid0, win) => {
       const jid = normJid(String(jid0 || ''))
-      if (!privatePresenceJid(jid)) return false
-      if (!Array.isArray(settings.onlineAlerts)) settings.onlineAlerts = []
-      settings.onlineAlerts = settings.onlineAlerts.filter((j) => j !== jid)
-      if (on) {
-        settings.onlineAlerts.push(jid)
-        const sk = session.sock   // make sure WhatsApp is sending this contact's presence
-        if (sk && session.status === 'connected' && !presenceSubscribed.has(jid)) sk.presenceSubscribe(jid).then(() => presenceSubscribed.add(jid)).catch(() => {})
-      }
+      if (!alertOn(jid)) return false
+      if (!settings.alertWindows || typeof settings.alertWindows !== 'object') settings.alertWindows = {}
+      if (validWin(win)) settings.alertWindows[jid] = { from: win.from, to: win.to }
+      else delete settings.alertWindows[jid]
       save()
       return true
+    },
+    clearAlertHistory: () => { settings.alertHistory = []; save() },
+    // A typed number (already cleaned to digits with the country code by the app): checked against WhatsApp first.
+    addFavNumber: async (numIn, win) => {
+      const d = digits(numIn)
+      if (d.length < 8 || d.length > 15) throw new Error('bad_number')
+      const sk = session.sock
+      if (!sk || session.status !== 'connected') throw new Error('not_connected')
+      let jid = `${d}@s.whatsapp.net`
+      try {
+        const r = await sk.onWhatsApp(jid)
+        const x = Array.isArray(r) ? r[0] : null
+        if (!x || !x.exists) throw new Error('not_on_whatsapp')
+        jid = normJid(x.jid || jid)
+      } catch (e) { if (e.message === 'not_on_whatsapp') throw e }
+      if (!setAlertFor(jid, true, win)) throw new Error('bad_number')
+      return jid
     },
     setAlertConfig: ({ mode, token }) => {
       if (['app', 'chat', 'both'].includes(mode)) settings.alertMode = mode
@@ -1232,10 +1276,19 @@ const spamTrack = new Map()
   // Track them too when they belong to a saved contact/chat; normJid maps them to PN later.
   const privatePresenceJid = (jid) => typeof jid === 'string' &&
     (jid.endsWith('@s.whatsapp.net') || jid.endsWith('@lid')) && !myIds().includes(jid)
-  const presenceContacts = () => [...new Set([...contactStore.keys(), ...chatStore.keys(), ...presenceStore.keys()])]
-    .map((j) => normJid(j))
-    .filter((j) => privatePresenceJid(j))
-    .sort((a, b) => (chatStore.get(b)?.at || 0) - (chatStore.get(a)?.at || 0))
+  // One entry per person: a @lid that maps to a known number is the same person as that number (this made contacts appear twice),
+  // and a nameless-number-less @lid with the same saved name as a number entry is dropped too.
+  const presenceContacts = () => {
+    const all = new Set()
+    for (const j of [...contactStore.keys(), ...chatStore.keys(), ...presenceStore.keys()]) all.add(j.endsWith('@lid') ? (lidToPn.get(j) || j) : j)
+    const names = new Set()
+    for (const j of all) if (isPn(j)) { const n = chatName(j); if (n && !/^\+?\d+$/.test(n)) names.add(n) }
+    return [...all].filter((j) => !j.endsWith('@lid') || !names.has(chatName(j)))
+      .map((j) => normJid(j))
+      .filter((j) => privatePresenceJid(j))
+      .sort((a, b) => (chatStore.get(b)?.at || 0) - (chatStore.get(a)?.at || 0))
+  }
+  const lidOf = (pn) => { for (const [l, p] of lidToPn) if (p === pn) return l; return null }
 
   const schedulePresenceSubscriptions = (sock = session.sock) => {
     if (!sock || session.status !== 'connected') return

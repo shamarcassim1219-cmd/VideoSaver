@@ -185,6 +185,12 @@ object Bot {
         call("POST", "/api/presence/mode", auth(c).put(if (on) "alertAdd" else "alertRemove", jid), hdr(c))
     fun onlineAlertConfig(c: Context, mode: String? = null, token: String? = null) =
         call("POST", "/api/presence/mode", auth(c).apply { mode?.let { put("alertMode", it) }; token?.let { put("alertToken", it) } }, hdr(c))
+    /** Favorite chats: add by jid / by typed number (with an optional time window in minutes of the day), change the window, clear history. */
+    private fun win(o: JSONObject, from: Int?, to: Int?): JSONObject { if (from != null && to != null) o.put("from", from).put("to", to); return o }
+    fun favAddJid(c: Context, jid: String, from: Int?, to: Int?) = call("POST", "/api/presence/mode", win(auth(c).put("alertAdd", jid), from, to), hdr(c))
+    fun favAddNumber(c: Context, number: String, from: Int?, to: Int?) = call("POST", "/api/presence/mode", win(auth(c).put("favNumber", number), from, to), hdr(c))
+    fun favWindow(c: Context, jid: String, from: Int?, to: Int?) = call("POST", "/api/presence/mode", win(auth(c).put("favWindow", jid), from, to), hdr(c))
+    fun favClearHistory(c: Context) = call("POST", "/api/presence/mode", auth(c).put("favClearHistory", true), hdr(c))
     fun watchPresence(c: Context, jid: String) = call("POST", "/api/presence", auth(c).put("jid", jid), hdr(c))
     /** One contact: full size photo, about text and last seen / online. */
     fun profile(c: Context, jid: String) = call("GET", "/api/profile?jid=" + enc(jid), null, hdr(c))

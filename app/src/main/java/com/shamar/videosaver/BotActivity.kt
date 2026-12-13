@@ -815,6 +815,7 @@ class BotActivity : AppCompatActivity() {
         }
         val toolRows = listOf(
             arrayOf("chats", "ic_row_chat", "Chats", "Read and reply to your WhatsApp chats here"),
+            arrayOf("favorites", "ic_row_bell", "Favorite chats", "Pick people, set a time window, get “online ආවා” alerts and see the history"),
             arrayOf("lastseen", "ic_row_seen", "Last Seen", "Live contact presence and online/offline history shared by WhatsApp"),
             arrayOf("locked", "ic_lock", "Locked chats", "Chats you locked in WhatsApp (opens with your phone lock)"),
             arrayOf("calls", "ic_row_call", "Calls", "Incoming calls your WhatsApp got (missed, answered, rejected)"),
@@ -832,6 +833,7 @@ class BotActivity : AppCompatActivity() {
         ).filter { it[0] !in toolsOff && !(it[0] == "deleted" && "chats" in toolsOff) }
         val actions = mapOf<String, () -> Unit>(
             "chats" to go(ChatsActivity::class.java),
+            "favorites" to go(FavoritesActivity::class.java),
             "lastseen" to go(LastSeenActivity::class.java),
             "locked" to go(ChatsActivity::class.java, locked = true),
             "calls" to go(BotCallsActivity::class.java),

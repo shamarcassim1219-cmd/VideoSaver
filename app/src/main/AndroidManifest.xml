@@ -87,6 +87,9 @@
             android:name=".LastSeenActivity"
             android:exported="false" />
         <activity
+            android:name=".FavoritesActivity"
+            android:exported="false" />
+        <activity
             android:name=".ChatThreadActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />

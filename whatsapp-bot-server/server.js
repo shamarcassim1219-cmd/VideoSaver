@@ -568,9 +568,25 @@ const server = http.createServer(async (req, res) => {
         const hidden = () => (s.hiddenOnline ? s.hiddenOnline() : [])
         if (req.method === 'POST') {
           // Carried on this existing route (not a new path) so it isn't treated as an unknown endpoint.
+          const win = (body.from != null && body.to != null) ? { from: Number(body.from), to: Number(body.to) } : null
           if (body.alertAdd || body.alertRemove) {
-            if (!s.setOnlineAlert || !s.setOnlineAlert(String(body.alertAdd || body.alertRemove), !!body.alertAdd)) return send(res, 400, { error: 'bad_jid' })
+            if (!s.setOnlineAlert || !s.setOnlineAlert(String(body.alertAdd || body.alertRemove), !!body.alertAdd, win)) return send(res, 400, { error: 'bad_jid' })
             return send(res, 200, { ok: true, ...s.presence(), hidden: hidden() })
+          }
+          if (body.favWindow) {
+            if (!s.setAlertWindow || !s.setAlertWindow(String(body.favWindow), win)) return send(res, 400, { error: 'bad_jid' })
+            return send(res, 200, { ok: true, ...s.presence(), hidden: hidden() })
+          }
+          if (body.favClearHistory) { s.clearAlertHistory && s.clearAlertHistory(); return send(res, 200, { ok: true, ...s.presence(), hidden: hidden() }) }
+          if (body.favNumber) {
+            try {
+              await s.addFavNumber(String(body.favNumber).slice(0, 20), win)
+              return send(res, 200, { ok: true, ...s.presence(), hidden: hidden() })
+            } catch (e) {
+              const m = { bad_number: 'That number does not look right. Add the country code, e.g. +94 71 234 5678.',
+                not_on_whatsapp: 'This number is not on WhatsApp.', not_connected: 'Your linked WhatsApp is reconnecting. Try again shortly.' }
+              return send(res, e.message === 'not_connected' ? 409 : 400, { error: e.message, message: m[e.message] || 'Could not add this number.' })
+            }
           }
           if (body.alertMode || body.alertToken) {
             s.setAlertConfig({ mode: String(body.alertMode || ''), token: String(body.alertToken || '') })
