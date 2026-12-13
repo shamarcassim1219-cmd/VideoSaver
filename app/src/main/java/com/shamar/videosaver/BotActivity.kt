@@ -72,6 +72,7 @@ class BotActivity : AppCompatActivity() {
     private var shownCode = ""
     private var alive = true
     private var offSig = ""
+    private var adding = false   // adding the 2nd number (number -> bot key -> code)
 
     private var pill: TextView? = null
     private var uptimeText: TextView? = null
@@ -224,6 +225,7 @@ class BotActivity : AppCompatActivity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
+        if (adding && (screen == "number" || screen == "needkey")) { cancelAdd(); return }
         if (screen == "number") { showWelcome(); return }
         @Suppress("DEPRECATION")
         super.onBackPressed()
@@ -270,6 +272,7 @@ class BotActivity : AppCompatActivity() {
             val r = try { Bot.status(this) } catch (e: Exception) { null }
             runOnUiThread {
                 if (!alive) return@runOnUiThread
+                if (adding && (screen == "number" || screen == "needkey")) return@runOnUiThread
                 if (r == null) {
                     if (screen == "loading") showMessage(if (Err.online(this)) "Server error" else "No internet connection", Err.TRY) {
                         showLoading("Checking your bot…"); refresh()
@@ -277,7 +280,7 @@ class BotActivity : AppCompatActivity() {
                     return@runOnUiThread
                 }
                 if (r.code == 401) {
-                    Bot.clear(this); showNumber("Your bot session ended. Link it again."); return@runOnUiThread
+                    dropActive("Your bot session ended. Link it again."); return@runOnUiThread
                 }
                 when (r.json.optString("status")) {
                     "need_key" -> if (screen != "needkey") showNeedKey(Bot.number(this), false)
@@ -311,8 +314,7 @@ class BotActivity : AppCompatActivity() {
                         }
                     }
                     "not_linked", "logged_out", "expired" -> {
-                        Bot.clear(this)
-                        if (screen == "pair") showNumber("The code expired. Get a new one.") else showWelcome()
+                        dropActive(if (screen == "pair") "The code expired. Get a new one." else null)
                     }
                     else -> {
                         // an empty / unknown status (server restarting, session still starting after the link):
@@ -558,8 +560,8 @@ class BotActivity : AppCompatActivity() {
             addView(LinearLayout(this@BotActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(px(14), 0, 0, 0)
-                addView(tv("Link your WhatsApp", 18f, cText, true))
-                addView(tv("Step 1 of 2 • Enter your number", 13f, Color.parseColor("#B8E8CB")).apply { setPadding(0, px(3), 0, 0) })
+                addView(tv(if (adding) "Add another number" else "Link your WhatsApp", 18f, cText, true))
+                addView(tv(if (adding) "Number 2 of ${Bot.MAX_NUMBERS} • needs a bot key" else "Step 1 of 2 • Enter your number", 13f, Color.parseColor("#B8E8CB")).apply { setPadding(0, px(3), 0, 0) })
             }, LinearLayout.LayoutParams(0, -2, 1f))
         }, lp(6))
 
@@ -599,6 +601,14 @@ class BotActivity : AppCompatActivity() {
                 }
                 (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(phone.windowToken, 0)
                 err.visibility = View.GONE
+                if (adding) {
+                    if (Bot.accounts(this@BotActivity).any { it.number == full }) {
+                        err.text = "This number is already added."; err.setTextColor(cRed); err.visibility = View.VISIBLE
+                        return@btn
+                    }
+                    // the 2nd number is locked until a bot key is entered for it
+                    if (!Bot.isKeyed(this@BotActivity, full)) { showNeedKey(full, true, true); return@btn }
+                }
                 b.isEnabled = false; b.text = "Getting your code…"; b.alpha = 0.7f
                 requestCode(full) { msg ->
                     b.isEnabled = true; b.text = "Get pairing code"; b.alpha = 1f
@@ -642,6 +652,7 @@ class BotActivity : AppCompatActivity() {
                     }
                     !r.ok -> onError(r.message(Err.SERVER))
                     else -> {
+                        adding = false
                         Bot.save(this, number, r.json.optString("token"))
                         if (r.json.optString("status") == "pairing") {
                             pairDeadline = System.currentTimeMillis() + r.json.optLong("expiresIn", 180) * 1000
@@ -721,7 +732,7 @@ class BotActivity : AppCompatActivity() {
         content.addView(tv("Cancel", 15f, cSub, true).apply {
             gravity = Gravity.CENTER
             setPadding(0, px(18), 0, px(6))
-            setOnClickListener { stopLoop(); Bot.clear(this@BotActivity); showNumber(null) }
+            setOnClickListener { stopLoop(); dropActive(null, true) }
         }, lp(6))
         startLoop()
     }
@@ -729,7 +740,7 @@ class BotActivity : AppCompatActivity() {
     private fun updateCountdown() {
         val left = ((pairDeadline - System.currentTimeMillis()) / 1000).coerceAtLeast(0)
         countdown?.text = "Waiting for you to link…  %d:%02d".format(left / 60, left % 60)
-        if (left == 0L && screen == "pair") { stopLoop(); Bot.clear(this); showNumber("The code expired. Get a new one.") }
+        if (left == 0L && screen == "pair") { stopLoop(); dropActive("The code expired. Get a new one.") }
     }
 
     private fun copy(code: String) {
@@ -805,6 +816,8 @@ class BotActivity : AppCompatActivity() {
             setPadding(px(6), px(10), px(6), 0)
             setLineSpacing(px(2).toFloat(), 1f)
         }, lp())
+
+        addNumbersCard()
 
         // tools: busy mode & replies, scheduled messages, call reminders, calls, statuses
         // (the Vidro admin can switch any of them off: they are hidden here, and the server refuses them too)
@@ -1026,20 +1039,21 @@ class BotActivity : AppCompatActivity() {
                 when {
                     r == null -> done(if (Err.online(this)) Err.SERVER else Err.NO_NET, 0)
                     !r.ok -> done(r.message(Err.SERVER), 0)
-                    else -> done(null, r.json.optInt("days"))
+                    else -> { Bot.markKeyed(this, number); done(null, r.json.optInt("days")) }
                 }
             }
         }
     }
 
-    private fun showNeedKey(number: String, pairAfter: Boolean) {
+    private fun showNeedKey(number: String, pairAfter: Boolean, forAdd: Boolean = false) {
         reset("needkey")
         stopLoop()
         content.addView(card(20).apply {
             gravity = Gravity.CENTER_HORIZONTAL
             addView(botIcon(64), LinearLayout.LayoutParams(px(64), px(64)))
-            addView(tv("Your free day has ended", 19f, cText, true).apply { gravity = Gravity.CENTER; setPadding(0, px(14), 0, 0) }, lp())
-            addView(tv("Choose a plan below to keep using your WhatsApp bot, then enter the bot key you get. Your settings are kept.", 14f, cSub).apply {
+            addView(tv(if (forAdd) "Unlock your 2nd number" else "Your free day has ended", 19f, cText, true).apply { gravity = Gravity.CENTER; setPadding(0, px(14), 0, 0) }, lp())
+            addView(tv(if (forAdd) "A bot key is needed to add a second WhatsApp number. Buy a key below, then enter it here. The key's days are added to this number."
+                else "Choose a plan below to keep using your WhatsApp bot, then enter the bot key you get. Your settings are kept.", 14f, cSub).apply {
                 gravity = Gravity.CENTER; setPadding(0, px(6), 0, 0)
             }, lp())
             val input = keyInput()
@@ -1223,10 +1237,97 @@ class BotActivity : AppCompatActivity() {
             .show()
     }
 
+    // ---------- two numbers
+
+    private fun waSwitch(on: Boolean) = Switch(this).apply {
+        isChecked = on
+        thumbTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(Color.WHITE, Color.parseColor("#D1D1D6")))
+        trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(cWa, Color.parseColor("#3A3A3C")))
+    }
+
+    /** Forgets the active number. When the 2nd number is still linked the bot opens on it, otherwise back to link screen. */
+    private fun dropActive(note: String?, toNumber: Boolean = false) {
+        Bot.clear(this)
+        if (Bot.linked(this)) {
+            if (note != null) toast(note)
+            showLoading("Opening your bot…"); refresh()
+        } else if (toNumber || note != null) showNumber(note) else showWelcome()
+    }
+
+    private fun startAddNumber() {
+        if (!Bot.canAddNumber(this)) { toast("You can link up to ${Bot.MAX_NUMBERS} numbers"); return }
+        stopLoop()
+        adding = true
+        showNumber(null)
+    }
+
+    private fun cancelAdd() {
+        adding = false
+        showLoading("Opening your bot…"); refresh()
+    }
+
+    /** "WhatsApp numbers": each linked number is a switch (the one that is on is the bot you are using).
+     *  The empty slot is locked: Add -> number -> bot key (buy / enter) -> code. */
+    private fun addNumbersCard() {
+        val cur = Bot.number(this)
+        val list = Bot.accounts(this).filter { it.confirmed || it.number == cur }
+        content.addView(section("WhatsApp numbers"))
+        content.addView(card(0).apply {
+            list.forEachIndexed { i, a ->
+                if (i > 0) addView(divider(), LinearLayout.LayoutParams(-1, 1).apply { leftMargin = px(16) })
+                val active = a.number == cur
+                val sw = waSwitch(active)
+                sw.setOnCheckedChangeListener { v, checked ->
+                    if (v.tag == "revert") { v.tag = null; return@setOnCheckedChangeListener }
+                    if (active || !checked) {
+                        v.tag = "revert"; v.isChecked = active
+                        if (active) toast("Switch on your other number to change")
+                        return@setOnCheckedChangeListener
+                    }
+                    if (Bot.switchTo(this@BotActivity, a.number)) {
+                        toast("Now using +${a.number}")
+                        stopLoop(); showLoading("Opening your bot…"); refresh()
+                    } else { v.tag = "revert"; v.isChecked = false; toast(Err.TRY) }
+                }
+                addView(LinearLayout(this@BotActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(px(16), px(12), px(12), px(12))
+                    addView(LinearLayout(this@BotActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        addView(tv("+" + a.number, 15f, cText, true))
+                        addView(tv(if (active) "Number ${i + 1} • in use" else "Number ${i + 1} • switch on to use", 12f, if (active) cWa else cSub).apply { setPadding(0, px(2), 0, 0) })
+                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(sw)
+                    setOnClickListener { sw.toggle() }
+                })
+            }
+            if (list.size < Bot.MAX_NUMBERS) {
+                if (list.isNotEmpty()) addView(divider(), LinearLayout.LayoutParams(-1, 1).apply { leftMargin = px(16) })
+                addView(LinearLayout(this@BotActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(px(16), px(12), px(12), px(12))
+                    addView(ImageView(this@BotActivity).apply {
+                        setImageResource(R.drawable.ic_lock); setColorFilter(cSub)
+                    }, LinearLayout.LayoutParams(px(22), px(22)).apply { rightMargin = px(12) })
+                    addView(LinearLayout(this@BotActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        addView(tv("Add another number", 15f, cText, true))
+                        addView(tv("Number ${list.size + 1} • needs a bot key", 12f, cSub).apply { setPadding(0, px(2), 0, 0) })
+                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(btn("Add", 1) { startAddNumber() }.apply { textSize = 13f; setPadding(px(16), px(9), px(16), px(9)) })
+                    setOnClickListener { startAddNumber() }
+                })
+            }
+        }, lp())
+    }
+
     private fun confirmUnlink() {
         AlertDialog.Builder(this)
-            .setTitle("Unlink bot?")
-            .setMessage("The bot stops and is removed from your WhatsApp linked devices.")
+            .setTitle("Unlink +${Bot.number(this)}?")
+            .setMessage("The bot stops and is removed from your WhatsApp linked devices." +
+                if (Bot.accounts(this).size > 1) " Your other number stays linked." else "")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Unlink") { _, _ ->
                 stopLoop()
@@ -1236,7 +1337,7 @@ class BotActivity : AppCompatActivity() {
                     runOnUiThread {
                         if (!alive) return@runOnUiThread
                         if (r == null) { toast(Err.NO_NET); showLoading("Checking your bot…"); refresh() }
-                        else { Bot.clear(this); toast("Bot unlinked"); showWelcome() }
+                        else { toast("Bot unlinked"); dropActive(null) }
                     }
                 }
             }

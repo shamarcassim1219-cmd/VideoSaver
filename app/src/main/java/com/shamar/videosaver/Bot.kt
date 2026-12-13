@@ -64,9 +64,89 @@ object Bot {
         }.start()
     }
     fun save(c: Context, number: String, token: String) {
-        prefs(c).edit().putString("number", number).putString("token", token).apply()
+        syncActive(c)   // keep the number that is active now before another one replaces it
+        val p = prefs(c).edit().putString("number", number).putString("token", token)
+        if (number != number(c)) p.putBoolean("confirmed", false)   // a new number is confirmed only after WhatsApp links it
+        p.commit()
+        syncActive(c)
     }
-    fun clear(c: Context) { prefs(c).edit().clear().apply(); PlanReminder.cancel(c) }
+
+    /** Drops the ACTIVE number. When a second number is saved it becomes the active one. */
+    fun clear(c: Context) {
+        val cur = number(c)
+        val rest = accounts(c).filter { it.number != cur }
+        val agreed = agreed(c); val agreedAt = agreedAt(c)
+        prefs(c).edit().clear().commit()
+        writeAccounts(c, rest)
+        val next = rest.firstOrNull { it.confirmed }
+        if (next != null) {
+            activate(c, next)
+            if (agreed) prefs(c).edit().putBoolean("agreed", true).putLong("agreedAt", agreedAt).commit()
+        }
+        PlanReminder.cancel(c)
+    }
+
+    // ---------------- two numbers ----------------
+    /** How many WhatsApp numbers one phone can have. The 2nd one needs a bot key. */
+    const val MAX_NUMBERS = 2
+
+    class Acct(val number: String, val token: String, val confirmed: Boolean)
+
+    private fun accPrefs(c: Context) = c.getSharedPreferences("vidro_bot_accts", Context.MODE_PRIVATE)
+
+    private fun readAccounts(c: Context): MutableList<Acct> {
+        val out = ArrayList<Acct>()
+        try {
+            val a = org.json.JSONArray(accPrefs(c).getString("list", "[]"))
+            for (i in 0 until a.length()) {
+                val o = a.getJSONObject(i)
+                out.add(Acct(o.optString("number"), o.optString("token"), o.optBoolean("confirmed")))
+            }
+        } catch (e: Exception) { }
+        return out
+    }
+
+    private fun writeAccounts(c: Context, list: List<Acct>) {
+        val a = org.json.JSONArray()
+        list.forEach { a.put(JSONObject().put("number", it.number).put("token", it.token).put("confirmed", it.confirmed)) }
+        accPrefs(c).edit().putString("list", a.toString()).commit()
+    }
+
+    /** Every saved number (the active one is always up to date in this list). */
+    fun accounts(c: Context): List<Acct> {
+        val list = readAccounts(c)
+        if (linked(c)) {
+            val cur = Acct(number(c), token(c), prefs(c).getBoolean("confirmed", false))
+            val i = list.indexOfFirst { it.number == cur.number }
+            if (i >= 0) list[i] = cur else list.add(cur)
+        }
+        return list
+    }
+
+    private fun syncActive(c: Context) { writeAccounts(c, accounts(c)) }
+
+    private fun activate(c: Context, a: Acct) {
+        prefs(c).edit().putString("number", a.number).putString("token", a.token).putBoolean("confirmed", a.confirmed).commit()
+    }
+
+    fun canAddNumber(c: Context) = accounts(c).size < MAX_NUMBERS
+
+    /** Makes another saved (linked) number the active one. Everything else in the app then works on that number. */
+    fun switchTo(c: Context, number: String): Boolean {
+        syncActive(c)
+        val t = accounts(c).firstOrNull { it.number == number && it.confirmed } ?: return false
+        activate(c, t)
+        PlanReminder.cancel(c)   // the plan reminder is set again from the new number's status
+        return true
+    }
+
+    /** Numbers a bot key was already entered for, so a code that ran out does not ask for a second key. */
+    fun isKeyed(c: Context, number: String) = accPrefs(c).getStringSet("keyed", emptySet())?.contains(number) == true
+    fun markKeyed(c: Context, number: String) {
+        val s = HashSet(accPrefs(c).getStringSet("keyed", emptySet()) ?: emptySet())
+        s.add(number)
+        accPrefs(c).edit().putStringSet("keyed", s).apply()
+    }
 
     /** The user accepted the linking terms (shown once before linking). */
     fun agreed(c: Context) = prefs(c).getBoolean("agreed", false)
