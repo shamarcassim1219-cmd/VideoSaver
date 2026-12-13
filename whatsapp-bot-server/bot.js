@@ -789,18 +789,15 @@ const spamTrack = new Map()
     },
     // Contacts who never see this account as online, even while Track online/offline is on.
     hiddenOnline: () => {
-      console.log(`[${id}] [hideonline-debug] hiddenOnline() read settings.hideOnline=${JSON.stringify(settings.hideOnline)}`)
       return (Array.isArray(settings.hideOnline) ? settings.hideOnline : [])
         .map((jid) => ({ jid, name: chatName(jid), pic: picOf(jid) }))
     },
     addHiddenOnline: (jid0) => {
       const jid = normJid(String(jid0 || ''))
-      console.log(`[${id}] [hideonline-debug] addHiddenOnline in=${jid0} norm=${jid} valid=${privatePresenceJid(jid)}`)
       if (!privatePresenceJid(jid)) return false
       if (!Array.isArray(settings.hideOnline)) settings.hideOnline = []
       if (!settings.hideOnline.includes(jid)) settings.hideOnline.push(jid)
       save()
-      console.log(`[${id}] [hideonline-debug] after push settings.hideOnline=${JSON.stringify(settings.hideOnline)}`)
       const sk = session.sock
       if (sk && session.status === 'connected' && presenceOnline()) sk.sendPresenceUpdate('unavailable', jid).catch(() => {})
       return true

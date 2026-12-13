@@ -23,6 +23,7 @@ import kotlin.concurrent.thread
  */
 class HideOnlineActivity : DarkUi() {
     private lateinit var numberInput: EditText
+    private val OLD_SERVER = "The running bot server is outdated and does not support Hide online. Deploy the latest bot.js and server.js on the server and restart it."
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,6 +44,7 @@ class HideOnlineActivity : DarkUi() {
                 when {
                     r == null -> message("No connection. Please try again.")
                     !r.ok -> message(r.message("Could not load this list."))
+                    !r.json.has("hidden") -> message(OLD_SERVER)
                     else -> show(r.json.optJSONArray("hidden") ?: JSONArray())
                 }
             }
@@ -68,6 +70,8 @@ class HideOnlineActivity : DarkUi() {
                 when {
                     r == null -> message("No connection. Please try again.")
                     !r.ok -> { toast(r.message("Could not add this number.")); load(null) }
+                    // An old bot server ignores "hide" and answers ok without a "hidden" list: don't pretend it worked.
+                    !r.json.has("hidden") -> message(OLD_SERVER)
                     else -> { toast("Hidden"); show(r.json.optJSONArray("hidden") ?: JSONArray()) }
                 }
             }
@@ -84,6 +88,7 @@ class HideOnlineActivity : DarkUi() {
                 when {
                     r == null -> message("No connection. Please try again.")
                     !r.ok -> { toast(r.message("Could not update this.")); load(null) }
+                    !r.json.has("hidden") -> message(OLD_SERVER)
                     else -> show(r.json.optJSONArray("hidden") ?: JSONArray())
                 }
             }
