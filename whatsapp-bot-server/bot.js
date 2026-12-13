@@ -232,7 +232,8 @@ const defaults = {
   alertWindows: {},       // { jid: { from, to } } minutes of the day: only alert inside this window (none = all day)
   alertHistory: [],       // [{ jid, name, at, kind }] alerts that fired (newest first, last 100)
   alertKinds: { status: true, profile: true },   // besides 'online': alert on a new status / on a profile photo or about change
-  favSnap: {}             // { jid: { about, pic } } last seen profile about / photo (to notice changes)
+  favSnap: {},            // { jid: { about, pic } } last seen profile about / photo (to notice changes)
+  chatWatch: []           // jids of chats the owner switched alerts on for: typing / recording / typed-and-deleted / edited
 }
 let settings = { ...defaults }
 try {
@@ -423,6 +424,71 @@ const spamTrack = new Map()
     }
   }
   const fireOnlineAlert = (jid) => fireAlert(jid, 'online')
+
+  // ---- Chat watch: live "typing…" / "recording…" in the chat screen, edit history on every message,
+  // and push alerts for the chats the owner switched on (bell in the chat screen). ----
+  const chatWatched = (jid) => Array.isArray(settings.chatWatch) && settings.chatWatch.includes(jid)
+  const actNow = new Map()        // jid -> { k: 'composing' | 'recording', at, since }
+  const lastIn = new Map()        // jid -> time of the last message received from them
+  const ghostTimers = new Map()
+  const chatAlertLast = new Map()
+  const CHAT_ALERT_GAP = { typing: 120_000, recording: 120_000, ghost: 60_000, edit: 3_000 }
+  const CHAT_ALERT_TEXT = {
+    typing: (n) => `✍️ *${n}* typing…`,
+    recording: (n) => `🎙️ *${n}* voice message record karanawa…`,
+    ghost: (n, x) => x === 'recording' ? `🎙️ *${n}* voice message ekak record kara, yawwe naha` : `✍️ *${n}* type kara, message eka yawwe naha`,
+    edit: (n, x) => `✏️ *${n}* edited: ${x}`
+  }
+  const fireChatAlert = async (jid, kind, extra = '') => {
+    const now = Date.now()
+    const key = `${jid}|${kind}`
+    if (now - (chatAlertLast.get(key) || 0) < (CHAT_ALERT_GAP[kind] || 60_000)) return
+    chatAlertLast.set(key, now)
+    const name = chatName(jid)
+    const mode = settings.alertMode || 'both'
+    const time = new Date(now).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Colombo' })
+    if (mode !== 'chat' && settings.alertToken && fcmReady()) {
+      try {
+        const ok = await sendFcm(settings.alertToken, { type: 'fav', kind, jid, name, at: now, text: extra })
+        if (!ok) { settings.alertToken = ''; save() }
+      } catch (e) { console.log(`[chatwatch] push failed: ${e.message}`) }
+    }
+    if (mode !== 'app') {
+      const sk = session.sock
+      if (sk && session.status === 'connected') {
+        try { await sk.sendMessage(`${num(sk.user.id)}@s.whatsapp.net`, { text: `${CHAT_ALERT_TEXT[kind](name, extra)}  •  ${time}` }) } catch {}
+      }
+    }
+  }
+  const recordGhost = (jid, k, at) => {
+    const c = chatStore.get(jid)
+    if (!c) return
+    c.ghosts = [{ k, at }, ...(Array.isArray(c.ghosts) ? c.ghosts : [])].slice(0, 30)
+    saveChats()
+  }
+  // composing / recording / paused from a private chat
+  const handleActivity = (jid, raw, now) => {
+    if (raw === 'composing' || raw === 'recording') {
+      const prev = actNow.get(jid)
+      const fresh = !prev || prev.k !== raw || now - prev.at > 30_000
+      actNow.set(jid, { k: raw, at: now, since: fresh ? now : prev.since })
+      clearTimeout(ghostTimers.get(jid)); ghostTimers.delete(jid)
+      if (fresh && chatWatched(jid)) fireChatAlert(jid, raw === 'composing' ? 'typing' : 'recording').catch(() => {})
+    } else if (raw === 'paused' || raw === 'available' || raw === 'unavailable') {
+      const prev = actNow.get(jid)
+      if (!prev) return
+      actNow.delete(jid)
+      if (prev.at - prev.since < 2000 && now - prev.since < 4000) return   // a blink, not real typing
+      clearTimeout(ghostTimers.get(jid))
+      ghostTimers.set(jid, setTimeout(() => {
+        ghostTimers.delete(jid)
+        if ((lastIn.get(jid) || 0) >= prev.since) return                   // the message did arrive
+        const k = prev.k === 'recording' ? 'recording' : 'typing'
+        recordGhost(jid, k, prev.since)
+        if (chatWatched(jid)) fireChatAlert(jid, 'ghost', k).catch(() => {})
+      }, 25_000))
+    }
+  }
   // New profile photo / about of a favorite: Baileys tells us about photo changes (contacts.update); about texts and
   // photos are also compared every 10 minutes (first sight only stores the value, it never alerts).
   const picKey = (u) => String(u || '').split('?')[0]
@@ -709,6 +775,7 @@ const spamTrack = new Map()
         const dup = c.msgs.find((x) => x.fromMe && String(x.id).startsWith('app') && x.text === String(text).slice(0, 2000) && Math.abs(x.at - at) < 60_000)
         if (dup) { dup.id = m.key.id; return }
       }
+      if (!fromMe && !history) { lastIn.set(jid, Date.now()); actNow.delete(jid) }
       countMsg(m.key.id, jid, at, fromMe, kind)
       let who = ''
       if (jid.endsWith('@g.us') && !fromMe) {
@@ -742,6 +809,30 @@ const spamTrack = new Map()
         if (oldK) chatStore.delete(oldK)
       }
       saveChats()
+    } catch {}
+  }
+  // ---- Edited messages: the earlier text stays on the message (msg.hist), the new text replaces it ----
+  const applyEdit = (key, newMessage) => {
+    try {
+      if (!key?.id || !newMessage) return
+      const raw = key.remoteJid
+      if (!raw || raw === 'status@broadcast') return
+      const jid = normJid(raw, key.remoteJidAlt)
+      const c = chatStore.get(jid)
+      const msg = c?.msgs?.find((x) => x.id === key.id)
+      if (!msg) return
+      const nt = String(getText({ message: unwrap(newMessage) }) || '').slice(0, 2000)
+      if (!nt) return
+      const field = msg.kind && msg.kind !== 'text' ? 'caption' : 'text'
+      const old = String(msg[field] || '')
+      if (old === nt) return
+      msg.hist = [...(Array.isArray(msg.hist) ? msg.hist : []), { text: old, at: Date.now() }].slice(-10)
+      msg[field] = nt
+      msg.edited = Date.now()
+      const lastM = c.msgs[c.msgs.length - 1]
+      if (lastM === msg && field === 'text') c.last = (lastM.who ? lastM.who + ': ' : '') + nt.slice(0, 120)
+      saveChats()
+      if (!msg.fromMe && chatWatched(jid)) fireChatAlert(jid, 'edit', `"${old.slice(0, 80)}" → "${nt.slice(0, 80)}"`).catch(() => {})
     } catch {}
   }
   // ---- Deleted messages: the text of every message is kept on disk (7 days), so a message that is deleted
@@ -1071,6 +1162,18 @@ const spamTrack = new Map()
       if (typeof token === 'string' && token.length > 20 && token.length < 400) settings.alertToken = token
       save()
     },
+    setChatWatch: (jid0, on) => {
+      const jid = normJid(String(jid0 || ''))
+      if (!privatePresenceJid(jid)) return false
+      settings.chatWatch = (Array.isArray(settings.chatWatch) ? settings.chatWatch : []).filter((j) => j !== jid)
+      if (on) {
+        settings.chatWatch.push(jid)
+        const sk = session.sock
+        if (sk && session.status === 'connected' && !presenceSubscribed.has(jid)) sk.presenceSubscribe(jid).then(() => presenceSubscribed.add(jid)).catch(() => {})
+      }
+      save()
+      return true
+    },
     setPresenceMode: (on) => {
       settings.trackOnline = !!on
       save()
@@ -1225,7 +1328,9 @@ const spamTrack = new Map()
       const c = chatStore.get(jid)
       const lim = Math.max(20, Math.min(MSG_MAX, Math.floor(+limit) || 200))
       return { jid, name: chatName(jid), group: jid.endsWith('@g.us'), pic: contactStore.get(jid)?.pic || '',
-        msgs: c ? c.msgs.slice(-lim) : [], total: c ? c.msgs.length : 0, oldest: c?.msgs?.[0]?.at || 0 }
+        msgs: c ? c.msgs.slice(-lim) : [], total: c ? c.msgs.length : 0, oldest: c?.msgs?.[0]?.at || 0,
+        watch: chatWatched(jid), act: (() => { const a = actNow.get(jid); return a && Date.now() - a.at < 25_000 ? { k: a.k, at: a.at } : null })(),
+        ghosts: Array.isArray(c?.ghosts) ? c.ghosts : [] }
     },
     // asks the owner's phone for 50 older messages of this chat; they arrive a few seconds later (messaging-history.set)
     loadOlder: async (jid) => {
@@ -1425,6 +1530,7 @@ async function startBot() {
       const jid = normJid(rawJid)
       if (!privatePresenceJid(jid)) continue
       const raw = String(entry?.lastKnownPresence || '').toLowerCase()
+      try { handleActivity(jid, raw, now) } catch {}
       const state = ['available', 'composing', 'recording'].includes(raw) ? 'online'
         : raw === 'unavailable' ? 'offline' : null
       if (!state) continue
@@ -1593,6 +1699,7 @@ async function startBot() {
       const revoke = updatedMessage?.protocolMessage
       const isRevoke = update?.message === null || revoke?.type === 0 || revoke?.type === 'REVOKE'
       if (key?.fromMe && typeof update?.status === 'number') setMsgStatus(key.remoteJid, key.id, update.status)
+      { const ed = update?.message?.editedMessage?.message; if (ed) applyEdit(key, ed) }
       const targetId = revoke?.key?.id || key?.id
       if (settings.antidelete && isRevoke && targetId && !key?.fromMe) onDeleted(sock, targetId).catch(() => {})
     }
@@ -1757,6 +1864,10 @@ async function startBot() {
         if (statusSeen.has(m.key.id)) continue
         statusSeen.add(m.key.id); if (statusSeen.size > 500) statusSeen.clear()
       }
+      try {
+        const pm = unwrap(m.message || {})?.protocolMessage
+        if (pm && (pm.type === 14 || pm.type === 'MESSAGE_EDIT') && pm.editedMessage) applyEdit({ ...pm.key, remoteJid: pm.key?.remoteJid || m.key?.remoteJid, remoteJidAlt: m.key?.remoteJidAlt }, pm.editedMessage)
+      } catch {}
       try {
         await handle(sock, m)
       } catch (e) {

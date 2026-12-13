@@ -697,6 +697,9 @@ const server = http.createServer(async (req, res) => {
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
         const jid = String(body.jid || '')
         if (!jid) return send(res, 400, { error: 'no_jid' })
+        if (body.watch !== undefined && body.watch !== null) {
+          if (!s.setChatWatch(jid, body.watch === true || body.watch === 'true' || body.watch === 1 || body.watch === '1')) return send(res, 400, { error: 'bad_jid', message: 'Alerts work for one-to-one chats only.' })
+        }
         if (body.read) s.readChat(jid)
         return send(res, 200, { ok: true, ...s.chatMsgs(jid, body.limit) })
       }

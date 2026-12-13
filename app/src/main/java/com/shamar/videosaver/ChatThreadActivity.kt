@@ -40,6 +40,10 @@ class ChatThreadActivity : AppCompatActivity() {
     private fun px(v: Int) = (v * dp).toInt()
     private var lastCount = 0
     private var busy = false
+    private var statusTv: TextView? = null          // "typing…" / "recording audio…" under the name
+    private var bellTv: TextView? = null            // alerts on / off for this chat
+    private var watching = false
+    private var ghosts = org.json.JSONArray()       // "started typing, sent nothing" moments
 
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
@@ -72,10 +76,27 @@ class ChatThreadActivity : AppCompatActivity() {
                     Avatars.loadContact(this@ChatThreadActivity, jid, this)
                 }, FrameLayout.LayoutParams(-1, -1))
             }, LinearLayout.LayoutParams(px(38), px(38)))
-            addView(TextView(this@ChatThreadActivity).apply {
-                text = name; textSize = 17f; setTextColor(cText); setTypeface(typeface, Typeface.BOLD)
-                setPadding(px(10), 0, 0, 0); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            addView(LinearLayout(this@ChatThreadActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(TextView(this@ChatThreadActivity).apply {
+                    text = name; textSize = 17f; setTextColor(cText); setTypeface(typeface, Typeface.BOLD)
+                    setPadding(px(10), 0, 0, 0); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+                })
+                statusTv = TextView(this@ChatThreadActivity).apply {
+                    textSize = 12f; setTextColor(cWa); setPadding(px(10), 0, 0, 0); maxLines = 1
+                    visibility = View.GONE
+                }
+                addView(statusTv)
             }, LinearLayout.LayoutParams(0, -2, 1f))
+            // bell: typing / recording / edit alerts for this chat
+            if (!jid.endsWith("@g.us")) {
+                bellTv = TextView(this@ChatThreadActivity).apply {
+                    text = "\uD83D\uDD15"; textSize = 18f
+                    setPadding(px(8), px(4), px(8), px(4))
+                    setOnClickListener { toggleWatch() }
+                }
+                addView(bellTv, LinearLayout.LayoutParams(-2, -2))
+            }
             addView(TextView(this@ChatThreadActivity).apply {
                 text = "Export"; textSize = 13f; setTextColor(cWa); setTypeface(typeface, Typeface.BOLD)
                 setPadding(px(12), px(8), px(6), px(8))
@@ -120,11 +141,40 @@ class ChatThreadActivity : AppCompatActivity() {
         })
 
         setContentView(root)
+        // ask WhatsApp to send this contact's typing / recording state
+        if (!jid.endsWith("@g.us")) thread { try { Bot.watchPresence(this, jid) } catch (_: Exception) { } }
     }
 
-    override fun onResume() { super.onResume(); load(true); h.postDelayed(tick, 5000) }
+    private fun updateStatus(act: org.json.JSONObject?) {
+        val tv = statusTv ?: return
+        val k = act?.optString("k").orEmpty()
+        when (k) {
+            "composing" -> { tv.text = "typing\u2026"; tv.visibility = View.VISIBLE }
+            "recording" -> { tv.text = "recording audio\u2026"; tv.visibility = View.VISIBLE }
+            else -> tv.visibility = View.GONE
+        }
+    }
+
+    private fun updateBell() { bellTv?.text = if (watching) "\uD83D\uDD14" else "\uD83D\uDD15" }
+
+    private fun toggleWatch() {
+        val want = !watching
+        thread {
+            val r = try { Bot.chatWatch(this, jid, want) } catch (_: Exception) { null }
+            h.post {
+                if (r != null && r.ok) {
+                    watching = r.json.optBoolean("watch", want)
+                    if (watching) { OnlineAlert.markUsed(this); OnlineAlert.registerToken(this) }
+                    updateBell()
+                    Toast.makeText(this, if (watching) "Alerts on: typing, recording and edits of this chat." else "Alerts off for this chat.", Toast.LENGTH_SHORT).show()
+                } else Toast.makeText(this, "Could not change this. Try again.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    override fun onResume() { super.onResume(); load(true); h.postDelayed(tick, 3000) }
     override fun onPause() { if (recorder != null) stopRec(false); super.onPause(); h.removeCallbacks(tick); stopPlayer() }
-    private val tick = object : Runnable { override fun run() { load(false); h.postDelayed(this, 5000) } }
+    private val tick = object : Runnable { override fun run() { load(false); h.postDelayed(this, 3000) } }
 
     private var limit = 200          // how many saved messages to show; "Show older" raises it
     private var total = 0            // how many messages the server has saved for this chat
@@ -155,11 +205,17 @@ class ChatThreadActivity : AppCompatActivity() {
             var arr: org.json.JSONArray? = null
             var tot = 0
             var old = 0L
+            var act: org.json.JSONObject? = null
+            var watch = false
+            var gh = org.json.JSONArray()
             try {
                 val r = Bot.chat(this, jid, markRead, limit)
-                if (r.ok) { arr = r.json.optJSONArray("msgs"); tot = r.json.optInt("total"); old = r.json.optLong("oldest") }
+                if (r.ok) {
+                    arr = r.json.optJSONArray("msgs"); tot = r.json.optInt("total"); old = r.json.optLong("oldest")
+                    act = r.json.optJSONObject("act"); watch = r.json.optBoolean("watch"); gh = r.json.optJSONArray("ghosts") ?: org.json.JSONArray()
+                }
             } catch (e: Exception) {}
-            if (arr != null) h.post { total = tot; oldest = old; render(arr) }
+            if (arr != null) h.post { total = tot; oldest = old; watching = watch; ghosts = gh; updateStatus(act); updateBell(); render(arr) }
         }
     }
 
@@ -200,7 +256,7 @@ class ChatThreadActivity : AppCompatActivity() {
 
     private var lastJson = ""
     private fun render(arr: org.json.JSONArray) {
-        val key = arr.toString() + "|" + total + "|" + asking
+        val key = arr.toString() + "|" + total + "|" + asking + "|" + ghosts.toString()
         if (key == lastJson) return          // nothing new: keep photos / players as they are
         lastJson = key
         val atBottom = !scroll.canScrollVertically(1)
@@ -212,13 +268,31 @@ class ChatThreadActivity : AppCompatActivity() {
             val oldDate = if (oldest > 0) java.text.SimpleDateFormat("d MMM", java.util.Locale.ENGLISH).format(java.util.Date(oldest)) else ""
             msgsBox.addView(olderButton(if (asking) "Asking your phone for older messages…" else "Saved from $oldDate · Ask your phone for older messages") { askPhone() })
         }
+        // "started typing but sent nothing" moments sit between the messages by time
+        val firstAt = arr.optJSONObject(0)?.optLong("at") ?: 0L
+        val gl = ArrayList<org.json.JSONObject>()
+        for (i in 0 until ghosts.length()) ghosts.optJSONObject(i)?.let { if (it.optLong("at") >= firstAt) gl.add(it) }
+        gl.sortBy { it.optLong("at") }
+        var gi = 0
         for (i in 0 until arr.length()) {
             val m = arr.optJSONObject(i) ?: continue
+            while (gi < gl.size && gl[gi].optLong("at") <= m.optLong("at")) msgsBox.addView(ghostView(gl[gi++]))
             msgsBox.addView(bubble(m))
         }
+        while (gi < gl.size) msgsBox.addView(ghostView(gl[gi++]))
         if (keepPos) keepPos = false
         else if (atBottom || newCount != lastCount) h.post { scroll.fullScroll(View.FOCUS_DOWN) }
         lastCount = newCount
+    }
+
+    private fun ghostView(g: org.json.JSONObject): View = TextView(this).apply {
+        val time = DateUtils.formatDateTime(this@ChatThreadActivity, g.optLong("at"), DateUtils.FORMAT_SHOW_TIME)
+        text = if (g.optString("k") == "recording") "\uD83C\uDF99\uFE0F Started a voice message, sent nothing  \u00B7  $time"
+               else "\u270D\uFE0F Typed something, sent nothing  \u00B7  $time"
+        textSize = 11f; setTextColor(cSub); gravity = Gravity.CENTER
+        background = GradientDrawable().apply { setColor(cBar); cornerRadius = px(10).toFloat() }
+        setPadding(px(10), px(4), px(10), px(4))
+        layoutParams = LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = px(4); bottomMargin = px(4) }
     }
 
     private fun bubble(text: String, fromMe: Boolean, at: Long): View =
@@ -260,6 +334,23 @@ class ChatThreadActivity : AppCompatActivity() {
                 }
                 "document" -> addView(textView("" + m.optString("file").ifEmpty { "File" }))
                 else -> addView(textView(m.optString("text")))
+            }
+            // edited message: every earlier version stays visible
+            val hist = m.optJSONArray("hist")
+            if (hist != null && hist.length() > 0) {
+                addView(TextView(this@ChatThreadActivity).apply {
+                    text = "\u270F\uFE0F Edited"; textSize = 11f; setTextColor(cWa); setTypeface(typeface, Typeface.BOLD)
+                    setPadding(px(4), px(6), px(4), px(2))
+                })
+                for (hi in hist.length() - 1 downTo 0) {
+                    val e = hist.optJSONObject(hi) ?: continue
+                    val et = DateUtils.formatDateTime(this@ChatThreadActivity, e.optLong("at"), DateUtils.FORMAT_SHOW_TIME)
+                    addView(TextView(this@ChatThreadActivity).apply {
+                        text = "Before: " + e.optString("text") + "  ($et)"; textSize = 12f; setTextColor(cSub)
+                        setTypeface(typeface, Typeface.ITALIC)
+                        setPadding(px(8), px(2), px(4), px(2))
+                    })
+                }
             }
             addView(TextView(this@ChatThreadActivity).apply {
                 val time = if (at > 0) DateUtils.formatDateTime(this@ChatThreadActivity, at, DateUtils.FORMAT_SHOW_TIME) else ""

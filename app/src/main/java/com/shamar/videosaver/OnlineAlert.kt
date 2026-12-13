@@ -42,24 +42,31 @@ object OnlineAlert {
             val nm = c.getSystemService(NotificationManager::class.java)
             if (!nm.areNotificationsEnabled()) return
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Online alerts", NotificationManager.IMPORTANCE_HIGH))
-            val open = Intent(c, LastSeenActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            val chatKind = kind == "typing" || kind == "recording" || kind == "ghost" || kind == "edit"
+            val open = (if (chatKind) Intent(c, ChatThreadActivity::class.java).putExtra("jid", jid).putExtra("name", name)
+                else Intent(c, LastSeenActivity::class.java)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             val id = ((jid + kind).hashCode() and 0x0FFFFFFF) + 41000
             val pi = PendingIntent.getActivity(c, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val time = java.text.SimpleDateFormat("hh:mm a", java.util.Locale.US).format(java.util.Date(if (at > 0) at else System.currentTimeMillis()))
-            nm.notify(id, Notification.Builder(c, CHANNEL)
+            val b = Notification.Builder(c, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_vidro)
                 .setColor(0xFF0F9D6E.toInt())
                 .setContentTitle(when (kind) {
                     "status" -> "\uD83D\uDCF8 $name posted a status"
                     "photo" -> "\uD83D\uDDBC\uFE0F $name changed their profile photo"
                     "about" -> "\u270D\uFE0F $name changed their about"
+                    "typing" -> "\u270D\uFE0F $name is typing\u2026"
+                    "recording" -> "\uD83C\uDF99\uFE0F $name is recording a voice message"
+                    "ghost" -> if (text == "recording") "\uD83C\uDF99\uFE0F $name started a voice message but sent nothing" else "\u270D\uFE0F $name typed something but sent nothing"
+                    "edit" -> "\u270F\uFE0F $name edited a message"
                     else -> "\uD83D\uDFE2 $name online ආවා"
                 })
-                .setContentText(if (kind == "about" && text.isNotEmpty()) "\"$text\"" else if (kind == "online") "Online since $time" else time)
+                .setContentText(if (kind == "about" && text.isNotEmpty()) "\"$text\"" else if (kind == "edit" && text.isNotEmpty()) text else if (kind == "online") "Online since $time" else time)
                 .setContentIntent(pi)
                 .setAutoCancel(true)
                 .setWhen(if (at > 0) at else System.currentTimeMillis())
-                .build())
+            if (kind == "edit" && text.isNotEmpty()) b.setStyle(Notification.BigTextStyle().bigText(text))
+            nm.notify(id, b.build())
         } catch (_: Exception) { }
     }
 }

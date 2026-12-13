@@ -204,6 +204,9 @@ object Bot {
         call("GET", "/api/profile?jid=" + enc(jid), null, hdr(c))
     fun chat(c: Context, jid: String, read: Boolean = false, limit: Int = 200) =
         call("POST", "/api/chat", auth(c).put("jid", jid).put("read", read).put("limit", limit))
+    /** Switches typing / recording / edit alerts on or off for one chat. The answer is the chat itself (field "watch"). */
+    fun chatWatch(c: Context, jid: String, on: Boolean) =
+        call("POST", "/api/chat", auth(c).put("jid", jid).put("watch", on).put("limit", 20))
     /** Asks the owner's phone for 50 older messages of this chat (they show up a few seconds later). */
     fun chatOlder(c: Context, jid: String) = call("POST", "/api/chat/older", auth(c).put("jid", jid))
     /** Photo (kind "image", JPEG bytes) or voice note (kind "audio", any recorded format) sent from the chat screen. */
