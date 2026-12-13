@@ -565,8 +565,20 @@ const server = http.createServer(async (req, res) => {
         if (!n) return send(res, 401, { error: 'bad_token' })
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
-        if (req.method === 'POST') return send(res, 200, { ok: true, ...s.setPresenceMode(body.online === true || body.online === 'true') })
-        return send(res, 200, { ok: true, ...s.presence() })
+        const hidden = () => (s.hiddenOnline ? s.hiddenOnline() : [])
+        if (req.method === 'POST') {
+          // Carried on this existing route (not a new path) so it isn't treated as an unknown endpoint.
+          if (body.hide) {
+            if (!s.addHiddenOnline || !s.addHiddenOnline(String(body.hide))) return send(res, 400, { error: 'bad_jid' })
+            return send(res, 200, { ok: true, trackOnline: s.presence().trackOnline, hidden: hidden() })
+          }
+          if (body.unhide) {
+            s.removeHiddenOnline && s.removeHiddenOnline(String(body.unhide))
+            return send(res, 200, { ok: true, trackOnline: s.presence().trackOnline, hidden: hidden() })
+          }
+          return send(res, 200, { ok: true, ...s.setPresenceMode(body.online === true || body.online === 'true'), hidden: hidden() })
+        }
+        return send(res, 200, { ok: true, ...s.presence(), hidden: hidden() })
       }
       case '/api/presence': {
         const n = auth(body, req)
