@@ -230,7 +230,9 @@ const defaults = {
   alertMode: 'both',      // where the alert goes: 'app' (push) | 'chat' (own WhatsApp chat) | 'both'
   alertToken: '',         // FCM token of the owner's app (set by the app)
   alertWindows: {},       // { jid: { from, to } } minutes of the day: only alert inside this window (none = all day)
-  alertHistory: []        // [{ jid, name, at }] alerts that fired (newest first, last 100)
+  alertHistory: [],       // [{ jid, name, at, kind }] alerts that fired (newest first, last 100)
+  alertKinds: { status: true, profile: true },   // besides 'online': alert on a new status / on a profile photo or about change
+  favSnap: {}             // { jid: { about, pic } } last seen profile about / photo (to notice changes)
 }
 let settings = { ...defaults }
 try {
@@ -377,37 +379,85 @@ const spamTrack = new Map()
       if (!contactStore.has(jid) && !chatStore.has(jid) && !presenceStore.has(jid)) addContact({ id: jid })
       const sk = session.sock   // make sure WhatsApp is sending this contact's presence
       if (sk && session.status === 'connected' && !presenceSubscribed.has(jid)) sk.presenceSubscribe(jid).then(() => presenceSubscribed.add(jid)).catch(() => {})
-    } else delete settings.alertWindows[jid]
+    } else { delete settings.alertWindows[jid]; if (settings.favSnap) delete settings.favSnap[jid] }
     save()
     return true
   }
   const validWin = (w) => w && Number.isInteger(w.from) && Number.isInteger(w.to) && w.from >= 0 && w.from < 1440 && w.to >= 0 && w.to < 1440 && w.from !== w.to
-  const fireOnlineAlert = async (jid) => {
+  const ALERT_TEXT = {
+    online: (n) => `🟢 *${n}* online ආවා`,
+    status: (n) => `📸 *${n}* status ekak damma`,
+    photo: (n) => `🖼️ *${n}* profile photo eka wenas kala`,
+    about: (n, x) => `✍️ *${n}* about eka wenas kala${x ? `: "${x}"` : ''}`
+  }
+  const fireAlert = async (jid, kind = 'online', extra = '') => {
     const now = Date.now()
-    const w = settings.alertWindows?.[jid]
-    if (validWin(w) && !inWindow(w.from, w.to)) return          // outside the chosen time window
-    if (now - (alertLast.get(jid) || 0) < ALERT_COOLDOWN) return
-    alertLast.set(jid, now)
+    if (kind === 'online') {
+      const w = settings.alertWindows?.[jid]
+      if (validWin(w) && !inWindow(w.from, w.to)) return          // outside the chosen time window
+    } else {
+      const k = settings.alertKinds || {}
+      if (kind === 'status' ? k.status === false : k.profile === false) return
+    }
+    const key = `${jid}|${kind}`
+    if (now - (alertLast.get(key) || 0) < (kind === 'online' ? ALERT_COOLDOWN : 60_000)) return
+    alertLast.set(key, now)
     const name = chatName(jid)
     if (!Array.isArray(settings.alertHistory)) settings.alertHistory = []
-    settings.alertHistory.unshift({ jid, name, at: now })
+    settings.alertHistory.unshift({ jid, name, at: now, kind })
     if (settings.alertHistory.length > 100) settings.alertHistory.length = 100
     save()
     const mode = settings.alertMode || 'both'
     const time = new Date(now).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Colombo' })
     if (mode !== 'chat' && settings.alertToken && fcmReady()) {
       try {
-        const ok = await sendFcm(settings.alertToken, { type: 'online', jid, name, at: now })
+        const ok = await sendFcm(settings.alertToken, { type: kind === 'online' ? 'online' : 'fav', kind, jid, name, at: now, text: extra })
         if (!ok) { settings.alertToken = ''; save() }   // dead token: the app registers a new one next time it opens
       } catch (e) { console.log(`[alert] push failed: ${e.message}`) }
     }
     if (mode !== 'app') {
       const sk = session.sock
       if (sk && session.status === 'connected') {
-        try { await sk.sendMessage(`${num(sk.user.id)}@s.whatsapp.net`, { text: `🟢 *${name}* online ආවා  •  ${time}` }) } catch {}
+        try { await sk.sendMessage(`${num(sk.user.id)}@s.whatsapp.net`, { text: `${ALERT_TEXT[kind](name, extra)}  •  ${time}` }) } catch {}
       }
     }
   }
+  const fireOnlineAlert = (jid) => fireAlert(jid, 'online')
+  // New profile photo / about of a favorite: Baileys tells us about photo changes (contacts.update); about texts and
+  // photos are also compared every 10 minutes (first sight only stores the value, it never alerts).
+  const picKey = (u) => String(u || '').split('?')[0]
+  let favPollBusy = false
+  const favPoll = async () => {
+    const sk = session.sock
+    if (favPollBusy || !sk || session.status !== 'connected') return
+    const list = (settings.onlineAlerts || []).slice(0, 30)
+    if (!list.length || (settings.alertKinds || {}).profile === false) return
+    favPollBusy = true
+    try {
+      if (!settings.favSnap || typeof settings.favSnap !== 'object') settings.favSnap = {}
+      for (const jid of list) {
+        const snap = settings.favSnap[jid] || (settings.favSnap[jid] = {})
+        const first = !('about' in snap) && !('pic' in snap)
+        try {
+          const r = await sk.fetchStatus(jid)
+          const x = Array.isArray(r) ? r[0] : r
+          const about = String(x?.status?.status ?? x?.status ?? '').slice(0, 300)
+          if (!first && 'about' in snap && about !== snap.about && about) fireAlert(jid, 'about', about.slice(0, 120)).catch(() => {})
+          snap.about = about
+        } catch {}
+        try {
+          const pic = picKey(await sk.profilePictureUrl(jid, 'preview'))
+          if (snap.pic === '__alerted__') snap.pic = pic
+          else if (!first && 'pic' in snap && pic !== snap.pic) { fireAlert(jid, 'photo').catch(() => {}); snap.pic = pic }
+          else snap.pic = pic
+        } catch { if (snap.pic !== '__alerted__' && !('pic' in snap)) snap.pic = '' }
+        await new Promise((r) => setTimeout(r, 1500))
+      }
+      save()
+    } finally { favPollBusy = false }
+  }
+  const favPollTimer = setInterval(() => { favPoll().catch(() => {}) }, 10 * 60_000)
+  setTimeout(() => { favPoll().catch(() => {}) }, 2 * 60_000)
   let presenceSaveTimer = null
   let presenceQueueTimer = null
   let presenceQueueBusy = false
@@ -553,6 +603,7 @@ const spamTrack = new Map()
     pruneStatuses()
     if (statusLog.length > 300) statusLog.length = 300
     saveLogs(); saveChats()
+    if (alertOn(jid) && Date.now() - at < 10 * 60_000) fireAlert(jid, 'status').catch(() => {})   // only fresh statuses, not old ones replayed after a reconnect
   }
 
   let saveTimer = null
@@ -980,7 +1031,7 @@ const spamTrack = new Map()
         const rank = (x) => x.state === 'online' ? 0 : (x.state === 'offline' ? 1 : 2)
         return rank(a) - rank(b) || (b.updatedAt - a.updatedAt) || a.name.localeCompare(b.name)
       })
-      return { connected: session.status === 'connected', trackOnline: presenceOnline(), alertMode: settings.alertMode || 'both', alertPush: fcmReady(), alertCount: (settings.onlineAlerts || []).length, history: (settings.alertHistory || []).slice(0, 100),
+      return { connected: session.status === 'connected', trackOnline: presenceOnline(), alertMode: settings.alertMode || 'both', alertKinds: { status: settings.alertKinds?.status !== false, profile: settings.alertKinds?.profile !== false }, alertPush: fcmReady(), alertCount: (settings.onlineAlerts || []).length, history: (settings.alertHistory || []).slice(0, 100),
         favs: (settings.onlineAlerts || []).map((jid) => ({ jid, name: chatName(jid), win: settings.alertWindows?.[jid] || null,
           state: session.status === 'connected' ? (presenceStore.get(jid)?.state || 'unknown') : 'unknown', onlineAt: presenceStore.get(jid)?.onlineAt || 0, offlineAt: presenceStore.get(jid)?.offlineAt || 0 })),
         watchingCount: presenceSubscribed.size,
@@ -1014,7 +1065,8 @@ const spamTrack = new Map()
       if (!setAlertFor(jid, true, win)) throw new Error('bad_number')
       return jid
     },
-    setAlertConfig: ({ mode, token }) => {
+    setAlertConfig: ({ mode, token, kinds }) => {
+      if (kinds && typeof kinds === 'object') settings.alertKinds = { status: kinds.status !== false, profile: kinds.profile !== false }
       if (['app', 'chat', 'both'].includes(mode)) settings.alertMode = mode
       if (typeof token === 'string' && token.length > 20 && token.length < 400) settings.alertToken = token
       save()
@@ -1254,7 +1306,7 @@ const spamTrack = new Map()
     stop: () => {
       stopped = true
       clearInterval(schedTimer); clearInterval(extraTimer)
-      clearInterval(onlineTimer); clearInterval(bioTimer); clearTimeout(pairTimer)
+      clearInterval(onlineTimer); clearInterval(bioTimer); clearTimeout(pairTimer); clearInterval(favPollTimer)
       clearTimeout(presenceQueueTimer); clearTimeout(presenceSaveTimer); markPresenceUnknown()
       try { writeSecure(PRESENCE_FILE, Object.fromEntries(presenceStore)) } catch {}
       try { session.sock?.end(undefined) } catch {}
@@ -1262,7 +1314,7 @@ const spamTrack = new Map()
     logout: async () => {
       stopped = true
       clearInterval(schedTimer)
-      clearInterval(onlineTimer); clearInterval(bioTimer); clearTimeout(pairTimer)
+      clearInterval(onlineTimer); clearInterval(bioTimer); clearTimeout(pairTimer); clearInterval(favPollTimer)
       clearTimeout(presenceQueueTimer); clearTimeout(presenceSaveTimer); markPresenceUnknown()
       try { writeSecure(PRESENCE_FILE, Object.fromEntries(presenceStore)) } catch {}
       try { await session.sock?.logout() } catch {}
@@ -1466,7 +1518,16 @@ async function startBot() {
   }
   sock.ev.on('contacts.upsert', (cs) => { addAudience(cs.map((c) => c.id)); cs.forEach(addContact); schedulePresenceSubscriptions(sock) })
   sock.ev.on('contacts.set', (d) => { addAudience((d?.contacts || []).map((c) => c.id)); (d?.contacts || []).forEach(addContact); schedulePresenceSubscriptions(sock) })
-  sock.ev.on('contacts.update', (cs) => { (cs || []).forEach(addContact); schedulePresenceSubscriptions(sock) })
+  sock.ev.on('contacts.update', (cs) => {
+    for (const c of cs || []) {
+      if (c?.imgUrl !== 'changed' && c?.imgUrl !== 'removed') continue
+      const j = normJid(String(c.id || ''))
+      if (!alertOn(j)) continue
+      if (settings.favSnap?.[j]) settings.favSnap[j].pic = '__alerted__'   // the 10 minute check must not alert a second time
+      fireAlert(j, 'photo').catch(() => {})
+    }
+    ;(cs || []).forEach(addContact); schedulePresenceSubscriptions(sock)
+  })
   sock.ev.on('lid-mapping.update', (u) => {
     for (const x of [].concat(u || [])) if (x?.lid && x?.pn) addContact({ id: x.pn, lid: x.lid })
   })

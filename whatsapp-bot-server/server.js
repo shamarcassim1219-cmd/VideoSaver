@@ -588,8 +588,8 @@ const server = http.createServer(async (req, res) => {
               return send(res, e.message === 'not_connected' ? 409 : 400, { error: e.message, message: m[e.message] || 'Could not add this number.' })
             }
           }
-          if (body.alertMode || body.alertToken) {
-            s.setAlertConfig({ mode: String(body.alertMode || ''), token: String(body.alertToken || '') })
+          if (body.alertMode || body.alertToken || body.alertKinds) {
+            s.setAlertConfig({ mode: String(body.alertMode || ''), token: String(body.alertToken || ''), kinds: body.alertKinds && typeof body.alertKinds === 'object' ? body.alertKinds : null })
             return send(res, 200, { ok: true, ...s.presence(), hidden: hidden() })
           }
           if (body.hide) {

@@ -190,6 +190,8 @@ object Bot {
     fun favAddJid(c: Context, jid: String, from: Int?, to: Int?) = call("POST", "/api/presence/mode", win(auth(c).put("alertAdd", jid), from, to), hdr(c))
     fun favAddNumber(c: Context, number: String, from: Int?, to: Int?) = call("POST", "/api/presence/mode", win(auth(c).put("favNumber", number), from, to), hdr(c))
     fun favWindow(c: Context, jid: String, from: Int?, to: Int?) = call("POST", "/api/presence/mode", win(auth(c).put("favWindow", jid), from, to), hdr(c))
+    fun favKinds(c: Context, status: Boolean, profile: Boolean) =
+        call("POST", "/api/presence/mode", auth(c).put("alertKinds", JSONObject().put("status", status).put("profile", profile)), hdr(c))
     fun favClearHistory(c: Context) = call("POST", "/api/presence/mode", auth(c).put("favClearHistory", true), hdr(c))
     fun watchPresence(c: Context, jid: String) = call("POST", "/api/presence", auth(c).put("jid", jid), hdr(c))
     /** One contact: full size photo, about text and last seen / online. */

@@ -18,3 +18,8 @@ checks it is on WhatsApp), pick "All day" or "Only between" two times, and get t
 that window. Saved favorites (tap Edit to change the window / remove) and the alert history are listed on the same screen.
 Also fixed: contacts that showed twice (same person as @lid and as phone number) are merged on the server.
 Server files to redeploy: bot.js, server.js (fcm.js unchanged).
+
+## 1.3.101: status / profile alerts for favorites
+Favorites also alert when they post a status (fresh ones only), change their profile photo or their about text.
+Switches on the Favorite chats screen. Photo changes come from WhatsApp events; photo + about are also compared every
+10 minutes (first sight only stores the value). Redeploy bot.js and server.js.

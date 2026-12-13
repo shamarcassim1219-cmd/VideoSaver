@@ -34,6 +34,8 @@ class FavoritesActivity : DarkUi() {
     private var history = JSONArray()
     private var alertMode = "both"
     private var alertPush = false
+    private var kindStatus = true
+    private var kindProfile = true
     private var loading = false
     private var firstLoad = true
     private lateinit var numberInput: EditText
@@ -54,6 +56,7 @@ class FavoritesActivity : DarkUi() {
         history = j.optJSONArray("history") ?: JSONArray()
         alertMode = j.optString("alertMode", alertMode)
         alertPush = j.optBoolean("alertPush")
+        j.optJSONObject("alertKinds")?.let { kindStatus = it.optBoolean("status", true); kindProfile = it.optBoolean("profile", true) }
     }
 
     private fun load() {
@@ -124,6 +127,12 @@ class FavoritesActivity : DarkUi() {
         content.addView(btn("Send alerts to: $where", 1) { cycleMode() }, lp(10))
         if (!alertPush && alertMode != "chat") content.addView(tv("App push is not set up on the server yet, so alerts go to your own chat.", 11f, cRed).apply { setPadding(px(6), px(6), px(6), 0) })
 
+        content.addView(card().apply {
+            addView(tv("Also tell me when a favorite…", 14f, cText, true))
+            addView(kindRow("Posts a status", kindStatus) { on -> act(null) { Bot.favKinds(this@FavoritesActivity, on, kindProfile) } }, lp(8))
+            addView(kindRow("Changes profile photo or about", kindProfile) { on -> act(null) { Bot.favKinds(this@FavoritesActivity, kindStatus, on) } }, lp(4))
+        }, lp(10))
+
         content.addView(section("Favorites  •  ${favs.length()}"))
         if (favs.length() == 0) {
             content.addView(card().apply { addView(tv("No favorites yet. Add someone above.", 14f, cSub)) }, lp())
@@ -148,7 +157,13 @@ class FavoritesActivity : DarkUi() {
                     addView(LinearLayout(this@FavoritesActivity).apply {
                         orientation = LinearLayout.VERTICAL
                         setPadding(px(16), px(12), px(16), px(12))
-                        addView(tv("🟢 ${h.optString("name").ifEmpty { "+" + h.optString("jid").substringBefore("@") }} online ආවා", 14f, cText, true))
+                        val who = h.optString("name").ifEmpty { "+" + h.optString("jid").substringBefore("@") }
+                        addView(tv(when (h.optString("kind")) {
+                            "status" -> "\uD83D\uDCF8 $who posted a status"
+                            "photo" -> "\uD83D\uDDBC\uFE0F $who changed their profile photo"
+                            "about" -> "\u270D\uFE0F $who changed their about"
+                            else -> "\uD83D\uDFE2 $who online ආවා"
+                        }, 14f, cText, true))
                         addView(tv(fmtTime(h.optLong("at")), 12f, cSub).apply { setPadding(0, px(3), 0, 0) })
                     })
                 }
@@ -159,6 +174,19 @@ class FavoritesActivity : DarkUi() {
                     .setNegativeButton("Cancel", null).show()
             }, lp(12))
         }
+    }
+
+    private fun kindRow(label: String, on: Boolean, onChange: (Boolean) -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        val sw = android.widget.Switch(this@FavoritesActivity).apply {
+            isChecked = on
+            thumbTintList = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(Color.WHITE, Color.parseColor("#D1D1D6")))
+            trackTintList = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(cWa, Color.parseColor("#3A3A3C")))
+        }
+        addView(tv(label, 14f, cText), LinearLayout.LayoutParams(0, -2, 1f))
+        addView(sw)
+        sw.setOnCheckedChangeListener { _, v -> if (v != on) onChange(v) }
     }
 
     private fun favRow(f: JSONObject): View {
