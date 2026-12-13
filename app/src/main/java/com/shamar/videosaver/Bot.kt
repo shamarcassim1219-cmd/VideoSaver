@@ -172,10 +172,11 @@ object Bot {
     fun language(c: Context) = call("POST", "/api/language", auth(c))
     fun setLanguage(c: Context, lang: String) = call("POST", "/api/language", auth(c).put("lang", lang))
     /** Contacts who never see this account as online, even while Track online/offline is on.
-     *  Carried on the existing /api/presence/mode route (not a new path). */
-    fun hiddenOnline(c: Context) = call("GET", "/api/presence/mode", null, hdr(c))
-    fun hideOnlineAdd(c: Context, jid: String) = call("POST", "/api/presence/mode", auth(c).put("hide", jid))
-    fun hideOnlineRemove(c: Context, jid: String) = call("POST", "/api/presence/mode", auth(c).put("unhide", jid))
+     *  Carried on the existing /api/presence/mode route (not a new path). A timestamp is added to every
+     *  call (GET and POST) so no edge/CDN cache ever serves a stale response for this URL. */
+    fun hiddenOnline(c: Context) = call("GET", "/api/presence/mode?t=" + System.currentTimeMillis(), null, hdr(c))
+    fun hideOnlineAdd(c: Context, jid: String) = call("POST", "/api/presence/mode?t=" + System.currentTimeMillis(), auth(c).put("hide", jid))
+    fun hideOnlineRemove(c: Context, jid: String) = call("POST", "/api/presence/mode?t=" + System.currentTimeMillis(), auth(c).put("unhide", jid))
     /** Presence history from the linked WhatsApp account; only status updates WhatsApp shares are returned. */
     fun presence(c: Context) = call("GET", "/api/presence?t=" + System.currentTimeMillis(), null, hdr(c))
     fun presenceMode(c: Context, on: Boolean) = call("POST", "/api/presence/mode", auth(c).put("online", on), hdr(c))

@@ -566,6 +566,7 @@ const server = http.createServer(async (req, res) => {
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
         const hidden = () => (s.hiddenOnline ? s.hiddenOnline() : [])
+        console.log('[hideonline-debug] /api/presence/mode', req.method, 'body=', JSON.stringify(body))
         if (req.method === 'POST') {
           // Carried on this existing route (not a new path) so it isn't treated as an unknown endpoint.
           if (body.hide) {
