@@ -203,7 +203,7 @@ const defaults = {
   autoreact: false,
   anticall: false,       // calls auto reject
   autobio: false,        // bio eka uptime ekka auto update
-  antidelete: false,     // "delete for everyone" karapu messages owner chat ekata yawanawa
+  antidelete: true,      // "delete for everyone" karapu messages owner chat ekata yawanawa (ON by default)
   welcome: [],
   antilink: [],
   antibadword: [],
@@ -232,10 +232,18 @@ try {
 } catch {}
 delete settings.alwaysonline // always-online feature removed
 const save = () => fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2))
+let langPickUntil = 0   // until this time a plain 1-5 reply in the owner chat picks the language (after .language)
 // one time: sessions made before owner-only mode was the default were saved as "public"; make them private once
 if (!settings.modeMigrated) {
   settings.mode = 'private'
   settings.modeMigrated = true
+  try { save() } catch {}
+}
+// one time: Anti delete is ON by default now; switch it on once for sessions saved while it was off
+if (!settings.antideleteDefaulted) {
+  settings.antidelete = true
+  if (settings.applock) settings.applock.antidelete = false
+  settings.antideleteDefaulted = true
   try { save() } catch {}
 }
 
@@ -555,6 +563,16 @@ const spamTrack = new Map()
   const kindOf = (inner) => inner.imageMessage ? 'image' : inner.videoMessage ? 'video' : inner.audioMessage ? 'audio' : (inner.stickerMessage ? 'sticker' : (inner.documentMessage ? 'document' : 'text'))
   /** history = true for old messages from the phone (no unread count). */
   let emptyLogs = 0
+  // Raises the delivery state of one of our own messages (never lowers it). 2 sent, 3 delivered, 4 read (5 played = read).
+  const setMsgStatus = (jid, id, st) => {
+    try {
+      const n = Number(st) >= 5 ? 4 : Number(st)
+      if (!(n >= 2) || !jid || !id) return
+      const c = chatStore.get(normJid(jid))
+      const x = c?.msgs?.find((y) => y.id === id)
+      if (x && x.fromMe && n > (x.st || 0)) { x.st = n; saveChats() }
+    } catch {}
+  }
   const recordMsg = (m, nameHint, history = false) => {
     try {
       const raw = m.key?.remoteJid
@@ -594,6 +612,8 @@ const spamTrack = new Map()
       }
       if (vo && !history) saveViewOnce(m, inner)
       const msg = { id: m.key.id, text: String(text).slice(0, 2000), at, fromMe, kind, who, rj: raw, ...(vo ? { vo: true } : {}), ...(m.key.participant ? { part: m.key.participant } : {}) }
+      // delivery state of our own messages: 2 sent, 3 delivered, 4 read (later raised by messages.update / receipts)
+      if (fromMe) { const st0 = Number(m.status) > 0 ? Number(m.status) : (history ? 0 : 2); if (st0 > 0) msg.st = st0 }
       if (kind !== 'text') {
         keepMedia(jid, m, inner)
         const md = inner[kind + 'Message']
@@ -690,6 +710,67 @@ const spamTrack = new Map()
     return ct?.pic && ct.picAt && Date.now() - ct.picAt < PIC_TTL ? ct.pic : ''
   }
   const profilePhotoCache = new Map()
+  // WhatsApp silently stops answering when too many picture lookups arrive at once, so: 2 at a time,
+  // one lookup per contact in flight, and remember misses (30 min) and timeouts (2 min) instead of re-asking.
+  const photoNeg = new Map()
+  const photoInflight = new Map()
+  const photoWaiters = []
+  let photoActive = 0
+  const photoSlot = async () => { if (photoActive >= 2) await new Promise((r) => photoWaiters.push(r)); photoActive++ }
+  const photoRelease = () => { photoActive--; const w = photoWaiters.shift(); if (w) w() }
+  // Fetches one profile photo. Throws 'photo_timeout' when WhatsApp did not answer (retry later), returns null when there is none.
+  const fetchProfilePhoto = async (j) => {
+    // Right after a restart the app asks for photos before WhatsApp has reconnected: wait a little for the socket.
+    for (let i = 0; i < 16 && !(session.sock && session.status === 'connected'); i++) await new Promise((r) => setTimeout(r, 500))
+    const sock = session.sock && session.status === 'connected' ? session.sock : null
+    const ct = contactStore.get(j) || {}
+    if (!sock) console.log(`[${id}] [photo] no live socket (status=${session.status}) for ${j.split('@')[0]}`)
+    const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))])
+    console.log(`[${id}] [photo] start ${j.split('@')[0]} cachedUrl=${ct.pic ? 'yes' : 'no'} socket=${sock ? 'yes' : 'no'}`)
+    const download = async (u) => {
+      if (!u) return null
+      const response = await fetch(u, { signal: AbortSignal.timeout(8_000), headers: { Accept: 'image/*' } })
+      if (!response.ok) return null
+      const mime = (response.headers.get('content-type') || 'image/jpeg').split(';')[0]
+      if (!mime.startsWith('image/')) return null
+      const buf = Buffer.from(await response.arrayBuffer())
+      if (!buf.length || buf.length > 8 * 1024 * 1024) return null
+      return { buf, mime }
+    }
+    // Try the last known URL even while WhatsApp is reconnecting. Refresh it only
+    // when the socket is live; expired CDN URLs are never returned to Android.
+    let url = ct.pic || ''
+    let photo = null
+    let timedOut = false
+    try { photo = await download(url) } catch {}
+    if (!photo && sock) {
+      url = ''
+      const ask = async (jid, type) => withTimeout(sock.profilePictureUrl(jid, type), 8000)
+      const lidFor = async (pn) => {
+        for (const [l, p] of lidToPn) if (p === pn) return l
+        try { return await sock.signalRepository?.lidMapping?.getLIDForPN?.(pn) } catch { return null }
+      }
+      try { url = await ask(j, 'image') || '' } catch (e) {
+        if (e?.message === 'timeout') timedOut = true
+        console.log(`[${id}] [photo] image url err ${j.split('@')[0]}: ${e?.message || e} ${e?.output?.statusCode || e?.data || ''}`)
+      }
+      if (!url && timedOut) {
+        // WhatsApp ignored the number: some accounts only answer for the @lid id.
+        const lid = await lidFor(j)
+        console.log(`[${id}] [photo] lid for ${j.split('@')[0]}: ${lid || 'unknown'}`)
+        if (lid) {
+          try { url = await ask(lid, 'image') || ''; if (url) timedOut = false } catch (e) { console.log(`[${id}] [photo] lid image err ${j.split('@')[0]}: ${e?.message || e}`) }
+        }
+      }
+      if (!url && !timedOut) { try { url = await ask(j, 'preview') || '' } catch (e) { if (e?.message === 'timeout') timedOut = true; console.log(`[${id}] [photo] preview url err ${j.split('@')[0]}: ${e?.message || e} ${e?.output?.statusCode || e?.data || ''}`) } }
+      try { photo = await download(url) } catch (e) { console.log(`[${id}] [photo] download err ${j.split('@')[0]}: ${e?.message || e}`) }
+    }
+    if (!photo) { if (!sock) throw new Error('not_connected'); if (timedOut) throw new Error('photo_timeout'); return null }
+    ct.pic = url; ct.picAt = Date.now(); contactStore.set(j, ct); saveChats()
+    profilePhotoCache.set(j, { ...photo, at: Date.now() })
+    if (profilePhotoCache.size > 200) profilePhotoCache.delete(profilePhotoCache.keys().next().value)
+    return photo
+  }
 
   const session = {
     id, status: 'starting', code: null, sock: null, settings, uptime,
@@ -959,37 +1040,25 @@ const spamTrack = new Map()
     // stays on the server and is refreshed when expired; Android only keeps an in-memory bitmap.
     profilePhoto: async (jid0) => {
       const j = normJid(String(jid0 || ''))
-      if (!privatePresenceJid(j)) throw new Error('bad_jid')
+      if (!(j.endsWith('@s.whatsapp.net') || j.endsWith('@lid'))) throw new Error('bad_jid')
       const cached = profilePhotoCache.get(j)
       if (cached && Date.now() - cached.at < 10 * 60_000) return { buf: cached.buf, mime: cached.mime }
-      const sock = session.sock && session.status === 'connected' ? session.sock : null
-      const ct = contactStore.get(j) || {}
-      const download = async (u) => {
-        if (!u) return null
-        const response = await fetch(u, { signal: AbortSignal.timeout(15_000), headers: { Accept: 'image/*' } })
-        if (!response.ok) return null
-        const mime = (response.headers.get('content-type') || 'image/jpeg').split(';')[0]
-        if (!mime.startsWith('image/')) return null
-        const buf = Buffer.from(await response.arrayBuffer())
-        if (!buf.length || buf.length > 8 * 1024 * 1024) return null
-        return { buf, mime }
-      }
-      // Try the last known URL even while WhatsApp is reconnecting. Refresh it only
-      // when the socket is live; expired CDN URLs are never returned to Android.
-      let url = ct.pic || ''
-      let photo = null
-      try { photo = await download(url) } catch {}
-      if (!photo && sock) {
-        url = ''
-        try { url = await sock.profilePictureUrl(j, 'image') || '' } catch {}
-        if (!url) { try { url = await sock.profilePictureUrl(j, 'preview') || '' } catch {} }
-        try { photo = await download(url) } catch {}
-      }
-      if (!photo) return null
-      ct.pic = url; ct.picAt = Date.now(); contactStore.set(j, ct); saveChats()
-      profilePhotoCache.set(j, { ...photo, at: Date.now() })
-      if (profilePhotoCache.size > 200) profilePhotoCache.delete(profilePhotoCache.keys().next().value)
-      return photo
+      const neg = photoNeg.get(j)
+      if (neg && Date.now() < neg) return null
+      if (photoInflight.has(j)) return photoInflight.get(j)
+      const p = (async () => {
+        await photoSlot()
+        try {
+          const r = await fetchProfilePhoto(j)
+          if (!r) photoNeg.set(j, Date.now() + 30 * 60_000)
+          return r
+        } catch (e) {
+          if (e?.message === 'photo_timeout') photoNeg.set(j, Date.now() + 2 * 60_000)
+          throw e
+        } finally { photoRelease() }
+      })()
+      photoInflight.set(j, p)
+      try { return await p } finally { photoInflight.delete(j) }
     },
     statuses: () => { pruneStatuses(); return statusLog.map((e) => ({ id: e.id, jid: e.jid, name: chatName(e.jid), at: e.at, kind: e.kind, text: e.text, pic: picOf(e.jid) })) },
     report: (period) => buildReport(period, { chatStore, callLog, statusLog, chatName, picOf, msgMax: MSG_MAX, msgStats, statsStartedAt }),
@@ -1362,8 +1431,17 @@ async function startBot() {
       const updatedMessage = update?.message ? unwrap(update.message) : null
       const revoke = updatedMessage?.protocolMessage
       const isRevoke = update?.message === null || revoke?.type === 0 || revoke?.type === 'REVOKE'
+      if (key?.fromMe && typeof update?.status === 'number') setMsgStatus(key.remoteJid, key.id, update.status)
       const targetId = revoke?.key?.id || key?.id
       if (settings.antidelete && isRevoke && targetId && !key?.fromMe) onDeleted(sock, targetId).catch(() => {})
+    }
+  })
+
+  // delivered / read receipts (groups and linked devices report them this way)
+  sock.ev.on('message-receipt.update', (updates) => {
+    for (const { key, receipt } of updates || []) {
+      if (!key?.fromMe || !receipt) continue
+      setMsgStatus(key.remoteJid, key.id, receipt.readTimestamp ? 4 : receipt.receiptTimestamp ? 3 : 0)
     }
   })
 
@@ -1415,11 +1493,13 @@ async function startBot() {
       if (firstTime && !isSpecialNumber(id)) {   // special numbers (admin panel) never get the connected message
         // WhatsApp does not accept messages for a few seconds after linking, and the old one-shot send failed silently.
         // Wait a bit, retry a few times and log the result.
-        const hello = `✅ *${config.BOT_NAME} connected!*\n\n` +
+        const hello = `╭━━━━━━━━━━━━━━━━━━╮\n   ✅ *${config.BOT_NAME} connected!*\n╰━━━━━━━━━━━━━━━━━━╯\n\n` +
           `Your bot is now active on this WhatsApp 🎉\n\n` +
-          `Prefix: *${config.PREFIX}*\nType *${config.PREFIX}menu* to see all commands.\n\n` +
+          `🔑 Prefix: *${config.PREFIX}*\n📋 Type *${config.PREFIX}menu* to see all commands\n🗑️ Anti delete is *ON*\n\n` +
           `Thank you for using our service! 💚\n` +
           `👑 Made by ${config.FOUNDER.name}`
+        let welcomeImage = null
+        try { welcomeImage = fs.readFileSync(new URL('./welcome.jpg', import.meta.url)) } catch {}
         // Send it to OUR OWN number directly (the same number this session paired), not jidNormalizedUser(sock.user.id):
         // on some accounts that resolves to the new "LID" identity instead of the real @s.whatsapp.net JID, and a
         // message to that LID self-jid silently never shows up in the self chat.
@@ -1428,7 +1508,12 @@ async function startBot() {
           for (let i = 0; i < 5 && !stopped && session.sock === sock; i++) {
             await new Promise((r) => setTimeout(r, i === 0 ? 4000 : 6000))
             try {
-              await sock.sendMessage(selfJid, { text: hello })
+              if (welcomeImage) {
+                try { await sock.sendMessage(selfJid, { image: welcomeImage, caption: hello }) } catch (e) {
+                  console.log(`[${id}] welcome photo failed, sending text: ${e?.message || e}`)
+                  await sock.sendMessage(selfJid, { text: hello })
+                }
+              } else await sock.sendMessage(selfJid, { text: hello })
               console.log(`[${id}] connected message sent`)
               break
             } catch (e) {
@@ -1644,9 +1729,10 @@ async function handle(sock, m) {
   }
 
   // ===== Language picker reply (owner's own chat only, no prefix needed) =====
-  if (isOwner && !isGroup && settings.langAsked && !settings.lang && body.trim() && !body.startsWith(config.PREFIX)) {
+  if (isOwner && !isGroup && ((settings.langAsked && !settings.lang) || Date.now() < langPickUntil) && body.trim() && !body.startsWith(config.PREFIX)) {
     const picked = detectChoice(body)
     if (picked) {
+      langPickUntil = 0
       settings.lang = picked
       try { save() } catch {}
       await sock.sendMessage(from, { text: confirmText(picked) }).catch(() => {})
@@ -1657,6 +1743,7 @@ async function handle(sock, m) {
   if (isOwner && body.trim().toLowerCase().startsWith(config.PREFIX + 'language')) {
     const rest = body.trim().slice((config.PREFIX + 'language').length).trim()
     if (!rest) {
+      langPickUntil = Date.now() + 10 * 60_000   // the next plain 1-5 reply picks the language
       await sock.sendMessage(from, { text: pickerText(config.BOT_NAME) }).catch(() => {})
       return
     }
@@ -1666,6 +1753,7 @@ async function handle(sock, m) {
       try { save() } catch {}
       await sock.sendMessage(from, { text: confirmText(picked) }).catch(() => {})
     } else {
+      langPickUntil = Date.now() + 10 * 60_000
       await sock.sendMessage(from, { text: pickerText(config.BOT_NAME) }).catch(() => {})
     }
     return

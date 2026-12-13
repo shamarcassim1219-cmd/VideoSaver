@@ -682,11 +682,14 @@ const server = http.createServer(async (req, res) => {
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
         try {
+          const t0 = Date.now()
           const photo = await s.profilePhoto(String(body.jid || '').slice(0, 100))
-          if (!photo) return send(res, 404, { error: 'no_photo', message: 'This contact has no visible profile photo.' })
+          console.log('[photo] req', String(body.jid || '').slice(0, 30), photo ? `ok ${photo.mime} ${photo.buf.length}B` : 'none', `${Date.now() - t0}ms`)
+          if (!photo) { console.log('[photo] none for', String(body.jid || '').slice(0, 40)); return send(res, 404, { error: 'no_photo', message: 'This contact has no visible profile photo.' }) }
           res.writeHead(200, { 'Content-Type': photo.mime, 'Content-Length': photo.buf.length, 'Cache-Control': 'private, max-age=600' })
           return res.end(photo.buf)
         } catch (e) {
+          console.log('[photo] failed', String(body.jid || '').slice(0, 40), e.message)
           const code = e.message === 'not_connected' ? 409 : e.message === 'bad_jid' ? 400 : 502
           return send(res, code, { error: e.message || 'photo_failed', message: e.message === 'not_connected' ? 'Your linked WhatsApp is reconnecting.' : 'Could not load this profile photo right now.' })
         }

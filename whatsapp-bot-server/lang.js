@@ -384,9 +384,51 @@ ${p}language - language-a maathunga
 Help venuma? founder-ku message pannunga: ${p}founder`
   }
 
-  const body = BODY[lang] || BODY.en
-  const head = `===== ${botName} =====`
-  return `${head}${body}`
+  return beautifyMenu(BODY[lang] || BODY.en, botName, p, uptimeStr)
+}
+
+// Turns the plain menu text above into a tidy, boxed WhatsApp layout (same text in every language):
+// a title card, then one box per section with the command in bold and its description under it.
+const SECTION_ICONS = ['📥', '📸', '🎨', '🎙️', '🧰', '🎮', '👑', '🛡️', 'ℹ️']
+function beautifyMenu(body, botName, p, uptimeStr) {
+  const lines = String(body).replace(/^\n/, '').split('\n')
+  const isHeading = (i) =>
+    lines[i] && lines[i].trim() && !lines[i].startsWith(p) && lines[i].trim().length <= 28 &&
+    (i === 0 || !lines[i - 1].trim()) && lines[i + 1] && lines[i + 1].trim() && !/[.:!?]$/.test(lines[i].trim())
+  const out = []
+  out.push('╭━━━━━━━━━━━━━━━━━━╮')
+  out.push(`   ✨ *${botName}* ✨`)
+  out.push('╰━━━━━━━━━━━━━━━━━━╯')
+  if (uptimeStr) out.push(`⏱️ ${uptimeStr}   •   🔑 Prefix: *${p}*`)
+  else out.push(`🔑 Prefix: *${p}*`)
+  out.push('')
+  let section = -1
+  let open = false
+  const close = () => { if (open) { out.push('┗━━━━━━━━━━━━━━━'); out.push(''); open = false } }
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i]
+    const t = raw.trim()
+    if (!t) continue
+    if (isHeading(i)) {
+      close()
+      if (section < 0) out.push('')
+      section++
+      out.push(`┏━ ${SECTION_ICONS[section] || '▫️'} *${t.toUpperCase()}*`)
+      out.push('┃')
+      open = true
+      continue
+    }
+    if (!open) { out.push(`_${t}_`); continue }   // intro lines before the first section
+    if (t.startsWith(p)) {
+      const cut = t.indexOf(' - ')
+      if (cut > 0) { out.push(`┃ ▸ *${t.slice(0, cut)}*`); out.push(`┃    ${t.slice(cut + 3)}`) }
+      else out.push(`┃ ▸ *${t}*`)
+    } else if (t.startsWith('(')) out.push(`┃ _${t}_`)
+    else out.push(`┃ ${t.startsWith('Need') || /founder/i.test(t) && !t.startsWith(p) ? '💬' : '▸'} ${t}`)
+  }
+  close()
+  // trailing help line (the last non-section line) is already inside the MORE box; leave as is
+  return out.join('\n').trimEnd()
 }
 
 export { LANGS, LABELS, pickerText, detectChoice, confirmText, menuText }

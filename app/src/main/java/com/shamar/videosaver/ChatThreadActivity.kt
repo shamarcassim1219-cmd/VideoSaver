@@ -29,6 +29,7 @@ class ChatThreadActivity : AppCompatActivity() {
     private val cIn = Color.parseColor("#1F2C34")
     private val cOut = Color.parseColor("#005C4B")
     private val cBar = Color.parseColor("#1F2C34")
+    private val cRead = Color.parseColor("#53BDEB")   // blue ticks: read
 
     private lateinit var jid: String
     private lateinit var msgsBox: LinearLayout
@@ -75,6 +76,11 @@ class ChatThreadActivity : AppCompatActivity() {
                 text = name; textSize = 17f; setTextColor(cText); setTypeface(typeface, Typeface.BOLD)
                 setPadding(px(10), 0, 0, 0); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
             }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(TextView(this@ChatThreadActivity).apply {
+                text = "Export"; textSize = 13f; setTextColor(cWa); setTypeface(typeface, Typeface.BOLD)
+                setPadding(px(12), px(8), px(6), px(8))
+                setOnClickListener { exportChat(name) }
+            }, LinearLayout.LayoutParams(-2, -2))
             // tap the picture or the name: profile photo, last seen, calls and deleted messages of this contact
             if (!jid.endsWith("@g.us")) setOnClickListener {
                 startActivity(android.content.Intent(this@ChatThreadActivity, ContactProfileActivity::class.java)
@@ -125,6 +131,24 @@ class ChatThreadActivity : AppCompatActivity() {
     private var oldest = 0L          // time of the oldest saved message
     private var keepPos = false      // true after loading older messages: do not jump to the bottom
     @Volatile private var asking = false
+
+    /** Saves this whole chat as a text file and opens the share sheet (Save to Files, Drive, WhatsApp...). */
+    private fun exportChat(title: String) {
+        Toast.makeText(this, "Preparing export…", Toast.LENGTH_SHORT).show()
+        thread {
+            try {
+                val r = Bot.chat(this, jid, false, 800)
+                if (!r.ok) { h.post { Toast.makeText(this, r.message("Could not load this chat."), Toast.LENGTH_LONG).show() }; return@thread }
+                val arr = r.json.optJSONArray("msgs") ?: org.json.JSONArray()
+                if (arr.length() == 0) { h.post { Toast.makeText(this, "Nothing to export in this chat yet.", Toast.LENGTH_LONG).show() }; return@thread }
+                val name = r.json.optString("name").ifEmpty { title }
+                val f = ChatExport.writeText(this, name, ChatExport.text(name, arr, r.json.optBoolean("group")))
+                h.post { ChatExport.share(this, f, "text/plain") }
+            } catch (e: Exception) {
+                h.post { Toast.makeText(this, "Export failed. Please try again.", Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
 
     private fun load(markRead: Boolean) {
         thread {
@@ -238,7 +262,17 @@ class ChatThreadActivity : AppCompatActivity() {
                 else -> addView(textView(m.optString("text")))
             }
             addView(TextView(this@ChatThreadActivity).apply {
-                this.text = if (at > 0) DateUtils.formatDateTime(this@ChatThreadActivity, at, DateUtils.FORMAT_SHOW_TIME) else ""
+                val time = if (at > 0) DateUtils.formatDateTime(this@ChatThreadActivity, at, DateUtils.FORMAT_SHOW_TIME) else ""
+                // delivery state of our own messages: 2 sent, 3 delivered, 4 read (blue)
+                val st = if (fromMe) m.optInt("st", 0) else 0
+                if (st >= 2) {
+                    val tick = if (st >= 3) "\u2713\u2713" else "\u2713"
+                    val sp = android.text.SpannableString("$time  $tick")
+                    sp.setSpan(android.text.style.ForegroundColorSpan(if (st >= 4) cRead else cSub), time.length + 2, sp.length,
+                        android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    sp.setSpan(android.text.style.StyleSpan(Typeface.BOLD), time.length + 2, sp.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    this.text = sp
+                } else this.text = time
                 textSize = 10f; setTextColor(cSub); gravity = Gravity.END; setPadding(px(10), px(2), px(4), 0)
             }, LinearLayout.LayoutParams(-1, -2))
         }

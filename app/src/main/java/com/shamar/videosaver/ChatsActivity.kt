@@ -71,6 +71,11 @@ class ChatsActivity : AppCompatActivity() {
                 text = if (lockedMode) "Locked chats" else "Chats"; textSize = 20f; setTextColor(cText); setTypeface(typeface, Typeface.BOLD)
                 setPadding(px(6), 0, 0, 0)
             }, LinearLayout.LayoutParams(0, -2, 1f))
+            if (!lockedMode) addView(TextView(this@ChatsActivity).apply {
+                text = "Export all"; textSize = 13f; setTextColor(cWa); setTypeface(typeface, Typeface.BOLD)
+                setPadding(px(10), px(8), px(10), px(8))
+                setOnClickListener { exportAll() }
+            }, LinearLayout.LayoutParams(-2, -2))
             addView(ImageView(this@ChatsActivity).apply {
                 setImageResource(R.drawable.ic_reload); setColorFilter(cWa)
                 setPadding(px(8), px(8), px(8), px(8))
@@ -115,6 +120,35 @@ class ChatsActivity : AppCompatActivity() {
 
         setContentView(root)
         if (lockedMode) askUnlock()
+    }
+
+    private var exporting = false
+    /** Every chat as its own text file inside one .zip, shared through the share sheet. */
+    private fun exportAll() {
+        if (exporting) return
+        val chats = lastChats
+        if (chats == null || chats.length() == 0) { android.widget.Toast.makeText(this, "No chats to export yet.", android.widget.Toast.LENGTH_SHORT).show(); return }
+        exporting = true
+        android.widget.Toast.makeText(this, "Preparing ${chats.length()} chats… this can take a minute.", android.widget.Toast.LENGTH_LONG).show()
+        thread {
+            try {
+                val files = ArrayList<Pair<String, String>>()
+                for (i in 0 until chats.length()) {
+                    val c = chats.optJSONObject(i) ?: continue
+                    val jid = c.optString("jid"); if (jid.isEmpty()) continue
+                    val r = Bot.chat(this, jid, false, 800)
+                    if (!r.ok) continue
+                    val arr = r.json.optJSONArray("msgs") ?: continue
+                    if (arr.length() == 0) continue
+                    val name = r.json.optString("name").ifEmpty { c.optString("name").ifEmpty { jid.substringBefore('@') } }
+                    files.add(name to ChatExport.text(name, arr, r.json.optBoolean("group")))
+                }
+                if (files.isEmpty()) { h.post { android.widget.Toast.makeText(this, "Nothing to export.", android.widget.Toast.LENGTH_LONG).show() } }
+                else { val f = ChatExport.writeZip(this, files); h.post { ChatExport.share(this, f, "application/zip") } }
+            } catch (e: Exception) {
+                h.post { android.widget.Toast.makeText(this, "Export failed. Please try again.", android.widget.Toast.LENGTH_LONG).show() }
+            } finally { exporting = false }
+        }
     }
 
     private fun paintTabs() {
