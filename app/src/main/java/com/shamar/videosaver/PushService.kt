@@ -9,10 +9,15 @@ class PushService : FirebaseMessagingService() {
         super.onNewToken(token)
         // A refreshed FCM token must join the release topic too.
         AppUpdater.resubscribePush(applicationContext)
+        OnlineAlert.onNewToken(applicationContext)
     }
 
     override fun onMessageReceived(m: RemoteMessage) {
         val d = m.data
+        if (d["type"] == "online") {
+            OnlineAlert.show(applicationContext, d["name"].orEmpty().ifEmpty { "A contact" }, d["jid"].orEmpty(), d["at"]?.toLongOrNull() ?: 0L)
+            return
+        }
         if (d["type"] != "update") return
         val code = d["code"]?.toIntOrNull() ?: return
         AppUpdater.announce(

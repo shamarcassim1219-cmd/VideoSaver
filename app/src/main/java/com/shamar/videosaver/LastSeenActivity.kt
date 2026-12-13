@@ -29,6 +29,9 @@ class LastSeenActivity : DarkUi() {
     private var onlineCount = 0
     private var trackOnline = false   // server keeps the WhatsApp account online so contact presence can be recorded
     private var lastError = ""
+    private var alertMode = "both"
+    private var alertPush = false
+    private var alertCount = 0
     private var photoBudget = 0   // profile photos requested per screen draw (keeps WhatsApp requests low)
 
     private val refreshTask = object : Runnable {
@@ -44,6 +47,7 @@ class LastSeenActivity : DarkUi() {
         if (!requireLicense()) return
         setupScreen("Last Seen")
         load(true)
+        OnlineAlert.registerToken(this)   // lets the server push "X online ආවා" to this phone
     }
 
     override fun onResume() {
@@ -89,6 +93,9 @@ class LastSeenActivity : DarkUi() {
                         watchingCount = r.json.optInt("watchingCount")
                         onlineCount = r.json.optInt("onlineCount")
                         trackOnline = r.json.optBoolean("trackOnline", false)
+                        alertMode = r.json.optString("alertMode", "both")
+                        alertPush = r.json.optBoolean("alertPush")
+                        alertCount = r.json.optInt("alertCount")
                         render()
                     }
                 }
@@ -111,6 +118,43 @@ class LastSeenActivity : DarkUi() {
                     toast("Could not change this. Try again.")
                     render()
                 }
+            }
+        }
+    }
+
+    private fun applyPresence(j: JSONObject) {
+        contacts = j.optJSONArray("contacts") ?: contacts
+        alertMode = j.optString("alertMode", alertMode)
+        alertPush = j.optBoolean("alertPush")
+        alertCount = j.optInt("alertCount")
+        onlineCount = j.optInt("onlineCount")
+        watchingCount = j.optInt("watchingCount")
+    }
+
+    private fun setAlert(jid: String, on: Boolean, sw: Switch?) {
+        if (jid.isEmpty()) return
+        sw?.isEnabled = false
+        thread {
+            val r = try { Bot.onlineAlert(this, jid, on) } catch (_: Exception) { null }
+            runOnUiThread {
+                if (!alive) return@runOnUiThread
+                if (r != null && r.ok) {
+                    if (on) { OnlineAlert.markUsed(this); OnlineAlert.registerToken(this); toast("Alert on. You will get a message when they come online.") }
+                    applyPresence(r.json)
+                } else toast("Could not change this. Try again.")
+                render()
+            }
+        }
+    }
+
+    private fun cycleAlertMode() {
+        val next = when (alertMode) { "both" -> "app"; "app" -> "chat"; else -> "both" }
+        thread {
+            val r = try { Bot.onlineAlertConfig(this, mode = next) } catch (_: Exception) { null }
+            runOnUiThread {
+                if (!alive) return@runOnUiThread
+                if (r != null && r.ok) applyPresence(r.json) else toast("Could not change this. Try again.")
+                render()
             }
         }
     }
@@ -181,6 +225,18 @@ class LastSeenActivity : DarkUi() {
                 else "Off. Your WhatsApp stays hidden, so nobody sees you online. Turn this on to record when your contacts go online and offline.",
                 12f, cSub).apply { setPadding(0, px(8), 0, 0); setLineSpacing(px(2).toFloat(), 1f) })
             sw.setOnCheckedChangeListener { _, on -> setTracking(on, sw) }
+        }, lp(8))
+
+        content.addView(card().apply {
+            addView(tv("\uD83D\uDD14 Online alerts  \u2022  $alertCount contact${if (alertCount == 1) "" else "s"}", 15f, cText, true))
+            val where = when (alertMode) { "app" -> "App notification only"; "chat" -> "Your own WhatsApp chat only"; else -> "App notification + own chat" }
+            addView(tv("Get an \"X online ආවා\" alert when a chosen contact comes online. Long-press a contact below to turn it on or off (\uD83D\uDD14 shows next to the name).", 12f, cSub).apply {
+                setPadding(0, px(8), 0, 0); setLineSpacing(px(2).toFloat(), 1f)
+            })
+            if (!alertPush && alertMode != "chat") addView(tv("App push is not set up on the server yet (FCM_SERVICE_ACCOUNT_JSON). Alerts go to your own chat until then.", 11f, cRed).apply {
+                setPadding(0, px(6), 0, 0)
+            })
+            addView(btn("Send alerts to: $where", 1) { cycleAlertMode() }, lp(10))
         }, lp(8))
 
         if (!trackOnline) {
@@ -286,7 +342,7 @@ class LastSeenActivity : DarkUi() {
             addView(LinearLayout(this@LastSeenActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(px(12), 0, px(5), 0)
-                addView(tv(name, 14f, cText, true).apply {
+                addView(tv(if (c.optBoolean("alert")) "\uD83D\uDD14 $name" else name, 14f, cText, true).apply {
                     maxLines = 1
                     ellipsize = android.text.TextUtils.TruncateAt.END
                 })
@@ -296,6 +352,10 @@ class LastSeenActivity : DarkUi() {
                 })
             }, LinearLayout.LayoutParams(0, -2, 1f))
             addView(tv("›", 22f, cSub))
+            setOnLongClickListener {   // long-press = turn "X online ආවා" alert on / off for this contact
+                setAlert(jid, !c.optBoolean("alert"), null)
+                true
+            }
             setOnClickListener {
                 startActivity(android.content.Intent(this@LastSeenActivity, ContactProfileActivity::class.java)
                     .putExtra("jid", jid).putExtra("name", name))
@@ -355,6 +415,19 @@ class LastSeenActivity : DarkUi() {
             addView(tv(if (c.optBoolean("watching")) "Presence updates requested" else "Not subscribed yet", 11f, cSub).apply {
                 setPadding(0, px(8), 0, 0)
             })
+            val alertSw = Switch(this@LastSeenActivity).apply {
+                isChecked = c.optBoolean("alert")
+                thumbTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(Color.WHITE, Color.parseColor("#D1D1D6")))
+                trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(cWa, Color.parseColor("#3A3A3C")))
+            }
+            addView(LinearLayout(this@LastSeenActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, px(12), 0, 0)
+                addView(tv("\uD83D\uDD14 Alert me when $name comes online", 14f, cText, true), LinearLayout.LayoutParams(0, -2, 1f))
+                addView(alertSw)
+            })
+            alertSw.setOnCheckedChangeListener { _, on -> setAlert(c.optString("jid"), on, alertSw) }
             addView(btn("Watch / refresh this contact", 1) { watch(c) }, lp(10))
         }, lp())
 

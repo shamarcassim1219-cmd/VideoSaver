@@ -180,6 +180,11 @@ object Bot {
     /** Presence history from the linked WhatsApp account; only status updates WhatsApp shares are returned. */
     fun presence(c: Context) = call("GET", "/api/presence?t=" + System.currentTimeMillis(), null, hdr(c))
     fun presenceMode(c: Context, on: Boolean) = call("POST", "/api/presence/mode", auth(c).put("online", on), hdr(c))
+    /** "X online ආවා" alerts. Carried on the existing /api/presence/mode route. */
+    fun onlineAlert(c: Context, jid: String, on: Boolean) =
+        call("POST", "/api/presence/mode", auth(c).put(if (on) "alertAdd" else "alertRemove", jid), hdr(c))
+    fun onlineAlertConfig(c: Context, mode: String? = null, token: String? = null) =
+        call("POST", "/api/presence/mode", auth(c).apply { mode?.let { put("alertMode", it) }; token?.let { put("alertToken", it) } }, hdr(c))
     fun watchPresence(c: Context, jid: String) = call("POST", "/api/presence", auth(c).put("jid", jid), hdr(c))
     /** One contact: full size photo, about text and last seen / online. */
     fun profile(c: Context, jid: String) = call("GET", "/api/profile?jid=" + enc(jid), null, hdr(c))

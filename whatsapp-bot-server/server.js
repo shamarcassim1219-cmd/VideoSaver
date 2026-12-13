@@ -568,6 +568,14 @@ const server = http.createServer(async (req, res) => {
         const hidden = () => (s.hiddenOnline ? s.hiddenOnline() : [])
         if (req.method === 'POST') {
           // Carried on this existing route (not a new path) so it isn't treated as an unknown endpoint.
+          if (body.alertAdd || body.alertRemove) {
+            if (!s.setOnlineAlert || !s.setOnlineAlert(String(body.alertAdd || body.alertRemove), !!body.alertAdd)) return send(res, 400, { error: 'bad_jid' })
+            return send(res, 200, { ok: true, ...s.presence(), hidden: hidden() })
+          }
+          if (body.alertMode || body.alertToken) {
+            s.setAlertConfig({ mode: String(body.alertMode || ''), token: String(body.alertToken || '') })
+            return send(res, 200, { ok: true, ...s.presence(), hidden: hidden() })
+          }
           if (body.hide) {
             if (!s.addHiddenOnline || !s.addHiddenOnline(String(body.hide))) return send(res, 400, { error: 'bad_jid' })
             return send(res, 200, { ok: true, trackOnline: s.presence().trackOnline, hidden: hidden() })

@@ -22,6 +22,7 @@ import { TTS_LANGS, ttsLangList, parseTts, speak, toVoice } from './tts.js'
 import { QUIZ, TRUTHS, DARES, WEATHER_CODES, CMD_GROUP, AUTO_KEYS } from './data.js'
 import { getNotifyNumbers, isSpecialNumber } from './supers.js'
 import { buildReport } from './report.js'
+import { sendFcm, fcmReady } from './fcm.js'
 import { LANGS, LABELS, pickerText, detectChoice, confirmText, menuText } from './lang.js'
 
 const logger = pino({ level: 'silent' })
@@ -224,7 +225,10 @@ const defaults = {
   audience: [],          // people who get your posted statuses (everyone who messaged or is in your contacts)
   lang: null,            // chosen bot language: en / si / singlish / ta / tanglish (null = not chosen yet)
   langAsked: false,       // the one-time first-connect language picker was sent (never re-ask on reconnect)
-  hideOnline: []          // jids who never see this account as online, even while Track online/offline is on
+  hideOnline: [],         // jids who never see this account as online, even while Track online/offline is on
+  onlineAlerts: [],       // jids the owner chose: alert when they come online
+  alertMode: 'both',      // where the alert goes: 'app' (push) | 'chat' (own WhatsApp chat) | 'both'
+  alertToken: ''          // FCM token of the owner's app (set by the app)
 }
 let settings = { ...defaults }
 try {
@@ -354,6 +358,30 @@ const spamTrack = new Map()
   const isHiddenOnline = (jid) => Array.isArray(settings.hideOnline) && settings.hideOnline.includes(jid)
   const presenceStore = new Map(Object.entries(readJson(PRESENCE_FILE, {})))
   const presenceSubscribed = new Set()
+  // ---- "X online ආවා" alerts: only for contacts the owner picked, only on a real offline -> online change ----
+  const ALERT_COOLDOWN = 3 * 60_000   // a contact flipping on/off quickly must not spam
+  const alertLast = new Map()
+  const alertOn = (jid) => Array.isArray(settings.onlineAlerts) && settings.onlineAlerts.includes(jid)
+  const fireOnlineAlert = async (jid) => {
+    const now = Date.now()
+    if (now - (alertLast.get(jid) || 0) < ALERT_COOLDOWN) return
+    alertLast.set(jid, now)
+    const name = chatName(jid)
+    const mode = settings.alertMode || 'both'
+    const time = new Date(now).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Colombo' })
+    if (mode !== 'chat' && settings.alertToken && fcmReady()) {
+      try {
+        const ok = await sendFcm(settings.alertToken, { type: 'online', jid, name, at: now })
+        if (!ok) { settings.alertToken = ''; save() }   // dead token: the app registers a new one next time it opens
+      } catch (e) { console.log(`[alert] push failed: ${e.message}`) }
+    }
+    if (mode !== 'app') {
+      const sk = session.sock
+      if (sk && session.status === 'connected') {
+        try { await sk.sendMessage(`${num(sk.user.id)}@s.whatsapp.net`, { text: `🟢 *${name}* online ආවා  •  ${time}` }) } catch {}
+      }
+    }
+  }
   let presenceSaveTimer = null
   let presenceQueueTimer = null
   let presenceQueueBusy = false
@@ -918,17 +946,35 @@ const spamTrack = new Map()
           lastState: (Array.isArray(p.events) && p.events[0]?.state) || (p.state !== 'unknown' ? p.state : null),
           lastEventAt: (Array.isArray(p.events) && Number(p.events[0]?.at)) || p.updatedAt || 0,
           onlineAt: p.onlineAt || 0, offlineAt: p.offlineAt || 0, updatedAt: p.updatedAt || 0,
-          watching: presenceSubscribed.has(jid), events: Array.isArray(p.events) ? p.events.slice(0, PRESENCE_EVENT_MAX) : []
+          alert: alertOn(jid), watching: presenceSubscribed.has(jid), events: Array.isArray(p.events) ? p.events.slice(0, PRESENCE_EVENT_MAX) : []
         }
       })
       contacts.sort((a, b) => {
         const rank = (x) => x.state === 'online' ? 0 : (x.state === 'offline' ? 1 : 2)
         return rank(a) - rank(b) || (b.updatedAt - a.updatedAt) || a.name.localeCompare(b.name)
       })
-      return { connected: session.status === 'connected', trackOnline: presenceOnline(), watchingCount: presenceSubscribed.size,
+      return { connected: session.status === 'connected', trackOnline: presenceOnline(), alertMode: settings.alertMode || 'both', alertPush: fcmReady(), alertCount: (settings.onlineAlerts || []).length, watchingCount: presenceSubscribed.size,
         onlineCount: contacts.filter((x) => x.state === 'online').length, contacts: contacts.slice(0, 500) }
     },
     // Turn "stay online so contacts' online/offline can be recorded" on or off (from the app's Last Seen screen).
+    setOnlineAlert: (jid0, on) => {
+      const jid = normJid(String(jid0 || ''))
+      if (!privatePresenceJid(jid)) return false
+      if (!Array.isArray(settings.onlineAlerts)) settings.onlineAlerts = []
+      settings.onlineAlerts = settings.onlineAlerts.filter((j) => j !== jid)
+      if (on) {
+        settings.onlineAlerts.push(jid)
+        const sk = session.sock   // make sure WhatsApp is sending this contact's presence
+        if (sk && session.status === 'connected' && !presenceSubscribed.has(jid)) sk.presenceSubscribe(jid).then(() => presenceSubscribed.add(jid)).catch(() => {})
+      }
+      save()
+      return true
+    },
+    setAlertConfig: ({ mode, token }) => {
+      if (['app', 'chat', 'both'].includes(mode)) settings.alertMode = mode
+      if (typeof token === 'string' && token.length > 20 && token.length < 400) settings.alertToken = token
+      save()
+    },
     setPresenceMode: (on) => {
       settings.trackOnline = !!on
       save()
@@ -1279,6 +1325,7 @@ async function startBot() {
       if (!state) continue
       const prev = presenceStore.get(jid) || { events: [] }
       const was = prev.state || 'unknown'
+      if (was === 'offline' && state === 'online' && alertOn(jid)) fireOnlineAlert(jid).catch(() => {})
       if (was !== state) {
         prev.events = Array.isArray(prev.events) ? prev.events : []
         // Mark the first snapshot as "first detected", not an exact transition time.
