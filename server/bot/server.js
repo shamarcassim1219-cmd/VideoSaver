@@ -532,6 +532,8 @@ async function adminRoute(req, res, url) {
         uptime: s ? s.uptime() : '',
         plan: { ...planOf(n), now: Date.now() },
         devices,
+        // how many of the 3 self-service "reset this phone" uses (Bots tab, app side) each phone has left
+        deviceResets: Object.fromEntries(devices.map((d) => [d, deviceResetsLeft(d)])),
         toolsOff: cleanTools(meta?.toolsOff), toolsOffAll: globalOff,
         features: settings ? Object.entries(settings).filter(([, v]) => typeof v === 'boolean').map(([k, v]) => ({ key: k, on: v })) : [],
         usage,
