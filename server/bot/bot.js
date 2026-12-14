@@ -1589,8 +1589,12 @@ async function startBot() {
   let offTimer
   const goOffline = () => {
     if (presenceOnline()) return
+    // say "unavailable" at once and again a little later, so WhatsApp shows "last seen" instead of "online"
+    // (the old single 1.5 s delay left the account looking online for a moment after every app action)
+    const off = () => { if (!presenceOnline() && session.status === 'connected') sock.sendPresenceUpdate('unavailable').catch(() => {}) }
+    off()
     clearTimeout(offTimer)
-    offTimer = setTimeout(() => { sock.sendPresenceUpdate('unavailable').catch(() => {}) }, 1500)
+    offTimer = setTimeout(() => { off(); setTimeout(off, 2500) }, 600)
   }
   // Baileys sends delivery receipts and acks by itself when a message arrives (not through the wrapped functions below),
   // and each of those can show the account as online. So while "Track online / offline" is OFF the bot also says
@@ -1599,7 +1603,7 @@ async function startBot() {
   const offGuard = setInterval(() => {
     if (session.sock && sock !== session.sock) { clearInterval(offGuard); return }
     if (!presenceOnline() && session.status === 'connected') sock.sendPresenceUpdate('unavailable').catch(() => {})
-  }, 4_000)
+  }, 2_000)
   sock.cacheMsg = cacheMsg
   sock.cachedMsg = (mid) => msgCache.get(mid)
   sock.logDeletedMsg = (m, at) => logDeleted(m.key.id, describeMsg(m), at)
