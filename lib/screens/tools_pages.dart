@@ -592,7 +592,7 @@ class DeletedPage extends StatelessWidget {
 
 /// Downloads one media file from the bot server and saves it to the phone (Pictures / Movies / Music → Zanebot).
 /// Nothing is sent to WhatsApp, so the sender is never told that it was opened.
-Future<void> _saveMedia(BuildContext c, String id, {String kind = 'image', bool viewOnce = false}) async {
+Future<void> _saveMedia(BuildContext c, String id, {String kind = 'image'}) async {
   const ext = {
     'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif',
     'video/mp4': 'mp4', 'video/3gpp': '3gp', 'video/webm': 'webm',
@@ -601,7 +601,7 @@ Future<void> _saveMedia(BuildContext c, String id, {String kind = 'image', bool 
   };
   File? tmp;
   try {
-    final res = await http.get(Uri.parse(viewOnce ? BotApi.I.viewOnceMediaUrl(id) : BotApi.I.mediaUrl(id)), headers: BotApi.I.headers).timeout(const Duration(minutes: 3));
+    final res = await http.get(Uri.parse(BotApi.I.mediaUrl(id)), headers: BotApi.I.headers).timeout(const Duration(minutes: 3));
     if (res.statusCode != 200) throw Exception(res.statusCode == 404 ? tr('mediaGone') : 'HTTP ${res.statusCode}');
     final mime = (res.headers['content-type'] ?? 'image/jpeg').split(';').first.trim();
     final dir = await const MethodChannel('ms/update').invokeMethod<String>('cacheDir') ?? '';
@@ -619,21 +619,21 @@ Future<void> _saveMedia(BuildContext c, String id, {String kind = 'image', bool 
   }
 }
 
-void _showImage(BuildContext c, String id, {bool viewOnce = false}) => showDialog(
+void _showImage(BuildContext c, String id) => showDialog(
       context: c,
       builder: (d) => Dialog(
         backgroundColor: Colors.black,
         insetPadding: const EdgeInsets.all(12),
         child: Stack(children: [
           InteractiveViewer(
-            child: Image.network(viewOnce ? BotApi.I.viewOnceMediaUrl(id) : BotApi.I.mediaUrl(id),
+            child: Image.network(BotApi.I.mediaUrl(id),
                 headers: BotApi.I.headers,
                 fit: BoxFit.contain,
                 loadingBuilder: (_, w, p) => p == null ? w : const SizedBox(height: 300, child: Center(child: CircularProgressIndicator(color: Colors.white))),
                 errorBuilder: (_, __, ___) => Padding(padding: const EdgeInsets.all(40), child: Text(tr('mediaGone'), style: const TextStyle(color: Colors.white)))),
           ),
           Positioned(right: 4, top: 4, child: IconButton(onPressed: () => Navigator.pop(d), icon: const Icon(Icons.close_rounded, color: Colors.white))),
-          Positioned(left: 4, top: 4, child: IconButton(tooltip: tr('save'), onPressed: () => _saveMedia(c, id, viewOnce: viewOnce), icon: const Icon(Icons.download_rounded, color: Colors.white))),
+          Positioned(left: 4, top: 4, child: IconButton(tooltip: tr('save'), onPressed: () => _saveMedia(c, id), icon: const Icon(Icons.download_rounded, color: Colors.white))),
         ]),
       ),
     );
@@ -652,7 +652,7 @@ class ViewOncePage extends StatelessWidget {
             lead: kind == 'image'
                 ? ClipRRect(
                     borderRadius: BorderRadius.circular(10),
-                    child: Image.network(BotApi.I.viewOnceMediaUrl(m['id'].toString()),
+                    child: Image.network(BotApi.I.mediaUrl(m['id'].toString()),
                         headers: BotApi.I.headers,
                         width: 46,
                         height: 46,
@@ -673,7 +673,7 @@ class ViewOncePage extends StatelessWidget {
                 reload();
               },
             ),
-            onTap: kind == 'image' ? () => _showImage(c, m['id'].toString(), viewOnce: true) : null,
+            onTap: kind == 'image' ? () => _showImage(c, m['id'].toString()) : null,
           );
         },
       );

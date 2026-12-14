@@ -34,19 +34,6 @@ class _HomeHeaderState extends State<HomeHeader> {
     super.dispose();
   }
 
-  Widget _mode(bool dark, String emoji) {
-    final on = ThemeCtl.I.dark == dark;
-    return GestureDetector(
-      onTap: () => ThemeCtl.I.set(dark),
-      child: Container(
-        width: 32,
-        height: 32,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(color: on ? VC.greenSoft : Colors.transparent, shape: BoxShape.circle),
-        child: Opacity(opacity: on ? 1 : 0.45, child: Text(emoji, style: const TextStyle(fontSize: 15))),
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -66,11 +53,7 @@ class _HomeHeaderState extends State<HomeHeader> {
           const Text('Zanebot', style: TextStyle(fontSize: 23, fontWeight: FontWeight.w800, letterSpacing: -0.4)),
         ]),
       ),
-      Container(
-        padding: const EdgeInsets.all(3),
-        decoration: BoxDecoration(color: VC.card, border: Border.all(color: VC.line), borderRadius: BorderRadius.circular(22)),
-        child: Row(children: [_mode(false, '☀️'), _mode(true, '🌙')]),
-      ),
+      const ThemeModeToggle(),
     ]);
   }
 }

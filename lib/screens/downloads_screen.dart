@@ -29,7 +29,10 @@ class DownloadsScreen extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-                child: Text(tr('tabDownloads'), style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
+                child: Row(children: [
+                  Expanded(child: Text(tr('tabDownloads'), style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800))),
+                  const ThemeModeToggle(),
+                ]),
               ),
               Expanded(
                 child: list.isEmpty

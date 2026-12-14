@@ -163,7 +163,10 @@ class _BotsScreenState extends State<BotsScreen> {
           child: RefreshIndicator(
             onRefresh: _refresh,
             child: ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 24), children: [
-              Text(tr('tabBots'), style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800)),
+              Row(children: [
+                Expanded(child: Text(tr('tabBots'), style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800))),
+                const ThemeModeToggle(),
+              ]),
               const SizedBox(height: 16),
               if (!BotApi.I.linked) ..._linkView() else if (_code != null && _st?['status'] != 'connected') ..._codeView() else ..._statusView(),
             ]),

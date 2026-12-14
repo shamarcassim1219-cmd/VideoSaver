@@ -753,18 +753,6 @@ const server = http.createServer(async (req, res) => {
         if (!s.viewOnceDelete || !s.viewOnceDelete(String(body.id || ''))) return send(res, 404, { error: 'gone', message: 'Already removed.' })
         return send(res, 200, { ok: true })
       }
-      case '/api/viewonce/media': {
-        const n = auth(body, req)
-        if (!n) return send(res, 401, { error: 'bad_token' })
-        const s = sessions.get(n)
-        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
-        const id = String(body.id || '').slice(0, 200)
-        if (!id || !s.viewOnceMedia) return send(res, 404, { error: 'gone', message: 'This view-once file is no longer available.' })
-        const r = s.viewOnceMedia(id)
-        if (!r) return send(res, 404, { error: 'gone', message: 'This view-once file is no longer available.' })
-        res.writeHead(200, { 'Content-Type': r.mime, 'Content-Length': r.buf.length, 'Cache-Control': 'private, no-store' })
-        return res.end(r.buf)
-      }
       case '/api/viewonce': {
         const n = auth(body, req)
         if (!n) return send(res, 401, { error: 'bad_token' })

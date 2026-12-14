@@ -179,6 +179,54 @@ class ThemeCtl extends ChangeNotifier {
   }
 }
 
+
+/// Compact light/dark mode control used on the three main tabs.
+class ThemeModeToggle extends StatelessWidget {
+  const ThemeModeToggle({super.key});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: ThemeCtl.I,
+        builder: (context, _) => Container(
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            color: VC.card,
+            border: Border.all(color: VC.line),
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            _ThemeModeOption(dark: false, emoji: '☀️'),
+            _ThemeModeOption(dark: true, emoji: '🌙'),
+          ]),
+        ),
+      );
+}
+
+class _ThemeModeOption extends StatelessWidget {
+  final bool dark;
+  final String emoji;
+  const _ThemeModeOption({required this.dark, required this.emoji});
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = ThemeCtl.I.dark == dark;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => ThemeCtl.I.set(dark),
+      child: Container(
+        width: 32,
+        height: 32,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: selected ? VC.greenSoft : Colors.transparent,
+          shape: BoxShape.circle,
+        ),
+        child: Opacity(opacity: selected ? 1 : 0.45, child: Text(emoji, style: const TextStyle(fontSize: 15))),
+      ),
+    );
+  }
+}
+
 /// "Good morning" etc. by the phone's time.
 String greetingKey([DateTime? t]) {
   final h = (t ?? DateTime.now()).hour;

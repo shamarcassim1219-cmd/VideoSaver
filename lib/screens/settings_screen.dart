@@ -33,7 +33,7 @@ class SettingsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Listenable.merge([Lang.I, Downloads.I, ThemeCtl.I, NotifPref.I]),
+        listenable: Listenable.merge([Lang.I, Downloads.I, NotifPref.I]),
         builder: (context, _) => SafeArea(
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
@@ -50,9 +50,6 @@ class SettingsScreen extends StatelessWidget {
                 _Row(Icons.notifications_rounded, const Color(0xFFFF9500), tr('notifications'), tr('notificationsSub'),
                     () => NotifPref.I.set(!NotifPref.I.value),
                     toggle: NotifPref.I.value),
-                _Row(Icons.dark_mode_rounded, const Color(0xFF5E5CE6), tr('darkMode'), tr('darkModeSub'),
-                    () => ThemeCtl.I.set(!ThemeCtl.I.dark),
-                    toggle: ThemeCtl.I.dark),
                 _Row(Icons.card_giftcard_rounded, const Color(0xFF229ED9), tr('invite'), tr('inviteRow'),
                     () => _open(context, const InviteScreen())),
               ]),
