@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import '../core/bot_api.dart';
+import '../core/downloads.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
 import 'bot_pages.dart';
@@ -901,6 +902,33 @@ class _ProfileSheetState extends State<_ProfileSheet> {
     if (mounted) setState(() => _busy = false);
   }
 
+  /// Saves the profile photo (full size) to the gallery, Movies/Zanebot - same place the downloader saves to.
+  Future<void> _savePhoto() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    File? tmp;
+    try {
+      final res = await http.get(Uri.parse(BotApi.I.photoUrl(widget.jid)), headers: BotApi.I.headers).timeout(const Duration(seconds: 30));
+      if (res.statusCode != 200 || res.bodyBytes.isEmpty) throw Exception('empty');
+      final type = (res.headers['content-type'] ?? 'image/jpeg').split(';').first.trim();
+      final ext = type == 'image/png' ? 'png' : (type == 'image/webp' ? 'webp' : 'jpg');
+      final safe = widget.name.replaceAll(RegExp(r'[^\w\- ]+', unicode: true), '').trim();
+      final base = safe.isEmpty ? 'profile' : (safe.length > 50 ? safe.substring(0, 50) : safe);
+      final name = '$base photo ${DateTime.now().millisecondsSinceEpoch ~/ 1000}.$ext';
+      tmp = File('${await Downloads.getTempDir()}/$name');
+      await tmp.writeAsBytes(res.bodyBytes);
+      await const MethodChannel('zane/media').invokeMethod('save', {'path': tmp.path, 'name': name, 'mime': type});
+      if (mounted) _toast(context, tr('dlDone'));
+    } catch (_) {
+      if (mounted) _toast(context, tr('dlFailed'));
+    } finally {
+      try {
+        if (tmp != null && await tmp.exists()) await tmp.delete();
+      } catch (_) {}
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final about = (_p?['about'] ?? '').toString();
@@ -923,26 +951,54 @@ class _ProfileSheetState extends State<_ProfileSheet> {
                     child: Image.network(BotApi.I.photoUrl(widget.jid), headers: BotApi.I.headers, fit: BoxFit.contain,
                         errorBuilder: (_, __, ___) => Padding(padding: const EdgeInsets.all(40), child: Text(tr('mediaGone'), style: const TextStyle(color: Colors.white)))),
                   ),
+                  Positioned(
+                    left: 4,
+                    top: 4,
+                    child: IconButton(
+                      onPressed: _busy ? null : _savePhoto,
+                      icon: _busy
+                          ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                          : const Icon(Icons.download_rounded, color: Colors.white),
+                    ),
+                  ),
                   Positioned(right: 4, top: 4, child: IconButton(onPressed: () => Navigator.pop(d), icon: const Icon(Icons.close_rounded, color: Colors.white))),
                 ]),
               ),
             ),
-            child: ClipOval(
-              child: Image.network(
-                BotApi.I.photoUrl(widget.jid),
-                headers: BotApi.I.headers,
-                width: 110,
-                height: 110,
-                fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => Container(
+            child: Stack(clipBehavior: Clip.none, children: [
+              ClipOval(
+                child: Image.network(
+                  BotApi.I.photoUrl(widget.jid),
+                  headers: BotApi.I.headers,
                   width: 110,
                   height: 110,
-                  decoration: BoxDecoration(color: VC.green, shape: BoxShape.circle),
-                  alignment: Alignment.center,
-                  child: Text(widget.name.characters.first.toUpperCase(), style: const TextStyle(color: Colors.white, fontSize: 44, fontWeight: FontWeight.w700)),
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => Container(
+                    width: 110,
+                    height: 110,
+                    decoration: BoxDecoration(color: VC.green, shape: BoxShape.circle),
+                    alignment: Alignment.center,
+                    child: Text(widget.name.characters.first.toUpperCase(), style: const TextStyle(color: Colors.white, fontSize: 44, fontWeight: FontWeight.w700)),
+                  ),
                 ),
               ),
-            ),
+              Positioned(
+                right: -2,
+                bottom: -2,
+                child: GestureDetector(
+                  onTap: _busy ? null : _savePhoto,
+                  child: Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(color: VC.green, shape: BoxShape.circle, border: Border.all(color: VC.bg, width: 2)),
+                    alignment: Alignment.center,
+                    child: _busy
+                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        : const Icon(Icons.download_rounded, color: Colors.white, size: 18),
+                  ),
+                ),
+              ),
+            ]),
           ),
           const SizedBox(height: 12),
           Text(widget.name, textAlign: TextAlign.center, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
