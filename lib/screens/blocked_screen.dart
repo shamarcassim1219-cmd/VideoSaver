@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
+import '../core/app_update.dart';
 import '../core/lang.dart';
 import 'support_screen.dart';
 import '../core/theme.dart';
@@ -13,8 +13,6 @@ class BlockedScreen extends StatelessWidget {
   final String message;
   final VoidCallback onRetry;
   const BlockedScreen({super.key, required this.kind, this.message = '', required this.onRetry});
-
-  static const releasesUrl = 'https://github.com/shamarcassim1219-cmd/VideoSaver/releases';
 
   @override
   Widget build(BuildContext context) => LangBuilder(builder: (context) {
@@ -35,8 +33,9 @@ class BlockedScreen extends StatelessWidget {
                 Text(body, textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: VC.sub)),
                 const SizedBox(height: 28),
                 if (kind == BlockKind.update)
-                  GreenButton(tr('getUpdate'),
-                      onPressed: () => launchUrl(Uri.parse(releasesUrl), mode: LaunchMode.externalApplication))
+                  GreenButton(tr('updNow'),
+                      // download + install the new version inside the app (no GitHub page)
+                      onPressed: () => appUpdater.check(context, forceSheet: true))
                 else if (kind == BlockKind.banned)
                   GreenButton(tr('helpChat'), onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const HelpChatScreen())))
                 else

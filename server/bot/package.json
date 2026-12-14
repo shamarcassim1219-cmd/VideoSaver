@@ -1,7 +1,7 @@
 {
-  "name": "ms-bot-server",
+  "name": "zanebot-server",
   "version": "1.0.0",
-  "description": "MS BOT multi-user WhatsApp bot server for the MS Bot app",
+  "description": "ZANEBOT multi-user WhatsApp bot server for the Zanebot app",
   "type": "module",
   "main": "server.js",
   "scripts": {

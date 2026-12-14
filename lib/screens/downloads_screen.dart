@@ -59,7 +59,7 @@ class DownloadsScreen extends StatelessWidget {
                               child: Padding(
                                 padding: const EdgeInsets.fromLTRB(14, 12, 4, 12),
                                 child: Row(children: [
-                                  IconBubble(i.mime.startsWith('image/') ? Icons.image_rounded : (i.mime.startsWith('audio/') ? Icons.music_note_rounded : Icons.play_arrow_rounded), size: 46),
+                                  _Thumb(i),
                                   const SizedBox(width: 12),
                                   Expanded(
                                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -95,4 +95,41 @@ class DownloadsScreen extends StatelessWidget {
           );
         },
       );
+}
+
+/// Downloads-list thumbnail: the saved cover picture with a type badge, or an icon if there is none.
+class _Thumb extends StatelessWidget {
+  final DlItem i;
+  const _Thumb(this.i);
+
+  IconData get _icon => i.mime.startsWith('image/')
+      ? Icons.image_rounded
+      : (i.mime.startsWith('audio/') ? Icons.music_note_rounded : Icons.play_arrow_rounded);
+
+  @override
+  Widget build(BuildContext context) {
+    const double s = 54;
+    if (i.thumb.isEmpty) return IconBubble(_icon, size: s);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: SizedBox(
+        width: s,
+        height: s,
+        child: Stack(fit: StackFit.expand, children: [
+          Container(color: VC.soft),
+          Image.network(i.thumb, fit: BoxFit.cover, errorBuilder: (_, __, ___) => IconBubble(_icon, size: s)),
+          // small play / type badge so videos read as videos at a glance
+          if (!i.mime.startsWith('image/'))
+            Center(
+              child: Container(
+                width: 24,
+                height: 24,
+                decoration: const BoxDecoration(color: Color(0x99000000), shape: BoxShape.circle),
+                child: Icon(i.mime.startsWith('audio/') ? Icons.music_note_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 16),
+              ),
+            ),
+        ]),
+      ),
+    );
+  }
 }

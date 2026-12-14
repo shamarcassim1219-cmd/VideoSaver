@@ -29,7 +29,7 @@ Firebase project `vidro-aeb6d`, topic `updates`, same data-only message as the o
 
 ## Signing
 Every build is signed with `signing/vidro.keystore` (SHA-256 `A3:79:74:F4…`), the same key as the old Vidro app
-and MS Admin, so each new version installs as an update. The build stops if the APK has another signature.
+and ZEN Admin, so each new version installs as an update. The build stops if the APK has another signature.
 
 ## Server addresses
 `lib/core/config.dart`

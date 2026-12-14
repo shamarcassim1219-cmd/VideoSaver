@@ -5,9 +5,11 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
-/// In-app updates (same file in Zanebot and Shamar).
-/// Asks the license Worker for the newest release, downloads the APK with progress, installs it over this app.
+/// In-app updates (same file in Zanebot and ZEN Admin).
+/// Asks the license Worker for the newest release, downloads the APK with progress,
+/// verifies it is signed with this app's own key, and installs it over this app.
 class Updater {
   final String worker; // license Worker address
   final String app; // "msbot" or "msadmin"
@@ -20,10 +22,27 @@ class Updater {
   DateTime _lastCheck = DateTime.fromMillisecondsSinceEpoch(0);
   bool _showing = false;
 
+  /// "Later" on a non-forced update hides it for this long so it stops popping up on every tap / resume.
+  static const _snooze = Duration(hours: 6);
+
+  Future<void> _remember(int code) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setInt('upd_skip_code', code);
+    await p.setInt('upd_skip_at', DateTime.now().millisecondsSinceEpoch);
+  }
+
+  Future<bool> _snoozed(int code) async {
+    final p = await SharedPreferences.getInstance();
+    if (p.getInt('upd_skip_code') != code) return false;
+    final at = p.getInt('upd_skip_at') ?? 0;
+    return DateTime.now().millisecondsSinceEpoch - at < _snooze.inMilliseconds;
+  }
+
   /// Checks (at most every 30 minutes unless [force]) and shows the update sheet when a newer version exists.
-  Future<void> check(BuildContext context, {bool force = false, bool tellIfNone = false}) async {
+  /// [forceSheet] makes the sheet non-skippable (used by the "Update needed" block screen).
+  Future<void> check(BuildContext context, {bool force = false, bool forceSheet = false, bool tellIfNone = false}) async {
     if (_showing) return;
-    if (!force && DateTime.now().difference(_lastCheck) < const Duration(minutes: 30)) return;
+    if (!force && !forceSheet && DateTime.now().difference(_lastCheck) < const Duration(minutes: 30)) return;
     _lastCheck = DateTime.now();
     try {
       final r = await http.get(Uri.parse('$worker/api/app-update?app=$app')).timeout(const Duration(seconds: 15));
@@ -36,19 +55,26 @@ class Updater {
         }
         return;
       }
-      final forced = j['force'] == true || ((j['min'] as num?)?.toInt() ?? 0) > mine;
+      // the download link must be https, or we do not touch it
+      final url = (j['url'] ?? '').toString();
+      if (!url.startsWith('https://')) {
+        if (tellIfNone && context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text('updFailed', 'Update failed. Try again later.'))));
+        }
+        return;
+      }
+      final forced = forceSheet || j['force'] == true || ((j['min'] as num?)?.toInt() ?? 0) > mine;
+      // a user who tapped "Later" is not nagged again until the snooze runs out (unless it is forced)
+      if (!forced && !force && !forceSheet && await _snoozed(code)) return;
       if (!context.mounted) return;
       _showing = true;
       await showModalBottomSheet(
         context: context,
-        isDismissible: !forced,
-        enableDrag: !forced,
-        showDragHandle: !forced,
+        // never dismiss by tapping outside: that was closing it by accident and it kept coming back
+        isDismissible: false,
+        enableDrag: false,
         isScrollControlled: true,
-        builder: (_) => PopScope(
-          canPop: !forced,
-          child: _UpdateSheet(updater: this, info: j, forced: forced),
-        ),
+        builder: (_) => _UpdateSheet(updater: this, info: j, forced: forced),
       );
     } catch (_) {
       // offline or server problem: try again next time
@@ -74,6 +100,7 @@ class _UpdateSheetState extends State<_UpdateSheet> {
 
   Updater get u => widget.updater;
   String t(String k, String f, [Map<String, String> a = const {}]) => u.text(k, f, a);
+  bool get _working => _progress != null; // downloading / verifying / installing
 
   Future<void> _go() async {
     const ch = MethodChannel('ms/update');
@@ -83,9 +110,11 @@ class _UpdateSheetState extends State<_UpdateSheet> {
         _msg = null;
       });
       try {
+        final url = widget.info['url'].toString();
+        if (!url.startsWith('https://')) throw Exception('bad url');
         final dir = await ch.invokeMethod<String>('cacheDir') ?? '';
         final file = File('$dir/update-${widget.info['code']}.apk');
-        final req = http.Request('GET', Uri.parse(widget.info['url'].toString()));
+        final req = http.Request('GET', Uri.parse(url));
         final res = await http.Client().send(req).timeout(const Duration(seconds: 30));
         if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
         final total = res.contentLength ?? ((widget.info['size'] as num?)?.toInt() ?? 0);
@@ -108,6 +137,23 @@ class _UpdateSheetState extends State<_UpdateSheet> {
         return;
       }
     }
+    // security: only install an APK signed with this app's own key (blocks a tampered download link)
+    try {
+      if (mounted) setState(() => _progress = 1);
+      final okSig = await ch.invokeMethod<bool>('verifyApk', {'path': _apk}) ?? false;
+      if (!okSig) {
+        _apk = null; // throw the bad file away, download a fresh one next time
+        if (mounted) {
+          setState(() {
+            _progress = null;
+            _msg = t('updBadSig', 'This update could not be verified. Get it only from inside the app.');
+          });
+        }
+        return;
+      }
+    } catch (_) {
+      // old build without verifyApk: fall through to the normal installer, which also checks the signature
+    }
     if (await ch.invokeMethod<bool>('canInstall') != true) {
       await ch.invokeMethod('openInstallSettings');
       if (mounted) {
@@ -125,6 +171,7 @@ class _UpdateSheetState extends State<_UpdateSheet> {
     }
     try {
       if (mounted) setState(() => _progress = 1);
+      // download is done and verified -> go straight to the installer, no extra tap needed
       await ch.invokeMethod('install', {'path': _apk});
       // the installer is open; if it was closed without installing, "Install now" opens it again (no new download)
       await Future.delayed(const Duration(seconds: 2));
@@ -157,10 +204,18 @@ class _UpdateSheetState extends State<_UpdateSheet> {
     final text = dark ? const Color(0xFFE8EFEA) : const Color(0xFF18231F);
     final track = dark ? const Color(0xFF2A3630) : const Color(0xFFE4E0D6);
     final red = dark ? const Color(0xFFFF6B5E) : const Color(0xFFC9362B);
-    return SafeArea(
+    // back button: blocked while working or forced; otherwise "Later" (remembers the snooze)
+    return PopScope(
+      canPop: !widget.forced && !_working,
+      onPopInvoked: (didPop) {
+        if (didPop) u._remember((widget.info['code'] as num?)?.toInt() ?? 0);
+      },
+      child: SafeArea(
       child: Padding(
-        padding: EdgeInsets.fromLTRB(24, widget.forced ? 24 : 4, 24, 20),
+        padding: EdgeInsets.fromLTRB(24, widget.forced ? 24 : 12, 24, 20),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (!widget.forced)
+            Center(child: Container(width: 40, height: 4, margin: const EdgeInsets.only(bottom: 10), decoration: BoxDecoration(color: track, borderRadius: BorderRadius.circular(2)))),
           Container(
             width: 64,
             height: 64,
@@ -205,10 +260,16 @@ class _UpdateSheetState extends State<_UpdateSheet> {
               ),
             ),
             if (!widget.forced)
-              TextButton(onPressed: () => Navigator.pop(context), child: Text(t('updLater', 'Later'))),
+              TextButton(
+                  onPressed: () {
+                    u._remember((widget.info['code'] as num?)?.toInt() ?? 0);
+                    Navigator.pop(context);
+                  },
+                  child: Text(t('updLater', 'Later'))),
           ],
         ]),
       ),
+    ),
     );
   }
 }

@@ -1,6 +1,7 @@
 package com.shamar.videosaver
 
 import android.content.Context
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -47,7 +48,12 @@ class MainActivity : FlutterActivity() {
                     "cacheDir" -> result.success(cacheDir.absolutePath)
                     "canInstall" -> result.success(ApkInstaller.canInstall(this))
                     "openInstallSettings" -> { ApkInstaller.openInstallSettings(this); result.success(true) }
-                    "install" -> { ApkInstaller.install(this, call.argument<String>("path") ?: ""); result.success(true) }
+                    "verifyApk" -> result.success(verifyApk(call.argument<String>("path") ?: ""))
+                    "install" -> {
+                        // last guard: never install an APK that is not this app signed with our own key
+                        if (!verifyApk(call.argument<String>("path") ?: "")) throw IllegalStateException("bad signature")
+                        ApkInstaller.install(this, call.argument<String>("path") ?: ""); result.success(true)
+                    }
                     else -> result.notImplemented()
                 }
             } catch (e: Exception) {
@@ -154,6 +160,39 @@ class MainActivity : FlutterActivity() {
             MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02X".format(it) }
         } ?: ""
     } catch (e: Exception) { "" }
+
+    /** SHA-256 (upper-case hex) of the first signing certificate in a PackageInfo, or "". */
+    @Suppress("DEPRECATION")
+    private fun firstSigHash(info: PackageInfo?): String = try {
+        if (info == null) "" else {
+            val sigs = if (Build.VERSION.SDK_INT >= 28) {
+                val s = info.signingInfo
+                if (s == null) emptyList()
+                else (if (s.hasMultipleSigners()) s.apkContentsSigners else s.signingCertificateHistory)?.toList() ?: emptyList()
+            } else {
+                info.signatures?.toList() ?: emptyList()
+            }
+            sigs.firstOrNull()?.let { s ->
+                MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02X".format(it) }
+            } ?: ""
+        }
+    } catch (e: Exception) { "" }
+
+    /**
+     * Security: the downloaded APK must be THIS package and signed with the same key as the running app.
+     * Blocks a tampered update link from installing a foreign/malicious APK.
+     */
+    @Suppress("DEPRECATION")
+    private fun verifyApk(path: String): Boolean = try {
+        val f = java.io.File(path)
+        if (!f.isFile || f.length() <= 0) false
+        else {
+            val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+            val apk = packageManager.getPackageArchiveInfo(path, flags)
+            val mine = sigHash()
+            apk != null && apk.packageName == packageName && mine.isNotEmpty() && firstSigHash(apk).equals(mine, ignoreCase = true)
+        }
+    } catch (e: Exception) { false }
 
     private fun isOnline(): Boolean = try {
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager

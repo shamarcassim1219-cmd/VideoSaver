@@ -11,13 +11,14 @@ import 'config.dart';
 
 /// One saved video.
 class DlItem {
-  final String uri, title, mime, site, src;
+  final String uri, title, mime, site, src, thumb;
   final int size, at;
-  DlItem({required this.uri, required this.title, required this.mime, required this.site, required this.size, required this.at, this.src = ''});
-  Map<String, dynamic> toJson() => {'uri': uri, 'title': title, 'mime': mime, 'site': site, 'size': size, 'at': at, 'src': src};
+  DlItem({required this.uri, required this.title, required this.mime, required this.site, required this.size, required this.at, this.src = '', this.thumb = ''});
+  Map<String, dynamic> toJson() => {'uri': uri, 'title': title, 'mime': mime, 'site': site, 'size': size, 'at': at, 'src': src, 'thumb': thumb};
   factory DlItem.fromJson(Map m) => DlItem(
         uri: m['uri'].toString(),
         src: (m['src'] ?? '').toString(),
+        thumb: (m['thumb'] ?? '').toString(),
         title: (m['title'] ?? 'video').toString(),
         mime: (m['mime'] ?? 'video/mp4').toString(),
         site: (m['site'] ?? '').toString(),
@@ -196,6 +197,8 @@ class Downloads extends ChangeNotifier {
         site: (info['site'] ?? '').toString(),
         size: size,
         at: DateTime.now().millisecondsSinceEpoch,
+        // keep the cover picture so the downloads list can show a thumbnail
+        thumb: (info['thumb'] ?? '').toString(),
         src: cover ? '' : (info['url'] ?? '').toString());
     items.insert(0, item);
     if (items.length > 300) items.removeRange(300, items.length);
