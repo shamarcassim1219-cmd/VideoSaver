@@ -60,6 +60,7 @@ class MainActivity : FlutterActivity() {
                     "exists" -> result.success(MediaSaver.exists(this, uri))
                     "open" -> { MediaSaver.open(this, uri, mime); result.success(true) }
                     "share" -> { MediaSaver.share(this, uri, mime); result.success(true) }
+                    "play" -> { MediaSaver.play(this, uri, mime); result.success(true) }
                     else -> result.notImplemented()
                 }
             } catch (e: Exception) {

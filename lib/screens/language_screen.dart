@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
 
-/// Settings > Language. One choice for both the app and the WhatsApp bot.
+/// Settings > Language. Changes the app only; the bot's language is on Bots > Automatic.
 class LanguageScreen extends StatefulWidget {
   const LanguageScreen({super.key});
   @override
@@ -16,10 +16,9 @@ class _LanguageScreenState extends State<LanguageScreen> {
   Future<void> _pick(String code) async {
     if (_saving != null || code == Lang.I.code) return;
     setState(() => _saving = code);
-    final botOk = await Lang.I.set(code);
+    await Lang.I.set(code);
     if (!mounted) return;
     setState(() => _saving = null);
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(botOk ? 'botLangDone' : 'botLangFail'))));
   }
 
   @override
@@ -31,7 +30,7 @@ class _LanguageScreenState extends State<LanguageScreen> {
             children: [
               Padding(
                 padding: const EdgeInsets.only(left: 4, bottom: 14),
-                child: Text(tr('languageSub'), style: const TextStyle(fontSize: 14, color: VC.sub)),
+                child: Text(tr('languageAppSub'), style: const TextStyle(fontSize: 14, color: VC.sub)),
               ),
               VCard(
                 padding: EdgeInsets.zero,

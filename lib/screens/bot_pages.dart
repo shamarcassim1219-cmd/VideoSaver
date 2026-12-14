@@ -132,9 +132,55 @@ class AutomaticPage extends StatefulWidget {
 }
 
 class _AutomaticPageState extends State<AutomaticPage> with _SettingsPage<AutomaticPage> {
+  Map<String, dynamic>? _lang;
+
+  @override
+  Future<void> load() async {
+    await super.load();
+    try {
+      final l = await BotApi.I.botLanguage();
+      if (mounted) setState(() => _lang = l);
+    } catch (_) {}
+  }
+
+  Future<void> _pickLang() async {
+    final langs = ((_lang?['langs'] as List?) ?? []).map((e) => e.toString()).toList();
+    final labels = ((_lang?['labels'] as Map?) ?? {}).map((k, v) => MapEntry(k.toString(), v.toString()));
+    if (langs.isEmpty) return;
+    final cur = _lang?['lang']?.toString();
+    final c = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: VC.bg,
+      builder: (c) => SafeArea(
+        child: ListView(shrinkWrap: true, padding: const EdgeInsets.symmetric(vertical: 10), children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 6, 20, 10),
+            child: Text(tr('botLanguage'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+          ),
+          for (final l in langs)
+            ListTile(
+              title: Text(labels[l] ?? l),
+              trailing: l == cur ? const Icon(Icons.check_rounded, color: VC.green) : null,
+              onTap: () => Navigator.pop(c, l),
+            ),
+        ]),
+      ),
+    );
+    if (c == null || c == cur) return;
+    try {
+      await BotApi.I.setBotLanguage(c);
+      setState(() => _lang = {...?_lang, 'lang': c});
+      if (mounted) _toast(context, tr('saved'));
+    } catch (e) {
+      if (mounted) _toast(context, _errText(e));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final auto = ((info?['auto'] as List?) ?? []).cast<Map>();
+    final labels = (_lang?['labels'] as Map?) ?? {};
+    final cur = _lang?['lang']?.toString();
     return LangBuilder(
       builder: (context) => _Page(
         title: tr('automatic'),
@@ -142,6 +188,24 @@ class _AutomaticPageState extends State<AutomaticPage> with _SettingsPage<Automa
         error: error,
         onRetry: load,
         children: [
+          if (_lang != null) ...[
+            Material(
+              color: VC.card,
+              borderRadius: BorderRadius.circular(18),
+              child: ListTile(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                leading: const IconBubble(Icons.translate_rounded, size: 42),
+                title: Text(tr('botLanguage'), style: const TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: Text(tr('botLanguageSub')),
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text((labels[cur] ?? cur ?? '').toString(), style: const TextStyle(color: VC.green, fontWeight: FontWeight.w600)),
+                  const Icon(Icons.chevron_right_rounded, color: VC.chevron),
+                ]),
+                onTap: _pickLang,
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
           Padding(padding: const EdgeInsets.fromLTRB(4, 0, 4, 12), child: Text(tr('autoSub'), style: const TextStyle(color: VC.sub))),
           _SwitchCard([
             for (final a in auto)

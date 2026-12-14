@@ -12,15 +12,15 @@ export default {
 
   // .founder command eke pennana details
   FOUNDER: {
-    name: 'MS TEAM',
+    name: 'ZEN TEAM',
     number: '94703327225',
-    about: 'Made by MS TEAM 👑',
+    about: 'Made by ZEN TEAM 👑',
     github: ''
   },
 
   // Sticker pack details
   STICKER_PACK: 'MS Bot',
-  STICKER_AUTHOR: 'MS TEAM',
+  STICKER_AUTHOR: 'ZEN TEAM',
 
   // remove.bg API key (free: https://www.remove.bg/api) – .removebg walata
   REMOVEBG_KEY: '',

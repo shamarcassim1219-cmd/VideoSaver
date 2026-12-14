@@ -58,7 +58,7 @@ jobs:
 
       # One signing key for every MS app: the official Vidro key (signing/vidro.keystore, SHA-256 A3:79:74:F4...).
       # Same key as the old Vidro app and the old Vidro Admin app, so every new build installs as an update.
-      - name: Use the MS TEAM signing key
+      - name: Use the ZEN TEAM signing key
         run: |
           mkdir -p ~/.android
           cp signing/vidro.keystore ~/.android/debug.keystore
@@ -86,9 +86,9 @@ jobs:
         run: |
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           if "$BT/apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk | grep -qi "a37974f4ec0af23fbc5c662b3101e5f58d8c2d1d19600dee5ec64e0729e10179"; then
-            echo "Signed with the MS TEAM key"
+            echo "Signed with the ZEN TEAM key"
           else
-            echo "::error::The APK is not signed with the MS TEAM key"; exit 1
+            echo "::error::The APK is not signed with the ZEN TEAM key"; exit 1
           fi
 
       - name: Name the APK

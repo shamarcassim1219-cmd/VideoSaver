@@ -1,7 +1,7 @@
 // Texts for bots, payments, support and About. en, si, singlish (ta / tanglish fall back to English for now).
 const Map<String, Map<String, String>> moreStrings = {
   'helpChat': {'en': 'Help chat', 'si': 'Help chat', 'singlish': 'Help chat'},
-  'helpChatSub': {'en': 'Message the MS TEAM', 'si': 'MS TEAM එකට message කරන්න', 'singlish': 'MS TEAM ekata message karanna'},
+  'helpChatSub': {'en': 'Message the ZEN TEAM', 'si': 'ZEN TEAM එකට message කරන්න', 'singlish': 'ZEN TEAM ekata message karanna'},
   'reportSub': {'en': 'Tell us what went wrong', 'si': 'මොකද වැරදුනේ කියන්න', 'singlish': 'Mokada waraduné kiyanna'},
   'myMessages': {'en': 'My messages', 'si': 'මගේ messages', 'singlish': 'Mage messages'},
   'typeMessage': {'en': 'Type a message', 'si': 'Message එකක් type කරන්න', 'singlish': 'Message ekak type karanna'},
@@ -21,9 +21,9 @@ const Map<String, Map<String, String>> moreStrings = {
   'closed': {'en': 'Closed', 'si': 'වහලා', 'singlish': 'Wahala'},
   'open': {'en': 'Open', 'si': 'Open', 'singlish': 'Open'},
   'helpIntro': {
-    'en': 'Ask us anything. The MS TEAM replies here.',
-    'si': 'ඕන දෙයක් අහන්න. MS TEAM එක මෙතනින් reply කරනවා.',
-    'singlish': 'Ona deyak ahanna. MS TEAM eka methanin reply karanawa.'
+    'en': 'Ask us anything. The ZEN TEAM replies here.',
+    'si': 'ඕන දෙයක් අහන්න. ZEN TEAM එක මෙතනින් reply කරනවා.',
+    'singlish': 'Ona deyak ahanna. ZEN TEAM eka methanin reply karanawa.'
   },
   'aboutTitle': {'en': 'About Zanebot', 'si': 'Zanebot ගැන', 'singlish': 'Zanebot gana'},
   'aboutDesc': {
@@ -35,7 +35,7 @@ const Map<String, Map<String, String>> moreStrings = {
   'aboutF2': {'en': 'WhatsApp and Telegram bots you control from the app', 'si': 'App එකෙන්ම control කරන WhatsApp, Telegram bots', 'singlish': 'App ekenma control karana WhatsApp, Telegram bots'},
   'aboutF3': {'en': 'English, Sinhala and Tamil', 'si': 'English, සිංහල, දෙමළ', 'singlish': 'English, Sinhala, Tamil'},
   'version': {'en': 'Version', 'si': 'Version', 'singlish': 'Version'},
-  'rights': {'en': '© 2026 MS TEAM. All rights reserved.', 'si': '© 2026 MS TEAM. All rights reserved.', 'singlish': '© 2026 MS TEAM. All rights reserved.'},
+  'rights': {'en': '© 2026 ZEN TEAM. All rights reserved.', 'si': '© 2026 ZEN TEAM. All rights reserved.', 'singlish': '© 2026 ZEN TEAM. All rights reserved.'},
   'linkTitle': {'en': 'Link your WhatsApp', 'si': 'ඔයාගේ WhatsApp link කරන්න', 'singlish': 'Oyage WhatsApp link karanna'},
   'linkSub': {'en': '2-day free trial. No ads.', 'si': 'දවස් 2ක free trial එකක්. Ads නෑ.', 'singlish': 'Dawas 2ka free trial ekak. Ads na.'},
   'phoneNumber': {'en': 'WhatsApp number with country code', 'si': 'Country code එක්ක WhatsApp number එක', 'singlish': 'Country code ekka WhatsApp number eka'},
@@ -100,9 +100,9 @@ const Map<String, Map<String, String>> moreStrings = {
   'needSlip': {'en': 'Add a photo of the slip', 'si': 'Slip එකේ photo එකක් දාන්න', 'singlish': 'Slip eke photo ekak danna'},
   'checking': {'en': 'Checking your payment…', 'si': 'ඔයාගේ payment එක check කරනවා…', 'singlish': 'Oyage payment eka check karanawa…'},
   'checkingSub': {
-    'en': 'The MS TEAM will check it soon. You can close the app — this stays here.',
-    'si': 'MS TEAM එක ඉක්මනට check කරනවා. App එක වහන්නත් පුළුවන්, මේක මෙතනම තියෙනවා.',
-    'singlish': 'MS TEAM eka ikmanata check karanawa. App eka wahannath puluwan, meka methanama thiyenawa.'
+    'en': 'The ZEN TEAM will check it soon. You can close the app — this stays here.',
+    'si': 'ZEN TEAM එක ඉක්මනට check කරනවා. App එක වහන්නත් පුළුවන්, මේක මෙතනම තියෙනවා.',
+    'singlish': 'ZEN TEAM eka ikmanata check karanawa. App eka wahannath puluwan, meka methanama thiyenawa.'
   },
   'approved': {'en': 'Payment approved!', 'si': 'Payment එක approve කළා!', 'singlish': 'Payment eka approve kala!'},
   'approvedSub': {'en': '{days} days were added to your bot.', 'si': 'ඔයාගේ bot එකට දවස් {days} එකතු කළා.', 'singlish': 'Oyage bot ekata dawas {days} ekathu kala.'},

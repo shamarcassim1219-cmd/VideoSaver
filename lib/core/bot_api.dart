@@ -109,6 +109,11 @@ class BotApi {
       _call('/api/schedule', body: {'number': number, 'token': token, 'to': fixNumber(to), 'text': text, 'at': at});
   Future<Map<String, dynamic>> delSchedule(String id) => _call('/api/schedule', body: {'number': number, 'token': token, 'delete': id});
 
+  /// {lang, langs: [...], labels: {code: name}}
+  Future<Map<String, dynamic>> botLanguage() => _call('/api/language', query: {'number': number, 'token': token});
+  Future<Map<String, dynamic>> setBotLanguage(String code) =>
+      _call('/api/language', body: {'number': number, 'token': token, 'lang': code});
+
   // ---- video downloader ----
   Future<Map<String, dynamic>> dlInfo(String url) => _call('/api/dl', body: {'url': url});
   String dlFileUrl(String id) => '${Config.botServer}/api/dl/file/$id';

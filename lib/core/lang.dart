@@ -43,18 +43,14 @@ class Lang extends ChangeNotifier {
       final sys = PlatformDispatcher.instance.locale.languageCode;
       code = sys == 'si' ? 'si' : (sys == 'ta' ? 'ta' : 'en');
     }
-    if (_p.getBool('botLangPending') ?? false) syncBot();
   }
 
-  /// Changes the app at once, then tells the bot. Returns true when the bot took it too
-  /// (or there is no bot linked yet); false when the bot must be told later.
-  Future<bool> set(String c) async {
-    if (!codes.contains(c)) return false;
+  /// Changes the app's language only. The WhatsApp bot has its own language (Bots > Automatic).
+  Future<void> set(String c) async {
+    if (!codes.contains(c)) return;
     code = c;
     await _p.setString('lang', c);
-    await _p.setBool('botLangPending', true);
     notifyListeners();
-    return syncBot();
   }
 
   Future<bool> syncBot() async {

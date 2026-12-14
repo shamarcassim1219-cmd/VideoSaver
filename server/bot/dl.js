@@ -42,7 +42,7 @@ setInterval(() => {
 function fetchVideo(url) {
   return new Promise((resolve, reject) => {
     const dir = fs.mkdtempSync(path.join(ROOT, 'v-'))
-    const args = ['--no-playlist', '--no-simulate', '--print', '%(title).90s', '--max-filesize', `${MAX_MB}M`, '--force-ipv4',
+    const args = ['--no-playlist', '--no-simulate', '--print', '%(title).90s', '--print', '%(thumbnail)s', '--print', '%(duration)s', '--print', '%(uploader).60s', '--max-filesize', `${MAX_MB}M`, '--force-ipv4',
       '-f', 'bv*[ext=mp4][height<=1080]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b', '--merge-output-format', 'mp4',
       '-o', path.join(dir, 'media.%(ext)s'), '--', url]
     const p = spawn(YTDLP, args, { stdio: ['ignore', 'pipe', 'pipe'] })
@@ -59,7 +59,10 @@ function fetchVideo(url) {
         return reject(new Error(err.split('\n').filter(Boolean).pop() || 'yt-dlp failed'))
       }
       const file = path.join(dir, f)
-      resolve({ dir, file, title: out.trim().split('\n')[0] || 'video', ext: path.extname(f).slice(1).toLowerCase(), size: fs.statSync(file).size })
+      const [title, thumb, dur, by] = out.trim().split('\n')
+      const ok = (v) => v && v !== 'NA' && v !== 'None'
+      resolve({ dir, file, title: ok(title) ? title : 'video', thumb: ok(thumb) && /^https:\/\//.test(thumb) ? thumb : '',
+        duration: ok(dur) ? Math.round(+dur) || 0 : 0, by: ok(by) ? by : '', ext: path.extname(f).slice(1).toLowerCase(), size: fs.statSync(file).size })
     })
   })
 }
@@ -81,7 +84,7 @@ export async function dlRoute(req, res, url, body, ip, send) {
       const id = crypto.randomBytes(12).toString('hex')
       files.set(id, { ...v, at: Date.now() })
       console.log(`[dl] ${new URL(link).hostname} ${(v.size / 1e6).toFixed(1)}MB`)
-      return send(res, 200, { ok: true, id, title: v.title, ext: v.ext, size: v.size, mime: MIME[v.ext] || 'application/octet-stream' }), true
+      return send(res, 200, { ok: true, id, title: v.title, thumb: v.thumb, duration: v.duration, by: v.by, ext: v.ext, size: v.size, mime: MIME[v.ext] || 'application/octet-stream' }), true
     } catch (e) {
       console.log('[dl] failed: ' + String(e.message).slice(0, 200))
       return send(res, 422, { error: 'dl_failed', message: "Couldn't download this video. It may be private or deleted." }), true
@@ -91,7 +94,19 @@ export async function dlRoute(req, res, url, body, ip, send) {
   if (m) {
     const f = files.get(m[1])
     if (!f || !fs.existsSync(f.file)) return send(res, 404, { error: 'gone', message: 'This download expired. Try again.' }), true
-    res.writeHead(200, { 'Content-Type': MIME[f.ext] || 'application/octet-stream', 'Content-Length': f.size, 'Cache-Control': 'no-store' })
+    const type = MIME[f.ext] || 'application/octet-stream'
+    // Range: video players ask for parts of the file to play and seek before it is all downloaded
+    const r = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '')
+    if (r && (r[1] || r[2])) {
+      let start = r[1] ? +r[1] : Math.max(0, f.size - +r[2])
+      let end = r[1] && r[2] ? Math.min(+r[2], f.size - 1) : f.size - 1
+      if (start >= f.size || start > end) { res.writeHead(416, { 'Content-Range': `bytes */${f.size}` }); res.end(); return true }
+      res.writeHead(206, { 'Content-Type': type, 'Content-Length': end - start + 1, 'Content-Range': `bytes ${start}-${end}/${f.size}`, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' })
+      fs.createReadStream(f.file, { start, end }).pipe(res)
+      return true
+    }
+    res.writeHead(200, { 'Content-Type': type, 'Content-Length': f.size, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' })
+    if (req.method === 'HEAD') { res.end(); return true }
     fs.createReadStream(f.file).pipe(res)
     return true
   }

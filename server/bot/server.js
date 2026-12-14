@@ -164,7 +164,7 @@ const publicSettings = (s) => {
 
 // Master switch: bots off for everybody (config.js BOTS_OFF, or env BOTS_OFF=1 / BOTS_OFF=0)
 const BOTS_OFF = process.env.BOTS_OFF === '0' ? false : (process.env.BOTS_OFF === '1' || config.BOTS_OFF === true)
-const BOTS_OFF_MSG = 'The bots are turned off by the MS TEAM right now.'
+const BOTS_OFF_MSG = 'The bots are turned off by the ZEN TEAM right now.'
 
 // ---------- Tools the admin can switch off (for everybody, or for one number) ----------
 const TOOL_LIST = [
@@ -207,7 +207,7 @@ function auth(body, req) {
   return n
 }
 
-// ---------- admin (MS TEAM) ----------
+// ---------- admin (ZEN TEAM) ----------
 // The admin panel calls these with the x-admin-key header. Turning a bot off keeps its login,
 // so turning it back on needs nothing from the user.
 function adminCors(res) {
@@ -416,6 +416,7 @@ const server = http.createServer(async (req, res) => {
     if (failCount(ip) >= 30) return send(res, 429, { error: 'too_many', message: 'Too many wrong tries. Wait a few minutes.' })
     res.on('finish', () => { if (res.statusCode === 401) addFail(ip) })
   }
+  if (/^\/api\/dl\/file\/[a-f0-9]{24}$/.test(url.pathname)) return dlRoute(req, res, url, {}, ip, send)
   if (APP_KEY && !safeEqual(req.headers['x-app-key'], APP_KEY)) return send(res, 401, { error: 'bad_app_key' })
   // TEMP DEBUG (language rollout): remove once confirmed working.
 
@@ -449,7 +450,7 @@ const server = http.createServer(async (req, res) => {
       if (n0) {
         const off = toolsOffFor(n0)
         if ((toolOf && off.includes(toolOf)) || (p === '/api/media' && off.includes('chats') && off.includes('statuses')))
-          return send(res, 403, { error: 'tool_off', message: 'The MS TEAM turned this tool off.' })
+          return send(res, 403, { error: 'tool_off', message: 'The ZEN TEAM turned this tool off.' })
       }
     }
   }
@@ -474,7 +475,7 @@ const server = http.createServer(async (req, res) => {
       // Number eka dila pairing code eka ganna
       case '/api/pair': {
         if (BOTS_OFF) return send(res, 503, { error: 'bots_off', message: BOTS_OFF_MSG })
-        if (readMeta(cleanNumber(body.number))?.disabled) return send(res, 403, { error: 'disabled', message: 'The bot for this number was turned off by the MS TEAM.' })
+        if (readMeta(cleanNumber(body.number))?.disabled) return send(res, 403, { error: 'disabled', message: 'The bot for this number was turned off by the ZEN TEAM.' })
         if (isBanned(cleanNumber(body.number))) return send(res, 403, { error: 'banned', message: 'This number is blocked from using the bot.' })
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
         const n = cleanNumber(body.number)
@@ -898,7 +899,7 @@ const server = http.createServer(async (req, res) => {
         }
         if (BOTS_OFF) return send(res, 503, { error: 'bots_off', message: BOTS_OFF_MSG })
         const id = String(me.id)
-        if (tgMeta(id)?.disabled) return send(res, 403, { error: 'disabled', message: 'This bot was turned off by the MS TEAM.' })
+        if (tgMeta(id)?.disabled) return send(res, 403, { error: 'disabled', message: 'This bot was turned off by the ZEN TEAM.' })
         const old = tgBots.get(id)
         if (old) old.stop()
         if (!old && tgBots.size >= MAX_SESSIONS) return send(res, 503, { error: 'full', message: 'The bot server is full right now. Try again later.' })

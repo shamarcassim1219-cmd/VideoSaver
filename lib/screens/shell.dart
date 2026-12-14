@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../core/downloads.dart';
+import 'download_sheet.dart';
+
 import '../core/app_update.dart';
 import '../core/lang.dart';
 import '../core/native.dart';
@@ -29,7 +32,24 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     Remote.I.addListener(_onRemote);
     Remote.I.startPolling();
     // new version? (also opened from the update notification)
-    WidgetsBinding.instance.addPostFrameCallback((_) => appUpdater.check(context, force: true));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      appUpdater.check(context, force: true);
+      _checkClip();
+    });
+  }
+
+  /// Settings > "Find copied links": a new TikTok / Instagram / Facebook link on the clipboard opens the download sheet.
+  bool _clipOpen = false;
+  Future<void> _checkClip() async {
+    if (_clipOpen || Remote.I.isOff('downloader')) return;
+    // Android lets an app read the clipboard only once its window has focus
+    await Future.delayed(const Duration(milliseconds: 700));
+    final url = await Downloads.I.newClipLink();
+    if (url == null || !mounted) return;
+    _clipOpen = true;
+    setState(() => _tab = 0);
+    await DownloadSheet.show(context, url, fromClipboard: true);
+    _clipOpen = false;
   }
 
   /// The admin changed something: obey at once.
@@ -47,6 +67,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       Remote.I.refresh();
       Remote.I.startPolling();
       appUpdater.check(context);
+      _checkClip();
     } else if (s == AppLifecycleState.paused) {
       Remote.I.stopPolling();
     }

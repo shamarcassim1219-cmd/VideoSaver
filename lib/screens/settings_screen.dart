@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/app_update.dart';
 import '../core/config.dart';
+import '../core/downloads.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
 import 'about_screen.dart';
@@ -14,8 +15,9 @@ class SettingsScreen extends StatelessWidget {
   void _open(BuildContext context, Widget w) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => w));
 
   @override
-  Widget build(BuildContext context) => LangBuilder(
-        builder: (context) => SafeArea(
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Listenable.merge([Lang.I, Downloads.I]),
+        builder: (context, _) => SafeArea(
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
             children: [
@@ -23,8 +25,11 @@ class SettingsScreen extends StatelessWidget {
               const SizedBox(height: 4),
               SectionLabel(tr('general')),
               _Group(rows: [
-                _Row(Icons.translate_rounded, const Color(0xFF0A84FF), tr('language'), '${Lang.labels[Lang.I.code]} · ${tr('appAndBot')}',
+                _Row(Icons.translate_rounded, const Color(0xFF0A84FF), tr('language'), '${Lang.labels[Lang.I.code]} · ${tr('appOnly')}',
                     () => _open(context, const LanguageScreen())),
+                _Row(Icons.content_paste_search_rounded, const Color(0xFFFF375F), tr('clipAuto'), tr('clipAutoSub'),
+                    () => Downloads.I.setClipAuto(!Downloads.I.clipAuto),
+                    toggle: Downloads.I.clipAuto),
               ]),
               const SizedBox(height: 18),
               SectionLabel(tr('help')),
@@ -54,7 +59,8 @@ class _Row {
   final String title;
   final String value;
   final VoidCallback onTap;
-  const _Row(this.icon, this.color, this.title, this.value, this.onTap);
+  final bool? toggle; // shows a switch instead of the arrow
+  const _Row(this.icon, this.color, this.title, this.value, this.onTap, {this.toggle});
 }
 
 class _Group extends StatelessWidget {
@@ -87,7 +93,10 @@ class _Group extends StatelessWidget {
                         Text(rows[i].value, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: VC.sub)),
                     ]),
                   ),
-                  const Icon(Icons.chevron_right_rounded, color: VC.chevron),
+                  if (rows[i].toggle != null)
+                    Switch(value: rows[i].toggle!, onChanged: (_) => rows[i].onTap())
+                  else
+                    const Icon(Icons.chevron_right_rounded, color: VC.chevron),
                 ]),
               ),
             ),

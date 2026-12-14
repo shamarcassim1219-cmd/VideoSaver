@@ -62,27 +62,58 @@ class Downloads extends ChangeNotifier {
     return '';
   }
 
-  /// Gets the video for [url] and saves it. Throws [DownloadError] with a message for the user.
-  Future<DlItem> get(String url) async {
+  // ---- auto-detect copied links (Settings) ----
+  bool get clipAuto => _p.getBool('clipAuto') ?? true;
+  Future<void> setClipAuto(bool v) async {
+    await _p.setBool('clipAuto', v);
+    notifyListeners();
+  }
+
+  /// A TikTok / Instagram / Facebook link on the clipboard that was not shown before, or null.
+  Future<String?> newClipLink() async {
+    if (!clipAuto) return null;
+    final t = (await Clipboard.getData(Clipboard.kTextPlain))?.text?.trim() ?? '';
+    final url = RegExp(r'https?://\S+').firstMatch(t)?.group(0) ?? '';
+    if (url.isEmpty || siteOf(url).isEmpty || url == _p.getString('lastClip')) return null;
+    await _p.setString('lastClip', url);
+    return url;
+  }
+
+  /// Step 1: the server gets the video. Returns {id, title, thumb, duration, by, ext, size, mime}.
+  Future<Map<String, dynamic>> prepare(String url) async {
+    try {
+      final info = await BotApi.I.dlInfo(url);
+      return {...info, 'url': url, 'site': siteOf(url)};
+    } on BotError catch (e) {
+      throw DownloadError(e.message);
+    } catch (_) {
+      throw DownloadError('');
+    }
+  }
+
+  /// Plays the prepared video (streams from the server) in a video player or the browser.
+  Future<void> play(Map<String, dynamic> info) =>
+      _ch.invokeMethod('play', {'uri': BotApi.I.dlFileUrl(info['id'].toString()), 'mime': (info['mime'] ?? 'video/mp4').toString()});
+
+  /// Step 2: download the prepared video to the phone and save it to the gallery.
+  Future<DlItem> save(Map<String, dynamic> info) async {
     if (busy) throw DownloadError('…');
     busy = true;
-    progress = null;
+    progress = 0;
     notifyListeners();
     File? tmp;
     try {
-      final info = await BotApi.I.dlInfo(url);
       final id = info['id'].toString();
       final mime = (info['mime'] ?? 'video/mp4').toString();
       final ext = (info['ext'] ?? 'mp4').toString();
       final title = (info['title'] ?? 'video').toString();
       final total = ((info['size'] as num?) ?? 0).toInt();
-      progress = 0;
-      notifyListeners();
 
       final dir = await getTempDir();
       tmp = File('$dir/dl-$id.$ext');
       final req = http.Request('GET', Uri.parse(BotApi.I.dlFileUrl(id)))..headers['x-app-key'] = Config.botAppKey;
       final res = await http.Client().send(req).timeout(const Duration(seconds: 30));
+      if (res.statusCode == 404) throw DownloadError('This download expired. Get the link again.');
       if (res.statusCode != 200) throw DownloadError('HTTP ${res.statusCode}');
       final sink = tmp.openWrite();
       var got = 0;
@@ -99,15 +130,14 @@ class Downloads extends ChangeNotifier {
       final safe = title.replaceAll(RegExp(r'[^\w\- ]+', unicode: true), '').trim();
       final name = '${safe.isEmpty ? 'video' : (safe.length > 50 ? safe.substring(0, 50) : safe)} ${DateTime.now().millisecondsSinceEpoch ~/ 1000}.$ext';
       final uri = await _ch.invokeMethod<String>('save', {'path': tmp.path, 'name': name, 'mime': mime}) ?? '';
-      final item = DlItem(uri: uri, title: title, mime: mime, site: siteOf(url), size: got, at: DateTime.now().millisecondsSinceEpoch);
+      final item = DlItem(
+          uri: uri, title: title, mime: mime, site: (info['site'] ?? '').toString(), size: got, at: DateTime.now().millisecondsSinceEpoch);
       items.insert(0, item);
       if (items.length > 300) items.removeRange(300, items.length);
       await _store();
       return item;
-    } on BotError catch (e) {
-      throw DownloadError(e.message);
     } on PlatformException catch (e) {
-      throw DownloadError(e.message == 'permission' ? 'Allow storage access, then tap Get again.' : (e.message ?? 'Could not save the video.'));
+      throw DownloadError(e.message == 'permission' ? 'Allow storage access, then tap Download again.' : (e.message ?? 'Could not save the video.'));
     } on DownloadError {
       rethrow;
     } catch (_) {

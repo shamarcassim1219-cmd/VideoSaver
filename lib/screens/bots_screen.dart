@@ -234,7 +234,7 @@ class _BotsScreenState extends State<BotsScreen> {
         : plan['type'] == 'trial'
             ? tr('planTrial', {'left': leftText(until - now)})
             : plan['type'] == 'free'
-                ? 'MS TEAM'
+                ? 'ZEN TEAM'
                 : tr('planPaid', {'left': leftText(until - now)});
     return [
       VCard(

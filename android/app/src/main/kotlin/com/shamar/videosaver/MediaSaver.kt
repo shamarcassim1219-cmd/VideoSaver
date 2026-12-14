@@ -69,6 +69,16 @@ object MediaSaver {
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
+    /** Streams a video from the server: a video player if there is one, else the browser. */
+    fun play(a: Activity, url: String, mime: String) {
+        val u = Uri.parse(url)
+        try {
+            a.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(u, mime).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: android.content.ActivityNotFoundException) {
+            a.startActivity(Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
     fun share(a: Activity, uri: String, mime: String) {
         val send = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, Uri.parse(uri))
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
