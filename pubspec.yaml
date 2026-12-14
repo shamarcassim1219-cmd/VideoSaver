@@ -3,7 +3,7 @@ description: Zanebot - video downloader and WhatsApp/Telegram bots. Made by ZEN 
 publish_to: 'none'
 
 # versionName+versionCode. Old Kotlin app ended at 1.4.3 / 265, so the Flutter app starts above it.
-version: 2.9.0+390
+version: 2.9.1+391
 
 environment:
   sdk: '>=3.4.0 <4.0.0'

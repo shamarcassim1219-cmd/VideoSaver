@@ -1368,12 +1368,9 @@ const spamTrack = new Map()
       const jid = normJid(jid0)
       const c = chatStore.get(jid)
       if (c && c.unread) { c.unread = 0; saveChats() }
-      // send WhatsApp read receipts (blue ticks) for the last incoming messages, like opening the chat on the phone
-      const sock = session.sock
-      if (sock && c && Array.isArray(c.msgs)) {
-        const keys = c.msgs.slice(-30).filter((m) => !m.fromMe).map((m) => ({ remoteJid: m.rj || jid, id: m.id, fromMe: false, ...(m.part ? { participant: m.part } : {}) }))
-        if (keys.length) sock.readMessages(keys).catch(() => {})
-      }
+      // Viewing a chat in the app is private: it only clears the unread badge INSIDE the app. No WhatsApp read
+      // receipt (blue tick / "seen") is sent, so the sender never learns the message was opened here.
+      // (The "Auto read" switch in settings is the only thing that sends blue ticks, and it is off by default.)
       return true
     },
     // admin announcement: send a message to this bot's OWNER (their own WhatsApp), not to their contacts

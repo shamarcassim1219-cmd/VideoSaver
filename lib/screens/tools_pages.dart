@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 
 import '../core/bot_api.dart';
 import '../core/lang.dart';
@@ -436,19 +439,26 @@ class _ChatPageState extends State<ChatPage> {
           if (kind == 'image' || kind == 'sticker')
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: Image.network(
-                  BotApi.I.mediaUrl(m['id'].toString()),
-                  headers: BotApi.I.headers,
-                  width: kind == 'sticker' ? 120 : 220,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => _mediaChip(kind, m),
+              child: GestureDetector(
+                onTap: () => _showImage(context, m['id'].toString()),
+                onLongPress: () => _saveMedia(context, m['id'].toString(), kind: kind),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.network(
+                    BotApi.I.mediaUrl(m['id'].toString()),
+                    headers: BotApi.I.headers,
+                    width: kind == 'sticker' ? 120 : 220,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => _mediaChip(kind, m),
+                  ),
                 ),
               ),
             )
           else if (kind != 'text')
-            _mediaChip(kind, m),
+            InkWell(
+              onTap: m['id'] == null ? null : () => _saveMedia(context, m['id'].toString(), kind: kind),
+              child: _mediaChip(kind, m),
+            ),
           if (text.isNotEmpty) Text(text, style: const TextStyle(fontSize: 14.5)),
           const SizedBox(height: 2),
           Row(mainAxisSize: MainAxisSize.min, children: [
@@ -579,6 +589,35 @@ class DeletedPage extends StatelessWidget {
       );
 }
 
+/// Downloads one media file from the bot server and saves it to the phone (Pictures / Movies / Music → Zanebot).
+/// Nothing is sent to WhatsApp, so the sender is never told that it was opened.
+Future<void> _saveMedia(BuildContext c, String id, {String kind = 'image'}) async {
+  const ext = {
+    'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif',
+    'video/mp4': 'mp4', 'video/3gpp': '3gp', 'video/webm': 'webm',
+    'audio/ogg': 'ogg', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/aac': 'aac',
+    'application/pdf': 'pdf',
+  };
+  File? tmp;
+  try {
+    final res = await http.get(Uri.parse(BotApi.I.mediaUrl(id)), headers: BotApi.I.headers).timeout(const Duration(minutes: 3));
+    if (res.statusCode != 200) throw Exception(res.statusCode == 404 ? tr('mediaGone') : 'HTTP ${res.statusCode}');
+    final mime = (res.headers['content-type'] ?? 'image/jpeg').split(';').first.trim();
+    final dir = await const MethodChannel('ms/update').invokeMethod<String>('cacheDir') ?? '';
+    final e = ext[mime] ?? (mime.contains('/') ? mime.split('/').last.replaceAll(RegExp(r'[^a-z0-9]'), '') : 'bin');
+    final name = 'Zanebot-${DateTime.now().millisecondsSinceEpoch ~/ 1000}.$e';
+    tmp = File('$dir/$name');
+    await tmp.writeAsBytes(res.bodyBytes);
+    await const MethodChannel('zane/media').invokeMethod<String>('save', {'path': tmp.path, 'name': name, 'mime': mime});
+    if (c.mounted) _toast(c, tr('saved'));
+  } catch (e) {
+    try {
+      if (tmp != null && await tmp.exists()) await tmp.delete();
+    } catch (_) {}
+    if (c.mounted) _toast(c, _err(e));
+  }
+}
+
 void _showImage(BuildContext c, String id) => showDialog(
       context: c,
       builder: (d) => Dialog(
@@ -593,6 +632,7 @@ void _showImage(BuildContext c, String id) => showDialog(
                 errorBuilder: (_, __, ___) => Padding(padding: const EdgeInsets.all(40), child: Text(tr('mediaGone'), style: const TextStyle(color: Colors.white)))),
           ),
           Positioned(right: 4, top: 4, child: IconButton(onPressed: () => Navigator.pop(d), icon: const Icon(Icons.close_rounded, color: Colors.white))),
+          Positioned(left: 4, top: 4, child: IconButton(tooltip: tr('save'), onPressed: () => _saveMedia(c, id), icon: const Icon(Icons.download_rounded, color: Colors.white))),
         ]),
       ),
     );
