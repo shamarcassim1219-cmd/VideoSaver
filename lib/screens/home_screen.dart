@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/config.dart';
+import '../core/downloads.dart';
 import '../core/lang.dart';
 import '../core/nav.dart';
 import '../core/remote.dart';
@@ -28,18 +29,35 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() => _link.text = m?.group(0) ?? t);
   }
 
-  void _get() {
-    if (_link.text.trim().isEmpty) {
-      _paste();
-      return;
+  void _toast(String m) => ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(m)));
+
+  Future<void> _get() async {
+    if (Downloads.I.busy) return;
+    if (_link.text.trim().isEmpty) await _paste();
+    final url = RegExp(r'https?://\S+').firstMatch(_link.text.trim())?.group(0) ?? '';
+    if (url.isEmpty) return _toast(tr('pasteHint'));
+    if (Downloads.siteOf(url).isEmpty) return _toast(tr('dlBadLink'));
+    FocusScope.of(context).unfocus();
+    try {
+      final item = await Downloads.I.get(url);
+      if (!mounted) return;
+      _link.clear();
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+          content: Text(tr('dlDone')),
+          action: SnackBarAction(label: tr('dlOpen'), onPressed: () => Downloads.I.open(item)),
+        ));
+    } on DownloadError catch (e) {
+      if (mounted) _toast(e.message.isEmpty || e.message == '…' ? tr('dlFailed') : e.message);
     }
-    // Phase 2: yt-dlp download sheet.
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('downloaderSoon'))));
   }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-      listenable: Listenable.merge([Lang.I, Remote.I]),
+      listenable: Listenable.merge([Lang.I, Remote.I, Downloads.I]),
       builder: (context, _) => SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
@@ -79,7 +97,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
                 FilledButton(
-                  onPressed: _get,
+                  onPressed: Downloads.I.busy ? null : _get,
                   style: FilledButton.styleFrom(
                     backgroundColor: VC.green,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
@@ -90,6 +108,29 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             const SizedBox(height: 10),
             const Wrap(spacing: 8, children: [_Chip('TikTok'), _Chip('Instagram'), _Chip('Facebook')]),
+            if (Downloads.I.busy) ...[
+              const SizedBox(height: 16),
+              VCard(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(
+                    Downloads.I.progress == null
+                        ? tr('dlChecking')
+                        : tr('dlSaving', {'p': '${((Downloads.I.progress ?? 0) * 100).clamp(0, 100).round()}'}),
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 10),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: LinearProgressIndicator(
+                      value: Downloads.I.progress,
+                      minHeight: 8,
+                      color: VC.green,
+                      backgroundColor: VC.soft,
+                    ),
+                  ),
+                ]),
+              ),
+            ],
             ],
           ],
         ),

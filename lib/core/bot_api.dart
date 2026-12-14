@@ -61,7 +61,7 @@ class BotApi {
       r = await (body == null
               ? http.get(u, headers: _headers)
               : http.post(u, headers: _headers, body: jsonEncode({'device': _device, 'did': _device, ...body})))
-          .timeout(Duration(seconds: path == '/api/pair' ? 70 : 30));
+          .timeout(Duration(seconds: path == '/api/pair' ? 70 : path == '/api/dl' ? 200 : 30));
     } catch (_) {
       throw BotError('net', 'No internet, or the bot server is not reachable. Try again.');
     }
@@ -94,6 +94,24 @@ class BotApi {
       await clearLogin();
     }
   }
+
+  // ---- bot pages ----
+  Map<String, dynamic>? _info;
+  /// Switch lists from the bot server (Automatic + Commands), cached for the session.
+  Future<Map<String, dynamic>> info() async => _info ??= await _call('/api/info');
+  /// settings: {key: bool} for every Automatic and Commands switch.
+  Future<Map<String, dynamic>> setSetting(String key, bool value) async =>
+      ((await _call('/api/settings', body: {'number': number, 'token': token, 'key': key, 'value': value}))['settings'] as Map)
+          .cast<String, dynamic>();
+  Future<Map<String, dynamic>> tools() => _call('/api/tools', query: {'number': number, 'token': token});
+  Future<Map<String, dynamic>> setTools(Map<String, dynamic> t) => _call('/api/tools', body: {'number': number, 'token': token, ...t});
+  Future<Map<String, dynamic>> addSchedule(String to, String text, int at) =>
+      _call('/api/schedule', body: {'number': number, 'token': token, 'to': fixNumber(to), 'text': text, 'at': at});
+  Future<Map<String, dynamic>> delSchedule(String id) => _call('/api/schedule', body: {'number': number, 'token': token, 'delete': id});
+
+  // ---- video downloader ----
+  Future<Map<String, dynamic>> dlInfo(String url) => _call('/api/dl', body: {'url': url});
+  String dlFileUrl(String id) => '${Config.botServer}/api/dl/file/$id';
 
   // ---- payments ----
   String get payNumber => linked ? number : pendingNumber;

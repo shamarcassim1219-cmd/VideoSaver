@@ -50,6 +50,22 @@ class MainActivity : FlutterActivity() {
                 result.error("update", e.message, null)
             }
         }
+        // video downloader: save to gallery, open, share
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "zane/media").setMethodCallHandler { call, result ->
+            val uri = call.argument<String>("uri") ?: ""
+            val mime = call.argument<String>("mime") ?: "video/mp4"
+            try {
+                when (call.method) {
+                    "save" -> result.success(MediaSaver.save(this, call.argument<String>("path") ?: "", call.argument<String>("name") ?: "video.mp4", mime))
+                    "exists" -> result.success(MediaSaver.exists(this, uri))
+                    "open" -> { MediaSaver.open(this, uri, mime); result.success(true) }
+                    "share" -> { MediaSaver.share(this, uri, mime); result.success(true) }
+                    else -> result.notImplemented()
+                }
+            } catch (e: Exception) {
+                result.error("media", e.message, null)
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "vidro/native").setMethodCallHandler { call, result ->
             try {
                 when (call.method) {

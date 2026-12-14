@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../core/bot_api.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
+import 'bot_pages.dart';
 import 'buy_screen.dart';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
@@ -274,15 +275,17 @@ class _BotsScreenState extends State<BotsScreen> {
       else
         _bigRow(Icons.add_card_rounded, tr('extendPlan'), '', _openBuy),
       const SizedBox(height: 8),
-      _bigRow(Icons.bolt_rounded, tr('automatic'), tr('soonBotPages'), null),
+      _bigRow(Icons.bolt_rounded, tr('automatic'), tr('autoSub'), () => _openPage(const AutomaticPage())),
       const SizedBox(height: 8),
-      _bigRow(Icons.handyman_rounded, tr('tools'), tr('soonBotPages'), null),
+      _bigRow(Icons.handyman_rounded, tr('tools'), tr('toolsSub'), () => _openPage(const ToolsPage())),
       const SizedBox(height: 8),
-      _bigRow(Icons.terminal_rounded, tr('commands'), tr('soonBotPages'), null),
+      _bigRow(Icons.terminal_rounded, tr('commands'), tr('cmdSub'), () => _openPage(const CommandsPage())),
       const SizedBox(height: 18),
       TextButton(onPressed: _unlink, style: TextButton.styleFrom(foregroundColor: VC.red), child: Text(tr('unlink'))),
     ];
   }
+
+  void _openPage(Widget page) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
 
   Widget _bigRow(IconData icon, String title, String sub, VoidCallback? onTap) => Material(
         color: VC.card,

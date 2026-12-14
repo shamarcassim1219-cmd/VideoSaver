@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'core/downloads.dart';
 import 'core/bot_api.dart';
 import 'core/config.dart';
 import 'core/lang.dart';
@@ -22,6 +23,7 @@ Future<void> main() async {
   ));
   await Lang.I.init();
   await BotApi.I.init();
+  await Downloads.I.init();
   gateBuilder = () => const Gate();
   runApp(const MsBotApp());
 }

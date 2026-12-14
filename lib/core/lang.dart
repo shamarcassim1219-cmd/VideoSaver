@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'config.dart';
 import 'strings2.dart';
+import 'strings3.dart';
 import 'native.dart';
 
 /// One language for the whole app AND the WhatsApp bot (same 5 languages the bot server knows).
@@ -99,7 +100,7 @@ class LangBuilder extends StatelessWidget {
 
 /// Text in the chosen language. {name} parts are filled from [args].
 String tr(String key, [Map<String, String> args = const {}]) {
-  final row = _strings[key] ?? moreStrings[key];
+  final row = _strings[key] ?? moreStrings[key] ?? pageStrings[key];
   var s = row?[Lang.I.code] ?? row?['en'] ?? key;
   args.forEach((k, v) => s = s.replaceAll('{$k}', v));
   return s;

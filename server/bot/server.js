@@ -9,6 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import config from './config.js'
 import { initExtra, appExtra, adminExtra } from './ms-extra.js'
+import { dlRoute } from './dl.js'
 import { createBot, SESSIONS_DIR } from './bot.js'
 import { AUTO, GROUPS, AUTO_KEYS, GROUP_KEYS, TG_AUTO, TG_GROUPS, TG_AUTO_KEYS, TG_GROUP_KEYS } from './data.js'
 import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
@@ -424,6 +425,11 @@ const server = http.createServer(async (req, res) => {
   if (req.headers['x-id'] && body.id == null) body.id = String(req.headers['x-id']).slice(0, 40)
   if (req.headers['x-token'] && body.token == null) body.token = String(req.headers['x-token']).slice(0, 100)
   const wantsRot = req.headers['x-rot'] === '1'
+
+  // Zanebot video downloader
+  if (url.pathname === '/api/dl' || url.pathname.startsWith('/api/dl/')) {
+    if (await dlRoute(req, res, url, body, ip, send)) return
+  }
 
   // MS Bot: plan payments and in-app support
   if (url.pathname.startsWith('/api/pay/') || url.pathname.startsWith('/api/support/')) {
