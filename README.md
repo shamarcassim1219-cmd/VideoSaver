@@ -4,7 +4,7 @@ Video downloader + WhatsApp / Telegram bots. Made by MS TEAM.
 Package `com.shamar.videosaver` (same as the old Kotlin app, so phones update and keys stay on the same phone).
 
 ## Phases
-1. **2.0.0:** key login, live key countdown, home, settings, language (app + bot), support, logout, update notifications ✅
+1. **2.0.1:** MS Bot icon, test pre-releases. **2.0.0:** key login, live key countdown, home, settings, language (app + bot), support, logout, update notifications ✅
 2. Video downloader (yt-dlp plugin), Downloads list, player
 3. Auto update, Unity Ads (set from admin), free trial
 4. Bots: WhatsApp (Automatic / Tools / Commands) + Telegram, bot server on the VPS

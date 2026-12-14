@@ -1,11 +1,15 @@
 name: Build MS Bot (Flutter)
 
-# Runs on the "flutter" branch only. It makes a test APK (Actions -> run -> ms-bot-apk) and does NOT publish
-# a release, so users of the old app are not sent an update. Releases come later, when 2.0 moves to main.
+# Runs on the "flutter" branch only. Each build is published as a GitHub PRE-release "msbot-v<version>"
+# with the APK attached (easy download on the phone). The old app's updater and the release notifier only
+# look at the "latest" release, which never is a pre-release, so old-app users are not sent this build.
 on:
   push:
     branches: [flutter]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -79,11 +83,24 @@ jobs:
           rm -f app.jks aligned.apk
 
       - name: Name the APK
+        id: ver
         run: |
           V=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
+          echo "v=$V" >> "$GITHUB_OUTPUT"
           mkdir -p out && cp build/app/outputs/flutter-apk/app-release.apk "out/MS-Bot-$V.apk"
 
       - uses: actions/upload-artifact@v4
         with:
           name: ms-bot-apk
           path: out/*.apk
+
+      - name: Publish as a pre-release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: msbot-v${{ steps.ver.outputs.v }}
+          target_commitish: ${{ github.sha }}
+          name: MS Bot ${{ steps.ver.outputs.v }} (test)
+          body: Test build of MS Bot (Flutter) from the flutter branch. Not sent to users of the old app.
+          prerelease: true
+          make_latest: 'false'
+          files: out/*.apk
