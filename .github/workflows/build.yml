@@ -64,6 +64,19 @@ jobs:
           cp signing/vidro.keystore ~/.android/debug.keystore
           keytool -list -v -keystore ~/.android/debug.keystore -storepass android | grep -i "SHA256:" | head -1
 
+      # Skip the release lint check: lint crashes on plugin code (image_picker) and is not needed for the APK.
+      - name: Turn off release lint
+        run: |
+          F=android/build.gradle.kts; [ -f "$F" ] || F=android/build.gradle
+          cat >> "$F" <<'EOF'
+
+          subprojects {
+              tasks.configureEach {
+                  if (name.startsWith("lintVital")) enabled = false
+              }
+          }
+          EOF
+
       - run: flutter pub get
 
       - name: Build release APK
