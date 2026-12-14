@@ -61,7 +61,7 @@ class BotApi {
       r = await (body == null
               ? http.get(u, headers: _headers)
               : http.post(u, headers: _headers, body: jsonEncode({'device': _device, 'did': _device, ...body})))
-          .timeout(Duration(seconds: path == '/api/pair' ? 70 : path == '/api/dl' ? 200 : 30));
+          .timeout(Duration(seconds: path == '/api/pair' ? 70 : path == '/api/dl' ? 200 : path == '/api/dl/info' ? 90 : 30));
     } catch (_) {
       throw BotError('net', 'No internet, or the bot server is not reachable. Try again.');
     }
@@ -115,7 +115,11 @@ class BotApi {
       _call('/api/language', body: {'number': number, 'token': token, 'lang': code});
 
   // ---- video downloader ----
-  Future<Map<String, dynamic>> dlInfo(String url) => _call('/api/dl', body: {'url': url});
+  /// Title, cover, stats and the qualities for a link (nothing downloaded yet).
+  Future<Map<String, dynamic>> dlMeta(String url) => _call('/api/dl/info', body: {'url': url});
+  /// The server gets the chosen quality; returns {id, ext, mime, size} for [dlFileUrl].
+  Future<Map<String, dynamic>> dlInfo(String url, {String? format}) =>
+      _call('/api/dl', body: {'url': url, if (format != null) 'format': format});
   String dlFileUrl(String id) => '${Config.botServer}/api/dl/file/$id';
 
   // ---- payments ----

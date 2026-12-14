@@ -11,12 +11,13 @@ import 'config.dart';
 
 /// One saved video.
 class DlItem {
-  final String uri, title, mime, site;
+  final String uri, title, mime, site, src;
   final int size, at;
-  DlItem({required this.uri, required this.title, required this.mime, required this.site, required this.size, required this.at});
-  Map<String, dynamic> toJson() => {'uri': uri, 'title': title, 'mime': mime, 'site': site, 'size': size, 'at': at};
+  DlItem({required this.uri, required this.title, required this.mime, required this.site, required this.size, required this.at, this.src = ''});
+  Map<String, dynamic> toJson() => {'uri': uri, 'title': title, 'mime': mime, 'site': site, 'size': size, 'at': at, 'src': src};
   factory DlItem.fromJson(Map m) => DlItem(
         uri: m['uri'].toString(),
+        src: (m['src'] ?? '').toString(),
         title: (m['title'] ?? 'video').toString(),
         mime: (m['mime'] ?? 'video/mp4').toString(),
         site: (m['site'] ?? '').toString(),
@@ -79,10 +80,18 @@ class Downloads extends ChangeNotifier {
     return url;
   }
 
-  /// Step 1: the server gets the video. Returns {id, title, thumb, duration, by, ext, size, mime}.
-  Future<Map<String, dynamic>> prepare(String url) async {
+  /// Same link downloaded before (newest first), or null.
+  DlItem? downloadedBefore(String url) {
+    for (final i in items) {
+      if (i.src.isNotEmpty && i.src == url) return i;
+    }
+    return null;
+  }
+
+  /// Step 1: title, cover, stats and qualities: {title, by, thumb, duration, views, likes, video: [...], audio: [...]}.
+  Future<Map<String, dynamic>> meta(String url) async {
     try {
-      final info = await BotApi.I.dlInfo(url);
+      final info = await BotApi.I.dlMeta(url);
       return {...info, 'url': url, 'site': siteOf(url)};
     } on BotError catch (e) {
       throw DownloadError(e.message);
@@ -91,53 +100,44 @@ class Downloads extends ChangeNotifier {
     }
   }
 
-  /// Plays the prepared video (streams from the server) in a video player or the browser.
-  Future<void> play(Map<String, dynamic> info) =>
-      _ch.invokeMethod('play', {'uri': BotApi.I.dlFileUrl(info['id'].toString()), 'mime': (info['mime'] ?? 'video/mp4').toString()});
-
-  /// Step 2: download the prepared video to the phone and save it to the gallery.
-  Future<DlItem> save(Map<String, dynamic> info) async {
-    if (busy) throw DownloadError('…');
-    busy = true;
-    progress = 0;
+  void _set(bool b, double? p) {
+    busy = b;
+    progress = p;
     notifyListeners();
+  }
+
+  /// Step 2: the server gets the chosen quality ([option] from meta video / audio), then it is saved to the phone.
+  Future<DlItem> save(Map<String, dynamic> info, Map option) async {
+    if (busy) throw DownloadError('…');
+    _set(true, null); // server is getting it
     File? tmp;
     try {
-      final id = info['id'].toString();
-      final mime = (info['mime'] ?? 'video/mp4').toString();
-      final ext = (info['ext'] ?? 'mp4').toString();
-      final title = (info['title'] ?? 'video').toString();
-      final total = ((info['size'] as num?) ?? 0).toInt();
+      final url = info['url'].toString();
+      final r = await BotApi.I.dlInfo(url, format: option['id'].toString());
+      final id = r['id'].toString();
+      final mime = (r['mime'] ?? 'video/mp4').toString();
+      final ext = (r['ext'] ?? 'mp4').toString();
+      final total = ((r['size'] as num?) ?? 0).toInt();
+      _set(true, 0);
 
       final dir = await getTempDir();
       tmp = File('$dir/dl-$id.$ext');
       final req = http.Request('GET', Uri.parse(BotApi.I.dlFileUrl(id)))..headers['x-app-key'] = Config.botAppKey;
       final res = await http.Client().send(req).timeout(const Duration(seconds: 30));
-      if (res.statusCode == 404) throw DownloadError('This download expired. Get the link again.');
       if (res.statusCode != 200) throw DownloadError('HTTP ${res.statusCode}');
       final sink = tmp.openWrite();
       var got = 0;
       await for (final c in res.stream) {
         sink.add(c);
         got += c.length;
-        if (total > 0) {
-          progress = got / total;
-          notifyListeners();
-        }
+        if (total > 0) _set(true, got / total);
       }
       await sink.close();
-
-      final safe = title.replaceAll(RegExp(r'[^\w\- ]+', unicode: true), '').trim();
-      final name = '${safe.isEmpty ? 'video' : (safe.length > 50 ? safe.substring(0, 50) : safe)} ${DateTime.now().millisecondsSinceEpoch ~/ 1000}.$ext';
-      final uri = await _ch.invokeMethod<String>('save', {'path': tmp.path, 'name': name, 'mime': mime}) ?? '';
-      final item = DlItem(
-          uri: uri, title: title, mime: mime, site: (info['site'] ?? '').toString(), size: got, at: DateTime.now().millisecondsSinceEpoch);
-      items.insert(0, item);
-      if (items.length > 300) items.removeRange(300, items.length);
-      await _store();
-      return item;
+      return await _keep(tmp, info, mime, ext, got);
+    } on BotError catch (e) {
+      throw DownloadError(e.message);
     } on PlatformException catch (e) {
-      throw DownloadError(e.message == 'permission' ? 'Allow storage access, then tap Download again.' : (e.message ?? 'Could not save the video.'));
+      throw DownloadError(e.message == 'permission' ? 'Allow storage access, then tap Download again.' : (e.message ?? 'Could not save it.'));
     } on DownloadError {
       rethrow;
     } catch (_) {
@@ -146,10 +146,61 @@ class Downloads extends ChangeNotifier {
       try {
         if (tmp != null && await tmp.exists()) await tmp.delete();
       } catch (_) {}
-      busy = false;
-      progress = null;
-      notifyListeners();
+      _set(false, null);
     }
+  }
+
+  /// Saves the video's cover picture.
+  Future<DlItem> saveCover(Map<String, dynamic> info) async {
+    if (busy) throw DownloadError('…');
+    final thumb = (info['thumb'] ?? '').toString();
+    if (thumb.isEmpty) throw DownloadError('');
+    _set(true, null);
+    File? tmp;
+    try {
+      final res = await http.get(Uri.parse(thumb)).timeout(const Duration(seconds: 30));
+      if (res.statusCode != 200 || res.bodyBytes.isEmpty) throw DownloadError('');
+      final type = (res.headers['content-type'] ?? 'image/jpeg').split(';').first.trim();
+      final (mime, ext) = switch (type) {
+        'image/png' => ('image/png', 'png'),
+        'image/webp' => ('image/webp', 'webp'),
+        _ => ('image/jpeg', 'jpg'),
+      };
+      tmp = File('${await getTempDir()}/cover-${DateTime.now().millisecondsSinceEpoch}.$ext');
+      await tmp.writeAsBytes(res.bodyBytes);
+      return await _keep(tmp, info, mime, ext, res.bodyBytes.length, cover: true);
+    } on PlatformException catch (e) {
+      throw DownloadError(e.message == 'permission' ? 'Allow storage access, then try again.' : (e.message ?? 'Could not save it.'));
+    } on DownloadError {
+      rethrow;
+    } catch (_) {
+      throw DownloadError('');
+    } finally {
+      try {
+        if (tmp != null && await tmp.exists()) await tmp.delete();
+      } catch (_) {}
+      _set(false, null);
+    }
+  }
+
+  Future<DlItem> _keep(File f, Map<String, dynamic> info, String mime, String ext, int size, {bool cover = false}) async {
+    final title = (info['title'] ?? 'video').toString();
+    final safe = title.replaceAll(RegExp(r'[^\w\- ]+', unicode: true), '').trim();
+    final base = safe.isEmpty ? 'video' : (safe.length > 50 ? safe.substring(0, 50) : safe);
+    final name = '$base${cover ? ' cover' : ''} ${DateTime.now().millisecondsSinceEpoch ~/ 1000}.$ext';
+    final uri = await _ch.invokeMethod<String>('save', {'path': f.path, 'name': name, 'mime': mime}) ?? '';
+    final item = DlItem(
+        uri: uri,
+        title: cover ? '$title (cover)' : title,
+        mime: mime,
+        site: (info['site'] ?? '').toString(),
+        size: size,
+        at: DateTime.now().millisecondsSinceEpoch,
+        src: cover ? '' : (info['url'] ?? '').toString());
+    items.insert(0, item);
+    if (items.length > 300) items.removeRange(300, items.length);
+    await _store();
+    return item;
   }
 
   static Future<String> getTempDir() async => (await const MethodChannel('ms/update').invokeMethod<String>('cacheDir')) ?? Directory.systemTemp.path;

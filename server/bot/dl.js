@@ -37,13 +37,17 @@ setInterval(() => {
   const now = Date.now()
   for (const [id, f] of files) if (now - f.at > KEEP_MS) { files.delete(id); fs.rmSync(f.dir, { recursive: true, force: true }) }
   for (const [ip, l] of hits) if (!l.some((t) => now - t < 10 * 60_000)) hits.delete(ip)
+  for (const [u, c] of infoCache) if (now - c.at > KEEP_MS) infoCache.delete(u)
 }, 60_000).unref()
 
-function fetchVideo(url) {
+function fetchVideo(url, opt) {
   return new Promise((resolve, reject) => {
     const dir = fs.mkdtempSync(path.join(ROOT, 'v-'))
     const args = ['--no-playlist', '--no-simulate', '--print', '%(title).90s', '--print', '%(thumbnail)s', '--print', '%(duration)s', '--print', '%(uploader).60s', '--max-filesize', `${MAX_MB}M`, '--force-ipv4',
-      '-f', 'bv*[ext=mp4][height<=1080]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b', '--merge-output-format', 'mp4',
+      ...(!opt ? ['-f', 'bv*[ext=mp4][height<=1080]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b', '--merge-output-format', 'mp4']
+        : opt.id === 'mp3' ? ['-f', 'ba/b', '-x', '--audio-format', 'mp3', '--audio-quality', '2']
+        : opt.kind === 'audio' ? ['-f', opt.id]
+        : ['-f', opt.needsAudio ? `${opt.id}+ba/${opt.id}` : opt.id, '--merge-output-format', 'mp4']),
       '-o', path.join(dir, 'media.%(ext)s'), '--', url]
     const p = spawn(YTDLP, args, { stdio: ['ignore', 'pipe', 'pipe'] })
     let out = '', err = ''
@@ -67,11 +71,97 @@ function fetchVideo(url) {
   })
 }
 
+
+// ---- link info: title, cover, stats and the qualities to choose from (nothing is downloaded yet) ----
+const infoCache = new Map() // url -> { at, info, formats: Map(id -> option) }
+function runJson(url) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(YTDLP, ['-J', '--no-playlist', '--force-ipv4', '--', url], { stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = '', err = ''
+    const kill = setTimeout(() => p.kill('SIGKILL'), 60_000)
+    p.stdout.on('data', (d) => { out += d; if (out.length > 30e6) p.kill('SIGKILL') })
+    p.stderr.on('data', (d) => { err = (err + d).slice(-600) })
+    p.on('error', (e) => { clearTimeout(kill); reject(e) })
+    p.on('close', (code) => {
+      clearTimeout(kill)
+      try { if (code !== 0) throw new Error(err.split('\n').filter(Boolean).pop() || 'yt-dlp failed'); resolve(JSON.parse(out)) } catch (e) { reject(e) }
+    })
+  })
+}
+
+const has = (c) => c && c !== 'none'
+const isAvc = (f) => /avc|h264/i.test(f.vcodec || '') || /h264/i.test(f.format_id || '')
+function sizeOf(f, dur) { return Math.round(f.filesize || f.filesize_approx || ((f.tbr || 0) * 125 * (dur || 0))) || 0 }
+
+export function buildOptions(j) {
+  const dur = j.duration || 0
+  const fmts = (j.formats || []).filter((f) => f.format_id && /^[\w.\-]{1,64}$/.test(f.format_id) && (f.protocol || 'https').startsWith('http'))
+  const audios = fmts.filter((f) => !has(f.vcodec) && has(f.acodec))
+  const bestAudio = audios.sort((a, b) => (b.abr || b.tbr || 0) - (a.abr || a.tbr || 0))[0]
+  const videos = fmts.filter((f) => has(f.vcodec) && (f.height || f.width))
+  const res = (f) => (f.width && f.height ? Math.min(f.width, f.height) : f.height || f.width || 0)
+  const wm = (f) => /download|watermark/i.test(`${f.format_id} ${f.format_note || ''}`)
+  // best one per height: playable everywhere (h264, mp4) first, then the bigger bitrate
+  const rank = (f) => (isAvc(f) ? 2 : 0) + (f.ext === 'mp4' ? 1 : 0)
+  const per = new Map()
+  for (const f of videos) {
+    const key = wm(f) ? 'wm' : String(res(f))
+    const cur = per.get(key)
+    if (!cur || rank(f) > rank(cur) || (rank(f) === rank(cur) && (f.tbr || 0) > (cur.tbr || 0))) per.set(key, f)
+  }
+  const clean = [...per.entries()].filter(([k]) => k !== 'wm').map(([, f]) => f).sort((a, b) => res(b) - res(a)).slice(0, 4)
+  const video = clean.map((f) => {
+    const needsAudio = !has(f.acodec)
+    const h = res(f)
+    const nw = j.extractor_key === 'TikTok' ? ' (No watermark)' : ''
+    return { id: f.format_id, kind: 'video', ext: 'mp4', height: h, needsAudio,
+      label: `${h >= 720 ? 'HD' : 'SD'} Video${h ? ' ' + h + 'p' : ''}${nw}`,
+      size: sizeOf(f, dur) + (needsAudio && bestAudio ? sizeOf(bestAudio, dur) : 0) }
+  })
+  const w = per.get('wm')
+  if (w) video.push({ id: w.format_id, kind: 'video', ext: 'mp4', height: res(w), needsAudio: !has(w.acodec), label: 'Video (With watermark)', size: sizeOf(w, dur) })
+  const anyAudio = bestAudio || videos.some((f) => has(f.acodec))
+  const audio = anyAudio ? [{ id: 'mp3', kind: 'audio', ext: 'mp3', label: 'Audio (MP3)', size: Math.round(dur * 16000) },
+    ...(bestAudio && bestAudio.ext === 'm4a' ? [{ id: bestAudio.format_id, kind: 'audio', ext: 'm4a', label: 'Audio (M4A, best)', size: sizeOf(bestAudio, dur) }] : [])] : []
+  const thumbs = (j.thumbnails || []).filter((t) => /^https:\/\//.test(t.url || ''))
+  const cover = j.thumbnail && /^https:\/\//.test(j.thumbnail) ? j.thumbnail : (thumbs.sort((a, b) => (b.width || 0) - (a.width || 0))[0]?.url || '')
+  const num = (v) => (Number.isFinite(v) ? v : null)
+  return {
+    title: String(j.title || j.description || 'video').slice(0, 120), by: String(j.uploader || j.channel || j.creator || '').slice(0, 60),
+    thumb: cover, duration: Math.round(dur) || 0, views: num(j.view_count), likes: num(j.like_count),
+    video, audio,
+  }
+}
+
+async function getInfo(url) {
+  const c = infoCache.get(url)
+  if (c && Date.now() - c.at < KEEP_MS) return c
+  const info = buildOptions(await runJson(url))
+  if (!info.video.length && !info.audio.length) throw new Error('no formats')
+  const entry = { at: Date.now(), info, formats: new Map([...info.video, ...info.audio].map((o) => [o.id, o])) }
+  infoCache.set(url, entry)
+  if (infoCache.size > 500) infoCache.delete(infoCache.keys().next().value)
+  return entry
+}
+
 const MIME = { mp4: 'video/mp4', webm: 'video/webm', mkv: 'video/x-matroska', mov: 'video/quicktime', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', m4a: 'audio/mp4', mp3: 'audio/mpeg' }
 
 /** Handles /api/dl and /api/dl/file/<id>. Returns true when it answered. */
 export async function dlRoute(req, res, url, body, ip, send) {
   const p = url.pathname
+  if (p === '/api/dl/info') {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
+    const link = allowedUrl(body.url)
+    if (!link) return send(res, 400, { error: 'bad_link', message: 'Paste a TikTok, Instagram or Facebook link.' }), true
+    if (limited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
+    try {
+      const e = await getInfo(link)
+      return send(res, 200, { ok: true, ...e.info }), true
+    } catch (e) {
+      console.log('[dl] info failed: ' + String(e.message).slice(0, 200))
+      return send(res, 422, { error: 'dl_failed', message: "Couldn't open this video. It may be private or deleted." }), true
+    }
+  }
   if (p === '/api/dl') {
     if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
     const link = allowedUrl(body.url)
@@ -80,7 +170,12 @@ export async function dlRoute(req, res, url, body, ip, send) {
     if (running >= MAX_RUNNING) return send(res, 503, { error: 'busy', message: 'The server is busy. Try again in a minute.' }), true
     running++
     try {
-      const v = await fetchVideo(link)
+      let opt = null
+      if (body.format) {
+        opt = (await getInfo(link)).formats.get(String(body.format))
+        if (!opt) return send(res, 400, { error: 'bad_format', message: 'Pick a quality again.' }), true
+      }
+      const v = await fetchVideo(link, opt)
       const id = crypto.randomBytes(12).toString('hex')
       files.set(id, { ...v, at: Date.now() })
       console.log(`[dl] ${new URL(link).hostname} ${(v.size / 1e6).toFixed(1)}MB`)

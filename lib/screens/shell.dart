@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/downloads.dart';
 import 'download_sheet.dart';
 
+import '../core/ads.dart';
 import '../core/app_update.dart';
 import '../core/lang.dart';
 import '../core/native.dart';
@@ -31,6 +32,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     Remote.I.addListener(_onRemote);
     Remote.I.startPolling();
+    Ads.I.sync();
     // new version? (also opened from the update notification)
     WidgetsBinding.instance.addPostFrameCallback((_) {
       appUpdater.check(context, force: true);
@@ -58,6 +60,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     if (r.banned) return blockApp(BlockKind.banned);
     if (r.stop) return blockApp(BlockKind.stopped, message: r.stopMsg);
     if (r.minVersion > 0 && await Native.versionCode() < r.minVersion) return blockApp(BlockKind.update);
+    Ads.I.sync();
     if (mounted) setState(() {});
   }
 
@@ -94,7 +97,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         final tab = _tab.clamp(0, tabs.length - 1);
         return Scaffold(
           body: IndexedStack(index: tab, children: [for (final t in tabs) t.$1]),
-          bottomNavigationBar: Container(
+          bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
+            const AdBanner(),
+            Container(
             decoration: const BoxDecoration(color: VC.card, border: Border(top: BorderSide(color: VC.line))),
             child: NavigationBar(
               backgroundColor: VC.card,
@@ -108,6 +113,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
               ],
             ),
           ),
+          ]),
         );
       });
 }

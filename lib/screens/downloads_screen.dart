@@ -56,7 +56,7 @@ class DownloadsScreen extends StatelessWidget {
                               child: Padding(
                                 padding: const EdgeInsets.fromLTRB(14, 12, 4, 12),
                                 child: Row(children: [
-                                  IconBubble(i.mime.startsWith('image/') ? Icons.image_rounded : Icons.play_arrow_rounded, size: 46),
+                                  IconBubble(i.mime.startsWith('image/') ? Icons.image_rounded : (i.mime.startsWith('audio/') ? Icons.music_note_rounded : Icons.play_arrow_rounded), size: 46),
                                   const SizedBox(width: 12),
                                   Expanded(
                                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

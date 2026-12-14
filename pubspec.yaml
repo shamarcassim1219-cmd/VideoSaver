@@ -1,9 +1,9 @@
 name: videosaver
-description: MS Bot - video downloader and WhatsApp/Telegram bots. Made by MS TEAM.
+description: Zanebot - video downloader and WhatsApp/Telegram bots. Made by ZEN TEAM.
 publish_to: 'none'
 
 # versionName+versionCode. Old Kotlin app ended at 1.4.3 / 265, so the Flutter app starts above it.
-version: 2.4.0+340
+version: 2.6.0+360
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -16,6 +16,7 @@ dependencies:
   url_launcher: ^6.3.0
   google_fonts: ^6.2.1
   image_picker: ^1.1.2
+  unity_ads_plugin: ^0.3.20
 
 dev_dependencies:
   flutter_test:
