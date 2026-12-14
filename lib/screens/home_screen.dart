@@ -96,7 +96,6 @@ class _HomeScreenState extends State<HomeScreen> {
             const SizedBox(height: 10),
             const Wrap(spacing: 8, children: [_Chip('TikTok'), _Chip('Instagram'), _Chip('Facebook')]),
             ],
-            if (BotApi.I.linked) const _ChatAccessRequests(),
             const RewardCard(),
             if (BotApi.I.linked && !Remote.I.isOff('bots')) const DeletedCard(),
             if (!Remote.I.isOff('downloader')) RecentDownloads(onSeeAll: () => tabRequest.value = 'downloads'),
@@ -116,29 +115,3 @@ class _Chip extends StatelessWidget {
       );
 }
 
-
-class _ChatAccessRequests extends StatefulWidget {
-  const _ChatAccessRequests();
-  @override
-  State<_ChatAccessRequests> createState() => _ChatAccessRequestsState();
-}
-
-class _ChatAccessRequestsState extends State<_ChatAccessRequests> {
-  bool _granted = false;
-  @override
-  void initState() { super.initState(); _load(); }
-  Future<void> _load() async {
-    try {
-      final d = await BotApi.I.chatAccessConsent();
-      if (mounted) setState(() => _granted = (d['consent'] as Map?)?['granted'] == true);
-    } catch (_) {}
-  }
-
-  @override
-  Widget build(BuildContext context) => Card(child: ListTile(
-    leading: Icon(_granted ? Icons.verified_user_outlined : Icons.lock_outline),
-    title: Text(_granted ? 'Admin chat access is enabled' : 'Admin chat access is disabled'),
-    subtitle: Text(_granted ? 'ZEN TEAM can view chats and send replies from your connected bot. Manage permission in Settings > Privacy & Access.' : 'Admin chat access is not currently enabled.'),
-    trailing: const Icon(Icons.info_outline_rounded),
-  ));
-}
