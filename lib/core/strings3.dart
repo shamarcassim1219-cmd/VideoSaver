@@ -164,4 +164,12 @@ const Map<String, Map<String, String>> pageStrings = {
   'startTrial': {'en': 'Start {d}-day free trial', 'si': 'දවස් {d} free trial එක පටන් ගන්න', 'singlish': 'Dawas {d} free trial eka patan ganna'},
   'notifications': {'en': 'Notifications', 'si': 'Notifications', 'singlish': 'Notifications'},
   'notificationsSub': {'en': 'Updates, news and replies from ZEN TEAM', 'si': 'Updates, news සහ ZEN TEAM replies', 'singlish': 'Updates, news saha ZEN TEAM replies'},
+  'viewProfile': {'en': 'View profile', 'si': 'Profile එක බලන්න', 'singlish': 'Profile eka balanna'},
+  'block': {'en': 'Block', 'si': 'Block කරන්න', 'singlish': 'Block karanna'},
+  'blockQ': {'en': 'Block {name}?', 'si': '{name} block කරන්නද?', 'singlish': '{name} block karannada?'},
+  'blockBody': {'en': 'They cannot message or call you on WhatsApp. You can unblock any time.', 'si': 'ඔවුන්ට WhatsApp එකෙන් ඔයාට message/call කරන්න බෑ. ඕන වෙලාවක unblock කරන්න පුළුවන්.', 'singlish': 'Ovunta WhatsApp eken oyata message/call karanna ba. Ona welawaka unblock karanna puluwan.'},
+  'blocked': {'en': 'Blocked', 'si': 'Block කළා', 'singlish': 'Block kala'},
+  'unblocked': {'en': 'Unblocked', 'si': 'Unblock කළා', 'singlish': 'Unblock kala'},
+  'about': {'en': 'About', 'si': 'About', 'singlish': 'About'},
+  'lastSeen': {'en': 'Last seen', 'si': 'අන්තිම වරට', 'singlish': 'Anthima warata'},
 };

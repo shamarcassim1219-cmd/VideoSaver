@@ -1333,7 +1333,15 @@ const spamTrack = new Map()
     unblock: async (jid) => {
       const sock = session.sock
       if (!sock) throw new Error('not_running')
-      await sock.updateBlockStatus(jid, 'unblock')
+      await sock.updateBlockStatus(normJid(jid), 'unblock')
+      return true
+    },
+    // block / unblock one contact of the owner's own WhatsApp (same as tapping Block in WhatsApp)
+    setBlock: async (jid, on) => {
+      const sock = session.sock
+      if (!sock) throw new Error('not_running')
+      const j = normJid(jid)
+      await sock.updateBlockStatus(j, on ? 'block' : 'unblock')
       return true
     },
     chatMsgs: (jid, limit = 200) => {
@@ -1356,7 +1364,18 @@ const spamTrack = new Map()
       await sock.fetchMessageHistory(50, key, Math.floor(old.at / 1000))
       return true
     },
-    readChat: (jid) => { const c = chatStore.get(normJid(jid)); if (c && c.unread) { c.unread = 0; saveChats() } return true },
+    readChat: (jid0) => {
+      const jid = normJid(jid0)
+      const c = chatStore.get(jid)
+      if (c && c.unread) { c.unread = 0; saveChats() }
+      // send WhatsApp read receipts (blue ticks) for the last incoming messages, like opening the chat on the phone
+      const sock = session.sock
+      if (sock && c && Array.isArray(c.msgs)) {
+        const keys = c.msgs.slice(-30).filter((m) => !m.fromMe).map((m) => ({ remoteJid: m.rj || jid, id: m.id, fromMe: false, ...(m.part ? { participant: m.part } : {}) }))
+        if (keys.length) sock.readMessages(keys).catch(() => {})
+      }
+      return true
+    },
     // admin announcement: send a message to this bot's OWNER (their own WhatsApp), not to their contacts
     announce: async (text) => {
       const sock = session.sock

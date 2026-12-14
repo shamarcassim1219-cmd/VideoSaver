@@ -490,7 +490,7 @@ const server = http.createServer(async (req, res) => {
     const p = url.pathname
     const toolOf = p === '/api/chats' ? (body.locked === true || body.locked === '1' ? 'locked' : 'chats')
       : (p === '/api/viewonce' || p === '/api/viewonce/delete' || p === '/api/chat' || p === '/api/chat/send' || p === '/api/chat/older' || p === '/api/profile' || p === '/api/profile/photo' || p === '/api/deleted') ? 'chats'
-      : p === '/api/blocked' ? 'blocked' : p === '/api/meme' ? 'meme' : p === '/api/schedule' ? 'schedule'
+      : p === '/api/blocked' ? (body.block || body.unblock ? 'chats' : 'blocked') : p === '/api/meme' ? 'meme' : p === '/api/schedule' ? 'schedule'
       : p === '/api/calls' ? 'calls' : p === '/api/statuses' ? 'statuses' : p === '/api/report' ? 'report'
       : (p === '/api/tools' && req.method === 'POST') ? 'replies' : null
     if (toolOf || p === '/api/media') {
@@ -797,9 +797,10 @@ const server = http.createServer(async (req, res) => {
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
         try {
-          if (req.method === 'POST' && body.unblock) await s.unblock(String(body.unblock))
+          if (req.method === 'POST' && body.block) await s.setBlock(String(body.block), true)
+          else if (req.method === 'POST' && body.unblock) await s.setBlock(String(body.unblock), false)
           return send(res, 200, { ok: true, blocked: await s.blocked() })
-        } catch (e) { return send(res, 500, { error: 'failed', message: 'Could not load the blocked list. Please try again.' }) }
+        } catch (e) { return send(res, 500, { error: 'failed', message: 'Could not update the block list. Please try again.' }) }
       }
       case '/api/chat': {
         const n = auth(body, req)

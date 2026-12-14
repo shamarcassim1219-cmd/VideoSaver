@@ -34,10 +34,11 @@ class _Avatar extends StatelessWidget {
   final String name;
   final bool group;
   final double size;
-  const _Avatar(this.name, {this.group = false, this.size = 42});
+  final String? jid;
+  const _Avatar(this.name, {this.group = false, this.size = 42, this.jid});
   static const _colors = [Color(0xFF1B7F5A), Color(0xFF0A84FF), Color(0xFFE08A00), Color(0xFF5E5CE6), Color(0xFFFF375F), Color(0xFF30B0C7)];
-  @override
-  Widget build(BuildContext context) {
+
+  Widget _letter() {
     final n = name.trim();
     final letter = n.isEmpty ? '?' : n.characters.first.toUpperCase();
     return Container(
@@ -48,6 +49,24 @@ class _Avatar extends StatelessWidget {
       child: group
           ? Icon(Icons.groups_rounded, color: Colors.white, size: size * 0.55)
           : Text(letter, style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: size * 0.42)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final j = jid ?? '';
+    if (j.isEmpty || j.endsWith('@g.us')) return _letter();
+    return ClipOval(
+      child: Image.network(
+        BotApi.I.photoUrl(j),
+        headers: BotApi.I.headers,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (_, __, ___) => _letter(),
+        loadingBuilder: (_, w, p) => p == null ? w : _letter(),
+      ),
     );
   }
 }
@@ -282,7 +301,7 @@ class ChatsPage extends StatelessWidget {
         autoRefresh: const Duration(seconds: 15),
         load: () async => (((await BotApi.I.api('/api/chats', query: {'locked': locked ? '1' : '0'}))['chats'] as List?) ?? []).cast<Map>(),
         item: (c, m, reload) => _row(
-          lead: _Avatar(m['name'].toString(), group: m['group'] == true),
+          lead: _Avatar(m['name'].toString(), group: m['group'] == true, jid: m['jid']?.toString()),
           title: m['name'].toString(),
           sub: '${m['fromMe'] == true ? '✓ ' : ''}${m['last'] ?? ''}',
           trail: _ago(c, ((m['at'] as num?) ?? 0).toInt()),
@@ -359,6 +378,38 @@ class _ChatPageState extends State<ChatPage> {
     if (mounted) setState(() => _sending = false);
   }
 
+  void _openProfile() {
+    if (widget.jid.endsWith('@g.us')) return;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: VC.bg,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (_) => _ProfileSheet(jid: widget.jid, name: widget.name),
+    );
+  }
+
+  Future<void> _block() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        backgroundColor: VC.bg,
+        title: Text(tr('blockQ', {'name': widget.name})),
+        content: Text(tr('blockBody')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('cancel'))),
+          FilledButton(style: FilledButton.styleFrom(backgroundColor: VC.red), onPressed: () => Navigator.pop(c, true), child: Text(tr('block'))),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await BotApi.I.setBlock(widget.jid, true);
+      if (mounted) _toast(context, tr('blocked'));
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
+  }
+
   Widget _bubble(Map m) {
     final me = m['fromMe'] == true;
     final kind = (m['kind'] ?? 'text').toString();
@@ -432,11 +483,27 @@ class _ChatPageState extends State<ChatPage> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
           titleSpacing: 0,
-          title: Row(children: [
-            _Avatar(widget.name, group: widget.jid.endsWith('@g.us'), size: 34),
-            const SizedBox(width: 10),
-            Expanded(child: Text(widget.name, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700))),
-          ]),
+          title: InkWell(
+            onTap: _openProfile,
+            child: Row(children: [
+              _Avatar(widget.name, group: widget.jid.endsWith('@g.us'), size: 34, jid: widget.jid),
+              const SizedBox(width: 10),
+              Expanded(child: Text(widget.name, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700))),
+            ]),
+          ),
+          actions: [
+            if (!widget.jid.endsWith('@g.us'))
+              PopupMenuButton<String>(
+                onSelected: (v) {
+                  if (v == 'profile') _openProfile();
+                  if (v == 'block') _block();
+                },
+                itemBuilder: (_) => [
+                  PopupMenuItem(value: 'profile', child: Text(tr('viewProfile'))),
+                  PopupMenuItem(value: 'block', child: Text(tr('block'))),
+                ],
+              ),
+          ],
         ),
         body: Column(children: [
           Expanded(
@@ -501,7 +568,7 @@ class DeletedPage extends StatelessWidget {
           final text = (m['text'] ?? '').toString();
           final chat = (m['chat'] ?? '').toString();
           return _row(
-            lead: _Avatar(m['name'].toString(), size: 40),
+            lead: _Avatar(m['name'].toString(), size: 40, jid: m['who']?.toString() ?? m['jid']?.toString()),
             title: m['name'].toString() + (m['group'] == true && chat.isNotEmpty ? '  ·  $chat' : ''),
             sub: text.isNotEmpty ? text : tr('k_$kind'),
             trail: _ago(c, ((m['at'] as num?) ?? 0).toInt()),
@@ -582,7 +649,7 @@ class StatusesPage extends StatelessWidget {
         item: (c, m, _) {
           final kind = (m['kind'] ?? 'text').toString();
           return _row(
-            lead: _Avatar(m['name'].toString(), size: 42),
+            lead: _Avatar(m['name'].toString(), size: 42, jid: m['jid']?.toString()),
             title: m['name'].toString(),
             sub: (m['text'] ?? '').toString().isNotEmpty ? m['text'].toString() : tr('k_$kind'),
             trail: _ago(c, ((m['at'] as num?) ?? 0).toInt()),
@@ -606,7 +673,7 @@ class CallsPage extends StatelessWidget {
           final missed = state == 'missed' || state == 'rejected';
           final secs = ((m['secs'] as num?) ?? 0).toInt();
           return _row(
-            lead: _Avatar(m['name'].toString(), group: m['group'] == true, size: 42),
+            lead: _Avatar(m['name'].toString(), group: m['group'] == true, size: 42, jid: m['jid']?.toString()),
             title: m['name'].toString(),
             sub: '${tr('call_$state')}${secs > 0 ? '  ·  ${secs ~/ 60}:${(secs % 60).toString().padLeft(2, '0')}' : ''}',
             trail: _ago(c, ((m['at'] as num?) ?? 0).toInt()),
@@ -625,7 +692,7 @@ class BlockedPage extends StatelessWidget {
         empty: tr('noItems'),
         load: () async => (((await BotApi.I.api('/api/blocked'))['blocked'] as List?) ?? []).cast<Map>(),
         item: (c, m, reload) => _row(
-          lead: _Avatar(m['name'].toString(), size: 42),
+          lead: _Avatar(m['name'].toString(), size: 42, jid: m['jid']?.toString()),
           title: m['name'].toString(),
           sub: ((m['since'] as num?) ?? 0) > 0 ? '${tr('since')} ${_time(c, (m['since'] as num).toInt())}' : '',
           trailing: TextButton(
@@ -739,7 +806,7 @@ class _ReportPageState extends State<ReportPage> {
                   for (var i = 0; i < top.length; i++) ...[
                     if (i > 0) Divider(height: 1, indent: 66, color: VC.rowLine),
                     _row(
-                      lead: _Avatar(top[i]['name'].toString(), group: top[i]['group'] == true, size: 40),
+                      lead: _Avatar(top[i]['name'].toString(), group: top[i]['group'] == true, size: 40, jid: top[i]['jid']?.toString()),
                       title: top[i]['name'].toString(),
                       trail: '${top[i]['count']}',
                     ),
@@ -748,6 +815,130 @@ class _ReportPageState extends State<ReportPage> {
               ),
             ],
           ],
+        ]),
+      ),
+    );
+  }
+}
+
+/// Contact profile: big photo, name, number, about / last seen, and Block / Unblock.
+class _ProfileSheet extends StatefulWidget {
+  final String jid, name;
+  const _ProfileSheet({required this.jid, required this.name});
+  @override
+  State<_ProfileSheet> createState() => _ProfileSheetState();
+}
+
+class _ProfileSheetState extends State<_ProfileSheet> {
+  Map<String, dynamic>? _p;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    BotApi.I.profile(widget.jid).then((p) {
+      if (mounted) setState(() => _p = p);
+    }).catchError((_) {});
+  }
+
+  String _num() {
+    final d = widget.jid.split('@').first.replaceAll(RegExp(r'[^0-9]'), '');
+    return d.isEmpty ? '' : '+$d';
+  }
+
+  Future<void> _toggleBlock(bool on) async {
+    setState(() => _busy = true);
+    try {
+      await BotApi.I.setBlock(widget.jid, on);
+      if (mounted) {
+        setState(() => _p = {...?_p, 'blocked': on});
+        _toast(context, on ? tr('blocked') : tr('unblocked'));
+      }
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final about = (_p?['about'] ?? '').toString();
+    final lastSeen = (_p?['lastSeen'] as num?)?.toInt() ?? 0;
+    final blocked = _p?['blocked'] == true;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Container(width: 40, height: 4, decoration: BoxDecoration(color: VC.line, borderRadius: BorderRadius.circular(2))),
+          const SizedBox(height: 16),
+          GestureDetector(
+            onTap: () => showDialog(
+              context: context,
+              builder: (d) => Dialog(
+                backgroundColor: Colors.black,
+                insetPadding: const EdgeInsets.all(12),
+                child: Stack(children: [
+                  InteractiveViewer(
+                    child: Image.network(BotApi.I.photoUrl(widget.jid), headers: BotApi.I.headers, fit: BoxFit.contain,
+                        errorBuilder: (_, __, ___) => Padding(padding: const EdgeInsets.all(40), child: Text(tr('mediaGone'), style: const TextStyle(color: Colors.white)))),
+                  ),
+                  Positioned(right: 4, top: 4, child: IconButton(onPressed: () => Navigator.pop(d), icon: const Icon(Icons.close_rounded, color: Colors.white))),
+                ]),
+              ),
+            ),
+            child: ClipOval(
+              child: Image.network(
+                BotApi.I.photoUrl(widget.jid),
+                headers: BotApi.I.headers,
+                width: 110,
+                height: 110,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => Container(
+                  width: 110,
+                  height: 110,
+                  decoration: BoxDecoration(color: VC.green, shape: BoxShape.circle),
+                  alignment: Alignment.center,
+                  child: Text(widget.name.characters.first.toUpperCase(), style: const TextStyle(color: Colors.white, fontSize: 44, fontWeight: FontWeight.w700)),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(widget.name, textAlign: TextAlign.center, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+          if (_num().isNotEmpty) Text(_num(), style: TextStyle(color: VC.sub, fontSize: 14)),
+          const SizedBox(height: 14),
+          if (about.isNotEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(14)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(tr('about'), style: TextStyle(fontSize: 12, color: VC.sub)),
+                const SizedBox(height: 3),
+                Text(about, style: const TextStyle(fontSize: 14.5)),
+              ]),
+            ),
+          if (lastSeen > 0) ...[
+            const SizedBox(height: 8),
+            Text('${tr('lastSeen')} ${_time(context, lastSeen)}', style: TextStyle(color: VC.sub, fontSize: 12.5)),
+          ],
+          const SizedBox(height: 18),
+          SizedBox(
+            width: double.infinity,
+            height: 50,
+            child: blocked
+                ? OutlinedButton.icon(
+                    onPressed: _busy ? null : () => _toggleBlock(false),
+                    icon: const Icon(Icons.check_circle_outline_rounded),
+                    label: Text(tr('unblock')),
+                  )
+                : FilledButton.icon(
+                    style: FilledButton.styleFrom(backgroundColor: VC.red),
+                    onPressed: _busy ? null : () => _toggleBlock(true),
+                    icon: const Icon(Icons.block_rounded),
+                    label: Text(tr('block')),
+                  ),
+          ),
         ]),
       ),
     );

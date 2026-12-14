@@ -55,6 +55,11 @@ class BotApi {
   /// Headers for loading the bot's pictures (Image.network).
   Map<String, String> get headers => _headers;
   String mediaUrl(String id) => '${Config.botServer}/api/media?id=${Uri.encodeQueryComponent(id)}&device=${Uri.encodeQueryComponent(_device)}';
+  /// Profile photo of a chat/contact (WhatsApp Web style). Loads with [headers].
+  String photoUrl(String jid) =>
+      '${Config.botServer}/api/profile/photo?jid=${Uri.encodeQueryComponent(jid)}&number=${Uri.encodeQueryComponent(number)}&token=${Uri.encodeQueryComponent(token)}&device=${Uri.encodeQueryComponent(_device)}';
+  Future<Map<String, dynamic>> profile(String jid) => api('/api/profile', query: {'jid': jid});
+  Future<void> setBlock(String jid, bool block) => api('/api/blocked', body: {if (block) 'block': jid else 'unblock': jid});
   /// Any bot route (tools pages).
   Future<Map<String, dynamic>> api(String path, {Map<String, dynamic>? body, Map<String, String> query = const {}}) =>
       _call(path, body: body == null ? null : {'number': number, 'token': token, ...body}, query: query);
