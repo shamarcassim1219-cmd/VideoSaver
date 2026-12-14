@@ -45,7 +45,7 @@ class SettingsScreen extends StatelessWidget {
               const SizedBox(height: 4),
               SectionLabel(tr('general')),
               _Group(rows: [
-                _Row(Icons.translate_rounded, const Color(0xFF0A84FF), tr('language'), '${Lang.labels[Lang.I.code]} · ${tr('appOnly')}',
+                _Row(Icons.translate_rounded, const Color(0xFF0A84FF), tr('language'), Lang.labels[Lang.I.code] ?? '',
                     () => _open(context, const LanguageScreen())),
                 _Row(Icons.content_paste_search_rounded, const Color(0xFFFF375F), tr('clipAuto'), tr('clipAutoSub'),
                     () => Downloads.I.setClipAuto(!Downloads.I.clipAuto),
