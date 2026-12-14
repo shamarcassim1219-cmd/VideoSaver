@@ -169,7 +169,7 @@ class Downloads extends ChangeNotifier {
       };
       tmp = File('${await getTempDir()}/cover-${DateTime.now().millisecondsSinceEpoch}.$ext');
       await tmp.writeAsBytes(res.bodyBytes);
-      return await _keep(tmp, info, mime, ext, res.bodyBytes.length, cover: true);
+      return await _keep(tmp, info, mime, ext, res.bodyBytes.length, tag: ' cover', recordSrc: false);
     } on PlatformException catch (e) {
       throw DownloadError(e.message == 'permission' ? 'Allow storage access, then try again.' : (e.message ?? 'Could not save it.'));
     } on DownloadError {
@@ -184,26 +184,76 @@ class Downloads extends ChangeNotifier {
     }
   }
 
-  Future<DlItem> _keep(File f, Map<String, dynamic> info, String mime, String ext, int size, {bool cover = false}) async {
+  /// [tag] (e.g. ' cover', ' photo 2') marks the file as something other than the main video:
+  /// it is added to the file name and shown in parens in the title, and [recordSrc] is turned off
+  /// for it so it is never treated as "downloaded before" the next time the same post link is opened.
+  Future<DlItem> _keep(File f, Map<String, dynamic> info, String mime, String ext, int size, {String tag = '', bool recordSrc = true}) async {
     final title = (info['title'] ?? 'video').toString();
     final safe = title.replaceAll(RegExp(r'[^\w\- ]+', unicode: true), '').trim();
     final base = safe.isEmpty ? 'video' : (safe.length > 50 ? safe.substring(0, 50) : safe);
-    final name = '$base${cover ? ' cover' : ''} ${DateTime.now().millisecondsSinceEpoch ~/ 1000}.$ext';
+    final name = '$base$tag ${DateTime.now().millisecondsSinceEpoch ~/ 1000}.$ext';
     final uri = await _ch.invokeMethod<String>('save', {'path': f.path, 'name': name, 'mime': mime}) ?? '';
     final item = DlItem(
         uri: uri,
-        title: cover ? '$title (cover)' : title,
+        title: tag.isEmpty ? title : '$title (${tag.trim()})',
         mime: mime,
         site: (info['site'] ?? '').toString(),
         size: size,
         at: DateTime.now().millisecondsSinceEpoch,
         // keep the cover picture so the downloads list can show a thumbnail
         thumb: (info['thumb'] ?? '').toString(),
-        src: cover ? '' : (info['url'] ?? '').toString());
+        src: recordSrc ? (info['url'] ?? '').toString() : '');
     items.insert(0, item);
     if (items.length > 300) items.removeRange(300, items.length);
     await _store();
     return item;
+  }
+
+  /// Downloads one picture of a photo post (slideshow) and saves it to the gallery.
+  Future<DlItem> _fetchAndKeepImage(Map<String, dynamic> info, String url, int index) async {
+    final res = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 30));
+    if (res.statusCode != 200 || res.bodyBytes.isEmpty) throw DownloadError('');
+    final type = (res.headers['content-type'] ?? 'image/jpeg').split(';').first.trim();
+    final (mime, ext) = switch (type) {
+      'image/png' => ('image/png', 'png'),
+      'image/webp' => ('image/webp', 'webp'),
+      _ => ('image/jpeg', 'jpg'),
+    };
+    final tmp = File('${await getTempDir()}/photo-$index-${DateTime.now().millisecondsSinceEpoch}.$ext');
+    try {
+      await tmp.writeAsBytes(res.bodyBytes);
+      return await _keep(tmp, info, mime, ext, res.bodyBytes.length, tag: ' photo $index', recordSrc: false);
+    } finally {
+      try {
+        if (await tmp.exists()) await tmp.delete();
+      } catch (_) {}
+    }
+  }
+
+  /// Saves every picture of a photo post (TikTok slideshow / IG / FB photo), in order.
+  /// Keeps going if one picture fails; throws only if none of them could be saved.
+  Future<List<DlItem>> saveAllImages(Map<String, dynamic> info) async {
+    if (busy) throw DownloadError('…');
+    final urls = ((info['images'] as List?) ?? []).cast<String>();
+    if (urls.isEmpty) throw DownloadError('');
+    _set(true, 0);
+    final out = <DlItem>[];
+    try {
+      for (var n = 0; n < urls.length; n++) {
+        try {
+          out.add(await _fetchAndKeepImage(info, urls[n], n + 1));
+        } on PlatformException catch (e) {
+          throw DownloadError(e.message == 'permission' ? 'Allow storage access, then try again.' : (e.message ?? 'Could not save it.'));
+        } catch (_) {
+          // keep going: one bad slide should not stop the rest of the set
+        }
+        if (n + 1 < urls.length) _set(true, (n + 1) / urls.length);
+      }
+      if (out.isEmpty) throw DownloadError('');
+      return out;
+    } finally {
+      _set(false, null);
+    }
   }
 
   static Future<String> getTempDir() async => (await const MethodChannel('ms/update').invokeMethod<String>('cacheDir')) ?? Directory.systemTemp.path;

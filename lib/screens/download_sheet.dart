@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../core/ads.dart';
 import '../core/downloads.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
+import 'player_screen.dart';
 
 String _size(int b) => b <= 0 ? '—' : (b >= 1 << 20 ? '${(b / (1 << 20)).toStringAsFixed(1)} MB' : '${(b / 1024).ceil()} KB');
 String _count(num n) => n >= 1e6 ? '${(n / 1e6).toStringAsFixed(1)}M' : (n >= 1e3 ? '${(n / 1e3).toStringAsFixed(1)}K' : '$n');
@@ -66,7 +66,11 @@ class DownloadSheet extends StatefulWidget {
 class _DownloadSheetState extends State<DownloadSheet> {
   Map<String, dynamic>? _info;
   DlItem? _saved;
+  List<DlItem>? _savedPhotos;
+  DlItem? _savedAudio;
   String? _error;
+
+  bool get _isPhotoPost => ((_info?['images'] as List?)?.isNotEmpty ?? false);
 
   @override
   void initState() {
@@ -109,7 +113,27 @@ class _DownloadSheetState extends State<DownloadSheet> {
     return job;
   }
 
-  Future<void> _watch() => launchUrl(Uri.parse(widget.url), mode: LaunchMode.externalApplication);
+  Future<void> _watch() => PlayerScreen.open(context, widget.url, title: (_info?['title'] ?? '').toString());
+
+  Future<void> _savePhotos() async {
+    try {
+      final items = await Downloads.I.saveAllImages(_info!);
+      if (mounted) setState(() => _savedPhotos = items);
+    } on DownloadError catch (e) {
+      if (mounted) _toast(e.message.isEmpty || e.message == '…' ? tr('dlFailed') : e.message);
+    }
+  }
+
+  Future<void> _saveAudio() async {
+    final opts = ((_info?['audio'] as List?) ?? []).cast<Map>();
+    if (opts.isEmpty) return;
+    try {
+      final item = await Downloads.I.save(_info!, opts.first);
+      if (mounted) setState(() => _savedAudio = item);
+    } on DownloadError catch (e) {
+      if (mounted) _toast(e.message.isEmpty || e.message == '…' ? tr('dlFailed') : e.message);
+    }
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -128,7 +152,14 @@ class _DownloadSheetState extends State<DownloadSheet> {
                 IconButton(onPressed: () => Navigator.pop(context), icon: Icon(Icons.close_rounded, color: VC.sub)),
               ]),
               const SizedBox(height: 6),
-              if (_error != null) _errorView() else if (_info == null) _loadingView() else _readyView(),
+              if (_error != null)
+                _errorView()
+              else if (_info == null)
+                _loadingView()
+              else if (_isPhotoPost)
+                _photoView()
+              else
+                _readyView(),
             ]),
           ),
         ),
@@ -186,6 +217,95 @@ class _DownloadSheetState extends State<DownloadSheet> {
           Text(text, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
         ]),
       );
+
+  /// TikTok slideshow / IG / FB photo post: a carousel of the slides, "Save all photos" and,
+  /// when the post has background music, a separate "Save audio" button.
+  Widget _photoView() {
+    final i = _info!;
+    final images = ((i['images'] as List?) ?? []).cast<String>();
+    final audioOpts = ((i['audio'] as List?) ?? []).cast<Map>();
+    final site = (i['site'] ?? '').toString();
+    final busy = Downloads.I.busy;
+    final p = Downloads.I.progress;
+    final views = i['views'] as num?, likes = i['likes'] as num?;
+    return VCard(
+      padding: EdgeInsets.zero,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        ClipRRect(
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+          child: AspectRatio(
+            aspectRatio: 4 / 5,
+            child: Stack(fit: StackFit.expand, children: [
+              Container(color: VC.logo),
+              _PhotoCarousel(images: images),
+              Positioned(left: 10, top: 10, child: _pill(_siteIcon(site), site, fg: VC.green)),
+            ]),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(i['title'].toString(), maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+            if ((i['by'] ?? '').toString().isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(i['by'].toString(), style: TextStyle(fontSize: 14, color: VC.sub, fontWeight: FontWeight.w600)),
+            ],
+            if (views != null || likes != null) ...[
+              const SizedBox(height: 12),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                if (views != null) _stat(Icons.visibility_rounded, VC.green, tr('dlPlays', {'n': _count(views)})),
+                if (likes != null) _stat(Icons.favorite_rounded, VC.red, tr('dlLikes', {'n': _count(likes)})),
+              ]),
+            ],
+            const SizedBox(height: 16),
+            if (busy) ...[
+              Text(p == null ? tr('dlPreparing') : tr('dlSaving', {'p': '${(p * 100).clamp(0, 100).round()}'}),
+                  style: const TextStyle(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: LinearProgressIndicator(value: p, minHeight: 8, color: VC.green, backgroundColor: VC.soft),
+              ),
+            ] else ...[
+              if (_savedPhotos != null) ...[
+                Row(children: [
+                  Icon(Icons.check_circle_rounded, color: VC.green),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(tr('dlPhotosSaved'), style: TextStyle(fontWeight: FontWeight.w700, color: VC.green))),
+                ]),
+                const SizedBox(height: 10),
+              ] else
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: VC.green,
+                    minimumSize: const Size.fromHeight(54),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                  onPressed: _savePhotos,
+                  icon: const Icon(Icons.download_rounded),
+                  label: Text(tr('dlSavePhotos', {'n': '${images.length}'}), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16.5)),
+                ),
+              if (audioOpts.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                _savedAudio != null
+                    ? Row(children: [
+                        Icon(Icons.check_circle_rounded, color: VC.green, size: 20),
+                        const SizedBox(width: 8),
+                        Expanded(child: Text(tr('dlDone'), style: TextStyle(fontWeight: FontWeight.w700, color: VC.green))),
+                      ])
+                    : OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+                        onPressed: _saveAudio,
+                        icon: const Icon(Icons.music_note_rounded),
+                        label: Text(tr('dlSaveAudio')),
+                      ),
+              ],
+            ],
+          ]),
+        ),
+      ]),
+    );
+  }
 
   Widget _readyView() {
     final i = _info!;
@@ -452,5 +572,74 @@ class _QualitySheetState extends State<QualitySheet> {
         ),
       ),
     );
+  }
+}
+
+/// Swipeable slides for a photo post, with a dot indicator and a "2 / 7" counter.
+class _PhotoCarousel extends StatefulWidget {
+  final List<String> images;
+  const _PhotoCarousel({required this.images});
+
+  @override
+  State<_PhotoCarousel> createState() => _PhotoCarouselState();
+}
+
+class _PhotoCarouselState extends State<_PhotoCarousel> {
+  final _ctrl = PageController();
+  int _page = 0;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final n = widget.images.length;
+    return Stack(fit: StackFit.expand, children: [
+      PageView.builder(
+        controller: _ctrl,
+        itemCount: n,
+        onPageChanged: (p) => setState(() => _page = p),
+        itemBuilder: (_, idx) => Image.network(
+          widget.images[idx],
+          fit: BoxFit.contain,
+          errorBuilder: (_, __, ___) => const Icon(Icons.image_rounded, color: Colors.white54, size: 48),
+          loadingBuilder: (_, child, progress) => progress == null ? child : const Center(child: CircularProgressIndicator()),
+        ),
+      ),
+      if (n > 1)
+        Positioned(
+          right: 10,
+          top: 10,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+            decoration: BoxDecoration(color: const Color(0x99000000), borderRadius: BorderRadius.circular(8)),
+            child: Text('${_page + 1} / $n', style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700)),
+          ),
+        ),
+      if (n > 1)
+        Positioned(
+          bottom: 10,
+          left: 0,
+          right: 0,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: List.generate(
+              n,
+              (idx) => Container(
+                width: 6,
+                height: 6,
+                margin: const EdgeInsets.symmetric(horizontal: 3),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: idx == _page ? Colors.white : const Color(0x80FFFFFF),
+                ),
+              ),
+            ),
+          ),
+        ),
+    ]);
   }
 }

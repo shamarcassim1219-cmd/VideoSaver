@@ -38,6 +38,7 @@ setInterval(() => {
   for (const [id, f] of files) if (now - f.at > KEEP_MS) { files.delete(id); fs.rmSync(f.dir, { recursive: true, force: true }) }
   for (const [ip, l] of hits) if (!l.some((t) => now - t < 10 * 60_000)) hits.delete(ip)
   for (const [u, c] of infoCache) if (now - c.at > KEEP_MS) infoCache.delete(u)
+  for (const [u, c] of streamCache) if (now - c.at > 10 * 60_000) streamCache.delete(u)
 }, 60_000).unref()
 
 function fetchVideo(url, opt) {
@@ -93,6 +94,13 @@ const has = (c) => c && c !== 'none'
 const isAvc = (f) => /avc|h264/i.test(f.vcodec || '') || /h264/i.test(f.format_id || '')
 function sizeOf(f, dur) { return Math.round(f.filesize || f.filesize_approx || ((f.tbr || 0) * 125 * (dur || 0))) || 0 }
 
+// TikTok slideshow / photo posts: each slide is a "format" with no video and no audio codec, just a picture.
+const IMG_EXT = /^(jpe?g|png|webp)$/i
+function imgExt(f) {
+  if (f.ext) return String(f.ext).toLowerCase()
+  try { return new URL(f.url).pathname.split('.').pop().toLowerCase() } catch { return '' }
+}
+
 export function buildOptions(j) {
   const dur = j.duration || 0
   const fmts = (j.formats || []).filter((f) => f.format_id && /^[\w.\-]{1,64}$/.test(f.format_id) && (f.protocol || 'https').startsWith('http'))
@@ -126,10 +134,12 @@ export function buildOptions(j) {
   const thumbs = (j.thumbnails || []).filter((t) => /^https:\/\//.test(t.url || ''))
   const cover = j.thumbnail && /^https:\/\//.test(j.thumbnail) ? j.thumbnail : (thumbs.sort((a, b) => (b.width || 0) - (a.width || 0))[0]?.url || '')
   const num = (v) => (Number.isFinite(v) ? v : null)
+  // photo post (TikTok slideshow, IG/FB single photo): the slide pictures, in order, as direct https links
+  const images = fmts.filter((f) => !has(f.vcodec) && !has(f.acodec) && IMG_EXT.test(imgExt(f)) && /^https:\/\//.test(f.url || '')).map((f) => f.url)
   return {
     title: String(j.title || j.description || 'video').slice(0, 120), by: String(j.uploader || j.channel || j.creator || '').slice(0, 60),
     thumb: cover, duration: Math.round(dur) || 0, views: num(j.view_count), likes: num(j.like_count),
-    video, audio,
+    video, audio, images,
   }
 }
 
@@ -137,7 +147,7 @@ async function getInfo(url) {
   const c = infoCache.get(url)
   if (c && Date.now() - c.at < KEEP_MS) return c
   const info = buildOptions(await runJson(url))
-  if (!info.video.length && !info.audio.length) throw new Error('no formats')
+  if (!info.video.length && !info.audio.length && !info.images.length) throw new Error('no formats')
   const entry = { at: Date.now(), info, formats: new Map([...info.video, ...info.audio].map((o) => [o.id, o])) }
   infoCache.set(url, entry)
   if (infoCache.size > 500) infoCache.delete(infoCache.keys().next().value)
@@ -146,9 +156,46 @@ async function getInfo(url) {
 
 const MIME = { mp4: 'video/mp4', webm: 'video/webm', mkv: 'video/x-matroska', mov: 'video/quicktime', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', m4a: 'audio/mp4', mp3: 'audio/mpeg' }
 
-/** Handles /api/dl and /api/dl/file/<id>. Returns true when it answered. */
+// In-app playback: one direct, single-file stream URL (video+audio together), so the app can
+// play it right away without waiting for a full download. yt-dlp just prints the CDN link, nothing is saved.
+const streamCache = new Map() // url -> { at, link }
+function getStreamUrl(url) {
+  const c = streamCache.get(url)
+  if (c && Date.now() - c.at < 10 * 60_000) return Promise.resolve(c.link)
+  return new Promise((resolve, reject) => {
+    const p = spawn(YTDLP, ['-f', 'best[ext=mp4][acodec!=none][vcodec!=none]/best[acodec!=none][vcodec!=none]/best',
+      '-g', '--no-playlist', '--force-ipv4', '--', url], { stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = '', err = ''
+    const kill = setTimeout(() => p.kill('SIGKILL'), 30_000)
+    p.stdout.on('data', (d) => { out += d })
+    p.stderr.on('data', (d) => { err = (err + d).slice(-400) })
+    p.on('error', (e) => { clearTimeout(kill); reject(e) })
+    p.on('close', (code) => {
+      clearTimeout(kill)
+      const link = out.trim().split('\n').filter(Boolean)[0] // one line: a single progressive (video+audio) stream
+      if (code !== 0 || !link || !/^https:\/\//.test(link)) return reject(new Error(err.split('\n').filter(Boolean).pop() || 'yt-dlp failed'))
+      streamCache.set(url, { at: Date.now(), link })
+      resolve(link)
+    })
+  })
+}
+
+/** Handles /api/dl, /api/dl/stream and /api/dl/file/<id>. Returns true when it answered. */
 export async function dlRoute(req, res, url, body, ip, send) {
   const p = url.pathname
+  if (p === '/api/dl/stream') {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
+    const link = allowedUrl(body.url)
+    if (!link) return send(res, 400, { error: 'bad_link', message: 'Paste a TikTok, Instagram or Facebook link.' }), true
+    if (limited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
+    try {
+      const streamUrl = await getStreamUrl(link)
+      return send(res, 200, { ok: true, url: streamUrl }), true
+    } catch (e) {
+      console.log('[dl] stream failed: ' + String(e.message).slice(0, 200))
+      return send(res, 422, { error: 'dl_failed', message: "Couldn't open this video here. It may be private or deleted." }), true
+    }
+  }
   if (p === '/api/dl/info') {
     if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
     const link = allowedUrl(body.url)
