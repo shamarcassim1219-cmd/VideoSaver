@@ -234,6 +234,10 @@ class _RewardSheetState extends State<RewardSheet> {
       }
     } on BotError catch (e) {
       if (mounted) setState(() => _err = e.message);
+    } catch (_) {
+      // A bad connection, a timeout or a malformed reply after watching the ad(s) used to
+      // crash the app straight to the home screen instead of just showing an error here.
+      if (mounted) setState(() => _err = tr('rewardAdFail'));
     }
     if (mounted) setState(() => _busy = false);
   }
