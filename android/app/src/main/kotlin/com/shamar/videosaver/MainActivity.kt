@@ -52,6 +52,24 @@ class MainActivity : FlutterActivity() {
                 result.error("update", e.message, null)
             }
         }
+        // Unity ads
+        flutterEngine.platformViewsController.registry.registerViewFactory("zane/banner", BannerFactory(this))
+        val ads = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "zane/ads")
+        UnityAdsBridge.channel = ads
+        ads.setMethodCallHandler { call, result ->
+            val placement = call.argument<String>("placement").orEmpty()
+            try {
+                when (call.method) {
+                    "init" -> UnityAdsBridge.init(this, call.argument<String>("gameId").orEmpty(), call.argument<Boolean>("test") ?: true)
+                    "load" -> UnityAdsBridge.load(this, placement)
+                    "show" -> UnityAdsBridge.show(this, placement)
+                    else -> return@setMethodCallHandler result.notImplemented()
+                }
+                result.success(true)
+            } catch (e: Exception) {
+                result.error("ads", e.message, null)
+            }
+        }
         // video downloader: save to gallery, open, share
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "zane/media").setMethodCallHandler { call, result ->
             val uri = call.argument<String>("uri") ?: ""
