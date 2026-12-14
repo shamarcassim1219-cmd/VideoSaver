@@ -148,7 +148,15 @@ class _UpdateSheetState extends State<_UpdateSheet> {
   @override
   Widget build(BuildContext context) {
     final notes = (widget.info['notes'] ?? '').toString();
-    const green = Color(0xFF1B7F5A);
+    // follows the app's light / dark colours
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final green = dark ? const Color(0xFF2FB07C) : const Color(0xFF1B7F5A);
+    final soft = dark ? const Color(0xFF222D27) : const Color(0xFFF4F1EA);
+    final circle = dark ? const Color(0xFF1E3A2F) : const Color(0xFFE3F1E9);
+    final sub = dark ? const Color(0xFF93A099) : const Color(0xFF6D736F);
+    final text = dark ? const Color(0xFFE8EFEA) : const Color(0xFF18231F);
+    final track = dark ? const Color(0xFF2A3630) : const Color(0xFFE4E0D6);
+    final red = dark ? const Color(0xFFFF6B5E) : const Color(0xFFC9362B);
     return SafeArea(
       child: Padding(
         padding: EdgeInsets.fromLTRB(24, widget.forced ? 24 : 4, 24, 20),
@@ -157,37 +165,37 @@ class _UpdateSheetState extends State<_UpdateSheet> {
             width: 64,
             height: 64,
             alignment: Alignment.center,
-            decoration: const BoxDecoration(color: Color(0xFFE3F1E9), shape: BoxShape.circle),
-            child: const Icon(Icons.system_update_rounded, color: green, size: 32),
+            decoration: BoxDecoration(color: circle, shape: BoxShape.circle),
+            child: Icon(Icons.system_update_rounded, color: green, size: 32),
           ),
           const SizedBox(height: 14),
           Text(t('updTitle', 'Update available'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800)),
           const SizedBox(height: 4),
           Text(t('updNew', '${u.appName} ${widget.info['name']} is ready', {'app': u.appName, 'v': '${widget.info['name']}'}),
-              textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF6D736F))),
+              textAlign: TextAlign.center, style: TextStyle(color: sub)),
           if (notes.isNotEmpty) ...[
             const SizedBox(height: 14),
             Container(
               constraints: const BoxConstraints(maxHeight: 180),
               padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(color: const Color(0xFFF4F1EA), borderRadius: BorderRadius.circular(12)),
-              child: SingleChildScrollView(child: Text(notes, style: const TextStyle(fontSize: 14))),
+              decoration: BoxDecoration(color: soft, borderRadius: BorderRadius.circular(12)),
+              child: SingleChildScrollView(child: Text(notes, style: TextStyle(fontSize: 14, color: text))),
             ),
           ],
           const SizedBox(height: 18),
           if (_progress != null) ...[
             ClipRRect(
               borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(value: _progress == 0 ? null : _progress, minHeight: 8, color: green, backgroundColor: const Color(0xFFE4E0D6)),
+              child: LinearProgressIndicator(value: _progress == 0 ? null : _progress, minHeight: 8, color: green, backgroundColor: track),
             ),
             const SizedBox(height: 8),
             Text(
               _progress! >= 1 ? t('updInstalling', 'Installing…') : t('updDownloading', 'Downloading… ${((_progress ?? 0) * 100).round()}%', {'p': '${((_progress ?? 0) * 100).round()}'}),
               textAlign: TextAlign.center,
-              style: const TextStyle(color: Color(0xFF6D736F)),
+              style: TextStyle(color: sub),
             ),
           ] else ...[
-            if (_msg != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(_msg!, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFFC9362B)))),
+            if (_msg != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(_msg!, textAlign: TextAlign.center, style: TextStyle(color: red))),
             SizedBox(
               height: 52,
               child: FilledButton(

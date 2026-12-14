@@ -177,3 +177,12 @@ export async function rewardAdmin(req, res, url, body) {
   }
   return send(res, 200, { ok: true, ...cfg() }), true
 }
+
+/** Admin: reward + invite activity of one account's phones. */
+export function rewardInfo(devices) {
+  const claims = devices.map((d) => ({ device: d, ...(R.claims[d] || { day: 0, last: '' }) }))
+  const joins = Object.values(R.joins).filter((j) => devices.includes(j.by))
+  const keys = R.keys.filter((k) => devices.includes(k.owner))
+  const invitedBy = devices.map((d) => R.joins[d]?.by).find(Boolean) || ''
+  return { claims, invited: joins.length, invitedLinked: joins.filter((j) => j.rewarded).length, keys: keys.length, keysUsed: keys.filter((k) => k.used).length, cameFromInvite: !!invitedBy }
+}

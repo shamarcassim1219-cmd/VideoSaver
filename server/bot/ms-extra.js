@@ -271,3 +271,17 @@ export async function adminExtra(req, res, url) {
   }
   return false
 }
+
+// ---------------- admin: one bot's account details (no WhatsApp message content) ----------------
+export function accountExtra(n, devices) {
+  const pays = pay.payments.filter((p) => p.number === n).sort((a, b) => b.created - a.created).slice(0, 20).map(pubPay)
+  const ts = sup.threads.filter((t) => devices.includes(t.device) || (t.number && t.number === n))
+  return {
+    payments: pays,
+    support: {
+      total: ts.length,
+      open: ts.filter((t) => t.status === 'open').length,
+      threads: ts.sort((a, b) => b.updated - a.updated).slice(0, 10).map((t) => ({ id: t.id, type: t.type, subject: t.subject, status: t.status, updated: t.updated, unreadAdmin: t.unreadAdmin || 0 })),
+    },
+  }
+}

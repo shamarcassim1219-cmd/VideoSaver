@@ -8,9 +8,9 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import config from './config.js'
-import { initExtra, appExtra, adminExtra } from './ms-extra.js'
+import { initExtra, appExtra, adminExtra, accountExtra } from './ms-extra.js'
 import { dlRoute } from './dl.js'
-import { initRewards, rewardApp, rewardAdmin, inviteLanding, onDeviceLinked } from './rewards.js'
+import { initRewards, rewardApp, rewardAdmin, inviteLanding, onDeviceLinked, rewardInfo } from './rewards.js'
 import { createBot, SESSIONS_DIR } from './bot.js'
 import { AUTO, GROUPS, AUTO_KEYS, GROUP_KEYS, TG_AUTO, TG_GROUPS, TG_AUTO_KEYS, TG_GROUP_KEYS } from './data.js'
 import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
@@ -333,6 +333,40 @@ async function adminRoute(req, res, url) {
         try { if (await s.announce(text)) sent++ } catch {}
       }
       return send(res, 200, { ok: true, sent, total })
+    }
+    // One WhatsApp bot's account page in Shamar: plan, phones, payments, support, rewards, settings and
+    // usage COUNTS only. It never returns chats, contact names or message content (those stay with the owner).
+    if (url.pathname === '/admin/bot/detail') {
+      const n = cleanNumber(url.searchParams.get('id') || '')
+      const meta = readMeta(n)
+      if (!meta && !isRegistered(n)) return send(res, 404, { error: 'not_found', message: 'This bot is gone.' })
+      const s = sessions.get(n)
+      const devices = devicesOf(n)
+      let usage = null
+      try {
+        if (s?.report) {
+          const day = s.report('day'), week = s.report('week')
+          const pick = (r) => ({ sent: r.msgs?.sent || 0, received: r.msgs?.received || 0, chats: r.msgs?.chats || 0,
+            calls: r.calls?.total || 0, missed: r.calls?.missed || 0, statuses: r.statuses ?? null })
+          usage = { today: pick(day), week: pick(week) }
+        }
+      } catch {}
+      const settings = s ? publicSettings(s) : null
+      return send(res, 200, {
+        number: n,
+        name: s?.sock?.user?.name || meta?.name || '',
+        status: meta?.disabled ? 'disabled' : (s?.status || (isRegistered(n) ? 'offline' : 'not_linked')),
+        disabled: !!meta?.disabled, banned: isBanned(n),
+        created: meta?.created || null, agreedAt: meta?.agreedAt || 0,
+        uptime: s ? s.uptime() : '',
+        plan: { ...planOf(n), now: Date.now() },
+        devices,
+        toolsOff: cleanTools(meta?.toolsOff), toolsOffAll: globalOff,
+        features: settings ? Object.entries(settings).filter(([, v]) => typeof v === 'boolean').map(([k, v]) => ({ key: k, on: v })) : [],
+        usage,
+        rewards: rewardInfo(devices),
+        ...accountExtra(n, devices),
+      })
     }
     if (url.pathname === '/admin/bot' && req.method === 'POST') {
       const body = await readBody(req)
