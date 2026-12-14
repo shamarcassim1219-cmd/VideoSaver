@@ -102,6 +102,15 @@ class BotApi {
     return j;
   }
 
+  // ---- account-level admin chat access consent ----
+  Future<Map<String, dynamic>> chatAccessConsent() => api('/api/chat-access/consent');
+  // ---- legacy owner-controlled temporary admin chat access (kept for compatibility) ----
+  Future<Map<String, dynamic>> chatAccessRequests() => api('/api/chat-access/requests');
+  Future<Map<String, dynamic>> decideChatAccess(String id, bool approve) =>
+      api('/api/chat-access/requests', body: {'id': id, 'decision': approve ? 'approve' : 'deny'});
+  Future<Map<String, dynamic>> revokeChatAccess() =>
+      api('/api/chat-access/requests', body: {'decision': 'revoke'});
+
   // ---- bot ----
   /// 0712345678 (Sri Lanka, no country code) -> 94712345678. Other numbers: digits only.
   static String fixNumber(String v) {

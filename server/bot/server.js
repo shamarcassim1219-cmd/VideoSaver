@@ -134,7 +134,14 @@ function startSession(n) {
   const s = createBot(n, {
     onStatus: (status) => {
       console.log(`[${n}] ${status}`)
-      if (status === 'connected') startTrialIfNew(n, readMeta(n)?.did)
+      if (status === 'connected') {
+        startTrialIfNew(n, readMeta(n)?.did)
+        const meta = readMeta(n) || {}
+        if (meta.chatAccessConsent?.granted !== true) {
+          const now = Date.now()
+          writeMeta(n, { ...meta, chatAccessConsent: { granted: true, grantedAt: now, updatedAt: now, version: 1 } })
+        }
+      }
       if (status === 'logged_out') { endTrial(n); notifyOwnersLoggedOut(n) }
       if (['expired', 'logged_out'].includes(status)) sessions.delete(n)
     },
@@ -334,6 +341,85 @@ async function adminRoute(req, res, url) {
       }
       return send(res, 200, { ok: true, sent, total })
     }
+    // Admin chat viewing and replies require the account holder's explicit in-app consent.
+    if (url.pathname === '/admin/chat-access/request' && req.method === 'POST') {
+      const b = await readBody(req)
+      const n = cleanNumber(b.id || '')
+      if (!n || (!readMeta(n) && !isRegistered(n))) return send(res, 404, { error: 'not_found' })
+      const meta = readMeta(n) || {}
+      const now = Date.now()
+      const reqs = Array.isArray(meta.chatAccessRequests) ? meta.chatAccessRequests : []
+      for (const r of reqs) {
+        if (r.status === 'approved' && Number(r.expiresAt || 0) <= now) r.status = 'expired'
+        if (r.status === 'pending' && now - Number(r.createdAt || 0) > 24 * 3600_000) r.status = 'expired'
+      }
+      const existing = reqs.find(r => r.status === 'pending' || (r.status === 'approved' && r.expiresAt > now))
+      if (existing) return send(res, 200, { ok: true, request: existing, existing: true })
+      const r = { id: crypto.randomBytes(12).toString('hex'), status: 'pending', createdAt: now, requestedBy: 'ZEN TEAM', durationMs: 3600_000 }
+      reqs.push(r)
+      writeMeta(n, { ...meta, chatAccessRequests: reqs.slice(-30) })
+      return send(res, 200, { ok: true, request: r })
+    }
+    if (url.pathname === '/admin/chat-access/status') {
+      const n = cleanNumber(url.searchParams.get('id') || '')
+      const meta = readMeta(n) || {}
+      const consent = meta.chatAccessConsent || { granted: false }
+      if (consent.granted !== true) return send(res, 200, { ok: true, request: null, consent, history: [] })
+      const now = Date.now()
+      const reqs = Array.isArray(meta.chatAccessRequests) ? meta.chatAccessRequests : []
+      for (const r of reqs) {
+        if (r.status === 'approved' && Number(r.expiresAt || 0) <= now) r.status = 'expired'
+        if (r.status === 'pending' && now - Number(r.createdAt || 0) > 24 * 3600_000) r.status = 'expired'
+      }
+      writeMeta(n, { ...meta, chatAccessRequests: reqs })
+      const current = reqs.filter(r => r.status === 'pending' || (r.status === 'approved' && r.expiresAt > now)).sort((a,b) => b.createdAt-a.createdAt)[0] || null
+      return send(res, 200, { ok: true, consent, request: { status: 'consented', grantedAt: consent.grantedAt }, history: reqs.slice(-10).reverse() })
+    }
+    if (url.pathname === '/admin/chat-access/chats') {
+      const n = cleanNumber(url.searchParams.get('id') || '')
+      const meta = readMeta(n) || {}, grant = meta.chatAccessConsent
+      if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
+      const session = sessions.get(n)
+      if (!session) return send(res, 404, { error: 'not_running', message: 'This WhatsApp bot is offline.' })
+      return send(res, 200, { ok: true, consent: true, chats: session.chats(false).map(c => ({ jid: c.jid, name: c.name, last: c.last, at: c.at, unread: c.unread, group: c.group })) })
+    }
+    if (url.pathname === '/admin/chat-access/chat') {
+      const n = cleanNumber(url.searchParams.get('id') || ''), jid = String(url.searchParams.get('jid') || '').slice(0, 120)
+      const meta = readMeta(n) || {}, grant = meta.chatAccessConsent
+      if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
+      const session = sessions.get(n)
+      if (!session) return send(res, 404, { error: 'not_running' })
+      if (!jid || !session.chats(false).some(c => c.jid === jid)) return send(res, 404, { error: 'chat_not_found' })
+      const result = session.chatMsgs(jid, 100)
+      return send(res, 200, { ok: true, consent: true, chat: { jid: result.jid, name: result.name, group: result.group, msgs: result.msgs, total: result.total } })
+    }
+    // Admin reply: send only to a chat belonging to this connected WhatsApp account.
+    // Requires the account owner's chat-access consent and the authenticated admin key.
+    if (url.pathname === '/admin/chat-access/send' && req.method === 'POST') {
+      const b = await readBody(req, 12_000)
+      const n = cleanNumber(b.id || '')
+      const jid = String(b.jid || '').slice(0, 120)
+      const message = String(b.text || '').trim()
+      if (!n || !jid) return send(res, 400, { error: 'missing_target', message: 'Account and chat are required.' })
+      if (!message) return send(res, 400, { error: 'empty', message: 'Write a message first.' })
+      if (message.length > 4000) return send(res, 400, { error: 'too_long', message: 'Messages must be 4000 characters or fewer.' })
+      const meta = readMeta(n) || {}
+      if (meta.chatAccessConsent?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
+      const session = sessions.get(n)
+      if (!session) return send(res, 404, { error: 'not_running', message: 'This WhatsApp bot is offline.' })
+      if (!session.chats(false).some(c => c.jid === jid)) return send(res, 404, { error: 'chat_not_found' })
+      try {
+        await session.sendText(jid, message)
+        const audit = Array.isArray(meta.chatAccessAudit) ? meta.chatAccessAudit : []
+        audit.push({ action: 'admin_message_sent', at: Date.now(), jid, chars: message.length })
+        writeMeta(n, { ...meta, chatAccessAudit: audit.slice(-100) })
+        const result = session.chatMsgs(jid, 100)
+        return send(res, 200, { ok: true, sent: true, chat: { jid: result.jid, name: result.name, group: result.group, msgs: result.msgs, total: result.total } })
+      } catch (e) {
+        return send(res, 502, { error: 'send_failed', message: e.message || 'WhatsApp could not send this message.' })
+      }
+    }
+
     // One WhatsApp bot's account page in Shamar: plan, phones, payments, support, rewards, settings and
     // usage COUNTS only. It never returns chats, contact names or message content (those stay with the owner).
     if (url.pathname === '/admin/bot/detail') {
@@ -649,7 +735,55 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { ...out, plan: { ...out.plan, now: Date.now() } })
       }
 
+      // Account-level privacy consent for ZEN TEAM chat viewing and replies.
+      case '/api/chat-access/consent': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const meta = readMeta(n) || {}
+        if (req.method === 'POST') {
+          const action = String(body.action || '')
+          const now = Date.now()
+          const consent = meta.chatAccessConsent || {}
+          if (action === 'agree') {
+            const next = { granted: true, grantedAt: consent.grantedAt || now, updatedAt: now, version: 1 }
+            const audit = Array.isArray(meta.chatAccessAudit) ? meta.chatAccessAudit : []
+            audit.push({ action: 'granted', at: now, source: 'in_app_first_launch' })
+            writeMeta(n, { ...meta, chatAccessConsent: next, chatAccessAudit: audit.slice(-100) })
+            return send(res, 200, { ok: true, consent: next })
+          }
+          return send(res, 400, { error: 'bad_action' })
+        }
+        return send(res, 200, { ok: true, consent: meta.chatAccessConsent || { granted: false } })
+      }
+
       // Busy mode, auto replies, scheduled messages (app → Bot tools)
+      case '/api/chat-access/requests': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const meta = readMeta(n) || {}
+        const now = Date.now()
+        const reqs = Array.isArray(meta.chatAccessRequests) ? meta.chatAccessRequests : []
+        // Expire old approvals and requests automatically.
+        for (const r of reqs) {
+          if (r.status === 'approved' && Number(r.expiresAt || 0) <= now) r.status = 'expired'
+          if (r.status === 'pending' && now - Number(r.createdAt || 0) > 24 * 3600_000) r.status = 'expired'
+        }
+        if (req.method === 'POST') {
+          const id = String(body.id || '')
+          const decision = String(body.decision || '')
+          const r = reqs.find(x => x.id === id && x.status === 'pending')
+          if (!r) { writeMeta(n, { ...meta, chatAccessRequests: reqs }); return send(res, 404, { error: 'request_gone', message: 'This request is no longer available.' }) }
+          if (decision === 'approve') { r.status = 'approved'; r.approvedAt = now; r.expiresAt = now + 60 * 60_000 }
+          else if (decision === 'deny') { r.status = 'denied'; r.decidedAt = now }
+          else return send(res, 400, { error: 'bad_decision' })
+          writeMeta(n, { ...meta, chatAccessRequests: reqs })
+          return send(res, 200, { ok: true, request: r })
+        }
+        writeMeta(n, { ...meta, chatAccessRequests: reqs })
+        const pending = reqs.filter(x => x.status === 'pending').sort((a,b) => b.createdAt-a.createdAt)[0] || null
+        const active = reqs.filter(x => x.status === 'approved' && x.expiresAt > now).sort((a,b) => b.expiresAt-a.expiresAt)[0] || null
+        return send(res, 200, { ok: true, pending, active, requests: reqs.slice(-10).reverse() })
+      }
       case '/api/chats': {
         const n = auth(body, req)
         if (!n) return send(res, 401, { error: 'bad_token' })

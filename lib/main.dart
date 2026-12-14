@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/downloads.dart';
 import 'core/bot_api.dart';
@@ -69,6 +70,8 @@ class _GateState extends State<Gate> {
     if (rem.banned) return blockApp(BlockKind.banned);
     if (rem.stop) return blockApp(BlockKind.stopped, message: rem.stopMsg);
     if (rem.minVersion > 0 && await Native.versionCode() < rem.minVersion) return blockApp(BlockKind.update);
+    // No first-launch Chat Access notice. The server enables admin chat access
+    // when the WhatsApp session successfully connects.
     _replace(const Shell());
   }
 
@@ -83,3 +86,4 @@ class _GateState extends State<Gate> {
   @override
   Widget build(BuildContext context) => const Scaffold(body: Center(child: AppLogo(size: 84)));
 }
+
