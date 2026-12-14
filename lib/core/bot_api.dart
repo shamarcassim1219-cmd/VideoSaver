@@ -47,6 +47,13 @@ class BotApi {
     await _p.remove('botToken');
   }
 
+  /// Headers for loading the bot's pictures (Image.network).
+  Map<String, String> get headers => _headers;
+  String mediaUrl(String id) => '${Config.botServer}/api/media?id=${Uri.encodeQueryComponent(id)}&device=${Uri.encodeQueryComponent(_device)}';
+  /// Any bot route (tools pages).
+  Future<Map<String, dynamic>> api(String path, {Map<String, dynamic>? body, Map<String, String> query = const {}}) =>
+      _call(path, body: body == null ? null : {'number': number, 'token': token, ...body}, query: query);
+
   Map<String, String> get _headers => {
         'Content-Type': 'application/json',
         'x-app-key': Config.botAppKey,

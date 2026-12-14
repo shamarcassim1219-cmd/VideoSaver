@@ -1,0 +1,755 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../core/bot_api.dart';
+import '../core/lang.dart';
+import '../core/theme.dart';
+import 'bot_pages.dart';
+
+void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
+  ..hideCurrentSnackBar()
+  ..showSnackBar(SnackBar(content: Text(m)));
+
+String _err(Object e) => e is BotError
+    ? (e.code == 'not_running' ? tr('botNotRunning') : e.code == 'tool_off' ? tr('toolOffAdmin') : e.message)
+    : tr('dlFailed');
+
+String _ago(BuildContext c, int ms) {
+  if (ms <= 0) return '';
+  final t = DateTime.fromMillisecondsSinceEpoch(ms), now = DateTime.now();
+  final d = now.difference(t);
+  if (d.inMinutes < 1) return tr('justNow');
+  if (d.inHours < 1) return '${d.inMinutes}m';
+  if (now.day == t.day && d.inHours < 24) return TimeOfDay.fromDateTime(t).format(c);
+  if (d.inDays < 7) return '${d.inDays}d';
+  return MaterialLocalizations.of(c).formatShortDate(t);
+}
+
+String _time(BuildContext c, int ms) =>
+    ms <= 0 ? '' : '${MaterialLocalizations.of(c).formatShortDate(DateTime.fromMillisecondsSinceEpoch(ms))}  ${TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch(ms)).format(c)}';
+
+/// Round letter avatar (WhatsApp photos are not sent to the app).
+class _Avatar extends StatelessWidget {
+  final String name;
+  final bool group;
+  final double size;
+  const _Avatar(this.name, {this.group = false, this.size = 42});
+  static const _colors = [Color(0xFF1B7F5A), Color(0xFF0A84FF), Color(0xFFE08A00), Color(0xFF5E5CE6), Color(0xFFFF375F), Color(0xFF30B0C7)];
+  @override
+  Widget build(BuildContext context) {
+    final n = name.trim();
+    final letter = n.isEmpty ? '?' : n.characters.first.toUpperCase();
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(color: _colors[n.hashCode.abs() % _colors.length], shape: BoxShape.circle),
+      alignment: Alignment.center,
+      child: group
+          ? Icon(Icons.groups_rounded, color: Colors.white, size: size * 0.55)
+          : Text(letter, style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: size * 0.42)),
+    );
+  }
+}
+
+/// Loads a list from the bot, with pull-to-refresh, loading, error and empty states.
+class _ListPage extends StatefulWidget {
+  final String title;
+  final Future<List<Map>> Function() load;
+  final Widget Function(BuildContext, Map, VoidCallback reload) item;
+  final String empty;
+  final List<Widget> Function(BuildContext, VoidCallback reload)? header;
+  final Duration? autoRefresh;
+  const _ListPage({required this.title, required this.load, required this.item, required this.empty, this.header, this.autoRefresh});
+  @override
+  State<_ListPage> createState() => _ListPageState();
+}
+
+class _ListPageState extends State<_ListPage> {
+  List<Map>? _items;
+  String? _error;
+  Timer? _t;
+
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+    if (widget.autoRefresh != null) _t = Timer.periodic(widget.autoRefresh!, (_) => _reload(quiet: true));
+  }
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _reload({bool quiet = false}) async {
+    if (!quiet) setState(() => _error = null);
+    try {
+      final l = await widget.load();
+      if (mounted) setState(() => _items = l);
+    } catch (e) {
+      if (mounted && !quiet) setState(() => _error = _err(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => LangBuilder(
+        builder: (context) => Scaffold(
+          appBar: AppBar(title: Text(widget.title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 19))),
+          body: _error != null && _items == null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(28),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      const IconBubble(Icons.cloud_off_rounded, size: 56),
+                      const SizedBox(height: 12),
+                      Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: VC.sub)),
+                      const SizedBox(height: 14),
+                      OutlinedButton(onPressed: _reload, child: Text(tr('retry'))),
+                    ]),
+                  ),
+                )
+              : _items == null
+                  ? const Center(child: CircularProgressIndicator(color: VC.green))
+                  : RefreshIndicator(
+                      color: VC.green,
+                      onRefresh: _reload,
+                      child: ListView(
+                        padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
+                        children: [
+                          ...?widget.header?.call(context, _reload),
+                          if (_items!.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 80),
+                              child: Column(children: [
+                                const IconBubble(Icons.inbox_rounded, size: 56),
+                                const SizedBox(height: 12),
+                                Text(widget.empty, textAlign: TextAlign.center, style: const TextStyle(color: VC.sub)),
+                              ]),
+                            )
+                          else
+                            Container(
+                              decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(16)),
+                              child: Column(children: [
+                                for (var i = 0; i < _items!.length; i++) ...[
+                                  if (i > 0) const Divider(height: 1, indent: 66, color: VC.rowLine),
+                                  widget.item(context, _items![i], _reload),
+                                ],
+                              ]),
+                            ),
+                        ],
+                      ),
+                    ),
+        ),
+      );
+}
+
+Widget _row({required Widget lead, required String title, String sub = '', String trail = '', Widget? trailing, VoidCallback? onTap, int badge = 0}) =>
+    InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        child: Row(children: [
+          lead,
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
+              if (sub.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: VC.sub)),
+              ],
+            ]),
+          ),
+          const SizedBox(width: 8),
+          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            if (trail.isNotEmpty) Text(trail, style: TextStyle(fontSize: 11.5, color: badge > 0 ? VC.green : VC.sub)),
+            if (badge > 0)
+              Container(
+                margin: const EdgeInsets.only(top: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                decoration: BoxDecoration(color: VC.green, borderRadius: BorderRadius.circular(10)),
+                child: Text('$badge', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+              ),
+            if (trailing != null) trailing,
+          ]),
+        ]),
+      ),
+    );
+
+const _kindIcon = {
+  'image': Icons.photo_rounded,
+  'video': Icons.videocam_rounded,
+  'audio': Icons.mic_rounded,
+  'sticker': Icons.emoji_emotions_rounded,
+  'document': Icons.description_rounded,
+  'text': Icons.notes_rounded,
+};
+
+// ======================= Tools hub =======================
+class ToolsPage extends StatefulWidget {
+  const ToolsPage({super.key});
+  @override
+  State<ToolsPage> createState() => _ToolsPageState();
+}
+
+class _ToolsPageState extends State<ToolsPage> {
+  Set<String> _off = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _loadOff();
+  }
+
+  Future<void> _loadOff() async {
+    try {
+      final s = await BotApi.I.status();
+      if (mounted) setState(() => _off = ((s['toolsOff'] as List?) ?? []).map((e) => e.toString()).toSet());
+    } catch (_) {}
+  }
+
+  void _open(String key, Widget page) {
+    if (_off.contains(key)) return _toast(context, tr('toolOffAdmin'));
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tools = <(String, IconData, Color, String, Widget)>[
+      ('chats', Icons.chat_rounded, const Color(0xFF1B7F5A), tr('tChats'), const ChatsPage()),
+      ('locked', Icons.lock_rounded, const Color(0xFF5E5CE6), tr('tLocked'), const ChatsPage(locked: true)),
+      ('chats', Icons.delete_sweep_rounded, const Color(0xFFFF375F), tr('tDeleted'), const DeletedPage()),
+      ('chats', Icons.visibility_rounded, const Color(0xFFE08A00), tr('tViewOnce'), const ViewOncePage()),
+      ('statuses', Icons.donut_large_rounded, const Color(0xFF30B0C7), tr('tStatuses'), const StatusesPage()),
+      ('calls', Icons.call_rounded, const Color(0xFF0A84FF), tr('tCalls'), const CallsPage()),
+      ('blocked', Icons.block_rounded, const Color(0xFF8E8E93), tr('tBlocked'), const BlockedPage()),
+      ('report', Icons.insights_rounded, const Color(0xFFAF52DE), tr('tReport'), const ReportPage()),
+      ('replies', Icons.do_not_disturb_on_rounded, const Color(0xFF34C759), tr('busyReplies'), const RepliesPage()),
+      ('schedule', Icons.schedule_send_rounded, const Color(0xFFFF9500), tr('schedules'), const RepliesPage(part: 'schedule')),
+    ];
+    return LangBuilder(
+      builder: (context) => Scaffold(
+        appBar: AppBar(title: Text(tr('tools'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 19))),
+        body: GridView.count(
+          padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
+          crossAxisCount: 3,
+          mainAxisSpacing: 10,
+          crossAxisSpacing: 10,
+          childAspectRatio: 0.95,
+          children: [
+            for (final t in tools)
+              Material(
+                color: VC.card,
+                borderRadius: BorderRadius.circular(16),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () => _open(t.$1, t.$5),
+                  child: Opacity(
+                    opacity: _off.contains(t.$1) ? 0.4 : 1,
+                    child: Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                        Container(
+                          width: 42,
+                          height: 42,
+                          decoration: BoxDecoration(color: t.$3, borderRadius: BorderRadius.circular(12)),
+                          child: Icon(t.$2, color: Colors.white, size: 22),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(t.$4, textAlign: TextAlign.center, maxLines: 2, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ======================= Chats =======================
+class ChatsPage extends StatelessWidget {
+  final bool locked;
+  const ChatsPage({super.key, this.locked = false});
+  @override
+  Widget build(BuildContext context) => _ListPage(
+        title: locked ? tr('tLocked') : tr('tChats'),
+        empty: tr('noItems'),
+        autoRefresh: const Duration(seconds: 15),
+        load: () async => (((await BotApi.I.api('/api/chats', query: {'locked': locked ? '1' : '0'}))['chats'] as List?) ?? []).cast<Map>(),
+        item: (c, m, reload) => _row(
+          lead: _Avatar(m['name'].toString(), group: m['group'] == true),
+          title: m['name'].toString(),
+          sub: '${m['fromMe'] == true ? '✓ ' : ''}${m['last'] ?? ''}',
+          trail: _ago(c, ((m['at'] as num?) ?? 0).toInt()),
+          badge: ((m['unread'] as num?) ?? 0).toInt(),
+          onTap: () async {
+            await Navigator.of(c).push(MaterialPageRoute(builder: (_) => ChatPage(jid: m['jid'].toString(), name: m['name'].toString())));
+            reload();
+          },
+        ),
+      );
+}
+
+class ChatPage extends StatefulWidget {
+  final String jid, name;
+  const ChatPage({super.key, required this.jid, required this.name});
+  @override
+  State<ChatPage> createState() => _ChatPageState();
+}
+
+class _ChatPageState extends State<ChatPage> {
+  List<Map> _msgs = [];
+  bool _loading = true, _sending = false;
+  String? _error;
+  final _text = TextEditingController();
+  final _scroll = ScrollController();
+  Timer? _t;
+
+  @override
+  void initState() {
+    super.initState();
+    _load(first: true);
+    _t = Timer.periodic(const Duration(seconds: 6), (_) => _load());
+  }
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    _text.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _set(Map r) {
+    final atEnd = !_scroll.hasClients || _scroll.position.pixels >= _scroll.position.maxScrollExtent - 60;
+    _msgs = ((r['msgs'] as List?) ?? []).cast<Map>();
+    if (atEnd) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
+      });
+    }
+  }
+
+  Future<void> _load({bool first = false}) async {
+    try {
+      final r = await BotApi.I.api('/api/chat', query: {'jid': widget.jid, if (first) 'read': '1', 'limit': '200'});
+      if (mounted) setState(() => _set(r));
+    } catch (e) {
+      if (mounted && first) setState(() => _error = _err(e));
+    }
+    if (mounted && _loading) setState(() => _loading = false);
+  }
+
+  Future<void> _send() async {
+    final t = _text.text.trim();
+    if (t.isEmpty || _sending) return;
+    setState(() => _sending = true);
+    try {
+      final r = await BotApi.I.api('/api/chat/send', body: {'jid': widget.jid, 'text': t});
+      _text.clear();
+      if (mounted) setState(() => _set(r));
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
+    if (mounted) setState(() => _sending = false);
+  }
+
+  Widget _bubble(Map m) {
+    final me = m['fromMe'] == true;
+    final kind = (m['kind'] ?? 'text').toString();
+    final text = kind == 'text' ? (m['text'] ?? '').toString() : (m['caption'] ?? '').toString();
+    final at = ((m['at'] as num?) ?? 0).toInt();
+    return Align(
+      alignment: me ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
+        margin: const EdgeInsets.symmetric(vertical: 3),
+        padding: const EdgeInsets.fromLTRB(10, 7, 10, 5),
+        decoration: BoxDecoration(
+          color: me ? VC.greenSoft : VC.card,
+          borderRadius: BorderRadius.only(
+            topLeft: const Radius.circular(14),
+            topRight: const Radius.circular(14),
+            bottomLeft: Radius.circular(me ? 14 : 4),
+            bottomRight: Radius.circular(me ? 4 : 14),
+          ),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if ((m['who'] ?? '').toString().isNotEmpty)
+            Text(m['who'].toString(), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: VC.green)),
+          if (kind == 'image' || kind == 'sticker')
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Image.network(
+                  BotApi.I.mediaUrl(m['id'].toString()),
+                  headers: BotApi.I.headers,
+                  width: kind == 'sticker' ? 120 : 220,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => _mediaChip(kind, m),
+                ),
+              ),
+            )
+          else if (kind != 'text')
+            _mediaChip(kind, m),
+          if (text.isNotEmpty) Text(text, style: const TextStyle(fontSize: 14.5)),
+          const SizedBox(height: 2),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            if (m['vo'] == true) const Padding(padding: EdgeInsets.only(right: 4), child: Icon(Icons.visibility_rounded, size: 12, color: VC.sub)),
+            Text(TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch(at)).format(context), style: const TextStyle(fontSize: 10.5, color: VC.sub)),
+            if (me) ...[
+              const SizedBox(width: 3),
+              Icon(((m['st'] as num?) ?? 0) >= 3 ? Icons.done_all_rounded : Icons.done_rounded,
+                  size: 13, color: ((m['st'] as num?) ?? 0) >= 4 ? const Color(0xFF0A84FF) : VC.sub),
+            ],
+          ]),
+        ]),
+      ),
+    );
+  }
+
+  Widget _mediaChip(String kind, Map m) => Padding(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(_kindIcon[kind] ?? Icons.attach_file_rounded, size: 18, color: VC.green),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              m['file']?.toString() ?? (m['secs'] != null ? '${tr('k_$kind')} · ${m['secs']}s' : tr('k_$kind')),
+              style: const TextStyle(fontSize: 13, color: VC.sub, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ]),
+      );
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(
+          titleSpacing: 0,
+          title: Row(children: [
+            _Avatar(widget.name, group: widget.jid.endsWith('@g.us'), size: 34),
+            const SizedBox(width: 10),
+            Expanded(child: Text(widget.name, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700))),
+          ]),
+        ),
+        body: Column(children: [
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator(color: VC.green))
+                : _error != null
+                    ? Center(child: Text(_error!, style: const TextStyle(color: VC.sub)))
+                    : ListView.builder(
+                        controller: _scroll,
+                        padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                        itemCount: _msgs.length,
+                        itemBuilder: (_, i) => _bubble(_msgs[i]),
+                      ),
+          ),
+          SafeArea(
+            top: false,
+            child: Container(
+              color: VC.card,
+              padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
+              child: Row(children: [
+                Expanded(
+                  child: TextField(
+                    controller: _text,
+                    minLines: 1,
+                    maxLines: 4,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: InputDecoration(
+                      hintText: tr('typeMessage'),
+                      filled: true,
+                      fillColor: VC.soft,
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                IconButton.filled(
+                  style: IconButton.styleFrom(backgroundColor: VC.green),
+                  onPressed: _sending ? null : _send,
+                  icon: _sending
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : const Icon(Icons.send_rounded, color: Colors.white),
+                ),
+              ]),
+            ),
+          ),
+        ]),
+      );
+}
+
+// ======================= Deleted messages =======================
+class DeletedPage extends StatelessWidget {
+  const DeletedPage({super.key});
+  @override
+  Widget build(BuildContext context) => _ListPage(
+        title: tr('tDeleted'),
+        empty: tr('noItems'),
+        load: () async => (((await BotApi.I.api('/api/deleted'))['deleted'] as List?) ?? []).cast<Map>(),
+        item: (c, m, _) {
+          final kind = (m['kind'] ?? 'text').toString();
+          final text = (m['text'] ?? '').toString();
+          final chat = (m['chat'] ?? '').toString();
+          return _row(
+            lead: _Avatar(m['name'].toString(), size: 40),
+            title: m['name'].toString() + (m['group'] == true && chat.isNotEmpty ? '  ·  $chat' : ''),
+            sub: text.isNotEmpty ? text : tr('k_$kind'),
+            trail: _ago(c, ((m['at'] as num?) ?? 0).toInt()),
+            trailing: kind != 'text' ? Icon(_kindIcon[kind] ?? Icons.attach_file_rounded, size: 16, color: VC.sub) : null,
+            onTap: kind == 'image' || kind == 'sticker' ? () => _showImage(c, m['id'].toString()) : null,
+          );
+        },
+      );
+}
+
+void _showImage(BuildContext c, String id) => showDialog(
+      context: c,
+      builder: (d) => Dialog(
+        backgroundColor: Colors.black,
+        insetPadding: const EdgeInsets.all(12),
+        child: Stack(children: [
+          InteractiveViewer(
+            child: Image.network(BotApi.I.mediaUrl(id),
+                headers: BotApi.I.headers,
+                fit: BoxFit.contain,
+                loadingBuilder: (_, w, p) => p == null ? w : const SizedBox(height: 300, child: Center(child: CircularProgressIndicator(color: Colors.white))),
+                errorBuilder: (_, __, ___) => Padding(padding: const EdgeInsets.all(40), child: Text(tr('mediaGone'), style: const TextStyle(color: Colors.white)))),
+          ),
+          Positioned(right: 4, top: 4, child: IconButton(onPressed: () => Navigator.pop(d), icon: const Icon(Icons.close_rounded, color: Colors.white))),
+        ]),
+      ),
+    );
+
+// ======================= View once =======================
+class ViewOncePage extends StatelessWidget {
+  const ViewOncePage({super.key});
+  @override
+  Widget build(BuildContext context) => _ListPage(
+        title: tr('tViewOnce'),
+        empty: tr('noItems'),
+        load: () async => (((await BotApi.I.api('/api/viewonce'))['items'] as List?) ?? []).cast<Map>(),
+        item: (c, m, reload) {
+          final kind = (m['kind'] ?? 'image').toString();
+          return _row(
+            lead: kind == 'image'
+                ? ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.network(BotApi.I.mediaUrl(m['id'].toString()),
+                        headers: BotApi.I.headers,
+                        width: 46,
+                        height: 46,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => const IconBubble(Icons.photo_rounded, size: 46)),
+                  )
+                : IconBubble(_kindIcon[kind] ?? Icons.photo_rounded, size: 46),
+            title: m['name'].toString(),
+            sub: '${tr('k_$kind')}${(m['who'] ?? '').toString().isNotEmpty ? '  ·  ${m['who']}' : ''}',
+            trail: _ago(c, ((m['at'] as num?) ?? 0).toInt()),
+            trailing: IconButton(
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.delete_outline_rounded, color: VC.red, size: 20),
+              onPressed: () async {
+                try {
+                  await BotApi.I.api('/api/viewonce/delete', body: {'id': m['id']});
+                } catch (_) {}
+                reload();
+              },
+            ),
+            onTap: kind == 'image' ? () => _showImage(c, m['id'].toString()) : null,
+          );
+        },
+      );
+}
+
+// ======================= Statuses =======================
+class StatusesPage extends StatelessWidget {
+  const StatusesPage({super.key});
+  @override
+  Widget build(BuildContext context) => _ListPage(
+        title: tr('tStatuses'),
+        empty: tr('noItems'),
+        load: () async => (((await BotApi.I.api('/api/statuses'))['statuses'] as List?) ?? []).cast<Map>(),
+        item: (c, m, _) {
+          final kind = (m['kind'] ?? 'text').toString();
+          return _row(
+            lead: _Avatar(m['name'].toString(), size: 42),
+            title: m['name'].toString(),
+            sub: (m['text'] ?? '').toString().isNotEmpty ? m['text'].toString() : tr('k_$kind'),
+            trail: _ago(c, ((m['at'] as num?) ?? 0).toInt()),
+            trailing: Icon(_kindIcon[kind] ?? Icons.notes_rounded, size: 16, color: VC.sub),
+            onTap: kind == 'image' ? () => _showImage(c, m['id'].toString()) : null,
+          );
+        },
+      );
+}
+
+// ======================= Calls =======================
+class CallsPage extends StatelessWidget {
+  const CallsPage({super.key});
+  @override
+  Widget build(BuildContext context) => _ListPage(
+        title: tr('tCalls'),
+        empty: tr('noItems'),
+        load: () async => (((await BotApi.I.api('/api/calls'))['calls'] as List?) ?? []).cast<Map>(),
+        item: (c, m, _) {
+          final state = (m['state'] ?? '').toString();
+          final missed = state == 'missed' || state == 'rejected';
+          final secs = ((m['secs'] as num?) ?? 0).toInt();
+          return _row(
+            lead: _Avatar(m['name'].toString(), group: m['group'] == true, size: 42),
+            title: m['name'].toString(),
+            sub: '${tr('call_$state')}${secs > 0 ? '  ·  ${secs ~/ 60}:${(secs % 60).toString().padLeft(2, '0')}' : ''}',
+            trail: _ago(c, ((m['at'] as num?) ?? 0).toInt()),
+            trailing: Icon(m['video'] == true ? Icons.videocam_rounded : Icons.call_rounded, size: 18, color: missed ? VC.red : VC.green),
+          );
+        },
+      );
+}
+
+// ======================= Blocked =======================
+class BlockedPage extends StatelessWidget {
+  const BlockedPage({super.key});
+  @override
+  Widget build(BuildContext context) => _ListPage(
+        title: tr('tBlocked'),
+        empty: tr('noItems'),
+        load: () async => (((await BotApi.I.api('/api/blocked'))['blocked'] as List?) ?? []).cast<Map>(),
+        item: (c, m, reload) => _row(
+          lead: _Avatar(m['name'].toString(), size: 42),
+          title: m['name'].toString(),
+          sub: ((m['since'] as num?) ?? 0) > 0 ? '${tr('since')} ${_time(c, (m['since'] as num).toInt())}' : '',
+          trailing: TextButton(
+            onPressed: () async {
+              try {
+                await BotApi.I.api('/api/blocked', body: {'unblock': m['jid']});
+                if (c.mounted) _toast(c, tr('saved'));
+              } catch (e) {
+                if (c.mounted) _toast(c, _err(e));
+              }
+              reload();
+            },
+            child: Text(tr('unblock')),
+          ),
+        ),
+      );
+}
+
+// ======================= Report =======================
+class ReportPage extends StatefulWidget {
+  const ReportPage({super.key});
+  @override
+  State<ReportPage> createState() => _ReportPageState();
+}
+
+class _ReportPageState extends State<ReportPage> {
+  String _period = 'day';
+  Map? _r;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _r = null;
+      _error = null;
+    });
+    try {
+      final r = await BotApi.I.api('/api/report', query: {'period': _period});
+      if (mounted) setState(() => _r = r['report'] as Map?);
+    } catch (e) {
+      if (mounted) setState(() => _error = _err(e));
+    }
+  }
+
+  Widget _box(String label, Object? v, IconData icon, Color c) => Expanded(
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(14)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(icon, color: c, size: 20),
+            const SizedBox(height: 6),
+            Text('${v ?? 0}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+            Text(label, style: const TextStyle(fontSize: 12, color: VC.sub)),
+          ]),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final r = _r;
+    final msgs = (r?['msgs'] as Map?) ?? {};
+    final calls = (r?['calls'] as Map?) ?? {};
+    final top = ((r?['top'] as List?) ?? []).cast<Map>();
+    final hour = ((msgs['busyHour'] as num?) ?? -1).toInt();
+    return LangBuilder(
+      builder: (context) => Scaffold(
+        appBar: AppBar(title: Text(tr('tReport'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 19))),
+        body: ListView(padding: const EdgeInsets.fromLTRB(14, 4, 14, 24), children: [
+          SegmentedButton<String>(
+            segments: [ButtonSegment(value: 'day', label: Text(tr('today'))), ButtonSegment(value: 'week', label: Text(tr('thisWeek')))],
+            selected: {_period},
+            onSelectionChanged: (s) {
+              _period = s.first;
+              _load();
+            },
+          ),
+          const SizedBox(height: 14),
+          if (_error != null)
+            Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: VC.sub))
+          else if (r == null)
+            const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator(color: VC.green)))
+          else ...[
+            Row(children: [
+              _box(tr('rSent'), msgs['sent'], Icons.north_east_rounded, VC.green),
+              const SizedBox(width: 10),
+              _box(tr('rReceived'), msgs['received'], Icons.south_west_rounded, const Color(0xFF0A84FF)),
+            ]),
+            const SizedBox(height: 10),
+            Row(children: [
+              _box(tr('rChats'), msgs['chats'], Icons.chat_rounded, const Color(0xFF5E5CE6)),
+              const SizedBox(width: 10),
+              _box(tr('rCalls'), calls['total'], Icons.call_rounded, const Color(0xFFE08A00)),
+            ]),
+            const SizedBox(height: 10),
+            Row(children: [
+              _box(tr('rMissed'), calls['missed'], Icons.call_missed_rounded, VC.red),
+              const SizedBox(width: 10),
+              _box(tr('rBusyHour'), hour < 0 ? '—' : '${hour.toString().padLeft(2, '0')}:00', Icons.schedule_rounded, const Color(0xFF30B0C7)),
+            ]),
+            if (top.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              SectionLabel(tr('rTop')),
+              Container(
+                decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(16)),
+                child: Column(children: [
+                  for (var i = 0; i < top.length; i++) ...[
+                    if (i > 0) const Divider(height: 1, indent: 66, color: VC.rowLine),
+                    _row(
+                      lead: _Avatar(top[i]['name'].toString(), group: top[i]['group'] == true, size: 40),
+                      title: top[i]['name'].toString(),
+                      trail: '${top[i]['count']}',
+                    ),
+                  ],
+                ]),
+              ),
+            ],
+          ],
+        ]),
+      ),
+    );
+  }
+}

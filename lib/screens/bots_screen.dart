@@ -7,6 +7,7 @@ import '../core/bot_api.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
 import 'bot_pages.dart';
+import 'tools_pages.dart';
 import 'buy_screen.dart';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
@@ -248,16 +249,30 @@ class _BotsScreenState extends State<BotsScreen> {
           const SizedBox(width: 14),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('MS BOT', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-              Text('+${BotApi.I.number}', style: const TextStyle(color: VC.sub)),
-              Text(planLine, style: TextStyle(color: active ? VC.green : VC.red, fontWeight: FontWeight.w600, fontSize: 13)),
+              const Text('MS BOT', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800)),
+              Text('+${BotApi.I.number}', style: const TextStyle(color: VC.sub, fontSize: 13)),
+              const SizedBox(height: 2),
+              Text(planLine,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: active ? VC.green : VC.red, fontWeight: FontWeight.w700, fontSize: 12.5)),
+              const SizedBox(height: 3),
+              Row(children: [
+                CircleAvatar(radius: 3, backgroundColor: color),
+                const SizedBox(width: 5),
+                Text(label, style: TextStyle(color: color, fontWeight: FontWeight.w600, fontSize: 11.5)),
+              ]),
             ]),
           ),
-          Row(mainAxisSize: MainAxisSize.min, children: [
-            CircleAvatar(radius: 4, backgroundColor: color),
-            const SizedBox(width: 6),
-            Text(label, style: TextStyle(color: color, fontWeight: FontWeight.w600, fontSize: 13)),
-          ]),
+          const SizedBox(width: 8),
+          Material(
+            color: VC.green,
+            shape: const CircleBorder(),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: _openBuy,
+              child: const Padding(padding: EdgeInsets.all(10), child: Icon(Icons.add_rounded, color: Colors.white, size: 24)),
+            ),
+          ),
         ]),
       ),
       if (_err != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_err!, style: const TextStyle(color: VC.red))),
@@ -273,8 +288,8 @@ class _BotsScreenState extends State<BotsScreen> {
           ]),
         )
       else
-        _bigRow(Icons.add_card_rounded, tr('extendPlan'), '', _openBuy),
-      const SizedBox(height: 8),
+        const SizedBox.shrink(),
+      if (!active) const SizedBox(height: 8),
       _bigRow(Icons.bolt_rounded, tr('automatic'), tr('autoSub'), () => _openPage(const AutomaticPage())),
       const SizedBox(height: 8),
       _bigRow(Icons.handyman_rounded, tr('tools'), tr('toolsSub'), () => _openPage(const ToolsPage())),
@@ -294,14 +309,14 @@ class _BotsScreenState extends State<BotsScreen> {
           borderRadius: BorderRadius.circular(18),
           onTap: onTap ?? () => _toast(context, tr('soonBotPages')),
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             child: Row(children: [
-              IconBubble(icon, size: 48),
-              const SizedBox(width: 14),
+              IconBubble(icon, size: 40),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-                  if (sub.isNotEmpty) Text(sub, style: const TextStyle(fontSize: 12.5, color: VC.sub)),
+                  Text(title, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700)),
+                  if (sub.isNotEmpty) Text(sub, style: const TextStyle(fontSize: 12, color: VC.sub)),
                 ]),
               ),
               const Icon(Icons.chevron_right_rounded, color: VC.chevron),

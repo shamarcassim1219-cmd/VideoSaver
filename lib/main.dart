@@ -38,6 +38,12 @@ class MsBotApp extends StatelessWidget {
           debugShowCheckedModeBanner: false,
           navigatorKey: navKey,
           theme: appTheme(),
+          // everything a bit smaller than the phone's default text size (still follows the user's size setting)
+          builder: (context, child) {
+            final mq = MediaQuery.of(context);
+            final scale = (mq.textScaler.scale(10) / 10).clamp(0.8, 1.3) * 0.88;
+            return MediaQuery(data: mq.copyWith(textScaler: TextScaler.linear(scale)), child: child!);
+          },
           home: const Gate(),
         ),
       );

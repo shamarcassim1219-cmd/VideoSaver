@@ -308,13 +308,15 @@ class _CommandsPageState extends State<CommandsPage> with _SettingsPage<Commands
 }
 
 // ======================= Tools =======================
-class ToolsPage extends StatefulWidget {
-  const ToolsPage({super.key});
+/// Busy mode + auto replies (part 'replies') or scheduled messages (part 'schedule').
+class RepliesPage extends StatefulWidget {
+  final String part;
+  const RepliesPage({super.key, this.part = 'replies'});
   @override
-  State<ToolsPage> createState() => _ToolsPageState();
+  State<RepliesPage> createState() => _RepliesPageState();
 }
 
-class _ToolsPageState extends State<ToolsPage> {
+class _RepliesPageState extends State<RepliesPage> {
   Map<String, dynamic> _t = {};
   List<String> _off = [];
   bool _loading = true;
@@ -366,20 +368,19 @@ class _ToolsPageState extends State<ToolsPage> {
   @override
   Widget build(BuildContext context) => LangBuilder(
         builder: (context) => _Page(
-          title: tr('tools'),
+          title: widget.part == 'schedule' ? tr('schedules') : tr('busyReplies'),
           loading: _loading,
           error: _error,
           onRetry: _load,
-          children: [
-            SectionLabel(tr('busyMode')),
-            if (_repliesOff) _offCard() else _busyCard(),
-            const SizedBox(height: 18),
-            SectionLabel(tr('autoReplies')),
-            if (_repliesOff) _offCard() else _repliesCard(),
-            const SizedBox(height: 18),
-            SectionLabel(tr('schedules')),
-            if (_scheduleOff) _offCard() else _schedulesCard(),
-          ],
+          children: widget.part == 'schedule'
+              ? [if (_scheduleOff) _offCard() else _schedulesCard()]
+              : [
+                  SectionLabel(tr('busyMode')),
+                  if (_repliesOff) _offCard() else _busyCard(),
+                  const SizedBox(height: 18),
+                  SectionLabel(tr('autoReplies')),
+                  if (_repliesOff) _offCard() else _repliesCard(),
+                ],
         ),
       );
 
