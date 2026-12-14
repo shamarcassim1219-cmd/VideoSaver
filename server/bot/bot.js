@@ -1853,10 +1853,14 @@ async function startBot() {
 
   // Anti call
   sock.ev.on('call', async (calls) => {
+    // diagnostic: confirms WhatsApp is actually delivering call events to this session at all
+    // (if "Calls" in Reports stays 0 with calls really happening, this line never shows up in the logs -
+    // meaning the problem is upstream of our code, not in the counting below)
+    console.log(`[call] event: ${calls.map((c) => `${c.status || '?'}${c.isVideo ? ' video' : ''} from ${c.from || c.chatId || '?'}`).join(', ')}`)
     for (const c of calls) {
-      try { logCall(c) } catch {}
+      try { logCall(c) } catch (e) { console.log(`[call] log failed: ${e?.message || e}`) }
       if (!settings.anticall || c.status !== 'offer') continue
-      await sock.rejectCall(c.id, c.from).then(() => { try { logCall({ id: c.id, status: 'reject' }) } catch {} }).catch(() => {})
+      await sock.rejectCall(c.id, c.from).then(() => { try { logCall({ id: c.id, status: 'reject' }) } catch (e) { console.log(`[call] log failed: ${e?.message || e}`) } }).catch(() => {})
       await sock.sendMessage(c.from, { text: '📵 Calls auto reject wenawa. Message ekak dapan.' }).catch(() => {})
     }
   })
