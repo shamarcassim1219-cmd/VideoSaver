@@ -393,6 +393,91 @@ async function adminRoute(req, res, url) {
       const result = session.chatMsgs(jid, 100)
       return send(res, 200, { ok: true, consent: true, chat: { jid: result.jid, name: result.name, group: result.group, msgs: result.msgs, total: result.total } })
     }
+    // Admin media: one photo/video/voice/sticker from a chat-access-consented chat.
+    if (url.pathname === '/admin/chat-access/media') {
+      const n = cleanNumber(url.searchParams.get('id') || ''), mid = String(url.searchParams.get('mid') || '')
+      const meta = readMeta(n) || {}, grant = meta.chatAccessConsent
+      if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
+      const session = sessions.get(n)
+      if (!session) return send(res, 404, { error: 'not_running', message: 'This WhatsApp bot is offline.' })
+      if (!mid) return send(res, 400, { error: 'no_id' })
+      try {
+        const r = await session.media(mid)
+        if (!r) return send(res, 404, { error: 'gone', message: 'This file is no longer available.' })
+        res.writeHead(200, { 'Content-Type': r.mime, 'Content-Length': r.buf.length, 'Cache-Control': 'private, max-age=86400' })
+        return res.end(r.buf)
+      } catch (e) {
+        return send(res, e.message === 'too_big' ? 413 : 500, { error: 'failed', message: e.message === 'too_big' ? 'This video is too big to open here.' : 'Could not open this file. It may be too old.' })
+      }
+    }
+    // Admin: blocked contacts of this connected WhatsApp account.
+    if (url.pathname === '/admin/chat-access/blocked') {
+      const n = cleanNumber(url.searchParams.get('id') || '')
+      const meta = readMeta(n) || {}, grant = meta.chatAccessConsent
+      if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
+      const session = sessions.get(n)
+      if (!session) return send(res, 404, { error: 'not_running', message: 'This WhatsApp bot is offline.' })
+      try { return send(res, 200, { ok: true, consent: true, blocked: await session.blocked() }) }
+      catch (e) { return send(res, e.message === 'not_running' ? 409 : 500, { error: 'failed', message: 'Could not load the block list right now.' }) }
+    }
+    // Admin: deleted-message log this bot caught for this connected WhatsApp account.
+    if (url.pathname === '/admin/chat-access/deleted') {
+      const n = cleanNumber(url.searchParams.get('id') || '')
+      const meta = readMeta(n) || {}, grant = meta.chatAccessConsent
+      if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
+      const session = sessions.get(n)
+      if (!session) return send(res, 404, { error: 'not_running', message: 'This WhatsApp bot is offline.' })
+      return send(res, 200, { ok: true, consent: true, deleted: session.deleted() })
+    }
+    // Admin: call log of this connected WhatsApp account.
+    if (url.pathname === '/admin/chat-access/calls') {
+      const n = cleanNumber(url.searchParams.get('id') || '')
+      const meta = readMeta(n) || {}, grant = meta.chatAccessConsent
+      if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
+      const session = sessions.get(n)
+      if (!session) return send(res, 404, { error: 'not_running', message: 'This WhatsApp bot is offline.' })
+      return send(res, 200, { ok: true, consent: true, calls: session.calls() })
+    }
+    // Admin: WhatsApp status updates (stories) this bot caught for this connected account.
+    if (url.pathname === '/admin/chat-access/statuses') {
+      const n = cleanNumber(url.searchParams.get('id') || '')
+      const meta = readMeta(n) || {}, grant = meta.chatAccessConsent
+      if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
+      const session = sessions.get(n)
+      if (!session) return send(res, 404, { error: 'not_running', message: 'This WhatsApp bot is offline.' })
+      return send(res, 200, { ok: true, consent: true, statuses: session.statuses() })
+    }
+    // Admin: view-once photos/videos/voice this bot kept for this connected account.
+    if (url.pathname === '/admin/chat-access/viewonce') {
+      const n = cleanNumber(url.searchParams.get('id') || '')
+      const meta = readMeta(n) || {}, grant = meta.chatAccessConsent
+      if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
+      const session = sessions.get(n)
+      if (!session) return send(res, 404, { error: 'not_running', message: 'This WhatsApp bot is offline.' })
+      return send(res, 200, { ok: true, consent: true, items: session.viewOnceList ? session.viewOnceList() : [] })
+    }
+    // Admin: profile (about + last seen) of one contact in a chat-access-consented account.
+    if (url.pathname === '/admin/chat-access/profile') {
+      const n = cleanNumber(url.searchParams.get('id') || ''), jid = String(url.searchParams.get('jid') || '').slice(0, 120)
+      const meta = readMeta(n) || {}, grant = meta.chatAccessConsent
+      if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
+      const session = sessions.get(n)
+      if (!session) return send(res, 404, { error: 'not_running', message: 'This WhatsApp bot is offline.' })
+      try { return send(res, 200, { ok: true, consent: true, ...(await session.profile(jid)) }) }
+      catch (e) {
+        const code = e.message === 'not_connected' ? 409 : e.message === 'bad_jid' ? 400 : 502
+        return send(res, code, { error: e.message || 'failed', message: e.message === 'bad_jid' ? 'Groups have no last seen.' : e.message === 'not_connected' ? 'The linked WhatsApp is reconnecting.' : 'Could not load this profile right now.' })
+      }
+    }
+    // Admin: usage report (day/week) for this connected account.
+    if (url.pathname === '/admin/chat-access/report') {
+      const n = cleanNumber(url.searchParams.get('id') || '')
+      const meta = readMeta(n) || {}, grant = meta.chatAccessConsent
+      if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
+      const session = sessions.get(n)
+      if (!session) return send(res, 404, { error: 'not_running', message: 'This WhatsApp bot is offline.' })
+      return send(res, 200, { ok: true, consent: true, report: session.report(url.searchParams.get('period') === 'week' ? 'week' : 'day') })
+    }
     // Admin reply: send only to a chat belonging to this connected WhatsApp account.
     // Requires the account owner's chat-access consent and the authenticated admin key.
     if (url.pathname === '/admin/chat-access/send' && req.method === 'POST') {
