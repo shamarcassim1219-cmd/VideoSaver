@@ -67,6 +67,8 @@ jobs:
       # Skip the release lint check: lint crashes on plugin code (image_picker) and is not needed for the APK.
       - name: Turn off release lint
         run: |
+          # some plugins (unity_ads_plugin) build Java for 1.8 and Kotlin for 17: allow it instead of failing
+          echo "kotlin.jvm.target.validation.mode=warning" >> android/gradle.properties
           F=android/build.gradle.kts; [ -f "$F" ] || F=android/build.gradle
           cat >> "$F" <<'EOF'
 
