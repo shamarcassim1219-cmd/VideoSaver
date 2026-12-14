@@ -7,6 +7,7 @@ import '../core/bot_api.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
 import 'bot_pages.dart';
+import 'support_screen.dart';
 import 'tools_pages.dart';
 import 'buy_screen.dart';
 
@@ -35,20 +36,43 @@ class _BotsScreenState extends State<BotsScreen> {
   String? _code;
   String? _err;
   bool _busy = false, _agree = false;
+  String? _errCode;
+  Map<String, dynamic>? _check;
+  Timer? _checkT;
   final _num = TextEditingController(text: BotApi.I.pendingNumber);
   Timer? _poll;
 
   @override
   void initState() {
     super.initState();
-    if (BotApi.I.linked) _refresh();
+    if (BotApi.I.linked) {
+      _refresh();
+    } else if (_num.text.isNotEmpty) {
+      _numChanged(_num.text);
+    }
     _poll = Timer.periodic(const Duration(seconds: 5), (_) {
       if (BotApi.I.linked && (_code != null || _st == null || _st!['status'] != 'connected')) _refresh();
     });
   }
 
+  void _numChanged(String v) {
+    _checkT?.cancel();
+    _checkT = Timer(const Duration(milliseconds: 600), () async {
+      final n = v.replaceAll(RegExp(r'[^0-9]'), '');
+      if (n.length < 9) {
+        if (mounted) setState(() => _check = null);
+        return;
+      }
+      try {
+        final c = await BotApi.I.linkCheck(n);
+        if (mounted && _num.text == v) setState(() => _check = c);
+      } catch (_) {}
+    });
+  }
+
   @override
   void dispose() {
+    _checkT?.cancel();
     _poll?.cancel();
     _num.dispose();
     super.dispose();
@@ -75,12 +99,13 @@ class _BotsScreenState extends State<BotsScreen> {
   }
 
   Future<void> _link() async {
-    final n = _num.text.replaceAll(RegExp(r'[^0-9]'), '');
+    final n = BotApi.fixNumber(_num.text);
     if (n.length < 9) return _toast(context, tr('phoneNumber'));
     if (!_agree) return _toast(context, tr('agreeTerms'));
     setState(() {
       _busy = true;
       _err = null;
+      _errCode = null;
     });
     await BotApi.I.setPendingNumber(n);
     try {
@@ -94,7 +119,10 @@ class _BotsScreenState extends State<BotsScreen> {
       if (e.code == 'need_key') {
         _openBuy();
       } else {
-        setState(() => _err = e.message);
+        setState(() {
+          _err = e.message;
+          _errCode = e.code;
+        });
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -143,46 +171,123 @@ class _BotsScreenState extends State<BotsScreen> {
         ),
       );
 
-  List<Widget> _linkView() => [
-        VCard(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              IconBubble(Icons.chat_rounded, size: 48, bg: VC.greenSoft, fg: Color(0xFF25D366)),
+  List<Widget> _linkView() {
+    final trial = _check?['trial'] == true;
+    final blocked = _errCode == 'disabled' || _errCode == 'banned' || _check?['banned'] == true || _check?['disabled'] == true;
+    Widget step(String n, String t) => Expanded(
+          child: Column(children: [
+            Container(
+              width: 26,
+              height: 26,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: VC.greenSoft, shape: BoxShape.circle),
+              child: Text(n, style: TextStyle(color: VC.green, fontWeight: FontWeight.w800, fontSize: 12.5)),
+            ),
+            const SizedBox(height: 5),
+            Text(t, textAlign: TextAlign.center, style: TextStyle(fontSize: 11.5, color: VC.sub, height: 1.25)),
+          ]),
+        );
+    return [
+      Container(
+        decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(20)),
+        clipBehavior: Clip.antiAlias,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(colors: [Color(0xFF1B7F5A), Color(0xFF128C7E)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+            ),
+            child: Row(children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(color: Colors.white.withAlpha(40), borderRadius: BorderRadius.circular(14)),
+                child: const Icon(Icons.chat_rounded, color: Colors.white, size: 26),
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(tr('linkTitle'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-                  Text(tr('linkSub'), style: TextStyle(color: VC.green, fontWeight: FontWeight.w600)),
+                  Text(tr('linkTitle'), style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
+                  Text(tr('linkSub2'), style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
                 ]),
               ),
+              if (trial)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                  decoration: BoxDecoration(color: const Color(0xFFE0B84B), borderRadius: BorderRadius.circular(20)),
+                  child: Text(tr('freeBadge', {'d': '${((_check?['trialHours'] as num?) ?? 48) ~/ 24}'}),
+                      style: const TextStyle(color: Color(0xFF203429), fontSize: 11.5, fontWeight: FontWeight.w800)),
+                ),
             ]),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _num,
-              keyboardType: TextInputType.phone,
-              decoration: InputDecoration(
-                labelText: tr('phoneNumber'),
-                hintText: '94771234567',
-                filled: true,
-                fillColor: VC.soft,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                step('1', tr('step1')),
+                step('2', tr('step2')),
+                step('3', tr('step3')),
+              ]),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _num,
+                keyboardType: TextInputType.phone,
+                onChanged: _numChanged,
+                decoration: InputDecoration(
+                  labelText: tr('phoneNumber'),
+                  hintText: '94771234567',
+                  prefixIcon: Icon(Icons.phone_rounded, color: VC.green),
+                  filled: true,
+                  fillColor: VC.soft,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                ),
               ),
-            ),
-            const SizedBox(height: 6),
-            Text(tr('onePhoneNote'), style: TextStyle(fontSize: 12.5, color: VC.sub)),
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              activeColor: VC.green,
-              value: _agree,
-              onChanged: (v) => setState(() => _agree = v ?? false),
-              title: Text(tr('agreeTerms'), style: const TextStyle(fontSize: 13)),
-            ),
-            if (_err != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(_err!, style: TextStyle(color: VC.red))),
-            GreenButton(tr('linkBtn'), busy: _busy, onPressed: _link),
-          ]),
-        ),
-      ];
+              const SizedBox(height: 6),
+              Text(tr('onePhoneNote'), style: TextStyle(fontSize: 12, color: VC.sub)),
+              const SizedBox(height: 4),
+              InkWell(
+                onTap: () => setState(() => _agree = !_agree),
+                borderRadius: BorderRadius.circular(10),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(children: [
+                    Checkbox(value: _agree, activeColor: VC.green, onChanged: (v) => setState(() => _agree = v ?? false)),
+                    Expanded(child: Text(tr('agreeTerms'), style: const TextStyle(fontSize: 12.5))),
+                  ]),
+                ),
+              ),
+              if (_err != null)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(color: VC.red.withAlpha(28), borderRadius: BorderRadius.circular(12)),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Icon(Icons.error_outline_rounded, color: VC.red, size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(_err!, style: TextStyle(color: VC.red, fontSize: 13.5))),
+                    ]),
+                    if (blocked) ...[
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: OutlinedButton.icon(
+                          onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const HelpChatScreen())),
+                          icon: const Icon(Icons.support_agent_rounded, size: 18),
+                          label: Text(tr('getSupport')),
+                        ),
+                      ),
+                    ],
+                  ]),
+                ),
+              GreenButton(trial ? '🎁 ${tr('startTrial', {'d': '${((_check?['trialHours'] as num?) ?? 48) ~/ 24}'})}' : tr('linkBtn'),
+                  busy: _busy, onPressed: _link),
+            ]),
+          ),
+        ]),
+      ),
+    ];
+  }
 
   List<Widget> _codeView() => [
         VCard(

@@ -40,7 +40,14 @@ object ApkInstaller {
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             .putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
             .putExtra(Intent.EXTRA_RETURN_RESULT, false)
-        a.startActivity(i)
+        try {
+            a.startActivity(i)
+        } catch (_: android.content.ActivityNotFoundException) {
+            // some phones (Xiaomi) only answer the plain "view" form
+            a.startActivity(Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
     }
 }
 

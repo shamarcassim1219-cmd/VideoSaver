@@ -24,6 +24,7 @@ class PushService : FirebaseMessagingService() {
     }
 
     override fun onMessageReceived(m: RemoteMessage) {
+        if (!enabled(this)) return   // Settings > Notifications is off
         val d = m.data
         if (d["type"] == "notice") {
             // message from Shamar -> Notifications
@@ -53,6 +54,18 @@ class PushService : FirebaseMessagingService() {
         private const val CHANNEL = "updates"
         private const val CHANNEL_NEWS = "news"
         const val RELEASES_URL = "https://github.com/shamarcassim1219-cmd/VideoSaver/releases/latest"
+
+        private const val PREFS = "zane"
+        fun enabled(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("notif_on", true)
+
+        /** Settings > Notifications: on = join the topics, off = leave them (nothing arrives in the background). */
+        fun setEnabled(c: Context, on: Boolean, deviceTopic: String) {
+            c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("notif_on", on).apply()
+            try {
+                val fm = FirebaseMessaging.getInstance()
+                for (t in listOf(TOPIC, NEWS_TOPIC, deviceTopic)) if (on) fm.subscribeToTopic(t) else fm.unsubscribeFromTopic(t)
+            } catch (e: Exception) { }
+        }
 
         fun subscribe() {
             try {

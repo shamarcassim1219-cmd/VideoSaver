@@ -15,7 +15,7 @@ import { createBot, SESSIONS_DIR } from './bot.js'
 import { AUTO, GROUPS, AUTO_KEYS, GROUP_KEYS, TG_AUTO, TG_GROUPS, TG_AUTO_KEYS, TG_GROUP_KEYS } from './data.js'
 import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
 import { getNotifyNumbers, setNotifyNumbers, getSpecialNumbers, setSpecialNumbers } from './supers.js'
-import { planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf } from './plans.js'
+import { TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf } from './plans.js'
 
 const PORT = +process.env.PORT || 3000
 const APP_KEY = process.env.APP_KEY || ''            // App eke Bot.kt eke APP_KEY ekama
@@ -366,10 +366,13 @@ async function adminRoute(req, res, url) {
         } else if (body.action === 'tools') {
           writeMeta(id, { ...meta, toolsOff: cleanTools(body.off) })
         } else if (body.action === 'remove') {
+          // delete = gone everywhere: login, "turned off" mark, ban, and the phones tied to it (they can link again)
           const s = sessions.get(id)
-          if (s) await s.logout()
+          if (s) await s.logout().catch(() => {})
           fs.rmSync(path.join(SESSIONS_DIR, id), { recursive: true, force: true })
           sessions.delete(id)
+          if (isBanned(id)) setBanned(id, false)
+          for (const d of devicesOf(id)) freeDevice(d)
           endTrial(id)
         } else return send(res, 400, { error: 'bad_action' })
         return send(res, 200, { ok: true })
@@ -482,6 +485,22 @@ const server = http.createServer(async (req, res) => {
             groups: TG_GROUPS.map(([key, title, desc, items]) => ({ key, title, desc, items: items.map(([cmd, d]) => ({ cmd, desc: d })) }))
           }
         })
+
+      // Before linking: can this number start the free trial here? (the app shows "Start free trial" or "Get pairing code")
+      case '/api/link/check': {
+        const n = cleanNumber(body.number)
+        if (!/^\d{9,15}$/.test(n)) return send(res, 200, { ok: true, trial: false })
+        const did = String(body.device || body.did || '')
+        const meta = readMeta(n)
+        const state = linkState(n, did)
+        const p = planOf(n)
+        return send(res, 200, {
+          ok: true, number: n, state,
+          trial: state === 'ok' && p.type === 'new' && !isBanned(n) && !meta?.disabled,
+          trialHours: Math.round(TRIAL_MS / 3600_000),
+          banned: isBanned(n), disabled: !!meta?.disabled,
+        })
+      }
 
       // Number eka dila pairing code eka ganna
       case '/api/pair': {

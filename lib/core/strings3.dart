@@ -155,4 +155,13 @@ const Map<String, Map<String, String>> pageStrings = {
   'invKeyInfo': {'en': 'Telegram only · {h} hours · from {from}', 'si': 'Telegram විතරයි · පැය {h} · {from}', 'singlish': 'Telegram witharai · paya {h} · {from}'},
   'howItWorks': {'en': 'How it works', 'si': 'වැඩ කරන විදිය', 'singlish': 'Wada karana widiya'},
   'inviteHow': {'en': '1. Share your link.\n2. Your friend installs Zanebot from it and links a WhatsApp bot.\n3. You get a {h}-hour key for the Telegram bot (one time use).', 'si': '1. ඔයාගේ link එක share කරන්න.\n2. යාළුවා ඒකෙන් Zanebot install කරලා WhatsApp bot එකක් link කරනවා.\n3. ඔයාට Telegram bot එකට පැය {h} key එකක් (එක පාරක්) ලැබෙනවා.', 'singlish': '1. Oyage link eka share karanna.\n2. Yaluwa eken Zanebot install karala WhatsApp bot ekak link karanawa.\n3. Oyata Telegram bot ekata paya {h} key ekak (eka parak) labenawa.'},
+  'linkSub2': {'en': 'Your own bot on your WhatsApp number', 'si': 'ඔයාගේ WhatsApp number එකේම ඔයාගේ bot එකක්', 'singlish': 'Oyage WhatsApp number ekema oyage bot ekak'},
+  'freeBadge': {'en': '{d} DAYS FREE', 'si': 'දවස් {d} නොමිලේ', 'singlish': 'Dawas {d} free'},
+  'step1': {'en': 'Enter your number', 'si': 'Number එක දාන්න', 'singlish': 'Number eka danna'},
+  'step2': {'en': 'Get a code', 'si': 'Code එක ගන්න', 'singlish': 'Code eka ganna'},
+  'step3': {'en': 'WhatsApp › Linked devices', 'si': 'WhatsApp › Linked devices', 'singlish': 'WhatsApp › Linked devices'},
+  'getSupport': {'en': 'Get support', 'si': 'Support එක ගන්න', 'singlish': 'Support eka ganna'},
+  'startTrial': {'en': 'Start {d}-day free trial', 'si': 'දවස් {d} free trial එක පටන් ගන්න', 'singlish': 'Dawas {d} free trial eka patan ganna'},
+  'notifications': {'en': 'Notifications', 'si': 'Notifications', 'singlish': 'Notifications'},
+  'notificationsSub': {'en': 'Updates, news and replies from ZEN TEAM', 'si': 'Updates, news සහ ZEN TEAM replies', 'singlish': 'Updates, news saha ZEN TEAM replies'},
 };

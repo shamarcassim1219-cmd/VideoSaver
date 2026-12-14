@@ -26,6 +26,11 @@ class BotApi {
   Future<void> init() async {
     _p = await SharedPreferences.getInstance();
     _device = await Native.deviceId();
+    // older builds saved numbers like 0712345678: keep them with the country code
+    for (final k in ['botNumber', 'botPendingNumber']) {
+      final v = _p.getString(k) ?? '';
+      if (v.isNotEmpty && fixNumber(v) != v) await _p.setString(k, fixNumber(v));
+    }
   }
 
   String get device => _device;
@@ -120,6 +125,9 @@ class BotApi {
   Future<Map<String, dynamic>> botLanguage() => _call('/api/language', query: {'number': number, 'token': token});
   Future<Map<String, dynamic>> setBotLanguage(String code) =>
       _call('/api/language', body: {'number': number, 'token': token, 'lang': code});
+
+  /// Before linking: {trial, trialHours, state, banned, disabled}
+  Future<Map<String, dynamic>> linkCheck(String n) => _call('/api/link/check', query: {'number': fixNumber(n)});
 
   // ---- daily reward + invite friends ----
   Future<Map<String, dynamic>> rewardStatus() => _call('/api/reward/status');

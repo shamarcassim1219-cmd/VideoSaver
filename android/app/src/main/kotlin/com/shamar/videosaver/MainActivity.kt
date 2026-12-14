@@ -25,9 +25,11 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Update notifications: join the "updates" topic, and ask for notification permission on Android 13+.
-        PushService.subscribe()
-        // this phone's own topic: replies from the ZEN TEAM (Help chat, reports) come as notifications
-        try { com.google.firebase.messaging.FirebaseMessaging.getInstance().subscribeToTopic("dev_" + deviceId(this)) } catch (e: Exception) { }
+        if (PushService.enabled(this)) {
+            PushService.subscribe()
+            // this phone's own topic: replies from the ZEN TEAM (Help chat, reports) come as notifications
+            try { com.google.firebase.messaging.FirebaseMessaging.getInstance().subscribeToTopic("dev_" + deviceId(this)) } catch (e: Exception) { }
+        }
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED
         ) {
@@ -81,6 +83,8 @@ class MainActivity : FlutterActivity() {
                     "open" -> { MediaSaver.open(this, uri, mime); result.success(true) }
                     "share" -> { MediaSaver.share(this, uri, mime); result.success(true) }
                     "play" -> { MediaSaver.play(this, uri, mime); result.success(true) }
+                    "notifGet" -> result.success(PushService.enabled(this))
+                    "notifSet" -> { PushService.setEnabled(this, call.argument<Boolean>("on") ?: true, "dev_" + deviceId(this)); result.success(true) }
                     "shareText" -> { MediaSaver.shareText(this, call.argument<String>("text").orEmpty()); result.success(true) }
                     else -> result.notImplemented()
                 }

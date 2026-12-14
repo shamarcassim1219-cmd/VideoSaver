@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../core/app_update.dart';
 import '../core/config.dart';
@@ -10,6 +11,21 @@ import 'invite_screen.dart';
 import 'language_screen.dart';
 import 'support_screen.dart';
 
+/// Settings > Notifications (kept on the Android side, so background messages obey it too).
+class NotifPref extends ValueNotifier<bool> {
+  NotifPref._() : super(true) {
+    _ch.invokeMethod<bool>('notifGet').then((v) => value = v ?? true).catchError((_) => true);
+  }
+  static final I = NotifPref._();
+  static const _ch = MethodChannel('zane/media');
+  Future<void> set(bool on) async {
+    value = on;
+    try {
+      await _ch.invokeMethod('notifSet', {'on': on});
+    } catch (_) {}
+  }
+}
+
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
@@ -17,7 +33,7 @@ class SettingsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Listenable.merge([Lang.I, Downloads.I, ThemeCtl.I]),
+        listenable: Listenable.merge([Lang.I, Downloads.I, ThemeCtl.I, NotifPref.I]),
         builder: (context, _) => SafeArea(
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
@@ -31,6 +47,9 @@ class SettingsScreen extends StatelessWidget {
                 _Row(Icons.content_paste_search_rounded, const Color(0xFFFF375F), tr('clipAuto'), tr('clipAutoSub'),
                     () => Downloads.I.setClipAuto(!Downloads.I.clipAuto),
                     toggle: Downloads.I.clipAuto),
+                _Row(Icons.notifications_rounded, const Color(0xFFFF9500), tr('notifications'), tr('notificationsSub'),
+                    () => NotifPref.I.set(!NotifPref.I.value),
+                    toggle: NotifPref.I.value),
                 _Row(Icons.dark_mode_rounded, const Color(0xFF5E5CE6), tr('darkMode'), tr('darkModeSub'),
                     () => ThemeCtl.I.set(!ThemeCtl.I.dark),
                     toggle: ThemeCtl.I.dark),

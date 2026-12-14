@@ -124,10 +124,13 @@ class _UpdateSheetState extends State<_UpdateSheet> {
       if (!mounted || await ch.invokeMethod<bool>('canInstall') != true) return;
     }
     try {
+      if (mounted) setState(() => _progress = 1);
       await ch.invokeMethod('install', {'path': _apk});
+      // the installer is open; if it was closed without installing, "Install now" opens it again (no new download)
+      await Future.delayed(const Duration(seconds: 2));
       if (mounted) {
         setState(() {
-          _progress = 1;
+          _progress = null;
           _msg = null;
         });
       }
@@ -190,7 +193,7 @@ class _UpdateSheetState extends State<_UpdateSheet> {
               child: FilledButton(
                 onPressed: _go,
                 style: FilledButton.styleFrom(backgroundColor: green, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                child: Text(t('updNow', 'Update now'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                child: Text(_apk != null ? t('updInstall', 'Install now') : t('updNow', 'Update now'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
               ),
             ),
             if (!widget.forced)
