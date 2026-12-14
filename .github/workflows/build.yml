@@ -66,6 +66,14 @@ jobs:
           cp signing/vidro.keystore ~/.android/debug.keystore
           keytool -list -v -keystore ~/.android/debug.keystore -storepass android | grep -i "SHA256:" | head -1
 
+      # Keep the in-app "Check for updates" version label in step with pubspec.yaml automatically,
+      # so it can never again show a stale number after a release (it used to be a hand-edited constant).
+      - name: Sync the in-app version label
+        run: |
+          V=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
+          sed -i "s/static const appVersion = '.*';/static const appVersion = '$V';/" lib/core/config.dart
+          grep appVersion lib/core/config.dart
+
       # Skip the release lint check: lint crashes on plugin code (image_picker) and is not needed for the APK.
       - name: Turn off release lint
         run: |

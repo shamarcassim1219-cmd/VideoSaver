@@ -22,6 +22,7 @@ class Config {
   /// Name of the WhatsApp bot, shown in the app (the bot server has its own BOT_NAME setting).
   static const botName = 'ZANEBOT';
 
-  /// Keep in step with version: in pubspec.yaml.
-  static const appVersion = '4.0.3';
+  /// Set automatically at build time (see .github/workflows/build.yml) from version: in pubspec.yaml,
+  /// so this number can never again drift out of step with the APK that was actually built.
+  static const appVersion = '4.0.7';
 }
