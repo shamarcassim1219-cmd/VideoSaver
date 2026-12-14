@@ -7,6 +7,8 @@ import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
@@ -40,6 +42,17 @@ class FavoritesActivity : DarkUi() {
     private var loading = false
     private var firstLoad = true
     private lateinit var numberInput: EditText
+    private val handler = Handler(Looper.getMainLooper())
+    private val subscribed = HashSet<String>()   // favorites we already asked WhatsApp presence for
+    private var presenceSig = ""
+
+    private val pollTask = object : Runnable {
+        override fun run() {
+            if (!alive) return
+            poll()
+            handler.postDelayed(this, 8_000)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,7 +62,76 @@ class FavoritesActivity : DarkUi() {
         load()
     }
 
-    override fun onResume() { super.onResume(); if (!firstLoad) load() }
+    override fun onResume() {
+        super.onResume()
+        if (!firstLoad) load()
+        handler.removeCallbacks(pollTask)
+        handler.postDelayed(pollTask, 8_000)
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(pollTask)
+        super.onPause()
+    }
+
+    /** Same live presence the Last Seen screen shows, refreshed in the background (no flicker, no loss of typed text). */
+    private fun poll() {
+        if (loading || firstLoad) return
+        thread {
+            val r = try { Bot.presence(this) } catch (_: Exception) { null }
+            runOnUiThread {
+                if (!alive || r == null || !r.ok || !r.json.has("favs")) return@runOnUiThread
+                applyData(r.json)
+                val sig = favSig()
+                val typing = ::numberInput.isInitialized && (numberInput.hasFocus() || numberInput.text.isNotEmpty())
+                if (sig != presenceSig && !typing) render()
+            }
+        }
+    }
+
+    private fun favSig(): String {
+        val sb = StringBuilder()
+        for (i in 0 until favs.length()) {
+            val f = favs.optJSONObject(i) ?: continue
+            sb.append(f.optString("jid")).append(f.optString("state")).append(f.optLong("onlineAt")).append(f.optLong("offlineAt")).append('|')
+        }
+        return sb.toString()
+    }
+
+    private fun numKey(jid: String) = jid.substringBefore("@").substringBefore(":").filter { it.isDigit() }
+
+    /** A favorite's live state comes from the same list Last Seen uses (matched by jid or by phone number). */
+    private fun mergePresence() {
+        for (i in 0 until favs.length()) {
+            val f = favs.optJSONObject(i) ?: continue
+            val jid = f.optString("jid")
+            val k = numKey(jid)
+            var c: JSONObject? = null
+            for (n in 0 until contacts.length()) {
+                val x = contacts.optJSONObject(n) ?: continue
+                val xj = x.optString("jid")
+                if (xj == jid || (k.isNotEmpty() && numKey(xj) == k)) { c = x; break }
+            }
+            if (c == null) {
+                // WhatsApp never got a presence request for this favorite: ask once (Last Seen does the same by tapping a contact)
+                if (jid.isNotEmpty() && subscribed.add(jid)) thread { try { Bot.watchPresence(this, jid) } catch (_: Exception) { } }
+                continue
+            }
+            val cs = c.optString("state")
+            if (cs.isNotEmpty() && cs != "unknown") {
+                f.put("state", cs)
+                if (c.optLong("onlineAt") > 0) f.put("onlineAt", maxOf(f.optLong("onlineAt"), c.optLong("onlineAt")))
+                if (c.optLong("offlineAt") > 0) f.put("offlineAt", maxOf(f.optLong("offlineAt"), c.optLong("offlineAt")))
+            } else {
+                if (f.optString("state").isEmpty() || f.optString("state") == "unknown") f.put("state", "unknown")
+                if (c.optLong("onlineAt") > f.optLong("onlineAt")) f.put("onlineAt", c.optLong("onlineAt"))
+            }
+            f.put("lastState", c.optString("lastState"))
+            f.put("lastEventAt", c.optLong("lastEventAt"))
+            f.put("watching", c.optBoolean("watching"))
+            if (!c.optBoolean("watching") && subscribed.add(jid)) thread { try { Bot.watchPresence(this, jid) } catch (_: Exception) { } }
+        }
+    }
 
     private fun applyData(j: JSONObject) {
         contacts = j.optJSONArray("contacts") ?: contacts
@@ -58,6 +140,7 @@ class FavoritesActivity : DarkUi() {
         alertMode = j.optString("alertMode", alertMode)
         alertPush = j.optBoolean("alertPush")
         trackOn = j.optBoolean("trackOnline", true)
+        mergePresence()
         j.optJSONObject("alertKinds")?.let { kindStatus = it.optBoolean("status", true); kindProfile = it.optBoolean("profile", true) }
     }
 
@@ -108,6 +191,7 @@ class FavoritesActivity : DarkUi() {
     private fun winText(w: JSONObject?) = if (w == null) "All day" else "${fmtMin(w.optInt("from"))} – ${fmtMin(w.optInt("to"))}"
 
     private fun render() {
+        presenceSig = favSig()
         content.removeAllViews()
         if (!trackOn) content.addView(card().apply {
             addView(tv("Track online / offline is OFF", 15f, cRed, true))
@@ -196,9 +280,15 @@ class FavoritesActivity : DarkUi() {
         val name = f.optString("name").ifEmpty { "+" + jid.substringBefore("@") }
         val online = f.optString("state") == "online"
         val win = f.optJSONObject("win")
+        val lastAt = f.optLong("lastEventAt")
         val status = when {
-            online -> "● Online now"
+            online -> "● Online now" + if (f.optLong("onlineAt") > 0) "  •  since ${fmtTime(f.optLong("onlineAt"))}" else ""
+            f.optString("state") == "offline" ->
+                "○ Offline" + if (f.optLong("onlineAt") > 0) "  •  last online ${fmtTime(f.optLong("onlineAt"))}"
+                    else if (f.optLong("offlineAt") > 0) "  •  detected ${fmtTime(f.optLong("offlineAt"))}" else ""
             f.optLong("onlineAt") > 0 -> "Last online ${fmtTime(f.optLong("onlineAt"))}"
+            f.optString("lastState") == "offline" -> "Last detected offline" + (if (lastAt > 0) "  •  ${fmtTime(lastAt)}" else "")
+            f.optBoolean("watching") -> "Waiting for a WhatsApp presence update"
             else -> "No online seen yet"
         }
         return LinearLayout(this).apply {
