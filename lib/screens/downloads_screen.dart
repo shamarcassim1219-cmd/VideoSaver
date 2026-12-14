@@ -3,22 +3,13 @@ import 'package:flutter/material.dart';
 import '../core/downloads.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
+import 'player_screen.dart';
 
 /// Videos saved with the downloader (they are in the gallery under Movies/Zanebot).
 class DownloadsScreen extends StatelessWidget {
   const DownloadsScreen({super.key});
 
   static String _size(int b) => b >= 1 << 20 ? '${(b / (1 << 20)).toStringAsFixed(1)} MB' : '${(b / 1024).ceil()} KB';
-
-  Future<void> _tap(BuildContext context, DlItem i) async {
-    if (!await Downloads.I.exists(i)) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('dlMissing'))));
-      await Downloads.I.remove(i);
-      return;
-    }
-    await Downloads.I.open(i);
-  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -55,7 +46,7 @@ class DownloadsScreen extends StatelessWidget {
                             borderRadius: BorderRadius.circular(16),
                             child: InkWell(
                               borderRadius: BorderRadius.circular(16),
-                              onTap: () => _tap(context, i),
+                              onTap: () => openDownload(context, i),
                               child: Padding(
                                 padding: const EdgeInsets.fromLTRB(14, 12, 4, 12),
                                 child: Row(children: [
@@ -74,7 +65,7 @@ class DownloadsScreen extends StatelessWidget {
                                   PopupMenuButton<String>(
                                     icon: Icon(Icons.more_vert_rounded, color: VC.chevron),
                                     onSelected: (v) {
-                                      if (v == 'open') _tap(context, i);
+                                      if (v == 'open') openDownload(context, i);
                                       if (v == 'share') Downloads.I.share(i);
                                       if (v == 'remove') Downloads.I.remove(i);
                                     },
@@ -117,7 +108,7 @@ class _Thumb extends StatelessWidget {
         height: s,
         child: Stack(fit: StackFit.expand, children: [
           Container(color: VC.soft),
-          Image.network(i.thumb, fit: BoxFit.cover, errorBuilder: (_, __, ___) => IconBubble(_icon, size: s)),
+          Image.network(i.thumb, fit: BoxFit.cover, headers: i.thumbHeaders, errorBuilder: (_, __, ___) => IconBubble(_icon, size: s)),
           // small play / type badge so videos read as videos at a glance
           if (!i.mime.startsWith('image/'))
             Center(

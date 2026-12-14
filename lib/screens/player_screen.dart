@@ -4,19 +4,29 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 
 import '../core/bot_api.dart';
+import '../core/downloads.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
 
 /// Plays a TikTok / Instagram / Facebook video inside Zanebot (no external app opens).
-/// Only works when the post has one combined video+audio stream (the normal case for short clips);
-/// if playback fails for any reason, it falls back to opening the original link.
+/// Two modes:
+///  - remote preview (`url`): fetches a streaming URL from the bot for a post not yet downloaded.
+///    Only works when the post has one combined video+audio stream (the normal case for short clips).
+///  - local playback (`localUri`): plays an already-downloaded file straight from its saved
+///    gallery URI (content:// on Android), so opening a download never has to leave the app.
+/// If playback fails for any reason, it falls back to the original link / the system player.
 class PlayerScreen extends StatefulWidget {
-  final String url; // the original post link
+  final String url; // the original post link (remote preview mode)
+  final String? localUri; // saved gallery uri (local playback mode)
   final String title;
-  const PlayerScreen({super.key, required this.url, this.title = ''});
+  const PlayerScreen({super.key, this.url = '', this.localUri, this.title = ''});
 
   static Future<void> open(BuildContext context, String url, {String title = ''}) =>
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => PlayerScreen(url: url, title: title), fullscreenDialog: true));
+
+  /// Plays an already-downloaded video from its saved uri, in-app.
+  static Future<void> local(BuildContext context, {required String uri, String title = ''}) =>
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => PlayerScreen(localUri: uri, title: title), fullscreenDialog: true));
 
   @override
   State<PlayerScreen> createState() => _PlayerScreenState();
@@ -36,10 +46,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   Future<void> _load() async {
     try {
-      final r = await BotApi.I.dlStream(widget.url);
-      final stream = (r['url'] ?? '').toString();
-      if (!stream.startsWith('https://')) throw Exception('no stream url');
-      final vc = VideoPlayerController.networkUrl(Uri.parse(stream));
+      final VideoPlayerController vc;
+      if (widget.localUri != null) {
+        vc = VideoPlayerController.contentUri(Uri.parse(widget.localUri!));
+      } else {
+        final r = await BotApi.I.dlStream(widget.url);
+        final stream = (r['url'] ?? '').toString();
+        if (!stream.startsWith('https://')) throw Exception('no stream url');
+        vc = VideoPlayerController.networkUrl(Uri.parse(stream));
+      }
       await vc.initialize();
       if (!mounted) {
         vc.dispose();
@@ -58,7 +73,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
-  Future<void> _openExternally() => launchUrl(Uri.parse(widget.url), mode: LaunchMode.externalApplication);
+  Future<void> _openExternally() => launchUrl(Uri.parse(widget.localUri ?? widget.url), mode: LaunchMode.externalApplication);
 
   @override
   void dispose() {
@@ -100,4 +115,21 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     ),
         ),
       );
+}
+
+/// Opens a saved download: a video plays in-app (no other app opens); a photo or audio file
+/// still opens with the system viewer, since those are not built here.
+Future<void> openDownload(BuildContext context, DlItem i) async {
+  if (!await Downloads.I.exists(i)) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('dlMissing'))));
+    await Downloads.I.remove(i);
+    return;
+  }
+  if (i.mime.startsWith('video/')) {
+    if (!context.mounted) return;
+    await PlayerScreen.local(context, uri: i.uri, title: i.title);
+  } else {
+    await Downloads.I.open(i);
+  }
 }

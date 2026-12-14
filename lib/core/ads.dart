@@ -53,7 +53,7 @@ class Ads extends ChangeNotifier {
   static final I = Ads._();
   static const _ch = MethodChannel('zane/ads');
 
-  bool _started = false, ready = false, _interLoaded = false, _showing = false;
+  bool _started = false, ready = false, _interLoaded = false, _showing = false, _test = true;
   String _gameId = '';
   DateTime _lastInter = DateTime.fromMillisecondsSinceEpoch(0);
 
@@ -98,11 +98,18 @@ class Ads extends ChangeNotifier {
   Future<void> sync() async {
     if (on) {
       final id = _cfg['game_id'].toString().trim();
-      if (!_started || id != _gameId) {
+      final test = _cfg['test'] != false;
+      // Re-init on a Game ID change AND on a test-mode flip: Unity Ads' SDK is only told the
+      // test flag once (at init), so switching admin's "test mode" off (real ads) without also
+      // changing the Game ID used to silently keep serving test ads until the app was reinstalled.
+      if (!_started || id != _gameId || test != _test) {
         _started = true;
         _gameId = id;
+        _test = test;
+        ready = false;
+        _interLoaded = false;
         try {
-          await _ch.invokeMethod('init', {'gameId': id, 'test': _cfg['test'] != false});
+          await _ch.invokeMethod('init', {'gameId': id, 'test': test});
         } catch (e) {
           debugPrint('Unity init: $e');
         }

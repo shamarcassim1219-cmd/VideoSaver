@@ -7,6 +7,7 @@ import '../core/bot_api.dart';
 import '../core/downloads.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
+import 'player_screen.dart';
 import 'tools_pages.dart';
 
 String _h(num h) => h >= 24 && h % 24 == 0 ? (h == 24 ? tr('oneDay') : '${h ~/ 24}d') : '${h}h';
@@ -456,25 +457,44 @@ class RecentDownloads extends StatelessWidget {
               child: i >= items.length
                   ? const SizedBox()
                   : GestureDetector(
-                      onTap: () => Downloads.I.open(items[i]),
+                      onTap: () => openDownload(context, items[i]),
                       child: AspectRatio(
                         aspectRatio: 3 / 4,
-                        child: Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(12),
-                            gradient: LinearGradient(colors: grads[i], begin: Alignment.topLeft, end: Alignment.bottomRight),
-                          ),
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Icon(
-                                items[i].mime.startsWith('image/')
-                                    ? Icons.image_rounded
-                                    : (items[i].mime.startsWith('audio/') ? Icons.music_note_rounded : Icons.play_circle_fill_rounded),
-                                color: Colors.white,
-                                size: 26),
-                            const Spacer(),
-                            Text(items[i].title,
-                                maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: Stack(fit: StackFit.expand, children: [
+                            // the real cover picture when we have one; the gradient is only a fallback / loading state
+                            if (items[i].thumb.isNotEmpty)
+                              Image.network(items[i].thumb, fit: BoxFit.cover, headers: items[i].thumbHeaders, errorBuilder: (_, __, ___) {
+                                return Container(decoration: BoxDecoration(gradient: LinearGradient(colors: grads[i], begin: Alignment.topLeft, end: Alignment.bottomRight)));
+                              })
+                            else
+                              Container(decoration: BoxDecoration(gradient: LinearGradient(colors: grads[i], begin: Alignment.topLeft, end: Alignment.bottomRight))),
+                            // readability gradient so the title stays legible over any picture
+                            const DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [Colors.transparent, Color(0x9A000000)],
+                                  stops: [0.4, 1],
+                                ),
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.all(8),
+                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                Icon(
+                                    items[i].mime.startsWith('image/')
+                                        ? Icons.image_rounded
+                                        : (items[i].mime.startsWith('audio/') ? Icons.music_note_rounded : Icons.play_circle_fill_rounded),
+                                    color: Colors.white,
+                                    size: 26),
+                                const Spacer(),
+                                Text(items[i].title,
+                                    maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)),
+                              ]),
+                            ),
                           ]),
                         ),
                       ),

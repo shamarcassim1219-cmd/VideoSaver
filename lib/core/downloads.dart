@@ -15,6 +15,15 @@ class DlItem {
   final int size, at;
   DlItem({required this.uri, required this.title, required this.mime, required this.site, required this.size, required this.at, this.src = '', this.thumb = ''});
   Map<String, dynamic> toJson() => {'uri': uri, 'title': title, 'mime': mime, 'site': site, 'size': size, 'at': at, 'src': src, 'thumb': thumb};
+
+  /// Cover pictures on TikTok / Instagram / Facebook CDNs reject a bare hotlink (no Referer) with a 403,
+  /// which is why the saved thumbnail used to fail to load even though the URL itself was fine.
+  Map<String, String> get thumbHeaders => switch (site) {
+        'TikTok' => const {'Referer': 'https://www.tiktok.com/'},
+        'Instagram' => const {'Referer': 'https://www.instagram.com/'},
+        'Facebook' => const {'Referer': 'https://www.facebook.com/'},
+        _ => const {},
+      };
   factory DlItem.fromJson(Map m) => DlItem(
         uri: m['uri'].toString(),
         src: (m['src'] ?? '').toString(),
