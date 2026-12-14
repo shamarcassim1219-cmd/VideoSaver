@@ -3,7 +3,7 @@ description: MS Bot - video downloader and WhatsApp/Telegram bots. Made by MS TE
 publish_to: 'none'
 
 # versionName+versionCode. Old Kotlin app ended at 1.4.3 / 265, so the Flutter app starts above it.
-version: 2.1.1+311
+version: 2.1.2+312
 
 environment:
   sdk: '>=3.4.0 <4.0.0'

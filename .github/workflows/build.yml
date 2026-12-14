@@ -1,8 +1,9 @@
 name: Build MS Bot (Flutter)
 
-# Runs on the "flutter" branch only. Each build is published as a GitHub PRE-release "msbot-v<version>"
-# with the APK attached (easy download on the phone). The old app's updater and the release notifier only
-# look at the "latest" release, which never is a pre-release, so old-app users are not sent this build.
+# Runs on the "flutter" branch only. Each build is published as a GitHub PRE-release "msbot-v<version>-<code>"
+# with the APK attached. MS Bot finds it through the license Worker (/api/app-update) and installs it in the app,
+# and a push notification goes to MS Bot users. The old Vidro app only reads the "latest" release (never a
+# pre-release) and does not listen to the "msbot" topic, so it is not offered these builds.
 on:
   push:
     branches: [flutter]
@@ -81,7 +82,9 @@ jobs:
         id: ver
         run: |
           V=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
+          CODE=$(grep '^version:' pubspec.yaml | sed 's/.*+//')
           echo "v=$V" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
           mkdir -p out && cp build/app/outputs/flutter-apk/app-release.apk "out/MS-Bot-$V.apk"
 
       - uses: actions/upload-artifact@v4
@@ -92,10 +95,19 @@ jobs:
       - name: Publish as a pre-release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: msbot-v${{ steps.ver.outputs.v }}
+          tag_name: msbot-v${{ steps.ver.outputs.v }}-${{ steps.ver.outputs.code }}
           target_commitish: ${{ github.sha }}
-          name: MS Bot ${{ steps.ver.outputs.v }} (test)
-          body: Test build of MS Bot (Flutter) from the flutter branch. Not sent to users of the old app.
+          name: MS Bot ${{ steps.ver.outputs.v }}
+          body: ${{ github.event.head_commit.message }}
           prerelease: true
           make_latest: 'false'
           files: out/*.apk
+
+      # Tell MS Bot users (topic "msbot") that a new version is ready. "[force]" in the commit message = must update.
+      - name: Send the update notification
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON || secrets.FCM_SERVICE_ACCOUNT }}
+          CODE: ${{ steps.ver.outputs.code }}
+          NAME: ${{ steps.ver.outputs.v }}
+          NOTES: ${{ github.event.head_commit.message }}
+        run: node tools/notify-update.mjs

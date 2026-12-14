@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/app_update.dart';
 import '../core/config.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
@@ -35,7 +36,9 @@ class SettingsScreen extends StatelessWidget {
               const SizedBox(height: 18),
               SectionLabel(tr('about')),
               _Group(rows: [
-                _Row(Icons.info_rounded, VC.logo, tr('aboutTitle'), 'v${Config.appVersion}', () => _open(context, const AboutScreen())),
+                _Row(Icons.system_update_rounded, VC.green, tr('updCheck'), 'v${Config.appVersion}',
+                    () => appUpdater.check(context, force: true, tellIfNone: true)),
+                _Row(Icons.info_rounded, VC.logo, tr('aboutTitle'), '', () => _open(context, const AboutScreen())),
               ]),
               const SizedBox(height: 24),
               Text(tr('rights'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: VC.sub)),

@@ -110,5 +110,19 @@ const Map<String, Map<String, String>> moreStrings = {
   'submitAgain': {'en': 'Submit again', 'si': 'ආයෙත් යවන්න', 'singlish': 'Aye yawanna'},
   'done': {'en': 'Done', 'si': 'හරි', 'singlish': 'Hari'},
   'lastRejected': {'en': 'Your last payment was not accepted: {reason}', 'si': 'ඔයාගේ අන්තිම payment එක accept කළේ නෑ: {reason}', 'singlish': 'Oyage anthima payment eka accept kale na: {reason}'},
+  'updTitle': {'en': 'Update available', 'si': 'අලුත් update එකක්', 'singlish': 'Aluth update ekak'},
+  'updNew': {'en': '{app} {v} is ready', 'si': '{app} {v} දැන් තියෙනවා', 'singlish': '{app} {v} dan thiyenawa'},
+  'updNow': {'en': 'Update now', 'si': 'දැන් update කරන්න', 'singlish': 'Dan update karanna'},
+  'updLater': {'en': 'Later', 'si': 'පස්සේ', 'singlish': 'Passe'},
+  'updDownloading': {'en': 'Downloading… {p}%', 'si': 'Download වෙනවා… {p}%', 'singlish': 'Download wenawa… {p}%'},
+  'updInstalling': {'en': 'Installing…', 'si': 'Install වෙනවා…', 'singlish': 'Install wenawa…'},
+  'updFailed': {'en': 'Download failed. Check the internet and try again.', 'si': 'Download එක fail වුණා. Internet එක බලලා ආයෙත් try කරන්න.', 'singlish': 'Download eka fail una. Internet eka balala aye try karanna.'},
+  'updAllow': {
+    'en': 'Allow installs from MS Bot, then tap Update now again.',
+    'si': 'MS Bot එකට apps install කරන්න allow කරලා, ආයෙත් Update now ඔබන්න.',
+    'singlish': 'MS Bot ekata apps install karanna allow karala, aye Update now obanna.'
+  },
+  'updNone': {'en': 'You have the newest version.', 'si': 'ඔයා ළඟ තියෙන්නේ අලුත්ම version එක.', 'singlish': 'Oya langa thiyenne aluthma version eka.'},
+  'updCheck': {'en': 'Check for updates', 'si': 'Updates බලන්න', 'singlish': 'Updates balanna'},
   'yourBot': {'en': 'Your bot', 'si': 'ඔයාගේ bot', 'singlish': 'Oyage bot'},
 };

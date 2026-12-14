@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/app_update.dart';
 import '../core/lang.dart';
 import '../core/native.dart';
 import '../core/nav.dart';
@@ -27,6 +28,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     Remote.I.addListener(_onRemote);
     Remote.I.startPolling();
+    // new version? (also opened from the update notification)
+    WidgetsBinding.instance.addPostFrameCallback((_) => appUpdater.check(context, force: true));
   }
 
   /// The admin changed something: obey at once.
@@ -43,6 +46,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     if (s == AppLifecycleState.resumed) {
       Remote.I.refresh();
       Remote.I.startPolling();
+      appUpdater.check(context);
     } else if (s == AppLifecycleState.paused) {
       Remote.I.stopPolling();
     }

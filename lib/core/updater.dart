@@ -1,0 +1,183 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+
+/// In-app updates (same file in MS Bot and MS Admin).
+/// Asks the license Worker for the newest release, downloads the APK with progress, installs it over this app.
+class Updater {
+  final String worker; // license Worker address
+  final String app; // "msbot" or "msadmin"
+  final String appName;
+  final String Function(String key, String fallback, [Map<String, String> args]) text;
+
+  Updater({required this.worker, required this.app, required this.appName, required this.text});
+
+  static const _ch = MethodChannel('ms/update');
+  DateTime _lastCheck = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _showing = false;
+
+  /// Checks (at most every 30 minutes unless [force]) and shows the update sheet when a newer version exists.
+  Future<void> check(BuildContext context, {bool force = false, bool tellIfNone = false}) async {
+    if (_showing) return;
+    if (!force && DateTime.now().difference(_lastCheck) < const Duration(minutes: 30)) return;
+    _lastCheck = DateTime.now();
+    try {
+      final r = await http.get(Uri.parse('$worker/api/app-update?app=$app')).timeout(const Duration(seconds: 15));
+      final j = jsonDecode(r.body) as Map<String, dynamic>;
+      final code = (j['code'] as num?)?.toInt() ?? 0;
+      final mine = await _ch.invokeMethod<int>('versionCode') ?? 0;
+      if (code <= mine) {
+        if (tellIfNone && context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text('updNone', 'You have the newest version.'))));
+        }
+        return;
+      }
+      final forced = j['force'] == true || ((j['min'] as num?)?.toInt() ?? 0) > mine;
+      if (!context.mounted) return;
+      _showing = true;
+      await showModalBottomSheet(
+        context: context,
+        isDismissible: !forced,
+        enableDrag: !forced,
+        showDragHandle: !forced,
+        isScrollControlled: true,
+        builder: (_) => PopScope(
+          canPop: !forced,
+          child: _UpdateSheet(updater: this, info: j, forced: forced),
+        ),
+      );
+    } catch (_) {
+      // offline or server problem: try again next time
+    } finally {
+      _showing = false;
+    }
+  }
+}
+
+class _UpdateSheet extends StatefulWidget {
+  final Updater updater;
+  final Map<String, dynamic> info;
+  final bool forced;
+  const _UpdateSheet({required this.updater, required this.info, required this.forced});
+  @override
+  State<_UpdateSheet> createState() => _UpdateSheetState();
+}
+
+class _UpdateSheetState extends State<_UpdateSheet> {
+  double? _progress; // null = not downloading
+  String? _msg;
+  String? _apk;
+
+  Updater get u => widget.updater;
+  String t(String k, String f, [Map<String, String> a = const {}]) => u.text(k, f, a);
+
+  Future<void> _go() async {
+    const ch = MethodChannel('ms/update');
+    if (_apk == null) {
+      setState(() {
+        _progress = 0;
+        _msg = null;
+      });
+      try {
+        final dir = await ch.invokeMethod<String>('cacheDir') ?? '';
+        final file = File('$dir/update-${widget.info['code']}.apk');
+        final req = http.Request('GET', Uri.parse(widget.info['url'].toString()));
+        final res = await http.Client().send(req).timeout(const Duration(seconds: 30));
+        if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
+        final total = res.contentLength ?? ((widget.info['size'] as num?)?.toInt() ?? 0);
+        final sink = file.openWrite();
+        var got = 0;
+        await for (final chunk in res.stream) {
+          sink.add(chunk);
+          got += chunk.length;
+          if (total > 0 && mounted) setState(() => _progress = got / total);
+        }
+        await sink.close();
+        _apk = file.path;
+      } catch (_) {
+        if (mounted) {
+          setState(() {
+            _progress = null;
+            _msg = t('updFailed', 'Download failed. Check the internet and try again.');
+          });
+        }
+        return;
+      }
+    }
+    if (await ch.invokeMethod<bool>('canInstall') != true) {
+      await ch.invokeMethod('openInstallSettings');
+      if (mounted) {
+        setState(() {
+          _progress = null;
+          _msg = t('updAllow', 'Allow installs from ${u.appName}, then tap Update now again.');
+        });
+      }
+      return;
+    }
+    await ch.invokeMethod('install', {'path': _apk});
+    if (mounted) setState(() => _progress = 1);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final notes = (widget.info['notes'] ?? '').toString();
+    const green = Color(0xFF1B7F5A);
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(24, widget.forced ? 24 : 4, 24, 20),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Container(
+            width: 64,
+            height: 64,
+            alignment: Alignment.center,
+            decoration: const BoxDecoration(color: Color(0xFFE3F1E9), shape: BoxShape.circle),
+            child: const Icon(Icons.system_update_rounded, color: green, size: 32),
+          ),
+          const SizedBox(height: 14),
+          Text(t('updTitle', 'Update available'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 4),
+          Text(t('updNew', '${u.appName} ${widget.info['name']} is ready', {'app': u.appName, 'v': '${widget.info['name']}'}),
+              textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF6D736F))),
+          if (notes.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Container(
+              constraints: const BoxConstraints(maxHeight: 180),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: const Color(0xFFF4F1EA), borderRadius: BorderRadius.circular(12)),
+              child: SingleChildScrollView(child: Text(notes, style: const TextStyle(fontSize: 14))),
+            ),
+          ],
+          const SizedBox(height: 18),
+          if (_progress != null) ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(value: _progress == 0 ? null : _progress, minHeight: 8, color: green, backgroundColor: const Color(0xFFE4E0D6)),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _progress! >= 1 ? t('updInstalling', 'Installing…') : t('updDownloading', 'Downloading… ${((_progress ?? 0) * 100).round()}%', {'p': '${((_progress ?? 0) * 100).round()}'}),
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Color(0xFF6D736F)),
+            ),
+          ] else ...[
+            if (_msg != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(_msg!, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFFC9362B)))),
+            SizedBox(
+              height: 52,
+              child: FilledButton(
+                onPressed: _go,
+                style: FilledButton.styleFrom(backgroundColor: green, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                child: Text(t('updNow', 'Update now'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+              ),
+            ),
+            if (!widget.forced)
+              TextButton(onPressed: () => Navigator.pop(context), child: Text(t('updLater', 'Later'))),
+          ],
+        ]),
+      ),
+    );
+  }
+}

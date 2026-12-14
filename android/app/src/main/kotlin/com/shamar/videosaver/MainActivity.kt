@@ -35,6 +35,21 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // in-app updates: download is done in Dart, install here
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ms/update").setMethodCallHandler { call, result ->
+            try {
+                when (call.method) {
+                    "versionCode" -> result.success(versionCode())
+                    "cacheDir" -> result.success(cacheDir.absolutePath)
+                    "canInstall" -> result.success(ApkInstaller.canInstall(this))
+                    "openInstallSettings" -> { ApkInstaller.openInstallSettings(this); result.success(true) }
+                    "install" -> { ApkInstaller.install(this, call.argument<String>("path") ?: ""); result.success(true) }
+                    else -> result.notImplemented()
+                }
+            } catch (e: Exception) {
+                result.error("update", e.message, null)
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "vidro/native").setMethodCallHandler { call, result ->
             try {
                 when (call.method) {

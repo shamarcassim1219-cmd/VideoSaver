@@ -40,8 +40,9 @@ class PushService : FirebaseMessagingService() {
         if (code <= versionCode(this)) return
         val name = d["name"].orEmpty()
         val notes = d["notes"].orEmpty().ifBlank { "Tap to get the new version." }
-        val url = d["url"].orEmpty().ifBlank { RELEASES_URL }
-        show(this, "MS Bot ${name.ifBlank { "update" }} is ready", notes, Intent(Intent.ACTION_VIEW, Uri.parse(url)), CHANNEL, "App updates", code)
+        // tapping opens MS Bot, which shows the update and installs it in the app
+        val open = packageManager.getLaunchIntentForPackage(packageName) ?: Intent(Intent.ACTION_VIEW, Uri.parse(RELEASES_URL))
+        show(this, "MS Bot ${name.ifBlank { "update" }} is ready", notes, open, CHANNEL, "App updates", code)
     }
 
     companion object {
