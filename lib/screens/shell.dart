@@ -1,18 +1,17 @@
 import 'package:flutter/material.dart';
 
 import '../core/lang.dart';
-import '../core/license.dart';
-import '../core/remote.dart';
 import '../core/native.dart';
-import 'blocked_screen.dart';
 import '../core/nav.dart';
+import '../core/remote.dart';
 import '../core/theme.dart';
+import 'blocked_screen.dart';
 import 'bots_screen.dart';
 import 'downloads_screen.dart';
 import 'home_screen.dart';
 import 'settings_screen.dart';
 
-/// The app after login: four tabs. Watches the key every second and locks the app the moment it runs out.
+/// The app: four tabs. Follows the admin's switches (app stop, ban, parts turned off) while open.
 class Shell extends StatefulWidget {
   const Shell({super.key});
   @override
@@ -27,25 +26,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     Remote.I.addListener(_onRemote);
-    _watch();
-  }
-
-  void _watch() {
-    License.I.startWatching(_locked);
     Remote.I.startPolling();
-  }
-
-  void _locked(String code) {
-    switch (code) {
-      case 'banned':
-        blockApp(BlockKind.banned);
-      case 'maintenance':
-        blockApp(BlockKind.stopped, message: Remote.I.stopMsg);
-      case 'expired':
-        lockApp(expired: true);
-      default:
-        lockApp();
-    }
   }
 
   /// The admin changed something: obey at once.
@@ -60,15 +41,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
     if (s == AppLifecycleState.resumed) {
-      if (License.I.expiredNow) {
-        lockApp(expired: true);
-        return;
-      }
-      _watch();
-      License.I.activate(null);
       Remote.I.refresh();
+      Remote.I.startPolling();
     } else if (s == AppLifecycleState.paused) {
-      License.I.stopWatching();
       Remote.I.stopPolling();
     }
   }
@@ -78,7 +53,6 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     Remote.I.removeListener(_onRemote);
     Remote.I.stopPolling();
-    License.I.stopWatching();
     super.dispose();
   }
 
@@ -105,8 +79,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
               selectedIndex: tab,
               onDestinationSelected: (i) => setState(() => _tab = i),
               destinations: [
-                for (final t in tabs)
-                  NavigationDestination(icon: Icon(t.$2), selectedIcon: Icon(t.$3, color: VC.green), label: t.$4),
+                for (final t in tabs) NavigationDestination(icon: Icon(t.$2), selectedIcon: Icon(t.$3, color: VC.green), label: t.$4),
               ],
             ),
           ),

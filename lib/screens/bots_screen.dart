@@ -1,12 +1,309 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import '../core/bot_api.dart';
 import '../core/lang.dart';
-import '../widgets/coming_soon.dart';
+import '../core/theme.dart';
+import 'buy_screen.dart';
 
-class BotsScreen extends StatelessWidget {
+void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
+  ..hideCurrentSnackBar()
+  ..showSnackBar(SnackBar(content: Text(m)));
+
+String leftText(int ms) {
+  final s = (ms / 1000).floor();
+  if (s <= 0) return '0m';
+  final m = s ~/ 60, d = m ~/ 1440, h = (m % 1440) ~/ 60;
+  if (d >= 1) return '${d}d ${h}h';
+  if (h >= 1) return '${h}h ${m % 60}m';
+  return '${m}m';
+}
+
+/// WhatsApp bot: link a number (pairing code), see the plan, buy a plan.
+class BotsScreen extends StatefulWidget {
   const BotsScreen({super.key});
   @override
+  State<BotsScreen> createState() => _BotsScreenState();
+}
+
+class _BotsScreenState extends State<BotsScreen> {
+  Map<String, dynamic>? _st;
+  String? _code;
+  String? _err;
+  bool _busy = false, _agree = false;
+  final _num = TextEditingController(text: BotApi.I.pendingNumber);
+  Timer? _poll;
+
+  @override
+  void initState() {
+    super.initState();
+    if (BotApi.I.linked) _refresh();
+    _poll = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (BotApi.I.linked && (_code != null || _st == null || _st!['status'] != 'connected')) _refresh();
+    });
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    _num.dispose();
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    try {
+      final s = await BotApi.I.status();
+      if (s['newToken'] != null) await BotApi.I.saveLogin(BotApi.I.number, s['newToken'].toString());
+      if (!mounted) return;
+      setState(() {
+        _st = s;
+        _err = null;
+        if (s['status'] == 'connected') _code = null;
+      });
+    } on BotError catch (e) {
+      if (e.code == 'bad_token') {
+        await BotApi.I.clearLogin();
+        if (mounted) setState(() => _st = null);
+      } else if (mounted) {
+        setState(() => _err = e.message);
+      }
+    }
+  }
+
+  Future<void> _link() async {
+    final n = _num.text.replaceAll(RegExp(r'[^0-9]'), '');
+    if (n.length < 9) return _toast(context, tr('phoneNumber'));
+    if (!_agree) return _toast(context, tr('agreeTerms'));
+    setState(() {
+      _busy = true;
+      _err = null;
+    });
+    await BotApi.I.setPendingNumber(n);
+    try {
+      final r = await BotApi.I.pair(n);
+      if (r['token'] != null) await BotApi.I.saveLogin(n, r['token'].toString());
+      if (!mounted) return;
+      setState(() => _code = r['code']?.toString());
+      _refresh();
+    } on BotError catch (e) {
+      if (!mounted) return;
+      if (e.code == 'need_key') {
+        _openBuy();
+      } else {
+        setState(() => _err = e.message);
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _openBuy() async {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BuyScreen()));
+    if (BotApi.I.linked) _refresh();
+  }
+
+  Future<void> _unlink() async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        backgroundColor: VC.card,
+        title: Text(tr('unlinkQ')),
+        content: Text(tr('unlinkBody')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('cancel'))),
+          TextButton(
+              onPressed: () => Navigator.pop(c, true),
+              style: TextButton.styleFrom(foregroundColor: VC.red),
+              child: Text(tr('unlink'))),
+        ],
+      ),
+    );
+    if (yes != true) return;
+    try {
+      await BotApi.I.logout();
+    } catch (_) {}
+    if (mounted) setState(() => _st = null);
+  }
+
+  @override
   Widget build(BuildContext context) => LangBuilder(
-        builder: (context) => ComingSoon(title: tr('tabBots'), icon: Icons.smart_toy_rounded, text: tr('botsSoon')),
+        builder: (context) => SafeArea(
+          child: RefreshIndicator(
+            onRefresh: _refresh,
+            child: ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 24), children: [
+              Text(tr('tabBots'), style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 16),
+              if (!BotApi.I.linked) ..._linkView() else if (_code != null && _st?['status'] != 'connected') ..._codeView() else ..._statusView(),
+            ]),
+          ),
+        ),
+      );
+
+  List<Widget> _linkView() => [
+        VCard(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              const IconBubble(Icons.chat_rounded, size: 48, bg: VC.greenSoft, fg: Color(0xFF25D366)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(tr('linkTitle'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                  Text(tr('linkSub'), style: const TextStyle(color: VC.green, fontWeight: FontWeight.w600)),
+                ]),
+              ),
+            ]),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _num,
+              keyboardType: TextInputType.phone,
+              decoration: InputDecoration(
+                labelText: tr('phoneNumber'),
+                hintText: '94771234567',
+                filled: true,
+                fillColor: VC.soft,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(tr('onePhoneNote'), style: const TextStyle(fontSize: 12.5, color: VC.sub)),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              activeColor: VC.green,
+              value: _agree,
+              onChanged: (v) => setState(() => _agree = v ?? false),
+              title: Text(tr('agreeTerms'), style: const TextStyle(fontSize: 13)),
+            ),
+            if (_err != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(_err!, style: const TextStyle(color: VC.red))),
+            GreenButton(tr('linkBtn'), busy: _busy, onPressed: _link),
+          ]),
+        ),
+      ];
+
+  List<Widget> _codeView() => [
+        VCard(
+          child: Column(children: [
+            Text(tr('enterCode'), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 14),
+            InkWell(
+              onTap: () {
+                Clipboard.setData(ClipboardData(text: _code!.replaceAll('-', '')));
+                _toast(context, tr('copied'));
+              },
+              borderRadius: BorderRadius.circular(14),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                decoration: BoxDecoration(color: VC.soft, borderRadius: BorderRadius.circular(14)),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text(_code!, style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: 3)),
+                  const SizedBox(width: 10),
+                  const Icon(Icons.copy_rounded, color: VC.green),
+                ]),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(tr('codeSteps'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 13.5, color: VC.sub)),
+            const SizedBox(height: 16),
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: VC.green)),
+              const SizedBox(width: 10),
+              Text(tr('waitingLink'), style: const TextStyle(color: VC.sub)),
+            ]),
+          ]),
+        ),
+      ];
+
+  List<Widget> _statusView() {
+    final s = _st;
+    if (s == null) return [const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator(color: VC.green)))];
+    final plan = (s['plan'] as Map?) ?? {};
+    final now = ((plan['now'] as num?) ?? DateTime.now().millisecondsSinceEpoch).toInt();
+    final until = ((plan['until'] as num?) ?? 0).toInt();
+    final active = plan['active'] == true && s['status'] != 'need_key';
+    final status = s['status']?.toString() ?? '';
+    final (label, color) = switch (status) {
+      'connected' => (tr('botOnline'), VC.green),
+      'pairing' || 'reconnecting' || 'connecting' => (tr('botConnecting'), const Color(0xFF9A6700)),
+      _ => (tr('botOffline'), VC.sub),
+    };
+    final planLine = !active
+        ? tr('planEnded')
+        : plan['type'] == 'trial'
+            ? tr('planTrial', {'left': leftText(until - now)})
+            : plan['type'] == 'free'
+                ? 'MS TEAM'
+                : tr('planPaid', {'left': leftText(until - now)});
+    return [
+      VCard(
+        child: Row(children: [
+          Container(
+            width: 52,
+            height: 52,
+            decoration: const BoxDecoration(color: VC.logo, shape: BoxShape.circle),
+            child: const Icon(Icons.chat_rounded, color: Colors.white),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('MS BOT', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+              Text('+${BotApi.I.number}', style: const TextStyle(color: VC.sub)),
+              Text(planLine, style: TextStyle(color: active ? VC.green : VC.red, fontWeight: FontWeight.w600, fontSize: 13)),
+            ]),
+          ),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            CircleAvatar(radius: 4, backgroundColor: color),
+            const SizedBox(width: 6),
+            Text(label, style: TextStyle(color: color, fontWeight: FontWeight.w600, fontSize: 13)),
+          ]),
+        ]),
+      ),
+      if (_err != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_err!, style: const TextStyle(color: VC.red))),
+      const SizedBox(height: 12),
+      if (!active)
+        VCard(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(tr('planEnded'), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 4),
+            Text(tr('planEndedSub'), style: const TextStyle(color: VC.sub)),
+            const SizedBox(height: 14),
+            GreenButton(tr('buyPlan'), onPressed: _openBuy),
+          ]),
+        )
+      else
+        _bigRow(Icons.add_card_rounded, tr('extendPlan'), '', _openBuy),
+      const SizedBox(height: 8),
+      _bigRow(Icons.bolt_rounded, tr('automatic'), tr('soonBotPages'), null),
+      const SizedBox(height: 8),
+      _bigRow(Icons.handyman_rounded, tr('tools'), tr('soonBotPages'), null),
+      const SizedBox(height: 8),
+      _bigRow(Icons.terminal_rounded, tr('commands'), tr('soonBotPages'), null),
+      const SizedBox(height: 18),
+      TextButton(onPressed: _unlink, style: TextButton.styleFrom(foregroundColor: VC.red), child: Text(tr('unlink'))),
+    ];
+  }
+
+  Widget _bigRow(IconData icon, String title, String sub, VoidCallback? onTap) => Material(
+        color: VC.card,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap ?? () => _toast(context, tr('soonBotPages')),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(children: [
+              IconBubble(icon, size: 48),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                  if (sub.isNotEmpty) Text(sub, style: const TextStyle(fontSize: 12.5, color: VC.sub)),
+                ]),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: VC.chevron),
+            ]),
+          ),
+        ),
       );
 }

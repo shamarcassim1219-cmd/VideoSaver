@@ -8,11 +8,12 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import config from './config.js'
+import { initExtra, appExtra, adminExtra } from './ms-extra.js'
 import { createBot, SESSIONS_DIR } from './bot.js'
 import { AUTO, GROUPS, AUTO_KEYS, GROUP_KEYS, TG_AUTO, TG_GROUPS, TG_AUTO_KEYS, TG_GROUP_KEYS } from './data.js'
 import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
 import { getNotifyNumbers, setNotifyNumbers, getSpecialNumbers, setSpecialNumbers } from './supers.js'
-import { planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey } from './plans.js'
+import { planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf } from './plans.js'
 
 const PORT = +process.env.PORT || 3000
 const APP_KEY = process.env.APP_KEY || ''            // App eke Bot.kt eke APP_KEY ekama
@@ -260,6 +261,7 @@ async function adminRoute(req, res, url) {
   if (!ADMIN_KEY) return send(res, 503, { error: 'no_admin_key', message: 'Set ADMIN_KEY on the bot server first.' })
   if (!safeEqual(req.headers['x-admin-key'], ADMIN_KEY)) return send(res, 401, { error: 'bad_admin_key' })
   try {
+    if (await adminExtra(req, res, url)) return
     if (url.pathname === '/admin/bots') {
       const wa = listWhatsApp(), tg = listTelegram()
       return send(res, 200, {
@@ -411,12 +413,17 @@ const server = http.createServer(async (req, res) => {
   if (APP_KEY && !safeEqual(req.headers['x-app-key'], APP_KEY)) return send(res, 401, { error: 'bad_app_key' })
   // TEMP DEBUG (language rollout): remove once confirmed working.
 
-  const body = req.method === 'POST' ? await readBody(req, url.pathname === '/api/meme' ? 4_000_000 : (url.pathname === '/api/chat/send-media' ? 8_000_000 : 10_000)) : Object.fromEntries(url.searchParams)
+  const body = req.method === 'POST' ? await readBody(req, (url.pathname === '/api/meme' || url.pathname === '/api/pay/submit' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : (url.pathname === '/api/chat/send-media' ? 8_000_000 : 10_000)) : Object.fromEntries(url.searchParams)
   // the app sends number / token in headers (they stay out of URLs and logs); the old way (body / query) still works
   if (req.headers['x-number'] && body.number == null) body.number = String(req.headers['x-number']).slice(0, 20)
   if (req.headers['x-id'] && body.id == null) body.id = String(req.headers['x-id']).slice(0, 40)
   if (req.headers['x-token'] && body.token == null) body.token = String(req.headers['x-token']).slice(0, 100)
   const wantsRot = req.headers['x-rot'] === '1'
+
+  // MS Bot: plan payments and in-app support
+  if (url.pathname.startsWith('/api/pay/') || url.pathname.startsWith('/api/support/')) {
+    if (await appExtra(req, res, url, body)) return
+  }
 
   // a tool the admin switched off answers "tool_off" (the app also hides it)
   {
@@ -476,8 +483,12 @@ const server = http.createServer(async (req, res) => {
         // 1 day free, then a bot key
         const did = String(body.did || '').slice(0, 80)
         const ls = linkState(n, did)
-        if (ls === 'need_key') return send(res, 402, { error: 'need_key', message: 'Your free day has ended. Choose a plan to continue.' })
-        if (ls === 'need_ads') return send(res, 402, { error: 'need_ads', ads: TRIAL_ADS, message: 'Watch a few short ads to get your free day.' })
+        if (ls === 'device_used') {
+          const other = deviceNumber(did)
+          return send(res, 403, { error: 'device_used', number: other, message: `This phone already uses the bot with +${other}. One phone can use only one number.` })
+        }
+        bindDevice(did, n)   // this phone is now tied to this number (also lets it pay for a plan before linking)
+        if (ls === 'need_key') return send(res, 402, { error: 'need_key', message: 'Your free trial has ended. Buy a plan to continue.' })
 
         if (existing) existing.stop()
         fs.rmSync(path.join(SESSIONS_DIR, n), { recursive: true, force: true })
@@ -973,6 +984,14 @@ for (const id of fs.readdirSync(TG_DIR)) {
   const meta = tgMeta(id)
   if (meta?.botToken && !meta.disabled) startTg(id, meta.botToken, meta.claimCode || null)
 }
+
+initExtra({
+  dataDir: path.resolve(SESSIONS_DIR, '..'),
+  send, readBody, cleanNumber, readMeta, tokenOk, deviceNumber, freeDevice, devicesOf, getOffers, planOf, addDays,
+  botName: config.BOT_NAME,
+  startIfLinked: (n) => { if (!sessions.has(n) && isRegistered(n) && !readMeta(n)?.disabled) startSession(n) },
+  tellOwner: async (n, text) => { const s = sessions.get(n); if (s?.sock) try { await s.sock.sendMessage(selfJid(s), { text }) } catch {} },
+})
 
 server.listen(PORT, () => {
   console.log(`✅ ${config.BOT_NAME} server running on :${PORT} (${sessions.size} WhatsApp + ${tgBots.size} Telegram bots restored)`)

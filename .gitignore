@@ -27,3 +27,6 @@ server/bot/tg-sessions/
 server/bot/plans.json
 server/bot/.vidro-datakey
 server/bot/vidro-tools-off.json
+
+# the one MS TEAM signing key (same as the old Vidro apps) is kept in the repo on purpose
+!signing/vidro.keystore

@@ -23,5 +23,5 @@ class Config {
   static const botName = 'MS BOT';
 
   /// Keep in step with version: in pubspec.yaml.
-  static const appVersion = '2.0.3';
+  static const appVersion = '2.1.1';
 }

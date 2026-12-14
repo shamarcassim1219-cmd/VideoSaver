@@ -1,0 +1,107 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'config.dart';
+import 'native.dart';
+
+class BotError implements Exception {
+  final String code;
+  final String message;
+  final Map<String, dynamic> data;
+  BotError(this.code, this.message, [this.data = const {}]);
+  @override
+  String toString() => message;
+}
+
+/// The bot server: linking the WhatsApp bot, its plan, payments and in-app support.
+class BotApi {
+  BotApi._();
+  static final BotApi I = BotApi._();
+
+  late SharedPreferences _p;
+  String _device = '';
+
+  Future<void> init() async {
+    _p = await SharedPreferences.getInstance();
+    _device = await Native.deviceId();
+  }
+
+  String get device => _device;
+  String get number => _p.getString('botNumber') ?? '';
+  String get token => _p.getString('botToken') ?? '';
+  bool get linked => number.isNotEmpty && token.isNotEmpty;
+
+  /// The number the user typed while not linked yet (used to pay before linking).
+  String get pendingNumber => _p.getString('botPendingNumber') ?? '';
+  Future<void> setPendingNumber(String n) => _p.setString('botPendingNumber', n);
+
+  Future<void> saveLogin(String n, String t) async {
+    await _p.setString('botNumber', n);
+    await _p.setString('botToken', t);
+  }
+
+  Future<void> clearLogin() async {
+    await _p.remove('botNumber');
+    await _p.remove('botToken');
+  }
+
+  Map<String, String> get _headers => {
+        'Content-Type': 'application/json',
+        'x-app-key': Config.botAppKey,
+        if (number.isNotEmpty) 'x-number': number,
+        if (token.isNotEmpty) 'x-token': token,
+      };
+
+  Future<Map<String, dynamic>> _call(String path, {Map<String, dynamic>? body, Map<String, String> query = const {}}) async {
+    final http.Response r;
+    try {
+      final u = Uri.parse('${Config.botServer}$path').replace(queryParameters: {'device': _device, ...query});
+      r = await (body == null
+              ? http.get(u, headers: _headers)
+              : http.post(u, headers: _headers, body: jsonEncode({'device': _device, 'did': _device, ...body})))
+          .timeout(Duration(seconds: path == '/api/pair' ? 70 : 30));
+    } catch (_) {
+      throw BotError('net', 'No internet, or the bot server is not reachable. Try again.');
+    }
+    Map<String, dynamic> j;
+    try {
+      j = jsonDecode(r.body) as Map<String, dynamic>;
+    } catch (_) {
+      throw BotError('server', 'Server error. Please try again in a moment.');
+    }
+    if (j['error'] != null) throw BotError(j['error'].toString(), (j['message'] ?? 'Something went wrong. Try again.').toString(), j);
+    return j;
+  }
+
+  // ---- bot ----
+  Future<Map<String, dynamic>> pair(String n) =>
+      _call('/api/pair', body: {'number': n, 'agreed': true, 'agreedAt': DateTime.now().millisecondsSinceEpoch, 'device': _device});
+  Future<Map<String, dynamic>> status() => _call('/api/status', query: {'number': number, 'token': token});
+  Future<void> logout() async {
+    try {
+      await _call('/api/logout', body: {'number': number, 'token': token});
+    } finally {
+      await clearLogin();
+    }
+  }
+
+  // ---- payments ----
+  String get payNumber => linked ? number : pendingNumber;
+  Future<Map<String, dynamic>> payInfo() => _call('/api/pay/info', query: {'number': payNumber, 'token': token});
+  Future<Map<String, dynamic>> payStatus() => _call('/api/pay/status', query: {'number': payNumber, 'token': token});
+  Future<Map<String, dynamic>> paySubmit(int offer, String ref, String slipBase64) =>
+      _call('/api/pay/submit', body: {'number': payNumber, 'token': token, 'offer': offer, 'ref': ref, 'slip': slipBase64});
+
+  // ---- support ----
+  Future<List<Map<String, dynamic>>> threads() async =>
+      (((await _call('/api/support/list'))['threads'] as List?) ?? []).cast<Map<String, dynamic>>();
+  Future<Map<String, dynamic>> thread(String id) async =>
+      ((await _call('/api/support/thread', query: {'id': id}))['thread'] as Map).cast<String, dynamic>();
+  Future<Map<String, dynamic>> newThread(String type, String subject, String text, {String info = ''}) async =>
+      ((await _call('/api/support/new', body: {'type': type, 'subject': subject, 'text': text, 'number': number, 'info': info}))['thread'] as Map)
+          .cast<String, dynamic>();
+  Future<Map<String, dynamic>> sendMessage(String id, String text) async =>
+      ((await _call('/api/support/send', body: {'id': id, 'text': text}))['thread'] as Map).cast<String, dynamic>();
+}

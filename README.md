@@ -4,7 +4,7 @@ Video downloader + WhatsApp / Telegram bots. Made by MS TEAM.
 Package `com.shamar.videosaver` (same as the old Kotlin app, so phones update and keys stay on the same phone).
 
 ## Phases
-1. **2.0.1:** MS Bot icon, test pre-releases. **2.0.0:** key login, live key countdown, home, settings, language (app + bot), support, logout, update notifications ✅
+1. **2.1.0:** no app license key; Bots tab: link WhatsApp (2-day free trial, one number per phone), buy a plan with bank slip + reference number; Report a problem + Help chat in the app; About page. **2.0.1:** MS Bot icon, test pre-releases. **2.0.0:** key login, live key countdown, home, settings, language (app + bot), support, logout, update notifications ✅
 2. Video downloader (yt-dlp plugin), Downloads list, player
 3. Auto update, Unity Ads (set from admin), free trial
 4. Bots: WhatsApp (Automatic / Tools / Commands) + Telegram, bot server on the VPS
@@ -27,11 +27,9 @@ then adds Firebase Messaging for update notifications.
 Firebase project `vidro-aeb6d`, topic `updates`, same data-only message as the old app
 (`type=update, code, name, notes, url`). Shown only when `code` is above the installed versionCode (2.0.0 = 300).
 
-## Signing secrets (Settings → Secrets → Actions)
-The SAME keystore as the old app. The workflow uses whichever names the repo already has:
-`KEYSTORE_BASE64` / `SIGNING_KEY_BASE64` / `ANDROID_KEYSTORE_BASE64` / `KEYSTORE` / `SIGNING_KEY`,
-`KEYSTORE_PASSWORD` / `SIGNING_STORE_PASSWORD` / `STORE_PASSWORD`,
-`KEY_ALIAS` / `SIGNING_KEY_ALIAS` / `ALIAS`, `KEY_PASSWORD` / `SIGNING_KEY_PASSWORD`.
+## Signing
+Every build is signed with `signing/vidro.keystore` (SHA-256 `A3:79:74:F4…`), the same key as the old Vidro app
+and MS Admin, so each new version installs as an update. The build stops if the APK has another signature.
 
 ## Server addresses
 `lib/core/config.dart`

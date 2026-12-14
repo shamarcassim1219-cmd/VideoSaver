@@ -6,7 +6,6 @@ import '../core/lang.dart';
 import '../core/nav.dart';
 import '../core/remote.dart';
 import '../core/theme.dart';
-import '../widgets/key_countdown.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -49,19 +48,8 @@ class _HomeScreenState extends State<HomeScreen> {
               const AppLogo(size: 52),
               const SizedBox(width: 12),
               const Expanded(child: Text(Config.appName, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800))),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(color: VC.greenSoft, borderRadius: BorderRadius.circular(20)),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  const CircleAvatar(radius: 3.5, backgroundColor: VC.green),
-                  const SizedBox(width: 6),
-                  Text(tr('active'), style: const TextStyle(color: VC.green, fontWeight: FontWeight.w600, fontSize: 13)),
-                ]),
-              ),
             ]),
-            const SizedBox(height: 18),
-            const KeyCountdown(),
-            const SizedBox(height: 18),
+            const SizedBox(height: 22),
             if (Remote.I.isOff('downloader'))
               VCard(
                 child: Row(children: [

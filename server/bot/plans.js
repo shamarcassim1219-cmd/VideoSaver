@@ -10,7 +10,7 @@ import config from './config.js'
 
 const FILE = process.env.PLANS_FILE || './plans.json'
 const DAY = 24 * 60 * 60 * 1000
-export const TRIAL_MS = (+process.env.TRIAL_HOURS || 24) * 60 * 60 * 1000
+export const TRIAL_MS = (+process.env.TRIAL_HOURS || 48) * 60 * 60 * 1000   // 2-day free trial
 
 // Numbers that never need a key (the owner). Add more with FREE_NUMBERS=9471...,9477...
 const FREE = new Set([config.FOUNDER?.number, ...(process.env.FREE_NUMBERS || '').split(',')]
@@ -42,15 +42,32 @@ export function planOf(n) {
 export const TRIAL_ADS = Math.max(1, Math.min(10, +process.env.TRIAL_ADS || 3))
 const ADS_VALID_MS = 60 * 60 * 1000   // after the ads, the bot must be linked within 1 hour
 
-/** 'ok' = can link now, 'need_ads' = watch ads for the free day, 'need_key' = must buy a plan */
+/** 'ok' = can link now, 'device_used' = this phone already uses another number, 'need_key' = must buy a plan.
+ *  One phone = one WhatsApp number for good (the admin can free a phone). The 2-day trial needs no ads. */
 export function linkState(n, device) {
+  if (device && db.devices[device] && db.devices[device] !== n && !FREE.has(n)) return 'device_used'
   const p = planOf(n)
   if (p.type !== 'new') return p.active ? 'ok' : 'need_key'
-  // a phone that already used its free day does not get another one with a new number
-  if (device && db.devices[device] && db.devices[device] !== n) return 'need_key'
-  const a = db.numbers[n]?.adsOk || 0
-  return Date.now() - a < ADS_VALID_MS ? 'ok' : 'need_ads'
+  return 'ok'
 }
+
+/** The number this phone is tied to ('' = none yet). */
+export function deviceNumber(device) { return (device && db.devices[device]) || '' }
+/** Ties a phone to its first number. */
+export function bindDevice(device, n) {
+  if (!device || db.devices[device]) return
+  db.devices[device] = n
+  save()
+}
+/** Admin: lets this phone link a different number. */
+export function freeDevice(device) {
+  if (!db.devices[device]) return false
+  delete db.devices[device]
+  save()
+  return true
+}
+/** Phones tied to a number. */
+export function devicesOf(n) { return Object.keys(db.devices).filter((d) => db.devices[d] === n) }
 
 // ads: the server measures the time between start and claim, so the free day cannot be taken without watching
 const adsRun = new Map()   // number -> start time

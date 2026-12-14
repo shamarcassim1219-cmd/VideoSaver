@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/lang.dart';
-import '../core/links.dart';
+import 'support_screen.dart';
 import '../core/theme.dart';
 
 enum BlockKind { stopped, banned, update }
@@ -38,7 +38,7 @@ class BlockedScreen extends StatelessWidget {
                   GreenButton(tr('getUpdate'),
                       onPressed: () => launchUrl(Uri.parse(releasesUrl), mode: LaunchMode.externalApplication))
                 else if (kind == BlockKind.banned)
-                  GreenButton(tr('support'), onPressed: () => openWhatsApp('Hi, my phone is blocked in MS Bot.'))
+                  GreenButton(tr('helpChat'), onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const HelpChatScreen())))
                 else
                   GreenButton(tr('tryAgain'), onPressed: onRetry),
                 if (kind != BlockKind.stopped) ...[

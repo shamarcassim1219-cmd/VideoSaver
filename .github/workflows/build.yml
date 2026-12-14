@@ -55,41 +55,27 @@ jobs:
           EOF
           fi
 
+      # One signing key for every MS app: the official Vidro key (signing/vidro.keystore, SHA-256 A3:79:74:F4...).
+      # Same key as the old Vidro app and the old Vidro Admin app, so every new build installs as an update.
+      - name: Use the MS TEAM signing key
+        run: |
+          mkdir -p ~/.android
+          cp signing/vidro.keystore ~/.android/debug.keystore
+          keytool -list -v -keystore ~/.android/debug.keystore -storepass android | grep -i "SHA256:" | head -1
+
       - run: flutter pub get
 
       - name: Build release APK
         run: flutter build apk --release
 
-      # Same keystore as the old app, so 2.0 installs over it and the license server accepts it.
-      # Uses whichever of these secret names the repo already has.
-      - name: Sign with the app key
-        env:
-          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 || secrets.SIGNING_KEY_BASE64 || secrets.ANDROID_KEYSTORE_BASE64 || secrets.KEYSTORE || secrets.SIGNING_KEY }}
-          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD || secrets.SIGNING_STORE_PASSWORD || secrets.STORE_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KS_ALIAS: ${{ secrets.KEY_ALIAS || secrets.SIGNING_KEY_ALIAS || secrets.ALIAS || secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASS: ${{ secrets.KEY_PASSWORD || secrets.SIGNING_KEY_PASSWORD || secrets.ANDROID_KEY_PASSWORD || secrets.KEYSTORE_PASSWORD || secrets.SIGNING_STORE_PASSWORD }}
+      - name: Check the APK signature
         run: |
-          APK=build/app/outputs/flutter-apk/app-release.apk
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > app.jks
-          else
-            # The old Kotlin app is signed with app/debug.keystore from the main branch: use that same key,
-            # so the license server accepts this build and it installs over the old app.
-            git fetch -q --depth=1 origin main
-            git show FETCH_HEAD:app/debug.keystore > app.jks
-            KS_PASS=android; KS_ALIAS=androiddebugkey; KEY_PASS=android
-            export KS_PASS KEY_PASS
-          fi
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          "$BT/zipalign" -f -p 4 "$APK" aligned.apk
-          "$BT/apksigner" sign --ks app.jks --ks-pass env:KS_PASS --ks-key-alias "$KS_ALIAS" --key-pass env:KEY_PASS \
-            --out "$APK" aligned.apk
-          if "$BT/apksigner" verify --print-certs "$APK" | grep -qi "a37974f4ec0af23fbc5c662b3101e5f58d8c2d1d19600dee5ec64e0729e10179"; then
-            echo "Signed with the official Vidro key"
+          if "$BT/apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk | grep -qi "a37974f4ec0af23fbc5c662b3101e5f58d8c2d1d19600dee5ec64e0729e10179"; then
+            echo "Signed with the MS TEAM key"
           else
-            echo "::warning::Not signed with the official Vidro key: the license server will reject this APK"
+            echo "::error::The APK is not signed with the MS TEAM key"; exit 1
           fi
-          rm -f app.jks aligned.apk
 
       - name: Name the APK
         id: ver
