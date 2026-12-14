@@ -121,6 +121,12 @@ class BotApi {
   Future<Map<String, dynamic>> setBotLanguage(String code) =>
       _call('/api/language', body: {'number': number, 'token': token, 'lang': code});
 
+  // ---- daily reward + invite friends ----
+  Future<Map<String, dynamic>> rewardStatus() => _call('/api/reward/status');
+  Future<Map<String, dynamic>> rewardClaim(int ads) => _call('/api/reward/claim', body: {'number': number, 'token': token, 'ads': ads});
+  Future<Map<String, dynamic>> inviteMe() => _call('/api/invite/me');
+  Future<Map<String, dynamic>> inviteJoin(String code) => _call('/api/invite/join', body: {'code': code});
+
   // ---- video downloader ----
   /// Title, cover, stats and the qualities for a link (nothing downloaded yet).
   Future<Map<String, dynamic>> dlMeta(String url) => _call('/api/dl/info', body: {'url': url});

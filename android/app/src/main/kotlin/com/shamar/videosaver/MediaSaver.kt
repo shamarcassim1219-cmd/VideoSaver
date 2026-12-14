@@ -79,6 +79,11 @@ object MediaSaver {
         }
     }
 
+    fun shareText(a: Activity, text: String) {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+        a.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
     fun share(a: Activity, uri: String, mime: String) {
         val send = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, Uri.parse(uri))
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

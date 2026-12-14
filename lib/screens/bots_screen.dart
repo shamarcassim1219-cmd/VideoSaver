@@ -147,12 +147,12 @@ class _BotsScreenState extends State<BotsScreen> {
         VCard(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              const IconBubble(Icons.chat_rounded, size: 48, bg: VC.greenSoft, fg: Color(0xFF25D366)),
+              IconBubble(Icons.chat_rounded, size: 48, bg: VC.greenSoft, fg: Color(0xFF25D366)),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(tr('linkTitle'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-                  Text(tr('linkSub'), style: const TextStyle(color: VC.green, fontWeight: FontWeight.w600)),
+                  Text(tr('linkSub'), style: TextStyle(color: VC.green, fontWeight: FontWeight.w600)),
                 ]),
               ),
             ]),
@@ -169,7 +169,7 @@ class _BotsScreenState extends State<BotsScreen> {
               ),
             ),
             const SizedBox(height: 6),
-            Text(tr('onePhoneNote'), style: const TextStyle(fontSize: 12.5, color: VC.sub)),
+            Text(tr('onePhoneNote'), style: TextStyle(fontSize: 12.5, color: VC.sub)),
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,
               controlAffinity: ListTileControlAffinity.leading,
@@ -178,7 +178,7 @@ class _BotsScreenState extends State<BotsScreen> {
               onChanged: (v) => setState(() => _agree = v ?? false),
               title: Text(tr('agreeTerms'), style: const TextStyle(fontSize: 13)),
             ),
-            if (_err != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(_err!, style: const TextStyle(color: VC.red))),
+            if (_err != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(_err!, style: TextStyle(color: VC.red))),
             GreenButton(tr('linkBtn'), busy: _busy, onPressed: _link),
           ]),
         ),
@@ -201,17 +201,17 @@ class _BotsScreenState extends State<BotsScreen> {
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   Text(_code!, style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: 3)),
                   const SizedBox(width: 10),
-                  const Icon(Icons.copy_rounded, color: VC.green),
+                  Icon(Icons.copy_rounded, color: VC.green),
                 ]),
               ),
             ),
             const SizedBox(height: 14),
-            Text(tr('codeSteps'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 13.5, color: VC.sub)),
+            Text(tr('codeSteps'), textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, color: VC.sub)),
             const SizedBox(height: 16),
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: VC.green)),
+              SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: VC.green)),
               const SizedBox(width: 10),
-              Text(tr('waitingLink'), style: const TextStyle(color: VC.sub)),
+              Text(tr('waitingLink'), style: TextStyle(color: VC.sub)),
             ]),
           ]),
         ),
@@ -219,7 +219,7 @@ class _BotsScreenState extends State<BotsScreen> {
 
   List<Widget> _statusView() {
     final s = _st;
-    if (s == null) return [const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator(color: VC.green)))];
+    if (s == null) return [Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator(color: VC.green)))];
     final plan = (s['plan'] as Map?) ?? {};
     final now = ((plan['now'] as num?) ?? DateTime.now().millisecondsSinceEpoch).toInt();
     final until = ((plan['until'] as num?) ?? 0).toInt();
@@ -243,14 +243,14 @@ class _BotsScreenState extends State<BotsScreen> {
           Container(
             width: 52,
             height: 52,
-            decoration: const BoxDecoration(color: VC.logo, shape: BoxShape.circle),
+            decoration: BoxDecoration(color: VC.logo, shape: BoxShape.circle),
             child: const Icon(Icons.chat_rounded, color: Colors.white),
           ),
           const SizedBox(width: 14),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Text('ZANEBOT', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800)),
-              Text('+${BotApi.I.number}', style: const TextStyle(color: VC.sub, fontSize: 13)),
+              Text('+${BotApi.I.number}', style: TextStyle(color: VC.sub, fontSize: 13)),
               const SizedBox(height: 2),
               Text(planLine,
                   overflow: TextOverflow.ellipsis,
@@ -275,14 +275,14 @@ class _BotsScreenState extends State<BotsScreen> {
           ),
         ]),
       ),
-      if (_err != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_err!, style: const TextStyle(color: VC.red))),
+      if (_err != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_err!, style: TextStyle(color: VC.red))),
       const SizedBox(height: 12),
       if (!active)
         VCard(
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text(tr('planEnded'), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
             const SizedBox(height: 4),
-            Text(tr('planEndedSub'), style: const TextStyle(color: VC.sub)),
+            Text(tr('planEndedSub'), style: TextStyle(color: VC.sub)),
             const SizedBox(height: 14),
             GreenButton(tr('buyPlan'), onPressed: _openBuy),
           ]),
@@ -316,10 +316,10 @@ class _BotsScreenState extends State<BotsScreen> {
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(title, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700)),
-                  if (sub.isNotEmpty) Text(sub, style: const TextStyle(fontSize: 12, color: VC.sub)),
+                  if (sub.isNotEmpty) Text(sub, style: TextStyle(fontSize: 12, color: VC.sub)),
                 ]),
               ),
-              const Icon(Icons.chevron_right_rounded, color: VC.chevron),
+              Icon(Icons.chevron_right_rounded, color: VC.chevron),
             ]),
           ),
         ),

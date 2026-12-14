@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../core/bot_api.dart';
 
 import '../core/downloads.dart';
 import 'download_sheet.dart';
@@ -31,13 +35,31 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     Remote.I.addListener(_onRemote);
+    tabRequest.addListener(_onTab);
     Remote.I.startPolling();
     Ads.I.sync();
     // new version? (also opened from the update notification)
     WidgetsBinding.instance.addPostFrameCallback((_) {
       appUpdater.check(context, force: true);
-      _checkClip();
+      _joinInvite().then((_) => _checkClip());
     });
+  }
+
+  /// First start: opened from a friend's invite link? (the link page copies ZANEBOT-INVITE:<code>)
+  Future<void> _joinInvite() async {
+    final p = await SharedPreferences.getInstance();
+    if (p.getBool('inviteChecked') ?? false) return;
+    await Future.delayed(const Duration(milliseconds: 500));
+    var code = '';
+    try {
+      final t = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
+      code = RegExp(r'ZANEBOT-INVITE:([A-Z0-9]{6})').firstMatch(t)?.group(1) ?? '';
+      if (code.isNotEmpty) await Clipboard.setData(const ClipboardData(text: ''));
+    } catch (_) {}
+    try {
+      await BotApi.I.inviteJoin(code);
+      await p.setBool('inviteChecked', true);
+    } catch (_) {}
   }
 
   /// Settings > "Find copied links": a new TikTok / Instagram / Facebook link on the clipboard opens the download sheet.
@@ -52,6 +74,16 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     setState(() => _tab = 0);
     await DownloadSheet.show(context, url, fromClipboard: true);
     _clipOpen = false;
+  }
+
+  void _onTab() {
+    final want = tabRequest.value;
+    if (want == null) return;
+    tabRequest.value = null;
+    final r = Remote.I;
+    final keys = ['home', if (!r.isOff('downloader')) 'downloads', if (!r.isOff('bots')) 'bots', 'settings'];
+    final i = keys.indexOf(want);
+    if (i >= 0 && mounted) setState(() => _tab = i);
   }
 
   /// The admin changed something: obey at once.
@@ -80,6 +112,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     Remote.I.removeListener(_onRemote);
+    tabRequest.removeListener(_onTab);
     Remote.I.stopPolling();
     super.dispose();
   }
@@ -100,7 +133,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
             const AdBanner(),
             Container(
-            decoration: const BoxDecoration(color: VC.card, border: Border(top: BorderSide(color: VC.line))),
+            decoration: BoxDecoration(color: VC.card, border: Border(top: BorderSide(color: VC.line))),
             child: NavigationBar(
               backgroundColor: VC.card,
               surfaceTintColor: Colors.transparent,

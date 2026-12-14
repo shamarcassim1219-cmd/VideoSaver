@@ -30,14 +30,14 @@ class _LanguageScreenState extends State<LanguageScreen> {
             children: [
               Padding(
                 padding: const EdgeInsets.only(left: 4, bottom: 14),
-                child: Text(tr('languageAppSub'), style: const TextStyle(fontSize: 14, color: VC.sub)),
+                child: Text(tr('languageAppSub'), style: TextStyle(fontSize: 14, color: VC.sub)),
               ),
               VCard(
                 padding: EdgeInsets.zero,
                 radius: 16,
                 child: Column(children: [
                   for (var i = 0; i < Lang.codes.length; i++) ...[
-                    if (i > 0) const Divider(height: 1, indent: 16, color: VC.rowLine),
+                    if (i > 0) Divider(height: 1, indent: 16, color: VC.rowLine),
                     _option(Lang.codes[i]),
                   ],
                 ]),
@@ -60,13 +60,13 @@ class _LanguageScreenState extends State<LanguageScreen> {
             Expanded(
               child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(Lang.labels[code]!, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-                Text(Lang.hints[code]!, style: const TextStyle(fontSize: 12, color: VC.sub)),
+                Text(Lang.hints[code]!, style: TextStyle(fontSize: 12, color: VC.sub)),
               ]),
             ),
             if (_saving == code)
-              const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.2, color: VC.green))
+              SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.2, color: VC.green))
             else if (selected)
-              const Icon(Icons.check_circle_rounded, color: VC.green),
+              Icon(Icons.check_circle_rounded, color: VC.green),
           ]),
         ),
       ),

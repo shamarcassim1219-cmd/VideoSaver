@@ -128,7 +128,7 @@ class _BuyScreenState extends State<BuyScreen> {
       );
 
   Widget _body() => switch (_step) {
-        _Step.loading => const Center(child: CircularProgressIndicator(color: VC.green)),
+        _Step.loading => Center(child: CircularProgressIndicator(color: VC.green)),
         _Step.plans => _plans(),
         _Step.pay => _pay(),
         _Step.pending => _pending(),
@@ -137,13 +137,13 @@ class _BuyScreenState extends State<BuyScreen> {
       };
 
   Widget _plans() => ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 24), children: [
-        if (_err != null) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(_err!, style: const TextStyle(color: VC.red))),
+        if (_err != null) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(_err!, style: TextStyle(color: VC.red))),
         if (_last?['status'] == 'rejected')
           Container(
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(color: const Color(0xFFF8E3E1), borderRadius: BorderRadius.circular(14)),
-            child: Text(tr('lastRejected', {'reason': (_last!['reason'] ?? '').toString()}), style: const TextStyle(color: VC.red)),
+            child: Text(tr('lastRejected', {'reason': (_last!['reason'] ?? '').toString()}), style: TextStyle(color: VC.red)),
           ),
         SectionLabel(tr('choosePlan')),
         for (var i = 0; i < _offers.length; i++)
@@ -166,11 +166,11 @@ class _BuyScreenState extends State<BuyScreen> {
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text(_offers[i]['name'].toString(), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-                        Text(tr('nDays', {'n': '${_offers[i]['days']}'}), style: const TextStyle(color: VC.sub)),
+                        Text(tr('nDays', {'n': '${_offers[i]['days']}'}), style: TextStyle(color: VC.sub)),
                       ]),
                     ),
-                    Text((_offers[i]['price'] ?? '').toString(), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: VC.green)),
-                    const Icon(Icons.chevron_right_rounded, color: VC.chevron),
+                    Text((_offers[i]['price'] ?? '').toString(), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: VC.green)),
+                    Icon(Icons.chevron_right_rounded, color: VC.chevron),
                   ]),
                 ),
               ),
@@ -185,14 +185,14 @@ class _BuyScreenState extends State<BuyScreen> {
       child: Row(children: [
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(label, style: const TextStyle(fontSize: 12, color: VC.sub)),
+            Text(label, style: TextStyle(fontSize: 12, color: VC.sub)),
             Text(value, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
           ]),
         ),
         IconButton(
           tooltip: 'Copy',
           visualDensity: VisualDensity.compact,
-          icon: const Icon(Icons.copy_rounded, size: 18, color: VC.green),
+          icon: Icon(Icons.copy_rounded, size: 18, color: VC.green),
           onPressed: () {
             Clipboard.setData(ClipboardData(text: value));
             _toast(context, tr('copied'));
@@ -210,7 +210,7 @@ class _BuyScreenState extends State<BuyScreen> {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(o['name'].toString(), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-              Text(tr('nDays', {'n': '${o['days']}'}), style: const TextStyle(color: VC.sub)),
+              Text(tr('nDays', {'n': '${o['days']}'}), style: TextStyle(color: VC.sub)),
             ]),
           ),
           TextButton(onPressed: () => setState(() => _step = _Step.plans), child: Text(tr('choosePlan'))),
@@ -228,7 +228,7 @@ class _BuyScreenState extends State<BuyScreen> {
           if ((_bank['note'] ?? '').toString().isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(0, 6, 10, 6),
-              child: Text(_bank['note'].toString(), style: const TextStyle(fontSize: 13, color: VC.sub)),
+              child: Text(_bank['note'].toString(), style: TextStyle(fontSize: 13, color: VC.sub)),
             ),
         ]),
       ),
@@ -241,8 +241,8 @@ class _BuyScreenState extends State<BuyScreen> {
           filled: true,
           fillColor: VC.card,
           prefixIcon: const Icon(Icons.tag_rounded),
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: VC.line)),
-          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: VC.line)),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: VC.line)),
+          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: VC.line)),
         ),
       ),
       SectionLabel(tr('slip')),
@@ -258,7 +258,7 @@ class _BuyScreenState extends State<BuyScreen> {
             decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: VC.line)),
             child: _slip == null
                 ? Column(mainAxisSize: MainAxisSize.min, children: [
-                    const Icon(Icons.add_photo_alternate_rounded, size: 34, color: VC.green),
+                    Icon(Icons.add_photo_alternate_rounded, size: 34, color: VC.green),
                     const SizedBox(height: 6),
                     Text(tr('addSlip'), style: const TextStyle(fontWeight: FontWeight.w600)),
                   ])
@@ -291,14 +291,14 @@ class _BuyScreenState extends State<BuyScreen> {
           const SizedBox(height: 28),
           Text(tr('checking'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800)),
           const SizedBox(height: 10),
-          Text(tr('checkingSub'), textAlign: TextAlign.center, style: const TextStyle(color: VC.sub)),
+          Text(tr('checkingSub'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub)),
           if (_last != null) ...[
             const SizedBox(height: 18),
             VCard(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: Row(children: [
                 Expanded(child: Text('${_last!['offer']} · ${tr('nDays', {'n': '${_last!['days']}'})}', style: const TextStyle(fontWeight: FontWeight.w700))),
-                Text('${tr('refNo')}: ${_last!['ref']}', style: const TextStyle(fontSize: 12.5, color: VC.sub)),
+                Text('${tr('refNo')}: ${_last!['ref']}', style: TextStyle(fontSize: 12.5, color: VC.sub)),
               ]),
             ),
           ],
@@ -316,7 +316,7 @@ class _BuyScreenState extends State<BuyScreen> {
           Text(
             ok ? tr('approvedSub', {'days': '${_last?['days'] ?? ''}'}) : (_last?['reason'] ?? '').toString(),
             textAlign: TextAlign.center,
-            style: const TextStyle(color: VC.sub),
+            style: TextStyle(color: VC.sub),
           ),
           const SizedBox(height: 28),
           if (ok)
@@ -353,14 +353,14 @@ class _PendingSpinnerState extends State<_PendingSpinner> with SingleTickerProvi
             // pulsing soft circle
             Transform.scale(
               scale: 0.85 + 0.15 * (1 - (2 * _c.value - 1).abs()),
-              child: Container(width: 120, height: 120, decoration: const BoxDecoration(color: VC.greenSoft, shape: BoxShape.circle)),
+              child: Container(width: 120, height: 120, decoration: BoxDecoration(color: VC.greenSoft, shape: BoxShape.circle)),
             ),
             // turning ring
             Transform.rotate(
               angle: _c.value * 6.283,
-              child: const SizedBox(width: 88, height: 88, child: CircularProgressIndicator(strokeWidth: 5, value: 0.7, color: VC.green)),
+              child: SizedBox(width: 88, height: 88, child: CircularProgressIndicator(strokeWidth: 5, value: 0.7, color: VC.green)),
             ),
-            const Icon(Icons.hourglass_top_rounded, color: VC.green, size: 34),
+            Icon(Icons.hourglass_top_rounded, color: VC.green, size: 34),
           ]),
         ),
       );

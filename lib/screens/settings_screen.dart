@@ -6,6 +6,7 @@ import '../core/downloads.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
 import 'about_screen.dart';
+import 'invite_screen.dart';
 import 'language_screen.dart';
 import 'support_screen.dart';
 
@@ -16,7 +17,7 @@ class SettingsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Listenable.merge([Lang.I, Downloads.I]),
+        listenable: Listenable.merge([Lang.I, Downloads.I, ThemeCtl.I]),
         builder: (context, _) => SafeArea(
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
@@ -30,6 +31,11 @@ class SettingsScreen extends StatelessWidget {
                 _Row(Icons.content_paste_search_rounded, const Color(0xFFFF375F), tr('clipAuto'), tr('clipAutoSub'),
                     () => Downloads.I.setClipAuto(!Downloads.I.clipAuto),
                     toggle: Downloads.I.clipAuto),
+                _Row(Icons.dark_mode_rounded, const Color(0xFF5E5CE6), tr('darkMode'), tr('darkModeSub'),
+                    () => ThemeCtl.I.set(!ThemeCtl.I.dark),
+                    toggle: ThemeCtl.I.dark),
+                _Row(Icons.card_giftcard_rounded, const Color(0xFF229ED9), tr('invite'), tr('inviteRow'),
+                    () => _open(context, const InviteScreen())),
               ]),
               const SizedBox(height: 18),
               SectionLabel(tr('help')),
@@ -46,7 +52,7 @@ class SettingsScreen extends StatelessWidget {
                 _Row(Icons.info_rounded, VC.logo, tr('aboutTitle'), '', () => _open(context, const AboutScreen())),
               ]),
               const SizedBox(height: 24),
-              Text(tr('rights'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: VC.sub)),
+              Text(tr('rights'), textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: VC.sub)),
             ],
           ),
         ),
@@ -72,7 +78,7 @@ class _Group extends StatelessWidget {
         radius: 16,
         child: Column(children: [
           for (var i = 0; i < rows.length; i++) ...[
-            if (i > 0) const Divider(height: 1, indent: 56, color: VC.rowLine),
+            if (i > 0) Divider(height: 1, indent: 56, color: VC.rowLine),
             InkWell(
               onTap: rows[i].onTap,
               borderRadius: BorderRadius.circular(16),
@@ -90,13 +96,13 @@ class _Group extends StatelessWidget {
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(rows[i].title, style: const TextStyle(fontSize: 15)),
                       if (rows[i].value.isNotEmpty)
-                        Text(rows[i].value, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: VC.sub)),
+                        Text(rows[i].value, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: VC.sub)),
                     ]),
                   ),
                   if (rows[i].toggle != null)
                     Switch(value: rows[i].toggle!, onChanged: (_) => rows[i].onTap())
                   else
-                    const Icon(Icons.chevron_right_rounded, color: VC.chevron),
+                    Icon(Icons.chevron_right_rounded, color: VC.chevron),
                 ]),
               ),
             ),

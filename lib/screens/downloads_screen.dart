@@ -37,7 +37,7 @@ class DownloadsScreen extends StatelessWidget {
                         child: Column(mainAxisSize: MainAxisSize.min, children: [
                           const IconBubble(Icons.download_rounded, size: 72),
                           const SizedBox(height: 14),
-                          Text(tr('dlNone'), style: const TextStyle(color: VC.sub, fontSize: 15)),
+                          Text(tr('dlNone'), style: TextStyle(color: VC.sub, fontSize: 15)),
                         ]),
                       )
                     : ListView.separated(
@@ -64,12 +64,12 @@ class DownloadsScreen extends StatelessWidget {
                                       const SizedBox(height: 3),
                                       Text(
                                         [if (i.site.isNotEmpty) i.site, _size(i.size), MaterialLocalizations.of(context).formatShortDate(when)].join('  ·  '),
-                                        style: const TextStyle(fontSize: 12.5, color: VC.sub),
+                                        style: TextStyle(fontSize: 12.5, color: VC.sub),
                                       ),
                                     ]),
                                   ),
                                   PopupMenuButton<String>(
-                                    icon: const Icon(Icons.more_vert_rounded, color: VC.chevron),
+                                    icon: Icon(Icons.more_vert_rounded, color: VC.chevron),
                                     onSelected: (v) {
                                       if (v == 'open') _tap(context, i);
                                       if (v == 'share') Downloads.I.share(i);

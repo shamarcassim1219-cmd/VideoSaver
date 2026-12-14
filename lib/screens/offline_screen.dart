@@ -22,7 +22,7 @@ class OfflineScreen extends StatelessWidget {
                   Text(tr('noInternet'), style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
                   const SizedBox(height: 8),
                   Text(tr('noInternetSub', {'app': Config.appName}),
-                      textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, color: VC.sub)),
+                      textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: VC.sub)),
                   const SizedBox(height: 28),
                   GreenButton(tr('tryAgain'), onPressed: onRetry),
                 ],

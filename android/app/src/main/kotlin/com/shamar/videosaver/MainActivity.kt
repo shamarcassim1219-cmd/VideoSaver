@@ -81,6 +81,7 @@ class MainActivity : FlutterActivity() {
                     "open" -> { MediaSaver.open(this, uri, mime); result.success(true) }
                     "share" -> { MediaSaver.share(this, uri, mime); result.success(true) }
                     "play" -> { MediaSaver.play(this, uri, mime); result.success(true) }
+                    "shareText" -> { MediaSaver.shareText(this, call.argument<String>("text").orEmpty()); result.success(true) }
                     else -> result.notImplemented()
                 }
             } catch (e: Exception) {

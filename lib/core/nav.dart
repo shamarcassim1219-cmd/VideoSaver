@@ -33,8 +33,11 @@ class AppLogo extends StatelessWidget {
         width: size,
         height: size,
         alignment: Alignment.center,
-        decoration: const BoxDecoration(color: VC.logo, shape: BoxShape.circle),
+        decoration: BoxDecoration(color: VC.logo, shape: BoxShape.circle),
         child: Text('Z',
             style: TextStyle(color: Colors.white, fontSize: size * 0.36, fontWeight: FontWeight.w800, letterSpacing: -0.5, height: 1)),
       );
 }
+
+/// Ask the tab bar to open a tab ('home', 'downloads', 'bots', 'settings').
+final ValueNotifier<String?> tabRequest = ValueNotifier(null);

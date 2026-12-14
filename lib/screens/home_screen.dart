@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../core/config.dart';
+import '../core/bot_api.dart';
 import '../core/downloads.dart';
 import '../core/lang.dart';
 import '../core/nav.dart';
 import '../core/remote.dart';
 import '../core/theme.dart';
 import 'download_sheet.dart';
+import 'home_cards.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -51,18 +52,14 @@ class _HomeScreenState extends State<HomeScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
           children: [
-            Row(children: [
-              const AppLogo(size: 52),
-              const SizedBox(width: 12),
-              const Expanded(child: Text(Config.appName, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800))),
-            ]),
-            const SizedBox(height: 22),
+            const HomeHeader(),
+            const SizedBox(height: 20),
             if (Remote.I.isOff('downloader'))
               VCard(
                 child: Row(children: [
                   const IconBubble(Icons.pause_circle_outline_rounded, size: 40),
                   const SizedBox(width: 12),
-                  Expanded(child: Text(tr('toolOff'), style: const TextStyle(fontSize: 14, color: VC.sub))),
+                  Expanded(child: Text(tr('toolOff'), style: TextStyle(fontSize: 14, color: VC.sub))),
                 ]),
               )
             else ...[
@@ -81,7 +78,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     decoration: InputDecoration(
                       border: InputBorder.none,
                       hintText: tr('linkHint'),
-                      hintStyle: const TextStyle(color: VC.chevron),
+                      hintStyle: TextStyle(color: VC.chevron),
                     ),
                   ),
                 ),
@@ -98,6 +95,9 @@ class _HomeScreenState extends State<HomeScreen> {
             const SizedBox(height: 10),
             const Wrap(spacing: 8, children: [_Chip('TikTok'), _Chip('Instagram'), _Chip('Facebook')]),
             ],
+            const RewardCard(),
+            if (BotApi.I.linked && !Remote.I.isOff('bots')) const DeletedCard(),
+            if (!Remote.I.isOff('downloader')) RecentDownloads(onSeeAll: () => tabRequest.value = 'downloads'),
           ],
         ),
       ));

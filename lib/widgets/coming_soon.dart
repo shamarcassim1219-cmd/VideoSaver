@@ -18,7 +18,7 @@ class ComingSoon extends StatelessWidget {
             const SizedBox(height: 80),
             Center(child: IconBubble(icon, size: 84, bg: VC.card)),
             const SizedBox(height: 16),
-            Text(text, textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, color: VC.sub)),
+            Text(text, textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: VC.sub)),
           ],
         ),
       );

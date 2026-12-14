@@ -1,24 +1,47 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-/// Zanebot colours (cream + green, same as the current app).
+/// Zanebot colours (cream + green). Dark mode swaps them at runtime (Settings > Dark mode).
 class VC {
-  static const bg = Color(0xFFF4F1EA);
-  static const card = Color(0xFFFFFFFF);
-  static const soft = Color(0xFFF4F1EA);
-  static const segment = Color(0xFFE9E5DC);
-  static const line = Color(0xFFE4E0D6);
-  static const rowLine = Color(0xFFEFEBE3);
-  static const green = Color(0xFF1B7F5A);
-  static const greenDark = Color(0xFF145F43);
-  static const icon = Color(0xFF21946B);
-  static const greenSoft = Color(0xFFE3F1E9);
-  static const logo = Color(0xFF203429);
-  static const text = Color(0xFF18231F);
-  static const sub = Color(0xFF6D736F);
-  static const chevron = Color(0xFFA3AEA5);
-  static const toggleOff = Color(0xFFD6D1C6);
-  static const red = Color(0xFFC9362B);
+  static bool dark = false;
+  static Color bg = const Color(0xFFF4F1EA);
+  static Color card = const Color(0xFFFFFFFF);
+  static Color soft = const Color(0xFFF4F1EA);
+  static Color segment = const Color(0xFFE9E5DC);
+  static Color line = const Color(0xFFE4E0D6);
+  static Color rowLine = const Color(0xFFEFEBE3);
+  static Color green = const Color(0xFF1B7F5A);
+  static Color greenDark = const Color(0xFF145F43);
+  static Color icon = const Color(0xFF21946B);
+  static Color greenSoft = const Color(0xFFE3F1E9);
+  static Color logo = const Color(0xFF203429);
+  static Color text = const Color(0xFF18231F);
+  static Color sub = const Color(0xFF6D736F);
+  static Color chevron = const Color(0xFFA3AEA5);
+  static Color toggleOff = const Color(0xFFD6D1C6);
+  static Color red = const Color(0xFFC9362B);
+
+  static void apply(bool isDark) {
+    dark = isDark;
+    bg = isDark ? const Color(0xFF0F1512) : const Color(0xFFF4F1EA);
+    card = isDark ? const Color(0xFF1A231E) : const Color(0xFFFFFFFF);
+    soft = isDark ? const Color(0xFF222D27) : const Color(0xFFF4F1EA);
+    segment = isDark ? const Color(0xFF26322B) : const Color(0xFFE9E5DC);
+    line = isDark ? const Color(0xFF2A3630) : const Color(0xFFE4E0D6);
+    rowLine = isDark ? const Color(0xFF26302B) : const Color(0xFFEFEBE3);
+    green = isDark ? const Color(0xFF2FB07C) : const Color(0xFF1B7F5A);
+    greenDark = isDark ? const Color(0xFF239467) : const Color(0xFF145F43);
+    icon = isDark ? const Color(0xFF3CC48A) : const Color(0xFF21946B);
+    greenSoft = isDark ? const Color(0xFF1E3A2F) : const Color(0xFFE3F1E9);
+    logo = isDark ? const Color(0xFF2FB07C) : const Color(0xFF203429);
+    text = isDark ? const Color(0xFFE8EFEA) : const Color(0xFF18231F);
+    sub = isDark ? const Color(0xFF93A099) : const Color(0xFF6D736F);
+    chevron = isDark ? const Color(0xFF6F7C75) : const Color(0xFFA3AEA5);
+    toggleOff = isDark ? const Color(0xFF3A4740) : const Color(0xFFD6D1C6);
+    red = isDark ? const Color(0xFFFF6B5E) : const Color(0xFFC9362B);
+  }
 }
 
 ThemeData appTheme() {
@@ -26,6 +49,7 @@ ThemeData appTheme() {
     useMaterial3: true,
     scaffoldBackgroundColor: VC.bg,
     colorScheme: ColorScheme.fromSeed(
+      brightness: VC.dark ? Brightness.dark : Brightness.light,
       seedColor: VC.green,
       primary: VC.green,
       surface: VC.bg,
@@ -34,7 +58,8 @@ ThemeData appTheme() {
   );
   return base.copyWith(
     textTheme: GoogleFonts.interTextTheme(base.textTheme).apply(bodyColor: VC.text, displayColor: VC.text),
-    appBarTheme: const AppBarTheme(
+    appBarTheme: AppBarTheme(
+      systemOverlayStyle: VC.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
       backgroundColor: VC.bg,
       foregroundColor: VC.text,
       elevation: 0,
@@ -58,7 +83,7 @@ class SectionLabel extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.only(left: 4, bottom: 8),
         child: Text(text.toUpperCase(),
-            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: VC.sub, letterSpacing: 0.6)),
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: VC.sub, letterSpacing: 0.6)),
       );
 }
 
@@ -80,15 +105,15 @@ class VCard extends StatelessWidget {
 class IconBubble extends StatelessWidget {
   final IconData icon;
   final double size;
-  final Color bg;
-  final Color fg;
-  const IconBubble(this.icon, {super.key, this.size = 40, this.bg = VC.soft, this.fg = VC.icon});
+  final Color? bg;
+  final Color? fg;
+  const IconBubble(this.icon, {super.key, this.size = 40, this.bg, this.fg});
   @override
   Widget build(BuildContext context) => Container(
         width: size,
         height: size,
-        decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
-        child: Icon(icon, color: fg, size: size * 0.5),
+        decoration: BoxDecoration(color: bg ?? VC.soft, shape: BoxShape.circle),
+        child: Icon(icon, color: fg ?? VC.icon, size: size * 0.5),
       );
 }
 
@@ -116,3 +141,51 @@ class GreenButton extends StatelessWidget {
         ),
       );
 }
+
+/// Light / dark mode (Settings). Light is the default.
+class ThemeCtl extends ChangeNotifier {
+  ThemeCtl._();
+  static final I = ThemeCtl._();
+  late SharedPreferences _p;
+
+  bool get dark => VC.dark;
+
+  Future<void> init() async {
+    _p = await SharedPreferences.getInstance();
+    VC.apply(_p.getBool('darkMode') ?? false);
+    _bars();
+  }
+
+  void _bars() => SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: VC.dark ? Brightness.light : Brightness.dark,
+        systemNavigationBarColor: VC.card,
+        systemNavigationBarIconBrightness: VC.dark ? Brightness.light : Brightness.dark,
+      ));
+
+  Future<void> set(bool v) async {
+    if (v == VC.dark) return;
+    VC.apply(v);
+    _bars();
+    await _p.setBool('darkMode', v);
+    notifyListeners();
+    // colours are read while building: rebuild every widget on screen (keeps the open pages)
+    void all(Element e) {
+      e.markNeedsBuild();
+      e.visitChildren(all);
+    }
+
+    WidgetsBinding.instance.rootElement?.visitChildren(all);
+  }
+}
+
+/// "Good morning" etc. by the phone's time.
+String greetingKey([DateTime? t]) {
+  final h = (t ?? DateTime.now()).hour;
+  if (h >= 5 && h < 12) return 'gMorning';
+  if (h >= 12 && h < 17) return 'gAfternoon';
+  if (h >= 17 && h < 21) return 'gEvening';
+  return 'gNight';
+}
+
+const greetingEmoji = {'gMorning': '☀️', 'gAfternoon': '🌤️', 'gEvening': '🌆', 'gNight': '🌙'};

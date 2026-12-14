@@ -66,8 +66,8 @@ class _ReportScreenState extends State<ReportScreen> {
                 hintText: tr('describe'),
                 filled: true,
                 fillColor: VC.card,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: VC.line)),
-                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: VC.line)),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: VC.line)),
+                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: VC.line)),
               ),
             ),
             const SizedBox(height: 12),
@@ -105,7 +105,7 @@ class _HelpChatScreenState extends State<HelpChatScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Scaffold(body: Center(child: CircularProgressIndicator(color: VC.green)));
+    if (_loading) return Scaffold(body: Center(child: CircularProgressIndicator(color: VC.green)));
     return ThreadScreen(threadId: _id, helpMode: true);
   }
 }
@@ -145,9 +145,9 @@ class _MyMessagesScreenState extends State<MyMessagesScreen> {
             onRefresh: _load,
             child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
               if (_err != null) Padding(padding: const EdgeInsets.all(30), child: Text(_err!, textAlign: TextAlign.center)),
-              if (_list == null && _err == null) const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator(color: VC.green))),
+              if (_list == null && _err == null) Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator(color: VC.green))),
               if (_list != null && _list!.isEmpty)
-                Padding(padding: const EdgeInsets.all(40), child: Text(tr('noMessages'), textAlign: TextAlign.center, style: const TextStyle(color: VC.sub))),
+                Padding(padding: const EdgeInsets.all(40), child: Text(tr('noMessages'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub))),
               for (final t in _list ?? <Map<String, dynamic>>[]) _tile(t),
             ]),
           ),
@@ -178,13 +178,13 @@ class _MyMessagesScreenState extends State<MyMessagesScreen> {
                   Text(tr('subj_${t['subject']}'), style: const TextStyle(fontWeight: FontWeight.w700)),
                   if (last != null)
                     Text('${last['from'] == 'admin' ? 'ZEN TEAM' : tr('you')}: ${last['text']}',
-                        maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: VC.sub)),
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: VC.sub)),
                 ]),
               ),
               if (unread > 0)
                 CircleAvatar(radius: 11, backgroundColor: VC.green, child: Text('$unread', style: const TextStyle(color: Colors.white, fontSize: 11)))
               else if (t['status'] == 'closed')
-                Text(tr('closed'), style: const TextStyle(fontSize: 12, color: VC.sub)),
+                Text(tr('closed'), style: TextStyle(fontSize: 12, color: VC.sub)),
             ]),
           ),
         ),
@@ -272,14 +272,14 @@ class _ThreadScreenState extends State<ThreadScreen> {
                   Padding(
                     padding: const EdgeInsets.all(30),
                     child: Column(children: [
-                      const IconBubble(Icons.support_agent_rounded, size: 72, bg: VC.card),
+                      IconBubble(Icons.support_agent_rounded, size: 72, bg: VC.card),
                       const SizedBox(height: 12),
-                      Text(tr('helpIntro'), textAlign: TextAlign.center, style: const TextStyle(color: VC.sub)),
+                      Text(tr('helpIntro'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub)),
                     ]),
                   ),
                 for (final m in msgs) _bubble(m),
                 if (_t?['status'] == 'closed')
-                  Padding(padding: const EdgeInsets.all(12), child: Text(tr('closed'), textAlign: TextAlign.center, style: const TextStyle(color: VC.sub, fontSize: 12))),
+                  Padding(padding: const EdgeInsets.all(12), child: Text(tr('closed'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub, fontSize: 12))),
               ]),
             ),
             if (_t?['status'] == 'closed')
@@ -288,12 +288,12 @@ class _ThreadScreenState extends State<ThreadScreen> {
                 child: Container(
                   width: double.infinity,
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                  decoration: const BoxDecoration(color: VC.card, border: Border(top: BorderSide(color: VC.line))),
+                  decoration: BoxDecoration(color: VC.card, border: Border(top: BorderSide(color: VC.line))),
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
                     Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                      const Icon(Icons.lock_rounded, size: 16, color: VC.sub),
+                      Icon(Icons.lock_rounded, size: 16, color: VC.sub),
                       const SizedBox(width: 6),
-                      Flexible(child: Text(tr('chatClosed'), textAlign: TextAlign.center, style: const TextStyle(color: VC.sub, fontSize: 13))),
+                      Flexible(child: Text(tr('chatClosed'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub, fontSize: 13))),
                     ]),
                     if (widget.helpMode) ...[
                       const SizedBox(height: 8),
@@ -315,7 +315,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
               top: false,
               child: Container(
                 padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
-                decoration: const BoxDecoration(color: VC.card, border: Border(top: BorderSide(color: VC.line))),
+                decoration: BoxDecoration(color: VC.card, border: Border(top: BorderSide(color: VC.line))),
                 child: Row(children: [
                   Expanded(
                     child: TextField(
@@ -330,8 +330,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
                     tooltip: tr('send'),
                     onPressed: _sending ? null : _send,
                     icon: _sending
-                        ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: VC.green))
-                        : const Icon(Icons.send_rounded, color: VC.green),
+                        ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: VC.green))
+                        : Icon(Icons.send_rounded, color: VC.green),
                   ),
                 ]),
               ),
@@ -360,10 +360,10 @@ class _ThreadScreenState extends State<ThreadScreen> {
           ),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          if (!me) const Text('ZEN TEAM', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: VC.green)),
+          if (!me) Text('ZEN TEAM', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: VC.green)),
           Text((m['text'] ?? '').toString(), style: const TextStyle(fontSize: 14.5)),
           const SizedBox(height: 2),
-          Text('${two(at.hour)}:${two(at.minute)}', style: const TextStyle(fontSize: 10.5, color: VC.sub)),
+          Text('${two(at.hour)}:${two(at.minute)}', style: TextStyle(fontSize: 10.5, color: VC.sub)),
         ]),
       ),
     );

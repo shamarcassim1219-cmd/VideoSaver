@@ -17,7 +17,7 @@ class AboutScreen extends StatelessWidget {
             const Center(child: AppLogo(size: 88)),
             const SizedBox(height: 14),
             const Text(Config.appName, textAlign: TextAlign.center, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
-            Text('${tr('version')} ${Config.appVersion}', textAlign: TextAlign.center, style: const TextStyle(color: VC.sub)),
+            Text('${tr('version')} ${Config.appVersion}', textAlign: TextAlign.center, style: TextStyle(color: VC.sub)),
             const SizedBox(height: 20),
             VCard(child: Text(tr('aboutDesc'), style: const TextStyle(fontSize: 15, height: 1.45))),
             const SizedBox(height: 12),
@@ -32,7 +32,7 @@ class AboutScreen extends StatelessWidget {
             const SizedBox(height: 28),
             Text(tr('madeBy', {'team': Config.madeBy}), textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700)),
             const SizedBox(height: 4),
-            Text(tr('rights'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 12.5, color: VC.sub)),
+            Text(tr('rights'), textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, color: VC.sub)),
           ]),
         ),
       );

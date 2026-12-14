@@ -15,13 +15,8 @@ import 'screens/shell.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
-    statusBarColor: Colors.transparent,
-    statusBarIconBrightness: Brightness.dark,
-    systemNavigationBarColor: VC.card,
-    systemNavigationBarIconBrightness: Brightness.dark,
-  ));
   await Lang.I.init();
+  await ThemeCtl.I.init();
   await BotApi.I.init();
   await Downloads.I.init();
   gateBuilder = () => const Gate();
@@ -32,7 +27,7 @@ class MsBotApp extends StatelessWidget {
   const MsBotApp({super.key});
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Lang.I,
+        listenable: Listenable.merge([Lang.I, ThemeCtl.I]),
         builder: (context, _) => MaterialApp(
           title: Config.appName,
           debugShowCheckedModeBanner: false,

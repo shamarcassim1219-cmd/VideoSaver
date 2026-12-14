@@ -32,7 +32,7 @@ class BlockedScreen extends StatelessWidget {
                 const SizedBox(height: 20),
                 Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 10),
-                Text(body, textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, color: VC.sub)),
+                Text(body, textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: VC.sub)),
                 const SizedBox(height: 28),
                 if (kind == BlockKind.update)
                   GreenButton(tr('getUpdate'),

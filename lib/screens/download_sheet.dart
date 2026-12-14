@@ -33,7 +33,7 @@ class DownloadSheet extends StatefulWidget {
           backgroundColor: VC.bg,
           icon: const IconBubble(Icons.download_done_rounded, size: 52),
           title: Text(tr('dlBefore'), textAlign: TextAlign.center),
-          content: Text(before.title, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: const TextStyle(color: VC.sub)),
+          content: Text(before.title, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: TextStyle(color: VC.sub)),
           actionsAlignment: MainAxisAlignment.center,
           actions: [
             TextButton(onPressed: () => Navigator.pop(c), child: Text(tr('cancel'))),
@@ -125,7 +125,7 @@ class _DownloadSheetState extends State<DownloadSheet> {
                   child: Text(widget.fromClipboard ? tr('clipFound') : tr('dlVideo'),
                       style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
                 ),
-                IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close_rounded, color: VC.sub)),
+                IconButton(onPressed: () => Navigator.pop(context), icon: Icon(Icons.close_rounded, color: VC.sub)),
               ]),
               const SizedBox(height: 6),
               if (_error != null) _errorView() else if (_info == null) _loadingView() else _readyView(),
@@ -140,27 +140,27 @@ class _DownloadSheetState extends State<DownloadSheet> {
             aspectRatio: 16 / 10,
             child: Container(
               decoration: BoxDecoration(color: VC.soft, borderRadius: BorderRadius.circular(14)),
-              child: const Center(child: CircularProgressIndicator(color: VC.green)),
+              child: Center(child: CircularProgressIndicator(color: VC.green)),
             ),
           ),
           const SizedBox(height: 14),
           Text(tr('dlChecking'), style: const TextStyle(fontWeight: FontWeight.w600)),
           const SizedBox(height: 4),
-          Text(widget.url, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: VC.sub)),
+          Text(widget.url, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: VC.sub)),
         ]),
       );
 
   Widget _errorView() => VCard(
         child: Column(children: [
-          const IconBubble(Icons.error_outline_rounded, size: 56, fg: VC.red),
+          IconBubble(Icons.error_outline_rounded, size: 56, fg: VC.red),
           const SizedBox(height: 12),
-          Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: VC.sub)),
+          Text(_error!, textAlign: TextAlign.center, style: TextStyle(color: VC.sub)),
           const SizedBox(height: 14),
           OutlinedButton(onPressed: _load, child: Text(tr('retry'))),
         ]),
       );
 
-  Widget _pill(IconData icon, String text, {Color bg = Colors.white, Color fg = VC.text, VoidCallback? onTap}) => Material(
+  Widget _pill(IconData icon, String text, {Color bg = Colors.white, Color? fg, VoidCallback? onTap}) => Material(
         color: bg,
         borderRadius: BorderRadius.circular(10),
         child: InkWell(
@@ -169,9 +169,9 @@ class _DownloadSheetState extends State<DownloadSheet> {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(icon, size: 16, color: fg),
+              Icon(icon, size: 16, color: fg ?? VC.text),
               const SizedBox(width: 5),
-              Text(text, style: TextStyle(color: fg, fontSize: 13, fontWeight: FontWeight.w700)),
+              Text(text, style: TextStyle(color: fg ?? VC.text, fontSize: 13, fontWeight: FontWeight.w700)),
             ]),
           ),
         ),
@@ -237,7 +237,7 @@ class _DownloadSheetState extends State<DownloadSheet> {
             Text(i['title'].toString(), maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
             if ((i['by'] ?? '').toString().isNotEmpty) ...[
               const SizedBox(height: 4),
-              Text(i['by'].toString(), style: const TextStyle(fontSize: 14, color: VC.sub, fontWeight: FontWeight.w600)),
+              Text(i['by'].toString(), style: TextStyle(fontSize: 14, color: VC.sub, fontWeight: FontWeight.w600)),
             ],
             if (views != null || likes != null) ...[
               const SizedBox(height: 12),
@@ -249,9 +249,9 @@ class _DownloadSheetState extends State<DownloadSheet> {
             const SizedBox(height: 16),
             if (_saved != null) ...[
               Row(children: [
-                const Icon(Icons.check_circle_rounded, color: VC.green),
+                Icon(Icons.check_circle_rounded, color: VC.green),
                 const SizedBox(width: 8),
-                Expanded(child: Text(tr('dlDone'), style: const TextStyle(fontWeight: FontWeight.w700, color: VC.green))),
+                Expanded(child: Text(tr('dlDone'), style: TextStyle(fontWeight: FontWeight.w700, color: VC.green))),
               ]),
               const SizedBox(height: 12),
               Row(children: [
@@ -288,11 +288,11 @@ class _DownloadSheetState extends State<DownloadSheet> {
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size.fromHeight(52),
                   foregroundColor: VC.text,
-                  side: const BorderSide(color: VC.line, width: 1.5),
+                  side: BorderSide(color: VC.line, width: 1.5),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
                 onPressed: _watch,
-                icon: const Icon(Icons.play_circle_fill_rounded, color: VC.green),
+                icon: Icon(Icons.play_circle_fill_rounded, color: VC.green),
                 label: Text(tr('dlWatch'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
               ),
               const SizedBox(height: 10),
@@ -376,20 +376,20 @@ class _QualitySheetState extends State<QualitySheet> {
                   width: 56,
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   decoration: BoxDecoration(color: VC.greenSoft, borderRadius: BorderRadius.circular(10)),
-                  child: Text(badge, textAlign: TextAlign.center, style: const TextStyle(color: VC.green, fontWeight: FontWeight.w800)),
+                  child: Text(badge, textAlign: TextAlign.center, style: TextStyle(color: VC.green, fontWeight: FontWeight.w800)),
                 ),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(title, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700)),
                     const SizedBox(height: 3),
-                    Text(sub, style: const TextStyle(fontSize: 13, color: VC.sub, fontWeight: FontWeight.w600)),
+                    Text(sub, style: TextStyle(fontSize: 13, color: VC.sub, fontWeight: FontWeight.w600)),
                   ]),
                 ),
                 Container(
                   width: 44,
                   height: 44,
-                  decoration: const BoxDecoration(color: VC.green, shape: BoxShape.circle),
+                  decoration: BoxDecoration(color: VC.green, shape: BoxShape.circle),
                   child: const Icon(Icons.download_rounded, color: Colors.white),
                 ),
               ]),
@@ -410,12 +410,12 @@ class _QualitySheetState extends State<QualitySheet> {
             Center(child: Container(width: 40, height: 4, decoration: BoxDecoration(color: VC.line, borderRadius: BorderRadius.circular(2)))),
             const SizedBox(height: 14),
             Row(children: [
-              const IconBubble(Icons.download_rounded, size: 48, bg: VC.greenSoft, fg: VC.green),
+              IconBubble(Icons.download_rounded, size: 48, bg: VC.greenSoft, fg: VC.green),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(tr('dlChooseQuality'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-                  Text(widget.info['title'].toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: VC.sub)),
+                  Text(widget.info['title'].toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: VC.sub)),
                 ]),
               ),
             ]),
@@ -435,9 +435,9 @@ class _QualitySheetState extends State<QualitySheet> {
                 if (_tab == 2)
                   _hasCover
                       ? _option('JPG', tr('dlCoverItem'), tr('dlCoverSub'), () => Navigator.pop(context, {'kind': 'cover'}))
-                      : Padding(padding: const EdgeInsets.all(20), child: Text(tr('dlNoOption'), textAlign: TextAlign.center, style: const TextStyle(color: VC.sub)))
+                      : Padding(padding: const EdgeInsets.all(20), child: Text(tr('dlNoOption'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub)))
                 else if (list.isEmpty)
-                  Padding(padding: const EdgeInsets.all(20), child: Text(tr('dlNoOption'), textAlign: TextAlign.center, style: const TextStyle(color: VC.sub)))
+                  Padding(padding: const EdgeInsets.all(20), child: Text(tr('dlNoOption'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub)))
                 else
                   for (final o in list)
                     _option(

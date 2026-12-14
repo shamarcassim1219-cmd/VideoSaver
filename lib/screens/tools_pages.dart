@@ -104,14 +104,14 @@ class _ListPageState extends State<_ListPage> {
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
                       const IconBubble(Icons.cloud_off_rounded, size: 56),
                       const SizedBox(height: 12),
-                      Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: VC.sub)),
+                      Text(_error!, textAlign: TextAlign.center, style: TextStyle(color: VC.sub)),
                       const SizedBox(height: 14),
                       OutlinedButton(onPressed: _reload, child: Text(tr('retry'))),
                     ]),
                   ),
                 )
               : _items == null
-                  ? const Center(child: CircularProgressIndicator(color: VC.green))
+                  ? Center(child: CircularProgressIndicator(color: VC.green))
                   : RefreshIndicator(
                       color: VC.green,
                       onRefresh: _reload,
@@ -125,7 +125,7 @@ class _ListPageState extends State<_ListPage> {
                               child: Column(children: [
                                 const IconBubble(Icons.inbox_rounded, size: 56),
                                 const SizedBox(height: 12),
-                                Text(widget.empty, textAlign: TextAlign.center, style: const TextStyle(color: VC.sub)),
+                                Text(widget.empty, textAlign: TextAlign.center, style: TextStyle(color: VC.sub)),
                               ]),
                             )
                           else
@@ -133,7 +133,7 @@ class _ListPageState extends State<_ListPage> {
                               decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(16)),
                               child: Column(children: [
                                 for (var i = 0; i < _items!.length; i++) ...[
-                                  if (i > 0) const Divider(height: 1, indent: 66, color: VC.rowLine),
+                                  if (i > 0) Divider(height: 1, indent: 66, color: VC.rowLine),
                                   widget.item(context, _items![i], _reload),
                                 ],
                               ]),
@@ -158,7 +158,7 @@ Widget _row({required Widget lead, required String title, String sub = '', Strin
               Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
               if (sub.isNotEmpty) ...[
                 const SizedBox(height: 2),
-                Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: VC.sub)),
+                Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: VC.sub)),
               ],
             ]),
           ),
@@ -381,7 +381,7 @@ class _ChatPageState extends State<ChatPage> {
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           if ((m['who'] ?? '').toString().isNotEmpty)
-            Text(m['who'].toString(), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: VC.green)),
+            Text(m['who'].toString(), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: VC.green)),
           if (kind == 'image' || kind == 'sticker')
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
@@ -401,8 +401,8 @@ class _ChatPageState extends State<ChatPage> {
           if (text.isNotEmpty) Text(text, style: const TextStyle(fontSize: 14.5)),
           const SizedBox(height: 2),
           Row(mainAxisSize: MainAxisSize.min, children: [
-            if (m['vo'] == true) const Padding(padding: EdgeInsets.only(right: 4), child: Icon(Icons.visibility_rounded, size: 12, color: VC.sub)),
-            Text(TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch(at)).format(context), style: const TextStyle(fontSize: 10.5, color: VC.sub)),
+            if (m['vo'] == true) Padding(padding: EdgeInsets.only(right: 4), child: Icon(Icons.visibility_rounded, size: 12, color: VC.sub)),
+            Text(TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch(at)).format(context), style: TextStyle(fontSize: 10.5, color: VC.sub)),
             if (me) ...[
               const SizedBox(width: 3),
               Icon(((m['st'] as num?) ?? 0) >= 3 ? Icons.done_all_rounded : Icons.done_rounded,
@@ -422,7 +422,7 @@ class _ChatPageState extends State<ChatPage> {
           Flexible(
             child: Text(
               m['file']?.toString() ?? (m['secs'] != null ? '${tr('k_$kind')} · ${m['secs']}s' : tr('k_$kind')),
-              style: const TextStyle(fontSize: 13, color: VC.sub, fontWeight: FontWeight.w600),
+              style: TextStyle(fontSize: 13, color: VC.sub, fontWeight: FontWeight.w600),
             ),
           ),
         ]),
@@ -441,9 +441,9 @@ class _ChatPageState extends State<ChatPage> {
         body: Column(children: [
           Expanded(
             child: _loading
-                ? const Center(child: CircularProgressIndicator(color: VC.green))
+                ? Center(child: CircularProgressIndicator(color: VC.green))
                 : _error != null
-                    ? Center(child: Text(_error!, style: const TextStyle(color: VC.sub)))
+                    ? Center(child: Text(_error!, style: TextStyle(color: VC.sub)))
                     : ListView.builder(
                         controller: _scroll,
                         padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
@@ -557,7 +557,7 @@ class ViewOncePage extends StatelessWidget {
             trail: _ago(c, ((m['at'] as num?) ?? 0).toInt()),
             trailing: IconButton(
               visualDensity: VisualDensity.compact,
-              icon: const Icon(Icons.delete_outline_rounded, color: VC.red, size: 20),
+              icon: Icon(Icons.delete_outline_rounded, color: VC.red, size: 20),
               onPressed: () async {
                 try {
                   await BotApi.I.api('/api/viewonce/delete', body: {'id': m['id']});
@@ -683,7 +683,7 @@ class _ReportPageState extends State<ReportPage> {
             Icon(icon, color: c, size: 20),
             const SizedBox(height: 6),
             Text('${v ?? 0}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-            Text(label, style: const TextStyle(fontSize: 12, color: VC.sub)),
+            Text(label, style: TextStyle(fontSize: 12, color: VC.sub)),
           ]),
         ),
       );
@@ -709,9 +709,9 @@ class _ReportPageState extends State<ReportPage> {
           ),
           const SizedBox(height: 14),
           if (_error != null)
-            Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: VC.sub))
+            Text(_error!, textAlign: TextAlign.center, style: TextStyle(color: VC.sub))
           else if (r == null)
-            const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator(color: VC.green)))
+            Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator(color: VC.green)))
           else ...[
             Row(children: [
               _box(tr('rSent'), msgs['sent'], Icons.north_east_rounded, VC.green),
@@ -737,7 +737,7 @@ class _ReportPageState extends State<ReportPage> {
                 decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(16)),
                 child: Column(children: [
                   for (var i = 0; i < top.length; i++) ...[
-                    if (i > 0) const Divider(height: 1, indent: 66, color: VC.rowLine),
+                    if (i > 0) Divider(height: 1, indent: 66, color: VC.rowLine),
                     _row(
                       lead: _Avatar(top[i]['name'].toString(), group: top[i]['group'] == true, size: 40),
                       title: top[i]['name'].toString(),

@@ -30,7 +30,7 @@ object UnityAdsBridge {
         a.runOnUiThread { channel?.invokeMethod("event", mapOf("type" to type, "placement" to placement)) }
 
     fun init(a: Activity, gameId: String, test: Boolean) {
-        if (UnityAds.isInitialized()) return event(a, "ready")
+        if (UnityAds.isInitialized) return event(a, "ready")
         UnityAds.initialize(a.applicationContext, gameId, test, object : IUnityAdsInitializationListener {
             override fun onInitializationComplete() = event(a, "ready")
             override fun onInitializationFailed(error: UnityAds.UnityAdsInitializationError?, message: String?) = event(a, "initFailed")

@@ -21,7 +21,7 @@ class _Page extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800))),
         body: loading
-            ? const Center(child: CircularProgressIndicator(color: VC.green))
+            ? Center(child: CircularProgressIndicator(color: VC.green))
             : error != null
                 ? Center(
                     child: Padding(
@@ -29,7 +29,7 @@ class _Page extends StatelessWidget {
                       child: Column(mainAxisSize: MainAxisSize.min, children: [
                         const IconBubble(Icons.cloud_off_rounded, size: 64),
                         const SizedBox(height: 14),
-                        Text(error!, textAlign: TextAlign.center, style: const TextStyle(color: VC.sub, fontSize: 15)),
+                        Text(error!, textAlign: TextAlign.center, style: TextStyle(color: VC.sub, fontSize: 15)),
                         const SizedBox(height: 16),
                         OutlinedButton(onPressed: onRetry, child: Text(tr('retry'))),
                       ]),
@@ -50,7 +50,7 @@ class _SwitchCard extends StatelessWidget {
         decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(18)),
         child: Column(children: [
           for (var i = 0; i < rows.length; i++) ...[
-            if (i > 0) const Divider(height: 1, indent: 16, endIndent: 16, color: VC.line),
+            if (i > 0) Divider(height: 1, indent: 16, endIndent: 16, color: VC.line),
             rows[i],
           ]
         ]),
@@ -66,7 +66,7 @@ Widget _switchRow(String title, String sub, bool value, ValueChanged<bool>? onCh
               Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
               if (sub.isNotEmpty) ...[
                 const SizedBox(height: 2),
-                Text(sub, style: const TextStyle(fontSize: 13, color: VC.sub)),
+                Text(sub, style: TextStyle(fontSize: 13, color: VC.sub)),
               ],
             ]),
           ),
@@ -160,7 +160,7 @@ class _AutomaticPageState extends State<AutomaticPage> with _SettingsPage<Automa
           for (final l in langs)
             ListTile(
               title: Text(labels[l] ?? l),
-              trailing: l == cur ? const Icon(Icons.check_rounded, color: VC.green) : null,
+              trailing: l == cur ? Icon(Icons.check_rounded, color: VC.green) : null,
               onTap: () => Navigator.pop(c, l),
             ),
         ]),
@@ -198,15 +198,15 @@ class _AutomaticPageState extends State<AutomaticPage> with _SettingsPage<Automa
                 title: Text(tr('botLanguage'), style: const TextStyle(fontWeight: FontWeight.w600)),
                 subtitle: Text(tr('botLanguageSub')),
                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Text((labels[cur] ?? cur ?? '').toString(), style: const TextStyle(color: VC.green, fontWeight: FontWeight.w600)),
-                  const Icon(Icons.chevron_right_rounded, color: VC.chevron),
+                  Text((labels[cur] ?? cur ?? '').toString(), style: TextStyle(color: VC.green, fontWeight: FontWeight.w600)),
+                  Icon(Icons.chevron_right_rounded, color: VC.chevron),
                 ]),
                 onTap: _pickLang,
               ),
             ),
             const SizedBox(height: 16),
           ],
-          Padding(padding: const EdgeInsets.fromLTRB(4, 0, 4, 12), child: Text(tr('autoSub'), style: const TextStyle(color: VC.sub))),
+          Padding(padding: const EdgeInsets.fromLTRB(4, 0, 4, 12), child: Text(tr('autoSub'), style: TextStyle(color: VC.sub))),
           _SwitchCard([
             for (final a in auto)
               _switchRow(
@@ -245,7 +245,7 @@ class _CommandsPageState extends State<CommandsPage> with _SettingsPage<Commands
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
-            child: Text(tr('prefixIs', {'p': p}), style: const TextStyle(color: VC.sub)),
+            child: Text(tr('prefixIs', {'p': p}), style: TextStyle(color: VC.sub)),
           ),
           for (final g in groups) ...[
             _group(g),
@@ -274,7 +274,7 @@ class _CommandsPageState extends State<CommandsPage> with _SettingsPage<Commands
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(g['title'].toString(), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
                   const SizedBox(height: 2),
-                  Text(g['desc'].toString(), style: const TextStyle(fontSize: 13, color: VC.sub)),
+                  Text(g['desc'].toString(), style: TextStyle(fontSize: 13, color: VC.sub)),
                 ]),
               ),
               Icon(open ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: VC.chevron),
@@ -294,7 +294,7 @@ class _CommandsPageState extends State<CommandsPage> with _SettingsPage<Commands
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(color: VC.soft, borderRadius: BorderRadius.circular(8)),
                       child: Text(it['cmd'].toString(),
-                          style: const TextStyle(fontFamily: 'monospace', fontSize: 13, fontWeight: FontWeight.w600, color: VC.green)),
+                          style: TextStyle(fontFamily: 'monospace', fontSize: 13, fontWeight: FontWeight.w600, color: VC.green)),
                     ),
                     const SizedBox(width: 10),
                     Expanded(child: Padding(padding: const EdgeInsets.only(top: 3), child: Text(it['desc'].toString(), style: const TextStyle(fontSize: 13.5)))),
@@ -388,7 +388,7 @@ class _RepliesPageState extends State<RepliesPage> {
         child: Row(children: [
           const IconBubble(Icons.pause_circle_outline_rounded, size: 40),
           const SizedBox(width: 12),
-          Expanded(child: Text(tr('toolOffAdmin'), style: const TextStyle(color: VC.sub))),
+          Expanded(child: Text(tr('toolOffAdmin'), style: TextStyle(color: VC.sub))),
         ]),
       );
 
@@ -438,7 +438,7 @@ class _RepliesPageState extends State<RepliesPage> {
           Text(tr('busyWindow'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
           const SizedBox(height: 2),
           Text(w == null ? tr('busyWindowOff') : '${_hm((w['from'] as num).toInt())} – ${_hm((w['to'] as num).toInt())}',
-              style: const TextStyle(fontSize: 13, color: VC.sub)),
+              style: TextStyle(fontSize: 13, color: VC.sub)),
           const SizedBox(height: 8),
           Wrap(spacing: 8, children: [
             OutlinedButton.icon(
@@ -496,10 +496,10 @@ class _RepliesPageState extends State<RepliesPage> {
     return VCard(
       padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(tr('autoRepliesSub'), style: const TextStyle(fontSize: 13, color: VC.sub)),
+        Text(tr('autoRepliesSub'), style: TextStyle(fontSize: 13, color: VC.sub)),
         const SizedBox(height: 6),
         if (list.isEmpty)
-          Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Text(tr('noReplies'), style: const TextStyle(color: VC.sub)))
+          Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Text(tr('noReplies'), style: TextStyle(color: VC.sub)))
         else
           for (var i = 0; i < list.length; i++)
             ListTile(
@@ -508,7 +508,7 @@ class _RepliesPageState extends State<RepliesPage> {
               subtitle: Text(list[i]['r'].toString(), maxLines: 2, overflow: TextOverflow.ellipsis),
               onTap: () => _editReply(i),
               trailing: IconButton(
-                icon: const Icon(Icons.delete_outline_rounded, color: VC.red),
+                icon: Icon(Icons.delete_outline_rounded, color: VC.red),
                 onPressed: () => _save({'replies': list..removeAt(i)}),
               ),
             ),
@@ -572,10 +572,10 @@ class _RepliesPageState extends State<RepliesPage> {
     return VCard(
       padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(tr('schedulesSub'), style: const TextStyle(fontSize: 13, color: VC.sub)),
+        Text(tr('schedulesSub'), style: TextStyle(fontSize: 13, color: VC.sub)),
         const SizedBox(height: 6),
         if (list.isEmpty)
-          Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Text(tr('noSchedules'), style: const TextStyle(color: VC.sub)))
+          Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Text(tr('noSchedules'), style: TextStyle(color: VC.sub)))
         else
           for (final s in list)
             Builder(builder: (context) {
@@ -586,7 +586,7 @@ class _RepliesPageState extends State<RepliesPage> {
                 title: Text('+${s['to']}  ·  $when', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
                 subtitle: Text(s['text'].toString(), maxLines: 2, overflow: TextOverflow.ellipsis),
                 trailing: IconButton(
-                  icon: const Icon(Icons.delete_outline_rounded, color: VC.red),
+                  icon: Icon(Icons.delete_outline_rounded, color: VC.red),
                   onPressed: () async {
                     try {
                       final r = await BotApi.I.delSchedule(s['id'].toString());

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -16,16 +18,35 @@ class Ads extends ChangeNotifier {
         case 'ready':
           ready = true;
           _loadInter();
+          _loadRewarded();
           notifyListeners();
         case 'loaded':
           if (a['placement'] == _inter) _interLoaded = true;
+          if (a['placement'] == _rewarded) {
+            _rewardLoaded = true;
+            _rewardReady?.complete(true);
+            _rewardReady = null;
+          }
         case 'loadFailed':
           if (a['placement'] == _inter) _interLoaded = false;
+          if (a['placement'] == _rewarded) {
+            _rewardLoaded = false;
+            _rewardReady?.complete(false);
+            _rewardReady = null;
+          }
         case 'started':
           _lastInter = DateTime.now();
         case 'done' || 'showFailed':
-          _showing = false;
-          _loadInter();
+          if (a['placement'] == _rewarded) {
+            final c = _rewardWait;
+            _rewardWait = null;
+            c?.complete(type == 'done');
+            _rewardLoaded = false;
+            _loadRewarded();
+          } else {
+            _showing = false;
+            _loadInter();
+          }
       }
     });
   }
@@ -41,6 +62,37 @@ class Ads extends ChangeNotifier {
   bool get bannerOn => on && ready && _cfg['banner_on'] == true && banner.isNotEmpty;
   String get banner => (_cfg['banner'] ?? '').toString().trim();
   String get _inter => (_cfg['interstitial'] ?? '').toString().trim();
+  String get _rewarded => (_cfg['rewarded'] ?? '').toString().trim();
+
+  // ---- rewarded ad (daily reward) ----
+  bool _rewardLoaded = false;
+  Completer<bool>? _rewardReady, _rewardWait;
+  bool get canReward => on && ready && _rewarded.isNotEmpty;
+
+  void _loadRewarded() {
+    if (!ready || _rewarded.isEmpty) return;
+    _ch.invokeMethod('load', {'placement': _rewarded}).catchError((_) => null);
+  }
+
+  /// Shows one rewarded ad. true = watched to the end.
+  Future<bool> showRewarded() async {
+    if (!canReward) return false;
+    if (!_rewardLoaded) {
+      _rewardReady = Completer<bool>();
+      _loadRewarded();
+      final ok = await _rewardReady!.future.timeout(const Duration(seconds: 20), onTimeout: () => false);
+      if (!ok) return false;
+    }
+    final w = Completer<bool>();
+    _rewardWait = w;
+    try {
+      await _ch.invokeMethod('show', {'placement': _rewarded});
+    } catch (_) {
+      _rewardWait = null;
+      return false;
+    }
+    return w.future.timeout(const Duration(minutes: 3), onTimeout: () => false);
+  }
 
   /// Called when the admin's settings arrive or change.
   Future<void> sync() async {

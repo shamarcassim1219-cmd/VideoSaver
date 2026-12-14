@@ -10,6 +10,7 @@ import path from 'node:path'
 import config from './config.js'
 import { initExtra, appExtra, adminExtra } from './ms-extra.js'
 import { dlRoute } from './dl.js'
+import { initRewards, rewardApp, rewardAdmin, inviteLanding, onDeviceLinked } from './rewards.js'
 import { createBot, SESSIONS_DIR } from './bot.js'
 import { AUTO, GROUPS, AUTO_KEYS, GROUP_KEYS, TG_AUTO, TG_GROUPS, TG_AUTO_KEYS, TG_GROUP_KEYS } from './data.js'
 import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
@@ -267,6 +268,10 @@ async function adminRoute(req, res, url) {
   if (!ADMIN_KEY) return send(res, 503, { error: 'no_admin_key', message: 'Set ADMIN_KEY on the bot server first.' })
   if (!safeEqual(req.headers['x-admin-key'], ADMIN_KEY)) return send(res, 401, { error: 'bad_admin_key' })
   try {
+    if (url.pathname.startsWith('/admin/rewards')) {
+      const b = req.method === 'POST' ? await readBody(req, 10_000) : {}
+      if (await rewardAdmin(req, res, url, b)) return
+    }
     if (await adminExtra(req, res, url)) return
     if (url.pathname === '/admin/bots') {
       const wa = listWhatsApp(), tg = listTelegram()
@@ -405,6 +410,7 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === '/' || url.pathname === '/health') {
     return send(res, 200, { ok: true, name: config.BOT_NAME, whatsapp: sessions.size, telegram: tgBots.size })
   }
+  if (url.pathname.startsWith('/i/') && inviteLanding(req, res, url, ip)) return
   if (url.pathname.startsWith('/admin/')) return adminRoute(req, res, url)
   if (!url.pathname.startsWith('/api/')) return send(res, 404, { error: 'not_found' })
   // Pairing and status responses are live session state; never cache them at a proxy.
@@ -426,6 +432,11 @@ const server = http.createServer(async (req, res) => {
   if (req.headers['x-id'] && body.id == null) body.id = String(req.headers['x-id']).slice(0, 40)
   if (req.headers['x-token'] && body.token == null) body.token = String(req.headers['x-token']).slice(0, 100)
   const wantsRot = req.headers['x-rot'] === '1'
+
+  // Zanebot daily reward + invite friends
+  if (url.pathname.startsWith('/api/reward/') || url.pathname.startsWith('/api/invite/')) {
+    if (await rewardApp(req, res, url, body, ip)) return
+  }
 
   // Zanebot video downloader
   if (url.pathname === '/api/dl' || url.pathname.startsWith('/api/dl/')) {
@@ -538,6 +549,8 @@ const server = http.createServer(async (req, res) => {
         const s = sessions.get(n)
         if (!plan.active && isRegistered(n)) return out({ status: 'need_key', plan })
         if (!s) return out({ status: isRegistered(n) ? 'offline' : 'not_linked', plan })
+        // a friend invited this phone and its bot is now really linked: the friend gets a Telegram key (once)
+        if (s.status === 'connected' && body.device && deviceNumber(String(body.device)) === n) onDeviceLinked(String(body.device), n)
         return out({
           plan,
           status: s.status,
@@ -1003,6 +1016,12 @@ initExtra({
   botName: config.BOT_NAME,
   startIfLinked: (n) => { if (!sessions.has(n) && isRegistered(n) && !readMeta(n)?.disabled) startSession(n) },
   tellOwner: async (n, text) => { const s = sessions.get(n); if (s?.sock) try { await s.sock.sendMessage(selfJid(s), { text }) } catch {} },
+})
+
+initRewards({
+  dataDir: path.resolve(SESSIONS_DIR, '..'),
+  send, cleanNumber, readMeta, tokenOk, deviceNumber, addTime, planOf,
+  startIfLinked: (n) => { if (!sessions.has(n) && isRegistered(n) && !readMeta(n)?.disabled) startSession(n) },
 })
 
 server.listen(PORT, () => {
