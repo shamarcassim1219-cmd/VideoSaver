@@ -1,4 +1,4 @@
-// Sends "new MS Bot version" to the Firebase topic "msbot" (only MS Bot 2.x listens there, not the old Vidro app).
+// Sends "new Zanebot version" to the Firebase topic "msbot" (only Zanebot 2.x listens there, not the old Vidro app).
 // Used by GitHub Actions after a build. Needs env FIREBASE_SA (service-account JSON), CODE, NAME, NOTES.
 import crypto from 'node:crypto'
 

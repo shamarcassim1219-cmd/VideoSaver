@@ -16,12 +16,12 @@ class Config {
   /// WhatsApp number for support and buying keys.
   static const supportWhatsApp = '94703327225';
 
-  static const appName = 'MS Bot';
+  static const appName = 'Zanebot';
   static const madeBy = 'MS TEAM';
 
   /// Name of the WhatsApp bot, shown in the app (the bot server has its own BOT_NAME setting).
   static const botName = 'MS BOT';
 
   /// Keep in step with version: in pubspec.yaml.
-  static const appVersion = '2.1.2';
+  static const appVersion = '2.2.0';
 }

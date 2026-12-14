@@ -26,13 +26,13 @@ class PushService : FirebaseMessagingService() {
     override fun onMessageReceived(m: RemoteMessage) {
         val d = m.data
         if (d["type"] == "notice") {
-            // message from MS Admin -> Notifications
-            val title = d["title"].orEmpty().ifBlank { "MS Bot" }
+            // message from Shamar -> Notifications
+            val title = d["title"].orEmpty().ifBlank { "Zanebot" }
             val body = d["body"].orEmpty()
             val url = d["url"].orEmpty()
             val open = if (url.startsWith("http")) Intent(Intent.ACTION_VIEW, Uri.parse(url))
             else packageManager.getLaunchIntentForPackage(packageName) ?: return
-            show(this, title, body, open, CHANNEL_NEWS, "News from MS Bot", (d["at"]?.takeLast(6)?.toIntOrNull() ?: 0) + 2000)
+            show(this, title, body, open, CHANNEL_NEWS, "News from Zanebot", (d["at"]?.takeLast(6)?.toIntOrNull() ?: 0) + 2000)
             return
         }
         if (d["type"] != "update") return
@@ -40,9 +40,9 @@ class PushService : FirebaseMessagingService() {
         if (code <= versionCode(this)) return
         val name = d["name"].orEmpty()
         val notes = d["notes"].orEmpty().ifBlank { "Tap to get the new version." }
-        // tapping opens MS Bot, which shows the update and installs it in the app
+        // tapping opens Zanebot, which shows the update and installs it in the app
         val open = packageManager.getLaunchIntentForPackage(packageName) ?: Intent(Intent.ACTION_VIEW, Uri.parse(RELEASES_URL))
-        show(this, "MS Bot ${name.ifBlank { "update" }} is ready", notes, open, CHANNEL, "App updates", code)
+        show(this, "Zanebot ${name.ifBlank { "update" }} is ready", notes, open, CHANNEL, "App updates", code)
     }
 
     companion object {

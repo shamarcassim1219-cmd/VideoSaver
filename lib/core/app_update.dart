@@ -3,7 +3,7 @@ import 'lang.dart';
 import 'strings2.dart';
 import 'updater.dart';
 
-/// MS Bot's updater: newest MS Bot from the license Worker, texts in the app language.
+/// Zanebot's updater: newest Zanebot from the license Worker, texts in the app language.
 final appUpdater = Updater(
   worker: Config.licenseServer,
   app: 'msbot',

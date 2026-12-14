@@ -1,10 +1,10 @@
-# MS Bot (Flutter)
+# Zanebot (Flutter)
 
 Video downloader + WhatsApp / Telegram bots. Made by MS TEAM.
 Package `com.shamar.videosaver` (same as the old Kotlin app, so phones update and keys stay on the same phone).
 
 ## Phases
-1. **2.1.0:** no app license key; Bots tab: link WhatsApp (2-day free trial, one number per phone), buy a plan with bank slip + reference number; Report a problem + Help chat in the app; About page. **2.0.1:** MS Bot icon, test pre-releases. **2.0.0:** key login, live key countdown, home, settings, language (app + bot), support, logout, update notifications ✅
+1. **2.1.0:** no app license key; Bots tab: link WhatsApp (2-day free trial, one number per phone), buy a plan with bank slip + reference number; Report a problem + Help chat in the app; About page. **2.0.1:** Zanebot icon, test pre-releases. **2.0.0:** key login, live key countdown, home, settings, language (app + bot), support, logout, update notifications ✅
 2. Video downloader (yt-dlp plugin), Downloads list, player
 3. Auto update, Unity Ads (set from admin), free trial
 4. Bots: WhatsApp (Automatic / Tools / Commands) + Telegram, bot server on the VPS
@@ -17,7 +17,7 @@ so users are not sent an update yet.
 From Termux: `~/msbot-push.sh "what changed"` (first time: see tools/termux-push.sh).
 
 ## Build
-GitHub Actions builds a test APK on every push to `flutter` (Actions → **Build MS Bot (Flutter)** → **ms-bot-apk**).
+GitHub Actions builds a test APK on every push to `flutter` (Actions → **Build Zanebot (Flutter)** → **ms-bot-apk**).
 No release is published from this branch.
 
 Only our own files are in the repo. Actions runs `flutter create` to add the rest of the Android project,

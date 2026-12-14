@@ -1,8 +1,8 @@
-name: Build MS Bot (Flutter)
+name: Build Zanebot (Flutter)
 
 # Runs on the "flutter" branch only. Each build is published as a GitHub PRE-release "msbot-v<version>-<code>"
-# with the APK attached. MS Bot finds it through the license Worker (/api/app-update) and installs it in the app,
-# and a push notification goes to MS Bot users. The old Vidro app only reads the "latest" release (never a
+# with the APK attached. Zanebot finds it through the license Worker (/api/app-update) and installs it in the app,
+# and a push notification goes to Zanebot users. The old Vidro app only reads the "latest" release (never a
 # pre-release) and does not listen to the "msbot" topic, so it is not offered these builds.
 on:
   push:
@@ -98,7 +98,7 @@ jobs:
           CODE=$(grep '^version:' pubspec.yaml | sed 's/.*+//')
           echo "v=$V" >> "$GITHUB_OUTPUT"
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
-          mkdir -p out && cp build/app/outputs/flutter-apk/app-release.apk "out/MS-Bot-$V.apk"
+          mkdir -p out && cp build/app/outputs/flutter-apk/app-release.apk "out/Zanebot-$V.apk"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -110,13 +110,13 @@ jobs:
         with:
           tag_name: msbot-v${{ steps.ver.outputs.v }}-${{ steps.ver.outputs.code }}
           target_commitish: ${{ github.sha }}
-          name: MS Bot ${{ steps.ver.outputs.v }}
+          name: Zanebot ${{ steps.ver.outputs.v }}
           body: ${{ github.event.head_commit.message }}
           prerelease: true
           make_latest: 'false'
           files: out/*.apk
 
-      # Tell MS Bot users (topic "msbot") that a new version is ready. "[force]" in the commit message = must update.
+      # Tell Zanebot users (topic "msbot") that a new version is ready. "[force]" in the commit message = must update.
       - name: Send the update notification
         env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON || secrets.FCM_SERVICE_ACCOUNT }}

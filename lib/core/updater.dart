@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
-/// In-app updates (same file in MS Bot and MS Admin).
+/// In-app updates (same file in Zanebot and Shamar).
 /// Asks the license Worker for the newest release, downloads the APK with progress, installs it over this app.
 class Updater {
   final String worker; // license Worker address

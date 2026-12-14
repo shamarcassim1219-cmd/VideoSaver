@@ -13,7 +13,7 @@ void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
   ..showSnackBar(SnackBar(content: Text(m)));
 
-/// Report a problem: pick a subject, write, send. It goes to MS Admin -> Inbox.
+/// Report a problem: pick a subject, write, send. It goes to Shamar -> Inbox.
 class ReportScreen extends StatefulWidget {
   const ReportScreen({super.key});
   @override

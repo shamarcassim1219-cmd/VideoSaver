@@ -25,11 +25,11 @@ const Map<String, Map<String, String>> moreStrings = {
     'si': 'ඕන දෙයක් අහන්න. MS TEAM එක මෙතනින් reply කරනවා.',
     'singlish': 'Ona deyak ahanna. MS TEAM eka methanin reply karanawa.'
   },
-  'aboutTitle': {'en': 'About MS Bot', 'si': 'MS Bot ගැන', 'singlish': 'MS Bot gana'},
+  'aboutTitle': {'en': 'About Zanebot', 'si': 'Zanebot ගැන', 'singlish': 'Zanebot gana'},
   'aboutDesc': {
-    'en': 'MS Bot saves videos to your phone and runs your own WhatsApp and Telegram bots, all from one simple app.',
-    'si': 'MS Bot එකෙන් videos ඔයාගේ phone එකට save කරන්නත්, ඔයාගේම WhatsApp සහ Telegram bots run කරන්නත් පුළුවන්. ඔක්කොම එක app එකකින්.',
-    'singlish': 'MS Bot eken videos oyage phone ekata save karannath, oyagema WhatsApp saha Telegram bots run karannath puluwan. Okkoma eka app ekakin.'
+    'en': 'Zanebot saves videos to your phone and runs your own WhatsApp and Telegram bots, all from one simple app.',
+    'si': 'Zanebot එකෙන් videos ඔයාගේ phone එකට save කරන්නත්, ඔයාගේම WhatsApp සහ Telegram bots run කරන්නත් පුළුවන්. ඔක්කොම එක app එකකින්.',
+    'singlish': 'Zanebot eken videos oyage phone ekata save karannath, oyagema WhatsApp saha Telegram bots run karannath puluwan. Okkoma eka app ekakin.'
   },
   'aboutF1': {'en': 'Save videos from TikTok, Instagram and Facebook', 'si': 'TikTok, Instagram, Facebook videos save කරන්න', 'singlish': 'TikTok, Instagram, Facebook videos save karanna'},
   'aboutF2': {'en': 'WhatsApp and Telegram bots you control from the app', 'si': 'App එකෙන්ම control කරන WhatsApp, Telegram bots', 'singlish': 'App ekenma control karana WhatsApp, Telegram bots'},
@@ -118,9 +118,9 @@ const Map<String, Map<String, String>> moreStrings = {
   'updInstalling': {'en': 'Installing…', 'si': 'Install වෙනවා…', 'singlish': 'Install wenawa…'},
   'updFailed': {'en': 'Download failed. Check the internet and try again.', 'si': 'Download එක fail වුණා. Internet එක බලලා ආයෙත් try කරන්න.', 'singlish': 'Download eka fail una. Internet eka balala aye try karanna.'},
   'updAllow': {
-    'en': 'Allow installs from MS Bot, then tap Update now again.',
-    'si': 'MS Bot එකට apps install කරන්න allow කරලා, ආයෙත් Update now ඔබන්න.',
-    'singlish': 'MS Bot ekata apps install karanna allow karala, aye Update now obanna.'
+    'en': 'Allow installs from Zanebot, then tap Update now again.',
+    'si': 'Zanebot එකට apps install කරන්න allow කරලා, ආයෙත් Update now ඔබන්න.',
+    'singlish': 'Zanebot ekata apps install karanna allow karala, aye Update now obanna.'
   },
   'updNone': {'en': 'You have the newest version.', 'si': 'ඔයා ළඟ තියෙන්නේ අලුත්ම version එක.', 'singlish': 'Oya langa thiyenne aluthma version eka.'},
   'updCheck': {'en': 'Check for updates', 'si': 'Updates බලන්න', 'singlish': 'Updates balanna'},

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-/// MS Bot colours (cream + green, same as the current app).
+/// Zanebot colours (cream + green, same as the current app).
 class VC {
   static const bg = Color(0xFFF4F1EA);
   static const card = Color(0xFFFFFFFF);

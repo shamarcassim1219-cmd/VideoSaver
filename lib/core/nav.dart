@@ -24,7 +24,7 @@ void blockApp(BlockKind kind, {String message = ''}) {
   );
 }
 
-/// Dark green circle with white "MS".
+/// Dark green circle with white "Z".
 class AppLogo extends StatelessWidget {
   final double size;
   const AppLogo({super.key, this.size = 56});
@@ -34,7 +34,7 @@ class AppLogo extends StatelessWidget {
         height: size,
         alignment: Alignment.center,
         decoration: const BoxDecoration(color: VC.logo, shape: BoxShape.circle),
-        child: Text('MS',
+        child: Text('Z',
             style: TextStyle(color: Colors.white, fontSize: size * 0.36, fontWeight: FontWeight.w800, letterSpacing: -0.5, height: 1)),
       );
 }
