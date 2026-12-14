@@ -116,10 +116,30 @@ class _UpdateSheetState extends State<_UpdateSheet> {
           _msg = t('updAllow', 'Allow installs from ${u.appName}, then tap Update now again.');
         });
       }
-      return;
+      // keep checking for 2 minutes: as soon as the user allows it, the install opens by itself
+      for (var i = 0; i < 120 && mounted; i++) {
+        await Future.delayed(const Duration(seconds: 1));
+        if (await ch.invokeMethod<bool>('canInstall') == true) break;
+      }
+      if (!mounted || await ch.invokeMethod<bool>('canInstall') != true) return;
     }
-    await ch.invokeMethod('install', {'path': _apk});
-    if (mounted) setState(() => _progress = 1);
+    try {
+      await ch.invokeMethod('install', {'path': _apk});
+      if (mounted) {
+        setState(() {
+          _progress = 1;
+          _msg = null;
+        });
+      }
+    } catch (e) {
+      _apk = null; // download again next time
+      if (mounted) {
+        setState(() {
+          _progress = null;
+          _msg = t('updFailed', 'Download failed. Check the internet and try again.');
+        });
+      }
+    }
   }
 
   @override
