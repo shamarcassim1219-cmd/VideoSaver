@@ -6,6 +6,8 @@ import 'core/lang.dart';
 import 'core/license.dart';
 import 'core/native.dart';
 import 'core/nav.dart';
+import 'core/remote.dart';
+import 'screens/blocked_screen.dart';
 import 'core/theme.dart';
 import 'screens/login_screen.dart';
 import 'screens/offline_screen.dart';
@@ -21,6 +23,7 @@ Future<void> main() async {
   ));
   await License.I.init();
   await Lang.I.init();
+  gateBuilder = () => const Gate();
   runApp(const MsBotApp());
 }
 
@@ -60,6 +63,13 @@ class _GateState extends State<Gate> {
       _go(OfflineScreen(onRetry: () => _replace(const Gate())));
       return;
     }
+    // the admin's switches come first: app stopped, phone banned, app too old
+    await Remote.I.refresh();
+    final rem = Remote.I;
+    if (rem.banned) return blockApp(BlockKind.banned);
+    if (rem.stop) return blockApp(BlockKind.stopped, message: rem.stopMsg);
+    if (rem.minVersion > 0 && await Native.versionCode() < rem.minVersion) return blockApp(BlockKind.update);
+
     var st = await lic.status();
 
     // First start after updating from the old Kotlin app: carry its key over.

@@ -25,23 +25,36 @@ class PushService : FirebaseMessagingService() {
 
     override fun onMessageReceived(m: RemoteMessage) {
         val d = m.data
+        if (d["type"] == "notice") {
+            // message from MS Admin -> Notifications
+            val title = d["title"].orEmpty().ifBlank { "MS Bot" }
+            val body = d["body"].orEmpty()
+            val url = d["url"].orEmpty()
+            val open = if (url.startsWith("http")) Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            else packageManager.getLaunchIntentForPackage(packageName) ?: return
+            show(this, title, body, open, CHANNEL_NEWS, "News from MS Bot", (d["at"]?.takeLast(6)?.toIntOrNull() ?: 0) + 2000)
+            return
+        }
         if (d["type"] != "update") return
         val code = d["code"]?.toIntOrNull() ?: return
         if (code <= versionCode(this)) return
         val name = d["name"].orEmpty()
         val notes = d["notes"].orEmpty().ifBlank { "Tap to get the new version." }
         val url = d["url"].orEmpty().ifBlank { RELEASES_URL }
-        show(this, "MS Bot ${name.ifBlank { "update" }} is ready", notes, url, code)
+        show(this, "MS Bot ${name.ifBlank { "update" }} is ready", notes, Intent(Intent.ACTION_VIEW, Uri.parse(url)), CHANNEL, "App updates", code)
     }
 
     companion object {
         const val TOPIC = "updates"
+        const val NEWS_TOPIC = "msbot"
         private const val CHANNEL = "updates"
+        private const val CHANNEL_NEWS = "news"
         const val RELEASES_URL = "https://github.com/shamarcassim1219-cmd/VideoSaver/releases/latest"
 
         fun subscribe() {
             try {
                 FirebaseMessaging.getInstance().subscribeToTopic(TOPIC)
+                FirebaseMessaging.getInstance().subscribeToTopic(NEWS_TOPIC)
             } catch (e: Exception) { }
         }
 
@@ -50,19 +63,16 @@ class PushService : FirebaseMessagingService() {
             if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode.toInt() else @Suppress("DEPRECATION") pi.versionCode
         } catch (e: Exception) { 0 }
 
-        fun show(c: Context, title: String, text: String, url: String, id: Int) {
+        fun show(c: Context, title: String, text: String, intent: Intent, channel: String, channelName: String, id: Int) {
             val nm = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CHANNEL) == null) {
-                nm.createNotificationChannel(
-                    NotificationChannel(CHANNEL, "App updates", NotificationManager.IMPORTANCE_HIGH)
-                        .apply { description = "New MS Bot versions" }
-                )
+            if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(channel) == null) {
+                nm.createNotificationChannel(NotificationChannel(channel, channelName, NotificationManager.IMPORTANCE_HIGH))
             }
-            val open = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val open = intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
             val pi = PendingIntent.getActivity(c, id, open, flags)
             @Suppress("DEPRECATION")
-            val b = if (Build.VERSION.SDK_INT >= 26) android.app.Notification.Builder(c, CHANNEL)
+            val b = if (Build.VERSION.SDK_INT >= 26) android.app.Notification.Builder(c, channel)
             else android.app.Notification.Builder(c).setPriority(android.app.Notification.PRIORITY_HIGH)
             if (Build.VERSION.SDK_INT >= 21) b.setColor(0xFF1B7F5A.toInt())
             val n = b.setSmallIcon(R.drawable.ic_stat_msbot)
@@ -72,7 +82,7 @@ class PushService : FirebaseMessagingService() {
                 .setContentIntent(pi)
                 .setAutoCancel(true)
                 .build()
-            try { nm.notify(1000 + (id % 1000), n) } catch (e: SecurityException) { }
+            try { nm.notify(id, n) } catch (e: SecurityException) { }
         }
     }
 }

@@ -6,6 +6,7 @@ import '../core/lang.dart';
 import '../core/license.dart';
 import '../core/links.dart';
 import '../core/nav.dart';
+import '../core/remote.dart';
 import '../core/theme.dart';
 import 'shell.dart';
 
@@ -153,10 +154,12 @@ class _LoginScreenState extends State<LoginScreen> {
                 padding: EdgeInsets.zero,
                 radius: 16,
                 child: Column(children: [
-                  _row(Icons.play_circle_outline_rounded, tr('freeTrial'), tr('freeTrialSub'), () {
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('freeTrialSoon'))));
-                  }),
-                  const Divider(height: 1, indent: 64, color: VC.rowLine),
+                  if (!Remote.I.isOff('free')) ...[
+                    _row(Icons.play_circle_outline_rounded, tr('freeTrial'), tr('freeTrialSub'), () {
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('freeTrialSoon'))));
+                    }),
+                    const Divider(height: 1, indent: 64, color: VC.rowLine),
+                  ],
                   _row(Icons.chat_rounded, tr('buyKey'), tr('buyKeySub'),
                       () => openWhatsApp('Hi, I want a ${Config.appName} license key.')),
                 ]),

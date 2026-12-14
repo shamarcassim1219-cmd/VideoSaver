@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../core/config.dart';
 import '../core/lang.dart';
 import '../core/nav.dart';
+import '../core/remote.dart';
 import '../core/theme.dart';
 import '../widgets/key_countdown.dart';
 
@@ -38,7 +39,9 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => LangBuilder(builder: (context) => SafeArea(
+  Widget build(BuildContext context) => ListenableBuilder(
+      listenable: Listenable.merge([Lang.I, Remote.I]),
+      builder: (context, _) => SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
           children: [
@@ -59,6 +62,15 @@ class _HomeScreenState extends State<HomeScreen> {
             const SizedBox(height: 18),
             const KeyCountdown(),
             const SizedBox(height: 18),
+            if (Remote.I.isOff('downloader'))
+              VCard(
+                child: Row(children: [
+                  const IconBubble(Icons.pause_circle_outline_rounded, size: 40),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text(tr('toolOff'), style: const TextStyle(fontSize: 14, color: VC.sub))),
+                ]),
+              )
+            else ...[
             SectionLabel(tr('pasteLink')),
             Container(
               height: 56,
@@ -90,6 +102,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             const SizedBox(height: 10),
             const Wrap(spacing: 8, children: [_Chip('TikTok'), _Chip('Instagram'), _Chip('Facebook')]),
+            ],
           ],
         ),
       ));

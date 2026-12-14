@@ -12,7 +12,7 @@ import { createBot, SESSIONS_DIR } from './bot.js'
 import { AUTO, GROUPS, AUTO_KEYS, GROUP_KEYS, TG_AUTO, TG_GROUPS, TG_AUTO_KEYS, TG_GROUP_KEYS } from './data.js'
 import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
 import { getNotifyNumbers, setNotifyNumbers, getSpecialNumbers, setSpecialNumbers } from './supers.js'
-import { planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats } from './plans.js'
+import { planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey } from './plans.js'
 
 const PORT = +process.env.PORT || 3000
 const APP_KEY = process.env.APP_KEY || ''            // App eke Bot.kt eke APP_KEY ekama
@@ -224,7 +224,8 @@ function listWhatsApp() {
       agreedAt: meta.agreedAt || 0,
       device: meta.device || '',
       uptime: s ? s.uptime() : '',
-      plan: planOf(n)
+      plan: planOf(n),
+      banned: isBanned(n)
     }
   })
 }
@@ -299,8 +300,15 @@ async function adminRoute(req, res, url) {
     }
     if (url.pathname === '/admin/botkeys/delete' && req.method === 'POST') {
       const body = await readBody(req)
-      return deleteKey(String(body.key || '')) ? send(res, 200, { ok: true }) : send(res, 400, { error: 'cant_delete', message: 'This key was used or does not exist.' })
+      const k = String(body.key || '')
+      const ok = body.force ? forceDeleteKey(k) : deleteKey(k)
+      return ok ? send(res, 200, { ok: true }) : send(res, 400, { error: 'cant_delete', message: 'This key was used or does not exist.' })
     }
+    if (url.pathname === '/admin/botkeys/expire' && req.method === 'POST') {
+      const body = await readBody(req)
+      return expireKey(String(body.key || '')) ? send(res, 200, { ok: true }) : send(res, 404, { error: 'not_found', message: 'Key not found.' })
+    }
+    if (url.pathname === '/admin/banned') return send(res, 200, { numbers: listBanned() })
     if (url.pathname === '/admin/wa/broadcast' && req.method === 'POST') {
       const body = await readBody(req)
       const text = String(body.text || '').trim()
@@ -329,6 +337,19 @@ async function adminRoute(req, res, url) {
         } else if (body.action === 'adddays') {
           addDays(id, Math.max(1, Math.min(3650, +body.days || 30)))
           if (!sessions.has(id) && isRegistered(id) && !meta.disabled) startSession(id)
+        } else if (body.action === 'addtime') {
+          // MS Admin: + or - time, in minutes (negative takes time away)
+          const p = addTime(id, Math.max(-5256000, Math.min(5256000, Math.trunc(+body.minutes || 0))) * 60_000)
+          if (p.active && !sessions.has(id) && isRegistered(id) && !meta.disabled) startSession(id)
+          return send(res, 200, { ok: true, plan: p })
+        } else if (body.action === 'expire') {
+          return send(res, 200, { ok: true, plan: expireNow(id) })
+        } else if (body.action === 'ban' || body.action === 'unban') {
+          const on = body.action === 'ban'
+          setBanned(id, on, body.reason)
+          writeMeta(id, { ...meta, disabled: on })
+          if (on) { sessions.get(id)?.stop(); sessions.delete(id) }
+          else if (!sessions.has(id) && isRegistered(id) && planOf(id).active) startSession(id)
         } else if (body.action === 'tools') {
           writeMeta(id, { ...meta, toolsOff: cleanTools(body.off) })
         } else if (body.action === 'remove') {
@@ -436,6 +457,7 @@ const server = http.createServer(async (req, res) => {
       case '/api/pair': {
         if (BOTS_OFF) return send(res, 503, { error: 'bots_off', message: BOTS_OFF_MSG })
         if (readMeta(cleanNumber(body.number))?.disabled) return send(res, 403, { error: 'disabled', message: 'The bot for this number was turned off by the MS TEAM.' })
+        if (isBanned(cleanNumber(body.number))) return send(res, 403, { error: 'banned', message: 'This number is blocked from using the bot.' })
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
         const n = cleanNumber(body.number)
         if (!/^\d{9,15}$/.test(n)) return send(res, 400, { error: 'bad_number', message: 'Enter the number with its country code, like 94711234567.' })

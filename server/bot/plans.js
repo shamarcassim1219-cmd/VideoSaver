@@ -185,3 +185,70 @@ export function endTrial(n) {
   r.adsOk = 0
   save()
 }
+
+// ---------------- MS Admin: change time, expire, ban ----------------
+/** Adds (ms > 0) or takes away (ms < 0) time from a number's plan. The free day is shortened when there is no paid time. */
+export function addTime(n, ms) {
+  const now = Date.now()
+  const r = rec(n)
+  ms = Math.trunc(+ms || 0)
+  if (ms > 0) {
+    r.paidUntil = Math.max(now, r.paidUntil || 0) + ms
+    if (!r.trialStart) r.trialStart = now
+  } else if (ms < 0) {
+    if ((r.paidUntil || 0) > now) {
+      r.paidUntil = r.paidUntil + ms
+      // paid time used up: do not fall back to a free day
+      if (r.paidUntil <= now) r.trialStart = Math.min(r.trialStart || now, now - TRIAL_MS - 1000)
+    } else if (r.trialStart) r.trialStart = r.trialStart + ms
+  }
+  save()
+  return planOf(n)   // the plan check (every minute) takes an ended bot offline and tells the owner on WhatsApp
+}
+
+/** Ends the plan now (paid time and free day). */
+export function expireNow(n) {
+  const now = Date.now()
+  const r = rec(n)
+  if ((r.paidUntil || 0) > now) r.paidUntil = now - 1000
+  r.trialStart = Math.min(r.trialStart || now, now - TRIAL_MS - 1000)
+  r.adsOk = 0
+  save()
+  return planOf(n)
+}
+
+export function isBanned(n) { return !!db.banned?.[n] }
+export function setBanned(n, on, reason = '') {
+  db.banned = db.banned || {}
+  if (on) db.banned[n] = { at: Date.now(), reason: String(reason).slice(0, 120) }
+  else delete db.banned[n]
+  save()
+}
+export function listBanned() { return Object.entries(db.banned || {}).map(([number, b]) => ({ number, ...b })) }
+
+/** Deletes a bot key even when it was used. Numbers keep the days they already got. */
+export function forceDeleteKey(key) {
+  if (!db.keys[key]) return false
+  delete db.keys[key]
+  save()
+  return true
+}
+
+/** Ends a bot key now: every number that used it loses the time that came from it. */
+export function expireKey(key) {
+  const k = db.keys[key]
+  if (!k) return false
+  const now = Date.now()
+  const users = k.users || (k.usedBy ? [k.usedBy] : [])
+  for (const n of users) {
+    const r = db.numbers[n]
+    if (r && (r.paidUntil || 0) > now && (!k.end || r.paidUntil <= k.end + 60_000)) {
+      r.paidUntil = now - 1000
+      r.trialStart = Math.min(r.trialStart || now, now - TRIAL_MS - 1000)
+    }
+  }
+  k.end = now - 1000
+  if (!k.usedBy) { k.usedBy = '-'; k.usedAt = now }   // an unused key can no longer be redeemed
+  save()
+  return true
+}

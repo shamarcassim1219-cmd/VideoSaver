@@ -1,10 +1,29 @@
 import 'package:flutter/material.dart';
 
+import '../screens/blocked_screen.dart';
 import '../screens/login_screen.dart';
 import 'license.dart';
 import 'theme.dart';
 
 final navKey = GlobalKey<NavigatorState>();
+
+/// Builds the start screen (set by main.dart), used to start over after a block screen.
+Widget Function()? gateBuilder;
+
+void restartApp() {
+  final g = gateBuilder;
+  if (g == null) return;
+  navKey.currentState?.pushAndRemoveUntil(MaterialPageRoute(builder: (_) => g()), (_) => false);
+}
+
+/// Shows the full-screen block: app stopped by the admin, phone banned, or too old.
+void blockApp(BlockKind kind, {String message = ''}) {
+  License.I.stopWatching();
+  navKey.currentState?.pushAndRemoveUntil(
+    MaterialPageRoute(builder: (_) => BlockedScreen(kind: kind, message: message, onRetry: restartApp)),
+    (_) => false,
+  );
+}
 
 /// Dark green circle with white "MS".
 class AppLogo extends StatelessWidget {

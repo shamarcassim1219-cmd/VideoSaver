@@ -42,7 +42,7 @@ class License extends ChangeNotifier {
   static const _offlineGrace = Duration(days: 3);
   static final _keyRe = RegExp(r'VID(?:-[A-Z0-9]{4}){4}');
   static final _recRe = RegExp(r'REC-[A-Z0-9]{4}-[A-Z0-9]{4}');
-  static const _finalCodes = {'invalid', 'revoked', 'expired', 'devices', 'reset'};
+  static const _finalCodes = {'invalid', 'revoked', 'expired', 'devices', 'reset', 'banned'};
 
   late SharedPreferences _p;
   String _device = '';
@@ -272,21 +272,21 @@ class License extends ChangeNotifier {
 
   // ---------- while the app is open ----------
 
-  /// [onLocked] runs when the key runs out or the server says it is dead.
-  void startWatching(VoidCallback onLocked) {
+  /// [onLocked] runs when the key runs out ('expired') or the server says it is dead (its code).
+  void startWatching(void Function(String code) onLocked) {
     stopWatching();
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       tick.value++;
       if (expiredNow) {
         stopWatching();
-        onLocked();
+        onLocked('expired');
       }
     });
     _rechecker = Timer.periodic(_recheckEvery, (_) async {
       final r = await activate(null);
-      if (r is ActivateRejected && _finalCodes.contains(r.code)) {
+      if (r is ActivateRejected && (_finalCodes.contains(r.code) || r.code == 'maintenance')) {
         stopWatching();
-        onLocked();
+        onLocked(r.code);
       }
     });
   }
