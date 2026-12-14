@@ -5,6 +5,8 @@
 # First time:  unzip -o ~/storage/downloads/ms-bot-2.0.0.zip -d ~ && bash ~/msbot/tools/termux-push.sh "MS Bot 2.0"
 #              (also copies this script to ~/msbot-push.sh)
 # Then:        ~/msbot-push.sh "what changed"
+# Everything runs inside main: bash reads the whole file first, so the script can safely replace its own copy.
+main() {
 set -e
 
 OLD="$HOME/videosaver"        # existing clone of the VideoSaver repo (has the GitHub login set up)
@@ -56,3 +58,6 @@ git add -A
 git commit -q -m "$MSG" || echo "Nothing new to commit"
 git push -u origin flutter
 echo "Pushed to the flutter branch. Build: Actions tab -> 'Build MS Bot (Flutter)' -> ms-bot-apk"
+}
+main "$@"
+exit

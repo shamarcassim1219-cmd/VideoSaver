@@ -69,15 +69,23 @@ class BotApi {
     try {
       j = jsonDecode(r.body) as Map<String, dynamic>;
     } catch (_) {
-      throw BotError('server', 'Server error. Please try again in a moment.');
+      throw BotError('server', 'Server error (${r.statusCode}). Please try again in a moment.');
     }
     if (j['error'] != null) throw BotError(j['error'].toString(), (j['message'] ?? 'Something went wrong. Try again.').toString(), j);
     return j;
   }
 
   // ---- bot ----
+  /// 0712345678 (Sri Lanka, no country code) -> 94712345678. Other numbers: digits only.
+  static String fixNumber(String v) {
+    var n = v.replaceAll(RegExp(r'[^0-9]'), '');
+    if (n.startsWith('00')) n = n.substring(2);
+    if (RegExp(r'^0\d{9}$').hasMatch(n)) n = '94${n.substring(1)}';
+    return n;
+  }
+
   Future<Map<String, dynamic>> pair(String n) =>
-      _call('/api/pair', body: {'number': n, 'agreed': true, 'agreedAt': DateTime.now().millisecondsSinceEpoch, 'device': _device});
+      _call('/api/pair', body: {'number': fixNumber(n), 'agreed': true, 'agreedAt': DateTime.now().millisecondsSinceEpoch, 'device': _device});
   Future<Map<String, dynamic>> status() => _call('/api/status', query: {'number': number, 'token': token});
   Future<void> logout() async {
     try {

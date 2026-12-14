@@ -77,7 +77,12 @@ const safeEqual = (a = '', b = '') => {
   const x = Buffer.from(String(a)), y = Buffer.from(String(b))
   return x.length === y.length && crypto.timingSafeEqual(x, y)
 }
-const cleanNumber = (v = '') => String(v).replace(/[^0-9]/g, '')
+const cleanNumber = (v = '') => {
+  let n = String(v).replace(/[^0-9]/g, '')
+  if (n.startsWith('00')) n = n.slice(2)
+  if (/^0\d{9}$/.test(n)) n = '94' + n.slice(1)   // Sri Lanka number typed without the country code
+  return n
+}
 
 function send(res, code, obj) {
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
@@ -503,7 +508,7 @@ const server = http.createServer(async (req, res) => {
         if (!code) {
           s.stop()
           sessions.delete(n)
-          return send(res, 502, { error: 'no_code', message: "Couldn't get a code from WhatsApp. Check the number and try again." })
+          return send(res, 422, { error: 'no_code', message: "Couldn't get a code from WhatsApp. Check the number and try again." })
         }
         return send(res, 200, { status: 'pairing', code, token, expiresIn: 180 })
       }
