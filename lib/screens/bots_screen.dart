@@ -249,7 +249,7 @@ class _BotsScreenState extends State<BotsScreen> {
           const SizedBox(width: 14),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('MS BOT', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800)),
+              const Text('ZANEBOT', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800)),
               Text('+${BotApi.I.number}', style: const TextStyle(color: VC.sub, fontSize: 13)),
               const SizedBox(height: 2),
               Text(planLine,

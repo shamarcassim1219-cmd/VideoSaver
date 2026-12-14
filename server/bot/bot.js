@@ -162,7 +162,7 @@ function toStickerVoice(input) {
   })
 }
 
-// A voice note sent from the MS Bot app: any recorded format -> WhatsApp voice note (ogg/opus), up to 10 minutes.
+// A voice note sent from the Zanebot app: any recorded format -> WhatsApp voice note (ogg/opus), up to 10 minutes.
 function toVoiceNote(input) {
   return new Promise((resolve) => {
     if (!ffmpegReady()) return resolve(null)
@@ -1372,7 +1372,7 @@ const spamTrack = new Map()
       recordMsg({ key: { remoteJid: jid, id: sent?.key?.id || ('app' + Date.now()), fromMe: true }, message: { conversation: String(text).slice(0, 4000) }, messageTimestamp: Math.floor(Date.now() / 1000) })
       return true
     },
-    // Photo or voice note sent from the MS Bot app's chat screen.
+    // Photo or voice note sent from the Zanebot app's chat screen.
     sendMedia: async (jid, { kind, data, caption, secs }) => {
       const sock = session.sock
       if (!sock) throw new Error('not_running')
@@ -1393,7 +1393,7 @@ const spamTrack = new Map()
         messageTimestamp: Math.floor(Date.now() / 1000) })
       return true
     },
-    // Meme sticker from the MS Bot app: sticker (512x512 webp made in the app) + its voice, sent to the owner's own chat or a number
+    // Meme sticker from the Zanebot app: sticker (512x512 webp made in the app) + its voice, sent to the owner's own chat or a number
     sendMeme: async ({ sticker, audio, to }) => {
       const sock = session.sock
       if (!sock) throw new Error('not_running')
@@ -2209,10 +2209,10 @@ async function handle(sock, m) {
   const arg = (args[0] || '').toLowerCase()
   const q = args.join(' ')
 
-  // Commands turned off from the MS Bot app
+  // Commands turned off from the Zanebot app
   const group = CMD_GROUP[cmd]
   if (group && settings.off.includes(group)) {
-    return reply('🔒 This command is turned off in the MS Bot app.')
+    return reply('🔒 This command is turned off in the Zanebot app.')
   }
 
   // Photo ekak (reply or caption) buffer ekak widihata
@@ -2234,7 +2234,7 @@ async function handle(sock, m) {
       return reply(`Use: ${config.PREFIX}${cmd} on / off\nNow: ${onOff(settings[key])}`)
     }
     if (arg === 'on' && settings.applock[key]) {
-      return reply('🔒 This feature was turned off in the MS Bot app. Turn it on from the app.')
+      return reply('🔒 This feature was turned off in the Zanebot app. Turn it on from the app.')
     }
     settings[key] = arg === 'on'
     save()

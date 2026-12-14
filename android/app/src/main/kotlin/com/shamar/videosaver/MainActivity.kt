@@ -26,6 +26,8 @@ class MainActivity : FlutterActivity() {
         super.onCreate(savedInstanceState)
         // Update notifications: join the "updates" topic, and ask for notification permission on Android 13+.
         PushService.subscribe()
+        // this phone's own topic: replies from the ZEN TEAM (Help chat, reports) come as notifications
+        try { com.google.firebase.messaging.FirebaseMessaging.getInstance().subscribeToTopic("dev_" + deviceId(this)) } catch (e: Exception) { }
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED
         ) {

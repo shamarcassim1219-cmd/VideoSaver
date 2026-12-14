@@ -346,7 +346,7 @@ async function adminRoute(req, res, url) {
           addDays(id, Math.max(1, Math.min(3650, +body.days || 30)))
           if (!sessions.has(id) && isRegistered(id) && !meta.disabled) startSession(id)
         } else if (body.action === 'addtime') {
-          // MS Admin: + or - time, in minutes (negative takes time away)
+          // Shamar: + or - time, in minutes (negative takes time away)
           const p = addTime(id, Math.max(-5256000, Math.min(5256000, Math.trunc(+body.minutes || 0))) * 60_000)
           if (p.active && !sessions.has(id) && isRegistered(id) && !meta.disabled) startSession(id)
           return send(res, 200, { ok: true, plan: p })
@@ -432,7 +432,7 @@ const server = http.createServer(async (req, res) => {
     if (await dlRoute(req, res, url, body, ip, send)) return
   }
 
-  // MS Bot: plan payments and in-app support
+  // Zanebot: plan payments and in-app support
   if (url.pathname.startsWith('/api/pay/') || url.pathname.startsWith('/api/support/')) {
     if (await appExtra(req, res, url, body)) return
   }
@@ -1024,7 +1024,7 @@ setInterval(async () => {
     if (p.active) {
       const left = p.until - Date.now()
       const tag = n + ':' + p.until
-      // the 1-hour reminder is an app notification now (the MS Bot app schedules it from the plan time), not a WhatsApp message
+      // the 1-hour reminder is an app notification now (the Zanebot app schedules it from the plan time), not a WhatsApp message
       continue
     }
     console.log(`[${n}] plan ended, bot offline`)
@@ -1033,7 +1033,7 @@ setInterval(async () => {
         text: `🔴 *Your ${config.BOT_NAME} bot is now offline.*\n\n` +
           `Your ${wasPaid(n) ? 'plan' : 'free day'} has ended. Your settings are kept.\n\n` +
           `Choose a plan to turn it back on:\n${offersText()}\n\n` +
-          `Buy a plan: wa.me/${config.FOUNDER.number}\nThen enter your bot key in the MS Bot app (Settings → Bots → WhatsApp Bot).\n\n` +
+          `Buy a plan: wa.me/${config.FOUNDER.number}\nThen enter your bot key in the Zanebot app (Settings → Bots → WhatsApp Bot).\n\n` +
           `Thank you for using our service! 💚`
       })
     } catch {}

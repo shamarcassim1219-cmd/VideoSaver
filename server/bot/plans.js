@@ -203,7 +203,7 @@ export function endTrial(n) {
   save()
 }
 
-// ---------------- MS Admin: change time, expire, ban ----------------
+// ---------------- Shamar: change time, expire, ban ----------------
 /** Adds (ms > 0) or takes away (ms < 0) time from a number's plan. The free day is shortened when there is no paid time. */
 export function addTime(n, ms) {
   const now = Date.now()

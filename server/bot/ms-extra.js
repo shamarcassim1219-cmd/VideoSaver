@@ -1,5 +1,5 @@
 // =====================================================================
-//  MS Bot: plan payments (bank slip + reference number) and in-app support (Report a problem + Help chat).
+//  Zanebot: plan payments (bank slip + reference number) and in-app support (Report a problem + Help chat).
 //  Data: <data dir>/payments.json, <data dir>/support.json, pictures in <data dir>/uploads/.
 // =====================================================================
 import fs from 'node:fs'
@@ -121,7 +121,7 @@ export async function appExtra(req, res, url, body) {
     const rec = { id: id8(), number: n, device: dev, offer: o.name, days: o.days, price: o.price, ref, slip: pic.name, status: 'pending', created: now() }
     pay.payments.push(rec)
     savePay()
-    C.tellAdmins?.(`💳 New payment: +${n} · ${o.name} (${o.days} days${o.price ? ', ' + o.price : ''}) · ref ${ref}. Open MS Admin to check it.`)
+    C.tellAdmins?.(`💳 New payment: +${n} · ${o.name} (${o.days} days${o.price ? ', ' + o.price : ''}) · ref ${ref}. Open Shamar to check it.`)
     return send(res, 200, { ok: true, last: pubPay(rec) }), true
   }
 
@@ -170,7 +170,7 @@ export async function appExtra(req, res, url, body) {
     let img = ''
     if (body.image) { const r = savePicture(body.image, 'sup'); if (!r.error) img = r.name }
     if (!text && !img) return send(res, 400, { error: 'empty' }), true
-    t.status = 'open'
+    if (t.status === 'closed') return send(res, 403, { error: 'closed', message: 'The ZEN TEAM closed this chat. Start a new message if you need more help.' }), true
     addMsg(t, 'user', text, img)
     saveSup()
     return send(res, 200, { ok: true, thread: pubThread(t, true) }), true

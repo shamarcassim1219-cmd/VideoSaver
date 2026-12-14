@@ -110,4 +110,6 @@ const Map<String, Map<String, String>> pageStrings = {
   'rMissed': {'en': 'Missed calls', 'si': 'Miss වුණ calls', 'singlish': 'Miss una calls'},
   'rBusyHour': {'en': 'Busiest hour', 'si': 'වැඩිම busy වෙලාව', 'singlish': 'Wadima busy welawa'},
   'rTop': {'en': 'Top chats', 'si': 'වැඩිපුරම chat කරපු අය', 'singlish': 'Wadipurama chat karapu aya'},
+  'chatClosed': {'en': 'The ZEN TEAM closed this chat', 'si': 'ZEN TEAM එක මේ chat එක close කළා', 'singlish': 'ZEN TEAM eka me chat eka close kala'},
+  'newChat': {'en': 'Start a new chat', 'si': 'අලුත් chat එකක් පටන් ගන්න', 'singlish': 'Aluth chat ekak patan ganna'},
 };

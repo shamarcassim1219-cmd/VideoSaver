@@ -7,7 +7,7 @@ import 'package:http/http.dart' as http;
 import 'config.dart';
 import 'native.dart';
 
-/// Settings the admin sets in MS Admin: app stop, parts turned off, ads, banned phone, oldest allowed version.
+/// Settings the admin sets in Shamar: app stop, parts turned off, ads, banned phone, oldest allowed version.
 class Remote extends ChangeNotifier {
   Remote._();
   static final Remote I = Remote._();

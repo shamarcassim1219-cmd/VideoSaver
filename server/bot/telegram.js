@@ -307,7 +307,7 @@ export function createTelegramBot(id, token, hooks = {}) {
   const menuPage = (key) => {
     if (key === 'about') {
       return {
-        text: `👑 ${me.first_name}\n\nMade by ${config.FOUNDER.name}\n${config.FOUNDER.about}\n\nRuns on MS Bot.`,
+        text: `👑 ${me.first_name}\n\nMade by ${config.FOUNDER.name}\n${config.FOUNDER.about}\n\nRuns on Zanebot.`,
         reply_markup: { inline_keyboard: [[{ text: '⬅️ Back', callback_data: 'menu:home' }]] }
       }
     }
@@ -619,7 +619,7 @@ export function createTelegramBot(id, token, hooks = {}) {
     const args = q.split(/\s+/).filter(Boolean)
     const arg = (args[0] || '').toLowerCase()
 
-    // owner claim from the MS Bot app link: t.me/<bot>?start=<code>
+    // owner claim from the Zanebot app link: t.me/<bot>?start=<code>
     if (cmd === 'start') {
       // "Get the song" button from inline search
       if (args[0]?.startsWith('song_') && !settings.off.includes('download') && yts) {
@@ -632,13 +632,13 @@ export function createTelegramBot(id, token, hooks = {}) {
         save()
         session.claimCode = null
         hooks.onClaim?.(session)
-        return reply(`👑 You're now the owner of ${me.first_name}.\nYou can manage it from the MS Bot app.\n\nSend /menu to see everything I can do.`)
+        return reply(`👑 You're now the owner of ${me.first_name}.\nYou can manage it from the Zanebot app.\n\nSend /menu to see everything I can do.`)
       }
       return send(`👋 Hi ${nameOf(from)}! I'm ${me.first_name}.\n\nWhat I can do 👇`, { ...menuHome(), text: `👋 Hi ${nameOf(from)}! I'm ${me.first_name}.\n\nPick a category to see what I can do 👇` })
     }
 
     const group = TG_CMD_GROUP[cmd]
-    if (group && settings.off.includes(group)) return reply('🔒 This command is turned off in the MS Bot app.')
+    if (group && settings.off.includes(group)) return reply('🔒 This command is turned off in the Zanebot app.')
     settings.stats.commands++
     saveSoon()
     const isOwner = settings.owner && from.id === settings.owner

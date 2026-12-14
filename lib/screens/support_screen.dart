@@ -97,7 +97,7 @@ class _HelpChatScreenState extends State<HelpChatScreen> {
   Future<void> _find() async {
     try {
       final list = await BotApi.I.threads();
-      final open = list.where((t) => t['type'] == 'help').toList();
+      final open = list.where((t) => t['type'] == 'help' && t['status'] != 'closed').toList();
       if (open.isNotEmpty) _id = open.first['id'] as String;
     } catch (_) {}
     if (mounted) setState(() => _loading = false);
@@ -282,6 +282,35 @@ class _ThreadScreenState extends State<ThreadScreen> {
                   Padding(padding: const EdgeInsets.all(12), child: Text(tr('closed'), textAlign: TextAlign.center, style: const TextStyle(color: VC.sub, fontSize: 12))),
               ]),
             ),
+            if (_t?['status'] == 'closed')
+              SafeArea(
+                top: false,
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                  decoration: const BoxDecoration(color: VC.card, border: Border(top: BorderSide(color: VC.line))),
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      const Icon(Icons.lock_rounded, size: 16, color: VC.sub),
+                      const SizedBox(width: 6),
+                      Flexible(child: Text(tr('chatClosed'), textAlign: TextAlign.center, style: const TextStyle(color: VC.sub, fontSize: 13))),
+                    ]),
+                    if (widget.helpMode) ...[
+                      const SizedBox(height: 8),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(backgroundColor: VC.green),
+                        onPressed: () => setState(() {
+                          _id = null;
+                          _t = null;
+                        }),
+                        icon: const Icon(Icons.add_comment_rounded, size: 18),
+                        label: Text(tr('newChat')),
+                      ),
+                    ],
+                  ]),
+                ),
+              )
+            else
             SafeArea(
               top: false,
               child: Container(

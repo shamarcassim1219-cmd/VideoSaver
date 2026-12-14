@@ -51,7 +51,7 @@ export const WEATHER_CODES = {
   82: '⛈️ Heavy showers', 95: '⛈️ Thunderstorm', 96: '⛈️ Thunderstorm', 99: '⛈️ Thunderstorm'
 }
 
-// Features the MS Bot app shows as switches.
+// Features the Zanebot app shows as switches.
 // "auto" = runs by itself; "commands" = a group of WhatsApp commands that the app can turn off.
 export const AUTO = [
   ['autostatus', 'Auto status view', 'Views statuses automatically'],

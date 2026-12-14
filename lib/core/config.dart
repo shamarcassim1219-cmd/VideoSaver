@@ -20,8 +20,8 @@ class Config {
   static const madeBy = 'ZEN TEAM';
 
   /// Name of the WhatsApp bot, shown in the app (the bot server has its own BOT_NAME setting).
-  static const botName = 'MS BOT';
+  static const botName = 'ZANEBOT';
 
   /// Keep in step with version: in pubspec.yaml.
-  static const appVersion = '2.7.0';
+  static const appVersion = '2.7.1';
 }

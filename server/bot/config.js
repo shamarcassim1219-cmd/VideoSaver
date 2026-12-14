@@ -1,6 +1,6 @@
 // ====== Oyage settings methana wenas karanna ======
 export default {
-  BOT_NAME: 'MS BOT',
+  BOT_NAME: 'ZANEBOT',
   PREFIX: '.',
   // Server eke owner kiyanne bot eka link karapu number ekamai (eka user kenekta eka bot ekak)
   // 'public' = hamotama commands, 'private' = owner witharai
@@ -19,7 +19,7 @@ export default {
   },
 
   // Sticker pack details
-  STICKER_PACK: 'MS Bot',
+  STICKER_PACK: 'Zanebot',
   STICKER_AUTHOR: 'ZEN TEAM',
 
   // remove.bg API key (free: https://www.remove.bg/api) – .removebg walata
