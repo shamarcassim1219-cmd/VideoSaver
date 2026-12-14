@@ -126,6 +126,10 @@ class _UpdateSheetState extends State<_UpdateSheet> {
           if (total > 0 && mounted) setState(() => _progress = got / total);
         }
         await sink.close();
+        // a dropped connection can end the stream early without throwing: catch that here,
+        // or Android's installer rejects the half-downloaded file as "invalid package".
+        if (total > 0 && got != total) throw Exception('incomplete download ($got/$total)');
+        if (await file.length() < 1024 * 100) throw Exception('file too small');
         _apk = file.path;
       } catch (_) {
         if (mounted) {
