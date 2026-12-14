@@ -1032,6 +1032,16 @@ const spamTrack = new Map()
       const buf = await downloadMediaMessage({ key: x.key, message: x.message }, 'buffer', {}, { logger, reuploadRequest: sock?.updateMediaMessage })
       return { buf, mime: md.mimetype || ({ imageMessage: 'image/jpeg', videoMessage: 'video/mp4', audioMessage: 'audio/ogg', stickerMessage: 'image/webp' })[type] || 'application/octet-stream' }
     },
+    // Read the already-downloaded/decrypted view-once file for the authenticated app.
+    viewOnceMedia: (id) => {
+      const f = voPath(id)
+      if (!fs.existsSync(f)) return null
+      const buf = fs.readFileSync(f)
+      if (!buf.length) return null
+      let mime = 'application/octet-stream'
+      try { mime = fs.readFileSync(f + '.mime', 'utf8').trim() || mime } catch {}
+      return { buf, mime }
+    },
     // every view-once photo / video / voice kept on this server (newest first), for the app's "View once" screen
     viewOnceList: () => {
       try {
