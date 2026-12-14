@@ -751,8 +751,9 @@ class VaultActivity : AppCompatActivity() {
         } catch (e: Exception) { }
         if (items.isEmpty()) { toast("No Vidro downloads found"); return }
         val checked = BooleanArray(items.size)
-        android.app.AlertDialog.Builder(this).setTitle("Move to vault")
+        val dlg = android.app.AlertDialog.Builder(this).setTitle("Move to vault")
             .setMultiChoiceItems(items.map { it.second }.toTypedArray(), checked) { _, w, on -> checked[w] = on }
+            .setNeutralButton("Select all", null)
             .setPositiveButton("Move") { _, _ ->
                 val pick = items.filterIndexed { i, _ -> checked[i] }
                 if (pick.isEmpty()) return@setPositiveButton
@@ -767,7 +768,14 @@ class VaultActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton("Cancel", null)
-            .show()
+            .create()
+        dlg.show()
+        // "Select all" / "Clear all" ticks every file without closing the dialog
+        dlg.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener { b ->
+            val all = checked.any { !it }
+            for (i in checked.indices) { checked[i] = all; dlg.listView.setItemChecked(i, all) }
+            (b as android.widget.Button).text = if (all) "Clear all" else "Select all"
+        }
     }
 
     /** "+" button: Vidro downloads, gallery or files. */

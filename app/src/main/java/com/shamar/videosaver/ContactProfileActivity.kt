@@ -101,9 +101,10 @@ class ContactProfileActivity : DarkUi() {
                     !r.ok -> seen.text = r.message("Profile details are temporarily unavailable. Try again.")
                     else -> {
                         seen.text = seenText(r.json)
+                        if (!r.json.optBoolean("trackOnline", true)) seen.setOnClickListener { startActivity(android.content.Intent(this, LastSeenActivity::class.java)) }
                         fillPresenceHistory(presenceHistoryBox, r.json)
-                        val a = r.json.optString("about")
-                        if (a.isNotEmpty()) { about.text = "About\n" + a; aboutCard.visibility = View.VISIBLE }
+                        val a = r.json.optString("about").trim()
+                        if (a.isNotEmpty() && a != "[object Object]") { about.text = "About\n" + a; aboutCard.visibility = View.VISIBLE }
                         val n = r.json.optString("name")
                         if (name.isEmpty() && n.isNotEmpty()) who.text = n
                     }
@@ -148,6 +149,8 @@ class ContactProfileActivity : DarkUi() {
     }
 
     private fun seenText(j: JSONObject): String {
+        // Nothing is shown unless it really came from WhatsApp while "Track online / offline" was on.
+        if (!j.optBoolean("trackOnline", true)) return "Last seen is off. Turn on \"Track online / offline\" in Last Seen (tap here) to see it."
         val p = j.optString("presence")
         val ls = j.optLong("lastSeen", 0L)
         val oldState = j.optString("lastPresence")
@@ -158,24 +161,32 @@ class ContactProfileActivity : DarkUi() {
             p == "recording" -> "Online, recording audio…"
             ls > 0 -> "Last seen " + fmtTime(ls)
             p == "unavailable" -> "Offline now (exact last-seen time was not shared)"
+            j.optBoolean("hidden") -> "Hidden. This contact's privacy settings do not share last seen or online with your account."
             oldState == "offline" && oldAt > 0 -> "Last seen " + fmtTime(oldAt) + " (last detected offline)"
             oldState == "online" && oldAt > 0 -> "Last detected online " + fmtTime(oldAt) + " (current status unavailable)"
-            else -> "Last seen / online is not currently shared with this account."
+            else -> "Hidden. This contact's privacy settings do not share last seen or online with your account."
         }
     }
 
     private fun fillPresenceHistory(box: LinearLayout, profile: JSONObject) {
         box.removeAllViews()
+        if (!profile.optBoolean("trackOnline", true)) {
+            box.addView(card().apply { addView(tv("History is off while \"Track online / offline\" is off.", 13f, cSub)) })
+            return
+        }
         val events = profile.optJSONArray("presenceHistory") ?: JSONArray()
         if (events.length() == 0) {
-            box.addView(card().apply { addView(tv("No presence history received yet. The history appears when WhatsApp shares online/offline updates with the linked account.", 13f, cSub)) })
+            box.addView(card().apply {
+                addView(tv(if (profile.optBoolean("hidden")) "Nothing to show. This contact hides last seen and online from your account." else "No presence history received yet. It appears when WhatsApp shares online/offline updates with the linked account.", 13f, cSub))
+            })
             return
         }
         box.addView(card().apply {
             for (i in 0 until events.length()) {
                 val e = events.optJSONObject(i) ?: continue
                 val online = e.optString("state") == "online"
-                addView(tv(if (online) "Came online" else "Went offline", 14f, if (online) cWa else cText, true).apply {
+                val first = e.optBoolean("initial")
+                addView(tv(if (first) (if (online) "Detected online (first seen)" else "Detected offline (first seen)") else if (online) "Came online" else "Went offline", 14f, if (online) cWa else cText, true).apply {
                     setPadding(0, px(7), 0, px(2))
                 })
                 addView(tv(fmtTime(e.optLong("at")), 12f, cSub))

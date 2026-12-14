@@ -42,6 +42,12 @@ const ytdl = ytdlLib?.default
 export const SESSIONS_DIR = process.env.SESSIONS_DIR || './sessions'
 
 const num = (jid = '') => jid.split('@')[0].split(':')[0]
+// WhatsApp returns the "about" as a string or as { status, setAt }; never let an object turn into "[object Object]".
+const aboutText = (v) => {
+  for (let i = 0; i < 3 && v && typeof v === 'object'; i++) v = v.status ?? v.text ?? v.about
+  const t = typeof v === 'string' ? v.trim() : ''
+  return t === '[object Object]' ? '' : t.slice(0, 300)
+}
 const EMOJIS = ['❤️', '🔥', '😂', '👍', '😍', '💯', '😎', '🥰']
 const pick = (a) => a[Math.floor(Math.random() * a.length)]
 const onOff = (v) => (v ? '✅ ON' : '❌ OFF')
@@ -507,7 +513,8 @@ const spamTrack = new Map()
         try {
           const r = await sk.fetchStatus(jid)
           const x = Array.isArray(r) ? r[0] : r
-          const about = String(x?.status?.status ?? x?.status ?? '').slice(0, 300)
+          const about = aboutText(x?.status ?? x)
+          if (snap.about === '[object Object]') snap.about = ''
           if (!first && 'about' in snap && about !== snap.about && about) fireAlert(jid, 'about', about.slice(0, 120)).catch(() => {})
           snap.about = about
         } catch {}
@@ -1177,6 +1184,7 @@ const spamTrack = new Map()
     setPresenceMode: (on) => {
       settings.trackOnline = !!on
       save()
+      try { markPresenceUnknown() } catch {}   // switching on/off is a gap: old online/offline states must not be trusted
       const sk = session.sock
       if (sk && session.status === 'connected') {
         if (settings.trackOnline) startOnline(sk)
@@ -1204,7 +1212,8 @@ const spamTrack = new Map()
       const ct = contactStore.get(j) || {}
       if (!contactStore.has(j)) addContact({ id: j })
       const sock = session.sock && session.status === 'connected' ? session.sock : null
-      let about = String(ct.about || '').slice(0, 300)
+      let about = aboutText(ct.about)
+      const tracking = presenceOnline()          // last seen / online is only recorded and shown while "Track online / offline" is on
       let tracked = presenceStore.get(j) || {}
       let history = Array.isArray(tracked.events) ? tracked.events.slice(0, PRESENCE_EVENT_MAX) : []
       if (!history.length) {
@@ -1214,14 +1223,14 @@ const spamTrack = new Map()
         if (!syn.length && tracked.state && tracked.updatedAt) syn.push({ state: tracked.state, at: tracked.updatedAt })
         history = syn.sort((x, y) => y.at - x.at)
       }
-      let presence = tracked.state === 'online' ? 'available' : tracked.state === 'offline' ? 'unavailable' : null
-      let lastSeen = tracked.offlineAt || null
+      let presence = !tracking ? null : tracked.state === 'online' ? 'available' : tracked.state === 'offline' ? 'unavailable' : null
+      let lastSeen = tracking ? (tracked.offlineAt || null) : null
 
       if (sock) {
         try {
           const r = await sock.fetchStatus(j)
           const x = Array.isArray(r) ? r[0] : r
-          const freshAbout = String(x?.status?.status ?? x?.status ?? '').slice(0, 300)
+          const freshAbout = aboutText(x?.status ?? x)
           if (freshAbout) {
             about = freshAbout
             const latest = contactStore.get(j) || {}
@@ -1234,7 +1243,7 @@ const spamTrack = new Map()
 
         // Listen BEFORE subscribing: Baileys may deliver the first presence update
         // immediately after presenceSubscribe resolves. The previous order missed it.
-        if (!presence) {
+        if (!presence && tracking) {
           const got = await new Promise((resolve) => {
             let settled = false
             const finish = (value) => {
@@ -1266,20 +1275,23 @@ const spamTrack = new Map()
             if (got.lastSeen) lastSeen = Number(got.lastSeen) * 1000
           }
         }
-        tracked = presenceStore.get(j) || tracked
-        history = Array.isArray(tracked.events) ? tracked.events.slice(0, PRESENCE_EVENT_MAX) : history
-        if (tracked.state === 'online') presence = 'available'
-        else if (tracked.state === 'offline') { presence = 'unavailable'; lastSeen = tracked.offlineAt || lastSeen }
+        if (tracking) {
+          tracked = presenceStore.get(j) || tracked
+          history = Array.isArray(tracked.events) ? tracked.events.slice(0, PRESENCE_EVENT_MAX) : history
+          if (tracked.state === 'online') presence = 'available'
+          else if (tracked.state === 'offline') { presence = 'unavailable'; lastSeen = tracked.offlineAt || lastSeen }
+        }
       }
 
+      if (!tracking) history = []                 // nothing is shown while tracking is off
       const lastEvent = history[0]
       const lastPresence = lastEvent?.state || null
       const lastPresenceAt = Number(lastEvent?.at) || 0
       if (!lastSeen && lastPresence === 'offline') lastSeen = lastPresenceAt || null
       if (sock && !presenceOnline()) sock.sendPresenceUpdate('unavailable').catch(() => {})
       return { jid: j, name: chatName(j), pic: ct.pic || '', about, presence, lastSeen,
-        lastPresence, lastPresenceAt, connected: !!sock,
-        hidden: !presence && !lastSeen && !lastPresence, presenceHistory: history }
+        lastPresence, lastPresenceAt, connected: !!sock, trackOnline: tracking,
+        hidden: tracking && !presence && !lastSeen && !lastPresence, presenceHistory: history }
     },
     // Return the profile picture bytes through the authenticated app API. The WhatsApp CDN URL
     // stays on the server and is refreshed when expired; Android only keeps an in-memory bitmap.
@@ -1531,6 +1543,7 @@ async function startBot() {
       if (!privatePresenceJid(jid)) continue
       const raw = String(entry?.lastKnownPresence || '').toLowerCase()
       try { handleActivity(jid, raw, now) } catch {}
+      if (!presenceOnline()) continue          // while tracking is off nothing is recorded: an old "online" would stay forever
       const state = ['available', 'composing', 'recording'].includes(raw) ? 'online'
         : raw === 'unavailable' ? 'offline' : null
       if (!state) continue

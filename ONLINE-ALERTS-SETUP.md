@@ -29,3 +29,11 @@ In a chat: live "typing…" / "recording audio…" under the name, edited messag
 "typed something, sent nothing" note appears between messages. The bell (top right) turns push alerts on for that chat:
 typing, recording, typed-and-not-sent, and edits ("old" -> "new"). Last Seen: refresh button added, the Online alerts
 card was removed (use Favorite chats). Redeploy bot.js and server.js.
+
+## 1.4.2: no fake last seen
+Last seen / online / history are recorded and shown only while "Track online / offline" is on; the profile says so when it is off.
+A contact that never shares presence shows "Hidden (privacy)". First snapshots are labelled "Detected ... (first seen)".
+The "About" no longer shows [object Object]. Redeploy bot.js.
+
+## 1.4.3: vault
+"Move to vault" (from Vidro downloads) has a Select all / Clear all button.
