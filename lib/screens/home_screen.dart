@@ -1,0 +1,107 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../core/config.dart';
+import '../core/lang.dart';
+import '../core/nav.dart';
+import '../core/theme.dart';
+import '../widgets/key_countdown.dart';
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  final _link = TextEditingController();
+
+  @override
+  void dispose() {
+    _link.dispose();
+    super.dispose();
+  }
+
+  Future<void> _paste() async {
+    final t = (await Clipboard.getData(Clipboard.kTextPlain))?.text?.trim() ?? '';
+    final m = RegExp(r'https?://\S+').firstMatch(t);
+    setState(() => _link.text = m?.group(0) ?? t);
+  }
+
+  void _get() {
+    if (_link.text.trim().isEmpty) {
+      _paste();
+      return;
+    }
+    // Phase 2: yt-dlp download sheet.
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('downloaderSoon'))));
+  }
+
+  @override
+  Widget build(BuildContext context) => LangBuilder(builder: (context) => SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          children: [
+            Row(children: [
+              const AppLogo(size: 52),
+              const SizedBox(width: 12),
+              const Expanded(child: Text(Config.appName, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800))),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(color: VC.greenSoft, borderRadius: BorderRadius.circular(20)),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const CircleAvatar(radius: 3.5, backgroundColor: VC.green),
+                  const SizedBox(width: 6),
+                  Text(tr('active'), style: const TextStyle(color: VC.green, fontWeight: FontWeight.w600, fontSize: 13)),
+                ]),
+              ),
+            ]),
+            const SizedBox(height: 18),
+            const KeyCountdown(),
+            const SizedBox(height: 18),
+            SectionLabel(tr('pasteLink')),
+            Container(
+              height: 56,
+              padding: const EdgeInsets.only(left: 14, right: 8),
+              decoration: BoxDecoration(
+                  color: VC.card, borderRadius: BorderRadius.circular(14), border: Border.all(color: VC.line)),
+              child: Row(children: [
+                Expanded(
+                  child: TextField(
+                    controller: _link,
+                    keyboardType: TextInputType.url,
+                    onSubmitted: (_) => _get(),
+                    decoration: InputDecoration(
+                      border: InputBorder.none,
+                      hintText: tr('linkHint'),
+                      hintStyle: const TextStyle(color: VC.chevron),
+                    ),
+                  ),
+                ),
+                FilledButton(
+                  onPressed: _get,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: VC.green,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  child: Text(tr('get'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                ),
+              ]),
+            ),
+            const SizedBox(height: 10),
+            const Wrap(spacing: 8, children: [_Chip('TikTok'), _Chip('Instagram'), _Chip('Facebook')]),
+          ],
+        ),
+      ));
+}
+
+class _Chip extends StatelessWidget {
+  final String text;
+  const _Chip(this.text);
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(10)),
+        child: Text(text, style: const TextStyle(fontSize: 13)),
+      );
+}

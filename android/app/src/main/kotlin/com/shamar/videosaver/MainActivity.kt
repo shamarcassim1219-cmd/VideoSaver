@@ -1,0 +1,129 @@
+package com.shamar.videosaver
+
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.util.Base64
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import java.security.KeyFactory
+import java.security.MessageDigest
+import java.security.Signature
+import java.security.spec.X509EncodedKeySpec
+
+/**
+ * Flutter host. The "vidro/native" channel gives Dart the few things that must match the old Kotlin app
+ * exactly: device id (so keys stay on the same phone), signing-cert hash and the ECDSA check.
+ */
+class MainActivity : FlutterActivity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Update notifications: join the "updates" topic, and ask for notification permission on Android 13+.
+        PushService.subscribe()
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 7)
+        }
+    }
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "vidro/native").setMethodCallHandler { call, result ->
+            try {
+                when (call.method) {
+                    "deviceId" -> result.success(deviceId(this))
+                    "deviceName" -> result.success(deviceName())
+                    "versionCode" -> result.success(versionCode())
+                    "sigHash" -> result.success(sigHash())
+                    "isOnline" -> result.success(isOnline())
+                    "oldKey" -> result.success(
+                        getSharedPreferences("license", Context.MODE_PRIVATE).getString("key", "") ?: ""
+                    )
+                    "oldBot" -> {
+                        val p = getSharedPreferences("vidro_bot", Context.MODE_PRIVATE)
+                        result.success(
+                            mapOf("number" to (p.getString("number", "") ?: ""), "token" to (p.getString("token", "") ?: ""))
+                        )
+                    }
+                    "verify" -> result.success(
+                        verify(
+                            call.argument<String>("payload") ?: "",
+                            call.argument<String>("sig") ?: "",
+                            call.argument<String>("key") ?: ""
+                        )
+                    )
+                    else -> result.notImplemented()
+                }
+            } catch (e: Exception) {
+                result.error("native", e.message, null)
+            }
+        }
+    }
+
+    /** Same formula as the old License.deviceId, so the server sees the same phone. */
+    private fun deviceId(c: Context): String {
+        val id = Settings.Secure.getString(c.contentResolver, Settings.Secure.ANDROID_ID) ?: "unknown"
+        val h = MessageDigest.getInstance("SHA-256").digest((id + c.packageName).toByteArray())
+        return h.joinToString("") { "%02x".format(it) }.substring(0, 32)
+    }
+
+    private fun deviceName(): String =
+        listOf(Build.MANUFACTURER, Build.MODEL).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            .joinToString(" ").take(80).ifBlank { "Android device" }
+
+    private fun versionCode(): Int = try {
+        val pi = packageManager.getPackageInfo(packageName, 0)
+        if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode.toInt() else @Suppress("DEPRECATION") pi.versionCode
+    } catch (e: Exception) { 0 }
+
+    /** Same as the old Tamper.sigHash: SHA-256 of the first signing certificate, upper-case hex. */
+    @Suppress("DEPRECATION")
+    private fun sigHash(): String = try {
+        val sigs = if (Build.VERSION.SDK_INT >= 28) {
+            val s = packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo
+            if (s == null) emptyList()
+            else (if (s.hasMultipleSigners()) s.apkContentsSigners else s.signingCertificateHistory).toList()
+        } else {
+            packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNATURES).signatures?.toList() ?: emptyList()
+        }
+        sigs.firstOrNull()?.let { s ->
+            MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02X".format(it) }
+        } ?: ""
+    } catch (e: Exception) { "" }
+
+    private fun isOnline(): Boolean = try {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+        caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    } catch (e: Exception) { true }
+
+    private fun verify(payload: String, sigB64: String, keyB64: String): Boolean = try {
+        val pk = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(Base64.decode(keyB64, Base64.DEFAULT)))
+        val s = Signature.getInstance("SHA256withECDSA")
+        s.initVerify(pk)
+        s.update(payload.toByteArray())
+        s.verify(rawToDer(Base64.decode(sigB64, Base64.DEFAULT)))
+    } catch (e: Exception) { false }
+
+    // WebCrypto gives r||s (64 bytes); Java wants DER.
+    private fun rawToDer(raw: ByteArray): ByteArray {
+        val half = raw.size / 2
+        fun enc(b: ByteArray): ByteArray {
+            var i = 0
+            while (i < b.size - 1 && b[i] == 0.toByte()) i++
+            var v = b.copyOfRange(i, b.size)
+            if (v[0] < 0) v = byteArrayOf(0) + v
+            return byteArrayOf(0x02, v.size.toByte()) + v
+        }
+        val r = enc(raw.copyOfRange(0, half))
+        val s = enc(raw.copyOfRange(half, raw.size))
+        return byteArrayOf(0x30, (r.size + s.size).toByte()) + r + s
+    }
+}

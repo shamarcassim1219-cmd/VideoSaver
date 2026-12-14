@@ -1,0 +1,77 @@
+package com.shamar.videosaver
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import com.google.firebase.messaging.FirebaseMessaging
+import com.google.firebase.messaging.FirebaseMessagingService
+import com.google.firebase.messaging.RemoteMessage
+
+/**
+ * Release announcements from the Firebase "updates" topic (data-only messages, same format as the old app):
+ *   type=update, code=<versionCode>, name=<versionName>, notes=<text>, force=1|0, url=<optional apk/release page>
+ * Shown only when the release is newer than the installed app.
+ */
+class PushService : FirebaseMessagingService() {
+
+    override fun onNewToken(token: String) {
+        super.onNewToken(token)
+        subscribe()
+    }
+
+    override fun onMessageReceived(m: RemoteMessage) {
+        val d = m.data
+        if (d["type"] != "update") return
+        val code = d["code"]?.toIntOrNull() ?: return
+        if (code <= versionCode(this)) return
+        val name = d["name"].orEmpty()
+        val notes = d["notes"].orEmpty().ifBlank { "Tap to get the new version." }
+        val url = d["url"].orEmpty().ifBlank { RELEASES_URL }
+        show(this, "MS Bot ${name.ifBlank { "update" }} is ready", notes, url, code)
+    }
+
+    companion object {
+        const val TOPIC = "updates"
+        private const val CHANNEL = "updates"
+        const val RELEASES_URL = "https://github.com/shamarcassim1219-cmd/VideoSaver/releases/latest"
+
+        fun subscribe() {
+            try {
+                FirebaseMessaging.getInstance().subscribeToTopic(TOPIC)
+            } catch (e: Exception) { }
+        }
+
+        fun versionCode(c: Context): Int = try {
+            val pi = c.packageManager.getPackageInfo(c.packageName, 0)
+            if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode.toInt() else @Suppress("DEPRECATION") pi.versionCode
+        } catch (e: Exception) { 0 }
+
+        fun show(c: Context, title: String, text: String, url: String, id: Int) {
+            val nm = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CHANNEL) == null) {
+                nm.createNotificationChannel(
+                    NotificationChannel(CHANNEL, "App updates", NotificationManager.IMPORTANCE_HIGH)
+                        .apply { description = "New MS Bot versions" }
+                )
+            }
+            val open = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
+            val pi = PendingIntent.getActivity(c, id, open, flags)
+            @Suppress("DEPRECATION")
+            val b = if (Build.VERSION.SDK_INT >= 26) android.app.Notification.Builder(c, CHANNEL)
+            else android.app.Notification.Builder(c).setPriority(android.app.Notification.PRIORITY_HIGH)
+            val n = b.setSmallIcon(c.applicationInfo.icon)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setStyle(android.app.Notification.BigTextStyle().bigText(text))
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+                .build()
+            try { nm.notify(1000 + (id % 1000), n) } catch (e: SecurityException) { }
+        }
+    }
+}

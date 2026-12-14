@@ -1,0 +1,992 @@
+// =====================================================================
+//  VIDRO-MD bot server
+//  App eken number eka ewanawa → server eka pairing code eka denawa →
+//  user WhatsApp eke code eka gahuwama e kenage bot eka me server eke run wenawa.
+// =====================================================================
+import http from 'node:http'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import config from './config.js'
+import { createBot, SESSIONS_DIR } from './bot.js'
+import { AUTO, GROUPS, AUTO_KEYS, GROUP_KEYS, TG_AUTO, TG_GROUPS, TG_AUTO_KEYS, TG_GROUP_KEYS } from './data.js'
+import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
+import { getNotifyNumbers, setNotifyNumbers, getSpecialNumbers, setSpecialNumbers } from './supers.js'
+import { planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats } from './plans.js'
+
+const PORT = +process.env.PORT || 3000
+const APP_KEY = process.env.APP_KEY || ''            // App eke Bot.kt eke APP_KEY ekama
+const ADMIN_KEY = process.env.ADMIN_KEY || ''        // Admin panel eke "Bot server key" ekata danna
+const MAX_SESSIONS = +process.env.MAX_SESSIONS || 100
+const VERSION = '1.0.0'
+
+const sessions = new Map()   // number -> session
+const FEATURE_KEYS = new Set([...AUTO_KEYS, ...GROUP_KEYS])
+
+fs.mkdirSync(SESSIONS_DIR, { recursive: true })
+fs.mkdirSync(TG_DIR, { recursive: true })
+
+// ---------- Telegram bots ----------
+const tgBots = new Map()   // bot id -> session
+const TG_KEYS = new Set([...TG_AUTO_KEYS, ...TG_GROUP_KEYS])
+const tgMetaFile = (id) => path.join(TG_DIR, String(id), 'meta.json')
+const tgMeta = (id) => { try { return JSON.parse(fs.readFileSync(tgMetaFile(id), 'utf8')) } catch { return null } }
+const tgSaveMeta = (id, meta) => {
+  fs.mkdirSync(path.join(TG_DIR, String(id)), { recursive: true })
+  fs.writeFileSync(tgMetaFile(id), JSON.stringify(meta))
+}
+function startTg(id, botToken, claimCode) {
+  if (BOTS_OFF) return null
+  const s = createTelegramBot(id, botToken, {
+    claimCode,
+    onStatus: (st) => {
+      console.log(`[tg ${id}] ${st}`)
+      if (st === 'removed') tgBots.delete(String(id))
+    }
+  })
+  tgBots.set(String(id), s)
+  return s
+}
+const tgAuth = (body, req) => {
+  // Accept Telegram credentials from JSON/query parameters and Android headers.
+  const id = String(body.id || req?.headers?.['x-id'] || '').replace(/[^0-9]/g, '')
+  const token = body.token || req?.headers?.['x-token']
+  const meta = id && tgMeta(id)
+  if (!meta || !safeEqual(meta.appToken, token)) return null
+  return { id, meta }
+}
+const tgSettings = (s) => {
+  const out = {}
+  for (const k of TG_AUTO_KEYS) out[k] = !!s.settings[k]
+  for (const k of TG_GROUP_KEYS) out[k] = !s.settings.off.includes(k)
+  return out
+}
+
+// ---------- helpers ----------
+const metaFile = (n) => path.join(SESSIONS_DIR, n, 'meta.json')
+const readMeta = (n) => { try { return JSON.parse(fs.readFileSync(metaFile(n), 'utf8')) } catch { return null } }
+const writeMeta = (n, meta) => {
+  fs.mkdirSync(path.join(SESSIONS_DIR, n), { recursive: true })
+  fs.writeFileSync(metaFile(n), JSON.stringify(meta))
+}
+const isRegistered = (n) => {
+  try { return JSON.parse(fs.readFileSync(path.join(SESSIONS_DIR, n, 'creds.json'), 'utf8')).registered === true } catch { return false }
+}
+const safeEqual = (a = '', b = '') => {
+  const x = Buffer.from(String(a)), y = Buffer.from(String(b))
+  return x.length === y.length && crypto.timingSafeEqual(x, y)
+}
+const cleanNumber = (v = '') => String(v).replace(/[^0-9]/g, '')
+
+function send(res, code, obj) {
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
+  res.end(JSON.stringify(obj))
+}
+
+function readBody(req, max = 10_000) {
+  return new Promise((resolve) => {
+    let data = ''
+    req.on('data', (c) => { data += c; if (data.length > max) req.destroy() })
+    req.on('end', () => { try { resolve(JSON.parse(data || '{}')) } catch { resolve({}) } })
+  })
+}
+
+// Wrong tokens / keys: one IP gets 30 per 10 minutes, then it is blocked for the rest of that time.
+// (Not applied to 127.0.0.1 - behind a tunnel without TRUST_PROXY every user looks like it, so one bad guy would block everyone.)
+const failHits = new Map()
+const isLoopback = (ip) => ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1'
+function failCount(ip) {
+  const now = Date.now()
+  const list = (failHits.get(ip) || []).filter((t) => now - t < 10 * 60_000)
+  failHits.set(ip, list)
+  if (failHits.size > 5000) for (const [k, v] of failHits) if (!v.length || now - v[v.length - 1] > 10 * 60_000) failHits.delete(k)
+  return list.length
+}
+function addFail(ip) { const l = failHits.get(ip) || []; l.push(Date.now()); failHits.set(ip, l) }
+
+// Pairing walata IP ekakin minithu 10ta 5 parak witharai
+const pairHits = new Map()
+function rateLimited(ip) {
+  const now = Date.now()
+  const list = (pairHits.get(ip) || []).filter((t) => now - t < 10 * 60_000)
+  list.push(now)
+  pairHits.set(ip, list)
+  return list.length > 5
+}
+
+// A WhatsApp number's bot was unlinked (phone's Linked devices > Log out, or WhatsApp force-logged it out).
+// Tell whoever owns a Telegram bot on this server, since re-linking needs a human (scan QR / enter a pairing code).
+function notifyOwnersLoggedOut(n) {
+  const text = `⚠️ ${config.BOT_NAME}: the WhatsApp bot for ${n} was logged out (unlinked). It will not reconnect by itself — please link it again from the app.`
+  for (const t of tgBots.values()) { try { t.notifyOwner?.(text) } catch {} }
+}
+
+function startSession(n) {
+  if (BOTS_OFF) return null
+  const s = createBot(n, {
+    onStatus: (status) => {
+      console.log(`[${n}] ${status}`)
+      if (status === 'connected') startTrialIfNew(n, readMeta(n)?.did)
+      if (status === 'logged_out') { endTrial(n); notifyOwnersLoggedOut(n) }
+      if (['expired', 'logged_out'].includes(status)) sessions.delete(n)
+    },
+    onError: (e) => console.log(`[${n}] error: ${e.message}`)
+  })
+  sessions.set(n, s)
+  return s
+}
+
+function waitForCode(s, ms = 35_000) {
+  return new Promise((resolve) => {
+    const t0 = Date.now()
+    const iv = setInterval(() => {
+      if (s.code || s.status === 'connected' || Date.now() - t0 > ms) {
+        clearInterval(iv)
+        resolve(s.code)
+      }
+    }, 300)
+  })
+}
+
+const publicSettings = (s) => {
+  const out = {}
+  for (const k of AUTO_KEYS) out[k] = !!s.settings[k]
+  for (const k of GROUP_KEYS) out[k] = !s.settings.off.includes(k)
+  return out
+}
+
+// Master switch: bots off for everybody (config.js BOTS_OFF, or env BOTS_OFF=1 / BOTS_OFF=0)
+const BOTS_OFF = process.env.BOTS_OFF === '0' ? false : (process.env.BOTS_OFF === '1' || config.BOTS_OFF === true)
+const BOTS_OFF_MSG = 'The bots are turned off by the MS TEAM right now.'
+
+// ---------- Tools the admin can switch off (for everybody, or for one number) ----------
+const TOOL_LIST = [
+  ['chats', 'Chats'], ['locked', 'Locked chats'], ['blocked', 'Blocked contacts'], ['meme', 'Meme sticker'],
+  ['replies', 'Busy mode & auto replies'], ['schedule', 'Scheduled messages'], ['callrem', 'Call reminders'],
+  ['calls', 'Calls'], ['statuses', 'Statuses'], ['report', 'Reports']
+]
+const TOOL_KEYS = new Set(TOOL_LIST.map((t) => t[0]))
+// kept next to (not inside) the sessions folder, because unknown things inside it are cleaned on start
+const TOOLS_FILE = process.env.ADMIN_TOOLS_FILE || path.join(path.resolve(SESSIONS_DIR), '..', 'vidro-tools-off.json')
+let globalOff = []
+try { globalOff = JSON.parse(fs.readFileSync(TOOLS_FILE, 'utf8')).off.filter((k) => TOOL_KEYS.has(k)) }
+catch {
+  // no saved switches yet (first start): every tool is OFF for everybody; the admin can turn tools on later
+  globalOff = [...TOOL_KEYS]
+  try { fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff })) } catch {}
+}
+const cleanTools = (arr) => [...new Set((Array.isArray(arr) ? arr : []).map(String).filter((k) => TOOL_KEYS.has(k)))]
+const setGlobalOff = (arr) => { globalOff = cleanTools(arr); try { fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff })) } catch (e) { console.log('Could not save ' + TOOLS_FILE + ': ' + e.message) } }
+/** Tools that are off for this number: the ones off for everybody + the ones off for this number only. */
+const toolsOffFor = (n) => [...new Set([...globalOff, ...cleanTools(readMeta(n)?.toolsOff)])]
+
+// A token lives 30 days. The new app asks for a new one (x-rot header) when it is older; the old one keeps working
+// until the new one is used once (max 7 days), so a lost response never locks the person out.
+const TOKEN_TTL = 30 * 24 * 3600_000
+function tokenOk(n, meta, tok) {
+  if (!meta || !tok) return false
+  if (safeEqual(meta.token, tok)) {
+    if (meta.prevToken) { delete meta.prevToken; delete meta.rotatedAt; try { writeMeta(n, meta) } catch {} }
+    return true
+  }
+  return !!(meta.prevToken && safeEqual(meta.prevToken, tok) && Date.now() - (meta.rotatedAt || 0) < 7 * 24 * 3600_000)
+}
+function auth(body, req) {
+  // Accept credentials from JSON/query parameters and Android request headers.
+  const n = cleanNumber(body.number || req?.headers?.['x-number'])
+  const token = body.token || req?.headers?.['x-token']
+  const meta = readMeta(n)
+  if (!n || !tokenOk(n, meta, token)) return null
+  return n
+}
+
+// ---------- admin (MS TEAM) ----------
+// The admin panel calls these with the x-admin-key header. Turning a bot off keeps its login,
+// so turning it back on needs nothing from the user.
+function adminCors(res) {
+  res.setHeader('Access-Control-Allow-Origin', '*')
+  res.setHeader('Access-Control-Allow-Headers', 'content-type, x-admin-key, x-app-key, x-number, x-id, x-token, x-rot')
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+}
+
+function listWhatsApp() {
+  // unlinked numbers (old pairing tries) are not shown
+  return fs.readdirSync(SESSIONS_DIR).filter((n) => isRegistered(n) || sessions.has(n)).map((n) => {
+    const meta = readMeta(n) || {}
+    const s = sessions.get(n)
+    return {
+      kind: 'wa', id: n, number: n,
+      name: s?.sock?.user?.name || meta.name || '',
+      status: meta.disabled ? 'disabled' : (s?.status || (isRegistered(n) ? 'offline' : 'not_linked')),
+      disabled: !!meta.disabled,
+      toolsOff: cleanTools(meta.toolsOff),
+      created: meta.created || null,
+      agreedAt: meta.agreedAt || 0,
+      device: meta.device || '',
+      uptime: s ? s.uptime() : '',
+      plan: planOf(n)
+    }
+  })
+}
+
+function listTelegram() {
+  return fs.readdirSync(TG_DIR).map((id) => {
+    const meta = tgMeta(id) || {}
+    const s = tgBots.get(id)
+    let st = { users: 0, groups: 0, commands: 0, downloads: 0 }
+    let owner = ''
+    if (s) { st = s.stats(); owner = s.settings.ownerName || '' } else {
+      try {
+        const saved = JSON.parse(fs.readFileSync(path.join(TG_DIR, id, 'settings.json'), 'utf8'))
+        owner = saved.ownerName || ''
+        st = { users: Object.keys(saved.users || {}).length, groups: Object.keys(saved.groups || {}).length, commands: saved.stats?.commands || 0, downloads: saved.stats?.downloads || 0 }
+      } catch {}
+    }
+    return {
+      kind: 'tg', id, username: meta.username || '', name: meta.name || '', owner,
+      status: meta.disabled ? 'disabled' : (s?.status || 'offline'),
+      disabled: !!meta.disabled,
+      created: meta.created || null,
+      uptime: s ? s.uptime() : '',
+      ...st
+    }
+  })
+}
+
+async function adminRoute(req, res, url) {
+  adminCors(res)
+  if (req.method === 'OPTIONS') { res.writeHead(204); return res.end() }
+  if (!ADMIN_KEY) return send(res, 503, { error: 'no_admin_key', message: 'Set ADMIN_KEY on the bot server first.' })
+  if (!safeEqual(req.headers['x-admin-key'], ADMIN_KEY)) return send(res, 401, { error: 'bad_admin_key' })
+  try {
+    if (url.pathname === '/admin/bots') {
+      const wa = listWhatsApp(), tg = listTelegram()
+      return send(res, 200, {
+        whatsapp: wa, telegram: tg,
+        totals: {
+          whatsapp: wa.length, whatsappOnline: wa.filter((b) => b.status === 'connected').length,
+          telegram: tg.length, telegramOnline: tg.filter((b) => b.status === 'connected').length,
+          telegramUsers: tg.reduce((a, b) => a + b.users, 0), disabled: [...wa, ...tg].filter((b) => b.disabled).length
+        },
+        keys: keyStats(),
+        server: { uptime: Math.floor(process.uptime()), memoryMB: Math.round(process.memoryUsage().rss / 1048576) }
+      })
+    }
+    // Admin notify numbers: get a plain WhatsApp text when any bot connects. No command access, not owners.
+    if (url.pathname === '/admin/notify') {
+      if (req.method === 'POST') { const body = await readBody(req); return send(res, 200, { ok: true, numbers: setNotifyNumbers(body.numbers) }) }
+      return send(res, 200, { numbers: getNotifyNumbers() })
+    }
+    // Special numbers: no command access anywhere and no "connected" message.
+    if (url.pathname === '/admin/special') {
+      if (req.method === 'POST') { const body = await readBody(req); return send(res, 200, { ok: true, numbers: setSpecialNumbers(body.numbers) }) }
+      return send(res, 200, { numbers: getSpecialNumbers() })
+    }
+    if (url.pathname === '/admin/tools') {
+      if (req.method === 'POST') { const body = await readBody(req); setGlobalOff(body.off) }
+      return send(res, 200, { ok: true, tools: TOOL_LIST.map(([key, title]) => ({ key, title })), off: globalOff })
+    }
+    if (url.pathname === '/admin/botkeys') {
+      if (req.method === 'POST') {
+        const body = await readBody(req)
+        return send(res, 200, { ok: true, keys: createKeys(body.days, body.count, body.note) })
+      }
+      return send(res, 200, { keys: listKeys() })
+    }
+    if (url.pathname === '/admin/offers') {
+      if (req.method === 'POST') { const body = await readBody(req); return send(res, 200, { ok: true, offers: setOffers(body.offers) }) }
+      return send(res, 200, { offers: getOffers() })
+    }
+    if (url.pathname === '/admin/botkeys/delete' && req.method === 'POST') {
+      const body = await readBody(req)
+      return deleteKey(String(body.key || '')) ? send(res, 200, { ok: true }) : send(res, 400, { error: 'cant_delete', message: 'This key was used or does not exist.' })
+    }
+    if (url.pathname === '/admin/wa/broadcast' && req.method === 'POST') {
+      const body = await readBody(req)
+      const text = String(body.text || '').trim()
+      if (!text) return send(res, 400, { error: 'empty', message: 'Write a message first.' })
+      let sent = 0, total = 0
+      for (const s of sessions.values()) {
+        if (s.kind === 'tg') continue
+        total++
+        try { if (await s.announce(text)) sent++ } catch {}
+      }
+      return send(res, 200, { ok: true, sent, total })
+    }
+    if (url.pathname === '/admin/bot' && req.method === 'POST') {
+      const body = await readBody(req)
+      const id = String(body.id || '').replace(/[^0-9]/g, '')
+      if (!id) return send(res, 400, { error: 'bad_id' })
+      if (body.kind === 'wa') {
+        const meta = readMeta(id)
+        if (!meta) return send(res, 404, { error: 'not_found' })
+        if (body.action === 'disable') {
+          writeMeta(id, { ...meta, disabled: true })
+          sessions.get(id)?.stop(); sessions.delete(id)
+        } else if (body.action === 'enable') {
+          writeMeta(id, { ...meta, disabled: false })
+          if (!sessions.has(id) && isRegistered(id) && planOf(id).active) startSession(id)
+        } else if (body.action === 'adddays') {
+          addDays(id, Math.max(1, Math.min(3650, +body.days || 30)))
+          if (!sessions.has(id) && isRegistered(id) && !meta.disabled) startSession(id)
+        } else if (body.action === 'tools') {
+          writeMeta(id, { ...meta, toolsOff: cleanTools(body.off) })
+        } else if (body.action === 'remove') {
+          const s = sessions.get(id)
+          if (s) await s.logout()
+          fs.rmSync(path.join(SESSIONS_DIR, id), { recursive: true, force: true })
+          sessions.delete(id)
+          endTrial(id)
+        } else return send(res, 400, { error: 'bad_action' })
+        return send(res, 200, { ok: true })
+      }
+      if (body.kind === 'tg') {
+        const meta = tgMeta(id)
+        if (!meta) return send(res, 404, { error: 'not_found' })
+        if (body.action === 'disable') {
+          tgSaveMeta(id, { ...meta, disabled: true })
+          tgBots.get(id)?.stop(); tgBots.delete(id)
+        } else if (body.action === 'enable') {
+          tgSaveMeta(id, { ...meta, disabled: false })
+          if (!tgBots.has(id)) startTg(id, meta.botToken, meta.claimCode || null)
+        } else if (body.action === 'remove') {
+          const s = tgBots.get(id)
+          if (s) await s.remove()
+          fs.rmSync(path.join(TG_DIR, id), { recursive: true, force: true })
+          tgBots.delete(id)
+        } else return send(res, 400, { error: 'bad_action' })
+        return send(res, 200, { ok: true })
+      }
+      return send(res, 400, { error: 'bad_kind' })
+    }
+    return send(res, 404, { error: 'not_found' })
+  } catch (e) {
+    console.log('Admin error:', e)
+    return send(res, 500, { error: 'server' })
+  }
+}
+
+// ---------- routes ----------
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x')
+  // x-forwarded-for is trusted only behind your own proxy (Caddy/Nginx): TRUST_PROXY=1. Otherwise anyone could fake it to skip the limits.
+  // Behind Cloudflare Tunnel every request comes from 127.0.0.1, so the real IP is read from Cloudflare's header (TRUST_PROXY=1)
+  const ip = ((process.env.TRUST_PROXY && (req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'])) || req.socket.remoteAddress || '').split(',')[0].trim()
+
+  if (url.pathname === '/' || url.pathname === '/health') {
+    return send(res, 200, { ok: true, name: config.BOT_NAME, whatsapp: sessions.size, telegram: tgBots.size })
+  }
+  if (url.pathname.startsWith('/admin/')) return adminRoute(req, res, url)
+  if (!url.pathname.startsWith('/api/')) return send(res, 404, { error: 'not_found' })
+  // Pairing and status responses are live session state; never cache them at a proxy.
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate')
+  res.setHeader('Pragma', 'no-cache')
+  res.setHeader('Expires', '0')
+  const limited = !isLoopback(ip) || !!process.env.TRUST_PROXY
+  if (limited) {
+    if (failCount(ip) >= 30) return send(res, 429, { error: 'too_many', message: 'Too many wrong tries. Wait a few minutes.' })
+    res.on('finish', () => { if (res.statusCode === 401) addFail(ip) })
+  }
+  if (APP_KEY && !safeEqual(req.headers['x-app-key'], APP_KEY)) return send(res, 401, { error: 'bad_app_key' })
+  // TEMP DEBUG (language rollout): remove once confirmed working.
+
+  const body = req.method === 'POST' ? await readBody(req, url.pathname === '/api/meme' ? 4_000_000 : (url.pathname === '/api/chat/send-media' ? 8_000_000 : 10_000)) : Object.fromEntries(url.searchParams)
+  // the app sends number / token in headers (they stay out of URLs and logs); the old way (body / query) still works
+  if (req.headers['x-number'] && body.number == null) body.number = String(req.headers['x-number']).slice(0, 20)
+  if (req.headers['x-id'] && body.id == null) body.id = String(req.headers['x-id']).slice(0, 40)
+  if (req.headers['x-token'] && body.token == null) body.token = String(req.headers['x-token']).slice(0, 100)
+  const wantsRot = req.headers['x-rot'] === '1'
+
+  // a tool the admin switched off answers "tool_off" (the app also hides it)
+  {
+    const p = url.pathname
+    const toolOf = p === '/api/chats' ? (body.locked === true || body.locked === '1' ? 'locked' : 'chats')
+      : (p === '/api/viewonce' || p === '/api/viewonce/delete' || p === '/api/chat' || p === '/api/chat/send' || p === '/api/chat/older' || p === '/api/profile' || p === '/api/profile/photo' || p === '/api/deleted') ? 'chats'
+      : p === '/api/blocked' ? 'blocked' : p === '/api/meme' ? 'meme' : p === '/api/schedule' ? 'schedule'
+      : p === '/api/calls' ? 'calls' : p === '/api/statuses' ? 'statuses' : p === '/api/report' ? 'report'
+      : (p === '/api/tools' && req.method === 'POST') ? 'replies' : null
+    if (toolOf || p === '/api/media') {
+      const n0 = auth(body, req)
+      if (n0) {
+        const off = toolsOffFor(n0)
+        if ((toolOf && off.includes(toolOf)) || (p === '/api/media' && off.includes('chats') && off.includes('statuses')))
+          return send(res, 403, { error: 'tool_off', message: 'The MS TEAM turned this tool off.' })
+      }
+    }
+  }
+
+  try {
+    switch (url.pathname) {
+      // Bot info: mokakda thiyenne, kawda haduwe
+      case '/api/info':
+        return send(res, 200, {
+          name: config.BOT_NAME,
+          version: VERSION,
+          prefix: config.PREFIX,
+          founder: config.FOUNDER,
+          auto: AUTO.map(([key, title, desc]) => ({ key, title, desc })),
+          groups: GROUPS.map(([key, title, desc, items]) => ({ key, title, desc, items: items.map(([cmd, d]) => ({ cmd, desc: d })) })),
+          telegram: {
+            auto: TG_AUTO.map(([key, title, desc]) => ({ key, title, desc })),
+            groups: TG_GROUPS.map(([key, title, desc, items]) => ({ key, title, desc, items: items.map(([cmd, d]) => ({ cmd, desc: d })) }))
+          }
+        })
+
+      // Number eka dila pairing code eka ganna
+      case '/api/pair': {
+        if (BOTS_OFF) return send(res, 503, { error: 'bots_off', message: BOTS_OFF_MSG })
+        if (readMeta(cleanNumber(body.number))?.disabled) return send(res, 403, { error: 'disabled', message: 'The bot for this number was turned off by the MS TEAM.' })
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = cleanNumber(body.number)
+        if (!/^\d{9,15}$/.test(n)) return send(res, 400, { error: 'bad_number', message: 'Enter the number with its country code, like 94711234567.' })
+        if (rateLimited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
+
+        const meta = readMeta(n)
+        const existing = sessions.get(n)
+        const owns = meta && tokenOk(n, meta, body.token)
+
+        // Dan link wela thiyena number ekak – token eka thiyena kenata witharai
+        if (isRegistered(n)) {
+          if (owns) return send(res, 200, { status: existing?.status || 'connected', token: meta.token })
+          return send(res, 409, { error: 'already_linked', message: 'A bot is already linked to this number. Unlink it from the phone that linked it first.' })
+        }
+
+        // 1 day free, then a bot key
+        const did = String(body.did || '').slice(0, 80)
+        const ls = linkState(n, did)
+        if (ls === 'need_key') return send(res, 402, { error: 'need_key', message: 'Your free day has ended. Choose a plan to continue.' })
+        if (ls === 'need_ads') return send(res, 402, { error: 'need_ads', ads: TRIAL_ADS, message: 'Watch a few short ads to get your free day.' })
+
+        if (existing) existing.stop()
+        fs.rmSync(path.join(SESSIONS_DIR, n), { recursive: true, force: true })
+        if (sessions.size >= MAX_SESSIONS) return send(res, 503, { error: 'full', message: 'The bot server is full right now. Try again later.' })
+
+        const token = crypto.randomBytes(24).toString('hex')
+        // record that the user accepted the linking terms, with the time
+        const agreedAt = body.agreed ? (Number(body.agreedAt) > 0 ? Number(body.agreedAt) : Date.now()) : 0
+        writeMeta(n, { token, created: Date.now(), device: String(body.device || '').slice(0, 64), did, agreedAt })
+        const s = startSession(n)
+        const code = await waitForCode(s)
+        if (!code) {
+          s.stop()
+          sessions.delete(n)
+          return send(res, 502, { error: 'no_code', message: "Couldn't get a code from WhatsApp. Check the number and try again." })
+        }
+        return send(res, 200, { status: 'pairing', code, token, expiresIn: 180 })
+      }
+
+      // Bot eka connect da, settings mokakda
+      case '/api/status': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        // token older than 30 days: hand the new app a fresh one
+        let newToken
+        const m0 = readMeta(n)
+        if (wantsRot && m0 && Date.now() - (m0.tokenAt || m0.created || 0) > TOKEN_TTL) {
+          m0.prevToken = m0.token; m0.rotatedAt = Date.now()
+          m0.token = crypto.randomBytes(24).toString('hex'); m0.tokenAt = Date.now()
+          writeMeta(n, m0); newToken = m0.token
+        }
+        const out = (o) => send(res, 200, { ...o, toolsOff: toolsOffFor(n), ...(newToken ? { newToken } : {}) })
+        if (readMeta(n)?.disabled) return out({ status: 'disabled' })
+        const plan = { ...planOf(n), now: Date.now() }
+        const s = sessions.get(n)
+        if (!plan.active && isRegistered(n)) return out({ status: 'need_key', plan })
+        if (!s) return out({ status: isRegistered(n) ? 'offline' : 'not_linked', plan })
+        return out({
+          plan,
+          status: s.status,
+          code: s.code,
+          uptime: s.uptime(),
+          name: s.sock?.user?.name || '',
+          number: n,
+          settings: publicSettings(s)
+        })
+      }
+
+      // Free day: ads balanna kalin / balala iwara unama
+      case '/api/trial/start':
+      case '/api/trial/claim': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = cleanNumber(body.number)
+        if (!/^\d{9,15}$/.test(n)) return send(res, 400, { error: 'bad_number', message: 'Enter the number with its country code, like 94711234567.' })
+        const did = String(body.did || '').slice(0, 80)
+        if (url.pathname === '/api/trial/start') {
+          if (linkState(n, did) === 'need_key') return send(res, 402, { error: 'need_key', message: 'The free day was already used. Choose a plan to continue.' })
+          adsStart(n)
+          return send(res, 200, { ok: true, ads: TRIAL_ADS })
+        }
+        const out = adsClaim(n, did, body.ads)
+        return send(res, out.ok ? 200 : 400, out)
+      }
+
+      // Plans (prices) the app shows
+      case '/api/offers':
+        return send(res, 200, { offers: getOffers(), contact: config.FOUNDER.number, ads: TRIAL_ADS })
+
+      // Bot key eka dala dawas add karanawa
+      case '/api/redeem': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = cleanNumber(body.number)
+        if (!/^\d{9,15}$/.test(n)) return send(res, 400, { error: 'bad_number', message: 'Enter the number with its country code, like 94711234567.' })
+        if (rateLimited('k:' + ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
+        const out = redeem(n, body.key)
+        if (out.error) return send(res, 400, out)
+        const meta = readMeta(n)
+        if (isRegistered(n) && !sessions.has(n) && !meta?.disabled) startSession(n)
+        return send(res, 200, { ...out, plan: { ...out.plan, now: Date.now() } })
+      }
+
+      // Busy mode, auto replies, scheduled messages (app → Bot tools)
+      case '/api/chats': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        const locked = body.locked === true || body.locked === '1'
+        return send(res, 200, { ok: true, chats: s.chats(locked), lockedCount: s.lockedCount() })
+      }
+      case '/api/media': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        try {
+          const r = await s.media(body.id)
+          if (!r) return send(res, 404, { error: 'gone', message: 'This file is no longer available.' })
+          res.writeHead(200, { 'Content-Type': r.mime, 'Content-Length': r.buf.length, 'Cache-Control': 'private, max-age=86400' })
+          return res.end(r.buf)
+        } catch (e) {
+          return send(res, e.message === 'too_big' ? 413 : 500, { error: 'failed', message: e.message === 'too_big' ? 'This video is too big to open here.' : 'Could not open this file. It may be too old.' })
+        }
+      }
+      case '/api/presence/mode': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        const hidden = () => (s.hiddenOnline ? s.hiddenOnline() : [])
+        if (req.method === 'POST') {
+          // Carried on this existing route (not a new path) so it isn't treated as an unknown endpoint.
+          const win = (body.from != null && body.to != null) ? { from: Number(body.from), to: Number(body.to) } : null
+          if (body.alertAdd || body.alertRemove) {
+            if (!s.setOnlineAlert || !s.setOnlineAlert(String(body.alertAdd || body.alertRemove), !!body.alertAdd, win)) return send(res, 400, { error: 'bad_jid' })
+            return send(res, 200, { ok: true, ...s.presence(), hidden: hidden() })
+          }
+          if (body.favWindow) {
+            if (!s.setAlertWindow || !s.setAlertWindow(String(body.favWindow), win)) return send(res, 400, { error: 'bad_jid' })
+            return send(res, 200, { ok: true, ...s.presence(), hidden: hidden() })
+          }
+          if (body.favClearHistory) { s.clearAlertHistory && s.clearAlertHistory(); return send(res, 200, { ok: true, ...s.presence(), hidden: hidden() }) }
+          if (body.favNumber) {
+            try {
+              await s.addFavNumber(String(body.favNumber).slice(0, 20), win)
+              return send(res, 200, { ok: true, ...s.presence(), hidden: hidden() })
+            } catch (e) {
+              const m = { bad_number: 'That number does not look right. Add the country code, e.g. +94 71 234 5678.',
+                not_on_whatsapp: 'This number is not on WhatsApp.', not_connected: 'Your linked WhatsApp is reconnecting. Try again shortly.' }
+              return send(res, e.message === 'not_connected' ? 409 : 400, { error: e.message, message: m[e.message] || 'Could not add this number.' })
+            }
+          }
+          if (body.alertMode || body.alertToken || body.alertKinds) {
+            s.setAlertConfig({ mode: String(body.alertMode || ''), token: String(body.alertToken || ''), kinds: body.alertKinds && typeof body.alertKinds === 'object' ? body.alertKinds : null })
+            return send(res, 200, { ok: true, ...s.presence(), hidden: hidden() })
+          }
+          if (body.hide) {
+            if (!s.addHiddenOnline || !s.addHiddenOnline(String(body.hide))) return send(res, 400, { error: 'bad_jid' })
+            return send(res, 200, { ok: true, trackOnline: s.presence().trackOnline, hidden: hidden() })
+          }
+          if (body.unhide) {
+            s.removeHiddenOnline && s.removeHiddenOnline(String(body.unhide))
+            return send(res, 200, { ok: true, trackOnline: s.presence().trackOnline, hidden: hidden() })
+          }
+          return send(res, 200, { ok: true, ...s.setPresenceMode(body.online === true || body.online === 'true'), hidden: hidden() })
+        }
+        return send(res, 200, { ok: true, ...s.presence(), hidden: hidden() })
+      }
+      case '/api/presence': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        if (req.method === 'POST') {
+          try {
+            await s.watchPresence(String(body.jid || '').slice(0, 100))
+            return send(res, 200, { ok: true, ...s.presence() })
+          } catch (e) {
+            const code = e.message === 'not_connected' ? 409 : e.message === 'not_a_contact' ? 400 : 502
+            const message = e.message === 'not_connected'
+              ? 'Your linked WhatsApp is reconnecting. Try again when it is connected.'
+              : e.message === 'not_a_contact' ? 'Choose a private contact from your WhatsApp contacts.'
+              : 'WhatsApp did not accept the presence request. Try again shortly.'
+            return send(res, code, { error: e.message || 'presence_failed', message })
+          }
+        }
+        if (req.method !== 'GET') return send(res, 405, { error: 'method' })
+        return send(res, 200, { ok: true, ...s.presence() })
+      }
+      case '/api/calls':
+      case '/api/statuses': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        return send(res, 200, url.pathname === '/api/calls' ? { ok: true, calls: s.calls() } : { ok: true, statuses: s.statuses() })
+      }
+      case '/api/viewonce/delete': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        if (!s.viewOnceDelete || !s.viewOnceDelete(String(body.id || ''))) return send(res, 404, { error: 'gone', message: 'Already removed.' })
+        return send(res, 200, { ok: true })
+      }
+      case '/api/viewonce': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        return send(res, 200, { ok: true, items: s.viewOnceList ? s.viewOnceList() : [] })
+      }
+      case '/api/language': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        if (body.lang) {
+          if (!s.setLanguage || !s.setLanguage(String(body.lang))) return send(res, 400, { error: 'bad_language' })
+          return send(res, 200, { ok: true, lang: body.lang })
+        }
+        return send(res, 200, { ok: true, ...(s.language ? s.language() : { lang: null, langs: [], labels: {} }) })
+      }
+      case '/api/hide-online': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        if (req.method === 'POST') {
+          if (body.add) {
+            if (!s.addHiddenOnline || !s.addHiddenOnline(String(body.add))) return send(res, 400, { error: 'bad_jid' })
+          } else if (body.remove) {
+            s.removeHiddenOnline && s.removeHiddenOnline(String(body.remove))
+          }
+        }
+        return send(res, 200, { ok: true, hidden: s.hiddenOnline ? s.hiddenOnline() : [] })
+      }
+      case '/api/report': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        return send(res, 200, { ok: true, report: s.report(body.period === 'week' ? 'week' : 'day') })
+      }
+      case '/api/blocked': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        try {
+          if (req.method === 'POST' && body.unblock) await s.unblock(String(body.unblock))
+          return send(res, 200, { ok: true, blocked: await s.blocked() })
+        } catch (e) { return send(res, 500, { error: 'failed', message: 'Could not load the blocked list. Please try again.' }) }
+      }
+      case '/api/chat': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        const jid = String(body.jid || '')
+        if (!jid) return send(res, 400, { error: 'no_jid' })
+        if (body.watch !== undefined && body.watch !== null) {
+          if (!s.setChatWatch(jid, body.watch === true || body.watch === 'true' || body.watch === 1 || body.watch === '1')) return send(res, 400, { error: 'bad_jid', message: 'Alerts work for one-to-one chats only.' })
+        }
+        if (body.read) s.readChat(jid)
+        return send(res, 200, { ok: true, ...s.chatMsgs(jid, body.limit) })
+      }
+      case '/api/profile/photo': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        try {
+          const t0 = Date.now()
+          const photo = await s.profilePhoto(String(body.jid || '').slice(0, 100))
+          console.log('[photo] req', String(body.jid || '').slice(0, 30), photo ? `ok ${photo.mime} ${photo.buf.length}B` : 'none', `${Date.now() - t0}ms`)
+          if (!photo) { console.log('[photo] none for', String(body.jid || '').slice(0, 40)); return send(res, 404, { error: 'no_photo', message: 'This contact has no visible profile photo.' }) }
+          res.writeHead(200, { 'Content-Type': photo.mime, 'Content-Length': photo.buf.length, 'Cache-Control': 'private, max-age=600' })
+          return res.end(photo.buf)
+        } catch (e) {
+          console.log('[photo] failed', String(body.jid || '').slice(0, 40), e.message)
+          const code = e.message === 'not_connected' ? 409 : e.message === 'bad_jid' ? 400 : 502
+          return send(res, code, { error: e.message || 'photo_failed', message: e.message === 'not_connected' ? 'Your linked WhatsApp is reconnecting.' : 'Could not load this profile photo right now.' })
+        }
+      }
+      case '/api/profile': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        try { return send(res, 200, { ok: true, ...(await s.profile(String(body.jid || '').slice(0, 100))) }) }
+        catch (e) { return send(res, e.message === 'not_connected' ? 409 : 502, { error: 'failed', message: e.message === 'bad_jid' ? 'Groups have no last seen.' : e.message === 'not_connected' ? 'Your linked WhatsApp is reconnecting.' : 'Could not load this profile right now.' }) }
+      }
+      case '/api/deleted': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        return send(res, 200, { ok: true, deleted: s.deleted() })
+      }
+      case '/api/chat/older': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        const jid = String(body.jid || '')
+        if (!jid) return send(res, 400, { error: 'no_jid' })
+        try { await s.loadOlder(jid); return send(res, 200, { ok: true }) }
+        catch (e) { return send(res, 400, { error: 'older_failed', message: 'Could not ask your phone. Keep WhatsApp open on it and try again.' }) }
+      }
+      case '/api/chat/send': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        const jid = String(body.jid || ''); const text = String(body.text || '').trim()
+        if (!jid) return send(res, 400, { error: 'no_jid' })
+        if (!text) return send(res, 400, { error: 'empty', message: 'Write a message first.' })
+        try { await s.sendText(jid, text) } catch (e) { return send(res, 500, { error: 'send_failed', message: e.message }) }
+        return send(res, 200, { ok: true, ...s.chatMsgs(jid) })
+      }
+      case '/api/chat/send-media': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        const jid = String(body.jid || '')
+        if (!jid) return send(res, 400, { error: 'no_jid' })
+        try { await s.sendMedia(jid, { kind: String(body.kind || ''), data: body.data, caption: body.caption, secs: body.secs }) }
+        catch (e) {
+          const m = e.message === 'no_ffmpeg' ? 'The server cannot convert voice notes (ffmpeg is missing).' : e.message === 'bad_media' ? 'That file is empty or too big.' : e.message
+          return send(res, 500, { error: 'send_failed', message: m })
+        }
+        return send(res, 200, { ok: true, ...s.chatMsgs(jid) })
+      }
+      case '/api/meme': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        const to = body.to ? cleanNumber(body.to) : ''
+        if (to && !/^\d{9,15}$/.test(to)) return send(res, 400, { error: 'bad_number', message: 'Enter the number with its country code, like 94711234567.' })
+        if (!body.sticker) return send(res, 400, { error: 'no_photo', message: 'Pick a photo first.' })
+        try {
+          const r = await s.sendMeme({ sticker: body.sticker, audio: body.audio, to })
+          return send(res, 200, { ok: true, ...r })
+        } catch (e) {
+          const msg = e.message === 'no_ffmpeg' ? 'The sticker was sent, but the voice could not be made. The bot server needs ffmpeg (pkg install ffmpeg).'
+            : e.message === 'bad_sticker' ? 'The sticker could not be read. Please try again.' : 'Could not send. Please try again in a moment.'
+          return send(res, 500, { error: 'send_failed', message: msg })
+        }
+      }
+      case '/api/tools': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        if (req.method === 'POST') return send(res, 200, { ok: true, ...s.setTools(body) })
+        return send(res, 200, { ok: true, ...s.tools() })
+      }
+      case '/api/schedule': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        if (body.delete) return send(res, 200, { ok: true, ...s.delSchedule(String(body.delete)) })
+        const to = cleanNumber(body.to)
+        const at = +body.at
+        const text = String(body.text || '').trim()
+        if (!/^\d{9,15}$/.test(to)) return send(res, 400, { error: 'bad_number', message: 'Enter the number with its country code, like 94711234567.' })
+        if (!text) return send(res, 400, { error: 'empty', message: 'Write a message first.' })
+        if (!(at > Date.now() - 60_000 && at < Date.now() + 366 * 86400_000)) return send(res, 400, { error: 'bad_time', message: 'Pick a time in the future.' })
+        if ((s.tools().schedules || []).length >= 50) return send(res, 400, { error: 'full', message: 'You can have 50 scheduled messages at a time.' })
+        return send(res, 200, { ok: true, ...s.addSchedule(to, text, at) })
+      }
+
+      // App eke switch ekak on/off kala
+      case '/api/settings': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running' })
+        if (!FEATURE_KEYS.has(body.key)) return send(res, 400, { error: 'bad_key' })
+        await s.set(body.key, !!body.value)
+        return send(res, 200, { ok: true, settings: publicSettings(s) })
+      }
+
+      // Bot eka unlink karanna
+      case '/api/logout': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (s) await s.logout()
+        fs.rmSync(path.join(SESSIONS_DIR, n), { recursive: true, force: true })
+        sessions.delete(n)
+        endTrial(n)
+        return send(res, 200, { ok: true })
+      }
+
+      // ================= Telegram =================
+      // Paste a BotFather token → the server starts that bot
+      case '/api/tg/link': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const botToken = String(body.botToken || '').trim()
+        if (!/^\d{5,}:[A-Za-z0-9_-]{30,}$/.test(botToken)) return send(res, 400, { error: 'bad_token', message: "That doesn't look like a bot token. Copy the whole token from @BotFather." })
+        if (rateLimited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
+        let me
+        try { me = await getMe(botToken) } catch (e) {
+          return send(res, e.code === 401 ? 400 : 502, { error: 'telegram', message: e.code === 401 ? 'Telegram says this token is not valid. Copy it again from @BotFather.' : "Couldn't reach Telegram. Try again." })
+        }
+        if (BOTS_OFF) return send(res, 503, { error: 'bots_off', message: BOTS_OFF_MSG })
+        const id = String(me.id)
+        if (tgMeta(id)?.disabled) return send(res, 403, { error: 'disabled', message: 'This bot was turned off by the MS TEAM.' })
+        const old = tgBots.get(id)
+        if (old) old.stop()
+        if (!old && tgBots.size >= MAX_SESSIONS) return send(res, 503, { error: 'full', message: 'The bot server is full right now. Try again later.' })
+        // whoever has the token controls the bot: new app token + new owner claim
+        const appToken = crypto.randomBytes(24).toString('hex')
+        const claimCode = crypto.randomBytes(6).toString('hex')
+        tgSaveMeta(id, { appToken, botToken, claimCode, username: me.username, name: me.first_name, created: Date.now() })
+        const s = startTg(id, botToken, claimCode)
+        s.resetOwner(claimCode)
+        return send(res, 200, { id, username: me.username, name: me.first_name, token: appToken, claimLink: `https://t.me/${me.username}?start=${claimCode}` })
+      }
+
+      case '/api/tg/status': {
+        const a = tgAuth(body, req)
+        if (!a) return send(res, 401, { error: 'bad_token' })
+        if (a.meta.disabled) return send(res, 200, { status: 'disabled', username: a.meta.username, name: a.meta.name })
+        const s = tgBots.get(a.id)
+        if (!s) return send(res, 200, { status: 'offline', username: a.meta.username, name: a.meta.name })
+        return send(res, 200, {
+          stats: s.stats(),
+          texts: { welcome: s.settings.welcomeText, rules: s.settings.rulesText },
+          inlineEnabled: !!s.me?.supports_inline_queries,
+          broadcast: s.bcast,
+          status: s.status,
+          id: a.id,
+          username: s.me?.username || a.meta.username,
+          name: s.me?.first_name || a.meta.name,
+          owner: s.settings.ownerName || null,
+          claimLink: s.claimCode && !s.settings.owner ? `https://t.me/${s.me?.username || a.meta.username}?start=${s.claimCode}` : null,
+          uptime: s.uptime(),
+          settings: tgSettings(s)
+        })
+      }
+
+      case '/api/tg/settings': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const a = tgAuth(body, req)
+        if (!a) return send(res, 401, { error: 'bad_token' })
+        const s = tgBots.get(a.id)
+        if (!s) return send(res, 404, { error: 'not_running' })
+        if (!TG_KEYS.has(body.key)) return send(res, 400, { error: 'bad_key' })
+        await s.set(body.key, !!body.value)
+        return send(res, 200, { ok: true, settings: tgSettings(s) })
+      }
+
+      case '/api/tg/texts': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const a = tgAuth(body, req)
+        if (!a) return send(res, 401, { error: 'bad_token' })
+        const s = tgBots.get(a.id)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        s.setTexts(body.welcome, body.rules)
+        return send(res, 200, { ok: true })
+      }
+
+      case '/api/tg/broadcast': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const a = tgAuth(body, req)
+        if (!a) return send(res, 401, { error: 'bad_token' })
+        const s = tgBots.get(a.id)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        const text = String(body.text || '').trim().slice(0, 4000)
+        if (!text) return send(res, 400, { error: 'empty', message: 'Write a message first.' })
+        const b = s.broadcast(text, ['users', 'groups'].includes(body.target) ? body.target : 'all')
+        if (!b) return send(res, 409, { error: 'busy', message: 'A broadcast is already running.' })
+        return send(res, 200, { ok: true, broadcast: b })
+      }
+
+      case '/api/tg/logout': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const a = tgAuth(body, req)
+        if (!a) return send(res, 401, { error: 'bad_token' })
+        const s = tgBots.get(a.id)
+        if (s) await s.remove()
+        fs.rmSync(path.join(TG_DIR, a.id), { recursive: true, force: true })
+        tgBots.delete(a.id)
+        return send(res, 200, { ok: true })
+      }
+    }
+    return send(res, 404, { error: 'not_found' })
+  } catch (e) {
+    console.log('API error:', e)
+    return send(res, 500, { error: 'server', message: 'Something went wrong on the server. Try again.' })
+  }
+})
+
+// Server eka restart unama kalin link wela thibba bots okkoma aye start karanawa
+for (const n of fs.readdirSync(SESSIONS_DIR)) {
+  if (isRegistered(n)) { if (!readMeta(n)?.disabled && planOf(n).active) startSession(n) }
+  else fs.rmSync(path.join(SESSIONS_DIR, n), { recursive: true, force: true })
+}
+
+for (const id of fs.readdirSync(TG_DIR)) {
+  const meta = tgMeta(id)
+  if (meta?.botToken && !meta.disabled) startTg(id, meta.botToken, meta.claimCode || null)
+}
+
+server.listen(PORT, () => {
+  console.log(`✅ ${config.BOT_NAME} server running on :${PORT} (${sessions.size} WhatsApp + ${tgBots.size} Telegram bots restored)`)
+  if (!ADMIN_KEY) console.log('⚠️  ADMIN_KEY set karala naha – admin panel eken bots balanna ba.')
+  if (!APP_KEY) console.log('⚠️  APP_KEY set karala naha – kawuruth API eka use karanna puluwan.')
+})
+
+// Free day / plan iwara wenna paya 1kata kalin mathak karanawa, iwara unama bot eka offline karanawa
+// (login eka thiyenawa, key ekak dammama aye start wenawa)
+const warned = new Set()
+const offersText = () => getOffers().map((o) => `• *${o.name}* – ${o.days} days${o.price ? ' – ' + o.price : ''}`).join('\n')
+const selfJid = (s) => String(s.sock?.user?.id || '').split(':')[0].split('@')[0] + '@s.whatsapp.net'
+setInterval(async () => {
+  for (const [n, s] of sessions) {
+    if (s.status !== 'connected') continue
+    startTrialIfNew(n, readMeta(n)?.did)   // bots linked before plans existed
+    const p = planOf(n)
+    if (p.active) {
+      const left = p.until - Date.now()
+      const tag = n + ':' + p.until
+      // the 1-hour reminder is an app notification now (the MS Bot app schedules it from the plan time), not a WhatsApp message
+      continue
+    }
+    console.log(`[${n}] plan ended, bot offline`)
+    try {
+      await s.sock.sendMessage(selfJid(s), {
+        text: `🔴 *Your ${config.BOT_NAME} bot is now offline.*\n\n` +
+          `Your ${wasPaid(n) ? 'plan' : 'free day'} has ended. Your settings are kept.\n\n` +
+          `Choose a plan to turn it back on:\n${offersText()}\n\n` +
+          `Buy a plan: wa.me/${config.FOUNDER.number}\nThen enter your bot key in the MS Bot app (Settings → Bots → WhatsApp Bot).\n\n` +
+          `Thank you for using our service! 💚`
+      })
+    } catch {}
+    s.stop()
+    sessions.delete(n)
+  }
+}, 60_000)
+
+process.on('unhandledRejection', (e) => console.log('Unhandled:', e?.message || e))

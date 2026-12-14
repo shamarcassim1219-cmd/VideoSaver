@@ -1,0 +1,25 @@
+name: videosaver
+description: MS Bot - video downloader and WhatsApp/Telegram bots. Made by MS TEAM.
+publish_to: 'none'
+
+# versionName+versionCode. Old Kotlin app ended at 1.4.3 / 265, so the Flutter app starts above it.
+version: 2.0.0+300
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.2.2
+  shared_preferences: ^2.3.2
+  url_launcher: ^6.3.0
+  google_fonts: ^6.2.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true

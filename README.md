@@ -1,0 +1,51 @@
+# MS Bot (Flutter)
+
+Video downloader + WhatsApp / Telegram bots. Made by MS TEAM.
+Package `com.shamar.videosaver` (same as the old Kotlin app, so phones update and keys stay on the same phone).
+
+## Phases
+1. **2.0.0:** key login, live key countdown, home, settings, language (app + bot), support, logout, update notifications ✅
+2. Video downloader (yt-dlp plugin), Downloads list, player
+3. Auto update, Unity Ads (set from admin), free trial
+4. Bots: WhatsApp (Automatic / Tools / Commands) + Telegram, bot server on the VPS
+5. Flutter admin panel
+
+## Where the code lives
+Branch **`flutter`** of the `VideoSaver` repo. The old Kotlin app stays on `main` until 2.0 is ready,
+so users are not sent an update yet.
+
+From Termux: `~/msbot-push.sh "what changed"` (first time: see tools/termux-push.sh).
+
+## Build
+GitHub Actions builds a test APK on every push to `flutter` (Actions → **Build MS Bot (Flutter)** → **ms-bot-apk**).
+No release is published from this branch.
+
+Only our own files are in the repo. Actions runs `flutter create` to add the rest of the Android project,
+then adds Firebase Messaging for update notifications.
+
+## Update notifications (FCM)
+Firebase project `vidro-aeb6d`, topic `updates`, same data-only message as the old app
+(`type=update, code, name, notes, url`). Shown only when `code` is above the installed versionCode (2.0.0 = 300).
+
+## Signing secrets (Settings → Secrets → Actions)
+The SAME keystore as the old app. The workflow uses whichever names the repo already has:
+`KEYSTORE_BASE64` / `SIGNING_KEY_BASE64` / `ANDROID_KEYSTORE_BASE64` / `KEYSTORE` / `SIGNING_KEY`,
+`KEYSTORE_PASSWORD` / `SIGNING_STORE_PASSWORD` / `STORE_PASSWORD`,
+`KEY_ALIAS` / `SIGNING_KEY_ALIAS` / `ALIAS`, `KEY_PASSWORD` / `SIGNING_KEY_PASSWORD`.
+
+## Server addresses
+`lib/core/config.dart`
+
+## Bot server (VPS)
+Code: `server/bot` (Node, Baileys). VPS: PXN / Linode, Ubuntu 24.04, `172.104.33.220`.
+It runs as the `ms-bot` systemd service; settings in `/etc/ms-bot.env`; data in `/opt/ms-bot/data`.
+`bot.handloom.online` reaches it through the same Cloudflare tunnel the phone used (no ports open but SSH).
+
+From Termux:
+```
+~/msbot-repo/tools/vps.sh key       # once
+~/msbot-repo/tools/vps.sh deploy    # once
+~/msbot-repo/tools/vps.sh migrate   # once: moves the bots from the phone
+~/msbot-repo/tools/vps.sh update    # after changing server/bot
+~/msbot-repo/tools/vps.sh logs
+```

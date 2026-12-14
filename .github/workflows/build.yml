@@ -1,0 +1,89 @@
+name: Build MS Bot (Flutter)
+
+# Runs on the "flutter" branch only. It makes a test APK (Actions -> run -> ms-bot-apk) and does NOT publish
+# a release, so users of the old app are not sent an update. Releases come later, when 2.0 moves to main.
+on:
+  push:
+    branches: [flutter]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      # The repo keeps only our own files. flutter create adds the rest of the Android project
+      # and never overwrites files that already exist (MainActivity.kt, PushService.kt, AndroidManifest.xml, ...).
+      - name: Add the Android project files
+        run: |
+          flutter create --org com.shamar --project-name videosaver --platforms android .
+          rm -rf test
+
+      # Firebase Cloud Messaging for update notifications (settings are in res/values/firebase.xml).
+      - name: Add Firebase Messaging to the Android app
+        run: |
+          if [ -f android/app/build.gradle.kts ]; then
+            cat >> android/app/build.gradle.kts <<'EOF'
+
+          dependencies {
+              implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+              implementation("com.google.firebase:firebase-messaging")
+          }
+          EOF
+          else
+            cat >> android/app/build.gradle <<'EOF'
+
+          dependencies {
+              implementation platform('com.google.firebase:firebase-bom:33.7.0')
+              implementation 'com.google.firebase:firebase-messaging'
+          }
+          EOF
+          fi
+
+      - run: flutter pub get
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      # Same keystore as the old app, so 2.0 installs over it and the license server accepts it.
+      # Uses whichever of these secret names the repo already has.
+      - name: Sign with the app key
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 || secrets.SIGNING_KEY_BASE64 || secrets.ANDROID_KEYSTORE_BASE64 || secrets.KEYSTORE || secrets.SIGNING_KEY }}
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD || secrets.SIGNING_STORE_PASSWORD || secrets.STORE_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.KEY_ALIAS || secrets.SIGNING_KEY_ALIAS || secrets.ALIAS || secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.KEY_PASSWORD || secrets.SIGNING_KEY_PASSWORD || secrets.ANDROID_KEY_PASSWORD || secrets.KEYSTORE_PASSWORD || secrets.SIGNING_STORE_PASSWORD }}
+        run: |
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::warning::No keystore secret found: the APK is signed with the debug key and will not install over the old app."
+            exit 0
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > app.jks
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/zipalign" -f -p 4 "$APK" aligned.apk
+          "$BT/apksigner" sign --ks app.jks --ks-pass env:KS_PASS --ks-key-alias "$KS_ALIAS" --key-pass env:KEY_PASS \
+            --out "$APK" aligned.apk
+          "$BT/apksigner" verify --print-certs "$APK" | head -3
+          rm -f app.jks aligned.apk
+
+      - name: Name the APK
+        run: |
+          V=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
+          mkdir -p out && cp build/app/outputs/flutter-apk/app-release.apk "out/MS-Bot-$V.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ms-bot-apk
+          path: out/*.apk

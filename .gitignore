@@ -1,0 +1,29 @@
+# Flutter / Dart
+.dart_tool/
+.packages
+.flutter-plugins
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+build/
+pubspec.lock
+
+# Android files that flutter create makes on GitHub Actions
+android/.gradle/
+android/local.properties
+android/key.properties
+*.jks
+*.keystore
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# bot server runtime data (never commit linked WhatsApp logins)
+server/bot/node_modules/
+server/bot/sessions/
+server/bot/tg-sessions/
+server/bot/plans.json
+server/bot/.vidro-datakey
+server/bot/vidro-tools-off.json

@@ -1,0 +1,2824 @@
+import makeWASocket, {
+  useMultiFileAuthState,
+  DisconnectReason,
+  fetchLatestBaileysVersion,
+  Browsers,
+  jidNormalizedUser,
+  downloadMediaMessage,
+  downloadContentFromMessage,
+  BufferJSON
+} from '@whiskeysockets/baileys'
+import pino from 'pino'
+import path from 'path'
+import fs from 'fs'
+import os from 'os'
+import { spawn } from 'node:child_process'
+import config from './config.js'
+import { readSecure, writeSecure } from './vault.js'
+import { ffmpegReady, ffmpegSharp } from './imgtool.js'
+import { ytFetch } from './ytget.js'
+import { parseWhen, parseClock, fmtClock, fmtAt, inWindow, nowMinutes, digits } from './extras.js'
+import { TTS_LANGS, ttsLangList, parseTts, speak, toVoice } from './tts.js'
+import { QUIZ, TRUTHS, DARES, WEATHER_CODES, CMD_GROUP, AUTO_KEYS } from './data.js'
+import { getNotifyNumbers, isSpecialNumber } from './supers.js'
+import { buildReport } from './report.js'
+import { sendFcm, fcmReady } from './fcm.js'
+import { LANGS, LABELS, pickerText, detectChoice, confirmText, menuText } from './lang.js'
+
+const logger = pino({ level: 'silent' })
+
+// Heavy packages – install nathi unath bot eka crash wenne naha
+const tryImport = async (name) => { try { return await import(name) } catch { return null } }
+const stickerLib = await tryImport('wa-sticker-formatter')
+const sharpLib = await tryImport('sharp')
+const ytsLib = await tryImport('yt-search')
+const ytdlLib = await tryImport('@distube/ytdl-core')
+const Sticker = stickerLib?.Sticker || stickerLib?.default?.Sticker
+const StickerTypes = stickerLib?.StickerTypes || stickerLib?.default?.StickerTypes
+const sharp = sharpLib?.default || (ffmpegReady() ? ffmpegSharp : null)   // sharp cannot be installed on Termux: ffmpeg does the same
+const yts = ytsLib?.default
+const ytdl = ytdlLib?.default
+
+export const SESSIONS_DIR = process.env.SESSIONS_DIR || './sessions'
+
+const num = (jid = '') => jid.split('@')[0].split(':')[0]
+// WhatsApp returns the "about" as a string or as { status, setAt }; never let an object turn into "[object Object]".
+const aboutText = (v) => {
+  for (let i = 0; i < 3 && v && typeof v === 'object'; i++) v = v.status ?? v.text ?? v.about
+  const t = typeof v === 'string' ? v.trim() : ''
+  return t === '[object Object]' ? '' : t.slice(0, 300)
+}
+const EMOJIS = ['❤️', '🔥', '😂', '👍', '😍', '💯', '😎', '🥰']
+const pick = (a) => a[Math.floor(Math.random() * a.length)]
+const onOff = (v) => (v ? '✅ ON' : '❌ OFF')
+
+const NUM_EMOJI = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣']
+const WIN_LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]]
+const renderTTT = (b) => {
+  const s = b.map((v, i) => v || NUM_EMOJI[i])
+  return `${s[0]}${s[1]}${s[2]}\n${s[3]}${s[4]}${s[5]}\n${s[6]}${s[7]}${s[8]}`
+}
+
+const getJSON = async (url) => (await fetch(url)).json()
+const getBuffer = async (url, opts) => {
+  const r = await fetch(url, opts)
+  if (!r.ok) throw new Error('HTTP ' + r.status)
+  return Buffer.from(await r.arrayBuffer())
+}
+
+function unwrap(message = {}) {
+  let msg = message
+  for (let i = 0; i < 3; i++) {
+    const next = msg.ephemeralMessage?.message ||
+      msg.viewOnceMessage?.message ||
+      msg.viewOnceMessageV2?.message ||
+      msg.viewOnceMessageV2Extension?.message ||
+      msg.documentWithCaptionMessage?.message
+    if (!next) break
+    msg = next
+  }
+  return msg
+}
+
+
+// a view-once photo / video / voice (wrapped, or flagged inside the media itself)
+function isViewOnce(message = {}, inner = {}) {
+  if (message.viewOnceMessage || message.viewOnceMessageV2 || message.viewOnceMessageV2Extension) return true
+  const e = message.ephemeralMessage?.message
+  if (e && (e.viewOnceMessage || e.viewOnceMessageV2 || e.viewOnceMessageV2Extension)) return true
+  return !!(inner.imageMessage?.viewOnce || inner.videoMessage?.viewOnce || inner.audioMessage?.viewOnce)
+}
+
+function getText(m) {
+  const inner = unwrap(m.message)
+  return (
+    inner.conversation ||
+    inner.extendedTextMessage?.text ||
+    inner.imageMessage?.caption ||
+    inner.videoMessage?.caption ||
+    ''
+  )
+}
+
+function uptimeOf(startTime) {
+  let s = Math.floor((Date.now() - startTime) / 1000)
+  const d = Math.floor(s / 86400); s %= 86400
+  const h = Math.floor(s / 3600); s %= 3600
+  const mi = Math.floor(s / 60); s %= 60
+  return `${d ? d + 'd ' : ''}${h}h ${mi}m ${s}s`
+}
+
+async function mediaToContent(sock, msgObj, extraCaption = '') {
+  const inner = unwrap(msgObj.message)
+  const type = Object.keys(inner).find((k) =>
+    ['imageMessage', 'videoMessage', 'audioMessage', 'stickerMessage', 'documentMessage'].includes(k))
+  if (!type) {
+    const text = inner.conversation || inner.extendedTextMessage?.text
+    return text ? { text: text + extraCaption } : null
+  }
+  const buffer = await downloadMediaMessage({ ...msgObj, message: inner }, 'buffer', {}, {
+    logger, reuploadRequest: sock.updateMediaMessage
+  })
+  const media = inner[type]
+  const caption = (media.caption || '') + extraCaption
+  switch (type) {
+    case 'imageMessage': return { image: buffer, caption }
+    case 'videoMessage': return { video: buffer, caption }
+    case 'audioMessage': return { audio: buffer, mimetype: media.mimetype || 'audio/mp4', ptt: !!media.ptt }
+    case 'stickerMessage': return { sticker: buffer }
+    default: return { document: buffer, mimetype: media.mimetype, fileName: media.fileName || 'file' }
+  }
+}
+
+// Quote karapu message eka download karanna puluwan widihata hadanawa
+function quotedMsg(m) {
+  const ctx = unwrap(m.message).extendedTextMessage?.contextInfo
+  if (!ctx?.quotedMessage) return null
+  return {
+    ctx,
+    msg: {
+      key: { remoteJid: ctx.remoteJid || m.key.remoteJid, id: ctx.stanzaId, participant: ctx.participant },
+      message: ctx.quotedMessage
+    }
+  }
+}
+
+// Meme sticker eke voice eka: seconds 10ta kapala WhatsApp voice note (opus) ekak karanawa.
+// Temp file ekak use karanne: phone eke record karana m4a files pipe ekakin kiyawanna bari nisa.
+function toStickerVoice(input) {
+  return new Promise((resolve) => {
+    if (!ffmpegReady()) return resolve(null)
+    const tmp = path.join(os.tmpdir(), 'meme-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8))
+    const done = (v) => { try { fs.unlinkSync(tmp) } catch {} ; resolve(v) }
+    try {
+      fs.writeFileSync(tmp, input)
+      const p = spawn('ffmpeg', ['-v', 'error', '-i', tmp, '-t', '10', '-vn', '-ac', '1', '-ar', '48000', '-c:a', 'libopus', '-b:a', '48k', '-f', 'ogg', 'pipe:1'], { stdio: ['ignore', 'pipe', 'ignore'] })
+      const out = []
+      const kill = setTimeout(() => p.kill('SIGKILL'), 60_000)
+      p.stdout.on('data', (d) => out.push(d))
+      p.on('close', (c) => { clearTimeout(kill); done(c === 0 && out.length ? Buffer.concat(out) : null) })
+      p.on('error', () => { clearTimeout(kill); done(null) })
+    } catch { done(null) }
+  })
+}
+
+// A voice note sent from the MS Bot app: any recorded format -> WhatsApp voice note (ogg/opus), up to 10 minutes.
+function toVoiceNote(input) {
+  return new Promise((resolve) => {
+    if (!ffmpegReady()) return resolve(null)
+    const tmp = path.join(os.tmpdir(), 'voice-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8))
+    const done = (v) => { try { fs.unlinkSync(tmp) } catch {} ; resolve(v) }
+    try {
+      fs.writeFileSync(tmp, input)
+      const p = spawn('ffmpeg', ['-v', 'error', '-i', tmp, '-t', '600', '-vn', '-ac', '1', '-ar', '48000', '-c:a', 'libopus', '-b:a', '32k', '-f', 'ogg', 'pipe:1'], { stdio: ['ignore', 'pipe', 'ignore'] })
+      const out = []
+      const kill = setTimeout(() => p.kill('SIGKILL'), 90_000)
+      p.stdout.on('data', (d) => out.push(d))
+      p.on('close', (c) => { clearTimeout(kill); done(c === 0 && out.length ? Buffer.concat(out) : null) })
+      p.on('error', () => { clearTimeout(kill); done(null) })
+    } catch { done(null) }
+  })
+}
+
+const isWebp = (b) => b.length > 12 && b.slice(0, 4).toString() === 'RIFF' && b.slice(8, 12).toString() === 'WEBP'
+
+const streamToBuffer = (stream) => new Promise((res, rej) => {
+  const chunks = []
+  stream.on('data', (c) => chunks.push(c))
+  stream.on('end', () => res(Buffer.concat(chunks)))
+  stream.on('error', rej)
+})
+
+// ======================================================================
+// Ekka user kenekta (number ekakata) ekka bot session ekak
+// ======================================================================
+export function createBot(id, hooks = {}) {
+  const dir = path.join(SESSIONS_DIR, id)
+  fs.mkdirSync(dir, { recursive: true })
+
+// ---------------- Settings ----------------
+const SETTINGS_FILE = path.join(dir, 'settings.json')
+const defaults = {
+  mode: config.DEFAULT_MODE,
+  autoread: false,       // messages auto blue tick
+  autostatus: false,     // status auto view
+  statusreact: false,    // status walata auto react
+  autosavestatus: false, // hama status ekakma owner DM ekata save wenawa
+  statussend: true,      // kenek oyage status ekata "send" kiwwama auto ewanawa
+  autotyping: false,
+  autorecording: false,
+  autoreact: false,
+  anticall: false,       // calls auto reject
+  autobio: false,        // bio eka uptime ekka auto update
+  antidelete: true,      // "delete for everyone" karapu messages owner chat ekata yawanawa (ON by default)
+  welcome: [],
+  antilink: [],
+  antibadword: [],
+  antispam: [],
+  warns: {},             // { groupJid: { number: count } }
+  off: [],               // command groups turned off from the app
+  applock: {},           // auto features the app turned off (WhatsApp can't turn them back on)
+  busy: false,           // busy mode: auto reply to private chats
+  busyText: '',
+  busyForward: true,     // busy mode: copy unanswered messages to your own chat
+  replies: [],           // [{ k: 'hi', r: 'Hello! ...' }] word → answer (set in the app)
+  schedules: [],         // [{ id, to, text, at }] messages sent at a time
+  ttsLang: 'en',         // default language of the tts command
+  statusJobs: [],        // [{ id, at, kind, file, text, caption }] statuses to post at a time
+  busyJobs: [],          // [{ id, at, on }] busy mode on/off at a time
+  busyWindow: null,      // { from, to } minutes of the day: busy mode on every day in this window
+  contactReplies: {},    // { number: text } auto reply for one contact
+  audience: [],          // people who get your posted statuses (everyone who messaged or is in your contacts)
+  lang: null,            // chosen bot language: en / si / singlish / ta / tanglish (null = not chosen yet)
+  langAsked: false,       // the one-time first-connect language picker was sent (never re-ask on reconnect)
+  hideOnline: [],         // jids who never see this account as online, even while Track online/offline is on
+  onlineAlerts: [],       // jids the owner chose: alert when they come online
+  alertMode: 'both',      // where the alert goes: 'app' (push) | 'chat' (own WhatsApp chat) | 'both'
+  alertToken: '',         // FCM token of the owner's app (set by the app)
+  alertWindows: {},       // { jid: { from, to } } minutes of the day: only alert inside this window (none = all day)
+  alertHistory: [],       // [{ jid, name, at, kind }] alerts that fired (newest first, last 100)
+  alertKinds: { status: true, profile: true },   // besides 'online': alert on a new status / on a profile photo or about change
+  favSnap: {},            // { jid: { about, pic } } last seen profile about / photo (to notice changes)
+  chatWatch: []           // jids of chats the owner switched alerts on for: typing / recording / typed-and-deleted / edited
+}
+let settings = { ...defaults }
+try {
+  settings = { ...defaults, ...JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')) }
+} catch {}
+delete settings.alwaysonline // always-online feature removed
+const save = () => fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2))
+let langPickUntil = 0   // until this time a plain 1-5 reply in the owner chat picks the language (after .language)
+// one time: sessions made before owner-only mode was the default were saved as "public"; make them private once
+if (!settings.modeMigrated) {
+  settings.mode = 'private'
+  settings.modeMigrated = true
+  try { save() } catch {}
+}
+// one time: Anti delete is ON by default now; switch it on once for sessions saved while it was off
+if (!settings.antideleteDefaulted) {
+  settings.antidelete = true
+  if (settings.applock) settings.applock.antidelete = false
+  settings.antideleteDefaulted = true
+  try { save() } catch {}
+}
+
+
+
+// Scheduled messages: checked every 20 seconds
+const schedTimer = setInterval(async () => {
+  const sock = session.sock
+  if (!sock || session.status !== 'connected' || !settings.schedules?.length) return
+  const now = Date.now()
+  const due = settings.schedules.filter((x) => x.at <= now)
+  if (!due.length) return
+  settings.schedules = settings.schedules.filter((x) => x.at > now)
+  save()
+  for (const x of due) {
+    if (now - x.at > 6 * 60 * 60_000) continue   // more than 6 hours late (bot was off): skip
+    await sock.sendMessage(`${x.to}@s.whatsapp.net`, { text: x.text }).catch((e) => console.log(`[${id}] schedule failed: ${e.message}`))
+  }
+}, 20_000)
+
+// Timed things: statuses, busy mode on/off, daily busy window (checked every 20 seconds)
+let lastWin = null
+const extraTimer = setInterval(async () => {
+  const sock = session.sock
+  const now = Date.now()
+  try {
+    // busy mode: one-time jobs
+    const bj = (settings.busyJobs || []).filter((x) => x.at <= now)
+    if (bj.length) {
+      settings.busyJobs = settings.busyJobs.filter((x) => x.at > now)
+      for (const x of bj) if (now - x.at < 6 * 60 * 60_000) settings.busy = x.on
+      save()
+    }
+    // busy mode: daily window (only changes it when the window starts or ends)
+    if (settings.busyWindow) {
+      const w = inWindow(settings.busyWindow.from, settings.busyWindow.to)
+      if (lastWin !== null && w !== lastWin) { settings.busy = w; save() }
+      if (lastWin === null && w && !settings.busy) { settings.busy = true; save() }
+      lastWin = w
+    } else lastWin = null
+    // scheduled statuses
+    if (sock && session.status === 'connected' && settings.statusJobs?.length) {
+      const due = settings.statusJobs.filter((x) => x.at <= now)
+      if (due.length) {
+        settings.statusJobs = settings.statusJobs.filter((x) => x.at > now)
+        save()
+        const myJid = jidNormalizedUser(sock.user.id)
+        for (const x of due) {
+          try {
+            if (now - x.at > 6 * 60 * 60_000) throw new Error('late')
+            const content = x.kind === 'text' ? { text: x.text }
+              : { [x.kind]: fs.readFileSync(path.join(dir, 'statusq', x.file)), caption: x.caption || '' }
+            await sock.sendMessage('status@broadcast', content, { statusJidList: [...new Set([myJid, ...(settings.audience || [])])], backgroundColor: '#128C7E', font: 2 })
+            await sock.sendMessage(myJid, { text: `✅ Scheduled status posted (${fmtAt(x.at)})` }).catch(() => {})
+          } catch (e) { console.log(`[${id}] status job failed: ${e.message}`) }
+          if (x.file) fs.rmSync(path.join(dir, 'statusq', x.file), { force: true })
+        }
+      }
+    }
+  } catch (e) { console.log(`[${id}] timer: ${e.message}`) }
+}, 20_000)
+
+// Busy mode / auto replies: one reply per person per word, not more often than this
+const replied = new Map()
+const recently = (k, ms) => { const t = replied.get(k); if (t && Date.now() - t < ms) return true; replied.set(k, Date.now()); if (replied.size > 2000) replied.clear(); return false }
+const escRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+function findReply(text) {
+  const t = String(text || '').toLowerCase().trim()
+  if (!t) return null
+  for (const x of settings.replies || []) {
+    const k = x.k.toLowerCase()
+    if (t === k || new RegExp('(^|[^\\p{L}\\p{N}])' + escRe(k) + '($|[^\\p{L}\\p{N}])', 'u').test(t)) return x.r
+  }
+  return null
+}
+
+// Games & antispam state
+const tttGames = new Map()
+const quizGames = new Map()
+const spamTrack = new Map()
+  const startTime = Date.now()
+  const uptime = () => uptimeOf(startTime)
+  let stopped = false
+  let pairTimer = null
+
+  // ---- Chat store (A): the owner's OWN linked WhatsApp, shown only to the owner in the app ----
+  // Saved to chats.json / contacts.json in the session folder, so a restart of the server does not empty the list.
+  const CHAT_MAX = 1000      // how many chats to keep
+  const MSG_MAX = 800        // messages kept per chat
+  const CHATS_FILE = path.join(dir, 'chats.json')
+  const CONTACTS_FILE = path.join(dir, 'contacts.json')
+  const PRESENCE_FILE = path.join(dir, 'presence.json')
+  const readJson = readSecure
+  const chatStore = new Map(Object.entries(readJson(CHATS_FILE, {})))   // jid -> { jid, name, at, unread, last, fromMe, msgs:[{id,text,at,fromMe,kind}] }
+  // contacts: jid -> { name: saved name in the phone, notify: their own WhatsApp name, pic, picAt }
+  const contactStore = new Map(Object.entries(readJson(CONTACTS_FILE, {})))
+  // Presence history is private to this linked account and stored encrypted like the chat/contact data.
+  // Only transitions received from WhatsApp are recorded; no status is fabricated when WhatsApp hides it.
+  const PRESENCE_EVENT_MAX = 80
+  const PRESENCE_WATCH_MAX = 250
+  // WhatsApp only pushes contacts' online/offline updates to a linked device that is "available" itself.
+  // With PRESENCE_ONLINE=1 in the environment the linked account stays available so Last Seen history can be recorded
+  // (contacts then see you online). Default is OFF: the account stays hidden, as before.
+  const PRESENCE_ENV = process.env.PRESENCE_ONLINE === '1'
+  // The app's Last Seen screen switches this on/off (settings.trackOnline); the environment value is only the first default.
+  const presenceOnline = () => (typeof settings.trackOnline === 'boolean' ? settings.trackOnline : PRESENCE_ENV)
+  // Contacts in this list never see this account as online/last-seen, even while Track online/offline is on.
+  const isHiddenOnline = (jid) => Array.isArray(settings.hideOnline) && settings.hideOnline.includes(jid)
+  const presenceStore = new Map(Object.entries(readJson(PRESENCE_FILE, {})))
+  const presenceSubscribed = new Set()
+  // ---- "X online ආවා" alerts: only for contacts the owner picked, only on a real offline -> online change ----
+  const ALERT_COOLDOWN = 3 * 60_000   // a contact flipping on/off quickly must not spam
+  const alertLast = new Map()
+  const alertOn = (jid) => Array.isArray(settings.onlineAlerts) && settings.onlineAlerts.includes(jid)
+  const setAlertFor = (jid0, on, win) => {
+    const jid = normJid(String(jid0 || ''))
+    if (!privatePresenceJid(jid)) return false
+    if (!Array.isArray(settings.onlineAlerts)) settings.onlineAlerts = []
+    if (!settings.alertWindows || typeof settings.alertWindows !== 'object') settings.alertWindows = {}
+    settings.onlineAlerts = settings.onlineAlerts.filter((j) => j !== jid)
+    if (on) {
+      settings.onlineAlerts.push(jid)
+      if (validWin(win)) settings.alertWindows[jid] = { from: win.from, to: win.to }
+      else delete settings.alertWindows[jid]
+      if (!contactStore.has(jid) && !chatStore.has(jid) && !presenceStore.has(jid)) addContact({ id: jid })
+      const sk = session.sock   // make sure WhatsApp is sending this contact's presence
+      if (sk && session.status === 'connected' && !presenceSubscribed.has(jid)) sk.presenceSubscribe(jid).then(() => presenceSubscribed.add(jid)).catch(() => {})
+    } else { delete settings.alertWindows[jid]; if (settings.favSnap) delete settings.favSnap[jid] }
+    save()
+    return true
+  }
+  const validWin = (w) => w && Number.isInteger(w.from) && Number.isInteger(w.to) && w.from >= 0 && w.from < 1440 && w.to >= 0 && w.to < 1440 && w.from !== w.to
+  const ALERT_TEXT = {
+    online: (n) => `🟢 *${n}* online ආවා`,
+    status: (n) => `📸 *${n}* status ekak damma`,
+    photo: (n) => `🖼️ *${n}* profile photo eka wenas kala`,
+    about: (n, x) => `✍️ *${n}* about eka wenas kala${x ? `: "${x}"` : ''}`
+  }
+  const fireAlert = async (jid, kind = 'online', extra = '') => {
+    const now = Date.now()
+    if (kind === 'online') {
+      const w = settings.alertWindows?.[jid]
+      if (validWin(w) && !inWindow(w.from, w.to)) return          // outside the chosen time window
+    } else {
+      const k = settings.alertKinds || {}
+      if (kind === 'status' ? k.status === false : k.profile === false) return
+    }
+    const key = `${jid}|${kind}`
+    if (now - (alertLast.get(key) || 0) < (kind === 'online' ? ALERT_COOLDOWN : 60_000)) return
+    alertLast.set(key, now)
+    const name = chatName(jid)
+    if (!Array.isArray(settings.alertHistory)) settings.alertHistory = []
+    settings.alertHistory.unshift({ jid, name, at: now, kind })
+    if (settings.alertHistory.length > 100) settings.alertHistory.length = 100
+    save()
+    const mode = settings.alertMode || 'both'
+    const time = new Date(now).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Colombo' })
+    if (mode !== 'chat' && settings.alertToken && fcmReady()) {
+      try {
+        const ok = await sendFcm(settings.alertToken, { type: kind === 'online' ? 'online' : 'fav', kind, jid, name, at: now, text: extra })
+        if (!ok) { settings.alertToken = ''; save() }   // dead token: the app registers a new one next time it opens
+      } catch (e) { console.log(`[alert] push failed: ${e.message}`) }
+    }
+    if (mode !== 'app') {
+      const sk = session.sock
+      if (sk && session.status === 'connected') {
+        try { await sk.sendMessage(`${num(sk.user.id)}@s.whatsapp.net`, { text: `${ALERT_TEXT[kind](name, extra)}  •  ${time}` }) } catch {}
+      }
+    }
+  }
+  const fireOnlineAlert = (jid) => fireAlert(jid, 'online')
+
+  // ---- Chat watch: live "typing…" / "recording…" in the chat screen, edit history on every message,
+  // and push alerts for the chats the owner switched on (bell in the chat screen). ----
+  const chatWatched = (jid) => Array.isArray(settings.chatWatch) && settings.chatWatch.includes(jid)
+  const actNow = new Map()        // jid -> { k: 'composing' | 'recording', at, since }
+  const lastIn = new Map()        // jid -> time of the last message received from them
+  const ghostTimers = new Map()
+  const chatAlertLast = new Map()
+  const CHAT_ALERT_GAP = { typing: 120_000, recording: 120_000, ghost: 60_000, edit: 3_000 }
+  const CHAT_ALERT_TEXT = {
+    typing: (n) => `✍️ *${n}* typing…`,
+    recording: (n) => `🎙️ *${n}* voice message record karanawa…`,
+    ghost: (n, x) => x === 'recording' ? `🎙️ *${n}* voice message ekak record kara, yawwe naha` : `✍️ *${n}* type kara, message eka yawwe naha`,
+    edit: (n, x) => `✏️ *${n}* edited: ${x}`
+  }
+  const fireChatAlert = async (jid, kind, extra = '') => {
+    const now = Date.now()
+    const key = `${jid}|${kind}`
+    if (now - (chatAlertLast.get(key) || 0) < (CHAT_ALERT_GAP[kind] || 60_000)) return
+    chatAlertLast.set(key, now)
+    const name = chatName(jid)
+    const mode = settings.alertMode || 'both'
+    const time = new Date(now).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Colombo' })
+    if (mode !== 'chat' && settings.alertToken && fcmReady()) {
+      try {
+        const ok = await sendFcm(settings.alertToken, { type: 'fav', kind, jid, name, at: now, text: extra })
+        if (!ok) { settings.alertToken = ''; save() }
+      } catch (e) { console.log(`[chatwatch] push failed: ${e.message}`) }
+    }
+    if (mode !== 'app') {
+      const sk = session.sock
+      if (sk && session.status === 'connected') {
+        try { await sk.sendMessage(`${num(sk.user.id)}@s.whatsapp.net`, { text: `${CHAT_ALERT_TEXT[kind](name, extra)}  •  ${time}` }) } catch {}
+      }
+    }
+  }
+  const recordGhost = (jid, k, at) => {
+    const c = chatStore.get(jid)
+    if (!c) return
+    c.ghosts = [{ k, at }, ...(Array.isArray(c.ghosts) ? c.ghosts : [])].slice(0, 30)
+    saveChats()
+  }
+  // composing / recording / paused from a private chat
+  const handleActivity = (jid, raw, now) => {
+    if (raw === 'composing' || raw === 'recording') {
+      const prev = actNow.get(jid)
+      const fresh = !prev || prev.k !== raw || now - prev.at > 30_000
+      actNow.set(jid, { k: raw, at: now, since: fresh ? now : prev.since })
+      clearTimeout(ghostTimers.get(jid)); ghostTimers.delete(jid)
+      if (fresh && chatWatched(jid)) fireChatAlert(jid, raw === 'composing' ? 'typing' : 'recording').catch(() => {})
+    } else if (raw === 'paused' || raw === 'available' || raw === 'unavailable') {
+      const prev = actNow.get(jid)
+      if (!prev) return
+      actNow.delete(jid)
+      if (prev.at - prev.since < 2000 && now - prev.since < 4000) return   // a blink, not real typing
+      clearTimeout(ghostTimers.get(jid))
+      ghostTimers.set(jid, setTimeout(() => {
+        ghostTimers.delete(jid)
+        if ((lastIn.get(jid) || 0) >= prev.since) return                   // the message did arrive
+        const k = prev.k === 'recording' ? 'recording' : 'typing'
+        recordGhost(jid, k, prev.since)
+        if (chatWatched(jid)) fireChatAlert(jid, 'ghost', k).catch(() => {})
+      }, 25_000))
+    }
+  }
+  // New profile photo / about of a favorite: Baileys tells us about photo changes (contacts.update); about texts and
+  // photos are also compared every 10 minutes (first sight only stores the value, it never alerts).
+  const picKey = (u) => String(u || '').split('?')[0]
+  let favPollBusy = false
+  const favPoll = async () => {
+    const sk = session.sock
+    if (favPollBusy || !sk || session.status !== 'connected') return
+    const list = (settings.onlineAlerts || []).slice(0, 30)
+    if (!list.length || (settings.alertKinds || {}).profile === false) return
+    favPollBusy = true
+    try {
+      if (!settings.favSnap || typeof settings.favSnap !== 'object') settings.favSnap = {}
+      for (const jid of list) {
+        const snap = settings.favSnap[jid] || (settings.favSnap[jid] = {})
+        const first = !('about' in snap) && !('pic' in snap)
+        try {
+          const r = await sk.fetchStatus(jid)
+          const x = Array.isArray(r) ? r[0] : r
+          const about = aboutText(x?.status ?? x)
+          if (snap.about === '[object Object]') snap.about = ''
+          if (!first && 'about' in snap && about !== snap.about && about) fireAlert(jid, 'about', about.slice(0, 120)).catch(() => {})
+          snap.about = about
+        } catch {}
+        try {
+          const pic = picKey(await sk.profilePictureUrl(jid, 'preview'))
+          if (snap.pic === '__alerted__') snap.pic = pic
+          else if (!first && 'pic' in snap && pic !== snap.pic) { fireAlert(jid, 'photo').catch(() => {}); snap.pic = pic }
+          else snap.pic = pic
+        } catch { if (snap.pic !== '__alerted__' && !('pic' in snap)) snap.pic = '' }
+        await new Promise((r) => setTimeout(r, 1500))
+      }
+      save()
+    } finally { favPollBusy = false }
+  }
+  const favPollTimer = setInterval(() => { favPoll().catch(() => {}) }, 10 * 60_000)
+  setTimeout(() => { favPoll().catch(() => {}) }, 2 * 60_000)
+  let presenceSaveTimer = null
+  let presenceQueueTimer = null
+  let presenceQueueBusy = false
+  const savePresence = () => {
+    if (presenceSaveTimer) return
+    presenceSaveTimer = setTimeout(() => {
+      presenceSaveTimer = null
+      try { writeSecure(PRESENCE_FILE, Object.fromEntries(presenceStore)) } catch {}
+    }, 700)
+  }
+  // ---- Message counters for the Reports screen ----
+  // Chats keep only their last MSG_MAX messages, so counting from them undercounts busy chats (a chat showed exactly 800).
+  // Every new message is counted ONCE here, in 10-minute buckets, and kept for 8 days.
+  const STATS_FILE = path.join(dir, 'msgstats.json')
+  const STATS_KEEP = 8 * 24 * 3600_000
+  const STATS_BUCKET = 600_000
+  const statsRaw = readJson(STATS_FILE, {})
+  const msgStats = (statsRaw.b && typeof statsRaw.b === 'object') ? statsRaw.b : {}   // bucketStart(ms) -> { jid -> { s, r, k:{kind:n} } }
+  const statsIds = new Map(Array.isArray(statsRaw.ids) ? statsRaw.ids : [])          // message id -> time (never count one twice)
+  const statsStartedAt = Number(statsRaw.startedAt) || Date.now()
+  let statsTimer = null
+  const saveStats = () => {
+    if (statsTimer) return
+    statsTimer = setTimeout(() => {
+      statsTimer = null
+      const cut = Date.now() - STATS_KEEP
+      for (const k of Object.keys(msgStats)) if (Number(k) < cut) delete msgStats[k]
+      for (const [k, t] of statsIds) if (t < cut) statsIds.delete(k)
+      try { writeSecure(STATS_FILE, { startedAt: statsStartedAt, b: msgStats, ids: [...statsIds] }) } catch {}
+    }, 10_000)
+  }
+  const countMsg = (id, jid, at, fromMe, kind) => {
+    if (!id || !jid || statsIds.has(id) || !(at >= Date.now() - STATS_KEEP)) return
+    statsIds.set(id, at)
+    const hs = String(Math.floor(at / STATS_BUCKET) * STATS_BUCKET)
+    const b = msgStats[hs] || (msgStats[hs] = {})
+    const e = b[jid] || (b[jid] = { s: 0, r: 0, k: {} })
+    if (fromMe) e.s++; else e.r++
+    e.k[kind || 'text'] = (e.k[kind || 'text'] || 0) + 1
+    saveStats()
+  }
+  if (!statsRaw.startedAt) {   // first run of this version: start from the messages already kept
+    for (const c of chatStore.values()) for (const m of c.msgs || []) countMsg(m.id, c.jid, m.at, m.fromMe, m.kind)
+    saveStats()
+  }
+  const lidToPn = new Map()   // 123@lid -> 9471...@s.whatsapp.net
+  for (const [k, v] of contactStore) if (v.lid) lidToPn.set(v.lid, k)
+
+  // media messages (photo / voice / video / sticker) kept so the app can open them later; last 400 only
+  const MEDIA_FILE = path.join(dir, 'media.json')
+  const MEDIA_MAX = 400
+  const mediaStore = new Map(Object.entries((() => { try { return JSON.parse(fs.readFileSync(MEDIA_FILE, 'utf8'), BufferJSON.reviver) } catch { return {} } })()))
+  const keepMedia = (jid, m, inner) => {
+    if (!m.key?.id || mediaStore.has(m.key.id)) return
+    const type = ['imageMessage', 'videoMessage', 'audioMessage', 'stickerMessage', 'documentMessage'].find((k) => inner[k])
+    if (!type) return
+    mediaStore.set(m.key.id, { jid, key: m.key, message: { [type]: { ...inner[type], jpegThumbnail: undefined, contextInfo: undefined } } })
+    while (mediaStore.size > MEDIA_MAX) mediaStore.delete(mediaStore.keys().next().value)
+  }
+
+  // View-once media: WhatsApp removes the file from its servers soon after it is opened, so the bytes are downloaded the
+  // moment the message arrives and kept on this server (last 150 files). The app opens them like any other photo / video.
+  const VO_DIR = path.join(dir, 'viewonce')
+  const VO_MAX = 150
+  const voPath = (mid) => path.join(VO_DIR, String(mid).replace(/[^A-Za-z0-9_-]/g, '_'))
+  const saveViewOnce = async (m, inner) => {
+    try {
+      const type = ['imageMessage', 'videoMessage', 'audioMessage'].find((k) => inner[k])
+      if (!type || !m.key?.id) return
+      const f = voPath(m.key.id)
+      if (fs.existsSync(f)) return
+      const md = inner[type]
+      if (type === 'videoMessage' && Number(md.fileLength) > 40 * 1048576) return
+      const sock = session.sock
+      const buf = await downloadMediaMessage({ key: m.key, message: { [type]: md } }, 'buffer', {}, { logger, reuploadRequest: sock?.updateMediaMessage })
+      if (!buf || !buf.length) return
+      fs.mkdirSync(VO_DIR, { recursive: true })
+      fs.writeFileSync(f, buf)
+      fs.writeFileSync(f + '.mime', md.mimetype || ({ imageMessage: 'image/jpeg', videoMessage: 'video/mp4', audioMessage: 'audio/ogg' })[type])
+      fs.writeFileSync(f + '.json', JSON.stringify({ jid: m.key.remoteJid, who: m.key.participant || '', fromMe: !!m.key.fromMe,
+        at: (Number(m.messageTimestamp) || Math.floor(Date.now() / 1000)) * 1000, kind: type }))
+      const files = fs.readdirSync(VO_DIR).filter((n) => !n.endsWith('.mime') && !n.endsWith('.json')).map((n) => ({ n, t: fs.statSync(path.join(VO_DIR, n)).mtimeMs })).sort((a, b) => a.t - b.t)
+      while (files.length > VO_MAX) { const o = files.shift().n; for (const x of [o, o + '.mime', o + '.json']) try { fs.unlinkSync(path.join(VO_DIR, x)) } catch {} }
+    } catch (e) { console.log(`[view-once] not saved: ${e.message}`) }
+  }
+
+  // ---- Call log + status log (shown in the app: Calls and Statuses screens) ----
+  const CALLS_FILE = path.join(dir, 'calls.json')
+  const STATUS_FILE = path.join(dir, 'statuses.json')
+  const callLog = readJson(CALLS_FILE, [])       // [{ id, jid, at, video, group, state: ringing|missed|answered|rejected, secs }]
+  let statusLog = readJson(STATUS_FILE, [])      // [{ id, jid, at, kind, text }]  (WhatsApp keeps a status 24 hours)
+  const STATUS_KEEP = 26 * 3600_000
+  // Blocked-contacts log: WhatsApp gives no block time, so we record when each number was FIRST SEEN blocked / unblocked.
+  const BLOCKLOG_FILE = path.join(dir, 'blocklog.json')
+  const blockLog = readJson(BLOCKLOG_FILE, {})   // jid -> { since, unblockedAt }
+  const saveBlockLog = () => { try { writeSecure(BLOCKLOG_FILE, blockLog) } catch {} }
+  const syncBlockLog = (list) => {
+    const now = Date.now(); const cur = new Set(list)
+    for (const j of cur) { const e = blockLog[j]; if (!e) blockLog[j] = { since: now }; else if (e.unblockedAt) { e.since = now; delete e.unblockedAt } }
+    for (const [j, e] of Object.entries(blockLog)) if (!cur.has(j) && !e.unblockedAt) e.unblockedAt = now
+    saveBlockLog()
+  }
+  const saveLogs = () => {
+    try { writeSecure(CALLS_FILE, callLog) } catch {}
+    try { writeSecure(STATUS_FILE, statusLog) } catch {}
+  }
+  const pruneStatuses = () => { const cut = Date.now() - STATUS_KEEP; statusLog = statusLog.filter((x) => x.at > cut) }
+  const logCall = (c) => {
+    if (!c?.id) return
+    let e = callLog.find((x) => x.id === c.id)
+    if (c.status === 'offer') {
+      if (e) return
+      const from = String(c.from || c.chatId || '')
+      const jid = normJid(from, c.fromAlt || c.chatId || c.peerJid)
+      e = { id: c.id, jid: jid || from, at: c.date ? new Date(c.date).getTime() : Date.now(), video: !!c.isVideo, group: !!c.isGroup, state: 'ringing', secs: 0 }
+      callLog.unshift(e)
+      if (callLog.length > 1000) callLog.length = 1000
+    } else if (e) {
+      if (c.status === 'accept') { e.state = 'answered'; e.acceptAt = Date.now() }
+      else if (c.status === 'reject') e.state = 'rejected'
+      else if (c.status === 'timeout') e.state = 'missed'
+      else if (c.status === 'terminate') {
+        if (e.state === 'ringing') e.state = 'missed'
+        if (e.state === 'answered' && e.acceptAt) e.secs = Math.round((Date.now() - e.acceptAt) / 1000)
+      }
+    } else return
+    saveLogs()
+  }
+  const logStatus = (m, posterRaw, poster) => {
+    const id = m.key?.id
+    if (!id || statusLog.some((x) => x.id === id)) return
+    const jid = normJid(String(poster || posterRaw), posterRaw !== poster ? posterRaw : undefined)
+    const inner = unwrap(m.message) || {}
+    const kind = kindOf(inner)
+    const text = String(getText(m) || inner.imageMessage?.caption || inner.videoMessage?.caption || '').slice(0, 700)
+    if (kind !== 'text') keepMedia(jid, m, inner)
+    if (m.pushName) {
+      const ct = contactStore.get(jid) || {}
+      if (!ct.notify) { ct.notify = String(m.pushName).slice(0, 80); contactStore.set(jid, ct) }
+    }
+    const at = (Number(m.messageTimestamp?.low ?? m.messageTimestamp) || Math.floor(Date.now() / 1000)) * 1000
+    statusLog.unshift({ id, jid, at, kind, text })
+    pruneStatuses()
+    if (statusLog.length > 300) statusLog.length = 300
+    saveLogs(); saveChats()
+    if (alertOn(jid) && Date.now() - at < 10 * 60_000) fireAlert(jid, 'status').catch(() => {})   // only fresh statuses, not old ones replayed after a reconnect
+  }
+
+  let saveTimer = null
+  const saveChats = () => {
+    if (saveTimer) return
+    saveTimer = setTimeout(() => {
+      saveTimer = null
+      try { writeSecure(CHATS_FILE, Object.fromEntries(chatStore)) } catch {}
+      try { writeSecure(CONTACTS_FILE, Object.fromEntries(contactStore)) } catch {}
+      try { fs.writeFileSync(MEDIA_FILE, JSON.stringify(Object.fromEntries(mediaStore), BufferJSON.replacer)) } catch {}
+    }, 3000)
+  }
+
+  const myIds = () => {
+    const u = session.sock?.user
+    return u ? [jidNormalizedUser(u.id), u.lid ? jidNormalizedUser(u.lid) : null].filter(Boolean) : []
+  }
+  const isPn = (j) => typeof j === 'string' && j.endsWith('@s.whatsapp.net')
+  /** One key per person: @lid chats are moved to the phone-number jid when we know it. */
+  const normJid = (jid, alt) => {
+    if (!jid) return jid
+    jid = jidNormalizedUser(jid)
+    if (jid.endsWith('@lid')) {
+      const pn = isPn(alt) ? jidNormalizedUser(alt) : lidToPn.get(jid)
+      if (pn) { lidToPn.set(jid, pn); return pn }
+      const me = myIds()
+      if (me[1] === jid) return me[0]
+    }
+    return jid
+  }
+  /** A @lid chat that we now know the number of: join it into the number chat. */
+  const mergeLid = (lid, pn) => {
+    const old = chatStore.get(lid)
+    if (!old) return
+    chatStore.delete(lid)
+    const c = chatStore.get(pn)
+    if (!c) { chatStore.set(pn, { ...old, jid: pn }); return }
+    const seen = new Set(c.msgs.map((x) => x.id))
+    c.msgs = [...c.msgs, ...old.msgs.filter((x) => !seen.has(x.id))].sort((x, y) => x.at - y.at).slice(-MSG_MAX)
+    c.unread = (c.unread || 0) + (old.unread || 0)
+    if (old.at > c.at) { c.at = old.at; c.last = old.last; c.fromMe = old.fromMe }
+    if (!c.name) c.name = old.name
+  }
+  const addContact = (ct) => {
+    if (!ct) return
+    let id = ct.id ? jidNormalizedUser(ct.id) : null
+    const pn = [ct.phoneNumber, ct.jid, id].find(isPn)
+    const lid = [ct.lid, id].find((j) => j && j.endsWith('@lid'))
+    if (lid && pn) { lidToPn.set(jidNormalizedUser(lid), jidNormalizedUser(pn)); mergeLid(jidNormalizedUser(lid), jidNormalizedUser(pn)) }
+    id = pn ? jidNormalizedUser(pn) : id
+    if (!id || id.endsWith('@broadcast') || id.endsWith('@newsletter')) return
+    const c = contactStore.get(id) || {}
+    if (ct.name) c.name = String(ct.name).slice(0, 80)                       // the name saved in the phone
+    if (ct.notify) c.notify = String(ct.notify).slice(0, 80)                 // their own WhatsApp name
+    if (!c.notify && ct.verifiedName) c.notify = String(ct.verifiedName).slice(0, 80)
+    if (id.endsWith('@g.us') && ct.subject) c.name = String(ct.subject).slice(0, 80)
+    if (lid) c.lid = jidNormalizedUser(lid)
+    contactStore.set(id, c)
+    saveChats()
+  }
+
+  const kindOf = (inner) => inner.imageMessage ? 'image' : inner.videoMessage ? 'video' : inner.audioMessage ? 'audio' : (inner.stickerMessage ? 'sticker' : (inner.documentMessage ? 'document' : 'text'))
+  /** history = true for old messages from the phone (no unread count). */
+  let emptyLogs = 0
+  // Raises the delivery state of one of our own messages (never lowers it). 2 sent, 3 delivered, 4 read (5 played = read).
+  const setMsgStatus = (jid, id, st) => {
+    try {
+      const n = Number(st) >= 5 ? 4 : Number(st)
+      if (!(n >= 2) || !jid || !id) return
+      const c = chatStore.get(normJid(jid))
+      const x = c?.msgs?.find((y) => y.id === id)
+      if (x && x.fromMe && n > (x.st || 0)) { x.st = n; saveChats() }
+    } catch {}
+  }
+  const recordMsg = (m, nameHint, history = false) => {
+    try {
+      const raw = m.key?.remoteJid
+      if (!raw || raw === 'status@broadcast' || raw.endsWith('@newsletter') || raw.endsWith('@broadcast')) return
+      const jid = normJid(raw, m.key.remoteJidAlt)
+      if (raw !== jid && raw.endsWith('@lid')) mergeLid(jidNormalizedUser(raw), jid)
+      const inner = unwrap(m.message); if (!inner) return
+      if (inner.protocolMessage || inner.reactionMessage) return
+      const fromMe = !!m.key.fromMe
+      const kind = kindOf(inner)
+      const vo = kind !== 'text' && isViewOnce(m.message, inner)
+      let text = getText(m)
+      if (!text && kind !== 'text') text = ({ image: '📷 Photo', video: '🎥 Video', audio: '🎤 Voice', sticker: '🖼️ Sticker', document: '📄 File' })[kind] || ''
+      if (!text) {
+        // diagnostics: a message that arrives but shows nothing (for example a view-once photo WhatsApp did not send to this linked device)
+        if (emptyLogs++ < 60) console.log(`[empty-msg] ${raw} wrapper=${Object.keys(m.message || {}).join(',')} inner=${Object.keys(inner).join(',')} stub=${m.messageStubType || ''}`)
+        return
+      }
+      const c = chatStore.get(jid) || { jid, name: '', at: 0, unread: 0, last: '', fromMe: false, msgs: [] }
+      // the sender's own WhatsApp name – only from THEIR messages (a message from you carries YOUR name)
+      if (nameHint && !fromMe && !jid.endsWith('@g.us')) {
+        const ct = contactStore.get(jid) || {}
+        if (ct.notify !== nameHint) { ct.notify = String(nameHint).slice(0, 80); contactStore.set(jid, ct) }
+      }
+      if (c.msgs.some((x) => x.id === m.key.id)) return
+      const at = (Number(m.messageTimestamp?.low ?? m.messageTimestamp) || Math.floor(Date.now() / 1000)) * 1000
+      // the copy recorded when the app sent it (id "app...") and WhatsApp's echo of the same message are ONE message
+      if (fromMe && !String(m.key.id).startsWith('app')) {
+        const dup = c.msgs.find((x) => x.fromMe && String(x.id).startsWith('app') && x.text === String(text).slice(0, 2000) && Math.abs(x.at - at) < 60_000)
+        if (dup) { dup.id = m.key.id; return }
+      }
+      if (!fromMe && !history) { lastIn.set(jid, Date.now()); actNow.delete(jid) }
+      countMsg(m.key.id, jid, at, fromMe, kind)
+      let who = ''
+      if (jid.endsWith('@g.us') && !fromMe) {
+        const pj = normJid(m.key.participant, m.key.participantAlt)
+        who = (pj && (contactStore.get(pj)?.name || m.pushName || contactStore.get(pj)?.notify)) || ''
+      }
+      if (vo && !history) saveViewOnce(m, inner)
+      const msg = { id: m.key.id, text: String(text).slice(0, 2000), at, fromMe, kind, who, rj: raw, ...(vo ? { vo: true } : {}), ...(m.key.participant ? { part: m.key.participant } : {}) }
+      // delivery state of our own messages: 2 sent, 3 delivered, 4 read (later raised by messages.update / receipts)
+      if (fromMe) { const st0 = Number(m.status) > 0 ? Number(m.status) : (history ? 0 : 2); if (st0 > 0) msg.st = st0 }
+      if (kind !== 'text') {
+        keepMedia(jid, m, inner)
+        const md = inner[kind + 'Message']
+        if (md?.seconds) msg.secs = md.seconds
+        if (md?.ptt) msg.ptt = true
+        if (md?.fileName) msg.file = String(md.fileName).slice(0, 80)
+        // the caption is the text; "📷 Photo" style labels are not shown under a photo
+        msg.caption = (md?.caption || '').slice(0, 2000)
+      }
+      c.msgs.push(msg)
+      c.msgs.sort((x, y) => x.at - y.at)
+      if (c.msgs.length > MSG_MAX) c.msgs = c.msgs.slice(-MSG_MAX)
+      const lastM = c.msgs[c.msgs.length - 1]
+      c.last = (lastM.who ? lastM.who + ': ' : '') + lastM.text.slice(0, 120); c.at = lastM.at; c.fromMe = lastM.fromMe
+      if (fromMe && !history) c.unread = 0                     // you replied from the phone = read
+      else if (!fromMe && !history) c.unread = (c.unread || 0) + 1
+      chatStore.set(jid, c)
+      if (chatStore.size > CHAT_MAX) {   // drop the oldest chat
+        let oldK = null, oldAt = Infinity
+        for (const [k, v] of chatStore) if (v.at < oldAt) { oldAt = v.at; oldK = k }
+        if (oldK) chatStore.delete(oldK)
+      }
+      saveChats()
+    } catch {}
+  }
+  // ---- Edited messages: the earlier text stays on the message (msg.hist), the new text replaces it ----
+  const applyEdit = (key, newMessage) => {
+    try {
+      if (!key?.id || !newMessage) return
+      const raw = key.remoteJid
+      if (!raw || raw === 'status@broadcast') return
+      const jid = normJid(raw, key.remoteJidAlt)
+      const c = chatStore.get(jid)
+      const msg = c?.msgs?.find((x) => x.id === key.id)
+      if (!msg) return
+      const nt = String(getText({ message: unwrap(newMessage) }) || '').slice(0, 2000)
+      if (!nt) return
+      const field = msg.kind && msg.kind !== 'text' ? 'caption' : 'text'
+      const old = String(msg[field] || '')
+      if (old === nt) return
+      msg.hist = [...(Array.isArray(msg.hist) ? msg.hist : []), { text: old, at: Date.now() }].slice(-10)
+      msg[field] = nt
+      msg.edited = Date.now()
+      const lastM = c.msgs[c.msgs.length - 1]
+      if (lastM === msg && field === 'text') c.last = (lastM.who ? lastM.who + ': ' : '') + nt.slice(0, 120)
+      saveChats()
+      if (!msg.fromMe && chatWatched(jid)) fireChatAlert(jid, 'edit', `"${old.slice(0, 80)}" → "${nt.slice(0, 80)}"`).catch(() => {})
+    } catch {}
+  }
+  // ---- Deleted messages: the text of every message is kept on disk (7 days), so a message that is deleted
+  // later is still found after a server restart. Every deleted message goes into deleted.json (shown in the app). ----
+  const DELETED_FILE = path.join(dir, 'deleted.json')
+  const MSGCACHE_FILE = path.join(dir, 'msgcache.json')
+  // Be tolerant of data written by older builds. A malformed legacy file must not
+  // make s.deleted() throw and break the entire /api/deleted response.
+  const deletedRaw = readJson(DELETED_FILE, [])
+  const deletedLog = Array.isArray(deletedRaw) ? deletedRaw.filter((x) => x && typeof x === 'object') : []
+  const msgCacheRaw = readJson(MSGCACHE_FILE, {})
+  const msgCache = new Map(Object.entries(msgCacheRaw && typeof msgCacheRaw === 'object' && !Array.isArray(msgCacheRaw) ? msgCacheRaw : {}))
+  // Keep the most recent records only, and normalise optional legacy fields.
+  for (const e of deletedLog) {
+    if (!e.who) e.who = e.participant || e.sender || e.from || e.jid || ''
+    if (!e.kind) e.kind = 'text'
+    if (!Number.isFinite(Number(e.at))) e.at = Number(e.sentAt) || 0
+    if (typeof e.text !== 'string') e.text = ''
+  }
+  if (deletedLog.length > 400) deletedLog.length = 400
+  let cacheTimer = null
+  const saveCacheSoon = () => {
+    if (cacheTimer) return
+    cacheTimer = setTimeout(() => {
+      cacheTimer = null
+      const cut = Date.now() - 7 * 86400_000
+      for (const [k, v] of msgCache) { if (v.at < cut || msgCache.size > 4000) msgCache.delete(k); else break }
+      try { writeSecure(MSGCACHE_FILE, Object.fromEntries(msgCache)) } catch {}
+    }, 20_000)
+  }
+  const describeMsg = (m) => {
+    const inner = unwrap(m.message) || {}
+    const kind = kindOf(inner)
+    const text = String(getText(m) || inner.imageMessage?.caption || inner.videoMessage?.caption || '').slice(0, 1500)
+    const raw = m.key.participantAlt || m.key.participant || m.key.remoteJidAlt || m.key.remoteJid
+    return { jid: m.key.remoteJid, who: normJid(String(raw), m.key.participantAlt || m.key.remoteJidAlt), name: m.pushName || '', kind, text }
+  }
+  const cacheMsg = (m) => {
+    try {
+      const mid = m.key?.id; if (!mid) return
+      const d = describeMsg(m)
+      if (!d.text && d.kind === 'text') return
+      msgCache.set(mid, { ...d, at: Date.now() })
+      saveCacheSoon()
+    } catch {}
+  }
+  const logDeleted = (mid, d, sentAt) => {
+    try {
+      deletedLog.unshift({ id: mid, jid: d.jid, who: d.who, name: d.name || '', sentAt: sentAt || 0, at: Date.now(), kind: d.kind, text: d.text || '', group: String(d.jid).endsWith('@g.us') })
+      if (deletedLog.length > 400) deletedLog.length = 400
+      writeSecure(DELETED_FILE, deletedLog)
+    } catch {}
+  }
+
+  const chatName = (jid) => {
+    if (typeof jid !== 'string' || !jid) return 'Unknown'
+    if (myIds().includes(jid)) return 'You (message yourself)'
+    const ct = contactStore.get(jid)
+    if (ct?.name) return ct.name                                // saved name, like in the phone
+    if (jid.endsWith('@g.us')) return chatStore.get(jid)?.name || 'Group'
+    const n = '+' + jid.split('@')[0].split(':')[0]
+    if (ct?.notify) return jid.endsWith('@lid') ? '~ ' + ct.notify : `${n} ~${ct.notify}`
+    return jid.endsWith('@lid') ? (ct?.notify || 'Unknown contact') : n
+  }
+
+  // Profile photos are fetched only when the app actually displays a contact.
+  // Do not queue/download hundreds of photos just because Calls/Statuses/Chats were opened.
+  const PIC_TTL = 12 * 3600_000
+  const picOf = (jid) => {
+    const ct = contactStore.get(jid)
+    return ct?.pic && ct.picAt && Date.now() - ct.picAt < PIC_TTL ? ct.pic : ''
+  }
+  const profilePhotoCache = new Map()
+  // WhatsApp silently stops answering when too many picture lookups arrive at once, so: 2 at a time,
+  // one lookup per contact in flight, and remember misses (30 min) and timeouts (2 min) instead of re-asking.
+  const photoNeg = new Map()
+  const photoInflight = new Map()
+  const photoWaiters = []
+  let photoActive = 0
+  const photoSlot = async () => { if (photoActive >= 2) await new Promise((r) => photoWaiters.push(r)); photoActive++ }
+  const photoRelease = () => { photoActive--; const w = photoWaiters.shift(); if (w) w() }
+  // Fetches one profile photo. Throws 'photo_timeout' when WhatsApp did not answer (retry later), returns null when there is none.
+  const fetchProfilePhoto = async (j) => {
+    // Right after a restart the app asks for photos before WhatsApp has reconnected: wait a little for the socket.
+    for (let i = 0; i < 16 && !(session.sock && session.status === 'connected'); i++) await new Promise((r) => setTimeout(r, 500))
+    const sock = session.sock && session.status === 'connected' ? session.sock : null
+    const ct = contactStore.get(j) || {}
+    if (!sock) console.log(`[${id}] [photo] no live socket (status=${session.status}) for ${j.split('@')[0]}`)
+    const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))])
+    console.log(`[${id}] [photo] start ${j.split('@')[0]} cachedUrl=${ct.pic ? 'yes' : 'no'} socket=${sock ? 'yes' : 'no'}`)
+    const download = async (u) => {
+      if (!u) return null
+      const response = await fetch(u, { signal: AbortSignal.timeout(8_000), headers: { Accept: 'image/*' } })
+      if (!response.ok) return null
+      const mime = (response.headers.get('content-type') || 'image/jpeg').split(';')[0]
+      if (!mime.startsWith('image/')) return null
+      const buf = Buffer.from(await response.arrayBuffer())
+      if (!buf.length || buf.length > 8 * 1024 * 1024) return null
+      return { buf, mime }
+    }
+    // Try the last known URL even while WhatsApp is reconnecting. Refresh it only
+    // when the socket is live; expired CDN URLs are never returned to Android.
+    let url = ct.pic || ''
+    let photo = null
+    let timedOut = false
+    try { photo = await download(url) } catch {}
+    if (!photo && sock) {
+      url = ''
+      const ask = async (jid, type) => withTimeout(sock.profilePictureUrl(jid, type), 8000)
+      const lidFor = async (pn) => {
+        for (const [l, p] of lidToPn) if (p === pn) return l
+        try { return await sock.signalRepository?.lidMapping?.getLIDForPN?.(pn) } catch { return null }
+      }
+      try { url = await ask(j, 'image') || '' } catch (e) {
+        if (e?.message === 'timeout') timedOut = true
+        console.log(`[${id}] [photo] image url err ${j.split('@')[0]}: ${e?.message || e} ${e?.output?.statusCode || e?.data || ''}`)
+      }
+      if (!url && timedOut) {
+        // WhatsApp ignored the number: some accounts only answer for the @lid id.
+        const lid = await lidFor(j)
+        console.log(`[${id}] [photo] lid for ${j.split('@')[0]}: ${lid || 'unknown'}`)
+        if (lid) {
+          try { url = await ask(lid, 'image') || ''; if (url) timedOut = false } catch (e) { console.log(`[${id}] [photo] lid image err ${j.split('@')[0]}: ${e?.message || e}`) }
+        }
+      }
+      if (!url && !timedOut) { try { url = await ask(j, 'preview') || '' } catch (e) { if (e?.message === 'timeout') timedOut = true; console.log(`[${id}] [photo] preview url err ${j.split('@')[0]}: ${e?.message || e} ${e?.output?.statusCode || e?.data || ''}`) } }
+      try { photo = await download(url) } catch (e) { console.log(`[${id}] [photo] download err ${j.split('@')[0]}: ${e?.message || e}`) }
+    }
+    if (!photo) { if (!sock) throw new Error('not_connected'); if (timedOut) throw new Error('photo_timeout'); return null }
+    ct.pic = url; ct.picAt = Date.now(); contactStore.set(j, ct); saveChats()
+    profilePhotoCache.set(j, { ...photo, at: Date.now() })
+    if (profilePhotoCache.size > 200) profilePhotoCache.delete(profilePhotoCache.keys().next().value)
+    return photo
+  }
+
+  const session = {
+    id, status: 'starting', code: null, sock: null, settings, uptime,
+    set: async (key, value) => {
+      if (AUTO_KEYS.includes(key)) {
+        settings[key] = value
+        settings.applock[key] = !value
+      } else {
+        settings.off = settings.off.filter((g) => g !== key)
+        if (!value) settings.off.push(key)
+      }
+      save()
+      const sock = session.sock
+      if (!sock) return
+      if (key === 'autobio' && value) await updateBio(sock)
+    },
+    tools: () => ({ busy: !!settings.busy, busyText: settings.busyText || '', busyForward: settings.busyForward !== false, busyWindow: settings.busyWindow || null, replies: settings.replies || [], schedules: settings.schedules || [] }),
+    setTools: (t = {}) => {
+      if (typeof t.busy === 'boolean') settings.busy = t.busy
+      if (typeof t.busyForward === 'boolean') settings.busyForward = t.busyForward
+      if (typeof t.busyText === 'string') settings.busyText = t.busyText.slice(0, 1000)
+      // daily busy window from the app: { from, to } minutes of the day, or null to turn it off
+      if ('busyWindow' in t) {
+        const w = t.busyWindow
+        if (w && Number.isInteger(w.from) && Number.isInteger(w.to) && w.from >= 0 && w.from < 1440 && w.to >= 0 && w.to < 1440)
+          settings.busyWindow = { from: w.from, to: w.to }
+        else settings.busyWindow = null
+      }
+      if (Array.isArray(t.replies)) {
+        settings.replies = t.replies.slice(0, 50)
+          .map((x) => ({ k: String(x.k || '').trim().slice(0, 60), r: String(x.r || '').slice(0, 1000) }))
+          .filter((x) => x.k && x.r)
+      }
+      save()
+      return session.tools()
+    },
+    // locked = false: normal list (locked chats hidden, like on the phone); true: only the locked chats
+    chats: (locked = false) => [...chatStore.values()]
+      .filter((c) => !!contactStore.get(c.jid)?.locked === !!locked)
+      .sort((a, b) => b.at - a.at)
+      .map((c, i) => ({ jid: c.jid, name: chatName(c.jid), last: c.last, at: c.at, unread: c.unread || 0, fromMe: c.fromMe, group: c.jid.endsWith('@g.us'),
+        me: myIds().includes(c.jid), locked: !!contactStore.get(c.jid)?.locked, pic: i < 80 ? picOf(c.jid) : (contactStore.get(c.jid)?.pic || '') })),
+    // download one kept photo / voice / video / sticker for the app
+    media: async (mid) => {
+      const sock = session.sock
+      try {
+        const f = voPath(mid)
+        if (fs.existsSync(f)) return { buf: fs.readFileSync(f), mime: fs.readFileSync(f + '.mime', 'utf8') }
+      } catch {}
+      const x = mediaStore.get(String(mid))
+      if (!x) return null
+      const type = Object.keys(x.message)[0]
+      const md = x.message[type]
+      if (type === 'videoMessage' && Number(md.fileLength) > 40 * 1048576) throw new Error('too_big')
+      const buf = await downloadMediaMessage({ key: x.key, message: x.message }, 'buffer', {}, { logger, reuploadRequest: sock?.updateMediaMessage })
+      return { buf, mime: md.mimetype || ({ imageMessage: 'image/jpeg', videoMessage: 'video/mp4', audioMessage: 'audio/ogg', stickerMessage: 'image/webp' })[type] || 'application/octet-stream' }
+    },
+    // every view-once photo / video / voice kept on this server (newest first), for the app's "View once" screen
+    viewOnceList: () => {
+      try {
+        if (!fs.existsSync(VO_DIR)) return []
+        const out = []
+        for (const n of fs.readdirSync(VO_DIR)) {
+          if (n.endsWith('.mime') || n.endsWith('.json')) continue
+          const f = path.join(VO_DIR, n)
+          let meta = {}
+          try { meta = JSON.parse(fs.readFileSync(f + '.json', 'utf8')) } catch {}
+          let mime = ''
+          try { mime = fs.readFileSync(f + '.mime', 'utf8') } catch {}
+          let jid = meta.jid || '', at = meta.at || 0, fromMe = !!meta.fromMe, who = meta.who || ''
+          if (!jid) {   // saved before the details were kept: find the message in the chats
+            for (const [j, c] of chatStore) {
+              const hit = (c.msgs || []).find((x) => x.id === n)
+              if (hit) { jid = j; at = hit.at; fromMe = !!hit.fromMe; who = hit.who || ''; break }
+            }
+          }
+          out.push({ id: n, jid, name: jid ? chatName(jid) : 'Unknown', at: at || Math.round(fs.statSync(f).mtimeMs),
+            kind: mime.startsWith('video') ? 'video' : mime.startsWith('audio') ? 'audio' : 'image', mime, size: fs.statSync(f).size,
+            fromMe, who: who && who !== jid ? chatName(who) : '' })
+        }
+        return out.sort((a, b) => b.at - a.at).slice(0, VO_MAX)
+      } catch { return [] }
+    },
+    viewOnceDelete: (id) => {
+      let ok = false
+      for (const x of ['', '.mime', '.json']) { try { fs.unlinkSync(voPath(id) + x); ok = true } catch {} }
+      return ok
+    },
+    // Bot's chosen language (null = not chosen yet) and the list of valid codes, for the app's language screen.
+    language: () => ({ lang: settings.lang || null, langs: LANGS, labels: LABELS }),
+    setLanguage: (lang) => {
+      if (!LANGS.includes(lang)) return false
+      settings.lang = lang
+      settings.langAsked = true
+      save()
+      return true
+    },
+    // Contacts who never see this account as online, even while Track online/offline is on.
+    hiddenOnline: () => {
+      return (Array.isArray(settings.hideOnline) ? settings.hideOnline : [])
+        .map((jid) => ({ jid, name: chatName(jid), pic: picOf(jid) }))
+    },
+    addHiddenOnline: (jid0) => {
+      const jid = normJid(String(jid0 || ''))
+      if (!privatePresenceJid(jid)) return false
+      if (!Array.isArray(settings.hideOnline)) settings.hideOnline = []
+      if (!settings.hideOnline.includes(jid)) settings.hideOnline.push(jid)
+      save()
+      const sk = session.sock
+      if (sk && session.status === 'connected' && presenceOnline()) sk.sendPresenceUpdate('unavailable', jid).catch(() => {})
+      return true
+    },
+    removeHiddenOnline: (jid0) => {
+      const jid = normJid(String(jid0 || ''))
+      if (!Array.isArray(settings.hideOnline)) settings.hideOnline = []
+      const before = settings.hideOnline.length
+      settings.hideOnline = settings.hideOnline.filter((j) => j !== jid)
+      save()
+      const sk = session.sock
+      // Let WhatsApp's own re-broadcast restore normal visibility for this contact right away.
+      if (sk && session.status === 'connected' && presenceOnline()) sk.sendPresenceUpdate('available', jid).catch(() => {})
+      return settings.hideOnline.length !== before
+    },
+    // call log and statuses for the app
+    // a call still "ringing" after 2 minutes never got its end event (for example the bot was restarting): it was missed
+    calls: () => callLog.map((e) => ({ id: e.id, jid: e.jid, name: chatName(e.jid), at: e.at, video: e.video, group: e.group,
+      state: e.state === 'ringing' && Date.now() - e.at > 120_000 ? 'missed' : e.state, secs: e.secs || 0, pic: picOf(e.jid) })),
+    // Deleted messages the bot caught (newest first). A legacy row with a missing
+    // sender must never crash the whole cloud list.
+    deleted: () => deletedLog.slice(0, 400).map((e) => {
+      const who = typeof e.who === 'string' ? e.who : ''
+      const jid = typeof e.jid === 'string' ? e.jid : ''
+      return { ...e, who, jid, name: (who ? chatName(who) : '') || e.name || 'Unknown',
+        chat: jid ? chatName(jid) : '', pic: who ? picOf(who) : '' }
+    }),
+    // Current and recent presence visible to this linked WhatsApp account.
+    presence: () => {
+      const contacts = presenceContacts().map((jid) => {
+        const lid = lidOf(jid)
+        const p = [presenceStore.get(jid), lid && presenceStore.get(lid)].filter(Boolean).sort((x, y) => (y.updatedAt || 0) - (x.updatedAt || 0))[0] || {}
+        return {
+          jid, name: chatName(jid), pic: contactStore.get(jid)?.pic || '',
+          // Never label a stale state as live while the WhatsApp socket is disconnected.
+          // Keep the last event separately so the app can show useful historical information.
+          state: session.status === 'connected' ? (p.state || 'unknown') : 'unknown',
+          lastState: (Array.isArray(p.events) && p.events[0]?.state) || (p.state !== 'unknown' ? p.state : null),
+          lastEventAt: (Array.isArray(p.events) && Number(p.events[0]?.at)) || p.updatedAt || 0,
+          onlineAt: p.onlineAt || 0, offlineAt: p.offlineAt || 0, updatedAt: p.updatedAt || 0,
+          alert: alertOn(jid) || (!!lid && alertOn(lid)), win: settings.alertWindows?.[jid] || null, watching: presenceSubscribed.has(jid), events: Array.isArray(p.events) ? p.events.slice(0, PRESENCE_EVENT_MAX) : []
+        }
+      })
+      contacts.sort((a, b) => {
+        const rank = (x) => x.state === 'online' ? 0 : (x.state === 'offline' ? 1 : 2)
+        return rank(a) - rank(b) || (b.updatedAt - a.updatedAt) || a.name.localeCompare(b.name)
+      })
+      return { connected: session.status === 'connected', trackOnline: presenceOnline(), alertMode: settings.alertMode || 'both', alertKinds: { status: settings.alertKinds?.status !== false, profile: settings.alertKinds?.profile !== false }, alertPush: fcmReady(), alertCount: (settings.onlineAlerts || []).length, history: (settings.alertHistory || []).slice(0, 100),
+        favs: (settings.onlineAlerts || []).map((jid) => ({ jid, name: chatName(jid), win: settings.alertWindows?.[jid] || null,
+          state: session.status === 'connected' ? (presenceStore.get(jid)?.state || 'unknown') : 'unknown', onlineAt: presenceStore.get(jid)?.onlineAt || 0, offlineAt: presenceStore.get(jid)?.offlineAt || 0 })),
+        watchingCount: presenceSubscribed.size,
+        onlineCount: contacts.filter((x) => x.state === 'online').length, contacts: contacts.slice(0, 500) }
+    },
+    // Turn "stay online so contacts' online/offline can be recorded" on or off (from the app's Last Seen screen).
+    setOnlineAlert: (jid0, on, win) => setAlertFor(jid0, on, win),
+    setAlertWindow: (jid0, win) => {
+      const jid = normJid(String(jid0 || ''))
+      if (!alertOn(jid)) return false
+      if (!settings.alertWindows || typeof settings.alertWindows !== 'object') settings.alertWindows = {}
+      if (validWin(win)) settings.alertWindows[jid] = { from: win.from, to: win.to }
+      else delete settings.alertWindows[jid]
+      save()
+      return true
+    },
+    clearAlertHistory: () => { settings.alertHistory = []; save() },
+    // A typed number (already cleaned to digits with the country code by the app): checked against WhatsApp first.
+    addFavNumber: async (numIn, win) => {
+      const d = digits(numIn)
+      if (d.length < 8 || d.length > 15) throw new Error('bad_number')
+      const sk = session.sock
+      if (!sk || session.status !== 'connected') throw new Error('not_connected')
+      let jid = `${d}@s.whatsapp.net`
+      try {
+        const r = await sk.onWhatsApp(jid)
+        const x = Array.isArray(r) ? r[0] : null
+        if (!x || !x.exists) throw new Error('not_on_whatsapp')
+        jid = normJid(x.jid || jid)
+      } catch (e) { if (e.message === 'not_on_whatsapp') throw e }
+      if (!setAlertFor(jid, true, win)) throw new Error('bad_number')
+      return jid
+    },
+    setAlertConfig: ({ mode, token, kinds }) => {
+      if (kinds && typeof kinds === 'object') settings.alertKinds = { status: kinds.status !== false, profile: kinds.profile !== false }
+      if (['app', 'chat', 'both'].includes(mode)) settings.alertMode = mode
+      if (typeof token === 'string' && token.length > 20 && token.length < 400) settings.alertToken = token
+      save()
+    },
+    setChatWatch: (jid0, on) => {
+      const jid = normJid(String(jid0 || ''))
+      if (!privatePresenceJid(jid)) return false
+      settings.chatWatch = (Array.isArray(settings.chatWatch) ? settings.chatWatch : []).filter((j) => j !== jid)
+      if (on) {
+        settings.chatWatch.push(jid)
+        const sk = session.sock
+        if (sk && session.status === 'connected' && !presenceSubscribed.has(jid)) sk.presenceSubscribe(jid).then(() => presenceSubscribed.add(jid)).catch(() => {})
+      }
+      save()
+      return true
+    },
+    setPresenceMode: (on) => {
+      settings.trackOnline = !!on
+      save()
+      try { markPresenceUnknown() } catch {}   // switching on/off is a gap: old online/offline states must not be trusted
+      const sk = session.sock
+      if (sk && session.status === 'connected') {
+        if (settings.trackOnline) startOnline(sk)
+        else { clearInterval(onlineTimer); sk.sendPresenceUpdate('unavailable').catch(() => {}) }
+      }
+      return { trackOnline: presenceOnline() }
+    },
+    watchPresence: async (jid0) => {
+      const sock = session.sock
+      if (!sock || session.status !== 'connected') throw new Error('not_connected')
+      const jid = normJid(String(jid0 || ''))
+      if (!privatePresenceJid(jid)) throw new Error('not_a_contact')
+      // A sender reached from a deleted group message may not have been in contacts
+      // before the profile was opened. It is still a real sender JID, so remember it.
+      if (!contactStore.has(jid) && !chatStore.has(jid) && !presenceStore.has(jid)) addContact({ id: jid })
+      await sock.presenceSubscribe(jid)
+      presenceSubscribed.add(jid)
+      return true
+    },
+    // One contact's profile details. Return saved history even while the linked
+    // device is reconnecting; only live fields are omitted during a disconnect.
+    profile: async (jid0) => {
+      const j = normJid(String(jid0 || ''))
+      if (!privatePresenceJid(j)) throw new Error('bad_jid')
+      const ct = contactStore.get(j) || {}
+      if (!contactStore.has(j)) addContact({ id: j })
+      const sock = session.sock && session.status === 'connected' ? session.sock : null
+      let about = aboutText(ct.about)
+      const tracking = presenceOnline()          // last seen / online is only recorded and shown while "Track online / offline" is on
+      let tracked = presenceStore.get(j) || {}
+      let history = Array.isArray(tracked.events) ? tracked.events.slice(0, PRESENCE_EVENT_MAX) : []
+      if (!history.length) {
+        const syn = []
+        if (tracked.offlineAt) syn.push({ state: 'offline', at: tracked.offlineAt })
+        if (tracked.onlineAt) syn.push({ state: 'online', at: tracked.onlineAt })
+        if (!syn.length && tracked.state && tracked.updatedAt) syn.push({ state: tracked.state, at: tracked.updatedAt })
+        history = syn.sort((x, y) => y.at - x.at)
+      }
+      let presence = !tracking ? null : tracked.state === 'online' ? 'available' : tracked.state === 'offline' ? 'unavailable' : null
+      let lastSeen = tracking ? (tracked.offlineAt || null) : null
+
+      if (sock) {
+        try {
+          const r = await sock.fetchStatus(j)
+          const x = Array.isArray(r) ? r[0] : r
+          const freshAbout = aboutText(x?.status ?? x)
+          if (freshAbout) {
+            about = freshAbout
+            const latest = contactStore.get(j) || {}
+            latest.about = freshAbout
+            latest.aboutAt = Date.now()
+            contactStore.set(j, latest)
+            saveChats()
+          }
+        } catch {}
+
+        // Listen BEFORE subscribing: Baileys may deliver the first presence update
+        // immediately after presenceSubscribe resolves. The previous order missed it.
+        if (!presence && tracking) {
+          const got = await new Promise((resolve) => {
+            let settled = false
+            const finish = (value) => {
+              if (settled) return
+              settled = true
+              clearTimeout(timer)
+              sock.ev.off('presence.update', onPresence)
+              resolve(value)
+            }
+            const onPresence = (u = {}) => {
+              const ps = u?.presences || {}
+              const key = Object.keys(ps).find((k) => normJid(k) === j)
+              if (key) finish(ps[key])
+            }
+            const timer = setTimeout(() => finish(null), 3500)
+            sock.ev.on('presence.update', onPresence)
+            try {
+              Promise.resolve(sock.presenceSubscribe(j))
+                .then(() => presenceSubscribed.add(j))
+                .catch(() => finish(null))
+            } catch {
+              finish(null)
+            }
+          })
+          if (got) {
+            const raw = String(got.lastKnownPresence || '').toLowerCase()
+            if (['available', 'composing', 'recording'].includes(raw)) presence = raw
+            else if (raw === 'unavailable') presence = 'unavailable'
+            if (got.lastSeen) lastSeen = Number(got.lastSeen) * 1000
+          }
+        }
+        if (tracking) {
+          tracked = presenceStore.get(j) || tracked
+          history = Array.isArray(tracked.events) ? tracked.events.slice(0, PRESENCE_EVENT_MAX) : history
+          if (tracked.state === 'online') presence = 'available'
+          else if (tracked.state === 'offline') { presence = 'unavailable'; lastSeen = tracked.offlineAt || lastSeen }
+        }
+      }
+
+      if (!tracking) history = []                 // nothing is shown while tracking is off
+      const lastEvent = history[0]
+      const lastPresence = lastEvent?.state || null
+      const lastPresenceAt = Number(lastEvent?.at) || 0
+      if (!lastSeen && lastPresence === 'offline') lastSeen = lastPresenceAt || null
+      if (sock && !presenceOnline()) sock.sendPresenceUpdate('unavailable').catch(() => {})
+      return { jid: j, name: chatName(j), pic: ct.pic || '', about, presence, lastSeen,
+        lastPresence, lastPresenceAt, connected: !!sock, trackOnline: tracking,
+        hidden: tracking && !presence && !lastSeen && !lastPresence, presenceHistory: history }
+    },
+    // Return the profile picture bytes through the authenticated app API. The WhatsApp CDN URL
+    // stays on the server and is refreshed when expired; Android only keeps an in-memory bitmap.
+    profilePhoto: async (jid0) => {
+      const j = normJid(String(jid0 || ''))
+      if (!(j.endsWith('@s.whatsapp.net') || j.endsWith('@lid'))) throw new Error('bad_jid')
+      const cached = profilePhotoCache.get(j)
+      if (cached && Date.now() - cached.at < 10 * 60_000) return { buf: cached.buf, mime: cached.mime }
+      const neg = photoNeg.get(j)
+      if (neg && Date.now() < neg) return null
+      if (photoInflight.has(j)) return photoInflight.get(j)
+      const p = (async () => {
+        await photoSlot()
+        try {
+          const r = await fetchProfilePhoto(j)
+          if (!r) photoNeg.set(j, Date.now() + 30 * 60_000)
+          return r
+        } catch (e) {
+          if (e?.message === 'photo_timeout') photoNeg.set(j, Date.now() + 2 * 60_000)
+          throw e
+        } finally { photoRelease() }
+      })()
+      photoInflight.set(j, p)
+      try { return await p } finally { photoInflight.delete(j) }
+    },
+    statuses: () => { pruneStatuses(); return statusLog.map((e) => ({ id: e.id, jid: e.jid, name: chatName(e.jid), at: e.at, kind: e.kind, text: e.text, pic: picOf(e.jid) })) },
+    report: (period) => buildReport(period, { chatStore, callLog, statusLog, chatName, picOf, msgMax: MSG_MAX, msgStats, statsStartedAt }),
+    lockedCount: () => [...chatStore.keys()].filter((j) => contactStore.get(j)?.locked).length,
+    // blocked contacts of the owner's own WhatsApp
+    blocked: async () => {
+      const sock = session.sock
+      if (!sock) throw new Error('not_running')
+      const list = await sock.fetchBlocklist()
+      const jids = (list || []).filter(Boolean).map((j) => normJid(String(j)))
+      syncBlockLog(jids)
+      return jids.map((jid) => ({ jid, name: chatName(jid), pic: picOf(jid), since: blockLog[jid]?.since || 0 }))
+    },
+    unblock: async (jid) => {
+      const sock = session.sock
+      if (!sock) throw new Error('not_running')
+      await sock.updateBlockStatus(jid, 'unblock')
+      return true
+    },
+    chatMsgs: (jid, limit = 200) => {
+      jid = normJid(jid)
+      const c = chatStore.get(jid)
+      const lim = Math.max(20, Math.min(MSG_MAX, Math.floor(+limit) || 200))
+      return { jid, name: chatName(jid), group: jid.endsWith('@g.us'), pic: contactStore.get(jid)?.pic || '',
+        msgs: c ? c.msgs.slice(-lim) : [], total: c ? c.msgs.length : 0, oldest: c?.msgs?.[0]?.at || 0,
+        watch: chatWatched(jid), act: (() => { const a = actNow.get(jid); return a && Date.now() - a.at < 25_000 ? { k: a.k, at: a.at } : null })(),
+        ghosts: Array.isArray(c?.ghosts) ? c.ghosts : [] }
+    },
+    // asks the owner's phone for 50 older messages of this chat; they arrive a few seconds later (messaging-history.set)
+    loadOlder: async (jid) => {
+      const sock = session.sock
+      if (!sock || typeof sock.fetchMessageHistory !== 'function') throw new Error('not_running')
+      jid = normJid(jid)
+      const old = chatStore.get(jid)?.msgs?.[0]
+      if (!old) throw new Error('no_messages')
+      const key = { remoteJid: old.rj || jid, id: old.id, fromMe: !!old.fromMe, ...(old.part ? { participant: old.part } : {}) }
+      await sock.fetchMessageHistory(50, key, Math.floor(old.at / 1000))
+      return true
+    },
+    readChat: (jid) => { const c = chatStore.get(normJid(jid)); if (c && c.unread) { c.unread = 0; saveChats() } return true },
+    // admin announcement: send a message to this bot's OWNER (their own WhatsApp), not to their contacts
+    announce: async (text) => {
+      const sock = session.sock
+      if (!sock) return false
+      // same fix as the connected message below: use the real number, not jidNormalizedUser(sock.user.id)
+      await sock.sendMessage(`${id}@s.whatsapp.net`, { text: String(text).slice(0, 4000) }).catch(() => {})
+      return true
+    },
+    sendText: async (jid, text) => {
+      const sock = session.sock
+      if (!sock) throw new Error('not_running')
+      const sent = await sock.sendMessage(jid, { text: String(text).slice(0, 4000) })
+      // use the id WhatsApp gave the message: the copy WhatsApp echoes back is then recognised and not shown twice
+      recordMsg({ key: { remoteJid: jid, id: sent?.key?.id || ('app' + Date.now()), fromMe: true }, message: { conversation: String(text).slice(0, 4000) }, messageTimestamp: Math.floor(Date.now() / 1000) })
+      return true
+    },
+    // Photo or voice note sent from the MS Bot app's chat screen.
+    sendMedia: async (jid, { kind, data, caption, secs }) => {
+      const sock = session.sock
+      if (!sock) throw new Error('not_running')
+      const buf = Buffer.from(String(data || ''), 'base64')
+      if (buf.length < 100 || buf.length > 6_000_000) throw new Error('bad_media')
+      let content
+      if (kind === 'image') {
+        const cap = String(caption || '').slice(0, 1000)
+        content = cap ? { image: buf, caption: cap } : { image: buf }
+      } else if (kind === 'audio') {
+        const ogg = ffmpegReady() ? await toVoiceNote(buf) : (buf.slice(0, 4).toString() === 'OggS' ? buf : null)
+        if (!ogg) throw new Error('no_ffmpeg')
+        content = { audio: ogg, mimetype: 'audio/ogg; codecs=opus', ptt: true }
+      } else throw new Error('bad_kind')
+      const sent = await sock.sendMessage(jid, content)
+      recordMsg({ key: { remoteJid: jid, id: sent?.key?.id || ('app' + Date.now()), fromMe: true },
+        message: sent?.message || (kind === 'image' ? { imageMessage: { caption: String(caption || '') } } : { audioMessage: { ptt: true, seconds: Number(secs) || 1 } }),
+        messageTimestamp: Math.floor(Date.now() / 1000) })
+      return true
+    },
+    // Meme sticker from the MS Bot app: sticker (512x512 webp made in the app) + its voice, sent to the owner's own chat or a number
+    sendMeme: async ({ sticker, audio, to }) => {
+      const sock = session.sock
+      if (!sock) throw new Error('not_running')
+      const st = Buffer.from(String(sticker || ''), 'base64')
+      if (!isWebp(st)) throw new Error('bad_sticker')
+      const jid = `${to || id}@s.whatsapp.net`
+      const sent = await sock.sendMessage(jid, { sticker: st })
+      if (audio) {
+        const raw = Buffer.from(String(audio), 'base64')
+        const ogg = await toStickerVoice(raw)
+        if (!ogg) throw new Error('no_ffmpeg')
+        await sock.sendMessage(jid, { audio: ogg, mimetype: 'audio/ogg; codecs=opus', ptt: true }, { quoted: sent })
+      }
+      return { to: num(jid) }
+    },
+    addSchedule: (to, text, at) => {
+      settings.schedules = (settings.schedules || []).slice(-49)
+      settings.schedules.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), to, text: String(text).slice(0, 2000), at })
+      save()
+      return session.tools()
+    },
+    delSchedule: (sid) => {
+      settings.schedules = (settings.schedules || []).filter((x) => x.id !== sid)
+      save()
+      return session.tools()
+    },
+    stop: () => {
+      stopped = true
+      clearInterval(schedTimer); clearInterval(extraTimer)
+      clearInterval(onlineTimer); clearInterval(bioTimer); clearTimeout(pairTimer); clearInterval(favPollTimer)
+      clearTimeout(presenceQueueTimer); clearTimeout(presenceSaveTimer); markPresenceUnknown()
+      try { writeSecure(PRESENCE_FILE, Object.fromEntries(presenceStore)) } catch {}
+      try { session.sock?.end(undefined) } catch {}
+    },
+    logout: async () => {
+      stopped = true
+      clearInterval(schedTimer)
+      clearInterval(onlineTimer); clearInterval(bioTimer); clearTimeout(pairTimer); clearInterval(favPollTimer)
+      clearTimeout(presenceQueueTimer); clearTimeout(presenceSaveTimer); markPresenceUnknown()
+      try { writeSecure(PRESENCE_FILE, Object.fromEntries(presenceStore)) } catch {}
+      try { await session.sock?.logout() } catch {}
+      fs.rmSync(dir, { recursive: true, force: true })
+      setStatus('logged_out')
+    }
+  }
+  const setStatus = (s) => { session.status = s; hooks.onStatus?.(s, session) }
+
+  // WhatsApp increasingly uses LID JIDs before a phone-number mapping is known.
+  // Track them too when they belong to a saved contact/chat; normJid maps them to PN later.
+  const privatePresenceJid = (jid) => typeof jid === 'string' &&
+    (jid.endsWith('@s.whatsapp.net') || jid.endsWith('@lid')) && !myIds().includes(jid)
+  // One entry per person: a @lid that maps to a known number is the same person as that number (this made contacts appear twice),
+  // and a nameless-number-less @lid with the same saved name as a number entry is dropped too.
+  const presenceContacts = () => {
+    const all = new Set()
+    for (const j of [...contactStore.keys(), ...chatStore.keys(), ...presenceStore.keys()]) all.add(j.endsWith('@lid') ? (lidToPn.get(j) || j) : j)
+    const names = new Set()
+    for (const j of all) if (isPn(j)) { const n = chatName(j); if (n && !/^\+?\d+$/.test(n)) names.add(n) }
+    return [...all].filter((j) => !j.endsWith('@lid') || !names.has(chatName(j)))
+      .map((j) => normJid(j))
+      .filter((j) => privatePresenceJid(j))
+      .sort((a, b) => (chatStore.get(b)?.at || 0) - (chatStore.get(a)?.at || 0))
+  }
+  const lidOf = (pn) => { for (const [l, p] of lidToPn) if (p === pn) return l; return null }
+
+  const schedulePresenceSubscriptions = (sock = session.sock) => {
+    if (!sock || session.status !== 'connected') return
+    clearTimeout(presenceQueueTimer)
+    presenceQueueTimer = setTimeout(async () => {
+      if (sock !== session.sock || session.status !== 'connected' || presenceQueueBusy) return
+      presenceQueueBusy = true
+      try {
+        let added = 0
+        for (const jid of presenceContacts()) {
+          if (sock !== session.sock || session.status !== 'connected') break
+          if (presenceSubscribed.has(jid)) continue
+          if (presenceSubscribed.size >= PRESENCE_WATCH_MAX || added >= PRESENCE_WATCH_MAX) break
+          try {
+            await sock.presenceSubscribe(jid)
+            presenceSubscribed.add(jid)
+            added++
+          } catch {}
+          await new Promise((resolve) => setTimeout(resolve, 140))
+        }
+      } finally { presenceQueueBusy = false }
+    }, 1200)
+  }
+
+  const markPresenceUnknown = () => {
+    let changed = false
+    for (const p of presenceStore.values()) {
+      if (p.state !== 'unknown') { p.state = 'unknown'; p.connectionLostAt = Date.now(); changed = true }
+    }
+    if (changed) savePresence()
+  }
+
+// ---------------- Bot start ----------------
+let onlineTimer, bioTimer
+// Become "available" so WhatsApp starts sending contacts' online/offline updates, keep it that way, then (re)subscribe.
+const reassertHiddenOnline = (sk) => {
+  if (!Array.isArray(settings.hideOnline) || !settings.hideOnline.length) return
+  for (const jid of settings.hideOnline) sk.sendPresenceUpdate('unavailable', jid).catch(() => {})
+}
+const startOnline = (sk) => {
+  sk.sendPresenceUpdate('available').catch(() => {})
+  reassertHiddenOnline(sk)
+  clearInterval(onlineTimer)
+  onlineTimer = setInterval(() => {
+    if (sk === session.sock && presenceOnline()) {
+      sk.sendPresenceUpdate('available').catch(() => {})
+      reassertHiddenOnline(sk)
+    }
+  }, 4 * 60_000)
+  setTimeout(() => schedulePresenceSubscriptions(sk), 3000)
+}
+const updateBio = (sock) => sock.updateProfileStatus(
+  `🤖 ${config.BOT_NAME} | ⏱ ${uptime()} | 👑 ${config.FOUNDER.name}`
+).catch(() => {})
+
+async function startBot() {
+  if (stopped) return
+  const { state, saveCreds } = await useMultiFileAuthState(dir)
+  const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }))
+
+  const sock = makeWASocket({
+    version,
+    auth: state,
+    logger,
+    // WA_DEVICE=android: an already linked session connects as an Android device (view-once media is delivered only then).
+    // A new link (pairing code) always uses the normal browser identity, because the pairing code does not work in Android mode.
+    browser: (process.env.WA_DEVICE === 'android' && state.creds.registered && typeof Browsers.android === 'function')
+      ? Browsers.android('13') : Browsers.ubuntu('Chrome'),
+    markOnlineOnConnect: presenceOnline()
+  })
+
+  session.sock = sock
+  presenceSubscribed.clear()
+  // A restart/reconnect is a tracking gap; don't carry a stale online/offline state into this socket.
+  markPresenceUnknown()
+  let askCode = null
+
+  // Observe only presence events WhatsApp actually sends to this linked account.
+  sock.ev.on('presence.update', ({ presences = {} } = {}) => {
+    const now = Date.now()
+    for (const [rawJid, entry] of Object.entries(presences || {})) {
+      const jid = normJid(rawJid)
+      if (!privatePresenceJid(jid)) continue
+      const raw = String(entry?.lastKnownPresence || '').toLowerCase()
+      try { handleActivity(jid, raw, now) } catch {}
+      if (!presenceOnline()) continue          // while tracking is off nothing is recorded: an old "online" would stay forever
+      const state = ['available', 'composing', 'recording'].includes(raw) ? 'online'
+        : raw === 'unavailable' ? 'offline' : null
+      if (!state) continue
+      const prev = presenceStore.get(jid) || { events: [] }
+      const was = prev.state || 'unknown'
+      if (was === 'offline' && state === 'online' && alertOn(jid)) fireOnlineAlert(jid).catch(() => {})
+      if (was !== state) {
+        prev.events = Array.isArray(prev.events) ? prev.events : []
+        // Mark the first snapshot as "first detected", not an exact transition time.
+        prev.events.unshift({ state, at: now, initial: was === 'unknown' })
+        if (prev.events.length > PRESENCE_EVENT_MAX) prev.events.length = PRESENCE_EVENT_MAX
+        if (state === 'online') prev.onlineAt = now
+        else prev.offlineAt = now
+      }
+      prev.state = state
+      prev.updatedAt = now
+      prev.name = chatName(jid)
+      presenceStore.set(jid, prev)
+    }
+    savePresence()
+  })
+
+  // Never show "online" on WhatsApp. markOnlineOnConnect:false is not enough: a linked device also shows the account
+  // as online each time it sends or reads a message. So after every send / read (and once when connected) the
+  // bot tells WhatsApp it is "unavailable" again (offline) a moment later.
+  let offTimer
+  const goOffline = () => {
+    if (presenceOnline()) return
+    clearTimeout(offTimer)
+    offTimer = setTimeout(() => { sock.sendPresenceUpdate('unavailable').catch(() => {}) }, 1500)
+  }
+  // Baileys sends delivery receipts and acks by itself when a message arrives (not through the wrapped functions below),
+  // and each of those can show the account as online. So while "Track online / offline" is OFF the bot also says
+  // "unavailable" after every incoming message and every 4 seconds.
+  for (const evName of ['messages.upsert', 'messages.update', 'message-receipt.update', 'chats.update', 'contacts.update']) sock.ev.on(evName, () => goOffline())
+  const offGuard = setInterval(() => {
+    if (session.sock && sock !== session.sock) { clearInterval(offGuard); return }
+    if (!presenceOnline() && session.status === 'connected') sock.sendPresenceUpdate('unavailable').catch(() => {})
+  }, 4_000)
+  sock.cacheMsg = cacheMsg
+  sock.cachedMsg = (mid) => msgCache.get(mid)
+  sock.logDeletedMsg = (m, at) => logDeleted(m.key.id, describeMsg(m), at)
+  sock.logDeletedCached = (mid, c) => logDeleted(mid, c, c.at)
+  for (const fn of ['sendMessage', 'readMessages', 'sendReceipt', 'sendReceipts']) {
+    const orig = typeof sock[fn] === 'function' ? sock[fn].bind(sock) : null
+    if (orig) sock[fn] = async (...args) => { try { return await orig(...args) } finally { goOffline() } }
+  }
+
+  // Pairing code eka app ekata yawanawa. Minithu 3k athuladi link karanna one.
+  // A pairing code only works on the socket that asked for it. If WhatsApp drops the socket while the user is
+  // still typing the code (408 / 428 / 515 ...), the next startBot() makes a NEW socket, so the old code is dead:
+  // ask for a fresh code on every new socket while not linked yet (the app shows the new one).
+  if (!sock.authState.creds.registered && !sock.authState.creds.me) {
+    session.code = null
+    setStatus('pairing')
+    // WhatsApp socket eka ready unama (qr event eka awama) witharai code eka illanne
+    let asking = false, tries = 0
+    askCode = async () => {
+      if (asking || stopped || session.code || sock.authState.creds.registered) return
+      asking = true
+      try {
+        const code = await sock.requestPairingCode(id)
+        session.code = code?.match(/.{1,4}/g)?.join('-') || code
+        console.log(`[${id}] pairing code ready`)
+        hooks.onCode?.(session.code, session)
+      } catch (e) {
+        console.log(`[${id}] pairing code error: ${e?.message || e}`)
+        hooks.onError?.(e, session)
+        if (++tries < 3) setTimeout(() => { asking = false; askCode() }, 3000)
+        return
+      }
+      asking = false
+    }
+    setTimeout(() => askCode(), 8000)   // qr event eka awe nathnam
+    // the 3 minute window starts once (not again on every reconnect)
+    if (!pairTimer) pairTimer = setTimeout(() => {
+      if (session.status === 'connected') return
+      console.log(`[${id}] pairing window ended (3 min) - code was never used`)
+      session.stop()
+      fs.rmSync(dir, { recursive: true, force: true })
+      setStatus('expired')
+    }, 3 * 60_000)
+  }
+
+  sock.ev.on('creds.update', saveCreds)
+  const addAudience = (jids) => {
+    const set = new Set(settings.audience || [])
+    let n = set.size
+    for (const j of jids) if (typeof j === 'string' && j.endsWith('@s.whatsapp.net')) set.add(j)
+    if (set.size !== n) { settings.audience = [...set].slice(-3000); try { save() } catch {} }
+  }
+  sock.ev.on('contacts.upsert', (cs) => { addAudience(cs.map((c) => c.id)); cs.forEach(addContact); schedulePresenceSubscriptions(sock) })
+  sock.ev.on('contacts.set', (d) => { addAudience((d?.contacts || []).map((c) => c.id)); (d?.contacts || []).forEach(addContact); schedulePresenceSubscriptions(sock) })
+  sock.ev.on('contacts.update', (cs) => {
+    for (const c of cs || []) {
+      if (c?.imgUrl !== 'changed' && c?.imgUrl !== 'removed') continue
+      const j = normJid(String(c.id || ''))
+      if (!alertOn(j)) continue
+      if (settings.favSnap?.[j]) settings.favSnap[j].pic = '__alerted__'   // the 10 minute check must not alert a second time
+      fireAlert(j, 'photo').catch(() => {})
+    }
+    ;(cs || []).forEach(addContact); schedulePresenceSubscriptions(sock)
+  })
+  sock.ev.on('lid-mapping.update', (u) => {
+    for (const x of [].concat(u || [])) if (x?.lid && x?.pn) addContact({ id: x.pn, lid: x.lid })
+  })
+  sock.ev.on('groups.upsert', (gs) => (gs || []).forEach((g) => addContact({ id: g.id, subject: g.subject })))
+  sock.ev.on('groups.update', (gs) => (gs || []).forEach((g) => g.subject && addContact({ id: g.id, subject: g.subject })))
+  // old chats + saved names that the phone sends after linking (and sometimes after a reconnect)
+  sock.ev.on('messaging-history.set', ({ chats = [], contacts = [], messages = [] }) => {
+    contacts.forEach(addContact)
+    for (const ch of chats) {
+      if (!ch?.id) continue
+      if (ch.name) addContact({ id: ch.id, [ch.id.endsWith('@g.us') ? 'subject' : 'name']: ch.name })
+      if (ch.lidJid && ch.pnJid) addContact({ id: ch.pnJid, lid: ch.lidJid })
+      if (typeof ch.locked === 'boolean') setLocked(ch.id, ch.locked)
+    }
+    for (const m of messages) recordMsg(m, m.pushName, true)
+    for (const ch of chats) {
+      const c = chatStore.get(normJid(ch.id))
+      if (c && typeof ch.unreadCount === 'number') c.unread = Math.max(0, ch.unreadCount)
+    }
+    saveChats()
+    schedulePresenceSubscriptions(sock)
+  })
+  // Chat lock (set on the phone) – those chats go to the app's "Locked chats" screen
+  const setLocked = (rawId, locked) => {
+    if (!rawId) return
+    const jid = normJid(String(rawId))
+    const ct = contactStore.get(jid) || {}
+    if (!!ct.locked === !!locked) return
+    if (locked) ct.locked = true; else delete ct.locked
+    contactStore.set(jid, ct)
+    saveChats()
+  }
+  // live block / unblock changes -> exact time in blocklog.json
+  sock.ev.on('blocklist.set', ({ blocklist } = {}) => { try { syncBlockLog((blocklist || []).map((j) => normJid(String(j)))) } catch {} })
+  sock.ev.on('blocklist.update', ({ blocklist, type } = {}) => {
+    try {
+      const now = Date.now()
+      for (const j0 of blocklist || []) {
+        const j = normJid(String(j0))
+        if (type === 'add') blockLog[j] = { since: now }
+        else if (blockLog[j]) blockLog[j].unblockedAt = now; else blockLog[j] = { since: 0, unblockedAt: now }
+      }
+      saveBlockLog()
+    } catch {}
+  })
+  sock.ev.on('chats.lock', (x) => { for (const u of [].concat(x || [])) setLocked(u?.id, u?.locked) })
+  sock.ev.on('chats.upsert', (cs) => { for (const c of cs || []) if (typeof c?.locked === 'boolean') setLocked(c.id, c.locked) })
+  // read on the phone = read here too
+  sock.ev.on('chats.update', (ups) => {
+    for (const u of ups || []) {
+      const c = u?.id && chatStore.get(normJid(u.id))
+      if (u?.id && typeof u.locked === 'boolean') setLocked(u.id, u.locked)
+      if (c && typeof u.unreadCount === 'number' && u.unreadCount <= 0) { c.unread = 0; saveChats() }
+    }
+  })
+
+  // the phone can send the view-once photo later as an update of the same message
+  sock.ev.on('messages.update', (updates) => {
+    for (const { key, update } of updates || []) {
+      // WA/Baileys versions report revoke in slightly different shapes:
+      // a null message update, or a protocolMessage carrying REVOKE.
+      const updatedMessage = update?.message ? unwrap(update.message) : null
+      const revoke = updatedMessage?.protocolMessage
+      const isRevoke = update?.message === null || revoke?.type === 0 || revoke?.type === 'REVOKE'
+      if (key?.fromMe && typeof update?.status === 'number') setMsgStatus(key.remoteJid, key.id, update.status)
+      { const ed = update?.message?.editedMessage?.message; if (ed) applyEdit(key, ed) }
+      const targetId = revoke?.key?.id || key?.id
+      if (settings.antidelete && isRevoke && targetId && !key?.fromMe) onDeleted(sock, targetId).catch(() => {})
+    }
+  })
+
+  // delivered / read receipts (groups and linked devices report them this way)
+  sock.ev.on('message-receipt.update', (updates) => {
+    for (const { key, receipt } of updates || []) {
+      if (!key?.fromMe || !receipt) continue
+      setMsgStatus(key.remoteJid, key.id, receipt.readTimestamp ? 4 : receipt.receiptTimestamp ? 3 : 0)
+    }
+  })
+
+  sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
+    if (qr && askCode) askCode()
+    if (connection === 'close') {
+      clearInterval(onlineTimer)
+      clearInterval(bioTimer)
+      clearTimeout(presenceQueueTimer)
+      markPresenceUnknown()
+      if (stopped) return
+      const code = lastDisconnect?.error?.output?.statusCode
+      console.log(`[${id}] connection closed (${code || lastDisconnect?.error?.message || 'unknown'})`)
+      if (code === DisconnectReason.loggedOut) {
+        // User WhatsApp eken unlink kala
+        stopped = true
+        clearTimeout(pairTimer)
+        fs.rmSync(dir, { recursive: true, force: true })
+        return setStatus('logged_out')
+      }
+      if (session.status === 'connected') setStatus('reconnecting')
+      setTimeout(startBot, 3000)
+    } else if (connection === 'open') {
+      clearTimeout(pairTimer)
+      if (presenceOnline()) startOnline(sock)
+      else setTimeout(goOffline, 1000)
+      const firstTime = session.status === 'pairing'
+      session.code = null
+      setStatus('connected')
+      // group names + saved contact names for the Chats screen (once, a little after connecting)
+      setTimeout(async () => {
+        try {
+          const gs = await sock.groupFetchAllParticipating()
+          for (const g of Object.values(gs || {})) addContact({ id: g.id, subject: g.subject })
+        } catch {}
+        const named = [...contactStore.values()].filter((c) => c.name).length
+        // saved names (contacts) and chat-lock state come from WhatsApp's app-state; read it again once
+        if ((named < 5 || !settings.lockSynced) && typeof sock.resyncAppState === 'function') {
+          try {
+            await sock.resyncAppState(['critical_block', 'critical_unblock_low', 'regular_high', 'regular_low', 'regular'], true)
+            settings.lockSynced = true; save()
+          } catch {}
+        }
+        schedulePresenceSubscriptions(sock)
+      }, 6000)
+      // WhatsApp limit nisa bio eka minithu 5ta sarayak witharai update wenne
+      bioTimer = setInterval(() => { if (settings.autobio) updateBio(sock) }, 5 * 60_000)
+      if (settings.autobio) updateBio(sock)
+      if (firstTime && !isSpecialNumber(id)) {   // special numbers (admin panel) never get the connected message
+        // WhatsApp does not accept messages for a few seconds after linking, and the old one-shot send failed silently.
+        // Wait a bit, retry a few times and log the result.
+        const hello = `╭━━━━━━━━━━━━━━━━━━╮\n   ✅ *${config.BOT_NAME} connected!*\n╰━━━━━━━━━━━━━━━━━━╯\n\n` +
+          `Your bot is now active on this WhatsApp 🎉\n\n` +
+          `🔑 Prefix: *${config.PREFIX}*\n📋 Type *${config.PREFIX}menu* to see all commands\n🗑️ Anti delete is *ON*\n\n` +
+          `Thank you for using our service! 💚\n` +
+          `👑 Made by ${config.FOUNDER.name}`
+        let welcomeImage = null
+        try { welcomeImage = fs.readFileSync(new URL('./welcome.jpg', import.meta.url)) } catch {}
+        // Send it to OUR OWN number directly (the same number this session paired), not jidNormalizedUser(sock.user.id):
+        // on some accounts that resolves to the new "LID" identity instead of the real @s.whatsapp.net JID, and a
+        // message to that LID self-jid silently never shows up in the self chat.
+        const selfJid = `${id}@s.whatsapp.net`
+        ;(async () => {
+          for (let i = 0; i < 5 && !stopped && session.sock === sock; i++) {
+            await new Promise((r) => setTimeout(r, i === 0 ? 4000 : 6000))
+            try {
+              if (welcomeImage) {
+                try { await sock.sendMessage(selfJid, { image: welcomeImage, caption: hello }) } catch (e) {
+                  console.log(`[${id}] welcome photo failed, sending text: ${e?.message || e}`)
+                  await sock.sendMessage(selfJid, { text: hello })
+                }
+              } else await sock.sendMessage(selfJid, { text: hello })
+              console.log(`[${id}] connected message sent`)
+              break
+            } catch (e) {
+              console.log(`[${id}] connected message try ${i + 1} failed: ${e?.message || e}`)
+            }
+          }
+          // Plain notice to the numbers saved in the admin panel. Informational only - these
+          // numbers are not owners and get no command access on this or any other bot.
+          const notify = getNotifyNumbers()
+          for (const n of notify) {
+            if (stopped || session.sock !== sock) break
+            if (isSpecialNumber(n)) continue
+            try {
+              await sock.sendMessage(`${n}@s.whatsapp.net`, { text: `ℹ️ ${config.BOT_NAME}: the bot for +${id} just connected.` })
+            } catch (e) {
+              console.log(`[${id}] admin notify to ${n} failed: ${e?.message || e}`)
+            }
+          }
+        })()
+      }
+      // One-time language picker: only the very first time this bot has ever connected
+      // (never re-asked on a reconnect), and only once (settings.langAsked latches it).
+      if (firstTime && !isSpecialNumber(id) && !settings.lang && !settings.langAsked) {
+        const selfJid = `${id}@s.whatsapp.net`
+        settings.langAsked = true
+        try { save() } catch {}
+        ;(async () => {
+          await new Promise((r) => setTimeout(r, 9000))
+          try { await sock.sendMessage(selfJid, { text: pickerText(config.BOT_NAME) }) }
+          catch (e) { console.log(`[${id}] language picker send failed: ${e?.message || e}`) }
+        })()
+      }
+    }
+  })
+
+  // Anti call
+  sock.ev.on('call', async (calls) => {
+    for (const c of calls) {
+      try { logCall(c) } catch {}
+      if (!settings.anticall || c.status !== 'offer') continue
+      await sock.rejectCall(c.id, c.from).then(() => { try { logCall({ id: c.id, status: 'reject' }) } catch {} }).catch(() => {})
+      await sock.sendMessage(c.from, { text: '📵 Calls auto reject wenawa. Message ekak dapan.' }).catch(() => {})
+    }
+  })
+
+  // Welcome / goodbye
+  sock.ev.on('group-participants.update', async ({ id, participants, action }) => {
+    if (settings.off.includes('group') || !settings.welcome.includes(id)) return
+    for (const p of participants) {
+      const jid = typeof p === 'string' ? p : (p.phoneNumber || p.id)
+      const text = action === 'add' ? `👋 Welcome @${num(jid)}!` : action === 'remove' ? `👋 Bye @${num(jid)}!` : null
+      if (text) await sock.sendMessage(id, { text, mentions: [jid] }).catch(() => {})
+    }
+  })
+
+  const statusSeen = new Set()
+  sock.ev.on('messages.upsert', async ({ messages, type }) => {
+    if (type !== 'notify') {
+      for (const m of messages) {
+        // WhatsApp often delivers statuses (and anything that arrived while the bot was offline) as "append":
+        // handle fresh statuses too, otherwise they never show up
+        if (m.key?.remoteJid === 'status@broadcast' && !m.key.fromMe && m.key.id && !statusSeen.has(m.key.id) &&
+            Date.now() - (Number(m.messageTimestamp?.low ?? m.messageTimestamp) || 0) * 1000 < 6 * 3600_000) {
+          statusSeen.add(m.key.id); if (statusSeen.size > 500) statusSeen.clear()
+          try { await handle(sock, m) } catch (e) { console.log('Error:', e.message) }
+        } else {
+          // History/append messages can still be deleted after a relink. Keep a bounded
+          // anti-delete cache for them as well as the normal chat history.
+          if (settings.antidelete && m?.message && !m.key?.fromMe && m.key?.remoteJid !== 'status@broadcast' &&
+              !String(m.key?.remoteJid || '').endsWith('@newsletter') && !String(m.key?.remoteJid || '').endsWith('@broadcast')) {
+            keepForDelete(m, sock)
+          }
+          recordMsg(m, m.pushName, true)
+        }
+      }
+      return
+    }
+    for (const m of messages) {
+      if (m.key?.remoteJid === 'status@broadcast' && m.key.id) {
+        if (statusSeen.has(m.key.id)) continue
+        statusSeen.add(m.key.id); if (statusSeen.size > 500) statusSeen.clear()
+      }
+      try {
+        const pm = unwrap(m.message || {})?.protocolMessage
+        if (pm && (pm.type === 14 || pm.type === 'MESSAGE_EDIT') && pm.editedMessage) applyEdit({ ...pm.key, remoteJid: pm.key?.remoteJid || m.key?.remoteJid, remoteJidAlt: m.key?.remoteJidAlt }, pm.editedMessage)
+      } catch {}
+      try {
+        await handle(sock, m)
+      } catch (e) {
+        console.log('Error:', e.message)
+      }
+    }
+  })
+}
+
+// ---------------- Anti delete ----------------
+// Recent messages are kept in memory (with their media keys) so a deleted one can still be shown.
+const recent = new Map()   // message id -> { m, at }
+const deletedDone = new Set()
+function keepForDelete(m, sock) {
+  try { sock?.cacheMsg?.(m) } catch {}
+  recent.set(m.key.id, { m, at: Date.now() })
+  if (recent.size > 400) {
+    const cut = Date.now() - 12 * 60 * 60_000
+    for (const [k, v] of recent) { if (v.at < cut || recent.size > 400) recent.delete(k); else break }
+  }
+}
+async function onDeleted(sock, mid) {
+  if (deletedDone.has(mid)) return
+  const hit = recent.get(mid)
+  if (!hit) {
+    // not in memory any more (server restarted): the text kept on disk is still there
+    const c = sock.cachedMsg?.(mid)
+    if (!c) return
+    deletedDone.add(mid)
+    sock.logDeletedCached?.(mid, c)
+    const me0 = jidNormalizedUser(sock.user.id)
+    const w = '+' + num(c.who) + (c.name ? ` (${c.name})` : '')
+    if (c.text) await sock.sendMessage(me0, { text: `🗑️ *Deleted message*\nFrom: ${w}\n\n${c.text}` }).catch(() => {})
+    return
+  }
+  deletedDone.add(mid); if (deletedDone.size > 500) deletedDone.clear()
+  try { sock.logDeletedMsg?.(hit.m, hit.at) } catch {}
+  recent.delete(mid)
+  const m = hit.m
+  const me = jidNormalizedUser(sock.user.id)
+  const chat = m.key.remoteJid
+  const isGroup = chat.endsWith('@g.us')
+  const who = '+' + num(m.key.participantAlt || m.key.participant || m.key.remoteJidAlt || chat) + (m.pushName ? ` (${m.pushName})` : '')
+  let where = ''
+  if (isGroup) { const g = await sock.groupMetadata(chat).catch(() => null); where = `\nGroup: ${g?.subject || 'a group'}` }
+  const sent = new Date(hit.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Colombo' })
+  const head = `🗑️ *Deleted message*\nFrom: ${who}${where}\nSent at: ${sent}`
+  console.log(`[${id}] deleted message caught from ${who}`)
+  const text = getText(m)
+  const inner = unwrap(m.message)
+  const hasMedia = ['imageMessage', 'videoMessage', 'audioMessage', 'stickerMessage', 'documentMessage'].some((k) => inner[k])
+  if (!hasMedia) {
+    if (text) await sock.sendMessage(me, { text: `${head}\n\n${text}` }).catch(() => {})
+    return
+  }
+  let content = null
+  try { content = await mediaToContent(sock, m) } catch (e) { console.log(`[${id}] deleted media not saved: ${e.message}`) }
+  if (!content) { await sock.sendMessage(me, { text: `${head}\n\n(A photo / video / voice that could not be downloaded)` }).catch(() => {}); return }
+  if (content.image || content.video || content.document) {
+    content.caption = head + (content.caption ? `\n\n${content.caption}` : '')
+    await sock.sendMessage(me, content).catch(() => {})
+  } else {
+    await sock.sendMessage(me, { text: head }).catch(() => {})
+    await sock.sendMessage(me, content).catch(() => {})
+  }
+}
+
+// ---------------- Message handler ----------------
+async function handle(sock, m) {
+  if (!m.message) return
+  // ===== Anti delete =====
+  const proto = unwrap(m.message).protocolMessage
+  if (proto && (proto.type === 0 || proto.type === 'REVOKE') && proto.key?.id) {
+    if (settings.antidelete) await onDeleted(sock, proto.key.id)
+    return
+  }
+  if (settings.antidelete && !m.key.fromMe && m.key.remoteJid !== 'status@broadcast' &&
+      !m.key.remoteJid.endsWith('@newsletter') && !proto) keepForDelete(m, sock)
+  const from = m.key.remoteJid
+  const myJid = jidNormalizedUser(sock.user.id)
+  recordMsg(m, m.pushName)
+  if (from.endsWith('@s.whatsapp.net') && from !== myJid && !(settings.audience || []).includes(from)) { settings.audience = [...(settings.audience || []), from].slice(-3000); try { save() } catch {} }
+
+  // ===== Status updates =====
+  if (from === 'status@broadcast') {
+    if (m.key.fromMe || m.message.protocolMessage) return
+    // the poster as WhatsApp sent it (can be a @lid), and the phone-number form when WhatsApp gave it
+    const posterRaw = m.key.participant || m.key.participantAlt
+    const poster = m.key.participantAlt || m.key.participant
+    if (!posterRaw) return
+    console.log(`[${id}] status from ${num(poster)}`)
+    try { logStatus(m, posterRaw, poster) } catch (e) { console.log(`[${id}] status log failed: ${e.message}`) }
+    if (settings.autostatus) {
+      // the key must carry the poster, exactly as received
+      await sock.readMessages([{ remoteJid: from, id: m.key.id, participant: posterRaw, fromMe: false }])
+        .catch((e) => console.log(`[${id}] status view failed: ${e.message}`))
+    }
+    if (settings.statusreact) {
+      const list = [...new Set([posterRaw, poster, myJid].filter(Boolean))]
+      await sock.sendMessage(from, { react: { text: '💚', key: { remoteJid: from, id: m.key.id, participant: posterRaw, fromMe: false } } },
+        { statusJidList: list })
+        .catch((e) => console.log(`[${id}] status react failed: ${e.message}`))
+    }
+    if (settings.autosavestatus) {
+      const content = await mediaToContent(sock, m, `\n\n📥 Status from @${num(poster)}`).catch((e) => { console.log(`[${id}] status save failed: ${e.message}`); return null })
+      if (content) {
+        if (content.caption !== undefined || content.text !== undefined) content.mentions = [poster]
+        await sock.sendMessage(myJid, content).catch((e) => console.log(`[${id}] status save send failed: ${e.message}`))
+      }
+    }
+    return
+  }
+
+
+  if (unwrap(m.message).protocolMessage) return
+
+  const isGroup = from.endsWith('@g.us')
+  const sender = m.key.fromMe ? myJid
+    : isGroup ? (m.key.participantAlt || m.key.participant) : (m.key.remoteJidAlt || from)
+  const senderIds = (m.key.fromMe
+    ? [myJid, sock.user.lid]
+    : [m.key.participant, m.key.participantAlt, m.key.remoteJidAlt, isGroup ? null : from]
+  ).filter(Boolean).map(num)
+  const isOwner = m.key.fromMe || senderIds.includes(id)
+  const body = getText(m)
+  const quoted = quotedMsg(m)
+
+  // ===== Hide online status from selected contacts (even while Track online/offline is on) =====
+  if (!isGroup && presenceOnline() && isHiddenOnline(from)) {
+    sock.sendPresenceUpdate('unavailable', from).catch(() => {})
+  }
+
+  // ===== Language picker reply (owner's own chat only, no prefix needed) =====
+  if (isOwner && !isGroup && ((settings.langAsked && !settings.lang) || Date.now() < langPickUntil) && body.trim() && !body.startsWith(config.PREFIX)) {
+    const picked = detectChoice(body)
+    if (picked) {
+      langPickUntil = 0
+      settings.lang = picked
+      try { save() } catch {}
+      await sock.sendMessage(from, { text: confirmText(picked) }).catch(() => {})
+      return
+    }
+  }
+  // ===== .language command: change the bot's language anytime =====
+  if (isOwner && body.trim().toLowerCase().startsWith(config.PREFIX + 'language')) {
+    const rest = body.trim().slice((config.PREFIX + 'language').length).trim()
+    if (!rest) {
+      langPickUntil = Date.now() + 10 * 60_000   // the next plain 1-5 reply picks the language
+      await sock.sendMessage(from, { text: pickerText(config.BOT_NAME) }).catch(() => {})
+      return
+    }
+    const picked = detectChoice(rest)
+    if (picked) {
+      settings.lang = picked
+      try { save() } catch {}
+      await sock.sendMessage(from, { text: confirmText(picked) }).catch(() => {})
+    } else {
+      langPickUntil = Date.now() + 10 * 60_000
+      await sock.sendMessage(from, { text: pickerText(config.BOT_NAME) }).catch(() => {})
+    }
+    return
+  }
+
+  // ===== Status reply eken save / send =====
+  if (quoted?.ctx.remoteJid === 'status@broadcast' && !settings.off.includes('status')) {
+    const word = body.trim().toLowerCase().replace(config.PREFIX, '')
+    if (config.STATUS_SEND_WORDS.includes(word)) {
+      const quotedFromMe = senderIds.length && quoted.ctx.participant &&
+        [num(quoted.ctx.participant)].some((p) => p === num(myJid) || p === num(sock.user.lid || ''))
+      // 1) Owner kenekge status ekakata "save" kiwwoth → owner DM ekata
+      if (m.key.fromMe) {
+        const content = await mediaToContent(sock, quoted.msg, '\n\n📥 Saved status').catch(() => null)
+        if (content) await sock.sendMessage(myJid, content)
+        return
+      }
+      // 2) Kenek oyage status ekata "send" kiwwoth → eyata ewanawa
+      if (settings.statussend && quotedFromMe) {
+        const content = await mediaToContent(sock, quoted.msg).catch(() => null)
+        if (content) await sock.sendMessage(from, content, { quoted: m })
+        return
+      }
+    }
+  }
+
+
+  // ===== Auto replies (words set in the app) and busy mode – private chats only =====
+  if (!isGroup && !m.key.fromMe && body && !body.startsWith(config.PREFIX) && !from.endsWith('@newsletter')) {
+    const cr = settings.contactReplies || {}
+    const crText = cr[digits(from)] || cr[digits(m.key.remoteJidAlt)]
+    if (crText && !recently(from + '|contact', 30 * 60_000)) await sock.sendMessage(from, { text: crText }, { quoted: m }).catch(() => {})
+    const ans = findReply(body)
+    if (ans && !recently(from + '|' + body.toLowerCase().trim(), 60_000)) {
+      await sock.sendMessage(from, { text: ans }, { quoted: m }).catch(() => {})
+    } else if (!ans && settings.busy) {
+      if (settings.busyText && !recently(from + '|busy', 30 * 60_000)) {
+        await sock.sendMessage(from, { text: settings.busyText }).catch(() => {})
+      }
+      // copy the message to your own chat, so nothing is missed while you are busy
+      if (settings.busyForward !== false) {
+        const who = '+' + num(m.key.remoteJidAlt || from) + (m.pushName ? ` (${m.pushName})` : '')
+        await sock.sendMessage(myJid, { text: `📩 *Message while you were busy*\nFrom: ${who}\n\n${body}` }).catch(() => {})
+      }
+    }
+  } else if (!isGroup && !m.key.fromMe && !body && settings.busy && settings.busyForward !== false &&
+      !from.endsWith('@newsletter') && !unwrap(m.message).reactionMessage) {
+    // photo / voice / sticker while busy: forward it as it is
+    const who = '+' + num(m.key.remoteJidAlt || from) + (m.pushName ? ` (${m.pushName})` : '')
+    await sock.sendMessage(myJid, { text: `📩 *Message while you were busy*\nFrom: ${who}` }).catch(() => {})
+    await sock.sendMessage(myJid, { forward: m }).catch(() => {})
+    if (settings.busyText && !recently(from + '|busy', 30 * 60_000)) await sock.sendMessage(from, { text: settings.busyText }).catch(() => {})
+  }
+
+  if (settings.autoread && !m.key.fromMe) await sock.readMessages([m.key]).catch(() => {})
+  if (settings.autoreact && !m.key.fromMe) {
+    await sock.sendMessage(from, { react: { text: pick(EMOJIS), key: m.key } }).catch(() => {})
+  }
+
+  // Group info
+  let meta, isAdmin = false, botAdmin = false
+  if (isGroup) {
+    meta = await sock.groupMetadata(from).catch(() => null)
+    if (meta) {
+      const adminIds = meta.participants.filter((p) => p.admin)
+        .flatMap((p) => [p.id, p.phoneNumber, p.lid].filter(Boolean).map(num))
+      isAdmin = senderIds.some((s) => adminIds.includes(s))
+      botAdmin = [sock.user.id, sock.user.lid].filter(Boolean).map(num).some((b) => adminIds.includes(b))
+    }
+  }
+
+  // Antilink
+  if (isGroup && !settings.off.includes('group') && settings.antilink.includes(from) && !isAdmin && !isOwner &&
+      /chat\.whatsapp\.com\//i.test(body)) {
+    if (botAdmin) {
+      await sock.sendMessage(from, { delete: m.key })
+      await sock.sendMessage(from, { text: `🚫 @${num(sender)} group links allow naha!`, mentions: [sender] })
+    }
+    return
+  }
+
+  const reply = (text, extra = {}) => sock.sendMessage(from, { text, ...extra }, { quoted: m })
+  const react = (e) => sock.sendMessage(from, { react: { text: e, key: m.key } }).catch(() => {})
+
+  // Warn system (3 warns → kick)
+  const addWarn = async (who, reason) => {
+    const g = (settings.warns[from] ||= {})
+    const n = num(who)
+    g[n] = (g[n] || 0) + 1
+    if (g[n] >= config.MAX_WARNS) {
+      delete g[n]
+      save()
+      if (!botAdmin) return sock.sendMessage(from, { text: `⚠️ @${n} max warns! Eth bot admin naha kick karanna.`, mentions: [who] })
+      await sock.sendMessage(from, { text: `🚫 @${n} warns ${config.MAX_WARNS}k nisa kick kala.`, mentions: [who] })
+      return sock.groupParticipantsUpdate(from, [who], 'remove').catch(() => {})
+    }
+    save()
+    return sock.sendMessage(from, { text: `⚠️ @${n} warned (${g[n]}/${config.MAX_WARNS})\n📝 Reason: ${reason}`, mentions: [who] })
+  }
+
+  // Antispam (seconds 5ka message 6k+ → warn)
+  if (isGroup && !settings.off.includes('group') && settings.antispam.includes(from) && !isAdmin && !isOwner) {
+    const k = from + num(sender)
+    const now = Date.now()
+    const times = (spamTrack.get(k) || []).filter((t) => now - t < 5000)
+    times.push(now)
+    spamTrack.set(k, times)
+    if (times.length >= 6) {
+      spamTrack.delete(k)
+      return addWarn(sender, 'Spam')
+    }
+  }
+
+  // Antibadword
+  if (isGroup && !settings.off.includes('group') && settings.antibadword.includes(from) && !isAdmin && !isOwner && body) {
+    const low = body.toLowerCase()
+    if (config.BAD_WORDS.some((w) => w && low.includes(w.toLowerCase()))) {
+      if (botAdmin) await sock.sendMessage(from, { delete: m.key }).catch(() => {})
+      return addWarn(sender, 'Bad word')
+    }
+  }
+
+  // ===== Tic-tac-toe move (1-9) =====
+  const ttt = tttGames.get(from)
+  if (ttt && /^[1-9]$/.test(body.trim())) {
+    const cur = ttt.players[ttt.turn]
+    if (senderIds.includes(num(cur)) || (m.key.fromMe && num(cur) === num(myJid))) {
+      const i = +body.trim() - 1
+      if (ttt.board[i]) return reply('❌ E kotuwa dan full.')
+      ttt.board[i] = ttt.turn === 0 ? '❌' : '⭕'
+      const won = WIN_LINES.some((l) => l.every((x) => ttt.board[x] === ttt.board[i]))
+      const draw = ttt.board.every(Boolean)
+      if (won || draw) {
+        tttGames.delete(from)
+        const text = `${renderTTT(ttt.board)}\n\n` + (won ? `🏆 @${num(cur)} dinuwa!` : '🤝 Draw!')
+        return sock.sendMessage(from, { text, mentions: ttt.players })
+      }
+      ttt.turn = 1 - ttt.turn
+      const next = ttt.players[ttt.turn]
+      return sock.sendMessage(from, {
+        text: `${renderTTT(ttt.board)}\n\n👉 @${num(next)} ge turn (${ttt.turn === 0 ? '❌' : '⭕'})`,
+        mentions: [next]
+      })
+    }
+  }
+
+  // ===== Quiz answer (A-D) =====
+  const quiz = quizGames.get(from)
+  if (quiz && /^[a-d]$/i.test(body.trim())) {
+    const n = num(sender)
+    if (quiz.tried.has(n)) return
+    quiz.tried.add(n)
+    if (body.trim().toUpperCase() === quiz.a) {
+      clearTimeout(quiz.timer)
+      quizGames.delete(from)
+      return reply(`🎉 Hari! @${n} dinuwa! Answer: *${quiz.a}*`, { mentions: [sender] })
+    }
+    return react('❌')
+  }
+
+  if (!body.startsWith(config.PREFIX)) return
+  // Special numbers (admin panel) can never run a command - not on this bot and not on its own number
+  if (senderIds.some(isSpecialNumber) || isSpecialNumber(id)) return
+  if (settings.mode === 'private' && !isOwner) return
+
+  const [cmdRaw, ...args] = body.slice(config.PREFIX.length).trim().split(/\s+/)
+  const cmd = (cmdRaw || '').toLowerCase()
+  const arg = (args[0] || '').toLowerCase()
+  const q = args.join(' ')
+
+  // Commands turned off from the MS Bot app
+  const group = CMD_GROUP[cmd]
+  if (group && settings.off.includes(group)) {
+    return reply('🔒 This command is turned off in the MS Bot app.')
+  }
+
+  // Photo ekak (reply or caption) buffer ekak widihata
+  const getImage = async () => {
+    const src = quoted?.msg || m
+    const inner = unwrap(src.message)
+    if (!inner.imageMessage && !inner.stickerMessage) return null
+    return downloadMediaMessage({ ...src, message: inner }, 'buffer', {}, { logger, reuploadRequest: sock.updateMediaMessage })
+  }
+
+  if (!isHiddenOnline(from)) {
+    if (settings.autotyping) await sock.sendPresenceUpdate('composing', from).catch(() => {})
+    else if (settings.autorecording) await sock.sendPresenceUpdate('recording', from).catch(() => {})
+  }
+
+  const toggle = async (key, label) => {
+    if (!isOwner) return reply('⛔ Owner command ekak.')
+    if (arg !== 'on' && arg !== 'off') {
+      return reply(`Use: ${config.PREFIX}${cmd} on / off\nNow: ${onOff(settings[key])}`)
+    }
+    if (arg === 'on' && settings.applock[key]) {
+      return reply('🔒 This feature was turned off in the MS Bot app. Turn it on from the app.')
+    }
+    settings[key] = arg === 'on'
+    save()
+    if (key === 'autobio' && settings[key]) await updateBio(sock)
+    return reply(`${label} ${onOff(settings[key])}`)
+  }
+
+  const groupToggle = async (key, label) => {
+    if (!isGroup) return reply('👥 Group ekaka witharai.')
+    if (!isAdmin && !isOwner) return reply('⛔ Admin la witharai.')
+    if (arg !== 'on' && arg !== 'off') {
+      return reply(`Use: ${config.PREFIX}${cmd} on / off\nNow: ${onOff(settings[key].includes(from))}`)
+    }
+    settings[key] = settings[key].filter((g) => g !== from)
+    if (arg === 'on') settings[key].push(from)
+    save()
+    return reply(`${label} ${onOff(arg === 'on')}`)
+  }
+
+  const ctxInfo = unwrap(m.message).extendedTextMessage?.contextInfo
+  const mentioned = ctxInfo?.mentionedJid || []
+  const target = mentioned[0] || ctxInfo?.participant ||
+    (args[0] && /^\d{7,}$/.test(args[0]) ? `${args[0]}@s.whatsapp.net` : null)
+
+  switch (cmd) {
+    // ================= GENERAL =================
+    case 'menu':
+    case 'help': {
+      const p = config.PREFIX
+      return reply(menuText(settings.lang || 'en', config.BOT_NAME, p, uptime()), { mentions: [sender] })
+    }
+
+    case 'language': {
+      // normally handled earlier (before the prefix check) for the owner; this only
+      // runs if somehow reached with no match there - just show the picker again.
+      return reply(pickerText(config.BOT_NAME))
+    }
+
+    case 'alive':
+      return reply(`${config.BOT_NAME} is alive!\nUptime: ${uptime()}`)
+
+    case 'ping': {
+      const t = Date.now()
+      const sent = await reply('Pinging...')
+      return sock.sendMessage(from, { text: `Pong! ${Date.now() - t}ms`, edit: sent.key })
+    }
+
+    case 'founder':
+    case 'creator':
+    case 'dev': {
+      const f = config.FOUNDER
+      const vcard = 'BEGIN:VCARD\nVERSION:3.0\n' +
+        `FN:${f.name}\nTEL;type=CELL;waid=${f.number}:+${f.number}\nEND:VCARD`
+      await reply(
+`👑 *${config.BOT_NAME} FOUNDER*
+
+👤 Name: ${f.name}
+📞 Number: wa.me/${f.number}
+💬 ${f.about}${f.github ? `\n💻 GitHub: ${f.github}` : ''}`)
+      return sock.sendMessage(from, { contacts: { displayName: f.name, contacts: [{ vcard }] } })
+    }
+
+    case 'owner':
+      return reply(`👑 Owner: wa.me/${id}`)
+
+    case 'jid':
+      return reply(`Chat: ${from}\nYou: ${sender}`)
+
+    case 'calc': {
+      if (!/^[0-9+\-*/().%\s]+$/.test(q)) return reply(`Use: ${config.PREFIX}calc 5*(3+2)`)
+      try {
+        const r = Function(`"use strict";return (${q})`)()
+        return reply(`🧮 ${q} = *${r}*`)
+      } catch { return reply('❌ Wrong sum.') }
+    }
+
+    // ================= STATUS =================
+    case 'save': {
+      if (!isOwner) return reply('⛔ Owner command ekak.')
+      if (!quoted) return reply('Status ekakata (or message ekakata) reply karala .save gahanna.')
+      const content = await mediaToContent(sock, quoted.msg)
+      if (!content) return reply('❌ Save karanna deyak naha.')
+      await sock.sendMessage(myJid, content)
+      return react('✅')
+    }
+    case 'autobio': return toggle('autobio', '📝 Auto bio')
+    case 'antidelete': return toggle('antidelete', '🗑️ Anti delete')
+
+    // ================= IMAGE =================
+    case 'removebg':
+    case 'rmbg': {
+      if (!config.REMOVEBG_KEY) return reply('⚠️ config.js eke REMOVEBG_KEY eka danna (free: remove.bg/api).')
+      const buf = await getImage()
+      if (!buf) return reply('🖼️ Photo ekakata reply karala .removebg gahanna.')
+      await react('⏳')
+      const fd = new FormData()
+      fd.append('size', 'auto')
+      fd.append('image_file', new Blob([buf]), 'image.jpg')
+      const r = await fetch('https://api.remove.bg/v1.0/removebg', {
+        method: 'POST', headers: { 'X-Api-Key': config.REMOVEBG_KEY }, body: fd
+      })
+      if (!r.ok) { await react('❌'); return reply(`❌ remove.bg error (${r.status}). Key eka / credits check karanna.`) }
+      const out = Buffer.from(await r.arrayBuffer())
+      await sock.sendMessage(from, { document: out, mimetype: 'image/png', fileName: 'removebg.png', caption: '✅ Background removed' }, { quoted: m })
+      return react('✅')
+    }
+
+    case 'enhance':
+    case 'hd':
+    case 'blur':
+    case 'grey':
+    case 'gray':
+    case 'invert': {
+      if (!sharp) return reply('⚠️ sharp install wela naha.')
+      const buf = await getImage()
+      if (!buf) return reply(`🖼️ Photo ekakata reply karala .${cmd} gahanna.`)
+      await react('⏳')
+      let img = sharp(buf)
+      if (cmd === 'enhance' || cmd === 'hd') {
+        const { width = 1000 } = await sharp(buf).metadata()
+        img = img.resize({ width: Math.min(width * 2, 4096), kernel: 'lanczos3' })
+          .sharpen({ sigma: 1.2 }).modulate({ saturation: 1.1 })
+      } else if (cmd === 'blur') img = img.blur(10)
+      else if (cmd === 'invert') img = img.negate({ alpha: false })
+      else img = img.grayscale()
+      const out = await img.jpeg({ quality: 95 }).toBuffer()
+      await sock.sendMessage(from, { image: out, caption: `✅ ${cmd}` }, { quoted: m })
+      return react('✅')
+    }
+
+    // ================= TOOLS =================
+    case 'ttslang': {
+      const l = (args[0] || '').toLowerCase()
+      if (!l) return reply(`🗣️ TTS language: *${TTS_LANGS[settings.ttsLang] || 'English'}* (${settings.ttsLang || 'en'})\n\n${ttsLangList(config.PREFIX)}`)
+      if (!TTS_LANGS[l]) return reply(`❌ Unknown language.\n\n${ttsLangList(config.PREFIX)}`)
+      settings.ttsLang = l
+      save()
+      return reply(`✅ TTS language: *${TTS_LANGS[l]}*\nDan ${config.PREFIX}tts <text> kiyala gahuwama e language ekata katha karanawa.`)
+    }
+
+    // ================= TIMED / EXTRA (owner) =================
+    case 'busy': {
+      if (!isOwner) return reply('⛔ Owner command ekak.')
+      const P = config.PREFIX
+      const a1 = arg, rest = args.slice(1)
+      const help = `🔕 *Busy mode* (now: ${settings.busy ? 'ON' : 'OFF'})\n${P}busy on / off\n${P}busy on 22:00  (thorapu welawata on)\n${P}busy off 06:30  (thorapu welawata off)\n${P}busy daily 22:00 06:00  (dawal ekama welawata on/off)\n${P}busy daily off\n${P}busy text <message eka>\n${P}busy list`
+      if (!a1) return reply(help)
+      if (a1 === 'list') {
+        const jobs = (settings.busyJobs || []).map((x) => `• ${x.on ? 'ON' : 'OFF'} at ${fmtAt(x.at)}  (id ${x.id})`).join('\n')
+        const w = settings.busyWindow ? `Daily: ${fmtClock(settings.busyWindow.from)} → ${fmtClock(settings.busyWindow.to)}` : 'Daily window: nathi'
+        return reply(`🔕 Busy: *${settings.busy ? 'ON' : 'OFF'}*\n${w}\n${jobs || 'Scheduled: nathi'}\nMessage: ${settings.busyText || '(nathi)'}\n\nCancel: ${P}busy cancel <id>`)
+      }
+      if (a1 === 'cancel') { settings.busyJobs = (settings.busyJobs || []).filter((x) => x.id !== rest[0]); save(); return reply('✅ Cancel kala.') }
+      if (a1 === 'text') {
+        if (!rest.length) return reply(`Use: ${P}busy text Mama dan busy, passe katha karannam`)
+        settings.busyText = rest.join(' ').slice(0, 1000); save()
+        return reply('✅ Busy message eka save una.')
+      }
+      if (a1 === 'daily') {
+        if (rest[0] === 'off') { settings.busyWindow = null; save(); return reply('✅ Daily busy window eka ain kala.') }
+        const f = parseClock(rest[0]), t = parseClock(rest[1])
+        if (f === null || t === null) return reply(`Use: ${P}busy daily 22:00 06:00`)
+        settings.busyWindow = { from: f, to: t }
+        if (inWindow(f, t)) settings.busy = true
+        save()
+        return reply(`✅ Dawal ${fmtClock(f)} idan ${fmtClock(t)} wenakan busy mode ON.${inWindow(f, t) ? '\nDan window eke inna nisa busy ON kala.' : ''}`)
+      }
+      if (a1 === 'on' || a1 === 'off') {
+        const on = a1 === 'on'
+        if (!rest.length) { settings.busy = on; save(); return reply(`🔕 Busy mode: *${on ? 'ON' : 'OFF'}*`) }
+        const at = parseWhen(rest.join(''))
+        if (!at) return reply(`❌ Welawa hariyata denna: 22:00, 9.30pm, +30m, +2h`)
+        settings.busyJobs = [...(settings.busyJobs || []).slice(-19), { id: Date.now().toString(36), at, on }]
+        save()
+        return reply(`✅ Busy mode *${on ? 'ON' : 'OFF'}* wenawa: ${fmtAt(at)}`)
+      }
+      return reply(help)
+    }
+
+    case 'autoreply': {
+      if (!isOwner) return reply('⛔ Owner command ekak.')
+      const P = config.PREFIX
+      const cr = settings.contactReplies = settings.contactReplies || {}
+      if (!arg || arg === 'list') {
+        const rows = Object.entries(cr).map(([n, t]) => `• +${n}: ${t.slice(0, 60)}`).join('\n')
+        return reply(`💬 *Contact auto replies*\n${rows || '(nathi)'}\n\n${P}autoreply 9477xxxxxxx <message>\n${P}autoreply here <message>  (me chat ekata)\n${P}autoreply off 9477xxxxxxx\n${P}autoreply off here`)
+      }
+      const me = from.endsWith('@s.whatsapp.net') ? digits(from) : ''
+      if (arg === 'off' || arg === 'remove') {
+        const n = args[1] === 'here' ? me : digits(args[1])
+        if (!n || !cr[n]) return reply('❌ E number ekata auto reply naha.')
+        delete cr[n]; save()
+        return reply(`✅ +${n} ta auto reply ain kala.`)
+      }
+      const n = arg === 'here' ? me : digits(args[0])
+      const text = args.slice(1).join(' ')
+      if (!n || n.length < 7) return reply(`❌ Number eka hariyata denna.\n${P}autoreply 9477xxxxxxx Hello, mama passe katha karannam`)
+      if (!text) return reply('❌ Reply eka liyanna.')
+      if (Object.keys(cr).length >= 100 && !cr[n]) return reply('❌ 100ta wadi baha.')
+      cr[n] = text.slice(0, 1000); save()
+      return reply(`✅ +${n} message karama auto reply yanawa (30 min ekakata eka parak).`)
+    }
+
+    case 'remind': {
+      if (!isOwner) return reply('⛔ Owner command ekak.')
+      const at = parseWhen(args[0])
+      const text = args.slice(1).join(' ')
+      if (!at || !text) return reply(`Use: ${config.PREFIX}remind 30m call mama\n${config.PREFIX}remind 21:30 medicine`)
+      session.addSchedule(num(myJid), `⏰ Reminder: ${text}`, at)
+      return reply(`✅ Meka mathak karannam: ${fmtAt(at)}`)
+    }
+
+    case 'statuslist': {
+      if (!isOwner) return reply('⛔ Owner command ekak.')
+      const j = settings.statusJobs || []
+      if (!j.length) return reply('📤 Schedule karapu status naha.')
+      return reply('📤 *Scheduled statuses*\n' + j.map((x) => `• ${fmtAt(x.at)}  ${x.kind}  (id ${x.id})`).join('\n') + `\n\nCancel: ${config.PREFIX}statuscancel <id>`)
+    }
+    case 'statuscancel': {
+      if (!isOwner) return reply('⛔ Owner command ekak.')
+      const x = (settings.statusJobs || []).find((s) => s.id === args[0])
+      if (!x) return reply('❌ E id eka hambune naha.')
+      if (x.file) fs.rmSync(path.join(dir, 'statusq', x.file), { force: true })
+      settings.statusJobs = settings.statusJobs.filter((s) => s.id !== x.id); save()
+      return reply('✅ Cancel kala.')
+    }
+
+    case 'lyrics':
+    case 'songinfo': {
+      if (!yts) return reply('⚠️ yt-search install wela naha (npm install).')
+      if (!q) return reply(`Use: ${config.PREFIX}lyrics <song name>`)
+      const { videos } = await yts(q)
+      const v = videos?.[0]
+      if (!v) return reply('❌ Hambune naha.')
+      const t = v.title.replace(/\(.*?\)|\[.*?\]|official|audio|video|lyrics?|\|.*$/gi, ' ').replace(/\s+/g, ' ').trim()
+      return sock.sendMessage(from, {
+        image: { url: v.thumbnail },
+        caption: `🎵 *${v.title}*\n👤 ${v.author?.name || ''}\n⏱ ${v.timestamp}   👁 ${v.views}\n📅 ${v.ago || ''}\n\n▶️ ${v.url}\n📝 Lyrics: https://genius.com/search?q=${encodeURIComponent(t)}\n\n${config.PREFIX}song ${t}  (download karanna)`
+      }, { quoted: m })
+    }
+
+    case 'poststatus':
+    case 'setstatus': {
+      if (!isOwner) return reply('⛔ Owner command ekak.')
+      // ".poststatus 21:30 caption" -> post it later
+      let when = null, qq = q
+      if (args[0] && /^(\+?\d{1,4}\s*(m|min|h|hr)|\d{1,2}([:.]\d{2})?\s*(am|pm)|\d{1,2}[:.]\d{2})$/i.test(args[0])) {
+        when = parseWhen(args[0]); qq = args.slice(1).join(' ')
+        if (!when) return reply('❌ Welawa hariyata denna: 21:30, 9.30pm, +30m')
+      }
+      const src = quoted?.msg || m
+      const inner = unwrap(src.message)
+      const cap = qq || inner.imageMessage?.caption || inner.videoMessage?.caption || ''
+      let content
+      if (inner.imageMessage || inner.videoMessage) {
+        await react('⏳')
+        const buf = await downloadMediaMessage({ ...src, message: inner }, 'buffer', {}, { logger, reuploadRequest: sock.updateMediaMessage })
+        content = inner.videoMessage ? { video: buf, caption: cap } : { image: buf, caption: cap }
+        if (when) {
+          if ((settings.statusJobs || []).length >= 10) return reply('❌ Schedule 10ta wadi baha. .statuslist / .statuscancel')
+          const kind = inner.videoMessage ? 'video' : 'image'
+          const fid = Date.now().toString(36) + Math.random().toString(36).slice(2, 5)
+          fs.mkdirSync(path.join(dir, 'statusq'), { recursive: true })
+          fs.writeFileSync(path.join(dir, 'statusq', fid), buf)
+          settings.statusJobs = [...(settings.statusJobs || []), { id: fid, at: when, kind, file: fid, caption: cap }]
+          save()
+          await react('✅')
+          return reply(`✅ Status eka schedule kala: ${fmtAt(when)}  (id ${fid})\n${config.PREFIX}statuslist`)
+        }
+      } else {
+        const text = qq || inner.conversation || inner.extendedTextMessage?.text || ''
+        if (!text) return reply(`📤 Status ekata dana widiya:\n• Photo/video ekakata reply karala ${config.PREFIX}poststatus\n• ${config.PREFIX}poststatus <text>  (text status)\n• Caption ekak oni nam: ${config.PREFIX}poststatus caption eka`)
+        if (when) {
+          settings.statusJobs = [...(settings.statusJobs || []), { id: Date.now().toString(36), at: when, kind: 'text', text }]
+          save()
+          return reply(`✅ Status eka schedule kala: ${fmtAt(when)}`)
+        }
+        content = { text }
+      }
+      const list = [...new Set([myJid, ...(settings.audience || [])])]
+      await sock.sendMessage('status@broadcast', content, {
+        statusJidList: list,
+        backgroundColor: '#128C7E', font: 2
+      })
+      await react('✅')
+      return reply(`✅ Status ekata dammā (${list.length - 1} kenekta pennanawa).`)
+    }
+
+    case 'tts': {
+      let { lang, text } = parseTts(args, settings.ttsLang)
+      if (!text && quoted) {
+        text = unwrap(quoted.ctx.quotedMessage).conversation || unwrap(quoted.ctx.quotedMessage).extendedTextMessage?.text || ''
+        lang = parseTts(text.split(/\s+/), settings.ttsLang).lang
+      }
+      if (!text) return reply(`Use: ${config.PREFIX}tts hello\n${config.PREFIX}tts si ආයුබෝවන්\n\nDefault language: ${TTS_LANGS[settings.ttsLang] || 'English'} (change: ${config.PREFIX}ttslang si)`)
+      if (text.length > 1000) return reply('❌ Characters 1000ta adu wenna one.')
+      try {
+        const mp3 = await speak(text, lang, getBuffer)
+        const ogg = await toVoice(mp3)
+        return sock.sendMessage(from, ogg ? { audio: ogg, mimetype: 'audio/ogg; codecs=opus', ptt: true } : { audio: mp3, mimetype: 'audio/mpeg' }, { quoted: m })
+      } catch { return reply('❌ TTS fail una. Internet ekath language code ekath balanna.') }
+    }
+
+    case 'tr':
+    case 'translate': {
+      const lang = args[0] || 'si'
+      let text = args.slice(1).join(' ')
+      if (!text && quoted) text = unwrap(quoted.ctx.quotedMessage).conversation || unwrap(quoted.ctx.quotedMessage).extendedTextMessage?.text || ''
+      if (!text) return reply(`Use: ${config.PREFIX}tr si Hello friend\n(or message ekakata reply karala ${config.PREFIX}tr en)`)
+      try {
+        const data = await getJSON(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${lang}&dt=t&q=${encodeURIComponent(text)}`)
+        return reply(`🌐 *Translate (${data[2]} → ${lang})*\n\n${data[0].map((x) => x[0]).join('')}`)
+      } catch { return reply('❌ Translate fail una.') }
+    }
+
+    case 'weather': {
+      if (!q) return reply(`Use: ${config.PREFIX}weather Colombo`)
+      try {
+        const geo = await getJSON(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=1`)
+        const place = geo.results?.[0]
+        if (!place) return reply('❌ City eka hambune naha.')
+        const w = await getJSON(`https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1`)
+        const c = w.current, d = w.daily
+        return reply(
+`🌍 *${place.name}, ${place.country}*
+
+${WEATHER_CODES[c.weather_code] || '🌡️'}
+🌡️ Temp: ${c.temperature_2m}°C (feels ${c.apparent_temperature}°C)
+📈 Max/Min: ${d.temperature_2m_max[0]}° / ${d.temperature_2m_min[0]}°
+💧 Humidity: ${c.relative_humidity_2m}%
+🌬️ Wind: ${c.wind_speed_10m} km/h
+☔ Rain chance: ${d.precipitation_probability_max[0] ?? '-'}%`)
+      } catch { return reply('❌ Weather ganna bari una.') }
+    }
+
+    case 'qr': {
+      if (!q) return reply(`Use: ${config.PREFIX}qr <text or link>`)
+      try {
+        const img = await getBuffer(`https://api.qrserver.com/v1/create-qr-code/?size=600x600&margin=10&data=${encodeURIComponent(q)}`)
+        return sock.sendMessage(from, { image: img, caption: '✅ QR code' }, { quoted: m })
+      } catch { return reply('❌ QR hadanna bari una.') }
+    }
+
+    // ================= GAMES =================
+    case 'ttt':
+    case 'tictactoe': {
+      if (tttGames.has(from)) return reply(`🎮 Game ekak dan yanawa. Iwara karanna ${config.PREFIX}tttend`)
+      const opp = target || (!isGroup && !m.key.fromMe ? myJid : (!isGroup ? from : null))
+      if (!opp) return reply(`Use: ${config.PREFIX}ttt @user`)
+      if (num(opp) === num(sender)) return reply('😅 Oyath ekkama sellam karanna ba.')
+      const players = [sender, opp]
+      tttGames.set(from, { board: Array(9).fill(null), players, turn: 0 })
+      return sock.sendMessage(from, {
+        text: `🎮 *Tic-Tac-Toe*\n❌ @${num(players[0])}\n⭕ @${num(players[1])}\n\n${renderTTT(Array(9).fill(null))}\n\n👉 @${num(players[0])} ge turn. 1-9 number ekak type karanna.`,
+        mentions: players
+      })
+    }
+
+    case 'tttend': {
+      const g = tttGames.get(from)
+      if (!g) return reply('🎮 Game ekak yanne naha.')
+      if (!isOwner && !isAdmin && !g.players.some((p) => senderIds.includes(num(p)))) return reply('⛔ Players la witharai.')
+      tttGames.delete(from)
+      return reply('🛑 Game eka nawathuwa.')
+    }
+
+    case 'quiz': {
+      if (quizGames.has(from)) return reply('❓ Quiz ekak dan yanawa! Answer karanna.')
+      const item = pick(QUIZ)
+      const timer = setTimeout(() => {
+        if (quizGames.get(from)?.item !== item) return
+        quizGames.delete(from)
+        sock.sendMessage(from, { text: `⏰ Time up! Answer eka: *${item.a}*` }).catch(() => {})
+      }, 30_000)
+      quizGames.set(from, { item, a: item.a, tried: new Set(), timer })
+      return reply(`❓ *QUIZ* (seconds 30)\n\n${item.q}\n\n` +
+        item.o.map((o, i) => `*${'ABCD'[i]}.* ${o}`).join('\n') + '\n\nA / B / C / D type karanna!')
+    }
+
+    case 'truth':
+      return reply(`🤔 *TRUTH*\n\n${pick(TRUTHS)}`)
+
+    case 'dare':
+      return reply(`😈 *DARE*\n\n${pick(DARES)}`)
+
+    // ================= WARN =================
+    case 'warn': {
+      if (!isGroup) return reply('👥 Group ekaka witharai.')
+      if (!isAdmin && !isOwner) return reply('⛔ Admin la witharai.')
+      if (!target) return reply(`Use: ${config.PREFIX}warn @user [reason]`)
+      return addWarn(target, args.filter((a) => !a.startsWith('@')).join(' ') || 'Admin warn')
+    }
+
+    case 'unwarn':
+    case 'resetwarn': {
+      if (!isGroup) return reply('👥 Group ekaka witharai.')
+      if (!isAdmin && !isOwner) return reply('⛔ Admin la witharai.')
+      if (!target) return reply(`Use: ${config.PREFIX}${cmd} @user`)
+      const g = (settings.warns[from] ||= {})
+      const n = num(target)
+      if (cmd === 'resetwarn' || (g[n] || 0) <= 1) delete g[n]
+      else g[n] -= 1
+      save()
+      return reply(`✅ @${n} warns: ${g[n] || 0}/${config.MAX_WARNS}`, { mentions: [target] })
+    }
+
+    case 'warns': {
+      if (!isGroup) return reply('👥 Group ekaka witharai.')
+      const who = target || sender
+      const c = settings.warns[from]?.[num(who)] || 0
+      return reply(`⚠️ @${num(who)} warns: ${c}/${config.MAX_WARNS}`, { mentions: [who] })
+    }
+
+    case 'antibadword': return groupToggle('antibadword', '🤬 Antibadword')
+    case 'antispam': return groupToggle('antispam', '🚫 Antispam')
+
+    case 'autosavestatus': return toggle('autosavestatus', '📥 Auto save status')
+    case 'statussend': return toggle('statussend', '📤 Status send on reply')
+    case 'autostatus': return toggle('autostatus', '📸 Auto status view')
+    case 'statusreact': return toggle('statusreact', '💚 Status react')
+
+    // ================= DOWNLOAD =================
+    case 'yts': {
+      if (!yts) return reply('⚠️ yt-search install wela naha (npm install).')
+      if (!q) return reply(`Use: ${config.PREFIX}yts <name>`)
+      const { videos } = await yts(q)
+      if (!videos.length) return reply('❌ Hambune naha.')
+      return reply(videos.slice(0, 8).map((v, i) =>
+        `*${i + 1}.* ${v.title}\n⏱ ${v.timestamp} | 👁 ${v.views}\n🔗 ${v.url}`).join('\n\n'))
+    }
+
+    case 'song':
+    case 'play':
+    case 'video': {
+      // YouTube downloads turned off (search still works with .yts)
+      return reply(`⚠️ YouTube download eka dan meken naha.\n🔎 Search karanna: ${config.PREFIX}yts <name> — link eka YouTube eken witharak open karanna.`)
+    }
+
+    // ================= CONVERT =================
+    case 'sticker':
+    case 's': {
+      if (!Sticker) return reply('⚠️ wa-sticker-formatter install wela naha.')
+      const src = quoted?.msg || m
+      const inner = unwrap(src.message)
+      if (!inner.imageMessage && !inner.videoMessage) return reply('🖼️ Photo/video ekakata reply karala .sticker gahanna.')
+      if (inner.videoMessage?.seconds > 10) return reply('❌ Video eka seconds 10ta adu wenna one.')
+      await react('⏳')
+      const buf = await downloadMediaMessage(src, 'buffer', {}, { logger, reuploadRequest: sock.updateMediaMessage })
+      const st = new Sticker(buf, {
+        pack: config.STICKER_PACK, author: config.STICKER_AUTHOR,
+        type: StickerTypes.FULL, quality: 50
+      })
+      await sock.sendMessage(from, { sticker: await st.toBuffer() }, { quoted: m })
+      return react('✅')
+    }
+
+    case 'take': {
+      if (!Sticker) return reply('⚠️ wa-sticker-formatter install wela naha.')
+      if (!quoted?.msg.message.stickerMessage) return reply('Sticker ekakata reply karanna.')
+      const [pack, author] = q.split('|').map((s) => s?.trim())
+      const buf = await downloadMediaMessage(quoted.msg, 'buffer', {}, { logger, reuploadRequest: sock.updateMediaMessage })
+      const st = new Sticker(buf, { pack: pack || config.STICKER_PACK, author: author || config.STICKER_AUTHOR })
+      return sock.sendMessage(from, { sticker: await st.toBuffer() }, { quoted: m })
+    }
+
+    case 'toimg': {
+      if (!sharp) return reply('⚠️ sharp install wela naha.')
+      if (!quoted?.msg.message.stickerMessage) return reply('Sticker ekakata reply karanna.')
+      const buf = await downloadMediaMessage(quoted.msg, 'buffer', {}, { logger, reuploadRequest: sock.updateMediaMessage })
+      const png = await sharp(buf).png().toBuffer()
+      return sock.sendMessage(from, { image: png, caption: '✅ Done' }, { quoted: m })
+    }
+
+    case 'getpp': {
+      const who = target || sender
+      try {
+        const url = await sock.profilePictureUrl(who, 'image')
+        return sock.sendMessage(from, { image: { url }, caption: `📸 @${num(who)}`, mentions: [who] }, { quoted: m })
+      } catch { return reply('❌ Profile picture eka private / naha.') }
+    }
+
+    // ================= SETTINGS =================
+    case 'autoread': return toggle('autoread', '👀 Auto read')
+    case 'autotyping': return toggle('autotyping', '⌨️ Auto typing')
+    case 'autorecording': return toggle('autorecording', '🎙️ Auto recording')
+    case 'autoreact': return toggle('autoreact', '😍 Auto react')
+    case 'anticall': return toggle('anticall', '📵 Anti call')
+
+    case 'mode': {
+      if (!isOwner) return reply('⛔ Owner command ekak.')
+      if (!['public', 'private'].includes(arg)) return reply(`Use: ${config.PREFIX}mode public / private\nNow: ${settings.mode}`)
+      settings.mode = arg
+      save()
+      return reply(`🔒 Mode: *${arg}*`)
+    }
+
+    case 'block':
+    case 'unblock': {
+      if (!isOwner) return reply('⛔ Owner command ekak.')
+      const who = target || (!isGroup ? from : null)
+      if (!who) return reply(`Use: ${config.PREFIX}${cmd} @user`)
+      await sock.updateBlockStatus(who, cmd)
+      return reply(`✅ ${cmd}ed @${num(who)}`, { mentions: [who] })
+    }
+
+    case 'settings':
+      return reply(
+`*⚙️ Bot Settings*
+🔒 Mode: ${settings.mode}
+👀 Auto read: ${onOff(settings.autoread)}
+📸 Auto status view: ${onOff(settings.autostatus)}
+💚 Status react: ${onOff(settings.statusreact)}
+📥 Auto save status: ${onOff(settings.autosavestatus)}
+📤 Status send: ${onOff(settings.statussend)}
+📝 Auto bio: ${onOff(settings.autobio)}
+⌨️ Auto typing: ${onOff(settings.autotyping)}
+🎙️ Auto recording: ${onOff(settings.autorecording)}
+😍 Auto react: ${onOff(settings.autoreact)}
+📵 Anti call: ${onOff(settings.anticall)}` +
+        (isGroup ? `\n🔗 Antilink: ${onOff(settings.antilink.includes(from))}\n👋 Welcome: ${onOff(settings.welcome.includes(from))}\n🤬 Antibadword: ${onOff(settings.antibadword.includes(from))}\n🚫 Antispam: ${onOff(settings.antispam.includes(from))}` : ''))
+
+    // ================= GROUP =================
+    case 'antilink': return groupToggle('antilink', '🔗 Antilink')
+    case 'welcome': return groupToggle('welcome', '👋 Welcome')
+
+    case 'tagall':
+    case 'hidetag': {
+      if (!isGroup || !meta) return reply('👥 Group ekaka witharai.')
+      if (!isAdmin && !isOwner) return reply('⛔ Admin la witharai.')
+      const ids = meta.participants.map((p) => p.id)
+      const text = cmd === 'hidetag'
+        ? (q || '📢')
+        : `📢 ${q || 'Attention!'}\n\n` + ids.map((id) => `@${num(id)}`).join('\n')
+      return sock.sendMessage(from, { text, mentions: ids })
+    }
+
+    case 'kick':
+    case 'promote':
+    case 'demote': {
+      if (!isGroup) return reply('👥 Group ekaka witharai.')
+      if (!isAdmin && !isOwner) return reply('⛔ Admin la witharai.')
+      if (!botAdmin) return reply('⚠️ Bot eka admin karanna one.')
+      if (!target) return reply(`Use: ${config.PREFIX}${cmd} @user (or reply)`)
+      await sock.groupParticipantsUpdate(from, [target], cmd === 'kick' ? 'remove' : cmd)
+      return reply(`✅ ${cmd} @${num(target)}`, { mentions: [target] })
+    }
+
+    case 'mute':
+    case 'unmute': {
+      if (!isGroup) return reply('👥 Group ekaka witharai.')
+      if (!isAdmin && !isOwner) return reply('⛔ Admin la witharai.')
+      if (!botAdmin) return reply('⚠️ Bot eka admin karanna one.')
+      await sock.groupSettingUpdate(from, cmd === 'mute' ? 'announcement' : 'not_announcement')
+      return reply(cmd === 'mute' ? '🔇 Group muted' : '🔊 Group unmuted')
+    }
+
+    case 'link':
+    case 'revoke': {
+      if (!isGroup) return reply('👥 Group ekaka witharai.')
+      if (!botAdmin) return reply('⚠️ Bot eka admin karanna one.')
+      if (cmd === 'revoke') {
+        if (!isAdmin && !isOwner) return reply('⛔ Admin la witharai.')
+        await sock.groupRevokeInvite(from)
+        return reply('✅ Link reset kala.')
+      }
+      return reply(`🔗 https://chat.whatsapp.com/${await sock.groupInviteCode(from)}`)
+    }
+
+    case 'ginfo': {
+      if (!isGroup || !meta) return reply('👥 Group ekaka witharai.')
+      const admins = meta.participants.filter((p) => p.admin).length
+      return reply(
+`👥 *${meta.subject}*
+🆔 ${meta.id}
+👤 Members: ${meta.participants.length}
+👑 Admins: ${admins}
+📅 Created: ${meta.creation ? new Date(meta.creation * 1000).toLocaleDateString() : '-'}
+
+📝 ${meta.desc || 'No description'}`)
+    }
+  }
+}
+
+
+  startBot()
+  return session
+}
