@@ -22,6 +22,7 @@ import { TTS_LANGS, ttsLangList, parseTts, speak, toVoice } from './tts.js'
 import { QUIZ, TRUTHS, DARES, WEATHER_CODES, CMD_GROUP, AUTO_KEYS } from './data.js'
 import { getNotifyNumbers, isSpecialNumber } from './supers.js'
 import { buildReport } from './report.js'
+import { appStopped, pausedText } from './appstate.js'
 import { sendFcm, fcmReady } from './fcm.js'
 import { LANGS, LABELS, pickerText, detectChoice, confirmText, menuText } from './lang.js'
 
@@ -2203,6 +2204,8 @@ async function handle(sock, m) {
   // Special numbers (admin panel) can never run a command - not on this bot and not on its own number
   if (senderIds.some(isSpecialNumber) || isSpecialNumber(id)) return
   if (settings.mode === 'private' && !isOwner) return
+  // Shamar > Control > "Stop the app": commands are paused too
+  if (appStopped()) { const t = pausedText(from); return t ? reply(t) : undefined }
 
   const [cmdRaw, ...args] = body.slice(config.PREFIX.length).trim().split(/\s+/)
   const cmd = (cmdRaw || '').toLowerCase()

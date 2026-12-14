@@ -11,6 +11,7 @@ import { ffmpegReady, ffmpegSharp } from './imgtool.js'
 import { ytFetch } from './ytget.js'
 import { TTS_LANGS, ttsLangList, parseTts, speak, toVoice } from './tts.js'
 import { QUIZ, TRUTHS, DARES, WEATHER_CODES, TG_AUTO_KEYS, TG_CMD_GROUP, TG_GROUPS } from './data.js'
+import { appStopped, pausedText } from './appstate.js'
 
 export const TG_DIR = process.env.TG_DIR || './tg-sessions'
 const API = process.env.TG_API || 'https://api.telegram.org'
@@ -637,6 +638,7 @@ export function createTelegramBot(id, token, hooks = {}) {
       return send(`👋 Hi ${nameOf(from)}! I'm ${me.first_name}.\n\nWhat I can do 👇`, { ...menuHome(), text: `👋 Hi ${nameOf(from)}! I'm ${me.first_name}.\n\nPick a category to see what I can do 👇` })
     }
 
+    if (appStopped()) { const t = pausedText('tg' + chatId); return t ? reply(t) : undefined }
     const group = TG_CMD_GROUP[cmd]
     if (group && settings.off.includes(group)) return reply('🔒 This command is turned off in the Zanebot app.')
     settings.stats.commands++
