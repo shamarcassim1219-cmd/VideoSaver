@@ -60,6 +60,16 @@ class BotApi {
       '${Config.botServer}/api/profile/photo?jid=${Uri.encodeQueryComponent(jid)}&number=${Uri.encodeQueryComponent(number)}&token=${Uri.encodeQueryComponent(token)}&device=${Uri.encodeQueryComponent(_device)}';
   Future<Map<String, dynamic>> profile(String jid) => api('/api/profile', query: {'jid': jid});
   Future<void> setBlock(String jid, bool block) => api('/api/blocked', body: {if (block) 'block': jid else 'unblock': jid});
+  // ---- last seen (contact online / offline history) ----
+  /// {connected, trackOnline, onlineCount, watchingCount, contacts: [{jid, name, state, lastState, lastEventAt, onlineAt, offlineAt, alert, watching, events}]}
+  Future<Map<String, dynamic>> presence() => api('/api/presence');
+  /// Ask WhatsApp to send this contact's online / offline updates.
+  Future<Map<String, dynamic>> presenceWatch(String jid) => api('/api/presence', body: {'jid': jid});
+  /// Track online / offline on or off (the bot stays "available" while this is on).
+  Future<Map<String, dynamic>> presenceTrack(bool on) => api('/api/presence/mode', body: {'online': on});
+  /// Notify me when this contact comes online.
+  Future<Map<String, dynamic>> presenceAlert(String jid, bool on) =>
+      api('/api/presence/mode', body: on ? {'alertAdd': jid} : {'alertRemove': jid});
   /// Any bot route (tools pages).
   Future<Map<String, dynamic>> api(String path, {Map<String, dynamic>? body, Map<String, String> query = const {}}) =>
       _call(path, body: body == null ? null : {'number': number, 'token': token, ...body}, query: query);

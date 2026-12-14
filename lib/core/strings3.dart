@@ -171,5 +171,39 @@ const Map<String, Map<String, String>> pageStrings = {
   'blocked': {'en': 'Blocked', 'si': 'Block කළා', 'singlish': 'Block kala'},
   'unblocked': {'en': 'Unblocked', 'si': 'Unblock කළා', 'singlish': 'Unblock kala'},
   'about': {'en': 'About', 'si': 'About', 'singlish': 'About'},
+  'tLastSeen': {'en': 'Last seen', 'si': 'Last seen', 'singlish': 'Last seen'},
+  'lsTrack': {'en': 'Track online / offline', 'si': 'Online / offline track කරන්න', 'singlish': 'Online / offline track karanna'},
+  'lsTrackSub': {
+    'en': 'While this is on, the bot records when your contacts go online or offline.',
+    'si': 'මේක on නම්, ඔයාගේ contacts online / offline වෙන වෙලාවල් bot එක record කරනවා.',
+    'singlish': 'Meka on nam, oyage contacts online / offline wena welawal bot eka record karanawa.'
+  },
+  'lsNote': {
+    'en': 'Times are when the bot received the update from WhatsApp. If a contact hides last seen / online in their privacy settings, nothing shows here.',
+    'si': 'වෙලාවල් කියන්නේ WhatsApp එකෙන් update එක bot එකට ආපු වෙලාව. Contact කෙනෙක් privacy settings වල last seen / online හංගලා නම් මෙතන මුකුත් පෙන්නන්නේ නෑ.',
+    'singlish': 'Welawal kiyanne WhatsApp eken update eka bot ekata aapu welawa. Contact kenek privacy settings wala last seen / online hangala nam methana mukuth pennanne na.'
+  },
+  'lsOffNote': {'en': 'Turn on tracking to see who is online.', 'si': 'Online ඉන්න අය බලන්න tracking on කරන්න.', 'singlish': 'Online inna aya balanna tracking on karanna.'},
+  'lsReconnecting': {
+    'en': 'WhatsApp is reconnecting. Live status returns when it is connected.',
+    'si': 'WhatsApp නැවත connect වෙමින් තියෙනවා. Connect වුණාම live status එන්නම්.',
+    'singlish': 'WhatsApp nawatha connect wemin thiyenawa. Connect unama live status ennam.'
+  },
+  'lsOnlineCount': {'en': '{n} online now', 'si': 'දැන් online {n} ක්', 'singlish': 'Dan online {n} k'},
+  'lsSearch': {'en': 'Search contacts', 'si': 'Contacts සොයන්න', 'singlish': 'Contacts soyanna'},
+  'lsOnline': {'en': 'Online', 'si': 'Online', 'singlish': 'Online'},
+  'lsOnlineSince': {'en': 'Online since {t}', 'si': '{t} ඉඳන් online', 'singlish': '{t} idan online'},
+  'lsLastOnline': {'en': 'Last online {t}', 'si': 'අන්තිමට online {t}', 'singlish': 'Anthimata online {t}'},
+  'lsLastUpdate': {'en': 'Last update {t}', 'si': 'අන්තිම update {t}', 'singlish': 'Anthima update {t}'},
+  'lsUnknown': {'en': 'No update yet', 'si': 'තාම update එකක් නෑ', 'singlish': 'Thama update ekak na'},
+  'lsEmpty': {'en': 'No contacts to show yet.', 'si': 'තාම පෙන්නන්න contacts නෑ.', 'singlish': 'Thama pennanna contacts na.'},
+  'lsHistory': {'en': 'History', 'si': 'History', 'singlish': 'History'},
+  'lsNoEvents': {'en': 'No online / offline changes recorded yet.', 'si': 'තාම online / offline වෙනස්කම් record වෙලා නෑ.', 'singlish': 'Thama online / offline wenaskam record wela na.'},
+  'lsFirst': {'en': 'first detected', 'si': 'මුලින්ම දැක්කා', 'singlish': 'mulinma dakka'},
+  'lsOffline': {'en': 'Offline', 'si': 'Offline', 'singlish': 'Offline'},
+  'lsWatch': {'en': 'Watch this contact', 'si': 'මේ contact එක බලන්න', 'singlish': 'Me contact eka balanna'},
+  'lsWatching': {'en': 'Watching', 'si': 'බලමින් ඉන්නවා', 'singlish': 'Balamin innawa'},
+  'lsWatchOk': {'en': 'Watching this contact', 'si': 'මේ contact එක බලමින් ඉන්නවා', 'singlish': 'Me contact eka balamin innawa'},
+  'lsAlert': {'en': 'Notify me when online', 'si': 'Online වුණාම කියන්න', 'singlish': 'Online unama kiyanna'},
   'lastSeen': {'en': 'Last seen', 'si': 'අන්තිම වරට', 'singlish': 'Anthima warata'},
 };

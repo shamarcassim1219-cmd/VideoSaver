@@ -246,6 +246,7 @@ class _ToolsPageState extends State<ToolsPage> {
       ('chats', Icons.visibility_rounded, const Color(0xFFE08A00), tr('tViewOnce'), const ViewOncePage()),
       ('statuses', Icons.donut_large_rounded, const Color(0xFF30B0C7), tr('tStatuses'), const StatusesPage()),
       ('calls', Icons.call_rounded, const Color(0xFF0A84FF), tr('tCalls'), const CallsPage()),
+      ('lastseen', Icons.access_time_rounded, const Color(0xFF00A884), tr('tLastSeen'), const LastSeenPage()),
       ('blocked', Icons.block_rounded, const Color(0xFF8E8E93), tr('tBlocked'), const BlockedPage()),
       ('report', Icons.insights_rounded, const Color(0xFFAF52DE), tr('tReport'), const ReportPage()),
       ('replies', Icons.do_not_disturb_on_rounded, const Color(0xFF34C759), tr('busyReplies'), const RepliesPage()),
@@ -980,6 +981,319 @@ class _ProfileSheetState extends State<_ProfileSheet> {
                   ),
           ),
         ]),
+      ),
+    );
+  }
+}
+
+// ======================= Last seen =======================
+/// Who is online / offline and when they changed, from the presence updates WhatsApp sends to the linked bot.
+class LastSeenPage extends StatefulWidget {
+  const LastSeenPage({super.key});
+  @override
+  State<LastSeenPage> createState() => _LastSeenPageState();
+}
+
+class _LastSeenPageState extends State<LastSeenPage> {
+  Map<String, dynamic>? _d;
+  String? _error;
+  bool _busy = false;
+  String _q = '';
+  Timer? _t;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _t = Timer.periodic(const Duration(seconds: 8), (_) => _load(quiet: true));
+  }
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load({bool quiet = false}) async {
+    if (!quiet) setState(() => _error = null);
+    try {
+      final d = await BotApi.I.presence();
+      if (mounted) setState(() => _d = d);
+    } catch (e) {
+      if (mounted && !quiet) setState(() => _error = _err(e));
+    }
+  }
+
+  Future<void> _track(bool on) async {
+    setState(() => _busy = true);
+    try {
+      await BotApi.I.presenceTrack(on);
+      await _load(quiet: true);
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  List<Map> get _contacts {
+    final all = ((_d?['contacts'] as List?) ?? const []).whereType<Map>().toList();
+    final q = _q.trim().toLowerCase();
+    if (q.isEmpty) return all;
+    return all.where((c) => '${c['name'] ?? ''} ${c['jid'] ?? ''}'.toLowerCase().contains(q)).toList();
+  }
+
+  int _i(dynamic v) => (v as num?)?.toInt() ?? 0;
+
+  (String, Color) _status(Map c) {
+    final state = (c['state'] ?? 'unknown').toString();
+    final onlineAt = _i(c['onlineAt']), offlineAt = _i(c['offlineAt']);
+    if (state == 'online') {
+      return (onlineAt > 0 ? tr('lsOnlineSince', {'t': _ago(context, onlineAt)}) : tr('lsOnline'), VC.green);
+    }
+    if (state == 'offline' && offlineAt > 0) return (tr('lsLastOnline', {'t': _time(context, offlineAt)}), VC.sub);
+    final last = (c['lastState'] ?? '').toString();
+    final at = _i(c['lastEventAt']);
+    if (last == 'offline' && at > 0) return (tr('lsLastOnline', {'t': _time(context, at)}), VC.sub);
+    if (at > 0) return (tr('lsLastUpdate', {'t': _time(context, at)}), VC.sub);
+    return (tr('lsUnknown'), VC.sub);
+  }
+
+  void _open(Map c) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: VC.bg,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (_) => _LastSeenSheet(contact: Map<String, dynamic>.from(c), onChanged: () => _load(quiet: true)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final track = _d?['trackOnline'] == true;
+    final connected = _d?['connected'] != false;
+    final online = _i(_d?['onlineCount']);
+    final list = _contacts;
+    return LangBuilder(
+      builder: (context) => Scaffold(
+        appBar: AppBar(title: Text(tr('tLastSeen'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 19))),
+        body: _error != null && _d == null
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(28),
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    const IconBubble(Icons.cloud_off_rounded, size: 56),
+                    const SizedBox(height: 12),
+                    Text(_error!, textAlign: TextAlign.center, style: TextStyle(color: VC.sub)),
+                    const SizedBox(height: 14),
+                    OutlinedButton(onPressed: _load, child: Text(tr('retry'))),
+                  ]),
+                ),
+              )
+            : _d == null
+                ? Center(child: CircularProgressIndicator(color: VC.green))
+                : RefreshIndicator(
+                    color: VC.green,
+                    onRefresh: _load,
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+                          decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(16)),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Row(children: [
+                              Expanded(child: Text(tr('lsTrack'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700))),
+                              Switch(value: track, onChanged: _busy ? null : _track),
+                            ]),
+                            Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: Text(tr('lsTrackSub'), style: TextStyle(fontSize: 12.5, color: VC.sub)),
+                            ),
+                          ]),
+                        ),
+                        const SizedBox(height: 8),
+                        if (!connected)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
+                            child: Text(tr('lsReconnecting'), style: TextStyle(fontSize: 12.5, color: VC.red)),
+                          ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                          child: Text(track ? tr('lsNote') : tr('lsOffNote'), style: TextStyle(fontSize: 12, color: VC.sub)),
+                        ),
+                        TextField(
+                          onChanged: (v) => setState(() => _q = v),
+                          decoration: InputDecoration(
+                            hintText: tr('lsSearch'),
+                            prefixIcon: const Icon(Icons.search_rounded),
+                            isDense: true,
+                            filled: true,
+                            fillColor: VC.card,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                          ),
+                        ),
+                        if (track && online > 0)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
+                            child: Text(tr('lsOnlineCount', {'n': '$online'}), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: VC.green)),
+                          ),
+                        const SizedBox(height: 10),
+                        if (list.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 60),
+                            child: Column(children: [
+                              const IconBubble(Icons.inbox_rounded, size: 56),
+                              const SizedBox(height: 12),
+                              Text(tr('lsEmpty'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub)),
+                            ]),
+                          )
+                        else
+                          Container(
+                            decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(16)),
+                            child: Column(children: [
+                              for (var i = 0; i < list.length; i++) ...[
+                                if (i > 0) Divider(height: 1, indent: 66, color: VC.rowLine),
+                                Builder(builder: (context) {
+                                  final c = list[i];
+                                  final st = _status(c);
+                                  final isOn = (c['state'] ?? '') == 'online';
+                                  final name = (c['name'] ?? '').toString();
+                                  return _row(
+                                    lead: _Avatar(name, jid: (c['jid'] ?? '').toString()),
+                                    title: name.isEmpty ? (c['jid'] ?? '').toString().split('@').first : name,
+                                    sub: st.$1,
+                                    onTap: () => _open(c),
+                                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                                      if (c['alert'] == true) Icon(Icons.notifications_active_rounded, size: 16, color: VC.sub),
+                                      if (isOn)
+                                        Container(
+                                          margin: const EdgeInsets.only(left: 6),
+                                          width: 10,
+                                          height: 10,
+                                          decoration: BoxDecoration(color: VC.green, shape: BoxShape.circle),
+                                        ),
+                                    ]),
+                                  );
+                                }),
+                              ],
+                            ]),
+                          ),
+                      ],
+                    ),
+                  ),
+      ),
+    );
+  }
+}
+
+/// One contact: current state, online / offline history, "watch" and "notify me when online".
+class _LastSeenSheet extends StatefulWidget {
+  final Map<String, dynamic> contact;
+  final VoidCallback onChanged;
+  const _LastSeenSheet({required this.contact, required this.onChanged});
+  @override
+  State<_LastSeenSheet> createState() => _LastSeenSheetState();
+}
+
+class _LastSeenSheetState extends State<_LastSeenSheet> {
+  late bool _alert = widget.contact['alert'] == true;
+  late bool _watching = widget.contact['watching'] == true;
+  bool _busy = false;
+
+  String get _jid => (widget.contact['jid'] ?? '').toString();
+
+  Future<void> _setAlert(bool on) async {
+    setState(() => _busy = true);
+    try {
+      await BotApi.I.presenceAlert(_jid, on);
+      _alert = on;
+      widget.onChanged();
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _watch() async {
+    setState(() => _busy = true);
+    try {
+      await BotApi.I.presenceWatch(_jid);
+      _watching = true;
+      widget.onChanged();
+      if (mounted) _toast(context, tr('lsWatchOk'));
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.contact;
+    final name = (c['name'] ?? '').toString();
+    final digits = _jid.split('@').first.replaceAll(RegExp(r'[^0-9]'), '');
+    final events = ((c['events'] as List?) ?? const []).whereType<Map>().toList();
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.85),
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+          children: [
+            Center(child: Container(width: 40, height: 4, decoration: BoxDecoration(color: VC.line, borderRadius: BorderRadius.circular(2)))),
+            const SizedBox(height: 16),
+            Center(child: _Avatar(name, size: 84, jid: _jid)),
+            const SizedBox(height: 10),
+            Text(name.isEmpty ? '+$digits' : name, textAlign: TextAlign.center, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+            if (name.isNotEmpty && digits.isNotEmpty) Text('+$digits', textAlign: TextAlign.center, style: TextStyle(color: VC.sub, fontSize: 14)),
+            const SizedBox(height: 14),
+            Container(
+              decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(14)),
+              child: Column(children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
+                  child: Row(children: [
+                    Expanded(child: Text(tr('lsAlert'), style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600))),
+                    Switch(value: _alert, onChanged: _busy ? null : _setAlert),
+                  ]),
+                ),
+                Divider(height: 1, color: VC.rowLine),
+                ListTile(
+                  enabled: !_busy && !_watching,
+                  leading: Icon(_watching ? Icons.visibility_rounded : Icons.visibility_outlined, color: VC.green),
+                  title: Text(_watching ? tr('lsWatching') : tr('lsWatch'), style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
+                  onTap: _watch,
+                ),
+              ]),
+            ),
+            const SizedBox(height: 16),
+            Text(tr('lsHistory'), style: TextStyle(fontSize: 12, color: VC.sub, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 6),
+            if (events.isEmpty)
+              Text(tr('lsNoEvents'), style: TextStyle(fontSize: 13, color: VC.sub))
+            else
+              Container(
+                decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(14)),
+                child: Column(children: [
+                  for (var i = 0; i < events.length; i++) ...[
+                    if (i > 0) Divider(height: 1, color: VC.rowLine),
+                    Builder(builder: (context) {
+                      final e = events[i];
+                      final on = e['state'] == 'online';
+                      final at = (e['at'] as num?)?.toInt() ?? 0;
+                      return ListTile(
+                        dense: true,
+                        leading: Icon(Icons.circle, size: 12, color: on ? VC.green : VC.sub),
+                        title: Text(on ? tr('lsOnline') : tr('lsOffline'), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                        subtitle: Text(_time(context, at) + (e['initial'] == true ? '  ·  ${tr('lsFirst')}' : ''), style: TextStyle(fontSize: 12, color: VC.sub)),
+                      );
+                    }),
+                  ],
+                ]),
+              ),
+          ],
+        ),
       ),
     );
   }

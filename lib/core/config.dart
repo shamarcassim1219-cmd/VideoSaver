@@ -23,5 +23,5 @@ class Config {
   static const botName = 'ZANEBOT';
 
   /// Keep in step with version: in pubspec.yaml.
-  static const appVersion = '2.9.2';
+  static const appVersion = '2.9.3';
 }

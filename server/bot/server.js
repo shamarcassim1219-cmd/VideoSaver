@@ -171,7 +171,7 @@ const BOTS_OFF_MSG = 'The bots are turned off by the ZEN TEAM right now.'
 const TOOL_LIST = [
   ['chats', 'Chats'], ['locked', 'Locked chats'], ['blocked', 'Blocked contacts'], ['meme', 'Meme sticker'],
   ['replies', 'Busy mode & auto replies'], ['schedule', 'Scheduled messages'], ['callrem', 'Call reminders'],
-  ['calls', 'Calls'], ['statuses', 'Statuses'], ['report', 'Reports']
+  ['calls', 'Calls'], ['statuses', 'Statuses'], ['report', 'Reports'], ['lastseen', 'Last seen']
 ]
 const TOOL_KEYS = new Set(TOOL_LIST.map((t) => t[0]))
 // kept next to (not inside) the sessions folder, because unknown things inside it are cleaned on start
@@ -492,6 +492,7 @@ const server = http.createServer(async (req, res) => {
       : (p === '/api/viewonce' || p === '/api/viewonce/delete' || p === '/api/chat' || p === '/api/chat/send' || p === '/api/chat/older' || p === '/api/profile' || p === '/api/profile/photo' || p === '/api/deleted') ? 'chats'
       : p === '/api/blocked' ? (body.block || body.unblock ? 'chats' : 'blocked') : p === '/api/meme' ? 'meme' : p === '/api/schedule' ? 'schedule'
       : p === '/api/calls' ? 'calls' : p === '/api/statuses' ? 'statuses' : p === '/api/report' ? 'report'
+      : (p === '/api/presence' || p === '/api/presence/mode') ? 'lastseen'
       : (p === '/api/tools' && req.method === 'POST') ? 'replies' : null
     if (toolOf || p === '/api/media') {
       const n0 = auth(body, req)

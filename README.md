@@ -4,7 +4,7 @@ Video downloader + WhatsApp / Telegram bots. Made by ZEN TEAM.
 Package `com.shamar.videosaver` (same as the old Kotlin app, so phones update and keys stay on the same phone).
 
 ## Phases
-1. **2.9.1:** opening a chat in the app no longer sends a WhatsApp "seen" (blue tick); save photos / videos / files from a chat. **2.1.0:** no app license key; Bots tab: link WhatsApp (2-day free trial, one number per phone), buy a plan with bank slip + reference number; Report a problem + Help chat in the app; About page. **2.0.1:** Zanebot icon, test pre-releases. **2.0.0:** key login, live key countdown, home, settings, language (app + bot), support, logout, update notifications ✅
+1. **2.9.3:** Last seen screen added to Tools (online / offline list, history, track on/off, watch a contact, notify when online). **2.9.1:** opening a chat in the app no longer sends a WhatsApp "seen" (blue tick); save photos / videos / files from a chat. **2.1.0:** no app license key; Bots tab: link WhatsApp (2-day free trial, one number per phone), buy a plan with bank slip + reference number; Report a problem + Help chat in the app; About page. **2.0.1:** Zanebot icon, test pre-releases. **2.0.0:** key login, live key countdown, home, settings, language (app + bot), support, logout, update notifications ✅
 2. Video downloader (yt-dlp plugin), Downloads list, player
 3. Auto update, Unity Ads (set from admin), free trial
 4. Bots: WhatsApp (Automatic / Tools / Commands) + Telegram, bot server on the VPS
