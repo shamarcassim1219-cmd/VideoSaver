@@ -130,19 +130,11 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    /** A random id made once for this phone and kept forever in its own SharedPreferences file (app-private,
-     *  other apps cannot read it). Used to be a hash of Settings.Secure.ANDROID_ID, which is readable by any
-     *  app with no permission at all, and which several phones can share the very same value for (every
-     *  emulator image, some older/rooted phones) — both made the "one phone = one WhatsApp number" check
-     *  unreliable. A random id has neither problem, and it is just as stable: generated once, then reused
-     *  forever from here on (an uninstall still clears it, same as before). */
+    /** Same formula as the old License.deviceId, so the server sees the same phone. */
     private fun deviceId(c: Context): String {
-        val p = c.getSharedPreferences("zane_device", Context.MODE_PRIVATE)
-        p.getString("id", null)?.let { return it }
-        val bytes = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
-        val id = bytes.joinToString("") { "%02x".format(it) }
-        p.edit().putString("id", id).apply()
-        return id
+        val id = Settings.Secure.getString(c.contentResolver, Settings.Secure.ANDROID_ID) ?: "unknown"
+        val h = MessageDigest.getInstance("SHA-256").digest((id + c.packageName).toByteArray())
+        return h.joinToString("") { "%02x".format(it) }.substring(0, 32)
     }
 
     private fun deviceName(): String =
