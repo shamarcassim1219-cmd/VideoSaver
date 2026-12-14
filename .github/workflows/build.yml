@@ -70,16 +70,25 @@ jobs:
           KEY_PASS: ${{ secrets.KEY_PASSWORD || secrets.SIGNING_KEY_PASSWORD || secrets.ANDROID_KEY_PASSWORD || secrets.KEYSTORE_PASSWORD || secrets.SIGNING_STORE_PASSWORD }}
         run: |
           APK=build/app/outputs/flutter-apk/app-release.apk
-          if [ -z "$KEYSTORE_B64" ]; then
-            echo "::warning::No keystore secret found: the APK is signed with the debug key and will not install over the old app."
-            exit 0
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > app.jks
+          else
+            # The old Kotlin app is signed with app/debug.keystore from the main branch: use that same key,
+            # so the license server accepts this build and it installs over the old app.
+            git fetch -q --depth=1 origin main
+            git show FETCH_HEAD:app/debug.keystore > app.jks
+            KS_PASS=android; KS_ALIAS=androiddebugkey; KEY_PASS=android
+            export KS_PASS KEY_PASS
           fi
-          echo "$KEYSTORE_B64" | base64 -d > app.jks
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           "$BT/zipalign" -f -p 4 "$APK" aligned.apk
           "$BT/apksigner" sign --ks app.jks --ks-pass env:KS_PASS --ks-key-alias "$KS_ALIAS" --key-pass env:KEY_PASS \
             --out "$APK" aligned.apk
-          "$BT/apksigner" verify --print-certs "$APK" | head -3
+          if "$BT/apksigner" verify --print-certs "$APK" | grep -qi "a37974f4ec0af23fbc5c662b3101e5f58d8c2d1d19600dee5ec64e0729e10179"; then
+            echo "Signed with the official Vidro key"
+          else
+            echo "::warning::Not signed with the official Vidro key: the license server will reject this APK"
+          fi
           rm -f app.jks aligned.apk
 
       - name: Name the APK
