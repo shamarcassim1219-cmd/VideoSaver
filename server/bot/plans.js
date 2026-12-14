@@ -16,7 +16,7 @@ export const TRIAL_MS = (+process.env.TRIAL_HOURS || 48) * 60 * 60 * 1000   // 2
 const FREE = new Set([config.FOUNDER?.number, ...(process.env.FREE_NUMBERS || '').split(',')]
   .map((n) => String(n || '').replace(/[^0-9]/g, '')).filter(Boolean))
 
-let db = { numbers: {}, devices: {}, keys: {}, offers: [] }
+let db = { numbers: {}, devices: {}, deviceResets: {}, keys: {}, offers: [] }
 try { db = { ...db, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) } } catch {}
 const save = () => {
   fs.mkdirSync(path.dirname(path.resolve(FILE)), { recursive: true })
@@ -59,12 +59,30 @@ export function bindDevice(device, n) {
   db.devices[device] = n
   save()
 }
-/** Admin: lets this phone link a different number. */
+/** Admin: lets this phone link a different number. Also gives it a fresh set of self-service resets. */
 export function freeDevice(device) {
   if (!db.devices[device]) return false
   delete db.devices[device]
+  if (db.deviceResets) delete db.deviceResets[device]
   save()
   return true
+}
+
+// Self-service "this isn't my number anymore" for the person themselves: a genuine phone change,
+// a wrong number typed the first time, etc. Capped so it cannot be used to farm free trials by
+// repeatedly switching numbers on one phone; past the cap they go through Help Chat (admin can
+// always free a device for free from the admin panel, which also resets this counter to 0).
+export const MAX_DEVICE_RESETS = 3
+export function deviceResetsLeft(device) { return Math.max(0, MAX_DEVICE_RESETS - ((db.deviceResets || {})[device] || 0)) }
+/** Self-service device reset. 'ok' | 'not_linked' | 'limit'. */
+export function resetDevice(device) {
+  if (!device || !db.devices[device]) return { ok: false, reason: 'not_linked' }
+  const used = (db.deviceResets ||= {})[device] || 0
+  if (used >= MAX_DEVICE_RESETS) return { ok: false, reason: 'limit' }
+  delete db.devices[device]
+  db.deviceResets[device] = used + 1
+  save()
+  return { ok: true, resetsLeft: MAX_DEVICE_RESETS - (used + 1) }
 }
 /** Phones tied to a number. */
 export function devicesOf(n) { return Object.keys(db.devices).filter((d) => db.devices[d] === n) }

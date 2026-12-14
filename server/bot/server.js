@@ -15,7 +15,7 @@ import { createBot, SESSIONS_DIR } from './bot.js'
 import { AUTO, GROUPS, AUTO_KEYS, GROUP_KEYS, TG_AUTO, TG_GROUPS, TG_AUTO_KEYS, TG_GROUP_KEYS } from './data.js'
 import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
 import { getNotifyNumbers, setNotifyNumbers, getSpecialNumbers, setSpecialNumbers } from './supers.js'
-import { TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf } from './plans.js'
+import { TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, deviceResetsLeft, resetDevice } from './plans.js'
 
 const PORT = +process.env.PORT || 3000
 const APP_KEY = process.env.APP_KEY || ''            // App eke Bot.kt eke APP_KEY ekama
@@ -733,7 +733,10 @@ const server = http.createServer(async (req, res) => {
         const ls = linkState(n, did)
         if (ls === 'device_used') {
           const other = deviceNumber(did)
-          return send(res, 403, { error: 'device_used', number: other, message: `This phone already uses the bot with +${other}. One phone can use only one number.` })
+          return send(res, 403, {
+            error: 'device_used', number: other, resetsLeft: deviceResetsLeft(did),
+            message: `This phone already uses the bot with +${other}. One phone can use only one number.`,
+          })
         }
         bindDevice(did, n)   // this phone is now tied to this number (also lets it pay for a plan before linking)
         if (ls === 'need_key') return send(res, 402, { error: 'need_key', message: 'Your free trial has ended. Buy a plan to continue.' })
@@ -1171,6 +1174,25 @@ const server = http.createServer(async (req, res) => {
         sessions.delete(n)
         endTrial(n)
         return send(res, 200, { ok: true })
+      }
+
+      // Self-service "free this phone up" when it is stuck tied to a wrong/old number (new SIM,
+      // typo the first time, etc). Capped (see plans.js); past the cap, Help Chat / the admin panel.
+      case '/api/device/reset': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        if (rateLimited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
+        const did = String(body.did || body.device || '').slice(0, 80)
+        if (!did) return send(res, 400, { error: 'no_device' })
+        const r = resetDevice(did)
+        if (!r.ok) {
+          return send(res, 403, {
+            error: r.reason,
+            message: r.reason === 'limit'
+              ? "You've used all 3 resets for this phone. Contact Help Center to link a different number."
+              : 'This phone is not tied to a number yet.',
+          })
+        }
+        return send(res, 200, { ok: true, resetsLeft: r.resetsLeft })
       }
 
       // ================= Telegram =================

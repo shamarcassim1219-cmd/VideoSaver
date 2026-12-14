@@ -37,6 +37,8 @@ class _BotsScreenState extends State<BotsScreen> {
   String? _err;
   bool _busy = false, _agree = false;
   String? _errCode;
+  Map<String, dynamic> _errData = const {};
+  bool _resetting = false;
   Map<String, dynamic>? _check;
   Timer? _checkT;
   final _num = TextEditingController(text: BotApi.I.pendingNumber);
@@ -106,6 +108,7 @@ class _BotsScreenState extends State<BotsScreen> {
       _busy = true;
       _err = null;
       _errCode = null;
+      _errData = const {};
     });
     await BotApi.I.setPendingNumber(n);
     try {
@@ -122,10 +125,51 @@ class _BotsScreenState extends State<BotsScreen> {
         setState(() {
           _err = e.message;
           _errCode = e.code;
+          _errData = e.data;
         });
       }
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Frees this phone from the old number stuck in [device_used] so a different one can be linked.
+  /// Capped on the server (3 uses); once that runs out, Help Chat is the only way forward.
+  Future<void> _resetDevice() async {
+    final left = ((_errData['resetsLeft'] as num?) ?? 0).toInt();
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        backgroundColor: VC.card,
+        title: Text(tr('deviceResetQ')),
+        content: Text(tr('deviceResetBody', {'n': '$left'})),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('cancel'))),
+          TextButton(onPressed: () => Navigator.pop(c, true), style: TextButton.styleFrom(foregroundColor: VC.red), child: Text(tr('unlink'))),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    setState(() => _resetting = true);
+    try {
+      await BotApi.I.deviceReset();
+      if (!mounted) return;
+      setState(() {
+        _err = tr('deviceResetDone');
+        _errCode = null;
+        _errData = const {};
+      });
+    } on BotError catch (e) {
+      if (mounted) {
+        setState(() {
+          _err = e.code == 'limit' ? tr('deviceResetLimit') : e.message;
+          // keep _errCode as 'device_used' with resetsLeft at 0, so the UI switches
+          // straight to the Help Center button instead of just losing the error state.
+          if (e.code == 'limit') _errData = {..._errData, 'resetsLeft': 0};
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _resetting = false);
     }
   }
 
@@ -177,6 +221,8 @@ class _BotsScreenState extends State<BotsScreen> {
   List<Widget> _linkView() {
     final trial = _check?['trial'] == true;
     final blocked = _errCode == 'disabled' || _errCode == 'banned' || _check?['banned'] == true || _check?['disabled'] == true;
+    final deviceUsed = _errCode == 'device_used';
+    final resetsLeft = ((_errData['resetsLeft'] as num?) ?? 0).toInt();
     Widget step(String n, String t) => Expanded(
           child: Column(children: [
             Container(
@@ -279,6 +325,25 @@ class _BotsScreenState extends State<BotsScreen> {
                           icon: const Icon(Icons.support_agent_rounded, size: 18),
                           label: Text(tr('getSupport')),
                         ),
+                      ),
+                    ],
+                    if (deviceUsed) ...[
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: resetsLeft > 0
+                            ? OutlinedButton.icon(
+                                onPressed: _resetting ? null : _resetDevice,
+                                icon: _resetting
+                                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                                    : const Icon(Icons.restart_alt_rounded, size: 18),
+                                label: Text(tr('deviceResetBtn', {'n': '$resetsLeft'})),
+                              )
+                            : OutlinedButton.icon(
+                                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const HelpChatScreen())),
+                                icon: const Icon(Icons.support_agent_rounded, size: 18),
+                                label: Text(tr('getSupport')),
+                              ),
                       ),
                     ],
                   ]),

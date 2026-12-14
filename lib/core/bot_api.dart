@@ -131,6 +131,11 @@ class BotApi {
     }
   }
 
+  /// Frees this phone from the number it is currently tied to, so a different number can be linked
+  /// (new SIM, mistyped the first number, etc). Capped at 3 uses on the server; a BotError with
+  /// code 'limit' means those are used up and Help Chat is the way forward.
+  Future<Map<String, dynamic>> deviceReset() => _call('/api/device/reset', body: const {});
+
   // ---- bot pages ----
   Map<String, dynamic>? _info;
   /// Switch lists from the bot server (Automatic + Commands), cached for the session.
