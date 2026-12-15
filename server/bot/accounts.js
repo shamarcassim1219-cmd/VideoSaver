@@ -14,6 +14,10 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { addDays as addPlanDays, setPro } from './plans.js'
 
+// server.js sets this so an admin change on an account can push a notice to that account's phones
+let changeHook = null
+export function setAccountHook(f) { changeHook = f }
+
 let C = null   // helpers from server.js (see initAccounts)
 let db = { byEmail: {}, trialDevices: {}, trialIps: {}, deviceTrials: {}, pendingSignups: {} }
 
@@ -548,6 +552,7 @@ export async function accountsAdmin(req, res, url, body) {
       a.tierUntil = Math.max(Date.now(), a.tierUntil || 0) + days * 24 * 3600_000
     }
     save()
+    try { changeHook?.(a.numbers || [], tier ? { tier, days: Math.max(1, Math.min(3650, Math.floor(+body.days || 30))) } : { tier: null }) } catch {}
     return send(res, 200, { ok: true, account: pubAccount(a) }), true
   }
 

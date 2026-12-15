@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import config from './config.js'
 import { initExtra, appExtra, adminExtra, accountExtra } from './ms-extra.js'
-import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, linkAccountNumber, accountsForNumber } from './accounts.js'
+import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, linkAccountNumber, accountsForNumber, setAccountHook } from './accounts.js'
 import { sendFcmTopic, fcmReady, fcmProblem } from './fcm.js'
 import { dlRoute } from './dl.js'
 import { initRewards, rewardApp, rewardAdmin, inviteLanding, onDeviceLinked, rewardInfo } from './rewards.js'
@@ -599,31 +599,41 @@ async function adminRoute(req, res, url) {
         if (!meta) return send(res, 404, { error: 'not_found' })
         if (body.action === 'disable') {
           writeMeta(id, { ...meta, disabled: true })
+          notifyNumber(id, 'Zanebot', 'Your bot was turned off.')
           sessions.get(id)?.stop(); sessions.delete(id)
         } else if (body.action === 'enable') {
           writeMeta(id, { ...meta, disabled: false })
+          notifyNumber(id, 'Zanebot', 'Your bot was turned on.')
           if (!sessions.has(id) && isRegistered(id) && planOf(id).active) startSession(id)
         } else if (body.action === 'adddays') {
           addDays(id, Math.max(1, Math.min(3650, +body.days || 30)), true, body.tier)
+          notifyNumber(id, 'Zanebot', `${Math.max(1, Math.min(3650, +body.days || 30))} days were added to your plan.`)
           if (!sessions.has(id) && isRegistered(id) && !meta.disabled) startSession(id)
         } else if (body.action === 'addtime') {
           // Shamar: + or - time, in minutes (negative takes time away)
           const p = addTime(id, Math.max(-5256000, Math.min(5256000, Math.trunc(+body.minutes || 0))) * 60_000)
           if (p.active && !sessions.has(id) && isRegistered(id) && !meta.disabled) startSession(id)
+          const mins = Math.trunc(+body.minutes || 0)
+          notifyNumber(id, 'Zanebot', mins >= 0 ? `${fmtMins(mins)} was added to your plan.` : `${fmtMins(mins)} was taken off your plan.`)
           return send(res, 200, { ok: true, plan: p })
         } else if (body.action === 'expire') {
-          return send(res, 200, { ok: true, plan: expireNow(id) })
+          const pl = expireNow(id)
+          notifyNumber(id, 'Zanebot', 'Your plan has ended.')
+          return send(res, 200, { ok: true, plan: pl })
         } else if (body.action === 'ban' || body.action === 'unban') {
           const on = body.action === 'ban'
           setBanned(id, on, body.reason)
           writeMeta(id, { ...meta, disabled: on })
+          notifyNumber(id, 'Zanebot', on ? 'This number was banned.' : 'This number was unbanned.')
           if (on) { sessions.get(id)?.stop(); sessions.delete(id) }
           else if (!sessions.has(id) && isRegistered(id) && planOf(id).active) startSession(id)
         } else if (body.action === 'tools') {
           writeMeta(id, { ...meta, toolsOff: cleanTools(body.off) })
+          notifyNumber(id, 'Zanebot', 'Your tools were updated.')
         } else if (body.action === 'freetools') {
           // admin override: these Pro-only tools are free for this one number, even without a Pro plan
           writeMeta(id, { ...meta, freeTools: cleanTools(body.free) })
+          notifyNumber(id, 'Zanebot', 'Your tools were updated.')
         } else if (body.action === 'remove') {
           // delete = gone everywhere: login, "turned off" mark, ban, and the phones tied to it (they can link again)
           await unlinkNumber(id)
@@ -658,6 +668,22 @@ async function adminRoute(req, res, url) {
     return send(res, 500, { error: 'server' })
   }
 }
+
+// ---------- notices to the phones of a number, after Shamar changes something ----------
+// Best effort: goes to the "dev_<id>" topic of every phone tied to the number (shows as a normal notification).
+function notifyNumber(n, title, body) {
+  if (!fcmReady()) return
+  for (const d of devicesOf(n)) sendFcmTopic(`dev_${d}`, { type: 'notice', title, body, at: Date.now() }).catch(() => {})
+}
+const fmtMins = (m) => {
+  m = Math.abs(m)
+  const d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mi = m % 60
+  return [d && `${d} day${d > 1 ? 's' : ''}`, h && `${h}h`, mi && `${mi}m`].filter(Boolean).join(' ') || '0m'
+}
+setAccountHook((numbers, c) => {
+  const msg = c.tier ? `Your account now has ${c.tier === 'premium' ? 'Premium' : 'Pro'} for ${c.days} days.` : 'Pro was removed from your account.'
+  for (const n of numbers) notifyNumber(n, 'Zanebot', msg)
+})
 
 // ---------- routes ----------
 const server = http.createServer(async (req, res) => {
