@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/account_api.dart';
 import '../core/bot_api.dart';
@@ -92,7 +93,9 @@ class _ListPage extends StatefulWidget {
   final List<Widget> Function(BuildContext, VoidCallback reload)? header;
   final Duration? autoRefresh;
   final bool embedded; // inside another page's tab: no app bar of its own
-  const _ListPage({required this.title, required this.load, required this.item, required this.empty, this.header, this.autoRefresh, this.embedded = false});
+  final List<Widget> Function(BuildContext, List<Map> all)? top; // e.g. filter chips (sees every item)
+  final List<Map> Function(List<Map> all)? view; // which items to show
+  const _ListPage({required this.title, required this.load, required this.item, required this.empty, this.header, this.autoRefresh, this.embedded = false, this.top, this.view});
   @override
   State<_ListPage> createState() => _ListPageState();
 }
@@ -162,25 +165,33 @@ class _ListPageState extends State<_ListPage> {
                         padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
                         children: [
                           ...?widget.header?.call(context, _reload),
-                          if (_items!.isEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 80),
-                              child: Column(children: [
-                                const IconBubble(Icons.inbox_rounded, size: 56),
-                                const SizedBox(height: 12),
-                                Text(widget.empty, textAlign: TextAlign.center, style: TextStyle(color: VC.sub)),
-                              ]),
-                            )
-                          else
-                            Container(
-                              decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(16)),
-                              child: Column(children: [
-                                for (var i = 0; i < _items!.length; i++) ...[
-                                  if (i > 0) Divider(height: 1, indent: 66, color: VC.rowLine),
-                                  widget.item(context, _items![i], _reload),
-                                ],
-                              ]),
-                            ),
+                          ...?widget.top?.call(context, _items!),
+                          ...(() {
+                            final shown = widget.view?.call(_items!) ?? _items!;
+                            if (shown.isEmpty) {
+                              return <Widget>[
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 80),
+                                  child: Column(children: [
+                                    const IconBubble(Icons.inbox_rounded, size: 56),
+                                    const SizedBox(height: 12),
+                                    Text(widget.empty, textAlign: TextAlign.center, style: TextStyle(color: VC.sub)),
+                                  ]),
+                                )
+                              ];
+                            }
+                            return <Widget>[
+                              Container(
+                                decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(16)),
+                                child: Column(children: [
+                                  for (var i = 0; i < shown.length; i++) ...[
+                                    if (i > 0) Divider(height: 1, indent: 66, color: VC.rowLine),
+                                    widget.item(context, shown[i], _reload),
+                                  ],
+                                ]),
+                              )
+                            ];
+                          })(),
                         ],
                       ),
                     ),
@@ -450,27 +461,120 @@ class _ProGateState extends State<_ProGate> {
 }
 
 // ======================= Chats =======================
-class ChatsPage extends StatelessWidget {
+/// Starred chats, kept on this phone (long-press a chat to star it). [key] keeps WhatsApp and Telegram apart.
+class ChatFavs {
+  static Future<Set<String>> load(String key) async => ((await SharedPreferences.getInstance()).getStringList(key) ?? const <String>[]).toSet();
+  static Future<void> save(String key, Set<String> v) async => (await SharedPreferences.getInstance()).setStringList(key, v.toList());
+}
+
+/// WhatsApp-style filter chips: All / Unread / Favourites / Groups (counts shown for the last three).
+class ChatFilterBar extends StatelessWidget {
+  final int selected;
+  final List<int> counts; // same order as [labels]; index 0 (All) is never shown with a count
+  final ValueChanged<int> onSelect;
+  const ChatFilterBar({super.key, required this.selected, required this.counts, required this.onSelect});
+  static const labels = ['All', 'Unread', 'Favourites', 'Groups'];
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        height: 44,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          itemCount: labels.length,
+          separatorBuilder: (_, __) => const SizedBox(width: 8),
+          itemBuilder: (_, i) {
+            final on = i == selected;
+            final n = i < counts.length ? counts[i] : 0;
+            return GestureDetector(
+              onTap: () => onSelect(i),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: on ? VC.greenSoft : Colors.transparent,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: on ? VC.green : VC.line),
+                ),
+                child: Text(i > 0 && n > 0 ? '${labels[i]}  $n' : labels[i],
+                    style: TextStyle(fontSize: 13.5, fontWeight: on ? FontWeight.w800 : FontWeight.w600, color: on ? VC.green : VC.sub)),
+              ),
+            );
+          },
+        ),
+      );
+}
+
+class ChatsPage extends StatefulWidget {
   final bool locked;
   final bool embedded; // used as a tab inside the WhatsApp bot page
   const ChatsPage({super.key, this.locked = false, this.embedded = false});
   @override
+  State<ChatsPage> createState() => _ChatsPageState();
+}
+
+class _ChatsPageState extends State<ChatsPage> {
+  static const _favKey = 'favChatsWa';
+  int _f = 0;
+  Set<String> _favs = {};
+
+  @override
+  void initState() {
+    super.initState();
+    ChatFavs.load(_favKey).then((v) {
+      if (mounted) setState(() => _favs = v);
+    });
+  }
+
+  bool _fav(Map m) => _favs.contains(m['jid'].toString());
+
+  Future<void> _toggleFav(Map m) async {
+    final j = m['jid'].toString();
+    setState(() => _favs.contains(j) ? _favs.remove(j) : _favs.add(j));
+    await ChatFavs.save(_favKey, _favs);
+    if (mounted) _toast(context, _favs.contains(j) ? 'Added to favourites' : 'Removed from favourites');
+  }
+
+  @override
   Widget build(BuildContext context) => _ListPage(
-        embedded: embedded,
-        title: locked ? tr('tLocked') : tr('tChats'),
+        embedded: widget.embedded,
+        title: widget.locked ? tr('tLocked') : tr('tChats'),
         empty: tr('noItems'),
         autoRefresh: const Duration(seconds: 15),
-        load: () async => (((await BotApi.I.api('/api/chats', query: {'locked': locked ? '1' : '0'}))['chats'] as List?) ?? []).cast<Map>(),
-        item: (c, m, reload) => _row(
-          lead: _Avatar(m['name'].toString(), group: m['group'] == true, jid: m['jid']?.toString()),
-          title: m['name'].toString(),
-          sub: '${m['fromMe'] == true ? '✓ ' : ''}${m['last'] ?? ''}',
-          trail: _ago(c, ((m['at'] as num?) ?? 0).toInt()),
-          badge: ((m['unread'] as num?) ?? 0).toInt(),
-          onTap: () async {
-            await Navigator.of(c).push(MaterialPageRoute(builder: (_) => ChatPage(jid: m['jid'].toString(), name: m['name'].toString())));
-            reload();
-          },
+        load: () async => (((await BotApi.I.api('/api/chats', query: {'locked': widget.locked ? '1' : '0'}))['chats'] as List?) ?? []).cast<Map>(),
+        top: (c, all) => [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: ChatFilterBar(
+              selected: _f,
+              onSelect: (i) => setState(() => _f = i),
+              counts: [0, all.where((m) => ((m['unread'] as num?) ?? 0) > 0).length, all.where(_fav).length, all.where((m) => m['group'] == true).length],
+            ),
+          ),
+        ],
+        view: (all) {
+          final l = all.where((m) => switch (_f) {
+                1 => ((m['unread'] as num?) ?? 0) > 0,
+                2 => _fav(m),
+                3 => m['group'] == true,
+                _ => true,
+              }).toList();
+          // starred chats stay on top (same order otherwise)
+          return [...l.where(_fav), ...l.where((m) => !_fav(m))];
+        },
+        item: (c, m, reload) => GestureDetector(
+          onLongPress: () => _toggleFav(m),
+          child: _row(
+            lead: _Avatar(m['name'].toString(), group: m['group'] == true, jid: m['jid']?.toString()),
+            title: '${_fav(m) ? '★ ' : ''}${m['name']}',
+            sub: '${m['fromMe'] == true ? '✓ ' : ''}${m['last'] ?? ''}',
+            trail: _ago(c, ((m['at'] as num?) ?? 0).toInt()),
+            badge: ((m['unread'] as num?) ?? 0).toInt(),
+            onTap: () async {
+              await Navigator.of(c).push(MaterialPageRoute(builder: (_) => ChatPage(jid: m['jid'].toString(), name: m['name'].toString())));
+              reload();
+            },
+          ),
         ),
       );
 }

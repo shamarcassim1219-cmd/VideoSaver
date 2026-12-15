@@ -7,6 +7,7 @@ import '../core/bot_api.dart';
 import '../core/smooth_route.dart';
 import '../core/theme.dart';
 import 'telegram_add.dart';
+import 'tools_pages.dart' show ChatFavs, ChatFilterBar;
 
 const _tgBlue = Color(0xFF229ED9);
 
@@ -401,6 +402,9 @@ class _TgChatsTabState extends State<_TgChatsTab> with AutomaticKeepAliveClientM
   bool _loading = true;
   String? _error;
   Timer? _timer;
+  int _f = 0;
+  Set<String> _favs = {};
+  static const _favKey = 'favChatsTg';
 
   @override
   bool get wantKeepAlive => true;
@@ -408,6 +412,9 @@ class _TgChatsTabState extends State<_TgChatsTab> with AutomaticKeepAliveClientM
   @override
   void initState() {
     super.initState();
+    ChatFavs.load(_favKey).then((v) {
+      if (mounted) setState(() => _favs = v);
+    });
     _load();
     _timer = Timer.periodic(const Duration(seconds: 8), (_) => _load(quiet: true));
   }
@@ -473,14 +480,32 @@ class _TgChatsTabState extends State<_TgChatsTab> with AutomaticKeepAliveClientM
     if (_chats.isEmpty) {
       return Center(child: Padding(padding: const EdgeInsets.all(28), child: Text('No chats yet. When someone writes to your bot, the chat shows up here.', textAlign: TextAlign.center, style: TextStyle(color: VC.sub, fontSize: 14.5))));
     }
-    return RefreshIndicator(
+    bool isFav(Map<String, dynamic> c) => _favs.contains(c['id'].toString());
+    final unreadN = _chats.where((c) => ((c['unread'] as num?)?.toInt() ?? 0) > 0).length;
+    final groupN = _chats.where((c) => c['type'] != 'private').length;
+    final filtered = _chats.where((c) => switch (_f) {
+          1 => ((c['unread'] as num?)?.toInt() ?? 0) > 0,
+          2 => isFav(c),
+          3 => c['type'] != 'private',
+          _ => true,
+        }).toList();
+    final shown = [...filtered.where(isFav), ...filtered.where((c) => !isFav(c))];
+    return Column(children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(14, 4, 14, 0),
+        child: ChatFilterBar(selected: _f, onSelect: (i) => setState(() => _f = i), counts: [0, unreadN, _chats.where(isFav).length, groupN]),
+      ),
+      Expanded(
+        child: shown.isEmpty
+            ? Center(child: Text('Nothing here.', style: TextStyle(color: VC.sub, fontSize: 14.5)))
+            : RefreshIndicator(
       onRefresh: () => _load(quiet: true),
       child: ListView.separated(
         padding: const EdgeInsets.fromLTRB(8, 4, 8, 24),
-        itemCount: _chats.length,
+        itemCount: shown.length,
         separatorBuilder: (_, __) => Divider(height: 1, indent: 72, color: VC.rowLine),
         itemBuilder: (_, i) {
-          final c = _chats[i];
+          final c = shown[i];
           final title = (c['title'] ?? '').toString();
           final unread = (c['unread'] as num?)?.toInt() ?? 0;
           final group = c['type'] != 'private';
@@ -489,7 +514,13 @@ class _TgChatsTabState extends State<_TgChatsTab> with AutomaticKeepAliveClientM
               backgroundColor: group ? VC.greenSoft : const Color(0xFFD6EAF8),
               child: group ? Icon(Icons.groups_rounded, color: VC.green) : Text(title.isEmpty ? '?' : title.characters.first.toUpperCase(), style: const TextStyle(color: _tgBlue, fontWeight: FontWeight.w800)),
             ),
-            title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+            title: Text('${isFav(c) ? '★ ' : ''}$title', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+            onLongPress: () async {
+              final id = c['id'].toString();
+              setState(() => _favs.contains(id) ? _favs.remove(id) : _favs.add(id));
+              await ChatFavs.save(_favKey, _favs);
+              if (mounted) _toast(context, _favs.contains(id) ? 'Added to favourites' : 'Removed from favourites');
+            },
             subtitle: Text((c['last'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
             trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
               Text(_ago((c['at'] as num?)?.toInt() ?? 0), style: TextStyle(fontSize: 11.5, color: VC.sub)),
@@ -508,7 +539,9 @@ class _TgChatsTabState extends State<_TgChatsTab> with AutomaticKeepAliveClientM
           );
         },
       ),
-    );
+    ),
+      ),
+    ]);
   }
 }
 
