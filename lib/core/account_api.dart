@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'bot_api.dart';
 import 'config.dart';
+import 'native.dart';
 
 class AccountError implements Exception {
   final String code;
@@ -70,9 +72,16 @@ class AccountApi {
     return j;
   }
 
-  Future<void> register(String email, String password) async {
-    final d = await _call('/api/account/register', body: {'email': email, 'password': password});
+  /// Returns true if the new account was just given its one-time free 1-day Pro trial.
+  Future<bool> register(String email, String password) async {
+    final d = await _call('/api/account/register', body: {
+      'email': email,
+      'password': password,
+      'device': await Native.deviceId(),
+      'number': BotApi.I.number,
+    });
     await _saveSession(d);
+    return d['trial'] == true;
   }
 
   Future<void> login(String email, String password) async {
@@ -81,9 +90,15 @@ class AccountApi {
   }
 
   /// [idToken] is the Google ID token from google_sign_in. Server verifies it against GOOGLE_CLIENT_ID.
-  Future<void> loginWithGoogle(String idToken) async {
-    final d = await _call('/api/account/google', body: {'idToken': idToken});
+  /// Returns true if this device just got its one-time free 1-day Pro trial (new account only).
+  Future<bool> loginWithGoogle(String idToken) async {
+    final d = await _call('/api/account/google', body: {
+      'idToken': idToken,
+      'device': await Native.deviceId(),
+      'number': BotApi.I.number,
+    });
     await _saveSession(d);
+    return d['trial'] == true;
   }
 
   Future<void> refreshMe() async {

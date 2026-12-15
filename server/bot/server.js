@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import config from './config.js'
 import { initExtra, appExtra, adminExtra, accountExtra } from './ms-extra.js'
-import { initAccounts, accountsApp, accountsAdmin } from './accounts.js'
+import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber } from './accounts.js'
 import { dlRoute } from './dl.js'
 import { initRewards, rewardApp, rewardAdmin, inviteLanding, onDeviceLinked, rewardInfo } from './rewards.js'
 import { createBot, SESSIONS_DIR } from './bot.js'
@@ -803,7 +803,10 @@ const server = http.createServer(async (req, res) => {
         if (!plan.active && isRegistered(n)) return out({ status: 'need_key', plan })
         if (!s) return out({ status: isRegistered(n) ? 'offline' : 'not_linked', plan })
         // a friend invited this phone and its bot is now really linked: the friend gets a Telegram key (once)
-        if (s.status === 'connected' && body.device && deviceNumber(String(body.device)) === n) onDeviceLinked(String(body.device), n)
+        if (s.status === 'connected' && body.device && deviceNumber(String(body.device)) === n) {
+          onDeviceLinked(String(body.device), n)
+          applyDeviceTrialToNumber(String(body.device), n)   // this device's signup Pro trial (if any) also reaches this number
+        }
         return out({
           plan,
           status: s.status,

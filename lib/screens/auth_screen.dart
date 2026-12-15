@@ -41,11 +41,13 @@ class _AuthScreenState extends State<AuthScreen> {
     if (email.isEmpty || pw.isEmpty) return _toast(context, 'Enter your email and password.');
     setState(() { _busy = true; _err = null; });
     try {
+      bool trial = false;
       if (_creating) {
-        await AccountApi.I.register(email, pw);
+        trial = await AccountApi.I.register(email, pw);
       } else {
         await AccountApi.I.login(email, pw);
       }
+      if (trial && mounted) _toast(context, '🎉 1 day of Pro activated on this account — enjoy!');
       widget.onDone();
     } on AccountError catch (e) {
       if (mounted) setState(() => _err = e.message);
@@ -65,7 +67,8 @@ class _AuthScreenState extends State<AuthScreen> {
       final auth = await acc.authentication;
       final idToken = auth.idToken;
       if (idToken == null) throw AccountError('no_token', "Couldn't get a Google sign-in token. Try again.");
-      await AccountApi.I.loginWithGoogle(idToken);
+      final trial = await AccountApi.I.loginWithGoogle(idToken);
+      if (trial && mounted) _toast(context, '🎉 1 day of Pro activated on this account — enjoy!');
       widget.onDone();
     } on AccountError catch (e) {
       if (mounted) setState(() => _err = e.message);

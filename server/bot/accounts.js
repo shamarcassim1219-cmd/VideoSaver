@@ -12,9 +12,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { addDays as addPlanDays } from './plans.js'
 
 let C = null   // helpers from server.js (see initAccounts)
-let db = { byEmail: {} }
+let db = { byEmail: {}, trialDevices: {}, trialIps: {}, deviceTrials: {} }
 
 const file = () => path.join(C.dataDir, 'accounts.json')
 function load() { try { db = { ...db, ...JSON.parse(fs.readFileSync(file(), 'utf8')) } } catch {} }
@@ -110,6 +111,50 @@ const pubAccount = (a) => ({
   tierUntil: a.tierUntil || 0, resetsLeft: Math.max(0, MAX_RESETS - (a.resetsUsed || 0)), created: a.created,
 })
 
+// ---------------- 1-day free Pro trial on signup ----------------
+// Given free once per new account, gated by the device (so one phone can't farm it by making
+// several accounts) with a soft per-IP-per-day cap as a backstop. Grants the account itself a
+// 24h Pro badge, and — via deviceTrials — also reaches the WhatsApp number that device links
+// next (see applyDeviceTrialToNumber, called from server.js when a bot first connects), so the
+// trial actually unlocks the Pro+ tools, not just the Settings badge.
+const DAY_MS = 24 * 60 * 60 * 1000
+const TRIAL_MS = 24 * 60 * 60 * 1000   // 1 day
+const MAX_TRIAL_PER_IP_PER_DAY = 3
+
+function grantSignupTrial(a, device, ip) {
+  device = String(device || '').slice(0, 128)
+  if (!device) return false
+  db.trialDevices ||= {}
+  db.trialIps ||= {}
+  db.deviceTrials ||= {}
+  if (db.trialDevices[device]) return false   // this device already used its one free trial
+  const now = Date.now()
+  const today = Math.floor(now / DAY_MS)
+  const ipRec = db.trialIps[ip] && db.trialIps[ip].day === today ? db.trialIps[ip] : { day: today, count: 0 }
+  if (ipRec.count >= MAX_TRIAL_PER_IP_PER_DAY) return false   // too many new trials from this IP today
+  ipRec.count++
+  db.trialIps[ip] = ipRec
+  db.trialDevices[device] = now
+  a.tier = 'pro'
+  a.tierUntil = Math.max(a.tierUntil || 0, now) + TRIAL_MS
+  a.trialGranted = now
+  db.deviceTrials[device] = { tierUntil: a.tierUntil, appliedTo: '' }
+  return true
+}
+
+/** Called from server.js when a WhatsApp number first connects on a device. If that device has
+ *  an unused, still-active signup trial, the same Pro tier is extended to the number too. */
+export function applyDeviceTrialToNumber(device, number) {
+  device = String(device || '')
+  const t = db.deviceTrials?.[device]
+  if (!t || t.appliedTo || Date.now() > t.tierUntil) return false
+  const days = Math.max(1, Math.ceil((t.tierUntil - Date.now()) / DAY_MS))
+  addPlanDays(number, days, true, 'pro')
+  t.appliedTo = number
+  save()
+  return true
+}
+
 /** User-facing /api/account/* routes. Returns true when handled. */
 export async function accountsApp(req, res, url, body, ip) {
   const p = url.pathname
@@ -124,8 +169,11 @@ export async function accountsApp(req, res, url, body, ip) {
     if (pw.length < 6) return send(res, 400, { error: 'bad_password', message: 'Password must be at least 6 characters.' }), true
     if (db.byEmail[email]) return send(res, 409, { error: 'exists', message: 'An account with this email already exists.' }), true
     db.byEmail[email] = { email, provider: 'password', passHash: hashPassword(pw), tier: null, tierUntil: 0, resetsUsed: 0, created: Date.now(), tokens: [] }
+    const trial = grantSignupTrial(db.byEmail[email], body.device, ip)
+    const number = String(body.number || '').replace(/[^0-9]/g, '').slice(0, 20)
+    if (trial && number) addPlanDays(number, 1, true, 'pro')
     save()
-    return send(res, 200, { ok: true, accountToken: newToken(email), account: pubAccount(db.byEmail[email]) }), true
+    return send(res, 200, { ok: true, trial, accountToken: newToken(email), account: pubAccount(db.byEmail[email]) }), true
   }
 
   if (p === '/api/account/login') {
@@ -154,9 +202,19 @@ export async function accountsApp(req, res, url, body, ip) {
       return send(res, 400, { error: 'bad_token', message: 'Google sign-in failed. Try again.' }), true
     }
     const email = cleanEmail(info.email)
-    if (!db.byEmail[email]) db.byEmail[email] = { email, provider: 'google', googleId: info.sub, tier: null, tierUntil: 0, resetsUsed: 0, created: Date.now(), tokens: [] }
+    let isNew = false
+    if (!db.byEmail[email]) {
+      db.byEmail[email] = { email, provider: 'google', googleId: info.sub, tier: null, tierUntil: 0, resetsUsed: 0, created: Date.now(), tokens: [] }
+      isNew = true
+    }
+    let trial = false
+    if (isNew) {
+      trial = grantSignupTrial(db.byEmail[email], body.device, ip)
+      const number = String(body.number || '').replace(/[^0-9]/g, '').slice(0, 20)
+      if (trial && number) addPlanDays(number, 1, true, 'pro')
+    }
     save()
-    return send(res, 200, { ok: true, accountToken: newToken(email), account: pubAccount(db.byEmail[email]) }), true
+    return send(res, 200, { ok: true, trial, accountToken: newToken(email), account: pubAccount(db.byEmail[email]) }), true
   }
 
   if (p === '/api/account/me') {
