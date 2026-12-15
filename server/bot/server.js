@@ -196,6 +196,8 @@ const cleanTools = (arr) => [...new Set((Array.isArray(arr) ? arr : []).map(Stri
 const setGlobalOff = (arr) => { globalOff = cleanTools(arr); try { fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff })) } catch (e) { console.log('Could not save ' + TOOLS_FILE + ': ' + e.message) } }
 /** Tools that are off for this number: the ones off for everybody + the ones off for this number only. */
 const toolsOffFor = (n) => [...new Set([...globalOff, ...cleanTools(readMeta(n)?.toolsOff)])]
+/** Admin override, per number: Pro-only tools this one user gets free (see server.js's two Pro gates below). */
+const freeToolsFor = (n) => cleanTools(readMeta(n)?.freeTools)
 
 // A token lives 30 days. The new app asks for a new one (x-rot header) when it is older; the old one keeps working
 // until the new one is used once (max 7 days), so a lost response never locks the person out.
@@ -237,6 +239,7 @@ function listWhatsApp() {
       status: meta.disabled ? 'disabled' : (s?.status || (isRegistered(n) ? 'offline' : 'not_linked')),
       disabled: !!meta.disabled,
       toolsOff: cleanTools(meta.toolsOff),
+      freeTools: cleanTools(meta.freeTools),
       created: meta.created || null,
       agreedAt: meta.agreedAt || 0,
       device: meta.device || '',
@@ -540,7 +543,7 @@ async function adminRoute(req, res, url) {
         devices,
         // how many of the 3 self-service "reset this phone" uses (Bots tab, app side) each phone has left
         deviceResets: Object.fromEntries(devices.map((d) => [d, deviceResetsLeft(d)])),
-        toolsOff: cleanTools(meta?.toolsOff), toolsOffAll: globalOff,
+        toolsOff: cleanTools(meta?.toolsOff), toolsOffAll: globalOff, freeTools: cleanTools(meta?.freeTools),
         features: settings ? Object.entries(settings).filter(([, v]) => typeof v === 'boolean').map(([k, v]) => ({ key: k, on: v })) : [],
         usage,
         rewards: rewardInfo(devices),
@@ -578,6 +581,9 @@ async function adminRoute(req, res, url) {
           else if (!sessions.has(id) && isRegistered(id) && planOf(id).active) startSession(id)
         } else if (body.action === 'tools') {
           writeMeta(id, { ...meta, toolsOff: cleanTools(body.off) })
+        } else if (body.action === 'freetools') {
+          // admin override: these Pro-only tools are free for this one number, even without a Pro plan
+          writeMeta(id, { ...meta, freeTools: cleanTools(body.free) })
         } else if (body.action === 'remove') {
           // delete = gone everywhere: login, "turned off" mark, ban, and the phones tied to it (they can link again)
           const s = sessions.get(id)
@@ -697,7 +703,10 @@ const server = http.createServer(async (req, res) => {
       || (p === '/api/blocked' && !body.block && !body.unblock)
     if (isProPath) {
       const n0 = auth(body, req)
-      if (n0 && !hasPro(n0)) return send(res, 403, { error: 'need_pro', message: 'This feature needs the Pro plan or higher.' })
+      // the Tools grid reuses the 'chats' key for view-once + the deleted-message log (see tools_pages.dart)
+      const freeKey = p === '/api/calls' ? 'calls' : p === '/api/blocked' ? 'blocked' : 'chats'
+      if (n0 && !hasPro(n0) && !freeToolsFor(n0).includes(freeKey))
+        return send(res, 403, { error: 'need_pro', message: 'This feature needs the Pro plan or higher.' })
     }
   }
 
@@ -797,7 +806,7 @@ const server = http.createServer(async (req, res) => {
           m0.token = crypto.randomBytes(24).toString('hex'); m0.tokenAt = Date.now()
           writeMeta(n, m0); newToken = m0.token
         }
-        const out = (o) => send(res, 200, { ...o, toolsOff: toolsOffFor(n), ...(newToken ? { newToken } : {}) })
+        const out = (o) => send(res, 200, { ...o, toolsOff: toolsOffFor(n), freeTools: freeToolsFor(n), ...(newToken ? { newToken } : {}) })
         if (readMeta(n)?.disabled) return out({ status: 'disabled' })
         const plan = { ...planOf(n), now: Date.now() }
         const s = sessions.get(n)

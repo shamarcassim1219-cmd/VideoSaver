@@ -230,7 +230,10 @@ class ToolsPage extends StatefulWidget {
 
 class _ToolsPageState extends State<ToolsPage> {
   Set<String> _off = {};
+  Set<String> _free = {}; // tools the ZEN TEAM freed for this number specifically, Pro or not
   bool? _isPro; // null = not known yet (don't block on a guess)
+
+  bool _locked(String key, bool pro) => pro && _isPro == false && !_free.contains(key);
 
   @override
   void initState() {
@@ -245,6 +248,7 @@ class _ToolsPageState extends State<ToolsPage> {
       if (mounted) {
         setState(() {
           _off = ((s['toolsOff'] as List?) ?? []).map((e) => e.toString()).toSet();
+          _free = ((s['freeTools'] as List?) ?? []).map((e) => e.toString()).toSet();
           _isPro = plan['active'] == true && plan['tier'] != null;
         });
       }
@@ -256,7 +260,7 @@ class _ToolsPageState extends State<ToolsPage> {
       _toast(context, tr('toolOffAdmin'));
       return;
     }
-    if (pro && _isPro == false) {
+    if (_locked(key, pro)) {
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BuyScreen()));
       return;
     }
@@ -296,7 +300,7 @@ class _ToolsPageState extends State<ToolsPage> {
                   borderRadius: BorderRadius.circular(16),
                   onTap: () => _open(t.$1, t.$5, pro: t.$6),
                   child: Opacity(
-                    opacity: _off.contains(t.$1) ? 0.4 : (t.$6 && _isPro == false) ? 0.55 : 1,
+                    opacity: _off.contains(t.$1) ? 0.4 : _locked(t.$1, t.$6) ? 0.55 : 1,
                     child: Stack(children: [
                       Padding(
                       padding: const EdgeInsets.all(8),
@@ -311,7 +315,7 @@ class _ToolsPageState extends State<ToolsPage> {
                         Text(t.$4, textAlign: TextAlign.center, maxLines: 2, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
                       ]),
                       ),
-                      if (t.$6 && _isPro == false)
+                      if (_locked(t.$1, t.$6))
                         Positioned(
                           top: 2,
                           right: 2,
