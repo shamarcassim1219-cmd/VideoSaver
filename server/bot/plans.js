@@ -68,6 +68,7 @@ const ADS_VALID_MS = 60 * 60 * 1000   // after the ads, the bot must be linked w
 /** 'ok' = can link now, 'device_used' = this phone already uses another number, 'need_key' = must buy a plan.
  *  One phone = one WhatsApp number for good (the admin can free a phone). The 2-day trial needs no ads. */
 export function linkState(n, device) {
+  if (device && !FREE.has(n) && deviceLinksUsed(device) >= MAX_DEVICE_LINKS) return 'link_limit'
   if (device && db.devices[device] && db.devices[device] !== n && !FREE.has(n)) return 'device_used'
   const p = planOf(n)
   if (p.type !== 'new') return p.active ? 'ok' : 'need_key'
@@ -87,6 +88,7 @@ export function freeDevice(device) {
   if (!db.devices[device]) return false
   delete db.devices[device]
   if (db.deviceResets) delete db.deviceResets[device]
+  if (db.deviceLinks) delete db.deviceLinks[device]
   save()
   return true
 }
@@ -95,23 +97,47 @@ export function freeDevice(device) {
 // a wrong number typed the first time, etc. Capped so it cannot be used to farm free trials by
 // repeatedly switching numbers on one phone; past the cap they go through Help Chat (admin can
 // always free a device for free from the admin panel, which also resets this counter to 0).
-export const MAX_DEVICE_RESETS = 3
-export function deviceResetsLeft(device) { return Math.max(0, MAX_DEVICE_RESETS - ((db.deviceResets || {})[device] || 0)) }
-/** Self-service device reset. 'ok' | 'not_linked' | 'limit'. */
+// One phone may start linking a WhatsApp number only 3 times in total, even when it is the same number every time
+// (link, unlink, link again ... each pairing counts). After that the app sends a reset request to the ZEN TEAM.
+export const MAX_DEVICE_LINKS = 3
+export const MAX_DEVICE_RESETS = MAX_DEVICE_LINKS
+export function deviceLinksUsed(device) { return (db.deviceLinks || {})[device] || 0 }
+/** A pairing code was really handed out to this phone: that is one use. A retry for the same number whose previous
+ * code was never used (it ran out) is the same use, so a slow typist is not charged twice. */
+export function countLink(device, n) {
+  if (!device) return
+  db.deviceLast ||= {}
+  const last = db.deviceLast[device]
+  if (last && last.n === n && !last.ok) return
+  db.deviceLinks ||= {}
+  db.deviceLinks[device] = (db.deviceLinks[device] || 0) + 1
+  db.deviceLast[device] = { n, ok: false }
+  save()
+}
+/** The number really connected: the next pairing counts as a new use. */
+export function markLinked(device, n) {
+  if (!device || !db.deviceLast?.[device] || db.deviceLast[device].ok) return
+  db.deviceLast[device].ok = true
+  save()
+}
+/** Uses left on this phone (shown in the app as "n left"). */
+export function deviceResetsLeft(device) { return Math.max(0, MAX_DEVICE_LINKS - deviceLinksUsed(device)) }
+/** Self-service "this isn't my number anymore": frees the phone from its old number (allowed while it has uses left). */
 export function resetDevice(device) {
   if (!device || !db.devices[device]) return { ok: false, reason: 'not_linked' }
-  const used = (db.deviceResets ||= {})[device] || 0
-  if (used >= MAX_DEVICE_RESETS) return { ok: false, reason: 'limit' }
+  if (deviceLinksUsed(device) >= MAX_DEVICE_LINKS) return { ok: false, reason: 'limit' }
   delete db.devices[device]
-  db.deviceResets[device] = used + 1
   save()
-  return { ok: true, resetsLeft: MAX_DEVICE_RESETS - (used + 1) }
+  return { ok: true, resetsLeft: deviceResetsLeft(device) }
 }
-/** Admin: a fresh set of self-service resets for a phone. Works for any phone: with or without a number or a plan, and it
- * does not unlink anything (unlike freeDevice). */
+/** Admin: gives a phone ONE more self-service number change (each press adds one, never more than the full 3). Works for
+ * any phone, with or without a number or a plan, and does not unlink anything (unlike freeDevice). */
 export function clearDeviceResets(device) {
   if (!device) return false
-  if (db.deviceResets) delete db.deviceResets[device]
+  db.deviceLinks ||= {}
+  const used = db.deviceLinks[device] || 0
+  if (used > 0) db.deviceLinks[device] = used - 1
+  if (!db.deviceLinks[device]) delete db.deviceLinks[device]
   save()
   return true
 }

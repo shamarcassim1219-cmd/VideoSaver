@@ -97,10 +97,27 @@ class _BotsScreenState extends State<BotsScreen> {
       final s = await BotApi.I.status();
       if (s['newToken'] != null) await BotApi.I.saveLogin(BotApi.I.number, s['newToken'].toString());
       if (!mounted) return;
+      final st = s['status']?.toString() ?? '';
+      // The pairing window (3 min) ended, or the server never kept the half-made link: nothing is linked, so go
+      // back to the "add your number" form (number kept) instead of showing "Connecting" for ever.
+      if (st == 'expired' || st == 'not_linked') {
+        await BotApi.I.clearLogin();
+        if (!mounted) return;
+        setState(() {
+          _st = null;
+          _code = null;
+          _err = st == 'expired' ? tr('pairExpired') : null;
+        });
+        return;
+      }
       setState(() {
         _st = s;
         _err = null;
-        if (s['status'] == 'connected') _code = null;
+        if (st == 'connected') {
+          _code = null;
+        } else if (st == 'pairing' && s['code'] != null) {
+          _code = s['code'].toString(); // app was closed after asking for the code: show it again
+        }
       });
     } on BotError catch (e) {
       if (e.code == 'bad_token') {

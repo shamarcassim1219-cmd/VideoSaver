@@ -315,7 +315,22 @@ export function createTelegramBot(id, token, hooks = {}) {
     }
   }
 
+  // Telegram bots are a Pro feature: while the owner's account is not on Pro the bot only says so (once in a while per chat)
+  const proNotice = new Map()
+  async function lockedReply(u) {
+    const chat = u.message?.chat || u.callback_query?.message?.chat
+    if (!chat) return
+    const k = String(chat.id), last = proNotice.get(k) || 0
+    if (Date.now() - last < 2 * 3600_000) return
+    proNotice.set(k, Date.now())
+    await api('sendMessage', { chat_id: chat.id, text: '🔒 This bot is paused. Its owner needs an active Zanebot Pro plan to use it.' }).catch(() => {})
+  }
+
   async function handleUpdate(u) {
+    if (hooks.isPro && !hooks.isPro()) {
+      if (u.my_chat_member) return onMembership(u.my_chat_member)
+      if (u.message?.text?.startsWith('/start') && settings.owner == null) { /* claiming the bot is still allowed */ } else return lockedReply(u)
+    }
     if (u.callback_query) return onButton(u.callback_query)
     if (u.inline_query) return onInline(u.inline_query)
     if (u.my_chat_member) return onMembership(u.my_chat_member)

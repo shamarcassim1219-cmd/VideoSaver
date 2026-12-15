@@ -60,6 +60,7 @@ const Map<String, Map<String, String>> moreStrings = {
   'copied': {'en': 'Copied', 'si': 'Copy කළා', 'singlish': 'Copy kala'},
   'botOnline': {'en': 'Online', 'si': 'Online', 'singlish': 'Online'},
   'botOffline': {'en': 'Offline', 'si': 'Offline', 'singlish': 'Offline'},
+  'pairExpired': {'en': 'The code was not used in time. Enter your number to get a new one.', 'si': 'Code එක වෙලාවට පාවිච්චි කළේ නෑ. අලුත් එකක් ගන්න number එක දාන්න.', 'singlish': 'Code eka welawata pavichchi kale na. Aluth ekak ganna number eka danna.'},
   'botConnecting': {'en': 'Connecting', 'si': 'Connect වෙනවා', 'singlish': 'Connect wenawa'},
   'planTrial': {'en': 'Free trial · {left} left', 'si': 'Free trial · {left} ඉතුරුයි', 'singlish': 'Free trial · {left} ithuru'},
   'planPaid': {'en': 'Plan · {left} left', 'si': 'Plan · {left} ඉතුරුයි', 'singlish': 'Plan · {left} ithuru'},

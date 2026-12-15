@@ -273,12 +273,12 @@ export async function adminExtra(req, res, url) {
     return send(res, 200, { ok: true }), true
   }
   if (p === '/admin/device/resets' && req.method === 'POST') {
-    // "change number" limit of one phone back to a full set (3), whether or not it has a number or a plan
+    // gives one phone ONE more "change number" (each press +1, max 3), whether or not it has a number or a plan
     const dev = String(body.device || '').slice(0, 80)
     if (!dev) return send(res, 400, { error: 'no_device' }), true
     C.clearDeviceResets(dev)
     // the answer also lands in the phone's Help chat (latest help thread, reopened), plus a notification that opens it
-    const msg = '✅ Your number-change limit was reset. You can change your number again now.'
+    const msg = '✅ The ZEN TEAM gave you one more number change. You can change your number now.'
     const th = sup.threads.filter((t) => t.device === dev && t.type === 'help').sort((a, b) => b.updated - a.updated)[0]
     if (th) { addMsg(th, 'admin', msg); th.status = 'open'; saveSup() }
     notify(dev, 'ZEN TEAM replied', msg, 'support')

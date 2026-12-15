@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import config from './config.js'
 import { initExtra, appExtra, adminExtra, accountExtra } from './ms-extra.js'
-import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, linkAccountNumber, accountsForNumber, setAccountHook } from './accounts.js'
+import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, accountEmailOf, emailPro, linkAccountNumber, accountsForNumber, setAccountHook } from './accounts.js'
 import { sendFcmTopic, fcmReady, fcmProblem } from './fcm.js'
 import { dlRoute } from './dl.js'
 import { initRewards, rewardApp, rewardAdmin, inviteLanding, onDeviceLinked, rewardInfo } from './rewards.js'
@@ -17,11 +17,19 @@ import { createBot, SESSIONS_DIR } from './bot.js'
 import { AUTO, GROUPS, AUTO_KEYS, GROUP_KEYS, TG_AUTO, TG_GROUPS, TG_AUTO_KEYS, TG_GROUP_KEYS } from './data.js'
 import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
 import { getNotifyNumbers, setNotifyNumbers, getSpecialNumbers, setSpecialNumbers } from './supers.js'
-import { TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, deviceResetsLeft, resetDevice, clearDeviceResets, hasPro } from './plans.js'
+import { TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro } from './plans.js'
 
 const PORT = +process.env.PORT || 3000
 const APP_KEY = process.env.APP_KEY || ''            // App eke Bot.kt eke APP_KEY ekama
 const ADMIN_KEY = process.env.ADMIN_KEY || ''        // Admin panel eke "Bot server key" ekata danna
+// SHA-256 of the signing certificate used for official Zanebot/ZEN Admin builds (same value the CI build checks,
+// see .github/workflows/build.yml "Check the APK signature"). Comma-separated to allow a future key rotation.
+// A request whose x-sig header is present but does NOT match one of these is refused - a sideloaded build that
+// was re-signed with a different key cannot talk to this server, even with a correct x-app-key.
+// Set APK_SIG_ALLOW to override/extend without a code change. An app that sends no x-sig (older builds, before
+// this header existed) is still accepted, so this can roll out without locking out everyone at once.
+const APK_SIG_ALLOW = (process.env.APK_SIG_ALLOW || 'A37974F4EC0AF23FBC5C662B3101E5F58D8C2D1D19600DEE5EC64E0729E10179')
+  .split(',').map((s) => s.trim().toUpperCase()).filter(Boolean)
 const MAX_SESSIONS = +process.env.MAX_SESSIONS || 100
 const VERSION = '1.0.0'
 
@@ -44,6 +52,8 @@ function startTg(id, botToken, claimCode) {
   if (BOTS_OFF) return null
   const s = createTelegramBot(id, botToken, {
     claimCode,
+    // Telegram bots work only while their owner's Zanebot account is on Pro (see tgProOk)
+    isPro: () => tgProOk(id),
     onStatus: (st) => {
       console.log(`[tg ${id}] ${st}`)
       if (st === 'removed') tgBots.delete(String(id))
@@ -52,12 +62,26 @@ function startTg(id, botToken, claimCode) {
   tgBots.set(String(id), s)
   return s
 }
+/** Does this Telegram bot's owner still have Pro? The owner is the account (email) that added it; a bot linked before this
+ * was recorded keeps working until the owner opens the app once (which records the account, see tgAuth). */
+const tgProOk = (id) => {
+  const m = tgMeta(id)
+  if (!m) return true
+  if (m.ownerEmail) return emailPro(m.ownerEmail)
+  if (m.ownerNumber) return hasPro(m.ownerNumber)
+  return true
+}
 const tgAuth = (body, req) => {
   // Accept Telegram credentials from JSON/query parameters and Android headers.
   const id = String(body.id || req?.headers?.['x-id'] || '').replace(/[^0-9]/g, '')
   const token = body.token || req?.headers?.['x-token']
   const meta = id && tgMeta(id)
   if (!meta || !safeEqual(meta.appToken, token)) return null
+  // learn which account owns this bot the first time its owner opens the app
+  if (!meta.ownerEmail) {
+    const em = accountEmailOf(req)
+    if (em) { meta.ownerEmail = em; try { tgSaveMeta(id, meta) } catch {} }
+  }
   return { id, meta }
 }
 const tgSettings = (s) => {
@@ -152,6 +176,7 @@ function startSession(n) {
       console.log(`[${n}] ${status}`)
       if (status === 'connected') {
         startTrialIfNew(n, readMeta(n)?.did)
+        markLinked(readMeta(n)?.did, n)
         const meta = readMeta(n) || {}
         if (meta.chatAccessConsent?.granted !== true) {
           const now = Date.now()
@@ -710,6 +735,9 @@ const server = http.createServer(async (req, res) => {
   }
   if (/^\/api\/dl\/(file\/[a-f0-9]{24}|img\/[a-f0-9]{24}\/\d{1,2}\.jpg)$/.test(url.pathname)) return dlRoute(req, res, url, {}, ip, send)
   if (APP_KEY && !safeEqual(req.headers['x-app-key'], APP_KEY)) return send(res, 401, { error: 'bad_app_key' })
+  { const sig = String(req.headers['x-sig'] || '').toUpperCase()
+    if (sig && !APK_SIG_ALLOW.some((a) => safeEqual(sig, a))) return send(res, 401, { error: 'bad_signature', message: 'This app was not signed with the official key.' })
+  }
   // TEMP DEBUG (language rollout): remove once confirmed working.
 
   const body = req.method === 'POST' ? await readBody(req, (url.pathname === '/api/meme' || url.pathname === '/api/pay/submit' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : (url.pathname === '/api/chat/send-media' ? 8_000_000 : 10_000)) : Object.fromEntries(url.searchParams)
@@ -846,6 +874,12 @@ const server = http.createServer(async (req, res) => {
         // 1 day free, then a bot key
         const did = String(body.did || '').slice(0, 80)
         const ls = linkState(n, did)
+        if (ls === 'link_limit') {
+          return send(res, 403, {
+            error: 'device_used', number: deviceNumber(did), resetsLeft: 0,
+            message: 'This phone has used all 3 number links. Tap "Request a reset" and the ZEN TEAM will give it more.',
+          })
+        }
         if (ls === 'device_used') {
           const other = deviceNumber(did)
           return send(res, 403, {
@@ -871,6 +905,7 @@ const server = http.createServer(async (req, res) => {
           sessions.delete(n)
           return send(res, 422, { error: 'no_code', message: "Couldn't get a code from WhatsApp. Check the number and try again." })
         }
+        countLink(did, n)   // a code was handed out: one of this phone's 3 links is used
         return send(res, 200, { status: 'pairing', code, token, expiresIn: 180 })
       }
 
@@ -1348,7 +1383,7 @@ const server = http.createServer(async (req, res) => {
         // whoever has the token controls the bot: new app token + new owner claim
         const appToken = crypto.randomBytes(24).toString('hex')
         const claimCode = crypto.randomBytes(6).toString('hex')
-        tgSaveMeta(id, { appToken, botToken, claimCode, username: me.username, name: me.first_name, created: Date.now() })
+        tgSaveMeta(id, { appToken, botToken, claimCode, username: me.username, name: me.first_name, created: Date.now(), ownerNumber: owner, ownerEmail: accountEmailOf(req) })
         const s = startTg(id, botToken, claimCode)
         s.resetOwner(claimCode)
         return send(res, 200, { id, username: me.username, name: me.first_name, token: appToken, claimLink: `https://t.me/${me.username}?start=${claimCode}` })
@@ -1366,6 +1401,7 @@ const server = http.createServer(async (req, res) => {
           inlineEnabled: !!s.me?.supports_inline_queries,
           broadcast: s.bcast,
           status: s.status,
+          proLocked: !tgProOk(a.id),
           id: a.id,
           username: s.me?.username || a.meta.username,
           name: s.me?.first_name || a.meta.name,

@@ -191,9 +191,9 @@ async function sendOtpEmail(email, code) {
   return false
 }
 
-// The plan shown next to the email: the account's own Pro, or the Pro of a WhatsApp number linked to it
-// (time added to the number in Shamar counts too) - whichever is higher.
-const pubAccount = (a) => {
+// The plan of an account: its own Pro, or the Pro of a WhatsApp number linked to it (time added to the number in Shamar
+// counts too) - whichever is higher.
+function effective(a) {
   let tier = a.tierUntil && a.tierUntil > Date.now() ? a.tier : null
   let until = a.tierUntil || 0
   for (const n of a.numbers || []) {
@@ -203,7 +203,18 @@ const pubAccount = (a) => {
     const u = planOf(n)?.until || 0
     if (u > until) until = u
   }
-  return { email: a.email, provider: a.provider, tier, tierUntil: until, resetsLeft: Math.max(0, MAX_RESETS - (a.resetsUsed || 0)), created: a.created }
+  return { tier, until }
+}
+const pubAccount = (a) => {
+  const e = effective(a)
+  return { email: a.email, provider: a.provider, tier: e.tier, tierUntil: e.until, resetsLeft: Math.max(0, MAX_RESETS - (a.resetsUsed || 0)), created: a.created }
+}
+/** The email this request is logged in with ('' = none). */
+export function accountEmailOf(req) { return accountByToken(req?.headers?.['x-account-token']) || '' }
+/** Is this email's account on Pro / Premium right now (its own plan or a linked number's)? */
+export function emailPro(email) {
+  const a = email && db.byEmail[String(email).toLowerCase()]
+  return !!a && !!effective(a).tier
 }
 
 // ---------------- 1-day free Pro trial on signup ----------------

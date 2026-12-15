@@ -22,10 +22,12 @@ class BotApi {
 
   late SharedPreferences _p;
   String _device = '';
+  String _sig = '';
 
   Future<void> init() async {
     _p = await SharedPreferences.getInstance();
     _device = await Native.deviceId();
+    _sig = await Native.sigHash();
     // older builds saved numbers like 0712345678: keep them with the country code
     for (final k in ['botNumber', 'botPendingNumber']) {
       final v = _p.getString(k) ?? '';
@@ -81,6 +83,9 @@ class BotApi {
         if (token.isNotEmpty) 'x-token': token,
         // Pro can also come from the account: the server checks it itself
         if ((_p.getString('accountToken') ?? '').isNotEmpty) 'x-account-token': _p.getString('accountToken')!,
+        // Proves this app is signed with the official key (server rejects a mismatch outright); empty on an
+        // emulator/sideload where the signature could not be read, which the server still accepts for now.
+        if (_sig.isNotEmpty) 'x-sig': _sig,
       };
 
   Future<Map<String, dynamic>> _call(String path, {Map<String, dynamic>? body, Map<String, String> query = const {}}) async {

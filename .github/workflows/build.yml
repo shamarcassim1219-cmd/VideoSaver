@@ -75,6 +75,30 @@ jobs:
           grep appVersion lib/core/config.dart
 
       # Skip the release lint check: lint crashes on plugin code (image_picker) and is not needed for the APK.
+      - name: Turn on R8 code shrinking & obfuscation (release build)
+        run: |
+          python3 - <<'PYEOF'
+          import re, pathlib
+          f = pathlib.Path('android/app/build.gradle.kts')
+          kts = f.exists()
+          if not kts:
+              f = pathlib.Path('android/app/build.gradle')
+          s = f.read_text()
+          m = re.search(r'release\s*\{', s)
+          if not m:
+              print('release block not found - skipped, nothing changed')
+          else:
+              add = (
+                  '\n            isMinifyEnabled = true\n            isShrinkResources = true\n'
+                  '            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")\n'
+              ) if kts else (
+                  '\n            minifyEnabled true\n            shrinkResources true\n'
+                  '            proguardFiles getDefaultProguardFile(\'proguard-android-optimize.txt\'), \'proguard-rules.pro\'\n'
+              )
+              f.write_text(s[:m.end()] + add + s[m.end():])
+              print(f'patched {f} for R8 shrinking + obfuscation')
+          PYEOF
+
       - name: Turn off release lint
         run: |
           # some plugins (unity_ads_plugin) build Java for 1.8 and Kotlin for 17: allow it instead of failing

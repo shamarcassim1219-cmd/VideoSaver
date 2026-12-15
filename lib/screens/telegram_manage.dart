@@ -252,6 +252,20 @@ class _TelegramManagePageState extends State<TelegramManagePage> {
     }
 
     return [
+      if (st['proLocked'] == true)
+        Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: const Color(0xFFFFF1D6), borderRadius: BorderRadius.circular(16)),
+          child: Row(children: [
+            const Icon(Icons.lock_rounded, color: Color(0xFF9A6700)),
+            const SizedBox(width: 12),
+            const Expanded(
+              child: Text('This bot is paused. Telegram bots work only while your Zanebot account is on Pro. Get Pro and it starts again by itself.',
+                  style: TextStyle(color: Color(0xFF5C4400), fontSize: 13.5, fontWeight: FontWeight.w600)),
+            ),
+          ]),
+        ),
       _header(),
       section('General', 'general'),
       section('Group protection (all groups)', 'protect'),
