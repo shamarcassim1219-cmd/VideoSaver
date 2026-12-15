@@ -4,6 +4,7 @@
 #   ~/msbot-repo/tools/vps.sh deploy    one time: set up the VPS and upload the bot server
 #   ~/msbot-repo/tools/vps.sh migrate   one time: stop the bot on this phone and move bots + tunnel to the VPS
 #   ~/msbot-repo/tools/vps.sh update    after a code change: upload server/bot and restart
+#   ~/msbot-repo/tools/vps.sh fcmkey FILE.json   put the Firebase service-account key on the VPS (push notifications) and restart
 #   ~/msbot-repo/tools/vps.sh logs | status | restart
 set -euo pipefail
 
@@ -92,6 +93,18 @@ case "${1:-}" in
     upload_code
     $SSH 'cd /opt/ms-bot/app && npm install --omit=dev --no-audit --no-fund >/dev/null && chown -R msbot:msbot /opt/ms-bot &&
       systemctl restart ms-bot && sleep 4 && journalctl -u ms-bot --no-pager -n 8'
+    ;;
+
+  fcmkey)
+    F="${2:-}"
+    [ -f "$F" ] || { echo "Usage: vps.sh fcmkey /path/to/firebase-adminsdk.json"; exit 1; }
+    grep -q '"private_key"' "$F" || { echo "That file is not a Firebase service-account key"; exit 1; }
+    echo "==> Putting the Firebase key on the VPS (project: $(grep -o '"project_id": *"[^"]*"' "$F" | head -1))"
+    B64=$(base64 -w0 "$F" 2>/dev/null || base64 "$F" | tr -d '\n')
+    printf '%s' "$B64" | $SSH 'read -r v; sed -i "/^FCM_SERVICE_ACCOUNT_JSON=/d" /etc/ms-bot.env;
+      printf "FCM_SERVICE_ACCOUNT_JSON=%s\n" "$v" >> /etc/ms-bot.env; chmod 600 /etc/ms-bot.env;
+      systemctl restart ms-bot && sleep 4 && journalctl -u ms-bot --no-pager -n 6'
+    echo "Done. In the app: Settings > Send test notification."
     ;;
 
   logs)    $SSH 'journalctl -u ms-bot -f -n 50' ;;
