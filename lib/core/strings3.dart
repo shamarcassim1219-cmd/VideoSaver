@@ -84,7 +84,7 @@ const Map<String, Map<String, String>> pageStrings = {
   'dlShare': {'en': 'Share', 'si': 'Share', 'singlish': 'Share'},
   'dlRemove': {'en': 'Remove from list', 'si': 'List එකෙන් අයින් කරන්න', 'singlish': 'List eken ain karanna'},
   'dlMissing': {'en': 'This file was deleted from the phone.', 'si': 'මේ file එක phone එකෙන් delete වෙලා.', 'singlish': 'Me file eka phone eken delete wela.'},
-  'pasteHint': {'en': 'Tap Get to paste a link', 'si': 'Link එක paste කරන්න Get ඔබන්න', 'singlish': 'Link eka paste karanna Get obanna'},
+  'pasteHint': {'en': 'Copy a video link first, then tap Paste', 'si': 'මුලින්ම video link එකක් copy කරලා Paste ඔබන්න', 'singlish': 'Mulinma video link ekak copy karala Paste obanna'},
   'botLanguage': {'en': 'Bot language', 'si': 'Bot එකේ භාෂාව', 'singlish': 'Bot eke bhashawa'},
   'botLanguageSub': {'en': 'The language the bot replies in on WhatsApp', 'si': 'WhatsApp එකේ bot එක reply කරන භාෂාව', 'singlish': 'WhatsApp eke bot eka reply karana bhashawa'},
   'languageAppSub': {'en': 'Changes the app only. Change the bot\'s language in Bots > Automatic.', 'si': 'App එක විතරයි වෙනස් වෙන්නේ. Bot එකේ භාෂාව Bots > Automatic එකෙන් වෙනස් කරන්න.', 'singlish': 'App eka witharai wenas wenne. Bot eke bhashawa Bots > Automatic eken wenas karanna.'},

@@ -95,6 +95,8 @@ class Downloads extends ChangeNotifier {
     return url;
   }
 
+  Future<void> markClipSeen(String url) => _p.setString('lastClip', url);
+
   /// Same link downloaded before (newest first), or null.
   DlItem? downloadedBefore(String url) {
     for (final i in items) {

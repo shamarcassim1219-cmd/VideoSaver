@@ -26,24 +26,48 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
-  Future<void> _paste() async {
-    final t = (await Clipboard.getData(Clipboard.kTextPlain))?.text?.trim() ?? '';
-    final m = RegExp(r'https?://\S+').firstMatch(t);
-    setState(() => _link.text = m?.group(0) ?? t);
-  }
-
   void _toast(String m) => ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(m)));
 
-  Future<void> _get() async {
-    if (_link.text.trim().isEmpty) await _paste();
-    final url = RegExp(r'https?://\S+').firstMatch(_link.text.trim())?.group(0) ?? '';
+  bool _opening = false; // a second tap while the first one is still working does nothing
+
+  static String _urlIn(String t) => RegExp(r'https?://\S+').firstMatch(t)?.group(0) ?? '';
+
+  /// "Paste": takes the copied link, shows it in the box and starts searching straight away.
+  Future<void> _paste() async {
+    if (_opening) return;
+    var text = '';
+    try {
+      text = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
+    } catch (_) {}
+    if (!mounted) return;
+    final url = _urlIn(text);
     if (url.isEmpty) return _toast(tr('pasteHint'));
     if (Downloads.siteOf(url).isEmpty) return _toast(tr('dlBadLink'));
+    _link.text = url;
+    await _open(url);
+  }
+
+  /// "Search": a link typed into the box by hand.
+  Future<void> _search() async {
+    if (_link.text.trim().isEmpty) return _paste();
+    final url = _urlIn(_link.text);
+    if (url.isEmpty || Downloads.siteOf(url).isEmpty) return _toast(tr('dlBadLink'));
+    await _open(url);
+  }
+
+  Future<void> _open(String url) async {
+    if (_opening) return;
+    _opening = true;
     FocusScope.of(context).unfocus();
-    await DownloadSheet.show(context, url);
-    if (mounted) _link.clear();
+    try {
+      await Downloads.I.markClipSeen(url); // so the copied-link pop-up does not offer the same link again
+      if (mounted) await DownloadSheet.show(context, url);
+    } finally {
+      _opening = false;
+      if (mounted) _link.clear();
+    }
   }
 
   // Card height is fixed so the hero can let it overlap: 16 pad + 52 field + 12 gap + 52 button + 16 pad.
@@ -71,7 +95,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: TextField(
                   controller: _link,
                   keyboardType: TextInputType.url,
-                  onSubmitted: (_) => _get(),
+                  onSubmitted: (_) => _search(),
                   decoration: InputDecoration(border: InputBorder.none, hintText: tr('linkHint'), hintStyle: TextStyle(color: VC.chevron)),
                 ),
               ),
@@ -82,15 +106,23 @@ class _HomeScreenState extends State<HomeScreen> {
           SizedBox(
             height: 52,
             width: double.infinity,
-            child: FilledButton(
-              onPressed: _get,
-              style: FilledButton.styleFrom(
-                backgroundColor: VC.dark ? VC.green : VC.logo,
-                foregroundColor: VC.dark ? VC.bg : Colors.white,
-                shape: const StadiumBorder(),
-                textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-              ),
-              child: Text(tr('get')),
+            // empty box: Paste (copied link + search in one tap). Link typed by hand: Search.
+            child: ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _link,
+              builder: (_, v, __) {
+                final empty = v.text.trim().isEmpty;
+                return FilledButton.icon(
+                  onPressed: empty ? _paste : _search,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: VC.dark ? VC.green : VC.logo,
+                    foregroundColor: VC.dark ? VC.bg : Colors.white,
+                    shape: const StadiumBorder(),
+                    textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                  ),
+                  icon: Icon(empty ? Icons.content_paste_rounded : Icons.search_rounded, size: 20),
+                  label: Text(tr(empty ? 'paste' : 'search')),
+                );
+              },
             ),
           ),
         ]),

@@ -219,7 +219,7 @@ const Map<String, Map<String, String>> _strings = {
     'ta': 'TikTok, Instagram அல்லது Facebook link',
     'tanglish': 'TikTok, Instagram illa Facebook link',
   },
-  'get': {'en': 'Get', 'si': 'ගන්න', 'singlish': 'Ganna', 'ta': 'பெறு', 'tanglish': 'Edu'},
+  'search': {'en': 'Search', 'si': 'Search', 'singlish': 'Search', 'ta': 'தேடு', 'tanglish': 'Search'},
   'downloaderSoon': {
     'en': 'The downloader comes in the next update.',
     'si': 'Downloader එක ඊළඟ update එකේ එනවා.',
