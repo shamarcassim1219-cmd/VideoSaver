@@ -88,7 +88,7 @@ class BotApi {
       r = await (body == null
               ? http.get(u, headers: _headers)
               : http.post(u, headers: _headers, body: jsonEncode({'device': _device, 'did': _device, ...body})))
-          .timeout(Duration(seconds: path == '/api/pair' ? 70 : path == '/api/dl' ? 200 : path == '/api/dl/info' ? 90 : path == '/api/dl/stream' ? 35 : 30));
+          .timeout(Duration(seconds: path == '/api/pair' ? 70 : path == '/api/logout' ? 60 : path == '/api/dl' ? 200 : path == '/api/dl/info' ? 90 : path == '/api/dl/stream' ? 35 : 30));
     } catch (_) {
       throw BotError('net', 'No internet, or the bot server is not reachable. Try again.');
     }
@@ -123,12 +123,19 @@ class BotApi {
   Future<Map<String, dynamic>> pair(String n) =>
       _call('/api/pair', body: {'number': fixNumber(n), 'agreed': true, 'agreedAt': DateTime.now().millisecondsSinceEpoch, 'device': _device});
   Future<Map<String, dynamic>> status() => _call('/api/status', query: {'number': number, 'token': token});
-  Future<void> logout() async {
+  /// Unlinks on the SERVER first. The phone forgets the bot only after the server says it is done, so the bot
+  /// can't keep running there after "Unlink". Returns false when WhatsApp itself could not be told
+  /// (then the device has to be removed in WhatsApp > Linked devices).
+  Future<bool> logout() async {
+    var whatsapp = true;
     try {
-      await _call('/api/logout', body: {'number': number, 'token': token});
-    } finally {
-      await clearLogin();
+      final r = await _call('/api/logout', body: {'number': number, 'token': token});
+      whatsapp = r['whatsapp'] != false;
+    } on BotError catch (e) {
+      if (e.code != 'bad_token') rethrow; // bad_token = the server already removed this bot
     }
+    await clearLogin();
+    return whatsapp;
   }
 
   /// Frees this phone from the number it is currently tied to, so a different number can be linked

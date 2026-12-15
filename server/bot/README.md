@@ -1,4 +1,4 @@
-# VIDRO-MD bot server
+# ZANEBOT bot server
 
 Vidro app eke **Settings → WhatsApp Bot** eka wada karanne me server eken.
 User app eke number eka gahuwama server eka WhatsApp eken pairing code ekak aran app ekata denawa.
@@ -22,6 +22,9 @@ APP_KEY=oyage-secret-ekak PORT=3000 npm start
 | `SESSIONS_DIR` | Users la link wela inna data save wena folder eka (default `./sessions`). **Delete karanna epa**, delete kaloth okkotama aye link karanna wenawa. |
 | `ADMIN_KEY` | Admin panel eke **Bots** tab eke danna one key eka. Meken bots okkoma balanna, off/on karanna puluwan. |
 | `YTDLP_PATH` | yt-dlp eka PATH eke nathnam eke path eka (TikTok/IG/FB downloads walata). Docker image eke dan thiyenawa. |
+| `YT_COOKIES` | Optional. cookies.txt of a spare Google account, only when YouTube asks the server to sign in (`tools/vps.sh cookies FILE`). |
+| `GALLERYDL_PATH` | Optional. gallery-dl, a backup for TikTok photo posts. |
+| `PUBLIC_URL` | Optional. The server's https address, when the proxy does not pass the real Host header. |
 | `MAX_SESSIONS` | Ekama welawe run wena bots keeyada (default 100). Ekka bot ekakata RAM ~40–80MB witharai yanne. |
 
 Docker: `docker build -t vidro-md . && docker run -d -p 3000:3000 -e APP_KEY=... -v vidro-md:/data vidro-md`

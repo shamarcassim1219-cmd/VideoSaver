@@ -203,11 +203,43 @@ class _BotsScreenState extends State<BotsScreen> {
         ],
       ),
     );
-    if (yes != true) return;
+    if (yes != true || !mounted) return;
+    // wait for the server: the bot is gone from the app only when it is gone there too
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          backgroundColor: VC.card,
+          content: Row(children: [
+            SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5, color: VC.green)),
+            const SizedBox(width: 16),
+            Expanded(child: Text(tr('unlinking'))),
+          ]),
+        ),
+      ),
+    );
+    var msg = '';
+    var done = false;
     try {
-      await BotApi.I.logout();
-    } catch (_) {}
-    if (mounted) setState(() => _st = null);
+      final whatsapp = await BotApi.I.logout();
+      done = true;
+      msg = tr(whatsapp ? 'unlinkDone' : 'unlinkManual');
+    } on BotError catch (e) {
+      msg = '${tr('unlinkFailed')} ${e.message}';
+    } catch (_) {
+      msg = tr('unlinkFailed');
+    }
+    if (!mounted) return;
+    Navigator.of(context, rootNavigator: true).pop();
+    if (done) {
+      setState(() {
+        _st = null;
+        _code = null;
+      });
+    }
+    _toast(context, msg);
   }
 
   @override

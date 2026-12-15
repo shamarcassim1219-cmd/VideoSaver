@@ -3,7 +3,9 @@
 #   ~/msbot-repo/tools/vps.sh key       one time: log in with a key instead of the password
 #   ~/msbot-repo/tools/vps.sh deploy    one time: set up the VPS and upload the bot server
 #   ~/msbot-repo/tools/vps.sh migrate   one time: stop the bot on this phone and move bots + tunnel to the VPS
-#   ~/msbot-repo/tools/vps.sh update    after a code change: upload server/bot and restart
+#   ~/msbot-repo/tools/vps.sh update    after a code change: upload server/bot, update yt-dlp and restart
+#   ~/msbot-repo/tools/vps.sh test      check YouTube Music and yt-dlp on the VPS (add a TikTok link to test it too)
+#   ~/msbot-repo/tools/vps.sh cookies FILE.txt   only if YouTube says "sign in": YouTube cookies (use a spare Google account)
 #   ~/msbot-repo/tools/vps.sh fcmkey FILE.json   put the Firebase service-account key on the VPS (push notifications) and restart
 #   ~/msbot-repo/tools/vps.sh logs | status | restart
 set -euo pipefail
@@ -21,7 +23,7 @@ upload_code() {
   echo "==> Uploading the bot server"
   tar -czf - -C "$REPO/server/bot" --exclude=node_modules --exclude=sessions --exclude=tg-sessions --exclude=plans.json . \
     | $SSH 'mkdir -p /opt/ms-bot/app && tar -xzf - -C /opt/ms-bot/app'
-  tar -czf - -C "$REPO/server/vps" setup.sh | $SSH 'tar -xzf - -C /root'
+  tar -czf - -C "$REPO/server/vps" setup.sh media.sh | $SSH 'tar -xzf - -C /root'
 }
 
 case "${1:-}" in
@@ -91,7 +93,7 @@ case "${1:-}" in
 
   update)
     upload_code
-    $SSH 'cd /opt/ms-bot/app && npm install --omit=dev --no-audit --no-fund >/dev/null && chown -R msbot:msbot /opt/ms-bot &&
+    $SSH 'bash /root/media.sh; cd /opt/ms-bot/app && npm install --omit=dev --no-audit --no-fund >/dev/null && chown -R msbot:msbot /opt/ms-bot &&
       systemctl restart ms-bot && sleep 4 && journalctl -u ms-bot --no-pager -n 8'
     ;;
 
@@ -107,8 +109,23 @@ case "${1:-}" in
     echo "Done. In the app: Settings > Send test notification."
     ;;
 
+  test)
+    LINK="${2:-}"
+    case "$LINK" in *[!A-Za-z0-9:/.@_?=\&%-]*) echo "That does not look like a link"; exit 1 ;; esac
+    $SSH "systemd-run --wait --pipe --quiet -p User=msbot -p EnvironmentFile=/etc/ms-bot.env -p WorkingDirectory=/opt/ms-bot/app /usr/bin/node check.js '$LINK'"
+    ;;
+
+  cookies)
+    F="${2:-}"
+    [ -f "$F" ] || { echo "Usage: vps.sh cookies /path/to/cookies.txt"; exit 1; }
+    grep -q 'youtube\.com' "$F" || { echo "That file has no youtube.com cookies"; exit 1; }
+    $SSH 'umask 077; cat > /opt/ms-bot/data/yt-cookies.txt && chown msbot:msbot /opt/ms-bot/data/yt-cookies.txt &&
+      sed -i "/^YT_COOKIES=/d" /etc/ms-bot.env && echo "YT_COOKIES=/opt/ms-bot/data/yt-cookies.txt" >> /etc/ms-bot.env &&
+      systemctl restart ms-bot && echo "Cookies saved, bot restarted"' < "$F"
+    ;;
+
   logs)    $SSH 'journalctl -u ms-bot -f -n 50' ;;
   status)  $SSH 'systemctl --no-pager status ms-bot cloudflared | head -20; free -h; df -h / | tail -1' ;;
   restart) $SSH 'systemctl restart ms-bot && echo restarted' ;;
-  *) sed -n 2,8p "$0" ;;
+  *) sed -n 2,10p "$0" ;;
 esac

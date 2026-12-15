@@ -5,6 +5,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { isTikTok, resolveTikTok, tiktokPost, fetchFirst, ytdlpUrl, album, albumPhoto, ALBUM_RE } from './social.js'
 
 const YTDLP = process.env.YTDLP_PATH || 'yt-dlp'
 const MAX_MB = +(process.env.DL_MAX_MB || 300)
@@ -49,7 +50,7 @@ function fetchVideo(url, opt) {
         : opt.id === 'mp3' ? ['-f', 'ba/b', '-x', '--audio-format', 'mp3', '--audio-quality', '2']
         : opt.kind === 'audio' ? ['-f', opt.id]
         : ['-f', opt.needsAudio ? `${opt.id}+ba/${opt.id}` : opt.id, '--merge-output-format', 'mp4']),
-      '-o', path.join(dir, 'media.%(ext)s'), '--', url]
+      '-o', path.join(dir, 'media.%(ext)s'), '--', ytdlpUrl(url)]
     const p = spawn(YTDLP, args, { stdio: ['ignore', 'pipe', 'pipe'] })
     let out = '', err = ''
     const kill = setTimeout(() => p.kill('SIGKILL'), 180_000)
@@ -143,15 +144,58 @@ export function buildOptions(j) {
   }
 }
 
+// A TikTok post read by social.js, in the shape the app knows. Options with "src" are fetched directly, without yt-dlp.
+function fromPost(p) {
+  const base = { title: String(p.title || (p.images.length ? 'TikTok photos' : 'TikTok video')).slice(0, 120), by: String(p.by || '').slice(0, 60), thumb: /^https:/.test(p.thumb || '') ? p.thumb : '',
+    duration: Math.round(p.duration) || 0, views: p.views, likes: p.likes }
+  if (p.images.length) {
+    return { ...base, video: [], audio: p.music.length ? [{ id: 'sound', kind: 'audio', ext: 'mp3', label: 'Audio', size: 0, src: p.music }] : [], images: p.images }
+  }
+  return { ...base, images: [], audio: p.music.length ? [{ id: 'sound', kind: 'audio', ext: 'mp3', label: 'Audio', size: 0, src: p.music }] : [],
+    video: [{ id: 'direct', kind: 'video', ext: 'mp4', height: 0, needsAudio: false, label: 'Video (No watermark)', size: 0, src: p.video }] }
+}
+
 async function getInfo(url) {
   const c = infoCache.get(url)
   if (c && Date.now() - c.at < KEEP_MS) return c
-  const info = buildOptions(await runJson(url))
+  let info = null, firstErr = null
+  const at = isTikTok(url) ? await resolveTikTok(url) : null   // short links: find out if it is a photo post
+  if (!at || !at.photo) {
+    try { info = buildOptions(await runJson(ytdlpUrl(at ? at.url : url))) } catch (e) { firstErr = e }
+  }
+  // photo post, or yt-dlp found no video (it only gives the sound of a photo post) or failed
+  if (at && (!info || !info.video.length)) {
+    const ytImages = info && info.images.length ? info : null
+    try { info = fromPost(await tiktokPost(url, at)) } catch (e) { info = ytImages; firstErr = firstErr || e }
+  }
+  if (!info) throw firstErr || new Error('no formats')
   if (!info.video.length && !info.audio.length && !info.images.length) throw new Error('no formats')
+  if (at && info.images.length) {   // the slides go through this server (see album in social.js)
+    const lists = info.images.map((i) => (Array.isArray(i) ? i : [i]))
+    info = { ...info, images: lists.map((l) => l[0]), album: album(lists), thumb: info.thumb || lists[0][0] }
+  }
   const entry = { at: Date.now(), info, formats: new Map([...info.video, ...info.audio].map((o) => [o.id, o])) }
   infoCache.set(url, entry)
   if (infoCache.size > 500) infoCache.delete(infoCache.keys().next().value)
   return entry
+}
+
+// The answer for the app: server-only fields out, slides as addresses on this server.
+function publicInfo(info, req) {
+  const { album: id, ...rest } = info
+  const strip = (l) => l.map(({ src, ...o }) => o)
+  const host = String(req.headers.host || '')
+  const base = process.env.PUBLIC_URL || (/^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(host) ? 'https://' + host : '')
+  return { ...rest, video: strip(info.video), audio: strip(info.audio),
+    images: id && base ? info.images.map((_, i) => `${base.replace(/\/$/, '')}/api/dl/img/${id}/${i + 1}.jpg`) : info.images }
+}
+
+async function fetchDirect(info, opt) {
+  const f = await fetchFirst(opt.src, opt.kind, MAX_MB)
+  const dir = fs.mkdtempSync(path.join(ROOT, 'v-'))
+  const file = path.join(dir, 'media.' + f.ext)
+  fs.writeFileSync(file, f.buf)
+  return { dir, file, title: info.title, thumb: info.thumb, duration: info.duration, by: info.by, ext: f.ext, size: f.buf.length }
 }
 
 const MIME = { mp4: 'video/mp4', webm: 'video/webm', mkv: 'video/x-matroska', mov: 'video/quicktime', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', m4a: 'audio/mp4', mp3: 'audio/mpeg' }
@@ -164,7 +208,7 @@ function getStreamUrl(url) {
   if (c && Date.now() - c.at < 10 * 60_000) return Promise.resolve(c.link)
   return new Promise((resolve, reject) => {
     const p = spawn(YTDLP, ['-f', 'best[ext=mp4][acodec!=none][vcodec!=none]/best[acodec!=none][vcodec!=none]/best',
-      '-g', '--no-playlist', '--force-ipv4', '--', url], { stdio: ['ignore', 'pipe', 'pipe'] })
+      '-g', '--no-playlist', '--force-ipv4', '--', ytdlpUrl(url)], { stdio: ['ignore', 'pipe', 'pipe'] })
     let out = '', err = ''
     const kill = setTimeout(() => p.kill('SIGKILL'), 30_000)
     p.stdout.on('data', (d) => { out += d })
@@ -183,6 +227,13 @@ function getStreamUrl(url) {
 /** Handles /api/dl, /api/dl/stream and /api/dl/file/<id>. Returns true when it answered. */
 export async function dlRoute(req, res, url, body, ip, send) {
   const p = url.pathname
+  if (ALBUM_RE.test(p)) {
+    const f = await albumPhoto(p).catch((e) => { console.log('[dl] slide failed: ' + e.message); return null })
+    if (!f) return send(res, 404, { error: 'gone', message: 'This photo expired. Open the link again.' }), true
+    res.writeHead(200, { 'Content-Type': f.mime, 'Content-Length': f.buf.length, 'Cache-Control': 'private, max-age=1800' })
+    res.end(req.method === 'HEAD' ? undefined : f.buf)
+    return true
+  }
   if (p === '/api/dl/stream') {
     if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
     const link = allowedUrl(body.url)
@@ -203,10 +254,10 @@ export async function dlRoute(req, res, url, body, ip, send) {
     if (limited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
     try {
       const e = await getInfo(link)
-      return send(res, 200, { ok: true, ...e.info }), true
+      return send(res, 200, { ok: true, ...publicInfo(e.info, req) }), true
     } catch (e) {
       console.log('[dl] info failed: ' + String(e.message).slice(0, 200))
-      return send(res, 422, { error: 'dl_failed', message: "Couldn't open this video. It may be private or deleted." }), true
+      return send(res, 422, { error: 'dl_failed', message: "Couldn't open this post. It may be private or deleted. If not, try again in a minute." }), true
     }
   }
   if (p === '/api/dl') {
@@ -217,12 +268,14 @@ export async function dlRoute(req, res, url, body, ip, send) {
     if (running >= MAX_RUNNING) return send(res, 503, { error: 'busy', message: 'The server is busy. Try again in a minute.' }), true
     running++
     try {
-      let opt = null
+      let opt = null, info = null
       if (body.format) {
-        opt = (await getInfo(link)).formats.get(String(body.format))
+        const e = await getInfo(link)
+        info = e.info
+        opt = e.formats.get(String(body.format))
         if (!opt) return send(res, 400, { error: 'bad_format', message: 'Pick a quality again.' }), true
       }
-      const v = await fetchVideo(link, opt)
+      const v = opt && opt.src ? await fetchDirect(info, opt) : await fetchVideo(link, opt)
       const id = crypto.randomBytes(12).toString('hex')
       files.set(id, { ...v, at: Date.now() })
       console.log(`[dl] ${new URL(link).hostname} ${(v.size / 1e6).toFixed(1)}MB`)
@@ -253,4 +306,36 @@ export async function dlRoute(req, res, url, body, ip, send) {
     return true
   }
   return false
+}
+
+// ---- keep yt-dlp up to date: TikTok / Instagram change often and old versions stop working ----
+function runCmd(cmd, args, ms = 120_000) {
+  return new Promise((resolve) => {
+    let out = ''
+    let p
+    try { p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] }) } catch { return resolve({ code: -1, out: '' }) }
+    const kill = setTimeout(() => p.kill('SIGKILL'), ms)
+    p.stdout.on('data', (d) => { out = (out + d).slice(-1500) })
+    p.stderr.on('data', (d) => { out = (out + d).slice(-1500) })
+    p.on('error', () => { clearTimeout(kill); resolve({ code: -1, out }) })
+    p.on('close', (code) => { clearTimeout(kill); resolve({ code, out }) })
+  })
+}
+export async function updateYtdlp() {
+  const before = (await runCmd(YTDLP, ['--version'], 30_000)).out.trim().split('\n').pop()
+  let r = await runCmd(YTDLP, ['-U'])
+  // installed with pip / a package manager: yt-dlp cannot update itself, so ask pip
+  if (r.code !== 0 || /pip|package manager|cannot update/i.test(r.out)) {
+    const py = process.env.PYTHON_PATH || 'python3'
+    r = await runCmd(py, ['-m', 'pip', 'install', '-U', '--break-system-packages', 'yt-dlp'])
+    if (r.code !== 0) r = await runCmd(py, ['-m', 'pip', 'install', '-U', 'yt-dlp'])
+  }
+  const after = (await runCmd(YTDLP, ['--version'], 30_000)).out.trim().split('\n').pop()
+  console.log(`[yt-dlp] update check: ${before || '?'} -> ${after || '?'}`)
+  const gpy = process.env.GALLERYDL_PATH && path.join(path.dirname(process.env.GALLERYDL_PATH), 'python')   // gallery-dl in its own venv
+  if (gpy && fs.existsSync(gpy)) await runCmd(gpy, ['-m', 'pip', 'install', '-q', '-U', 'gallery-dl'])
+}
+if (process.env.YTDLP_AUTOUPDATE !== '0') {
+  setTimeout(() => updateYtdlp().catch(() => {}), 20_000).unref()           // shortly after start
+  setInterval(() => updateYtdlp().catch(() => {}), 12 * 3600_000).unref()   // then twice a day
 }

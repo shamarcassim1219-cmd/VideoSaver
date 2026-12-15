@@ -270,16 +270,19 @@ class _ToolsPageState extends State<ToolsPage> {
     }
   }
 
-  void _open(String key, Widget page, {bool pro = false}) {
+  Future<void> _open(String key, Widget page, {bool pro = false}) async {
     if (_off.contains(key)) {
       _toast(context, tr('toolOffAdmin'));
       return;
     }
     if (_locked(key, pro)) {
-      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BuyScreen()));
+      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BuyScreen()));
+      // coming back from Buy never opens the tool: just re-check the plan, the user taps again if now Pro
+      if (mounted) _loadOff();
       return;
     }
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+    // Pro tools re-check the live plan themselves, so no route can show one to a non-Pro user
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => pro ? _ProGate(toolKey: key, child: page) : page));
   }
 
   @override
@@ -349,6 +352,76 @@ class _ToolsPageState extends State<ToolsPage> {
           ],
         ),
       ),
+    );
+  }
+}
+
+
+/// Wraps a Pro tool page: asks the server for the live plan + admin Pro list before showing it.
+/// Non-Pro users see a locked screen (never the tool), tools the admin made free open for everyone.
+class _ProGate extends StatefulWidget {
+  final String toolKey;
+  final Widget child;
+  const _ProGate({required this.toolKey, required this.child});
+  @override
+  State<_ProGate> createState() => _ProGateState();
+}
+
+class _ProGateState extends State<_ProGate> {
+  bool? _ok; // null = checking
+
+  @override
+  void initState() {
+    super.initState();
+    _check();
+  }
+
+  Future<void> _check() async {
+    var pro = AccountApi.I.isPro;
+    var needsPro = true;
+    var free = false;
+    try {
+      await AccountApi.I.refreshMe();
+      pro = AccountApi.I.isPro;
+    } catch (_) {}
+    try {
+      final s = await BotApi.I.status();
+      final plan = (s['plan'] as Map?) ?? {};
+      pro = AccountApi.I.isPro || (plan['active'] == true && plan['tier'] != null);
+      if (s['proTools'] != null) needsPro = ((s['proTools'] as List?) ?? []).map((e) => e.toString()).contains(widget.toolKey);
+      free = ((s['freeTools'] as List?) ?? []).map((e) => e.toString()).contains(widget.toolKey);
+    } catch (_) {}
+    if (mounted) setState(() => _ok = pro || free || !needsPro);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_ok == true) return widget.child;
+    return Scaffold(
+      appBar: AppBar(),
+      body: _ok == null
+          ? Center(child: CircularProgressIndicator(color: VC.green))
+          : Center(
+              child: Padding(
+                padding: const EdgeInsets.all(28),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.lock_rounded, size: 56, color: VC.sub),
+                  const SizedBox(height: 14),
+                  const Text('PRO', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    onPressed: () async {
+                      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BuyScreen()));
+                      if (mounted) {
+                        setState(() => _ok = null);
+                        _check();
+                      }
+                    },
+                    child: Text(tr('buyPlan')),
+                  ),
+                ]),
+              ),
+            ),
     );
   }
 }

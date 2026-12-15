@@ -52,6 +52,31 @@ class VC {
   }
 }
 
+/// Smooth page-to-page transition for every route: the new page fades in while sliding in a little from
+/// the right, and the page underneath eases away slightly (fade + parallax). Used by appTheme() for all
+/// platforms, so every Navigator.push(MaterialPageRoute(...)) in the app gets it.
+class SmoothPageTransitionsBuilder extends PageTransitionsBuilder {
+  const SmoothPageTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(PageRoute<T> route, BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation, Widget child) {
+    final enter = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+    final leave = CurvedAnimation(parent: secondaryAnimation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+    return SlideTransition(
+      // the page that is being covered moves a little to the left
+      position: Tween<Offset>(begin: Offset.zero, end: const Offset(-0.08, 0)).animate(leave),
+      child: FadeTransition(
+        opacity: Tween<double>(begin: 1, end: 0.85).animate(leave),
+        child: SlideTransition(
+          // the new page comes in from the right
+          position: Tween<Offset>(begin: const Offset(0.10, 0), end: Offset.zero).animate(enter),
+          child: FadeTransition(opacity: enter, child: child),
+        ),
+      ),
+    );
+  }
+}
+
 ThemeData appTheme() {
   final base = ThemeData(
     useMaterial3: true,
@@ -74,6 +99,14 @@ ThemeData appTheme() {
       scrolledUnderElevation: 0,
       centerTitle: false,
     ),
+    pageTransitionsTheme: const PageTransitionsTheme(builders: {
+      TargetPlatform.android: SmoothPageTransitionsBuilder(),
+      TargetPlatform.iOS: SmoothPageTransitionsBuilder(),
+      TargetPlatform.fuchsia: SmoothPageTransitionsBuilder(),
+      TargetPlatform.linux: SmoothPageTransitionsBuilder(),
+      TargetPlatform.macOS: SmoothPageTransitionsBuilder(),
+      TargetPlatform.windows: SmoothPageTransitionsBuilder(),
+    }),
     snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
     switchTheme: SwitchThemeData(
       thumbColor: const WidgetStatePropertyAll(Colors.white),

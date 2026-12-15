@@ -71,6 +71,7 @@ DOWNLOAD
 ${p}song <name> - download a song (audio)
 ${p}video <name> - download a video
 ${p}yts <name> - search YouTube
+${p}dl <link> - TikTok (video / photos), Instagram, Facebook download
 
 STATUS
 Reply "save" to a friend's status to save it
@@ -135,6 +136,7 @@ DOWNLOAD
 ${p}song <name> - song eka (audio) download
 ${p}video <name> - video eka download
 ${p}yts <name> - YouTube eka search
+${p}dl <link> - TikTok (video / photo), Instagram, Facebook download
 
 STATUS
 Friend kenekge status ekakata reply karala "save" - eka save karanna
@@ -199,6 +201,7 @@ Help ona nam founder ta message karanna: ${p}founder`,
 ${p}song <නම> - ගීතය (audio) බාගත කරගන්න
 ${p}video <නම> - වීඩියෝව බාගත කරගන්න
 ${p}yts <නම> - YouTube සොයන්න
+${p}dl <link> - TikTok (video / photo), Instagram, Facebook බාගත කරගන්න
 
 STATUS
 යාළුවෙකුගේ status එකකට "save" කියලා reply කරන්න - එය save වේ
@@ -263,6 +266,7 @@ ${p}language - language එක මාරු කරන්න
 ${p}song <பெயர்> - பாடலை (audio) பதிவிறக்கவும்
 ${p}video <பெயர்> - வீடியோவை பதிவிறக்கவும்
 ${p}yts <பெயர்> - YouTube-இல் தேடவும்
+${p}dl <link> - TikTok (video / photo), Instagram, Facebook பதிவிறக்கவும்
 
 STATUS
 நண்பரின் status-க்கு "save" என reply செய்தால் அது சேமிக்கப்படும்
@@ -327,6 +331,7 @@ DOWNLOAD
 ${p}song <peyar> - pattu (audio) download pannunga
 ${p}video <peyar> - video download pannunga
 ${p}yts <peyar> - YouTube search pannunga
+${p}dl <link> - TikTok (video / photo), Instagram, Facebook download pannunga
 
 STATUS
 Oru friend-oda status-ku "save" nu reply pannaa adhu save aagum

@@ -85,7 +85,11 @@ class _GateState extends State<Gate> {
   void _replace(Widget w) {
     if (!mounted) return;
     navKey.currentState?.pushAndRemoveUntil(
-      PageRouteBuilder(pageBuilder: (_, __, ___) => w, transitionDuration: Duration.zero),
+      PageRouteBuilder(
+        pageBuilder: (_, __, ___) => w,
+        transitionDuration: const Duration(milliseconds: 350),
+        transitionsBuilder: (_, a, __, child) => FadeTransition(opacity: CurvedAnimation(parent: a, curve: Curves.easeOut), child: child),
+      ),
       (_) => false,
     );
   }

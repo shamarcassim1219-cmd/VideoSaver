@@ -69,7 +69,8 @@ export const AUTO = [
 
 export const GROUPS = [
   ['status', 'Status saver', 'Save statuses by replying "save"', [['send / save', 'Reply to a status to save it'], ['.save', 'Save a status or message']], ['save']],
-  ['download', 'Downloads', 'Songs and videos from YouTube', [['.song <name>', 'Download a song'], ['.video <name>', 'Download a video'], ['.yts <name>', 'Search YouTube']], ['song', 'play', 'video', 'yts']],
+  ['social', 'Social downloads', 'TikTok videos and photos, Instagram and Facebook', [['.dl <link>', 'Download from a link (or reply to the link)']], ['dl', 'tiktok', 'tt', 'ig', 'insta', 'fb']],
+  ['download', 'YouTube Music', 'Songs and videos from YouTube', [['.song <name or link>', 'Download a song from YouTube Music'], ['.video <name or link>', 'Download a video'], ['.yts <name>', 'Search YouTube']], ['song', 'play', 'ytm', 'video', 'yts']],
   ['sticker', 'Stickers', 'Make and edit stickers', [['.sticker', 'Photo or video to sticker'], ['.take pack|author', 'Rename a sticker'], ['.toimg', 'Sticker to photo'], ['.getpp @user', 'Get a profile picture']], ['sticker', 's', 'take', 'toimg', 'getpp']],
   ['image', 'Photo tools', 'HD and effects for photos', [['.enhance', 'Make a photo sharper'], ['.removebg', 'Remove the background'], ['.blur / .grey / .invert', 'Photo effects']], ['enhance', 'hd', 'removebg', 'rmbg', 'blur', 'grey', 'gray', 'invert']],
   ['tools', 'Tools', 'Voice, translate, weather and more', [['.tts en <text>', 'Text to voice'], ['.tr en <text>', 'Translate'], ['.weather <city>', 'Weather now'], ['.qr <text>', 'Make a QR code'], ['.calc 5*3', 'Calculator']], ['tts', 'tr', 'translate', 'weather', 'qr', 'calc']],
@@ -92,7 +93,7 @@ export const TG_AUTO = [
 
 export const TG_GROUPS = [
   ['social', 'Social downloads', 'TikTok, Instagram and Facebook', [['/dl <link>', 'Download from a link'], ['Send a link', 'Downloads by itself when Auto download links is on']], ['dl', 'tiktok', 'tt', 'ig', 'insta', 'fb']],
-  ['download', 'YouTube', 'Songs and videos from YouTube', [['/song <name>', 'Download a song'], ['/video <name>', 'Download a video'], ['/yts <name>', 'Search YouTube']], ['song', 'play', 'video', 'yts']],
+  ['download', 'YouTube Music', 'Songs and videos from YouTube', [['/song <name or link>', 'Download a song from YouTube Music'], ['/video <name or link>', 'Download a video'], ['/yts <name>', 'Search YouTube']], ['song', 'play', 'ytm', 'video', 'yts']],
   ['sticker', 'Stickers', 'Make stickers and get profile photos', [['/sticker', 'Reply to a photo to make a sticker'], ['/toimg', 'Reply to a sticker to get a photo'], ['/getpp', 'Get a profile photo']], ['sticker', 's', 'toimg', 'getpp']],
   ['image', 'Photo tools', 'HD and effects for photos', [['/enhance', 'Make a photo sharper'], ['/removebg', 'Remove the background'], ['/blur /grey /invert', 'Photo effects']], ['enhance', 'hd', 'removebg', 'rmbg', 'blur', 'grey', 'gray', 'invert']],
   ['tools', 'Tools', 'Voice, translate, weather and more', [['/tts en <text>', 'Text to voice'], ['/tr en <text>', 'Translate'], ['/weather <city>', 'Weather now'], ['/qr <text>', 'Make a QR code'], ['/calc 5*3', 'Calculator'], ['/id', 'Show chat and user IDs']], ['tts', 'tr', 'translate', 'weather', 'qr', 'calc', 'id']],

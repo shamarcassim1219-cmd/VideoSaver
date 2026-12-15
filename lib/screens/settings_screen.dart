@@ -234,7 +234,8 @@ class _AccountCardState extends State<_AccountCard> {
     try {
       await AccountApi.I.logoutServer(); // server confirms first, then the phone forgets the session
       // also sign out of Google, otherwise "Continue with Google" silently re-uses the same account
-      try { await GoogleSignIn().signOut(); } catch (_) {}
+      // (Google Play services can hang here: never keep the person waiting for it)
+      try { await GoogleSignIn().signOut().timeout(const Duration(seconds: 4)); } catch (_) {}
       if (mounted) Navigator.of(context, rootNavigator: true).pop(); // close the waiting dialog
       _toAuth();
     } on AccountError catch (e) {

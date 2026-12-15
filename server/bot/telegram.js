@@ -1,14 +1,13 @@
 // =====================================================================
-//  VIDRO-MD for Telegram – official Bot API (no ban risk), one engine for many bots.
+//  ZANEBOT for Telegram – official Bot API (no ban risk), one engine for many bots.
 //  Each Vidro user makes a bot in @BotFather, pastes the token in the app, and this file runs it.
 // =====================================================================
 import fs from 'fs'
-import os from 'os'
 import path from 'path'
-import { spawn } from 'child_process'
 import config from './config.js'
 import { ffmpegReady, ffmpegSharp } from './imgtool.js'
-import { ytFetch } from './ytget.js'
+import { ytFetch, findSong, ytReason } from './ytget.js'
+import { getSocial, SOCIAL_RE } from './social.js'
 import { TTS_LANGS, ttsLangList, parseTts, speak, toVoice } from './tts.js'
 import { QUIZ, TRUTHS, DARES, WEATHER_CODES, TG_AUTO_KEYS, TG_CMD_GROUP, TG_GROUPS } from './data.js'
 import { appStopped, pausedText } from './appstate.js'
@@ -19,7 +18,6 @@ const API = process.env.TG_API || 'https://api.telegram.org'
 const tryImport = async (name) => { try { return await import(name) } catch { return null } }
 const sharp = (await tryImport('sharp'))?.default || (ffmpegReady() ? ffmpegSharp : null)   // sharp cannot be installed on Termux: ffmpeg does the same
 const yts = (await tryImport('yt-search'))?.default
-const ytdl = (await tryImport('@distube/ytdl-core'))?.default
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const pick = (a) => a[Math.floor(Math.random() * a.length)]
@@ -77,48 +75,11 @@ async function upload(token, method, params, field, buffer, filename, mime) {
 
 export const getMe = (token) => call(token, 'getMe')
 
-const streamToBuffer = (stream) => new Promise((res, rej) => {
-  const chunks = []
-  stream.on('data', (c) => chunks.push(c))
-  stream.on('end', () => res(Buffer.concat(chunks)))
-  stream.on('error', rej)
-})
-
 const getJSON = async (url) => (await fetch(url)).json()
 const getBuffer = async (url, opts) => {
   const r = await fetch(url, opts)
   if (!r.ok) throw new Error('HTTP ' + r.status)
   return Buffer.from(await r.arrayBuffer())
-}
-
-// ---------- social downloads (TikTok via tikwm, the rest via yt-dlp) ----------
-const SOCIAL_RE = /https?:\/\/(?:[a-z0-9-]+\.)*(?:tiktok\.com|instagram\.com|facebook\.com|fb\.watch)\/[^\s]+/i
-const YTDLP = process.env.YTDLP_PATH || 'yt-dlp'
-const LIMIT = 49 * 1024 * 1024
-const abs = (u) => (u && u.startsWith('/') ? 'https://www.tikwm.com' + u : u)
-
-async function tikwm(url) {
-  const j = await getJSON('https://www.tikwm.com/api/?hd=1&url=' + encodeURIComponent(url))
-  if (j.code !== 0 || !j.data) throw new Error(j.msg || 'tikwm failed')
-  return j.data
-}
-
-function ytdlpFile(url) {
-  return new Promise((resolve, reject) => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dl-'))
-    const p = spawn(YTDLP, ['-f', 'best[ext=mp4][filesize<49M]/best[filesize<49M]/best', '--no-playlist',
-      '--max-filesize', '49M', '-o', path.join(dir, 'media.%(ext)s'), url])
-    let err = ''
-    const kill = setTimeout(() => p.kill('SIGKILL'), 150_000)
-    p.stderr.on('data', (d) => { err = (err + d).slice(-400) })
-    p.on('error', (e) => { clearTimeout(kill); reject(e) })
-    p.on('close', (code) => {
-      clearTimeout(kill)
-      const f = fs.readdirSync(dir).find((n) => n.startsWith('media.'))
-      if (code !== 0 || !f) { fs.rmSync(dir, { recursive: true, force: true }); return reject(new Error(err || 'yt-dlp failed')) }
-      resolve({ file: path.join(dir, f), dir })
-    })
-  })
 }
 
 const chunk = (a, n) => a.reduce((r, x, i) => (i % n ? r[r.length - 1].push(x) : r.push([x]), r), [])
@@ -354,59 +315,50 @@ export function createTelegramBot(id, token, hooks = {}) {
 
   // ---------------- downloads ----------------
   async function sendSong(chatId, v, kind, extra = {}) {
-    if (v.seconds > 20 * 60) return api('sendMessage', { chat_id: chatId, text: '❌ Videos longer than 20 minutes are not supported.' })
-    await api('sendPhoto', { chat_id: chatId, photo: v.thumbnail, caption: `🎵 ${v.title}\n⏱ ${v.timestamp}  👁 ${v.views}\n📺 ${v.author?.name || ''}\n\n📥 Downloading...`, ...extra }).catch(() => {})
+    if (v.seconds > 20 * 60) return api('sendMessage', { chat_id: chatId, text: '❌ Videos longer than 20 minutes are not supported.', ...extra })
+    const artist = v.artist.replace(/ - Topic$/, '')
+    await api('sendPhoto', { chat_id: chatId, photo: v.thumbnail, caption: `🎵 ${v.title}\n👤 ${artist}${v.timestamp ? `\n⏱ ${v.timestamp}` : ''}\n\n📥 Downloading...`, ...extra }).catch(() => {})
     try {
-      if (kind === 'video') {
-        await api('sendChatAction', { chat_id: chatId, action: 'upload_video' }).catch(() => {})
-        const { buf } = await ytFetch(v.url, 'video', ytdl)
-        if (buf.length > LIMIT) return api('sendMessage', { chat_id: chatId, text: "❌ This video is over Telegram's 50 MB bot limit." })
-        await upload(token, 'sendVideo', { chat_id: chatId, caption: v.title, supports_streaming: true }, 'video', buf, 'video.mp4', 'video/mp4')
-      } else {
-        await api('sendChatAction', { chat_id: chatId, action: 'upload_voice' }).catch(() => {})
-        const { buf } = await ytFetch(v.url, 'audio', ytdl)
-        await upload(token, 'sendAudio', { chat_id: chatId, title: v.title, performer: v.author?.name || '' }, 'audio', buf, 'song.m4a', 'audio/mp4')
-      }
+      await api('sendChatAction', { chat_id: chatId, action: kind === 'video' ? 'upload_video' : 'upload_voice' }).catch(() => {})
+      const { buf } = await ytFetch(v, kind)
+      if (kind === 'video') await upload(token, 'sendVideo', { chat_id: chatId, caption: v.title, supports_streaming: true }, 'video', buf, 'video.mp4', 'video/mp4')
+      else await upload(token, 'sendAudio', { chat_id: chatId, title: v.title, performer: artist, duration: v.seconds || undefined }, 'audio', buf, 'song.m4a', 'audio/mp4')
       settings.stats.downloads++; saveSoon()
-    } catch {
-      return api('sendMessage', { chat_id: chatId, text: '❌ The download failed. YouTube may be blocking it. On the server run: pip install -U yt-dlp' })
+    } catch (e) {
+      console.log('[tg] song: ' + String(e.message).slice(0, 200))
+      return api('sendMessage', { chat_id: chatId, text: `❌ The download failed. ${ytReason(e)}`, ...extra })
+    }
+  }
+
+  // Photos are uploaded (Telegram cannot open TikTok's picture links itself). An album takes 2-10 photos; a single one goes alone.
+  async function sendPhotos(chatId, photos, caption, extra) {
+    for (const [n, part] of chunk(photos, 10).entries()) {
+      const cap = n === 0 ? { caption } : {}
+      if (part.length === 1) { await upload(token, 'sendPhoto', { chat_id: chatId, ...cap, ...extra }, 'photo', part[0].buf, 'photo.' + part[0].ext, part[0].mime); continue }
+      const fd = new FormData()
+      fd.append('chat_id', String(chatId))
+      for (const [k, v] of Object.entries(extra)) if (v !== undefined) fd.append(k, typeof v === 'object' ? JSON.stringify(v) : String(v))
+      fd.append('media', JSON.stringify(part.map((_, i) => ({ type: 'photo', media: `attach://p${i}`, ...(i === 0 ? cap : {}) }))))
+      part.forEach((p, i) => fd.append(`p${i}`, new Blob([p.buf], { type: p.mime }), `p${i}.${p.ext}`))
+      const j = await (await fetch(`${API}/bot${token}/sendMediaGroup`, { method: 'POST', body: fd })).json().catch(() => ({ ok: false }))
+      if (!j.ok) throw new Error(j.description || 'Upload failed')
     }
   }
 
   async function sendSocial(chatId, url, extra = {}) {
     await api('sendChatAction', { chat_id: chatId, action: 'upload_video' }).catch(() => {})
-    const caption = `✅ Downloaded by @${me.username}`
-    // TikTok: tikwm gives the no-watermark video, or the photos + music of a slideshow
-    if (/tiktok\.com/i.test(url)) {
-      try {
-        const d = await tikwm(url)
-        if (d.images?.length) {
-          for (const part of chunk(d.images.slice(0, 30), 10)) {
-            await api('sendMediaGroup', { chat_id: chatId, media: part.map((img, i) => ({ type: 'photo', media: abs(img), ...(i === 0 ? { caption } : {}) })) })
-          }
-          if (d.music) await api('sendAudio', { chat_id: chatId, audio: abs(d.music), title: d.music_info?.title || 'Sound' }).catch(() => {})
-        } else {
-          const buf = await getBuffer(abs(d.hdplay || d.play))
-          if (buf.length > LIMIT) throw new Error('too big')
-          await upload(token, 'sendVideo', { chat_id: chatId, caption: d.title ? `${d.title.slice(0, 900)}\n\n${caption}` : caption, supports_streaming: true, ...extra }, 'video', buf, 'tiktok.mp4', 'video/mp4')
-        }
-        settings.stats.downloads++; saveSoon()
-        return
-      } catch {}
-    }
-    let got
+    const by = `✅ Downloaded by @${me.username}`
     try {
-      got = await ytdlpFile(url)
-      const buf = fs.readFileSync(got.file)
-      if (buf.length > LIMIT) return api('sendMessage', { chat_id: chatId, text: "❌ This video is over Telegram's 50 MB bot limit." })
-      const ext = path.extname(got.file).slice(1).toLowerCase()
-      if (['jpg', 'jpeg', 'png', 'webp'].includes(ext)) await upload(token, 'sendPhoto', { chat_id: chatId, caption, ...extra }, 'photo', buf, 'photo.' + ext, 'image/' + (ext === 'jpg' ? 'jpeg' : ext))
-      else await upload(token, 'sendVideo', { chat_id: chatId, caption, supports_streaming: true, ...extra }, 'video', buf, 'video.' + ext, 'video/mp4')
+      const r = await getSocial(url)
+      const caption = r.title ? `${r.title.slice(0, 900)}\n\n${by}` : by
+      if (r.photos.length) await sendPhotos(chatId, r.photos, caption, extra)
+      if (r.video) await upload(token, 'sendVideo', { chat_id: chatId, caption, supports_streaming: true, ...extra }, 'video', r.video.buf, 'video.mp4', 'video/mp4')
+      if (r.audio) await upload(token, 'sendAudio', { chat_id: chatId, title: r.audio.title }, 'audio', r.audio.buf, 'sound.' + r.audio.ext, r.audio.mime).catch(() => {})
+      if (r.photos.length && r.photos.length < r.total) await api('sendMessage', { chat_id: chatId, text: `⚠️ Got ${r.photos.length} of ${r.total} photos.` }).catch(() => {})
       settings.stats.downloads++; saveSoon()
-    } catch {
-      return api('sendMessage', { chat_id: chatId, text: "❌ Couldn't download that link. It may be private, or the site is blocking downloads right now.", ...extra })
-    } finally {
-      if (got) fs.rmSync(got.dir, { recursive: true, force: true })
+    } catch (e) {
+      console.log('[tg] dl: ' + String(e.message).slice(0, 200))
+      return api('sendMessage', { chat_id: chatId, text: /too big/.test(e.message) ? "❌ This video is over Telegram's 50 MB bot limit." : "❌ Couldn't download that link. It may be private or deleted. If not, try again in a minute.", ...extra })
     }
   }
 
@@ -624,8 +576,8 @@ export function createTelegramBot(id, token, hooks = {}) {
     if (cmd === 'start') {
       // "Get the song" button from inline search
       if (args[0]?.startsWith('song_') && !settings.off.includes('download') && yts) {
-        const v = await yts({ videoId: args[0].slice(5) }).catch(() => null)
-        if (v) return sendSong(chatId, { ...v, url: v.url || `https://youtu.be/${v.videoId}`, thumbnail: v.thumbnail || v.image }, 'song', replyTo)
+        const v = await findSong(`https://youtu.be/${args[0].slice(5)}`, 'song', yts).catch(() => null)
+        if (v) return sendSong(chatId, v, 'song', replyTo)
       }
       if (chat.type === 'private' && args[0] && session.claimCode && args[0] === session.claimCode && !settings.owner) {
         settings.owner = from.id
@@ -714,12 +666,14 @@ export function createTelegramBot(id, token, hooks = {}) {
 
       case 'song':
       case 'play':
+      case 'ytm':
       case 'video': {
-        if (!yts) return reply('⚠️ Downloads are not installed on the server.')
-        if (!q) return reply(`Use: /${cmd} <name>`)
-        const { videos } = await yts(q)
-        if (!videos?.[0]) return reply('❌ Nothing found.')
-        return sendSong(chatId, videos[0], cmd === 'video' ? 'video' : 'song', replyTo)
+        const ask = q || msg.reply_to_message?.text || ''
+        if (!ask) return reply(`Use: /${cmd} <name or YouTube link>`)
+        const kind = cmd === 'video' ? 'video' : 'song'
+        const v = await findSong(ask.slice(0, 200), kind, yts).catch(() => null)
+        if (!v) return reply('❌ Nothing found.')
+        return sendSong(chatId, v, kind, replyTo)
       }
 
       // ================= SOCIAL =================

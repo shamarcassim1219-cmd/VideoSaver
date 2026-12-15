@@ -16,7 +16,8 @@ import { spawn } from 'node:child_process'
 import config from './config.js'
 import { readSecure, writeSecure } from './vault.js'
 import { ffmpegReady, ffmpegSharp } from './imgtool.js'
-import { ytFetch } from './ytget.js'
+import { ytFetch, findSong, ytReason } from './ytget.js'
+import { getSocial, SOCIAL_RE } from './social.js'
 import { parseWhen, parseClock, fmtClock, fmtAt, inWindow, nowMinutes, digits } from './extras.js'
 import { TTS_LANGS, ttsLangList, parseTts, speak, toVoice } from './tts.js'
 import { QUIZ, TRUTHS, DARES, WEATHER_CODES, CMD_GROUP, AUTO_KEYS } from './data.js'
@@ -33,12 +34,10 @@ const tryImport = async (name) => { try { return await import(name) } catch { re
 const stickerLib = await tryImport('wa-sticker-formatter')
 const sharpLib = await tryImport('sharp')
 const ytsLib = await tryImport('yt-search')
-const ytdlLib = await tryImport('@distube/ytdl-core')
 const Sticker = stickerLib?.Sticker || stickerLib?.default?.Sticker
 const StickerTypes = stickerLib?.StickerTypes || stickerLib?.default?.StickerTypes
 const sharp = sharpLib?.default || (ffmpegReady() ? ffmpegSharp : null)   // sharp cannot be installed on Termux: ffmpeg does the same
 const yts = ytsLib?.default
-const ytdl = ytdlLib?.default
 
 export const SESSIONS_DIR = process.env.SESSIONS_DIR || './sessions'
 
@@ -343,6 +342,7 @@ const spamTrack = new Map()
   const startTime = Date.now()
   const uptime = () => uptimeOf(startTime)
   let stopped = false
+  let removed = false   // logged out: never write the login files again
   let pairTimer = null
 
   // ---- Chat store (A): the owner's OWN linked WhatsApp, shown only to the owner in the app ----
@@ -1445,15 +1445,28 @@ const spamTrack = new Map()
       try { writeSecure(PRESENCE_FILE, Object.fromEntries(presenceStore)) } catch {}
       try { session.sock?.end(undefined) } catch {}
     },
+    // Log out for real: WhatsApp is told to remove this linked device, then the login files are deleted.
+    // Returns true when WhatsApp was told. Never hangs, so the app always gets an answer.
     logout: async () => {
-      stopped = true
-      clearInterval(schedTimer)
+      // reconnecting or just started: WhatsApp can only be told while connected, so wait a little
+      for (let i = 0; i < 24 && !['connected', 'pairing'].includes(session.status) && !stopped; i++) await new Promise((r) => setTimeout(r, 500))
+      const online = session.status === 'connected'
+      removed = stopped = true
+      clearInterval(schedTimer); clearInterval(extraTimer)
       clearInterval(onlineTimer); clearInterval(bioTimer); clearTimeout(pairTimer); clearInterval(favPollTimer)
       clearTimeout(presenceQueueTimer); clearTimeout(presenceSaveTimer); markPresenceUnknown()
       try { writeSecure(PRESENCE_FILE, Object.fromEntries(presenceStore)) } catch {}
-      try { await session.sock?.logout() } catch {}
+      let told = false
+      let late
+      try {
+        await Promise.race([session.sock?.logout(), new Promise((_, no) => { late = setTimeout(() => no(new Error('WhatsApp did not answer')), 10_000) })])
+        told = online
+      } catch (e) { console.log(`[${id}] logout: ${e?.message || e}`) }
+      clearTimeout(late)
+      try { session.sock?.end(undefined) } catch {}
       fs.rmSync(dir, { recursive: true, force: true })
       setStatus('logged_out')
+      return told
     }
   }
   const setStatus = (s) => { session.status = s; hooks.onStatus?.(s, session) }
@@ -1649,7 +1662,7 @@ async function startBot() {
     }, 3 * 60_000)
   }
 
-  sock.ev.on('creds.update', saveCreds)
+  sock.ev.on('creds.update', async () => { if (!removed) await saveCreds() })
   const addAudience = (jids) => {
     const set = new Set(settings.audience || [])
     let n = set.size
@@ -2695,9 +2708,52 @@ ${WEATHER_CODES[c.weather_code] || '🌡️'}
 
     case 'song':
     case 'play':
+    case 'ytm':
     case 'video': {
-      // YouTube downloads turned off (search still works with .yts)
-      return reply(`⚠️ YouTube download eka dan meken naha.\n🔎 Search karanna: ${config.PREFIX}yts <name> — link eka YouTube eken witharak open karanna.`)
+      const kind = cmd === 'video' ? 'video' : 'song'
+      const ask = q || (quoted?.msg ? getText(quoted.msg) : '')
+      if (!ask) return reply(`Use: ${config.PREFIX}${cmd} <name / YouTube link>`)
+      await react('⏳')
+      const v = await findSong(ask.slice(0, 200), kind, yts).catch(() => null)
+      if (!v) { await react('❌'); return reply('❌ Hambune naha. Wena namakin try karanna.') }
+      if (v.seconds > 20 * 60) { await react('❌'); return reply('❌ Winadi 20kata wada diga ewa denna ba.') }
+      const card = `🎵 *${v.title || 'YouTube'}*\n👤 ${v.artist.replace(/ - Topic$/, '')}${v.timestamp ? `\n⏱ ${v.timestamp}` : ''}`
+      await sock.sendMessage(from, { image: { url: v.thumbnail }, caption: `${card}\n\n📥 Downloading...` }, { quoted: m }).catch(() => {})
+      try {
+        const f = await ytFetch(v, kind)
+        const name = (v.title || 'song').replace(/[\\/:*?"<>|\n]+/g, ' ').trim().slice(0, 80)
+        if (kind === 'video') await sock.sendMessage(from, { video: f.buf, mimetype: 'video/mp4', caption: v.title }, { quoted: m })
+        else await sock.sendMessage(from, { audio: f.buf, mimetype: 'audio/mp4', fileName: `${name}.m4a` }, { quoted: m })
+        return react('✅')
+      } catch (e) {
+        await react('❌')
+        return reply(`❌ Download wune naha. ${ytReason(e)}`)
+      }
+    }
+
+    // TikTok (videos + photo posts), Instagram, Facebook
+    case 'dl':
+    case 'tiktok':
+    case 'tt':
+    case 'ig':
+    case 'insta':
+    case 'fb': {
+      const link = (q || (quoted?.msg ? getText(quoted.msg) : '')).match(SOCIAL_RE)?.[0]
+      if (!link) return reply(`Use: ${config.PREFIX}dl <TikTok / Instagram / Facebook link>`)
+      await react('⏳')
+      try {
+        const r = await getSocial(link)
+        const cap = (r.title || '').slice(0, 900)
+        for (const [i, p] of r.photos.entries()) await sock.sendMessage(from, { image: p.buf, mimetype: p.mime, ...(i === 0 && cap ? { caption: cap } : {}) }, i === 0 ? { quoted: m } : {})
+        if (r.photos.length && r.photos.length < r.total) await reply(`⚠️ Photos ${r.total}n ${r.photos.length}k witharai ganna puluwan wune.`)
+        if (r.video) await sock.sendMessage(from, { video: r.video.buf, mimetype: 'video/mp4', caption: cap }, { quoted: m })
+        if (r.audio) await sock.sendMessage(from, { audio: r.audio.buf, mimetype: r.audio.mime })
+        return react('✅')
+      } catch (e) {
+        console.log('[dl] bot: ' + String(e.message).slice(0, 200))
+        await react('❌')
+        return reply(/too big/.test(e.message) ? '❌ File eka loku wadi (49 MB).' : '❌ Link eka download karanna bari wuna. Private / delete wela wenna puluwan. Tikakin aye try karanna.')
+      }
     }
 
     // ================= CONVERT =================

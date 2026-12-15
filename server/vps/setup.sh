@@ -11,7 +11,7 @@ echo "==> System packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -y
 apt-get upgrade -y
-apt-get install -y curl ca-certificates gnupg ufw ffmpeg python3 unattended-upgrades
+apt-get install -y curl ca-certificates gnupg ufw ffmpeg python3 python3-venv unattended-upgrades
 
 echo "==> Node.js 22"
 if ! command -v node >/dev/null || [ "$(node -v | cut -d. -f1 | tr -d v)" -lt 22 ]; then
@@ -19,15 +19,6 @@ if ! command -v node >/dev/null || [ "$(node -v | cut -d. -f1 | tr -d v)" -lt 22
   apt-get install -y nodejs
 fi
 node -v
-
-echo "==> yt-dlp (latest, kept up to date daily)"
-curl -fsSL -o /usr/local/bin/yt-dlp https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux
-chmod +x /usr/local/bin/yt-dlp
-cat > /etc/cron.daily/yt-dlp-update <<'EOF'
-#!/bin/sh
-/usr/local/bin/yt-dlp -U >/dev/null 2>&1 || true
-EOF
-chmod +x /etc/cron.daily/yt-dlp-update
 
 echo "==> cloudflared (keeps bot.handloom.online working through the same tunnel)"
 if ! command -v cloudflared >/dev/null; then
@@ -60,11 +51,12 @@ TRUST_PROXY=1
 SESSIONS_DIR=$DATA/sessions
 TG_DIR=$DATA/tg-sessions
 PLANS_FILE=$DATA/plans.json
-YTDLP_PATH=/usr/local/bin/yt-dlp
 EOF
   echo "   New ADMIN_KEY made. tools/vps.sh migrate replaces it with the phone's one."
 fi
 chmod 600 "$ENV_FILE"
+
+bash /root/media.sh
 
 echo "==> Bot server packages"
 cd "$APP"

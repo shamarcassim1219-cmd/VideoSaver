@@ -72,6 +72,14 @@ const Map<String, Map<String, String>> moreStrings = {
   'buyPlan': {'en': 'Buy a plan', 'si': 'Plan එකක් ගන්න', 'singlish': 'Plan ekak ganna'},
   'extendPlan': {'en': 'Add more days', 'si': 'තව දවස් දාන්න', 'singlish': 'Thawa dawas danna'},
   'unlink': {'en': 'Unlink bot', 'si': 'Bot එක unlink කරන්න', 'singlish': 'Bot eka unlink karanna'},
+  'unlinking': {'en': 'Unlinking…', 'si': 'Unlink වෙනවා…', 'singlish': 'Unlink wenawa…'},
+  'unlinkDone': {'en': 'Bot unlinked.', 'si': 'Bot එක unlink වුණා.', 'singlish': 'Bot eka unlink una.'},
+  'unlinkManual': {
+    'en': 'Bot removed. If it still shows in WhatsApp > Linked devices, remove it there.',
+    'si': 'Bot එක අයින් වුණා. WhatsApp > Linked devices එකේ තාම පේනවා නම් එතනින් අයින් කරන්න.',
+    'singlish': 'Bot eka ain una. WhatsApp > Linked devices eke thama penawa nam ethanin ain karanna.'
+  },
+  'unlinkFailed': {'en': "Couldn't unlink the bot.", 'si': 'Bot එක unlink කරන්න බැරි වුණා.', 'singlish': 'Bot eka unlink karanna bari una.'},
   'unlinkQ': {'en': 'Unlink this bot?', 'si': 'මේ bot එක unlink කරන්නද?', 'singlish': 'Me bot eka unlink karannada?'},
   'unlinkBody': {
     'en': 'The bot stops and is removed. This phone stays tied to this number.',

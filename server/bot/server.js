@@ -1,5 +1,5 @@
 // =====================================================================
-//  VIDRO-MD bot server
+//  ZANEBOT bot server
 //  App eken number eka ewanawa → server eka pairing code eka denawa →
 //  user WhatsApp eke code eka gahuwama e kenage bot eka me server eke run wenawa.
 // =====================================================================
@@ -131,6 +131,20 @@ function notifyOwnersLoggedOut(n) {
   for (const t of tgBots.values()) { try { t.notifyOwner?.(text) } catch {} }
 }
 
+// Unlinks a WhatsApp number everywhere: WhatsApp's "Linked devices", this server's memory and its login files.
+// A bot that is not running (plan over, turned off) is connected for a moment, otherwise the phone would still show it as linked.
+async function unlinkNumber(n) {
+  let s = sessions.get(n)
+  if (!s && isRegistered(n) && !BOTS_OFF) { try { s = createBot(n, {}) } catch {} }
+  let told = false
+  if (s) { try { told = !!(await s.logout()) } catch (e) { console.log(`[${n}] logout: ${e?.message || e}`) } }
+  fs.rmSync(path.join(SESSIONS_DIR, n), { recursive: true, force: true })
+  sessions.delete(n)
+  endTrial(n)
+  console.log(`[${n}] unlinked (WhatsApp told: ${told})`)
+  return told
+}
+
 function startSession(n) {
   if (BOTS_OFF) return null
   const s = createBot(n, {
@@ -207,6 +221,15 @@ const setGlobalPro = (arr) => { globalPro = cleanTools(arr); saveTools() }
 const toolsOffFor = (n) => [...new Set([...globalOff, ...cleanTools(readMeta(n)?.toolsOff)])]
 /** Admin override, per number: Pro-only tools this one user gets free (see server.js's two Pro gates below). */
 const freeToolsFor = (n) => cleanTools(readMeta(n)?.freeTools)
+/** Pro gate refused a request: log it (at most one line per number+tool per 10 minutes). */
+const proDeniedAt = new Map()
+function proDenied(n, tool, p) {
+  const k = n + ':' + tool, now = Date.now()
+  if (now - (proDeniedAt.get(k) || 0) < 10 * 60_000) return
+  proDeniedAt.set(k, now)
+  if (proDeniedAt.size > 2000) proDeniedAt.delete(proDeniedAt.keys().next().value)
+  console.log(`[pro] blocked ${tool} (${p}) for ${n}: no Pro plan`)
+}
 
 // A token lives 30 days. The new app asks for a new one (x-rot header) when it is older; the old one keeps working
 // until the new one is used once (max 7 days), so a lost response never locks the person out.
@@ -599,10 +622,7 @@ async function adminRoute(req, res, url) {
           writeMeta(id, { ...meta, freeTools: cleanTools(body.free) })
         } else if (body.action === 'remove') {
           // delete = gone everywhere: login, "turned off" mark, ban, and the phones tied to it (they can link again)
-          const s = sessions.get(id)
-          if (s) await s.logout().catch(() => {})
-          fs.rmSync(path.join(SESSIONS_DIR, id), { recursive: true, force: true })
-          sessions.delete(id)
+          await unlinkNumber(id)
           if (isBanned(id)) setBanned(id, false)
           for (const d of devicesOf(id)) freeDevice(d)
           endTrial(id)
@@ -657,7 +677,7 @@ const server = http.createServer(async (req, res) => {
     if (failCount(ip) >= 30) return send(res, 429, { error: 'too_many', message: 'Too many wrong tries. Wait a few minutes.' })
     res.on('finish', () => { if (res.statusCode === 401) addFail(ip) })
   }
-  if (/^\/api\/dl\/file\/[a-f0-9]{24}$/.test(url.pathname)) return dlRoute(req, res, url, {}, ip, send)
+  if (/^\/api\/dl\/(file\/[a-f0-9]{24}|img\/[a-f0-9]{24}\/\d{1,2}\.jpg)$/.test(url.pathname)) return dlRoute(req, res, url, {}, ip, send)
   if (APP_KEY && !safeEqual(req.headers['x-app-key'], APP_KEY)) return send(res, 401, { error: 'bad_app_key' })
   // TEMP DEBUG (language rollout): remove once confirmed working.
 
@@ -705,6 +725,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   // a tool the admin switched off answers "tool_off" (the app also hides it)
+  let proToolOf = null   // which tool key this request belongs to, for the Pro gate below
   {
     const p = url.pathname
     const toolOf = p === '/api/chats' ? (body.locked === true || body.locked === '1' ? 'locked' : 'chats')
@@ -713,6 +734,8 @@ const server = http.createServer(async (req, res) => {
       : p === '/api/calls' ? 'calls' : p === '/api/statuses' ? 'statuses' : p === '/api/report' ? 'report'
       : (p === '/api/presence' || p === '/api/presence/mode') ? 'lastseen'
       : (p === '/api/tools' && req.method === 'POST') ? 'replies' : null
+    // blocking / unblocking a contact from a chat itself stays free
+    proToolOf = (p === '/api/blocked' && (body.block || body.unblock)) ? null : toolOf
     if (toolOf || p === '/api/media') {
       const n0 = auth(body, req)
       if (n0) {
@@ -723,19 +746,15 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  // Pro+ only: view-once media, the deleted-message log, the call log, and the blocked-contacts
-  // list (blocking/unblocking a contact from a chat itself stays free, same split the app already
-  // makes for the admin on/off switch above).
-  {
-    const p = url.pathname
-    const isProPath = p === '/api/viewonce' || p === '/api/viewonce/delete' || p === '/api/deleted' || p === '/api/calls'
-      || (p === '/api/blocked' && !body.block && !body.unblock)
-    if (isProPath) {
-      const n0 = auth(body, req)
-      // the Tools grid reuses the 'chats' key for view-once + the deleted-message log (see tools_pages.dart)
-      const freeKey = p === '/api/calls' ? 'calls' : p === '/api/blocked' ? 'blocked' : 'chats'
-      if (n0 && !hasPro(n0) && !freeToolsFor(n0).includes(freeKey))
-        return send(res, 403, { error: 'need_pro', message: 'This feature needs the Pro plan or higher.' })
+  // Pro security layer (server side, so a modified or old app can never get around it):
+  // EVERY tool the admin has on the Pro list (globalPro) needs an active Pro/Premium plan on the server,
+  // whatever the app shows. Tools the admin freed for everybody (not in globalPro), or for this one
+  // number (freeTools), stay open. Checked on each request from the saved plan, never from the app's word.
+  if (proToolOf && globalPro.includes(proToolOf)) {
+    const n0 = auth(body, req)
+    if (n0 && !hasPro(n0) && !freeToolsFor(n0).includes(proToolOf)) {
+      proDenied(n0, proToolOf, url.pathname)
+      return send(res, 403, { error: 'need_pro', message: 'This feature needs the Pro plan or higher.' })
     }
   }
 
@@ -1235,12 +1254,8 @@ const server = http.createServer(async (req, res) => {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
         const n = auth(body, req)
         if (!n) return send(res, 401, { error: 'bad_token' })
-        const s = sessions.get(n)
-        if (s) await s.logout()
-        fs.rmSync(path.join(SESSIONS_DIR, n), { recursive: true, force: true })
-        sessions.delete(n)
-        endTrial(n)
-        return send(res, 200, { ok: true })
+        const told = await unlinkNumber(n)
+        return send(res, 200, { ok: true, loggedOut: true, whatsapp: told })
       }
 
       // Self-service "free this phone up" when it is stuck tied to a wrong/old number (new SIM,
