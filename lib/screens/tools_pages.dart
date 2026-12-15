@@ -495,11 +495,14 @@ class _ChatPageState extends State<ChatPage> {
     super.initState();
     _load(first: true);
     _t = Timer.periodic(const Duration(seconds: 6), (_) => _load());
+    _loadSeen();
+    _seenT = Timer.periodic(const Duration(seconds: 45), (_) => _loadSeen());
   }
 
   @override
   void dispose() {
     _t?.cancel();
+    _seenT?.cancel();
     _text.dispose();
     _scroll.dispose();
     super.dispose();
@@ -571,64 +574,177 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  Widget _bubble(Map m) {
+  // ---------- last seen under the name (only what WhatsApp really tells us, never a made-up time) ----------
+  String _seen = '';
+  Timer? _seenT;
+
+  String _dayAt(int ms) {
+    final d = DateTime.fromMillisecondsSinceEpoch(ms);
+    final now = DateTime.now();
+    final t = TimeOfDay.fromDateTime(d).format(context);
+    final today = DateTime(now.year, now.month, now.day);
+    final that = DateTime(d.year, d.month, d.day);
+    final diff = today.difference(that).inDays;
+    if (diff == 0) return 'today at $t';
+    if (diff == 1) return 'yesterday at $t';
+    return '${MaterialLocalizations.of(context).formatShortDate(d)} at $t';
+  }
+
+  Future<void> _loadSeen() async {
+    if (widget.jid.endsWith('@g.us')) return;
+    String out;
+    try {
+      final p = await BotApi.I.profile(widget.jid);
+      final presence = (p['presence'] ?? '').toString();
+      final last = (p['lastSeen'] as num?)?.toInt() ?? 0;
+      if (presence == 'composing') {
+        out = 'typing…';
+      } else if (presence == 'recording') {
+        out = 'recording audio…';
+      } else if (presence == 'available') {
+        out = 'online';
+      } else if (last > 0) {
+        out = 'last seen ${_dayAt(last)}';
+      } else {
+        out = "last seen can't be updated";
+      }
+    } catch (_) {
+      out = "last seen can't be updated";
+    }
+    if (mounted) setState(() => _seen = out);
+  }
+
+  static const _senderColors = [Color(0xFF1B7F5A), Color(0xFF0A84FF), Color(0xFFE08A00), Color(0xFF8E5CF6), Color(0xFFE0457B), Color(0xFF1AA6B7)];
+
+  bool _sameDay(int a, int b) {
+    final x = DateTime.fromMillisecondsSinceEpoch(a), y = DateTime.fromMillisecondsSinceEpoch(b);
+    return x.year == y.year && x.month == y.month && x.day == y.day;
+  }
+
+  String _dayLabel(int ms) {
+    final d = DateTime.fromMillisecondsSinceEpoch(ms);
+    final now = DateTime.now();
+    final diff = DateTime(now.year, now.month, now.day).difference(DateTime(d.year, d.month, d.day)).inDays;
+    if (diff == 0) return 'Today';
+    if (diff == 1) return 'Yesterday';
+    return MaterialLocalizations.of(context).formatMediumDate(d);
+  }
+
+  Widget _dayChip(int ms) => Center(
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+          decoration: BoxDecoration(
+            color: VC.dark ? const Color(0xFF182229) : const Color(0xFFFFF4C9).withAlpha(235),
+            borderRadius: BorderRadius.circular(10),
+            boxShadow: [BoxShadow(color: Colors.black.withAlpha(18), blurRadius: 2, offset: const Offset(0, 1))],
+          ),
+          child: Text(_dayLabel(ms), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: VC.dark ? Colors.white70 : const Color(0xFF54656F))),
+        ),
+      );
+
+  Widget _photoMissing(String kind) => Container(
+        width: kind == 'sticker' ? 120 : 220,
+        height: kind == 'sticker' ? 120 : 150,
+        decoration: BoxDecoration(color: Colors.black.withAlpha(VC.dark ? 70 : 20), borderRadius: BorderRadius.circular(8)),
+        alignment: Alignment.center,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Icon(_kindIcon[kind] ?? Icons.image_rounded, size: 34, color: VC.sub),
+          const SizedBox(height: 6),
+          Text(tr('k_$kind'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: VC.sub)),
+          Text(tr('mediaGone'), style: TextStyle(fontSize: 11, color: VC.sub)),
+        ]),
+      );
+
+  Widget _bubble(Map m, bool first) {
     final me = m['fromMe'] == true;
     final kind = (m['kind'] ?? 'text').toString();
     final text = kind == 'text' ? (m['text'] ?? '').toString() : (m['caption'] ?? '').toString();
     final at = ((m['at'] as num?) ?? 0).toInt();
-    return Align(
-      alignment: me ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
-        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
-        margin: const EdgeInsets.symmetric(vertical: 3),
-        padding: const EdgeInsets.fromLTRB(10, 7, 10, 5),
-        decoration: BoxDecoration(
-          color: me ? VC.greenSoft : VC.card,
-          borderRadius: BorderRadius.only(
-            topLeft: const Radius.circular(14),
-            topRight: const Radius.circular(14),
-            bottomLeft: Radius.circular(me ? 14 : 4),
-            bottomRight: Radius.circular(me ? 4 : 14),
-          ),
+    final who = (m['who'] ?? '').toString();
+    final bg = me ? (VC.dark ? const Color(0xFF005C4B) : const Color(0xFFD9FDD3)) : (VC.dark ? const Color(0xFF202C33) : Colors.white);
+    final ink = VC.dark ? const Color(0xFFE9EDEF) : const Color(0xFF111B21);
+    final sub = VC.dark ? Colors.white54 : const Color(0xFF667781);
+    const r = Radius.circular(12);
+    final bubble = Container(
+      constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.76),
+      padding: kind == 'image' || kind == 'sticker' ? const EdgeInsets.fromLTRB(4, 4, 4, 5) : const EdgeInsets.fromLTRB(9, 6, 9, 5),
+      decoration: BoxDecoration(
+        color: kind == 'sticker' ? Colors.transparent : bg,
+        borderRadius: BorderRadius.only(
+          topLeft: !me && first ? Radius.zero : r,
+          topRight: me && first ? Radius.zero : r,
+          bottomLeft: r,
+          bottomRight: r,
         ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          if ((m['who'] ?? '').toString().isNotEmpty)
-            Text(m['who'].toString(), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: VC.green)),
-          if (kind == 'image' || kind == 'sticker')
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: GestureDetector(
-                onTap: () => _showImage(context, m['id'].toString()),
-                onLongPress: () => _saveMedia(context, m['id'].toString(), kind: kind),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: Image.network(
-                    BotApi.I.mediaUrl(m['id'].toString()),
-                    headers: BotApi.I.headers,
-                    width: kind == 'sticker' ? 120 : 220,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => _mediaChip(kind, m),
-                  ),
+        boxShadow: kind == 'sticker' ? null : [BoxShadow(color: Colors.black.withAlpha(20), blurRadius: 1.5, offset: const Offset(0, 1))],
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        if (who.isNotEmpty && !me && first)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 2, left: 2),
+            child: Text(who, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _senderColors[who.hashCode.abs() % _senderColors.length])),
+          ),
+        if (kind == 'image' || kind == 'sticker')
+          Padding(
+            padding: const EdgeInsets.only(bottom: 3),
+            child: GestureDetector(
+              onTap: () => _showImage(context, m['id'].toString()),
+              onLongPress: () => _saveMedia(context, m['id'].toString(), kind: kind),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Image.network(
+                  BotApi.I.mediaUrl(m['id'].toString()),
+                  headers: BotApi.I.headers,
+                  width: kind == 'sticker' ? 120 : 220,
+                  fit: BoxFit.cover,
+                  loadingBuilder: (_, w, p) => p == null
+                      ? w
+                      : Container(
+                          width: kind == 'sticker' ? 120 : 220,
+                          height: kind == 'sticker' ? 120 : 150,
+                          color: Colors.black.withAlpha(VC.dark ? 70 : 14),
+                          alignment: Alignment.center,
+                          child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: VC.green)),
+                        ),
+                  errorBuilder: (_, __, ___) => _photoMissing(kind),
                 ),
               ),
-            )
-          else if (kind != 'text')
-            InkWell(
-              onTap: m['id'] == null ? null : () => _saveMedia(context, m['id'].toString(), kind: kind),
-              child: _mediaChip(kind, m),
             ),
-          if (text.isNotEmpty) Text(text, style: const TextStyle(fontSize: 14.5)),
-          const SizedBox(height: 2),
-          Row(mainAxisSize: MainAxisSize.min, children: [
-            if (m['vo'] == true) Padding(padding: EdgeInsets.only(right: 4), child: Icon(Icons.visibility_rounded, size: 12, color: VC.sub)),
-            Text(TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch(at)).format(context), style: TextStyle(fontSize: 10.5, color: VC.sub)),
+          )
+        else if (kind != 'text')
+          InkWell(
+            onTap: m['id'] == null ? null : () => _saveMedia(context, m['id'].toString(), kind: kind),
+            child: _mediaChip(kind, m),
+          ),
+        if (text.isNotEmpty)
+          Padding(
+            padding: kind == 'image' ? const EdgeInsets.fromLTRB(5, 0, 5, 0) : EdgeInsets.zero,
+            child: Text(text, style: TextStyle(fontSize: 15, color: ink, height: 1.25)),
+          ),
+        const SizedBox(height: 1),
+        Align(
+          alignment: Alignment.centerRight,
+          widthFactor: 1,
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (m['vo'] == true) Padding(padding: const EdgeInsets.only(right: 4), child: Icon(Icons.visibility_rounded, size: 12, color: sub)),
+            Text(TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch(at)).format(context), style: TextStyle(fontSize: 11, color: sub)),
             if (me) ...[
               const SizedBox(width: 3),
               Icon(((m['st'] as num?) ?? 0) >= 3 ? Icons.done_all_rounded : Icons.done_rounded,
-                  size: 13, color: ((m['st'] as num?) ?? 0) >= 4 ? const Color(0xFF0A84FF) : VC.sub),
+                  size: 15, color: ((m['st'] as num?) ?? 0) >= 4 ? const Color(0xFF53BDEB) : sub),
             ],
           ]),
-        ]),
+        ),
+      ]),
+    );
+    final tail = (first && kind != 'sticker') ? CustomPaint(size: const Size(8, 12), painter: _TailPainter(bg, me)) : const SizedBox(width: 8);
+    return Padding(
+      padding: EdgeInsets.only(top: first ? 6 : 1.5, bottom: 1.5),
+      child: Row(
+        mainAxisAlignment: me ? MainAxisAlignment.end : MainAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: me ? [Flexible(child: bubble), tail] : [tail, Flexible(child: bubble)],
       ),
     );
   }
@@ -636,44 +752,64 @@ class _ChatPageState extends State<ChatPage> {
   Widget _mediaChip(String kind, Map m) => Padding(
         padding: const EdgeInsets.only(bottom: 4),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(_kindIcon[kind] ?? Icons.attach_file_rounded, size: 18, color: VC.green),
+          Icon(_kindIcon[kind] ?? Icons.attach_file_rounded, size: 20, color: VC.green),
           const SizedBox(width: 6),
           Flexible(
             child: Text(
               m['file']?.toString() ?? (m['secs'] != null ? '${tr('k_$kind')} · ${m['secs']}s' : tr('k_$kind')),
-              style: TextStyle(fontSize: 13, color: VC.sub, fontWeight: FontWeight.w600),
+              style: TextStyle(fontSize: 13.5, color: VC.dark ? Colors.white70 : const Color(0xFF54656F), fontWeight: FontWeight.w600),
             ),
           ),
         ]),
       );
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(
-          titleSpacing: 0,
-          title: InkWell(
-            onTap: _openProfile,
-            child: Row(children: [
-              _Avatar(widget.name, group: widget.jid.endsWith('@g.us'), size: 34, jid: widget.jid),
-              const SizedBox(width: 10),
-              Expanded(child: Text(widget.name, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700))),
-            ]),
-          ),
-          actions: [
-            if (!widget.jid.endsWith('@g.us'))
-              PopupMenuButton<String>(
-                onSelected: (v) {
-                  if (v == 'profile') _openProfile();
-                  if (v == 'block') _block();
-                },
-                itemBuilder: (_) => [
-                  PopupMenuItem(value: 'profile', child: Text(tr('viewProfile'))),
-                  PopupMenuItem(value: 'block', child: Text(tr('block'))),
-                ],
-              ),
-          ],
+  Widget build(BuildContext context) {
+    final group = widget.jid.endsWith('@g.us');
+    return Scaffold(
+      backgroundColor: VC.dark ? const Color(0xFF0B141A) : const Color(0xFFEFE7DD),
+      appBar: AppBar(
+        titleSpacing: 0,
+        title: InkWell(
+          onTap: _openProfile,
+          child: Row(children: [
+            _Avatar(widget.name, group: group, size: 38, jid: widget.jid),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                Text(widget.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700)),
+                if (!group)
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 300),
+                    child: Text(
+                      _seen.isEmpty ? 'checking…' : _seen,
+                      key: ValueKey(_seen),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: _seen == 'online' || _seen == 'typing…' || _seen == 'recording audio…' ? VC.green : VC.sub),
+                    ),
+                  ),
+              ]),
+            ),
+          ]),
         ),
-        body: Column(children: [
+        actions: [
+          if (!group)
+            PopupMenuButton<String>(
+              onSelected: (v) {
+                if (v == 'profile') _openProfile();
+                if (v == 'block') _block();
+              },
+              itemBuilder: (_) => [
+                PopupMenuItem(value: 'profile', child: Text(tr('viewProfile'))),
+                PopupMenuItem(value: 'block', child: Text(tr('block'))),
+              ],
+            ),
+        ],
+      ),
+      body: CustomPaint(
+        painter: _WallpaperPainter(VC.dark),
+        child: Column(children: [
           Expanded(
             child: _loading
                 ? Center(child: CircularProgressIndicator(color: VC.green))
@@ -681,46 +817,133 @@ class _ChatPageState extends State<ChatPage> {
                     ? Center(child: Text(_error!, style: TextStyle(color: VC.sub)))
                     : ListView.builder(
                         controller: _scroll,
-                        padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                        padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
                         itemCount: _msgs.length,
-                        itemBuilder: (_, i) => _bubble(_msgs[i]),
+                        itemBuilder: (_, i) {
+                          final m = _msgs[i];
+                          final at = ((m['at'] as num?) ?? 0).toInt();
+                          final prev = i > 0 ? _msgs[i - 1] : null;
+                          final pAt = ((prev?['at'] as num?) ?? 0).toInt();
+                          final newDay = prev == null || !_sameDay(pAt, at);
+                          final first = prev == null || newDay || prev['fromMe'] != m['fromMe'] || (prev['who'] ?? '') != (m['who'] ?? '');
+                          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                            if (newDay && at > 0) _dayChip(at),
+                            _bubble(m, first),
+                          ]);
+                        },
                       ),
           ),
           SafeArea(
             top: false,
-            child: Container(
-              color: VC.card,
-              padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
-              child: Row(children: [
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
                 Expanded(
-                  child: TextField(
-                    controller: _text,
-                    minLines: 1,
-                    maxLines: 4,
-                    textCapitalization: TextCapitalization.sentences,
-                    decoration: InputDecoration(
-                      hintText: tr('typeMessage'),
-                      filled: true,
-                      fillColor: VC.soft,
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: VC.dark ? const Color(0xFF202C33) : Colors.white,
+                      borderRadius: BorderRadius.circular(26),
+                      boxShadow: [BoxShadow(color: Colors.black.withAlpha(22), blurRadius: 3, offset: const Offset(0, 1))],
+                    ),
+                    child: TextField(
+                      controller: _text,
+                      minLines: 1,
+                      maxLines: 5,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: InputDecoration(
+                        hintText: tr('typeMessage'),
+                        isDense: true,
+                        filled: false,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                      ),
                     ),
                   ),
                 ),
                 const SizedBox(width: 6),
-                IconButton.filled(
-                  style: IconButton.styleFrom(backgroundColor: VC.green),
-                  onPressed: _sending ? null : _send,
-                  icon: _sending
-                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                      : const Icon(Icons.send_rounded, color: Colors.white),
+                SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: IconButton.filled(
+                    style: IconButton.styleFrom(backgroundColor: const Color(0xFF00A884)),
+                    onPressed: _sending ? null : _send,
+                    icon: _sending
+                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        : const Icon(Icons.send_rounded, color: Colors.white, size: 22),
+                  ),
                 ),
               ]),
             ),
           ),
         ]),
-      );
+      ),
+    );
+  }
+}
+
+/// The little corner of a first bubble, like WhatsApp's.
+class _TailPainter extends CustomPainter {
+  final Color color;
+  final bool right;
+  _TailPainter(this.color, this.right);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path();
+    if (right) {
+      path
+        ..moveTo(0, 0)
+        ..lineTo(size.width, 0)
+        ..lineTo(0, size.height)
+        ..close();
+    } else {
+      path
+        ..moveTo(size.width, 0)
+        ..lineTo(0, 0)
+        ..lineTo(size.width, size.height)
+        ..close();
+    }
+    canvas.drawPath(path, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(covariant _TailPainter old) => old.color != color || old.right != right;
+}
+
+/// A soft doodle wallpaper (small circles, plus signs and rings on a warm paper colour).
+class _WallpaperPainter extends CustomPainter {
+  final bool dark;
+  _WallpaperPainter(this.dark);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()
+      ..color = (dark ? Colors.white : const Color(0xFF8A7A5C)).withAlpha(dark ? 10 : 22)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4
+      ..strokeCap = StrokeCap.round;
+    const step = 46.0;
+    var row = 0;
+    for (double y = 18; y < size.height; y += step, row++) {
+      for (double x = (row.isEven ? 18 : 41); x < size.width; x += step) {
+        switch (((x ~/ step) + row * 3) % 4) {
+          case 0:
+            canvas.drawCircle(Offset(x, y), 4, p);
+          case 1:
+            canvas.drawLine(Offset(x - 4, y), Offset(x + 4, y), p);
+            canvas.drawLine(Offset(x, y - 4), Offset(x, y + 4), p);
+          case 2:
+            canvas.drawCircle(Offset(x, y), 1.6, p..style = PaintingStyle.fill);
+            p.style = PaintingStyle.stroke;
+          default:
+            canvas.drawArc(Rect.fromCircle(center: Offset(x, y), radius: 5), 0.4, 4.6, false, p);
+        }
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _WallpaperPainter old) => old.dark != dark;
 }
 
 // ======================= Deleted messages =======================

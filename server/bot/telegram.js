@@ -153,14 +153,43 @@ export function createTelegramBot(id, token, hooks = {}) {
     if (keys.length > LOG_CHATS) for (const old of keys.sort((a, b) => chatlog[a].at - chatlog[b].at).slice(0, keys.length - LOG_CHATS)) delete chatlog[old]
     saveChatsSoon()
   }
-  const OUT_LABEL = { sendPhoto: '📷 Photo', sendVideo: '🎬 Video', sendAudio: '🎵 Audio', sendVoice: '🎤 Voice', sendSticker: '🖼 Sticker', sendDocument: '📎 File', sendAnimation: '🎞 GIF', sendPoll: '📊 Poll', sendDice: '🎲 Dice' }
+  const OUT_LABEL = { sendPhoto: '📷 Photo', sendVideo: '🎬 Video', sendAudio: '🎵 Audio', sendVoice: '🎤 Voice', sendSticker: '🖼 Sticker', sendDocument: '📎 File', sendAnimation: '🎞 GIF', sendPoll: '📊 Poll', sendDice: '🎲 Dice', sendMediaGroup: '📷 Album', sendLocation: '📍 Location', sendVideoNote: '⭕ Video message' }
+  // an edited message (the "Pong!" that replaces "Pinging...", game boards) or a deleted one changes the saved copy too
+  const fixLog = (cid, mid, text) => {
+    const c = chatlog[String(cid)]
+    if (!c || mid == null) return
+    const e = c.msgs.find((x) => x.m === mid)
+    if (!e) return
+    e.t = String(text).slice(0, 1000)
+    if (c.msgs[c.msgs.length - 1] === e) c.last = e.t.slice(0, 80)
+    saveChatsSoon()
+  }
+  const dropLog = (cid, mid) => {
+    const c = chatlog[String(cid)]
+    if (!c || mid == null) return
+    const n = c.msgs.length
+    c.msgs = c.msgs.filter((x) => x.m !== mid)
+    if (c.msgs.length === n) return
+    const l = c.msgs[c.msgs.length - 1]
+    c.last = l ? l.t.slice(0, 80) : ''
+    saveChatsSoon()
+  }
   const rawApi = (method, params) => call(token, method, params)
   const api = async (method, params) => {
     const r = await rawApi(method, params)
-    if (settings.chatlog && params?.chat_id && (method === 'sendMessage' || OUT_LABEL[method])) {
-      const text = method === 'sendMessage' ? String(params.text || '') : `${OUT_LABEL[method]}${params.caption ? ' ' + params.caption : params.question ? ' ' + params.question : ''}`
-      if (text) logChat(params.chat_id, null, { o: 1, n: me?.first_name || 'Bot', t: text.slice(0, 1000), at: Date.now() })
-    }
+    try {
+      if (settings.chatlog && params?.chat_id) {
+        if (method === 'sendMessage' || OUT_LABEL[method]) {
+          let text
+          if (method === 'sendMessage') text = String(params.text || '')
+          else if (method === 'sendDice') text = `🎲 ${params.emoji || '🎲'} ${r?.dice?.value ?? ''}`.trim()
+          else text = `${OUT_LABEL[method]}${params.caption ? ' ' + params.caption : params.question ? ' ' + params.question : ''}`
+          if (text) logChat(params.chat_id, null, { o: 1, n: me?.first_name || 'Bot', t: text.slice(0, 1000), at: Date.now(), m: Array.isArray(r) ? r[0]?.message_id : r?.message_id })
+        } else if ((method === 'editMessageText' || method === 'editMessageCaption') && params.message_id != null) {
+          fixLog(params.chat_id, params.message_id, method === 'editMessageText' ? String(params.text || '') : String(params.caption || ''))
+        } else if (method === 'deleteMessage' && params.message_id != null) dropLog(params.chat_id, params.message_id)
+      }
+    } catch {}
     return r
   }
 
@@ -257,7 +286,7 @@ export function createTelegramBot(id, token, hooks = {}) {
         }
         ctrl = new AbortController()
         const updates = await call(token, 'getUpdates',
-          { offset, timeout: 30, allowed_updates: ['message', 'callback_query', 'inline_query', 'my_chat_member'] }, ctrl.signal)
+          { offset, timeout: 30, allowed_updates: ['message', 'edited_message', 'callback_query', 'inline_query', 'my_chat_member'] }, ctrl.signal)
         if (session.status !== 'connected') setStatus('connected')
         for (const u of updates) {
           offset = u.update_id + 1
@@ -282,6 +311,10 @@ export function createTelegramBot(id, token, hooks = {}) {
     if (u.inline_query) return onInline(u.inline_query)
     if (u.my_chat_member) return onMembership(u.my_chat_member)
     if (u.message) return onMessage(u.message)
+    if (u.edited_message) {   // only keeps the app's copy of the chat up to date, the command is not run again
+      const e = u.edited_message
+      if (settings.chatlog && !e.from?.is_bot) fixLog(e.chat.id, e.message_id, [e.text || e.caption || ''].filter(Boolean).join(' ') + ' ✏️')
+    }
   }
 
   const fileBuffer = async (fileId) => {
@@ -541,7 +574,7 @@ export function createTelegramBot(id, token, hooks = {}) {
       const label = msg.sticker ? `🖼 Sticker ${msg.sticker.emoji || ''}` : msg.photo ? '📷 Photo' : msg.video ? '🎬 Video' : msg.animation ? '🎞 GIF' : msg.voice ? '🎤 Voice message'
         : msg.audio ? '🎵 Audio' : msg.video_note ? '⭕ Video message' : msg.document ? `📎 ${msg.document.file_name || 'File'}` : msg.location ? '📍 Location' : msg.contact ? '👤 Contact' : msg.poll ? '📊 Poll' : ''
       const body = [label, msg.text || msg.caption || ''].filter(Boolean).join(' ')
-      if (body) logChat(chatId, { title: isGroup ? (chat.title || '') : nameOf(from), type: chat.type }, { o: 0, n: nameOf(from), t: body.slice(0, 1000), at: Date.now() })
+      if (body) logChat(chatId, { title: isGroup ? (chat.title || '') : nameOf(from), type: chat.type }, { o: 0, n: nameOf(from), t: body.slice(0, 1000), at: Date.now(), m: msg.message_id })
     }
 
     // joins: captcha first, then the welcome
