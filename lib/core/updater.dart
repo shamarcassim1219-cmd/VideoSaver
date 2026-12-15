@@ -22,6 +22,24 @@ class Updater {
   DateTime _lastCheck = DateTime.fromMillisecondsSinceEpoch(0);
   bool _showing = false;
 
+  /// The newest release's info while it is newer than the installed app, otherwise null.
+  /// The app shows a dot / banner from this until the person has updated (even after tapping "Later").
+  final ValueNotifier<Map<String, dynamic>?> available = ValueNotifier(null);
+  DateTime _lastProbe = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Quiet look for a new version (no sheet): feeds [available]. At most every 10 minutes unless [force].
+  Future<void> probe({bool force = false}) async {
+    if (!force && DateTime.now().difference(_lastProbe) < const Duration(minutes: 10)) return;
+    _lastProbe = DateTime.now();
+    try {
+      final r = await http.get(Uri.parse('$worker/api/app-update?app=$app')).timeout(const Duration(seconds: 15));
+      final j = jsonDecode(r.body) as Map<String, dynamic>;
+      final code = (j['code'] as num?)?.toInt() ?? 0;
+      final mine = await _ch.invokeMethod<int>('versionCode') ?? 0;
+      available.value = code > mine && (j['url'] ?? '').toString().startsWith('https://') ? j : null;
+    } catch (_) {}
+  }
+
   /// "Later" on a non-forced update hides it for this long so it stops popping up on every tap / resume.
   static const _snooze = Duration(hours: 6);
 
@@ -51,6 +69,7 @@ class Updater {
       final j = jsonDecode(r.body) as Map<String, dynamic>;
       final code = (j['code'] as num?)?.toInt() ?? 0;
       final mine = await _ch.invokeMethod<int>('versionCode') ?? 0;
+      available.value = code > mine && (j['url'] ?? '').toString().startsWith('https://') ? j : null;
       if (code <= mine) {
         if (tellIfNone && context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text('updNone', 'You have the newest version.'))));

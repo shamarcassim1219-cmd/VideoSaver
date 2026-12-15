@@ -6,6 +6,7 @@ import '../core/bot_api.dart';
 import '../core/config.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
+import 'settings_screen.dart' show SupportUnread;
 
 const _subjects = ['Bot not working', 'Payment or plan', 'Video download', 'App problem', 'Other'];
 
@@ -97,8 +98,15 @@ class _HelpChatScreenState extends State<HelpChatScreen> {
   Future<void> _find() async {
     try {
       final list = await BotApi.I.threads();
-      final open = list.where((t) => t['type'] == 'help' && t['status'] != 'closed').toList();
-      if (open.isNotEmpty) _id = open.first['id'] as String;
+      final help = list.where((t) => t['type'] == 'help').toList();
+      // a reply you have not seen comes first (even in a thread that was closed since), else the open chat
+      final unseen = help.where((t) => ((t['unread'] as num?)?.toInt() ?? 0) > 0).toList();
+      final open = help.where((t) => t['status'] != 'closed').toList();
+      if (unseen.isNotEmpty) {
+        _id = unseen.first['id'] as String;
+      } else if (open.isNotEmpty) {
+        _id = open.first['id'] as String;
+      }
     } catch (_) {}
     if (mounted) setState(() => _loading = false);
   }
@@ -235,6 +243,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
       if (!mounted) return;
       setState(() => _t = t);
       if (grew) _toBottom();
+      SupportUnread.I.refresh(); // the server marked it read: the red number goes away now
     } catch (_) {}
   }
 

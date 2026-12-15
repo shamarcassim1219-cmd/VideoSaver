@@ -43,11 +43,51 @@ class NotifPref extends ValueNotifier<bool> {
 class SupportUnread extends ValueNotifier<int> {
   SupportUnread._() : super(0);
   static final I = SupportUnread._();
+  /// unread replies in reports (the "My messages" row); [value] is the Help chat's own count
+  int reports = 0;
   Future<void> refresh() async {
     try {
       final list = await BotApi.I.threads();
-      value = list.fold<int>(0, (a, t) => a + ((t['unread'] as num?)?.toInt() ?? 0));
+      int n(Map t) => (t['unread'] as num?)?.toInt() ?? 0;
+      reports = list.where((t) => t['type'] != 'help').fold<int>(0, (a, t) => a + n(t));
+      value = list.where((t) => t['type'] == 'help').fold<int>(0, (a, t) => a + n(t));
+      notifyListeners();
     } catch (_) {}
+  }
+}
+
+/// Shown at the top of Settings while a newer version exists - stays until the app is updated.
+class _UpdateBanner extends StatelessWidget {
+  final Map<String, dynamic> info;
+  const _UpdateBanner({required this.info});
+  @override
+  Widget build(BuildContext context) {
+    final name = (info['name'] ?? '').toString();
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+      decoration: BoxDecoration(
+        color: VC.greenSoft,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: VC.green.withAlpha(120)),
+      ),
+      child: Row(children: [
+        Icon(Icons.system_update_rounded, color: VC.green, size: 30),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(name.isEmpty ? 'New version ready' : 'Zanebot $name is ready', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+            const SizedBox(height: 2),
+            Text('Update now to get the newest features and fixes.', style: TextStyle(color: VC.sub, fontSize: 12.5)),
+          ]),
+        ),
+        const SizedBox(width: 8),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: VC.green, padding: const EdgeInsets.symmetric(horizontal: 16)),
+          onPressed: () => appUpdater.check(context, force: true),
+          child: const Text('Update'),
+        ),
+      ]),
+    );
   }
 }
 
@@ -74,13 +114,17 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     SupportUnread.I.refresh();
     return ListenableBuilder(
-        listenable: Listenable.merge([Lang.I, Downloads.I, NotifPref.I, SupportUnread.I]),
+        listenable: Listenable.merge([Lang.I, Downloads.I, NotifPref.I, SupportUnread.I, appUpdater.available]),
         builder: (context, _) => SafeArea(
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
             children: [
               Text(tr('tabSettings'), style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800)),
               const SizedBox(height: 4),
+              if (appUpdater.available.value != null) ...[
+                const SizedBox(height: 8),
+                _UpdateBanner(info: appUpdater.available.value!),
+              ],
               SectionLabel(tr('general')),
               _Group(rows: [
                 _Row(Icons.translate_rounded, const Color(0xFF0A84FF), tr('language'), Lang.labels[Lang.I.code] ?? '',
@@ -101,13 +145,15 @@ class SettingsScreen extends StatelessWidget {
               _Group(rows: [
                 _Row(Icons.support_agent_rounded, VC.green, tr('helpChat'), tr('helpChatSub'), () => _open(context, const HelpChatScreen()), badge: SupportUnread.I.value),
                 _Row(Icons.report_problem_rounded, const Color(0xFFE08A00), tr('report'), tr('reportSub'), () => _open(context, const ReportScreen())),
-                _Row(Icons.forum_rounded, const Color(0xFF5E5CE6), tr('myMessages'), '', () => _open(context, const MyMessagesScreen())),
+                _Row(Icons.forum_rounded, const Color(0xFF5E5CE6), tr('myMessages'), '', () => _open(context, const MyMessagesScreen()), badge: SupportUnread.I.reports),
               ]),
               const SizedBox(height: 18),
               SectionLabel(tr('about')),
               _Group(rows: [
-                _Row(Icons.system_update_rounded, VC.green, tr('updCheck'), 'v${Config.appVersion}',
-                    () => appUpdater.check(context, force: true, tellIfNone: true)),
+                _Row(Icons.system_update_rounded, VC.green, tr('updCheck'),
+                    appUpdater.available.value == null ? 'v${Config.appVersion}' : 'v${Config.appVersion} → v${appUpdater.available.value!['name'] ?? ''}',
+                    () => appUpdater.check(context, force: true, tellIfNone: true),
+                    badge: appUpdater.available.value == null ? 0 : 1),
                 _Row(Icons.info_rounded, VC.logo, tr('aboutTitle'), '', () => _open(context, const AboutScreen())),
               ]),
               // Account (change password / delete account / log out) sits at the very bottom now,

@@ -47,6 +47,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     // Settings > "Check for updates" button. A forced (admin "must update now") block still
     // shows on its own in Gate/_onRemote via BlockedScreen, regardless of this.
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      appUpdater.probe(force: true);
       await _handleRoute();
       _joinInvite().then((_) => _checkClip());
     });
@@ -92,10 +93,21 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
 
   /// Settings > "Find copied links": a new TikTok / Instagram / Facebook link on the clipboard opens the download sheet.
   bool _clipOpen = false;
+
+  /// Which tab is showing: 'home', 'downloads', 'bots' or 'settings'.
+  String _tabKey() {
+    final r = Remote.I;
+    final keys = ['home', if (!r.isOff('downloader')) 'downloads', if (!r.isOff('bots')) 'bots', 'settings'];
+    return keys[_tab.clamp(0, keys.length - 1)];
+  }
+
   Future<void> _checkClip() async {
     if (_clipOpen || Remote.I.isOff('downloader')) return;
+    // copied links are only picked up on Home / Downloads, never while the person is on Bots or Settings
+    if (!const ['home', 'downloads'].contains(_tabKey())) return;
     // Android lets an app read the clipboard only once its window has focus
     await Future.delayed(const Duration(milliseconds: 700));
+    if (!mounted || !const ['home', 'downloads'].contains(_tabKey())) return;
     final url = await Downloads.I.newClipLink();
     if (url == null || !mounted) return;
     _clipOpen = true;
@@ -129,6 +141,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     if (s == AppLifecycleState.resumed) {
       Remote.I.refresh();
       Remote.I.startPolling();
+      appUpdater.probe();
       _handleRoute();
       _checkClip();
     } else if (s == AppLifecycleState.paused) {
@@ -164,10 +177,18 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
               top: false,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
-                child: _PillNav(
+                child: ValueListenableBuilder<Map<String, dynamic>?>(
+                  valueListenable: appUpdater.available,
+                  builder: (_, upd, __) => _PillNav(
                   selected: tab,
+                  dotAt: upd == null ? -1 : tabs.length - 1, // Settings holds the update banner
                   items: [for (final t in tabs) (t.$2, t.$3, t.$4)],
-                  onSelect: (i) => setState(() => _tab = i),
+                  onSelect: (i) {
+                    setState(() => _tab = i);
+                    // coming to Home / Downloads: a link copied meanwhile is picked up now
+                    WidgetsBinding.instance.addPostFrameCallback((_) => _checkClip());
+                  },
+                  ),
                 ),
               ),
             ),
@@ -182,7 +203,8 @@ class _PillNav extends StatelessWidget {
   final int selected;
   final List<(IconData, IconData, String)> items; // icon, selected icon, label
   final ValueChanged<int> onSelect;
-  const _PillNav({required this.selected, required this.items, required this.onSelect});
+  final int dotAt; // tab index that shows a red dot, or -1
+  const _PillNav({required this.selected, required this.items, required this.onSelect, this.dotAt = -1});
 
   @override
   Widget build(BuildContext context) {
@@ -211,7 +233,19 @@ class _PillNav extends StatelessWidget {
                 padding: EdgeInsets.symmetric(horizontal: i == selected ? 16 : 11),
                 decoration: BoxDecoration(color: i == selected ? VC.green : Colors.transparent, borderRadius: BorderRadius.circular(24)),
                 child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
-                  Icon(i == selected ? items[i].$2 : items[i].$1, size: 22, color: i == selected ? chipFg : const Color(0xFFC9D6CE)),
+                  Stack(clipBehavior: Clip.none, children: [
+                    Icon(i == selected ? items[i].$2 : items[i].$1, size: 22, color: i == selected ? chipFg : const Color(0xFFC9D6CE)),
+                    if (i == dotAt)
+                      Positioned(
+                        right: -3,
+                        top: -3,
+                        child: Container(
+                          width: 10,
+                          height: 10,
+                          decoration: BoxDecoration(color: const Color(0xFFFF3B30), shape: BoxShape.circle, border: Border.all(color: bg, width: 1.6)),
+                        ),
+                      ),
+                  ]),
                   if (i == selected) ...[
                     const SizedBox(width: 8),
                     Text(items[i].$3, style: TextStyle(color: chipFg, fontSize: 13, fontWeight: FontWeight.w700)),
