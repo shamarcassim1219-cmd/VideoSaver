@@ -1554,6 +1554,7 @@ initExtra({
   botName: config.BOT_NAME,
   startIfLinked: (n) => { if (!sessions.has(n) && isRegistered(n) && !readMeta(n)?.disabled) startSession(n) },
   tellOwner: async (n, text) => { const s = sessions.get(n); if (s?.sock) try { await s.sock.sendMessage(selfJid(s), { text }) } catch {} },
+  tellAdmins,
   sendFcmTopic,
 })
 
@@ -1581,6 +1582,21 @@ server.listen(PORT, () => {
 const warned = new Set()
 const offersText = () => getOffers().map((o) => `• *${o.name}* – ${o.days} days${o.price ? ' – ' + o.price : ''}`).join('\n')
 const selfJid = (s) => String(s.sock?.user?.id || '').split(':')[0].split('@')[0] + '@s.whatsapp.net'
+
+// Plain WhatsApp text to the numbers saved in the admin panel's notify list (Notify screen -> "Get alerted
+// on WhatsApp", /admin/notify), sent through whichever bot session happens to be connected right now. Used
+// for admin-facing alerts (new Help/report message, new payment) - the admin's own phone gets a normal
+// WhatsApp message instantly, with no separate push/FCM setup needed on the admin side.
+function tellAdmins(text) {
+  const nums = getNotifyNumbers()
+  if (!nums.length) return
+  let sock = null
+  for (const s of sessions.values()) { if (s.sock && s.status === 'connected') { sock = s.sock; break } }
+  if (!sock) return console.log(`[admin-notify] no connected WhatsApp session to send: ${String(text).slice(0, 60)}`)
+  for (const n of nums) {
+    sock.sendMessage(`${n}@s.whatsapp.net`, { text }).catch((e) => console.log(`[admin-notify] to ${n} failed: ${e?.message || e}`))
+  }
+}
 setInterval(async () => {
   for (const [n, s] of sessions) {
     if (s.status !== 'connected') continue
