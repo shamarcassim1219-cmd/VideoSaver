@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/bot_api.dart';
+import '../core/lang.dart';
 import '../core/smooth_route.dart';
 import '../core/theme.dart';
 import 'tools_pages.dart';
@@ -285,7 +286,68 @@ class _WhatsAppManagePageState extends State<WhatsAppManagePage> {
           GreenButton('Save texts', busy: _busyText, onPressed: _busyText ? null : _saveTexts),
         ]),
       ),
+      const SizedBox(height: 18),
+      const SectionLabel('Danger zone'),
+      VCard(
+        child: Row(children: [
+          Icon(Icons.link_off_rounded, color: VC.red),
+          const SizedBox(width: 12),
+          Expanded(child: Text('Unlink this WhatsApp number from the bot', style: TextStyle(color: VC.sub, fontSize: 13))),
+          TextButton(onPressed: _unlink, style: TextButton.styleFrom(foregroundColor: VC.red), child: Text(tr('unlink'))),
+        ]),
+      ),
+      const SizedBox(height: 12),
     ];
+  }
+
+  Future<void> _unlink() async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        backgroundColor: VC.card,
+        title: Text(tr('unlinkQ')),
+        content: Text(tr('unlinkBody')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('cancel'))),
+          TextButton(onPressed: () => Navigator.pop(c, true), style: TextButton.styleFrom(foregroundColor: VC.red), child: Text(tr('unlink'))),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    // wait for the server: the bot is gone from the app only when it is gone there too
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          backgroundColor: VC.card,
+          content: Row(children: [
+            SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5, color: VC.green)),
+            const SizedBox(width: 16),
+            Expanded(child: Text(tr('unlinking'))),
+          ]),
+        ),
+      ),
+    );
+    var msg = '';
+    var done = false;
+    try {
+      final whatsapp = await BotApi.I.logout();
+      done = true;
+      msg = tr(whatsapp ? 'unlinkDone' : 'unlinkManual');
+    } on BotError catch (e) {
+      msg = '${tr('unlinkFailed')} ${e.message}';
+    } catch (_) {
+      msg = tr('unlinkFailed');
+    }
+    if (!mounted) return;
+    Navigator.of(context, rootNavigator: true).pop(); // the progress dialog
+    final messenger = ScaffoldMessenger.of(context);
+    if (done) Navigator.of(context).pop(); // back to the Bots page, which refreshes itself
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(msg)));
   }
 
   List<Widget> _commandsTab() {

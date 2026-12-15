@@ -207,10 +207,19 @@ export function createTelegramBot(id, token, hooks = {}) {
       save()
     },
     // chats the app can read and answer
-    chats: () => Object.entries(chatlog).map(([id, c]) => ({ id, title: c.title || id, type: c.type, last: c.last, at: c.at, unread: c.unread || 0 })).sort((a, b) => b.at - a.at),
+    // groups the bot is in and people who used it also show up before a message was logged (a group's plain messages
+    // only reach a bot that is an admin there, or when privacy mode is off in BotFather)
+    chats: () => [
+      ...Object.entries(chatlog).map(([id, c]) => ({ id, title: c.title || id, type: c.type, last: c.last, at: c.at, unread: c.unread || 0 })),
+      ...Object.entries(settings.groups || {}).filter(([id]) => !chatlog[id]).map(([id, g]) => ({ id, title: g?.title || id, type: 'supergroup', last: '', at: 0, unread: 0 })),
+      ...Object.entries(settings.users || {}).filter(([id]) => !chatlog[id]).map(([id, u]) => ({ id, title: u?.n || id, type: 'private', last: '', at: 0, unread: 0 })),
+    ].sort((a, b) => b.at - a.at),
     chat: (cid, markRead = true) => {
       const c = chatlog[String(cid)]
-      if (!c) return null
+      if (!c) {
+        const g = settings.groups?.[String(cid)], u = settings.users?.[String(cid)]
+        return g || u ? { id: String(cid), title: g?.title || u?.n || String(cid), type: g ? 'supergroup' : 'private', msgs: [] } : null
+      }
       if (markRead && c.unread) { c.unread = 0; saveChatsSoon() }
       return { id: String(cid), title: c.title || String(cid), type: c.type, msgs: c.msgs }
     },

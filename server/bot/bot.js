@@ -1049,7 +1049,10 @@ const spamTrack = new Map()
       return session.tools()
     },
     // locked = false: normal list (locked chats hidden, like on the phone); true: only the locked chats
-    chats: (locked = false) => [...chatStore.values()]
+    // groups you are in show up even before a message was seen in them (names come from WhatsApp's group list)
+    chats: (locked = false) => [...chatStore.values(), ...[...contactStore.entries()]
+      .filter(([j, ct]) => j.endsWith('@g.us') && ct?.name && !chatStore.has(j))
+      .map(([j]) => ({ jid: j, name: '', at: 0, unread: 0, last: '', fromMe: false, msgs: [] }))]
       .filter((c) => !!contactStore.get(c.jid)?.locked === !!locked)
       .sort((a, b) => b.at - a.at)
       .map((c, i) => ({ jid: c.jid, name: chatName(c.jid), last: c.last, at: c.at, unread: c.unread || 0, fromMe: c.fromMe, group: c.jid.endsWith('@g.us'),
@@ -1841,6 +1844,15 @@ async function startBot() {
           const gs = await sock.groupFetchAllParticipating()
           for (const g of Object.values(gs || {})) addContact({ id: g.id, subject: g.subject })
         } catch {}
+        // WhatsApp sometimes refuses the first request: try once more a minute later when no group is known yet
+        if (![...contactStore.keys()].some((j) => j.endsWith('@g.us'))) {
+          setTimeout(async () => {
+            try {
+              const gs = await sock.groupFetchAllParticipating()
+              for (const g of Object.values(gs || {})) addContact({ id: g.id, subject: g.subject })
+            } catch {}
+          }, 60_000)
+        }
         const named = [...contactStore.values()].filter((c) => c.name).length
         // saved names (contacts) and chat-lock state come from WhatsApp's app-state; read it again once
         if ((named < 5 || !settings.lockSynced) && typeof sock.resyncAppState === 'function') {

@@ -188,61 +188,6 @@ class _BotsScreenState extends State<BotsScreen> {
     if (BotApi.I.linked) _refresh();
   }
 
-  Future<void> _unlink() async {
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        backgroundColor: VC.card,
-        title: Text(tr('unlinkQ')),
-        content: Text(tr('unlinkBody')),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('cancel'))),
-          TextButton(
-              onPressed: () => Navigator.pop(c, true),
-              style: TextButton.styleFrom(foregroundColor: VC.red),
-              child: Text(tr('unlink'))),
-        ],
-      ),
-    );
-    if (yes != true || !mounted) return;
-    // wait for the server: the bot is gone from the app only when it is gone there too
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => PopScope(
-        canPop: false,
-        child: AlertDialog(
-          backgroundColor: VC.card,
-          content: Row(children: [
-            SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5, color: VC.green)),
-            const SizedBox(width: 16),
-            Expanded(child: Text(tr('unlinking'))),
-          ]),
-        ),
-      ),
-    );
-    var msg = '';
-    var done = false;
-    try {
-      final whatsapp = await BotApi.I.logout();
-      done = true;
-      msg = tr(whatsapp ? 'unlinkDone' : 'unlinkManual');
-    } on BotError catch (e) {
-      msg = '${tr('unlinkFailed')} ${e.message}';
-    } catch (_) {
-      msg = tr('unlinkFailed');
-    }
-    if (!mounted) return;
-    Navigator.of(context, rootNavigator: true).pop();
-    if (done) {
-      setState(() {
-        _st = null;
-        _code = null;
-      });
-    }
-    _toast(context, msg);
-  }
-
   @override
   Widget build(BuildContext context) => LangBuilder(
         builder: (context) => SafeArea(
@@ -592,12 +537,14 @@ class _BotsScreenState extends State<BotsScreen> {
         ),
       ]),
 
-      const SizedBox(height: 18),
-      TextButton(onPressed: _unlink, style: TextButton.styleFrom(foregroundColor: VC.red), child: Text(tr('unlink'))),
     ];
   }
 
-  void _openPage(Widget page) => Navigator.of(context).push(smoothRoute(page));
+  Future<void> _openPage(Widget page) async {
+    await Navigator.of(context).push(smoothRoute(page));
+    // the bot may have been unlinked inside the page
+    if (mounted) _refresh();
+  }
 }
 
 /// A big rounded tile for one platform: gradient, round icon, title and a short line. Fades in, shrinks a little when pressed.
