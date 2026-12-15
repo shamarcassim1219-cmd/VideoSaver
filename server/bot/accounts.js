@@ -75,6 +75,15 @@ export function accountPro(req) {
   const email = accountByToken(req?.headers?.['x-account-token'])
   return !!email && proNow(db.byEmail[email])
 }
+/** Every email account that has this WhatsApp number linked — so Shamar can see, on the number's own
+ * page, which account's Pro is unlocking its tools, and take that Pro away right there. */
+export function accountsForNumber(n) {
+  n = String(n || '').replace(/[^0-9]/g, '')
+  if (!n) return []
+  return Object.values(db.byEmail)
+    .filter((a) => (a.numbers || []).includes(n))
+    .map((a) => ({ email: a.email, tier: proNow(a) ? a.tier : null, pro: proNow(a), tierUntil: a.tierUntil || 0 }))
+}
 /** Remembers which WhatsApp numbers belong to the account (n was already checked with the bot's own token). */
 export function linkAccountNumber(req, n) {
   const email = accountByToken(req?.headers?.['x-account-token'])

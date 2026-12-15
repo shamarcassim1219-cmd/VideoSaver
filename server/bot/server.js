@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import config from './config.js'
 import { initExtra, appExtra, adminExtra, accountExtra } from './ms-extra.js'
-import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, linkAccountNumber } from './accounts.js'
+import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, linkAccountNumber, accountsForNumber } from './accounts.js'
 import { sendFcmTopic, fcmReady, fcmProblem } from './fcm.js'
 import { dlRoute } from './dl.js'
 import { initRewards, rewardApp, rewardAdmin, inviteLanding, onDeviceLinked, rewardInfo } from './rewards.js'
@@ -585,6 +585,8 @@ async function adminRoute(req, res, url) {
         features: settings ? Object.entries(settings).filter(([, v]) => typeof v === 'boolean').map(([k, v]) => ({ key: k, on: v })) : [],
         usage,
         rewards: rewardInfo(devices),
+        // the email account(s) linked to this number: Pro here unlocks the tools even when the number itself has no plan
+        accounts: accountsForNumber(n),
         ...accountExtra(n, devices),
       })
     }
