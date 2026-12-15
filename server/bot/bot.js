@@ -1613,8 +1613,20 @@ async function startBot() {
   // and each of those can show the account as online. So while "Track online / offline" is OFF the bot also says
   // "unavailable" after every incoming message and every 4 seconds.
   for (const evName of ['messages.upsert', 'messages.update', 'message-receipt.update', 'chats.update', 'contacts.update']) sock.ev.on(evName, () => goOffline())
+  // Grey double tick ("delivered") on the SENDER's phone: Baileys sends a normal delivery receipt only while it believes
+  // the account is online (connection.update isOnline=true, set when presence goes "available"). While it is false,
+  // every received message gets a type="inactive" receipt instead, which does not mark the message delivered.
+  // Tracking online/offline turns presence on, so that flag would flip to true; keep it false. WA_ACTIVE_RECEIPTS=1 opts out.
+  const inactiveReceipts = () => { if (process.env.WA_ACTIVE_RECEIPTS !== '1') try { sock.ev.emit('connection.update', { isOnline: false }) } catch {} }
+  if (typeof sock.sendPresenceUpdate === 'function') {
+    const origPresence = sock.sendPresenceUpdate.bind(sock)
+    sock.sendPresenceUpdate = async (...a) => { try { return await origPresence(...a) } finally { inactiveReceipts() } }
+  }
+  inactiveReceipts()
+  sock.ev.on('connection.update', ({ connection }) => { if (connection === 'open') { inactiveReceipts(); setTimeout(inactiveReceipts, 1500) } })
   const offGuard = setInterval(() => {
     if (session.sock && sock !== session.sock) { clearInterval(offGuard); return }
+    inactiveReceipts()
     if (!presenceOnline() && session.status === 'connected') sock.sendPresenceUpdate('unavailable').catch(() => {})
   }, 2_000)
   sock.cacheMsg = cacheMsg
