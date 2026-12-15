@@ -108,6 +108,11 @@ class MainActivity : FlutterActivity() {
                     "notifGet" -> result.success(PushService.enabled(this))
                     "notifSet" -> { PushService.setEnabled(this, call.argument<Boolean>("on") ?: true, "dev_" + deviceId(this)); result.success(true) }
                     "shareText" -> { MediaSaver.shareText(this, call.argument<String>("text").orEmpty()); result.success(true) }
+                    // download progress as a real notification (shade / lock screen), not just the in-app progress bar
+                    "dlProgress" -> { DownloadNotifier.progress(this, call.argument<String>("title") ?: "Downloading", call.argument<Int>("pct") ?: -1); result.success(true) }
+                    "dlDone" -> { DownloadNotifier.done(this, call.argument<String>("title") ?: "Download complete", call.argument<String>("text") ?: "Tap to open", uri, mime); result.success(true) }
+                    "dlFailed" -> { DownloadNotifier.failed(this, call.argument<String>("title") ?: "Download failed", call.argument<String>("text") ?: "Tap to open the app and try again"); result.success(true) }
+                    "dlCancel" -> { DownloadNotifier.cancel(this); result.success(true) }
                     else -> result.notImplemented()
                 }
             } catch (e: Exception) {

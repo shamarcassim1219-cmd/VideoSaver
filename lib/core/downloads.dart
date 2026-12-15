@@ -121,10 +121,26 @@ class Downloads extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ---- a real Android notification for the download in progress, so it is visible even if the
+  // person switches away from the app (the fields above only drive the in-app progress bar). ----
+  Future<void> _notifyProgress(String title, double? pct) async {
+    try { await _ch.invokeMethod('dlProgress', {'title': title, 'pct': pct == null ? -1 : (pct * 100).round()}); } catch (_) {}
+  }
+
+  Future<void> _notifyDone(String title, String text, String uri, String mime) async {
+    try { await _ch.invokeMethod('dlDone', {'title': title, 'text': text, 'uri': uri, 'mime': mime}); } catch (_) {}
+  }
+
+  Future<void> _notifyFailed(String title, String text) async {
+    try { await _ch.invokeMethod('dlFailed', {'title': title, 'text': text}); } catch (_) {}
+  }
+
   /// Step 2: the server gets the chosen quality ([option] from meta video / audio), then it is saved to the phone.
   Future<DlItem> save(Map<String, dynamic> info, Map option) async {
     if (busy) throw DownloadError('…');
+    final title = (info['title'] ?? 'video').toString();
     _set(true, null); // server is getting it
+    _notifyProgress(title, null);
     File? tmp;
     try {
       final url = info['url'].toString();
@@ -142,20 +158,35 @@ class Downloads extends ChangeNotifier {
       if (res.statusCode != 200) throw DownloadError('HTTP ${res.statusCode}');
       final sink = tmp.openWrite();
       var got = 0;
+      var lastPct = -1;
       await for (final c in res.stream) {
         sink.add(c);
         got += c.length;
-        if (total > 0) _set(true, got / total);
+        if (total > 0) {
+          _set(true, got / total);
+          final pct = (got / total * 100).round();
+          if (pct != lastPct) {
+            lastPct = pct;
+            _notifyProgress(title, got / total);
+          }
+        }
       }
       await sink.close();
-      return await _keep(tmp, info, mime, ext, got);
+      final item = await _keep(tmp, info, mime, ext, got);
+      _notifyDone(item.title, 'Saved to Zanebot', item.uri, item.mime);
+      return item;
     } on BotError catch (e) {
+      _notifyFailed(title, e.message.isEmpty ? 'Could not download this.' : e.message);
       throw DownloadError(e.message);
     } on PlatformException catch (e) {
-      throw DownloadError(e.message == 'permission' ? 'Allow storage access, then tap Download again.' : (e.message ?? 'Could not save it.'));
-    } on DownloadError {
+      final msg = e.message == 'permission' ? 'Allow storage access, then tap Download again.' : (e.message ?? 'Could not save it.');
+      _notifyFailed(title, msg);
+      throw DownloadError(msg);
+    } on DownloadError catch (e) {
+      _notifyFailed(title, e.message.isEmpty ? 'Could not save it.' : e.message);
       rethrow;
     } catch (_) {
+      _notifyFailed(title, 'Could not save it.');
       throw DownloadError('');
     } finally {
       try {
@@ -170,7 +201,9 @@ class Downloads extends ChangeNotifier {
     if (busy) throw DownloadError('…');
     final thumb = (info['thumb'] ?? '').toString();
     if (thumb.isEmpty) throw DownloadError('');
+    final title = (info['title'] ?? 'video').toString();
     _set(true, null);
+    _notifyProgress(title, null);
     File? tmp;
     try {
       final res = await http.get(Uri.parse(thumb), headers: refererFor(siteOf((info['url'] ?? '').toString()))).timeout(const Duration(seconds: 30));
@@ -183,12 +216,18 @@ class Downloads extends ChangeNotifier {
       };
       tmp = File('${await getTempDir()}/cover-${DateTime.now().millisecondsSinceEpoch}.$ext');
       await tmp.writeAsBytes(res.bodyBytes);
-      return await _keep(tmp, info, mime, ext, res.bodyBytes.length, tag: ' cover', recordSrc: false);
+      final item = await _keep(tmp, info, mime, ext, res.bodyBytes.length, tag: ' cover', recordSrc: false);
+      _notifyDone(item.title, 'Saved to Zanebot', item.uri, item.mime);
+      return item;
     } on PlatformException catch (e) {
-      throw DownloadError(e.message == 'permission' ? 'Allow storage access, then try again.' : (e.message ?? 'Could not save it.'));
-    } on DownloadError {
+      final msg = e.message == 'permission' ? 'Allow storage access, then try again.' : (e.message ?? 'Could not save it.');
+      _notifyFailed(title, msg);
+      throw DownloadError(msg);
+    } on DownloadError catch (e) {
+      _notifyFailed(title, e.message.isEmpty ? 'Could not save it.' : e.message);
       rethrow;
     } catch (_) {
+      _notifyFailed(title, 'Could not save it.');
       throw DownloadError('');
     } finally {
       try {
@@ -252,20 +291,29 @@ class Downloads extends ChangeNotifier {
     if (busy) throw DownloadError('…');
     final urls = ((info['images'] as List?) ?? []).cast<String>();
     if (urls.isEmpty) throw DownloadError('');
+    final title = (info['title'] ?? 'photos').toString();
     _set(true, 0);
+    _notifyProgress(title, 0);
     final out = <DlItem>[];
     try {
       for (var n = 0; n < urls.length; n++) {
         try {
           out.add(await _fetchAndKeepImage(info, urls[n], n + 1));
         } on PlatformException catch (e) {
-          throw DownloadError(e.message == 'permission' ? 'Allow storage access, then try again.' : (e.message ?? 'Could not save it.'));
+          final msg = e.message == 'permission' ? 'Allow storage access, then try again.' : (e.message ?? 'Could not save it.');
+          _notifyFailed(title, msg);
+          throw DownloadError(msg);
         } catch (_) {
           // keep going: one bad slide should not stop the rest of the set
         }
+        _notifyProgress(title, (n + 1) / urls.length);
         if (n + 1 < urls.length) _set(true, (n + 1) / urls.length);
       }
-      if (out.isEmpty) throw DownloadError('');
+      if (out.isEmpty) {
+        _notifyFailed(title, 'Could not save any of the photos.');
+        throw DownloadError('');
+      }
+      _notifyDone(title, 'Saved ${out.length} photo${out.length == 1 ? '' : 's'} to Zanebot', out.last.uri, out.last.mime);
       return out;
     } finally {
       _set(false, null);
