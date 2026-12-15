@@ -15,7 +15,7 @@ import crypto from 'node:crypto'
 import { addDays as addPlanDays } from './plans.js'
 
 let C = null   // helpers from server.js (see initAccounts)
-let db = { byEmail: {}, trialDevices: {}, trialIps: {}, deviceTrials: {} }
+let db = { byEmail: {}, trialDevices: {}, trialIps: {}, deviceTrials: {}, pendingSignups: {} }
 
 const file = () => path.join(C.dataDir, 'accounts.json')
 function load() { try { db = { ...db, ...JSON.parse(fs.readFileSync(file(), 'utf8')) } } catch {} }
@@ -172,6 +172,59 @@ export async function accountsApp(req, res, url, body, ip) {
     const trial = grantSignupTrial(db.byEmail[email], body.device, ip)
     const number = String(body.number || '').replace(/[^0-9]/g, '').slice(0, 20)
     if (trial && number) addPlanDays(number, 1, true, 'pro')
+    save()
+    return send(res, 200, { ok: true, trial, accountToken: newToken(email), account: pubAccount(db.byEmail[email]) }), true
+  }
+
+  // ---- sign-up with email verification (6-digit code), used by the "Create account" flow ----
+  // register (above) stays for older app builds mid-rollout; new sign-ups go through this instead.
+  if (p === '/api/account/signup/start') {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
+    if (C.rateLimited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
+    const email = cleanEmail(body.email)
+    const pw = String(body.password || '')
+    if (!isEmail(email)) return send(res, 400, { error: 'bad_email', message: 'Enter a valid email.' }), true
+    if (pw.length < 6) return send(res, 400, { error: 'bad_password', message: 'Password must be at least 6 characters.' }), true
+    if (db.byEmail[email]) return send(res, 409, { error: 'exists', message: 'An account with this email already exists.' }), true
+    db.pendingSignups ||= {}
+    db.pendingSignups[email] = {
+      passHash: hashPassword(pw),
+      device: String(body.device || '').slice(0, 128),
+      number: String(body.number || '').replace(/[^0-9]/g, '').slice(0, 20),
+      otp: { code: String(crypto.randomInt(100000, 999999)), expires: Date.now() + OTP_TTL, tries: 0 },
+      created: Date.now(),
+    }
+    save()
+    await sendOtpEmail(email, db.pendingSignups[email].otp.code)
+    return send(res, 200, { ok: true, message: 'Enter the code sent to your email to finish creating your account.' }), true
+  }
+
+  if (p === '/api/account/signup/resend') {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
+    if (C.rateLimited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
+    const email = cleanEmail(body.email)
+    const pend = db.pendingSignups?.[email]
+    if (!pend) return send(res, 400, { error: 'no_pending', message: 'Start creating your account again.' }), true
+    pend.otp = { code: String(crypto.randomInt(100000, 999999)), expires: Date.now() + OTP_TTL, tries: 0 }
+    save()
+    await sendOtpEmail(email, pend.otp.code)
+    return send(res, 200, { ok: true }), true
+  }
+
+  if (p === '/api/account/signup/verify') {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
+    const email = cleanEmail(body.email)
+    const code = String(body.code || '').trim()
+    const pend = db.pendingSignups?.[email]
+    if (!pend) return send(res, 400, { error: 'no_pending', message: 'Start creating your account again.' }), true
+    if (Date.now() > pend.otp.expires) return send(res, 400, { error: 'expired', message: 'This code expired. Request a new one.' }), true
+    if ((pend.otp.tries || 0) >= 5) return send(res, 429, { error: 'too_many', message: 'Too many wrong tries. Request a new code.' }), true
+    if (code !== pend.otp.code) { pend.otp.tries = (pend.otp.tries || 0) + 1; save(); return send(res, 400, { error: 'bad_code', message: 'Wrong code.' }), true }
+    if (db.byEmail[email]) { delete db.pendingSignups[email]; save(); return send(res, 409, { error: 'exists', message: 'An account with this email already exists.' }), true }
+    db.byEmail[email] = { email, provider: 'password', passHash: pend.passHash, tier: null, tierUntil: 0, resetsUsed: 0, created: Date.now(), tokens: [] }
+    const trial = grantSignupTrial(db.byEmail[email], pend.device, ip)
+    if (trial && pend.number) addPlanDays(pend.number, 1, true, 'pro')
+    delete db.pendingSignups[email]
     save()
     return send(res, 200, { ok: true, trial, accountToken: newToken(email), account: pubAccount(db.byEmail[email]) }), true
   }

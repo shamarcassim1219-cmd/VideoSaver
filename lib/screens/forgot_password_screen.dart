@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../core/account_api.dart';
@@ -6,6 +8,8 @@ import '../core/theme.dart';
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
   ..showSnackBar(SnackBar(content: Text(m)));
+
+const _resendWait = 60; // seconds
 
 enum _Step { email, otp, newPassword, done }
 
@@ -25,22 +29,41 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   String _resetToken = '';
   bool _busy = false;
   String? _err;
+  int _resendIn = 0;
+  Timer? _timer;
 
   @override
   void dispose() {
+    _timer?.cancel();
     _email.dispose();
     _code.dispose();
     _pw.dispose();
     super.dispose();
   }
 
+  void _startCountdown() {
+    _timer?.cancel();
+    setState(() => _resendIn = _resendWait);
+    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) return t.cancel();
+      if (_resendIn <= 1) {
+        t.cancel();
+        setState(() => _resendIn = 0);
+      } else {
+        setState(() => _resendIn--);
+      }
+    });
+  }
+
   Future<void> _sendCode() async {
+    if (_resendIn > 0) return;
     final email = _email.text.trim();
     if (email.isEmpty) return _toast(context, 'Enter your email.');
     setState(() { _busy = true; _err = null; });
     try {
       await AccountApi.I.forgotStart(email);
       if (mounted) setState(() => _step = _Step.otp);
+      _startCountdown();
     } on AccountError catch (e) {
       if (mounted) setState(() => _err = e.message);
     } finally {
@@ -118,7 +141,12 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           const SizedBox(height: 16),
           GreenButton('Verify code', busy: _busy, onPressed: _verify),
           const SizedBox(height: 10),
-          TextButton(onPressed: _busy ? null : _sendCode, child: const Text('Resend code')),
+          Center(
+            child: TextButton(
+              onPressed: (_resendIn > 0 || _busy) ? null : _sendCode,
+              child: Text(_resendIn > 0 ? 'Resend code (${_resendIn}s)' : 'Resend code'),
+            ),
+          ),
         ]);
       case _Step.newPassword:
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

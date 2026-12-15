@@ -84,6 +84,28 @@ class AccountApi {
     return d['trial'] == true;
   }
 
+  // ---- sign-up with a 6-digit email code (the "Create account" flow) ----
+  /// Sends the signup OTP. Does NOT create the account yet or save a session — call
+  /// [signupVerify] with the code the user receives to actually create it.
+  Future<void> signupStart(String email, String password) async {
+    await _call('/api/account/signup/start', body: {
+      'email': email,
+      'password': password,
+      'device': await Native.deviceId(),
+      'number': BotApi.I.number,
+    });
+  }
+
+  Future<void> signupResend(String email) => _call('/api/account/signup/resend', body: {'email': email});
+
+  /// Verifies the code and actually creates the account. Returns true if the one-time free
+  /// 1-day Pro trial was granted.
+  Future<bool> signupVerify(String email, String code) async {
+    final d = await _call('/api/account/signup/verify', body: {'email': email, 'code': code});
+    await _saveSession(d);
+    return d['trial'] == true;
+  }
+
   Future<void> login(String email, String password) async {
     final d = await _call('/api/account/login', body: {'email': email, 'password': password});
     await _saveSession(d);

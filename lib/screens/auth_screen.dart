@@ -5,6 +5,7 @@ import '../core/account_api.dart';
 import '../core/nav.dart';
 import '../core/theme.dart';
 import 'forgot_password_screen.dart';
+import 'signup_otp_screen.dart';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
@@ -41,14 +42,19 @@ class _AuthScreenState extends State<AuthScreen> {
     if (email.isEmpty || pw.isEmpty) return _toast(context, 'Enter your email and password.');
     setState(() { _busy = true; _err = null; });
     try {
-      bool trial = false;
       if (_creating) {
-        trial = await AccountApi.I.register(email, pw);
+        // nothing is created yet: a 6-digit code goes to this email, and the account is
+        // actually made only once that code is verified (see SignupOtpScreen).
+        await AccountApi.I.signupStart(email, pw);
+        if (mounted) {
+          Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => SignupOtpScreen(email: email, onDone: widget.onDone),
+          ));
+        }
       } else {
         await AccountApi.I.login(email, pw);
+        widget.onDone();
       }
-      if (trial && mounted) _toast(context, '🎉 1 day of Pro activated on this account — enjoy!');
-      widget.onDone();
     } on AccountError catch (e) {
       if (mounted) setState(() => _err = e.message);
     } catch (_) {
