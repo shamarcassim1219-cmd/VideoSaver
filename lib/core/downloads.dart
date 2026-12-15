@@ -9,6 +9,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'bot_api.dart';
 import 'config.dart';
 
+/// TikTok / Instagram / Facebook CDNs reject a bare hotlink (no Referer) with a 403 — this is why
+/// a cover picture or a slideshow photo used to fail to download ("not found"/403) even though the
+/// link itself was fine. Any direct fetch from one of their CDNs needs this.
+Map<String, String> refererFor(String site) => switch (site) {
+      'TikTok' => const {'Referer': 'https://www.tiktok.com/'},
+      'Instagram' => const {'Referer': 'https://www.instagram.com/'},
+      'Facebook' => const {'Referer': 'https://www.facebook.com/'},
+      _ => const {},
+    };
+
 /// One saved video.
 class DlItem {
   final String uri, title, mime, site, src, thumb;
@@ -18,12 +28,7 @@ class DlItem {
 
   /// Cover pictures on TikTok / Instagram / Facebook CDNs reject a bare hotlink (no Referer) with a 403,
   /// which is why the saved thumbnail used to fail to load even though the URL itself was fine.
-  Map<String, String> get thumbHeaders => switch (site) {
-        'TikTok' => const {'Referer': 'https://www.tiktok.com/'},
-        'Instagram' => const {'Referer': 'https://www.instagram.com/'},
-        'Facebook' => const {'Referer': 'https://www.facebook.com/'},
-        _ => const {},
-      };
+  Map<String, String> get thumbHeaders => refererFor(site);
   factory DlItem.fromJson(Map m) => DlItem(
         uri: m['uri'].toString(),
         src: (m['src'] ?? '').toString(),
@@ -168,7 +173,7 @@ class Downloads extends ChangeNotifier {
     _set(true, null);
     File? tmp;
     try {
-      final res = await http.get(Uri.parse(thumb)).timeout(const Duration(seconds: 30));
+      final res = await http.get(Uri.parse(thumb), headers: refererFor(siteOf((info['url'] ?? '').toString()))).timeout(const Duration(seconds: 30));
       if (res.statusCode != 200 || res.bodyBytes.isEmpty) throw DownloadError('');
       final type = (res.headers['content-type'] ?? 'image/jpeg').split(';').first.trim();
       final (mime, ext) = switch (type) {
@@ -206,7 +211,9 @@ class Downloads extends ChangeNotifier {
         uri: uri,
         title: tag.isEmpty ? title : '$title (${tag.trim()})',
         mime: mime,
-        site: (info['site'] ?? '').toString(),
+        // there is no 'site' field in the /api/dl/info response — work it out from the post's own
+        // URL (same as the rest of the app does), so the Referer header above actually gets used.
+        site: siteOf((info['url'] ?? '').toString()),
         size: size,
         at: DateTime.now().millisecondsSinceEpoch,
         // keep the cover picture so the downloads list can show a thumbnail
@@ -220,7 +227,7 @@ class Downloads extends ChangeNotifier {
 
   /// Downloads one picture of a photo post (slideshow) and saves it to the gallery.
   Future<DlItem> _fetchAndKeepImage(Map<String, dynamic> info, String url, int index) async {
-    final res = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 30));
+    final res = await http.get(Uri.parse(url), headers: refererFor(siteOf((info['url'] ?? '').toString()))).timeout(const Duration(seconds: 30));
     if (res.statusCode != 200 || res.bodyBytes.isEmpty) throw DownloadError('');
     final type = (res.headers['content-type'] ?? 'image/jpeg').split(';').first.trim();
     final (mime, ext) = switch (type) {

@@ -511,35 +511,6 @@ class _BotsScreenState extends State<BotsScreen> {
         ]),
       ),
       if (_err != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_err!, style: TextStyle(color: VC.red))),
-      const SizedBox(height: 10),
-      Opacity(
-        opacity: AccountApi.I.isPro ? 1 : 0.55,
-        child: Material(
-          color: VC.card,
-          borderRadius: BorderRadius.circular(16),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(16),
-            onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                builder: (_) => AccountApi.I.isPro ? const TelegramAddCard() : const BuyScreen())),
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Row(children: [
-                IconBubble(Icons.send_rounded, bg: const Color(0xFFD6EAF8), fg: const Color(0xFF229ED9)),
-                const SizedBox(width: 12),
-                Expanded(child: Text(tr('tgAddTitle'), style: const TextStyle(fontWeight: FontWeight.w700))),
-                if (!AccountApi.I.isPro)
-                  Container(
-                    margin: const EdgeInsets.only(right: 6),
-                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                    decoration: BoxDecoration(color: VC.green, borderRadius: BorderRadius.circular(6)),
-                    child: const Text('PRO', style: TextStyle(color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.w800)),
-                  ),
-                Icon(Icons.chevron_right_rounded, color: VC.chevron),
-              ]),
-            ),
-          ),
-        ),
-      ),
       const SizedBox(height: 12),
       if (!active)
         VCard(
@@ -554,11 +525,42 @@ class _BotsScreenState extends State<BotsScreen> {
       else
         const SizedBox.shrink(),
       if (!active) const SizedBox(height: 8),
-      _bigRow(Icons.bolt_rounded, tr('automatic'), tr('autoSub'), () => _openPage(const AutomaticPage())),
+
+      // WhatsApp flow: this number's bot settings, grouped in one glass box under the WhatsApp icon.
+      _flowHeader(Icons.chat_rounded, VC.green, VC.greenSoft, 'WhatsApp'),
       const SizedBox(height: 8),
-      _bigRow(Icons.handyman_rounded, tr('tools'), tr('toolsSub'), () => _openPage(const ToolsPage())),
+      VCard(
+        padding: EdgeInsets.zero,
+        child: Column(children: [
+          _bigRow(Icons.bolt_rounded, tr('automatic'), tr('autoSub'), () => _openPage(const AutomaticPage())),
+          Divider(height: 1, indent: 66, color: VC.rowLine),
+          _bigRow(Icons.handyman_rounded, tr('tools'), tr('toolsSub'), () => _openPage(const ToolsPage())),
+          Divider(height: 1, indent: 66, color: VC.rowLine),
+          _bigRow(Icons.terminal_rounded, tr('commands'), tr('cmdSub'), () => _openPage(const CommandsPage())),
+        ]),
+      ),
+
+      const SizedBox(height: 20),
+
+      // Telegram flow: its own box under the Telegram icon (locked behind Pro until added).
+      _flowHeader(Icons.send_rounded, const Color(0xFF229ED9), const Color(0xFFD6EAF8), 'Telegram'),
       const SizedBox(height: 8),
-      _bigRow(Icons.terminal_rounded, tr('commands'), tr('cmdSub'), () => _openPage(const CommandsPage())),
+      Opacity(
+        opacity: AccountApi.I.isPro ? 1 : 0.55,
+        child: VCard(
+          padding: EdgeInsets.zero,
+          child: _bigRow(
+            Icons.send_rounded,
+            tr('tgAddTitle'),
+            '',
+            () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => AccountApi.I.isPro ? const TelegramAddCard() : const BuyScreen())),
+            badge: AccountApi.I.isPro ? null : 'PRO',
+            iconBg: const Color(0xFFD6EAF8),
+            iconFg: const Color(0xFF229ED9),
+          ),
+        ),
+      ),
+
       const SizedBox(height: 18),
       TextButton(onPressed: _unlink, style: TextButton.styleFrom(foregroundColor: VC.red), child: Text(tr('unlink'))),
     ];
@@ -566,16 +568,21 @@ class _BotsScreenState extends State<BotsScreen> {
 
   void _openPage(Widget page) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
 
-  Widget _bigRow(IconData icon, String title, String sub, VoidCallback? onTap) => Material(
-        color: VC.card,
-        borderRadius: BorderRadius.circular(18),
+  /// Small platform header: icon bubble + label, above a grouped glass box of that platform's settings.
+  Widget _flowHeader(IconData icon, Color fg, Color bg, String label) => Row(children: [
+        IconBubble(icon, size: 26, bg: bg, fg: fg),
+        const SizedBox(width: 8),
+        Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, letterSpacing: 0.3)),
+      ]);
+
+  Widget _bigRow(IconData icon, String title, String sub, VoidCallback? onTap, {String? badge, Color? iconBg, Color? iconFg}) => Material(
+        color: Colors.transparent,
         child: InkWell(
-          borderRadius: BorderRadius.circular(18),
           onTap: onTap ?? () => _toast(context, tr('soonBotPages')),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             child: Row(children: [
-              IconBubble(icon, size: 40),
+              IconBubble(icon, size: 40, bg: iconBg, fg: iconFg),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -583,6 +590,13 @@ class _BotsScreenState extends State<BotsScreen> {
                   if (sub.isNotEmpty) Text(sub, style: TextStyle(fontSize: 12, color: VC.sub)),
                 ]),
               ),
+              if (badge != null)
+                Container(
+                  margin: const EdgeInsets.only(right: 6),
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                  decoration: BoxDecoration(color: VC.green, borderRadius: BorderRadius.circular(6)),
+                  child: Text(badge, style: const TextStyle(color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.w800)),
+                ),
               Icon(Icons.chevron_right_rounded, color: VC.chevron),
             ]),
           ),
