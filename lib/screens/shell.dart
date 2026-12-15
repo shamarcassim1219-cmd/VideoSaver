@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -144,20 +146,25 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           body: IndexedStack(index: tab, children: [for (final t in tabs) t.$1]),
           bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
             const AdBanner(),
-            Container(
-            decoration: BoxDecoration(color: VC.card, border: Border(top: BorderSide(color: VC.line))),
-            child: NavigationBar(
-              backgroundColor: VC.card,
-              surfaceTintColor: Colors.transparent,
-              indicatorColor: VC.greenSoft,
-              height: 66,
-              selectedIndex: tab,
-              onDestinationSelected: (i) => setState(() => _tab = i),
-              destinations: [
-                for (final t in tabs) NavigationDestination(icon: Icon(t.$2), selectedIcon: Icon(t.$3, color: VC.green), label: t.$4),
-              ],
+            ClipRect(
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                child: Container(
+                  decoration: BoxDecoration(color: VC.card, border: Border(top: BorderSide(color: VC.glassBorder))),
+                  child: NavigationBar(
+                    backgroundColor: VC.card,
+                    surfaceTintColor: Colors.transparent,
+                    indicatorColor: VC.greenSoft,
+                    height: 66,
+                    selectedIndex: tab,
+                    onDestinationSelected: (i) => setState(() => _tab = i),
+                    destinations: [
+                      for (final t in tabs) NavigationDestination(icon: Icon(t.$2), selectedIcon: Icon(t.$3, color: VC.green), label: t.$4),
+                    ],
+                  ),
+                ),
+              ),
             ),
-          ),
           ]),
         );
       });

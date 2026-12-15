@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../core/account_api.dart';
 import '../core/nav.dart';
 import '../core/theme.dart';
+import 'auth_screen.dart';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
@@ -77,8 +78,18 @@ class _SignupOtpScreenState extends State<SignupOtpScreen> {
     setState(() { _busy = true; _err = null; });
     try {
       final trial = await AccountApi.I.signupVerify(widget.email, code);
-      if (trial && mounted) _toast(context, '🎉 1 day of Pro activated on this account — enjoy!');
-      widget.onDone();
+      // The account now exists, but we don't auto-enter the app with it — send the user back
+      // to a fresh Login screen so they log in with the account they just created.
+      await AccountApi.I.logout();
+      if (mounted) {
+        _toast(context, trial
+            ? '🎉 Account created! 1 day of Pro activated — log in to continue.'
+            : 'Account created successfully! Please log in.');
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => AuthScreen(onDone: widget.onDone)),
+          (r) => false,
+        );
+      }
     } on AccountError catch (e) {
       if (mounted) setState(() => _err = e.message);
     } finally {

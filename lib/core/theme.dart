@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -22,12 +24,16 @@ class VC {
   static Color chevron = const Color(0xFFA3AEA5);
   static Color toggleOff = const Color(0xFFD6D1C6);
   static Color red = const Color(0xFFC9362B);
+  // Glass-UI extras: same hues as above, just the alpha/border/shine a frosted panel needs.
+  static Color glassBorder = Colors.white.withAlpha(90);
+  static Color glassShine = Colors.white.withAlpha(40);
 
   static void apply(bool isDark) {
     dark = isDark;
     bg = isDark ? const Color(0xFF0F1512) : const Color(0xFFF4F1EA);
-    card = isDark ? const Color(0xFF1A231E) : const Color(0xFFFFFFFF);
-    soft = isDark ? const Color(0xFF222D27) : const Color(0xFFF4F1EA);
+    // Same hues as before — just translucent now, so every card/surface reads as frosted glass.
+    card = (isDark ? const Color(0xFF1A231E) : const Color(0xFFFFFFFF)).withAlpha(isDark ? 158 : 173);
+    soft = (isDark ? const Color(0xFF222D27) : const Color(0xFFF4F1EA)).withAlpha(isDark ? 158 : 173);
     segment = isDark ? const Color(0xFF26322B) : const Color(0xFFE9E5DC);
     line = isDark ? const Color(0xFF2A3630) : const Color(0xFFE4E0D6);
     rowLine = isDark ? const Color(0xFF26302B) : const Color(0xFFEFEBE3);
@@ -41,6 +47,8 @@ class VC {
     chevron = isDark ? const Color(0xFF6F7C75) : const Color(0xFFA3AEA5);
     toggleOff = isDark ? const Color(0xFF3A4740) : const Color(0xFFD6D1C6);
     red = isDark ? const Color(0xFFFF6B5E) : const Color(0xFFC9362B);
+    glassBorder = Colors.white.withAlpha(isDark ? 26 : 90);
+    glassShine = Colors.white.withAlpha(isDark ? 14 : 40);
   }
 }
 
@@ -87,17 +95,32 @@ class SectionLabel extends StatelessWidget {
       );
 }
 
-/// White rounded card.
+/// Frosted-glass rounded card: same colours as before, just translucent + blurred + a thin
+/// highlight border, so every surface in the app reads as glass instead of a flat panel.
 class VCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
   final double radius;
   const VCard({super.key, required this.child, this.padding = const EdgeInsets.all(16), this.radius = 18});
   @override
-  Widget build(BuildContext context) => Container(
-        padding: padding,
-        decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(radius)),
-        child: child,
+  Widget build(BuildContext context) => ClipRRect(
+        borderRadius: BorderRadius.circular(radius),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+          child: Container(
+            padding: padding,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [
+                Color.alphaBlend(VC.glassShine, VC.card),
+                VC.card,
+              ]),
+              borderRadius: BorderRadius.circular(radius),
+              border: Border.all(color: VC.glassBorder, width: 1),
+              boxShadow: [BoxShadow(color: Colors.black.withAlpha(VC.dark ? 60 : 14), blurRadius: 18, offset: const Offset(0, 6))],
+            ),
+            child: child,
+          ),
+        ),
       );
 }
 
