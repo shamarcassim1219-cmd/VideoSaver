@@ -252,9 +252,13 @@ class _ToolsPageState extends State<ToolsPage> {
   }
 
   void _open(String key, Widget page, {bool pro = false}) {
-    if (_off.contains(key)) return _toast(context, tr('toolOffAdmin'));
+    if (_off.contains(key)) {
+      _toast(context, tr('toolOffAdmin'));
+      return;
+    }
     if (pro && _isPro == false) {
-      return Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BuyScreen()));
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BuyScreen()));
+      return;
     }
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
   }
