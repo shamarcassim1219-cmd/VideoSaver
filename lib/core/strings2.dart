@@ -108,9 +108,9 @@ const Map<String, Map<String, String>> moreStrings = {
   'needSlip': {'en': 'Add a photo of the slip', 'si': 'Slip එකේ photo එකක් දාන්න', 'singlish': 'Slip eke photo ekak danna'},
   'checking': {'en': 'Checking your payment…', 'si': 'ඔයාගේ payment එක check කරනවා…', 'singlish': 'Oyage payment eka check karanawa…'},
   'checkingSub': {
-    'en': 'The ZEN TEAM will check it soon. You can close the app — this stays here.',
-    'si': 'ZEN TEAM එක ඉක්මනට check කරනවා. App එක වහන්නත් පුළුවන්, මේක මෙතනම තියෙනවා.',
-    'singlish': 'ZEN TEAM eka ikmanata check karanawa. App eka wahannath puluwan, meka methanama thiyenawa.'
+    'en': 'The ZEN TEAM will check it soon.',
+    'si': 'ZEN TEAM එක ඉක්මනට check කරනවා.',
+    'singlish': 'ZEN TEAM eka ikmanata check karanawa.'
   },
   'approved': {'en': 'Payment approved!', 'si': 'Payment එක approve කළා!', 'singlish': 'Payment eka approve kala!'},
   'approvedSub': {'en': '{days} days were added to your bot.', 'si': 'ඔයාගේ bot එකට දවස් {days} එකතු කළා.', 'singlish': 'Oyage bot ekata dawas {days} ekathu kala.'},

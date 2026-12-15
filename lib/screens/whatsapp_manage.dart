@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../core/bot_api.dart';
+import '../core/smooth_route.dart';
 import '../core/theme.dart';
 import 'tools_pages.dart';
 
@@ -33,6 +34,7 @@ class _WhatsAppManagePageState extends State<WhatsAppManagePage> {
   final _rules = TextEditingController();
   bool _busyText = false;
   Timer? _timer;
+  DateTime _stAt = DateTime.now();
 
   @override
   void initState() {
@@ -59,6 +61,7 @@ class _WhatsAppManagePageState extends State<WhatsAppManagePage> {
       if (s['status'] != 'connected' || s['settings'] is! Map) throw BotError('not_running', 'not running');
       _info = i;
       _st = s;
+      _stAt = DateTime.now();
       final t = (s['texts'] as Map?) ?? const {};
       if (!quiet || _welcome.text.isEmpty) _welcome.text = (t['welcome'] ?? '').toString();
       if (!quiet || _goodbye.text.isEmpty) _goodbye.text = (t['goodbye'] ?? '').toString();
@@ -226,7 +229,7 @@ class _WhatsAppManagePageState extends State<WhatsAppManagePage> {
         ]),
         if (st['uptime'] != null) ...[
           const SizedBox(height: 10),
-          Text('Running for ${st['uptime']}', style: TextStyle(color: VC.sub, fontSize: 12)),
+          LiveUptime(uptime: st['uptime'].toString(), at: _stAt, style: TextStyle(color: VC.sub, fontSize: 12)),
         ],
       ]),
     );
@@ -253,7 +256,7 @@ class _WhatsAppManagePageState extends State<WhatsAppManagePage> {
       const SizedBox(height: 14),
       _card([
         _linkRow(Icons.handyman_rounded, 'Tools', 'Busy mode, auto replies, scheduled messages, last seen and more', '', () {
-          Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ToolsPage()));
+          Navigator.of(context).push(smoothRoute(const ToolsPage()));
         }),
         if (_lang != null)
           _linkRow(Icons.translate_rounded, 'Bot language', 'The language of the bot menu', (labels[curLang] ?? curLang ?? '').toString(), _pickLang),

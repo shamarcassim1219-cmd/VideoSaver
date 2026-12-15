@@ -5,10 +5,10 @@ import 'package:flutter/services.dart';
 
 import '../core/account_api.dart';
 import '../core/bot_api.dart';
+import '../core/smooth_route.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
 import 'support_screen.dart';
-import 'tools_pages.dart';
 import 'buy_screen.dart';
 import 'telegram_add.dart';
 import 'telegram_manage.dart';
@@ -562,81 +562,115 @@ class _BotsScreenState extends State<BotsScreen> {
         const SizedBox.shrink(),
       if (!active) const SizedBox(height: 8),
 
-      // WhatsApp flow: this number's bot settings, grouped in one glass box under the WhatsApp icon.
-      _flowHeader(Icons.chat_rounded, VC.green, VC.greenSoft, 'WhatsApp'),
-      const SizedBox(height: 8),
-      VCard(
-        padding: EdgeInsets.zero,
-        child: Column(children: [
-          _bigRow(Icons.tune_rounded, 'WhatsApp bot', 'Settings, chats and commands', () => _openPage(const WhatsAppManagePage())),
-          Divider(height: 1, indent: 66, color: VC.rowLine),
-          _bigRow(Icons.handyman_rounded, tr('tools'), tr('toolsSub'), () => _openPage(const ToolsPage())),
-        ]),
-      ),
-
-      const SizedBox(height: 20),
-
-      // Telegram flow: its own box under the Telegram icon (locked behind Pro until added).
-      _flowHeader(Icons.send_rounded, const Color(0xFF229ED9), const Color(0xFFD6EAF8), 'Telegram'),
-      const SizedBox(height: 8),
-      Opacity(
-        opacity: _pro ? 1 : 0.55,
-        child: VCard(
-          padding: EdgeInsets.zero,
-          child: _bigRow(
-            Icons.send_rounded,
-            BotApi.I.tgLinked ? 'Telegram bot' : tr('tgAddTitle'),
-            BotApi.I.tgLinked ? 'Settings, chats and commands' : '',
-            () async {
-              await Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => !_pro ? const BuyScreen() : BotApi.I.tgLinked ? const TelegramManagePage() : const TelegramAddCard()));
-              if (mounted) setState(() {});
-            },
-            badge: _pro ? null : 'PRO',
-            iconBg: const Color(0xFFD6EAF8),
-            iconFg: const Color(0xFF229ED9),
+      // Two big tiles: WhatsApp and Telegram (Tools live inside the WhatsApp bot page)
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(
+          child: _BotTile(
+            index: 0,
+            icon: Icons.chat_rounded,
+            title: 'WhatsApp',
+            sub: 'Settings, chats, commands and tools',
+            colors: const [Color(0xFF1FA67A), Color(0xFF0E6B52)],
+            onTap: () => _openPage(const WhatsAppManagePage()),
           ),
         ),
-      ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: _BotTile(
+            index: 1,
+            icon: Icons.send_rounded,
+            title: 'Telegram',
+            sub: BotApi.I.tgLinked ? 'Settings, chats and commands' : tr('tgAddTitle'),
+            colors: const [Color(0xFF37B3EB), Color(0xFF1B78B5)],
+            locked: !_pro,
+            onTap: () async {
+              await Navigator.of(context).push(smoothRoute(
+                  !_pro ? const BuyScreen() : BotApi.I.tgLinked ? const TelegramManagePage() : const TelegramAddCard()));
+              if (mounted) setState(() {});
+            },
+          ),
+        ),
+      ]),
 
       const SizedBox(height: 18),
       TextButton(onPressed: _unlink, style: TextButton.styleFrom(foregroundColor: VC.red), child: Text(tr('unlink'))),
     ];
   }
 
-  void _openPage(Widget page) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+  void _openPage(Widget page) => Navigator.of(context).push(smoothRoute(page));
+}
 
-  /// Small platform header: icon bubble + label, above a grouped glass box of that platform's settings.
-  Widget _flowHeader(IconData icon, Color fg, Color bg, String label) => Row(children: [
-        IconBubble(icon, size: 26, bg: bg, fg: fg),
-        const SizedBox(width: 8),
-        Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, letterSpacing: 0.3)),
-      ]);
+/// A big rounded tile for one platform: gradient, round icon, title and a short line. Fades in, shrinks a little when pressed.
+class _BotTile extends StatefulWidget {
+  final int index;
+  final IconData icon;
+  final String title, sub;
+  final List<Color> colors;
+  final bool locked;
+  final VoidCallback onTap;
+  const _BotTile({required this.index, required this.icon, required this.title, required this.sub, required this.colors, required this.onTap, this.locked = false});
+  @override
+  State<_BotTile> createState() => _BotTileState();
+}
 
-  Widget _bigRow(IconData icon, String title, String sub, VoidCallback? onTap, {String? badge, Color? iconBg, Color? iconFg}) => Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap ?? () => _toast(context, tr('soonBotPages')),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Row(children: [
-              IconBubble(icon, size: 40, bg: iconBg, fg: iconFg),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(title, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700)),
-                  if (sub.isNotEmpty) Text(sub, style: TextStyle(fontSize: 12, color: VC.sub)),
+class _BotTileState extends State<_BotTile> {
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: 1),
+        duration: Duration(milliseconds: 500 + widget.index * 140),
+        curve: Curves.easeOutCubic,
+        builder: (_, v, child) => Opacity(opacity: v, child: Transform.translate(offset: Offset(0, 24 * (1 - v)), child: child)),
+        child: AnimatedScale(
+          scale: _down ? 0.95 : 1,
+          duration: const Duration(milliseconds: 140),
+          curve: Curves.easeOut,
+          child: GestureDetector(
+            onTapDown: (_) => setState(() => _down = true),
+            onTapCancel: () => setState(() => _down = false),
+            onTapUp: (_) => setState(() => _down = false),
+            onTap: widget.onTap,
+            child: Opacity(
+              opacity: widget.locked ? 0.7 : 1,
+              child: Container(
+                height: 178,
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(colors: widget.colors, begin: Alignment.topLeft, end: Alignment.bottomRight),
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: [BoxShadow(color: widget.colors.last.withAlpha(70), blurRadius: 18, offset: const Offset(0, 8))],
+                ),
+                child: Stack(children: [
+                  Positioned(
+                    right: -26,
+                    bottom: -26,
+                    child: Icon(widget.icon, size: 110, color: Colors.white.withAlpha(30)),
+                  ),
+                  Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      Container(
+                        width: 46,
+                        height: 46,
+                        decoration: BoxDecoration(color: Colors.white.withAlpha(48), shape: BoxShape.circle),
+                        child: Icon(widget.icon, color: Colors.white, size: 25),
+                      ),
+                      const Spacer(),
+                      if (widget.locked)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8)),
+                          child: Text('PRO', style: TextStyle(color: widget.colors.last, fontSize: 10.5, fontWeight: FontWeight.w800)),
+                        ),
+                    ]),
+                    const Spacer(),
+                    Text(widget.title, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 2),
+                    Text(widget.sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 12.5, height: 1.25)),
+                  ]),
                 ]),
               ),
-              if (badge != null)
-                Container(
-                  margin: const EdgeInsets.only(right: 6),
-                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                  decoration: BoxDecoration(color: VC.green, borderRadius: BorderRadius.circular(6)),
-                  child: Text(badge, style: const TextStyle(color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.w800)),
-                ),
-              Icon(Icons.chevron_right_rounded, color: VC.chevron),
-            ]),
+            ),
           ),
         ),
       );

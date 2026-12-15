@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/bot_api.dart';
+import '../core/smooth_route.dart';
 import '../core/theme.dart';
 import 'telegram_add.dart';
 
@@ -33,6 +34,7 @@ class _TelegramManagePageState extends State<TelegramManagePage> {
   final _broadcast = TextEditingController();
   String _target = 'all';
   bool _busyText = false, _busyBc = false;
+  DateTime _stAt = DateTime.now();
 
   @override
   void initState() {
@@ -53,6 +55,7 @@ class _TelegramManagePageState extends State<TelegramManagePage> {
     try {
       final r = await BotApi.I.tgStatus();
       _st = r;
+      _stAt = DateTime.now();
       final t = (r['texts'] as Map?) ?? const {};
       if (!quiet || _welcome.text.isEmpty) _welcome.text = (t['welcome'] ?? '').toString();
       if (!quiet || _rules.text.isEmpty) _rules.text = (t['rules'] ?? '').toString();
@@ -225,7 +228,7 @@ class _TelegramManagePageState extends State<TelegramManagePage> {
         ],
         if (st['uptime'] != null) ...[
           const SizedBox(height: 8),
-          Text('Running for ${st['uptime']}', style: TextStyle(color: VC.sub, fontSize: 12)),
+          LiveUptime(uptime: st['uptime'].toString(), at: _stAt, style: TextStyle(color: VC.sub, fontSize: 12)),
         ],
       ]),
     );
