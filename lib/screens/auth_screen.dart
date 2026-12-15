@@ -67,7 +67,10 @@ class _AuthScreenState extends State<AuthScreen> {
   Future<void> _google() async {
     setState(() { _googleBusy = true; _err = null; });
     try {
-      final g = GoogleSignIn(scopes: ['email']);
+      final g = GoogleSignIn(
+        scopes: ['email'],
+        serverClientId: '961476612985-o54uvugbjr0br0r349qujg0pgposv0qe.apps.googleusercontent.com',
+      );
       final acc = await g.signIn();
       if (acc == null) { setState(() => _googleBusy = false); return; } // user cancelled
       final auth = await acc.authentication;
