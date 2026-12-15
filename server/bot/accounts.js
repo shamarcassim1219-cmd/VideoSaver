@@ -245,7 +245,13 @@ export async function accountsApp(req, res, url, body, ip) {
     return send(res, 200, { ok: true, trial, accountToken: newToken(email), account: pubAccount(db.byEmail[email]) }), true
   }
 
+  // ---- log in with email + password, then a 6-digit email code (2 steps) ----
+  // The old one-step /api/account/login no longer hands out a session: otherwise it would skip the code.
   if (p === '/api/account/login') {
+    return send(res, 426, { error: 'update_required', message: 'Please update the app to log in.' }), true
+  }
+
+  if (p === '/api/account/login/start') {
     if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
     if (C.rateLimited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
     const email = cleanEmail(body.email)
@@ -253,6 +259,35 @@ export async function accountsApp(req, res, url, body, ip) {
     if (!a || a.provider !== 'password' || !checkPassword(String(body.password || ''), a.passHash)) {
       return send(res, 401, { error: 'bad_credentials', message: 'Wrong email or password.' }), true
     }
+    a.loginOtp = { code: String(crypto.randomInt(100000, 999999)), expires: Date.now() + OTP_TTL, tries: 0 }
+    save()
+    await sendOtpEmail(email, a.loginOtp.code)
+    return send(res, 200, { ok: true, message: 'Enter the code sent to your email to finish logging in.' }), true
+  }
+
+  if (p === '/api/account/login/resend') {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
+    if (C.rateLimited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
+    const email = cleanEmail(body.email)
+    const a = db.byEmail[email]
+    if (!a?.loginOtp) return send(res, 400, { error: 'no_pending', message: 'Log in again to get a new code.' }), true
+    a.loginOtp = { code: String(crypto.randomInt(100000, 999999)), expires: Date.now() + OTP_TTL, tries: 0 }
+    save()
+    await sendOtpEmail(email, a.loginOtp.code)
+    return send(res, 200, { ok: true }), true
+  }
+
+  if (p === '/api/account/login/verify') {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
+    const email = cleanEmail(body.email)
+    const a = db.byEmail[email]
+    const code = String(body.code || '').trim()
+    if (!a?.loginOtp) return send(res, 400, { error: 'no_pending', message: 'Log in again to get a new code.' }), true
+    if (Date.now() > a.loginOtp.expires) return send(res, 400, { error: 'expired', message: 'This code expired. Request a new one.' }), true
+    if ((a.loginOtp.tries || 0) >= 5) return send(res, 429, { error: 'too_many', message: 'Too many wrong tries. Request a new code.' }), true
+    if (code !== a.loginOtp.code) { a.loginOtp.tries = (a.loginOtp.tries || 0) + 1; save(); return send(res, 400, { error: 'bad_code', message: 'Wrong code.' }), true }
+    delete a.loginOtp
+    save()
     return send(res, 200, { ok: true, accountToken: newToken(email), account: pubAccount(a) }), true
   }
 

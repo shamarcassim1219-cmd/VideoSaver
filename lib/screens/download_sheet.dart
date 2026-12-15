@@ -237,7 +237,7 @@ class _DownloadSheetState extends State<DownloadSheet> {
             aspectRatio: 4 / 5,
             child: Stack(fit: StackFit.expand, children: [
               Container(color: VC.logo),
-              _PhotoCarousel(images: images),
+              _PhotoCarousel(images: images, site: site),
               Positioned(left: 10, top: 10, child: _pill(_siteIcon(site), site, fg: VC.green)),
             ]),
           ),
@@ -326,8 +326,8 @@ class _DownloadSheetState extends State<DownloadSheet> {
             child: Stack(fit: StackFit.expand, children: [
               Container(color: VC.logo),
               if (thumb.isNotEmpty) ...[
-                Opacity(opacity: 0.35, child: Image.network(thumb, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox())),
-                Image.network(thumb, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.movie_rounded, color: Colors.white54, size: 48)),
+                Opacity(opacity: 0.35, child: Image.network(thumb, fit: BoxFit.cover, headers: refererFor(site), errorBuilder: (_, __, ___) => const SizedBox())),
+                Image.network(thumb, fit: BoxFit.contain, headers: refererFor(site), errorBuilder: (_, __, ___) => const Icon(Icons.movie_rounded, color: Colors.white54, size: 48)),
               ] else
                 const Icon(Icons.movie_rounded, color: Colors.white54, size: 48),
               Positioned(left: 10, top: 10, child: _pill(_siteIcon(site), site, fg: VC.green)),
@@ -578,7 +578,8 @@ class _QualitySheetState extends State<QualitySheet> {
 /// Swipeable slides for a photo post, with a dot indicator and a "2 / 7" counter.
 class _PhotoCarousel extends StatefulWidget {
   final List<String> images;
-  const _PhotoCarousel({required this.images});
+  final String site;
+  const _PhotoCarousel({required this.images, this.site = ''});
 
   @override
   State<_PhotoCarousel> createState() => _PhotoCarouselState();
@@ -604,6 +605,7 @@ class _PhotoCarouselState extends State<_PhotoCarousel> {
         onPageChanged: (p) => setState(() => _page = p),
         itemBuilder: (_, idx) => Image.network(
           widget.images[idx],
+          headers: refererFor(widget.site),
           fit: BoxFit.contain,
           errorBuilder: (_, __, ___) => const Icon(Icons.image_rounded, color: Colors.white54, size: 48),
           loadingBuilder: (_, child, progress) => progress == null ? child : const Center(child: CircularProgressIndicator()),

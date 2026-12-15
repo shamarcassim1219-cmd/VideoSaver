@@ -107,8 +107,15 @@ class AccountApi {
     return d['trial'] == true;
   }
 
-  Future<void> login(String email, String password) async {
-    final d = await _call('/api/account/login', body: {'email': email, 'password': password});
+  /// Step 1 of log in: checks the password and emails a 6-digit code. No session is saved yet.
+  Future<void> loginStart(String email, String password) =>
+      _call('/api/account/login/start', body: {'email': email, 'password': password});
+
+  Future<void> loginResend(String email) => _call('/api/account/login/resend', body: {'email': email});
+
+  /// Step 2 of log in: the emailed code gives the session.
+  Future<void> loginVerify(String email, String code) async {
+    final d = await _call('/api/account/login/verify', body: {'email': email, 'code': code});
     await _saveSession(d);
   }
 

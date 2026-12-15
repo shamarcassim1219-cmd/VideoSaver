@@ -1,3 +1,4 @@
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -198,6 +199,8 @@ class _AccountCardState extends State<_AccountCard> {
       );
 
   Future<void> _logout() async {
+    // also sign out of Google, otherwise "Continue with Google" silently re-uses the same account
+    try { await GoogleSignIn().signOut(); } catch (_) {}
     await AccountApi.I.logout();
     if (mounted) _toAuth();
   }

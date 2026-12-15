@@ -19,7 +19,9 @@ const _resendWait = 60; // seconds
 class SignupOtpScreen extends StatefulWidget {
   final String email;
   final VoidCallback onDone;
-  const SignupOtpScreen({super.key, required this.email, required this.onDone});
+  /// true = this is the second step of Log in (not Create account)
+  final bool forLogin;
+  const SignupOtpScreen({super.key, required this.email, required this.onDone, this.forLogin = false});
   @override
   State<SignupOtpScreen> createState() => _SignupOtpScreenState();
 }
@@ -62,7 +64,7 @@ class _SignupOtpScreenState extends State<SignupOtpScreen> {
     if (_resendIn > 0 || _busy) return;
     setState(() { _busy = true; _err = null; });
     try {
-      await AccountApi.I.signupResend(widget.email);
+      await (widget.forLogin ? AccountApi.I.loginResend(widget.email) : AccountApi.I.signupResend(widget.email));
       if (mounted) _toast(context, 'Code sent again.');
       _startCountdown();
     } on AccountError catch (e) {
@@ -77,6 +79,15 @@ class _SignupOtpScreenState extends State<SignupOtpScreen> {
     if (code.length < 4) return _toast(context, 'Enter the code from your email.');
     setState(() { _busy = true; _err = null; });
     try {
+      if (widget.forLogin) {
+        await AccountApi.I.loginVerify(widget.email, code);
+        if (mounted) {
+          // back to the root, then into the app
+          Navigator.of(context).popUntil((r) => r.isFirst);
+          widget.onDone();
+        }
+        return;
+      }
       final trial = await AccountApi.I.signupVerify(widget.email, code);
       // The account now exists, but we don't auto-enter the app with it — send the user back
       // to a fresh Login screen so they log in with the account they just created.
@@ -128,7 +139,7 @@ class _SignupOtpScreenState extends State<SignupOtpScreen> {
                   child: Text(_err!, style: TextStyle(color: VC.red, fontSize: 13.5)),
                 ),
               const SizedBox(height: 16),
-              GreenButton('Verify & create account', busy: _busy, onPressed: _verify),
+              GreenButton(widget.forLogin ? 'Verify & log in' : 'Verify & create account', busy: _busy, onPressed: _verify),
               const SizedBox(height: 10),
               Center(
                 child: TextButton(

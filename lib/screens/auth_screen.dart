@@ -52,8 +52,13 @@ class _AuthScreenState extends State<AuthScreen> {
           ));
         }
       } else {
-        await AccountApi.I.login(email, pw);
-        widget.onDone();
+        // password is right -> a 6-digit code is emailed; the session starts only after the code is entered
+        await AccountApi.I.loginStart(email, pw);
+        if (mounted) {
+          Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => SignupOtpScreen(email: email, onDone: widget.onDone, forLogin: true),
+          ));
+        }
       }
     } on AccountError catch (e) {
       if (mounted) setState(() => _err = e.message);
@@ -81,9 +86,10 @@ class _AuthScreenState extends State<AuthScreen> {
       widget.onDone();
     } on AccountError catch (e) {
       if (mounted) setState(() => _err = e.message);
-    } catch (_) {
-      // Most likely Google sign-in isn't configured yet (no Firebase/OAuth client set up).
-      if (mounted) setState(() => _err = "Google sign-in isn't set up yet. Use email and password, or ask the ZEN TEAM.");
+    } catch (e) {
+      // Show the real error code so the cause is visible (ApiException: 10 = SHA-1 / package not registered
+      // in Google Cloud, 12500 = consent screen / support email, 7 = network, 12501 = cancelled).
+      if (mounted) setState(() => _err = "Google sign-in failed: ${e.toString().split('\n').first}");
     } finally {
       if (mounted) setState(() => _googleBusy = false);
     }
