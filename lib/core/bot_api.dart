@@ -23,11 +23,14 @@ class BotApi {
   late SharedPreferences _p;
   String _device = '';
   String _sig = '';
+  String _integrity = '';
 
   Future<void> init() async {
     _p = await SharedPreferences.getInstance();
     _device = await Native.deviceId();
     _sig = await Native.sigHash();
+    // best-effort tamper signals (root/Frida/debugger); sent as a header, never used to gate anything in-app
+    try { _integrity = await Native.integrityFlags(); } catch (_) {}
     // older builds saved numbers like 0712345678: keep them with the country code
     for (final k in ['botNumber', 'botPendingNumber']) {
       final v = _p.getString(k) ?? '';
@@ -86,6 +89,8 @@ class BotApi {
         // Proves this app is signed with the official key (server rejects a mismatch outright); empty on an
         // emulator/sideload where the signature could not be read, which the server still accepts for now.
         if (_sig.isNotEmpty) 'x-sig': _sig,
+        // Best-effort root/Frida/debugger signals, for the server to log/flag - never a hard gate by itself.
+        if (_integrity.isNotEmpty) 'x-integrity': _integrity,
       };
 
   Future<Map<String, dynamic>> _call(String path, {Map<String, dynamic>? body, Map<String, String> query = const {}}) async {

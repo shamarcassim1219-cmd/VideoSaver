@@ -10,6 +10,10 @@ class Native {
   static Future<int> versionCode() async => (await _ch.invokeMethod<int>('versionCode')) ?? 0;
   static Future<String> sigHash() async => (await _ch.invokeMethod<String>('sigHash')) ?? '';
 
+  /// Comma-separated tamper signals seen on this phone right now ('root', 'frida', 'debugger'), or '' when
+  /// none were seen. Best-effort only - never treat an empty result as proof the phone is clean.
+  static Future<String> integrityFlags() async => (await _ch.invokeMethod<String>('integrityFlags')) ?? '';
+
   static Future<bool> verify(String payload, String sig, String publicKey) async =>
       (await _ch.invokeMethod<bool>('verify', {'payload': payload, 'sig': sig, 'key': publicKey})) ?? false;
 

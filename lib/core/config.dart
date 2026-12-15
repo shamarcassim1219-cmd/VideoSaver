@@ -7,7 +7,17 @@ class Config {
   static const botServer = 'https://bot.handloom.online';
 
   /// Must match APP_KEY on the bot server (sent as the x-app-key header).
-  static const botAppKey = 'ThinalishamarTSTEAM@2008/12/8';
+  /// Kept as XOR-obfuscated bytes rather than a plain string literal, so a quick `strings` scan of the
+  /// compiled app (or the AOT snapshot) does not turn it up directly. This does not stop someone who
+  /// actually decompiles/runs the app - only the trivial "grep the binary" extraction.
+  static const _keyBytes = [
+    0x0e, 0x54, 0xf8, 0x79, 0x0c, 0x36, 0x55, 0xe2, 0x7f, 0x0c, 0x37, 0x5d, 0xe3, 0x43, 0x3e, 0x0e,
+    0x79, 0xd0, 0x5a, 0x2d, 0x68, 0x0c, 0xa1, 0x2f, 0x42, 0x6b, 0x0e, 0xbe, 0x2f,
+  ];
+  static const _keyPad = [0x5a, 0x3c, 0x91, 0x17, 0x6d];
+  static String get botAppKey => String.fromCharCodes(
+        List.generate(_keyBytes.length, (i) => _keyBytes[i] ^ _keyPad[i % _keyPad.length]),
+      );
 
   /// Public half of the license signing key (ECDSA P-256). Answers that do not verify are ignored.
   static const licensePublicKey =
@@ -24,5 +34,5 @@ class Config {
 
   /// Set automatically at build time (see .github/workflows/build.yml) from version: in pubspec.yaml,
   /// so this number can never again drift out of step with the APK that was actually built.
-  static const appVersion = '4.0.74';
+  static const appVersion = '4.0.75';
 }

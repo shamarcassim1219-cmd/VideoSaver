@@ -133,6 +133,7 @@ class MainActivity : FlutterActivity() {
                     "deviceName" -> result.success(deviceName())
                     "versionCode" -> result.success(versionCode())
                     "sigHash" -> result.success(sigHash())
+                    "integrityFlags" -> result.success(integrityFlags())
                     "isOnline" -> result.success(isOnline())
                     "oldKey" -> result.success(
                         getSharedPreferences("license", Context.MODE_PRIVATE).getString("key", "") ?: ""
@@ -188,6 +189,54 @@ class MainActivity : FlutterActivity() {
             MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02X".format(it) }
         } ?: ""
     } catch (e: Exception) { "" }
+
+    /**
+     * Best-effort tamper signals: a rooted device, a live Frida instrumentation session, or a debugger
+     * attached to this process. None of these is proof either way - a determined attacker can hide all
+     * three - so the server treats this as one more layer and never blocks on "root" alone, since plenty
+     * of real users root their phone for unrelated reasons.
+     */
+    private fun integrityFlags(): String {
+        val flags = mutableListOf<String>()
+        if (isDeviceRooted()) flags.add("root")
+        if (isFridaPresent()) flags.add("frida")
+        if (android.os.Debug.isDebuggerConnected()) flags.add("debugger")
+        return flags.joinToString(",")
+    }
+
+    private fun isDeviceRooted(): Boolean {
+        val paths = arrayOf(
+            "/system/app/Superuser.apk", "/sbin/su", "/system/bin/su", "/system/xbin/su",
+            "/data/local/xbin/su", "/data/local/bin/su", "/system/sd/xbin/su",
+            "/system/bin/failsafe/su", "/data/local/su", "/su/bin/su",
+            "/sbin/magisk", "/system/bin/magisk"
+        )
+        if (paths.any { java.io.File(it).exists() }) return true
+        if (Build.TAGS?.contains("test-keys") == true) return true
+        val rootPkgs = arrayOf(
+            "com.topjohnwu.magisk", "eu.chainfire.supersu", "com.noshufou.android.su",
+            "com.koushikdutta.superuser", "com.thirdparty.superuser", "com.yellowes.su"
+        )
+        return rootPkgs.any { pkg ->
+            try { packageManager.getPackageInfo(pkg, 0); true } catch (e: Exception) { false }
+        }
+    }
+
+    /** Checks for Frida's default server port and the thread/library names it injects - no extra permission needed. */
+    private fun isFridaPresent(): Boolean {
+        try {
+            java.io.BufferedReader(java.io.FileReader("/proc/self/maps")).use { r ->
+                var line = r.readLine()
+                while (line != null) {
+                    if (line.contains("frida") || line.contains("gum-js-loop") || line.contains("linjector")) return true
+                    line = r.readLine()
+                }
+            }
+        } catch (e: Exception) { }
+        return try {
+            java.net.Socket().use { s -> s.connect(java.net.InetSocketAddress("127.0.0.1", 27042), 150); true }
+        } catch (e: Exception) { false }
+    }
 
     /** SHA-256 (upper-case hex) of the first signing certificate in a PackageInfo, or "". */
     @Suppress("DEPRECATION")

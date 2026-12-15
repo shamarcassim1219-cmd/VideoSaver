@@ -138,6 +138,31 @@ function failCount(ip) {
 }
 function addFail(ip) { const l = failHits.get(ip) || []; l.push(Date.now()); failHits.set(ip, l) }
 
+// A phone that reported "frida" or "debugger" (live instrumentation, not just root) in the last 30 minutes:
+// blocks linking a new number from it (see '/api/pair'), while every other route still works normally.
+const instrumented = new Map()
+function flagInstrumented(ip) { instrumented.set(ip, Date.now()) }
+function isInstrumented(ip) {
+  const t = instrumented.get(ip)
+  if (!t) return false
+  if (Date.now() - t > 30 * 60_000) { instrumented.delete(ip); return false }
+  return true
+}
+
+// Per-device cap on pairing-code requests (on top of the per-IP one just below): catches a script that
+// reuses one device id across many IPs/proxies to get around the IP limit. 8 tries/hour is generous for a
+// real person retyping a number or retrying an expired code, but shuts a scripted hammer down fast.
+const deviceHits = new Map()
+function deviceRateLimited(device) {
+  if (!device) return false
+  const now = Date.now()
+  const list = (deviceHits.get(device) || []).filter((t) => now - t < 60 * 60_000)
+  list.push(now)
+  deviceHits.set(device, list)
+  if (deviceHits.size > 5000) for (const [k, v] of deviceHits) if (!v.length || now - v[v.length - 1] > 60 * 60_000) deviceHits.delete(k)
+  return list.length > 8
+}
+
 // Pairing walata IP ekakin minithu 10ta 5 parak witharai
 const pairHits = new Map()
 function rateLimited(ip) {
@@ -284,7 +309,7 @@ function auth(body, req) {
 // so turning it back on needs nothing from the user.
 function adminCors(res) {
   res.setHeader('Access-Control-Allow-Origin', '*')
-  res.setHeader('Access-Control-Allow-Headers', 'content-type, x-admin-key, x-app-key, x-number, x-id, x-token, x-rot')
+  res.setHeader('Access-Control-Allow-Headers', 'content-type, x-admin-key, x-app-key, x-number, x-id, x-token, x-rot, x-sig, x-integrity')
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
 }
 
@@ -738,6 +763,16 @@ const server = http.createServer(async (req, res) => {
   { const sig = String(req.headers['x-sig'] || '').toUpperCase()
     if (sig && !APK_SIG_ALLOW.some((a) => safeEqual(sig, a))) return send(res, 401, { error: 'bad_signature', message: 'This app was not signed with the official key.' })
   }
+  // Best-effort root/Frida/debugger signal from the phone (see MainActivity.integrityFlags). "root" alone is
+  // common on legitimate phones and never blocks anything by itself - only logged. "frida"/"debugger" means
+  // someone is actively instrumenting the running app right now, which is a much stronger signal that whoever
+  // is calling this API is reverse-engineering it rather than just using it; that combination blocks the one
+  // most valuable action (linking a number) a few lines below, via isInstrumented(ip).
+  const integrity = String(req.headers['x-integrity'] || '')
+  if (integrity) {
+    console.log(`⚠️  x-integrity=${integrity} from ${ip} ${req.method} ${url.pathname}`)
+    if (/frida|debugger/.test(integrity)) flagInstrumented(ip)
+  }
   // TEMP DEBUG (language rollout): remove once confirmed working.
 
   const body = req.method === 'POST' ? await readBody(req, (url.pathname === '/api/meme' || url.pathname === '/api/pay/submit' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : (url.pathname === '/api/chat/send-media' ? 8_000_000 : 10_000)) : Object.fromEntries(url.searchParams)
@@ -860,6 +895,8 @@ const server = http.createServer(async (req, res) => {
         const n = cleanNumber(body.number)
         if (!/^\d{9,15}$/.test(n)) return send(res, 400, { error: 'bad_number', message: 'Enter the number with its country code, like 94711234567.' })
         if (rateLimited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
+        if (isInstrumented(ip)) return send(res, 403, { error: 'blocked', message: 'Could not link right now. Close any debugging/analysis tools running on this phone and try again.' })
+        if (deviceRateLimited(String(body.did || '').slice(0, 80))) return send(res, 429, { error: 'too_many', message: 'Too many linking attempts from this phone. Wait a while and try again.' })
 
         const meta = readMeta(n)
         const existing = sessions.get(n)
