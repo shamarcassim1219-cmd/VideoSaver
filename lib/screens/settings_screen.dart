@@ -37,14 +37,31 @@ class NotifPref extends ValueNotifier<bool> {
   }
 }
 
+/// Total unread admin replies across every Help / Report thread — shown as a red badge on the
+/// "Help chat" row so a reply is visible from the Settings page itself, not just inside the chat.
+class SupportUnread extends ValueNotifier<int> {
+  SupportUnread._() : super(0);
+  static final I = SupportUnread._();
+  Future<void> refresh() async {
+    try {
+      final list = await BotApi.I.threads();
+      value = list.fold<int>(0, (a, t) => a + ((t['unread'] as num?)?.toInt() ?? 0));
+    } catch (_) {}
+  }
+}
+
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
-  void _open(BuildContext context, Widget w) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => w));
+  void _open(BuildContext context, Widget w) {
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => w)).then((_) => SupportUnread.I.refresh());
+  }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Listenable.merge([Lang.I, Downloads.I, NotifPref.I]),
+  Widget build(BuildContext context) {
+    SupportUnread.I.refresh();
+    return ListenableBuilder(
+        listenable: Listenable.merge([Lang.I, Downloads.I, NotifPref.I, SupportUnread.I]),
         builder: (context, _) => SafeArea(
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
@@ -72,7 +89,7 @@ class SettingsScreen extends StatelessWidget {
               const SizedBox(height: 18),
               SectionLabel(tr('help')),
               _Group(rows: [
-                _Row(Icons.support_agent_rounded, VC.green, tr('helpChat'), tr('helpChatSub'), () => _open(context, const HelpChatScreen())),
+                _Row(Icons.support_agent_rounded, VC.green, tr('helpChat'), tr('helpChatSub'), () => _open(context, const HelpChatScreen()), badge: SupportUnread.I.value),
                 _Row(Icons.report_problem_rounded, const Color(0xFFE08A00), tr('report'), tr('reportSub'), () => _open(context, const ReportScreen())),
                 _Row(Icons.forum_rounded, const Color(0xFF5E5CE6), tr('myMessages'), '', () => _open(context, const MyMessagesScreen())),
               ]),
@@ -89,6 +106,7 @@ class SettingsScreen extends StatelessWidget {
           ),
         ),
       );
+  }
 }
 
 class _Row {
@@ -98,7 +116,8 @@ class _Row {
   final String value;
   final VoidCallback onTap;
   final bool? toggle; // shows a switch instead of the arrow
-  const _Row(this.icon, this.color, this.title, this.value, this.onTap, {this.toggle});
+  final int badge; // >0 shows a small red count circle before the arrow (e.g. unread admin replies)
+  const _Row(this.icon, this.color, this.title, this.value, this.onTap, {this.toggle, this.badge = 0});
 }
 
 class _Group extends StatelessWidget {
@@ -131,6 +150,16 @@ class _Group extends StatelessWidget {
                         Text(rows[i].value, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: VC.sub)),
                     ]),
                   ),
+                  if (rows[i].badge > 0) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                      decoration: const BoxDecoration(color: Color(0xFFFF3B30), shape: BoxShape.circle),
+                      constraints: const BoxConstraints(minWidth: 20),
+                      child: Text('${rows[i].badge}', textAlign: TextAlign.center,
+                          style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
                   if (rows[i].toggle != null)
                     Switch(value: rows[i].toggle!, onChanged: (_) => rows[i].onTap())
                   else
@@ -250,8 +279,6 @@ class _AccountCardState extends State<_AccountCard> {
           SizedBox(width: double.infinity, child: OutlinedButton(onPressed: _busy ? null : _changePassword, child: const Text('Change password'))),
           const SizedBox(height: 8),
         ],
-        SizedBox(width: double.infinity, child: OutlinedButton(onPressed: _busy ? null : _logout, child: const Text('Log out'))),
-        const SizedBox(height: 8),
         SizedBox(
           width: double.infinity,
           child: TextButton(
@@ -259,6 +286,10 @@ class _AccountCardState extends State<_AccountCard> {
             child: Text('Delete account', style: TextStyle(color: VC.red)),
           ),
         ),
+        const SizedBox(height: 8),
+        // last on purpose: logging out is the safest, least-destructive action on this card, so it
+        // sits furthest from "Change password" at the top, below "Delete account".
+        SizedBox(width: double.infinity, child: OutlinedButton(onPressed: _busy ? null : _logout, child: const Text('Log out'))),
       ]),
     );
   }
