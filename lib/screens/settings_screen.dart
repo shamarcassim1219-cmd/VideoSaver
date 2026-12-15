@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -120,6 +121,8 @@ class SettingsScreen extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
             children: [
               Text(tr('tabSettings'), style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 12),
+              const _AccountHeader(),
               const SizedBox(height: 4),
               if (appUpdater.available.value != null) ...[
                 const SizedBox(height: 8),
@@ -235,7 +238,78 @@ class _Group extends StatelessWidget {
       );
 }
 
-/// Email + Pro/Premium badge, and account actions (change password, log out, delete account).
+/// Email + plan badge, shown at the very top of Settings. The plan is asked from the server every 30 s and each time the
+/// app comes back to the front, so Pro time added by the ZEN TEAM shows up without logging out.
+class _AccountHeader extends StatefulWidget {
+  const _AccountHeader();
+  @override
+  State<_AccountHeader> createState() => _AccountHeaderState();
+}
+
+class _AccountHeaderState extends State<_AccountHeader> with WidgetsBindingObserver {
+  Timer? _t;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _refresh();
+    _t = Timer.periodic(const Duration(seconds: 30), (_) => _refresh());
+  }
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (s == AppLifecycleState.resumed) _refresh();
+  }
+
+  Future<void> _refresh() async {
+    try {
+      await AccountApi.I.refreshMe();
+    } catch (_) {}
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tier = AccountApi.I.tier;
+    final badgeColor = tier == 'premium' ? const Color(0xFF5E5CE6) : tier == 'pro' ? VC.green : VC.chevron;
+    return VCard(
+      child: Row(children: [
+        Container(
+          width: 48,
+          height: 48,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: VC.greenSoft, shape: BoxShape.circle),
+          child: Text(AccountApi.I.email.isEmpty ? '?' : AccountApi.I.email[0].toUpperCase(),
+              style: TextStyle(color: VC.green, fontSize: 20, fontWeight: FontWeight.w800)),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(_AccountCardState._maskEmail(AccountApi.I.email), overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+            const SizedBox(height: 5),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 300),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(color: badgeColor, borderRadius: BorderRadius.circular(20)),
+              child: Text(tier == 'premium' ? 'PREMIUM' : tier == 'pro' ? 'PRO' : 'FREE',
+                  style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 0.4)),
+            ),
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+/// Account actions (change password, delete account, log out).
 class _AccountCard extends StatefulWidget {
   const _AccountCard();
   @override
@@ -244,16 +318,6 @@ class _AccountCard extends StatefulWidget {
 
 class _AccountCardState extends State<_AccountCard> {
   bool _busy = false;
-
-  @override
-  void initState() {
-    super.initState();
-    // the cached tier can be stale (e.g. the ZEN TEAM just changed it from the admin panel) —
-    // ask the server what it actually is right now, as soon as this card is shown.
-    AccountApi.I.refreshMe().then((_) {
-      if (mounted) setState(() {});
-    }).catchError((_) {});
-  }
 
   void _toAuth() => navKey.currentState?.pushAndRemoveUntil(
         MaterialPageRoute(builder: (_) => AuthScreen(onDone: () => navKey.currentState?.pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const Shell()), (_) => false))),
@@ -384,35 +448,8 @@ class _AccountCardState extends State<_AccountCard> {
 
   @override
   Widget build(BuildContext context) {
-    final tier = AccountApi.I.tier;
-    final badgeColor = tier == 'premium' ? const Color(0xFF5E5CE6) : tier == 'pro' ? VC.green : VC.chevron;
     return VCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          Container(
-            width: 48,
-            height: 48,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(color: VC.greenSoft, shape: BoxShape.circle),
-            child: Text(AccountApi.I.email.isEmpty ? '?' : AccountApi.I.email[0].toUpperCase(),
-                style: TextStyle(color: VC.green, fontSize: 20, fontWeight: FontWeight.w800)),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(_maskEmail(AccountApi.I.email), overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-              const SizedBox(height: 5),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(color: badgeColor, borderRadius: BorderRadius.circular(20)),
-                child: Text(tier == 'premium' ? 'PREMIUM' : tier == 'pro' ? 'PRO' : 'FREE',
-                    style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 0.4)),
-              ),
-            ]),
-          ),
-        ]),
-        const SizedBox(height: 8),
-        Divider(color: VC.line, height: 16),
         if (AccountApi.I.provider == 'password') _action(Icons.lock_reset_rounded, const Color(0xFF0A84FF), 'Change password', _changePassword),
         _action(Icons.delete_forever_rounded, VC.red, 'Delete account', _deleteAccount, danger: true),
         // last on purpose: the order picked earlier (Change password, Delete account, then Log out)

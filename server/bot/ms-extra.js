@@ -195,7 +195,7 @@ function notify(device, title, text, open = '') {
 export async function adminExtra(req, res, url) {
   const p = url.pathname
   const send = C.send
-  const mineRoute = p === '/admin/paycfg' || p.startsWith('/admin/payments') || p.startsWith('/admin/support') || p === '/admin/device/free'
+  const mineRoute = p === '/admin/paycfg' || p.startsWith('/admin/payments') || p.startsWith('/admin/support') || p === '/admin/device/free' || p === '/admin/device/resets'
   if (!mineRoute) return false
   const q = Object.fromEntries(url.searchParams)
   const body = req.method === 'POST' ? await C.readBody(req, 20_000) : q
@@ -271,6 +271,18 @@ export async function adminExtra(req, res, url) {
     else sup.threads.splice(i, 1)
     saveSup()
     return send(res, 200, { ok: true }), true
+  }
+  if (p === '/admin/device/resets' && req.method === 'POST') {
+    // "change number" limit of one phone back to a full set (3), whether or not it has a number or a plan
+    const dev = String(body.device || '').slice(0, 80)
+    if (!dev) return send(res, 400, { error: 'no_device' }), true
+    C.clearDeviceResets(dev)
+    // the answer also lands in the phone's Help chat (latest help thread, reopened), plus a notification that opens it
+    const msg = '✅ Your number-change limit was reset. You can change your number again now.'
+    const th = sup.threads.filter((t) => t.device === dev && t.type === 'help').sort((a, b) => b.updated - a.updated)[0]
+    if (th) { addMsg(th, 'admin', msg); th.status = 'open'; saveSup() }
+    notify(dev, 'ZEN TEAM replied', msg, 'support')
+    return send(res, 200, { ok: true, resetsLeft: C.deviceResetsLeft(dev) }), true
   }
   if (p === '/admin/device/free' && req.method === 'POST') {
     // free one phone, or every phone tied to a number, so it can link a different number

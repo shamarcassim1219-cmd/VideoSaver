@@ -12,7 +12,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { addDays as addPlanDays, setPro } from './plans.js'
+import { addDays as addPlanDays, setPro, tierOf, planOf, TIER_RANK } from './plans.js'
 
 // server.js sets this so an admin change on an account can push a notice to that account's phones
 let changeHook = null
@@ -191,10 +191,20 @@ async function sendOtpEmail(email, code) {
   return false
 }
 
-const pubAccount = (a) => ({
-  email: a.email, provider: a.provider, tier: a.tierUntil && a.tierUntil > Date.now() ? a.tier : null,
-  tierUntil: a.tierUntil || 0, resetsLeft: Math.max(0, MAX_RESETS - (a.resetsUsed || 0)), created: a.created,
-})
+// The plan shown next to the email: the account's own Pro, or the Pro of a WhatsApp number linked to it
+// (time added to the number in Shamar counts too) - whichever is higher.
+const pubAccount = (a) => {
+  let tier = a.tierUntil && a.tierUntil > Date.now() ? a.tier : null
+  let until = a.tierUntil || 0
+  for (const n of a.numbers || []) {
+    const t = tierOf(n)
+    if (!t) continue
+    if ((TIER_RANK[t] || 0) > (TIER_RANK[tier || ''] || 0)) tier = t
+    const u = planOf(n)?.until || 0
+    if (u > until) until = u
+  }
+  return { email: a.email, provider: a.provider, tier, tierUntil: until, resetsLeft: Math.max(0, MAX_RESETS - (a.resetsUsed || 0)), created: a.created }
+}
 
 // ---------------- 1-day free Pro trial on signup ----------------
 // Given free once per new account, gated by the device (so one phone can't farm it by making

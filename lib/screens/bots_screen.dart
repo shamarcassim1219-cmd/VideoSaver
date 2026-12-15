@@ -8,6 +8,8 @@ import '../core/bot_api.dart';
 import '../core/smooth_route.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../core/config.dart';
 import 'support_screen.dart';
 import 'buy_screen.dart';
 import 'telegram_add.dart';
@@ -140,6 +142,40 @@ class _BotsScreenState extends State<BotsScreen> {
       }
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// The 3 self-service resets are used up: send the ZEN TEAM a ready-made request (phone, old number, wanted number)
+  /// and open that chat. The admin resets the limit from the Help chat and a message comes back by itself.
+  Future<void> _requestReset() async {
+    setState(() => _resetting = true);
+    try {
+      final p = await SharedPreferences.getInstance();
+      final last = p.getInt('resetReqAt') ?? 0;
+      String? id;
+      // asked a moment ago already: just go back to that chat, do not send it twice
+      if (DateTime.now().millisecondsSinceEpoch - last > 10 * 60 * 1000) {
+        final old = (_errData['number'] ?? '').toString();
+        final want = BotApi.fixNumber(_num.text);
+        final text = 'Number change limit reached - please reset it.\n'
+            'Phone ID: ${BotApi.I.device}\n'
+            '${old.isNotEmpty ? 'Tied to: +$old\n' : ''}'
+            '${want.isNotEmpty ? 'Wants to link: +$want\n' : ''}'
+            '${AccountApi.I.email.isNotEmpty ? 'Account: ${AccountApi.I.email}\n' : ''}'
+            'App v${Config.appVersion}';
+        final th = await BotApi.I.newThread('help', 'Help', text, info: 'RESET REQUEST · v${Config.appVersion}');
+        id = th['id'] as String?;
+        await p.setInt('resetReqAt', DateTime.now().millisecondsSinceEpoch);
+        if (mounted) _toast(context, 'Request sent to the ZEN TEAM.');
+      }
+      if (!mounted) return;
+      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => id == null ? const HelpChatScreen() : ThreadScreen(threadId: id, helpMode: true)));
+    } on BotError catch (e) {
+      if (mounted) _toast(context, e.message);
+    } catch (_) {
+      if (mounted) _toast(context, tr('retry'));
+    } finally {
+      if (mounted) setState(() => _resetting = false);
     }
   }
 
@@ -382,10 +418,13 @@ class _BotsScreenState extends State<BotsScreen> {
                                     : const Icon(Icons.restart_alt_rounded, size: 18),
                                 label: Text(tr('deviceResetBtn', {'n': '$resetsLeft'})),
                               )
-                            : OutlinedButton.icon(
-                                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const HelpChatScreen())),
-                                icon: const Icon(Icons.support_agent_rounded, size: 18),
-                                label: Text(tr('getSupport')),
+                            : FilledButton.icon(
+                                style: FilledButton.styleFrom(backgroundColor: VC.green),
+                                onPressed: _resetting ? null : _requestReset,
+                                icon: _resetting
+                                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                                    : const Icon(Icons.send_rounded, size: 18),
+                                label: const Text('Request a reset from the ZEN TEAM'),
                               ),
                       ),
                     ],

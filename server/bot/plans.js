@@ -107,6 +107,14 @@ export function resetDevice(device) {
   save()
   return { ok: true, resetsLeft: MAX_DEVICE_RESETS - (used + 1) }
 }
+/** Admin: a fresh set of self-service resets for a phone. Works for any phone: with or without a number or a plan, and it
+ * does not unlink anything (unlike freeDevice). */
+export function clearDeviceResets(device) {
+  if (!device) return false
+  if (db.deviceResets) delete db.deviceResets[device]
+  save()
+  return true
+}
 /** Phones tied to a number. */
 export function devicesOf(n) { return Object.keys(db.devices).filter((d) => db.devices[d] === n) }
 

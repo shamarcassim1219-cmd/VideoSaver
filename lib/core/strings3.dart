@@ -206,10 +206,11 @@ const Map<String, Map<String, String>> pageStrings = {
   },
   'deviceResetDone': {'en': 'Done. Enter the new number and try again.', 'si': 'ඉවරයි. අලුත් number එක දාලා ආයෙත් try කරන්න.', 'singlish': 'Iwarai. Aluth number eka dala aye try karanna.'},
   'deviceResetLimit': {
-    'en': "You've used all 3 resets for this phone. Contact Help Center to link a different number.",
-    'si': 'මේ phone එකට resets 3ම පාවිච්චි වෙලා ඉවරයි. වෙන number එකක් link කරන්න Help Center එකට කතා කරන්න.',
-    'singlish': 'Me phone ekata resets 3ma pavichchi wela iwarai. Wena number ekak link karanna Help Center ekata katha karanna.',
+    'en': "You've used all 3 resets for this phone. Tap \"Request a reset\" and the ZEN TEAM will reset it for you.",
+    'si': 'මේ phone එකට resets 3ම පාවිච්චි වෙලා ඉවරයි. "Request a reset" ඔබන්න, ZEN TEAM එක ඒක reset කරලා දෙයි.',
+    'singlish': 'Me phone ekata resets 3ma pavichchi wela iwarai. "Request a reset" obanna, ZEN TEAM eka eka reset karala deyi.',
   },
+
   'startTrial': {'en': 'Start {d}-day free trial', 'si': 'දවස් {d} free trial එක පටන් ගන්න', 'singlish': 'Dawas {d} free trial eka patan ganna'},
   'notifications': {'en': 'Notifications', 'si': 'Notifications', 'singlish': 'Notifications'},
   'notificationsSub': {'en': 'Updates, news and replies from ZEN TEAM', 'si': 'Updates, news සහ ZEN TEAM replies', 'singlish': 'Updates, news saha ZEN TEAM replies'},
