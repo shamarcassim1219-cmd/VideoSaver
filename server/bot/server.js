@@ -185,15 +185,24 @@ const TOOL_LIST = [
 const TOOL_KEYS = new Set(TOOL_LIST.map((t) => t[0]))
 // kept next to (not inside) the sessions folder, because unknown things inside it are cleaned on start
 const TOOLS_FILE = process.env.ADMIN_TOOLS_FILE || path.join(path.resolve(SESSIONS_DIR), '..', 'vidro-tools-off.json')
+const cleanTools = (arr) => [...new Set((Array.isArray(arr) ? arr : []).map(String).filter((k) => TOOL_KEYS.has(k)))]
 let globalOff = []
-try { globalOff = JSON.parse(fs.readFileSync(TOOLS_FILE, 'utf8')).off.filter((k) => TOOL_KEYS.has(k)) }
-catch {
+let globalPro = []
+try {
+  const saved = JSON.parse(fs.readFileSync(TOOLS_FILE, 'utf8'))
+  globalOff = cleanTools(saved.off)
+  // 'pro' is new: if the saved file predates it, default to "every tool is Pro except Reports" (the old hardcoded app behaviour)
+  globalPro = Array.isArray(saved.pro) ? cleanTools(saved.pro) : [...TOOL_KEYS].filter((k) => k !== 'report')
+} catch {
   // no saved switches yet (first start): every tool is OFF for everybody; the admin can turn tools on later
   globalOff = [...TOOL_KEYS]
-  try { fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff })) } catch {}
+  globalPro = [...TOOL_KEYS].filter((k) => k !== 'report')
+  try { fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff, pro: globalPro })) } catch {}
 }
-const cleanTools = (arr) => [...new Set((Array.isArray(arr) ? arr : []).map(String).filter((k) => TOOL_KEYS.has(k)))]
-const setGlobalOff = (arr) => { globalOff = cleanTools(arr); try { fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff })) } catch (e) { console.log('Could not save ' + TOOLS_FILE + ': ' + e.message) } }
+const saveTools = () => { try { fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff, pro: globalPro })) } catch (e) { console.log('Could not save ' + TOOLS_FILE + ': ' + e.message) } }
+const setGlobalOff = (arr) => { globalOff = cleanTools(arr); saveTools() }
+/** Which tools need the Pro plan right now, for everybody — admin-set from the Bot tools page. */
+const setGlobalPro = (arr) => { globalPro = cleanTools(arr); saveTools() }
 /** Tools that are off for this number: the ones off for everybody + the ones off for this number only. */
 const toolsOffFor = (n) => [...new Set([...globalOff, ...cleanTools(readMeta(n)?.toolsOff)])]
 /** Admin override, per number: Pro-only tools this one user gets free (see server.js's two Pro gates below). */
@@ -313,8 +322,12 @@ async function adminRoute(req, res, url) {
       return send(res, 200, { numbers: getSpecialNumbers() })
     }
     if (url.pathname === '/admin/tools') {
-      if (req.method === 'POST') { const body = await readBody(req); setGlobalOff(body.off) }
-      return send(res, 200, { ok: true, tools: TOOL_LIST.map(([key, title]) => ({ key, title })), off: globalOff })
+      if (req.method === 'POST') {
+        const body = await readBody(req)
+        if (body.off !== undefined) setGlobalOff(body.off)
+        if (body.pro !== undefined) setGlobalPro(body.pro)
+      }
+      return send(res, 200, { ok: true, tools: TOOL_LIST.map(([key, title]) => ({ key, title })), off: globalOff, pro: globalPro })
     }
     if (url.pathname === '/admin/botkeys') {
       if (req.method === 'POST') {
@@ -806,7 +819,7 @@ const server = http.createServer(async (req, res) => {
           m0.token = crypto.randomBytes(24).toString('hex'); m0.tokenAt = Date.now()
           writeMeta(n, m0); newToken = m0.token
         }
-        const out = (o) => send(res, 200, { ...o, toolsOff: toolsOffFor(n), freeTools: freeToolsFor(n), ...(newToken ? { newToken } : {}) })
+        const out = (o) => send(res, 200, { ...o, toolsOff: toolsOffFor(n), freeTools: freeToolsFor(n), proTools: globalPro, ...(newToken ? { newToken } : {}) })
         if (readMeta(n)?.disabled) return out({ status: 'disabled' })
         const plan = { ...planOf(n), now: Date.now() }
         const s = sessions.get(n)

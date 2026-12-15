@@ -232,6 +232,10 @@ class ToolsPage extends StatefulWidget {
 class _ToolsPageState extends State<ToolsPage> {
   Set<String> _off = {};
   Set<String> _free = {}; // tools the ZEN TEAM freed for this number specifically, Pro or not
+  // Which tool keys need Pro right now, for every user — set by the ZEN TEAM admin (Bot tools page),
+  // not hardcoded here. Starts at "everything except Reports" (the old default) until the real,
+  // server-set list loads, so a slow/failed network call never silently unlocks everything.
+  Set<String> _proTools = {'chats', 'locked', 'blocked', 'meme', 'replies', 'schedule', 'callrem', 'calls', 'statuses', 'lastseen'};
   // Pro if EITHER the email account has a Pro/Premium tier, or this WhatsApp number has its own
   // active plan — starts from the (instant, cached) account tier so a slow/failed network call
   // never silently unlocks everything by leaving this at "not known yet".
@@ -257,6 +261,7 @@ class _ToolsPageState extends State<ToolsPage> {
         setState(() {
           _off = ((s['toolsOff'] as List?) ?? []).map((e) => e.toString()).toSet();
           _free = ((s['freeTools'] as List?) ?? []).map((e) => e.toString()).toSet();
+          if (s['proTools'] != null) _proTools = ((s['proTools'] as List?) ?? []).map((e) => e.toString()).toSet();
           _isPro = AccountApi.I.isPro || (plan['active'] == true && plan['tier'] != null);
         });
       }
@@ -279,18 +284,20 @@ class _ToolsPageState extends State<ToolsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final tools = <(String, IconData, Color, String, Widget, bool)>[
-      ('chats', Icons.chat_rounded, const Color(0xFF1B7F5A), tr('tChats'), const ChatsPage(), true),
-      ('locked', Icons.lock_rounded, const Color(0xFF5E5CE6), tr('tLocked'), const ChatsPage(locked: true), true),
-      ('chats', Icons.delete_sweep_rounded, const Color(0xFFFF375F), tr('tDeleted'), const DeletedPage(), true),
-      ('chats', Icons.visibility_rounded, const Color(0xFFE08A00), tr('tViewOnce'), const ViewOncePage(), true),
-      ('statuses', Icons.donut_large_rounded, const Color(0xFF30B0C7), tr('tStatuses'), const StatusesPage(), true),
-      ('calls', Icons.call_rounded, const Color(0xFF0A84FF), tr('tCalls'), const CallsPage(), true),
-      ('lastseen', Icons.access_time_rounded, const Color(0xFF00A884), tr('tLastSeen'), const LastSeenPage(), true),
-      ('blocked', Icons.block_rounded, const Color(0xFF8E8E93), tr('tBlocked'), const BlockedPage(), true),
-      ('report', Icons.insights_rounded, const Color(0xFFAF52DE), tr('tReport'), const ReportPage(), false),
-      ('replies', Icons.do_not_disturb_on_rounded, const Color(0xFF34C759), tr('busyReplies'), const RepliesPage(), true),
-      ('schedule', Icons.schedule_send_rounded, const Color(0xFFFF9500), tr('schedules'), const RepliesPage(part: 'schedule'), true),
+    // Pro-or-free per tool key is set by the ZEN TEAM admin (Bot tools), not hardcoded here —
+    // see _proTools below.
+    final tools = <(String, IconData, Color, String, Widget)>[
+      ('chats', Icons.chat_rounded, const Color(0xFF1B7F5A), tr('tChats'), const ChatsPage()),
+      ('locked', Icons.lock_rounded, const Color(0xFF5E5CE6), tr('tLocked'), const ChatsPage(locked: true)),
+      ('chats', Icons.delete_sweep_rounded, const Color(0xFFFF375F), tr('tDeleted'), const DeletedPage()),
+      ('chats', Icons.visibility_rounded, const Color(0xFFE08A00), tr('tViewOnce'), const ViewOncePage()),
+      ('statuses', Icons.donut_large_rounded, const Color(0xFF30B0C7), tr('tStatuses'), const StatusesPage()),
+      ('calls', Icons.call_rounded, const Color(0xFF0A84FF), tr('tCalls'), const CallsPage()),
+      ('lastseen', Icons.access_time_rounded, const Color(0xFF00A884), tr('tLastSeen'), const LastSeenPage()),
+      ('blocked', Icons.block_rounded, const Color(0xFF8E8E93), tr('tBlocked'), const BlockedPage()),
+      ('report', Icons.insights_rounded, const Color(0xFFAF52DE), tr('tReport'), const ReportPage()),
+      ('replies', Icons.do_not_disturb_on_rounded, const Color(0xFF34C759), tr('busyReplies'), const RepliesPage()),
+      ('schedule', Icons.schedule_send_rounded, const Color(0xFFFF9500), tr('schedules'), const RepliesPage(part: 'schedule')),
     ];
     return LangBuilder(
       builder: (context) => Scaffold(
@@ -308,9 +315,9 @@ class _ToolsPageState extends State<ToolsPage> {
                 borderRadius: BorderRadius.circular(16),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(16),
-                  onTap: () => _open(t.$1, t.$5, pro: t.$6),
+                  onTap: () => _open(t.$1, t.$5, pro: _proTools.contains(t.$1)),
                   child: Opacity(
-                    opacity: _off.contains(t.$1) ? 0.4 : _locked(t.$1, t.$6) ? 0.55 : 1,
+                    opacity: _off.contains(t.$1) ? 0.4 : _locked(t.$1, _proTools.contains(t.$1)) ? 0.55 : 1,
                     child: Stack(children: [
                       Padding(
                       padding: const EdgeInsets.all(8),
@@ -325,7 +332,7 @@ class _ToolsPageState extends State<ToolsPage> {
                         Text(t.$4, textAlign: TextAlign.center, maxLines: 2, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
                       ]),
                       ),
-                      if (_locked(t.$1, t.$6))
+                      if (_locked(t.$1, _proTools.contains(t.$1)))
                         Positioned(
                           top: 2,
                           right: 2,
