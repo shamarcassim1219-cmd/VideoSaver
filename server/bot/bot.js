@@ -2161,6 +2161,20 @@ async function handle(sock, m) {
   const reply = (text, extra = {}) => sock.sendMessage(from, { text, ...extra }, { quoted: m })
   const react = (e) => sock.sendMessage(from, { react: { text: e, key: m.key } }).catch(() => {})
 
+  // Used by .blur and .save to leave no trace in the chat they were used in: the owner's own
+  // command message is revoked for everyone (always possible — it's your own message, from any
+  // chat); the quoted/original message is someone else's, so WhatsApp only lets us remove it for
+  // everyone when the bot is a group admin — otherwise the best we can do is "delete for me", which
+  // only clears it from this bot's own view (the sender's own phone, and WhatsApp's own history,
+  // are untouched — that boundary isn't something any bot can cross).
+  const wipeTrace = async (chatJid, cmdMsg, q, grp, admin) => {
+    await sock.sendMessage(chatJid, { delete: cmdMsg.key }).catch(() => {})
+    const qKey = q?.msg?.key
+    if (!qKey) return
+    if (grp && admin) await sock.sendMessage(chatJid, { delete: qKey }).catch(() => {})
+    else await sock.chatModify({ deleteForMe: { deleteMedia: false, key: qKey, timestamp: Math.floor(Date.now() / 1000) } }, chatJid).catch(() => {})
+  }
+
   // Warn system (3 warns → kick)
   const addWarn = async (who, reason) => {
     const g = (settings.warns[from] ||= {})
@@ -2358,7 +2372,8 @@ async function handle(sock, m) {
       const content = await mediaToContent(sock, quoted.msg)
       if (!content) return reply('❌ Save karanna deyak naha.')
       await sock.sendMessage(myJid, content)
-      return react('✅')
+      await wipeTrace(from, m, quoted, isGroup, botAdmin)
+      return
     }
     case 'autobio': return toggle('autobio', '📝 Auto bio')
     case 'antidelete': return toggle('antidelete', '🗑️ Anti delete')
@@ -2401,6 +2416,14 @@ async function handle(sock, m) {
       else if (cmd === 'invert') img = img.negate({ alpha: false })
       else img = img.grayscale()
       const out = await img.jpeg({ quality: 95 }).toBuffer()
+      if (cmd === 'blur') {
+        // Stealth mode: whatever chat this is used in, nothing stays there — the blurred result
+        // goes only to your own "myself" chat (Note to Self), and both the .blur command and the
+        // original photo are wiped from the chat it was used in (see wipeTrace()).
+        await sock.sendMessage(myJid, { image: out, caption: '✅ blur' })
+        await wipeTrace(from, m, quoted, isGroup, botAdmin)
+        return
+      }
       await sock.sendMessage(from, { image: out, caption: `✅ ${cmd}` }, { quoted: m })
       return react('✅')
     }
