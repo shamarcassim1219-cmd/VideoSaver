@@ -488,11 +488,18 @@ class _ChatPageState extends State<ChatPage> {
   String? _error;
   final _text = TextEditingController();
   final _scroll = ScrollController();
+  final _showDown = ValueNotifier<bool>(false);
   Timer? _t;
 
   @override
   void initState() {
     super.initState();
+    // the list is reversed (offset 0 = newest message), so a chat always opens at the bottom
+    _scroll.addListener(() {
+      if (!_scroll.hasClients) return;
+      final far = _scroll.position.pixels > 320;
+      if (far != _showDown.value) _showDown.value = far;
+    });
     _load(first: true);
     _t = Timer.periodic(const Duration(seconds: 6), (_) => _load());
     _loadSeen();
@@ -505,17 +512,22 @@ class _ChatPageState extends State<ChatPage> {
     _seenT?.cancel();
     _text.dispose();
     _scroll.dispose();
+    _showDown.dispose();
     super.dispose();
   }
 
   void _set(Map r) {
-    final atEnd = !_scroll.hasClients || _scroll.position.pixels >= _scroll.position.maxScrollExtent - 60;
+    final atEnd = !_scroll.hasClients || _scroll.position.pixels < 60;
     _msgs = ((r['msgs'] as List?) ?? []).cast<Map>();
     if (atEnd) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
+        if (_scroll.hasClients) _scroll.jumpTo(0);
       });
     }
+  }
+
+  void _toBottom() {
+    if (_scroll.hasClients) _scroll.animateTo(0, duration: const Duration(milliseconds: 350), curve: Curves.easeOutCubic);
   }
 
   Future<void> _load({bool first = false}) async {
@@ -536,6 +548,7 @@ class _ChatPageState extends State<ChatPage> {
       final r = await BotApi.I.api('/api/chat/send', body: {'jid': widget.jid, 'text': t});
       _text.clear();
       if (mounted) setState(() => _set(r));
+      _toBottom();
     } catch (e) {
       if (mounted) _toast(context, _err(e));
     }
@@ -815,11 +828,14 @@ class _ChatPageState extends State<ChatPage> {
                 ? Center(child: CircularProgressIndicator(color: VC.green))
                 : _error != null
                     ? Center(child: Text(_error!, style: TextStyle(color: VC.sub)))
-                    : ListView.builder(
+                    : Stack(children: [
+                        ListView.builder(
                         controller: _scroll,
+                        reverse: true,
                         padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
                         itemCount: _msgs.length,
-                        itemBuilder: (_, i) {
+                        itemBuilder: (_, ri) {
+                          final i = _msgs.length - 1 - ri;
                           final m = _msgs[i];
                           final at = ((m['at'] as num?) ?? 0).toInt();
                           final prev = i > 0 ? _msgs[i - 1] : null;
@@ -832,6 +848,32 @@ class _ChatPageState extends State<ChatPage> {
                           ]);
                         },
                       ),
+                        Positioned(
+                          right: 12,
+                          bottom: 10,
+                          child: ValueListenableBuilder<bool>(
+                            valueListenable: _showDown,
+                            builder: (_, show, __) => AnimatedScale(
+                              scale: show ? 1 : 0,
+                              duration: const Duration(milliseconds: 200),
+                              curve: Curves.easeOutBack,
+                              child: Material(
+                                color: VC.dark ? const Color(0xFF202C33) : Colors.white,
+                                elevation: 3,
+                                shape: const CircleBorder(),
+                                child: InkWell(
+                                  customBorder: const CircleBorder(),
+                                  onTap: _toBottom,
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(9),
+                                    child: Icon(Icons.keyboard_arrow_down_rounded, size: 28, color: VC.dark ? Colors.white70 : const Color(0xFF54656F)),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ]),
           ),
           SafeArea(
             top: false,
