@@ -21,6 +21,7 @@ import 'bots_screen.dart';
 import 'downloads_screen.dart';
 import 'home_screen.dart';
 import 'settings_screen.dart';
+import 'support_screen.dart';
 
 /// The app: four tabs. Follows the admin's switches (app stop, ban, parts turned off) while open.
 class Shell extends StatefulWidget {
@@ -46,17 +47,29 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     // Settings > "Check for updates" button. A forced (admin "must update now") block still
     // shows on its own in Gate/_onRemote via BlockedScreen, regardless of this.
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (await _openedFromUpdateTap()) appUpdater.check(context, force: true, autoStart: true);
+      await _handleRoute();
       _joinInvite().then((_) => _checkClip());
     });
   }
 
-  Future<bool> _openedFromUpdateTap() async {
+  /// A notification tap tells us where to go (see PushService.kt / DownloadNotifier.kt): the extra "route"
+  /// is read once here, on a fresh start and again every time the app comes back to the front.
+  Future<void> _handleRoute() async {
+    String? r;
     try {
-      final r = await const MethodChannel('ms/update').invokeMethod<String>('pendingRoute');
-      return r == 'update';
-    } catch (_) {
-      return false;
+      r = await const MethodChannel('ms/update').invokeMethod<String>('pendingRoute');
+    } catch (_) {}
+    if (r == null || r.isEmpty || !mounted) return;
+    if (r == 'update') {
+      appUpdater.check(context, force: true, autoStart: true);
+      return;
+    }
+    // back to the main screen first, so the target is what the person sees
+    Navigator.of(context).popUntil((x) => x.isFirst);
+    if (r == 'support') {
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const HelpChatScreen()));
+    } else if (const ['home', 'downloads', 'bots', 'settings'].contains(r)) {
+      tabRequest.value = r;
     }
   }
 
@@ -116,6 +129,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     if (s == AppLifecycleState.resumed) {
       Remote.I.refresh();
       Remote.I.startPolling();
+      _handleRoute();
       _checkClip();
     } else if (s == AppLifecycleState.paused) {
       Remote.I.stopPolling();

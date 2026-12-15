@@ -32,6 +32,7 @@ object DownloadNotifier {
     private fun openAppIntent(c: Context): PendingIntent {
         val i = (c.packageManager.getLaunchIntentForPackage(c.packageName) ?: Intent())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra("route", "downloads")
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
         return PendingIntent.getActivity(c, ID, i, flags)
     }

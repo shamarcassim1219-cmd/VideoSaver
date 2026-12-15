@@ -33,9 +33,10 @@ class PushService : FirebaseMessagingService() {
             val title = d["title"].orEmpty().ifBlank { "Zanebot" }
             val body = d["body"].orEmpty()
             val url = d["url"].orEmpty()
+            val route = d["open"].orEmpty()
             val open = if (url.startsWith("http")) Intent(Intent.ACTION_VIEW, Uri.parse(url))
-            else packageManager.getLaunchIntentForPackage(packageName) ?: return
-            val support = d["open"] == "support"
+            else (packageManager.getLaunchIntentForPackage(packageName) ?: return).putExtra("route", route)
+            val support = route == "support"
             show(this, title, body, open, if (support) "support" else CHANNEL_NEWS, if (support) "Replies from ZEN TEAM" else "News from Zanebot",
                 (d["at"]?.takeLast(6)?.toIntOrNull() ?: 0) + 2000)
             return

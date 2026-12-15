@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../core/bot_api.dart';
 import '../core/smooth_route.dart';
@@ -314,12 +315,25 @@ class _WhatsAppManagePageState extends State<WhatsAppManagePage> {
                 expandedCrossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   for (final it in (g['items'] as List).cast<Map>())
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(it['cmd'].toString(), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
-                        Text(it['desc'].toString(), style: TextStyle(color: VC.sub, fontSize: 12.5)),
-                      ]),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () {
+                        Clipboard.setData(ClipboardData(text: it['cmd'].toString()));
+                        HapticFeedback.selectionClick();
+                        _toast(context, 'Copied: ${it['cmd']}');
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                        child: Row(children: [
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(it['cmd'].toString(), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                              Text(it['desc'].toString(), style: TextStyle(color: VC.sub, fontSize: 12.5)),
+                            ]),
+                          ),
+                          Icon(Icons.copy_rounded, size: 16, color: VC.sub),
+                        ]),
+                      ),
                     ),
                 ],
               ),

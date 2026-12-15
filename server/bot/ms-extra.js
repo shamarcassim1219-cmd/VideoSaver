@@ -229,14 +229,14 @@ export async function adminExtra(req, res, url) {
       const plan = C.addDays(x.number, x.days)
       C.startIfLinked?.(x.number)
       savePay()
-      notify(x.device, 'Payment approved', `${x.days} days were added to your bot. Thank you!`)
+      notify(x.device, 'Payment approved', `${x.days} days were added to your bot. Thank you!`, 'bots')
       C.tellOwner?.(x.number, `✅ Your payment was approved. ${x.days} days were added to your ${C.botName} bot. Thank you!`)
       return send(res, 200, { ok: true, plan }), true
     }
     x.status = 'rejected'
     x.reason = String(body.reason || 'The payment could not be confirmed.').slice(0, 200)
     savePay()
-    notify(x.device, 'Payment not approved', x.reason)
+    notify(x.device, 'Payment not approved', x.reason, 'bots')
     return send(res, 200, { ok: true }), true
   }
   if (p === '/admin/support') {
