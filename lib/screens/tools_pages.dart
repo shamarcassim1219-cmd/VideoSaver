@@ -121,7 +121,14 @@ class _ListPageState extends State<_ListPage> {
       final l = await widget.load();
       if (mounted) setState(() => _items = l);
     } catch (e) {
-      if (mounted && !quiet) setState(() { _error = _err(e); _needPro = e is BotError && e.code == 'need_pro'; });
+      final noPro = e is BotError && e.code == 'need_pro';
+      if (mounted && (!quiet || noPro)) {
+        setState(() {
+          _error = _err(e);
+          _needPro = noPro;
+          if (noPro) _items = null; // Pro ended while the list was open: nothing stays readable
+        });
+      }
     }
   }
 
@@ -222,6 +229,10 @@ const _kindIcon = {
   'text': Icons.notes_rounded,
 };
 
+/// The server's own answer about Pro; older servers did not send it.
+bool _proIn(Map s, Map plan) =>
+    s['pro'] is bool ? s['pro'] as bool : AccountApi.I.isPro || (plan['active'] == true && plan['tier'] != null);
+
 // ======================= Tools hub =======================
 class ToolsPage extends StatefulWidget {
   const ToolsPage({super.key});
@@ -247,6 +258,16 @@ class _ToolsPageState extends State<ToolsPage> {
   void initState() {
     super.initState();
     _loadOff();
+    // Pro taken away (or given) in Shamar while this page is open: the locks follow by themselves
+    _t = Timer.periodic(const Duration(seconds: 20), (_) => _loadOff());
+  }
+
+  Timer? _t;
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadOff() async {
@@ -262,7 +283,7 @@ class _ToolsPageState extends State<ToolsPage> {
           _off = ((s['toolsOff'] as List?) ?? []).map((e) => e.toString()).toSet();
           _free = ((s['freeTools'] as List?) ?? []).map((e) => e.toString()).toSet();
           if (s['proTools'] != null) _proTools = ((s['proTools'] as List?) ?? []).map((e) => e.toString()).toSet();
-          _isPro = AccountApi.I.isPro || (plan['active'] == true && plan['tier'] != null);
+          _isPro = _proIn(s, plan);
         });
       }
     } catch (_) {
@@ -283,6 +304,7 @@ class _ToolsPageState extends State<ToolsPage> {
     }
     // Pro tools re-check the live plan themselves, so no route can show one to a non-Pro user
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => pro ? _ProGate(toolKey: key, child: page) : page));
+    if (mounted) _loadOff();
   }
 
   @override
@@ -321,7 +343,7 @@ class _ToolsPageState extends State<ToolsPage> {
                   onTap: () => _open(t.$1, t.$5, pro: _proTools.contains(t.$1)),
                   child: Opacity(
                     opacity: _off.contains(t.$1) ? 0.4 : _locked(t.$1, _proTools.contains(t.$1)) ? 0.55 : 1,
-                    child: Stack(children: [
+                    child: Stack(fit: StackFit.expand, children: [
                       Padding(
                       padding: const EdgeInsets.all(8),
                       child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -387,7 +409,7 @@ class _ProGateState extends State<_ProGate> {
     try {
       final s = await BotApi.I.status();
       final plan = (s['plan'] as Map?) ?? {};
-      pro = AccountApi.I.isPro || (plan['active'] == true && plan['tier'] != null);
+      pro = _proIn(s, plan);
       if (s['proTools'] != null) needsPro = ((s['proTools'] as List?) ?? []).map((e) => e.toString()).contains(widget.toolKey);
       free = ((s['freeTools'] as List?) ?? []).map((e) => e.toString()).contains(widget.toolKey);
     } catch (_) {}

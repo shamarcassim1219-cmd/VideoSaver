@@ -67,7 +67,6 @@ class _DownloadSheetState extends State<DownloadSheet> {
   Map<String, dynamic>? _info;
   DlItem? _saved;
   List<DlItem>? _savedPhotos;
-  DlItem? _savedAudio;
   String? _error;
 
   bool get _isPhotoPost => ((_info?['images'] as List?)?.isNotEmpty ?? false);
@@ -119,17 +118,6 @@ class _DownloadSheetState extends State<DownloadSheet> {
     try {
       final items = await Downloads.I.saveAllImages(_info!);
       if (mounted) setState(() => _savedPhotos = items);
-    } on DownloadError catch (e) {
-      if (mounted) _toast(e.message.isEmpty || e.message == '…' ? tr('dlFailed') : e.message);
-    }
-  }
-
-  Future<void> _saveAudio() async {
-    final opts = ((_info?['audio'] as List?) ?? []).cast<Map>();
-    if (opts.isEmpty) return;
-    try {
-      final item = await Downloads.I.save(_info!, opts.first);
-      if (mounted) setState(() => _savedAudio = item);
     } on DownloadError catch (e) {
       if (mounted) _toast(e.message.isEmpty || e.message == '…' ? tr('dlFailed') : e.message);
     }
@@ -218,12 +206,12 @@ class _DownloadSheetState extends State<DownloadSheet> {
         ]),
       );
 
-  /// TikTok slideshow / IG / FB photo post: a carousel of the slides, "Save all photos" and,
-  /// when the post has background music, a separate "Save audio" button.
+  /// TikTok slideshow / IG / FB photo post: a carousel of the slides. A TikTok post also gets Watch + Download
+  /// like a normal video (photos + sound as one video, the sound alone, the cover), and "Save photos".
   Widget _photoView() {
     final i = _info!;
     final images = ((i['images'] as List?) ?? []).cast<String>();
-    final audioOpts = ((i['audio'] as List?) ?? []).cast<Map>();
+    final asVideo = ((i['video'] as List?) ?? []).isNotEmpty; // the server can make a video of the photos + sound
     final site = (i['site'] ?? '').toString();
     final busy = Downloads.I.busy;
     final p = Downloads.I.progress;
@@ -236,7 +224,7 @@ class _DownloadSheetState extends State<DownloadSheet> {
           child: AspectRatio(
             aspectRatio: 4 / 5,
             child: Stack(fit: StackFit.expand, children: [
-              Container(color: VC.logo),
+              Container(color: Colors.black),
               _PhotoCarousel(images: images, site: site),
               Positioned(left: 10, top: 10, child: _pill(_siteIcon(site), site, fg: VC.green)),
             ]),
@@ -258,53 +246,104 @@ class _DownloadSheetState extends State<DownloadSheet> {
               ]),
             ],
             const SizedBox(height: 16),
-            if (busy) ...[
-              Text(p == null ? tr('dlPreparing') : tr('dlSaving', {'p': '${(p * 100).clamp(0, 100).round()}'}),
-                  style: const TextStyle(fontWeight: FontWeight.w700)),
-              const SizedBox(height: 8),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: LinearProgressIndicator(value: p, minHeight: 8, color: VC.green, backgroundColor: VC.soft),
-              ),
-            ] else ...[
-              if (_savedPhotos != null) ...[
+            if (asVideo) ..._actions() else if (busy) ..._progress(p),
+            if (!busy) ...[
+              if (asVideo) const SizedBox(height: 10),
+              if (_savedPhotos != null)
                 Row(children: [
                   Icon(Icons.check_circle_rounded, color: VC.green),
                   const SizedBox(width: 8),
                   Expanded(child: Text(tr('dlPhotosSaved'), style: TextStyle(fontWeight: FontWeight.w700, color: VC.green))),
-                ]),
-                const SizedBox(height: 10),
-              ] else
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: VC.green,
-                    minimumSize: const Size.fromHeight(54),
+                ])
+              else
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(52),
+                    foregroundColor: VC.text,
+                    side: BorderSide(color: VC.line, width: 1.5),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                   ),
                   onPressed: _savePhotos,
-                  icon: const Icon(Icons.download_rounded),
-                  label: Text(tr('dlSavePhotos', {'n': '${images.length}'}), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16.5)),
+                  icon: Icon(Icons.photo_library_rounded, color: VC.green),
+                  label: Text(images.length == 1 ? tr('dlSavePhoto1') : tr('dlSavePhotos', {'n': '${images.length}'}),
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
                 ),
-              if (audioOpts.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                _savedAudio != null
-                    ? Row(children: [
-                        Icon(Icons.check_circle_rounded, color: VC.green, size: 20),
-                        const SizedBox(width: 8),
-                        Expanded(child: Text(tr('dlDone'), style: TextStyle(fontWeight: FontWeight.w700, color: VC.green))),
-                      ])
-                    : OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-                        onPressed: _saveAudio,
-                        icon: const Icon(Icons.music_note_rounded),
-                        label: Text(tr('dlSaveAudio')),
-                      ),
-              ],
             ],
           ]),
         ),
       ]),
     );
+  }
+
+  List<Widget> _progress(double? p) => [
+        Text(p == null ? tr('dlPreparing') : tr('dlSaving', {'p': '${(p * 100).clamp(0, 100).round()}'}), style: const TextStyle(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 8),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: LinearProgressIndicator(value: p, minHeight: 8, color: VC.green, backgroundColor: VC.soft),
+        ),
+      ];
+
+  /// Watch + Download (and what comes after): the same for a video and for a photo post, which the server turns into a video.
+  List<Widget> _actions() {
+    final busy = Downloads.I.busy;
+    final p = Downloads.I.progress;
+    return [
+      if (_saved != null && !busy) ...[
+        Row(children: [
+          Icon(Icons.check_circle_rounded, color: VC.green),
+          const SizedBox(width: 8),
+          Expanded(child: Text(tr('dlDone'), style: TextStyle(fontWeight: FontWeight.w700, color: VC.green))),
+        ]),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+              onPressed: () => Downloads.I.share(_saved!),
+              icon: const Icon(Icons.share_rounded),
+              label: Text(tr('dlShare')),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(backgroundColor: VC.green, minimumSize: const Size.fromHeight(50)),
+              onPressed: () => Downloads.I.open(_saved!),
+              icon: const Icon(Icons.play_circle_rounded),
+              label: Text(tr('dlOpen')),
+            ),
+          ),
+        ]),
+        const SizedBox(height: 8),
+        TextButton(onPressed: _download, child: Text(tr('dlMore'))),
+      ] else if (busy) ...[
+        ..._progress(p),
+      ] else ...[
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size.fromHeight(52),
+            foregroundColor: VC.text,
+            side: BorderSide(color: VC.line, width: 1.5),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          ),
+          onPressed: _watch,
+          icon: Icon(Icons.play_circle_fill_rounded, color: VC.green),
+          label: Text(tr('dlWatch'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
+        ),
+        const SizedBox(height: 10),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(
+            backgroundColor: VC.green,
+            minimumSize: const Size.fromHeight(54),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          ),
+          onPressed: _download,
+          icon: const Icon(Icons.download_rounded),
+          label: Text(tr('dlDownload'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16.5)),
+        ),
+      ],
+    ];
   }
 
   Widget _readyView() {
@@ -313,7 +352,6 @@ class _DownloadSheetState extends State<DownloadSheet> {
     final dur = _dur(((i['duration'] as num?) ?? 0).toInt());
     final site = (i['site'] ?? '').toString();
     final busy = Downloads.I.busy;
-    final p = Downloads.I.progress;
     final views = i['views'] as num?, likes = i['likes'] as num?;
     return VCard(
       padding: EdgeInsets.zero,
@@ -324,7 +362,7 @@ class _DownloadSheetState extends State<DownloadSheet> {
           child: AspectRatio(
             aspectRatio: 16 / 10,
             child: Stack(fit: StackFit.expand, children: [
-              Container(color: VC.logo),
+              Container(color: Colors.black),
               if (thumb.isNotEmpty) ...[
                 Opacity(opacity: 0.35, child: Image.network(thumb, fit: BoxFit.cover, headers: refererFor(site), errorBuilder: (_, __, ___) => const SizedBox())),
                 Image.network(thumb, fit: BoxFit.contain, headers: refererFor(site), errorBuilder: (_, __, ___) => const Icon(Icons.movie_rounded, color: Colors.white54, size: 48)),
@@ -367,66 +405,7 @@ class _DownloadSheetState extends State<DownloadSheet> {
               ]),
             ],
             const SizedBox(height: 16),
-            if (_saved != null) ...[
-              Row(children: [
-                Icon(Icons.check_circle_rounded, color: VC.green),
-                const SizedBox(width: 8),
-                Expanded(child: Text(tr('dlDone'), style: TextStyle(fontWeight: FontWeight.w700, color: VC.green))),
-              ]),
-              const SizedBox(height: 12),
-              Row(children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-                    onPressed: () => Downloads.I.share(_saved!),
-                    icon: const Icon(Icons.share_rounded),
-                    label: Text(tr('dlShare')),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: FilledButton.icon(
-                    style: FilledButton.styleFrom(backgroundColor: VC.green, minimumSize: const Size.fromHeight(50)),
-                    onPressed: () => Downloads.I.open(_saved!),
-                    icon: const Icon(Icons.play_circle_rounded),
-                    label: Text(tr('dlOpen')),
-                  ),
-                ),
-              ]),
-              const SizedBox(height: 8),
-              TextButton(onPressed: busy ? null : _download, child: Text(tr('dlMore'))),
-            ] else if (busy) ...[
-              Text(p == null ? tr('dlPreparing') : tr('dlSaving', {'p': '${(p * 100).clamp(0, 100).round()}'}),
-                  style: const TextStyle(fontWeight: FontWeight.w700)),
-              const SizedBox(height: 8),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: LinearProgressIndicator(value: p, minHeight: 8, color: VC.green, backgroundColor: VC.soft),
-              ),
-            ] else ...[
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size.fromHeight(52),
-                  foregroundColor: VC.text,
-                  side: BorderSide(color: VC.line, width: 1.5),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                ),
-                onPressed: _watch,
-                icon: Icon(Icons.play_circle_fill_rounded, color: VC.green),
-                label: Text(tr('dlWatch'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
-              ),
-              const SizedBox(height: 10),
-              FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: VC.green,
-                  minimumSize: const Size.fromHeight(54),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                ),
-                onPressed: _download,
-                icon: const Icon(Icons.download_rounded),
-                label: Text(tr('dlDownload'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16.5)),
-              ),
-            ],
+            ..._actions(),
           ]),
         ),
       ]),

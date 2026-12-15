@@ -150,7 +150,13 @@ class AccountApi {
   }
 
   Future<void> refreshMe() async {
-    final d = await _call('/api/account/me', body: {});
+    final Map<String, dynamic> d;
+    try {
+      d = await _call('/api/account/me', body: {});
+    } on AccountError catch (e) {
+      if (e.code == 'bad_token') await _p.setString('accountTier', ''); // account gone or logged out: never keep an old "pro"
+      rethrow;
+    }
     final acc = (d['account'] as Map?) ?? {};
     await _p.setString('accountTier', (acc['tier'] ?? '').toString());
   }

@@ -31,10 +31,20 @@ const rec = (n) => db.numbers[n] || (db.numbers[n] = {})
 // Premium-only feature can be added later without another migration. A paid number with no
 // tier on file (bought before this existed) is treated as Pro, never silently downgraded.
 export const TIER_RANK = { pro: 1, premium: 2 }
+// The owner's own number (config FOUNDER) runs for free, but its Pro tools follow his account like everybody else's:
+// otherwise "Remove plan" in Shamar could never lock them. FREE_NUMBERS keep Premium until it is taken away.
+const OWNER = String(config.FOUNDER?.number || '').replace(/[^0-9]/g, '')
 export function tierOf(n) {
-  if (FREE.has(n)) return 'premium'
   const r = db.numbers[n] || {}
+  if (r.noPro) return null   // taken away in Shamar; a new plan, key or "Give Pro" brings it back
+  if (FREE.has(n) && n !== OWNER) return 'premium'
   return (r.paidUntil || 0) > Date.now() ? (r.tier || 'pro') : null
+}
+/** Shamar takes Pro away from a number (the bot itself keeps running) or gives it back. */
+export function setPro(n, on) {
+  const r = rec(n)
+  if (on) delete r.noPro; else r.noPro = true
+  save()
 }
 /** True once a number is on an active paid plan, Pro or Premium (the free-plan allowlist always passes). */
 export function hasPro(n) { return TIER_RANK[tierOf(n) || ''] >= TIER_RANK.pro }
@@ -42,9 +52,9 @@ export function hasPro(n) { return TIER_RANK[tierOf(n) || ''] >= TIER_RANK.pro }
 /** { type: 'free' | 'paid' | 'trial' | 'expired' | 'new', until, active, tier } */
 export function planOf(n) {
   const now = Date.now()
-  if (FREE.has(n)) return { type: 'free', until: 0, active: true, tier: 'premium' }
+  if (FREE.has(n)) return { type: 'free', until: 0, active: true, tier: tierOf(n) }
   const r = db.numbers[n] || {}
-  if ((r.paidUntil || 0) > now) return { type: 'paid', until: r.paidUntil, active: true, tier: r.tier || 'pro' }
+  if ((r.paidUntil || 0) > now) return { type: 'paid', until: r.paidUntil, active: true, tier: tierOf(n) }
   if (r.trialStart) {
     const end = r.trialStart + TRIAL_MS
     return end > now ? { type: 'trial', until: end, active: true, tier: null } : { type: 'expired', until: r.paidUntil || end, active: false, tier: null }
@@ -205,6 +215,7 @@ export function redeem(n, rawKey) {
     const r = rec(n)
     r.paidUntil = Math.max(r.paidUntil || 0, k.end)
     r.tier = k.tier || r.tier || 'pro'
+    delete r.noPro
     if (!r.trialStart) r.trialStart = now
   }
   k.users.push(n)
@@ -216,6 +227,7 @@ export function addDays(n, days, store = true, tier) {
   const r = rec(n)
   r.paidUntil = Math.max(Date.now(), r.paidUntil || 0) + Math.floor(+days || 0) * DAY
   r.tier = tier ? cleanTier(tier) : (r.tier || 'pro')   // never silently downgrade an existing tier
+  delete r.noPro
   if (!r.trialStart) r.trialStart = Date.now()   // a paid number does not get a free day later
   if (store) save()
   return planOf(n)
@@ -241,11 +253,15 @@ export function endTrial(n) {
 
 // ---------------- Shamar: change time, expire, ban ----------------
 /** Adds (ms > 0) or takes away (ms < 0) time from a number's plan. The free day is shortened when there is no paid time. */
-export function addTime(n, ms) {
+export function addTime(n, ms, bonus = false) {
   const now = Date.now()
   const r = rec(n)
   ms = Math.trunc(+ms || 0)
-  if (ms > 0) {
+  if (ms > 0 && bonus && (r.paidUntil || 0) <= now) {
+    // daily reward / invite on a bot without a plan: more free time for the bot, not a Pro plan
+    r.trialStart = Math.max(now, (r.trialStart || now - TRIAL_MS) + TRIAL_MS) + ms - TRIAL_MS
+  } else if (ms > 0) {
+    if (!bonus) delete r.noPro
     r.paidUntil = Math.max(now, r.paidUntil || 0) + ms
     if (!r.trialStart) r.trialStart = now
   } else if (ms < 0) {
@@ -266,6 +282,7 @@ export function expireNow(n) {
   if ((r.paidUntil || 0) > now) r.paidUntil = now - 1000
   r.trialStart = Math.min(r.trialStart || now, now - TRIAL_MS - 1000)
   r.adsOk = 0
+  if (FREE.has(n)) r.noPro = true   // a free number has no end date to change
   save()
   return planOf(n)
 }

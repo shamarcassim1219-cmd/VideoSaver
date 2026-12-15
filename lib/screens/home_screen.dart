@@ -111,16 +111,15 @@ class _HomeScreenState extends State<HomeScreen> {
               valueListenable: _link,
               builder: (_, v, __) {
                 final empty = v.text.trim().isEmpty;
-                return FilledButton.icon(
+                return FilledButton(
                   onPressed: empty ? _paste : _search,
                   style: FilledButton.styleFrom(
                     backgroundColor: VC.dark ? VC.green : VC.logo,
                     foregroundColor: VC.dark ? VC.bg : Colors.white,
                     shape: const StadiumBorder(),
-                    textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                   ),
-                  icon: Icon(empty ? Icons.content_paste_rounded : Icons.search_rounded, size: 20),
-                  label: Text(tr(empty ? 'paste' : 'search')),
+                  // icon only; the name is still read out by screen readers
+                  child: Icon(empty ? Icons.content_paste_rounded : Icons.search_rounded, size: 26, semanticLabel: tr(empty ? 'paste' : 'search')),
                 );
               },
             ),

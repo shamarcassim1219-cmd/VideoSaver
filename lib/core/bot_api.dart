@@ -79,6 +79,8 @@ class BotApi {
         'x-app-key': Config.botAppKey,
         if (number.isNotEmpty) 'x-number': number,
         if (token.isNotEmpty) 'x-token': token,
+        // Pro can also come from the account: the server checks it itself
+        if ((_p.getString('accountToken') ?? '').isNotEmpty) 'x-account-token': _p.getString('accountToken')!,
       };
 
   Future<Map<String, dynamic>> _call(String path, {Map<String, dynamic>? body, Map<String, String> query = const {}}) async {
@@ -88,7 +90,7 @@ class BotApi {
       r = await (body == null
               ? http.get(u, headers: _headers)
               : http.post(u, headers: _headers, body: jsonEncode({'device': _device, 'did': _device, ...body})))
-          .timeout(Duration(seconds: path == '/api/pair' ? 70 : path == '/api/logout' ? 60 : path == '/api/dl' ? 200 : path == '/api/dl/info' ? 90 : path == '/api/dl/stream' ? 35 : 30));
+          .timeout(Duration(seconds: path == '/api/pair' ? 70 : path == '/api/logout' ? 60 : path == '/api/dl' ? 200 : path == '/api/dl/info' ? 90 : path == '/api/dl/stream' ? 110 : 30));
     } catch (_) {
       throw BotError('net', 'No internet, or the bot server is not reachable. Try again.');
     }

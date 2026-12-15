@@ -259,6 +259,9 @@ class _BotsScreenState extends State<BotsScreen> {
         ),
       );
 
+  /// Pro for the linked bot: the server's answer (number plan or account), else the cached account.
+  bool get _pro => _st?['pro'] is bool ? _st!['pro'] as bool : AccountApi.I.isPro;
+
   /// The not-yet-linked entry point: a WhatsApp / Telegram tab picker, then that tab's card.
   /// Same WhatsApp linking logic as before (_linkView), just given its own tab.
   List<Widget> _addBotView() {
@@ -578,15 +581,15 @@ class _BotsScreenState extends State<BotsScreen> {
       _flowHeader(Icons.send_rounded, const Color(0xFF229ED9), const Color(0xFFD6EAF8), 'Telegram'),
       const SizedBox(height: 8),
       Opacity(
-        opacity: AccountApi.I.isPro ? 1 : 0.55,
+        opacity: _pro ? 1 : 0.55,
         child: VCard(
           padding: EdgeInsets.zero,
           child: _bigRow(
             Icons.send_rounded,
             tr('tgAddTitle'),
             '',
-            () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => AccountApi.I.isPro ? const TelegramAddCard() : const BuyScreen())),
-            badge: AccountApi.I.isPro ? null : 'PRO',
+            () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => _pro ? const TelegramAddCard() : const BuyScreen())),
+            badge: _pro ? null : 'PRO',
             iconBg: const Color(0xFFD6EAF8),
             iconFg: const Color(0xFF229ED9),
           ),

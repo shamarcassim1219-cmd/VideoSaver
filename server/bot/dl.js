@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { isTikTok, resolveTikTok, tiktokPost, fetchFirst, ytdlpUrl, album, albumPhoto, ALBUM_RE } from './social.js'
+import { makeSlideshow } from './slideshow.js'
 
 const YTDLP = process.env.YTDLP_PATH || 'yt-dlp'
 const MAX_MB = +(process.env.DL_MAX_MB || 300)
@@ -149,7 +150,7 @@ function fromPost(p) {
   const base = { title: String(p.title || (p.images.length ? 'TikTok photos' : 'TikTok video')).slice(0, 120), by: String(p.by || '').slice(0, 60), thumb: /^https:/.test(p.thumb || '') ? p.thumb : '',
     duration: Math.round(p.duration) || 0, views: p.views, likes: p.likes }
   if (p.images.length) {
-    return { ...base, video: [], audio: p.music.length ? [{ id: 'sound', kind: 'audio', ext: 'mp3', label: 'Audio', size: 0, src: p.music }] : [], images: p.images }
+    return { ...base, video: [{ id: 'slideshow', kind: 'video', ext: 'mp4', height: 1920, needsAudio: false, label: 'HD Video (photos + sound)', size: 0 }], audio: p.music.length ? [{ id: 'sound', kind: 'audio', ext: 'mp3', label: 'Audio', size: 0, src: p.music }] : [], images: p.images }
   }
   return { ...base, images: [], audio: p.music.length ? [{ id: 'sound', kind: 'audio', ext: 'mp3', label: 'Audio', size: 0, src: p.music }] : [],
     video: [{ id: 'direct', kind: 'video', ext: 'mp4', height: 0, needsAudio: false, label: 'Video (No watermark)', size: 0, src: p.video }] }
@@ -172,7 +173,7 @@ async function getInfo(url) {
   if (!info.video.length && !info.audio.length && !info.images.length) throw new Error('no formats')
   if (at && info.images.length) {   // the slides go through this server (see album in social.js)
     const lists = info.images.map((i) => (Array.isArray(i) ? i : [i]))
-    info = { ...info, images: lists.map((l) => l[0]), album: album(lists), thumb: info.thumb || lists[0][0] }
+    info = { ...info, images: lists.map((l) => l[0]), slides: lists, album: album(lists), thumb: info.thumb || lists[0][0] }
   }
   const entry = { at: Date.now(), info, formats: new Map([...info.video, ...info.audio].map((o) => [o.id, o])) }
   infoCache.set(url, entry)
@@ -180,14 +181,50 @@ async function getInfo(url) {
   return entry
 }
 
+// This server's own https address, as the phone sees it ('' when it can't be told)
+function publicBase(req) {
+  const host = String(req.headers.host || '')
+  return (process.env.PUBLIC_URL || (/^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(host) ? 'https://' + host : '')).replace(/\/$/, '')
+}
+
+// Photo post as a video. Made once: "Watch" and "Download" share the file while it is kept.
+const shows = new Map()   // link -> promise of a file id
+let making = 0
+const makeQueue = []
+async function slideshowId(link, info) {
+  const old = shows.get(link)
+  if (old) {
+    const id = await old
+    const f = files.get(id)
+    if (f && fs.existsSync(f.file)) { f.at = Date.now(); return id }
+    shows.delete(link)
+  }
+  const job = (async () => {
+    if (making >= 2) await new Promise((r) => makeQueue.push(r))   // the place is handed over
+    else making++
+    const dir = fs.mkdtempSync(path.join(ROOT, 'v-'))
+    try {
+      const t0 = Date.now()
+      const v = await makeSlideshow(dir, info.slides, info.audio[0]?.src || [])
+      const id = crypto.randomBytes(12).toString('hex')
+      files.set(id, { dir, file: v.file, title: info.title, thumb: info.thumb, duration: v.seconds, by: info.by, ext: 'mp4', size: fs.statSync(v.file).size, at: Date.now() })
+      console.log(`[dl] slideshow: ${info.slides.length} photos, ${v.seconds}s, made in ${((Date.now() - t0) / 1000).toFixed(1)}s`)
+      return id
+    } catch (e) { fs.rmSync(dir, { recursive: true, force: true }); throw e } finally { const next = makeQueue.shift(); if (next) next(); else making-- }
+  })()
+  shows.set(link, job)
+  if (shows.size > 300) shows.delete(shows.keys().next().value)
+  job.catch(() => shows.delete(link))
+  return job
+}
+
 // The answer for the app: server-only fields out, slides as addresses on this server.
 function publicInfo(info, req) {
-  const { album: id, ...rest } = info
+  const { album: id, slides, ...rest } = info
   const strip = (l) => l.map(({ src, ...o }) => o)
-  const host = String(req.headers.host || '')
-  const base = process.env.PUBLIC_URL || (/^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(host) ? 'https://' + host : '')
+  const base = publicBase(req)
   return { ...rest, video: strip(info.video), audio: strip(info.audio),
-    images: id && base ? info.images.map((_, i) => `${base.replace(/\/$/, '')}/api/dl/img/${id}/${i + 1}.jpg`) : info.images }
+    images: id && base ? info.images.map((_, i) => `${base}/api/dl/img/${id}/${i + 1}.jpg`) : info.images }
 }
 
 async function fetchDirect(info, opt) {
@@ -240,7 +277,10 @@ export async function dlRoute(req, res, url, body, ip, send) {
     if (!link) return send(res, 400, { error: 'bad_link', message: 'Paste a TikTok, Instagram or Facebook link.' }), true
     if (limited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
     try {
-      const streamUrl = await getStreamUrl(link)
+      // photo post: play the video made from the photos and the sound
+      const known = infoCache.get(link)?.info || (isTikTok(link) && (await resolveTikTok(link)).photo ? (await getInfo(link)).info : null)
+      const base = publicBase(req)
+      const streamUrl = known?.slides && base ? `${base}/api/dl/file/${await slideshowId(link, known)}` : await getStreamUrl(link)
       return send(res, 200, { ok: true, url: streamUrl }), true
     } catch (e) {
       console.log('[dl] stream failed: ' + String(e.message).slice(0, 200))
@@ -274,6 +314,11 @@ export async function dlRoute(req, res, url, body, ip, send) {
         info = e.info
         opt = e.formats.get(String(body.format))
         if (!opt) return send(res, 400, { error: 'bad_format', message: 'Pick a quality again.' }), true
+      }
+      if (opt && opt.id === 'slideshow') {
+        const id = await slideshowId(link, info)
+        const f = files.get(id)
+        return send(res, 200, { ok: true, id, title: f.title, thumb: f.thumb, duration: f.duration, by: f.by, ext: f.ext, size: f.size, mime: MIME.mp4 }), true
       }
       const v = opt && opt.src ? await fetchDirect(info, opt) : await fetchVideo(link, opt)
       const id = crypto.randomBytes(12).toString('hex')

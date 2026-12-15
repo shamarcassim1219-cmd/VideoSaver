@@ -12,7 +12,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { addDays as addPlanDays } from './plans.js'
+import { addDays as addPlanDays, setPro } from './plans.js'
 
 let C = null   // helpers from server.js (see initAccounts)
 let db = { byEmail: {}, trialDevices: {}, trialIps: {}, deviceTrials: {}, pendingSignups: {} }
@@ -67,6 +67,22 @@ function auth(body, req) {
   const t = body.accountToken || req?.headers?.['x-account-token']
   const email = accountByToken(t)
   return email ? { email, a: db.byEmail[email] } : null
+}
+
+const proNow = (a) => !!a?.tier && (a.tierUntil || 0) > Date.now()
+/** Is the account this request is logged in with on Pro / Premium right now? (the app sends its account token with every bot call) */
+export function accountPro(req) {
+  const email = accountByToken(req?.headers?.['x-account-token'])
+  return !!email && proNow(db.byEmail[email])
+}
+/** Remembers which WhatsApp numbers belong to the account (n was already checked with the bot's own token). */
+export function linkAccountNumber(req, n) {
+  const email = accountByToken(req?.headers?.['x-account-token'])
+  const a = email && db.byEmail[email]
+  if (!a || !n || (a.numbers || []).includes(n)) return
+  a.numbers = [...(a.numbers || []).slice(-4), n]
+  save()
+  if (a.proRemoved && !proNow(a)) setPro(n, false)   // removed before this number was known
 }
 
 const MAX_RESETS = 3
@@ -194,6 +210,7 @@ function grantSignupTrial(a, device, ip) {
   a.tier = 'pro'
   a.tierUntil = Math.max(a.tierUntil || 0, now) + TRIAL_MS
   a.trialGranted = now
+  a.trialDevice = device
   db.deviceTrials[device] = { tierUntil: a.tierUntil, appliedTo: '' }
   return true
 }
@@ -509,7 +526,14 @@ export async function accountsAdmin(req, res, url, body) {
     const a = db.byEmail[email]
     if (!a) return send(res, 404, { error: 'not_found' }), true
     const tier = body.tier === 'premium' ? 'premium' : body.tier === 'pro' ? 'pro' : null
-    if (!tier) { a.tier = null; a.tierUntil = 0 } else {
+    if (!tier) {
+      // the sign-up day and paid plans are also written on the WhatsApp number: take Pro away there too
+      a.tier = null; a.tierUntil = 0; a.proRemoved = Date.now()
+      for (const n of a.numbers || []) setPro(n, false)
+      if (a.trialDevice && db.deviceTrials) delete db.deviceTrials[a.trialDevice]
+    } else {
+      delete a.proRemoved
+      for (const n of a.numbers || []) setPro(n, true)
       const days = Math.max(1, Math.min(3650, Math.floor(+body.days || 30)))
       a.tier = tier
       a.tierUntil = Math.max(Date.now(), a.tierUntil || 0) + days * 24 * 3600_000

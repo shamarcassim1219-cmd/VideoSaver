@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/bot_api.dart';
 import '../core/lang.dart';
@@ -42,6 +43,14 @@ class _TelegramAddCardState extends State<TelegramAddCard> {
       final r = await BotApi.I.tgLink(t);
       await BotApi.I.saveTg((r['id'] ?? '').toString(), (r['token'] ?? '').toString());
       if (mounted) setState(() => _result = r);
+      // Open Telegram straight away so the user doesn't have to copy/paste the claim link themselves;
+      // the copy button below stays as a fallback for when Telegram isn't installed or the auto-open fails.
+      final link = (r['claimLink'] ?? '').toString();
+      if (link.isNotEmpty) {
+        try {
+          await launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication);
+        } catch (_) {}
+      }
     } on BotError catch (e) {
       if (mounted) setState(() { _err = e.message; _needPro = e.code == 'need_pro'; });
     } catch (_) {
@@ -89,6 +98,17 @@ class _TelegramAddCardState extends State<TelegramAddCard> {
                   },
                 ),
               ]),
+            ),
+            const SizedBox(height: 10),
+            GreenButton(
+              tr('tgOpenBtn'),
+              onPressed: () async {
+                try {
+                  await launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication);
+                } catch (_) {
+                  if (mounted) _toast(context, tr('dlFailed'));
+                }
+              },
             ),
           ],
         ]),

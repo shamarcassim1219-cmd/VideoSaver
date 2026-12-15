@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import config from './config.js'
 import { initExtra, appExtra, adminExtra, accountExtra } from './ms-extra.js'
-import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber } from './accounts.js'
+import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, linkAccountNumber } from './accounts.js'
 import { sendFcmTopic, fcmReady, fcmProblem } from './fcm.js'
 import { dlRoute } from './dl.js'
 import { initRewards, rewardApp, rewardAdmin, inviteLanding, onDeviceLinked, rewardInfo } from './rewards.js'
@@ -200,6 +200,8 @@ const TOOL_KEYS = new Set(TOOL_LIST.map((t) => t[0]))
 // kept next to (not inside) the sessions folder, because unknown things inside it are cleaned on start
 const TOOLS_FILE = process.env.ADMIN_TOOLS_FILE || path.join(path.resolve(SESSIONS_DIR), '..', 'vidro-tools-off.json')
 const cleanTools = (arr) => [...new Set((Array.isArray(arr) ? arr : []).map(String).filter((k) => TOOL_KEYS.has(k)))]
+// Pro = this number has a Pro plan, or the account the app is logged in with has Pro. Looked up fresh on every request.
+const isPro = (n, req) => hasPro(n) || accountPro(req)
 let globalOff = []
 let globalPro = []
 try {
@@ -736,6 +738,7 @@ const server = http.createServer(async (req, res) => {
       : (p === '/api/tools' && req.method === 'POST') ? 'replies' : null
     // blocking / unblocking a contact from a chat itself stays free
     proToolOf = (p === '/api/blocked' && (body.block || body.unblock)) ? null : toolOf
+    if (p === '/api/media' && globalPro.includes('chats') && globalPro.includes('statuses')) proToolOf = 'chats'
     if (toolOf || p === '/api/media') {
       const n0 = auth(body, req)
       if (n0) {
@@ -752,7 +755,7 @@ const server = http.createServer(async (req, res) => {
   // number (freeTools), stay open. Checked on each request from the saved plan, never from the app's word.
   if (proToolOf && globalPro.includes(proToolOf)) {
     const n0 = auth(body, req)
-    if (n0 && !hasPro(n0) && !freeToolsFor(n0).includes(proToolOf)) {
+    if (n0 && !isPro(n0, req) && !freeToolsFor(n0).includes(proToolOf)) {
       proDenied(n0, proToolOf, url.pathname)
       return send(res, 403, { error: 'need_pro', message: 'This feature needs the Pro plan or higher.' })
     }
@@ -846,6 +849,7 @@ const server = http.createServer(async (req, res) => {
       case '/api/status': {
         const n = auth(body, req)
         if (!n) return send(res, 401, { error: 'bad_token' })
+        linkAccountNumber(req, n)
         // token older than 30 days: hand the new app a fresh one
         let newToken
         const m0 = readMeta(n)
@@ -854,7 +858,7 @@ const server = http.createServer(async (req, res) => {
           m0.token = crypto.randomBytes(24).toString('hex'); m0.tokenAt = Date.now()
           writeMeta(n, m0); newToken = m0.token
         }
-        const out = (o) => send(res, 200, { ...o, toolsOff: toolsOffFor(n), freeTools: freeToolsFor(n), proTools: globalPro, ...(newToken ? { newToken } : {}) })
+        const out = (o) => send(res, 200, { ...o, toolsOff: toolsOffFor(n), freeTools: freeToolsFor(n), proTools: globalPro, pro: isPro(n, req), ...(newToken ? { newToken } : {}) })
         if (readMeta(n)?.disabled) return out({ status: 'disabled' })
         const plan = { ...planOf(n), now: Date.now() }
         const s = sessions.get(n)
@@ -1285,7 +1289,7 @@ const server = http.createServer(async (req, res) => {
         // free-standing account — so this needs the same number+token every other call sends.
         const owner = auth(body, req)
         if (!owner) return send(res, 401, { error: 'bad_token', message: 'Link your WhatsApp bot first, then add a Telegram bot.' })
-        if (!hasPro(owner)) return send(res, 403, { error: 'need_pro', message: 'Telegram bots need the Pro plan or higher.' })
+        if (!isPro(owner, req)) return send(res, 403, { error: 'need_pro', message: 'Telegram bots need the Pro plan or higher.' })
         const botToken = String(body.botToken || '').trim()
         if (!/^\d{5,}:[A-Za-z0-9_-]{30,}$/.test(botToken)) return send(res, 400, { error: 'bad_token', message: "That doesn't look like a bot token. Copy the whole token from @BotFather." })
         if (rateLimited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
@@ -1404,7 +1408,7 @@ initExtra({
 
 initRewards({
   dataDir: path.resolve(SESSIONS_DIR, '..'),
-  send, cleanNumber, readMeta, tokenOk, deviceNumber, addTime, planOf,
+  send, cleanNumber, readMeta, tokenOk, deviceNumber, addTime: (n, ms) => addTime(n, ms, true), planOf,
   startIfLinked: (n) => { if (!sessions.has(n) && isRegistered(n) && !readMeta(n)?.disabled) startSession(n) },
 })
 
