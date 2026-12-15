@@ -81,6 +81,22 @@ const EMAIL_API_KEY = process.env.EMAIL_API_KEY || ''
 const EMAIL_FROM = process.env.EMAIL_FROM || ''
 const EMAIL_FROM_NAME = process.env.EMAIL_FROM_NAME || 'Zanebot'
 
+// Branded HTML for the OTP email (used for both forgot-password and sign-up verification —
+// the wording stays generic ("verification code") so one template fits both).
+const otpEmailHtml = (code) => `
+<div style="font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;max-width:420px;margin:0 auto;padding:32px 24px;background:#F4F1EA;">
+  <div style="text-align:center;margin-bottom:22px;">
+    <div style="display:inline-block;width:52px;height:52px;line-height:52px;border-radius:50%;background:#203429;color:#ffffff;font-size:20px;font-weight:800;font-family:Arial,sans-serif;">Z</div>
+    <div style="margin-top:10px;font-size:19px;font-weight:800;color:#18231F;">Zanebot</div>
+  </div>
+  <div style="background:#ffffff;border-radius:16px;padding:26px 20px;text-align:center;">
+    <p style="color:#6D736F;font-size:14px;margin:0 0 14px;">Your verification code</p>
+    <div style="font-size:32px;font-weight:800;letter-spacing:8px;color:#1B7F5A;font-family:Arial,sans-serif;">${code}</div>
+    <p style="color:#6D736F;font-size:13px;margin:16px 0 0;">This code expires in 10 minutes.</p>
+  </div>
+  <p style="color:#A3AEA5;font-size:12px;text-align:center;margin-top:20px;">If you didn't request this, you can safely ignore this email.</p>
+</div>`.trim()
+
 async function sendOtpEmail(email, code) {
   if (EMAIL_PROVIDER === 'brevo' && EMAIL_API_KEY && EMAIL_FROM) {
     try {
@@ -91,7 +107,7 @@ async function sendOtpEmail(email, code) {
           sender: { email: EMAIL_FROM, name: EMAIL_FROM_NAME },
           to: [{ email }],
           subject: `${code} is your Zanebot verification code`,
-          htmlContent: `<p>Your Zanebot password reset code is:</p><h2 style="letter-spacing:4px">${code}</h2><p>This code expires in 10 minutes. If you didn't ask for this, you can ignore this email.</p>`,
+          htmlContent: otpEmailHtml(code),
         }),
       })
       if (r.ok) return true

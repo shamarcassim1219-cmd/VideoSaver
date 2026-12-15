@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../core/account_api.dart';
+import '../core/nav.dart';
 import '../core/theme.dart';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
@@ -175,9 +176,13 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         backgroundColor: VC.bg,
         appBar: AppBar(backgroundColor: VC.bg, elevation: 0, title: const Text('Reset password')),
         body: SafeArea(
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(20),
-            child: _body(),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              const Center(child: AppLogo(size: 56)),
+              const SizedBox(height: 20),
+              _body(),
+            ]),
           ),
         ),
       );
