@@ -165,7 +165,18 @@ class _BuyScreenState extends State<BuyScreen> {
                     const SizedBox(width: 14),
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(_offers[i]['name'].toString(), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                        Row(children: [
+                          Text(_offers[i]['name'].toString(), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                            decoration: BoxDecoration(
+                                color: (_offers[i]['tier'] ?? 'pro') == 'premium' ? const Color(0xFF5E5CE6) : VC.green,
+                                borderRadius: BorderRadius.circular(8)),
+                            child: Text((_offers[i]['tier'] ?? 'pro') == 'premium' ? 'PREMIUM' : 'PRO',
+                                style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800)),
+                          ),
+                        ]),
                         Text(tr('nDays', {'n': '${_offers[i]['days']}'}), style: TextStyle(color: VC.sub)),
                       ]),
                     ),

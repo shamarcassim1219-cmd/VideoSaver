@@ -26,17 +26,30 @@ const save = () => {
 
 const rec = (n) => db.numbers[n] || (db.numbers[n] = {})
 
-/** { type: 'free' | 'paid' | 'trial' | 'expired' | 'new', until, active } */
+// Two paid tiers, Pro and Premium (Premium is the higher one). Both unlock the same "Pro+"
+// features today (view-once, deleted messages, call log, Telegram bots); Premium exists so a
+// Premium-only feature can be added later without another migration. A paid number with no
+// tier on file (bought before this existed) is treated as Pro, never silently downgraded.
+export const TIER_RANK = { pro: 1, premium: 2 }
+export function tierOf(n) {
+  if (FREE.has(n)) return 'premium'
+  const r = db.numbers[n] || {}
+  return (r.paidUntil || 0) > Date.now() ? (r.tier || 'pro') : null
+}
+/** True once a number is on an active paid plan, Pro or Premium (the free-plan allowlist always passes). */
+export function hasPro(n) { return TIER_RANK[tierOf(n) || ''] >= TIER_RANK.pro }
+
+/** { type: 'free' | 'paid' | 'trial' | 'expired' | 'new', until, active, tier } */
 export function planOf(n) {
   const now = Date.now()
-  if (FREE.has(n)) return { type: 'free', until: 0, active: true }
+  if (FREE.has(n)) return { type: 'free', until: 0, active: true, tier: 'premium' }
   const r = db.numbers[n] || {}
-  if ((r.paidUntil || 0) > now) return { type: 'paid', until: r.paidUntil, active: true }
+  if ((r.paidUntil || 0) > now) return { type: 'paid', until: r.paidUntil, active: true, tier: r.tier || 'pro' }
   if (r.trialStart) {
     const end = r.trialStart + TRIAL_MS
-    return end > now ? { type: 'trial', until: end, active: true } : { type: 'expired', until: r.paidUntil || end, active: false }
+    return end > now ? { type: 'trial', until: end, active: true, tier: null } : { type: 'expired', until: r.paidUntil || end, active: false, tier: null }
   }
-  return { type: 'new', until: 0, active: true }
+  return { type: 'new', until: 0, active: true, tier: null }
 }
 
 export const TRIAL_ADS = Math.max(1, Math.min(10, +process.env.TRIAL_ADS || 3))
@@ -102,17 +115,19 @@ export function adsClaim(n, device, ads = TRIAL_ADS) {
   return { ok: true }
 }
 
+const cleanTier = (t) => (t === 'premium' ? 'premium' : 'pro')
 const DEFAULT_OFFERS = [
-  { name: 'Weekly', days: 7, price: '' },
-  { name: 'Monthly', days: 30, price: '' },
-  { name: '3 Months', days: 90, price: '' }
+  { name: 'Weekly', days: 7, price: '', tier: 'pro' },
+  { name: 'Monthly', days: 30, price: '', tier: 'pro' },
+  { name: '3 Months', days: 90, price: '', tier: 'pro' }
 ]
 export function getOffers() { return db.offers?.length ? db.offers : DEFAULT_OFFERS }
 export function setOffers(list) {
   db.offers = (Array.isArray(list) ? list : []).slice(0, 8).map((o) => ({
     name: String(o.name || '').slice(0, 30) || 'Plan',
     days: Math.max(1, Math.min(3650, Math.floor(+o.days || 30))),
-    price: String(o.price || '').slice(0, 30)
+    price: String(o.price || '').slice(0, 30),
+    tier: cleanTier(o.tier)
   }))
   save()
   return getOffers()
@@ -132,14 +147,15 @@ const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const newKey = () => 'BOT-' + Array.from(crypto.randomBytes(8), (b) => ALPHA[b % ALPHA.length]).join('').replace(/(.{4})(.{4})/, '$1-$2')
 const cleanKey = (k = '') => String(k).toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^BOT/, '')
 
-export function createKeys(days, count = 1, note = '') {
+export function createKeys(days, count = 1, note = '', tier = 'pro') {
   days = Math.max(1, Math.min(3650, Math.floor(+days || 30)))
   count = Math.max(1, Math.min(50, Math.floor(+count || 1)))
+  tier = cleanTier(tier)
   const out = []
   for (let i = 0; i < count; i++) {
     let k
     do { k = newKey() } while (db.keys[k])
-    db.keys[k] = { days, note: String(note).slice(0, 80), created: Date.now(), usedBy: '', usedAt: 0 }
+    db.keys[k] = { days, tier, note: String(note).slice(0, 80), created: Date.now(), usedBy: '', usedAt: 0 }
     out.push(k)
   }
   save()
@@ -179,7 +195,7 @@ export function redeem(n, rawKey) {
   }
   if (!k.users.length) {
     // first number: the days are added from now (on top of any plan it still has)
-    addDays(n, k.days, false)
+    addDays(n, k.days, false, k.tier)
     k.end = db.numbers[n].paidUntil
     k.usedBy = n
     k.usedAt = now
@@ -188,6 +204,7 @@ export function redeem(n, rawKey) {
     // the other numbers end together with the first one
     const r = rec(n)
     r.paidUntil = Math.max(r.paidUntil || 0, k.end)
+    r.tier = k.tier || r.tier || 'pro'
     if (!r.trialStart) r.trialStart = now
   }
   k.users.push(n)
@@ -195,9 +212,10 @@ export function redeem(n, rawKey) {
   return { ok: true, days: Math.max(1, Math.round((k.end - now) / DAY)), plan: planOf(n) }
 }
 
-export function addDays(n, days, store = true) {
+export function addDays(n, days, store = true, tier) {
   const r = rec(n)
   r.paidUntil = Math.max(Date.now(), r.paidUntil || 0) + Math.floor(+days || 0) * DAY
+  r.tier = tier ? cleanTier(tier) : (r.tier || 'pro')   // never silently downgrade an existing tier
   if (!r.trialStart) r.trialStart = Date.now()   // a paid number does not get a free day later
   if (store) save()
   return planOf(n)

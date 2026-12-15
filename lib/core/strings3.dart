@@ -12,6 +12,35 @@ const Map<String, Map<String, String>> pageStrings = {
   'saved': {'en': 'Saved', 'si': 'Save කළා', 'singlish': 'Save kala'},
   'prefixIs': {'en': 'Commands start with {p}  ·  type {p}menu in WhatsApp for the full list', 'si': 'Commands පටන් ගන්නේ {p} වලින්  ·  සම්පූර්ණ list එකට WhatsApp එකේ {p}menu type කරන්න', 'singlish': 'Commands patan ganne {p} walin  ·  full list ekata WhatsApp eke {p}menu type karanna'},
   'toolOffAdmin': {'en': 'The ZEN TEAM turned this off for now.', 'si': 'ZEN TEAM එක මේක දැනට off කරලා.', 'singlish': 'ZEN TEAM eka meka danata off karala.'},
+  'needProTool': {
+    'en': 'This feature needs the Pro plan or higher.',
+    'si': 'මේ feature එකට Pro plan එක හරි ඊට උඩ plan එක හරි ඕන.',
+    'singlish': 'Me feature ekata Pro plan eka hari eeta uda plan eka hari one.'
+  },
+  'upgradeToPro': {'en': 'Upgrade to Pro', 'si': 'Pro එකට upgrade කරන්න', 'singlish': 'Pro ekata upgrade karanna'},
+  'tgTabWhatsApp': {'en': 'WhatsApp bot', 'si': 'WhatsApp bot', 'singlish': 'WhatsApp bot'},
+  'tgTabTelegram': {'en': 'Telegram bot', 'si': 'Telegram bot', 'singlish': 'Telegram bot'},
+  'tgLinkWaFirst': {
+    'en': 'Link your WhatsApp bot first, then come back here to add a Telegram bot.',
+    'si': 'කලින් WhatsApp bot එක link කරන්න, ඊට පස්සේ මෙතනින් Telegram bot එකක් add කරන්න.',
+    'singlish': 'Kalin WhatsApp bot eka link karanna, eetapassa methanin Telegram bot ekak add karanna.'
+  },
+  'tgAddTitle': {'en': 'Add a Telegram bot', 'si': 'Telegram bot එකක් add කරන්න', 'singlish': 'Telegram bot ekak add karanna'},
+  'tgAddSub': {'en': 'A Pro+ add-on of your WhatsApp bot', 'si': 'ඔයාගේ WhatsApp bot එකට Pro+ add-on එකක්', 'singlish': 'Oyage WhatsApp bot ekata Pro+ add-on ekak'},
+  'tgHowTo': {
+    'en': 'Open @BotFather in Telegram, create a new bot, and paste the token it gives you below.',
+    'si': 'Telegram එකේ @BotFather open කරලා, අලුත් bot එකක් හදලා, ඒකෙන් දෙන token එක පහළින් paste කරන්න.',
+    'singlish': 'Telegram eke @BotFather open karala, aluth bot ekak hadala, eken dena token eka pahalin paste karanna.'
+  },
+  'tgTokenLabel': {'en': 'Bot token from @BotFather', 'si': '@BotFather ගේ bot token එක', 'singlish': '@BotFather ge bot token eka'},
+  'tgNeedToken': {'en': 'Paste the bot token first.', 'si': 'කලින් bot token එක paste කරන්න.', 'singlish': 'Kalin bot token eka paste karanna.'},
+  'tgLinkBtn': {'en': 'Start this Telegram bot', 'si': 'මේ Telegram bot එක start කරන්න', 'singlish': 'Me Telegram bot eka start karanna'},
+  'tgStarted': {
+    'en': 'Started @{name} — tap the claim link below once in Telegram so it is yours.',
+    'si': '@{name} start උනා — පහල claim link එක Telegram එකේ එක පාරක් tap කරන්න ඒක ඔයාගේ වෙන්න.',
+    'singlish': '@{name} start una — pahala claim link eka Telegram eke eka parak tap karanna eka oyage wenna.'
+  },
+  'tgClaimHint': {'en': 'Claim link (open once in Telegram):', 'si': 'Claim link එක (Telegram එකේ එක පාරක් open කරන්න):', 'singlish': 'Claim link eka (Telegram eke eka parak open karanna):'},
   'busyMode': {'en': 'Busy mode', 'si': 'Busy mode', 'singlish': 'Busy mode'},
   'busySub': {'en': 'Replies to every new message while you are busy', 'si': 'ඔයා busy වෙලාවට එන හැම message එකකටම reply කරනවා', 'singlish': 'Oya busy welawata ena hama message ekakatama reply karanawa'},
   'busyText': {'en': 'Busy message', 'si': 'Busy message එක', 'singlish': 'Busy message eka'},

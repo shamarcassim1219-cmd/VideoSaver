@@ -10,13 +10,20 @@ import '../core/downloads.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
 import 'bot_pages.dart';
+import 'buy_screen.dart';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
   ..showSnackBar(SnackBar(content: Text(m)));
 
 String _err(Object e) => e is BotError
-    ? (e.code == 'not_running' ? tr('botNotRunning') : e.code == 'tool_off' ? tr('toolOffAdmin') : e.message)
+    ? (e.code == 'not_running'
+        ? tr('botNotRunning')
+        : e.code == 'tool_off'
+            ? tr('toolOffAdmin')
+            : e.code == 'need_pro'
+                ? tr('needProTool')
+                : e.message)
     : tr('dlFailed');
 
 String _ago(BuildContext c, int ms) {
@@ -91,6 +98,7 @@ class _ListPage extends StatefulWidget {
 class _ListPageState extends State<_ListPage> {
   List<Map>? _items;
   String? _error;
+  bool _needPro = false;
   Timer? _t;
 
   @override
@@ -107,12 +115,12 @@ class _ListPageState extends State<_ListPage> {
   }
 
   Future<void> _reload({bool quiet = false}) async {
-    if (!quiet) setState(() => _error = null);
+    if (!quiet) setState(() { _error = null; _needPro = false; });
     try {
       final l = await widget.load();
       if (mounted) setState(() => _items = l);
     } catch (e) {
-      if (mounted && !quiet) setState(() => _error = _err(e));
+      if (mounted && !quiet) setState(() { _error = _err(e); _needPro = e is BotError && e.code == 'need_pro'; });
     }
   }
 
@@ -125,11 +133,14 @@ class _ListPageState extends State<_ListPage> {
                   child: Padding(
                     padding: const EdgeInsets.all(28),
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      const IconBubble(Icons.cloud_off_rounded, size: 56),
+                      IconBubble(_needPro ? Icons.workspace_premium_rounded : Icons.cloud_off_rounded, size: 56),
                       const SizedBox(height: 12),
                       Text(_error!, textAlign: TextAlign.center, style: TextStyle(color: VC.sub)),
                       const SizedBox(height: 14),
-                      OutlinedButton(onPressed: _reload, child: Text(tr('retry'))),
+                      _needPro
+                          ? GreenButton(tr('upgradeToPro'),
+                              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BuyScreen())))
+                          : OutlinedButton(onPressed: _reload, child: Text(tr('retry'))),
                     ]),
                   ),
                 )
@@ -219,6 +230,7 @@ class ToolsPage extends StatefulWidget {
 
 class _ToolsPageState extends State<ToolsPage> {
   Set<String> _off = {};
+  bool? _isPro; // null = not known yet (don't block on a guess)
 
   @override
   void initState() {
@@ -229,29 +241,38 @@ class _ToolsPageState extends State<ToolsPage> {
   Future<void> _loadOff() async {
     try {
       final s = await BotApi.I.status();
-      if (mounted) setState(() => _off = ((s['toolsOff'] as List?) ?? []).map((e) => e.toString()).toSet());
+      final plan = (s['plan'] as Map?) ?? {};
+      if (mounted) {
+        setState(() {
+          _off = ((s['toolsOff'] as List?) ?? []).map((e) => e.toString()).toSet();
+          _isPro = plan['active'] == true && plan['tier'] != null;
+        });
+      }
     } catch (_) {}
   }
 
-  void _open(String key, Widget page) {
+  void _open(String key, Widget page, {bool pro = false}) {
     if (_off.contains(key)) return _toast(context, tr('toolOffAdmin'));
+    if (pro && _isPro == false) {
+      return Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BuyScreen()));
+    }
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
   }
 
   @override
   Widget build(BuildContext context) {
-    final tools = <(String, IconData, Color, String, Widget)>[
-      ('chats', Icons.chat_rounded, const Color(0xFF1B7F5A), tr('tChats'), const ChatsPage()),
-      ('locked', Icons.lock_rounded, const Color(0xFF5E5CE6), tr('tLocked'), const ChatsPage(locked: true)),
-      ('chats', Icons.delete_sweep_rounded, const Color(0xFFFF375F), tr('tDeleted'), const DeletedPage()),
-      ('chats', Icons.visibility_rounded, const Color(0xFFE08A00), tr('tViewOnce'), const ViewOncePage()),
-      ('statuses', Icons.donut_large_rounded, const Color(0xFF30B0C7), tr('tStatuses'), const StatusesPage()),
-      ('calls', Icons.call_rounded, const Color(0xFF0A84FF), tr('tCalls'), const CallsPage()),
-      ('lastseen', Icons.access_time_rounded, const Color(0xFF00A884), tr('tLastSeen'), const LastSeenPage()),
-      ('blocked', Icons.block_rounded, const Color(0xFF8E8E93), tr('tBlocked'), const BlockedPage()),
-      ('report', Icons.insights_rounded, const Color(0xFFAF52DE), tr('tReport'), const ReportPage()),
-      ('replies', Icons.do_not_disturb_on_rounded, const Color(0xFF34C759), tr('busyReplies'), const RepliesPage()),
-      ('schedule', Icons.schedule_send_rounded, const Color(0xFFFF9500), tr('schedules'), const RepliesPage(part: 'schedule')),
+    final tools = <(String, IconData, Color, String, Widget, bool)>[
+      ('chats', Icons.chat_rounded, const Color(0xFF1B7F5A), tr('tChats'), const ChatsPage(), false),
+      ('locked', Icons.lock_rounded, const Color(0xFF5E5CE6), tr('tLocked'), const ChatsPage(locked: true), false),
+      ('chats', Icons.delete_sweep_rounded, const Color(0xFFFF375F), tr('tDeleted'), const DeletedPage(), true),
+      ('chats', Icons.visibility_rounded, const Color(0xFFE08A00), tr('tViewOnce'), const ViewOncePage(), true),
+      ('statuses', Icons.donut_large_rounded, const Color(0xFF30B0C7), tr('tStatuses'), const StatusesPage(), false),
+      ('calls', Icons.call_rounded, const Color(0xFF0A84FF), tr('tCalls'), const CallsPage(), true),
+      ('lastseen', Icons.access_time_rounded, const Color(0xFF00A884), tr('tLastSeen'), const LastSeenPage(), false),
+      ('blocked', Icons.block_rounded, const Color(0xFF8E8E93), tr('tBlocked'), const BlockedPage(), true),
+      ('report', Icons.insights_rounded, const Color(0xFFAF52DE), tr('tReport'), const ReportPage(), false),
+      ('replies', Icons.do_not_disturb_on_rounded, const Color(0xFF34C759), tr('busyReplies'), const RepliesPage(), false),
+      ('schedule', Icons.schedule_send_rounded, const Color(0xFFFF9500), tr('schedules'), const RepliesPage(part: 'schedule'), false),
     ];
     return LangBuilder(
       builder: (context) => Scaffold(
@@ -269,10 +290,11 @@ class _ToolsPageState extends State<ToolsPage> {
                 borderRadius: BorderRadius.circular(16),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(16),
-                  onTap: () => _open(t.$1, t.$5),
+                  onTap: () => _open(t.$1, t.$5, pro: t.$6),
                   child: Opacity(
                     opacity: _off.contains(t.$1) ? 0.4 : 1,
-                    child: Padding(
+                    child: Stack(children: [
+                      Padding(
                       padding: const EdgeInsets.all(8),
                       child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                         Container(
@@ -284,7 +306,18 @@ class _ToolsPageState extends State<ToolsPage> {
                         const SizedBox(height: 8),
                         Text(t.$4, textAlign: TextAlign.center, maxLines: 2, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
                       ]),
-                    ),
+                      ),
+                      if (t.$6 && _isPro == false)
+                        Positioned(
+                          top: 2,
+                          right: 2,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                            decoration: BoxDecoration(color: VC.green, borderRadius: BorderRadius.circular(6)),
+                            child: const Text('PRO', style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800)),
+                          ),
+                        ),
+                    ]),
                   ),
                 ),
               ),

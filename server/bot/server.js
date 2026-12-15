@@ -9,13 +9,14 @@ import fs from 'node:fs'
 import path from 'node:path'
 import config from './config.js'
 import { initExtra, appExtra, adminExtra, accountExtra } from './ms-extra.js'
+import { initAccounts, accountsApp, accountsAdmin } from './accounts.js'
 import { dlRoute } from './dl.js'
 import { initRewards, rewardApp, rewardAdmin, inviteLanding, onDeviceLinked, rewardInfo } from './rewards.js'
 import { createBot, SESSIONS_DIR } from './bot.js'
 import { AUTO, GROUPS, AUTO_KEYS, GROUP_KEYS, TG_AUTO, TG_GROUPS, TG_AUTO_KEYS, TG_GROUP_KEYS } from './data.js'
 import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
 import { getNotifyNumbers, setNotifyNumbers, getSpecialNumbers, setSpecialNumbers } from './supers.js'
-import { TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, deviceResetsLeft, resetDevice } from './plans.js'
+import { TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, deviceResetsLeft, resetDevice, hasPro } from './plans.js'
 
 const PORT = +process.env.PORT || 3000
 const APP_KEY = process.env.APP_KEY || ''            // App eke Bot.kt eke APP_KEY ekama
@@ -279,6 +280,10 @@ async function adminRoute(req, res, url) {
       const b = req.method === 'POST' ? await readBody(req, 10_000) : {}
       if (await rewardAdmin(req, res, url, b)) return
     }
+    if (url.pathname.startsWith('/admin/account/')) {
+      const b = req.method === 'POST' ? await readBody(req, 10_000) : {}
+      if (await accountsAdmin(req, res, url, b)) return
+    }
     if (await adminExtra(req, res, url)) return
     if (url.pathname === '/admin/bots') {
       const wa = listWhatsApp(), tg = listTelegram()
@@ -310,7 +315,7 @@ async function adminRoute(req, res, url) {
     if (url.pathname === '/admin/botkeys') {
       if (req.method === 'POST') {
         const body = await readBody(req)
-        return send(res, 200, { ok: true, keys: createKeys(body.days, body.count, body.note) })
+        return send(res, 200, { ok: true, keys: createKeys(body.days, body.count, body.note, body.tier) })
       }
       return send(res, 200, { keys: listKeys() })
     }
@@ -555,7 +560,7 @@ async function adminRoute(req, res, url) {
           writeMeta(id, { ...meta, disabled: false })
           if (!sessions.has(id) && isRegistered(id) && planOf(id).active) startSession(id)
         } else if (body.action === 'adddays') {
-          addDays(id, Math.max(1, Math.min(3650, +body.days || 30)))
+          addDays(id, Math.max(1, Math.min(3650, +body.days || 30)), true, body.tier)
           if (!sessions.has(id) && isRegistered(id) && !meta.disabled) startSession(id)
         } else if (body.action === 'addtime') {
           // Shamar: + or - time, in minutes (negative takes time away)
@@ -658,6 +663,11 @@ const server = http.createServer(async (req, res) => {
     if (await appExtra(req, res, url, body)) return
   }
 
+  // Zanebot: email/password + Google accounts (register, login, forgot-password OTP, delete)
+  if (url.pathname.startsWith('/api/account/')) {
+    if (await accountsApp(req, res, url, body, ip)) return
+  }
+
   // a tool the admin switched off answers "tool_off" (the app also hides it)
   {
     const p = url.pathname
@@ -674,6 +684,19 @@ const server = http.createServer(async (req, res) => {
         if ((toolOf && off.includes(toolOf)) || (p === '/api/media' && off.includes('chats') && off.includes('statuses')))
           return send(res, 403, { error: 'tool_off', message: 'The ZEN TEAM turned this tool off.' })
       }
+    }
+  }
+
+  // Pro+ only: view-once media, the deleted-message log, the call log, and the blocked-contacts
+  // list (blocking/unblocking a contact from a chat itself stays free, same split the app already
+  // makes for the admin on/off switch above).
+  {
+    const p = url.pathname
+    const isProPath = p === '/api/viewonce' || p === '/api/viewonce/delete' || p === '/api/deleted' || p === '/api/calls'
+      || (p === '/api/blocked' && !body.block && !body.unblock)
+    if (isProPath) {
+      const n0 = auth(body, req)
+      if (n0 && !hasPro(n0)) return send(res, 403, { error: 'need_pro', message: 'This feature needs the Pro plan or higher.' })
     }
   }
 
@@ -1201,6 +1224,11 @@ const server = http.createServer(async (req, res) => {
       // Paste a BotFather token → the server starts that bot
       case '/api/tg/link': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        // A Telegram bot is a Pro+ add-on of an already-linked, paid WhatsApp bot — not its own
+        // free-standing account — so this needs the same number+token every other call sends.
+        const owner = auth(body, req)
+        if (!owner) return send(res, 401, { error: 'bad_token', message: 'Link your WhatsApp bot first, then add a Telegram bot.' })
+        if (!hasPro(owner)) return send(res, 403, { error: 'need_pro', message: 'Telegram bots need the Pro plan or higher.' })
         const botToken = String(body.botToken || '').trim()
         if (!/^\d{5,}:[A-Za-z0-9_-]{30,}$/.test(botToken)) return send(res, 400, { error: 'bad_token', message: "That doesn't look like a bot token. Copy the whole token from @BotFather." })
         if (rateLimited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
@@ -1321,6 +1349,13 @@ initRewards({
   send, cleanNumber, readMeta, tokenOk, deviceNumber, addTime, planOf,
   startIfLinked: (n) => { if (!sessions.has(n) && isRegistered(n) && !readMeta(n)?.disabled) startSession(n) },
 })
+
+initAccounts({
+  dataDir: path.resolve(SESSIONS_DIR, '..'),
+  send, rateLimited,
+})
+if (!process.env.GOOGLE_CLIENT_ID) console.log('ℹ️  GOOGLE_CLIENT_ID set karala naha – Google sign-in therum ganna ba (password accounts tika wada karanawa).')
+if (!process.env.EMAIL_PROVIDER) console.log('ℹ️  EMAIL_PROVIDER set karala naha – forgot-password OTP eka real email ekak ewanne naha, console log eke witharai penne (admin panel eke "Accounts" eken OTP code eka balanna puluwan).')
 
 server.listen(PORT, () => {
   console.log(`✅ ${config.BOT_NAME} server running on :${PORT} (${sessions.size} WhatsApp + ${tgBots.size} Telegram bots restored)`)

@@ -10,6 +10,7 @@ import 'bot_pages.dart';
 import 'support_screen.dart';
 import 'tools_pages.dart';
 import 'buy_screen.dart';
+import 'telegram_add.dart';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
@@ -38,6 +39,9 @@ class _BotsScreenState extends State<BotsScreen> {
   bool _busy = false, _agree = false;
   String? _errCode;
   Map<String, dynamic> _errData = const {};
+  // Add-bot entry: WhatsApp (0) or Telegram (1) — a nicer two-tab picker; the WhatsApp
+  // linking logic below is unchanged, this just gives it its own tab.
+  int _addTab = 0;
   bool _resetting = false;
   Map<String, dynamic>? _check;
   Timer? _checkT;
@@ -212,11 +216,46 @@ class _BotsScreenState extends State<BotsScreen> {
                 const ThemeModeToggle(),
               ]),
               const SizedBox(height: 16),
-              if (!BotApi.I.linked) ..._linkView() else if (_code != null && _st?['status'] != 'connected') ..._codeView() else ..._statusView(),
+              if (!BotApi.I.linked) ..._addBotView() else if (_code != null && _st?['status'] != 'connected') ..._codeView() else ..._statusView(),
             ]),
           ),
         ),
       );
+
+  /// The not-yet-linked entry point: a WhatsApp / Telegram tab picker, then that tab's card.
+  /// Same WhatsApp linking logic as before (_linkView), just given its own tab.
+  List<Widget> _addBotView() {
+    Widget tab(int i, IconData icon, Color color, String label) => Expanded(
+          child: Material(
+            color: _addTab == i ? color.withAlpha(30) : Colors.transparent,
+            borderRadius: BorderRadius.circular(14),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => setState(() => _addTab = i),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Column(children: [
+                  Icon(icon, color: _addTab == i ? color : VC.sub, size: 22),
+                  const SizedBox(height: 4),
+                  Text(label, style: TextStyle(color: _addTab == i ? color : VC.sub, fontWeight: FontWeight.w700, fontSize: 12.5)),
+                ]),
+              ),
+            ),
+          ),
+        );
+    return [
+      Container(
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(color: VC.soft, borderRadius: BorderRadius.circular(16)),
+        child: Row(children: [
+          tab(0, Icons.chat_rounded, VC.green, tr('tgTabWhatsApp')),
+          tab(1, Icons.send_rounded, const Color(0xFF229ED9), tr('tgTabTelegram')),
+        ]),
+      ),
+      const SizedBox(height: 14),
+      if (_addTab == 0) ..._linkView() else const TelegramAddCard(embedded: true),
+    ];
+  }
 
   List<Widget> _linkView() {
     final trial = _check?['trial'] == true;
@@ -449,6 +488,24 @@ class _BotsScreenState extends State<BotsScreen> {
         ]),
       ),
       if (_err != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_err!, style: TextStyle(color: VC.red))),
+      const SizedBox(height: 10),
+      Material(
+        color: VC.card,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TelegramAddCard())),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(children: [
+              IconBubble(Icons.send_rounded, bg: const Color(0xFFD6EAF8), fg: const Color(0xFF229ED9)),
+              const SizedBox(width: 12),
+              Expanded(child: Text(tr('tgAddTitle'), style: const TextStyle(fontWeight: FontWeight.w700))),
+              Icon(Icons.chevron_right_rounded, color: VC.chevron),
+            ]),
+          ),
+        ),
+      ),
       const SizedBox(height: 12),
       if (!active)
         VCard(

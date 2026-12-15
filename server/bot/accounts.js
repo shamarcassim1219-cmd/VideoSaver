@@ -1,0 +1,281 @@
+// =====================================================================
+//  Zanebot: email + password accounts (separate from the WhatsApp-number plan in plans.js).
+//  Email/password login, Google sign-in, forgot-password by OTP (capped at 3 self-service
+//  resets, then admin only), self-service account delete, and an admin-granted Pro/Premium
+//  badge for the account itself.
+//
+//  IMPORTANT — OTP email delivery is NOT wired up yet: there is no email-sending account
+//  (SMTP / Resend / SendGrid, etc.) configured. Until EMAIL_PROVIDER + EMAIL_API_KEY are set,
+//  sendOtpEmail() only logs the code and stores it so the admin panel can read it out to the
+//  user manually. Plug in a real provider in sendOtpEmail() once credentials exist.
+// =====================================================================
+import fs from 'node:fs'
+import path from 'node:path'
+import crypto from 'node:crypto'
+
+let C = null   // helpers from server.js (see initAccounts)
+let db = { byEmail: {} }
+
+const file = () => path.join(C.dataDir, 'accounts.json')
+function load() { try { db = { ...db, ...JSON.parse(fs.readFileSync(file(), 'utf8')) } } catch {} }
+function save() {
+  fs.mkdirSync(C.dataDir, { recursive: true })
+  fs.writeFileSync(file() + '.tmp', JSON.stringify(db))
+  fs.renameSync(file() + '.tmp', file())
+}
+
+export function initAccounts(ctx) {
+  C = ctx
+  load()
+}
+
+const cleanEmail = (e) => String(e || '').trim().toLowerCase().slice(0, 120)
+const isEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)
+const id8 = () => crypto.randomBytes(8).toString('hex')
+
+// ---------------- passwords (scrypt, built into Node — no extra package needed) ----------------
+function hashPassword(pw) {
+  const salt = crypto.randomBytes(16).toString('hex')
+  const hash = crypto.scryptSync(pw, salt, 64).toString('hex')
+  return `${salt}:${hash}`
+}
+function checkPassword(pw, stored) {
+  const [salt, hash] = String(stored || '').split(':')
+  if (!salt || !hash) return false
+  const got = crypto.scryptSync(pw, salt, 64)
+  const want = Buffer.from(hash, 'hex')
+  return got.length === want.length && crypto.timingSafeEqual(got, want)
+}
+
+// ---------------- sessions (opaque token per logged-in device) ----------------
+function newToken(email) {
+  const t = crypto.randomBytes(24).toString('hex')
+  const a = db.byEmail[email]
+  a.tokens = [...(a.tokens || []).slice(-4), t]   // keep the last 5 devices logged in
+  save()
+  return t
+}
+function accountByToken(token) {
+  if (!token) return null
+  for (const email of Object.keys(db.byEmail)) {
+    if ((db.byEmail[email].tokens || []).includes(token)) return email
+  }
+  return null
+}
+function auth(body, req) {
+  const t = body.accountToken || req?.headers?.['x-account-token']
+  const email = accountByToken(t)
+  return email ? { email, a: db.byEmail[email] } : null
+}
+
+const MAX_RESETS = 3
+const OTP_TTL = 10 * 60_000
+
+// ---------------- OTP email (STUB until a real provider is configured) ----------------
+const EMAIL_PROVIDER = process.env.EMAIL_PROVIDER || ''   // '' | 'resend' | 'smtp' ...
+async function sendOtpEmail(email, code) {
+  if (!EMAIL_PROVIDER) {
+    // Not wired up yet: log it, and keep it on the account so the admin panel can show it.
+    console.log(`[account OTP — no EMAIL_PROVIDER set, not actually emailed] ${email}: ${code}`)
+    return false
+  }
+  // TODO: once EMAIL_PROVIDER + EMAIL_API_KEY env vars are set, send the real email here.
+  return false
+}
+
+const pubAccount = (a) => ({
+  email: a.email, provider: a.provider, tier: a.tierUntil && a.tierUntil > Date.now() ? a.tier : null,
+  tierUntil: a.tierUntil || 0, resetsLeft: Math.max(0, MAX_RESETS - (a.resetsUsed || 0)), created: a.created,
+})
+
+/** User-facing /api/account/* routes. Returns true when handled. */
+export async function accountsApp(req, res, url, body, ip) {
+  const p = url.pathname
+  const send = C.send
+  if (!p.startsWith('/api/account/')) return false
+
+  if (p === '/api/account/register') {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
+    const email = cleanEmail(body.email)
+    const pw = String(body.password || '')
+    if (!isEmail(email)) return send(res, 400, { error: 'bad_email', message: 'Enter a valid email.' }), true
+    if (pw.length < 6) return send(res, 400, { error: 'bad_password', message: 'Password must be at least 6 characters.' }), true
+    if (db.byEmail[email]) return send(res, 409, { error: 'exists', message: 'An account with this email already exists.' }), true
+    db.byEmail[email] = { email, provider: 'password', passHash: hashPassword(pw), tier: null, tierUntil: 0, resetsUsed: 0, created: Date.now(), tokens: [] }
+    save()
+    return send(res, 200, { ok: true, accountToken: newToken(email), account: pubAccount(db.byEmail[email]) }), true
+  }
+
+  if (p === '/api/account/login') {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
+    if (C.rateLimited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
+    const email = cleanEmail(body.email)
+    const a = db.byEmail[email]
+    if (!a || a.provider !== 'password' || !checkPassword(String(body.password || ''), a.passHash)) {
+      return send(res, 401, { error: 'bad_credentials', message: 'Wrong email or password.' }), true
+    }
+    return send(res, 200, { ok: true, accountToken: newToken(email), account: pubAccount(a) }), true
+  }
+
+  if (p === '/api/account/google') {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
+    const clientId = process.env.GOOGLE_CLIENT_ID || ''
+    if (!clientId) return send(res, 503, { error: 'not_configured', message: 'Google sign-in is not set up on the server yet.' }), true
+    let info
+    try {
+      const r = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(String(body.idToken || ''))}`)
+      info = await r.json()
+    } catch {
+      return send(res, 502, { error: 'google', message: "Couldn't reach Google. Try again." }), true
+    }
+    if (!info?.email || !info?.email_verified || info.aud !== clientId) {
+      return send(res, 400, { error: 'bad_token', message: 'Google sign-in failed. Try again.' }), true
+    }
+    const email = cleanEmail(info.email)
+    if (!db.byEmail[email]) db.byEmail[email] = { email, provider: 'google', googleId: info.sub, tier: null, tierUntil: 0, resetsUsed: 0, created: Date.now(), tokens: [] }
+    save()
+    return send(res, 200, { ok: true, accountToken: newToken(email), account: pubAccount(db.byEmail[email]) }), true
+  }
+
+  if (p === '/api/account/me') {
+    const au = auth(body, req)
+    if (!au) return send(res, 401, { error: 'bad_token' }), true
+    return send(res, 200, { ok: true, account: pubAccount(au.a) }), true
+  }
+
+  if (p === '/api/account/change-password') {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
+    const au = auth(body, req)
+    if (!au) return send(res, 401, { error: 'bad_token' }), true
+    if (au.a.provider !== 'password') return send(res, 400, { error: 'no_password', message: 'This account signs in with Google — there is no password to change.' }), true
+    if (!checkPassword(String(body.oldPassword || ''), au.a.passHash)) return send(res, 401, { error: 'bad_password', message: 'Current password is wrong.' }), true
+    const pw = String(body.newPassword || '')
+    if (pw.length < 6) return send(res, 400, { error: 'bad_password', message: 'New password must be at least 6 characters.' }), true
+    au.a.passHash = hashPassword(pw)
+    save()
+    return send(res, 200, { ok: true }), true
+  }
+
+  if (p === '/api/account/delete') {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
+    const au = auth(body, req)
+    if (!au) return send(res, 401, { error: 'bad_token' }), true
+    delete db.byEmail[au.email]
+    save()
+    return send(res, 200, { ok: true }), true
+  }
+
+  // ---- forgot password (OTP) ----
+  if (p === '/api/account/forgot/start') {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
+    if (C.rateLimited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
+    const email = cleanEmail(body.email)
+    const a = db.byEmail[email]
+    // Same response whether or not the account exists, so this can't be used to find out who has an account.
+    if (a && a.provider === 'password') {
+      const code = String(crypto.randomInt(100000, 999999))
+      a.otp = { code, expires: Date.now() + OTP_TTL, tries: 0 }
+      save()
+      await sendOtpEmail(email, code)
+    }
+    return send(res, 200, { ok: true, message: 'If that email has an account, a code was sent to it.' }), true
+  }
+
+  if (p === '/api/account/forgot/verify') {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
+    const email = cleanEmail(body.email)
+    const a = db.byEmail[email]
+    const code = String(body.code || '').trim()
+    if (!a?.otp) return send(res, 400, { error: 'no_otp', message: 'Request a new code first.' }), true
+    if (Date.now() > a.otp.expires) return send(res, 400, { error: 'expired', message: 'This code expired. Request a new one.' }), true
+    if ((a.otp.tries || 0) >= 5) return send(res, 429, { error: 'too_many', message: 'Too many wrong tries. Request a new code.' }), true
+    if (code !== a.otp.code) { a.otp.tries = (a.otp.tries || 0) + 1; save(); return send(res, 400, { error: 'bad_code', message: 'Wrong code.' }), true }
+    const resetToken = crypto.randomBytes(16).toString('hex')
+    a.otp.verified = resetToken
+    a.otp.verifiedExpires = Date.now() + 10 * 60_000
+    save()
+    return send(res, 200, { ok: true, resetToken }), true
+  }
+
+  if (p === '/api/account/forgot/reset') {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
+    const email = cleanEmail(body.email)
+    const a = db.byEmail[email]
+    if (!a?.otp?.verified || a.otp.verified !== body.resetToken || Date.now() > (a.otp.verifiedExpires || 0)) {
+      return send(res, 400, { error: 'bad_reset_token', message: 'Verify the code again.' }), true
+    }
+    if ((a.resetsUsed || 0) >= MAX_RESETS) {
+      return send(res, 403, { error: 'limit', message: "You've used all 3 self-service resets for this account. Contact Help Center so the ZEN TEAM can reset it." }), true
+    }
+    const pw = String(body.newPassword || '')
+    if (pw.length < 6) return send(res, 400, { error: 'bad_password', message: 'New password must be at least 6 characters.' }), true
+    a.passHash = hashPassword(pw)
+    a.provider = 'password'
+    a.resetsUsed = (a.resetsUsed || 0) + 1
+    delete a.otp
+    a.tokens = []   // a password reset logs out every other device, for safety
+    save()
+    return send(res, 200, { ok: true, accountToken: newToken(email), account: pubAccount(a) }), true
+  }
+
+  return false
+}
+
+/** Admin-facing /admin/account/* routes. Returns true when handled. */
+export async function accountsAdmin(req, res, url, body) {
+  const p = url.pathname
+  const send = C.send
+  if (!p.startsWith('/admin/account/')) return false
+
+  if (p === '/admin/account/list') {
+    const q = (url.searchParams.get('q') || '').toLowerCase()
+    const list = Object.values(db.byEmail)
+      .filter((a) => !q || a.email.includes(q))
+      .sort((x, y) => y.created - x.created)
+      .slice(0, 200)
+      .map((a) => ({ ...pubAccount(a), otpPending: !!a.otp && Date.now() < a.otp.expires, otpCode: a.otp && Date.now() < a.otp.expires ? a.otp.code : null }))
+    return send(res, 200, { ok: true, accounts: list }), true
+  }
+
+  if (p === '/admin/account/reset-password') {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
+    const email = cleanEmail(body.email)
+    const a = db.byEmail[email]
+    if (!a) return send(res, 404, { error: 'not_found' }), true
+    const pw = String(body.newPassword || '')
+    if (pw.length < 6) return send(res, 400, { error: 'bad_password', message: 'Password must be at least 6 characters.' }), true
+    a.passHash = hashPassword(pw)
+    a.provider = 'password'
+    a.resetsUsed = 0   // the admin resetting it gives the user a fresh set of self-service resets too
+    delete a.otp
+    a.tokens = []
+    save()
+    return send(res, 200, { ok: true }), true
+  }
+
+  if (p === '/admin/account/set-tier') {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
+    const email = cleanEmail(body.email)
+    const a = db.byEmail[email]
+    if (!a) return send(res, 404, { error: 'not_found' }), true
+    const tier = body.tier === 'premium' ? 'premium' : body.tier === 'pro' ? 'pro' : null
+    if (!tier) { a.tier = null; a.tierUntil = 0 } else {
+      const days = Math.max(1, Math.min(3650, Math.floor(+body.days || 30)))
+      a.tier = tier
+      a.tierUntil = Math.max(Date.now(), a.tierUntil || 0) + days * 24 * 3600_000
+    }
+    save()
+    return send(res, 200, { ok: true, account: pubAccount(a) }), true
+  }
+
+  if (p === '/admin/account/delete') {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
+    const email = cleanEmail(body.email)
+    if (!db.byEmail[email]) return send(res, 404, { error: 'not_found' }), true
+    delete db.byEmail[email]
+    save()
+    return send(res, 200, { ok: true }), true
+  }
+
+  return false
+}

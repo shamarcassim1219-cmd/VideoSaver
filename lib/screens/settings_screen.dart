@@ -4,15 +4,23 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/bot_api.dart';
 
+import '../core/account_api.dart';
 import '../core/app_update.dart';
 import '../core/config.dart';
 import '../core/downloads.dart';
 import '../core/lang.dart';
+import '../core/nav.dart';
 import '../core/theme.dart';
 import 'about_screen.dart';
+import 'auth_screen.dart';
 import 'invite_screen.dart';
 import 'language_screen.dart';
+import 'shell.dart';
 import 'support_screen.dart';
+
+void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
+  ..hideCurrentSnackBar()
+  ..showSnackBar(SnackBar(content: Text(m)));
 
 /// Settings > Notifications (kept on the Android side, so background messages obey it too).
 class NotifPref extends ValueNotifier<bool> {
@@ -43,6 +51,11 @@ class SettingsScreen extends StatelessWidget {
             children: [
               Text(tr('tabSettings'), style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800)),
               const SizedBox(height: 4),
+              if (AccountApi.I.loggedIn) ...[
+                const SectionLabel('Account'),
+                const _AccountCard(),
+                const SizedBox(height: 18),
+              ],
               SectionLabel(tr('general')),
               _Group(rows: [
                 _Row(Icons.translate_rounded, const Color(0xFF0A84FF), tr('language'), Lang.labels[Lang.I.code] ?? '',
@@ -128,4 +141,113 @@ class _Group extends StatelessWidget {
           ],
         ]),
       );
+}
+
+/// Email + Pro/Premium badge, and account actions (change password, log out, delete account).
+class _AccountCard extends StatefulWidget {
+  const _AccountCard();
+  @override
+  State<_AccountCard> createState() => _AccountCardState();
+}
+
+class _AccountCardState extends State<_AccountCard> {
+  bool _busy = false;
+
+  void _toAuth() => navKey.currentState?.pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => AuthScreen(onDone: () => navKey.currentState?.pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const Shell()), (_) => false))),
+        (_) => false,
+      );
+
+  Future<void> _logout() async {
+    await AccountApi.I.logout();
+    if (mounted) _toAuth();
+  }
+
+  Future<void> _changePassword() async {
+    final old = TextEditingController(), nw = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        backgroundColor: VC.card,
+        title: const Text('Change password'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: old, obscureText: true, decoration: const InputDecoration(labelText: 'Current password')),
+          const SizedBox(height: 10),
+          TextField(controller: nw, obscureText: true, decoration: const InputDecoration(labelText: 'New password')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Save')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() => _busy = true);
+    try {
+      await AccountApi.I.changePassword(old.text, nw.text);
+      if (mounted) _toast(context, 'Password changed.');
+    } on AccountError catch (e) {
+      if (mounted) _toast(context, e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _deleteAccount() async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        backgroundColor: VC.card,
+        title: const Text('Delete account?'),
+        content: const Text('This permanently deletes your Zanebot account. Your WhatsApp bot itself is not affected.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
+          FilledButton(style: FilledButton.styleFrom(backgroundColor: VC.red), onPressed: () => Navigator.pop(d, true), child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (sure != true) return;
+    setState(() => _busy = true);
+    try {
+      await AccountApi.I.deleteAccount();
+      if (mounted) _toAuth();
+    } on AccountError catch (e) {
+      if (mounted) { _toast(context, e.message); setState(() => _busy = false); }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tier = AccountApi.I.tier;
+    return VCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          IconBubble(Icons.person_rounded, bg: VC.greenSoft, fg: VC.green),
+          const SizedBox(width: 12),
+          Expanded(child: Text(AccountApi.I.email, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5))),
+          if (tier.isNotEmpty)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(color: tier == 'premium' ? const Color(0xFF5E5CE6) : VC.green, borderRadius: BorderRadius.circular(8)),
+              child: Text(tier == 'premium' ? 'PREMIUM' : 'PRO', style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800)),
+            ),
+        ]),
+        const SizedBox(height: 12),
+        Row(children: [
+          if (AccountApi.I.provider == 'password')
+            Expanded(child: OutlinedButton(onPressed: _busy ? null : _changePassword, child: const Text('Change password'))),
+          if (AccountApi.I.provider == 'password') const SizedBox(width: 8),
+          Expanded(child: OutlinedButton(onPressed: _busy ? null : _logout, child: const Text('Log out'))),
+        ]),
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          child: TextButton(
+            onPressed: _busy ? null : _deleteAccount,
+            child: Text('Delete account', style: TextStyle(color: VC.red)),
+          ),
+        ),
+      ]),
+    );
+  }
 }

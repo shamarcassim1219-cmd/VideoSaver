@@ -1,0 +1,114 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'config.dart';
+
+class AccountError implements Exception {
+  final String code;
+  final String message;
+  AccountError(this.code, this.message);
+  @override
+  String toString() => message;
+}
+
+/// Email/password + Google account: separate from the WhatsApp bot number in bot_api.dart.
+class AccountApi {
+  AccountApi._();
+  static final AccountApi I = AccountApi._();
+
+  late SharedPreferences _p;
+
+  Future<void> init() async {
+    _p = await SharedPreferences.getInstance();
+  }
+
+  String get token => _p.getString('accountToken') ?? '';
+  String get email => _p.getString('accountEmail') ?? '';
+  String get tier => _p.getString('accountTier') ?? ''; // '', 'pro', 'premium'
+  String get provider => _p.getString('accountProvider') ?? 'password';
+  bool get loggedIn => token.isNotEmpty && email.isNotEmpty;
+
+  Future<void> _saveSession(Map<String, dynamic> d) async {
+    final acc = (d['account'] as Map?) ?? {};
+    await _p.setString('accountToken', (d['accountToken'] ?? '').toString());
+    await _p.setString('accountEmail', (acc['email'] ?? '').toString());
+    await _p.setString('accountTier', (acc['tier'] ?? '').toString());
+    await _p.setString('accountProvider', (acc['provider'] ?? 'password').toString());
+  }
+
+  Future<void> logout() async {
+    await _p.remove('accountToken');
+    await _p.remove('accountEmail');
+    await _p.remove('accountTier');
+    await _p.remove('accountProvider');
+  }
+
+  Map<String, String> get _headers => {
+        'Content-Type': 'application/json',
+        'x-app-key': Config.botAppKey,
+        if (token.isNotEmpty) 'x-account-token': token,
+      };
+
+  Future<Map<String, dynamic>> _call(String path, {Map<String, dynamic>? body}) async {
+    final http.Response r;
+    try {
+      final u = Uri.parse('${Config.botServer}$path');
+      r = await (body == null ? http.get(u, headers: _headers) : http.post(u, headers: _headers, body: jsonEncode(body)))
+          .timeout(const Duration(seconds: 25));
+    } catch (_) {
+      throw AccountError('net', 'No internet, or the server is not reachable. Try again.');
+    }
+    Map<String, dynamic> j;
+    try {
+      j = jsonDecode(r.body) as Map<String, dynamic>;
+    } catch (_) {
+      throw AccountError('server', 'Server error (${r.statusCode}). Please try again in a moment.');
+    }
+    if (j['error'] != null) throw AccountError(j['error'].toString(), (j['message'] ?? 'Something went wrong. Try again.').toString());
+    return j;
+  }
+
+  Future<void> register(String email, String password) async {
+    final d = await _call('/api/account/register', body: {'email': email, 'password': password});
+    await _saveSession(d);
+  }
+
+  Future<void> login(String email, String password) async {
+    final d = await _call('/api/account/login', body: {'email': email, 'password': password});
+    await _saveSession(d);
+  }
+
+  /// [idToken] is the Google ID token from google_sign_in. Server verifies it against GOOGLE_CLIENT_ID.
+  Future<void> loginWithGoogle(String idToken) async {
+    final d = await _call('/api/account/google', body: {'idToken': idToken});
+    await _saveSession(d);
+  }
+
+  Future<void> refreshMe() async {
+    final d = await _call('/api/account/me', body: {});
+    final acc = (d['account'] as Map?) ?? {};
+    await _p.setString('accountTier', (acc['tier'] ?? '').toString());
+  }
+
+  Future<void> changePassword(String oldPassword, String newPassword) =>
+      _call('/api/account/change-password', body: {'oldPassword': oldPassword, 'newPassword': newPassword});
+
+  Future<void> deleteAccount() async {
+    await _call('/api/account/delete', body: {});
+    await logout();
+  }
+
+  // ---- forgot password (OTP) ----
+  Future<void> forgotStart(String email) => _call('/api/account/forgot/start', body: {'email': email});
+  Future<String> forgotVerify(String email, String code) async {
+    final d = await _call('/api/account/forgot/verify', body: {'email': email, 'code': code});
+    return (d['resetToken'] ?? '').toString();
+  }
+
+  Future<void> forgotReset(String email, String resetToken, String newPassword) async {
+    final d = await _call('/api/account/forgot/reset', body: {'email': email, 'resetToken': resetToken, 'newPassword': newPassword});
+    await _saveSession(d);
+  }
+}

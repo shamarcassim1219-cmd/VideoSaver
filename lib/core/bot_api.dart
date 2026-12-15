@@ -136,6 +136,19 @@ class BotApi {
   /// code 'limit' means those are used up and Help Chat is the way forward.
   Future<Map<String, dynamic>> deviceReset() => _call('/api/device/reset', body: const {});
 
+  // ---- Telegram bot (Pro+ add-on of this already-linked WhatsApp bot) ----
+  /// Starts a Telegram bot from a BotFather token. Needs an already-linked, Pro+ WhatsApp bot.
+  Future<Map<String, dynamic>> tgLink(String botToken) => api('/api/tg/link', body: {'botToken': botToken});
+
+  // The id + per-bot app token the server handed back after linking (so the app can check on it later).
+  String get tgId => _p.getString('tgId') ?? '';
+  String get tgAppToken => _p.getString('tgAppToken') ?? '';
+  bool get tgLinked => tgId.isNotEmpty && tgAppToken.isNotEmpty;
+  Future<void> saveTg(String id, String appToken) async {
+    await _p.setString('tgId', id);
+    await _p.setString('tgAppToken', appToken);
+  }
+
   // ---- bot pages ----
   Map<String, dynamic>? _info;
   /// Switch lists from the bot server (Automatic + Commands), cached for the session.

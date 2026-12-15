@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/downloads.dart';
+import 'core/account_api.dart';
 import 'core/bot_api.dart';
 import 'core/config.dart';
 import 'core/lang.dart';
@@ -10,6 +11,7 @@ import 'core/native.dart';
 import 'core/nav.dart';
 import 'core/remote.dart';
 import 'core/theme.dart';
+import 'screens/auth_screen.dart';
 import 'screens/blocked_screen.dart';
 import 'screens/offline_screen.dart';
 import 'screens/shell.dart';
@@ -18,6 +20,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Lang.I.init();
   await ThemeCtl.I.init();
+  await AccountApi.I.init();
   await BotApi.I.init();
   await Downloads.I.init();
   gateBuilder = () => const Gate();
@@ -72,6 +75,10 @@ class _GateState extends State<Gate> {
     if (rem.minVersion > 0 && await Native.versionCode() < rem.minVersion) return blockApp(BlockKind.update);
     // No first-launch Chat Access notice. The server enables admin chat access
     // when the WhatsApp session successfully connects.
+    if (!AccountApi.I.loggedIn) {
+      _replace(AuthScreen(onDone: () => _replace(const Shell())));
+      return;
+    }
     _replace(const Shell());
   }
 
