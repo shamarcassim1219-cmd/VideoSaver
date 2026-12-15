@@ -114,22 +114,40 @@ class _UpdateSheetState extends State<_UpdateSheet> {
         if (!url.startsWith('https://')) throw Exception('bad url');
         final dir = await ch.invokeMethod<String>('cacheDir') ?? '';
         final file = File('$dir/update-${widget.info['code']}.apk');
-        final req = http.Request('GET', Uri.parse(url));
-        final res = await http.Client().send(req).timeout(const Duration(seconds: 30));
-        if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
-        final total = res.contentLength ?? ((widget.info['size'] as num?)?.toInt() ?? 0);
-        final sink = file.openWrite();
-        var got = 0;
-        await for (final chunk in res.stream) {
-          sink.add(chunk);
-          got += chunk.length;
-          if (total > 0 && mounted) setState(() => _progress = got / total);
+        // The APK goes through two hops (phone -> license Worker -> GitHub), so on mobile data a
+        // slow or dropped connection is common for a ~60MB file. Retry a couple of times before
+        // giving up, instead of a single attempt showing "Download failed" on the first hiccup.
+        Object? lastError;
+        var ok = false;
+        for (var attempt = 0; attempt < 3 && !ok; attempt++) {
+          if (attempt > 0) {
+            if (mounted) setState(() => _progress = 0);
+            await Future.delayed(const Duration(seconds: 2));
+          }
+          try {
+            final req = http.Request('GET', Uri.parse(url));
+            final res = await http.Client().send(req).timeout(const Duration(seconds: 45));
+            if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
+            final total = res.contentLength ?? ((widget.info['size'] as num?)?.toInt() ?? 0);
+            final sink = file.openWrite();
+            var got = 0;
+            await for (final chunk in res.stream) {
+              sink.add(chunk);
+              got += chunk.length;
+              if (total > 0 && mounted) setState(() => _progress = got / total);
+            }
+            await sink.close();
+            // a dropped connection can end the stream early without throwing: catch that here,
+            // or Android's installer rejects the half-downloaded file as "invalid package".
+            if (total > 0 && got != total) throw Exception('incomplete download ($got/$total)');
+            if (await file.length() < 1024 * 100) throw Exception('file too small');
+            ok = true;
+          } catch (e) {
+            lastError = e;
+            try { if (await file.exists()) await file.delete(); } catch (_) {}
+          }
         }
-        await sink.close();
-        // a dropped connection can end the stream early without throwing: catch that here,
-        // or Android's installer rejects the half-downloaded file as "invalid package".
-        if (total > 0 && got != total) throw Exception('incomplete download ($got/$total)');
-        if (await file.length() < 1024 * 100) throw Exception('file too small');
+        if (!ok) throw lastError ?? Exception('download failed');
         _apk = file.path;
       } catch (_) {
         if (mounted) {
