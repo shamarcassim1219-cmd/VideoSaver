@@ -183,6 +183,7 @@ const publicSettings = (s) => {
   const out = {}
   for (const k of AUTO_KEYS) out[k] = !!s.settings[k]
   for (const k of GROUP_KEYS) out[k] = !s.settings.off.includes(k)
+  out.publicmode = s.settings.mode === 'public'
   return out
 }
 
@@ -798,7 +799,7 @@ const server = http.createServer(async (req, res) => {
           version: VERSION,
           prefix: config.PREFIX,
           founder: config.FOUNDER,
-          auto: AUTO.map(([key, title, desc]) => ({ key, title, desc })),
+          auto: AUTO.map(([key, title, desc, section]) => ({ key, title, desc, section })),
           groups: GROUPS.map(([key, title, desc, items]) => ({ key, title, desc, items: items.map(([cmd, d]) => ({ cmd, desc: d })) })),
           telegram: {
             auto: TG_AUTO.map(([key, title, desc]) => ({ key, title, desc })),
@@ -904,7 +905,9 @@ const server = http.createServer(async (req, res) => {
           uptime: s.uptime(),
           name: s.sock?.user?.name || '',
           number: n,
-          settings: publicSettings(s)
+          settings: publicSettings(s),
+          stats: s.stats?.() || null,
+          texts: s.texts?.() || null
         })
       }
 
@@ -1279,6 +1282,17 @@ const server = http.createServer(async (req, res) => {
         if (!FEATURE_KEYS.has(body.key)) return send(res, 400, { error: 'bad_key' })
         await s.set(body.key, !!body.value)
         return send(res, 200, { ok: true, settings: publicSettings(s) })
+      }
+
+      // WhatsApp manage screen: default welcome / goodbye / rules texts
+      case '/api/wa/texts': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running' })
+        s.setTexts({ welcome: body.welcome, goodbye: body.goodbye, rules: body.rules })
+        return send(res, 200, { ok: true, texts: s.texts() })
       }
 
       // Bot eka unlink karanna

@@ -193,6 +193,9 @@ class BotApi {
   Future<Map<String, dynamic>> setSetting(String key, bool value) async =>
       ((await _call('/api/settings', body: {'number': number, 'token': token, 'key': key, 'value': value}))['settings'] as Map)
           .cast<String, dynamic>();
+  /// Default welcome / goodbye / rules texts of the WhatsApp bot (for every group).
+  Future<Map<String, dynamic>> waTexts(String welcome, String goodbye, String rules) =>
+      _call('/api/wa/texts', body: {'number': number, 'token': token, 'welcome': welcome, 'goodbye': goodbye, 'rules': rules});
   Future<Map<String, dynamic>> tools() => _call('/api/tools', query: {'number': number, 'token': token});
   Future<Map<String, dynamic>> setTools(Map<String, dynamic> t) => _call('/api/tools', body: {'number': number, 'token': token, ...t});
   Future<Map<String, dynamic>> addSchedule(String to, String text, int at) =>

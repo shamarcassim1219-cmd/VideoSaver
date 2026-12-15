@@ -91,7 +91,8 @@ class _ListPage extends StatefulWidget {
   final String empty;
   final List<Widget> Function(BuildContext, VoidCallback reload)? header;
   final Duration? autoRefresh;
-  const _ListPage({required this.title, required this.load, required this.item, required this.empty, this.header, this.autoRefresh});
+  final bool embedded; // inside another page's tab: no app bar of its own
+  const _ListPage({required this.title, required this.load, required this.item, required this.empty, this.header, this.autoRefresh, this.embedded = false});
   @override
   State<_ListPage> createState() => _ListPageState();
 }
@@ -135,7 +136,7 @@ class _ListPageState extends State<_ListPage> {
   @override
   Widget build(BuildContext context) => LangBuilder(
         builder: (context) => Scaffold(
-          appBar: AppBar(title: Text(widget.title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 19))),
+          appBar: widget.embedded ? null : AppBar(title: Text(widget.title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 19))),
           body: _error != null && _items == null
               ? Center(
                   child: Padding(
@@ -451,9 +452,11 @@ class _ProGateState extends State<_ProGate> {
 // ======================= Chats =======================
 class ChatsPage extends StatelessWidget {
   final bool locked;
-  const ChatsPage({super.key, this.locked = false});
+  final bool embedded; // used as a tab inside the WhatsApp bot page
+  const ChatsPage({super.key, this.locked = false, this.embedded = false});
   @override
   Widget build(BuildContext context) => _ListPage(
+        embedded: embedded,
         title: locked ? tr('tLocked') : tr('tChats'),
         empty: tr('noItems'),
         autoRefresh: const Duration(seconds: 15),

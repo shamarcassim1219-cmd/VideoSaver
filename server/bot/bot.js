@@ -18,6 +18,7 @@ import { readSecure, writeSecure } from './vault.js'
 import { ffmpegReady, ffmpegSharp } from './imgtool.js'
 import { ytFetch, findSong, ytReason } from './ytget.js'
 import { getSocial, SOCIAL_RE } from './social.js'
+import { extraCommand, moreMenu } from './wa-extra.js'
 import { parseWhen, parseClock, fmtClock, fmtAt, inWindow, nowMinutes, digits } from './extras.js'
 import { TTS_LANGS, ttsLangList, parseTts, speak, toVoice } from './tts.js'
 import { QUIZ, TRUTHS, DARES, WEATHER_CODES, CMD_GROUP, AUTO_KEYS } from './data.js'
@@ -239,7 +240,14 @@ const defaults = {
   alertHistory: [],       // [{ jid, name, at, kind }] alerts that fired (newest first, last 100)
   alertKinds: { status: true, profile: true },   // besides 'online': alert on a new status / on a profile photo or about change
   favSnap: {},            // { jid: { about, pic } } last seen profile about / photo (to notice changes)
-  chatWatch: []           // jids of chats the owner switched alerts on for: typing / recording / typed-and-deleted / edited
+  chatWatch: [],          // jids of chats the owner switched alerts on for: typing / recording / typed-and-deleted / edited
+  // switches from the Zanebot app (WhatsApp manage screen)
+  cooldown: false, adminonly: false, autodl: false, autosticker: false,
+  antilinkAll: false, antispamAll: false, antibadwordAll: false, antiforward: false, antisticker: false, antimedia: false,
+  antivoice: false, antifile: false, antimention: false, welcomeAll: false, goodbyeAll: false, alertgroup: false, alertmention: false,
+  welcomeText: '', goodbyeText: '', rules: '',   // default texts for every group ({name} and {group} work)
+  gtext: {},              // { groupJid: { welcome, goodbye, rules } } set with .setwelcome / .setgoodbye / .setrules
+  stats: { cmds: 0, dl: 0 }
 }
 let settings = { ...defaults }
 try {
@@ -247,6 +255,14 @@ try {
 } catch {}
 delete settings.alwaysonline // always-online feature removed
 const save = () => fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2))
+// command / download counters shown in the app (saved at most every 30 seconds)
+let statTimer = null
+const bump = (k) => {
+  settings.stats = settings.stats && typeof settings.stats === 'object' ? settings.stats : { cmds: 0, dl: 0 }
+  settings.stats[k] = (settings.stats[k] || 0) + 1
+  if (!statTimer) statTimer = setTimeout(() => { statTimer = null; try { save() } catch {} }, 30_000)
+}
+const cmdLast = new Map()
 let langPickUntil = 0   // until this time a plain 1-5 reply in the owner chat picks the language (after .language)
 // one time: sessions made before owner-only mode was the default were saved as "public"; make them private once
 if (!settings.modeMigrated) {
@@ -979,6 +995,11 @@ const spamTrack = new Map()
   const session = {
     id, status: 'starting', code: null, sock: null, settings, uptime,
     set: async (key, value) => {
+      if (key === 'publicmode') {
+        settings.mode = value ? 'public' : 'private'
+        save()
+        return
+      }
       if (AUTO_KEYS.includes(key)) {
         settings[key] = value
         settings.applock[key] = !value
@@ -990,6 +1011,22 @@ const spamTrack = new Map()
       const sock = session.sock
       if (!sock) return
       if (key === 'autobio' && value) await updateBio(sock)
+    },
+    stats: () => {
+      const all = [...chatStore.values()].filter((c) => c?.jid && !c.jid.endsWith('@broadcast') && !c.jid.endsWith('@newsletter'))
+      return {
+        chats: all.filter((c) => !c.jid.endsWith('@g.us')).length,
+        groups: all.filter((c) => c.jid.endsWith('@g.us')).length,
+        commands: settings.stats?.cmds || 0,
+        downloads: settings.stats?.dl || 0
+      }
+    },
+    texts: () => ({ welcome: settings.welcomeText || '', goodbye: settings.goodbyeText || '', rules: settings.rules || '' }),
+    setTexts: (t = {}) => {
+      if (typeof t.welcome === 'string') settings.welcomeText = t.welcome.slice(0, 1000)
+      if (typeof t.goodbye === 'string') settings.goodbyeText = t.goodbye.slice(0, 1000)
+      if (typeof t.rules === 'string') settings.rules = t.rules.slice(0, 2000)
+      save()
     },
     tools: () => ({ busy: !!settings.busy, busyText: settings.busyText || '', busyForward: settings.busyForward !== false, busyWindow: settings.busyWindow || null, replies: settings.replies || [], schedules: settings.schedules || [] }),
     setTools: (t = {}) => {
@@ -1890,13 +1927,32 @@ async function startBot() {
     }
   })
 
-  // Welcome / goodbye
+  // Welcome / goodbye (+ alert when you are added to a group)
   sock.ev.on('group-participants.update', async ({ id, participants, action }) => {
-    if (settings.off.includes('group') || !settings.welcome.includes(id)) return
-    for (const p of participants) {
-      const jid = typeof p === 'string' ? p : (p.phoneNumber || p.id)
-      const text = action === 'add' ? `👋 Welcome @${num(jid)}!` : action === 'remove' ? `👋 Bye @${num(jid)}!` : null
-      if (text) await sock.sendMessage(id, { text, mentions: [jid] }).catch(() => {})
+    if (settings.off.includes('group')) return
+    const list = participants.map((p) => (typeof p === 'string' ? p : (p.phoneNumber || p.id)))
+    if (action === 'add' && settings.alertgroup) {
+      const mine = myIds().map(num)
+      if (list.some((j) => mine.includes(num(j)))) {
+        try {
+          const meta = await sock.groupMetadata(id).catch(() => null)
+          await sock.sendMessage(jidNormalizedUser(sock.user.id), { text: `👥 You were added to a group: *${meta?.subject || id}*` }).catch(() => {})
+        } catch {}
+      }
+    }
+    const inList = settings.welcome.includes(id)
+    const wantWelcome = action === 'add' && (inList || settings.welcomeAll)
+    const wantBye = action === 'remove' && (inList || settings.goodbyeAll)
+    if (!wantWelcome && !wantBye) return
+    const gt = settings.gtext?.[id] || {}
+    const tpl = wantWelcome ? (gt.welcome || settings.welcomeText) : (gt.goodbye || settings.goodbyeText)
+    let subject = ''
+    if (tpl && tpl.includes('{group}')) subject = (await sock.groupMetadata(id).catch(() => null))?.subject || ''
+    for (const jid of list) {
+      const text = tpl
+        ? tpl.replaceAll('{name}', `@${num(jid)}`).replaceAll('{group}', subject)
+        : wantWelcome ? `👋 Welcome @${num(jid)}!` : `👋 Bye @${num(jid)}!`
+      await sock.sendMessage(id, { text, mentions: [jid] }).catch(() => {})
     }
   })
 
@@ -2058,6 +2114,18 @@ async function handle(sock, m) {
   const body = getText(m)
   const quoted = quotedMsg(m)
 
+  // Alert: someone tags you in a group -> a note in your own chat (max one per group per minute)
+  if (settings.alertmention && isGroup && !m.key.fromMe) {
+    try {
+      const inn0 = unwrap(m.message)
+      const ci0 = Object.values(inn0).find((v) => v && typeof v === 'object' && v.contextInfo)?.contextInfo
+      const mine = myIds().map(num)
+      if ((ci0?.mentionedJid || []).some((j) => mine.includes(num(j))) && !recently(from + '|alm', 60_000)) {
+        await sock.sendMessage(myJid, { text: `🔔 *${m.pushName || '+' + num(sender)}* tagged you in *${chatName(from)}*${body ? `:\n${body.slice(0, 300)}` : ''}` }).catch(() => {})
+      }
+    } catch {}
+  }
+
   // ===== Hide online status from selected contacts (even while Track online/offline is on) =====
   if (!isGroup && presenceOnline() && isHiddenOnline(from)) {
     sock.sendPresenceUpdate('unavailable', from).catch(() => {})
@@ -2161,13 +2229,32 @@ async function handle(sock, m) {
   }
 
   // Antilink
-  if (isGroup && !settings.off.includes('group') && settings.antilink.includes(from) && !isAdmin && !isOwner &&
+  if (isGroup && !settings.off.includes('group') && (settings.antilink.includes(from) || settings.antilinkAll) && !isAdmin && !isOwner &&
       /chat\.whatsapp\.com\//i.test(body)) {
     if (botAdmin) {
       await sock.sendMessage(from, { delete: m.key })
       await sock.sendMessage(from, { text: `🚫 @${num(sender)} group links allow naha!`, mentions: [sender] })
     }
     return
+  }
+
+  // Block forwards / stickers / photos / voice / files / mass tags from members (all groups, you or the bot number must be admin)
+  if (isGroup && !settings.off.includes('group') && !isAdmin && !isOwner &&
+      (settings.antiforward || settings.antisticker || settings.antimedia || settings.antivoice || settings.antifile || settings.antimention)) {
+    const inn = unwrap(m.message)
+    const ci = Object.values(inn).find((v) => v && typeof v === 'object' && v.contextInfo)?.contextInfo
+    const why =
+      settings.antisticker && inn.stickerMessage ? 'stickers' :
+      settings.antimedia && (inn.imageMessage || inn.videoMessage) ? 'photos and videos' :
+      settings.antivoice && inn.audioMessage ? 'voice messages' :
+      settings.antifile && inn.documentMessage ? 'files' :
+      settings.antiforward && ci?.isForwarded ? 'forwarded messages' :
+      settings.antimention && (ci?.mentionedJid || []).length >= 5 ? 'mass tagging' : ''
+    if (why && botAdmin) {
+      await sock.sendMessage(from, { delete: m.key }).catch(() => {})
+      if (!recently(from + '|prot|' + why, 30_000)) await sock.sendMessage(from, { text: `🚫 @${num(sender)} not allowed here: ${why}.`, mentions: [sender] }).catch(() => {})
+      return
+    }
   }
 
   const reply = (text, extra = {}) => sock.sendMessage(from, { text, ...extra }, { quoted: m })
@@ -2204,7 +2291,7 @@ async function handle(sock, m) {
   }
 
   // Antispam (seconds 5ka message 6k+ → warn)
-  if (isGroup && !settings.off.includes('group') && settings.antispam.includes(from) && !isAdmin && !isOwner) {
+  if (isGroup && !settings.off.includes('group') && (settings.antispam.includes(from) || settings.antispamAll) && !isAdmin && !isOwner) {
     const k = from + num(sender)
     const now = Date.now()
     const times = (spamTrack.get(k) || []).filter((t) => now - t < 5000)
@@ -2217,7 +2304,7 @@ async function handle(sock, m) {
   }
 
   // Antibadword
-  if (isGroup && !settings.off.includes('group') && settings.antibadword.includes(from) && !isAdmin && !isOwner && body) {
+  if (isGroup && !settings.off.includes('group') && (settings.antibadword.includes(from) || settings.antibadwordAll) && !isAdmin && !isOwner && body) {
     const low = body.toLowerCase()
     if (config.BAD_WORDS.some((w) => w && low.includes(w.toLowerCase()))) {
       if (botAdmin) await sock.sendMessage(from, { delete: m.key }).catch(() => {})
@@ -2263,14 +2350,24 @@ async function handle(sock, m) {
     return react('❌')
   }
 
-  if (!body.startsWith(config.PREFIX)) return
+  // Auto download / auto sticker: only for what you send in your own chat
+  let auto = null
+  if (!body.startsWith(config.PREFIX) && isOwner && !isGroup && myIds().includes(from)) {
+    const inn = unwrap(m.message)
+    if (settings.autodl && !settings.off.includes('social')) {
+      const l = body.trim().match(SOCIAL_RE)?.[0]
+      if (l && body.trim() === l) auto = ['dl', l]
+    }
+    if (!auto && settings.autosticker && !settings.off.includes('sticker') && !body && (inn.imageMessage || inn.videoMessage)) auto = ['sticker']
+  }
+  if (!body.startsWith(config.PREFIX) && !auto) return
   // Special numbers (admin panel) can never run a command - not on this bot and not on its own number
   if (senderIds.some(isSpecialNumber) || isSpecialNumber(id)) return
   if (settings.mode === 'private' && !isOwner) return
   // Shamar > Control > "Stop the app": commands are paused too
   if (appStopped()) { const t = pausedText(from); return t ? reply(t) : undefined }
 
-  const [cmdRaw, ...args] = body.slice(config.PREFIX.length).trim().split(/\s+/)
+  const [cmdRaw, ...args] = auto || body.slice(config.PREFIX.length).trim().split(/\s+/)
   const cmd = (cmdRaw || '').toLowerCase()
   const arg = (args[0] || '').toLowerCase()
   const q = args.join(' ')
@@ -2280,6 +2377,19 @@ async function handle(sock, m) {
   if (group && settings.off.includes(group)) {
     return reply('🔒 This command is turned off in the Zanebot app.')
   }
+  // Switches from the app: admins only in groups, one command per 3 seconds (you are never limited)
+  if (!isOwner) {
+    if (settings.adminonly && isGroup && !isAdmin) {
+      return recently(from + '|adm|' + num(sender), 30_000) ? undefined : reply('⛔ Only group admins can use commands in this group.')
+    }
+    if (settings.cooldown) {
+      const ck = from + '|' + num(sender)
+      if (Date.now() - (cmdLast.get(ck) || 0) < 3000) return
+      cmdLast.set(ck, Date.now())
+      if (cmdLast.size > 2000) cmdLast.clear()
+    }
+  }
+  if (/^[a-z0-9]{1,20}$/.test(cmd)) bump('cmds')
 
   // Photo ekak (reply or caption) buffer ekak widihata
   const getImage = async () => {
@@ -2330,7 +2440,8 @@ async function handle(sock, m) {
     case 'menu':
     case 'help': {
       const p = config.PREFIX
-      return reply(menuText(settings.lang || 'en', config.BOT_NAME, p, uptime()), { mentions: [sender] })
+      if (arg === 'more' || arg === 'fun') return reply(moreMenu(p))
+      return reply(menuText(settings.lang || 'en', config.BOT_NAME, p, uptime()) + `\n\n_More commands: ${p}menu more_`, { mentions: [sender] })
     }
 
     case 'language': {
@@ -2759,6 +2870,7 @@ ${WEATHER_CODES[c.weather_code] || '🌡️'}
         const name = (v.title || 'song').replace(/[\\/:*?"<>|\n]+/g, ' ').trim().slice(0, 80)
         if (kind === 'video') await sock.sendMessage(from, { video: f.buf, mimetype: 'video/mp4', caption: v.title }, { quoted: m })
         else await sock.sendMessage(from, { audio: f.buf, mimetype: 'audio/mp4', fileName: `${name}.m4a` }, { quoted: m })
+        bump('dl')
         return react('✅')
       } catch (e) {
         await react('❌')
@@ -2783,6 +2895,7 @@ ${WEATHER_CODES[c.weather_code] || '🌡️'}
         if (r.photos.length && r.photos.length < r.total) await reply(`⚠️ Photos ${r.total}n ${r.photos.length}k witharai ganna puluwan wune.`)
         if (r.video) await sock.sendMessage(from, { video: r.video.buf, mimetype: 'video/mp4', caption: cap }, { quoted: m })
         if (r.audio) await sock.sendMessage(from, { audio: r.audio.buf, mimetype: r.audio.mime })
+        bump('dl')
         return react('✅')
       } catch (e) {
         console.log('[dl] bot: ' + String(e.message).slice(0, 200))
@@ -2933,6 +3046,10 @@ ${WEATHER_CODES[c.weather_code] || '🌡️'}
 
 📝 ${meta.desc || 'No description'}`)
     }
+
+    default:
+      // fun, utilities and extra group tools live in wa-extra.js
+      return extraCommand({ cmd, q, args, arg, reply, sock, from, m, isGroup, isAdmin, botAdmin, isOwner, meta, target, sender, quoted, settings, save, p: config.PREFIX, num, getText })
   }
 }
 

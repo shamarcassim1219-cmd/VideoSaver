@@ -7,12 +7,12 @@ import '../core/account_api.dart';
 import '../core/bot_api.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
-import 'bot_pages.dart';
 import 'support_screen.dart';
 import 'tools_pages.dart';
 import 'buy_screen.dart';
 import 'telegram_add.dart';
 import 'telegram_manage.dart';
+import 'whatsapp_manage.dart';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
@@ -568,11 +568,9 @@ class _BotsScreenState extends State<BotsScreen> {
       VCard(
         padding: EdgeInsets.zero,
         child: Column(children: [
-          _bigRow(Icons.bolt_rounded, tr('automatic'), tr('autoSub'), () => _openPage(const AutomaticPage())),
+          _bigRow(Icons.tune_rounded, 'WhatsApp bot', 'Settings, chats and commands', () => _openPage(const WhatsAppManagePage())),
           Divider(height: 1, indent: 66, color: VC.rowLine),
           _bigRow(Icons.handyman_rounded, tr('tools'), tr('toolsSub'), () => _openPage(const ToolsPage())),
-          Divider(height: 1, indent: 66, color: VC.rowLine),
-          _bigRow(Icons.terminal_rounded, tr('commands'), tr('cmdSub'), () => _openPage(const CommandsPage())),
         ]),
       ),
 

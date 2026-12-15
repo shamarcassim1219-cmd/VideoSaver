@@ -54,17 +54,36 @@ export const WEATHER_CODES = {
 // Features the Zanebot app shows as switches.
 // "auto" = runs by itself; "commands" = a group of WhatsApp commands that the app can turn off.
 export const AUTO = [
-  ['autostatus', 'Auto status view', 'Views statuses automatically'],
-  ['statusreact', 'Status react', 'Reacts to statuses with a heart'],
-  ['autosavestatus', 'Auto save status', 'Saves every status to your own chat'],
-  ['statussend', 'Send status on reply', 'Sends your status to anyone who replies "send"'],
-  ['autoread', 'Auto read', 'Marks messages as read'],
-  ['autoreact', 'Auto react', 'Reacts to messages with a random emoji'],
-  ['autotyping', 'Auto typing', 'Shows "typing..." when a command runs'],
-  ['autorecording', 'Auto recording', 'Shows "recording..." when a command runs'],
-  ['anticall', 'Anti call', 'Rejects incoming calls'],
-  ['autobio', 'Auto bio', 'Updates your about with the bot uptime'],
-  ['antidelete', 'Anti delete', 'When someone deletes a message for everyone, it is sent to your own chat']
+  // [key, title, description, section]  (section: general | status | protect | alerts)
+  ['autoread', 'Auto read', 'Marks messages as read (blue tick)', 'general'],
+  ['autoreact', 'Auto react', 'Reacts to messages with a random emoji', 'general'],
+  ['autotyping', 'Auto typing', 'Shows "typing..." when a command runs', 'general'],
+  ['autorecording', 'Auto recording', 'Shows "recording..." when a command runs', 'general'],
+  ['anticall', 'Anti call', 'Rejects incoming calls', 'general'],
+  ['autobio', 'Auto bio', 'Updates your about with the bot uptime', 'general'],
+  ['antidelete', 'Anti delete', 'When someone deletes a message for everyone, it is sent to your own chat', 'general'],
+  ['publicmode', 'Public mode', 'Everyone can use your commands (off = only you)', 'general'],
+  ['cooldown', 'Command cooldown', 'One command every 3 seconds per person (stops flooding, you are not limited)', 'general'],
+  ['adminonly', 'Admins only in groups', 'Only group admins (and you) can use commands in groups', 'general'],
+  ['autodl', 'Auto download links', 'Paste a TikTok, Instagram or Facebook link in your own chat and the bot sends the video', 'general'],
+  ['autosticker', 'Auto sticker', 'A photo or video you send in your own chat becomes a sticker by itself', 'general'],
+  ['autostatus', 'Auto status view', 'Views statuses automatically', 'status'],
+  ['statusreact', 'Status react', 'Reacts to statuses with a heart', 'status'],
+  ['autosavestatus', 'Auto save status', 'Saves every status to your own chat', 'status'],
+  ['statussend', 'Send status on reply', 'Sends your status to anyone who replies "send"', 'status'],
+  ['antilinkAll', 'Block group links (all groups)', 'Deletes WhatsApp group invite links from members', 'protect'],
+  ['antispamAll', 'Anti-spam (all groups)', 'Warns people who flood the chat (3 warns = kick)', 'protect'],
+  ['antibadwordAll', 'Bad words filter (all groups)', 'Deletes bad words and warns', 'protect'],
+  ['antiforward', 'Block forwarded messages', 'Deletes forwarded messages from members', 'protect'],
+  ['antisticker', 'Block stickers', 'Deletes stickers from members', 'protect'],
+  ['antimedia', 'Block photos and videos', 'Deletes photos, videos and GIFs from members', 'protect'],
+  ['antivoice', 'Block voice and audio', 'Deletes voice notes and audio from members', 'protect'],
+  ['antifile', 'Block files', 'Deletes documents from members', 'protect'],
+  ['antimention', 'Block mass tagging', 'Deletes messages that tag 5 or more people', 'protect'],
+  ['welcomeAll', 'Welcome in all groups', 'Greets people who join any group you are in', 'protect'],
+  ['goodbyeAll', 'Goodbye in all groups', 'Says bye when someone leaves any group', 'protect'],
+  ['alertgroup', 'Alert: added to a group', 'Messages your own chat when someone adds you to a group', 'alerts'],
+  ['alertmention', 'Alert: someone tags you', 'Messages your own chat when someone tags you in a group', 'alerts']
 ]
 
 export const GROUPS = [
@@ -75,7 +94,9 @@ export const GROUPS = [
   ['image', 'Photo tools', 'HD and effects for photos', [['.enhance', 'Make a photo sharper'], ['.removebg', 'Remove the background'], ['.blur / .grey / .invert', 'Photo effects']], ['enhance', 'hd', 'removebg', 'rmbg', 'blur', 'grey', 'gray', 'invert']],
   ['tools', 'Tools', 'Voice, translate, weather and more', [['.tts en <text>', 'Text to voice'], ['.tr en <text>', 'Translate'], ['.weather <city>', 'Weather now'], ['.qr <text>', 'Make a QR code'], ['.calc 5*3', 'Calculator']], ['tts', 'tr', 'translate', 'weather', 'qr', 'calc']],
   ['games', 'Games', 'Tic-tac-toe, quiz, truth or dare', [['.ttt @user', 'Tic-tac-toe'], ['.quiz', 'Quiz'], ['.truth / .dare', 'Truth or dare']], ['ttt', 'tictactoe', 'tttend', 'quiz', 'truth', 'dare']],
-  ['group', 'Group tools', 'Admin tools for groups', [['.antilink on/off', 'Block group links'], ['.antispam on/off', 'Block spam'], ['.antibadword on/off', 'Block bad words'], ['.welcome on/off', 'Welcome message'], ['.warn @user', 'Warn (3 warns = kick)'], ['.tagall / .hidetag', 'Mention everyone'], ['.kick / .promote / .demote', 'Manage members'], ['.mute / .unmute', 'Lock the group'], ['.link / .ginfo', 'Group link and info']], ['antilink', 'welcome', 'antibadword', 'antispam', 'warn', 'unwarn', 'resetwarn', 'warns', 'tagall', 'hidetag', 'kick', 'promote', 'demote', 'mute', 'unmute', 'link', 'revoke', 'ginfo']]
+  ['fun', 'Fun', 'Dice, 8ball, jokes and more', [['.dice / .coin', 'Roll a dice or flip a coin'], ['.8ball <question>', 'Ask the magic ball'], ['.rps rock|paper|scissors', 'Play against the bot'], ['.slot', 'Slot machine'], ['.ship @user', 'Love meter'], ['.rate <thing>', 'Rate anything out of 10'], ['.choose a | b | c', 'Pick one for you'], ['.roll 2d6', 'Roll dice'], ['.joke / .quote / .fact', 'Random joke, quote or fact']], ['dice', 'coin', 'flip', '8ball', 'rps', 'slot', 'ship', 'rate', 'choose', 'roll', 'joke', 'quote', 'fact']],
+  ['utils', 'Utilities', 'Small handy tools', [['.time Asia/Colombo', 'Time in any place'], ['.date', 'Today'], ['.echo <text>', 'Bot repeats it'], ['.reverse / .upper / .lower', 'Change a text'], ['.count <text>', 'Words and letters'], ['.b64 enc|dec <text>', 'Base64'], ['.pass 16', 'Make a password (private chat)'], ['.rand 1 100', 'Random number'], ['.uuid', 'Make an ID'], ['.morse <text>', 'Text to Morse'], ['.poll Q | A | B', 'Make a poll'], ['.me / .whois @user', 'Info about you or someone']], ['time', 'date', 'echo', 'say', 'reverse', 'upper', 'lower', 'count', 'b64', 'pass', 'rand', 'uuid', 'morse', 'poll', 'me', 'whois']],
+  ['group', 'Group tools', 'Admin tools for groups', [['.antilink on/off', 'Block group links'], ['.antispam on/off', 'Block spam'], ['.antibadword on/off', 'Block bad words'], ['.welcome on/off', 'Welcome and goodbye message'], ['.setwelcome / .setgoodbye <text>', 'Custom texts, use {name} and {group}'], ['.rules / .setrules <text>', 'Show or set the group rules'], ['.warn @user', 'Warn (3 warns = kick)'], ['.tagall / .hidetag', 'Mention everyone'], ['.kick / .promote / .demote', 'Manage members'], ['.mute / .unmute', 'Lock the group'], ['.del', 'Reply to delete a message'], ['.admins', 'List the admins'], ['.report', 'Reply to call the admins'], ['.settitle / .setdesc', 'Change the group name or description'], ['.link / .ginfo', 'Group link and info']], ['antilink', 'welcome', 'antibadword', 'antispam', 'warn', 'unwarn', 'resetwarn', 'warns', 'tagall', 'hidetag', 'kick', 'promote', 'demote', 'mute', 'unmute', 'link', 'revoke', 'ginfo', 'del', 'admins', 'staff', 'report', 'settitle', 'setdesc', 'rules', 'setrules', 'setwelcome', 'setgoodbye']]
 ]
 
 export const AUTO_KEYS = AUTO.map((a) => a[0])
