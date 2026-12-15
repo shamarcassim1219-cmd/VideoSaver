@@ -52,6 +52,10 @@ class _BotsScreenState extends State<BotsScreen> {
   @override
   void initState() {
     super.initState();
+    // the cached account tier can be stale (e.g. the ZEN TEAM just changed it from the admin panel)
+    AccountApi.I.refreshMe().then((_) {
+      if (mounted) setState(() {});
+    }).catchError((_) {});
     if (BotApi.I.linked) {
       _refresh();
     } else if (_num.text.isNotEmpty) {

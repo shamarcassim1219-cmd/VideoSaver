@@ -153,6 +153,16 @@ class _AccountCard extends StatefulWidget {
 class _AccountCardState extends State<_AccountCard> {
   bool _busy = false;
 
+  @override
+  void initState() {
+    super.initState();
+    // the cached tier can be stale (e.g. the ZEN TEAM just changed it from the admin panel) —
+    // ask the server what it actually is right now, as soon as this card is shown.
+    AccountApi.I.refreshMe().then((_) {
+      if (mounted) setState(() {});
+    }).catchError((_) {});
+  }
+
   void _toAuth() => navKey.currentState?.pushAndRemoveUntil(
         MaterialPageRoute(builder: (_) => AuthScreen(onDone: () => navKey.currentState?.pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const Shell()), (_) => false))),
         (_) => false,
@@ -225,12 +235,15 @@ class _AccountCardState extends State<_AccountCard> {
           IconBubble(Icons.person_rounded, bg: VC.greenSoft, fg: VC.green),
           const SizedBox(width: 12),
           Expanded(child: Text(AccountApi.I.email, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5))),
-          if (tier.isNotEmpty)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(color: tier == 'premium' ? const Color(0xFF5E5CE6) : VC.green, borderRadius: BorderRadius.circular(8)),
-              child: Text(tier == 'premium' ? 'PREMIUM' : 'PRO', style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800)),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: tier == 'premium' ? const Color(0xFF5E5CE6) : tier == 'pro' ? VC.green : VC.chevron,
+              borderRadius: BorderRadius.circular(8),
             ),
+            child: Text(tier == 'premium' ? 'PREMIUM' : tier == 'pro' ? 'PRO' : 'FREE',
+                style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800)),
+          ),
         ]),
         const SizedBox(height: 12),
         if (AccountApi.I.provider == 'password') ...[

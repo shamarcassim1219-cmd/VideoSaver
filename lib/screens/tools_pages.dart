@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
+import '../core/account_api.dart';
 import '../core/bot_api.dart';
 import '../core/downloads.dart';
 import '../core/lang.dart';
@@ -231,9 +232,12 @@ class ToolsPage extends StatefulWidget {
 class _ToolsPageState extends State<ToolsPage> {
   Set<String> _off = {};
   Set<String> _free = {}; // tools the ZEN TEAM freed for this number specifically, Pro or not
-  bool? _isPro; // null = not known yet (don't block on a guess)
+  // Pro if EITHER the email account has a Pro/Premium tier, or this WhatsApp number has its own
+  // active plan — starts from the (instant, cached) account tier so a slow/failed network call
+  // never silently unlocks everything by leaving this at "not known yet".
+  bool _isPro = AccountApi.I.isPro;
 
-  bool _locked(String key, bool pro) => pro && _isPro == false && !_free.contains(key);
+  bool _locked(String key, bool pro) => pro && !_isPro && !_free.contains(key);
 
   @override
   void initState() {
@@ -242,6 +246,10 @@ class _ToolsPageState extends State<ToolsPage> {
   }
 
   Future<void> _loadOff() async {
+    // the cached account tier can be stale (e.g. the ZEN TEAM just gave Pro from the admin panel)
+    try {
+      await AccountApi.I.refreshMe();
+    } catch (_) {}
     try {
       final s = await BotApi.I.status();
       final plan = (s['plan'] as Map?) ?? {};
@@ -249,10 +257,12 @@ class _ToolsPageState extends State<ToolsPage> {
         setState(() {
           _off = ((s['toolsOff'] as List?) ?? []).map((e) => e.toString()).toSet();
           _free = ((s['freeTools'] as List?) ?? []).map((e) => e.toString()).toSet();
-          _isPro = plan['active'] == true && plan['tier'] != null;
+          _isPro = AccountApi.I.isPro || (plan['active'] == true && plan['tier'] != null);
         });
       }
-    } catch (_) {}
+    } catch (_) {
+      if (mounted) setState(() => _isPro = AccountApi.I.isPro);
+    }
   }
 
   void _open(String key, Widget page, {bool pro = false}) {
