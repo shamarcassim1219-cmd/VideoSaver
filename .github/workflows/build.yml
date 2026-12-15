@@ -91,8 +91,39 @@ jobs:
 
       - run: flutter pub get
 
+      # Keep what Gradle downloaded for the next build, also after a failed one: fewer requests to Maven Central,
+      # which answers "429 Too Many Requests" when GitHub's shared servers ask too often.
+      - name: Restore the Gradle downloads
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: gradle-
+
+      # Tries again only when a download failed (429, 5xx, time-out). A mistake in the code stops at once.
       - name: Build release APK
-        run: flutter build apk --release
+        shell: bash
+        run: |
+          for wait in 60 120 240 300 0; do
+            if flutter build apk --release 2>&1 | tee build.log; then exit 0; fi
+            grep -qiE "status code (429|5[0-9][0-9])|Too Many Requests|Could not (GET|HEAD|resolve all)|timed out|Connection reset|UnknownHost" build.log || exit 1
+            [ "$wait" = 0 ] && break
+            echo "::warning::A download failed (Maven Central is busy). Trying again in $wait seconds."
+            sleep "$wait"
+          done
+          echo "::error::Maven Central is still refusing downloads. Nothing is wrong with the code: run this again later."
+          exit 1
+
+      - name: Save the Gradle downloads
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Check the APK signature
         run: |
@@ -131,7 +162,8 @@ jobs:
       # Tell Zanebot users (topic "msbot") that a new version is ready. "[force]" in the commit message = must update.
       - name: Send the update notification
         env:
-          FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON || secrets.FCM_SERVICE_ACCOUNT }}
+          FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          FIREBASE_SA2: ${{ secrets.FCM_SERVICE_ACCOUNT }}
           CODE: ${{ steps.ver.outputs.code }}
           NAME: ${{ steps.ver.outputs.v }}
           NOTES: ${{ github.event.head_commit.message }}

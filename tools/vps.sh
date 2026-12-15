@@ -7,12 +7,14 @@
 #   ~/msbot-repo/tools/vps.sh test      check YouTube Music and yt-dlp on the VPS (add a TikTok link to test it too)
 #   ~/msbot-repo/tools/vps.sh cookies FILE.txt   only if YouTube says "sign in": YouTube cookies (use a spare Google account)
 #   ~/msbot-repo/tools/vps.sh fcmkey FILE.json   put the Firebase service-account key on the VPS (push notifications) and restart
+#   ~/msbot-repo/tools/vps.sh notify "Title" "Text"   push notification to everyone with the app
 #   ~/msbot-repo/tools/vps.sh logs | status | restart
 set -euo pipefail
 
 VPS="root@172.104.33.220"
 REPO="$HOME/msbot-repo"
 PHONE_BOT="$HOME/vidro-bot"          # where the bot ran on the phone
+RUN="systemd-run --wait --pipe --quiet -p User=msbot -p EnvironmentFile=/etc/ms-bot.env -p WorkingDirectory=/opt/ms-bot/app /usr/bin/node"
 SSH="ssh -o StrictHostKeyChecking=accept-new $VPS"
 
 need() { command -v "$1" >/dev/null || pkg install -y "$2"; }
@@ -100,19 +102,31 @@ case "${1:-}" in
   fcmkey)
     F="${2:-}"
     [ -f "$F" ] || { echo "Usage: vps.sh fcmkey /path/to/firebase-adminsdk.json"; exit 1; }
-    grep -q '"private_key"' "$F" || { echo "That file is not a Firebase service-account key"; exit 1; }
+    if ! grep -q '"private_key"' "$F"; then
+      grep -q '"project_info"' "$F" && echo "This is google-services.json (for the app). It is not the push key."
+      echo "Get the push key: Firebase > Project settings > Service accounts > Generate new private key"; exit 1
+    fi
+    WANT=$(sed -n 's/.*name="project_id"[^>]*>\([^<]*\)<.*/\1/p' "$REPO/android/app/src/main/res/values/firebase.xml")
+    GOT=$(sed -n 's/.*"project_id": *"\([^"]*\)".*/\1/p' "$F" | head -1)
+    [ "$GOT" = "$WANT" ] || { echo "Wrong project: this key is from '$GOT' but the app uses '$WANT'. Make the key in '$WANT'."; exit 1; }
     echo "==> Putting the Firebase key on the VPS (project: $(grep -o '"project_id": *"[^"]*"' "$F" | head -1))"
     B64=$(base64 -w0 "$F" 2>/dev/null || base64 "$F" | tr -d '\n')
     printf '%s' "$B64" | $SSH 'read -r v; sed -i "/^FCM_SERVICE_ACCOUNT_JSON=/d" /etc/ms-bot.env;
       printf "FCM_SERVICE_ACCOUNT_JSON=%s\n" "$v" >> /etc/ms-bot.env; chmod 600 /etc/ms-bot.env;
-      systemctl restart ms-bot && sleep 4 && journalctl -u ms-bot --no-pager -n 6'
-    echo "Done. In the app: Settings > Send test notification."
+      systemctl restart ms-bot && sleep 3 && echo restarted'
+    $SSH "$RUN push.js check"
+    echo "Now in the app: Settings > Send test notification."
+    ;;
+
+  notify)
+    [ -n "${3:-}" ] || { echo 'Usage: vps.sh notify "Title" "Text"   (goes to everyone with the app)'; exit 1; }
+    $SSH "$RUN push.js notify $(printf '%s' "$2" | base64 | tr -d '\n') $(printf '%s' "$3" | base64 | tr -d '\n')"
     ;;
 
   test)
     LINK="${2:-}"
     case "$LINK" in *[!A-Za-z0-9:/.@_?=\&%-]*) echo "That does not look like a link"; exit 1 ;; esac
-    $SSH "systemd-run --wait --pipe --quiet -p User=msbot -p EnvironmentFile=/etc/ms-bot.env -p WorkingDirectory=/opt/ms-bot/app /usr/bin/node check.js '$LINK'"
+    $SSH "$RUN check.js '$LINK'"
     ;;
 
   cookies)
@@ -127,5 +141,5 @@ case "${1:-}" in
   logs)    $SSH 'journalctl -u ms-bot -f -n 50' ;;
   status)  $SSH 'systemctl --no-pager status ms-bot cloudflared | head -20; free -h; df -h / | tail -1' ;;
   restart) $SSH 'systemctl restart ms-bot && echo restarted' ;;
-  *) sed -n 2,10p "$0" ;;
+  *) sed -n 2,13p "$0" ;;
 esac

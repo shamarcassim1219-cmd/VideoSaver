@@ -24,7 +24,7 @@ Only our own files are in the repo. Actions runs `flutter create` to add the res
 then adds Firebase Messaging for update notifications.
 
 ## Update notifications (FCM)
-Firebase project `vidro-aeb6d`, topic `updates`, same data-only message as the old app
+Firebase project `vidro-af822`, topic `updates`, same data-only message as the old app
 (`type=update, code, name, notes, url`). Shown only when `code` is above the installed versionCode (2.0.0 = 300).
 
 ## Signing

@@ -183,6 +183,14 @@ export async function appExtra(req, res, url, body) {
   return send(res, 404, { error: 'not_found' }), true
 }
 
+/** Notification on one phone, also when the app is closed (the app joins the topic dev_<device id>). */
+function notify(device, title, text, open = '') {
+  if (!device) return
+  Promise.resolve(C.sendFcmTopic?.(`dev_${device}`, { type: 'notice', title, body: text.slice(0, 180), open, at: String(now()) }))
+    .then((ok) => { if (!ok) console.log(`[push] not sent: ${title}`) })
+    .catch((e) => console.log(`[push] ${title}: ${e.message}`))
+}
+
 /** Admin routes (the admin key is already checked). Returns true when handled. */
 export async function adminExtra(req, res, url) {
   const p = url.pathname
@@ -221,12 +229,14 @@ export async function adminExtra(req, res, url) {
       const plan = C.addDays(x.number, x.days)
       C.startIfLinked?.(x.number)
       savePay()
+      notify(x.device, 'Payment approved', `${x.days} days were added to your bot. Thank you!`)
       C.tellOwner?.(x.number, `✅ Your payment was approved. ${x.days} days were added to your ${C.botName} bot. Thank you!`)
       return send(res, 200, { ok: true, plan }), true
     }
     x.status = 'rejected'
     x.reason = String(body.reason || 'The payment could not be confirmed.').slice(0, 200)
     savePay()
+    notify(x.device, 'Payment not approved', x.reason)
     return send(res, 200, { ok: true }), true
   }
   if (p === '/admin/support') {
@@ -256,10 +266,7 @@ export async function adminExtra(req, res, url) {
       addMsg(t, 'admin', text)
       if (body.close) t.status = 'closed'
       // push a background notification to this phone, even if the app is closed
-      if (t.device) {
-        C.sendFcmTopic?.(`dev_${t.device}`, { type: 'notice', title: 'ZEN TEAM replied', body: text.slice(0, 180), open: 'support', at: String(now()) })
-          .catch(() => {})
-      }
+      notify(t.device, 'ZEN TEAM replied', text, 'support')
     } else if (p.endsWith('/close')) t.status = 'closed'
     else sup.threads.splice(i, 1)
     saveSup()
