@@ -70,61 +70,50 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  // Card height is fixed so the hero can let it overlap: 16 pad + 52 field + 12 gap + 52 button + 16 pad.
-  static const double _cardH = 148;
-  static const double _overlap = 64;
+  // Card height is fixed so the hero can let it overlap: 14 pad + 56 field + 14 pad.
+  static const double _cardH = 84;
+  static const double _overlap = 42;
 
+  // One box, one small button inside it: Paste when the box is empty (copied link + search in one
+  // tap), Search once a link has been typed by hand. The keyboard's Go key also searches.
   Widget _pasteCard() => Container(
         height: _cardH,
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: VC.dark ? const Color(0xFF1A231E) : Colors.white,
           borderRadius: BorderRadius.circular(24),
           border: Border.all(color: VC.line),
           boxShadow: [BoxShadow(color: Colors.black.withAlpha(VC.dark ? 90 : 40), blurRadius: 30, offset: const Offset(0, 14))],
         ),
-        child: Column(children: [
-          Container(
-            height: 52,
-            padding: const EdgeInsets.only(left: 14, right: 6),
-            decoration: BoxDecoration(color: VC.dark ? const Color(0xFF222D27) : VC.bg, borderRadius: BorderRadius.circular(16)),
-            child: Row(children: [
-              Icon(Icons.link_rounded, color: VC.green),
-              const SizedBox(width: 8),
-              Expanded(
-                child: TextField(
-                  controller: _link,
-                  keyboardType: TextInputType.url,
-                  onSubmitted: (_) => _search(),
-                  decoration: InputDecoration(border: InputBorder.none, hintText: tr('linkHint'), hintStyle: TextStyle(color: VC.chevron)),
-                ),
+        child: Container(
+          height: 56,
+          padding: const EdgeInsets.only(left: 14, right: 6),
+          decoration: BoxDecoration(color: VC.dark ? const Color(0xFF222D27) : VC.bg, borderRadius: BorderRadius.circular(16)),
+          child: Row(children: [
+            Icon(Icons.link_rounded, color: VC.green),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextField(
+                controller: _link,
+                keyboardType: TextInputType.url,
+                textInputAction: TextInputAction.search,
+                onSubmitted: (_) => _search(),
+                decoration: InputDecoration(border: InputBorder.none, hintText: tr('linkHint'), hintStyle: TextStyle(color: VC.chevron)),
               ),
-              IconButton(tooltip: 'Paste', onPressed: _paste, icon: Icon(Icons.content_paste_rounded, color: VC.sub, size: 20)),
-            ]),
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            height: 52,
-            width: double.infinity,
-            // empty box: Paste (copied link + search in one tap). Link typed by hand: Search.
-            child: ValueListenableBuilder<TextEditingValue>(
+            ),
+            ValueListenableBuilder<TextEditingValue>(
               valueListenable: _link,
               builder: (_, v, __) {
                 final empty = v.text.trim().isEmpty;
-                return FilledButton(
+                return IconButton(
+                  tooltip: tr(empty ? 'paste' : 'search'),
                   onPressed: empty ? _paste : _search,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: VC.dark ? VC.green : VC.logo,
-                    foregroundColor: VC.dark ? VC.bg : Colors.white,
-                    shape: const StadiumBorder(),
-                  ),
-                  // icon only; the name is still read out by screen readers
-                  child: Icon(empty ? Icons.content_paste_rounded : Icons.search_rounded, size: 26, semanticLabel: tr(empty ? 'paste' : 'search')),
+                  icon: Icon(empty ? Icons.content_paste_rounded : Icons.search_rounded, color: VC.green, size: 22),
                 );
               },
             ),
-          ),
-        ]),
+          ]),
+        ),
       );
 
   Widget _hero(bool off) {

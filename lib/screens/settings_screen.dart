@@ -308,41 +308,69 @@ class _AccountCardState extends State<_AccountCard> {
     }
   }
 
+  /// "shamarcassim1219@gmail.com" -> "sha••••••@gmail.com": only the start of the name is shown.
+  static String _maskEmail(String e) {
+    final at = e.indexOf('@');
+    if (at <= 0) return e;
+    final name = e.substring(0, at);
+    final keep = name.length <= 3 ? 1 : 3;
+    return '${name.substring(0, keep)}${'•' * (name.length - keep).clamp(3, 8)}${e.substring(at)}';
+  }
+
+  Widget _action(IconData icon, Color color, String title, VoidCallback onTap, {bool danger = false}) => InkWell(
+        onTap: _busy ? null : onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+          child: Row(children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(color: color.withAlpha(36), borderRadius: BorderRadius.circular(10)),
+              child: Icon(icon, color: color, size: 19),
+            ),
+            const SizedBox(width: 14),
+            Expanded(child: Text(title, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: danger ? VC.red : null))),
+            Icon(Icons.chevron_right_rounded, color: VC.chevron),
+          ]),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final tier = AccountApi.I.tier;
+    final badgeColor = tier == 'premium' ? const Color(0xFF5E5CE6) : tier == 'pro' ? VC.green : VC.chevron;
     return VCard(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          IconBubble(Icons.person_rounded, bg: VC.greenSoft, fg: VC.green),
-          const SizedBox(width: 12),
-          Expanded(child: Text(AccountApi.I.email, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5))),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: BoxDecoration(
-              color: tier == 'premium' ? const Color(0xFF5E5CE6) : tier == 'pro' ? VC.green : VC.chevron,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Text(tier == 'premium' ? 'PREMIUM' : tier == 'pro' ? 'PRO' : 'FREE',
-                style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800)),
+            width: 48,
+            height: 48,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: VC.greenSoft, shape: BoxShape.circle),
+            child: Text(AccountApi.I.email.isEmpty ? '?' : AccountApi.I.email[0].toUpperCase(),
+                style: TextStyle(color: VC.green, fontSize: 20, fontWeight: FontWeight.w800)),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(_maskEmail(AccountApi.I.email), overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+              const SizedBox(height: 5),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(color: badgeColor, borderRadius: BorderRadius.circular(20)),
+                child: Text(tier == 'premium' ? 'PREMIUM' : tier == 'pro' ? 'PRO' : 'FREE',
+                    style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 0.4)),
+              ),
+            ]),
           ),
         ]),
-        const SizedBox(height: 12),
-        if (AccountApi.I.provider == 'password') ...[
-          SizedBox(width: double.infinity, child: OutlinedButton(onPressed: _busy ? null : _changePassword, child: const Text('Change password'))),
-          const SizedBox(height: 8),
-        ],
-        SizedBox(
-          width: double.infinity,
-          child: TextButton(
-            onPressed: _busy ? null : _deleteAccount,
-            child: Text('Delete account', style: TextStyle(color: VC.red)),
-          ),
-        ),
         const SizedBox(height: 8),
-        // last on purpose: logging out is the safest, least-destructive action on this card, so it
-        // sits furthest from "Change password" at the top, below "Delete account".
-        SizedBox(width: double.infinity, child: OutlinedButton(onPressed: _busy ? null : _logout, child: const Text('Log out'))),
+        Divider(color: VC.line, height: 16),
+        if (AccountApi.I.provider == 'password') _action(Icons.lock_reset_rounded, const Color(0xFF0A84FF), 'Change password', _changePassword),
+        _action(Icons.delete_forever_rounded, VC.red, 'Delete account', _deleteAccount, danger: true),
+        // last on purpose: the order picked earlier (Change password, Delete account, then Log out)
+        _action(Icons.logout_rounded, const Color(0xFFFF9500), 'Log out', _logout),
       ]),
     );
   }
