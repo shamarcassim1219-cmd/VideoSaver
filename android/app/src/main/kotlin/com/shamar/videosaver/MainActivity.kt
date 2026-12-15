@@ -27,8 +27,15 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Update notifications: join the "updates" topic, and ask for notification permission on Android 13+.
+        PushService.createChannels(this)
         if (PushService.enabled(this)) {
             PushService.subscribe()
+            // asking for the token makes sure Firebase is up and registered; failures are visible in logcat ("ZanePush")
+            try {
+                com.google.firebase.messaging.FirebaseMessaging.getInstance().token.addOnCompleteListener { t ->
+                    if (!t.isSuccessful) android.util.Log.w("ZanePush", "FCM token failed", t.exception)
+                }
+            } catch (e: Exception) { android.util.Log.w("ZanePush", "FCM not available", e) }
             // this phone's own topic: replies from the ZEN TEAM (Help chat, reports) come as notifications
             try { com.google.firebase.messaging.FirebaseMessaging.getInstance().subscribeToTopic("dev_" + deviceId(this)) } catch (e: Exception) { }
         }

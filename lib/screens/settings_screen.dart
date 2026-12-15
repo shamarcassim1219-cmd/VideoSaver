@@ -54,6 +54,18 @@ class SupportUnread extends ValueNotifier<int> {
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
+  Future<void> _testPush(BuildContext context) async {
+    _toast(context, 'Sending a test notification…');
+    try {
+      await AccountApi.I.pushTest();
+      if (context.mounted) _toast(context, 'Sent. It should appear in a few seconds. If it does not, allow notifications for Zanebot in the phone settings and turn off battery saving for it.');
+    } on AccountError catch (e) {
+      if (context.mounted) _toast(context, e.message);
+    } catch (_) {
+      if (context.mounted) _toast(context, 'Could not send the test notification.');
+    }
+  }
+
   void _open(BuildContext context, Widget w) {
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => w)).then((_) => SupportUnread.I.refresh());
   }
@@ -84,6 +96,8 @@ class SettingsScreen extends StatelessWidget {
                 _Row(Icons.notifications_rounded, const Color(0xFFFF9500), tr('notifications'), tr('notificationsSub'),
                     () => NotifPref.I.set(!NotifPref.I.value),
                     toggle: NotifPref.I.value),
+                _Row(Icons.notifications_active_rounded, const Color(0xFFFF9500), 'Send test notification', 'Check that push works on this phone',
+                    () => _testPush(context)),
                 _Row(Icons.card_giftcard_rounded, const Color(0xFF229ED9), tr('invite'), tr('inviteRow'),
                     () => _open(context, const InviteScreen())),
               ]),
@@ -199,10 +213,43 @@ class _AccountCardState extends State<_AccountCard> {
       );
 
   Future<void> _logout() async {
-    // also sign out of Google, otherwise "Continue with Google" silently re-uses the same account
-    try { await GoogleSignIn().signOut(); } catch (_) {}
-    await AccountApi.I.logout();
-    if (mounted) _toAuth();
+    if (_busy) return;
+    setState(() => _busy = true);
+    // Waiting dialog: nothing leaves the app screens until the server has confirmed the log out.
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          backgroundColor: VC.card,
+          content: Row(children: [
+            SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5, color: VC.green)),
+            const SizedBox(width: 16),
+            const Expanded(child: Text('Logging out…')),
+          ]),
+        ),
+      ),
+    );
+    try {
+      await AccountApi.I.logoutServer(); // server confirms first, then the phone forgets the session
+      // also sign out of Google, otherwise "Continue with Google" silently re-uses the same account
+      try { await GoogleSignIn().signOut(); } catch (_) {}
+      if (mounted) Navigator.of(context, rootNavigator: true).pop(); // close the waiting dialog
+      _toAuth();
+    } on AccountError catch (e) {
+      if (mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
+        _toast(context, "Couldn't log out: ${e.message} You are still logged in.");
+      }
+    } catch (_) {
+      if (mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
+        _toast(context, "Couldn't log out. You are still logged in. Try again.");
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _changePassword() async {

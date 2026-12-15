@@ -21,6 +21,8 @@ class PushService : FirebaseMessagingService() {
     override fun onNewToken(token: String) {
         super.onNewToken(token)
         subscribe()
+        // the phone's own topic too (Help replies, test notification) - a fresh token must rejoin it
+        if (enabled(this)) try { FirebaseMessaging.getInstance().subscribeToTopic("dev_" + deviceTopicId(this)) } catch (e: Exception) { }
     }
 
     override fun onMessageReceived(m: RemoteMessage) {
@@ -73,6 +75,22 @@ class PushService : FirebaseMessagingService() {
                 FirebaseMessaging.getInstance().subscribeToTopic(TOPIC)
                 FirebaseMessaging.getInstance().subscribeToTopic(NEWS_TOPIC)
             } catch (e: Exception) { }
+        }
+
+        /** Same formula as MainActivity.deviceId (the server's "dev_<id>" topic). */
+        fun deviceTopicId(c: Context): String {
+            val id = android.provider.Settings.Secure.getString(c.contentResolver, android.provider.Settings.Secure.ANDROID_ID) ?: "unknown"
+            val h = java.security.MessageDigest.getInstance("SHA-256").digest((id + c.packageName).toByteArray())
+            return h.joinToString("") { "%02x".format(it) }.substring(0, 32)
+        }
+
+        /** Create the channels at start-up so they show in the phone's notification settings and a notification never waits on them. */
+        fun createChannels(c: Context) {
+            if (Build.VERSION.SDK_INT < 26) return
+            val nm = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            for ((id, name) in listOf(CHANNEL to "App updates", CHANNEL_NEWS to "News from Zanebot", "support" to "Replies from ZEN TEAM")) {
+                if (nm.getNotificationChannel(id) == null) nm.createNotificationChannel(NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH))
+            }
         }
 
         fun versionCode(c: Context): Int = try {

@@ -327,6 +327,20 @@ export async function accountsApp(req, res, url, body, ip) {
     return send(res, 200, { ok: true, account: pubAccount(au.a) }), true
   }
 
+  // Log out: the server forgets this device's token. The app waits for this answer before it leaves the app screens.
+  if (p === '/api/account/logout') {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
+    const t = body.accountToken || req?.headers?.['x-account-token']
+    const email = accountByToken(t)
+    if (email) {
+      const a = db.byEmail[email]
+      a.tokens = (a.tokens || []).filter((x) => x !== t)
+      save()
+    }
+    // a token the server no longer knows is already logged out: that is a success too
+    return send(res, 200, { ok: true, loggedOut: true, already: !email }), true
+  }
+
   if (p === '/api/account/change-password') {
     if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
     const au = auth(body, req)

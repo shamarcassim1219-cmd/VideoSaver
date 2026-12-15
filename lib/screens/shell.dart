@@ -146,26 +146,67 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           body: IndexedStack(index: tab, children: [for (final t in tabs) t.$1]),
           bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
             const AdBanner(),
-            ClipRect(
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-                child: Container(
-                  decoration: BoxDecoration(color: VC.card, border: Border(top: BorderSide(color: VC.glassBorder))),
-                  child: NavigationBar(
-                    backgroundColor: VC.card,
-                    surfaceTintColor: Colors.transparent,
-                    indicatorColor: VC.greenSoft,
-                    height: 66,
-                    selectedIndex: tab,
-                    onDestinationSelected: (i) => setState(() => _tab = i),
-                    destinations: [
-                      for (final t in tabs) NavigationDestination(icon: Icon(t.$2), selectedIcon: Icon(t.$3, color: VC.green), label: t.$4),
-                    ],
-                  ),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+                child: _PillNav(
+                  selected: tab,
+                  items: [for (final t in tabs) (t.$2, t.$3, t.$4)],
+                  onSelect: (i) => setState(() => _tab = i),
                 ),
               ),
             ),
           ]),
         );
       });
+}
+
+
+/// Floating pill navigation (Green Hero style): the open tab is a green chip with its name, the others are icons only.
+class _PillNav extends StatelessWidget {
+  final int selected;
+  final List<(IconData, IconData, String)> items; // icon, selected icon, label
+  final ValueChanged<int> onSelect;
+  const _PillNav({required this.selected, required this.items, required this.onSelect});
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = VC.dark ? const Color(0xFF1A231E) : VC.logo;
+    final chipFg = VC.dark ? VC.bg : Colors.white;
+    return Container(
+      height: 64,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(32),
+        border: VC.dark ? Border.all(color: VC.line) : null,
+        boxShadow: [BoxShadow(color: Colors.black.withAlpha(VC.dark ? 90 : 50), blurRadius: 22, offset: const Offset(0, 8))],
+      ),
+      child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+        for (var i = 0; i < items.length; i++)
+          Tooltip(
+            message: items[i].$3,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(24),
+              onTap: () => onSelect(i),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                height: 46,
+                constraints: const BoxConstraints(minWidth: 46),
+                padding: EdgeInsets.symmetric(horizontal: i == selected ? 16 : 11),
+                decoration: BoxDecoration(color: i == selected ? VC.green : Colors.transparent, borderRadius: BorderRadius.circular(24)),
+                child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
+                  Icon(i == selected ? items[i].$2 : items[i].$1, size: 22, color: i == selected ? chipFg : const Color(0xFFC9D6CE)),
+                  if (i == selected) ...[
+                    const SizedBox(width: 8),
+                    Text(items[i].$3, style: TextStyle(color: chipFg, fontSize: 13, fontWeight: FontWeight.w700)),
+                  ],
+                ]),
+              ),
+            ),
+          ),
+      ]),
+    );
+  }
 }

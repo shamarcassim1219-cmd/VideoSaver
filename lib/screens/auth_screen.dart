@@ -95,98 +95,152 @@ class _AuthScreenState extends State<AuthScreen> {
     }
   }
 
+  InputDecoration _dec(String label, IconData icon, {Widget? suffix}) {
+    OutlineInputBorder b(Color c, [double w = 1]) =>
+        OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: c, width: w));
+    return InputDecoration(
+      labelText: label,
+      prefixIcon: Icon(icon, color: VC.green),
+      suffixIcon: suffix,
+      filled: true,
+      fillColor: VC.card,
+      border: b(VC.line),
+      enabledBorder: b(VC.line),
+      focusedBorder: b(VC.green, 1.6),
+    );
+  }
+
+  /// Dark pill button (Green Hero style).
+  Widget _pill(String label, {required bool busy, required VoidCallback? onPressed}) => SizedBox(
+        height: 56,
+        width: double.infinity,
+        child: FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: VC.dark ? VC.green : VC.logo,
+            foregroundColor: VC.dark ? VC.bg : Colors.white,
+            shape: const StadiumBorder(),
+            textStyle: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700),
+          ),
+          onPressed: busy ? null : onPressed,
+          child: busy
+              ? SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: VC.dark ? VC.bg : Colors.white))
+              : Text(label),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) => Scaffold(
-        backgroundColor: VC.bg,
-        body: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                const SizedBox(height: 4),
-                const Align(alignment: Alignment.topRight, child: ThemeModeToggle()),
-                const SizedBox(height: 10),
-                const AppLogo(size: 72),
-                const SizedBox(height: 14),
-                Text('Zanebot', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: VC.text)),
-                const SizedBox(height: 4),
-                Text(_creating ? 'Create your account' : 'Log in to continue', style: TextStyle(color: VC.sub, fontSize: 13.5)),
-                const SizedBox(height: 28),
-                TextField(
-                  controller: _email,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration: InputDecoration(
-                    labelText: 'Email',
-                    prefixIcon: Icon(Icons.email_rounded, color: VC.green),
-                    filled: true,
-                    fillColor: VC.card,
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _password,
-                  obscureText: _obscure,
-                  decoration: InputDecoration(
-                    labelText: 'Password',
-                    prefixIcon: Icon(Icons.lock_rounded, color: VC.green),
-                    suffixIcon: IconButton(
-                      icon: Icon(_obscure ? Icons.visibility_rounded : Icons.visibility_off_rounded, color: VC.sub),
-                      onPressed: () => setState(() => _obscure = !_obscure),
+        backgroundColor: VC.greenDark,
+        body: Container(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [VC.green, VC.greenDark]),
+          ),
+          child: SafeArea(
+            bottom: false,
+            child: Column(children: [
+              // green hero
+              Padding(
+                padding: const EdgeInsets.fromLTRB(28, 24, 28, 26),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                    Container(
+                      width: 56,
+                      height: 56,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
+                      child: const Text('Z', style: TextStyle(color: Color(0xFF203429), fontSize: 26, fontWeight: FontWeight.w800)),
                     ),
-                    filled: true,
-                    fillColor: VC.card,
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-                  ),
+                    const SizedBox(height: 14),
+                    const Text('Zanebot', style: TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -0.5)),
+                    const SizedBox(height: 4),
+                    Text(_creating ? 'Create your account' : 'Log in to continue',
+                        style: const TextStyle(color: Color(0xFFE3F1E9), fontSize: 14.5)),
+                  ]),
                 ),
-                if (!_creating)
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton(
-                      onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ForgotPasswordScreen())),
-                      child: const Text('Forgot password?'),
-                    ),
-                  ),
-                if (_err != null)
-                  Container(
-                    width: double.infinity,
-                    margin: const EdgeInsets.only(top: 6, bottom: 6),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(color: VC.red.withAlpha(28), borderRadius: BorderRadius.circular(12)),
-                    child: Text(_err!, style: TextStyle(color: VC.red, fontSize: 13.5)),
-                  ),
-                const SizedBox(height: 14),
-                GreenButton(_creating ? 'Create account' : 'Log in', busy: _busy, onPressed: _submit),
-                const SizedBox(height: 14),
-                Row(children: [
-                  Expanded(child: Divider(color: VC.line)),
-                  Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Text('or', style: TextStyle(color: VC.sub, fontSize: 12.5))),
-                  Expanded(child: Divider(color: VC.line)),
-                ]),
-                const SizedBox(height: 14),
-                SizedBox(
-                  height: 54,
+              ),
+              // cream sheet with the form
+              Expanded(
+                child: Container(
                   width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: _googleBusy ? null : _google,
-                    style: OutlinedButton.styleFrom(
-                      side: BorderSide(color: VC.line),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                      backgroundColor: VC.card,
-                    ),
-                    icon: _googleBusy
-                        ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: VC.green))
-                        : const Icon(Icons.g_mobiledata_rounded, size: 28, color: Color(0xFF4285F4)),
-                    label: Text('Continue with Google', style: TextStyle(color: VC.text, fontWeight: FontWeight.w600)),
+                  decoration: BoxDecoration(color: VC.bg, borderRadius: const BorderRadius.vertical(top: Radius.circular(32))),
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(28, 16, 28, 24),
+                    child: Column(children: [
+                      const Align(alignment: Alignment.centerRight, child: ThemeModeToggle()),
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: _email,
+                        keyboardType: TextInputType.emailAddress,
+                        decoration: _dec('Email', Icons.email_rounded),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _password,
+                        obscureText: _obscure,
+                        decoration: _dec('Password', Icons.lock_rounded,
+                            suffix: IconButton(
+                              icon: Icon(_obscure ? Icons.visibility_rounded : Icons.visibility_off_rounded, color: VC.sub),
+                              onPressed: () => setState(() => _obscure = !_obscure),
+                            )),
+                      ),
+                      if (!_creating)
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ForgotPasswordScreen())),
+                            child: const Text('Forgot password?'),
+                          ),
+                        ),
+                      if (_err != null)
+                        Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.only(top: 6, bottom: 6),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(color: VC.red.withAlpha(28), borderRadius: BorderRadius.circular(14)),
+                          child: Text(_err!, style: TextStyle(color: VC.red, fontSize: 13.5)),
+                        ),
+                      const SizedBox(height: 12),
+                      _pill(_creating ? 'Create account' : 'Log in', busy: _busy, onPressed: _submit),
+                      const SizedBox(height: 10),
+                      Text(
+                        _creating ? 'We email you a 6-digit code to create your account.' : 'We email you a 6-digit code to finish logging in.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: VC.sub, fontSize: 12.5),
+                      ),
+                      const SizedBox(height: 16),
+                      Row(children: [
+                        Expanded(child: Divider(color: VC.line)),
+                        Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Text('or', style: TextStyle(color: VC.sub, fontSize: 12.5))),
+                        Expanded(child: Divider(color: VC.line)),
+                      ]),
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        height: 56,
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: _googleBusy ? null : _google,
+                          style: OutlinedButton.styleFrom(
+                            side: BorderSide(color: VC.line),
+                            shape: const StadiumBorder(),
+                            backgroundColor: VC.card,
+                          ),
+                          icon: _googleBusy
+                              ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: VC.green))
+                              : const Icon(Icons.g_mobiledata_rounded, size: 28, color: Color(0xFF4285F4)),
+                          label: Text('Continue with Google', style: TextStyle(color: VC.text, fontWeight: FontWeight.w600)),
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      TextButton(
+                        onPressed: () => setState(() { _creating = !_creating; _err = null; }),
+                        child: Text(_creating ? 'Already have an account? Log in' : "Don't have an account? Create one"),
+                      ),
+                    ]),
                   ),
                 ),
-                const SizedBox(height: 22),
-                TextButton(
-                  onPressed: () => setState(() { _creating = !_creating; _err = null; }),
-                  child: Text(_creating ? 'Already have an account? Log in' : "Don't have an account? Create one"),
-                ),
-              ]),
-            ),
+              ),
+            ]),
           ),
         ),
       );

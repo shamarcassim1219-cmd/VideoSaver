@@ -10,7 +10,7 @@ import path from 'node:path'
 import config from './config.js'
 import { initExtra, appExtra, adminExtra, accountExtra } from './ms-extra.js'
 import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber } from './accounts.js'
-import { sendFcmTopic } from './fcm.js'
+import { sendFcmTopic, fcmReady } from './fcm.js'
 import { dlRoute } from './dl.js'
 import { initRewards, rewardApp, rewardAdmin, inviteLanding, onDeviceLinked, rewardInfo } from './rewards.js'
 import { createBot, SESSIONS_DIR } from './bot.js'
@@ -676,6 +676,22 @@ const server = http.createServer(async (req, res) => {
   // Zanebot video downloader
   if (url.pathname === '/api/dl' || url.pathname.startsWith('/api/dl/')) {
     if (await dlRoute(req, res, url, body, ip, send)) return
+  }
+
+  // Zanebot: "Send test notification" in Settings: pushes one message to this phone's own FCM topic, so the
+  // whole chain (server key -> Firebase -> phone) can be checked. Says plainly when the server has no FCM key.
+  if (url.pathname === '/api/push/test') {
+    const device = String(body.device || body.did || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64)
+    if (!device) return send(res, 400, { error: 'no_device', message: 'No device id.' })
+    if (!fcmReady()) return send(res, 503, { error: 'fcm_off', message: 'Push is not set up on the server yet (FCM_SERVICE_ACCOUNT_JSON is missing).' })
+    if (rateLimited('push:' + device)) return send(res, 429, { error: 'too_many', message: 'Too many tests. Wait a few minutes.' })
+    try {
+      const ok = await sendFcmTopic(`dev_${device}`, { type: 'notice', title: 'Zanebot', body: 'Push notifications are working on this phone.', at: String(Date.now()) })
+      if (!ok) return send(res, 502, { error: 'fcm_rejected', message: 'Firebase refused the message. Check the service account / project.' })
+      return send(res, 200, { ok: true })
+    } catch (e) {
+      return send(res, 502, { error: 'fcm_failed', message: 'Could not reach Firebase: ' + String(e.message).slice(0, 80) })
+    }
   }
 
   // Zanebot: plan payments and in-app support

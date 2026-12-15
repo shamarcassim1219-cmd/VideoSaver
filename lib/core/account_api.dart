@@ -48,6 +48,21 @@ class AccountApi {
     await _p.remove('accountProvider');
   }
 
+  /// Log out on the SERVER first. Only when the server answers OK is the phone's own session cleared,
+  /// so "logged out" always means logged out everywhere. Throws [AccountError] (and keeps the session)
+  /// when the server can't be reached.
+  Future<void> logoutServer() async {
+    if (token.isNotEmpty) {
+      await _call('/api/account/logout', body: {});
+    }
+    await logout();
+  }
+
+  /// Sends one test push to this phone through the server + Firebase. Throws [AccountError] with a plain reason.
+  Future<void> pushTest() async {
+    await _call('/api/push/test', body: {'device': await Native.deviceId()});
+  }
+
   Map<String, String> get _headers => {
         'Content-Type': 'application/json',
         'x-app-key': Config.botAppKey,
