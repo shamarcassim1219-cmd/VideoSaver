@@ -71,15 +71,37 @@ function auth(body, req) {
 const MAX_RESETS = 3
 const OTP_TTL = 10 * 60_000
 
-// ---------------- OTP email (STUB until a real provider is configured) ----------------
-const EMAIL_PROVIDER = process.env.EMAIL_PROVIDER || ''   // '' | 'resend' | 'smtp' ...
+// ---------------- OTP email ----------------
+// EMAIL_PROVIDER=brevo + EMAIL_API_KEY (your Brevo API key, kept only in the VPS's env — never
+// in code or chat) + EMAIL_FROM (a sender address on your verified domain) send a real email.
+// With none of these set, the code is just logged + shown on the admin Accounts page.
+const EMAIL_PROVIDER = process.env.EMAIL_PROVIDER || ''
+const EMAIL_API_KEY = process.env.EMAIL_API_KEY || ''
+const EMAIL_FROM = process.env.EMAIL_FROM || ''
+const EMAIL_FROM_NAME = process.env.EMAIL_FROM_NAME || 'Zanebot'
+
 async function sendOtpEmail(email, code) {
-  if (!EMAIL_PROVIDER) {
+  if (EMAIL_PROVIDER === 'brevo' && EMAIL_API_KEY && EMAIL_FROM) {
+    try {
+      const r = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: { 'api-key': EMAIL_API_KEY, 'Content-Type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({
+          sender: { email: EMAIL_FROM, name: EMAIL_FROM_NAME },
+          to: [{ email }],
+          subject: `${code} is your Zanebot verification code`,
+          htmlContent: `<p>Your Zanebot password reset code is:</p><h2 style="letter-spacing:4px">${code}</h2><p>This code expires in 10 minutes. If you didn't ask for this, you can ignore this email.</p>`,
+        }),
+      })
+      if (r.ok) return true
+      console.log(`[account OTP] Brevo send failed (${r.status}): ${await r.text().catch(() => '')}`)
+    } catch (e) {
+      console.log(`[account OTP] Brevo send error: ${e.message}`)
+    }
+  } else if (!EMAIL_PROVIDER) {
     // Not wired up yet: log it, and keep it on the account so the admin panel can show it.
     console.log(`[account OTP — no EMAIL_PROVIDER set, not actually emailed] ${email}: ${code}`)
-    return false
   }
-  // TODO: once EMAIL_PROVIDER + EMAIL_API_KEY env vars are set, send the real email here.
   return false
 }
 
