@@ -12,6 +12,7 @@ import 'support_screen.dart';
 import 'tools_pages.dart';
 import 'buy_screen.dart';
 import 'telegram_add.dart';
+import 'telegram_manage.dart';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
@@ -586,9 +587,13 @@ class _BotsScreenState extends State<BotsScreen> {
           padding: EdgeInsets.zero,
           child: _bigRow(
             Icons.send_rounded,
-            tr('tgAddTitle'),
-            '',
-            () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => _pro ? const TelegramAddCard() : const BuyScreen())),
+            BotApi.I.tgLinked ? 'Telegram bot' : tr('tgAddTitle'),
+            BotApi.I.tgLinked ? 'Settings, chats and commands' : '',
+            () async {
+              await Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => !_pro ? const BuyScreen() : BotApi.I.tgLinked ? const TelegramManagePage() : const TelegramAddCard()));
+              if (mounted) setState(() {});
+            },
             badge: _pro ? null : 'PRO',
             iconBg: const Color(0xFFD6EAF8),
             iconFg: const Color(0xFF229ED9),

@@ -158,6 +158,33 @@ class BotApi {
     await _p.setString('tgAppToken', appToken);
   }
 
+  Future<void> clearTg() async {
+    await _p.remove('tgId');
+    await _p.remove('tgAppToken');
+  }
+
+  Future<Map<String, dynamic>> _tg(String path, [Map<String, dynamic> body = const {}]) =>
+      _call(path, body: {'id': tgId, 'token': tgAppToken, ...body});
+  /// Bot info, switches ("settings" + "auto" + "groups"), stats, owner, texts.
+  Future<Map<String, dynamic>> tgStatus() => _tg('/api/tg/status');
+  Future<Map<String, dynamic>> tgSet(String key, bool value) => _tg('/api/tg/settings', {'key': key, 'value': value});
+  Future<void> tgTexts(String welcome, String rules) => _tg('/api/tg/texts', {'welcome': welcome, 'rules': rules});
+  Future<Map<String, dynamic>> tgBroadcast(String text, String target) => _tg('/api/tg/broadcast', {'text': text, 'target': target});
+  /// {chats: [{id, title, type, last, at, unread}], enabled}
+  Future<Map<String, dynamic>> tgChats() => _tg('/api/tg/chats');
+  /// {id, title, type, msgs: [{o: 0|1, n, t, at}]}
+  Future<Map<String, dynamic>> tgChat(String id) => _tg('/api/tg/chat', {'chat': id});
+  Future<Map<String, dynamic>> tgSendText(String id, String text) => _tg('/api/tg/send', {'chat': id, 'text': text});
+  /// Removes the Telegram bot from the server, then forgets it on this phone.
+  Future<void> tgRemove() async {
+    try {
+      await _tg('/api/tg/logout');
+    } on BotError catch (e) {
+      if (e.code != 'bad_token') rethrow;
+    }
+    await clearTg();
+  }
+
   // ---- bot pages ----
   Map<String, dynamic>? _info;
   /// Switch lists from the bot server (Automatic + Commands), cached for the session.

@@ -1358,8 +1358,44 @@ const server = http.createServer(async (req, res) => {
           owner: s.settings.ownerName || null,
           claimLink: s.claimCode && !s.settings.owner ? `https://t.me/${s.me?.username || a.meta.username}?start=${s.claimCode}` : null,
           uptime: s.uptime(),
-          settings: tgSettings(s)
+          settings: tgSettings(s),
+          // what the app draws: the switches (with their section) and the command groups
+          auto: TG_AUTO.map(([key, title, desc, section]) => ({ key, title, desc, section: section || 'general' })),
+          groups: TG_GROUPS.map(([key, title, desc, items]) => ({ key, title, desc, items: items.map(([cmd, d]) => ({ cmd, desc: d })) }))
         })
+      }
+
+      // ---- chats of this Telegram bot, read and answered from the app ----
+      case '/api/tg/chats': {
+        const a = tgAuth(body, req)
+        if (!a) return send(res, 401, { error: 'bad_token' })
+        const s = tgBots.get(a.id)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        return send(res, 200, { chats: s.chats().slice(0, 200), enabled: !!s.settings.chatlog })
+      }
+
+      case '/api/tg/chat': {
+        const a = tgAuth(body, req)
+        if (!a) return send(res, 401, { error: 'bad_token' })
+        const s = tgBots.get(a.id)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        const c = s.chat(String(body.chat || ''))
+        if (!c) return send(res, 404, { error: 'not_found', message: 'No messages from this chat yet.' })
+        return send(res, 200, c)
+      }
+
+      case '/api/tg/send': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const a = tgAuth(body, req)
+        if (!a) return send(res, 401, { error: 'bad_token' })
+        const s = tgBots.get(a.id)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        const text = String(body.text || '').trim()
+        if (!text) return send(res, 400, { error: 'empty', message: 'Write a message first.' })
+        try { await s.sendText(String(body.chat || ''), text) } catch (e) {
+          return send(res, e.code === 404 ? 404 : 502, { error: 'telegram', message: e.code === 403 ? 'This person blocked the bot.' : e.code === 404 ? 'Unknown chat.' : `Telegram says: ${String(e.message).slice(0, 120)}` })
+        }
+        return send(res, 200, { ok: true, chat: s.chat(String(body.chat), false) })
       }
 
       case '/api/tg/settings': {

@@ -11,6 +11,7 @@ import { getSocial, SOCIAL_RE } from './social.js'
 import { TTS_LANGS, ttsLangList, parseTts, speak, toVoice } from './tts.js'
 import { QUIZ, TRUTHS, DARES, WEATHER_CODES, TG_AUTO_KEYS, TG_CMD_GROUP, TG_GROUPS } from './data.js'
 import { appStopped, pausedText } from './appstate.js'
+import { extraCommand } from './telegram-extra.js'
 
 export const TG_DIR = process.env.TG_DIR || './tg-sessions'
 const API = process.env.TG_API || 'https://api.telegram.org'
@@ -32,7 +33,8 @@ const MENU_COMMANDS = [
   ['tr', 'Translate'], ['weather', 'Weather now'], ['qr', 'Make a QR code'],
   ['ttt', 'Tic-tac-toe'], ['quiz', 'Quiz'], ['truth', 'Truth'], ['dare', 'Dare'],
   ['notes', 'Saved notes'], ['filters', 'Saved auto replies'], ['rules', 'Group rules'],
-  ['warn', 'Warn a member'], ['ginfo', 'Group info'], ['founder', 'Who made this bot']
+  ['warn', 'Warn a member'], ['ginfo', 'Group info'], ['dice', 'Roll a dice'], ['8ball', 'Ask the magic ball'], ['time', 'Time in any place'],
+  ['poll', 'Make a poll'], ['admins', 'List the admins'], ['founder', 'Who made this bot']
 ].map(([command, description]) => ({ command, description }))
 
 function uptimeOf(start) {
@@ -84,7 +86,7 @@ const getBuffer = async (url, opts) => {
 
 const chunk = (a, n) => a.reduce((r, x, i) => (i % n ? r[r.length - 1].push(x) : r.push([x]), r), [])
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-const CAT_ICON = { social: '📲', download: '🎵', sticker: '🖼️', image: '🎨', tools: '🛠️', games: '🎮', notes: '📝', group: '👥' }
+const CAT_ICON = { social: '📲', download: '🎵', sticker: '🖼️', image: '🎨', tools: '🛠️', games: '🎮', notes: '📝', group: '👥', fun: '🎉', utils: '🧰' }
 const ALL_PERMS = (on) => ({
   can_send_messages: on, can_send_audios: on, can_send_documents: on, can_send_photos: on,
   can_send_videos: on, can_send_video_notes: on, can_send_voice_notes: on, can_send_polls: on,
@@ -103,6 +105,9 @@ export function createTelegramBot(id, token, hooks = {}) {
     off: [], antilink: [], antibadword: [], antispam: [], warns: {},
     owner: null, ownerName: '',
     autodl: true, inline: true, captcha: [],
+    goodbye: true, autosticker: false, cooldown: false, adminonly: false, privatemode: false, chatlog: true,
+    captchaAll: false, antilinkAll: false, antiurl: false, antispamAll: false, antibadwordAll: false, antiforward: false, antibot: false,
+    antisticker: false, antimedia: false, antivoice: false, antifile: false, antimention: false, delservice: false, alertnew: false, alertgroup: false,
     welcomeText: '👋 Welcome to {group}, {name}!', rulesText: '',
     groupWelcome: {}, groupRules: {}, filters: {}, notes: {},
     users: {}, groups: {}, stats: { commands: 0, downloads: 0 }, ttsLang: 'en'
@@ -122,9 +127,42 @@ export function createTelegramBot(id, token, hooks = {}) {
   const spamTrack = new Map()
   const adminCache = new Map()
   const captchas = new Map()
+  const cooldowns = new Map()
   let meAt = 0
 
-  const api = (method, params) => call(token, method, params)
+  // ---- chats shown in the app (last 60 messages per chat, only while "Chats in the app" is on) ----
+  const CHATS_FILE = path.join(dir, 'chats.json')
+  let chatlog = {}
+  try { chatlog = JSON.parse(fs.readFileSync(CHATS_FILE, 'utf8')) } catch {}
+  let chatsTimer = null
+  const saveChats = () => { try { fs.writeFileSync(CHATS_FILE, JSON.stringify(chatlog)) } catch {} }
+  const saveChatsSoon = () => { if (!chatsTimer) chatsTimer = setTimeout(() => { chatsTimer = null; saveChats() }, 8000) }
+  const LOG_MAX = 60, LOG_CHATS = 300
+  const logChat = (cid, info, entry) => {
+    if (!settings.chatlog) return
+    const k = String(cid)
+    const c = chatlog[k] ||= { title: '', type: 'private', last: '', at: 0, unread: 0, msgs: [] }
+    if (info?.title) c.title = info.title
+    if (info?.type) c.type = info.type
+    c.msgs.push(entry)
+    if (c.msgs.length > LOG_MAX) c.msgs.splice(0, c.msgs.length - LOG_MAX)
+    c.last = entry.t.slice(0, 80)
+    c.at = entry.at
+    if (!entry.o) c.unread = (c.unread || 0) + 1
+    const keys = Object.keys(chatlog)
+    if (keys.length > LOG_CHATS) for (const old of keys.sort((a, b) => chatlog[a].at - chatlog[b].at).slice(0, keys.length - LOG_CHATS)) delete chatlog[old]
+    saveChatsSoon()
+  }
+  const OUT_LABEL = { sendPhoto: '📷 Photo', sendVideo: '🎬 Video', sendAudio: '🎵 Audio', sendVoice: '🎤 Voice', sendSticker: '🖼 Sticker', sendDocument: '📎 File', sendAnimation: '🎞 GIF', sendPoll: '📊 Poll', sendDice: '🎲 Dice' }
+  const rawApi = (method, params) => call(token, method, params)
+  const api = async (method, params) => {
+    const r = await rawApi(method, params)
+    if (settings.chatlog && params?.chat_id && (method === 'sendMessage' || OUT_LABEL[method])) {
+      const text = method === 'sendMessage' ? String(params.text || '') : `${OUT_LABEL[method]}${params.caption ? ' ' + params.caption : params.question ? ' ' + params.question : ''}`
+      if (text) logChat(params.chat_id, null, { o: 1, n: me?.first_name || 'Bot', t: text.slice(0, 1000), at: Date.now() })
+    }
+    return r
+  }
 
   const session = {
     id, kind: 'tg', status: 'starting', settings, me: null,
@@ -136,7 +174,22 @@ export function createTelegramBot(id, token, hooks = {}) {
         settings.off = settings.off.filter((g) => g !== key)
         if (!value) settings.off.push(key)
       }
+      if (key === 'chatlog' && !value) { chatlog = {}; saveChats() }
       save()
+    },
+    // chats the app can read and answer
+    chats: () => Object.entries(chatlog).map(([id, c]) => ({ id, title: c.title || id, type: c.type, last: c.last, at: c.at, unread: c.unread || 0 })).sort((a, b) => b.at - a.at),
+    chat: (cid, markRead = true) => {
+      const c = chatlog[String(cid)]
+      if (!c) return null
+      if (markRead && c.unread) { c.unread = 0; saveChatsSoon() }
+      return { id: String(cid), title: c.title || String(cid), type: c.type, msgs: c.msgs }
+    },
+    // the owner writes from the app: it goes out as the bot
+    sendText: async (cid, text) => {
+      const k = String(cid)
+      if (!chatlog[k] && !settings.users[k] && !settings.groups[k]) throw Object.assign(new Error('Unknown chat'), { code: 404 })
+      return api('sendMessage', { chat_id: /^-?\d+$/.test(k) ? Number(k) : k, text: String(text).slice(0, 4000) })
     },
     resetOwner: (code) => {
       settings.owner = null; settings.ownerName = ''; save()
@@ -179,7 +232,7 @@ export function createTelegramBot(id, token, hooks = {}) {
       })()
       return b
     },
-    stop: () => { stopped = true; try { ctrl?.abort() } catch {}; if (saveTimer) { clearTimeout(saveTimer); save() } },
+    stop: () => { stopped = true; try { ctrl?.abort() } catch {}; if (saveTimer) { clearTimeout(saveTimer); save() }; if (chatsTimer) { clearTimeout(chatsTimer); saveChats() } },
     remove: async () => {
       session.stop()
       await api('deleteMyCommands', {}).catch(() => {})
@@ -477,15 +530,38 @@ export function createTelegramBot(id, token, hooks = {}) {
     const replyTo = { reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true } }
 
     // who uses the bot (for stats and broadcast)
-    if (chat.type === 'private' && !settings.users[chatId]) { settings.users[chatId] = { n: nameOf(from), t: Date.now() }; saveSoon() }
+    if (chat.type === 'private' && !settings.users[chatId]) {
+      settings.users[chatId] = { n: nameOf(from), t: Date.now() }; saveSoon()
+      if (settings.alertnew && settings.owner && from.id !== settings.owner) session.notifyOwner(`🆕 New user: ${nameOf(from)}${from.username ? ' @' + from.username : ''}`)
+    }
     if (isGroup && !settings.groups[chatId]) { settings.groups[chatId] = { title: chat.title || '' }; saveSoon() }
+
+    // for the app's Chats tab
+    if (settings.chatlog && !msg.new_chat_members && !msg.left_chat_member) {
+      const label = msg.sticker ? `🖼 Sticker ${msg.sticker.emoji || ''}` : msg.photo ? '📷 Photo' : msg.video ? '🎬 Video' : msg.animation ? '🎞 GIF' : msg.voice ? '🎤 Voice message'
+        : msg.audio ? '🎵 Audio' : msg.video_note ? '⭕ Video message' : msg.document ? `📎 ${msg.document.file_name || 'File'}` : msg.location ? '📍 Location' : msg.contact ? '👤 Contact' : msg.poll ? '📊 Poll' : ''
+      const body = [label, msg.text || msg.caption || ''].filter(Boolean).join(' ')
+      if (body) logChat(chatId, { title: isGroup ? (chat.title || '') : nameOf(from), type: chat.type }, { o: 0, n: nameOf(from), t: body.slice(0, 1000), at: Date.now() })
+    }
 
     // joins: captcha first, then the welcome
     if (msg.new_chat_members) {
-      const useCaptcha = groupsOn && settings.captcha.includes(chatId) && await isAdminOf(chatId, me.id)
+      const meAdmin = await isAdminOf(chatId, me.id)
+      const useCaptcha = groupsOn && (settings.captchaAll || settings.captcha.includes(chatId)) && meAdmin
+      if (settings.delservice && meAdmin) api('deleteMessage', { chat_id: chatId, message_id: msg.message_id }).catch(() => {})
+      const adderIsAdmin = from.id ? await isAdminOf(chatId, from.id) : false
       for (const m of msg.new_chat_members) {
-        if (m.id === me.id) { await send(`👋 Thanks for adding me!\nMake me an admin to use the group tools. Send /menu to see everything I can do.`); continue }
-        if (m.is_bot) continue
+        if (m.id === me.id) {
+          if (settings.alertgroup) session.notifyOwner(`👥 I was added to a group: ${chat.title || chatId}`)
+          await send(`👋 Thanks for adding me!\nMake me an admin to use the group tools. Send /menu to see everything I can do.`); continue
+        }
+        if (m.is_bot) {
+          if (groupsOn && settings.antibot && meAdmin && !adderIsAdmin) {
+            await api('banChatMember', { chat_id: chatId, user_id: m.id }).catch(() => {})
+            await api('unbanChatMember', { chat_id: chatId, user_id: m.id, only_if_banned: true }).catch(() => {})
+          }
+          continue
+        }
         if (useCaptcha) await startCaptcha(chat, m)
         else if (settings.welcome) await send(welcomeFor(chat, m))
       }
@@ -493,16 +569,42 @@ export function createTelegramBot(id, token, hooks = {}) {
     }
     if (msg.left_chat_member) {
       if (msg.left_chat_member.id === me.id) { delete settings.groups[chatId]; saveSoon(); return }
-      if (settings.welcome) return send(`👋 Bye, ${nameOf(msg.left_chat_member)}!`)
+      if (settings.delservice && await isAdminOf(chatId, me.id)) api('deleteMessage', { chat_id: chatId, message_id: msg.message_id }).catch(() => {})
+      if (settings.goodbye) return send(`👋 Bye, ${nameOf(msg.left_chat_member)}!`)
       return
     }
-    if (!text) return
 
     let isAdmin = false, botAdmin = false
     if (isGroup) {
       isAdmin = await isAdminOf(chatId, from.id)
       botAdmin = await isAdminOf(chatId, me.id)
     }
+
+    // private bot: only the owner may use it in private chat
+    if (settings.privatemode && chat.type === 'private' && settings.owner && from.id !== settings.owner) {
+      if (text || msg.photo) return send('🔒 This bot is private.')
+      return
+    }
+
+    // ---- media / forward blocks in groups (silent delete) ----
+    if (isGroup && groupsOn && !isAdmin && botAdmin) {
+      const kill = () => api('deleteMessage', { chat_id: chatId, message_id: msg.message_id }).catch(() => {})
+      if (settings.antiforward && (msg.forward_origin || msg.forward_date)) return kill()
+      if (settings.antisticker && msg.sticker) return kill()
+      if (settings.antimedia && (msg.photo || msg.video || msg.animation)) return kill()
+      if (settings.antivoice && (msg.voice || msg.audio || msg.video_note)) return kill()
+      if (settings.antifile && msg.document && !msg.animation) return kill()
+    }
+
+    // a photo sent to the bot in private becomes a sticker
+    if (settings.autosticker && chat.type === 'private' && msg.photo && !msg.caption && sharp) {
+      try {
+        const webp = await sharp(await fileBuffer(msg.photo[msg.photo.length - 1].file_id)).resize(512, 512, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).webp().toBuffer()
+        await upload(token, 'sendSticker', { chat_id: chatId }, 'sticker', webp, 'sticker.webp', 'image/webp')
+      } catch {}
+      return
+    }
+    if (!text) return
 
     if (settings.autoreact) {
       api('setMessageReaction', { chat_id: chatId, message_id: msg.message_id, reaction: [{ type: 'emoji', emoji: pick(REACTIONS) }] }).catch(() => {})
@@ -528,7 +630,7 @@ export function createTelegramBot(id, token, hooks = {}) {
 
     // ---- group protection ----
     if (isGroup && groupsOn && !isAdmin) {
-      if (settings.antispam.includes(chatId)) {
+      if (settings.antispamAll || settings.antispam.includes(chatId)) {
         const k = `${chatId}:${from.id}`
         const now = Date.now()
         const times = (spamTrack.get(k) || []).filter((t) => now - t < 5000)
@@ -536,13 +638,21 @@ export function createTelegramBot(id, token, hooks = {}) {
         spamTrack.set(k, times)
         if (times.length >= 6) { spamTrack.delete(k); return addWarn(from, 'Spam') }
       }
-      if (settings.antibadword.includes(chatId) && config.BAD_WORDS.some((w) => w && text.toLowerCase().includes(w.toLowerCase()))) {
+      if ((settings.antibadwordAll || settings.antibadword.includes(chatId)) && config.BAD_WORDS.some((w) => w && text.toLowerCase().includes(w.toLowerCase()))) {
         if (botAdmin) await api('deleteMessage', { chat_id: chatId, message_id: msg.message_id }).catch(() => {})
         return addWarn(from, 'Bad word')
       }
-      if (settings.antilink.includes(chatId) && /(t\.me\/(\+|joinchat)|telegram\.me\/|chat\.whatsapp\.com\/)/i.test(text)) {
+      if ((settings.antilinkAll || settings.antilink.includes(chatId)) && /(t\.me\/(\+|joinchat)|telegram\.me\/|chat\.whatsapp\.com\/)/i.test(text)) {
         if (botAdmin) await api('deleteMessage', { chat_id: chatId, message_id: msg.message_id }).catch(() => {})
         return send(`🚫 ${nameOf(from)}, invite links aren't allowed here.`)
+      }
+      if (settings.antiurl && [...(msg.entities || []), ...(msg.caption_entities || [])].some((e) => e.type === 'url' || e.type === 'text_link')) {
+        if (botAdmin) await api('deleteMessage', { chat_id: chatId, message_id: msg.message_id }).catch(() => {})
+        return send(`🚫 ${nameOf(from)}, links aren't allowed here.`)
+      }
+      if (settings.antimention && [...(msg.entities || []), ...(msg.caption_entities || [])].filter((e) => e.type === 'mention' || e.type === 'text_mention').length >= 5) {
+        if (botAdmin) await api('deleteMessage', { chat_id: chatId, message_id: msg.message_id }).catch(() => {})
+        return send(`🚫 ${nameOf(from)}, please don't tag so many people.`)
       }
     }
 
@@ -596,6 +706,15 @@ export function createTelegramBot(id, token, hooks = {}) {
     settings.stats.commands++
     saveSoon()
     const isOwner = settings.owner && from.id === settings.owner
+    if (!isOwner) {
+      if (settings.adminonly && isGroup && !isAdmin) return
+      if (settings.cooldown) {
+        const ck = `${chatId}:${from.id}`
+        if (Date.now() - (cooldowns.get(ck) || 0) < 3000) return
+        cooldowns.set(ck, Date.now())
+        if (cooldowns.size > 2000) cooldowns.clear()
+      }
+    }
     if (settings.autotyping) api('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {})
 
     const target = msg.reply_to_message?.from || (msg.entities || []).find((e) => e.type === 'text_mention')?.user
@@ -997,6 +1116,9 @@ ${WEATHER_CODES[c.weather_code] || '🌡️'}
         const count = await api('getChatMemberCount', { chat_id: chatId }).catch(() => '-')
         return reply(`👥 ${info.title}\n🆔 ${chatId}\n👤 Members: ${count}${info.username ? `\n🔗 @${info.username}` : ''}\n\n📝 ${info.description || 'No description'}`)
       }
+
+      default:
+        return extraCommand({ cmd, q, args, arg, reply, send, api, msg, chat, chatId, from, isGroup, isAdmin, botAdmin, isOwner, target, needGroup, needAdmin, needBotAdmin, nameOf, me, replyTo })
     }
   }
 
