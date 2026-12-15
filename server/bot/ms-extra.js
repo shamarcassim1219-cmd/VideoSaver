@@ -255,6 +255,11 @@ export async function adminExtra(req, res, url) {
       if (!text) return send(res, 400, { error: 'empty', message: 'Write a reply.' }), true
       addMsg(t, 'admin', text)
       if (body.close) t.status = 'closed'
+      // push a background notification to this phone, even if the app is closed
+      if (t.device) {
+        C.sendFcmTopic?.(`dev_${t.device}`, { type: 'notice', title: 'ZEN TEAM replied', body: text.slice(0, 180), open: 'support', at: String(now()) })
+          .catch(() => {})
+      }
     } else if (p.endsWith('/close')) t.status = 'closed'
     else sup.threads.splice(i, 1)
     saveSup()

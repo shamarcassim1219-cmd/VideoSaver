@@ -88,7 +88,9 @@ class _AuthScreenState extends State<AuthScreen> {
             child: SingleChildScrollView(
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
-                const SizedBox(height: 20),
+                const SizedBox(height: 4),
+                const Align(alignment: Alignment.topRight, child: ThemeModeToggle()),
+                const SizedBox(height: 10),
                 const AppLogo(size: 72),
                 const SizedBox(height: 14),
                 Text('Zanebot', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: VC.text)),

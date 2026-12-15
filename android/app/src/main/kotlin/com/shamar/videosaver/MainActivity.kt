@@ -1,6 +1,7 @@
 package com.shamar.videosaver
 
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
@@ -38,6 +39,14 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    // android:launchMode="singleTop" (manifest) means a notification tap while the app is already
+    // open/backgrounded reuses this Activity and delivers here instead of a fresh onCreate.
+    // setIntent() keeps this.intent in sync so the "pendingRoute" check below sees the new extra.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         // in-app updates: download is done in Dart, install here
@@ -46,6 +55,13 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "versionCode" -> result.success(versionCode())
                     "cacheDir" -> result.success(cacheDir.absolutePath)
+                    // which screen this launch/resume should jump to, set by a notification tap (see
+                    // PushService.kt). Read once then cleared, so re-opening the app normally doesn't repeat it.
+                    "pendingRoute" -> {
+                        val r = intent?.getStringExtra("route")
+                        intent?.removeExtra("route")
+                        result.success(r)
+                    }
                     "canInstall" -> result.success(ApkInstaller.canInstall(this))
                     "openInstallSettings" -> { ApkInstaller.openInstallSettings(this); result.success(true) }
                     "verifyApk" -> result.success(verifyApk(call.argument<String>("path") ?: ""))

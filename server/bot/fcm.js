@@ -33,16 +33,28 @@ async function accessToken() {
   return cached.token
 }
 
-/** Sends a high-priority data-only message to one device token. Resolves false when the token is dead. */
-export async function sendFcm(token, data) {
-  if (!fcmReady() || !token) return false
-  const body = { message: { token, data: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, String(v)])),
+async function fcmSend(target, data) {
+  if (!fcmReady()) return false
+  const body = { message: { ...target, data: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, String(v)])),
     android: { priority: 'HIGH', ttl: '120s' } } }
   const r = await fetch(`https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`, {
     method: 'POST', headers: { Authorization: `Bearer ${await accessToken()}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(body)
   })
   if (r.ok) return true
-  if (r.status === 404 || r.status === 400) return false   // UNREGISTERED / invalid token
+  if (r.status === 404 || r.status === 400) return false   // UNREGISTERED / invalid token (or topic), bad request
   throw new Error(`fcm_${r.status}`)
+}
+
+/** Sends a high-priority data-only message to one device token. Resolves false when the token is dead. */
+export async function sendFcm(token, data) {
+  if (!token) return false
+  return fcmSend({ token }, data)
+}
+
+/** Same, but to everyone subscribed to a topic (e.g. "dev_<deviceId>", one per phone — the app
+ *  joins it on start, see MainActivity.kt / PushService.kt). Used for Help-chat reply pushes. */
+export async function sendFcmTopic(topic, data) {
+  if (!topic) return false
+  return fcmSend({ topic }, data)
 }

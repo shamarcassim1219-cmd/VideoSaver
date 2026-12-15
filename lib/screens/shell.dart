@@ -38,11 +38,24 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     tabRequest.addListener(_onTab);
     Remote.I.startPolling();
     Ads.I.sync();
-    // new version? (also opened from the update notification)
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      appUpdater.check(context, force: true);
+    // Update checks no longer run just from opening/resuming the app (that was popping the
+    // sheet up too often). They now only show when this launch came from tapping the
+    // "update ready" notification (see MainActivity.kt / PushService.kt) or from the
+    // Settings > "Check for updates" button. A forced (admin "must update now") block still
+    // shows on its own in Gate/_onRemote via BlockedScreen, regardless of this.
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (await _openedFromUpdateTap()) appUpdater.check(context, force: true);
       _joinInvite().then((_) => _checkClip());
     });
+  }
+
+  Future<bool> _openedFromUpdateTap() async {
+    try {
+      final r = await const MethodChannel('ms/update').invokeMethod<String>('pendingRoute');
+      return r == 'update';
+    } catch (_) {
+      return false;
+    }
   }
 
   /// First start: opened from a friend's invite link? (the link page copies ZANEBOT-INVITE:<code>)
@@ -101,7 +114,6 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     if (s == AppLifecycleState.resumed) {
       Remote.I.refresh();
       Remote.I.startPolling();
-      appUpdater.check(context);
       _checkClip();
     } else if (s == AppLifecycleState.paused) {
       Remote.I.stopPolling();

@@ -10,6 +10,7 @@ import path from 'node:path'
 import config from './config.js'
 import { initExtra, appExtra, adminExtra, accountExtra } from './ms-extra.js'
 import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber } from './accounts.js'
+import { sendFcmTopic } from './fcm.js'
 import { dlRoute } from './dl.js'
 import { initRewards, rewardApp, rewardAdmin, inviteLanding, onDeviceLinked, rewardInfo } from './rewards.js'
 import { createBot, SESSIONS_DIR } from './bot.js'
@@ -1345,6 +1346,7 @@ initExtra({
   botName: config.BOT_NAME,
   startIfLinked: (n) => { if (!sessions.has(n) && isRegistered(n) && !readMeta(n)?.disabled) startSession(n) },
   tellOwner: async (n, text) => { const s = sessions.get(n); if (s?.sock) try { await s.sock.sendMessage(selfJid(s), { text }) } catch {} },
+  sendFcmTopic,
 })
 
 initRewards({

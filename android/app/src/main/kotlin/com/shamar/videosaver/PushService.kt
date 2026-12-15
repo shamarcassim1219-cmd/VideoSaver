@@ -44,7 +44,8 @@ class PushService : FirebaseMessagingService() {
         val name = d["name"].orEmpty()
         val notes = d["notes"].orEmpty().ifBlank { "Tap to get the new version." }
         // tapping opens Zanebot, which shows the update and installs it in the app
-        val open = packageManager.getLaunchIntentForPackage(packageName) ?: Intent(Intent.ACTION_VIEW, Uri.parse(RELEASES_URL))
+        val open = (packageManager.getLaunchIntentForPackage(packageName) ?: Intent(Intent.ACTION_VIEW, Uri.parse(RELEASES_URL)))
+            .putExtra("route", "update")
         show(this, "Zanebot ${name.ifBlank { "update" }} is ready", notes, open, CHANNEL, "App updates", code)
     }
 
