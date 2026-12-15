@@ -40,7 +40,9 @@ class Updater {
 
   /// Checks (at most every 30 minutes unless [force]) and shows the update sheet when a newer version exists.
   /// [forceSheet] makes the sheet non-skippable (used by the "Update needed" block screen).
-  Future<void> check(BuildContext context, {bool force = false, bool forceSheet = false, bool tellIfNone = false}) async {
+  /// [autoStart] starts the download the moment the sheet opens, with no extra tap — used when the
+  /// person already asked for this update by tapping the "update ready" notification themselves.
+  Future<void> check(BuildContext context, {bool force = false, bool forceSheet = false, bool tellIfNone = false, bool autoStart = false}) async {
     if (_showing) return;
     if (!force && !forceSheet && DateTime.now().difference(_lastCheck) < const Duration(minutes: 30)) return;
     _lastCheck = DateTime.now();
@@ -74,7 +76,7 @@ class Updater {
         isDismissible: false,
         enableDrag: false,
         isScrollControlled: true,
-        builder: (_) => _UpdateSheet(updater: this, info: j, forced: forced),
+        builder: (_) => _UpdateSheet(updater: this, info: j, forced: forced, autoStart: autoStart),
       );
     } catch (_) {
       // offline or server problem: try again next time
@@ -88,7 +90,8 @@ class _UpdateSheet extends StatefulWidget {
   final Updater updater;
   final Map<String, dynamic> info;
   final bool forced;
-  const _UpdateSheet({required this.updater, required this.info, required this.forced});
+  final bool autoStart;
+  const _UpdateSheet({required this.updater, required this.info, required this.forced, this.autoStart = false});
   @override
   State<_UpdateSheet> createState() => _UpdateSheetState();
 }
@@ -97,6 +100,14 @@ class _UpdateSheetState extends State<_UpdateSheet> {
   double? _progress; // null = not downloading
   String? _msg;
   String? _apk;
+
+  @override
+  void initState() {
+    super.initState();
+    // Tapped the "update ready" notification themselves — they already asked for this update, so
+    // don't make them tap "Update now" again: start the download the moment the sheet is on screen.
+    if (widget.autoStart) WidgetsBinding.instance.addPostFrameCallback((_) => _go());
+  }
 
   Updater get u => widget.updater;
   String t(String k, String f, [Map<String, String> a = const {}]) => u.text(k, f, a);

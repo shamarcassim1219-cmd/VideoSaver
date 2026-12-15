@@ -46,7 +46,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     // Settings > "Check for updates" button. A forced (admin "must update now") block still
     // shows on its own in Gate/_onRemote via BlockedScreen, regardless of this.
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (await _openedFromUpdateTap()) appUpdater.check(context, force: true);
+      if (await _openedFromUpdateTap()) appUpdater.check(context, force: true, autoStart: true);
       _joinInvite().then((_) => _checkClip());
     });
   }

@@ -81,11 +81,6 @@ class SettingsScreen extends StatelessWidget {
             children: [
               Text(tr('tabSettings'), style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800)),
               const SizedBox(height: 4),
-              if (AccountApi.I.loggedIn) ...[
-                const SectionLabel('Account'),
-                const _AccountCard(),
-                const SizedBox(height: 18),
-              ],
               SectionLabel(tr('general')),
               _Group(rows: [
                 _Row(Icons.translate_rounded, const Color(0xFF0A84FF), tr('language'), Lang.labels[Lang.I.code] ?? '',
@@ -115,6 +110,13 @@ class SettingsScreen extends StatelessWidget {
                     () => appUpdater.check(context, force: true, tellIfNone: true)),
                 _Row(Icons.info_rounded, VC.logo, tr('aboutTitle'), '', () => _open(context, const AboutScreen())),
               ]),
+              // Account (change password / delete account / log out) sits at the very bottom now,
+              // past everything else — the normal place these least-used, most-destructive actions go.
+              if (AccountApi.I.loggedIn) ...[
+                const SizedBox(height: 18),
+                const SectionLabel('Account'),
+                const _AccountCard(),
+              ],
               const SizedBox(height: 24),
               Text(tr('rights'), textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: VC.sub)),
             ],
