@@ -1,16 +1,13 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
 import '../core/account_api.dart';
 import '../core/nav.dart';
 import '../core/theme.dart';
+import '../widgets/otp_panel.dart';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
   ..showSnackBar(SnackBar(content: Text(m)));
-
-const _resendWait = 60; // seconds
 
 enum _Step { email, otp, newPassword, done }
 
@@ -25,46 +22,25 @@ class ForgotPasswordScreen extends StatefulWidget {
 class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   _Step _step = _Step.email;
   final _email = TextEditingController();
-  final _code = TextEditingController();
   final _pw = TextEditingController();
   String _resetToken = '';
   bool _busy = false;
   String? _err;
-  int _resendIn = 0;
-  Timer? _timer;
 
   @override
   void dispose() {
-    _timer?.cancel();
     _email.dispose();
-    _code.dispose();
     _pw.dispose();
     super.dispose();
   }
 
-  void _startCountdown() {
-    _timer?.cancel();
-    setState(() => _resendIn = _resendWait);
-    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
-      if (!mounted) return t.cancel();
-      if (_resendIn <= 1) {
-        t.cancel();
-        setState(() => _resendIn = 0);
-      } else {
-        setState(() => _resendIn--);
-      }
-    });
-  }
-
   Future<void> _sendCode() async {
-    if (_resendIn > 0) return;
     final email = _email.text.trim();
     if (email.isEmpty) return _toast(context, 'Enter your email.');
     setState(() { _busy = true; _err = null; });
     try {
       await AccountApi.I.forgotStart(email);
       if (mounted) setState(() => _step = _Step.otp);
-      _startCountdown();
     } on AccountError catch (e) {
       if (mounted) setState(() => _err = e.message);
     } finally {
@@ -72,18 +48,10 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     }
   }
 
-  Future<void> _verify() async {
-    final code = _code.text.trim();
-    if (code.length < 4) return _toast(context, 'Enter the code from your email.');
-    setState(() { _busy = true; _err = null; });
-    try {
-      _resetToken = await AccountApi.I.forgotVerify(_email.text.trim(), code);
-      if (mounted) setState(() => _step = _Step.newPassword);
-    } on AccountError catch (e) {
-      if (mounted) setState(() => _err = e.message);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+  /// Throws [AccountError] when the code is wrong: OtpPanel shows it.
+  Future<void> _verify(String code) async {
+    _resetToken = await AccountApi.I.forgotVerify(_email.text.trim(), code);
+    if (mounted) setState(() { _err = null; _step = _Step.newPassword; });
   }
 
   Future<void> _reset() async {
@@ -134,21 +102,12 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           GreenButton('Send code', busy: _busy, onPressed: _sendCode),
         ]);
       case _Step.otp:
-        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('Enter the 6-digit code sent to ${_email.text.trim()}.', style: TextStyle(color: VC.sub)),
-          const SizedBox(height: 16),
-          _field(_code, 'Code', type: TextInputType.number),
-          _errBox(),
-          const SizedBox(height: 16),
-          GreenButton('Verify code', busy: _busy, onPressed: _verify),
-          const SizedBox(height: 10),
-          Center(
-            child: TextButton(
-              onPressed: (_resendIn > 0 || _busy) ? null : _sendCode,
-              child: Text(_resendIn > 0 ? 'Resend code (${_resendIn}s)' : 'Resend code'),
-            ),
-          ),
-        ]);
+        return OtpPanel(
+          email: _email.text.trim(),
+          button: 'Verify code',
+          onVerify: _verify,
+          onResend: () => AccountApi.I.forgotStart(_email.text.trim()),
+        );
       case _Step.newPassword:
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('Choose a new password.', style: TextStyle(color: VC.sub)),

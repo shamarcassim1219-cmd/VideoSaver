@@ -72,6 +72,46 @@ function auth(body, req) {
 const MAX_RESETS = 3
 const OTP_TTL = 10 * 60_000
 
+// ---------------- 6-digit codes: one set of rules for sign-up, log in and forgot password ----------------
+// - 5 wrong tries kill the code and lock that email for OTP_LOCK. After the lock a NEW code has to be requested.
+// - going back and starting again does not get around the lock, and does not give 5 more tries
+// - a new code is sent at most once every OTP_RESEND
+const OTP_TRIES = 5
+const OTP_LOCK = Math.max(1, +(process.env.OTP_LOCK_MINUTES || 5)) * 60_000
+const OTP_RESEND = 60_000
+const secs = (ms) => Math.max(1, Math.ceil(ms / 1000))
+const waitText = (ms) => { const s = secs(ms); return s < 60 ? `${s} seconds` : `${Math.ceil(s / 60)} minute${s > 60 ? 's' : ''}` }
+const lockLeft = (o) => Math.max(0, (o?.lockedUntil || 0) - Date.now())
+const resendLeft = (o) => Math.max(0, (o?.sentAt || 0) + OTP_RESEND - Date.now())
+const otpLive = (o) => !!o?.code && Date.now() < o.expires
+// "Resend" before the lock keeps the wrong tries already made, otherwise pressing it again and again would give endless tries
+const newOtp = (prev) => ({ code: String(crypto.randomInt(100000, 1000000)), expires: Date.now() + OTP_TTL, tries: otpLive(prev) ? prev.tries || 0 : 0, sentAt: Date.now() })
+const lockedAnswer = (o) => [429, { error: 'locked', wait: secs(lockLeft(o)), triesLeft: 0, message: `Too many wrong codes. Wait ${waitText(lockLeft(o))}, then request a new code.` }]
+/** May a new code be sent now? null = yes, otherwise the [status, body] to answer. */
+function otpBlocked(o) {
+  if (lockLeft(o)) return lockedAnswer(o)
+  if (resendLeft(o)) return [429, { error: 'wait', wait: secs(resendLeft(o)), message: `Wait ${waitText(resendLeft(o))} before requesting another code.` }]
+  return null
+}
+/** Checks a typed code and counts wrong tries (changes o: save afterwards). null = right. */
+function otpWrong(o, typed) {
+  if (lockLeft(o)) return lockedAnswer(o)
+  if (!otpLive(o)) return [400, { error: 'expired', message: 'This code expired. Request a new one.' }]
+  const code = String(typed || '').trim()
+  if (!/^\d{6}$/.test(code)) return [400, { error: 'bad_code', triesLeft: OTP_TRIES - (o.tries || 0), message: 'Enter all 6 digits.' }]
+  if (code === o.code) return null
+  o.tries = (o.tries || 0) + 1
+  if (o.tries >= OTP_TRIES) { o.code = null; o.lockedUntil = Date.now() + OTP_LOCK; return lockedAnswer(o) }
+  const left = OTP_TRIES - o.tries
+  return [400, { error: 'bad_code', triesLeft: left, message: `Wrong code. ${left} ${left === 1 ? 'try' : 'tries'} left.` }]
+}
+// Forgot password for an email without an account: the same answers from a made-up code, so nobody can find out who has an account.
+const ghosts = new Map()
+function ghostOtp(email, make) {
+  if (make) { const prev = ghosts.get(email); ghosts.delete(email); ghosts.set(email, newOtp(prev)); if (ghosts.size > 2000) ghosts.delete(ghosts.keys().next().value) }
+  return ghosts.get(email)
+}
+
 // ---------------- OTP email ----------------
 // EMAIL_PROVIDER=brevo + EMAIL_API_KEY (your Brevo API key, kept only in the VPS's env — never
 // in code or chat) + EMAIL_FROM (a sender address on your verified domain) send a real email.
@@ -196,18 +236,22 @@ export async function accountsApp(req, res, url, body, ip) {
   // register (above) stays for older app builds mid-rollout; new sign-ups go through this instead.
   if (p === '/api/account/signup/start') {
     if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
-    if (C.rateLimited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
     const email = cleanEmail(body.email)
     const pw = String(body.password || '')
     if (!isEmail(email)) return send(res, 400, { error: 'bad_email', message: 'Enter a valid email.' }), true
     if (pw.length < 6) return send(res, 400, { error: 'bad_password', message: 'Password must be at least 6 characters.' }), true
     if (db.byEmail[email]) return send(res, 409, { error: 'exists', message: 'An account with this email already exists.' }), true
     db.pendingSignups ||= {}
+    const old = db.pendingSignups[email]
+    if (lockLeft(old?.otp)) { const [c, j] = lockedAnswer(old.otp); return send(res, c, j), true }
+    // went back and pressed "Create account" again: the code just sent still counts (and so do its wrong tries)
+    if (old && otpLive(old.otp) && resendLeft(old.otp) && checkPassword(pw, old.passHash)) return send(res, 200, { ok: true, resendIn: secs(resendLeft(old.otp)) }), true
+    if (C.rateLimited('otp:' + ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
     db.pendingSignups[email] = {
       passHash: hashPassword(pw),
       device: String(body.device || '').slice(0, 128),
       number: String(body.number || '').replace(/[^0-9]/g, '').slice(0, 20),
-      otp: { code: String(crypto.randomInt(100000, 999999)), expires: Date.now() + OTP_TTL, tries: 0 },
+      otp: newOtp(old?.otp),
       created: Date.now(),
     }
     save()
@@ -217,25 +261,25 @@ export async function accountsApp(req, res, url, body, ip) {
 
   if (p === '/api/account/signup/resend') {
     if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
-    if (C.rateLimited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
     const email = cleanEmail(body.email)
     const pend = db.pendingSignups?.[email]
     if (!pend) return send(res, 400, { error: 'no_pending', message: 'Start creating your account again.' }), true
-    pend.otp = { code: String(crypto.randomInt(100000, 999999)), expires: Date.now() + OTP_TTL, tries: 0 }
+    const no = otpBlocked(pend.otp)
+    if (no) return send(res, ...no), true
+    if (C.rateLimited('otp:' + ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
+    pend.otp = newOtp(pend.otp)
     save()
     await sendOtpEmail(email, pend.otp.code)
-    return send(res, 200, { ok: true }), true
+    return send(res, 200, { ok: true, resendIn: secs(OTP_RESEND) }), true
   }
 
   if (p === '/api/account/signup/verify') {
     if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
     const email = cleanEmail(body.email)
-    const code = String(body.code || '').trim()
     const pend = db.pendingSignups?.[email]
     if (!pend) return send(res, 400, { error: 'no_pending', message: 'Start creating your account again.' }), true
-    if (Date.now() > pend.otp.expires) return send(res, 400, { error: 'expired', message: 'This code expired. Request a new one.' }), true
-    if ((pend.otp.tries || 0) >= 5) return send(res, 429, { error: 'too_many', message: 'Too many wrong tries. Request a new code.' }), true
-    if (code !== pend.otp.code) { pend.otp.tries = (pend.otp.tries || 0) + 1; save(); return send(res, 400, { error: 'bad_code', message: 'Wrong code.' }), true }
+    const no = otpWrong(pend.otp, body.code)
+    if (no) { save(); return send(res, ...no), true }
     if (db.byEmail[email]) { delete db.pendingSignups[email]; save(); return send(res, 409, { error: 'exists', message: 'An account with this email already exists.' }), true }
     db.byEmail[email] = { email, provider: 'password', passHash: pend.passHash, tier: null, tierUntil: 0, resetsUsed: 0, created: Date.now(), tokens: [] }
     const trial = grantSignupTrial(db.byEmail[email], pend.device, ip)
@@ -253,13 +297,17 @@ export async function accountsApp(req, res, url, body, ip) {
 
   if (p === '/api/account/login/start') {
     if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
-    if (C.rateLimited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
+    if (C.rateLimited('login:' + ip + ':' + cleanEmail(body.email))) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
     const email = cleanEmail(body.email)
     const a = db.byEmail[email]
     if (!a || a.provider !== 'password' || !checkPassword(String(body.password || ''), a.passHash)) {
       return send(res, 401, { error: 'bad_credentials', message: 'Wrong email or password.' }), true
     }
-    a.loginOtp = { code: String(crypto.randomInt(100000, 999999)), expires: Date.now() + OTP_TTL, tries: 0 }
+    if (lockLeft(a.loginOtp)) { const [c, j] = lockedAnswer(a.loginOtp); return send(res, c, j), true }
+    // logged in again within a minute: the code just sent still counts (and so do its wrong tries)
+    if (otpLive(a.loginOtp) && resendLeft(a.loginOtp)) return send(res, 200, { ok: true, resendIn: secs(resendLeft(a.loginOtp)) }), true
+    if (C.rateLimited('otp:' + ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
+    a.loginOtp = newOtp(a.loginOtp)
     save()
     await sendOtpEmail(email, a.loginOtp.code)
     return send(res, 200, { ok: true, message: 'Enter the code sent to your email to finish logging in.' }), true
@@ -267,25 +315,25 @@ export async function accountsApp(req, res, url, body, ip) {
 
   if (p === '/api/account/login/resend') {
     if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
-    if (C.rateLimited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
     const email = cleanEmail(body.email)
     const a = db.byEmail[email]
     if (!a?.loginOtp) return send(res, 400, { error: 'no_pending', message: 'Log in again to get a new code.' }), true
-    a.loginOtp = { code: String(crypto.randomInt(100000, 999999)), expires: Date.now() + OTP_TTL, tries: 0 }
+    const no = otpBlocked(a.loginOtp)
+    if (no) return send(res, ...no), true
+    if (C.rateLimited('otp:' + ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
+    a.loginOtp = newOtp(a.loginOtp)
     save()
     await sendOtpEmail(email, a.loginOtp.code)
-    return send(res, 200, { ok: true }), true
+    return send(res, 200, { ok: true, resendIn: secs(OTP_RESEND) }), true
   }
 
   if (p === '/api/account/login/verify') {
     if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
     const email = cleanEmail(body.email)
     const a = db.byEmail[email]
-    const code = String(body.code || '').trim()
     if (!a?.loginOtp) return send(res, 400, { error: 'no_pending', message: 'Log in again to get a new code.' }), true
-    if (Date.now() > a.loginOtp.expires) return send(res, 400, { error: 'expired', message: 'This code expired. Request a new one.' }), true
-    if ((a.loginOtp.tries || 0) >= 5) return send(res, 429, { error: 'too_many', message: 'Too many wrong tries. Request a new code.' }), true
-    if (code !== a.loginOtp.code) { a.loginOtp.tries = (a.loginOtp.tries || 0) + 1; save(); return send(res, 400, { error: 'bad_code', message: 'Wrong code.' }), true }
+    const no = otpWrong(a.loginOtp, body.code)
+    if (no) { save(); return send(res, ...no), true }
     delete a.loginOtp
     save()
     return send(res, 200, { ok: true, accountToken: newToken(email), account: pubAccount(a) }), true
@@ -364,30 +412,34 @@ export async function accountsApp(req, res, url, body, ip) {
   }
 
   // ---- forgot password (OTP) ----
-  if (p === '/api/account/forgot/start') {
+  if (p === '/api/account/forgot/start') {   // also "Resend code"
     if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
-    if (C.rateLimited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
     const email = cleanEmail(body.email)
     const a = db.byEmail[email]
-    // Same response whether or not the account exists, so this can't be used to find out who has an account.
-    if (a && a.provider === 'password') {
-      const code = String(crypto.randomInt(100000, 999999))
-      a.otp = { code, expires: Date.now() + OTP_TTL, tries: 0 }
+    // Same answers whether or not the account exists, so this can't be used to find out who has an account.
+    const real = a && a.provider === 'password'
+    const no = otpBlocked(real ? a.otp : ghostOtp(email))
+    if (no && no[1].error === 'locked') return send(res, ...no), true
+    if (no) return send(res, 200, { ok: true, resendIn: no[1].wait, message: 'If that email has an account, a code was sent to it.' }), true
+    if (C.rateLimited('otp:' + ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
+    if (real) {
+      a.otp = newOtp(a.otp?.verified ? null : a.otp)
       save()
-      await sendOtpEmail(email, code)
-    }
-    return send(res, 200, { ok: true, message: 'If that email has an account, a code was sent to it.' }), true
+      sendOtpEmail(email, a.otp.code).catch(() => {})   // not awaited: the waiting time would give the account away
+    } else ghostOtp(email, true)
+    return send(res, 200, { ok: true, resendIn: secs(OTP_RESEND), message: 'If that email has an account, a code was sent to it.' }), true
   }
 
   if (p === '/api/account/forgot/verify') {
     if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
     const email = cleanEmail(body.email)
     const a = db.byEmail[email]
-    const code = String(body.code || '').trim()
-    if (!a?.otp) return send(res, 400, { error: 'no_otp', message: 'Request a new code first.' }), true
-    if (Date.now() > a.otp.expires) return send(res, 400, { error: 'expired', message: 'This code expired. Request a new one.' }), true
-    if ((a.otp.tries || 0) >= 5) return send(res, 429, { error: 'too_many', message: 'Too many wrong tries. Request a new code.' }), true
-    if (code !== a.otp.code) { a.otp.tries = (a.otp.tries || 0) + 1; save(); return send(res, 400, { error: 'bad_code', message: 'Wrong code.' }), true }
+    const real = a && a.provider === 'password'
+    const otp = real ? a.otp : ghostOtp(email)
+    if (!otp) return send(res, 400, { error: 'no_otp', message: 'Request a new code first.' }), true
+    const no = otpWrong(otp, body.code)
+    if (no) { if (real) save(); return send(res, ...no), true }
+    if (!real) return send(res, 400, { error: 'expired', message: 'This code expired. Request a new one.' }), true
     const resetToken = crypto.randomBytes(16).toString('hex')
     a.otp.verified = resetToken
     a.otp.verifiedExpires = Date.now() + 10 * 60_000
@@ -431,7 +483,7 @@ export async function accountsAdmin(req, res, url, body) {
       .filter((a) => !q || a.email.includes(q))
       .sort((x, y) => y.created - x.created)
       .slice(0, 200)
-      .map((a) => ({ ...pubAccount(a), otpPending: !!a.otp && Date.now() < a.otp.expires, otpCode: a.otp && Date.now() < a.otp.expires ? a.otp.code : null }))
+      .map((a) => ({ ...pubAccount(a), otpPending: otpLive(a.otp), otpCode: otpLive(a.otp) ? a.otp.code : null }))
     return send(res, 200, { ok: true, accounts: list }), true
   }
 

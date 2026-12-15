@@ -10,7 +10,10 @@ import 'native.dart';
 class AccountError implements Exception {
   final String code;
   final String message;
-  AccountError(this.code, this.message);
+
+  /// Seconds to wait before a new code can be requested (codes 'locked' and 'wait'), otherwise 0.
+  final int wait;
+  AccountError(this.code, this.message, {this.wait = 0});
   @override
   String toString() => message;
 }
@@ -84,7 +87,7 @@ class AccountApi {
     } catch (_) {
       throw AccountError('server', 'Server error (${r.statusCode}). Please try again in a moment.');
     }
-    if (j['error'] != null) throw AccountError(j['error'].toString(), (j['message'] ?? 'Something went wrong. Try again.').toString());
+    if (j['error'] != null) throw AccountError(j['error'].toString(), (j['message'] ?? 'Something went wrong. Try again.').toString(), wait: ((j['wait'] as num?) ?? 0).toInt());
     return j;
   }
 
