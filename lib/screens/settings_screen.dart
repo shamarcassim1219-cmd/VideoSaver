@@ -233,12 +233,11 @@ class _AccountCardState extends State<_AccountCard> {
             ),
         ]),
         const SizedBox(height: 12),
-        Row(children: [
-          if (AccountApi.I.provider == 'password')
-            Expanded(child: OutlinedButton(onPressed: _busy ? null : _changePassword, child: const Text('Change password'))),
-          if (AccountApi.I.provider == 'password') const SizedBox(width: 8),
-          Expanded(child: OutlinedButton(onPressed: _busy ? null : _logout, child: const Text('Log out'))),
-        ]),
+        if (AccountApi.I.provider == 'password') ...[
+          SizedBox(width: double.infinity, child: OutlinedButton(onPressed: _busy ? null : _changePassword, child: const Text('Change password'))),
+          const SizedBox(height: 8),
+        ],
+        SizedBox(width: double.infinity, child: OutlinedButton(onPressed: _busy ? null : _logout, child: const Text('Log out'))),
         const SizedBox(height: 8),
         SizedBox(
           width: double.infinity,

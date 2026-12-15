@@ -31,6 +31,7 @@ class AccountApi {
   String get tier => _p.getString('accountTier') ?? ''; // '', 'pro', 'premium'
   String get provider => _p.getString('accountProvider') ?? 'password';
   bool get loggedIn => token.isNotEmpty && email.isNotEmpty;
+  bool get isPro => tier.isNotEmpty; // 'pro' or 'premium' (includes an active signup trial)
 
   Future<void> _saveSession(Map<String, dynamic> d) async {
     final acc = (d['account'] as Map?) ?? {};

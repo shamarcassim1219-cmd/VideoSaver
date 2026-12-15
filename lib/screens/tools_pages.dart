@@ -266,17 +266,17 @@ class _ToolsPageState extends State<ToolsPage> {
   @override
   Widget build(BuildContext context) {
     final tools = <(String, IconData, Color, String, Widget, bool)>[
-      ('chats', Icons.chat_rounded, const Color(0xFF1B7F5A), tr('tChats'), const ChatsPage(), false),
-      ('locked', Icons.lock_rounded, const Color(0xFF5E5CE6), tr('tLocked'), const ChatsPage(locked: true), false),
+      ('chats', Icons.chat_rounded, const Color(0xFF1B7F5A), tr('tChats'), const ChatsPage(), true),
+      ('locked', Icons.lock_rounded, const Color(0xFF5E5CE6), tr('tLocked'), const ChatsPage(locked: true), true),
       ('chats', Icons.delete_sweep_rounded, const Color(0xFFFF375F), tr('tDeleted'), const DeletedPage(), true),
       ('chats', Icons.visibility_rounded, const Color(0xFFE08A00), tr('tViewOnce'), const ViewOncePage(), true),
-      ('statuses', Icons.donut_large_rounded, const Color(0xFF30B0C7), tr('tStatuses'), const StatusesPage(), false),
+      ('statuses', Icons.donut_large_rounded, const Color(0xFF30B0C7), tr('tStatuses'), const StatusesPage(), true),
       ('calls', Icons.call_rounded, const Color(0xFF0A84FF), tr('tCalls'), const CallsPage(), true),
-      ('lastseen', Icons.access_time_rounded, const Color(0xFF00A884), tr('tLastSeen'), const LastSeenPage(), false),
+      ('lastseen', Icons.access_time_rounded, const Color(0xFF00A884), tr('tLastSeen'), const LastSeenPage(), true),
       ('blocked', Icons.block_rounded, const Color(0xFF8E8E93), tr('tBlocked'), const BlockedPage(), true),
       ('report', Icons.insights_rounded, const Color(0xFFAF52DE), tr('tReport'), const ReportPage(), false),
-      ('replies', Icons.do_not_disturb_on_rounded, const Color(0xFF34C759), tr('busyReplies'), const RepliesPage(), false),
-      ('schedule', Icons.schedule_send_rounded, const Color(0xFFFF9500), tr('schedules'), const RepliesPage(part: 'schedule'), false),
+      ('replies', Icons.do_not_disturb_on_rounded, const Color(0xFF34C759), tr('busyReplies'), const RepliesPage(), true),
+      ('schedule', Icons.schedule_send_rounded, const Color(0xFFFF9500), tr('schedules'), const RepliesPage(part: 'schedule'), true),
     ];
     return LangBuilder(
       builder: (context) => Scaffold(
@@ -296,7 +296,7 @@ class _ToolsPageState extends State<ToolsPage> {
                   borderRadius: BorderRadius.circular(16),
                   onTap: () => _open(t.$1, t.$5, pro: t.$6),
                   child: Opacity(
-                    opacity: _off.contains(t.$1) ? 0.4 : 1,
+                    opacity: _off.contains(t.$1) ? 0.4 : (t.$6 && _isPro == false) ? 0.55 : 1,
                     child: Stack(children: [
                       Padding(
                       padding: const EdgeInsets.all(8),

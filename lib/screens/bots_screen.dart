@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/account_api.dart';
 import '../core/bot_api.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
@@ -225,20 +226,38 @@ class _BotsScreenState extends State<BotsScreen> {
   /// The not-yet-linked entry point: a WhatsApp / Telegram tab picker, then that tab's card.
   /// Same WhatsApp linking logic as before (_linkView), just given its own tab.
   List<Widget> _addBotView() {
-    Widget tab(int i, IconData icon, Color color, String label) => Expanded(
+    final isPro = AccountApi.I.isPro;
+    Widget tab(int i, IconData icon, Color color, String label, {bool locked = false}) => Expanded(
           child: Material(
             color: _addTab == i ? color.withAlpha(30) : Colors.transparent,
             borderRadius: BorderRadius.circular(14),
             child: InkWell(
               borderRadius: BorderRadius.circular(14),
-              onTap: () => setState(() => _addTab = i),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Column(children: [
-                  Icon(icon, color: _addTab == i ? color : VC.sub, size: 22),
-                  const SizedBox(height: 4),
-                  Text(label, style: TextStyle(color: _addTab == i ? color : VC.sub, fontWeight: FontWeight.w700, fontSize: 12.5)),
-                ]),
+              onTap: locked
+                  ? () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BuyScreen()))
+                  : () => setState(() => _addTab = i),
+              child: Opacity(
+                opacity: locked ? 0.55 : 1,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Stack(clipBehavior: Clip.none, children: [
+                    Column(children: [
+                      Icon(icon, color: _addTab == i ? color : VC.sub, size: 22),
+                      const SizedBox(height: 4),
+                      Text(label, style: TextStyle(color: _addTab == i ? color : VC.sub, fontWeight: FontWeight.w700, fontSize: 12.5)),
+                    ]),
+                    if (locked)
+                      Positioned(
+                        top: -2,
+                        right: 6,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                          decoration: BoxDecoration(color: VC.green, borderRadius: BorderRadius.circular(6)),
+                          child: const Text('PRO', style: TextStyle(color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.w800)),
+                        ),
+                      ),
+                  ]),
+                ),
               ),
             ),
           ),
@@ -249,11 +268,11 @@ class _BotsScreenState extends State<BotsScreen> {
         decoration: BoxDecoration(color: VC.soft, borderRadius: BorderRadius.circular(16)),
         child: Row(children: [
           tab(0, Icons.chat_rounded, VC.green, tr('tgTabWhatsApp')),
-          tab(1, Icons.send_rounded, const Color(0xFF229ED9), tr('tgTabTelegram')),
+          tab(1, Icons.send_rounded, const Color(0xFF229ED9), tr('tgTabTelegram'), locked: !isPro),
         ]),
       ),
       const SizedBox(height: 14),
-      if (_addTab == 0) ..._linkView() else const TelegramAddCard(embedded: true),
+      if (_addTab == 0 || !isPro) ..._linkView() else const TelegramAddCard(embedded: true),
     ];
   }
 
@@ -489,20 +508,31 @@ class _BotsScreenState extends State<BotsScreen> {
       ),
       if (_err != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_err!, style: TextStyle(color: VC.red))),
       const SizedBox(height: 10),
-      Material(
-        color: VC.card,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
+      Opacity(
+        opacity: AccountApi.I.isPro ? 1 : 0.55,
+        child: Material(
+          color: VC.card,
           borderRadius: BorderRadius.circular(16),
-          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TelegramAddCard())),
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Row(children: [
-              IconBubble(Icons.send_rounded, bg: const Color(0xFFD6EAF8), fg: const Color(0xFF229ED9)),
-              const SizedBox(width: 12),
-              Expanded(child: Text(tr('tgAddTitle'), style: const TextStyle(fontWeight: FontWeight.w700))),
-              Icon(Icons.chevron_right_rounded, color: VC.chevron),
-            ]),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => AccountApi.I.isPro ? const TelegramAddCard() : const BuyScreen())),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(children: [
+                IconBubble(Icons.send_rounded, bg: const Color(0xFFD6EAF8), fg: const Color(0xFF229ED9)),
+                const SizedBox(width: 12),
+                Expanded(child: Text(tr('tgAddTitle'), style: const TextStyle(fontWeight: FontWeight.w700))),
+                if (!AccountApi.I.isPro)
+                  Container(
+                    margin: const EdgeInsets.only(right: 6),
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                    decoration: BoxDecoration(color: VC.green, borderRadius: BorderRadius.circular(6)),
+                    child: const Text('PRO', style: TextStyle(color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.w800)),
+                  ),
+                Icon(Icons.chevron_right_rounded, color: VC.chevron),
+              ]),
+            ),
           ),
         ),
       ),
