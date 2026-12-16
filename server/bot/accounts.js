@@ -134,13 +134,6 @@ function otpWrong(o, typed) {
   const left = OTP_TRIES - o.tries
   return [400, { error: 'bad_code', triesLeft: left, message: `Wrong code. ${left} ${left === 1 ? 'try' : 'tries'} left.` }]
 }
-// Forgot password for an email without an account: the same answers from a made-up code, so nobody can find out who has an account.
-const ghosts = new Map()
-function ghostOtp(email, make) {
-  if (make) { const prev = ghosts.get(email); ghosts.delete(email); ghosts.set(email, newOtp(prev)); if (ghosts.size > 2000) ghosts.delete(ghosts.keys().next().value) }
-  return ghosts.get(email)
-}
-
 // ---------------- OTP email ----------------
 // EMAIL_PROVIDER=brevo + EMAIL_API_KEY (your Brevo API key, kept only in the VPS's env — never
 // in code or chat) + EMAIL_FROM (a sender address on your verified domain) send a real email.
@@ -463,34 +456,32 @@ export async function accountsApp(req, res, url, body, ip) {
   }
 
   // ---- forgot password (OTP) ----
+  // By request: tell the user straight away if the email isn't registered, rather than the more
+  // cautious "if that email has an account" wording (which hides this on purpose, to stop someone
+  // probing emails one at a time) — clearer for real users, at the cost of that protection.
   if (p === '/api/account/forgot/start') {   // also "Resend code"
     if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
     const email = cleanEmail(body.email)
     const a = db.byEmail[email]
-    // Same answers whether or not the account exists, so this can't be used to find out who has an account.
-    const real = a && a.provider === 'password'
-    const no = otpBlocked(real ? a.otp : ghostOtp(email))
-    if (no && no[1].error === 'locked') return send(res, ...no), true
-    if (no) return send(res, 200, { ok: true, resendIn: no[1].wait, message: 'If that email has an account, a code was sent to it.' }), true
+    if (!a) return send(res, 404, { error: 'not_registered', message: 'No account with this email. Create an account instead.' }), true
+    if (a.provider !== 'password') return send(res, 400, { error: 'no_password', message: 'This account signs in with Google — there is no password to reset.' }), true
+    const no = otpBlocked(a.otp)
+    if (no) return send(res, ...no), true
     if (C.rateLimited('otp:' + ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
-    if (real) {
-      a.otp = newOtp(a.otp?.verified ? null : a.otp)
-      save()
-      sendOtpEmail(email, a.otp.code).catch(() => {})   // not awaited: the waiting time would give the account away
-    } else ghostOtp(email, true)
-    return send(res, 200, { ok: true, resendIn: secs(OTP_RESEND), message: 'If that email has an account, a code was sent to it.' }), true
+    a.otp = newOtp(a.otp?.verified ? null : a.otp)
+    save()
+    await sendOtpEmail(email, a.otp.code)
+    return send(res, 200, { ok: true, resendIn: secs(OTP_RESEND), message: 'A code was sent to your email.' }), true
   }
 
   if (p === '/api/account/forgot/verify') {
     if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
     const email = cleanEmail(body.email)
     const a = db.byEmail[email]
-    const real = a && a.provider === 'password'
-    const otp = real ? a.otp : ghostOtp(email)
-    if (!otp) return send(res, 400, { error: 'no_otp', message: 'Request a new code first.' }), true
-    const no = otpWrong(otp, body.code)
-    if (no) { if (real) save(); return send(res, ...no), true }
-    if (!real) return send(res, 400, { error: 'expired', message: 'This code expired. Request a new one.' }), true
+    if (!a) return send(res, 404, { error: 'not_registered', message: 'No account with this email. Create an account instead.' }), true
+    if (a.provider !== 'password' || !a.otp) return send(res, 400, { error: 'no_otp', message: 'Request a new code first.' }), true
+    const no = otpWrong(a.otp, body.code)
+    if (no) { save(); return send(res, ...no), true }
     const resetToken = crypto.randomBytes(16).toString('hex')
     a.otp.verified = resetToken
     a.otp.verifiedExpires = Date.now() + 10 * 60_000
