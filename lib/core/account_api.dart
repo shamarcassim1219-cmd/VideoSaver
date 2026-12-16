@@ -178,38 +178,6 @@ class AccountApi {
     await logout();
   }
 
-  // ---- session idle expiry ----
-  /// The login lasts only while the app is used: away from the app (closed or in the background) for longer than
-  /// this and the next open starts at the log in screen.
-  static const idleLimit = Duration(minutes: 1);
-  int get _lastActive => _p.getInt('accountLastActive') ?? 0;
-
-  /// "The app is being used right now": called every few seconds while it is on screen, and when it goes to the background.
-  Future<void> touch() => _p.setInt('accountLastActive', DateTime.now().millisecondsSinceEpoch);
-
-  /// If the person was away longer than [idleLimit], ends the session (phone first, then the server in the
-  /// background) and returns true: the caller must show the log in screen.
-  Future<bool> expireIfIdle() async {
-    if (!loggedIn) return false;
-    final last = _lastActive;
-    if (last == 0) { await touch(); return false; } // first run of this build: start the clock
-    if (DateTime.now().millisecondsSinceEpoch - last <= idleLimit.inMilliseconds) return false;
-    final t = token;
-    await logout();
-    _revoke(t); // not awaited: the person must not wait for the network
-    return true;
-  }
-
-  Future<void> _revoke(String t) async {
-    if (t.isEmpty) return;
-    try {
-      await http
-          .post(Uri.parse('${Config.botServer}/api/account/logout'),
-              headers: {'Content-Type': 'application/json', 'x-app-key': Config.botAppKey, 'x-account-token': t}, body: '{}')
-          .timeout(const Duration(seconds: 10));
-    } catch (_) {/* offline: the phone already forgot it */}
-  }
-
   // ---- forgot password (OTP) ----
   Future<void> forgotStart(String email) => _call('/api/account/forgot/start', body: {'email': email});
   Future<String> forgotVerify(String email, String code) async {

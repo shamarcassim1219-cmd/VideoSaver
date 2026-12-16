@@ -48,3 +48,6 @@ Notes:
 
 ## 4.0.87
 - Log in screen: small version label (`v4.0.87`) centered at the very bottom. It reads `Config.appVersion`, which the build workflow sets from `version:` in pubspec.yaml, so it always matches the APK.
+
+## 4.0.88
+- Removed the 1-minute idle auto logout (SessionWatcher, `expireIfIdle`, `touch`, `idleLimit`). The login now stays until the person logs out, deletes the account, or the server revokes the token.
