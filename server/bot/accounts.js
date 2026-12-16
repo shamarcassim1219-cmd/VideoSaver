@@ -159,6 +159,9 @@ const otpEmailHtml = (code) => `
   <p style="color:#A3AEA5;font-size:12px;text-align:center;margin-top:20px;">If you didn't request this, you can safely ignore this email.</p>
 </div>`.trim()
 
+// Returns 'sent' (really emailed), 'failed' (a provider is configured but the send itself failed —
+// the caller must NOT tell the user the code was sent), or 'manual' (no provider configured yet —
+// expected today; the admin panel reads the code out to the user, so the normal "sent" message stays).
 async function sendOtpEmail(email, code) {
   if (EMAIL_PROVIDER === 'brevo' && EMAIL_API_KEY && EMAIL_FROM) {
     try {
@@ -172,17 +175,19 @@ async function sendOtpEmail(email, code) {
           htmlContent: otpEmailHtml(code),
         }),
       })
-      if (r.ok) return true
+      if (r.ok) return 'sent'
       console.log(`[account OTP] Brevo send failed (${r.status}): ${await r.text().catch(() => '')}`)
+      return 'failed'
     } catch (e) {
       console.log(`[account OTP] Brevo send error: ${e.message}`)
+      return 'failed'
     }
-  } else if (!EMAIL_PROVIDER) {
-    // Not wired up yet: log it, and keep it on the account so the admin panel can show it.
-    console.log(`[account OTP — no EMAIL_PROVIDER set, not actually emailed] ${email}: ${code}`)
   }
-  return false
+  // Not wired up yet: log it, and keep it on the account so the admin panel can show it.
+  console.log(`[account OTP — no EMAIL_PROVIDER set, not actually emailed] ${email}: ${code}`)
+  return 'manual'
 }
+const EMAIL_FAIL_MSG = 'Could not send the email right now. Please wait a moment and tap Resend, or contact the ZEN TEAM if this keeps happening.'
 
 // The plan of an account: its own Pro, or the Pro of a WhatsApp number linked to it (time added to the number in Shamar
 // counts too) - whichever is higher.
@@ -269,9 +274,10 @@ export async function accountsApp(req, res, url, body, ip) {
     if (pw.length < 6) return send(res, 400, { error: 'bad_password', message: 'Password must be at least 6 characters.' }), true
     if (db.byEmail[email]) return send(res, 409, { error: 'exists', message: 'An account with this email already exists.' }), true
     db.byEmail[email] = { email, provider: 'password', passHash: hashPassword(pw), tier: null, tierUntil: 0, resetsUsed: 0, created: Date.now(), tokens: [] }
+    // The signup trial reaches a WhatsApp number only via applyDeviceTrialToNumber (server.js, at
+    // /api/status), which checks deviceNumber(device) === n first. body.number is client-claimed and
+    // unverified here, so it is never trusted to grant a Pro day directly — that was an ownership hole.
     const trial = grantSignupTrial(db.byEmail[email], body.device, ip)
-    const number = String(body.number || '').replace(/[^0-9]/g, '').slice(0, 20)
-    if (trial && number) addPlanDays(number, 1, true, 'pro')
     save()
     return send(res, 200, { ok: true, trial, accountToken: newToken(email), account: pubAccount(db.byEmail[email]) }), true
   }
@@ -294,12 +300,12 @@ export async function accountsApp(req, res, url, body, ip) {
     db.pendingSignups[email] = {
       passHash: hashPassword(pw),
       device: String(body.device || '').slice(0, 128),
-      number: String(body.number || '').replace(/[^0-9]/g, '').slice(0, 20),
       otp: newOtp(old?.otp),
       created: Date.now(),
     }
     save()
-    await sendOtpEmail(email, db.pendingSignups[email].otp.code)
+    const sent1 = await sendOtpEmail(email, db.pendingSignups[email].otp.code)
+    if (sent1 === 'failed') return send(res, 200, { ok: true, emailFailed: true, message: EMAIL_FAIL_MSG }), true
     return send(res, 200, { ok: true, message: 'Enter the code sent to your email to finish creating your account.' }), true
   }
 
@@ -313,7 +319,8 @@ export async function accountsApp(req, res, url, body, ip) {
     if (C.rateLimited('otp:' + ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
     pend.otp = newOtp(pend.otp)
     save()
-    await sendOtpEmail(email, pend.otp.code)
+    const sent2 = await sendOtpEmail(email, pend.otp.code)
+    if (sent2 === 'failed') return send(res, 200, { ok: true, emailFailed: true, resendIn: secs(OTP_RESEND), message: EMAIL_FAIL_MSG }), true
     return send(res, 200, { ok: true, resendIn: secs(OTP_RESEND) }), true
   }
 
@@ -326,8 +333,9 @@ export async function accountsApp(req, res, url, body, ip) {
     if (no) { save(); return send(res, ...no), true }
     if (db.byEmail[email]) { delete db.pendingSignups[email]; save(); return send(res, 409, { error: 'exists', message: 'An account with this email already exists.' }), true }
     db.byEmail[email] = { email, provider: 'password', passHash: pend.passHash, tier: null, tierUntil: 0, resetsUsed: 0, created: Date.now(), tokens: [] }
+    // See the comment in /api/account/register: no client-claimed number is trusted here either —
+    // applyDeviceTrialToNumber (server.js) grants the number once this device actually pairs it.
     const trial = grantSignupTrial(db.byEmail[email], pend.device, ip)
-    if (trial && pend.number) addPlanDays(pend.number, 1, true, 'pro')
     delete db.pendingSignups[email]
     save()
     return send(res, 200, { ok: true, trial, accountToken: newToken(email), account: pubAccount(db.byEmail[email]) }), true
@@ -353,7 +361,8 @@ export async function accountsApp(req, res, url, body, ip) {
     if (C.rateLimited('otp:' + ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
     a.loginOtp = newOtp(a.loginOtp)
     save()
-    await sendOtpEmail(email, a.loginOtp.code)
+    const sent3 = await sendOtpEmail(email, a.loginOtp.code)
+    if (sent3 === 'failed') return send(res, 200, { ok: true, emailFailed: true, message: EMAIL_FAIL_MSG }), true
     return send(res, 200, { ok: true, message: 'Enter the code sent to your email to finish logging in.' }), true
   }
 
@@ -367,7 +376,8 @@ export async function accountsApp(req, res, url, body, ip) {
     if (C.rateLimited('otp:' + ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
     a.loginOtp = newOtp(a.loginOtp)
     save()
-    await sendOtpEmail(email, a.loginOtp.code)
+    const sent4 = await sendOtpEmail(email, a.loginOtp.code)
+    if (sent4 === 'failed') return send(res, 200, { ok: true, emailFailed: true, resendIn: secs(OTP_RESEND), message: EMAIL_FAIL_MSG }), true
     return send(res, 200, { ok: true, resendIn: secs(OTP_RESEND) }), true
   }
 
@@ -405,9 +415,9 @@ export async function accountsApp(req, res, url, body, ip) {
     }
     let trial = false
     if (isNew) {
+      // Same as /api/account/register: body.number is unverified client input, never trusted
+      // for an instant Pro grant — applyDeviceTrialToNumber applies it once the device pairs for real.
       trial = grantSignupTrial(db.byEmail[email], body.device, ip)
-      const number = String(body.number || '').replace(/[^0-9]/g, '').slice(0, 20)
-      if (trial && number) addPlanDays(number, 1, true, 'pro')
     }
     save()
     return send(res, 200, { ok: true, trial, accountToken: newToken(email), account: pubAccount(db.byEmail[email]) }), true
@@ -470,7 +480,8 @@ export async function accountsApp(req, res, url, body, ip) {
     if (C.rateLimited('otp:' + ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
     a.otp = newOtp(a.otp?.verified ? null : a.otp)
     save()
-    await sendOtpEmail(email, a.otp.code)
+    const sent5 = await sendOtpEmail(email, a.otp.code)
+    if (sent5 === 'failed') return send(res, 200, { ok: true, emailFailed: true, resendIn: secs(OTP_RESEND), message: EMAIL_FAIL_MSG }), true
     return send(res, 200, { ok: true, resendIn: secs(OTP_RESEND), message: 'A code was sent to your email.' }), true
   }
 

@@ -909,8 +909,11 @@ const server = http.createServer(async (req, res) => {
           return send(res, 409, { error: 'already_linked', message: 'A bot is already linked to this number. Unlink it from the phone that linked it first.' })
         }
 
-        // 1 day free, then a bot key
+        // 1 day free, then a bot key. did is required for a brand-new number: linkState()'s device-limit
+        // and device_used checks are both silently skipped when did is empty, so a client that simply
+        // omits it would get a free trial with no device-limit enforcement at all.
         const did = String(body.did || '').slice(0, 80)
+        if (!did) return send(res, 400, { error: 'no_device', message: 'Could not read this phone\'s device id. Please update the app and try again.' })
         const ls = linkState(n, did)
         if (ls === 'link_limit') {
           return send(res, 403, {

@@ -77,12 +77,25 @@ class CallRecorderService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // startForeground() for a microphone-type service can throw (Android 14+ refuses it if the
+        // system is the one restarting this service in the background, e.g. after START_STICKY
+        // brought it back following a process kill, or RECORD_AUDIO was revoked meanwhile) — without
+        // this try/catch that exception crashes the whole app, not just this service.
+        try {
+            startForegroundNotification()
+        } catch (e: Exception) {
+            isRunning = false
+            stopSelf()
+            return START_NOT_STICKY
+        }
         isRunning = true
-        startForegroundNotification()
         wasInCall = audioManager.mode == AudioManager.MODE_IN_COMMUNICATION
         handler.removeCallbacks(poll)
         handler.post(poll)
-        return START_STICKY
+        // Not START_STICKY: a system-initiated restart of this service happens with no user action in
+        // front of it, which is exactly the case Android 14 may refuse a microphone startForeground()
+        // for. The user turns the toggle back on themselves if the process was ever killed.
+        return START_NOT_STICKY
     }
 
     override fun onDestroy() {

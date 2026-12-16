@@ -88,6 +88,11 @@ class AccountApi {
       throw AccountError('server', 'Server error (${r.statusCode}). Please try again in a moment.');
     }
     if (j['error'] != null) throw AccountError(j['error'].toString(), (j['message'] ?? 'Something went wrong. Try again.').toString(), wait: ((j['wait'] as num?) ?? 0).toInt());
+    // The server answers ok:true here even when it could not actually email the code (so a working
+    // email, once configured, degrading doesn't just silently strand the user on "check your email").
+    if (j['emailFailed'] == true) {
+      throw AccountError('email_failed', (j['message'] ?? 'Could not send the email right now. Try again in a moment.').toString());
+    }
     return j;
   }
 
