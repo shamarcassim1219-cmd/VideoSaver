@@ -1,21 +1,21 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# MS BOT VPS helper, run from Termux.
-#   ~/msbot-repo/tools/vps.sh key       one time: log in with a key instead of the password
-#   ~/msbot-repo/tools/vps.sh deploy    one time: set up the VPS and upload the bot server
-#   ~/msbot-repo/tools/vps.sh migrate   one time: stop the bot on this phone and move bots + tunnel to the VPS
-#   ~/msbot-repo/tools/vps.sh update    after a code change: upload server/bot, update yt-dlp and restart
-#   ~/msbot-repo/tools/vps.sh test      check YouTube Music and yt-dlp on the VPS (add a TikTok link to test it too)
-#   ~/msbot-repo/tools/vps.sh cookies FILE.txt   only if YouTube says "sign in": YouTube cookies (use a spare Google account)
-#   ~/msbot-repo/tools/vps.sh fcmkey FILE.json   put the Firebase service-account key on the VPS (push notifications) and restart
-#   ~/msbot-repo/tools/vps.sh env KEY=VALUE [KEY2=VALUE2 ...]   set any env var(s) in /etc/ms-bot.env and restart
+# Zanebot VPS helper, run from Termux.
+#   ~/zanebot-repo/tools/vps.sh key       one time: log in with a key instead of the password
+#   ~/zanebot-repo/tools/vps.sh deploy    one time: set up the VPS and upload the bot server
+#   ~/zanebot-repo/tools/vps.sh migrate   one time: stop the bot on this phone and move bots + tunnel to the VPS
+#   ~/zanebot-repo/tools/vps.sh update    after a code change: upload server/bot, update yt-dlp and restart
+#   ~/zanebot-repo/tools/vps.sh test      check YouTube Music and yt-dlp on the VPS (add a TikTok link to test it too)
+#   ~/zanebot-repo/tools/vps.sh cookies FILE.txt   only if YouTube says "sign in": YouTube cookies (use a spare Google account)
+#   ~/zanebot-repo/tools/vps.sh fcmkey FILE.json   put the Firebase service-account key on the VPS (push notifications) and restart
+#   ~/zanebot-repo/tools/vps.sh env KEY=VALUE [KEY2=VALUE2 ...]   set any env var(s) in /etc/ms-bot.env and restart
 #       e.g. vps.sh env GOOGLE_CLIENT_ID=961476612985-o54uvugbjr0br0r349qujg0pgposv0qe.apps.googleusercontent.com
-#            vps.sh env EMAIL_PROVIDER=brevo EMAIL_API_KEY=xkeysib-xxxx EMAIL_FROM=noreply@handloom.online
-#   ~/msbot-repo/tools/vps.sh notify "Title" "Text"   push notification to everyone with the app
-#   ~/msbot-repo/tools/vps.sh logs | status | restart
+#            vps.sh env EMAIL_PROVIDER=brevo EMAIL_API_KEY=xkeysib-xxxx EMAIL_FROM=noreply@zanebot.online
+#   ~/zanebot-repo/tools/vps.sh notify "Title" "Text"   push notification to everyone with the app
+#   ~/zanebot-repo/tools/vps.sh logs | status | restart
 set -euo pipefail
 
 VPS="root@172.104.33.220"
-REPO="$HOME/msbot-repo"
+REPO="$HOME/zanebot-repo"
 PHONE_BOT="$HOME/vidro-bot"          # where the bot ran on the phone
 RUN="systemd-run --wait --pipe --quiet -p User=msbot -p EnvironmentFile=/etc/ms-bot.env -p WorkingDirectory=/opt/ms-bot/app /usr/bin/node"
 SSH="ssh -o StrictHostKeyChecking=accept-new $VPS"

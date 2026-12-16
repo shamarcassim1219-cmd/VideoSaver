@@ -25,11 +25,11 @@ Future<void> main() async {
   await BotApi.I.init();
   await Downloads.I.init();
   gateBuilder = () => const Gate();
-  runApp(const MsBotApp());
+  runApp(const ZanebotApp());
 }
 
-class MsBotApp extends StatelessWidget {
-  const MsBotApp({super.key});
+class ZanebotApp extends StatelessWidget {
+  const ZanebotApp({super.key});
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: Listenable.merge([Lang.I, ThemeCtl.I]),

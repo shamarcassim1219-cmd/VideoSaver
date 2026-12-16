@@ -169,7 +169,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ms-bot-apk
+          name: zanebot-apk
           path: out/*.apk
 
       - name: Publish as a pre-release

@@ -26,7 +26,7 @@ const prevDay = (k) => dayKey(Date.parse(k + 'T12:00:00Z') - OFFSET - 86400_000)
 const cleanDev = (d) => String(d || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80)
 const mask = (n) => (n && n.length > 6 ? '+' + n.slice(0, 4) + '•••' + n.slice(-3) : '')
 const WORKER = (process.env.LICENSE_SERVER || 'https://vidro-license.shamarcassim05.workers.dev').replace(/\/+$/, '')
-const PUBLIC = (process.env.PUBLIC_URL || 'https://bot.handloom.online').replace(/\/+$/, '')
+const PUBLIC = (process.env.PUBLIC_URL || 'https://bot.zanebot.online').replace(/\/+$/, '')
 
 export function initRewards(ctx) {
   C = ctx
