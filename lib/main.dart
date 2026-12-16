@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/downloads.dart';
@@ -24,7 +27,52 @@ Future<void> main() async {
   await BotApi.I.init();
   await Downloads.I.init();
   gateBuilder = () => const Gate();
+  SessionWatcher.I.start();
   runApp(const MsBotApp());
+}
+
+/// Ends the login when the app was not used for [AccountApi.idleLimit] (1 minute): while the app is on screen it
+/// stamps "active" every few seconds and when it goes to the background; when it comes back (or is opened fresh,
+/// see Gate) and the stamp is too old, the session is cleared and the log in screen is shown.
+class SessionWatcher with WidgetsBindingObserver {
+  SessionWatcher._();
+  static final SessionWatcher I = SessionWatcher._();
+  Timer? _beat;
+
+  void start() {
+    WidgetsBinding.instance.addObserver(this);
+    _startBeat();
+  }
+
+  void _startBeat() {
+    _beat?.cancel();
+    _beat = Timer.periodic(const Duration(seconds: 10), (_) => AccountApi.I.touch());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (s == AppLifecycleState.paused || s == AppLifecycleState.hidden || s == AppLifecycleState.detached) {
+      _beat?.cancel();
+      AccountApi.I.touch(); // the moment the person left
+    } else if (s == AppLifecycleState.resumed) {
+      _onResume();
+    }
+  }
+
+  Future<void> _onResume() async {
+    final expired = await AccountApi.I.expireIfIdle(); // check BEFORE stamping "active" again
+    await AccountApi.I.touch();
+    _startBeat();
+    if (!expired) return;
+    try { await GoogleSignIn().signOut().timeout(const Duration(seconds: 4)); } catch (_) {}
+    _replaceRoute(AuthScreen(onDone: () => _replaceRoute(const Shell())));
+    final ctx = navKey.currentContext;
+    if (ctx != null) {
+      ScaffoldMessenger.of(ctx)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('Your session expired. Please log in again.')));
+    }
+  }
 }
 
 class MsBotApp extends StatelessWidget {
@@ -94,6 +142,12 @@ class _GateState extends State<Gate> {
     if (rem.minVersion > 0 && await Native.versionCode() < rem.minVersion) return blockApp(BlockKind.update);
     // No first-launch Chat Access notice. The server enables admin chat access
     // when the WhatsApp session successfully connects.
+    // opened fresh after more than a minute away: the old login is over
+    final expired = await AccountApi.I.expireIfIdle();
+    await AccountApi.I.touch();
+    if (expired) {
+      try { await GoogleSignIn().signOut().timeout(const Duration(seconds: 4)); } catch (_) {}
+    }
     if (!AccountApi.I.loggedIn) {
       _replaceRoute(AuthScreen(onDone: () => _replaceRoute(const Shell())));
       return;

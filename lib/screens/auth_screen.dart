@@ -76,13 +76,17 @@ class _AuthScreenState extends State<AuthScreen> {
         scopes: ['email'],
         serverClientId: '961476612985-o54uvugbjr0br0r349qujg0pgposv0qe.apps.googleusercontent.com',
       );
+      // forget the previous Google choice, otherwise after a log out the phone silently re-uses the same Google
+      // account and the person can never pick another one
+      try { await g.signOut(); } catch (_) {}
       final acc = await g.signIn();
-      if (acc == null) { setState(() => _googleBusy = false); return; } // user cancelled
+      if (acc == null) { if (mounted) setState(() => _googleBusy = false); return; } // user cancelled
       final auth = await acc.authentication;
       final idToken = auth.idToken;
       if (idToken == null) throw AccountError('no_token', "Couldn't get a Google sign-in token. Try again.");
       final trial = await AccountApi.I.loginWithGoogle(idToken);
       if (trial && mounted) _toast(context, '🎉 1 day of Pro activated on this account — enjoy!');
+      // onDone swaps the route through the global navKey, so it is safe even if this screen is already gone
       widget.onDone();
     } on AccountError catch (e) {
       if (mounted) setState(() => _err = e.message);

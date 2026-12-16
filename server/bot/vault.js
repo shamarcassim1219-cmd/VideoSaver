@@ -31,7 +31,10 @@ export function writeSecure(file, obj) {
   const iv = crypto.randomBytes(12)
   const c = crypto.createCipheriv('aes-256-gcm', getKey(), iv)
   const ct = Buffer.concat([c.update(JSON.stringify(obj), 'utf8'), c.final()])
-  fs.writeFileSync(file, PREFIX + Buffer.concat([iv, c.getAuthTag(), ct]).toString('base64'), { mode: 0o600 })
+  // write to a temp file then rename: a crash mid-write used to leave a half file that readSecure() read as "empty"
+  const tmp = file + '.tmp'
+  fs.writeFileSync(tmp, PREFIX + Buffer.concat([iv, c.getAuthTag(), ct]).toString('base64'), { mode: 0o600 })
+  fs.renameSync(tmp, file)
 }
 
 export function readSecure(file, fallback) {

@@ -22,7 +22,12 @@ let C = null   // helpers from server.js (see initAccounts)
 let db = { byEmail: {}, trialDevices: {}, trialIps: {}, deviceTrials: {}, pendingSignups: {} }
 
 const file = () => path.join(C.dataDir, 'accounts.json')
-function load() { try { db = { ...db, ...JSON.parse(fs.readFileSync(file(), 'utf8')) } } catch {} }
+function load() {
+  try { db = { ...db, ...JSON.parse(fs.readFileSync(file(), 'utf8')) } } catch {}
+  // abandoned sign-ups (code never entered) would otherwise stay in accounts.json forever
+  const cut = Date.now() - 24 * 3600_000
+  for (const [e, p] of Object.entries(db.pendingSignups || {})) if ((p?.created || 0) < cut) delete db.pendingSignups[e]
+}
 function save() {
   fs.mkdirSync(C.dataDir, { recursive: true })
   fs.writeFileSync(file() + '.tmp', JSON.stringify(db))
@@ -133,6 +138,18 @@ function otpWrong(o, typed) {
   if (o.tries >= OTP_TRIES) { o.code = null; o.lockedUntil = Date.now() + OTP_LOCK; return lockedAnswer(o) }
   const left = OTP_TRIES - o.tries
   return [400, { error: 'bad_code', triesLeft: left, message: `Wrong code. ${left} ${left === 1 ? 'try' : 'tries'} left.` }]
+}
+// Fake code state for emails that have no password account: same tries / lock / resend rules as a real code,
+// but nothing is emailed and the code can never match (it is not 6 digits). Kept in memory only.
+const ghostOtps = new Map()
+function ghostOtp(email) {
+  let g = ghostOtps.get(email)
+  if (!g || (!otpLive(g) && !lockLeft(g))) {
+    g = { code: 'ghost', expires: Date.now() + OTP_TTL, tries: 0, sentAt: g?.sentAt || 0 }
+    ghostOtps.set(email, g)
+    if (ghostOtps.size > 5000) ghostOtps.delete(ghostOtps.keys().next().value)
+  }
+  return g
 }
 // ---------------- OTP email ----------------
 // EMAIL_PROVIDER=brevo + EMAIL_API_KEY (your Brevo API key, kept only in the VPS's env — never
@@ -267,23 +284,14 @@ export async function accountsApp(req, res, url, body, ip) {
   if (!p.startsWith('/api/account/')) return false
 
   if (p === '/api/account/register') {
+    // Closed: this route created an account (and a free trial) for ANY email with no code check, which skips
+    // the email verification of /signup/start + /signup/verify. Every current app build uses the verified flow.
     if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
-    const email = cleanEmail(body.email)
-    const pw = String(body.password || '')
-    if (!isEmail(email)) return send(res, 400, { error: 'bad_email', message: 'Enter a valid email.' }), true
-    if (pw.length < 6) return send(res, 400, { error: 'bad_password', message: 'Password must be at least 6 characters.' }), true
-    if (db.byEmail[email]) return send(res, 409, { error: 'exists', message: 'An account with this email already exists.' }), true
-    db.byEmail[email] = { email, provider: 'password', passHash: hashPassword(pw), tier: null, tierUntil: 0, resetsUsed: 0, created: Date.now(), tokens: [] }
-    // The signup trial reaches a WhatsApp number only via applyDeviceTrialToNumber (server.js, at
-    // /api/status), which checks deviceNumber(device) === n first. body.number is client-claimed and
-    // unverified here, so it is never trusted to grant a Pro day directly — that was an ownership hole.
-    const trial = grantSignupTrial(db.byEmail[email], body.device, ip)
-    save()
-    return send(res, 200, { ok: true, trial, accountToken: newToken(email), account: pubAccount(db.byEmail[email]) }), true
+    return send(res, 426, { error: 'update_required', message: 'Please update the app to create an account.' }), true
   }
 
   // ---- sign-up with email verification (6-digit code), used by the "Create account" flow ----
-  // register (above) stays for older app builds mid-rollout; new sign-ups go through this instead.
+  // (the old one-step /register is closed above: every sign-up must prove the email with a code.)
   if (p === '/api/account/signup/start') {
     if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
     const email = cleanEmail(body.email)
@@ -296,6 +304,8 @@ export async function accountsApp(req, res, url, body, ip) {
     if (lockLeft(old?.otp)) { const [c, j] = lockedAnswer(old.otp); return send(res, c, j), true }
     // went back and pressed "Create account" again: the code just sent still counts (and so do its wrong tries)
     if (old && otpLive(old.otp) && resendLeft(old.otp) && checkPassword(pw, old.passHash)) return send(res, 200, { ok: true, resendIn: secs(resendLeft(old.otp)) }), true
+    // same email again with a different password inside the resend window: do not send another mail (email-bombing a victim)
+    if (old && resendLeft(old.otp)) return send(res, ...otpBlocked(old.otp)), true
     if (C.rateLimited('otp:' + ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
     db.pendingSignups[email] = {
       passHash: hashPassword(pw),
@@ -404,7 +414,8 @@ export async function accountsApp(req, res, url, body, ip) {
     } catch {
       return send(res, 502, { error: 'google', message: "Couldn't reach Google. Try again." }), true
     }
-    if (!info?.email || !info?.email_verified || info.aud !== clientId) {
+    // tokeninfo returns email_verified as the STRING "true"/"false": a plain truthiness check accepts "false" too.
+    if (!info?.email || String(info.email_verified) !== 'true' || info.aud !== clientId) {
       return send(res, 400, { error: 'bad_token', message: 'Google sign-in failed. Try again.' }), true
     }
     const email = cleanEmail(info.email)
@@ -452,6 +463,9 @@ export async function accountsApp(req, res, url, body, ip) {
     const pw = String(body.newPassword || '')
     if (pw.length < 6) return send(res, 400, { error: 'bad_password', message: 'New password must be at least 6 characters.' }), true
     au.a.passHash = hashPassword(pw)
+    // a password change logs every OTHER device out (same as a reset); this phone keeps its session
+    const keep = body.accountToken || req?.headers?.['x-account-token']
+    au.a.tokens = (au.a.tokens || []).filter((x) => x === keep)
     save()
     return send(res, 200, { ok: true }), true
   }
@@ -460,9 +474,16 @@ export async function accountsApp(req, res, url, body, ip) {
     if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
     const au = auth(body, req)
     if (!au) return send(res, 401, { error: 'bad_token' }), true
+    // Deleting needs more than the session token: the password (password accounts) or the typed word DELETE (Google accounts).
+    if (C.rateLimited('delacc:' + ip + ':' + au.email)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
+    if (au.a.provider === 'password') {
+      if (!checkPassword(String(body.password || ''), au.a.passHash)) return send(res, 401, { error: 'bad_password', message: 'Wrong password. Your account was NOT deleted.' }), true
+    } else if (String(body.confirm || '').trim().toUpperCase() !== 'DELETE') {
+      return send(res, 400, { error: 'confirm', message: 'Type DELETE to confirm. Your account was NOT deleted.' }), true
+    }
     delete db.byEmail[au.email]
     save()
-    return send(res, 200, { ok: true }), true
+    return send(res, 200, { ok: true, deleted: true }), true
   }
 
   // ---- forgot password (OTP) ----
@@ -472,9 +493,19 @@ export async function accountsApp(req, res, url, body, ip) {
   if (p === '/api/account/forgot/start') {   // also "Resend code"
     if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
     const email = cleanEmail(body.email)
+    if (!isEmail(email)) return send(res, 400, { error: 'bad_email', message: 'Enter a valid email.' }), true
     const a = db.byEmail[email]
-    if (!a) return send(res, 404, { error: 'not_registered', message: 'No account with this email. Create an account instead.' }), true
-    if (a.provider !== 'password') return send(res, 400, { error: 'no_password', message: 'This account signs in with Google — there is no password to reset.' }), true
+    // Works for ANY email and answers the same way, so it cannot be used to find out who has an account.
+    // A code is only really emailed when the email belongs to a password account (see ghostOtp below).
+    if (!a || a.provider !== 'password') {
+      const g = ghostOtp(email)
+      const gno = otpBlocked(g)
+      if (gno) return send(res, ...gno), true
+      if (C.rateLimited('otp:' + ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
+      const ng = newOtp(g); ng.code = 'ghost'   // never a real code
+      ghostOtps.set(email, ng)
+      return send(res, 200, { ok: true, resendIn: secs(OTP_RESEND), message: 'A code was sent to your email.' }), true
+    }
     const no = otpBlocked(a.otp)
     if (no) return send(res, ...no), true
     if (C.rateLimited('otp:' + ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
@@ -489,8 +520,13 @@ export async function accountsApp(req, res, url, body, ip) {
     if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
     const email = cleanEmail(body.email)
     const a = db.byEmail[email]
-    if (!a) return send(res, 404, { error: 'not_registered', message: 'No account with this email. Create an account instead.' }), true
-    if (a.provider !== 'password' || !a.otp) return send(res, 400, { error: 'no_otp', message: 'Request a new code first.' }), true
+    if (!a || a.provider !== 'password') {
+      // no real code exists: behave like a wrong code (same tries counter and lock as a real account), never "not registered"
+      const g = ghostOtp(email)
+      const gno = otpWrong(g, body.code)
+      return send(res, ...(gno || [400, { error: 'bad_code', message: 'Wrong code.' }])), true
+    }
+    if (!a.otp) return send(res, 400, { error: 'expired', message: 'This code expired. Request a new one.' }), true
     const no = otpWrong(a.otp, body.code)
     if (no) { save(); return send(res, ...no), true }
     const resetToken = crypto.randomBytes(16).toString('hex')

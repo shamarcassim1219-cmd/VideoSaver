@@ -120,8 +120,13 @@ function send(res, code, obj) {
 function readBody(req, max = 10_000) {
   return new Promise((resolve) => {
     let data = ''
-    req.on('data', (c) => { data += c; if (data.length > max) req.destroy() })
-    req.on('end', () => { try { resolve(JSON.parse(data || '{}')) } catch { resolve({}) } })
+    let done = false
+    const finish = (v) => { if (!done) { done = true; resolve(v) } }
+    // destroy() on a too-big body never fires 'end', so the promise used to hang forever (request + socket leaked)
+    req.on('data', (c) => { data += c; if (data.length > max) { finish({}); req.destroy() } })
+    req.on('end', () => { try { finish(JSON.parse(data || '{}')) } catch { finish({}) } })
+    req.on('close', () => finish({}))
+    req.on('error', () => finish({}))
   })
 }
 
@@ -170,6 +175,8 @@ function rateLimited(ip) {
   const list = (pairHits.get(ip) || []).filter((t) => now - t < 10 * 60_000)
   list.push(now)
   pairHits.set(ip, list)
+  // never cleaned before: every ip / ip+email key stayed in memory for the life of the process
+  if (pairHits.size > 5000) for (const [k, v] of pairHits) if (!v.length || now - v[v.length - 1] > 10 * 60_000) pairHits.delete(k)
   return list.length > 5
 }
 
