@@ -326,6 +326,23 @@ class _AccountCardState extends State<_AccountCard> {
 
   Future<void> _logout() async {
     if (_busy) return;
+    // a linked bot must be unlinked first (Telegram bots only exist on top of a linked WhatsApp bot)
+    final linked = BotApi.I.linked;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        backgroundColor: VC.card,
+        title: Text(linked ? 'Unlink your bot first' : 'Log out?'),
+        content: Text(linked
+            ? 'A WhatsApp / Telegram bot is still linked. Unlink it in the Bots tab, then log out.'
+            : 'Do you want to log out of this account?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: Text(linked ? 'OK' : 'Cancel')),
+          if (!linked) TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Log out')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
     setState(() => _busy = true);
     // Waiting dialog: nothing leaves the app screens until the server has confirmed the log out.
     showDialog<void>(
