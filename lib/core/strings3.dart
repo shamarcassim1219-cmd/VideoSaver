@@ -276,7 +276,11 @@ const Map<String, Map<String, String>> pageStrings = {
   'crOn': {'en': 'Recorder is ON', 'si': 'Recorder එක ON', 'singlish': 'Recorder eka ON'},
   'crOff': {'en': 'Recorder is OFF', 'si': 'Recorder එක OFF', 'singlish': 'Recorder eka OFF'},
   'crToggleHint': {'en': 'When on, any WhatsApp call automatically starts recording', 'si': 'On කරාම, ඕනම WhatsApp call එකක් auto record වෙනවා', 'singlish': 'On karama, onama WhatsApp call ekak auto record wenawa'},
-  'crSpeakerTip': {'en': 'Tip: turn the call speaker on to capture both sides clearly', 'si': 'Tip: දෙන්නගේම හඬම clear ගන්න call එකේ speaker එක on කරන්න', 'singlish': 'Tip: dennagema handama clear ganna call eke speaker eka on karanna'},
+  'crSpeakerTip': {
+    'en': 'Note: this only works while the call is on speaker. If speaker is off, the other person\'s voice will not be recorded.',
+    'si': 'සටහන: මේක වැඩ කරන්නේ call එක speaker එකේ තියෙද්දී විතරයි. Speaker off නම්, අනිත් කෙනාගේ හඬ record වෙන්නේ නෑ.',
+    'singlish': 'Sathahana: meka wada karanne call eka speaker eke thiyeddi witharai. Speaker off nam, anith kenage handa record wenne na.',
+  },
   'crIdle': {'en': 'Waiting for a call…', 'si': 'Call එකක් එනකන් බලාගෙන…', 'singlish': 'Call ekak enakan balagena…'},
   'crRecording': {'en': 'Recording a call now…', 'si': 'දැන් call එකක් record වෙනවා…', 'singlish': 'Dan call ekak record wenawa…'},
   'crNeedMic': {'en': 'Microphone permission is needed to record calls', 'si': 'Call record කරන්න Microphone permission එක ඕනේ', 'singlish': 'Call record karanna Microphone permission eka one'},
