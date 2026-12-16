@@ -7,6 +7,9 @@
 #   ~/msbot-repo/tools/vps.sh test      check YouTube Music and yt-dlp on the VPS (add a TikTok link to test it too)
 #   ~/msbot-repo/tools/vps.sh cookies FILE.txt   only if YouTube says "sign in": YouTube cookies (use a spare Google account)
 #   ~/msbot-repo/tools/vps.sh fcmkey FILE.json   put the Firebase service-account key on the VPS (push notifications) and restart
+#   ~/msbot-repo/tools/vps.sh env KEY=VALUE [KEY2=VALUE2 ...]   set any env var(s) in /etc/ms-bot.env and restart
+#       e.g. vps.sh env GOOGLE_CLIENT_ID=961476612985-o54uvugbjr0br0r349qujg0pgposv0qe.apps.googleusercontent.com
+#            vps.sh env EMAIL_PROVIDER=brevo EMAIL_API_KEY=xkeysib-xxxx EMAIL_FROM=noreply@handloom.online
 #   ~/msbot-repo/tools/vps.sh notify "Title" "Text"   push notification to everyone with the app
 #   ~/msbot-repo/tools/vps.sh logs | status | restart
 set -euo pipefail
@@ -141,5 +144,21 @@ case "${1:-}" in
   logs)    $SSH 'journalctl -u ms-bot -f -n 50' ;;
   status)  $SSH 'systemctl --no-pager status ms-bot cloudflared | head -20; free -h; df -h / | tail -1' ;;
   restart) $SSH 'systemctl restart ms-bot && echo restarted' ;;
+
+  env)
+    shift || true
+    [ "$#" -ge 1 ] || { echo 'Usage: vps.sh env KEY=VALUE [KEY2=VALUE2 ...]   (sets it in /etc/ms-bot.env and restarts)'; exit 1; }
+    for kv in "$@"; do
+      case "$kv" in
+        *=*) : ;;
+        *) echo "Skipping '$kv' — not in KEY=VALUE form"; continue ;;
+      esac
+      k=${kv%%=*}
+      printf '%s\n' "$kv" | $SSH "read -r line; k='$k'; sed -i \"/^\$k=/d\" /etc/ms-bot.env; printf '%s\n' \"\$line\" >> /etc/ms-bot.env"
+      echo "   $k set"
+    done
+    $SSH 'chmod 600 /etc/ms-bot.env; systemctl restart ms-bot && sleep 3 && journalctl -u ms-bot --no-pager -n 10'
+    ;;
+
   *) sed -n 2,13p "$0" ;;
 esac
