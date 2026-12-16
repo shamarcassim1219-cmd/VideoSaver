@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
 import '../core/account_api.dart';
+import '../core/config.dart';
 import '../core/nav.dart';
 import '../core/theme.dart';
 import 'forgot_password_screen.dart';
@@ -168,7 +169,8 @@ class _AuthScreenState extends State<AuthScreen> {
                 child: Container(
                   width: double.infinity,
                   decoration: BoxDecoration(color: VC.bg, borderRadius: const BorderRadius.vertical(top: Radius.circular(32))),
-                  child: SingleChildScrollView(
+                  child: Column(children: [
+                    Expanded(child: SingleChildScrollView(
                     padding: const EdgeInsets.fromLTRB(28, 16, 28, 24),
                     child: Column(children: [
                       const Align(alignment: Alignment.centerRight, child: ThemeModeToggle()),
@@ -241,7 +243,14 @@ class _AuthScreenState extends State<AuthScreen> {
                         child: Text(_creating ? 'Already have an account? Log in' : "Don't have an account? Create one"),
                       ),
                     ]),
-                  ),
+                  )),
+                    // app version, small and quiet at the very bottom
+                    Padding(
+                      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewPadding.bottom + 12, top: 4),
+                      child: Text('v${Config.appVersion}',
+                          style: TextStyle(color: VC.sub.withAlpha(150), fontSize: 11.5, fontWeight: FontWeight.w600, letterSpacing: 0.6)),
+                    ),
+                  ]),
                 ),
               ),
             ]),

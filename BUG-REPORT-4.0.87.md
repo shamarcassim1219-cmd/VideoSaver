@@ -1,4 +1,4 @@
-# Zanebot 4.0.86 - bug audit and fixes (from 4.0.85)
+# Zanebot 4.0.87 - bug audit and fixes (from 4.0.85)
 
 Scope: login / OTP / Google / forgot-password flow (app + server), server request handling, storage.
 No bug list was supplied, so these came from reading the code. `node --check` passes on every server file and a
@@ -45,3 +45,6 @@ Notes:
 - Anything that takes the person out of the app for over a minute (e.g. installing an update, a long WhatsApp chat) will also require a new login.
 - First launch of this build with an existing login only starts the clock; it does not log out.
 - Dart changes are not compiled here. Build once and test: delete with a wrong password, forgot password with an unregistered email, leave the app 70 seconds.
+
+## 4.0.87
+- Log in screen: small version label (`v4.0.87`) centered at the very bottom. It reads `Config.appVersion`, which the build workflow sets from `version:` in pubspec.yaml, so it always matches the APK.
