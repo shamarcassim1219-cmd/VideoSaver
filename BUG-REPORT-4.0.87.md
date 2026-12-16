@@ -51,3 +51,9 @@ Notes:
 
 ## 4.0.88
 - Removed the 1-minute idle auto logout (SessionWatcher, `expireIfIdle`, `touch`, `idleLimit`). The login now stays until the person logs out, deletes the account, or the server revokes the token.
+
+## 4.0.89
+- Tab switching lag (Bots -> Downloads and others): tabs are built the first time they are opened and kept alive, each in its own `RepaintBoundary`; the Bots tab's 5 s status poll now pauses while another tab is showing (`activeTab` in nav.dart); tapping a tab no longer reads the clipboard (copied links are still picked up when the app comes back to the front); Downloads thumbnails are decoded at small size.
+
+## 4.0.90
+- Smooth tab animation: the tab you open fades in and slides ~28 px from the side it is on (260 ms, easeOutCubic). Once finished it adds no extra layers. Change the duration / `28.0` in `_ShellState` (shell.dart) to tune.

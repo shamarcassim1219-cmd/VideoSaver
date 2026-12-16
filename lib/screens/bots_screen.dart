@@ -7,6 +7,7 @@ import '../core/account_api.dart';
 import '../core/bot_api.dart';
 import '../core/smooth_route.dart';
 import '../core/lang.dart';
+import '../core/nav.dart';
 import '../core/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/config.dart';
@@ -65,6 +66,7 @@ class _BotsScreenState extends State<BotsScreen> {
       _numChanged(_num.text);
     }
     _poll = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (activeTab.value != 'bots') return; // hidden tab: no network, no rebuild
       if (BotApi.I.linked && (_code != null || _st == null || _st!['status'] != 'connected')) _refresh();
     });
   }
