@@ -24,6 +24,18 @@ import java.security.spec.X509EncodedKeySpec
  */
 class MainActivity : FlutterActivity() {
 
+    private var pendingMicResult: MethodChannel.Result? = null
+    private val MIC_REQ = 51
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == MIC_REQ) {
+            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            pendingMicResult?.success(granted)
+            pendingMicResult = null
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Update notifications: join the "updates" topic, and ask for notification permission on Android 13+.
@@ -155,6 +167,69 @@ class MainActivity : FlutterActivity() {
                 }
             } catch (e: Exception) {
                 result.error("native", e.message, null)
+            }
+        }
+        // Voice Call Recorder tool
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "zane/callrec").setMethodCallHandler { call, result ->
+            try {
+                when (call.method) {
+                    "hasPermission" -> result.success(
+                        checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                    )
+                    "requestPermission" -> {
+                        pendingMicResult = result
+                        requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), MIC_REQ)
+                    }
+                    "start" -> {
+                        val i = Intent(this, CallRecorderService::class.java)
+                        if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
+                        result.success(true)
+                    }
+                    "stop" -> {
+                        stopService(Intent(this, CallRecorderService::class.java))
+                        result.success(true)
+                    }
+                    "isRunning" -> result.success(CallRecorderService.isRunning)
+                    "list" -> {
+                        val files = CallRecorderService.dir(this).listFiles()
+                            ?.filter { it.isFile }
+                            ?.sortedByDescending { it.lastModified() }
+                            ?: emptyList()
+                        val out = files.map { f ->
+                            var durationMs = 0L
+                            try {
+                                val mmr = android.media.MediaMetadataRetriever()
+                                mmr.setDataSource(f.absolutePath)
+                                durationMs = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                                mmr.release()
+                            } catch (e: Exception) { }
+                            mapOf(
+                                "name" to f.name,
+                                "uri" to "content://com.shamar.videosaver.callrec/${f.name}",
+                                "size" to f.length(),
+                                "time" to f.lastModified(),
+                                "durationMs" to durationMs
+                            )
+                        }
+                        result.success(out)
+                    }
+                    "delete" -> {
+                        val name = call.argument<String>("name") ?: ""
+                        val f = java.io.File(CallRecorderService.dir(this), name)
+                        result.success(f.isFile && f.delete())
+                    }
+                    "share" -> {
+                        MediaSaver.share(this, "content://com.shamar.videosaver.callrec/${call.argument<String>("name") ?: ""}", "audio/mp4")
+                        result.success(true)
+                    }
+                    "open" -> {
+                        MediaSaver.open(this, "content://com.shamar.videosaver.callrec/${call.argument<String>("name") ?: ""}", "audio/mp4")
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            } catch (e: Exception) {
+                result.error("callrec", e.message, null)
             }
         }
     }
