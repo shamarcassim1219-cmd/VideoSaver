@@ -250,10 +250,15 @@ jobs:
         run: |
           set -euo pipefail
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          ACTUAL=$("$BT/apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk | awk -F': ' '/certificate SHA-256 digest/ {print toupper($2); exit}' | tr -d ':')
+          ACTUAL=$("$BT/apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk | awk -F': ' '/certificate SHA-256 digest/ {print toupper($NF); exit}' | tr -cd '0-9A-F')
           # keep only hex characters, so a stray space, colon, quote or line break in the secret cannot break the comparison
           EXPECTED=$(printf '%s' "$SIGNING_CERT_SHA256" | tr -cd '0-9A-Fa-f' | tr '[:lower:]' '[:upper:]')
-          if [ -z "$ACTUAL" ] || [ "$ACTUAL" != "$EXPECTED" ]; then
+          if [ "${#ACTUAL}" -ne 64 ]; then
+            echo "::error::Could not read the certificate fingerprint from apksigner. Output was:"
+            "$BT/apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk | grep -i "sha-256" || true
+            exit 1
+          fi
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
             # a certificate fingerprint is public (it is not the key), so it is safe to show it here
             echo "APK certificate SHA-256 (actual):   $ACTUAL"
             echo "Secret SIGNING_CERT_SHA256 (clean): $EXPECTED"
