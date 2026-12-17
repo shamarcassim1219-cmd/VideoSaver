@@ -102,6 +102,10 @@ jobs:
           if not is_kts:
               p = pathlib.Path('android/app/build.gradle')
           s = p.read_text()
+          # flutter create's template has  signingConfig = signingConfigs.getByName("debug")  inside release { }.
+          # It comes AFTER the line we add, so it would win and the APK would be signed with the runner's throw-away
+          # debug key (a NEW certificate on every run). Remove it first.
+          s = re.sub(r'(?m)^[ \t]*signingConfig[ \t]*=?[ \t]*signingConfigs[^\n]*debug[^\n]*\n', '', s)
           if is_kts:
               setup = '''
           val signingProps = java.util.Properties()
@@ -155,8 +159,13 @@ jobs:
                   s = s[:pos] + '\n            signingConfig signingConfigs.release' + s[pos:]
           if not n:
               raise SystemExit("Could not attach release signing config to generated Gradle file")
+          if re.search(r'signingConfig[^\n]*debug', s):
+              raise SystemExit('A debug signingConfig is still present in ' + str(p))
+          if not re.search(r'signingConfig\s*=?\s*signingConfigs[^\n]*release', s):
+              raise SystemExit('release signingConfig was not attached in ' + str(p))
           p.write_text(s)
           print("Private release signing configured in", p)
+          print('--- buildTypes after patch ---'); print(s[s.find('buildTypes'):][:400])
           PYEOF
 
       # Keep the in-app "Check for updates" version label in step with pubspec.yaml automatically,
@@ -177,7 +186,9 @@ jobs:
           if not kts:
               f = pathlib.Path('android/app/build.gradle')
           s = f.read_text()
-          m = re.search(r'release\s*\{', s)
+          bt = re.search(r'buildTypes\s*\{', s)
+          m0 = re.search(r'release\s*\{', s[bt.end():]) if bt else None
+          m = type('M', (), {'end': lambda self: bt.end() + m0.end()})() if m0 else None
           if not m:
               print('release block not found - skipped, nothing changed')
           else:
@@ -262,7 +273,7 @@ jobs:
             # a certificate fingerprint is public (it is not the key), so it is safe to show it here
             echo "APK certificate SHA-256 (actual):   $ACTUAL"
             echo "Secret SIGNING_CERT_SHA256 (clean): $EXPECTED"
-            echo "::error::APK signing certificate fingerprint mismatch. If the APK is signed with the right key, put the 'actual' value above into the SIGNING_CERT_SHA256 secret."
+            echo "::error::APK is NOT signed with the expected key (SIGNING_CERT_SHA256). Do NOT copy the actual value into the secret: the secret must stay the fingerprint of your ORIGINAL key, otherwise installed apps cannot be updated."
             exit 1
           fi
           echo "APK release signature verified against the private CI allow-list."
