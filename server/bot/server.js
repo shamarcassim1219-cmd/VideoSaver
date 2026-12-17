@@ -157,17 +157,27 @@ function addFail(ip) { const l = failHits.get(ip) || []; l.push(Date.now()); fai
 // Broad safety net across every /api route. Specific sensitive routes keep their stricter limits below.
 // The bucket is bounded and expires automatically so random IPs cannot grow this map forever.
 const apiHits = new Map()
-function apiRateLimited(ip) {
+// Rate limits. Many Sri Lankan phones share ONE public IP (carrier NAT), so counting per IP alone blocks innocent users.
+// Each logged-in phone/number gets its own bucket; the whole IP only has a much higher ceiling.
+const API_USER_LIMIT = Number(process.env.API_RATE_LIMIT) || 240      // per phone/number per minute
+const API_ANON_LIMIT = Number(process.env.API_ANON_LIMIT) || 600      // calls with no number/device id, per IP per minute
+const API_IP_LIMIT = Number(process.env.API_IP_LIMIT) || 4000         // everything from one IP per minute
+function apiRateLimited(ip, who = '') {
   const now = Date.now()
-  let b = apiHits.get(ip)
-  if (!b || now - b.start >= 60_000) b = { start: now, count: 0 }
-  b.count++
-  apiHits.set(ip, b)
-  if (apiHits.size > 10_000) {
-    for (const [k, v] of apiHits) if (now - v.start >= 60_000) apiHits.delete(k)
-    while (apiHits.size > 10_000) apiHits.delete(apiHits.keys().next().value)
+  const hit = (key, limit) => {
+    let b = apiHits.get(key)
+    if (!b || now - b.start >= 60_000) b = { start: now, count: 0 }
+    b.count++
+    apiHits.set(key, b)
+    return b.count > limit
   }
-  return b.count > 240
+  const overIp = hit(ip, API_IP_LIMIT)
+  const overWho = hit(ip + '|' + (who || 'anon'), who ? API_USER_LIMIT : API_ANON_LIMIT)
+  if (apiHits.size > 20_000) {
+    for (const [k, v] of apiHits) if (now - v.start >= 60_000) apiHits.delete(k)
+    while (apiHits.size > 20_000) apiHits.delete(apiHits.keys().next().value)
+  }
+  return overIp || overWho
 }
 
 // Admin endpoints are protected separately from public app API calls.
@@ -831,7 +841,7 @@ const server = http.createServer(async (req, res) => {
     return adminRoute(req, res, url, ip)
   }
   if (!url.pathname.startsWith('/api/')) return send(res, 404, { error: 'not_found' })
-  if (apiRateLimited(ip)) {
+  if (apiRateLimited(ip, String(req.headers['x-number'] || req.headers['x-id'] || '').slice(0, 40))) {
     res.setHeader('Retry-After', '60')
     return send(res, 429, { error: 'too_many', message: 'Too many requests. Wait a minute and try again.' })
   }
