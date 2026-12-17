@@ -28,7 +28,7 @@ Firebase project `vidro-af822`, topic `updates`, same data-only message as the o
 (`type=update, code, name, notes, url`). Shown only when `code` is above the installed versionCode (2.0.0 = 300).
 
 ## Signing
-Every build is signed with `signing/vidro.keystore` (SHA-256 `A3:79:74:F4…`), the same key as the old Vidro app
+Every build is signed with the Vidro keystore (SHA-256 `A3:79:74:F4…`), kept ONLY in the GitHub secret `SIGNING_KEYSTORE_B64` (never in the repo), the same key as the old Vidro app
 and ZEN Admin, so each new version installs as an update. The build stops if the APK has another signature.
 
 ## Server addresses

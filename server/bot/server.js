@@ -31,8 +31,17 @@ const ADMIN_KEY = process.env.ADMIN_KEY || ''        // Admin panel eke "Bot ser
 // this header existed) is still accepted, so this can roll out without locking out everyone at once.
 const APK_SIG_ALLOW = (process.env.APK_SIG_ALLOW || 'A37974F4EC0AF23FBC5C662B3101E5F58D8C2D1D19600DEE5EC64E0729E10179')
   .split(',').map((s) => s.trim().toUpperCase()).filter(Boolean)
+// Browsers that may call the admin API (comma-separated origins, e.g. https://admin.example.com). Unset = any origin (old behaviour).
+const ADMIN_ORIGINS = (process.env.ADMIN_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean)
+// Set REQUIRE_SIG=1 once every installed build sends x-sig: requests without it are then refused too.
+const REQUIRE_SIG = process.env.REQUIRE_SIG === '1'
 const MAX_SESSIONS = +process.env.MAX_SESSIONS || 100
 const VERSION = '1.0.0'
+// Fail closed: without APP_KEY the whole API is open to anyone. Set ALLOW_NO_APP_KEY=1 only for local testing.
+if (!APP_KEY && process.env.ALLOW_NO_APP_KEY !== '1') {
+  console.error('FATAL: APP_KEY is not set - refusing to start with an open API. Set APP_KEY (same value as the app) or ALLOW_NO_APP_KEY=1 for local testing.')
+  process.exit(1)
+}
 
 const sessions = new Map()   // number -> session
 const FEATURE_KEYS = new Set([...AUTO_KEYS, ...GROUP_KEYS])
@@ -326,7 +335,10 @@ function auth(body, req) {
 // The admin panel calls these with the x-admin-key header. Turning a bot off keeps its login,
 // so turning it back on needs nothing from the user.
 function adminCors(res) {
-  res.setHeader('Access-Control-Allow-Origin', '*')
+  if (ADMIN_ORIGINS.length) {
+    const o = String(res.req?.headers?.origin || '')
+    if (ADMIN_ORIGINS.includes(o)) { res.setHeader('Access-Control-Allow-Origin', o); res.setHeader('Vary', 'Origin') }
+  } else res.setHeader('Access-Control-Allow-Origin', '*')
   res.setHeader('Access-Control-Allow-Headers', 'content-type, x-admin-key, x-app-key, x-number, x-id, x-token, x-rot, x-sig, x-integrity')
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
 }
@@ -782,6 +794,7 @@ const server = http.createServer(async (req, res) => {
   if (/^\/api\/dl\/(file\/[a-f0-9]{24}|img\/[a-f0-9]{24}\/\d{1,2}\.jpg)$/.test(url.pathname)) return dlRoute(req, res, url, {}, ip, send)
   if (APP_KEY && !safeEqual(req.headers['x-app-key'], APP_KEY)) return send(res, 401, { error: 'bad_app_key' })
   { const sig = String(req.headers['x-sig'] || '').toUpperCase()
+    if (!sig && REQUIRE_SIG) return send(res, 401, { error: 'bad_signature', message: 'Update the app.' })
     if (sig && !APK_SIG_ALLOW.some((a) => safeEqual(sig, a))) return send(res, 401, { error: 'bad_signature', message: 'This app was not signed with the official key.' })
   }
   // Best-effort root/Frida/debugger signal from the phone (see MainActivity.integrityFlags). "root" alone is
@@ -1600,7 +1613,7 @@ if (!BOTS_OFF) startDiscordBot().catch((e) => console.log('[discord] could not s
 server.listen(PORT, () => {
   console.log(`✅ ${config.BOT_NAME} server running on :${PORT} (${sessions.size} WhatsApp + ${tgBots.size} Telegram bots restored)`)
   if (!ADMIN_KEY) console.log('⚠️  ADMIN_KEY set karala naha – admin panel eken bots balanna ba.')
-  if (!APP_KEY) console.log('⚠️  APP_KEY set karala naha – kawuruth API eka use karanna puluwan.')
+  if (ADMIN_KEY && !ADMIN_ORIGINS.length) console.log('⚠️  ADMIN_ORIGINS not set - admin API accepts any browser origin.')
 })
 
 // Free day / plan iwara wenna paya 1kata kalin mathak karanawa, iwara unama bot eka offline karanawa

@@ -97,6 +97,8 @@ case "${1:-}" in
     ;;
 
   update)
+    # the server now refuses to start without APP_KEY (fail closed): check before replacing the running code
+    $SSH "grep -q '^APP_KEY=.' /etc/ms-bot.env" || { echo "APP_KEY is missing in /etc/ms-bot.env on the VPS. Run: vps.sh env APP_KEY=<same value as the app>"; exit 1; }
     upload_code
     $SSH 'bash /root/media.sh; cd /opt/ms-bot/app && npm install --omit=dev --no-audit --no-fund >/dev/null && chown -R msbot:msbot /opt/ms-bot &&
       systemctl restart ms-bot && sleep 4 && journalctl -u ms-bot --no-pager -n 8'

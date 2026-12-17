@@ -58,17 +58,44 @@ function checkPassword(pw, stored) {
 }
 
 // ---------------- sessions (opaque token per logged-in device) ----------------
+// Only a SHA-256 hash of each token is stored (entry = "<hash>.<issuedMs>"), so a leaked accounts file
+// cannot be used to log in. Tokens expire after TOKEN_TTL_MS; a token in use is renewed (sliding) once it is a week old.
+// Old raw-hex tokens (48 chars) are still accepted once and upgraded in place, so nobody is logged out by this update.
+const TOKEN_TTL_MS = (+process.env.TOKEN_TTL_DAYS || 90) * 86400000
+const tokHash = (t) => crypto.createHash('sha256').update(String(t)).digest('hex')
+function eqHex(a, b) {
+  const x = Buffer.from(String(a)), y = Buffer.from(String(b))
+  return x.length === y.length && crypto.timingSafeEqual(x, y)
+}
+/** Does this stored entry belong to the raw token? Returns 'legacy', 'ok', or '' */
+function tokenEntryMatch(entry, token) {
+  const e = String(entry)
+  const dot = e.indexOf('.')
+  if (dot < 0) return eqHex(e, token) ? 'legacy' : ''
+  return eqHex(e.slice(0, dot), tokHash(token)) ? 'ok' : ''
+}
 function newToken(email) {
-  const t = crypto.randomBytes(24).toString('hex')
+  const t = crypto.randomBytes(32).toString('hex')
   const a = db.byEmail[email]
-  a.tokens = [...(a.tokens || []).slice(-4), t]   // keep the last 5 devices logged in
+  a.tokens = [...(a.tokens || []).slice(-4), `${tokHash(t)}.${Date.now()}`]   // keep the last 5 devices logged in
   save()
   return t
 }
 function accountByToken(token) {
-  if (!token) return null
+  if (!token || typeof token !== 'string' || token.length > 200) return null
+  const now = Date.now()
   for (const email of Object.keys(db.byEmail)) {
-    if ((db.byEmail[email].tokens || []).includes(token)) return email
+    const a = db.byEmail[email]
+    const list = a.tokens || []
+    for (let i = 0; i < list.length; i++) {
+      const m = tokenEntryMatch(list[i], token)
+      if (!m) continue
+      if (m === 'legacy') { list[i] = `${tokHash(token)}.${now}`; save(); return email }   // upgrade old raw token
+      const issued = +String(list[i]).slice(String(list[i]).indexOf('.') + 1) || 0
+      if (now - issued > TOKEN_TTL_MS) { list.splice(i, 1); save(); return null }          // expired
+      if (now - issued > 7 * 86400000) { list[i] = `${tokHash(token)}.${now}`; save() }   // sliding renewal
+      return email
+    }
   }
   return null
 }
@@ -447,7 +474,7 @@ export async function accountsApp(req, res, url, body, ip) {
     const email = accountByToken(t)
     if (email) {
       const a = db.byEmail[email]
-      a.tokens = (a.tokens || []).filter((x) => x !== t)
+      a.tokens = (a.tokens || []).filter((x) => !tokenEntryMatch(x, t))
       save()
     }
     // a token the server no longer knows is already logged out: that is a success too
@@ -465,7 +492,7 @@ export async function accountsApp(req, res, url, body, ip) {
     au.a.passHash = hashPassword(pw)
     // a password change logs every OTHER device out (same as a reset); this phone keeps its session
     const keep = body.accountToken || req?.headers?.['x-account-token']
-    au.a.tokens = (au.a.tokens || []).filter((x) => x === keep)
+    au.a.tokens = (au.a.tokens || []).filter((x) => tokenEntryMatch(x, keep))
     save()
     return send(res, 200, { ok: true }), true
   }
