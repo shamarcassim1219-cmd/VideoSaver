@@ -108,9 +108,12 @@ jobs:
           val signingPropsFile = rootProject.file("key.properties")
           require(signingPropsFile.exists()) { "Missing android/key.properties" }
           signingPropsFile.inputStream().use { signingProps.load(it) }
+
           '''
-              s = setup + s
-              s = re.sub(r'(android\s*\{)', r'''\1
+              setup = setup.replace('java.util.Properties()', 'Properties()')
+              # import must be the very first line; the setup must come AFTER the plugins block (before android {)
+              s = 'import java.util.Properties\n' + s
+              s = re.sub(r'(android\s*\{)', lambda m: setup + m.group(1) + '''
               signingConfigs {
                   create("release") {
                       keyAlias = signingProps["keyAlias"] as String
@@ -193,6 +196,8 @@ jobs:
         run: |
           # some plugins (unity_ads_plugin) build Java for 1.8 and Kotlin for 17: allow it instead of failing
           echo "kotlin.jvm.target.validation.mode=warning" >> android/gradle.properties
+          # AGP 9 turns the new DSL on by default, which breaks the classic "android { }" block that the Flutter template and our patches use
+          echo "android.newDsl=false" >> android/gradle.properties
           F=android/build.gradle.kts; [ -f "$F" ] || F=android/build.gradle
           cat >> "$F" <<'EOF'
 
