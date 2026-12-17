@@ -1,10 +1,15 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/account_api.dart';
 import '../core/bot_api.dart';
@@ -14,6 +19,7 @@ import '../core/theme.dart';
 import 'bot_pages.dart';
 import 'buy_screen.dart';
 import 'call_recorder_screen.dart';
+import 'download_sheet.dart';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
@@ -43,6 +49,64 @@ String _ago(BuildContext c, int ms) {
 String _time(BuildContext c, int ms) =>
     ms <= 0 ? '' : '${MaterialLocalizations.of(c).formatShortDate(DateTime.fromMillisecondsSinceEpoch(ms))}  ${TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch(ms)).format(c)}';
 
+final RegExp _linkRe = RegExp(r'(https?://[^\s]+|www\.[^\s]+)', caseSensitive: false);
+
+/// A link as found in a message, without the punctuation that follows it ("see https://x.com/a.").
+String _cleanLink(String raw) => raw.replaceAll(RegExp(r'[)\]>.,;!?]+$'), '');
+
+String _firstLink(String t) {
+  final m = _linkRe.firstMatch(t);
+  return m == null ? '' : _cleanLink(m.group(0)!);
+}
+
+/// Message text where every link can be tapped (opens in the browser / the matching app).
+class _LinkText extends StatefulWidget {
+  final String text;
+  final TextStyle style;
+  final Color linkColor;
+  final void Function(String url) onOpen;
+  const _LinkText({required this.text, required this.style, required this.linkColor, required this.onOpen});
+  @override
+  State<_LinkText> createState() => _LinkTextState();
+}
+
+class _LinkTextState extends State<_LinkText> {
+  final List<TapGestureRecognizer> _rec = [];
+
+  void _clear() {
+    for (final r in _rec) {
+      r.dispose();
+    }
+    _rec.clear();
+  }
+
+  @override
+  void dispose() {
+    _clear();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _clear();
+    final t = widget.text;
+    final spans = <InlineSpan>[];
+    var i = 0;
+    for (final m in _linkRe.allMatches(t)) {
+      if (m.start > i) spans.add(TextSpan(text: t.substring(i, m.start)));
+      final raw = m.group(0)!;
+      final clean = _cleanLink(raw);
+      final rec = TapGestureRecognizer()..onTap = () => widget.onOpen(clean);
+      _rec.add(rec);
+      spans.add(TextSpan(text: clean, recognizer: rec, style: TextStyle(color: widget.linkColor, decoration: TextDecoration.underline)));
+      if (clean.length < raw.length) spans.add(TextSpan(text: raw.substring(clean.length)));
+      i = m.end;
+    }
+    if (i < t.length) spans.add(TextSpan(text: t.substring(i)));
+    return Text.rich(TextSpan(style: widget.style, children: spans));
+  }
+}
+
 /// Round letter avatar (WhatsApp photos are not sent to the app).
 class _Avatar extends StatelessWidget {
   final String name;
@@ -66,20 +130,30 @@ class _Avatar extends StatelessWidget {
     );
   }
 
+  // Profile photos are kept on the phone (7 days), so lists and chats do not reload them every time.
+  static final CacheManager _cache = CacheManager(Config('zaneAvatars', stalePeriod: const Duration(days: 7), maxNrOfCacheObjects: 600));
+  static final Set<String> _noPhoto = <String>{};
+
   @override
   Widget build(BuildContext context) {
     final j = jid ?? '';
-    if (j.isEmpty || j.endsWith('@g.us')) return _letter();
+    if (j.isEmpty || j.endsWith('@g.us') || _noPhoto.contains(j)) return _letter();
     return ClipOval(
-      child: Image.network(
-        BotApi.I.photoUrl(j),
-        headers: BotApi.I.headers,
+      child: CachedNetworkImage(
+        imageUrl: BotApi.I.photoUrl(j),
+        cacheKey: 'avatar-${BotApi.I.number}-$j',
+        cacheManager: _cache,
+        httpHeaders: BotApi.I.headers,
         width: size,
         height: size,
         fit: BoxFit.cover,
-        gaplessPlayback: true,
-        errorBuilder: (_, __, ___) => _letter(),
-        loadingBuilder: (_, w, p) => p == null ? w : _letter(),
+        fadeInDuration: Duration.zero,
+        fadeOutDuration: Duration.zero,
+        placeholder: (_, __) => _letter(),
+        errorWidget: (_, __, ___) {
+          _noPhoto.add(j); // no photo / not reachable: do not ask the server again until the app restarts
+          return _letter();
+        },
       ),
     );
   }
@@ -646,14 +720,250 @@ class _ChatPageState extends State<ChatPage> {
     if (mounted && _loading) setState(() => _loading = false);
   }
 
+  // ---------- links in messages ----------
+  Future<void> _openLink(String url) async {
+    final u = Uri.tryParse(url.toLowerCase().startsWith('http') ? url : 'https://$url');
+    try {
+      if (u == null || !await launchUrl(u, mode: LaunchMode.externalApplication)) throw 'x';
+    } catch (_) {
+      if (mounted) _toast(context, 'Could not open this link.');
+    }
+  }
+
+  // ---------- reply / edit / delete for everyone / edit history ----------
+  Map? _replyTo;
+  Map? _editing;
+
+  String _msgText(Map m) => ((m['kind'] ?? 'text') == 'text' ? (m['text'] ?? '') : (m['caption'] ?? '')).toString();
+
+  void _startReply(Map m) {
+    if (m['del'] != null) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      _replyTo = m;
+      _editing = null;
+    });
+  }
+
+  void _startEdit(Map m) {
+    setState(() {
+      _editing = m;
+      _replyTo = null;
+      _text.text = _msgText(m);
+      _text.selection = TextSelection.collapsed(offset: _text.text.length);
+    });
+  }
+
+  Future<void> _delete(Map m) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        backgroundColor: VC.bg,
+        title: const Text('Delete for everyone?'),
+        content: const Text('This message will be removed for everyone in this chat.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('cancel'))),
+          FilledButton(style: FilledButton.styleFrom(backgroundColor: VC.red), onPressed: () => Navigator.pop(c, true), child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      final r = await BotApi.I.chatDelete(widget.jid, m['id'].toString());
+      if (mounted) setState(() => _set(r));
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
+  }
+
+  void _actions(Map m) {
+    final me = m['fromMe'] == true;
+    final kind = (m['kind'] ?? 'text').toString();
+    final age = DateTime.now().millisecondsSinceEpoch - ((m['at'] as num?) ?? 0).toInt();
+    final canEdit = me && kind == 'text' && age < 14 * 60000;
+    final hasHist = m['hist'] is List && (m['hist'] as List).isNotEmpty;
+    final text = _msgText(m);
+    final link = _firstLink(text);
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: VC.bg,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (c) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const SizedBox(height: 6),
+          ListTile(
+            leading: const Icon(Icons.reply_rounded),
+            title: const Text('Reply'),
+            onTap: () {
+              Navigator.pop(c);
+              _startReply(m);
+            },
+          ),
+          if (text.isNotEmpty)
+            ListTile(
+              leading: const Icon(Icons.copy_rounded),
+              title: const Text('Copy'),
+              onTap: () {
+                Navigator.pop(c);
+                Clipboard.setData(ClipboardData(text: text));
+                _toast(context, 'Copied');
+              },
+            ),
+          if (text.isNotEmpty)
+            ListTile(
+              leading: const Icon(Icons.share_rounded),
+              title: Text(link.isNotEmpty && text.trim() == link ? 'Share link' : 'Share'),
+              onTap: () {
+                Navigator.pop(c);
+                const MethodChannel('zane/media').invokeMethod('shareText', {'text': text});
+              },
+            ),
+          if (link.isNotEmpty)
+            ListTile(
+              leading: const Icon(Icons.open_in_new_rounded),
+              title: const Text('Open link'),
+              onTap: () {
+                Navigator.pop(c);
+                _openLink(link);
+              },
+            ),
+          if (link.isNotEmpty && Downloads.siteOf(link).isNotEmpty)
+            ListTile(
+              leading: const Icon(Icons.download_rounded),
+              title: const Text('Download with Zanebot'),
+              onTap: () {
+                Navigator.pop(c);
+                DownloadSheet.show(context, link);
+              },
+            ),
+          if (canEdit)
+            ListTile(
+              leading: const Icon(Icons.edit_rounded),
+              title: const Text('Edit'),
+              onTap: () {
+                Navigator.pop(c);
+                _startEdit(m);
+              },
+            ),
+          if (hasHist)
+            ListTile(
+              leading: const Icon(Icons.history_rounded),
+              title: const Text('See edits'),
+              onTap: () {
+                Navigator.pop(c);
+                _showEdits(m);
+              },
+            ),
+          if (me)
+            ListTile(
+              leading: Icon(Icons.delete_outline_rounded, color: VC.red),
+              title: Text('Delete for everyone', style: TextStyle(color: VC.red)),
+              onTap: () {
+                Navigator.pop(c);
+                _delete(m);
+              },
+            ),
+        ]),
+      ),
+    );
+  }
+
+  /// What the message said before it was edited (oldest first), then what it says now.
+  void _showEdits(Map m) {
+    final hist = ((m['hist'] as List?) ?? []).cast<Map>();
+    Widget row(String label, String text, int at) => Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('$label${at > 0 ? '  ·  ${_time(context, at)}' : ''}', style: TextStyle(fontSize: 12, color: VC.sub, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 3),
+            Text(text, style: const TextStyle(fontSize: 15)),
+          ]),
+        );
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: VC.bg,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (c) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.6),
+          child: ListView(shrinkWrap: true, padding: const EdgeInsets.all(18), children: [
+            const Text('Edit history', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+            const SizedBox(height: 12),
+            for (var i = 0; i < hist.length; i++)
+              row(i == 0 ? 'Original' : 'Before edit ${i + 1}', (hist[i]['text'] ?? '').toString(), 0),
+            row('Now (edited)', _msgText(m), ((m['edited'] as num?) ?? 0).toInt()),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _composerBanner() {
+    final editing = _editing != null;
+    final m = (_editing ?? _replyTo)!;
+    final title = editing ? 'Editing message' : (m['fromMe'] == true ? 'Replying to yourself' : 'Replying to ${(m['who'] ?? '').toString().isNotEmpty ? m['who'] : widget.name}');
+    final t = _msgText(m).isEmpty ? ((m['text'] ?? '').toString()) : _msgText(m);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+      padding: const EdgeInsets.fromLTRB(10, 6, 2, 6),
+      decoration: BoxDecoration(
+        color: VC.dark ? const Color(0xFF202C33) : Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border(left: BorderSide(color: VC.green, width: 4)),
+      ),
+      child: Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: VC.green)),
+            Text(t, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: VC.sub)),
+          ]),
+        ),
+        IconButton(
+          icon: const Icon(Icons.close_rounded, size: 20),
+          onPressed: () => setState(() {
+            if (editing) _text.clear();
+            _replyTo = null;
+            _editing = null;
+          }),
+        ),
+      ]),
+    );
+  }
+
+  Future<void> _pickPhoto() async {
+    if (_sending) return;
+    try {
+      final x = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1600, imageQuality: 82);
+      if (x == null) return;
+      setState(() => _sending = true);
+      final bytes = await x.readAsBytes();
+      final r = await BotApi.I.sendImage(widget.jid, bytes, caption: _text.text.trim());
+      _text.clear();
+      if (mounted) setState(() => _set(r));
+      _toBottom();
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
+    if (mounted) setState(() => _sending = false);
+  }
+
   Future<void> _send() async {
     final t = _text.text.trim();
     if (t.isEmpty || _sending) return;
     setState(() => _sending = true);
     try {
-      final r = await BotApi.I.api('/api/chat/send', body: {'jid': widget.jid, 'text': t});
+      final r = _editing != null
+          ? await BotApi.I.chatEdit(widget.jid, _editing!['id'].toString(), t)
+          : await BotApi.I.chatSend(widget.jid, t, reply: _replyTo?['id']?.toString());
       _text.clear();
-      if (mounted) setState(() => _set(r));
+      if (mounted) {
+        setState(() {
+          _set(r);
+          _replyTo = null;
+          _editing = null;
+        });
+      }
       _toBottom();
     } catch (e) {
       if (mounted) _toast(context, _err(e));
@@ -778,7 +1088,12 @@ class _ChatPageState extends State<ChatPage> {
   Widget _bubble(Map m, bool first) {
     final me = m['fromMe'] == true;
     final kind = (m['kind'] ?? 'text').toString();
-    final text = kind == 'text' ? (m['text'] ?? '').toString() : (m['caption'] ?? '').toString();
+    final deleted = m['del'] != null;
+    final text0 = kind == 'text' ? (m['text'] ?? '').toString() : (m['caption'] ?? '').toString();
+    final text = deleted ? '🚫 You deleted this message' : text0;
+    final q = m['q'] is Map ? m['q'] as Map : null;
+    final hist = m['hist'] is List ? m['hist'] as List : const [];
+    final edited = m['edited'] != null && !deleted;
     final at = ((m['at'] as num?) ?? 0).toInt();
     final who = (m['who'] ?? '').toString();
     final bg = me ? (VC.dark ? const Color(0xFF005C4B) : const Color(0xFFD9FDD3)) : (VC.dark ? const Color(0xFF202C33) : Colors.white);
@@ -804,7 +1119,22 @@ class _ChatPageState extends State<ChatPage> {
             padding: const EdgeInsets.only(bottom: 2, left: 2),
             child: Text(who, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _senderColors[who.hashCode.abs() % _senderColors.length])),
           ),
-        if (kind == 'image' || kind == 'sticker')
+        if (q != null && !deleted)
+          Container(
+            margin: const EdgeInsets.only(bottom: 4),
+            padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+            decoration: BoxDecoration(
+              color: Colors.black.withAlpha(VC.dark ? 50 : 14),
+              borderRadius: BorderRadius.circular(6),
+              border: Border(left: BorderSide(color: VC.green, width: 3)),
+            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(q['mine'] == true ? 'You' : (widget.jid.endsWith('@g.us') ? 'Reply' : widget.name),
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: VC.green)),
+              Text((q['text'] ?? '').toString(), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: sub)),
+            ]),
+          ),
+        if (!deleted && (kind == 'image' || kind == 'sticker'))
           Padding(
             padding: const EdgeInsets.only(bottom: 3),
             child: GestureDetector(
@@ -831,7 +1161,7 @@ class _ChatPageState extends State<ChatPage> {
               ),
             ),
           )
-        else if (kind != 'text')
+        else if (!deleted && kind != 'text')
           InkWell(
             onTap: m['id'] == null ? null : () => _saveMedia(context, m['id'].toString(), kind: kind),
             child: _mediaChip(kind, m),
@@ -839,7 +1169,21 @@ class _ChatPageState extends State<ChatPage> {
         if (text.isNotEmpty)
           Padding(
             padding: kind == 'image' ? const EdgeInsets.fromLTRB(5, 0, 5, 0) : EdgeInsets.zero,
-            child: Text(text, style: TextStyle(fontSize: 15, color: ink, height: 1.25)),
+            child: deleted
+                ? Text(text, style: TextStyle(fontSize: 15, color: sub, height: 1.25, fontStyle: FontStyle.italic))
+                : _LinkText(
+                    text: text,
+                    style: TextStyle(fontSize: 15, color: ink, height: 1.25),
+                    linkColor: VC.dark ? const Color(0xFF53BDEB) : const Color(0xFF027EB5),
+                    onOpen: (u) {
+                      // TikTok / Instagram / Facebook links: offer the download straight away
+                      if (Downloads.siteOf(u).isNotEmpty) {
+                        DownloadSheet.show(context, u);
+                      } else {
+                        _openLink(u);
+                      }
+                    },
+                  ),
           ),
         const SizedBox(height: 1),
         Align(
@@ -847,6 +1191,14 @@ class _ChatPageState extends State<ChatPage> {
           widthFactor: 1,
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             if (m['vo'] == true) Padding(padding: const EdgeInsets.only(right: 4), child: Icon(Icons.visibility_rounded, size: 12, color: sub)),
+            if (edited)
+              GestureDetector(
+                onTap: hist.isEmpty ? null : () => _showEdits(m),
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 5),
+                  child: Text(hist.isEmpty ? 'edited' : 'edited · see before', style: TextStyle(fontSize: 11, color: hist.isEmpty ? sub : VC.green, fontStyle: FontStyle.italic)),
+                ),
+              ),
             Text(TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch(at)).format(context), style: TextStyle(fontSize: 11, color: sub)),
             if (me) ...[
               const SizedBox(width: 3),
@@ -857,13 +1209,21 @@ class _ChatPageState extends State<ChatPage> {
         ),
       ]),
     );
+    final tappable = GestureDetector(
+      onLongPress: deleted ? null : () => _actions(m),
+      // swipe the message to the right = reply to it
+      onHorizontalDragEnd: (d) {
+        if ((d.primaryVelocity ?? 0) > 300) _startReply(m);
+      },
+      child: bubble,
+    );
     final tail = (first && kind != 'sticker') ? CustomPaint(size: const Size(8, 12), painter: _TailPainter(bg, me)) : const SizedBox(width: 8);
     return Padding(
       padding: EdgeInsets.only(top: first ? 6 : 1.5, bottom: 1.5),
       child: Row(
         mainAxisAlignment: me ? MainAxisAlignment.end : MainAxisAlignment.start,
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: me ? [Flexible(child: bubble), tail] : [tail, Flexible(child: bubble)],
+        children: me ? [Flexible(child: tappable), tail] : [tail, Flexible(child: tappable)],
       ),
     );
   }
@@ -981,11 +1341,17 @@ class _ChatPageState extends State<ChatPage> {
                         ),
                       ]),
           ),
+          if (_replyTo != null || _editing != null) _composerBanner(),
           SafeArea(
             top: false,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
               child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                SizedBox(
+                  width: 44,
+                  height: 48,
+                  child: IconButton(onPressed: _sending ? null : _pickPhoto, icon: Icon(Icons.photo_rounded, color: VC.sub, size: 24)),
+                ),
                 Expanded(
                   child: Container(
                     decoration: BoxDecoration(
@@ -1019,7 +1385,7 @@ class _ChatPageState extends State<ChatPage> {
                     onPressed: _sending ? null : _send,
                     icon: _sending
                         ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                        : const Icon(Icons.send_rounded, color: Colors.white, size: 22),
+                        : Icon(_editing != null ? Icons.check_rounded : Icons.send_rounded, color: Colors.white, size: 22),
                   ),
                 ),
               ]),

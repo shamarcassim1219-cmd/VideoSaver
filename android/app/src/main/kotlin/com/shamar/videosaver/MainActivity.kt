@@ -66,6 +66,34 @@ class MainActivity : FlutterActivity() {
         setIntent(intent)
     }
 
+    private fun readShare(): Map<String, String>? {
+        val i = intent ?: return null
+        if (i.action != Intent.ACTION_SEND) return null
+        val type = i.type ?: ""
+        var out: Map<String, String>? = null
+        if (type.startsWith("text/")) {
+            val t = i.getStringExtra(Intent.EXTRA_TEXT)
+            if (!t.isNullOrBlank()) out = mapOf("kind" to "text", "value" to t)
+        } else if (type.startsWith("image/")) {
+            val uri: android.net.Uri? = if (Build.VERSION.SDK_INT >= 33) {
+                i.getParcelableExtra(Intent.EXTRA_STREAM, android.net.Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION") i.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+            if (uri != null) {
+                try {
+                    val f = java.io.File(cacheDir, "share-" + System.currentTimeMillis() + ".jpg")
+                    contentResolver.openInputStream(uri)?.use { ins -> f.outputStream().use { o -> ins.copyTo(o) } }
+                    out = mapOf("kind" to "image", "value" to f.absolutePath)
+                } catch (e: Exception) { }
+            }
+        }
+        i.action = null
+        i.removeExtra(Intent.EXTRA_TEXT)
+        i.removeExtra(Intent.EXTRA_STREAM)
+        return out
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         // in-app updates: download is done in Dart, install here
@@ -81,6 +109,8 @@ class MainActivity : FlutterActivity() {
                         intent?.removeExtra("route")
                         result.success(r)
                     }
+                    // a link or photo shared to Zanebot from another app (read once, then cleared)
+                    "pendingShare" -> result.success(readShare())
                     "canInstall" -> result.success(ApkInstaller.canInstall(this))
                     "openInstallSettings" -> { ApkInstaller.openInstallSettings(this); result.success(true) }
                     "verifyApk" -> result.success(verifyApk(call.argument<String>("path") ?: ""))

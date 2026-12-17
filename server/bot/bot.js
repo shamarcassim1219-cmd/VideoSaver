@@ -762,13 +762,22 @@ const spamTrack = new Map()
   /** history = true for old messages from the phone (no unread count). */
   let emptyLogs = 0
   // Raises the delivery state of one of our own messages (never lowers it). 2 sent, 3 delivered, 4 read (5 played = read).
+  // A delivered / read receipt can arrive BEFORE the message itself is recorded (the app's own send is recorded only after
+  // WhatsApp answered). It was dropped then, so the message stayed on one tick for ever. Remember it and apply it on record.
+  const pendingSt = new Map()
   const setMsgStatus = (jid, id, st) => {
     try {
       const n = Number(st) >= 5 ? 4 : Number(st)
       if (!(n >= 2) || !jid || !id) return
-      const c = chatStore.get(normJid(jid))
+      const nj = normJid(jid)
+      const c = chatStore.get(nj)
       const x = c?.msgs?.find((y) => y.id === id)
-      if (x && x.fromMe && n > (x.st || 0)) { x.st = n; saveChats() }
+      if (x && x.fromMe) { if (n > (x.st || 0)) { x.st = n; saveChats() }; return }
+      const k = nj + '|' + id
+      if (n > (pendingSt.get(k) || 0)) {
+        pendingSt.set(k, n)
+        if (pendingSt.size > 500) pendingSt.delete(pendingSt.keys().next().value)
+      }
     } catch {}
   }
   const recordMsg = (m, nameHint, history = false) => {
@@ -800,7 +809,7 @@ const spamTrack = new Map()
       // the copy recorded when the app sent it (id "app...") and WhatsApp's echo of the same message are ONE message
       if (fromMe && !String(m.key.id).startsWith('app')) {
         const dup = c.msgs.find((x) => x.fromMe && String(x.id).startsWith('app') && x.text === String(text).slice(0, 2000) && Math.abs(x.at - at) < 60_000)
-        if (dup) { dup.id = m.key.id; return }
+        if (dup) { dup.id = m.key.id; const pd = pendingSt.get(jid + '|' + m.key.id) || 0; if (pd > (dup.st || 0)) dup.st = pd; return }
       }
       if (!fromMe && !history) { lastIn.set(jid, Date.now()); actNow.delete(jid) }
       countMsg(m.key.id, jid, at, fromMe, kind)
@@ -812,7 +821,20 @@ const spamTrack = new Map()
       if (vo && !history) saveViewOnce(m, inner)
       const msg = { id: m.key.id, text: String(text).slice(0, 2000), at, fromMe, kind, who, rj: raw, ...(vo ? { vo: true } : {}), ...(m.key.participant ? { part: m.key.participant } : {}) }
       // delivery state of our own messages: 2 sent, 3 delivered, 4 read (later raised by messages.update / receipts)
-      if (fromMe) { const st0 = Number(m.status) > 0 ? Number(m.status) : (history ? 0 : 2); if (st0 > 0) msg.st = st0 }
+      if (fromMe) {
+        let st0 = Number(m.status) > 0 ? Number(m.status) : (history ? 0 : 2)
+        st0 = Math.max(st0 >= 5 ? 4 : st0, pendingSt.get(jid + '|' + m.key.id) || 0)
+        if (st0 > 0) msg.st = st0
+      }
+      {
+        const ci = (inner.extendedTextMessage || inner[kind + 'Message'] || {}).contextInfo
+        if (ci?.stanzaId && ci.quotedMessage) {
+          const qi = unwrap(ci.quotedMessage) || {}
+          const qk = kindOf(qi)
+          const qt = String(getText({ message: ci.quotedMessage }) || ({ image: '📷 Photo', video: '🎥 Video', audio: '🎤 Voice', sticker: '🖼️ Sticker', document: '📄 File' })[qk] || '').slice(0, 160)
+          if (qt) msg.q = { id: ci.stanzaId, text: qt, mine: ci.participant ? myIds().includes(jidNormalizedUser(ci.participant)) : false }
+        }
+      }
       if (kind !== 'text') {
         keepMedia(jid, m, inner)
         const md = inner[kind + 'Message']
@@ -1424,12 +1446,55 @@ const spamTrack = new Map()
       await sock.sendMessage(`${id}@s.whatsapp.net`, { text: String(text).slice(0, 4000) }).catch(() => {})
       return true
     },
-    sendText: async (jid, text) => {
+    sendText: async (jid, text, replyId) => {
       const sock = session.sock
       if (!sock) throw new Error('not_running')
-      const sent = await sock.sendMessage(jid, { text: String(text).slice(0, 4000) })
+      const body = String(text).slice(0, 4000)
+      let opts, q
+      if (replyId) {
+        // reply to one message: WhatsApp shows it as a quote above ours
+        const cj = normJid(jid)
+        const t = chatStore.get(cj)?.msgs?.find((y) => y.id === String(replyId))
+        if (t) {
+          const qt = String((t.kind && t.kind !== 'text' ? (t.caption || t.text) : t.text) || '').slice(0, 1000)
+          opts = { quoted: { key: { remoteJid: t.rj || cj, id: t.id, fromMe: !!t.fromMe, ...(t.part ? { participant: t.part } : {}) }, message: { conversation: qt } } }
+          q = { id: t.id, text: qt.slice(0, 160), mine: !!t.fromMe }
+        }
+      }
+      const sent = await sock.sendMessage(jid, { text: body }, opts)
+      const mid = sent?.key?.id || ('app' + Date.now())
       // use the id WhatsApp gave the message: the copy WhatsApp echoes back is then recognised and not shown twice
-      recordMsg({ key: { remoteJid: jid, id: sent?.key?.id || ('app' + Date.now()), fromMe: true }, message: { conversation: String(text).slice(0, 4000) }, messageTimestamp: Math.floor(Date.now() / 1000) })
+      recordMsg({ key: { remoteJid: jid, id: mid, fromMe: true }, message: { conversation: body }, messageTimestamp: Math.floor(Date.now() / 1000) })
+      if (q) { const mm = chatStore.get(normJid(jid))?.msgs?.find((y) => y.id === mid); if (mm && !mm.q) { mm.q = q; saveChats() } }
+      return true
+    },
+    // Edit one of OUR text messages (WhatsApp allows it for 15 minutes). The old text stays in msg.hist.
+    editMsg: async (jid, id, text) => {
+      const sock = session.sock
+      if (!sock) throw new Error('not_running')
+      const cj = normJid(jid)
+      const t = chatStore.get(cj)?.msgs?.find((y) => y.id === String(id))
+      if (!t || !t.fromMe || String(t.id).startsWith('app')) throw new Error('not_yours')
+      if (t.kind && t.kind !== 'text') throw new Error('not_yours')
+      if (Date.now() - t.at > 15 * 60_000) throw new Error('too_old')
+      const nt = String(text || '').trim().slice(0, 4000)
+      if (!nt) throw new Error('empty')
+      const key = { remoteJid: t.rj || cj, id: t.id, fromMe: true }
+      await sock.sendMessage(key.remoteJid, { text: nt, edit: key })
+      applyEdit(key, { conversation: nt })
+      return true
+    },
+    // "Delete for everyone" on one of OUR messages.
+    deleteMsg: async (jid, id) => {
+      const sock = session.sock
+      if (!sock) throw new Error('not_running')
+      const cj = normJid(jid)
+      const t = chatStore.get(cj)?.msgs?.find((y) => y.id === String(id))
+      if (!t || !t.fromMe || String(t.id).startsWith('app')) throw new Error('not_yours')
+      const key = { remoteJid: t.rj || cj, id: t.id, fromMe: true, ...(t.part ? { participant: t.part } : {}) }
+      await sock.sendMessage(key.remoteJid, { delete: key })
+      t.del = Date.now()
+      saveChats()
       return true
     },
     // Photo or voice note sent from the Zanebot app's chat screen.

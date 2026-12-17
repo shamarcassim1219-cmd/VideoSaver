@@ -7,10 +7,12 @@ import os from 'node:os'
 import path from 'node:path'
 import { isTikTok, resolveTikTok, tiktokPost, fetchFirst, ytdlpUrl, album, albumPhoto, ALBUM_RE } from './social.js'
 import { makeSlideshow } from './slideshow.js'
+import { sendFcmTopic } from './fcm.js'
 
 const YTDLP = process.env.YTDLP_PATH || 'yt-dlp'
 const MAX_MB = +(process.env.DL_MAX_MB || 300)
 const KEEP_MS = 20 * 60_000
+const JOB_KEEP_MS = 6 * 3600_000   // a download the VPS made while the app was closed waits this long for the phone to collect it
 const MAX_RUNNING = +(process.env.DL_MAX_RUNNING || 3)
 const ROOT = path.join(os.tmpdir(), 'zanebot-dl')
 fs.rmSync(ROOT, { recursive: true, force: true })
@@ -28,6 +30,7 @@ export function allowedUrl(raw) {
 
 const files = new Map() // id -> { dir, file, title, ext, size, at }
 let running = 0
+const jobs = new Map()  // id -> { device, state: running|done|failed, file, title, ... }  (VPS-side downloads)
 const hits = new Map()  // ip -> times
 function limited(ip) {
   const now = Date.now()
@@ -37,7 +40,8 @@ function limited(ip) {
 }
 setInterval(() => {
   const now = Date.now()
-  for (const [id, f] of files) if (now - f.at > KEEP_MS) { files.delete(id); fs.rmSync(f.dir, { recursive: true, force: true }) }
+  for (const [id, f] of files) if (now - f.at > (f.job ? JOB_KEEP_MS : KEEP_MS)) { files.delete(id); fs.rmSync(f.dir, { recursive: true, force: true }) }
+  for (const [id, j] of jobs) if (now - j.at > JOB_KEEP_MS) jobs.delete(id)
   for (const [ip, l] of hits) if (!l.some((t) => now - t < 10 * 60_000)) hits.delete(ip)
   for (const [u, c] of infoCache) if (now - c.at > KEEP_MS) infoCache.delete(u)
   for (const [u, c] of streamCache) if (now - c.at > 10 * 60_000) streamCache.delete(u)
@@ -263,6 +267,41 @@ function getStreamUrl(url) {
   })
 }
 
+
+// ---- VPS downloads: the app only hands over the link, the VPS does everything (even while the app is closed) ----
+async function runJob(job, link, format) {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+  while (running >= MAX_RUNNING && Date.now() - job.at < 10 * 60_000) await sleep(2000)
+  if (running >= MAX_RUNNING) { job.state = 'failed'; return }
+  running++
+  try {
+    let opt = null, info = null
+    if (format) {
+      const e = await getInfo(link)
+      info = e.info
+      opt = e.formats.get(String(format))
+      if (!opt) throw new Error('bad_format')
+    }
+    let id, v
+    if (opt && opt.id === 'slideshow') {
+      id = await slideshowId(link, info)
+      v = files.get(id)
+      if (!v) throw new Error('no_slideshow')
+      v.job = true; v.at = Date.now()
+    } else {
+      v = opt && opt.src ? await fetchDirect(info, opt) : await fetchVideo(link, opt)
+      id = crypto.randomBytes(12).toString('hex')
+      files.set(id, { ...v, at: Date.now(), job: true })
+    }
+    Object.assign(job, { state: 'done', file: id, title: v.title, thumb: v.thumb, duration: v.duration, by: v.by, ext: v.ext, size: v.size, mime: MIME[v.ext] || 'application/octet-stream' })
+    console.log(`[dl-job] ${new URL(link).hostname} ${(v.size / 1e6).toFixed(1)}MB`)
+    try { Promise.resolve(sendFcmTopic(`dev_${job.device}`, { type: 'notice', title: 'Zanebot', body: 'Your video is ready. Open Zanebot to save it.', open: 'downloads', at: String(Date.now()) })).catch(() => {}) } catch {}
+  } catch (e) {
+    job.state = 'failed'
+    console.log('[dl-job] failed: ' + (e?.name || 'Error'))
+  } finally { running-- }
+}
+
 /** Handles /api/dl, /api/dl/stream and /api/dl/file/<id>. Returns true when it answered. */
 export async function dlRoute(req, res, url, body, ip, send) {
   const p = url.pathname
@@ -272,6 +311,38 @@ export async function dlRoute(req, res, url, body, ip, send) {
     res.writeHead(200, { 'Content-Type': f.mime, 'Content-Length': f.buf.length, 'Cache-Control': 'private, max-age=1800' })
     res.end(req.method === 'HEAD' ? undefined : f.buf)
     return true
+  }
+  if (p === '/api/dl/job') {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
+    const link = allowedUrl(body.url)
+    if (!link) return send(res, 400, { error: 'bad_link', message: 'Paste a TikTok, Instagram or Facebook link.' }), true
+    const device = String(body.device || body.did || '').slice(0, 80)
+    if (!device) return send(res, 400, { error: 'no_device' }), true
+    if (limited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many downloads. Wait a few minutes and try again.' }), true
+    let mine = 0
+    for (const j of jobs.values()) if (j.device === device && j.state === 'running') mine++
+    if (mine >= 5) return send(res, 429, { error: 'too_many', message: 'You already have 5 downloads running. Wait for one to finish.' }), true
+    const id = crypto.randomBytes(12).toString('hex')
+    const job = { id, device, state: 'running', at: Date.now() }
+    jobs.set(id, job)
+    send(res, 200, { ok: true, job: id })
+    runJob(job, link, body.format ? String(body.format) : '').catch(() => { job.state = 'failed' })
+    return true
+  }
+  if (p === '/api/dl/job/status') {
+    const device = String(body.device || body.did || '').slice(0, 80)
+    const ids = Array.isArray(body.ids) ? body.ids.slice(0, 20).map(String) : []
+    const out = ids.map((id) => {
+      const j = jobs.get(id)
+      if (!j || j.device !== device) return { id, state: 'gone' }
+      if (j.state === 'done') {
+        const f = files.get(j.file)
+        if (!f || !fs.existsSync(f.file)) return { id, state: 'gone' }
+        return { id, state: 'done', file: j.file, title: j.title, thumb: j.thumb, duration: j.duration, by: j.by, ext: j.ext, size: j.size, mime: j.mime }
+      }
+      return { id, state: j.state }
+    })
+    return send(res, 200, { ok: true, jobs: out }), true
   }
   if (p === '/api/dl/stream') {
     if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true

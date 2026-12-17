@@ -845,7 +845,9 @@ const server = http.createServer(async (req, res) => {
     return adminRoute(req, res, url, ip)
   }
   if (!url.pathname.startsWith('/api/')) return send(res, 404, { error: 'not_found' })
-  if (apiRateLimited(ip, String(req.headers['x-number'] || req.headers['x-id'] || '').slice(0, 40))) {
+  // every profile photo and every chat picture is its own request: they must not use up the per-phone limit ("Too many requests")
+  const isImg = url.pathname === '/api/media' || url.pathname === '/api/profile/photo'
+  if (!isImg && apiRateLimited(ip, String(req.headers['x-number'] || req.headers['x-id'] || '').slice(0, 40))) {
     res.setHeader('Retry-After', '60')
     return send(res, 429, { error: 'too_many', message: 'Too many requests. Wait a minute and try again.' })
   }
@@ -926,7 +928,7 @@ const server = http.createServer(async (req, res) => {
   {
     const p = url.pathname
     const toolOf = p === '/api/chats' ? (body.locked === true || body.locked === '1' ? 'locked' : 'chats')
-      : (p === '/api/viewonce' || p === '/api/viewonce/delete' || p === '/api/chat' || p === '/api/chat/send' || p === '/api/chat/older' || p === '/api/profile' || p === '/api/profile/photo' || p === '/api/deleted') ? 'chats'
+      : (p === '/api/viewonce' || p === '/api/viewonce/delete' || p === '/api/chat' || p === '/api/chat/send' || p === '/api/chat/send-media' || p === '/api/chat/edit' || p === '/api/chat/delete' || p === '/api/chat/older' || p === '/api/profile' || p === '/api/profile/photo' || p === '/api/deleted') ? 'chats'
       : p === '/api/blocked' ? (body.block || body.unblock ? 'chats' : 'blocked') : p === '/api/meme' ? 'meme' : p === '/api/schedule' ? 'schedule'
       : p === '/api/calls' ? 'calls' : p === '/api/statuses' ? 'statuses' : p === '/api/report' ? 'report'
       : (p === '/api/presence' || p === '/api/presence/mode') ? 'lastseen'
@@ -1417,7 +1419,27 @@ const server = http.createServer(async (req, res) => {
         const jid = String(body.jid || ''); const text = String(body.text || '').trim()
         if (!jid) return send(res, 400, { error: 'no_jid' })
         if (!text) return send(res, 400, { error: 'empty', message: 'Write a message first.' })
-        try { await s.sendText(jid, text) } catch { return send(res, 502, { error: 'send_failed', message: 'WhatsApp could not send this message. Please try again.' }) }
+        try { await s.sendText(jid, text, body.reply ? String(body.reply).slice(0, 80) : undefined) } catch { return send(res, 502, { error: 'send_failed', message: 'WhatsApp could not send this message. Please try again.' }) }
+        return send(res, 200, { ok: true, ...s.chatMsgs(jid) })
+      }
+      case '/api/chat/edit':
+      case '/api/chat/delete': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        const jid = String(body.jid || ''); const mid = String(body.id || '').slice(0, 80)
+        if (!jid || !mid) return send(res, 400, { error: 'no_jid' })
+        try {
+          if (url.pathname === '/api/chat/edit') await s.editMsg(jid, mid, String(body.text || ''))
+          else await s.deleteMsg(jid, mid)
+        } catch (e) {
+          if (e.message === 'too_old') return send(res, 400, { error: 'too_old', message: 'WhatsApp only allows editing a message for 15 minutes.' })
+          if (e.message === 'not_yours') return send(res, 403, { error: 'not_yours', message: 'You can only change your own text messages.' })
+          if (e.message === 'empty') return send(res, 400, { error: 'empty', message: 'Write a message first.' })
+          return send(res, 502, { error: 'send_failed', message: 'WhatsApp could not do this. Please try again.' })
+        }
         return send(res, 200, { ok: true, ...s.chatMsgs(jid) })
       }
       case '/api/chat/send-media': {

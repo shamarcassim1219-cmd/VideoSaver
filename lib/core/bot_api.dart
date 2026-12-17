@@ -235,6 +235,20 @@ class BotApi {
   Future<Map<String, dynamic>> dcInfo() => _call('/api/discord/info');
   /// {ok:true, url, ext, mime, size} when the phone can fetch the file from the CDN itself, otherwise {ok:false}.
   Future<Map<String, dynamic>> dlLink(String url, String format) => _call('/api/dl/link', body: {'url': url, 'format': format});
+  /// Chat: send (optionally as a reply to message [reply]), edit one of our messages, delete one for everyone.
+  Future<Map<String, dynamic>> chatSend(String jid, String text, {String? reply}) =>
+      api('/api/chat/send', body: {'jid': jid, 'text': text, if (reply != null) 'reply': reply});
+  Future<Map<String, dynamic>> chatEdit(String jid, String id, String text) => api('/api/chat/edit', body: {'jid': jid, 'id': id, 'text': text});
+  Future<Map<String, dynamic>> chatDelete(String jid, String id) => api('/api/chat/delete', body: {'jid': jid, 'id': id});
+  /// VPS download: the server does everything (even while the app is closed). Returns {ok, job}.
+  Future<Map<String, dynamic>> dlJobStart(String url, {String? format}) =>
+      _call('/api/dl/job', body: {'url': url, if (format != null) 'format': format});
+  /// State of earlier jobs: [{id, state: running|done|failed|gone, file, ext, mime, size, title, ...}].
+  Future<List<Map<String, dynamic>>> dlJobStatus(List<String> ids) async =>
+      (((await _call('/api/dl/job/status', body: {'ids': ids}))['jobs'] as List?) ?? []).cast<Map<String, dynamic>>();
+  /// A photo sent from the app's chat screen (the server keeps it under about 6 MB).
+  Future<Map<String, dynamic>> sendImage(String jid, List<int> bytes, {String caption = ''}) =>
+      api('/api/chat/send-media', body: {'jid': jid, 'kind': 'image', 'data': base64Encode(bytes), if (caption.isNotEmpty) 'caption': caption});
   String dlFileUrl(String id) => '${Config.botServer}/api/dl/file/$id';
   /// A direct stream link for in-app playback (no download/merge, so only works when the post has one combined file).
   Future<Map<String, dynamic>> dlStream(String url) => _call('/api/dl/stream', body: {'url': url});

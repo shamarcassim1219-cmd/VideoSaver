@@ -8,6 +8,7 @@ import '../core/bot_api.dart';
 
 import '../core/downloads.dart';
 import 'download_sheet.dart';
+import 'share_image_sheet.dart';
 
 import '../core/ads.dart';
 import '../core/app_update.dart';
@@ -66,6 +67,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       appUpdater.probe(force: true);
       await _handleRoute();
+      await _handleShare();
+      Downloads.I.resumeJobs();
       _joinInvite().then((_) => _checkClip());
     });
   }
@@ -88,6 +91,27 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => const HelpChatScreen()));
     } else if (const ['home', 'downloads', 'bots', 'settings'].contains(r)) {
       tabRequest.value = r;
+    }
+  }
+
+  /// A link or photo shared to Zanebot from another app (Android share sheet).
+  Future<void> _handleShare() async {
+    Map<String, String>? sh;
+    try {
+      sh = await const MethodChannel('ms/update').invokeMapMethod<String, String>('pendingShare');
+    } catch (_) {}
+    if (sh == null || !mounted) return;
+    final kind = sh['kind'] ?? '', value = sh['value'] ?? '';
+    Navigator.of(context).popUntil((x) => x.isFirst);
+    if (kind == 'text') {
+      final m = RegExp(r'https?://[^\s]+').firstMatch(value);
+      if (m == null || Remote.I.isOff('downloader')) return;
+      var url = m.group(0)!;
+      url = url.replaceAll(RegExp(r'[)\]>.,;]+$'), '');
+      _go(0);
+      await DownloadSheet.show(context, url);
+    } else if (kind == 'image') {
+      await showShareImageSheet(context, value);
     }
   }
 
@@ -159,7 +183,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
       Remote.I.refresh();
       Remote.I.startPolling();
       appUpdater.probe();
-      _handleRoute();
+      _handleRoute().then((_) => _handleShare());
+      Downloads.I.resumeJobs();
       _checkClip();
     } else if (s == AppLifecycleState.paused) {
       Remote.I.stopPolling();

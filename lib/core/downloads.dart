@@ -18,6 +18,9 @@ Map<String, String> refererFor(String site) => switch (site) {
       _ => const {},
     };
 
+/// Downloads run on the VPS (the phone only collects the finished file), so the app need not stay open.
+const bool kVpsOnlyDownloads = true;
+
 /// One saved video.
 class DlItem {
   final String uri, title, mime, site, src, thumb;
@@ -148,7 +151,7 @@ class Downloads extends ChangeNotifier {
       final url = info['url'].toString();
       // Phone-first: if the server says this quality is one plain file on the CDN, the phone downloads it itself
       // (its own data, nothing goes through the VPS). Any problem at all -> null -> the normal server path below.
-      final direct = await _tryDirect(url, info, option, title);
+      final direct = kVpsOnlyDownloads ? null : await _tryDirect(url, info, option, title);
       if (direct != null) {
         try {
           final item = await _keep(direct.$1, info, direct.$2, direct.$3, direct.$4);
@@ -160,8 +163,8 @@ class Downloads extends ChangeNotifier {
           } catch (_) {}
         }
       }
-      final r = await BotApi.I.dlInfo(url, format: option['id'].toString());
-      final id = r['id'].toString();
+      final r = await _runJob(info, option);
+      final id = r['file'].toString();
       final mime = (r['mime'] ?? 'video/mp4').toString();
       final ext = (r['ext'] ?? 'mp4').toString();
       final total = ((r['size'] as num?) ?? 0).toInt();
@@ -194,6 +197,7 @@ class Downloads extends ChangeNotifier {
       }
       await sink.close();
       final item = await _keep(tmp, info, mime, ext, got);
+      await _forgetJob(r['id'].toString());
       _notifyDone(item.title, 'Saved to Zanebot', item.uri, item.mime);
       return item;
     } on BotError catch (e) {
@@ -215,6 +219,122 @@ class Downloads extends ChangeNotifier {
         if (tmp != null && await tmp.exists()) await tmp.delete();
       } catch (_) {}
       _set(false, null);
+    }
+  }
+
+
+  // ---------- VPS jobs: the server downloads, the phone only collects the finished file ----------
+  Map<String, Map<String, dynamic>> _jobs() {
+    try {
+      final m = jsonDecode(_p.getString('dlJobs') ?? '{}') as Map;
+      return m.map((k, v) => MapEntry(k.toString(), (v as Map).cast<String, dynamic>()));
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> _rememberJob(String id, Map<String, dynamic> info) async {
+    final m = _jobs();
+    m[id] = {'title': info['title'], 'thumb': info['thumb'], 'url': info['url'], 'at': DateTime.now().millisecondsSinceEpoch};
+    while (m.length > 20) {
+      m.remove(m.keys.first);
+    }
+    await _p.setString('dlJobs', jsonEncode(m));
+  }
+
+  Future<void> _forgetJob(String id) async {
+    final m = _jobs();
+    if (m.remove(id) != null) await _p.setString('dlJobs', jsonEncode(m));
+  }
+
+  /// Starts the job on the VPS and waits for it while the app is open. Returns the finished job
+  /// ({id, file, ext, mime, size, ...}). If the app is closed meanwhile, [resumeJobs] collects it later.
+  Future<Map<String, dynamic>> _runJob(Map<String, dynamic> info, Map option) async {
+    final start = await BotApi.I.dlJobStart(info['url'].toString(), format: option['id'].toString());
+    final jobId = start['job'].toString();
+    await _rememberJob(jobId, info);
+    final t0 = DateTime.now();
+    while (DateTime.now().difference(t0) < const Duration(minutes: 8)) {
+      await Future.delayed(const Duration(seconds: 2));
+      List<Map<String, dynamic>> list;
+      try {
+        list = await BotApi.I.dlJobStatus([jobId]);
+      } on BotError catch (e) {
+        if (e.code == 'net') continue; // brief network drop: keep waiting
+        rethrow;
+      }
+      if (list.isEmpty) continue;
+      final st = list.first;
+      final state = st['state'].toString();
+      if (state == 'done') return st;
+      if (state == 'failed' || state == 'gone') {
+        await _forgetJob(jobId);
+        throw DownloadError("Couldn't download this video. It may be private or deleted.");
+      }
+    }
+    throw DownloadError('The server is still working on it. It will be saved when you open Zanebot again.');
+  }
+
+  bool _resuming = false;
+
+  /// Collects downloads the VPS finished while the app was closed (called when the app opens / comes back).
+  Future<void> resumeJobs() async {
+    if (_resuming || busy) return;
+    _resuming = true;
+    try {
+      final jobs = _jobs();
+      if (jobs.isEmpty) return;
+      final list = await BotApi.I.dlJobStatus(jobs.keys.toList());
+      for (final st in list) {
+        final jid = st['id'].toString();
+        final info = jobs[jid];
+        if (info == null) continue;
+        final state = st['state'].toString();
+        if (state == 'gone' || state == 'failed') {
+          await _forgetJob(jid);
+          continue;
+        }
+        if (state != 'done') continue;
+        File? tmp;
+        http.Client? client;
+        busy = true;
+        notifyListeners();
+        try {
+          final fid = st['file'].toString();
+          final ext = (st['ext'] ?? 'mp4').toString();
+          final mime = (st['mime'] ?? 'video/mp4').toString();
+          final dir = await getTempDir();
+          tmp = File('$dir/dl-$fid.$ext');
+          client = http.Client();
+          final res = await client.send(http.Request('GET', Uri.parse(BotApi.I.dlFileUrl(fid)))).timeout(const Duration(seconds: 30));
+          if (res.statusCode != 200) {
+            if (res.statusCode == 404) await _forgetJob(jid);
+            continue;
+          }
+          final sink = tmp.openWrite();
+          var got = 0;
+          await for (final c in res.stream.timeout(const Duration(seconds: 30))) {
+            sink.add(c);
+            got += c.length;
+          }
+          await sink.close();
+          final item = await _keep(tmp, info, mime, ext, got);
+          await _forgetJob(jid);
+          _notifyDone(item.title, 'Saved to Zanebot', item.uri, item.mime);
+        } catch (_) {
+          // try again the next time the app opens
+        } finally {
+          client?.close();
+          try {
+            if (tmp != null && await tmp.exists()) await tmp.delete();
+          } catch (_) {}
+          busy = false;
+          notifyListeners();
+        }
+      }
+    } catch (_) {
+    } finally {
+      _resuming = false;
     }
   }
 
