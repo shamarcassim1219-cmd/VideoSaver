@@ -8,7 +8,7 @@ let account = null
 try {
   const raw = process.env.FCM_SERVICE_ACCOUNT_JSON || ''
   if (raw) account = JSON.parse(raw.trim().startsWith('{') ? raw : Buffer.from(raw, 'base64').toString('utf8'))
-} catch (e) { console.log(`[fcm] bad FCM_SERVICE_ACCOUNT_JSON: ${e.message}`) }
+} catch (e) { console.log(`[fcm] bad FCM_SERVICE_ACCOUNT_JSON: ${e?.name || 'Error'}`) }
 
 // A key from another Firebase project "works" (Google answers OK) but no phone ever gets the message, so it is refused here.
 const WANT = process.env.FCM_PROJECT_ID || config.FIREBASE_PROJECT
@@ -55,7 +55,7 @@ async function fcmSend(target, data, ttl, dryRun = false) {
   })
   if (r.ok) return true
   const why = await r.json().then((j) => j.error?.message || '').catch(() => '')
-  console.log(`[fcm] ${target.topic ? 'topic ' + target.topic : 'token'}: ${r.status} ${why}`)
+  console.log(`[fcm] send failed: HTTP ${r.status}`)
   if (r.status === 404 || r.status === 400) return false   // UNREGISTERED / invalid token (or topic), bad request
   throw new Error(`Firebase ${r.status}: ${why}`)
 }

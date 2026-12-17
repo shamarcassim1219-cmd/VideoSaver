@@ -3,6 +3,8 @@
 //   tikwm -> TikTok's own player / embed / web page -> gallery-dl (if installed)
 import { spawn } from 'node:child_process'
 import crypto from 'node:crypto'
+import dns from 'node:dns'
+import net from 'node:net'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -14,7 +16,78 @@ export const SOCIAL_RE = /https?:\/\/(?:[a-z0-9-]+\.)*(?:tiktok\.com|instagram\.
 export const isTikTok = (u) => { try { return /(^|\.)tiktok\.com$/.test(new URL(u).hostname.toLowerCase()) } catch { return false } }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-const get = (url, opt = {}, ms = 15_000) => fetch(url, { ...opt, signal: AbortSignal.timeout(ms), headers: { 'user-agent': UA, 'accept-language': 'en-US,en;q=0.9', ...opt.headers } })
+
+// ---------- SSRF guard ----------
+// Every address this server fetches (the user's own link, tikwm.com's API response, each
+// redirect hop while resolving a TikTok short link, ...) ends up as a server-side GET whose
+// response is handed back to whoever asked (a downloaded "video"/"image", a thumbnail, ...).
+// tikwm.com in particular is a free THIRD-PARTY API: its JSON response is not TikTok's own data,
+// it is just whatever that site chooses to return for a given input, so if it is ever malicious or
+// compromised it can point "video"/"image"/"music" at anything - http://169.254.169.254/... (cloud
+// instance metadata, often holding IAM credentials), http://127.0.0.1:<port>/... (another local
+// service), or any other address inside this server's own network - and this server would fetch it
+// and hand the body straight back out as a "download". Hostname allow-lists (SITES in dl.js,
+// isTikTok() here) don't help against this because tikwm's response is the thing under attacker
+// control, not the hostname being requested. The only real defence is checking the IP that a
+// hostname actually resolves to, every time, right before connecting to it - including on each
+// redirect hop, since the first hostname can look fine and then redirect (or DNS-rebind) to one
+// that doesn't.
+function isPublicAddress(addr, family) {
+  if (family === 4 || addr.includes('.')) {
+    const o = addr.split('.').map(Number)
+    if (o.length !== 4 || o.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false
+    if (o[0] === 10 || o[0] === 127 || o[0] === 0) return false
+    if (o[0] === 169 && o[1] === 254) return false            // link-local incl. cloud metadata (169.254.169.254)
+    if (o[0] === 172 && o[1] >= 16 && o[1] <= 31) return false // 172.16.0.0/12
+    if (o[0] === 192 && o[1] === 168) return false             // 192.168.0.0/16
+    if (o[0] === 100 && o[1] >= 64 && o[1] <= 127) return false // 100.64.0.0/10 (CGNAT)
+    if (o[0] >= 224) return false                               // multicast/reserved
+    return true
+  }
+  const a = addr.toLowerCase()
+  if (a === '::1' || a === '::') return false
+  if (a.startsWith('::ffff:')) return isPublicAddress(a.slice(7), 4) // IPv4-mapped IPv6
+  if (/^fe80:/.test(a) || /^fc[0-9a-f]{2}:/.test(a) || /^fd[0-9a-f]{2}:/.test(a)) return false // link-local / unique-local
+  return true
+}
+
+async function assertPublicHost(rawHostname) {
+  // URL.hostname keeps the [brackets] around a literal IPv6 address; net.isIP() needs them stripped.
+  const hostname = rawHostname.startsWith('[') && rawHostname.endsWith(']') ? rawHostname.slice(1, -1) : rawHostname
+  // A caller handing us a literal IPv4/IPv6 address goes straight to the range check - asking a
+  // resolver to "look up" something that is already an address isn't guaranteed to behave the same
+  // across platforms, and isn't needed here.
+  const litFamily = net.isIP(hostname)
+  if (litFamily) {
+    if (!isPublicAddress(hostname, litFamily)) throw new Error('blocked: non-public address')
+    return
+  }
+  let addrs
+  try { addrs = await dns.promises.lookup(hostname, { all: true, verbatim: true }) } catch { throw new Error('blocked: could not resolve host') }
+  if (!addrs.length || addrs.some((a) => !isPublicAddress(a.address, a.family))) throw new Error('blocked: non-public address')
+}
+
+const MAX_REDIRECTS = 6
+/**
+ * Drop-in for fetch(): resolves and checks `url`'s host before connecting, and - unless the
+ * caller explicitly asked for `redirect: 'manual'` (resolveTikTok does its own per-hop
+ * tiktok.com check) - follows redirects itself, re-checking the new host on every hop instead of
+ * letting the underlying fetch follow a redirect straight to an unchecked address.
+ */
+async function get(url, opt = {}, ms = 15_000) {
+  const manual = opt.redirect === 'manual'
+  let u = url
+  for (let i = 0; ; i++) {
+    const parsed = new URL(u)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error('blocked: bad protocol')
+    await assertPublicHost(parsed.hostname)
+    const r = await fetch(u, { ...opt, redirect: 'manual', signal: AbortSignal.timeout(ms), headers: { 'user-agent': UA, 'accept-language': 'en-US,en;q=0.9', ...opt.headers } })
+    if (manual || !(r.status >= 300 && r.status < 400 && r.headers.get('location'))) return r
+    r.body?.cancel().catch(() => {})
+    if (i >= MAX_REDIRECTS) throw new Error('blocked: too many redirects')
+    u = new URL(r.headers.get('location'), u).toString()
+  }
+}
 const https = (u) => typeof u === 'string' && /^https:\/\//.test(u)
 const numOr = (v) => (v !== null && v !== '' && Number.isFinite(+v) ? +v : null)
 
@@ -223,7 +296,7 @@ export async function fetchPhotos(images) {
   const out = new Array(images.length).fill(null)
   let n = 0
   await Promise.all([0, 1, 2].map(async () => {
-    while (n < images.length) { const i = n++; out[i] = await fetchPhoto(images[i]).catch((e) => { console.log(`[tiktok] photo ${i + 1}: ${e.message}`); return null }) }
+    while (n < images.length) { const i = n++; out[i] = await fetchPhoto(images[i]).catch((e) => { console.log(`[tiktok] photo ${i + 1}: ${e?.name || 'Error'}`); return null }) }
   }))
   return out.filter(Boolean)
 }

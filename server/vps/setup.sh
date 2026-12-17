@@ -42,25 +42,35 @@ mkdir -p "$APP" "$DATA/sessions" "$DATA/tg-sessions"
 echo "==> Settings file $ENV_FILE"
 if [ ! -f "$ENV_FILE" ]; then
   cat > "$ENV_FILE" <<EOF
-# MS BOT server settings. Change, then: systemctl restart ms-bot
+# Zanebot server settings. Change, then: systemctl restart ms-bot
+NODE_ENV=production
 PORT=3000
-APP_KEY=ThinalishamarTSTEAM@2008/12/8
 ADMIN_KEY=$(head -c 24 /dev/urandom | base64 | tr -d '/+=')
+REQUIRE_SIG=1
 MAX_SESSIONS=100
 TRUST_PROXY=1
 SESSIONS_DIR=$DATA/sessions
 TG_DIR=$DATA/tg-sessions
 PLANS_FILE=$DATA/plans.json
+# Set this to the exact browser origin of the admin panel when it is hosted on another domain:
+# ADMIN_ORIGINS=https://your-admin-domain.example
 EOF
   echo "   New ADMIN_KEY made. tools/vps.sh migrate replaces it with the phone's one."
 fi
+# Remove the old app-wide shared secret: it was embedded in the APK and is no longer used.
+sed -i '/^APP_KEY=/d' "$ENV_FILE"
+# Enforce the official Android signing-certificate allow-list in production.
+if grep -q '^NODE_ENV=' "$ENV_FILE"; then sed -i 's/^NODE_ENV=.*/NODE_ENV=production/' "$ENV_FILE"; else echo 'NODE_ENV=production' >> "$ENV_FILE"; fi
+if grep -q '^REQUIRE_SIG=' "$ENV_FILE"; then sed -i 's/^REQUIRE_SIG=.*/REQUIRE_SIG=1/' "$ENV_FILE"; else echo 'REQUIRE_SIG=1' >> "$ENV_FILE"; fi
 chmod 600 "$ENV_FILE"
 
 bash /root/media.sh
 
 echo "==> Bot server packages"
 cd "$APP"
-npm install --omit=dev --no-audit --no-fund
+npm install --omit=dev --fund=false
+npm update --omit=dev --fund=false
+npm audit --omit=dev --audit-level=high
 chown -R msbot:msbot /opt/ms-bot
 
 echo "==> systemd service"

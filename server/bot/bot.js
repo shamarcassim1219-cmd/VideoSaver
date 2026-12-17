@@ -1,5 +1,4 @@
 import makeWASocket, {
-  useMultiFileAuthState,
   DisconnectReason,
   fetchLatestBaileysVersion,
   Browsers,
@@ -15,6 +14,9 @@ import os from 'os'
 import { spawn } from 'node:child_process'
 import config from './config.js'
 import { readSecure, writeSecure } from './vault.js'
+// Encrypted drop-in for Baileys' own useMultiFileAuthState - keeps creds.json and every
+// session/sender-key/app-state-sync-key file encrypted at rest instead of plain JSON (High #2).
+import { useEncryptedMultiFileAuthState } from './wa-authstate.js'
 import { ffmpegReady, ffmpegSharp } from './imgtool.js'
 import { ytFetch, findSong, ytReason } from './ytget.js'
 import { getSocial, SOCIAL_RE } from './social.js'
@@ -291,7 +293,7 @@ const schedTimer = setInterval(async () => {
   save()
   for (const x of due) {
     if (now - x.at > 6 * 60 * 60_000) continue   // more than 6 hours late (bot was off): skip
-    await sock.sendMessage(`${x.to}@s.whatsapp.net`, { text: x.text }).catch((e) => console.log(`[${id}] schedule failed: ${e.message}`))
+    await sock.sendMessage(`${x.to}@s.whatsapp.net`, { text: x.text }).catch((e) => console.log(`[${id}] schedule failed: ${e?.name || 'Error'}`))
   }
 }, 20_000)
 
@@ -329,12 +331,12 @@ const extraTimer = setInterval(async () => {
               : { [x.kind]: fs.readFileSync(path.join(dir, 'statusq', x.file)), caption: x.caption || '' }
             await sock.sendMessage('status@broadcast', content, { statusJidList: [...new Set([myJid, ...(settings.audience || [])])], backgroundColor: '#128C7E', font: 2 })
             await sock.sendMessage(myJid, { text: `✅ Scheduled status posted (${fmtAt(x.at)})` }).catch(() => {})
-          } catch (e) { console.log(`[${id}] status job failed: ${e.message}`) }
+          } catch (e) { console.log(`[${id}] status job failed: ${e?.name || 'Error'}`) }
           if (x.file) fs.rmSync(path.join(dir, 'statusq', x.file), { force: true })
         }
       }
     }
-  } catch (e) { console.log(`[${id}] timer: ${e.message}`) }
+  } catch (e) { console.log(`[${id}] timer: ${e?.name || 'Error'}`) }
 }, 20_000)
 
 // Busy mode / auto replies: one reply per person per word, not more often than this
@@ -437,7 +439,7 @@ const spamTrack = new Map()
       try {
         const ok = await sendFcm(settings.alertToken, { type: kind === 'online' ? 'online' : 'fav', kind, jid, name, at: now, text: extra })
         if (!ok) { settings.alertToken = ''; save() }   // dead token: the app registers a new one next time it opens
-      } catch (e) { console.log(`[alert] push failed: ${e.message}`) }
+      } catch (e) { console.log(`[alert] push failed: ${e?.name || 'Error'}`) }
     }
     if (mode !== 'app') {
       const sk = session.sock
@@ -474,7 +476,7 @@ const spamTrack = new Map()
       try {
         const ok = await sendFcm(settings.alertToken, { type: 'fav', kind, jid, name, at: now, text: extra })
         if (!ok) { settings.alertToken = ''; save() }
-      } catch (e) { console.log(`[chatwatch] push failed: ${e.message}`) }
+      } catch (e) { console.log(`[chatwatch] push failed: ${e?.name || 'Error'}`) }
     }
     if (mode !== 'app') {
       const sk = session.sock
@@ -631,7 +633,7 @@ const spamTrack = new Map()
         at: (Number(m.messageTimestamp) || Math.floor(Date.now() / 1000)) * 1000, kind: type }))
       const files = fs.readdirSync(VO_DIR).filter((n) => !n.endsWith('.mime') && !n.endsWith('.json')).map((n) => ({ n, t: fs.statSync(path.join(VO_DIR, n)).mtimeMs })).sort((a, b) => a.t - b.t)
       while (files.length > VO_MAX) { const o = files.shift().n; for (const x of [o, o + '.mime', o + '.json']) try { fs.unlinkSync(path.join(VO_DIR, x)) } catch {} }
-    } catch (e) { console.log(`[view-once] not saved: ${e.message}`) }
+    } catch (e) { console.log(`[view-once] not saved: ${e?.name || 'Error'}`) }
   }
 
   // ---- Call log + status log (shown in the app: Calls and Statuses screens) ----
@@ -783,7 +785,7 @@ const spamTrack = new Map()
       if (!text && kind !== 'text') text = ({ image: '📷 Photo', video: '🎥 Video', audio: '🎤 Voice', sticker: '🖼️ Sticker', document: '📄 File' })[kind] || ''
       if (!text) {
         // diagnostics: a message that arrives but shows nothing (for example a view-once photo WhatsApp did not send to this linked device)
-        if (emptyLogs++ < 60) console.log(`[empty-msg] ${raw} wrapper=${Object.keys(m.message || {}).join(',')} inner=${Object.keys(inner).join(',')} stub=${m.messageStubType || ''}`)
+        if (emptyLogs++ < 60) console.log(`[empty-msg] wrapper=${Object.keys(m.message || {}).join(',')} inner=${Object.keys(inner).join(',')} stub=${m.messageStubType || ''}`)
         return
       }
       const c = chatStore.get(jid) || { jid, name: '', at: 0, unread: 0, last: '', fromMe: false, msgs: [] }
@@ -972,18 +974,18 @@ const spamTrack = new Map()
       }
       try { url = await ask(j, 'image') || '' } catch (e) {
         if (e?.message === 'timeout') timedOut = true
-        console.log(`[${id}] [photo] image url err ${j.split('@')[0]}: ${e?.message || e} ${e?.output?.statusCode || e?.data || ''}`)
+        console.log(`[${id}] [photo] image URL failed (${e?.name || 'Error'})`)
       }
       if (!url && timedOut) {
         // WhatsApp ignored the number: some accounts only answer for the @lid id.
         const lid = await lidFor(j)
         console.log(`[${id}] [photo] lid for ${j.split('@')[0]}: ${lid || 'unknown'}`)
         if (lid) {
-          try { url = await ask(lid, 'image') || ''; if (url) timedOut = false } catch (e) { console.log(`[${id}] [photo] lid image err ${j.split('@')[0]}: ${e?.message || e}`) }
+          try { url = await ask(lid, 'image') || ''; if (url) timedOut = false } catch (e) { console.log(`[${id}] [photo] lid image err ${j.split('@')[0]}: ${(e?.name || 'Error')}`) }
         }
       }
-      if (!url && !timedOut) { try { url = await ask(j, 'preview') || '' } catch (e) { if (e?.message === 'timeout') timedOut = true; console.log(`[${id}] [photo] preview url err ${j.split('@')[0]}: ${e?.message || e} ${e?.output?.statusCode || e?.data || ''}`) } }
-      try { photo = await download(url) } catch (e) { console.log(`[${id}] [photo] download err ${j.split('@')[0]}: ${e?.message || e}`) }
+      if (!url && !timedOut) { try { url = await ask(j, 'preview') || '' } catch (e) { if (e?.message === 'timeout') timedOut = true; console.log(`[${id}] [photo] preview URL failed (${e?.name || 'Error'})`) } }
+      try { photo = await download(url) } catch (e) { console.log(`[${id}] [photo] download err ${j.split('@')[0]}: ${(e?.name || 'Error')}`) }
     }
     if (!photo) { if (!sock) throw new Error('not_connected'); if (timedOut) throw new Error('photo_timeout'); return null }
     ct.pic = url; ct.picAt = Date.now(); contactStore.set(j, ct); saveChats()
@@ -1501,7 +1503,7 @@ const spamTrack = new Map()
       try {
         await Promise.race([session.sock?.logout(), new Promise((_, no) => { late = setTimeout(() => no(new Error('WhatsApp did not answer')), 10_000) })])
         told = online
-      } catch (e) { console.log(`[${id}] logout: ${e?.message || e}`) }
+      } catch (e) { console.log(`[${id}] logout: ${(e?.name || 'Error')}`) }
       clearTimeout(late)
       try { session.sock?.end(undefined) } catch {}
       fs.rmSync(dir, { recursive: true, force: true })
@@ -1585,7 +1587,7 @@ const updateBio = (sock) => sock.updateProfileStatus(
 
 async function startBot() {
   if (stopped) return
-  const { state, saveCreds } = await useMultiFileAuthState(dir)
+  const { state, saveCreds } = await useEncryptedMultiFileAuthState(dir)
   const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }))
 
   const sock = makeWASocket({
@@ -1696,7 +1698,7 @@ async function startBot() {
         console.log(`[${id}] pairing code ready`)
         hooks.onCode?.(session.code, session)
       } catch (e) {
-        console.log(`[${id}] pairing code error: ${e?.message || e}`)
+        console.log(`[${id}] pairing code error: ${(e?.name || 'Error')}`)
         hooks.onError?.(e, session)
         if (++tries < 3) setTimeout(() => { asking = false; askCode() }, 3000)
         return
@@ -1886,14 +1888,14 @@ async function startBot() {
             try {
               if (welcomeImage) {
                 try { await sock.sendMessage(selfJid, { image: welcomeImage, caption: hello }) } catch (e) {
-                  console.log(`[${id}] welcome photo failed, sending text: ${e?.message || e}`)
+                  console.log(`[${id}] welcome photo failed, sending text: ${(e?.name || 'Error')}`)
                   await sock.sendMessage(selfJid, { text: hello })
                 }
               } else await sock.sendMessage(selfJid, { text: hello })
               console.log(`[${id}] connected message sent`)
               break
             } catch (e) {
-              console.log(`[${id}] connected message try ${i + 1} failed: ${e?.message || e}`)
+              console.log(`[${id}] connected message try ${i + 1} failed: ${(e?.name || 'Error')}`)
             }
           }
           // Plain notice to the numbers saved in the admin panel. Informational only - these
@@ -1905,7 +1907,7 @@ async function startBot() {
             try {
               await sock.sendMessage(`${n}@s.whatsapp.net`, { text: `ℹ️ ${config.BOT_NAME}: the bot for +${id} just connected.` })
             } catch (e) {
-              console.log(`[${id}] admin notify to ${n} failed: ${e?.message || e}`)
+              console.log(`[${id}] admin notify to ${n} failed: ${(e?.name || 'Error')}`)
             }
           }
         })()
@@ -1919,7 +1921,7 @@ async function startBot() {
         ;(async () => {
           await new Promise((r) => setTimeout(r, 9000))
           try { await sock.sendMessage(selfJid, { text: pickerText(config.BOT_NAME) }) }
-          catch (e) { console.log(`[${id}] language picker send failed: ${e?.message || e}`) }
+          catch (e) { console.log(`[${id}] language picker send failed: ${(e?.name || 'Error')}`) }
         })()
       }
     }
@@ -1932,9 +1934,9 @@ async function startBot() {
     // meaning the problem is upstream of our code, not in the counting below)
     console.log(`[call] event: ${calls.map((c) => `${c.status || '?'}${c.isVideo ? ' video' : ''} from ${c.from || c.chatId || '?'}`).join(', ')}`)
     for (const c of calls) {
-      try { logCall(c) } catch (e) { console.log(`[call] log failed: ${e?.message || e}`) }
+      try { logCall(c) } catch (e) { console.log(`[call] log failed: ${(e?.name || 'Error')}`) }
       if (!settings.anticall || c.status !== 'offer') continue
-      await sock.rejectCall(c.id, c.from).then(() => { try { logCall({ id: c.id, status: 'reject' }) } catch (e) { console.log(`[call] log failed: ${e?.message || e}`) } }).catch(() => {})
+      await sock.rejectCall(c.id, c.from).then(() => { try { logCall({ id: c.id, status: 'reject' }) } catch (e) { console.log(`[call] log failed: ${(e?.name || 'Error')}`) } }).catch(() => {})
       await sock.sendMessage(c.from, { text: '📵 Calls auto reject wenawa. Message ekak dapan.' }).catch(() => {})
     }
   })
@@ -1977,7 +1979,7 @@ async function startBot() {
         if (m.key?.remoteJid === 'status@broadcast' && !m.key.fromMe && m.key.id && !statusSeen.has(m.key.id) &&
             Date.now() - (Number(m.messageTimestamp?.low ?? m.messageTimestamp) || 0) * 1000 < 6 * 3600_000) {
           statusSeen.add(m.key.id); if (statusSeen.size > 500) statusSeen.clear()
-          try { await handle(sock, m) } catch (e) { console.log('Error:', e.message) }
+          try { await handle(sock, m) } catch (e) { console.log('Message handler failed:', e?.name || 'Error') }
         } else {
           // History/append messages can still be deleted after a relink. Keep a bounded
           // anti-delete cache for them as well as the normal chat history.
@@ -2002,7 +2004,7 @@ async function startBot() {
       try {
         await handle(sock, m)
       } catch (e) {
-        console.log('Error:', e.message)
+        console.log('Message handler failed:', e?.name || 'Error')
       }
     }
   })
@@ -2055,7 +2057,7 @@ async function onDeleted(sock, mid) {
     return
   }
   let content = null
-  try { content = await mediaToContent(sock, m) } catch (e) { console.log(`[${id}] deleted media not saved: ${e.message}`) }
+  try { content = await mediaToContent(sock, m) } catch (e) { console.log(`[${id}] deleted media not saved: ${e?.name || 'Error'}`) }
   if (!content) { await sock.sendMessage(me, { text: `${head}\n\n(A photo / video / voice that could not be downloaded)` }).catch(() => {}); return }
   if (content.image || content.video || content.document) {
     content.caption = head + (content.caption ? `\n\n${content.caption}` : '')
@@ -2090,23 +2092,23 @@ async function handle(sock, m) {
     const poster = m.key.participantAlt || m.key.participant
     if (!posterRaw) return
     console.log(`[${id}] status from ${num(poster)}`)
-    try { logStatus(m, posterRaw, poster) } catch (e) { console.log(`[${id}] status log failed: ${e.message}`) }
+    try { logStatus(m, posterRaw, poster) } catch (e) { console.log(`[${id}] status log failed: ${e?.name || 'Error'}`) }
     if (settings.autostatus) {
       // the key must carry the poster, exactly as received
       await sock.readMessages([{ remoteJid: from, id: m.key.id, participant: posterRaw, fromMe: false }])
-        .catch((e) => console.log(`[${id}] status view failed: ${e.message}`))
+        .catch((e) => console.log(`[${id}] status view failed: ${e?.name || 'Error'}`))
     }
     if (settings.statusreact) {
       const list = [...new Set([posterRaw, poster, myJid].filter(Boolean))]
       await sock.sendMessage(from, { react: { text: '💚', key: { remoteJid: from, id: m.key.id, participant: posterRaw, fromMe: false } } },
         { statusJidList: list })
-        .catch((e) => console.log(`[${id}] status react failed: ${e.message}`))
+        .catch((e) => console.log(`[${id}] status react failed: ${e?.name || 'Error'}`))
     }
     if (settings.autosavestatus) {
-      const content = await mediaToContent(sock, m, `\n\n📥 Status from @${num(poster)}`).catch((e) => { console.log(`[${id}] status save failed: ${e.message}`); return null })
+      const content = await mediaToContent(sock, m, `\n\n📥 Status from @${num(poster)}`).catch((e) => { console.log(`[${id}] status save failed: ${e?.name || 'Error'}`); return null })
       if (content) {
         if (content.caption !== undefined || content.text !== undefined) content.mentions = [poster]
-        await sock.sendMessage(myJid, content).catch((e) => console.log(`[${id}] status save send failed: ${e.message}`))
+        await sock.sendMessage(myJid, content).catch((e) => console.log(`[${id}] status save send failed: ${e?.name || 'Error'}`))
       }
     }
     return
@@ -2910,7 +2912,7 @@ ${WEATHER_CODES[c.weather_code] || '🌡️'}
         bump('dl')
         return react('✅')
       } catch (e) {
-        console.log('[dl] bot: ' + String(e.message).slice(0, 200))
+        console.log('[dl] bot: ' + (e?.name || 'Error'))
         await react('❌')
         return reply(/too big/.test(e.message) ? '❌ File eka loku wadi (49 MB).' : '❌ Link eka download karanna bari wuna. Private / delete wela wenna puluwan. Tikakin aye try karanna.')
       }

@@ -14,10 +14,10 @@ Package `com.shamar.videosaver` (same as the old Kotlin app, so phones update an
 Branch **`flutter`** of the `VideoSaver` repo. The old Kotlin app stays on `main` until 2.0 is ready,
 so users are not sent an update yet.
 
-From Termux: `~/msbot-push.sh "what changed"` (first time: see tools/termux-push.sh).
+From Termux: `~/zanebot-push.sh "what changed"` (first time: see tools/termux-push.sh).
 
 ## Build
-GitHub Actions builds a test APK on every push to `flutter` (Actions → **Build Zanebot (Flutter)** → **ms-bot-apk**).
+GitHub Actions builds a test APK on every push to `flutter` (Actions → **Build Zanebot (Flutter)** → **zanebot-apk**).
 No release is published from this branch.
 
 Only our own files are in the repo. Actions runs `flutter create` to add the rest of the Android project,
@@ -28,8 +28,15 @@ Firebase project `vidro-af822`, topic `updates`, same data-only message as the o
 (`type=update, code, name, notes, url`). Shown only when `code` is above the installed versionCode (2.0.0 = 300).
 
 ## Signing
-Every build is signed with `signing/vidro.keystore` (SHA-256 `A3:79:74:F4…`), the same key as the old Vidro app
-and ZEN Admin, so each new version installs as an update. The build stops if the APK has another signature.
+Every build is signed with a private release keystore, kept ONLY in the GitHub secret `SIGNING_KEYSTORE_B64`
+(never in the repo). The build stops if the produced APK's certificate does not match `SIGNING_CERT_SHA256`
+(see `SECURITY-PATCH-NOTES.md`) - there is no hard-coded fingerprint here, so it can't go stale like this
+paragraph once did.
+
+This keystore should be **Zanebot's own**, not shared with any other app (the old Vidro / ZEN Admin keystore
+mentioned in earlier versions of this file). Reusing one keystore across unrelated apps means a compromise of
+either one exposes both; it buys nothing here since Zanebot already has its own package ID. `SECURITY-PATCH-NOTES.md`
+has the required secrets and what changes for anyone updating from a build signed with the old shared key.
 
 ## Server addresses
 `lib/core/config.dart`
@@ -41,9 +48,9 @@ It runs as the `ms-bot` systemd service; settings in `/etc/ms-bot.env`; data in 
 
 From Termux:
 ```
-~/msbot-repo/tools/vps.sh key       # once
-~/msbot-repo/tools/vps.sh deploy    # once
-~/msbot-repo/tools/vps.sh migrate   # once: moves the bots from the phone
-~/msbot-repo/tools/vps.sh update    # after changing server/bot
-~/msbot-repo/tools/vps.sh logs
+~/zanebot-repo/tools/vps.sh key       # once
+~/zanebot-repo/tools/vps.sh deploy    # once
+~/zanebot-repo/tools/vps.sh migrate   # once: moves the bots from the phone
+~/zanebot-repo/tools/vps.sh update    # after changing server/bot
+~/zanebot-repo/tools/vps.sh logs
 ```

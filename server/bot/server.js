@@ -14,24 +14,34 @@ import { sendFcmTopic, fcmReady, fcmProblem } from './fcm.js'
 import { dlRoute } from './dl.js'
 import { initRewards, rewardApp, rewardAdmin, inviteLanding, onDeviceLinked, rewardInfo } from './rewards.js'
 import { createBot, SESSIONS_DIR } from './bot.js'
+import { requireDataKey, readSecure } from './vault.js'
 import { AUTO, GROUPS, AUTO_KEYS, GROUP_KEYS, TG_AUTO, TG_GROUPS, TG_AUTO_KEYS, TG_GROUP_KEYS } from './data.js'
+import { startDiscordBot, discordAdmin } from './discord.js'
 import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
 import { getNotifyNumbers, setNotifyNumbers, getSpecialNumbers, setSpecialNumbers } from './supers.js'
 import { TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro } from './plans.js'
 
 const PORT = +process.env.PORT || 3000
-const APP_KEY = process.env.APP_KEY || ''            // App eke Bot.kt eke APP_KEY ekama
 const ADMIN_KEY = process.env.ADMIN_KEY || ''        // Admin panel eke "Bot server key" ekata danna
-// SHA-256 of the signing certificate used for official Zanebot/ZEN Admin builds (same value the CI build checks,
-// see .github/workflows/build.yml "Check the APK signature"). Comma-separated to allow a future key rotation.
-// A request whose x-sig header is present but does NOT match one of these is refused - a sideloaded build that
-// was re-signed with a different key cannot talk to this server, even with a correct x-app-key.
-// Set APK_SIG_ALLOW to override/extend without a code change. An app that sends no x-sig (older builds, before
-// this header existed) is still accepted, so this can roll out without locking out everyone at once.
-const APK_SIG_ALLOW = (process.env.APK_SIG_ALLOW || 'A37974F4EC0AF23FBC5C662B3101E5F58D8C2D1D19600DEE5EC64E0729E10179')
-  .split(',').map((s) => s.trim().toUpperCase()).filter(Boolean)
+// SHA-256 of the official Android signing certificate. This is a client-reported certificate
+// fingerprint checked against a server allow-list. It is a useful compatibility/tamper signal, NOT
+// cryptographic attestation: a custom client can spoof a public fingerprint. Per-user tokens below
+// remain the authorization boundary for user data; admin actions require ADMIN_KEY.
+const REQUIRE_SIG = process.env.REQUIRE_SIG !== '0' // fail closed by default; set 0 only for local development
+const APK_SIG_ALLOW = (process.env.APK_SIG_ALLOW || '')
+  .split(',').map((s) => s.trim().toUpperCase()).filter((s) => /^[A-F0-9]{64}$/.test(s))
+// Browsers allowed to call the admin API. Empty means no cross-origin browser access (native/same-origin still works).
+const ADMIN_ORIGINS = (process.env.ADMIN_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean)
 const MAX_SESSIONS = +process.env.MAX_SESSIONS || 100
 const VERSION = '1.0.0'
+// A signature allow-list must exist whenever the check is enabled; do not silently start unprotected.
+if (REQUIRE_SIG && APK_SIG_ALLOW.length === 0) {
+  console.error('FATAL: REQUIRE_SIG is enabled but APK_SIG_ALLOW contains no valid SHA-256 certificate fingerprints.')
+  process.exit(1)
+}
+// Fails closed (process.exit) if DATA_KEY is missing or does not match the key existing encrypted
+// data was saved under - see vault.js for why either of those used to fail silently and destructively.
+requireDataKey()
 
 const sessions = new Map()   // number -> session
 const FEATURE_KEYS = new Set([...AUTO_KEYS, ...GROUP_KEYS])
@@ -98,9 +108,9 @@ const writeMeta = (n, meta) => {
   fs.mkdirSync(path.join(SESSIONS_DIR, n), { recursive: true })
   fs.writeFileSync(metaFile(n), JSON.stringify(meta))
 }
-const isRegistered = (n) => {
-  try { return JSON.parse(fs.readFileSync(path.join(SESSIONS_DIR, n, 'creds.json'), 'utf8')).registered === true } catch { return false }
-}
+// creds.json is now written encrypted by wa-authstate.js (High #2); readSecure() also still
+// reads an old plain-JSON creds.json from before this change, so upgraded deployments keep working.
+const isRegistered = (n) => readSecure(path.join(SESSIONS_DIR, n, 'creds.json'), {})?.registered === true
 const safeEqual = (a = '', b = '') => {
   const x = Buffer.from(String(a)), y = Buffer.from(String(b))
   return x.length === y.length && crypto.timingSafeEqual(x, y)
@@ -120,8 +130,13 @@ function send(res, code, obj) {
 function readBody(req, max = 10_000) {
   return new Promise((resolve) => {
     let data = ''
-    req.on('data', (c) => { data += c; if (data.length > max) req.destroy() })
-    req.on('end', () => { try { resolve(JSON.parse(data || '{}')) } catch { resolve({}) } })
+    let done = false
+    const finish = (v) => { if (!done) { done = true; resolve(v) } }
+    // destroy() on a too-big body never fires 'end', so the promise used to hang forever (request + socket leaked)
+    req.on('data', (c) => { data += c; if (data.length > max) { finish({}); req.destroy() } })
+    req.on('end', () => { try { finish(JSON.parse(data || '{}')) } catch { finish({}) } })
+    req.on('close', () => finish({}))
+    req.on('error', () => finish({}))
   })
 }
 
@@ -138,15 +153,35 @@ function failCount(ip) {
 }
 function addFail(ip) { const l = failHits.get(ip) || []; l.push(Date.now()); failHits.set(ip, l) }
 
-// A phone that reported "frida" or "debugger" (live instrumentation, not just root) in the last 30 minutes:
-// blocks linking a new number from it (see '/api/pair'), while every other route still works normally.
-const instrumented = new Map()
-function flagInstrumented(ip) { instrumented.set(ip, Date.now()) }
-function isInstrumented(ip) {
-  const t = instrumented.get(ip)
-  if (!t) return false
-  if (Date.now() - t > 30 * 60_000) { instrumented.delete(ip); return false }
-  return true
+// Broad safety net across every /api route. Specific sensitive routes keep their stricter limits below.
+// The bucket is bounded and expires automatically so random IPs cannot grow this map forever.
+const apiHits = new Map()
+function apiRateLimited(ip) {
+  const now = Date.now()
+  let b = apiHits.get(ip)
+  if (!b || now - b.start >= 60_000) b = { start: now, count: 0 }
+  b.count++
+  apiHits.set(ip, b)
+  if (apiHits.size > 10_000) {
+    for (const [k, v] of apiHits) if (now - v.start >= 60_000) apiHits.delete(k)
+    while (apiHits.size > 10_000) apiHits.delete(apiHits.keys().next().value)
+  }
+  return b.count > 240
+}
+
+// Admin endpoints are protected separately from public app API calls.
+const adminHits = new Map()
+function adminRateLimited(ip) {
+  const now = Date.now()
+  let b = adminHits.get(ip)
+  if (!b || now - b.start >= 60_000) b = { start: now, count: 0 }
+  b.count++
+  adminHits.set(ip, b)
+  if (adminHits.size > 5000) {
+    for (const [k, v] of adminHits) if (now - v.start >= 60_000) adminHits.delete(k)
+    while (adminHits.size > 5000) adminHits.delete(adminHits.keys().next().value)
+  }
+  return b.count > 120
 }
 
 // Per-device cap on pairing-code requests (on top of the per-IP one just below): catches a script that
@@ -170,6 +205,8 @@ function rateLimited(ip) {
   const list = (pairHits.get(ip) || []).filter((t) => now - t < 10 * 60_000)
   list.push(now)
   pairHits.set(ip, list)
+  // never cleaned before: every ip / ip+email key stayed in memory for the life of the process
+  if (pairHits.size > 5000) for (const [k, v] of pairHits) if (!v.length || now - v[v.length - 1] > 10 * 60_000) pairHits.delete(k)
   return list.length > 5
 }
 
@@ -186,7 +223,7 @@ async function unlinkNumber(n) {
   let s = sessions.get(n)
   if (!s && isRegistered(n) && !BOTS_OFF) { try { s = createBot(n, {}) } catch {} }
   let told = false
-  if (s) { try { told = !!(await s.logout()) } catch (e) { console.log(`[${n}] logout: ${e?.message || e}`) } }
+  if (s) { try { told = !!(await s.logout()) } catch (e) { console.log(`[${n}] logout: ${(e?.name || 'Error')}`) } }
   fs.rmSync(path.join(SESSIONS_DIR, n), { recursive: true, force: true })
   sessions.delete(n)
   endTrial(n)
@@ -211,7 +248,7 @@ function startSession(n) {
       if (status === 'logged_out') { endTrial(n); notifyOwnersLoggedOut(n) }
       if (['expired', 'logged_out'].includes(status)) sessions.delete(n)
     },
-    onError: (e) => console.log(`[${n}] error: ${e.message}`)
+    onError: (e) => console.log(`[${n}] error: ${e?.name || 'Error'}`)
   })
   sessions.set(n, s)
   return s
@@ -245,7 +282,8 @@ const BOTS_OFF_MSG = 'The bots are turned off by the ZEN TEAM right now.'
 const TOOL_LIST = [
   ['chats', 'Chats'], ['locked', 'Locked chats'], ['blocked', 'Blocked contacts'], ['meme', 'Meme sticker'],
   ['replies', 'Busy mode & auto replies'], ['schedule', 'Scheduled messages'], ['callrem', 'Call reminders'],
-  ['calls', 'Calls'], ['statuses', 'Statuses'], ['report', 'Reports'], ['lastseen', 'Last seen']
+  ['calls', 'Calls'], ['statuses', 'Statuses'], ['report', 'Reports'], ['lastseen', 'Last seen'],
+  ['callrec', 'Voice Call Recorder']
 ]
 const TOOL_KEYS = new Set(TOOL_LIST.map((t) => t[0]))
 // kept next to (not inside) the sessions folder, because unknown things inside it are cleaned on start
@@ -266,7 +304,16 @@ try {
   globalPro = [...TOOL_KEYS].filter((k) => k !== 'report')
   try { fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff, pro: globalPro })) } catch {}
 }
-const saveTools = () => { try { fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff, pro: globalPro })) } catch (e) { console.log('Could not save ' + TOOLS_FILE + ': ' + e.message) } }
+const saveTools = () => { try { fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff, pro: globalPro, callrecPro: true })) } catch (e) { console.log('Could not save ' + TOOLS_FILE + ': '  + (e?.name || 'Error')) } }
+// One time only: switch the Voice Call Recorder on as a Pro tool. The admin can still change it afterwards.
+try {
+  const saved = JSON.parse(fs.readFileSync(TOOLS_FILE, 'utf8'))
+  if (!saved.callrecPro) {
+    globalOff = globalOff.filter((k) => k !== 'callrec')
+    globalPro = cleanTools([...globalPro, 'callrec'])
+    fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff, pro: globalPro, callrecPro: true }))
+  }
+} catch (e) { console.log('Call recorder Pro switch: '  + (e?.name || 'Error')) }
 const setGlobalOff = (arr) => { globalOff = cleanTools(arr); saveTools() }
 /** Which tools need the Pro plan right now, for everybody — admin-set from the Bot tools page. */
 const setGlobalPro = (arr) => { globalPro = cleanTools(arr); saveTools() }
@@ -308,8 +355,11 @@ function auth(body, req) {
 // The admin panel calls these with the x-admin-key header. Turning a bot off keeps its login,
 // so turning it back on needs nothing from the user.
 function adminCors(res) {
-  res.setHeader('Access-Control-Allow-Origin', '*')
-  res.setHeader('Access-Control-Allow-Headers', 'content-type, x-admin-key, x-app-key, x-number, x-id, x-token, x-rot, x-sig, x-integrity')
+  if (ADMIN_ORIGINS.length) {
+    const o = String(res.req?.headers?.origin || '')
+    if (ADMIN_ORIGINS.includes(o)) { res.setHeader('Access-Control-Allow-Origin', o); res.setHeader('Vary', 'Origin') }
+  }
+  res.setHeader('Access-Control-Allow-Headers', 'content-type, x-admin-key, x-number, x-id, x-token, x-account-token, x-rot, x-sig, x-integrity')
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
 }
 
@@ -359,11 +409,16 @@ function listTelegram() {
   })
 }
 
-async function adminRoute(req, res, url) {
+async function adminRoute(req, res, url, clientIp) {
   adminCors(res)
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end() }
   if (!ADMIN_KEY) return send(res, 503, { error: 'no_admin_key', message: 'Set ADMIN_KEY on the bot server first.' })
-  if (!safeEqual(req.headers['x-admin-key'], ADMIN_KEY)) return send(res, 401, { error: 'bad_admin_key' })
+  if (!safeEqual(req.headers['x-admin-key'], ADMIN_KEY)) {
+    if (rateLimited('admin-auth:' + (clientIp || req.socket.remoteAddress || 'unknown'))) {
+      return send(res, 429, { error: 'too_many', message: 'Too many failed admin sign-in attempts. Wait a few minutes.' })
+    }
+    return send(res, 401, { error: 'bad_admin_key' })
+  }
   try {
     if (url.pathname.startsWith('/admin/rewards')) {
       const b = req.method === 'POST' ? await readBody(req, 10_000) : {}
@@ -404,6 +459,9 @@ async function adminRoute(req, res, url) {
         if (body.pro !== undefined) setGlobalPro(body.pro)
       }
       return send(res, 200, { ok: true, tools: TOOL_LIST.map(([key, title]) => ({ key, title })), off: globalOff, pro: globalPro })
+    }
+    if (url.pathname === '/admin/discord') {
+      return send(res, 200, discordAdmin(req.method === 'POST' ? await readBody(req) : {}))
     }
     if (url.pathname === '/admin/botkeys') {
       if (req.method === 'POST') {
@@ -715,7 +773,7 @@ async function adminRoute(req, res, url) {
     }
     return send(res, 404, { error: 'not_found' })
   } catch (e) {
-    console.log('Admin error:', e)
+    console.error('Admin request failed:', e?.name || 'Error')
     return send(res, 500, { error: 'server' })
   }
 }
@@ -740,15 +798,31 @@ setAccountHook((numbers, c) => {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x')
   // x-forwarded-for is trusted only behind your own proxy (Caddy/Nginx): TRUST_PROXY=1. Otherwise anyone could fake it to skip the limits.
-  // Behind Cloudflare Tunnel every request comes from 127.0.0.1, so the real IP is read from Cloudflare's header (TRUST_PROXY=1)
-  const ip = ((process.env.TRUST_PROXY && (req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'])) || req.socket.remoteAddress || '').split(',')[0].trim()
+  // Behind Cloudflare Tunnel every request comes from 127.0.0.1, so the real IP is read from Cloudflare's header (TRUST_PROXY=1).
+  // cf-connecting-ip is a single value Cloudflare sets itself (a client cannot forge it through Cloudflare), so it is used as-is.
+  // x-forwarded-for is a client-appendable LIST ("client, proxy1, proxy2, ..."); a well-behaved proxy appends the real
+  // connecting IP as the LAST entry, so that is what must be trusted here. Taking the FIRST entry (the old code did)
+  // reads back whatever arbitrary value the client itself put at the front of its own request - every rate limit keyed
+  // on IP (login/OTP/pairing/admin-auth lockouts) was then bypassable by sending a different fake X-Forwarded-For per request.
+  const xff = String(req.headers['x-forwarded-for'] || '').split(',').map((s) => s.trim()).filter(Boolean)
+  const ip = ((process.env.TRUST_PROXY && (req.headers['cf-connecting-ip'] || xff[xff.length - 1])) || req.socket.remoteAddress || '').trim()
 
   if (url.pathname === '/' || url.pathname === '/health') {
     return send(res, 200, { ok: true, name: config.BOT_NAME, whatsapp: sessions.size, telegram: tgBots.size })
   }
   if (url.pathname.startsWith('/i/') && inviteLanding(req, res, url, ip)) return
-  if (url.pathname.startsWith('/admin/')) return adminRoute(req, res, url)
+  if (url.pathname.startsWith('/admin/')) {
+    if (req.method !== 'OPTIONS' && adminRateLimited(ip)) {
+      res.setHeader('Retry-After', '60')
+      return send(res, 429, { error: 'too_many', message: 'Too many admin requests. Wait a minute.' })
+    }
+    return adminRoute(req, res, url, ip)
+  }
   if (!url.pathname.startsWith('/api/')) return send(res, 404, { error: 'not_found' })
+  if (apiRateLimited(ip)) {
+    res.setHeader('Retry-After', '60')
+    return send(res, 429, { error: 'too_many', message: 'Too many requests. Wait a minute and try again.' })
+  }
   // Pairing and status responses are live session state; never cache them at a proxy.
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate')
   res.setHeader('Pragma', 'no-cache')
@@ -759,20 +833,17 @@ const server = http.createServer(async (req, res) => {
     res.on('finish', () => { if (res.statusCode === 401) addFail(ip) })
   }
   if (/^\/api\/dl\/(file\/[a-f0-9]{24}|img\/[a-f0-9]{24}\/\d{1,2}\.jpg)$/.test(url.pathname)) return dlRoute(req, res, url, {}, ip, send)
-  if (APP_KEY && !safeEqual(req.headers['x-app-key'], APP_KEY)) return send(res, 401, { error: 'bad_app_key' })
-  { const sig = String(req.headers['x-sig'] || '').toUpperCase()
-    if (sig && !APK_SIG_ALLOW.some((a) => safeEqual(sig, a))) return send(res, 401, { error: 'bad_signature', message: 'This app was not signed with the official key.' })
+  const sig = String(req.headers['x-sig'] || '').toUpperCase()
+  if (REQUIRE_SIG && !sig) return send(res, 401, { error: 'bad_signature', message: 'Update to the official signed app.' })
+  if (sig && !APK_SIG_ALLOW.some((allowed) => safeEqual(sig, allowed))) {
+    return send(res, 401, { error: 'bad_signature', message: 'This app build is not on the approved signing list.' })
   }
-  // Best-effort root/Frida/debugger signal from the phone (see MainActivity.integrityFlags). "root" alone is
-  // common on legitimate phones and never blocks anything by itself - only logged. "frida"/"debugger" means
-  // someone is actively instrumenting the running app right now, which is a much stronger signal that whoever
-  // is calling this API is reverse-engineering it rather than just using it; that combination blocks the one
-  // most valuable action (linking a number) a few lines below, via isInstrumented(ip).
-  const integrity = String(req.headers['x-integrity'] || '')
-  if (integrity) {
-    console.log(`⚠️  x-integrity=${integrity} from ${ip} ${req.method} ${url.pathname}`)
-    if (/frida|debugger/.test(integrity)) flagInstrumented(ip)
-  }
+
+  // Client-reported integrity flags can be spoofed. Keep only a tiny allow-listed telemetry hint;
+  // never use x-integrity to authorize, deny, or block pairing or account actions.
+  const integrity = String(req.headers['x-integrity'] || '').toLowerCase().split(',')
+    .map((v) => v.trim()).filter((v) => ['root', 'frida', 'debugger'].includes(v)).slice(0, 3)
+  if (integrity.length) console.log(`[integrity-hint] ${integrity.join(',')} ${req.method} ${url.pathname}`)
   // TEMP DEBUG (language rollout): remove once confirmed working.
 
   const body = req.method === 'POST' ? await readBody(req, (url.pathname === '/api/meme' || url.pathname === '/api/pay/submit' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : (url.pathname === '/api/chat/send-media' ? 8_000_000 : 10_000)) : Object.fromEntries(url.searchParams)
@@ -795,6 +866,12 @@ const server = http.createServer(async (req, res) => {
   // Zanebot: "Send test notification" in Settings: pushes one message to this phone's own FCM topic, so the
   // whole chain (server key -> Firebase -> phone) can be checked. Says plainly when the server has no FCM key.
   if (url.pathname === '/api/push/test') {
+    // This had no auth at all: any caller could hand it ANY device id and make that device's phone buzz with
+    // a push notification, repeatedly (rate-limited, but per random device id, so that limit doesn't help the
+    // target). Require the caller to be a signed-in app instance - either a logged-in account (x-account-token,
+    // which Settings already has by the time "Send test notification" is reachable) or a linked WhatsApp
+    // number+token - so the request has to belong to someone, not just name an arbitrary device.
+    if (!accountEmailOf(req) && !auth(body, req)) return send(res, 401, { error: 'unauthorized' })
     const device = String(body.device || body.did || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64)
     if (!device) return send(res, 400, { error: 'no_device', message: 'No device id.' })
     if (!fcmReady()) return send(res, 503, { error: 'fcm_off', message: 'Push is off. ' + fcmProblem() })
@@ -804,7 +881,7 @@ const server = http.createServer(async (req, res) => {
       if (!ok) return send(res, 502, { error: 'fcm_rejected', message: 'Firebase refused the message. Check the service account / project.' })
       return send(res, 200, { ok: true })
     } catch (e) {
-      return send(res, 502, { error: 'fcm_failed', message: String(e.message).slice(0, 160) })
+      return send(res, 502, { error: 'fcm_failed', message: 'Push service is temporarily unavailable. Please try again later.' })
     }
   }
 
@@ -895,7 +972,6 @@ const server = http.createServer(async (req, res) => {
         const n = cleanNumber(body.number)
         if (!/^\d{9,15}$/.test(n)) return send(res, 400, { error: 'bad_number', message: 'Enter the number with its country code, like 94711234567.' })
         if (rateLimited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
-        if (isInstrumented(ip)) return send(res, 403, { error: 'blocked', message: 'Could not link right now. Close any debugging/analysis tools running on this phone and try again.' })
         if (deviceRateLimited(String(body.did || '').slice(0, 80))) return send(res, 429, { error: 'too_many', message: 'Too many linking attempts from this phone. Wait a while and try again.' })
 
         const meta = readMeta(n)
@@ -908,8 +984,11 @@ const server = http.createServer(async (req, res) => {
           return send(res, 409, { error: 'already_linked', message: 'A bot is already linked to this number. Unlink it from the phone that linked it first.' })
         }
 
-        // 1 day free, then a bot key
+        // 1 day free, then a bot key. did is required for a brand-new number: linkState()'s device-limit
+        // and device_used checks are both silently skipped when did is empty, so a client that simply
+        // omits it would get a free trial with no device-limit enforcement at all.
         const did = String(body.did || '').slice(0, 80)
+        if (!did) return send(res, 400, { error: 'no_device', message: 'Could not read this phone\'s device id. Please update the app and try again.' })
         const ls = linkState(n, did)
         if (ls === 'link_limit') {
           return send(res, 403, {
@@ -1244,7 +1323,7 @@ const server = http.createServer(async (req, res) => {
           res.writeHead(200, { 'Content-Type': photo.mime, 'Content-Length': photo.buf.length, 'Cache-Control': 'private, max-age=600' })
           return res.end(photo.buf)
         } catch (e) {
-          console.log('[photo] failed', String(body.jid || '').slice(0, 40), e.message)
+          console.log('[photo] request failed:', e?.name || 'Error')
           const code = e.message === 'not_connected' ? 409 : e.message === 'bad_jid' ? 400 : 502
           return send(res, code, { error: e.message || 'photo_failed', message: e.message === 'not_connected' ? 'Your linked WhatsApp is reconnecting.' : 'Could not load this profile photo right now.' })
         }
@@ -1283,7 +1362,7 @@ const server = http.createServer(async (req, res) => {
         const jid = String(body.jid || ''); const text = String(body.text || '').trim()
         if (!jid) return send(res, 400, { error: 'no_jid' })
         if (!text) return send(res, 400, { error: 'empty', message: 'Write a message first.' })
-        try { await s.sendText(jid, text) } catch (e) { return send(res, 500, { error: 'send_failed', message: e.message }) }
+        try { await s.sendText(jid, text) } catch { return send(res, 502, { error: 'send_failed', message: 'WhatsApp could not send this message. Please try again.' }) }
         return send(res, 200, { ok: true, ...s.chatMsgs(jid) })
       }
       case '/api/chat/send-media': {
@@ -1296,7 +1375,7 @@ const server = http.createServer(async (req, res) => {
         if (!jid) return send(res, 400, { error: 'no_jid' })
         try { await s.sendMedia(jid, { kind: String(body.kind || ''), data: body.data, caption: body.caption, secs: body.secs }) }
         catch (e) {
-          const m = e.message === 'no_ffmpeg' ? 'The server cannot convert voice notes (ffmpeg is missing).' : e.message === 'bad_media' ? 'That file is empty or too big.' : e.message
+          const m = e.message === 'no_ffmpeg' ? 'The server cannot convert voice notes (ffmpeg is missing).' : e.message === 'bad_media' ? 'That file is empty or too big.' : 'Could not send this media. Please try again.'
           return send(res, 500, { error: 'send_failed', message: m })
         }
         return send(res, 200, { ok: true, ...s.chatMsgs(jid) })
@@ -1480,7 +1559,7 @@ const server = http.createServer(async (req, res) => {
         const text = String(body.text || '').trim()
         if (!text) return send(res, 400, { error: 'empty', message: 'Write a message first.' })
         try { await s.sendText(String(body.chat || ''), text) } catch (e) {
-          return send(res, e.code === 404 ? 404 : 502, { error: 'telegram', message: e.code === 403 ? 'This person blocked the bot.' : e.code === 404 ? 'Unknown chat.' : `Telegram says: ${String(e.message).slice(0, 120)}` })
+          return send(res, e.code === 403 ? 403 : e.code === 404 ? 404 : 502, { error: 'telegram', message: e.code === 403 ? 'This person blocked the bot.' : e.code === 404 ? 'Unknown chat.' : 'Telegram could not send this message. Please try again.' })
         }
         return send(res, 200, { ok: true, chat: s.chat(String(body.chat), false) })
       }
@@ -1532,7 +1611,7 @@ const server = http.createServer(async (req, res) => {
     }
     return send(res, 404, { error: 'not_found' })
   } catch (e) {
-    console.log('API error:', e)
+    console.error('API request failed:', e?.name || 'Error')
     return send(res, 500, { error: 'server', message: 'Something went wrong on the server. Try again.' })
   }
 })
@@ -1569,12 +1648,16 @@ initAccounts({
   send, rateLimited,
 })
 if (!process.env.GOOGLE_CLIENT_ID) console.log('ℹ️  GOOGLE_CLIENT_ID set karala naha – Google sign-in therum ganna ba (password accounts tika wada karanawa).')
-if (!process.env.EMAIL_PROVIDER) console.log('ℹ️  EMAIL_PROVIDER set karala naha – forgot-password OTP eka real email ekak ewanne naha, console log eke witharai penne (admin panel eke "Accounts" eken OTP code eka balanna puluwan).')
+if (!process.env.EMAIL_PROVIDER || !process.env.EMAIL_API_KEY || !process.env.EMAIL_FROM) {
+  console.warn('⚠️ Email OTP disabled: configure EMAIL_PROVIDER=brevo, EMAIL_API_KEY and EMAIL_FROM. OTP endpoints fail closed; OTP codes are not exposed in admin APIs or logs.')
+}
+
+if (!BOTS_OFF) startDiscordBot().catch((e) => console.log('[discord] could not start: '  + (e?.name || 'Error')))
 
 server.listen(PORT, () => {
   console.log(`✅ ${config.BOT_NAME} server running on :${PORT} (${sessions.size} WhatsApp + ${tgBots.size} Telegram bots restored)`)
   if (!ADMIN_KEY) console.log('⚠️  ADMIN_KEY set karala naha – admin panel eken bots balanna ba.')
-  if (!APP_KEY) console.log('⚠️  APP_KEY set karala naha – kawuruth API eka use karanna puluwan.')
+  if (ADMIN_KEY && !ADMIN_ORIGINS.length) console.log('ℹ️  ADMIN_ORIGINS not set - cross-origin browser access is disabled until an exact origin is configured.')
 })
 
 // Free day / plan iwara wenna paya 1kata kalin mathak karanawa, iwara unama bot eka offline karanawa
@@ -1587,14 +1670,19 @@ const selfJid = (s) => String(s.sock?.user?.id || '').split(':')[0].split('@')[0
 // on WhatsApp", /admin/notify), sent through whichever bot session happens to be connected right now. Used
 // for admin-facing alerts (new Help/report message, new payment) - the admin's own phone gets a normal
 // WhatsApp message instantly, with no separate push/FCM setup needed on the admin side.
-function tellAdmins(text) {
+function tellAdmins(text, title = 'Shamar') {
+  // FCM, to every phone with the Shamar (admin) app installed and notifications on (see PushService.kt there) -
+  // works even when no WhatsApp bot is currently connected.
+  sendFcmTopic('admin', { type: 'notice', title, body: String(text).slice(0, 180), at: String(Date.now()) }).catch(() => {})
+  // Plain WhatsApp text too, to the numbers saved in the admin panel's notify list (see /admin/notify) -
+  // keeps working even before the admin app build has the FCM/Firebase wiring.
   const nums = getNotifyNumbers()
   if (!nums.length) return
   let sock = null
   for (const s of sessions.values()) { if (s.sock && s.status === 'connected') { sock = s.sock; break } }
   if (!sock) return console.log(`[admin-notify] no connected WhatsApp session to send: ${String(text).slice(0, 60)}`)
   for (const n of nums) {
-    sock.sendMessage(`${n}@s.whatsapp.net`, { text }).catch((e) => console.log(`[admin-notify] to ${n} failed: ${e?.message || e}`))
+    sock.sendMessage(`${n}@s.whatsapp.net`, { text }).catch((e) => console.log(`[admin-notify] to ${n} failed: ${(e?.name || 'Error')}`))
   }
 }
 setInterval(async () => {
@@ -1623,4 +1711,4 @@ setInterval(async () => {
   }
 }, 60_000)
 
-process.on('unhandledRejection', (e) => console.log('Unhandled:', e?.message || e))
+process.on('unhandledRejection', (e) => console.error('Unhandled rejection:', e?.name || 'Error'))

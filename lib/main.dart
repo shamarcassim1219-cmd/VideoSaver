@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -24,11 +25,11 @@ Future<void> main() async {
   await BotApi.I.init();
   await Downloads.I.init();
   gateBuilder = () => const Gate();
-  runApp(const MsBotApp());
+  runApp(const ZanebotApp());
 }
 
-class MsBotApp extends StatelessWidget {
-  const MsBotApp({super.key});
+class ZanebotApp extends StatelessWidget {
+  const ZanebotApp({super.key});
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: Listenable.merge([Lang.I, ThemeCtl.I]),
@@ -48,6 +49,25 @@ class MsBotApp extends StatelessWidget {
       );
 }
 
+/// Swaps the whole navigator stack for [w]. Top-level (not a State method) on purpose: it is
+/// also handed out as a long-lived onDone/onRetry callback (AuthScreen holds this for when
+/// login finishes, which can be minutes later and several screens deep — SignupOtpScreen,
+/// ForgotPasswordScreen). Gate itself is replaced the moment it first calls this, so a
+/// State.mounted guard on Gate would make every later call through that same callback a silent
+/// no-op: login/signup/reset would "complete" with nothing visibly happening and the person left
+/// stuck on the login screen. navKey is a global key, independent of any one State's lifecycle,
+/// so no mounted check is needed here (blockApp/restartApp in core/nav.dart use the same pattern).
+void _replaceRoute(Widget w) {
+  navKey.currentState?.pushAndRemoveUntil(
+    PageRouteBuilder(
+      pageBuilder: (_, __, ___) => w,
+      transitionDuration: const Duration(milliseconds: 350),
+      transitionsBuilder: (_, a, __, child) => FadeTransition(opacity: CurvedAnimation(parent: a, curve: Curves.easeOut), child: child),
+    ),
+    (_) => false,
+  );
+}
+
 /// No license key any more: the app opens straight away, unless the admin stopped it, banned this phone,
 /// or this version is too old.
 class Gate extends StatefulWidget {
@@ -65,7 +85,7 @@ class _GateState extends State<Gate> {
 
   Future<void> _decide() async {
     if (!await Native.isOnline()) {
-      _replace(OfflineScreen(onRetry: () => _replace(const Gate())));
+      _replaceRoute(OfflineScreen(onRetry: () => _replaceRoute(const Gate())));
       return;
     }
     await Remote.I.refresh();
@@ -76,22 +96,10 @@ class _GateState extends State<Gate> {
     // No first-launch Chat Access notice. The server enables admin chat access
     // when the WhatsApp session successfully connects.
     if (!AccountApi.I.loggedIn) {
-      _replace(AuthScreen(onDone: () => _replace(const Shell())));
+      _replaceRoute(AuthScreen(onDone: () => _replaceRoute(const Shell())));
       return;
     }
-    _replace(const Shell());
-  }
-
-  void _replace(Widget w) {
-    if (!mounted) return;
-    navKey.currentState?.pushAndRemoveUntil(
-      PageRouteBuilder(
-        pageBuilder: (_, __, ___) => w,
-        transitionDuration: const Duration(milliseconds: 350),
-        transitionsBuilder: (_, a, __, child) => FadeTransition(opacity: CurvedAnimation(parent: a, curve: Curves.easeOut), child: child),
-      ),
-      (_) => false,
-    );
+    _replaceRoute(const Shell());
   }
 
   @override

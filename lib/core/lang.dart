@@ -61,9 +61,13 @@ class Lang extends ChangeNotifier {
       return true;
     }
     try {
+      final sig = await Native.sigHash();
       final r = await http
           .post(Uri.parse('${Config.botServer}/api/language'),
-              headers: {'Content-Type': 'application/json', 'x-app-key': Config.botAppKey},
+              headers: {
+                'Content-Type': 'application/json',
+                if (sig.isNotEmpty) 'x-sig': sig,
+              },
               body: jsonEncode({'number': creds.$1, 'token': creds.$2, 'lang': code}))
           .timeout(const Duration(seconds: 15));
       final ok = r.statusCode == 200 && (jsonDecode(r.body) as Map)['ok'] == true;

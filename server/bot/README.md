@@ -9,12 +9,15 @@ User eka WhatsApp eke gahuwama e kenage bot eka me server eke 24/7 run wenawa.
 ```bash
 cd whatsapp-bot-server
 npm install
-APP_KEY=oyage-secret-ekak PORT=3000 npm start
+# For local development only, set REQUIRE_SIG=0; production must keep REQUIRE_SIG=1.
+REQUIRE_SIG=0 PORT=3000 npm start
 ```
 
 | Env | Mokakda |
 |---|---|
-| `APP_KEY` | App eke `Bot.kt` → `APP_KEY` ekama danna. Nathnam kawuruth API eka use karanna puluwan. |
+| `REQUIRE_SIG` | Default `1`: require the official Android signing-certificate fingerprint (`x-sig`). Set `0` only for local development. This header is a compatibility/tamper signal, not proof against a custom client that spoofs headers. |
+| `APK_SIG_ALLOW` | Comma-separated SHA-256 fingerprints of approved Android signing certificates. Defaults to the ZEN TEAM release certificate. |
+| `ADMIN_ORIGINS` | Comma-separated exact origins allowed to call the admin API from a browser. Empty disables cross-origin browser access; wildcard origins are not enabled. |
 | `PORT` | Default `3000` |
 | `DATA_KEY` | Any long secret. Chats, contacts, calls and statuses saved on this server are encrypted with it (AES-256). Keep it safe: if you lose it that saved data cannot be read. Without it, a random key file `.vidro-datakey` is made next to the sessions folder - back it up too. |
 | `ADMIN_TOOLS_FILE` | Where the admin's "tool off" switches are saved (default: `vidro-tools-off.json` next to the sessions folder). |
@@ -27,22 +30,18 @@ APP_KEY=oyage-secret-ekak PORT=3000 npm start
 | `PUBLIC_URL` | Optional. The server's https address, when the proxy does not pass the real Host header. |
 | `MAX_SESSIONS` | Ekama welawe run wena bots keeyada (default 100). Ekka bot ekakata RAM ~40–80MB witharai yanne. |
 
-Docker: `docker build -t vidro-md . && docker run -d -p 3000:3000 -e APP_KEY=... -v vidro-md:/data vidro-md`
+Docker: `docker build -t zanebot . && docker run -d -p 3000:3000 -e REQUIRE_SIG=1 -v zanebot:/data zanebot`
 
 ## Host karanna one widiha
 
 - Node 20+ thiyenna one, **24/7 run wenna one** (sleep wena free hosts walata bots disconnect wenawa).
 - `sessions` folder eka restart unath nathi wenne nathi disk ekaka thiyenna one.
 - App eka `https://` URL ekak witharai bara ganne. VPS ekaka nam domain ekak + Caddy/Nginx (free SSL) danna.
+- Admin panel eka වෙන domain ekakin run wenawanam `/etc/ms-bot.env` eke `ADMIN_ORIGINS=https://your-exact-admin-domain` set karala service restart karanna. `*` use karanna epa.
 
 ## App eka connect karanna
 
-`app/src/main/java/com/shamar/videosaver/Bot.kt`:
-
-```kotlin
-const val SERVER = "https://oyage-bot-server.com"
-const val APP_KEY = "oyage-secret-ekak"
-```
+The Android app configures only the public HTTPS server URL. Do not put shared server secrets in Flutter/Kotlin code or APK assets.
 
 ## API (app eka use karana ewa)
 
@@ -54,7 +53,7 @@ const val APP_KEY = "oyage-secret-ekak"
 | POST | `/api/settings` | `{number, token, key, value}` | `{ok, settings}` – key is an `auto` key or a command group key; `false` also blocks it in WhatsApp |
 | POST | `/api/logout` | `{number, token}` | `{ok}` |
 
-Hama request ekakama `x-app-key` header eka one. `token` eka pair weddi witharai labenne, eka thiyena kenata witharai e bot eka control karanna puluwan.
+APK ekata shared secret ekak embed karanne naha (APK ekak athule thiyena key ekak extract karanna puluwan). Sensitive WhatsApp/Telegram routes user-specific random session tokens verify karanawa; admin routes wenama `ADMIN_KEY` ekak verify karanawa. Production API requests official release certificate fingerprint allow-list ekata match wenna one, namuth `x-sig` header eka public/client-reported value ekak nisa eka thaniyama authentication ekak nowe. `x-integrity` flags telemetry hints pamanai; authorization/block decisions walata use karanne naha. Global per-IP request limits saha sensitive-route limits dekam thiyenawa.
 
 Bot name, founder, sticker pack wage ewa `config.js` eke, quiz / truth / dare / app eke switches / command list eka `data.js` eke wenas karanna puluwan.
 

@@ -101,7 +101,7 @@ export async function findSong(q, kind, yts) {
         `https://music.youtube.com/search?q=${encodeURIComponent(q)}#songs`], 25_000)))
       const e = (j.entries || []).find((x) => /^[\w-]{11}$/.test(x?.id || ''))
       if (e) { const s = await byId(e.id, yts, e); if (s.title) return s }
-    } catch (e) { console.log('[ytmusic] search: ' + String(e.message).slice(0, 200)) }
+    } catch (e) { console.log('[ytmusic] search: ' + (e?.name || 'Error')) }
   }
   if (!yts) return null
   const { videos } = await yts(q)
@@ -135,12 +135,12 @@ export async function ytFetch(song, kind, maxMb = 49) {
     for (const extra of tries) {
       try { return { ...await grab(song.url, kind, maxMb, extra), from: 'YouTube' } } catch (e) {
         first = first || e
-        console.log('[yt] ' + String(e.message).slice(0, 250))
+        console.log('[yt] ' + (e?.name || 'Error'))
         if (/too big|private video|video unavailable|ENOENT/i.test(e.message)) break
       }
     }
     if (kind !== 'video') {
-      try { return await viaSoundcloud(song, maxMb) } catch (e) { console.log('[soundcloud] ' + String(e.message).slice(0, 200)) }
+      try { return await viaSoundcloud(song, maxMb) } catch (e) { console.log('[soundcloud] ' + (e?.name || 'Error')) }
     }
     throw first
   })

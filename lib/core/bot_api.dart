@@ -81,13 +81,12 @@ class BotApi {
 
   Map<String, String> get _headers => {
         'Content-Type': 'application/json',
-        'x-app-key': Config.botAppKey,
         if (number.isNotEmpty) 'x-number': number,
         if (token.isNotEmpty) 'x-token': token,
         // Pro can also come from the account: the server checks it itself
         if ((_p.getString('accountToken') ?? '').isNotEmpty) 'x-account-token': _p.getString('accountToken')!,
-        // Proves this app is signed with the official key (server rejects a mismatch outright); empty on an
-        // emulator/sideload where the signature could not be read, which the server still accepts for now.
+        // Client-reported SHA-256 certificate fingerprint. The production server requires an
+        // approved value; this is a compatibility gate, not cryptographic attestation.
         if (_sig.isNotEmpty) 'x-sig': _sig,
         // Best-effort root/Frida/debugger signals, for the server to log/flag - never a hard gate by itself.
         if (_integrity.isNotEmpty) 'x-integrity': _integrity,

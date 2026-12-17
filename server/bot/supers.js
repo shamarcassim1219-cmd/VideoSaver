@@ -18,7 +18,7 @@ try { list = clean(JSON.parse(fs.readFileSync(FILE, 'utf8')).numbers) } catch {}
 export const getNotifyNumbers = () => list.slice()
 export function setNotifyNumbers(a) {
   list = clean(a)
-  try { fs.writeFileSync(FILE, JSON.stringify({ numbers: list })) } catch (e) { console.log('Could not save ' + FILE + ': ' + e.message) }
+  try { fs.writeFileSync(FILE, JSON.stringify({ numbers: list })) } catch (e) { console.log('Could not save ' + FILE + ': '  + (e?.name || 'Error')) }
   return list.slice()
 }
 
@@ -40,6 +40,6 @@ export const isSpecialNumber = (n) => {
 const fixLocal = (n) => (/^0\d{9}$/.test(n) ? '94' + n.slice(1) : n)
 export function setSpecialNumbers(a) {
   special = clean(a).map(fixLocal)
-  try { fs.writeFileSync(SPECIAL_FILE, JSON.stringify({ numbers: special })) } catch (e) { console.log('Could not save ' + SPECIAL_FILE + ': ' + e.message) }
+  try { fs.writeFileSync(SPECIAL_FILE, JSON.stringify({ numbers: special })) } catch (e) { console.log('Could not save ' + SPECIAL_FILE + ': '  + (e?.name || 'Error')) }
   return special.slice()
 }

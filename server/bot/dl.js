@@ -265,7 +265,7 @@ function getStreamUrl(url) {
 export async function dlRoute(req, res, url, body, ip, send) {
   const p = url.pathname
   if (ALBUM_RE.test(p)) {
-    const f = await albumPhoto(p).catch((e) => { console.log('[dl] slide failed: ' + e.message); return null })
+    const f = await albumPhoto(p).catch((e) => { console.log('[dl] slide failed: '  + (e?.name || 'Error')); return null })
     if (!f) return send(res, 404, { error: 'gone', message: 'This photo expired. Open the link again.' }), true
     res.writeHead(200, { 'Content-Type': f.mime, 'Content-Length': f.buf.length, 'Cache-Control': 'private, max-age=1800' })
     res.end(req.method === 'HEAD' ? undefined : f.buf)
@@ -283,7 +283,7 @@ export async function dlRoute(req, res, url, body, ip, send) {
       const streamUrl = known?.slides && base ? `${base}/api/dl/file/${await slideshowId(link, known)}` : await getStreamUrl(link)
       return send(res, 200, { ok: true, url: streamUrl }), true
     } catch (e) {
-      console.log('[dl] stream failed: ' + String(e.message).slice(0, 200))
+      console.log('[dl] stream failed: ' + (e?.name || 'Error'))
       return send(res, 422, { error: 'dl_failed', message: "Couldn't open this video here. It may be private or deleted." }), true
     }
   }
@@ -296,7 +296,7 @@ export async function dlRoute(req, res, url, body, ip, send) {
       const e = await getInfo(link)
       return send(res, 200, { ok: true, ...publicInfo(e.info, req) }), true
     } catch (e) {
-      console.log('[dl] info failed: ' + String(e.message).slice(0, 200))
+      console.log('[dl] info failed: ' + (e?.name || 'Error'))
       return send(res, 422, { error: 'dl_failed', message: "Couldn't open this post. It may be private or deleted. If not, try again in a minute." }), true
     }
   }
@@ -326,7 +326,7 @@ export async function dlRoute(req, res, url, body, ip, send) {
       console.log(`[dl] ${new URL(link).hostname} ${(v.size / 1e6).toFixed(1)}MB`)
       return send(res, 200, { ok: true, id, title: v.title, thumb: v.thumb, duration: v.duration, by: v.by, ext: v.ext, size: v.size, mime: MIME[v.ext] || 'application/octet-stream' }), true
     } catch (e) {
-      console.log('[dl] failed: ' + String(e.message).slice(0, 200))
+      console.log('[dl] failed: ' + (e?.name || 'Error'))
       return send(res, 422, { error: 'dl_failed', message: "Couldn't download this video. It may be private or deleted." }), true
     } finally { running-- }
   }

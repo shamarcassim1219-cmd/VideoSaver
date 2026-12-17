@@ -299,7 +299,7 @@ export function createTelegramBot(id, token, hooks = {}) {
         if (session.status !== 'connected') setStatus('connected')
         for (const u of updates) {
           offset = u.update_id + 1
-          handleUpdate(u).catch((e) => console.log(`[tg ${id}] ${e.message}`))
+          handleUpdate(u).catch((e) => console.log(`[tg ${id}] ${e?.name || 'Error'}`))
         }
       } catch (e) {
         if (stopped) break
@@ -435,7 +435,7 @@ export function createTelegramBot(id, token, hooks = {}) {
       else await upload(token, 'sendAudio', { chat_id: chatId, title: v.title, performer: artist, duration: v.seconds || undefined }, 'audio', buf, 'song.m4a', 'audio/mp4')
       settings.stats.downloads++; saveSoon()
     } catch (e) {
-      console.log('[tg] song: ' + String(e.message).slice(0, 200))
+      console.log('[tg] song: ' + (e?.name || 'Error'))
       return api('sendMessage', { chat_id: chatId, text: `❌ The download failed. ${ytReason(e)}`, ...extra })
     }
   }
@@ -467,7 +467,7 @@ export function createTelegramBot(id, token, hooks = {}) {
       if (r.photos.length && r.photos.length < r.total) await api('sendMessage', { chat_id: chatId, text: `⚠️ Got ${r.photos.length} of ${r.total} photos.` }).catch(() => {})
       settings.stats.downloads++; saveSoon()
     } catch (e) {
-      console.log('[tg] dl: ' + String(e.message).slice(0, 200))
+      console.log('[tg] dl: ' + (e?.name || 'Error'))
       return api('sendMessage', { chat_id: chatId, text: /too big/.test(e.message) ? "❌ This video is over Telegram's 50 MB bot limit." : "❌ Couldn't download that link. It may be private or deleted. If not, try again in a minute.", ...extra })
     }
   }

@@ -13,4 +13,4 @@ try {
     console.log('OK: sent to everyone')
   }
   process.exit(0)
-} catch (e) { console.log('FAILED: ' + e.message); process.exit(1) }
+} catch (e) { console.log('FAILED: '  + (e?.name || 'Error')); process.exit(1) }

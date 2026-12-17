@@ -26,7 +26,7 @@ const prevDay = (k) => dayKey(Date.parse(k + 'T12:00:00Z') - OFFSET - 86400_000)
 const cleanDev = (d) => String(d || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80)
 const mask = (n) => (n && n.length > 6 ? '+' + n.slice(0, 4) + '•••' + n.slice(-3) : '')
 const WORKER = (process.env.LICENSE_SERVER || 'https://vidro-license.shamarcassim05.workers.dev').replace(/\/+$/, '')
-const PUBLIC = (process.env.PUBLIC_URL || 'https://bot.handloom.online').replace(/\/+$/, '')
+const PUBLIC = (process.env.PUBLIC_URL || 'https://bot.zanebot.online').replace(/\/+$/, '')
 
 export function initRewards(ctx) {
   C = ctx
@@ -70,17 +70,31 @@ export function onDeviceLinked(dev, number) {
 }
 
 function landing(code) {
-  const apk = `${WORKER}/api/app-apk?app=msbot`
   const safe = /^[A-Z0-9]{6}$/.test(code) ? code : ''
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Zanebot invite</title><style>body{margin:0;font-family:system-ui,sans-serif;background:#F4F1EA;color:#18231F;display:flex;min-height:100vh;align-items:center;justify-content:center}
 .c{background:#fff;border-radius:22px;padding:28px 22px;max-width:340px;margin:16px;text-align:center}
 .l{width:72px;height:72px;border-radius:36px;background:#203429;color:#fff;font-weight:800;font-size:32px;display:flex;align-items:center;justify-content:center;margin:0 auto 14px}
 a.b{display:block;background:#1B7F5A;color:#fff;text-decoration:none;font-weight:800;border-radius:14px;padding:15px;margin-top:18px;font-size:17px}
+a.b.loading{opacity:.6;pointer-events:none}
 p{color:#6D736F;line-height:1.5}</style></head><body><div class="c"><div class="l">Z</div>
 <h2 style="margin:0">You're invited to Zanebot</h2><p>Download videos from TikTok, Instagram and Facebook, and get your own WhatsApp bot with a free trial.</p>
-<a class="b" id="d" href="${apk}">Download Zanebot</a><p style="font-size:12px;margin-top:14px">Made by ZEN TEAM</p></div>
-<script>document.getElementById('d').addEventListener('click',function(){try{navigator.clipboard.writeText('ZANEBOT-INVITE:${safe}')}catch(e){}});</script></body></html>`
+<a class="b" id="d" href="#">Download Zanebot</a><p style="font-size:12px;margin-top:14px">Made by ZEN TEAM</p></div>
+<script>
+// The Worker needs a specific release-asset id to stream the APK (plain app=msbot alone 404s), so the real
+// download URL is resolved here first, same as the in-app updater does.
+document.getElementById('d').addEventListener('click', function (e) {
+  e.preventDefault()
+  try { navigator.clipboard.writeText('ZANEBOT-INVITE:${safe}') } catch (e) {}
+  var btn = e.currentTarget
+  btn.classList.add('loading'); btn.textContent = 'Starting download…'
+  fetch('${WORKER}/api/app-update?app=msbot').then(function (r) { return r.json() }).then(function (d) {
+    if (d && d.url) { location.href = d.url; btn.textContent = 'Download Zanebot' }
+    else { btn.textContent = 'Not available right now - try again shortly' }
+    btn.classList.remove('loading')
+  }).catch(function () { btn.classList.remove('loading'); btn.textContent = 'Could not reach the server - try again' })
+})
+</script></body></html>`
 }
 
 /** Public invite page: /i/<code>. Returns true when handled. */

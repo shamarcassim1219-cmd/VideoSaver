@@ -1,18 +1,21 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# MS BOT VPS helper, run from Termux.
-#   ~/msbot-repo/tools/vps.sh key       one time: log in with a key instead of the password
-#   ~/msbot-repo/tools/vps.sh deploy    one time: set up the VPS and upload the bot server
-#   ~/msbot-repo/tools/vps.sh migrate   one time: stop the bot on this phone and move bots + tunnel to the VPS
-#   ~/msbot-repo/tools/vps.sh update    after a code change: upload server/bot, update yt-dlp and restart
-#   ~/msbot-repo/tools/vps.sh test      check YouTube Music and yt-dlp on the VPS (add a TikTok link to test it too)
-#   ~/msbot-repo/tools/vps.sh cookies FILE.txt   only if YouTube says "sign in": YouTube cookies (use a spare Google account)
-#   ~/msbot-repo/tools/vps.sh fcmkey FILE.json   put the Firebase service-account key on the VPS (push notifications) and restart
-#   ~/msbot-repo/tools/vps.sh notify "Title" "Text"   push notification to everyone with the app
-#   ~/msbot-repo/tools/vps.sh logs | status | restart
+# Zanebot VPS helper, run from Termux.
+#   ~/zanebot-repo/tools/vps.sh key       one time: log in with a key instead of the password
+#   ~/zanebot-repo/tools/vps.sh deploy    one time: set up the VPS and upload the bot server
+#   ~/zanebot-repo/tools/vps.sh migrate   one time: stop the bot on this phone and move bots + tunnel to the VPS
+#   ~/zanebot-repo/tools/vps.sh update    after a code change: upload server/bot, update yt-dlp and restart
+#   ~/zanebot-repo/tools/vps.sh test      check YouTube Music and yt-dlp on the VPS (add a TikTok link to test it too)
+#   ~/zanebot-repo/tools/vps.sh cookies FILE.txt   only if YouTube says "sign in": YouTube cookies (use a spare Google account)
+#   ~/zanebot-repo/tools/vps.sh fcmkey FILE.json   put the Firebase service-account key on the VPS (push notifications) and restart
+#   ~/zanebot-repo/tools/vps.sh env KEY=VALUE [KEY2=VALUE2 ...]   set any env var(s) in /etc/ms-bot.env and restart
+#       e.g. vps.sh env GOOGLE_CLIENT_ID=961476612985-o54uvugbjr0br0r349qujg0pgposv0qe.apps.googleusercontent.com
+#            vps.sh env EMAIL_PROVIDER=brevo EMAIL_API_KEY=xkeysib-xxxx EMAIL_FROM=noreply@zanebot.online
+#   ~/zanebot-repo/tools/vps.sh notify "Title" "Text"   push notification to everyone with the app
+#   ~/zanebot-repo/tools/vps.sh logs | status | restart
 set -euo pipefail
 
 VPS="root@172.104.33.220"
-REPO="$HOME/msbot-repo"
+REPO="$HOME/zanebot-repo"
 PHONE_BOT="$HOME/vidro-bot"          # where the bot ran on the phone
 RUN="systemd-run --wait --pipe --quiet -p User=msbot -p EnvironmentFile=/etc/ms-bot.env -p WorkingDirectory=/opt/ms-bot/app /usr/bin/node"
 SSH="ssh -o StrictHostKeyChecking=accept-new $VPS"
@@ -61,7 +64,7 @@ case "${1:-}" in
     echo "==> Copying the keys from start.sh"
     ENV_LINES=""
     if [ -f "$PHONE_BOT/start.sh" ]; then
-      for v in APP_KEY ADMIN_KEY DATA_KEY MAX_SESSIONS; do
+      for v in ADMIN_KEY DATA_KEY MAX_SESSIONS; do
         raw=$(grep -oE "(^|[[:space:];])(export[[:space:]]+)?$v=(\"[^\"]*\"|'[^']*'|[^[:space:];]+)" "$PHONE_BOT/start.sh" | tail -1 || true)
         [ -z "$raw" ] && continue
         val=${raw#*=}; val=${val#\"}; val=${val%\"}; val=${val#\'}; val=${val%\'}
@@ -94,8 +97,13 @@ case "${1:-}" in
     ;;
 
   update)
+    # Remove the old shared app secret and require the official Android certificate fingerprint.
+    $SSH 'set -e; sed -i "/^APP_KEY=/d" /etc/ms-bot.env;
+      if grep -q "^NODE_ENV=" /etc/ms-bot.env; then sed -i "s/^NODE_ENV=.*/NODE_ENV=production/" /etc/ms-bot.env; else echo NODE_ENV=production >> /etc/ms-bot.env; fi;
+      if grep -q "^REQUIRE_SIG=" /etc/ms-bot.env; then sed -i "s/^REQUIRE_SIG=.*/REQUIRE_SIG=1/" /etc/ms-bot.env; else echo REQUIRE_SIG=1 >> /etc/ms-bot.env; fi;
+      chmod 600 /etc/ms-bot.env'
     upload_code
-    $SSH 'bash /root/media.sh; cd /opt/ms-bot/app && npm install --omit=dev --no-audit --no-fund >/dev/null && chown -R msbot:msbot /opt/ms-bot &&
+    $SSH 'bash /root/media.sh; cd /opt/ms-bot/app && npm install --omit=dev --fund=false >/dev/null && npm update --omit=dev --fund=false >/dev/null && npm audit --omit=dev --audit-level=high && chown -R msbot:msbot /opt/ms-bot &&
       systemctl restart ms-bot && sleep 4 && journalctl -u ms-bot --no-pager -n 8'
     ;;
 
@@ -141,5 +149,21 @@ case "${1:-}" in
   logs)    $SSH 'journalctl -u ms-bot -f -n 50' ;;
   status)  $SSH 'systemctl --no-pager status ms-bot cloudflared | head -20; free -h; df -h / | tail -1' ;;
   restart) $SSH 'systemctl restart ms-bot && echo restarted' ;;
+
+  env)
+    shift || true
+    [ "$#" -ge 1 ] || { echo 'Usage: vps.sh env KEY=VALUE [KEY2=VALUE2 ...]   (sets it in /etc/ms-bot.env and restarts)'; exit 1; }
+    for kv in "$@"; do
+      case "$kv" in
+        *=*) : ;;
+        *) echo "Skipping '$kv' — not in KEY=VALUE form"; continue ;;
+      esac
+      k=${kv%%=*}
+      printf '%s\n' "$kv" | $SSH "read -r line; k='$k'; sed -i \"/^\$k=/d\" /etc/ms-bot.env; printf '%s\n' \"\$line\" >> /etc/ms-bot.env"
+      echo "   $k set"
+    done
+    $SSH 'chmod 600 /etc/ms-bot.env; systemctl restart ms-bot && sleep 3 && journalctl -u ms-bot --no-pager -n 10'
+    ;;
+
   *) sed -n 2,13p "$0" ;;
 esac

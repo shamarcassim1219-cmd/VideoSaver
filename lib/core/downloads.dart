@@ -7,7 +7,6 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'bot_api.dart';
-import 'config.dart';
 
 /// TikTok / Instagram / Facebook CDNs reject a bare hotlink (no Referer) with a 403 — this is why
 /// a cover picture or a slideshow photo used to fail to download ("not found"/403) even though the
@@ -144,6 +143,7 @@ class Downloads extends ChangeNotifier {
     _set(true, null); // server is getting it
     _notifyProgress(title, null);
     File? tmp;
+    http.Client? client;
     try {
       final url = info['url'].toString();
       final r = await BotApi.I.dlInfo(url, format: option['id'].toString());
@@ -155,13 +155,18 @@ class Downloads extends ChangeNotifier {
 
       final dir = await getTempDir();
       tmp = File('$dir/dl-$id.$ext');
-      final req = http.Request('GET', Uri.parse(BotApi.I.dlFileUrl(id)))..headers['x-app-key'] = Config.botAppKey;
-      final res = await http.Client().send(req).timeout(const Duration(seconds: 30));
+      final req = http.Request('GET', Uri.parse(BotApi.I.dlFileUrl(id)));
+      client = http.Client();
+      final res = await client.send(req).timeout(const Duration(seconds: 30));
       if (res.statusCode != 200) throw DownloadError('HTTP ${res.statusCode}');
       final sink = tmp.openWrite();
       var got = 0;
       var lastPct = -1;
-      await for (final c in res.stream) {
+      // Without this, a stream that goes quiet mid-download (network stalls, doesn't drop) never
+      // errors and never completes: busy stays true forever and no further download can start.
+      // Timing out if 30s pass with no new chunk (not a single deadline for the whole file) lets a
+      // slow-but-moving download keep going while still catching a truly stuck one.
+      await for (final c in res.stream.timeout(const Duration(seconds: 30))) {
         sink.add(c);
         got += c.length;
         if (total > 0) {
@@ -191,6 +196,7 @@ class Downloads extends ChangeNotifier {
       _notifyFailed(title, 'Could not save it.');
       throw DownloadError('');
     } finally {
+      client?.close();
       try {
         if (tmp != null && await tmp.exists()) await tmp.delete();
       } catch (_) {}
@@ -244,7 +250,10 @@ class Downloads extends ChangeNotifier {
   /// for it so it is never treated as "downloaded before" the next time the same post link is opened.
   Future<DlItem> _keep(File f, Map<String, dynamic> info, String mime, String ext, int size, {String tag = '', bool recordSrc = true}) async {
     final title = (info['title'] ?? 'video').toString();
-    final safe = title.replaceAll(RegExp(r'[^\w\- ]+', unicode: true), '').trim();
+    // \w only matches ASCII letters/digits, so a Sinhala (or other non-Latin) title was stripped to
+    // nothing and every download fell back to the generic "video" name. \p{L}/\p{M}/\p{N} (letters,
+    // combining marks — needed for Sinhala vowel signs, and \p{N} digits) keep any script's title.
+    final safe = title.replaceAll(RegExp(r'[^\p{L}\p{M}\p{N}_\- ]+', unicode: true), '').trim();
     final base = safe.isEmpty ? 'video' : (safe.length > 50 ? safe.substring(0, 50) : safe);
     final name = '$base$tag ${DateTime.now().millisecondsSinceEpoch ~/ 1000}.$ext';
     final uri = await _ch.invokeMethod<String>('save', {'path': f.path, 'name': name, 'mime': mime}) ?? '';

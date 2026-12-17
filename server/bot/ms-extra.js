@@ -188,7 +188,7 @@ function notify(device, title, text, open = '') {
   if (!device) return
   Promise.resolve(C.sendFcmTopic?.(`dev_${device}`, { type: 'notice', title, body: text.slice(0, 180), open, at: String(now()) }))
     .then((ok) => { if (!ok) console.log(`[push] not sent: ${title}`) })
-    .catch((e) => console.log(`[push] ${title}: ${e.message}`))
+    .catch((e) => console.log(`[push] ${title}: ${e?.name || 'Error'}`))
 }
 
 /** Admin routes (the admin key is already checked). Returns true when handled. */

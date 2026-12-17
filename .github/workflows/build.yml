@@ -16,14 +16,25 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-java@v4
+      - name: Set up Node.js for server dependency audit
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+
+      - name: Audit bot server dependencies
+        working-directory: server/bot
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-fund
+          npm audit --omit=dev --audit-level=high
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           channel: stable
           cache: true
@@ -58,13 +69,92 @@ jobs:
           EOF
           fi
 
-      # One signing key for every MS app: the official Vidro key (signing/vidro.keystore, SHA-256 A3:79:74:F4...).
-      # Same key as the old Vidro app and the old Vidro Admin app, so every new build installs as an update.
-      - name: Use the ZEN TEAM signing key
+      # Release signing key is private and must never be a debug/default Android key.
+      # Required GitHub Actions secrets: SIGNING_KEYSTORE_B64, SIGNING_STORE_PASSWORD,
+      # SIGNING_KEY_ALIAS, SIGNING_KEY_PASSWORD.
+      - name: Configure private release signing
+        env:
+          SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          SIGNING_CERT_SHA256: ${{ secrets.SIGNING_CERT_SHA256 }}
         run: |
-          mkdir -p ~/.android
-          cp signing/vidro.keystore ~/.android/debug.keystore
-          keytool -list -v -keystore ~/.android/debug.keystore -storepass android | grep -i "SHA256:" | head -1
+          set -euo pipefail
+          for name in SIGNING_KEYSTORE_B64 SIGNING_STORE_PASSWORD SIGNING_KEY_ALIAS SIGNING_KEY_PASSWORD SIGNING_CERT_SHA256; do
+            if [ -z "${!name:-}" ]; then echo "::error::Missing GitHub Actions secret: $name"; exit 1; fi
+          done
+          mkdir -p android/app
+          printf '%s' "$SIGNING_KEYSTORE_B64" | base64 -d > android/app/release-keystore.jks
+          chmod 600 android/app/release-keystore.jks
+          cat > android/key.properties <<EOF
+          storePassword=$SIGNING_STORE_PASSWORD
+          keyPassword=$SIGNING_KEY_PASSWORD
+          keyAlias=$SIGNING_KEY_ALIAS
+          storeFile=release-keystore.jks
+          EOF
+          chmod 600 android/key.properties
+          keytool -list -keystore android/app/release-keystore.jks -storepass "$SIGNING_STORE_PASSWORD" -alias "$SIGNING_KEY_ALIAS" >/dev/null
+          python3 - <<'PYEOF'
+          import pathlib, re
+          p = pathlib.Path('android/app/build.gradle.kts')
+          is_kts = p.exists()
+          if not is_kts:
+              p = pathlib.Path('android/app/build.gradle')
+          s = p.read_text()
+          if is_kts:
+              setup = '''
+          val signingProps = java.util.Properties()
+          val signingPropsFile = rootProject.file("key.properties")
+          require(signingPropsFile.exists()) { "Missing android/key.properties" }
+          signingPropsFile.inputStream().use { signingProps.load(it) }
+          '''
+              s = setup + s
+              s = re.sub(r'(android\s*\{)', r'''\1
+              signingConfigs {
+                  create("release") {
+                      keyAlias = signingProps["keyAlias"] as String
+                      keyPassword = signingProps["keyPassword"] as String
+                      storeFile = file(signingProps["storeFile"] as String)
+                      storePassword = signingProps["storePassword"] as String
+                  }
+              }
+          ''', s, count=1)
+              bt = re.search(r'buildTypes\s*\{', s)
+              rb = re.search(r'release\s*\{', s[bt.end():]) if bt else None
+              n = 1 if rb else 0
+              if n:
+                  pos = bt.end() + rb.end()
+                  s = s[:pos] + '\n            signingConfig = signingConfigs.getByName("release")' + s[pos:]
+          else:
+              setup = '''
+          def signingProps = new java.util.Properties()
+          def signingPropsFile = rootProject.file("key.properties")
+          if (!signingPropsFile.exists()) throw new GradleException("Missing android/key.properties")
+          signingPropsFile.withInputStream { signingProps.load(it) }
+          '''
+              s = setup + s
+              s = re.sub(r'(android\s*\{)', r'''\1
+              signingConfigs {
+                  release {
+                      keyAlias signingProps['keyAlias']
+                      keyPassword signingProps['keyPassword']
+                      storeFile file(signingProps['storeFile'])
+                      storePassword signingProps['storePassword']
+                  }
+              }
+          ''', s, count=1)
+              bt = re.search(r'buildTypes\s*\{', s)
+              rb = re.search(r'release\s*\{', s[bt.end():]) if bt else None
+              n = 1 if rb else 0
+              if n:
+                  pos = bt.end() + rb.end()
+                  s = s[:pos] + '\n            signingConfig signingConfigs.release' + s[pos:]
+          if not n:
+              raise SystemExit("Could not attach release signing config to generated Gradle file")
+          p.write_text(s)
+          print("Private release signing configured in", p)
+          PYEOF
 
       # Keep the in-app "Check for updates" version label in step with pubspec.yaml automatically,
       # so it can never again show a stale number after a release (it used to be a hand-edited constant).
@@ -118,7 +208,7 @@ jobs:
       # Keep what Gradle downloaded for the next build, also after a failed one: fewer requests to Maven Central,
       # which answers "429 Too Many Requests" when GitHub's shared servers ask too often.
       - name: Restore the Gradle downloads
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.gradle/caches/modules-2
@@ -142,7 +232,7 @@ jobs:
 
       - name: Save the Gradle downloads
         if: always()
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.gradle/caches/modules-2
@@ -150,13 +240,15 @@ jobs:
           key: gradle-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Check the APK signature
+        env:
+          SIGNING_CERT_SHA256: ${{ secrets.SIGNING_CERT_SHA256 }}
         run: |
+          set -euo pipefail
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          if "$BT/apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk | grep -qi "a37974f4ec0af23fbc5c662b3101e5f58d8c2d1d19600dee5ec64e0729e10179"; then
-            echo "Signed with the ZEN TEAM key"
-          else
-            echo "::error::The APK is not signed with the ZEN TEAM key"; exit 1
-          fi
+          ACTUAL=$("$BT/apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk | awk -F': ' '/certificate SHA-256 digest/ {print toupper($2); exit}' | tr -d ':')
+          EXPECTED=$(printf '%s' "$SIGNING_CERT_SHA256" | tr -d ': ' | tr '[:lower:]' '[:upper:]')
+          [ -n "$ACTUAL" ] && [ "$ACTUAL" = "$EXPECTED" ] || { echo "::error::APK signing certificate fingerprint mismatch"; exit 1; }
+          echo "APK release signature verified against the private CI allow-list."
 
       - name: Name the APK
         id: ver
@@ -167,13 +259,13 @@ jobs:
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
           mkdir -p out && cp build/app/outputs/flutter-apk/app-release.apk "out/Zanebot-$V.apk"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: ms-bot-apk
+          name: zanebot-apk
           path: out/*.apk
 
       - name: Publish as a pre-release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: msbot-v${{ steps.ver.outputs.v }}-${{ steps.ver.outputs.code }}
           target_commitish: ${{ github.sha }}

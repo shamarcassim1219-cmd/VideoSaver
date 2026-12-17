@@ -7,11 +7,19 @@
     <!-- Android 9 and older: save downloaded videos to Movies/Zanebot -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 
+    <!-- Voice Call Recorder tool: mic recording while a WhatsApp (or any) call is active, via a
+         foreground service so Android doesn't kill it mid-call. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+
     <application
         android:label="Zanebot"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher_round">
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:allowBackup="false"
+        android:usesCleartextTraffic="false">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -35,9 +43,18 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
+        <service
+            android:name=".CallRecorderService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
         <provider
             android:name=".ApkProvider"
             android:authorities="com.shamar.videosaver.apk"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+        <provider
+            android:name=".CallRecordingProvider"
+            android:authorities="com.shamar.videosaver.callrec"
             android:exported="false"
             android:grantUriPermissions="true" />
         <meta-data
