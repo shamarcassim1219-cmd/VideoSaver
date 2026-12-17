@@ -1,0 +1,9 @@
+
+# never commit signing keys
+*.keystore
+*.jks
+signing/
+*.keystore.base64.txt
+
+# Android release signing secrets
+android/key.properties
