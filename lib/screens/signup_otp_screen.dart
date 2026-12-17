@@ -38,8 +38,7 @@ class _SignupOtpScreenState extends State<SignupOtpScreen> {
     final trial = await AccountApi.I.signupVerify(widget.email, code);
     // The account now exists, but we don't auto-enter the app with it — send the user back
     // to a fresh Login screen so they log in with the account they just created.
-    // revoke the token on the server too (it used to stay valid there, only the phone forgot it)
-    try { await AccountApi.I.logoutServer(); } catch (_) { await AccountApi.I.logout(); }
+    await AccountApi.I.logout();
     if (mounted) {
       _toast(context, trial
           ? '🎉 Account created! 1 day of Pro activated — log in to continue.'

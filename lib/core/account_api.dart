@@ -88,11 +88,6 @@ class AccountApi {
       throw AccountError('server', 'Server error (${r.statusCode}). Please try again in a moment.');
     }
     if (j['error'] != null) throw AccountError(j['error'].toString(), (j['message'] ?? 'Something went wrong. Try again.').toString(), wait: ((j['wait'] as num?) ?? 0).toInt());
-    // The server answers ok:true here even when it could not actually email the code (so a working
-    // email, once configured, degrading doesn't just silently strand the user on "check your email").
-    if (j['emailFailed'] == true) {
-      throw AccountError('email_failed', (j['message'] ?? 'Could not send the email right now. Try again in a moment.').toString());
-    }
     return j;
   }
 
@@ -169,12 +164,8 @@ class AccountApi {
   Future<void> changePassword(String oldPassword, String newPassword) =>
       _call('/api/account/change-password', body: {'oldPassword': oldPassword, 'newPassword': newPassword});
 
-  /// Deletes the account on the SERVER first; the phone only forgets the session once the server says it is deleted.
-  /// Password accounts send the password, Google accounts send [confirm] = the typed word DELETE.
-  /// Throws [AccountError] (wrong password, network...) and then NOTHING was deleted.
-  Future<void> deleteAccount({String password = '', String confirm = ''}) async {
-    final d = await _call('/api/account/delete', body: {'password': password, 'confirm': confirm});
-    if (d['deleted'] != true) throw AccountError('not_deleted', 'The account was not deleted. Try again.');
+  Future<void> deleteAccount() async {
+    await _call('/api/account/delete', body: {});
     await logout();
   }
 

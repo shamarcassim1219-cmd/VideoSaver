@@ -1,21 +1,21 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# Zanebot (Flutter): push the newest zanebot*.zip from Downloads to the "flutter" branch of the VideoSaver repo.
+# MS Bot 2.0 (Flutter): push the newest ms-bot*.zip from Downloads to the "flutter" branch of the VideoSaver repo.
 # The old Kotlin app on "main" (~/videosaver) is not touched.
 #
-# First time:  unzip -o ~/storage/downloads/zanebot-X.zip -d /tmp/zb && bash /tmp/zb/tools/termux-push.sh "first push"
-#              (also copies this script to ~/zanebot-push.sh)
-# Then:        ~/zanebot-push.sh "what changed"
+# First time:  unzip -o ~/storage/downloads/ms-bot-2.0.0.zip -d ~ && bash ~/msbot/tools/termux-push.sh "MS Bot 2.0"
+#              (also copies this script to ~/msbot-push.sh)
+# Then:        ~/msbot-push.sh "what changed"
 # Everything runs inside main: bash reads the whole file first, so the script can safely replace its own copy.
 main() {
 set -e
 
 OLD="$HOME/videosaver"        # existing clone of the VideoSaver repo (has the GitHub login set up)
-DIR="$HOME/zanebot-repo"        # git folder for the flutter branch
+DIR="$HOME/msbot-repo"        # git folder for the flutter branch
 DL="$HOME/storage/downloads"
 MSG="${1:-update}"
 
-ZIP=$(ls -t "$DL"/zanebot*.zip 2>/dev/null | head -1)
-[ -n "$ZIP" ] || { echo "No zanebot*.zip in Downloads"; exit 1; }
+ZIP=$(ls -t "$DL"/ms-bot*.zip 2>/dev/null | head -1)
+[ -n "$ZIP" ] || { echo "No ms-bot*.zip in Downloads"; exit 1; }
 echo "Using $ZIP"
 
 if [ ! -d "$DIR/.git" ]; then
@@ -51,13 +51,13 @@ find "$DIR" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
 cp -r "$SRC"/. "$DIR"/
 rm -rf "$TMP"
 
-cp "$DIR/tools/termux-push.sh" "$HOME/zanebot-push.sh" && chmod +x "$HOME/zanebot-push.sh"
+cp "$DIR/tools/termux-push.sh" "$HOME/msbot-push.sh" && chmod +x "$HOME/msbot-push.sh"
 chmod +x "$DIR"/tools/*.sh 2>/dev/null || true
 
 git add -A
 git commit -q -m "$MSG" || echo "Nothing new to commit"
 git push -u origin flutter
-echo "Pushed to the flutter branch. Build: Actions tab -> 'Build Zanebot (Flutter)' -> zanebot-apk"
+echo "Pushed to the flutter branch. Build: Actions tab -> 'Build MS Bot (Flutter)' -> ms-bot-apk"
 }
 main "$@"
 exit

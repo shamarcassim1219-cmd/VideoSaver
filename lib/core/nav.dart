@@ -6,10 +6,6 @@ import 'theme.dart';
 
 final navKey = GlobalKey<NavigatorState>();
 
-/// Which main tab is on screen: 'home', 'downloads', 'bots' or 'settings'. Set by Shell. Hidden tabs stay alive
-/// (IndexedStack), so anything periodic inside a tab must pause itself unless it is the active one.
-final ValueNotifier<String> activeTab = ValueNotifier<String>('home');
-
 /// Builds the start screen (set by main.dart), used to start over after a block screen.
 Widget Function()? gateBuilder;
 

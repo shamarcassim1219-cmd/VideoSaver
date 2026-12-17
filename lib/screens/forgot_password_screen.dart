@@ -13,12 +13,8 @@ enum _Step { email, otp, newPassword, done }
 
 /// Forgot password: email -> OTP code -> new password. Capped at 3 self-service uses per
 /// account (server-enforced) — after that the app tells the user to contact Help Center.
-/// [onDone], when given, takes the user straight into the app once the reset is done (the
-/// server already gave us a fresh session in [AccountApi.forgotReset]) — no second login/OTP
-/// step needed. Left null for the Settings > change-password entry point, which has its own flow.
 class ForgotPasswordScreen extends StatefulWidget {
-  final VoidCallback? onDone;
-  const ForgotPasswordScreen({super.key, this.onDone});
+  const ForgotPasswordScreen({super.key});
   @override
   State<ForgotPasswordScreen> createState() => _ForgotPasswordScreenState();
 }
@@ -29,7 +25,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   final _pw = TextEditingController();
   String _resetToken = '';
   bool _busy = false;
-  bool _obscure = true;
   String? _err;
 
   @override
@@ -73,13 +68,12 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     }
   }
 
-  Widget _field(TextEditingController c, String label, {bool obscure = false, TextInputType? type, Widget? suffix}) => TextField(
+  Widget _field(TextEditingController c, String label, {bool obscure = false, TextInputType? type}) => TextField(
         controller: c,
         obscureText: obscure,
         keyboardType: type,
         decoration: InputDecoration(
           labelText: label,
-          suffixIcon: suffix,
           filled: true,
           fillColor: VC.card,
           border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
@@ -118,11 +112,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('Choose a new password.', style: TextStyle(color: VC.sub)),
           const SizedBox(height: 16),
-          _field(_pw, 'New password', obscure: _obscure,
-              suffix: IconButton(
-                icon: Icon(_obscure ? Icons.visibility_rounded : Icons.visibility_off_rounded, color: VC.sub),
-                onPressed: () => setState(() => _obscure = !_obscure),
-              )),
+          _field(_pw, 'New password', obscure: true),
           _errBox(),
           const SizedBox(height: 16),
           GreenButton('Reset password', busy: _busy, onPressed: _reset),
@@ -135,17 +125,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           const SizedBox(height: 8),
           Text('You are logged in with your new password.', textAlign: TextAlign.center, style: TextStyle(color: VC.sub)),
           const SizedBox(height: 20),
-          GreenButton('Done', onPressed: () {
-            // A fresh session was already saved (forgotReset above) — go straight into the app
-            // when we have that callback, instead of landing back on the login screen and
-            // forcing a second login + OTP for a password the user just finished proving.
-            if (widget.onDone != null) {
-              Navigator.of(context).popUntil((r) => r.isFirst);
-              widget.onDone!();
-            } else {
-              Navigator.of(context).pop();
-            }
-          }),
+          GreenButton('Done', onPressed: () => Navigator.of(context).popUntil((r) => r.isFirst)),
         ]);
     }
   }

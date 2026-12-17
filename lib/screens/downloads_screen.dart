@@ -108,7 +108,7 @@ class _Thumb extends StatelessWidget {
         height: s,
         child: Stack(fit: StackFit.expand, children: [
           Container(color: VC.soft),
-          Image.network(i.thumb, fit: BoxFit.cover, cacheWidth: 160, gaplessPlayback: true, headers: i.thumbHeaders, errorBuilder: (_, __, ___) => IconBubble(_icon, size: s)),
+          Image.network(i.thumb, fit: BoxFit.cover, headers: i.thumbHeaders, errorBuilder: (_, __, ___) => IconBubble(_icon, size: s)),
           // small play / type badge so videos read as videos at a glance
           if (!i.mime.startsWith('image/'))
             Center(

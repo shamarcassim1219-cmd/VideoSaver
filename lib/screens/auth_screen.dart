@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
 import '../core/account_api.dart';
-import '../core/config.dart';
 import '../core/nav.dart';
 import '../core/theme.dart';
 import 'forgot_password_screen.dart';
@@ -77,17 +76,13 @@ class _AuthScreenState extends State<AuthScreen> {
         scopes: ['email'],
         serverClientId: '961476612985-o54uvugbjr0br0r349qujg0pgposv0qe.apps.googleusercontent.com',
       );
-      // forget the previous Google choice, otherwise after a log out the phone silently re-uses the same Google
-      // account and the person can never pick another one
-      try { await g.signOut(); } catch (_) {}
       final acc = await g.signIn();
-      if (acc == null) { if (mounted) setState(() => _googleBusy = false); return; } // user cancelled
+      if (acc == null) { setState(() => _googleBusy = false); return; } // user cancelled
       final auth = await acc.authentication;
       final idToken = auth.idToken;
       if (idToken == null) throw AccountError('no_token', "Couldn't get a Google sign-in token. Try again.");
       final trial = await AccountApi.I.loginWithGoogle(idToken);
       if (trial && mounted) _toast(context, '🎉 1 day of Pro activated on this account — enjoy!');
-      // onDone swaps the route through the global navKey, so it is safe even if this screen is already gone
       widget.onDone();
     } on AccountError catch (e) {
       if (mounted) setState(() => _err = e.message);
@@ -169,8 +164,7 @@ class _AuthScreenState extends State<AuthScreen> {
                 child: Container(
                   width: double.infinity,
                   decoration: BoxDecoration(color: VC.bg, borderRadius: const BorderRadius.vertical(top: Radius.circular(32))),
-                  child: Column(children: [
-                    Expanded(child: SingleChildScrollView(
+                  child: SingleChildScrollView(
                     padding: const EdgeInsets.fromLTRB(28, 16, 28, 24),
                     child: Column(children: [
                       const Align(alignment: Alignment.centerRight, child: ThemeModeToggle()),
@@ -194,7 +188,7 @@ class _AuthScreenState extends State<AuthScreen> {
                         Align(
                           alignment: Alignment.centerRight,
                           child: TextButton(
-                            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ForgotPasswordScreen(onDone: widget.onDone))),
+                            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ForgotPasswordScreen())),
                             child: const Text('Forgot password?'),
                           ),
                         ),
@@ -243,14 +237,7 @@ class _AuthScreenState extends State<AuthScreen> {
                         child: Text(_creating ? 'Already have an account? Log in' : "Don't have an account? Create one"),
                       ),
                     ]),
-                  )),
-                    // app version, small and quiet at the very bottom
-                    Padding(
-                      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewPadding.bottom + 12, top: 4),
-                      child: Text('v${Config.appVersion}',
-                          style: TextStyle(color: VC.sub.withAlpha(150), fontSize: 11.5, fontWeight: FontWeight.w600, letterSpacing: 0.6)),
-                    ),
-                  ]),
+                  ),
                 ),
               ),
             ]),

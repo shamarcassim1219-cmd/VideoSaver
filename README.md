@@ -14,10 +14,10 @@ Package `com.shamar.videosaver` (same as the old Kotlin app, so phones update an
 Branch **`flutter`** of the `VideoSaver` repo. The old Kotlin app stays on `main` until 2.0 is ready,
 so users are not sent an update yet.
 
-From Termux: `~/zanebot-push.sh "what changed"` (first time: see tools/termux-push.sh).
+From Termux: `~/msbot-push.sh "what changed"` (first time: see tools/termux-push.sh).
 
 ## Build
-GitHub Actions builds a test APK on every push to `flutter` (Actions → **Build Zanebot (Flutter)** → **zanebot-apk**).
+GitHub Actions builds a test APK on every push to `flutter` (Actions → **Build Zanebot (Flutter)** → **ms-bot-apk**).
 No release is published from this branch.
 
 Only our own files are in the repo. Actions runs `flutter create` to add the rest of the Android project,
@@ -28,7 +28,7 @@ Firebase project `vidro-af822`, topic `updates`, same data-only message as the o
 (`type=update, code, name, notes, url`). Shown only when `code` is above the installed versionCode (2.0.0 = 300).
 
 ## Signing
-Every build is signed with the Vidro keystore (SHA-256 `A3:79:74:F4…`), kept ONLY in the GitHub secret `SIGNING_KEYSTORE_B64` (never in the repo), the same key as the old Vidro app
+Every build is signed with `signing/vidro.keystore` (SHA-256 `A3:79:74:F4…`), the same key as the old Vidro app
 and ZEN Admin, so each new version installs as an update. The build stops if the APK has another signature.
 
 ## Server addresses
@@ -41,9 +41,9 @@ It runs as the `ms-bot` systemd service; settings in `/etc/ms-bot.env`; data in 
 
 From Termux:
 ```
-~/zanebot-repo/tools/vps.sh key       # once
-~/zanebot-repo/tools/vps.sh deploy    # once
-~/zanebot-repo/tools/vps.sh migrate   # once: moves the bots from the phone
-~/zanebot-repo/tools/vps.sh update    # after changing server/bot
-~/zanebot-repo/tools/vps.sh logs
+~/msbot-repo/tools/vps.sh key       # once
+~/msbot-repo/tools/vps.sh deploy    # once
+~/msbot-repo/tools/vps.sh migrate   # once: moves the bots from the phone
+~/msbot-repo/tools/vps.sh update    # after changing server/bot
+~/msbot-repo/tools/vps.sh logs
 ```

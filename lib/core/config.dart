@@ -4,7 +4,7 @@ class Config {
   static const licenseServer = 'https://vidro-license.shamarcassim05.workers.dev';
 
   /// Bot server. Will point at the VPS once its address is known.
-  static const botServer = 'https://bot.zanebot.online';
+  static const botServer = 'https://bot.handloom.online';
 
   /// Must match APP_KEY on the bot server (sent as the x-app-key header).
   /// Kept as XOR-obfuscated bytes rather than a plain string literal, so a quick `strings` scan of the
@@ -34,5 +34,5 @@ class Config {
 
   /// Set automatically at build time (see .github/workflows/build.yml) from version: in pubspec.yaml,
   /// so this number can never again drift out of step with the APK that was actually built.
-  static const appVersion = '4.0.91';
+  static const appVersion = '4.0.76';
 }

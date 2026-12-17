@@ -326,23 +326,6 @@ class _AccountCardState extends State<_AccountCard> {
 
   Future<void> _logout() async {
     if (_busy) return;
-    // a linked bot must be unlinked first (Telegram bots only exist on top of a linked WhatsApp bot)
-    final linked = BotApi.I.linked;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (d) => AlertDialog(
-        backgroundColor: VC.card,
-        title: Text(linked ? 'Unlink your bot first' : 'Log out?'),
-        content: Text(linked
-            ? 'A WhatsApp / Telegram bot is still linked. Unlink it in the Bots tab, then log out.'
-            : 'Do you want to log out of this account?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(d, false), child: Text(linked ? 'OK' : 'Cancel')),
-          if (!linked) TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Log out')),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
     setState(() => _busy = true);
     // Waiting dialog: nothing leaves the app screens until the server has confirmed the log out.
     showDialog<void>(
@@ -413,69 +396,25 @@ class _AccountCardState extends State<_AccountCard> {
   }
 
   Future<void> _deleteAccount() async {
-    final byPassword = AccountApi.I.provider == 'password';
-    final ctl = TextEditingController();
     final sure = await showDialog<bool>(
       context: context,
       builder: (d) => AlertDialog(
         backgroundColor: VC.card,
         title: const Text('Delete account?'),
-        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('This permanently deletes your Zanebot account. Your WhatsApp bot itself is not affected.'),
-          const SizedBox(height: 14),
-          TextField(
-            controller: ctl,
-            obscureText: byPassword,
-            autofocus: true,
-            decoration: InputDecoration(labelText: byPassword ? 'Enter your password to confirm' : 'Type DELETE to confirm'),
-          ),
-        ]),
+        content: const Text('This permanently deletes your Zanebot account. Your WhatsApp bot itself is not affected.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
           FilledButton(style: FilledButton.styleFrom(backgroundColor: VC.red), onPressed: () => Navigator.pop(d, true), child: const Text('Delete')),
         ],
       ),
     );
-    final typed = ctl.text;
-    ctl.dispose();
-    if (sure != true || !mounted) return;
-    if (typed.trim().isEmpty) return _toast(context, byPassword ? 'Enter your password to delete the account.' : 'Type DELETE to delete the account.');
+    if (sure != true) return;
     setState(() => _busy = true);
-    // waiting dialog: the success message only appears after the SERVER confirmed the deletion
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => PopScope(
-        canPop: false,
-        child: AlertDialog(
-          backgroundColor: VC.card,
-          content: Row(children: [
-            SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5, color: VC.green)),
-            const SizedBox(width: 16),
-            const Expanded(child: Text('Deleting account…')),
-          ]),
-        ),
-      ),
-    );
     try {
-      await AccountApi.I.deleteAccount(password: byPassword ? typed : '', confirm: byPassword ? '' : typed);
-      try { await GoogleSignIn().signOut().timeout(const Duration(seconds: 4)); } catch (_) {}
-      if (mounted) Navigator.of(context, rootNavigator: true).pop(); // close the waiting dialog
-      _toAuth();
-      final ctx = navKey.currentContext;
-      if (ctx != null) _toast(ctx, 'Your account was deleted.');
+      await AccountApi.I.deleteAccount();
+      if (mounted) _toAuth();
     } on AccountError catch (e) {
-      if (mounted) {
-        Navigator.of(context, rootNavigator: true).pop();
-        _toast(context, e.message);
-      }
-    } catch (_) {
-      if (mounted) {
-        Navigator.of(context, rootNavigator: true).pop();
-        _toast(context, 'Could not delete the account. It was NOT deleted. Try again.');
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) { _toast(context, e.message); setState(() => _busy = false); }
     }
   }
 

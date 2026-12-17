@@ -15,7 +15,6 @@ import { dlRoute } from './dl.js'
 import { initRewards, rewardApp, rewardAdmin, inviteLanding, onDeviceLinked, rewardInfo } from './rewards.js'
 import { createBot, SESSIONS_DIR } from './bot.js'
 import { AUTO, GROUPS, AUTO_KEYS, GROUP_KEYS, TG_AUTO, TG_GROUPS, TG_AUTO_KEYS, TG_GROUP_KEYS } from './data.js'
-import { startDiscordBot, discordAdmin } from './discord.js'
 import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
 import { getNotifyNumbers, setNotifyNumbers, getSpecialNumbers, setSpecialNumbers } from './supers.js'
 import { TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro } from './plans.js'
@@ -31,17 +30,8 @@ const ADMIN_KEY = process.env.ADMIN_KEY || ''        // Admin panel eke "Bot ser
 // this header existed) is still accepted, so this can roll out without locking out everyone at once.
 const APK_SIG_ALLOW = (process.env.APK_SIG_ALLOW || 'A37974F4EC0AF23FBC5C662B3101E5F58D8C2D1D19600DEE5EC64E0729E10179')
   .split(',').map((s) => s.trim().toUpperCase()).filter(Boolean)
-// Browsers that may call the admin API (comma-separated origins, e.g. https://admin.example.com). Unset = any origin (old behaviour).
-const ADMIN_ORIGINS = (process.env.ADMIN_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean)
-// Set REQUIRE_SIG=1 once every installed build sends x-sig: requests without it are then refused too.
-const REQUIRE_SIG = process.env.REQUIRE_SIG === '1'
 const MAX_SESSIONS = +process.env.MAX_SESSIONS || 100
 const VERSION = '1.0.0'
-// Fail closed: without APP_KEY the whole API is open to anyone. Set ALLOW_NO_APP_KEY=1 only for local testing.
-if (!APP_KEY && process.env.ALLOW_NO_APP_KEY !== '1') {
-  console.error('FATAL: APP_KEY is not set - refusing to start with an open API. Set APP_KEY (same value as the app) or ALLOW_NO_APP_KEY=1 for local testing.')
-  process.exit(1)
-}
 
 const sessions = new Map()   // number -> session
 const FEATURE_KEYS = new Set([...AUTO_KEYS, ...GROUP_KEYS])
@@ -130,13 +120,8 @@ function send(res, code, obj) {
 function readBody(req, max = 10_000) {
   return new Promise((resolve) => {
     let data = ''
-    let done = false
-    const finish = (v) => { if (!done) { done = true; resolve(v) } }
-    // destroy() on a too-big body never fires 'end', so the promise used to hang forever (request + socket leaked)
-    req.on('data', (c) => { data += c; if (data.length > max) { finish({}); req.destroy() } })
-    req.on('end', () => { try { finish(JSON.parse(data || '{}')) } catch { finish({}) } })
-    req.on('close', () => finish({}))
-    req.on('error', () => finish({}))
+    req.on('data', (c) => { data += c; if (data.length > max) req.destroy() })
+    req.on('end', () => { try { resolve(JSON.parse(data || '{}')) } catch { resolve({}) } })
   })
 }
 
@@ -185,8 +170,6 @@ function rateLimited(ip) {
   const list = (pairHits.get(ip) || []).filter((t) => now - t < 10 * 60_000)
   list.push(now)
   pairHits.set(ip, list)
-  // never cleaned before: every ip / ip+email key stayed in memory for the life of the process
-  if (pairHits.size > 5000) for (const [k, v] of pairHits) if (!v.length || now - v[v.length - 1] > 10 * 60_000) pairHits.delete(k)
   return list.length > 5
 }
 
@@ -262,8 +245,7 @@ const BOTS_OFF_MSG = 'The bots are turned off by the ZEN TEAM right now.'
 const TOOL_LIST = [
   ['chats', 'Chats'], ['locked', 'Locked chats'], ['blocked', 'Blocked contacts'], ['meme', 'Meme sticker'],
   ['replies', 'Busy mode & auto replies'], ['schedule', 'Scheduled messages'], ['callrem', 'Call reminders'],
-  ['calls', 'Calls'], ['statuses', 'Statuses'], ['report', 'Reports'], ['lastseen', 'Last seen'],
-  ['callrec', 'Voice Call Recorder']
+  ['calls', 'Calls'], ['statuses', 'Statuses'], ['report', 'Reports'], ['lastseen', 'Last seen']
 ]
 const TOOL_KEYS = new Set(TOOL_LIST.map((t) => t[0]))
 // kept next to (not inside) the sessions folder, because unknown things inside it are cleaned on start
@@ -284,16 +266,7 @@ try {
   globalPro = [...TOOL_KEYS].filter((k) => k !== 'report')
   try { fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff, pro: globalPro })) } catch {}
 }
-const saveTools = () => { try { fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff, pro: globalPro, callrecPro: true })) } catch (e) { console.log('Could not save ' + TOOLS_FILE + ': ' + e.message) } }
-// One time only: switch the Voice Call Recorder on as a Pro tool. The admin can still change it afterwards.
-try {
-  const saved = JSON.parse(fs.readFileSync(TOOLS_FILE, 'utf8'))
-  if (!saved.callrecPro) {
-    globalOff = globalOff.filter((k) => k !== 'callrec')
-    globalPro = cleanTools([...globalPro, 'callrec'])
-    fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff, pro: globalPro, callrecPro: true }))
-  }
-} catch (e) { console.log('Call recorder Pro switch: ' + e.message) }
+const saveTools = () => { try { fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff, pro: globalPro })) } catch (e) { console.log('Could not save ' + TOOLS_FILE + ': ' + e.message) } }
 const setGlobalOff = (arr) => { globalOff = cleanTools(arr); saveTools() }
 /** Which tools need the Pro plan right now, for everybody — admin-set from the Bot tools page. */
 const setGlobalPro = (arr) => { globalPro = cleanTools(arr); saveTools() }
@@ -335,10 +308,7 @@ function auth(body, req) {
 // The admin panel calls these with the x-admin-key header. Turning a bot off keeps its login,
 // so turning it back on needs nothing from the user.
 function adminCors(res) {
-  if (ADMIN_ORIGINS.length) {
-    const o = String(res.req?.headers?.origin || '')
-    if (ADMIN_ORIGINS.includes(o)) { res.setHeader('Access-Control-Allow-Origin', o); res.setHeader('Vary', 'Origin') }
-  } else res.setHeader('Access-Control-Allow-Origin', '*')
+  res.setHeader('Access-Control-Allow-Origin', '*')
   res.setHeader('Access-Control-Allow-Headers', 'content-type, x-admin-key, x-app-key, x-number, x-id, x-token, x-rot, x-sig, x-integrity')
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
 }
@@ -434,9 +404,6 @@ async function adminRoute(req, res, url) {
         if (body.pro !== undefined) setGlobalPro(body.pro)
       }
       return send(res, 200, { ok: true, tools: TOOL_LIST.map(([key, title]) => ({ key, title })), off: globalOff, pro: globalPro })
-    }
-    if (url.pathname === '/admin/discord') {
-      return send(res, 200, discordAdmin(req.method === 'POST' ? await readBody(req) : {}))
     }
     if (url.pathname === '/admin/botkeys') {
       if (req.method === 'POST') {
@@ -794,7 +761,6 @@ const server = http.createServer(async (req, res) => {
   if (/^\/api\/dl\/(file\/[a-f0-9]{24}|img\/[a-f0-9]{24}\/\d{1,2}\.jpg)$/.test(url.pathname)) return dlRoute(req, res, url, {}, ip, send)
   if (APP_KEY && !safeEqual(req.headers['x-app-key'], APP_KEY)) return send(res, 401, { error: 'bad_app_key' })
   { const sig = String(req.headers['x-sig'] || '').toUpperCase()
-    if (!sig && REQUIRE_SIG) return send(res, 401, { error: 'bad_signature', message: 'Update the app.' })
     if (sig && !APK_SIG_ALLOW.some((a) => safeEqual(sig, a))) return send(res, 401, { error: 'bad_signature', message: 'This app was not signed with the official key.' })
   }
   // Best-effort root/Frida/debugger signal from the phone (see MainActivity.integrityFlags). "root" alone is
@@ -942,11 +908,8 @@ const server = http.createServer(async (req, res) => {
           return send(res, 409, { error: 'already_linked', message: 'A bot is already linked to this number. Unlink it from the phone that linked it first.' })
         }
 
-        // 1 day free, then a bot key. did is required for a brand-new number: linkState()'s device-limit
-        // and device_used checks are both silently skipped when did is empty, so a client that simply
-        // omits it would get a free trial with no device-limit enforcement at all.
+        // 1 day free, then a bot key
         const did = String(body.did || '').slice(0, 80)
-        if (!did) return send(res, 400, { error: 'no_device', message: 'Could not read this phone\'s device id. Please update the app and try again.' })
         const ls = linkState(n, did)
         if (ls === 'link_limit') {
           return send(res, 403, {
@@ -1608,12 +1571,10 @@ initAccounts({
 if (!process.env.GOOGLE_CLIENT_ID) console.log('ℹ️  GOOGLE_CLIENT_ID set karala naha – Google sign-in therum ganna ba (password accounts tika wada karanawa).')
 if (!process.env.EMAIL_PROVIDER) console.log('ℹ️  EMAIL_PROVIDER set karala naha – forgot-password OTP eka real email ekak ewanne naha, console log eke witharai penne (admin panel eke "Accounts" eken OTP code eka balanna puluwan).')
 
-if (!BOTS_OFF) startDiscordBot().catch((e) => console.log('[discord] could not start: ' + e.message))
-
 server.listen(PORT, () => {
   console.log(`✅ ${config.BOT_NAME} server running on :${PORT} (${sessions.size} WhatsApp + ${tgBots.size} Telegram bots restored)`)
   if (!ADMIN_KEY) console.log('⚠️  ADMIN_KEY set karala naha – admin panel eken bots balanna ba.')
-  if (ADMIN_KEY && !ADMIN_ORIGINS.length) console.log('⚠️  ADMIN_ORIGINS not set - admin API accepts any browser origin.')
+  if (!APP_KEY) console.log('⚠️  APP_KEY set karala naha – kawuruth API eka use karanna puluwan.')
 })
 
 // Free day / plan iwara wenna paya 1kata kalin mathak karanawa, iwara unama bot eka offline karanawa
@@ -1626,12 +1587,7 @@ const selfJid = (s) => String(s.sock?.user?.id || '').split(':')[0].split('@')[0
 // on WhatsApp", /admin/notify), sent through whichever bot session happens to be connected right now. Used
 // for admin-facing alerts (new Help/report message, new payment) - the admin's own phone gets a normal
 // WhatsApp message instantly, with no separate push/FCM setup needed on the admin side.
-function tellAdmins(text, title = 'Shamar') {
-  // FCM, to every phone with the Shamar (admin) app installed and notifications on (see PushService.kt there) -
-  // works even when no WhatsApp bot is currently connected.
-  sendFcmTopic('admin', { type: 'notice', title, body: String(text).slice(0, 180), at: String(Date.now()) }).catch(() => {})
-  // Plain WhatsApp text too, to the numbers saved in the admin panel's notify list (see /admin/notify) -
-  // keeps working even before the admin app build has the FCM/Firebase wiring.
+function tellAdmins(text) {
   const nums = getNotifyNumbers()
   if (!nums.length) return
   let sock = null

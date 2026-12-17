@@ -13,7 +13,6 @@ import '../core/lang.dart';
 import '../core/theme.dart';
 import 'bot_pages.dart';
 import 'buy_screen.dart';
-import 'call_recorder_screen.dart';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
@@ -259,7 +258,7 @@ class _ToolsPageState extends State<ToolsPage> {
   // Which tool keys need Pro right now, for every user — set by the ZEN TEAM admin (Bot tools page),
   // not hardcoded here. Starts at "everything except Reports" (the old default) until the real,
   // server-set list loads, so a slow/failed network call never silently unlocks everything.
-  Set<String> _proTools = {'chats', 'locked', 'blocked', 'meme', 'replies', 'schedule', 'callrem', 'calls', 'statuses', 'lastseen', 'callrec'};
+  Set<String> _proTools = {'chats', 'locked', 'blocked', 'meme', 'replies', 'schedule', 'callrem', 'calls', 'statuses', 'lastseen'};
   // Pro if EITHER the email account has a Pro/Premium tier, or this WhatsApp number has its own
   // active plan — starts from the (instant, cached) account tier so a slow/failed network call
   // never silently unlocks everything by leaving this at "not known yet".
@@ -336,7 +335,6 @@ class _ToolsPageState extends State<ToolsPage> {
       ('report', Icons.insights_rounded, const Color(0xFFAF52DE), tr('tReport'), const ReportPage()),
       ('replies', Icons.do_not_disturb_on_rounded, const Color(0xFF34C759), tr('busyReplies'), const RepliesPage()),
       ('schedule', Icons.schedule_send_rounded, const Color(0xFFFF9500), tr('schedules'), const RepliesPage(part: 'schedule')),
-      ('callrec', Icons.mic_rounded, const Color(0xFFFF453A), tr('tCallRec'), const CallRecorderScreen()),
     ];
     return LangBuilder(
       builder: (context) => Scaffold(

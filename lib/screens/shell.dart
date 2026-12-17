@@ -30,25 +30,8 @@ class Shell extends StatefulWidget {
   State<Shell> createState() => _ShellState();
 }
 
-class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+class _ShellState extends State<Shell> with WidgetsBindingObserver {
   int _tab = 0;
-  // tabs are built the first time they are opened (not all four at start-up), then kept alive
-  final Set<int> _visited = {0};
-
-  // smooth tab change: the new tab fades in and slides a little from the side it is on (see build)
-  late final AnimationController _anim = AnimationController(vsync: this, duration: const Duration(milliseconds: 260), value: 1);
-  int _dir = 1;
-
-  void _go(int i) {
-    final changed = i != _tab;
-    if (changed) _dir = i > _tab ? 1 : -1;
-    setState(() {
-      _tab = i;
-      _visited.add(i);
-    });
-    activeTab.value = _tabKey();
-    if (changed) _anim.forward(from: 0);
-  }
 
   @override
   void initState() {
@@ -128,7 +111,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
     final url = await Downloads.I.newClipLink();
     if (url == null || !mounted) return;
     _clipOpen = true;
-    _go(0);
+    setState(() => _tab = 0);
     await DownloadSheet.show(context, url, fromClipboard: true);
     _clipOpen = false;
   }
@@ -140,7 +123,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
     final r = Remote.I;
     final keys = ['home', if (!r.isOff('downloader')) 'downloads', if (!r.isOff('bots')) 'bots', 'settings'];
     final i = keys.indexOf(want);
-    if (i >= 0 && mounted) _go(i);
+    if (i >= 0 && mounted) setState(() => _tab = i);
   }
 
   /// The admin changed something: obey at once.
@@ -172,7 +155,6 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
     Remote.I.removeListener(_onRemote);
     tabRequest.removeListener(_onTab);
     Remote.I.stopPolling();
-    _anim.dispose();
     super.dispose();
   }
 
@@ -188,21 +170,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
         ];
         final tab = _tab.clamp(0, tabs.length - 1);
         return Scaffold(
-          body: AnimatedBuilder(
-            animation: _anim,
-            child: IndexedStack(index: tab, children: [
-              for (var n = 0; n < tabs.length; n++)
-                _visited.contains(n) || n == tab ? RepaintBoundary(child: tabs[n].$1) : const SizedBox.shrink(),
-            ]),
-            builder: (context, child) {
-              final t = Curves.easeOutCubic.transform(_anim.value);
-              if (t >= 1) return child!; // finished: no extra layers at all
-              return Opacity(
-                opacity: t,
-                child: Transform.translate(offset: Offset(_dir * 28.0 * (1 - t), 0), child: child),
-              );
-            },
-          ),
+          body: IndexedStack(index: tab, children: [for (final t in tabs) t.$1]),
           bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
             const AdBanner(),
             SafeArea(
@@ -215,7 +183,11 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
                   selected: tab,
                   dotAt: upd == null ? -1 : tabs.length - 1, // Settings holds the update banner
                   items: [for (final t in tabs) (t.$2, t.$3, t.$4)],
-                  onSelect: _go,
+                  onSelect: (i) {
+                    setState(() => _tab = i);
+                    // coming to Home / Downloads: a link copied meanwhile is picked up now
+                    WidgetsBinding.instance.addPostFrameCallback((_) => _checkClip());
+                  },
                   ),
                 ),
               ),

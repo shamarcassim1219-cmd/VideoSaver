@@ -58,16 +58,12 @@ jobs:
           EOF
           fi
 
-      # One signing key for every MS app (SHA-256 A3:79:74:F4...). The keystore is NOT in the repo any more:
-      # it lives only in the GitHub Actions secret SIGNING_KEYSTORE_B64 (base64 of vidro.keystore).
+      # One signing key for every MS app: the official Vidro key (signing/vidro.keystore, SHA-256 A3:79:74:F4...).
       # Same key as the old Vidro app and the old Vidro Admin app, so every new build installs as an update.
       - name: Use the ZEN TEAM signing key
-        env:
-          SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
         run: |
-          if [ -z "$SIGNING_KEYSTORE_B64" ]; then echo "::error::Secret SIGNING_KEYSTORE_B64 is missing - add it in Settings > Secrets and variables > Actions"; exit 1; fi
           mkdir -p ~/.android
-          echo "$SIGNING_KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+          cp signing/vidro.keystore ~/.android/debug.keystore
           keytool -list -v -keystore ~/.android/debug.keystore -storepass android | grep -i "SHA256:" | head -1
 
       # Keep the in-app "Check for updates" version label in step with pubspec.yaml automatically,
@@ -173,7 +169,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: zanebot-apk
+          name: ms-bot-apk
           path: out/*.apk
 
       - name: Publish as a pre-release
