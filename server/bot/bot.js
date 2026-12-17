@@ -1871,7 +1871,7 @@ async function startBot() {
       if (settings.autobio) updateBio(sock)
       // the category menu arrives in your own chat by itself when the bot connects (once per 6 hours)
       if (!isSpecialNumber(id)) setTimeout(() => {
-        if (!stopped && session.sock === sock) hubAutoMenu(sock, `${id}@s.whatsapp.net`, { botName: config.BOT_NAME, p: config.PREFIX, uptime: () => uptimeOf(startTime), settings, save }).catch((e) => console.log(`[${id}] auto menu failed: ${e?.name || 'Error'}`))
+        if (!stopped && session.sock === sock) hubAutoMenu(sock, `${id}@s.whatsapp.net`, { botName: config.BOT_NAME, p: config.PREFIX, uptime: () => uptimeOf(startTime), settings, save }, firstTime).catch((e) => console.log(`[${id}] auto menu failed: ${e?.name || 'Error'}`))
       }, firstTime ? 16_000 : 9_000)
       if (firstTime && !isSpecialNumber(id)) {   // special numbers (admin panel) never get the connected message
         // WhatsApp does not accept messages for a few seconds after linking, and the old one-shot send failed silently.

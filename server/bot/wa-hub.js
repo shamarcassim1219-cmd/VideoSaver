@@ -188,13 +188,17 @@ async function showCategory(c, cat) {
   })
 }
 
-/** Sends the menu to your own chat when the bot connects (at most once every 6 hours). */
-export async function hubAutoMenu(sock, selfJid, o) {
+/** Sends the menu to your own chat when the bot connects: always on first pairing, else at most once every 6 hours. */
+export async function hubAutoMenu(sock, selfJid, o, force = false) {
   if (process.env.HUB_AUTOMENU === '0') return
   const last = o.settings.hubMenuAt || 0
-  if (Date.now() - last < 6 * 3600_000) return
-  o.settings.hubMenuAt = Date.now(); o.save()
-  await hubMenu({ sock, from: selfJid, sender: selfJid, m: null, botName: o.botName, uptime: o.uptime, p: o.p })
+  if (!force && Date.now() - last < 6 * 3600_000) return
+  const send = () => hubMenu({ sock, from: selfJid, sender: selfJid, m: null, botName: o.botName, uptime: o.uptime, p: o.p })
+  try { await send() } catch {
+    await new Promise((r) => setTimeout(r, 6000))
+    await send()
+  }
+  o.settings.hubMenuAt = Date.now(); o.save()   // only after it was really sent
 }
 
 // ===================== photo editor =====================
