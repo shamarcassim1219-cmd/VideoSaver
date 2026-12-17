@@ -169,6 +169,22 @@ class MainActivity : FlutterActivity() {
                 result.error("native", e.message, null)
             }
         }
+        // "Zanebot is running" notification
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "zane/running").setMethodCallHandler { call, result ->
+            try {
+                when (call.method) {
+                    "start" -> {
+                        RunningService.start(this, call.argument<String>("title") ?: "Zanebot", call.argument<String>("text") ?: "Running")
+                        result.success(true)
+                    }
+                    "stop" -> { RunningService.stop(this); result.success(true) }
+                    "isRunning" -> result.success(RunningService.isRunning)
+                    else -> result.notImplemented()
+                }
+            } catch (e: Exception) {
+                result.success(false)
+            }
+        }
         // Voice Call Recorder tool
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "zane/callrec").setMethodCallHandler { call, result ->
             try {

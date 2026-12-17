@@ -99,6 +99,12 @@ class _GateState extends State<Gate> {
       _replaceRoute(AuthScreen(onDone: () => _replaceRoute(const Shell())));
       return;
     }
+    // "Zanebot is running" notification + running time, only for a phone that has its bot linked
+    if (BotApi.I.linked) {
+      Native.startRunning(Config.appName, tr('appRunning'));
+    } else {
+      Native.stopRunning();
+    }
     _replaceRoute(const Shell());
   }
 

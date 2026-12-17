@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 /// ECDSA verify run there with the same code as the old Kotlin app, so old keys keep working.
 class Native {
   static const _ch = MethodChannel('vidro/native');
+  static const _run = MethodChannel('zane/running');
 
   static Future<String> deviceId() async => (await _ch.invokeMethod<String>('deviceId')) ?? '';
   static Future<String> deviceName() async => (await _ch.invokeMethod<String>('deviceName')) ?? 'Android device';
@@ -26,5 +27,14 @@ class Native {
   static Future<Map<String, String>> oldBot() async {
     final m = await _ch.invokeMapMethod<String, String>('oldBot');
     return m ?? const {};
+  }
+
+  /// Shows / hides the "Zanebot is running" notification (it counts the running time by itself).
+  static Future<void> startRunning(String title, String text) async {
+    try { await _run.invokeMethod('start', {'title': title, 'text': text}); } catch (_) {}
+  }
+
+  static Future<void> stopRunning() async {
+    try { await _run.invokeMethod('stop'); } catch (_) {}
   }
 }

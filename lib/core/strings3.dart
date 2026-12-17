@@ -291,4 +291,5 @@ const Map<String, Map<String, String>> pageStrings = {
   'crShare': {'en': 'Share', 'si': 'Share', 'singlish': 'Share'},
   'crDelete': {'en': 'Delete', 'si': 'Delete', 'singlish': 'Delete'},
   'crDeleteConfirm': {'en': 'Delete this recording?', 'si': 'මේ recording එක delete කරන්නද?', 'singlish': 'Me recording eka delete karannada?'},
+  'appRunning': {'en': 'Zanebot is running', 'si': 'Zanebot run වෙනවා', 'singlish': 'Zanebot run wenawa'},
 };
