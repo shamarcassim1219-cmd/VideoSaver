@@ -18,6 +18,7 @@ import { requireDataKey, readSecure } from './vault.js'
 import { AUTO, GROUPS, AUTO_KEYS, GROUP_KEYS, TG_AUTO, TG_GROUPS, TG_AUTO_KEYS, TG_GROUP_KEYS } from './data.js'
 import { startDiscordBot, discordAdmin } from './discord.js'
 import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
+import * as runner from './runner.js'
 import { getNotifyNumbers, setNotifyNumbers, getSpecialNumbers, setSpecialNumbers } from './supers.js'
 import { TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro } from './plans.js'
 
@@ -226,6 +227,7 @@ async function unlinkNumber(n) {
   if (s) { try { told = !!(await s.logout()) } catch (e) { console.log(`[${n}] logout: ${(e?.name || 'Error')}`) } }
   fs.rmSync(path.join(SESSIONS_DIR, n), { recursive: true, force: true })
   sessions.delete(n)
+  runner.drop('wa:' + n)
   endTrial(n)
   console.log(`[${n}] unlinked (WhatsApp told: ${told})`)
   return told
@@ -363,6 +365,13 @@ function adminCors(res) {
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
 }
 
+// Where a bot runs: the user's phone while it holds the lease, otherwise the VPS. Admin-only: the user's app never shows this.
+function runsOn(status, disabled, key) {
+  if (disabled) return 'off'
+  if (key && runner.active(key)) return 'phone'
+  return status === 'connected' || status === 'reconnecting' || status === 'pairing' ? 'vps' : 'off'
+}
+
 function listWhatsApp() {
   // unlinked numbers (old pairing tries) are not shown
   return fs.readdirSync(SESSIONS_DIR).filter((n) => isRegistered(n) || sessions.has(n)).map((n) => {
@@ -371,14 +380,15 @@ function listWhatsApp() {
     return {
       kind: 'wa', id: n, number: n,
       name: s?.sock?.user?.name || meta.name || '',
-      status: meta.disabled ? 'disabled' : (s?.status || (isRegistered(n) ? 'offline' : 'not_linked')),
+      status: meta.disabled ? 'disabled' : (runner.active('wa:' + n) ? 'connected' : (s?.status || (isRegistered(n) ? 'offline' : 'not_linked'))),
       disabled: !!meta.disabled,
       toolsOff: cleanTools(meta.toolsOff),
       freeTools: cleanTools(meta.freeTools),
       created: meta.created || null,
       agreedAt: meta.agreedAt || 0,
       device: meta.device || '',
-      uptime: s ? s.uptime() : '',
+      uptime: runner.active('wa:' + n) ? runner.uptime('wa:' + n) : (s ? s.uptime() : ''),
+      runsOn: runsOn(s?.status, !!meta.disabled, 'wa:' + n),
       plan: planOf(n),
       banned: isBanned(n)
     }
@@ -404,6 +414,7 @@ function listTelegram() {
       disabled: !!meta.disabled,
       created: meta.created || null,
       uptime: s ? s.uptime() : '',
+      runsOn: runsOn(s?.status, !!meta.disabled),
       ...st
     }
   })
@@ -686,6 +697,7 @@ async function adminRoute(req, res, url, clientIp) {
         disabled: !!meta?.disabled, banned: isBanned(n),
         created: meta?.created || null, agreedAt: meta?.agreedAt || 0,
         uptime: s ? s.uptime() : '',
+        runsOn: runsOn(s?.status, !!meta?.disabled, 'wa:' + n),
         plan: { ...planOf(n), now: Date.now() },
         devices,
         // how many of the 3 self-service "reset this phone" uses (Bots tab, app side) each phone has left
@@ -946,6 +958,31 @@ const server = http.createServer(async (req, res) => {
             groups: TG_GROUPS.map(([key, title, desc, items]) => ({ key, title, desc, items: items.map(([cmd, d]) => ({ cmd, desc: d })) }))
           }
         })
+
+      // Phone <-> VPS hand-over. The phone claims its bot, then sends a heartbeat; while it does, the VPS keeps that bot off.
+      case '/api/runner/claim':
+      case '/api/runner/beat':
+      case '/api/runner/release': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'unauthorized', message: 'Log in again.' })
+        const device = String(body.device || req.headers['x-id'] || '').slice(0, 80)
+        if (!device) return send(res, 400, { error: 'device', message: 'Device missing.' })
+        const key = 'wa:' + n
+        if (url.pathname === '/api/runner/claim') {
+          if (BOTS_OFF || !isRegistered(n) || readMeta(n)?.disabled || !planOf(n).active) return send(res, 403, { error: 'not_allowed', message: 'This bot cannot run now.' })
+          const r = runner.claim(key, device)
+          return send(res, r.ok ? 200 : 409, r)
+        }
+        if (url.pathname === '/api/runner/beat') {
+          const r = runner.beat(key, device, body.token)
+          return send(res, r.ok ? 200 : 409, r)
+        }
+        // release: give the bot back and let the VPS start it at once
+        if (!runner.release(key, device, body.token)) return send(res, 409, { ok: false, reason: 'stale' })
+        if (!sessions.has(n) && isRegistered(n) && !readMeta(n)?.disabled && planOf(n).active) startSession(n)
+        return send(res, 200, { ok: true })
+      }
 
       // Before linking: can this number start the free trial here? (the app shows "Start free trial" or "Get pairing code")
       case '/api/link/check': {
@@ -1616,9 +1653,11 @@ const server = http.createServer(async (req, res) => {
   }
 })
 
+runner.initRunner(path.resolve(SESSIONS_DIR, '..'))
+
 // Server eka restart unama kalin link wela thibba bots okkoma aye start karanawa
 for (const n of fs.readdirSync(SESSIONS_DIR)) {
-  if (isRegistered(n)) { if (!readMeta(n)?.disabled && planOf(n).active) startSession(n) }
+  if (isRegistered(n)) { if (!readMeta(n)?.disabled && planOf(n).active && !runner.active('wa:' + n)) startSession(n) }
   else fs.rmSync(path.join(SESSIONS_DIR, n), { recursive: true, force: true })
 }
 
@@ -1626,6 +1665,23 @@ for (const id of fs.readdirSync(TG_DIR)) {
   const meta = tgMeta(id)
   if (meta?.botToken && !meta.disabled) startTg(id, meta.botToken, meta.claimCode || null)
 }
+
+// Hand-over watcher (every 5s), only for bots a phone has ever claimed:
+//  - the phone's lease is fresh  -> the VPS stops its own copy (one runner at a time)
+//  - the lease ran out (no heartbeat for 30s) -> the VPS starts the bot itself
+setInterval(() => {
+  for (const key of runner.keys()) {
+    if (!key.startsWith('wa:')) continue
+    const n = key.slice(3)
+    try {
+      if (runner.active(key)) {
+        if (sessions.has(n)) { sessions.get(n).stop(); sessions.delete(n); console.log(`[${n}] phone has the bot, VPS stopped it`) }
+      } else if (!sessions.has(n) && !BOTS_OFF && isRegistered(n) && !readMeta(n)?.disabled && planOf(n).active) {
+        startSession(n); console.log(`[${n}] no phone heartbeat, VPS took the bot over`)
+      }
+    } catch (e) { console.log(`[${n}] hand-over: ${e?.name || 'Error'}`) }
+  }
+}, 5000).unref()
 
 initExtra({
   dataDir: path.resolve(SESSIONS_DIR, '..'),
