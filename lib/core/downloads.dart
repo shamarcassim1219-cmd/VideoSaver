@@ -146,6 +146,20 @@ class Downloads extends ChangeNotifier {
     http.Client? client;
     try {
       final url = info['url'].toString();
+      // Phone-first: if the server says this quality is one plain file on the CDN, the phone downloads it itself
+      // (its own data, nothing goes through the VPS). Any problem at all -> null -> the normal server path below.
+      final direct = await _tryDirect(url, info, option, title);
+      if (direct != null) {
+        try {
+          final item = await _keep(direct.$1, info, direct.$2, direct.$3, direct.$4);
+          _notifyDone(item.title, 'Saved to Zanebot', item.uri, item.mime);
+          return item;
+        } finally {
+          try {
+            if (await direct.$1.exists()) await direct.$1.delete();
+          } catch (_) {}
+        }
+      }
       final r = await BotApi.I.dlInfo(url, format: option['id'].toString());
       final id = r['id'].toString();
       final mime = (r['mime'] ?? 'video/mp4').toString();
@@ -201,6 +215,60 @@ class Downloads extends ChangeNotifier {
         if (tmp != null && await tmp.exists()) await tmp.delete();
       } catch (_) {}
       _set(false, null);
+    }
+  }
+
+  /// Tries to download [option] straight from the CDN. Returns (file, mime, ext, bytes) or null when anything is off
+  /// (feature switched off on the server, not a single file, blocked, wrong content type, network error, ...).
+  /// The temp file is deleted here when it returns null; save() deletes it after saving otherwise.
+  Future<(File, String, String, int)?> _tryDirect(String url, Map<String, dynamic> info, Map option, String title) async {
+    if ((option['kind'] ?? '').toString() != 'video') return null;
+    File? f;
+    http.Client? c;
+    try {
+      final l = await BotApi.I.dlLink(url, option['id'].toString());
+      if (l['ok'] != true) return null;
+      final link = (l['url'] ?? '').toString();
+      if (!link.startsWith('https://')) return null;
+      final ext = (l['ext'] ?? 'mp4').toString();
+      final mime = (l['mime'] ?? 'video/mp4').toString();
+      final total = ((l['size'] as num?) ?? 0).toInt();
+      _set(true, 0);
+      f = File('${await getTempDir()}/dl-direct-${DateTime.now().millisecondsSinceEpoch}.$ext');
+      c = http.Client();
+      final req = http.Request('GET', Uri.parse(link))..headers.addAll(refererFor(siteOf(url)));
+      final res = await c.send(req).timeout(const Duration(seconds: 30));
+      final type = (res.headers['content-type'] ?? '').toLowerCase();
+      if (res.statusCode != 200 || !(type.startsWith('video/') || type.startsWith('application/octet-stream') || type.startsWith('binary/'))) return null;
+      final sink = f.openWrite();
+      var got = 0;
+      var lastPct = -1;
+      await for (final chunk in res.stream.timeout(const Duration(seconds: 30))) {
+        sink.add(chunk);
+        got += chunk.length;
+        if (total > 0) {
+          _set(true, got / total);
+          final pct = (got / total * 100).round();
+          if (pct != lastPct) {
+            lastPct = pct;
+            _notifyProgress(title, got / total);
+          }
+        }
+      }
+      await sink.close();
+      // an empty or tiny answer is an error page, not a video
+      if (got < 10 * 1024) {
+        await f.delete();
+        return null;
+      }
+      return (f, mime, ext, got);
+    } catch (_) {
+      try {
+        if (f != null && await f.exists()) await f.delete();
+      } catch (_) {}
+      return null;
+    } finally {
+      c?.close();
     }
   }
 

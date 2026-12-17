@@ -124,7 +124,9 @@ export function buildOptions(j) {
     const needsAudio = !has(f.acodec)
     const h = res(f)
     const nw = j.extractor_key === 'TikTok' ? ' (No watermark)' : ''
-    return { id: f.format_id, kind: 'video', ext: 'mp4', height: h, needsAudio,
+    // single-file (video+audio) format: its CDN link can be fetched by the phone itself (see /api/dl/link). Never sent to the app in /info.
+    const direct = !needsAudio && /^https:\/\//.test(f.url || '') ? { direct: f.url, dext: /^[a-z0-9]{2,4}$/i.test(f.ext || '') ? String(f.ext).toLowerCase() : 'mp4' } : {}
+    return { id: f.format_id, kind: 'video', ext: 'mp4', height: h, needsAudio, ...direct,
       label: `${h >= 720 ? 'HD' : 'SD'} Video${h ? ' ' + h + 'p' : ''}${nw}`,
       size: sizeOf(f, dur) + (needsAudio && bestAudio ? sizeOf(bestAudio, dur) : 0) }
   })
@@ -221,7 +223,7 @@ async function slideshowId(link, info) {
 // The answer for the app: server-only fields out, slides as addresses on this server.
 function publicInfo(info, req) {
   const { album: id, slides, ...rest } = info
-  const strip = (l) => l.map(({ src, ...o }) => o)
+  const strip = (l) => l.map(({ src, direct, dext, ...o }) => o)
   const base = publicBase(req)
   return { ...rest, video: strip(info.video), audio: strip(info.audio),
     images: id && base ? info.images.map((_, i) => `${base}/api/dl/img/${id}/${i + 1}.jpg`) : info.images }
@@ -298,6 +300,26 @@ export async function dlRoute(req, res, url, body, ip, send) {
     } catch (e) {
       console.log('[dl] info failed: ' + (e?.name || 'Error'))
       return send(res, 422, { error: 'dl_failed', message: "Couldn't open this post. It may be private or deleted. If not, try again in a minute." }), true
+    }
+  }
+  // The phone downloads the file itself from the CDN (its own data and CPU); the server only finds the link.
+  // Off unless DL_DIRECT=1. Anything unusual answers ok:false and the app uses the normal /api/dl path instead.
+  if (p === '/api/dl/link') {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
+    if (process.env.DL_DIRECT !== '1') return send(res, 200, { ok: false, reason: 'off' }), true
+    const link = allowedUrl(body.url)
+    if (!link || !body.format) return send(res, 200, { ok: false, reason: 'bad' }), true
+    if (limited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
+    try {
+      const e = await getInfo(link)
+      const opt = e.formats.get(String(body.format))
+      if (!opt || opt.kind !== 'video' || opt.id === 'slideshow') return send(res, 200, { ok: false, reason: 'not_direct' }), true
+      const u = opt.src || opt.direct
+      if (typeof u !== 'string' || !/^https:\/\//.test(u)) return send(res, 200, { ok: false, reason: 'not_direct' }), true
+      const ext = opt.src ? 'mp4' : (opt.dext || 'mp4')
+      return send(res, 200, { ok: true, url: u, ext, mime: MIME[ext] || 'video/mp4', size: opt.size || 0 }), true
+    } catch (e) {
+      return send(res, 200, { ok: false, reason: 'error' }), true
     }
   }
   if (p === '/api/dl') {

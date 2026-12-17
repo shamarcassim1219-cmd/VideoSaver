@@ -99,7 +99,7 @@ class BotApi {
       r = await (body == null
               ? http.get(u, headers: _headers)
               : http.post(u, headers: _headers, body: jsonEncode({'device': _device, 'did': _device, ...body})))
-          .timeout(Duration(seconds: path == '/api/pair' ? 70 : path == '/api/logout' ? 60 : path == '/api/dl' ? 200 : path == '/api/dl/info' ? 90 : path == '/api/dl/stream' ? 110 : 30));
+          .timeout(Duration(seconds: path == '/api/pair' ? 70 : path == '/api/logout' ? 60 : path == '/api/dl' ? 200 : path == '/api/dl/info' ? 90 : path == '/api/dl/stream' ? 110 : path == '/api/dl/link' ? 45 : 30));
     } catch (_) {
       throw BotError('net', 'No internet, or the bot server is not reachable. Try again.');
     }
@@ -231,6 +231,8 @@ class BotApi {
   /// The server gets the chosen quality; returns {id, ext, mime, size} for [dlFileUrl].
   Future<Map<String, dynamic>> dlInfo(String url, {String? format}) =>
       _call('/api/dl', body: {'url': url, if (format != null) 'format': format});
+  /// {ok:true, url, ext, mime, size} when the phone can fetch the file from the CDN itself, otherwise {ok:false}.
+  Future<Map<String, dynamic>> dlLink(String url, String format) => _call('/api/dl/link', body: {'url': url, 'format': format});
   String dlFileUrl(String id) => '${Config.botServer}/api/dl/file/$id';
   /// A direct stream link for in-app playback (no download/merge, so only works when the post has one combined file).
   Future<Map<String, dynamic>> dlStream(String url) => _call('/api/dl/stream', body: {'url': url});
