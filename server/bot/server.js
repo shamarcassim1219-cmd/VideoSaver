@@ -15,6 +15,7 @@ import { dlRoute } from './dl.js'
 import { initRewards, rewardApp, rewardAdmin, inviteLanding, onDeviceLinked, rewardInfo } from './rewards.js'
 import { createBot, SESSIONS_DIR } from './bot.js'
 import { AUTO, GROUPS, AUTO_KEYS, GROUP_KEYS, TG_AUTO, TG_GROUPS, TG_AUTO_KEYS, TG_GROUP_KEYS } from './data.js'
+import { startDiscordBot, discordAdmin } from './discord.js'
 import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
 import { getNotifyNumbers, setNotifyNumbers, getSpecialNumbers, setSpecialNumbers } from './supers.js'
 import { TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro } from './plans.js'
@@ -274,7 +275,16 @@ try {
   globalPro = [...TOOL_KEYS].filter((k) => k !== 'report')
   try { fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff, pro: globalPro })) } catch {}
 }
-const saveTools = () => { try { fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff, pro: globalPro })) } catch (e) { console.log('Could not save ' + TOOLS_FILE + ': ' + e.message) } }
+const saveTools = () => { try { fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff, pro: globalPro, callrecPro: true })) } catch (e) { console.log('Could not save ' + TOOLS_FILE + ': ' + e.message) } }
+// One time only: switch the Voice Call Recorder on as a Pro tool. The admin can still change it afterwards.
+try {
+  const saved = JSON.parse(fs.readFileSync(TOOLS_FILE, 'utf8'))
+  if (!saved.callrecPro) {
+    globalOff = globalOff.filter((k) => k !== 'callrec')
+    globalPro = cleanTools([...globalPro, 'callrec'])
+    fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff, pro: globalPro, callrecPro: true }))
+  }
+} catch (e) { console.log('Call recorder Pro switch: ' + e.message) }
 const setGlobalOff = (arr) => { globalOff = cleanTools(arr); saveTools() }
 /** Which tools need the Pro plan right now, for everybody — admin-set from the Bot tools page. */
 const setGlobalPro = (arr) => { globalPro = cleanTools(arr); saveTools() }
@@ -412,6 +422,9 @@ async function adminRoute(req, res, url) {
         if (body.pro !== undefined) setGlobalPro(body.pro)
       }
       return send(res, 200, { ok: true, tools: TOOL_LIST.map(([key, title]) => ({ key, title })), off: globalOff, pro: globalPro })
+    }
+    if (url.pathname === '/admin/discord') {
+      return send(res, 200, discordAdmin(req.method === 'POST' ? await readBody(req) : {}))
     }
     if (url.pathname === '/admin/botkeys') {
       if (req.method === 'POST') {
@@ -1581,6 +1594,8 @@ initAccounts({
 })
 if (!process.env.GOOGLE_CLIENT_ID) console.log('ℹ️  GOOGLE_CLIENT_ID set karala naha – Google sign-in therum ganna ba (password accounts tika wada karanawa).')
 if (!process.env.EMAIL_PROVIDER) console.log('ℹ️  EMAIL_PROVIDER set karala naha – forgot-password OTP eka real email ekak ewanne naha, console log eke witharai penne (admin panel eke "Accounts" eken OTP code eka balanna puluwan).')
+
+if (!BOTS_OFF) startDiscordBot().catch((e) => console.log('[discord] could not start: ' + e.message))
 
 server.listen(PORT, () => {
   console.log(`✅ ${config.BOT_NAME} server running on :${PORT} (${sessions.size} WhatsApp + ${tgBots.size} Telegram bots restored)`)
