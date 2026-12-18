@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:file_picker/file_picker.dart';
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -103,11 +103,10 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
   }
 
   Future<void> _pickAudio() async {
-    final r = await FilePicker.platform.pickFiles(type: FileType.audio, withData: true);
-    if (r == null || r.files.isEmpty) return;
-    final f = r.files.first;
-    final b = f.bytes;
-    if (b == null) return;
+    const group = XTypeGroup(label: 'Audio', mimeTypes: <String>['audio/*']);
+    final f = await openFile(acceptedTypeGroups: <XTypeGroup>[group]);
+    if (f == null) return;
+    final b = await f.readAsBytes();
     if (b.length > _maxAudio) {
       _say('That sound file is too big (max 8 MB).');
       return;
