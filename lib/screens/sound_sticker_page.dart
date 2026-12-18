@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
@@ -39,8 +40,11 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
   String _sfxId = ''; // a sound effect from the server's library
   String _sfxName = '';
   List<String> _saved = []; // numbers sent to before (newest first), kept on this phone
-  double _clipStart = 0; // where the sticker clip starts in the video (s)
-  double _clipLen = 8; // how long the sticker clip is (s, max 8)
+  // the picked video: a preview you can play, and the part of it (start .. end, at most 8 s) that becomes the sticker
+  VideoPlayerController? _vc;
+  double _dur = 0; // length of the video in seconds (0 = unknown)
+  RangeValues _range = const RangeValues(0, 8);
+  bool _wasPlaying = false;
   bool _busy = false;
   String _msg = '';
   bool _ok = false;
@@ -72,8 +76,74 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
     _storeSaved([n, ..._saved.where((x) => x != n)].take(10).toList());
   }
 
+  Future<void> _disposeVideo() async {
+    final c = _vc;
+    _vc = null;
+    _dur = 0;
+    _range = const RangeValues(0, 8);
+    _wasPlaying = false;
+    await c?.dispose();
+  }
+
+  Future<void> _initVideo(String path) async {
+    await _disposeVideo();
+    try {
+      final c = VideoPlayerController.file(File(path));
+      await c.initialize();
+      await c.setLooping(false);
+      final d = c.value.duration.inMilliseconds / 1000.0;
+      c.addListener(() {
+        final v = c.value;
+        // keep playing only the chosen part: at its end, go back to its start
+        if (v.isPlaying && v.position.inMilliseconds / 1000.0 >= _range.end) {
+          c.seekTo(Duration(milliseconds: (_range.start * 1000).round()));
+        }
+        if (v.isPlaying != _wasPlaying && mounted) setState(() => _wasPlaying = v.isPlaying);
+      });
+      _vc = c;
+      if (mounted) {
+        setState(() {
+          _dur = d;
+          _range = RangeValues(0, d > 0 ? (d < 8 ? d : 8.0) : 8.0);
+        });
+      }
+    } catch (_) {
+      _vc = null; // no preview, the range slider still works
+    }
+  }
+
+  Future<void> _togglePreview() async {
+    final c = _vc;
+    if (c == null || !c.value.isInitialized) return;
+    if (c.value.isPlaying) {
+      await c.pause();
+    } else {
+      await c.setVolume(_snd == _Snd.video ? 1 : 0);
+      await c.seekTo(Duration(milliseconds: (_range.start * 1000).round()));
+      await c.play();
+    }
+  }
+
+  // the two ends of the clip: at least 1 s and at most 8 s apart; the video jumps to the end you moved so you can see it
+  void _onRange(RangeValues r) {
+    var a = r.start, b = r.end;
+    final startMoved = (a - _range.start).abs() > (b - _range.end).abs();
+    if (b - a > 8) { if (startMoved) { b = a + 8; } else { a = b - 8; } }
+    if (b - a < 1) { if (startMoved) { a = b - 1; } else { b = a + 1; } }
+    final max = _dur > 0 ? _dur : 60.0;
+    a = a.clamp(0.0, max - 1 < 0 ? 0.0 : max - 1).toDouble();
+    b = b.clamp(a + 1 > max ? max : a + 1, max).toDouble();
+    setState(() => _range = RangeValues(a, b));
+    final c = _vc;
+    if (c != null && c.value.isInitialized) {
+      c.pause();
+      c.seekTo(Duration(milliseconds: ((startMoved ? a : (b - 0.3 < a ? a : b - 0.3)) * 1000).round()));
+    }
+  }
+
   @override
   void dispose() {
+    _vc?.dispose();
     _link.dispose();
     _to.dispose();
     super.dispose();
@@ -94,6 +164,7 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
       _say('That photo is too big (max 10 MB).');
       return;
     }
+    await _disposeVideo();
     setState(() {
       _media = b;
       _kind = 'image';
@@ -118,6 +189,7 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
       _mid = null;
       _msg = '';
     });
+    await _initVideo(x.path);
   }
 
   Future<void> _pickKept() async {
@@ -127,6 +199,7 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
       builder: (_) => const _KeptStickers(),
     );
     if (id == null) return;
+    await _disposeVideo();
     setState(() {
       _mid = id;
       _media = null;
@@ -235,8 +308,8 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
         if (_snd == _Snd.tiktok) 'tiktok': _link.text.trim(),
         if (_snd == _Snd.library) 'sfx': _sfxId,
         if (_snd != _Snd.video) 'start': _start.round(),
-        if (_media != null && _kind == 'video') 'clipStart': _clipStart.round(),
-        if (_media != null && _kind == 'video') 'clipLen': _clipLen.round(),
+        if (_media != null && _kind == 'video') 'clipStart': double.parse(_range.start.toStringAsFixed(1)),
+        if (_media != null && _kind == 'video') 'clipLen': double.parse((_range.end - _range.start).toStringAsFixed(1)),
         if (to.isNotEmpty) 'to': to,
       });
       _remember(to);
@@ -272,6 +345,14 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
       inner = Image.network(BotApi.I.mediaUrl(_mid!), headers: BotApi.I.headers, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_rounded));
     } else if (_media != null && _kind == 'image') {
       inner = Image.memory(_media!, fit: BoxFit.contain);
+    } else if (_media != null && _vc != null && _vc!.value.isInitialized) {
+      inner = GestureDetector(
+        onTap: _togglePreview,
+        child: Stack(alignment: Alignment.center, children: [
+          AspectRatio(aspectRatio: _vc!.value.aspectRatio > 0 ? _vc!.value.aspectRatio : 1, child: VideoPlayer(_vc!)),
+          if (!_wasPlaying) const Icon(Icons.play_circle_fill_rounded, size: 52, color: Colors.white70),
+        ]),
+      );
     } else if (_media != null) {
       inner = Column(mainAxisSize: MainAxisSize.min, children: [
         const Icon(Icons.movie_rounded, size: 44),
@@ -309,10 +390,16 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
             ]),
             if (_media != null && _kind == 'video') ...[
               const SizedBox(height: 12),
-              Text('Use the video from ${_clipStart.round()} s, for ${_clipLen.round()} s', style: TextStyle(fontSize: 12.5, color: VC.sub)),
-              Slider(value: _clipStart, min: 0, max: 120, divisions: 120, label: '${_clipStart.round()} s', onChanged: _busy ? null : (v) => setState(() => _clipStart = v)),
-              Slider(value: _clipLen, min: 1, max: 8, divisions: 7, label: '${_clipLen.round()} s', onChanged: _busy ? null : (v) => setState(() => _clipLen = v)),
-              Text('The sticker is always silent. Its sound is chosen in step 2. Past the end of the video, the last second is used.', style: TextStyle(fontSize: 11.5, color: VC.sub)),
+              Text('Tap the picture to play. Clip: ${_range.start.toStringAsFixed(1)} s to ${_range.end.toStringAsFixed(1)} s (${(_range.end - _range.start).toStringAsFixed(1)} s, max 8 s)', style: TextStyle(fontSize: 12.5, color: VC.sub)),
+              RangeSlider(
+                values: RangeValues(_range.start.clamp(0.0, _dur > 0 ? _dur : 60.0).toDouble(), _range.end.clamp(0.0, _dur > 0 ? _dur : 60.0).toDouble()),
+                min: 0,
+                max: _dur > 0 ? _dur : 60.0,
+                divisions: ((_dur > 0 ? _dur : 60.0) * 10).round().clamp(1, 3000),
+                labels: RangeLabels('${_range.start.toStringAsFixed(1)} s', '${_range.end.toStringAsFixed(1)} s'),
+                onChanged: _busy ? null : _onRange,
+              ),
+              Text('The sticker is always silent. Its sound is chosen in step 2. The longest clip is 8 seconds.', style: TextStyle(fontSize: 11.5, color: VC.sub)),
             ],
           ]),
           _card('2. Sound', [
