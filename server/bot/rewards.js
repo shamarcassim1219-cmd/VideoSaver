@@ -9,9 +9,9 @@ import crypto from 'node:crypto'
 let C = null
 const DEF_CFG = {
   reward: { enabled: true, hours: [2, 2, 2, 2, 2, 2, 24], ads: 1 },   // hours for day 1..7, rewarded ads to watch before claiming
-  invite: { enabled: true, hours: 12 },                               // Telegram-only key per friend who links a bot
+  invite: { enabled: true, type: 'telegram', hours: 12 },             // type: 'telegram' (a Telegram key) or 'whatsapp' (WhatsApp bot time added to the inviter), once per friend phone
 }
-let R = { cfg: DEF_CFG, claims: {}, codes: {}, joins: {}, keys: [], hits: [] }
+let R = { cfg: DEF_CFG, claims: {}, codes: {}, joins: {}, keys: [], hits: [], paid: {} }
 
 const file = () => path.join(C.dataDir, 'rewards.json')
 function save() {
@@ -57,14 +57,48 @@ function codeOf(dev) {
 }
 const newKey = () => 'TG-' + crypto.randomBytes(6).toString('hex').toUpperCase().replace(/(.{4})(.{4})(.{4})/, '$1-$2-$3').slice(0, 14)
 
-/** Call when a phone links a WhatsApp bot: the friend who invited it gets a Telegram key (once per phone). */
+const tail9 = (n) => String(n || '').replace(/[^0-9]/g, '').slice(-9)
+
+/** WhatsApp time that was waiting for its owner to link a bot: added now. */
+function flushPending(dev, number) {
+  const n = C.cleanNumber(number)
+  if (!n) return
+  let changed = false
+  for (const k of R.keys) {
+    if (k.owner !== dev || k.kind !== 'wa' || k.used) continue
+    C.addTime(n, k.hours * 3600_000)
+    C.startIfLinked?.(n)
+    k.used = true; k.usedAt = Date.now(); changed = true
+  }
+  if (changed) save()
+}
+
+/** Call when a phone links a WhatsApp bot: the friend who invited it is rewarded - once per friend phone and once per
+ *  friend number, so installing again, or linking the same number from another phone, never pays twice. */
 export function onDeviceLinked(dev, number) {
   dev = cleanDev(dev)
+  flushPending(dev, number)                                   // this phone was an inviter too
   const j = R.joins[dev]
   const c = cfg().invite
   if (!j || j.rewarded || !c.enabled) return
-  j.rewarded = true
-  R.keys.push({ key: newKey(), hours: c.hours, owner: j.by, from: mask(number), at: Date.now(), used: false })
+  j.rewarded = true                                           // a phone is only ever checked once
+  R.paid ||= {}
+  const t = tail9(number)
+  if (!t || R.paid[t]) { save(); return }                     // this number already earned a reward for someone
+  const ownerNum = C.deviceNumber(j.by)
+  if (ownerNum && tail9(ownerNum) === t) { save(); return }   // inviting yourself
+  R.paid[t] = Date.now()
+  if (c.type === 'whatsapp') {
+    const e = { key: 'WA', kind: 'wa', hours: c.hours, owner: j.by, from: mask(number), at: Date.now(), used: false }
+    if (ownerNum) {
+      C.addTime(ownerNum, c.hours * 3600_000)
+      C.startIfLinked?.(ownerNum)
+      e.used = true; e.usedAt = Date.now()
+    }
+    R.keys.push(e)
+  } else {
+    R.keys.push({ key: newKey(), kind: 'tg', hours: c.hours, owner: j.by, from: mask(number), at: Date.now(), used: false })
+  }
   if (R.keys.length > 20000) R.keys.splice(0, R.keys.length - 20000)
   save()
 }
@@ -145,8 +179,8 @@ export async function rewardApp(req, res, url, body, ip) {
     const c = cfg().invite
     const joins = Object.values(R.joins).filter((j) => j.by === dev)
     const keys = R.keys.filter((k) => k.owner === dev).sort((a, b) => b.at - a.at).slice(0, 100)
-      .map((k) => ({ key: k.key, hours: k.hours, from: k.from, at: k.at, used: !!k.used, usedAt: k.usedAt || 0 }))
-    return send(res, 200, { ok: true, enabled: c.enabled, hours: c.hours, code, link: `${PUBLIC}/i/${code}`, joined: joins.length, linked: joins.filter((j) => j.rewarded).length, keys }), true
+      .map((k) => ({ key: k.key, kind: k.kind || 'tg', hours: k.hours, from: k.from, at: k.at, used: !!k.used, usedAt: k.usedAt || 0 }))
+    return send(res, 200, { ok: true, enabled: c.enabled, type: c.type, hours: c.hours, code, link: `${PUBLIC}/i/${code}`, joined: joins.length, linked: joins.filter((j) => j.rewarded).length, keys }), true
   }
 
   if (p === '/api/invite/join' && req.method === 'POST') {
@@ -184,7 +218,8 @@ export async function rewardAdmin(req, res, url, body) {
       },
       invite: {
         enabled: i.enabled != null ? !!i.enabled : cur.invite.enabled,
-        hours: i.hours != null ? Math.max(1, Math.min(720, Math.round(+i.hours) || 12)) : cur.invite.hours,
+        type: i.type === 'whatsapp' ? 'whatsapp' : i.type === 'telegram' ? 'telegram' : cur.invite.type,
+        hours: i.hours != null ? Math.max(1, Math.min(2160, Math.round(+i.hours) || 12)) : cur.invite.hours,
       },
     }
     save()

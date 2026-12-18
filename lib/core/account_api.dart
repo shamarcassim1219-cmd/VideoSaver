@@ -76,6 +76,12 @@ class AccountApi {
 
   Future<Map<String, dynamic>> _call(String path, {Map<String, dynamic>? body}) async {
     final http.Response r;
+    // every account call carries this phone's id, so a Pro notice can reach this phone even with no WhatsApp number linked
+    if (body != null && !body.containsKey('device')) {
+      try {
+        body = {...body, 'device': await Native.deviceId()};
+      } catch (_) {}
+    }
     try {
       final u = Uri.parse('${Config.botServer}$path');
       r = await (body == null ? http.get(u, headers: _headers) : http.post(u, headers: _headers, body: jsonEncode(body)))

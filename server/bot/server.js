@@ -8,8 +8,8 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import config from './config.js'
-import { initExtra, appExtra, adminExtra, accountExtra } from './ms-extra.js'
-import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, accountEmailOf, emailPro, linkAccountNumber, accountsForNumber, setAccountHook } from './accounts.js'
+import { initExtra, appExtra, adminExtra, accountExtra, logoRoute } from './ms-extra.js'
+import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, accountEmailOf, emailPro, linkAccountNumber, accountsForNumber, setAccountHook, noteAccountDevice } from './accounts.js'
 import { sendFcmTopic, fcmReady, fcmProblem } from './fcm.js'
 import { listSfx, sfxFile, sfxMime } from './soundsticker.js'
 import { dlRoute } from './dl.js'
@@ -846,9 +846,17 @@ const fmtMins = (m) => {
   const d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mi = m % 60
   return [d && `${d} day${d > 1 ? 's' : ''}`, h && `${h}h`, mi && `${mi}m`].filter(Boolean).join(' ') || '0m'
 }
-setAccountHook((numbers, c) => {
+// Pro given / taken from the admin app: the notice goes to the account's own phones as a normal app notification
+// (FCM), never to a WhatsApp number. It also works when no WhatsApp number is tied to the phone (number reset / not linked).
+function notifyDevices(devs, title, body) {
+  if (!fcmReady()) return
+  for (const d of new Set(devs)) if (d) sendFcmTopic(`dev_${d}`, { type: 'notice', title, body, at: Date.now() }).catch(() => {})
+}
+setAccountHook((numbers, accDevs, c) => {
   const msg = c.tier ? `Your account now has ${c.tier === 'premium' ? 'Premium' : 'Pro'} for ${c.days} days.` : 'Pro was removed from your account.'
-  for (const n of numbers) notifyNumber(n, 'Zanebot', msg)
+  const devs = [...(accDevs || [])]
+  for (const n of numbers) devs.push(...devicesOf(n))
+  notifyDevices(devs, 'Zanebot', msg)
 })
 
 // ---------- routes ----------
@@ -892,6 +900,7 @@ const server = http.createServer(async (req, res) => {
     res.on('finish', () => { if (res.statusCode === 401) addFail(ip) })
   }
   if (/^\/api\/dl\/(file\/[a-f0-9]{24}|img\/[a-f0-9]{24}\/\d{1,2}\.jpg)$/.test(url.pathname)) return dlRoute(req, res, url, {}, ip, send)
+  if (url.pathname === '/api/logo' || url.pathname === '/api/logo/info') { if (logoRoute(req, res, url)) return }   // public: only the picture the admin chose
   const sig = String(req.headers['x-sig'] || '').toUpperCase()
   if (REQUIRE_SIG && !sig) return send(res, 401, { error: 'bad_signature', message: 'Update to the official signed app.' })
   if (sig && !APK_SIG_ALLOW.some((allowed) => safeEqual(sig, allowed))) {
@@ -1118,6 +1127,7 @@ const server = http.createServer(async (req, res) => {
         const n = auth(body, req)
         if (!n) return send(res, 401, { error: 'bad_token' })
         linkAccountNumber(req, n)
+        noteAccountDevice(req, body.device)
         // token older than 30 days: hand the new app a fresh one
         let newToken
         const m0 = readMeta(n)

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/bot_api.dart';
+import 'refund_screen.dart';
 
 import '../core/account_api.dart';
 import '../core/app_update.dart';
@@ -136,6 +137,7 @@ class SettingsScreen extends StatelessWidget {
               const SizedBox(height: 18),
               SectionLabel(tr('about')),
               _Group(rows: [
+                _Row(Icons.policy_rounded, const Color(0xFFE5484D), tr('refundPolicy'), tr('refundPolicySub'), () => _open(context, const RefundScreen())),
                 _Row(Icons.info_rounded, VC.logo, tr('aboutTitle'), '', () => _open(context, const AboutScreen())),
               ]),
               // Account (change password / delete account / log out) sits at the very bottom now,

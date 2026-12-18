@@ -60,6 +60,24 @@ function checkPassword(pw, stored) {
 // cannot be used to log in. Tokens expire after TOKEN_TTL_MS; a token in use is renewed (sliding) once it is a week old.
 // Old raw-hex tokens (48 chars) are still accepted once and upgraded in place, so nobody is logged out by this update.
 const TOKEN_TTL_MS = (+process.env.TOKEN_TTL_DAYS || 90) * 86400000
+/** The phones this account logged in on (last 5). Used to send a Pro notice to the phone itself, even when no WhatsApp number is tied to it. */
+const cleanDevId = (d) => String(d || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80)
+function rememberDevice(a, device) {
+  const d = cleanDevId(device)
+  if (!a || !d) return
+  const list = (a.devs || []).filter((x) => x !== d)
+  a.devs = [...list, d].slice(-5)
+}
+export function accountDevices(email) { return [...(db.byEmail[cleanEmail(email)]?.devs || [])] }
+/** Call with a request that carries the account token and the phone id, so the phone is known for notices. */
+export function noteAccountDevice(req, device) {
+  const email = accountByToken(req?.headers?.['x-account-token'])
+  const a = email && db.byEmail[email]
+  const d = cleanDevId(device)
+  if (!a || !d || (a.devs || []).includes(d)) return
+  rememberDevice(a, d)
+  save()
+}
 const tokHash = (t) => crypto.createHash('sha256').update(String(t)).digest('hex')
 function eqHex(a, b) {
   const x = Buffer.from(String(a)), y = Buffer.from(String(b))
@@ -72,9 +90,10 @@ function tokenEntryMatch(entry, token) {
   if (dot < 0) return eqHex(e, token) ? 'legacy' : ''
   return eqHex(e.slice(0, dot), tokHash(token)) ? 'ok' : ''
 }
-function newToken(email) {
+function newToken(email, device) {
   const t = crypto.randomBytes(32).toString('hex')
   const a = db.byEmail[email]
+  rememberDevice(a, device)
   a.tokens = [...(a.tokens || []).slice(-4), `${tokHash(t)}.${Date.now()}`]   // keep the last 5 devices logged in
   save()
   return t
@@ -403,7 +422,7 @@ export async function accountsApp(req, res, url, body, ip) {
     const trial = grantSignupTrial(db.byEmail[email], pend.device, ip)
     delete db.pendingSignups[email]
     save()
-    return send(res, 200, { ok: true, trial, accountToken: newToken(email), account: pubAccount(db.byEmail[email]) }), true
+    return send(res, 200, { ok: true, trial, accountToken: newToken(email, pend.device), account: pubAccount(db.byEmail[email]) }), true
   }
 
   // ---- log in with email + password, then a 6-digit email code (2 steps) ----
@@ -455,7 +474,7 @@ export async function accountsApp(req, res, url, body, ip) {
     if (no) { save(); return send(res, ...no), true }
     delete a.loginOtp
     save()
-    return send(res, 200, { ok: true, accountToken: newToken(email), account: pubAccount(a) }), true
+    return send(res, 200, { ok: true, accountToken: newToken(email, body.device), account: pubAccount(a) }), true
   }
 
   if (p === '/api/account/google') {
@@ -486,12 +505,13 @@ export async function accountsApp(req, res, url, body, ip) {
       trial = grantSignupTrial(db.byEmail[email], body.device, ip)
     }
     save()
-    return send(res, 200, { ok: true, trial, accountToken: newToken(email), account: pubAccount(db.byEmail[email]) }), true
+    return send(res, 200, { ok: true, trial, accountToken: newToken(email, body.device), account: pubAccount(db.byEmail[email]) }), true
   }
 
   if (p === '/api/account/me') {
     const au = auth(body, req)
     if (!au) return send(res, 401, { error: 'bad_token' }), true
+    noteAccountDevice(req, body.device)
     return send(res, 200, { ok: true, account: pubAccount(au.a) }), true
   }
 
@@ -609,7 +629,7 @@ export async function accountsApp(req, res, url, body, ip) {
     delete a.otp
     a.tokens = []   // a password reset logs out every other device, for safety
     save()
-    return send(res, 200, { ok: true, accountToken: newToken(email), account: pubAccount(a) }), true
+    return send(res, 200, { ok: true, accountToken: newToken(email, body.device), account: pubAccount(a) }), true
   }
 
   return false
@@ -666,7 +686,7 @@ export async function accountsAdmin(req, res, url, body) {
       a.tierUntil = Math.max(Date.now(), a.tierUntil || 0) + days * 24 * 3600_000
     }
     save()
-    try { changeHook?.(a.numbers || [], tier ? { tier, days: Math.max(1, Math.min(3650, Math.floor(+body.days || 30))) } : { tier: null }) } catch {}
+    try { changeHook?.(a.numbers || [], a.devs || [], tier ? { tier, days: Math.max(1, Math.min(3650, Math.floor(+body.days || 30))) } : { tier: null }) } catch {}
     return send(res, 200, { ok: true, account: pubAccount(a) }), true
   }
 

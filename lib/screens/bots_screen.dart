@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/account_api.dart';
+import '../core/app_logo.dart';
 import '../core/bot_api.dart';
 import '../core/smooth_route.dart';
 import '../core/lang.dart';
@@ -60,6 +61,7 @@ class _BotsScreenState extends State<BotsScreen> {
   Timer? _checkT;
   final _num = TextEditingController(text: BotApi.I.pendingNumber);
   Timer? _poll;
+  Timer? _accT;
 
   @override
   void initState() {
@@ -73,6 +75,13 @@ class _BotsScreenState extends State<BotsScreen> {
     } else if (_num.text.isNotEmpty) {
       _numChanged(_num.text);
     }
+    // Pro can be given from the admin app at any moment: look again now and then so the PRO badges react
+    _accT = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (activeTab.value != 'bots') return;
+      AccountApi.I.refreshMe().then((_) {
+        if (mounted) setState(() {});
+      }).catchError((_) {});
+    });
     _poll = Timer.periodic(const Duration(seconds: 5), (_) {
       if (activeTab.value != 'bots') return; // hidden tab: no network, no rebuild
       if (BotApi.I.linked && (_code != null || _st == null || _st!['status'] != 'connected')) _refresh();
@@ -98,6 +107,7 @@ class _BotsScreenState extends State<BotsScreen> {
   void dispose() {
     _checkT?.cancel();
     _poll?.cancel();
+    _accT?.cancel();
     _num.dispose();
     super.dispose();
   }
@@ -507,12 +517,7 @@ class _BotsScreenState extends State<BotsScreen> {
     return [
       VCard(
         child: Row(children: [
-          Container(
-            width: 52,
-            height: 52,
-            decoration: BoxDecoration(color: VC.logo, shape: BoxShape.circle),
-            child: const Icon(Icons.chat_rounded, color: Colors.white),
-          ),
+          const AppLogo(size: 52),
           const SizedBox(width: 14),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -573,6 +578,7 @@ class _BotsScreenState extends State<BotsScreen> {
             index: 0,
             icon: Icons.chat_rounded,
             pro: true,
+            proOn: _pro,
             title: 'WhatsApp',
             sub: linked ? 'Settings, chats, commands and tools' : tr('linkTitle'),
             colors: const [Color(0xFF1FA67A), Color(0xFF0E6B52)],
@@ -591,6 +597,7 @@ class _BotsScreenState extends State<BotsScreen> {
             index: 1,
             icon: Icons.send_rounded,
             pro: true,
+            proOn: _pro,
             title: 'Telegram',
             sub: BotApi.I.tgLinked ? 'Settings, chats and commands' : tr('tgAddTitle'),
             colors: const [Color(0xFF37B3EB), Color(0xFF1B78B5)],
@@ -606,6 +613,7 @@ class _BotsScreenState extends State<BotsScreen> {
             index: 2,
             icon: Icons.sports_esports_rounded,
             pro: true,
+            proOn: _pro,
             title: 'Discord',
             sub: 'Add the bot to your server',
             colors: const [Color(0xFF6D78F5), Color(0xFF3B45C4)],
@@ -633,8 +641,9 @@ class _BotTile extends StatefulWidget {
   final List<Color> colors;
   final bool locked;
   final bool pro;
+  final bool proOn;
   final VoidCallback onTap;
-  const _BotTile({required this.index, required this.icon, required this.title, required this.sub, required this.colors, required this.onTap, this.locked = false, this.pro = false});
+  const _BotTile({required this.index, required this.icon, required this.title, required this.sub, required this.colors, required this.onTap, this.locked = false, this.pro = false, this.proOn = false});
   @override
   State<_BotTile> createState() => _BotTileState();
 }
@@ -682,12 +691,7 @@ class _BotTileState extends State<_BotTile> {
                         child: Icon(widget.icon, color: Colors.white, size: 25),
                       ),
                       const Spacer(),
-                      if (widget.locked || widget.pro)
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8)),
-                          child: Text('PRO', style: TextStyle(color: widget.colors.last, fontSize: 10.5, fontWeight: FontWeight.w800)),
-                        ),
+                      if (widget.locked || widget.pro) ProBadge(color: widget.colors.last, proOn: widget.proOn),
                     ]),
                     const Spacer(),
                     Text(widget.title, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
@@ -700,4 +704,128 @@ class _BotTileState extends State<_BotTile> {
           ),
         ),
       );
+}
+
+/// The white PRO badge on the Bots tiles. While the account is not on Pro it shows. The moment Pro turns on it breaks into
+/// pieces that fly out, fall and fade away, and then it stays gone (until Pro ends). The break plays once per Pro period.
+class ProBadge extends StatefulWidget {
+  final Color color;
+  final bool proOn;
+  const ProBadge({super.key, required this.color, required this.proOn});
+  @override
+  State<ProBadge> createState() => _ProBadgeState();
+}
+
+class _ProBadgeState extends State<ProBadge> with SingleTickerProviderStateMixin {
+  static const _w = 46.0, _h = 24.0, _cols = 4, _rows = 2;
+  static const _flag = 'proBadgeBroken';
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100));
+  bool _gone = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _c.addStatusListener((st) {
+      if (st == AnimationStatus.completed && mounted) setState(() => _gone = true);
+    });
+    if (widget.proOn) _onPro();
+  }
+
+  @override
+  void didUpdateWidget(ProBadge old) {
+    super.didUpdateWidget(old);
+    if (!old.proOn && widget.proOn) _onPro();
+    if (old.proOn && !widget.proOn) _onFree();
+  }
+
+  Future<void> _onPro() async {
+    final p = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    if (p.getBool(_flag) == true) {
+      setState(() => _gone = true); // already broken once in this Pro period
+    } else {
+      await p.setBool(_flag, true);
+      if (mounted) {
+        _c.forward(from: 0);
+        setState(() {});
+      }
+    }
+  }
+
+  Future<void> _onFree() async {
+    final p = await SharedPreferences.getInstance();
+    await p.remove(_flag);
+    if (!mounted) return;
+    _c.stop();
+    setState(() => _gone = false);
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  Widget _badge() => Container(
+        width: _w,
+        height: _h,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8)),
+        child: Text('PRO', style: TextStyle(color: widget.color, fontSize: 10.5, fontWeight: FontWeight.w800)),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    if (_gone) return const SizedBox(width: 0, height: _h);
+    if (!_c.isAnimating) return SizedBox(width: _w, height: _h, child: _badge());
+    return SizedBox(
+      width: _w,
+      height: _h,
+      child: AnimatedBuilder(
+        animation: _c,
+        builder: (_, __) {
+          final t = Curves.easeOut.transform(_c.value);
+          final fall = _c.value * _c.value; // gravity: falls faster and faster
+          return Stack(clipBehavior: Clip.none, children: [
+            for (var r = 0; r < _rows; r++)
+              for (var k = 0; k < _cols; k++) _piece(r, k, t, fall),
+          ]);
+        },
+      ),
+    );
+  }
+
+  Widget _piece(int r, int k, double t, double fall) {
+    final i = r * _cols + k;
+    // each piece flies out from the middle in its own direction and spins a different way
+    final dx = (k - (_cols - 1) / 2) * 16 * t + ((i * 37) % 7 - 3) * 2.5 * t;
+    final dy = (r == 0 ? -10.0 : 4.0) * t + 120 * fall;
+    final rot = (i.isEven ? 1 : -1) * (0.5 + (i % 3) * 0.45) * t * 2.2;
+    final opacity = (1 - Curves.easeIn.transform(_c.value)).clamp(0.0, 1.0);
+    return Positioned(
+      left: k * _w / _cols,
+      top: r * _h / _rows,
+      width: _w / _cols,
+      height: _h / _rows,
+      child: Opacity(
+        opacity: opacity,
+        child: Transform.translate(
+          offset: Offset(dx, dy),
+          child: Transform.rotate(
+            angle: rot,
+            child: ClipRect(
+              child: OverflowBox(
+                alignment: Alignment.topLeft,
+                minWidth: _w,
+                maxWidth: _w,
+                minHeight: _h,
+                maxHeight: _h,
+                child: Transform.translate(offset: Offset(-k * _w / _cols, -r * _h / _rows), child: _badge()),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -8,14 +8,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'config.dart';
 import 'strings2.dart';
 import 'strings3.dart';
+import 'strings4.dart';
 import 'native.dart';
 
-/// One language for the whole app AND the WhatsApp bot (same 5 languages the bot server knows).
+/// One language for the whole app AND the WhatsApp bot. The app offers English, Sinhala and Tamil only
+/// (the server still understands the older Singlish / Tanglish codes, an old saved choice is moved to Sinhala / Tamil).
 class Lang extends ChangeNotifier {
   Lang._();
   static final Lang I = Lang._();
 
-  static const codes = ['en', 'si', 'singlish', 'ta', 'tanglish'];
+  static const codes = ['en', 'si', 'ta'];
   static const labels = {
     'en': 'English',
     'si': 'සිංහල',
@@ -36,7 +38,12 @@ class Lang extends ChangeNotifier {
 
   Future<void> init() async {
     _p = await SharedPreferences.getInstance();
-    final saved = _p.getString('lang');
+    var saved = _p.getString('lang');
+    if (saved == 'singlish' || saved == 'tanglish') {
+      saved = saved == 'singlish' ? 'si' : 'ta';
+      await _p.setString('lang', saved);
+      await _p.setBool('botLangPending', true); // tell the bot too
+    }
     if (saved != null && codes.contains(saved)) {
       code = saved;
     } else {
@@ -100,7 +107,7 @@ class LangBuilder extends StatelessWidget {
 
 /// Text in the chosen language. {name} parts are filled from [args].
 String tr(String key, [Map<String, String> args = const {}]) {
-  final row = _strings[key] ?? moreStrings[key] ?? pageStrings[key];
+  final row = _strings[key] ?? moreStrings[key] ?? pageStrings[key] ?? extraStrings[key];
   var s = row?[Lang.I.code] ?? row?['en'] ?? key;
   args.forEach((k, v) => s = s.replaceAll('{$k}', v));
   return s;

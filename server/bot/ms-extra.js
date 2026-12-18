@@ -7,7 +7,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 
 let C = null            // helpers from server.js (see initExtra)
-let pay = { payments: [], bank: { holder: '', account: '', bank: '', branch: '', note: '' } }
+let pay = { payments: [], bank: { holder: '', account: '', bank: '', branch: '', note: '' }, bankOn: true, methods: [], logo: { file: '', v: 0 } }
 let sup = { threads: [] }
 
 const now = () => Date.now()
@@ -55,8 +55,28 @@ function sendPicture(res, name) {
 // ---------------- payments ----------------
 const cleanRef = (r) => String(r || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 40)
 const refUsed = (ref) => pay.payments.some((p) => p.ref === ref && p.status !== 'rejected')
+
+const KINDS = ['bank', 'cash', 'crypto', 'wallet', 'other']
+/** "Label: value" lines -> [{label, value}] (a line without a colon is a value with no label) */
+function parseFields(text) {
+  return String(text || '').split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 12).map((l) => {
+    const i = l.indexOf(':')
+    return i > 0 && i < 40 ? { label: l.slice(0, i).trim(), value: l.slice(i + 1).trim() } : { label: '', value: l }
+  })
+}
+/** The methods a user can pick: the bank transfer (when filled in) first, then the methods the admin added. */
+function pubMethods() {
+  const out = []
+  const b = pay.bank
+  if (pay.bankOn !== false && (b.account || b.holder)) {
+    out.push({ id: 'bank', name: 'Bank transfer', kind: 'bank', needSlip: true, note: b.note || '',
+      fields: [['Account name', b.holder], ['Account number', b.account], ['Bank', b.bank], ['Branch', b.branch]].filter((x) => x[1]).map((x) => ({ label: x[0], value: x[1] })) })
+  }
+  for (const m of pay.methods || []) if (m.on !== false) out.push({ id: m.id, name: m.name, kind: m.kind, needSlip: m.needSlip !== false, note: m.note || '', fields: parseFields(m.details) })
+  return out
+}
 const lastOf = (n) => pay.payments.filter((p) => p.number === n).sort((a, b) => b.created - a.created)[0] || null
-const pubPay = (p) => p && ({ id: p.id, status: p.status, reason: p.reason || '', offer: p.offer, days: p.days, price: p.price, ref: p.ref, created: p.created, decided: p.decided || 0 })
+const pubPay = (p) => p && ({ id: p.id, status: p.status, reason: p.reason || '', offer: p.offer, days: p.days, price: p.price, method: p.method || '', ref: p.ref, created: p.created, decided: p.decided || 0 })
 
 /** The app may pay for a number when it owns the bot (token), or when this phone is tied to that number. */
 function mayPay(body) {
@@ -95,7 +115,7 @@ export async function appExtra(req, res, url, body) {
   if (p === '/api/pay/info') {
     const n = C.cleanNumber(body.number)
     return send(res, 200, {
-      offers: C.getOffers(), bank: pay.bank,
+      offers: C.getOffers(), bank: pay.bank, methods: pubMethods(),
       plan: n ? C.planOf(n) : null,
       last: n && mayPay(body) ? pubPay(lastOf(n)) : null
     }), true
@@ -116,12 +136,18 @@ export async function appExtra(req, res, url, body) {
     if (refUsed(ref)) return send(res, 409, { error: 'ref_used', message: 'This reference number was already used. Check it and try again.' }), true
     const last = lastOf(n)
     if (last && last.status === 'pending') return send(res, 409, { error: 'pending', message: 'Your last payment is still being checked.' }), true
-    const pic = savePicture(body.slip, 'slip')
-    if (pic.error) return send(res, 400, { error: pic.error, message: 'Add a clear photo of your payment slip.' }), true
-    const rec = { id: id8(), number: n, device: dev, offer: o.name, days: o.days, price: o.price, ref, slip: pic.name, status: 'pending', created: now() }
+    const methods = pubMethods()
+    const method = methods.find((m) => m.id === String(body.method || '')) || methods[0] || { id: 'bank', name: 'Bank transfer', needSlip: true }
+    let slipName = ''
+    if (method.needSlip !== false || body.slip) {
+      const pic = savePicture(body.slip, 'slip')
+      if (pic.error) return send(res, 400, { error: pic.error, message: 'Add a clear photo of your payment slip.' }), true
+      slipName = pic.name
+    }
+    const rec = { id: id8(), number: n, device: dev, offer: o.name, days: o.days, price: o.price, ref, slip: slipName, method: method.name, status: 'pending', created: now() }
     pay.payments.push(rec)
     savePay()
-    C.tellAdmins?.(`💳 New payment: +${n} · ${o.name} (${o.days} days${o.price ? ', ' + o.price : ''}) · ref ${ref}. Open Shamar to check it.`)
+    C.tellAdmins?.(`💳 New payment (${method.name}): +${n} · ${o.name} (${o.days} days${o.price ? ', ' + o.price : ''}) · ref ${ref}. Open Shamar to check it.`)
     return send(res, 200, { ok: true, last: pubPay(rec) }), true
   }
 
@@ -195,17 +221,58 @@ function notify(device, title, text, open = '') {
 export async function adminExtra(req, res, url) {
   const p = url.pathname
   const send = C.send
-  const mineRoute = p === '/admin/paycfg' || p.startsWith('/admin/payments') || p.startsWith('/admin/support') || p === '/admin/device/free' || p === '/admin/device/resets'
+  const mineRoute = p === '/admin/paycfg' || p === '/admin/logo' || p === '/admin/sales' || p.startsWith('/admin/payments') || p.startsWith('/admin/support') || p === '/admin/device/free' || p === '/admin/device/resets'
   if (!mineRoute) return false
   const q = Object.fromEntries(url.searchParams)
-  const body = req.method === 'POST' ? await C.readBody(req, 20_000) : q
+  const body = req.method === 'POST' ? await C.readBody(req, p === '/admin/logo' ? 4_000_000 : 40_000) : q
 
   if (p === '/admin/paycfg') {
     if (req.method === 'POST') {
       for (const k of ['holder', 'account', 'bank', 'branch', 'note']) if (body[k] != null) pay.bank[k] = String(body[k]).slice(0, k === 'note' ? 300 : 80)
+      if (body.bankOn != null) pay.bankOn = !!body.bankOn
+      if (Array.isArray(body.methods)) {
+        pay.methods = body.methods.slice(0, 20).map((m) => ({
+          id: String(m.id || '').replace(/[^a-z0-9]/gi, '').slice(0, 12) || id8(),
+          name: String(m.name || '').trim().slice(0, 40),
+          kind: KINDS.includes(m.kind) ? m.kind : 'other',
+          details: String(m.details || '').slice(0, 800),
+          note: String(m.note || '').slice(0, 300),
+          needSlip: m.needSlip !== false,
+          on: m.on !== false,
+        })).filter((m) => m.name)
+      }
       savePay()
     }
-    return send(res, 200, { ok: true, bank: pay.bank, offers: C.getOffers() }), true
+    return send(res, 200, { ok: true, bank: pay.bank, bankOn: pay.bankOn !== false, methods: pay.methods || [], offers: C.getOffers() }), true
+  }
+  if (p === '/admin/logo') {
+    if (req.method === 'POST') {
+      if (body.remove) {
+        if (pay.logo?.file) { try { fs.unlinkSync(path.join(upDir(), pay.logo.file)) } catch {} }
+        pay.logo = { file: '', v: now() }
+      } else {
+        const r = savePicture(body.image, 'logo')
+        if (r.error) return send(res, 400, { error: r.error, message: 'Choose a PNG, JPG or WebP picture (up to 3 MB).' }), true
+        if (pay.logo?.file) { try { fs.unlinkSync(path.join(upDir(), pay.logo.file)) } catch {} }
+        pay.logo = { file: r.name, v: now() }
+      }
+      savePay()
+    }
+    return send(res, 200, { ok: true, has: !!pay.logo?.file, v: pay.logo?.v || 0 }), true
+  }
+  if (p === '/admin/sales') {
+    // approved payments between two dates (ms or YYYY-MM-DD, Sri Lanka day), money = the first number in the price text
+    const off = (+process.env.TZ_OFFSET_MIN || 330) * 60_000
+    const day = (t) => new Date(t + off).toISOString().slice(0, 10)
+    const toMs = (v, end) => { const t = /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? Date.parse(v + 'T00:00:00Z') - off + (end ? 86400_000 - 1 : 0) : +v; return Number.isFinite(t) && t > 0 ? t : 0 }
+    const from = toMs(q.from, false) || 0, to = toMs(q.to, true) || now()
+    const money = (x) => { const m = /[0-9][0-9,]*(\.[0-9]+)?/.exec(String(x || '')); return m ? parseFloat(m[0].replace(/,/g, '')) : 0 }
+    const rows = pay.payments.filter((x) => x.status === 'approved' && (x.decided || x.created) >= from && (x.decided || x.created) <= to)
+    const by = (keyf) => { const o = {}; for (const x of rows) { const k = keyf(x) || '-'; const e = (o[k] ||= { count: 0, total: 0 }); e.count++; e.total += money(x.price) } return Object.entries(o).map(([name, v]) => ({ name, ...v })).sort((a, b) => b.total - a.total) }
+    const byDay = by((x) => day(x.decided || x.created)).sort((a, b) => a.name.localeCompare(b.name))
+    const total = rows.reduce((t, x) => t + money(x.price), 0)
+    const pending = pay.payments.filter((x) => x.status === 'pending')
+    return send(res, 200, { ok: true, from, to, count: rows.length, total, avg: rows.length ? total / rows.length : 0, byOffer: by((x) => x.offer), byMethod: by((x) => x.method || 'Bank transfer'), byDay, pending: { count: pending.length, total: pending.reduce((t, x) => t + money(x.price), 0) }, today: day(now()) }), true
   }
   if (p === '/admin/payments') {
     const st = String(q.status || '')
@@ -320,4 +387,18 @@ export function accountExtra(n, devices) {
       threads: ts.sort((a, b) => b.updated - a.updated).slice(0, 10).map((t) => ({ id: t.id, type: t.type, subject: t.subject, status: t.status, updated: t.updated, unreadAdmin: t.unreadAdmin || 0 })),
     },
   }
+}
+
+/** Public: the app logo the admin picked (404 when none) and its version. */
+export function logoRoute(req, res, url) {
+  if (url.pathname === '/api/logo/info') return C.send(res, 200, { has: !!pay.logo?.file, v: pay.logo?.v || 0 }), true
+  if (url.pathname !== '/api/logo') return false
+  if (!pay.logo?.file) return C.send(res, 404, { error: 'none' }), true
+  const safe = path.basename(pay.logo.file)
+  const p = path.join(upDir(), safe)
+  if (!fs.existsSync(p)) return C.send(res, 404, { error: 'none' }), true
+  const type = safe.endsWith('.png') ? 'image/png' : safe.endsWith('.webp') ? 'image/webp' : 'image/jpeg'
+  res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'public, max-age=86400' })
+  fs.createReadStream(p).pipe(res)
+  return true
 }

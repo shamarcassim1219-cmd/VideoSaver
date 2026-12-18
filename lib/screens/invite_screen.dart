@@ -52,7 +52,11 @@ class _InviteScreenState extends State<InviteScreen> {
   @override
   Widget build(BuildContext context) {
     final d = _d;
-    final hours = (d?['hours'] ?? 12).toString();
+    final hoursN = ((d?['hours'] ?? 12) as num).toInt();
+    final wa = d?['type'] == 'whatsapp';
+    // 48 hours or more that is a whole number of days is shown as days
+    final dur = (hoursN >= 48 && hoursN % 24 == 0) ? tr('durDays', {'n': '${hoursN ~/ 24}'}) : tr('durHours', {'n': '$hoursN'});
+    final hours = hoursN.toString();
     final keys = ((d?['keys'] as List?) ?? []).cast<Map>();
     return LangBuilder(
       builder: (context) => Scaffold(
@@ -76,13 +80,13 @@ class _InviteScreenState extends State<InviteScreen> {
                           Container(
                             width: 48,
                             height: 48,
-                            decoration: BoxDecoration(color: const Color(0xFF229ED9), borderRadius: BorderRadius.circular(14)),
-                            child: const Icon(Icons.send_rounded, color: Colors.white),
+                            decoration: BoxDecoration(color: wa ? const Color(0xFF25D366) : const Color(0xFF229ED9), borderRadius: BorderRadius.circular(14)),
+                            child: Icon(wa ? Icons.chat_rounded : Icons.send_rounded, color: Colors.white),
                           ),
                           const SizedBox(width: 12),
                           Expanded(
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              Text(tr('inviteTitle', {'h': hours}), style: const TextStyle(color: Colors.white, fontSize: 16.5, fontWeight: FontWeight.w800)),
+                              Text(tr(wa ? 'inviteTitleWa' : 'inviteTitleTg', {'t': dur}), style: const TextStyle(color: Colors.white, fontSize: 16.5, fontWeight: FontWeight.w800)),
                               Text(tr('inviteSub'), style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
                             ]),
                           ),
@@ -155,14 +159,18 @@ class _InviteScreenState extends State<InviteScreen> {
                                   decoration: BoxDecoration(color: VC.greenSoft, borderRadius: BorderRadius.circular(11)),
                                   child: const Text('🔑'),
                                 ),
-                                title: Text(keys[i]['key'].toString(), style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.w700, fontSize: 14)),
+                                title: keys[i]['kind'] == 'wa'
+                                    ? Text('+${keys[i]['hours']}h WhatsApp', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14))
+                                    : Text(keys[i]['key'].toString(), style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.w700, fontSize: 14)),
                                 subtitle: Text(
-                                  keys[i]['used'] == true
+                                  keys[i]['kind'] == 'wa'
+                                      ? tr(keys[i]['used'] == true ? 'invWaAdded' : 'invWaPending')
+                                      : keys[i]['used'] == true
                                       ? tr('invUsed')
                                       : tr('invKeyInfo', {'h': '${keys[i]['hours']}', 'from': (keys[i]['from'] ?? '').toString()}),
                                   style: TextStyle(fontSize: 12, color: VC.sub),
                                 ),
-                                trailing: keys[i]['used'] == true
+                                trailing: keys[i]['used'] == true || keys[i]['kind'] == 'wa'
                                     ? null
                                     : IconButton(
                                         icon: Icon(Icons.copy_rounded, color: VC.green),
@@ -181,7 +189,9 @@ class _InviteScreenState extends State<InviteScreen> {
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text(tr('howItWorks'), style: const TextStyle(fontWeight: FontWeight.w700)),
                         const SizedBox(height: 6),
-                        Text(tr('inviteHow', {'h': hours}), style: TextStyle(color: VC.sub, fontSize: 13, height: 1.5)),
+                        Text(wa ? tr('inviteHowWa', {'t': dur}) : tr('inviteHow', {'h': hours}), style: TextStyle(color: VC.sub, fontSize: 13, height: 1.5)),
+                        const SizedBox(height: 8),
+                        Text(tr('inviteOnce'), style: TextStyle(color: VC.sub, fontSize: 13, height: 1.5)),
                       ]),
                     ),
                   ]),

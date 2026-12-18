@@ -27,6 +27,8 @@ class _BuyScreenState extends State<BuyScreen> {
   _Step _step = _Step.loading;
   List<Map<String, dynamic>> _offers = [];
   Map<String, dynamic> _bank = {};
+  List<Map<String, dynamic>> _methods = []; // the ways to pay the admin added (bank transfer, cash, Binance ...)
+  int _method = 0;
   Map<String, dynamic>? _last;
   int _offer = 0;
   final _ref = TextEditingController();
@@ -53,6 +55,8 @@ class _BuyScreenState extends State<BuyScreen> {
       final d = await BotApi.I.payInfo();
       _offers = ((d['offers'] as List?) ?? []).cast<Map<String, dynamic>>();
       _bank = (d['bank'] as Map?)?.cast<String, dynamic>() ?? {};
+      _methods = ((d['methods'] as List?) ?? []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
+      if (_method >= _methods.length) _method = 0;
       _last = (d['last'] as Map?)?.cast<String, dynamic>();
       _err = null;
       if (_last?['status'] == 'pending') {
@@ -98,13 +102,24 @@ class _BuyScreenState extends State<BuyScreen> {
     if (mounted) setState(() => _slip = b);
   }
 
+  Map<String, dynamic>? get _m => _methods.isEmpty ? null : _methods[_method];
+  bool get _needSlip => _m == null || _m!['needSlip'] != false;
+
+  IconData _kindIcon(String k) => switch (k) {
+        'bank' => Icons.account_balance_rounded,
+        'cash' => Icons.payments_rounded,
+        'crypto' => Icons.currency_bitcoin_rounded,
+        'wallet' => Icons.account_balance_wallet_rounded,
+        _ => Icons.credit_card_rounded,
+      };
+
   Future<void> _submit() async {
     final ref = _ref.text.trim();
     if (ref.length < 4) return _toast(context, tr('needRef'));
-    if (_slip == null) return _toast(context, tr('needSlip'));
+    if (_needSlip && _slip == null) return _toast(context, tr('needSlip'));
     setState(() => _sending = true);
     try {
-      final d = await BotApi.I.paySubmit(_offer, ref, base64Encode(_slip!));
+      final d = await BotApi.I.paySubmit(_offer, ref, _slip == null ? '' : base64Encode(_slip!), method: _methods.isEmpty ? '' : _methods[_method]['id'].toString());
       _last = (d['last'] as Map?)?.cast<String, dynamic>();
       _ref.clear();
       _slip = null;
@@ -227,26 +242,54 @@ class _BuyScreenState extends State<BuyScreen> {
           TextButton(onPressed: () => setState(() => _step = _Step.plans), child: Text(tr('choosePlan'))),
         ]),
       ),
+      if (_methods.length > 1) ...[
+        SectionLabel(tr('payMethod')),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (var i = 0; i < _methods.length; i++)
+            ChoiceChip(
+              avatar: Icon(_kindIcon((_methods[i]['kind'] ?? '').toString()), size: 18, color: _method == i ? Colors.white : VC.green),
+              label: Text(_methods[i]['name'].toString(), style: TextStyle(fontWeight: FontWeight.w700, color: _method == i ? Colors.white : null)),
+              selected: _method == i,
+              selectedColor: VC.green,
+              showCheckmark: false,
+              onSelected: (_) => setState(() => _method = i),
+            ),
+        ]),
+      ],
       SectionLabel(tr('payTo')),
       VCard(
         padding: const EdgeInsets.fromLTRB(16, 8, 6, 8),
         child: Column(children: [
           _copyRow(tr('amount'), (o['price'] ?? '').toString()),
-          _copyRow(tr('accHolder'), (_bank['holder'] ?? '').toString()),
-          _copyRow(tr('accNumber'), (_bank['account'] ?? '').toString()),
-          _copyRow(tr('bankName'), (_bank['bank'] ?? '').toString()),
-          _copyRow(tr('branch'), (_bank['branch'] ?? '').toString()),
-          if ((_bank['note'] ?? '').toString().isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(0, 6, 10, 6),
-              child: Text(_bank['note'].toString(), style: TextStyle(fontSize: 13, color: VC.sub)),
-            ),
+          if (_m != null) ...[
+            for (final f in ((_m!['fields'] as List?) ?? []).whereType<Map>())
+              _copyRow((f['label'] ?? '').toString().isEmpty ? _m!['name'].toString() : f['label'].toString(), (f['value'] ?? '').toString()),
+            if ((_m!['note'] ?? '').toString().isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(0, 6, 10, 6),
+                child: Text(_m!['note'].toString(), style: TextStyle(fontSize: 13, color: VC.sub)),
+              ),
+          ] else ...[
+            _copyRow(tr('accHolder'), (_bank['holder'] ?? '').toString()),
+            _copyRow(tr('accNumber'), (_bank['account'] ?? '').toString()),
+            _copyRow(tr('bankName'), (_bank['bank'] ?? '').toString()),
+            _copyRow(tr('branch'), (_bank['branch'] ?? '').toString()),
+            if ((_bank['note'] ?? '').toString().isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(0, 6, 10, 6),
+                child: Text(_bank['note'].toString(), style: TextStyle(fontSize: 13, color: VC.sub)),
+              ),
+          ],
         ]),
       ),
       SectionLabel(tr('refNo')),
       TextField(
         controller: _ref,
         textCapitalization: TextCapitalization.characters,
+        keyboardType: TextInputType.visiblePassword, // plain English keyboard (no Sinhala / Tamil letters)
+        autocorrect: false,
+        enableSuggestions: false,
+        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9 \-_./]'))],
         decoration: InputDecoration(
           hintText: tr('refHint'),
           filled: true,
@@ -256,8 +299,8 @@ class _BuyScreenState extends State<BuyScreen> {
           enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: VC.line)),
         ),
       ),
-      SectionLabel(tr('slip')),
-      Material(
+      if (_needSlip) SectionLabel(tr('slip')),
+      if (_needSlip) Material(
         color: VC.card,
         borderRadius: BorderRadius.circular(16),
         child: InkWell(
