@@ -134,7 +134,7 @@ export async function hubReshow(c) {
 const BUTTONS_ON = process.env.HUB_BUTTONS !== '0'
 const item = (cat, i) => cat[3][i]
 
-const catText = (cat, p) => `${cat[1]} *${cat[2]}*\n\n` + cat[3].map((x, i) => `*${i + 1}* ${p}${x.title || x.c} - ${x.d}`).join('\n') + `\n\n_Reply with a number, or use the command._`
+const catText = (cat, p) => `${cat[1]} *${cat[2]}*\n\n` + cat[3].map((x, i) => `*${i + 1}* ${p}${x.title || x.c} - ${x.d}`).join('\n') + `\n*0* ⬅️ Back to menu\n\n_Reply with a number (0 or "back" for the menu), or use the command._`
 
 // Tap list (single_select). Falls back to a numbered text message if the list cannot be sent.
 async function sendList(c, { image, body, footer, button, sections, textFallback, st }) {
@@ -277,7 +277,7 @@ const FX = [
   ['🧩 Pixelate', "scale='max(16,iw/28)':-2:flags=neighbor,scale='iw*28':-2:flags=neighbor"],
   ['✏️ Pencil sketch', 'edgedetect=low=0.08:high=0.25,negate']
 ]
-const editorList = (p) => `🖌️ *PHOTO EDITOR*\n\n${FX.map((f, i) => `*${i + 1}* ${f[0]}`).join('\n')}\n\n_Reply with the number of the effect._`
+const editorList = (p) => `🖌️ *PHOTO EDITOR*\n\n${FX.map((f, i) => `*${i + 1}* ${f[0]}`).join('\n')}\n*0* ⬅️ Cancel\n\n_Reply with the number of the effect (0 or "back" to cancel)._`
 
 async function applyFx(c, buf, n) {
   const [name, vf, fmt] = FX[n - 1]
@@ -599,7 +599,17 @@ export async function hubPre(c) {
   const text = c.body.trim()
   const ci = Object.values(inn).find((v) => v && typeof v === 'object' && v.contextInfo)?.contextInfo
   const repliedToIt = st.id && ci?.stanzaId === st.id
-  if (!/^\d{1,2}$/.test(text) || !(repliedToIt || !c.isGroup)) return false
+  const inContext = repliedToIt || !c.isGroup
+  if (!inContext) return false
+  // ---- "0" or "back": leaves whatever is pending (a category, the photo editor, "type the ...") and
+  // goes back to the main menu; sent from the top-level menu itself, it just cancels it. ----
+  if (/^(0|back)$/i.test(text)) {
+    state.delete(k)
+    if (st.t === 'menu') { await reply('👍 Cancelled.'); return true }
+    await hubMenu(c)
+    return true
+  }
+  if (!/^\d{1,2}$/.test(text)) return false
   const n = parseInt(text, 10)
   if (st.t === 'menu') {
     const cat = CATS[n - 1]

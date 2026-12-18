@@ -285,13 +285,21 @@ export async function adminExtra(req, res, url) {
     return send(res, 200, { ok: true, resetsLeft: C.deviceResetsLeft(dev) }), true
   }
   if (p === '/admin/device/free' && req.method === 'POST') {
-    // free one phone, or every phone tied to a number, so it can link a different number
-    if (body.number) {
-      const list = C.devicesOf(C.cleanNumber(body.number))
-      for (const d of list) C.freeDevice(d)
-      return send(res, 200, { ok: true, freed: list.length }), true
+    // Free one phone, or every phone tied to a number, so it can link a different number.
+    // Also confirm the action in the user's Help chat and with a push notification.
+    const devices = body.number
+      ? C.devicesOf(C.cleanNumber(body.number))
+      : [String(body.device || '').slice(0, 80)].filter(Boolean)
+    let freed = 0
+    for (const dev of devices) {
+      if (!C.freeDevice(dev)) continue
+      freed++
+      const msg = '✅ The ZENTRIX TEAM reset your phone. You can now link a different WhatsApp number.'
+      const th = sup.threads.filter((t) => t.device === dev && t.type === 'help').sort((a, b) => b.updated - a.updated)[0]
+      if (th) { addMsg(th, 'admin', msg); th.status = 'open'; saveSup() }
+      notify(dev, 'ZENTRIX TEAM', msg, 'support')
     }
-    return send(res, 200, { ok: C.freeDevice(String(body.device || '')) }), true
+    return send(res, 200, { ok: true, freed }), true
   }
   return false
 }

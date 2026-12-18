@@ -201,7 +201,7 @@ class _BotsScreenState extends State<BotsScreen> {
             '${want.isNotEmpty ? 'Wants to link: +$want\n' : ''}'
             '${AccountApi.I.email.isNotEmpty ? 'Account: ${AccountApi.I.email}\n' : ''}'
             'App v${Config.appVersion}';
-        final th = await BotApi.I.newThread('help', 'Help', text, info: 'RESET REQUEST · v${Config.appVersion}');
+        final th = await BotApi.I.newThread('help', 'Help', text, info: 'RESET REQUEST · v${Config.appVersion}', number: old);
         id = th['id'] as String?;
         await p.setInt('resetReqAt', DateTime.now().millisecondsSinceEpoch);
         if (mounted) _toast(context, 'Request sent to the ZENTRIX TEAM.');
