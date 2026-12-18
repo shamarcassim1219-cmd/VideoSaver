@@ -99,8 +99,3 @@ export function readSecure(file, fallback, { reviver } = {}) {
     return reviver ? JSON.parse(text, reviver) : JSON.parse(text)
   } catch { return fallback }
 }
-
-/** True if `file` exists and is one of our encrypted (ENC1:) files, as opposed to a legacy plain-JSON file. */
-export function isSecureFile(file) {
-  try { return fs.readFileSync(file, 'utf8').startsWith(PREFIX) } catch { return false }
-}

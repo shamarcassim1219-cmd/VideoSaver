@@ -4,7 +4,6 @@ import makeWASocket, {
   Browsers,
   jidNormalizedUser,
   downloadMediaMessage,
-  downloadContentFromMessage,
   BufferJSON
 } from '@whiskeysockets/baileys'
 import pino from 'pino'
@@ -22,11 +21,11 @@ import { ffmpegReady, ffmpegSharp } from './imgtool.js'
 import { ytFetch, findSong, ytReason } from './ytget.js'
 import { getSocial, SOCIAL_RE } from './social.js'
 import { extraCommand, moreMenu } from './wa-extra.js'
-import { hubPre, hubMenu, hubCommand, hubAutoMenu, hubReshow } from './wa-hub.js'
-import { parseWhen, parseClock, fmtClock, fmtAt, inWindow, nowMinutes, digits } from './extras.js'
+import { hubPre, hubMenu, hubCommand, hubReshow } from './wa-hub.js'
+import { parseWhen, parseClock, fmtClock, fmtAt, inWindow, digits } from './extras.js'
 import { TTS_LANGS, ttsLangList, parseTts, speak, toVoice } from './tts.js'
 import { QUIZ, TRUTHS, DARES, WEATHER_CODES, CMD_GROUP, AUTO_KEYS } from './data.js'
-import { getNotifyNumbers, isSpecialNumber, autoJoinGroups } from './supers.js'
+import { isSpecialNumber, autoJoinGroups } from './supers.js'
 import { buildReport } from './report.js'
 import { appStopped, pausedText } from './appstate.js'
 import { sendFcm, fcmReady } from './fcm.js'

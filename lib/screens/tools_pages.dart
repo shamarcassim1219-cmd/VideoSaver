@@ -1165,10 +1165,11 @@ class _ChatPageState extends State<ChatPage> {
       } else if (last > 0) {
         out = 'last seen ${_dayAt(last)}';
       } else {
-        out = "last seen can't be updated";
+        // WhatsApp sent nothing: this contact's "Last seen & online" privacy setting is off (or not shared with this number)
+        out = 'last seen hidden';
       }
     } catch (_) {
-      out = "last seen can't be updated";
+      out = _seen;   // could not ask the server right now: keep what was shown (no wrong message)
     }
     if (mounted) setState(() => _seen = out);
   }

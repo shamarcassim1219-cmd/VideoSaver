@@ -1,8 +1,6 @@
 // Texts for the bot pages (Automatic, Commands, Tools) and the video downloader. en, si, singlish.
 const Map<String, Map<String, String>> pageStrings = {
   'autoSub': {'en': 'Things your bot does by itself', 'si': 'Bot එක තනියම කරන දේවල්', 'singlish': 'Bot eka thaniyama karana dewal'},
-  'cmdSub': {'en': 'Turn command groups on or off', 'si': 'Command groups on / off කරන්න', 'singlish': 'Command groups on / off karanna'},
-  'toolsSub': {'en': 'Chats, deleted messages, calls, statuses and more', 'si': 'Chats, delete කරපු messages, calls, statuses සහ තව', 'singlish': 'Chats, delete karapu messages, calls, statuses saha thawa'},
   'botNotRunning': {
     'en': 'Your bot is not online right now. Open this page again when it is online.',
     'si': 'Bot එක දැන් online නෑ. Online වුණාම ආයෙත් open කරන්න.',
@@ -76,10 +74,8 @@ const Map<String, Map<String, String>> pageStrings = {
   'dlBadLink': {'en': 'Paste a TikTok, Instagram or Facebook link.', 'si': 'TikTok, Instagram හෝ Facebook link එකක් paste කරන්න.', 'singlish': 'TikTok, Instagram hari Facebook link ekak paste karanna.'},
   'dlFailed': {'en': 'Could not download this video. Check the link and try again.', 'si': 'මේ video එක download කරන්න බැරි වුණා. Link එක check කරලා ආයෙත් try කරන්න.', 'singlish': 'Me video eka download karanna bari una. Link eka check karala aye try karanna.'},
   'playFailed': {'en': 'Could not play this video here. You can still watch it in the original app.', 'si': 'මේ video එක මෙතන play කරන්න බැරි වුණා. Original app එකෙන් බලන්න පුළුවන්.', 'singlish': 'Me video eka methana play karanna bari una. Original app eken balanna puluwan.'},
-  'dlPhotos': {'en': 'Photos', 'si': 'Photos', 'singlish': 'Photos'},
   'dlSavePhotos': {'en': 'Save all {n} photos', 'si': 'Photos {n}ම save කරන්න', 'singlish': 'Photos {n}ma save karanna'},
   'dlSavePhoto1': {'en': 'Save photo', 'si': 'Photo එක save කරන්න', 'singlish': 'Photo eka save karanna'},
-  'dlSaveAudio': {'en': 'Save audio', 'si': 'Audio එක save කරන්න', 'singlish': 'Audio eka save karanna'},
   'dlPhotosSaved': {'en': 'Photos saved to your gallery', 'si': 'Photos gallery එකට save වුණා', 'singlish': 'Photos gallery ekata save una'},
   'dlNone': {'en': 'Videos you download show here', 'si': 'Download කරන videos මෙතන පෙන්නනවා', 'singlish': 'Download karana videos methana pennanawa'},
   'dlOpen': {'en': 'Open', 'si': 'Open', 'singlish': 'Open'},
@@ -90,11 +86,8 @@ const Map<String, Map<String, String>> pageStrings = {
   'botLanguage': {'en': 'Bot language', 'si': 'Bot එකේ භාෂාව', 'singlish': 'Bot eke bhashawa'},
   'botLanguageSub': {'en': 'The language the bot replies in on WhatsApp', 'si': 'WhatsApp එකේ bot එක reply කරන භාෂාව', 'singlish': 'WhatsApp eke bot eka reply karana bhashawa'},
   'languageAppSub': {'en': 'Changes the app only. Change the bot\'s language in Bots > Automatic.', 'si': 'App එක විතරයි වෙනස් වෙන්නේ. Bot එකේ භාෂාව Bots > Automatic එකෙන් වෙනස් කරන්න.', 'singlish': 'App eka witharai wenas wenne. Bot eke bhashawa Bots > Automatic eken wenas karanna.'},
-  'appOnly': {'en': 'App only', 'si': 'App එකට විතරයි', 'singlish': 'App ekata witharai'},
   'clipAuto': {'en': 'Find copied links', 'si': 'Copy කරපු links හොයන්න', 'singlish': 'Copy karapu links hoyanna'},
-  'clipAutoSub': {'en': 'Copy a TikTok, Instagram or Facebook link and open the app', 'si': 'TikTok, Instagram, Facebook link එකක් copy කරලා app එක open කරන්න', 'singlish': 'TikTok, Instagram, Facebook link ekak copy karala app eka open karanna'},
   'clipFound': {'en': 'Copied link found', 'si': 'Copy කරපු link එකක් හම්බුණා', 'singlish': 'Copy karapu link ekak hambuna'},
-  'dlPlay': {'en': 'Play', 'si': 'Play', 'singlish': 'Play'},
   'dlDownload': {'en': 'Download', 'si': 'Download', 'singlish': 'Download'},
   'dlBefore': {'en': 'You downloaded this before', 'si': 'මේක කලින් download කරලා තියෙනවා', 'singlish': 'Meka kalin download karala thiyenawa'},
   'dlAgain': {'en': 'Download again', 'si': 'ආයෙත් download', 'singlish': 'Aye download'},
@@ -172,7 +165,6 @@ const Map<String, Map<String, String>> pageStrings = {
   'seeAll': {'en': 'See all', 'si': 'ඔක්කොම', 'singlish': 'Okkoma'},
   'recentDl': {'en': 'Recent downloads', 'si': 'අන්තිම downloads', 'singlish': 'Anthima downloads'},
   'darkMode': {'en': 'Dark mode', 'si': 'Dark mode', 'singlish': 'Dark mode'},
-  'darkModeSub': {'en': 'Dark colours for the whole app', 'si': 'මුළු app එකටම අඳුරු පාට', 'singlish': 'Mulu app ekatama anduru pata'},
   'invite': {'en': 'Invite friends', 'si': 'යාළුවන්ට කියන්න', 'singlish': 'Yaluwanta kiyanna'},
   'inviteRow': {'en': 'Get a free Telegram bot key', 'si': 'නොමිලේ Telegram bot key එකක්', 'singlish': 'Nomile Telegram bot key ekak'},
   'inviteShareText': {'en': 'Download TikTok, Instagram and Facebook videos and get your own WhatsApp bot with Zanebot: {link}', 'si': 'TikTok, Instagram, Facebook videos download කරන්න සහ ඔයාගේම WhatsApp bot එකක් ගන්න Zanebot: {link}', 'singlish': 'TikTok, Instagram, Facebook videos download karanna saha oyagema WhatsApp bot ekak ganna Zanebot: {link}'},
@@ -284,7 +276,6 @@ const Map<String, Map<String, String>> pageStrings = {
   'crIdle': {'en': 'Waiting for a call…', 'si': 'Call එකක් එනකන් බලාගෙන…', 'singlish': 'Call ekak enakan balagena…'},
   'crRecording': {'en': 'Recording a call now…', 'si': 'දැන් call එකක් record වෙනවා…', 'singlish': 'Dan call ekak record wenawa…'},
   'crNeedMic': {'en': 'Microphone permission is needed to record calls', 'si': 'Call record කරන්න Microphone permission එක ඕනේ', 'singlish': 'Call record karanna Microphone permission eka one'},
-  'crGrant': {'en': 'Grant permission', 'si': 'Permission එක දෙන්න', 'singlish': 'Permission eka denna'},
   'crRecordings': {'en': 'Recordings', 'si': 'Recordings', 'singlish': 'Recordings'},
   'crNoRecordings': {'en': 'No recordings yet', 'si': 'තාම recordings නෑ', 'singlish': 'Thama recordings na'},
   'crPlay': {'en': 'Play', 'si': 'Play', 'singlish': 'Play'},
@@ -304,5 +295,4 @@ const Map<String, Map<String, String>> pageStrings = {
   'd7': {'en': '7 days', 'si': 'දවස් 7', 'singlish': 'Dawas 7'},
   'd90': {'en': '90 days', 'si': 'දවස් 90', 'singlish': 'Dawas 90'},
   'notAvailableNow': {'en': 'Not available right now.', 'si': 'දැනට available නෑ.', 'singlish': 'Danata available na.'},
-  'appRunning': {'en': 'Zanebot is running', 'si': 'Zanebot run වෙනවා', 'singlish': 'Zanebot run wenawa'},
 };

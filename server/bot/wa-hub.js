@@ -245,20 +245,6 @@ async function showCategory(c, cat, page = 0) {
   })
 }
 
-/** OFF by default: the menu is no longer sent to your own chat when the bot connects (it was repeating every ~6 hours).
- *  Set HUB_AUTOMENU=1 on the server to bring it back. The menu still works with .menu. */
-export async function hubAutoMenu(sock, selfJid, o, force = false) {
-  if (process.env.HUB_AUTOMENU !== '1') return
-  const last = o.settings.hubMenuAt || 0
-  if (!force && Date.now() - last < 6 * 3600_000) return
-  const send = () => hubMenu({ sock, from: selfJid, sender: selfJid, m: null, botName: o.botName, uptime: o.uptime, p: o.p })
-  try { await send() } catch {
-    await new Promise((r) => setTimeout(r, 6000))
-    await send()
-  }
-  o.settings.hubMenuAt = Date.now(); o.save()   // only after it was really sent
-}
-
 // ===================== photo editor =====================
 const FX = [
   ['✨ HD / Enhance', "scale='min(iw*2,3000)':-2:flags=lanczos,unsharp=5:5:1.0:5:5:0.0,eq=saturation=1.1", 'png'],
@@ -501,7 +487,6 @@ const SIMPLE = {
   }
 }
 
-export const HUB_COMMANDS = [...Object.keys(SIMPLE), 'editor', 'logo']
 
 /** Handles the new commands. Returns true when the command was one of ours. */
 export async function hubCommand(c) {

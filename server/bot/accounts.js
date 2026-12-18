@@ -79,21 +79,38 @@ function newToken(email) {
   save()
   return t
 }
+// token hash -> email, so a request does not have to scan every account (rebuilt on a miss, never trusted without re-checking the account)
+const tokIdx = new Map()
+function checkAccountToken(email, token, now) {
+  const a = db.byEmail[email]
+  const list = a?.tokens || []
+  for (let i = 0; i < list.length; i++) {
+    const m = tokenEntryMatch(list[i], token)
+    if (!m) continue
+    if (m === 'legacy') { list[i] = `${tokHash(token)}.${now}`; save(); return email }   // upgrade old raw token
+    const issued = +String(list[i]).slice(String(list[i]).indexOf('.') + 1) || 0
+    if (now - issued > TOKEN_TTL_MS) { list.splice(i, 1); save(); return null }          // expired
+    if (now - issued > 7 * 86400000) { list[i] = `${tokHash(token)}.${now}`; save() }   // sliding renewal
+    return email
+  }
+  return undefined   // not in this account
+}
 function accountByToken(token) {
   if (!token || typeof token !== 'string' || token.length > 200) return null
   const now = Date.now()
+  const h = tokHash(token)
+  const hit = tokIdx.get(h)
+  if (hit && db.byEmail[hit]) {
+    const r = checkAccountToken(hit, token, now)
+    if (r !== undefined) { if (!r) tokIdx.delete(h); return r }
+  }
+  tokIdx.delete(h)
   for (const email of Object.keys(db.byEmail)) {
-    const a = db.byEmail[email]
-    const list = a.tokens || []
-    for (let i = 0; i < list.length; i++) {
-      const m = tokenEntryMatch(list[i], token)
-      if (!m) continue
-      if (m === 'legacy') { list[i] = `${tokHash(token)}.${now}`; save(); return email }   // upgrade old raw token
-      const issued = +String(list[i]).slice(String(list[i]).indexOf('.') + 1) || 0
-      if (now - issued > TOKEN_TTL_MS) { list.splice(i, 1); save(); return null }          // expired
-      if (now - issued > 7 * 86400000) { list[i] = `${tokHash(token)}.${now}`; save() }   // sliding renewal
-      return email
-    }
+    if (email === hit) continue
+    const r = checkAccountToken(email, token, now)
+    if (r === undefined) continue
+    if (r) tokIdx.set(h, email)
+    return r
   }
   return null
 }

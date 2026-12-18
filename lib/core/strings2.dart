@@ -37,7 +37,6 @@ const Map<String, Map<String, String>> moreStrings = {
   'version': {'en': 'Version', 'si': 'Version', 'singlish': 'Version'},
   'rights': {'en': '© 2026 ZENTRIX TEAM. All rights reserved.', 'si': '© 2026 ZENTRIX TEAM. All rights reserved.', 'singlish': '© 2026 ZENTRIX TEAM. All rights reserved.'},
   'linkTitle': {'en': 'Link your WhatsApp', 'si': 'ඔයාගේ WhatsApp link කරන්න', 'singlish': 'Oyage WhatsApp link karanna'},
-  'linkSub': {'en': '2-day free trial. No ads.', 'si': 'දවස් 2ක free trial එකක්. Ads නෑ.', 'singlish': 'Dawas 2ka free trial ekak. Ads na.'},
   'phoneNumber': {'en': 'WhatsApp number with country code', 'si': 'Country code එක්ක WhatsApp number එක', 'singlish': 'Country code ekka WhatsApp number eka'},
   'onePhoneNote': {
     'en': 'One phone can use only one WhatsApp number.',
@@ -68,7 +67,6 @@ const Map<String, Map<String, String>> moreStrings = {
     'singlish': 'Oyage bot eka offline. Aye on karanna plan ekak ganna.'
   },
   'buyPlan': {'en': 'Buy a plan', 'si': 'Plan එකක් ගන්න', 'singlish': 'Plan ekak ganna'},
-  'extendPlan': {'en': 'Add more days', 'si': 'තව දවස් දාන්න', 'singlish': 'Thawa dawas danna'},
   'unlink': {'en': 'Unlink bot', 'si': 'Bot එක unlink කරන්න', 'singlish': 'Bot eka unlink karanna'},
   'unlinking': {'en': 'Unlinking…', 'si': 'Unlink වෙනවා…', 'singlish': 'Unlink wenawa…'},
   'unlinkDone': {'en': 'Bot unlinked.', 'si': 'Bot එක unlink වුණා.', 'singlish': 'Bot eka unlink una.'},
@@ -84,7 +82,6 @@ const Map<String, Map<String, String>> moreStrings = {
     'si': 'Bot එක නවතිලා අයින් වෙනවා. මේ phone එක මේ number එකටම තමයි.',
     'singlish': 'Bot eka nawathila ain wenawa. Me phone eka me number ekatama thamai.'
   },
-  'soonBotPages': {'en': 'Coming in the next update.', 'si': 'ඊළඟ update එකේ එනවා.', 'singlish': 'Ilanga update eke enawa.'},
   'automatic': {'en': 'Automatic', 'si': 'Automatic', 'singlish': 'Automatic'},
   'tools': {'en': 'Tools', 'si': 'Tools', 'singlish': 'Tools'},
   'commands': {'en': 'Commands', 'si': 'Commands', 'singlish': 'Commands'},
@@ -129,6 +126,4 @@ const Map<String, Map<String, String>> moreStrings = {
     'singlish': 'Zanebot ekata apps install karanna allow karala, aye Update now obanna.'
   },
   'updNone': {'en': 'You have the newest version.', 'si': 'ඔයා ළඟ තියෙන්නේ අලුත්ම version එක.', 'singlish': 'Oya langa thiyenne aluthma version eka.'},
-  'updCheck': {'en': 'Check for updates', 'si': 'Updates බලන්න', 'singlish': 'Updates balanna'},
-  'yourBot': {'en': 'Your bot', 'si': 'ඔයාගේ bot', 'singlish': 'Oyage bot'},
 };

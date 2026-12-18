@@ -20,7 +20,7 @@ import { startDiscordBot, discordAdmin, discordInfo } from './discord.js'
 import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
 import * as runner from './runner.js'
 import { wipeKeepingArchive, pruneArchives } from './archive.js'
-import { getNotifyNumbers, setNotifyNumbers, getSpecialNumbers, setSpecialNumbers, getJoinLinks, setJoinLinks } from './supers.js'
+import { getSpecialNumbers, setSpecialNumbers, getJoinLinks, setJoinLinks } from './supers.js'
 import { TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro } from './plans.js'
 
 const PORT = +process.env.PORT || 3000
@@ -467,11 +467,6 @@ async function adminRoute(req, res, url, clientIp) {
         keys: keyStats(),
         server: { uptime: Math.floor(process.uptime()), memoryMB: Math.round(process.memoryUsage().rss / 1048576) }
       })
-    }
-    // Admin notify numbers: get a plain WhatsApp text when any bot connects. No command access, not owners.
-    if (url.pathname === '/admin/notify') {
-      if (req.method === 'POST') { const body = await readBody(req); return send(res, 200, { ok: true, numbers: setNotifyNumbers(body.numbers) }) }
-      return send(res, 200, { numbers: getNotifyNumbers() })
     }
     // Special numbers: no command access anywhere and no "connected" message.
     if (url.pathname === '/admin/special') {
@@ -1768,7 +1763,6 @@ initExtra({
   send, readBody, cleanNumber, readMeta, tokenOk, deviceNumber, freeDevice, clearDeviceResets, deviceResetsLeft, devicesOf, devicesForNumber, getOffers, planOf, addDays,
   botName: config.BOT_NAME,
   startIfLinked: (n) => { if (!sessions.has(n) && isRegistered(n) && !readMeta(n)?.disabled) startSession(n) },
-  tellOwner: async (n, text) => { const s = sessions.get(n); if (s?.sock) try { await s.sock.sendMessage(selfJid(s), { text }) } catch {} },
   tellAdmins,
   sendFcmTopic,
 })
@@ -1802,10 +1796,8 @@ const warned = new Set()
 const offersText = () => getOffers().map((o) => `• *${o.name}* – ${o.days} days${o.price ? ' – ' + o.price : ''}`).join('\n')
 const selfJid = (s) => String(s.sock?.user?.id || '').split(':')[0].split('@')[0] + '@s.whatsapp.net'
 
-// Plain WhatsApp text to the numbers saved in the admin panel's notify list (Notify screen -> "Get alerted
-// on WhatsApp", /admin/notify), sent through whichever bot session happens to be connected right now. Used
-// for admin-facing alerts (new Help/report message, new payment) - the admin's own phone gets a normal
-// WhatsApp message instantly, with no separate push/FCM setup needed on the admin side.
+// Admin-facing alerts (new payment, new help message or report). They go ONLY to the Shamar admin app as an FCM push
+// on the "admin" topic. They are never sent through a linked WhatsApp bot.
 function tellAdmins(text, title = 'Shamar') {
   // Admin-only FCM notification. Do not send admin alerts through any linked WhatsApp bot.
   // The Shamar admin app receives this on the "admin" topic.

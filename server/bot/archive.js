@@ -25,7 +25,6 @@ const adir = (n) => path.join(ROOT, safe(n))
 
 export const archiveEnabled = () => DAYS > 0
 export const hasArchive = (n) => { try { return fs.existsSync(path.join(adir(n), 'chats.json')) } catch { return false } }
-export const archiveDir = adir
 
 function dirSize(d) { let t = 0; try { for (const f of fs.readdirSync(d)) t += fs.statSync(path.join(d, f)).size } catch {} return t }
 
