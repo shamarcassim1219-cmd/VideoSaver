@@ -26,16 +26,6 @@ void _notAvailable(BuildContext c, String name) => showDialog<void>(
       ),
     );
 
-Widget _notAvailableCard(String name) => Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(color: VC.soft, borderRadius: BorderRadius.circular(16)),
-      child: Row(children: [
-        Icon(Icons.info_outline_rounded, color: VC.sub),
-        const SizedBox(width: 12),
-        Expanded(child: Text('$name: ${tr('notAvailableNow')}', style: TextStyle(color: VC.sub, fontSize: 14.5))),
-      ]),
-    );
-
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
   ..showSnackBar(SnackBar(content: Text(m)));
@@ -63,9 +53,8 @@ class _BotsScreenState extends State<BotsScreen> {
   bool _busy = false, _agree = false;
   String? _errCode;
   Map<String, dynamic> _errData = const {};
-  // Add-bot entry: WhatsApp (0) or Telegram (1) — a nicer two-tab picker; the WhatsApp
-  // linking logic below is unchanged, this just gives it its own tab.
-  int _addTab = 0;
+  // Not linked yet: false = the big WhatsApp / Telegram / Discord tiles, true = the number + "I agree" + pairing-code form.
+  bool _showLink = false;
   bool _resetting = false;
   Map<String, dynamic>? _check;
   Timer? _checkT;
@@ -128,6 +117,7 @@ class _BotsScreenState extends State<BotsScreen> {
           _st = null;
           _code = null;
           _err = st == 'expired' ? tr('pairExpired') : null;
+          _showLink = st == 'expired';
         });
         return;
       }
@@ -165,7 +155,10 @@ class _BotsScreenState extends State<BotsScreen> {
       final r = await BotApi.I.pair(n);
       if (r['token'] != null) await BotApi.I.saveLogin(n, r['token'].toString());
       if (!mounted) return;
-      setState(() => _code = r['code']?.toString());
+      setState(() {
+        _code = r['code']?.toString();
+        _showLink = false;
+      });
       _refresh();
     } on BotError catch (e) {
       if (!mounted) return;
@@ -264,17 +257,24 @@ class _BotsScreenState extends State<BotsScreen> {
 
   @override
   Widget build(BuildContext context) => LangBuilder(
-        builder: (context) => SafeArea(
-          child: RefreshIndicator(
-            onRefresh: _refresh,
-            child: ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 24), children: [
-              Row(children: [
-                Expanded(child: Text(tr('tabBots'), style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800))),
-                const ThemeModeToggle(),
+        builder: (context) => PopScope(
+          // on the number form, the phone's back button goes back to the tiles instead of leaving the app
+          canPop: BotApi.I.linked || !_showLink,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) setState(() => _showLink = false);
+          },
+          child: SafeArea(
+            child: RefreshIndicator(
+              onRefresh: _refresh,
+              child: ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 24), children: [
+                Row(children: [
+                  Expanded(child: Text(tr('tabBots'), style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800))),
+                  const ThemeModeToggle(),
+                ]),
+                const SizedBox(height: 16),
+                if (!BotApi.I.linked) ...(_showLink ? _addBotView() : _tiles()) else if (_code != null && _st?['status'] != 'connected') ..._codeView() else ..._statusView(),
               ]),
-              const SizedBox(height: 16),
-              if (!BotApi.I.linked) ..._addBotView() else if (_code != null && _st?['status'] != 'connected') ..._codeView() else ..._statusView(),
-            ]),
+            ),
           ),
         ),
       );
@@ -282,58 +282,23 @@ class _BotsScreenState extends State<BotsScreen> {
   /// Pro for the linked bot: the server's answer (number plan or account), else the cached account.
   bool get _pro => _st?['pro'] is bool ? _st!['pro'] as bool : AccountApi.I.isPro;
 
-  /// The not-yet-linked entry point: a WhatsApp / Telegram tab picker, then that tab's card.
-  /// Same WhatsApp linking logic as before (_linkView), just given its own tab.
-  List<Widget> _addBotView() {
-    Widget tab(int i, IconData icon, Color color, String label, {bool locked = false}) => Expanded(
-          child: Material(
-            color: _addTab == i ? color.withAlpha(30) : Colors.transparent,
-            borderRadius: BorderRadius.circular(14),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(14),
-              onTap: locked
-                  ? () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BuyScreen()))
-                  : () => setState(() => _addTab = i),
-              child: Opacity(
-                opacity: locked ? 0.55 : 1,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Stack(clipBehavior: Clip.none, children: [
-                    Column(children: [
-                      Icon(icon, color: _addTab == i ? color : VC.sub, size: 22),
-                      const SizedBox(height: 4),
-                      Text(label, style: TextStyle(color: _addTab == i ? color : VC.sub, fontWeight: FontWeight.w700, fontSize: 12.5)),
-                    ]),
-                    if (locked)
-                      Positioned(
-                        top: -2,
-                        right: 6,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                          decoration: BoxDecoration(color: VC.green, borderRadius: BorderRadius.circular(6)),
-                          child: const Text('PRO', style: TextStyle(color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.w800)),
-                        ),
-                      ),
-                  ]),
-                ),
-              ),
-            ),
+  /// Not linked yet, after tapping the WhatsApp tile: number, "I agree", terms, then the pairing code.
+  List<Widget> _addBotView() => [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () => setState(() {
+              _showLink = false;
+              _err = null;
+              _errCode = null;
+            }),
+            icon: const Icon(Icons.arrow_back_rounded, size: 18),
+            label: Text(tr('tabBots')),
           ),
-        );
-    return [
-      Container(
-        padding: const EdgeInsets.all(4),
-        decoration: BoxDecoration(color: VC.soft, borderRadius: BorderRadius.circular(16)),
-        child: Row(children: [
-          tab(0, Icons.chat_rounded, VC.green, tr('tgTabWhatsApp')),
-          tab(1, Icons.send_rounded, const Color(0xFF229ED9), tr('tgTabTelegram')),
-          tab(2, Icons.sports_esports_rounded, const Color(0xFF5865F2), 'Discord bot'),
-        ]),
-      ),
-      const SizedBox(height: 14),
-      if (_addTab == 0) ..._linkView() else _notAvailableCard(_addTab == 1 ? 'Telegram' : 'Discord'),
-    ];
-  }
+        ),
+        const SizedBox(height: 4),
+        ..._linkView(),
+      ];
 
   List<Widget> _linkView() {
     final trial = _check?['trial'] == true;
@@ -593,16 +558,29 @@ class _BotsScreenState extends State<BotsScreen> {
         const SizedBox.shrink(),
       if (!active) const SizedBox(height: 8),
 
-      // Two big tiles: WhatsApp and Telegram (Tools live inside the WhatsApp bot page)
+      ..._tiles(),
+    ];
+  }
+
+  /// The three big tiles (WhatsApp, Telegram, Discord). Before a number is linked, the WhatsApp tile opens the number form.
+  List<Widget> _tiles() {
+    final linked = BotApi.I.linked;
+    return [
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Expanded(
           child: _BotTile(
             index: 0,
             icon: Icons.chat_rounded,
             title: 'WhatsApp',
-            sub: 'Settings, chats, commands and tools',
+            sub: linked ? 'Settings, chats, commands and tools' : tr('linkTitle'),
             colors: const [Color(0xFF1FA67A), Color(0xFF0E6B52)],
-            onTap: () => _openPage(const WhatsAppManagePage()),
+            onTap: () {
+              if (linked) {
+                _openPage(const WhatsAppManagePage());
+              } else {
+                setState(() => _showLink = true);
+              }
+            },
           ),
         ),
         const SizedBox(width: 12),
@@ -633,7 +611,6 @@ class _BotsScreenState extends State<BotsScreen> {
         const SizedBox(width: 12),
         const Expanded(child: SizedBox.shrink()),
       ]),
-
     ];
   }
 
