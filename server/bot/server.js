@@ -1801,19 +1801,9 @@ const selfJid = (s) => String(s.sock?.user?.id || '').split(':')[0].split('@')[0
 // for admin-facing alerts (new Help/report message, new payment) - the admin's own phone gets a normal
 // WhatsApp message instantly, with no separate push/FCM setup needed on the admin side.
 function tellAdmins(text, title = 'Shamar') {
-  // FCM, to every phone with the Shamar (admin) app installed and notifications on (see PushService.kt there) -
-  // works even when no WhatsApp bot is currently connected.
+  // Admin-only FCM notification. Do not send admin alerts through any linked WhatsApp bot.
+  // The Shamar admin app receives this on the "admin" topic.
   sendFcmTopic('admin', { type: 'notice', title, body: String(text).slice(0, 180), at: String(Date.now()) }).catch(() => {})
-  // Plain WhatsApp text too, to the numbers saved in the admin panel's notify list (see /admin/notify) -
-  // keeps working even before the admin app build has the FCM/Firebase wiring.
-  const nums = getNotifyNumbers()
-  if (!nums.length) return
-  let sock = null
-  for (const s of sessions.values()) { if (s.sock && s.status === 'connected') { sock = s.sock; break } }
-  if (!sock) return console.log(`[admin-notify] no connected WhatsApp session to send: ${String(text).slice(0, 60)}`)
-  for (const n of nums) {
-    sock.sendMessage(`${n}@s.whatsapp.net`, { text }).catch((e) => console.log(`[admin-notify] to ${n} failed: ${(e?.name || 'Error')}`))
-  }
 }
 setInterval(async () => {
   for (const [n, s] of sessions) {
