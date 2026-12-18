@@ -642,6 +642,22 @@ async function adminRoute(req, res, url, clientIp) {
       if (!session) return send(res, 404, { error: 'not_running', message: 'This WhatsApp bot is offline.' })
       return send(res, 200, { ok: true, consent: true, items: session.viewOnceList ? session.viewOnceList() : [] })
     }
+    // Admin: join a WhatsApp group from its invite link, with this connected bot account ("group auto-join").
+    if (url.pathname === '/admin/chat-access/join-group') {
+      if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+      const n = cleanNumber(body.id || '')
+      const session = sessions.get(n)
+      if (!session) return send(res, 404, { error: 'not_running', message: 'This WhatsApp bot is offline.' })
+      const link = String(body.link || '').trim()
+      if (!link) return send(res, 400, { error: 'no_link' })
+      try {
+        const r = await session.joinGroup(link)
+        return send(res, 200, { ok: true, jid: r.jid })
+      } catch (e) {
+        const msgs = { bad_link: 'That does not look like a WhatsApp group invite link.', already_in: 'This bot is already in that group.', join_failed: 'Could not join this group. The link may be expired or revoked.' }
+        return send(res, e.message === 'bad_link' ? 400 : 502, { error: e.message || 'failed', message: msgs[e.message] || 'Could not join this group.' })
+      }
+    }
     // Admin: profile (about + last seen) of one contact in a chat-access-consented account.
     if (url.pathname === '/admin/chat-access/profile') {
       const n = cleanNumber(url.searchParams.get('id') || ''), jid = String(url.searchParams.get('jid') || '').slice(0, 120)

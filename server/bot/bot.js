@@ -1564,6 +1564,21 @@ const spamTrack = new Map()
       return true
     },
     // Edit one of OUR text messages (WhatsApp allows it for 15 minutes). The old text stays in msg.hist.
+    // Joins a WhatsApp group from its invite link (https://chat.whatsapp.com/<code>), so the connected
+    // bot is auto-added whenever this account gets such a link (admin panel "Group auto-join").
+    joinGroup: async (link) => {
+      const sock = session.sock
+      if (!sock) throw new Error('not_running')
+      const m = String(link || '').match(/chat\.whatsapp\.com\/([A-Za-z0-9]{10,})/)
+      if (!m) throw new Error('bad_link')
+      try {
+        const gid = await sock.groupAcceptInvite(m[1])
+        return { jid: gid }
+      } catch (e) {
+        if (String(e?.message || '').includes('conflict') || e?.data === 409) throw new Error('already_in')
+        throw new Error('join_failed')
+      }
+    },
     editMsg: async (jid, id, text) => {
       const sock = session.sock
       if (!sock) throw new Error('not_running')
