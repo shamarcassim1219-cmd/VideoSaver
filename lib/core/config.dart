@@ -17,12 +17,12 @@ class Config {
   static const supportWhatsApp = '94703327225';
 
   static const appName = 'Zanebot';
-  static const madeBy = 'ZEN TEAM';
+  static const madeBy = 'ZANTRIX TEAM';
 
   /// Name of the WhatsApp bot, shown in the app (the bot server has its own BOT_NAME setting).
   static const botName = 'ZANEBOT';
 
   /// Set automatically at build time (see .github/workflows/build.yml) from version: in pubspec.yaml,
   /// so this number can never again drift out of step with the APK that was actually built.
-  static const appVersion = '4.0.112';
+  static const appVersion = '4.0.114';
 }

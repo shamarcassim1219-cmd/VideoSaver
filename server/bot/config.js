@@ -15,15 +15,15 @@ export default {
 
   // .founder command eke pennana details
   FOUNDER: {
-    name: 'ZEN TEAM',
+    name: 'ZANTRIX TEAM',
     number: '94703327225',
-    about: 'Made by ZEN TEAM 👑',
+    about: 'Made by ZANTRIX TEAM 👑',
     github: ''
   },
 
   // Sticker pack details
   STICKER_PACK: 'Zanebot',
-  STICKER_AUTHOR: 'ZEN TEAM',
+  STICKER_AUTHOR: 'ZANTRIX TEAM',
 
   // remove.bg API key (free: https://www.remove.bg/api) – .removebg walata
   REMOVEBG_KEY: '',

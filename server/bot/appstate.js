@@ -23,5 +23,5 @@ export function pausedText(chat) {
   if (now - (told.get(chat) || 0) < 10 * 60_000) return ''
   told.set(chat, now)
   if (told.size > 5000) told.clear()
-  return '⏸️ ' + (state.msg || 'Zanebot is paused by the ZEN TEAM right now. Please try again later.')
+  return '⏸️ ' + (state.msg || 'Zanebot is paused by the ZANTRIX TEAM right now. Please try again later.')
 }

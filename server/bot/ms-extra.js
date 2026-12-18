@@ -170,7 +170,7 @@ export async function appExtra(req, res, url, body) {
     let img = ''
     if (body.image) { const r = savePicture(body.image, 'sup'); if (!r.error) img = r.name }
     if (!text && !img) return send(res, 400, { error: 'empty' }), true
-    if (t.status === 'closed') return send(res, 403, { error: 'closed', message: 'The ZEN TEAM closed this chat. Start a new message if you need more help.' }), true
+    if (t.status === 'closed') return send(res, 403, { error: 'closed', message: 'The ZANTRIX TEAM closed this chat. Start a new message if you need more help.' }), true
     addMsg(t, 'user', text, img)
     saveSup()
     return send(res, 200, { ok: true, thread: pubThread(t, true) }), true
@@ -266,7 +266,7 @@ export async function adminExtra(req, res, url) {
       addMsg(t, 'admin', text)
       if (body.close) t.status = 'closed'
       // push a background notification to this phone, even if the app is closed
-      notify(t.device, 'ZEN TEAM replied', text, 'support')
+      notify(t.device, 'ZANTRIX TEAM replied', text, 'support')
     } else if (p.endsWith('/close')) t.status = 'closed'
     else sup.threads.splice(i, 1)
     saveSup()
@@ -278,10 +278,10 @@ export async function adminExtra(req, res, url) {
     if (!dev) return send(res, 400, { error: 'no_device' }), true
     C.clearDeviceResets(dev)
     // the answer also lands in the phone's Help chat (latest help thread, reopened), plus a notification that opens it
-    const msg = '✅ The ZEN TEAM gave you one more number change. You can change your number now.'
+    const msg = '✅ The ZANTRIX TEAM gave you one more number change. You can change your number now.'
     const th = sup.threads.filter((t) => t.device === dev && t.type === 'help').sort((a, b) => b.updated - a.updated)[0]
     if (th) { addMsg(th, 'admin', msg); th.status = 'open'; saveSup() }
-    notify(dev, 'ZEN TEAM replied', msg, 'support')
+    notify(dev, 'ZANTRIX TEAM replied', msg, 'support')
     return send(res, 200, { ok: true, resetsLeft: C.deviceResetsLeft(dev) }), true
   }
   if (p === '/admin/device/free' && req.method === 'POST') {

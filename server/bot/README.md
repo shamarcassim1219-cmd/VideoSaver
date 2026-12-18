@@ -16,7 +16,7 @@ REQUIRE_SIG=0 PORT=3000 npm start
 | Env | Mokakda |
 |---|---|
 | `REQUIRE_SIG` | Default `1`: require the official Android signing-certificate fingerprint (`x-sig`). Set `0` only for local development. This header is a compatibility/tamper signal, not proof against a custom client that spoofs headers. |
-| `APK_SIG_ALLOW` | Comma-separated SHA-256 fingerprints of approved Android signing certificates. Defaults to the ZEN TEAM release certificate. |
+| `APK_SIG_ALLOW` | Comma-separated SHA-256 fingerprints of approved Android signing certificates. Defaults to the ZANTRIX TEAM release certificate. |
 | `ADMIN_ORIGINS` | Comma-separated exact origins allowed to call the admin API from a browser. Empty disables cross-origin browser access; wildcard origins are not enabled. |
 | `PORT` | Default `3000` |
 | `DATA_KEY` | Any long secret. Chats, contacts, calls and statuses saved on this server are encrypted with it (AES-256). Keep it safe: if you lose it that saved data cannot be read. Without it, a random key file `.vidro-datakey` is made next to the sessions folder - back it up too. |

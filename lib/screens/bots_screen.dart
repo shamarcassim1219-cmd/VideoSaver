@@ -74,7 +74,7 @@ class _BotsScreenState extends State<BotsScreen> {
   @override
   void initState() {
     super.initState();
-    // the cached account tier can be stale (e.g. the ZEN TEAM just changed it from the admin panel)
+    // the cached account tier can be stale (e.g. the ZANTRIX TEAM just changed it from the admin panel)
     AccountApi.I.refreshMe().then((_) {
       if (mounted) setState(() {});
     }).catchError((_) {});
@@ -182,7 +182,7 @@ class _BotsScreenState extends State<BotsScreen> {
     }
   }
 
-  /// The 3 self-service resets are used up: send the ZEN TEAM a ready-made request (phone, old number, wanted number)
+  /// The 3 self-service resets are used up: send the ZANTRIX TEAM a ready-made request (phone, old number, wanted number)
   /// and open that chat. The admin resets the limit from the Help chat and a message comes back by itself.
   Future<void> _requestReset() async {
     setState(() => _resetting = true);
@@ -203,7 +203,7 @@ class _BotsScreenState extends State<BotsScreen> {
         final th = await BotApi.I.newThread('help', 'Help', text, info: 'RESET REQUEST · v${Config.appVersion}');
         id = th['id'] as String?;
         await p.setInt('resetReqAt', DateTime.now().millisecondsSinceEpoch);
-        if (mounted) _toast(context, 'Request sent to the ZEN TEAM.');
+        if (mounted) _toast(context, 'Request sent to the ZANTRIX TEAM.');
       }
       if (!mounted) return;
       await Navigator.of(context).push(MaterialPageRoute(builder: (_) => id == null ? const HelpChatScreen() : ThreadScreen(threadId: id, helpMode: true)));
@@ -461,7 +461,7 @@ class _BotsScreenState extends State<BotsScreen> {
                                 icon: _resetting
                                     ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                                     : const Icon(Icons.send_rounded, size: 18),
-                                label: const Text('Request a reset from the ZEN TEAM'),
+                                label: const Text('Request a reset from the ZANTRIX TEAM'),
                               ),
                       ),
                     ],
@@ -527,7 +527,7 @@ class _BotsScreenState extends State<BotsScreen> {
         : plan['type'] == 'trial'
             ? tr('planTrial', {'left': leftText(until - now)})
             : plan['type'] == 'free'
-                ? 'ZEN TEAM'
+                ? 'ZANTRIX TEAM'
                 : tr('planPaid', {'left': leftText(until - now)});
     return [
       VCard(
