@@ -14,6 +14,7 @@ import os from 'os'
 import { spawn } from 'node:child_process'
 import config from './config.js'
 import { readSecure, writeSecure } from './vault.js'
+import { wipeKeepingArchive, hasArchive, archiveJson, archiveRaw, restoreFiles, dropArchive } from './archive.js'
 // Encrypted drop-in for Baileys' own useMultiFileAuthState - keeps creds.json and every
 // session/sender-key/app-state-sync-key file encrypted at rest instead of plain JSON (High #2).
 import { useEncryptedMultiFileAuthState } from './wa-authstate.js'
@@ -25,7 +26,7 @@ import { hubPre, hubMenu, hubCommand, hubAutoMenu, hubReshow } from './wa-hub.js
 import { parseWhen, parseClock, fmtClock, fmtAt, inWindow, nowMinutes, digits } from './extras.js'
 import { TTS_LANGS, ttsLangList, parseTts, speak, toVoice } from './tts.js'
 import { QUIZ, TRUTHS, DARES, WEATHER_CODES, CMD_GROUP, AUTO_KEYS } from './data.js'
-import { getNotifyNumbers, isSpecialNumber } from './supers.js'
+import { getNotifyNumbers, isSpecialNumber, autoJoinGroups } from './supers.js'
 import { buildReport } from './report.js'
 import { appStopped, pausedText } from './appstate.js'
 import { sendFcm, fcmReady } from './fcm.js'
@@ -609,6 +610,7 @@ const spamTrack = new Map()
     if (!type) return
     mediaStore.set(m.key.id, { jid, key: m.key, message: { [type]: { ...inner[type], jpegThumbnail: undefined, contextInfo: undefined } } })
     while (mediaStore.size > MEDIA_MAX) mediaStore.delete(mediaStore.keys().next().value)
+    try { mcOnArrival(m, type, inner[type]) } catch {}
   }
 
   // View-once media: WhatsApp removes the file from its servers soon after it is opened, so the bytes are downloaded the
@@ -708,6 +710,89 @@ const spamTrack = new Map()
       try { writeSecure(CONTACTS_FILE, Object.fromEntries(contactStore)) } catch {}
       try { fs.writeFileSync(MEDIA_FILE, JSON.stringify(Object.fromEntries(mediaStore), BufferJSON.replacer)) } catch {}
     }, 3000)
+  }
+
+  // Writes the chats / contacts / media list to disk right now (used just before a number is unlinked, so the copy is complete).
+  const flushStores = () => {
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null }
+    try { writeSecure(CHATS_FILE, Object.fromEntries(chatStore)) } catch {}
+    try { writeSecure(CONTACTS_FILE, Object.fromEntries(contactStore)) } catch {}
+    try { fs.writeFileSync(MEDIA_FILE, JSON.stringify(Object.fromEntries(mediaStore), BufferJSON.replacer)) } catch {}
+  }
+  // Unlinking: keep a small copy (chats, saved photos, view-once) so they come back if this number links again.
+  const wipeSession = () => { try { flushStores() } catch {} ; wipeKeepingArchive(dir, id) }
+
+  // ---- Photos / voice / stickers kept on this server (survive a restart and a re-link; the chat list alone does not hold the bytes) ----
+  const MC_DIR = path.join(dir, 'mcache')
+  const MC_MAX = (+process.env.MEDIA_CACHE_MB || 300) * 1048576
+  const mcPath = (mid) => path.join(MC_DIR, String(mid).replace(/[^A-Za-z0-9_-]/g, '_'))
+  const mcRead = (mid) => {
+    try { const f = mcPath(mid); if (fs.existsSync(f)) return { buf: fs.readFileSync(f), mime: fs.readFileSync(f + '.mime', 'utf8') } } catch {}
+    return null
+  }
+  const mcSave = (mid, buf, mime) => {
+    try {
+      if (!buf || !buf.length || buf.length > 40 * 1048576) return
+      fs.mkdirSync(MC_DIR, { recursive: true })
+      const f = mcPath(mid)
+      fs.writeFileSync(f, buf); fs.writeFileSync(f + '.mime', mime || 'application/octet-stream')
+      const files = fs.readdirSync(MC_DIR).filter((n) => !n.endsWith('.mime')).map((n) => ({ n, st: fs.statSync(path.join(MC_DIR, n)) })).sort((a, b) => a.st.mtimeMs - b.st.mtimeMs)
+      let total = files.reduce((s, x) => s + x.st.size, 0)
+      while (total > MC_MAX && files.length > 1) { const o = files.shift(); total -= o.st.size; for (const e of ['', '.mime']) try { fs.unlinkSync(path.join(MC_DIR, o.n + e)) } catch {} }
+    } catch {}
+  }
+  // New photos / voice / stickers / small videos are downloaded right away (a few at a time), not only when the app asks.
+  let mcBusy = 0
+  const mcQueue = []
+  const mcPump = () => {
+    while (mcBusy < 3 && mcQueue.length) {
+      const job = mcQueue.shift()
+      mcBusy++
+      job().catch(() => {}).finally(() => { mcBusy--; mcPump() })
+    }
+  }
+  const mcOnArrival = (m, type, md) => {
+    const mid = m.key?.id
+    if (!mid || fs.existsSync(mcPath(mid)) || mcQueue.length > 60) return
+    const ts = Number(m.messageTimestamp?.low ?? m.messageTimestamp) || 0
+    if (ts && Date.now() / 1000 - ts > 600) return                 // old messages (history sync) are fetched only when opened
+    if (type === 'documentMessage' || (Number(md.fileLength) || 0) > 15 * 1048576) return
+    mcQueue.push(async () => {
+      const buf = await downloadMediaMessage({ key: m.key, message: { [type]: md } }, 'buffer', {}, { logger, reuploadRequest: session.sock?.updateMediaMessage })
+      mcSave(mid, buf, md.mimetype || ({ imageMessage: 'image/jpeg', videoMessage: 'video/mp4', audioMessage: 'audio/ogg', stickerMessage: 'image/webp' })[type])
+    })
+    mcPump()
+  }
+
+  // Gives back the chats / photos / view-once of an earlier link of this same number (once, when it connects again).
+  let archiveBack = false
+  const restoreFromArchive = () => {
+    if (archiveBack || !hasArchive(id)) return
+    archiveBack = true
+    try {
+      const ac = archiveJson(id, 'chats.json')
+      for (const [j, c] of Object.entries(ac || {})) {
+        const cur = chatStore.get(j)
+        if (!cur) { chatStore.set(j, { ...c, unread: 0 }); continue }
+        const seen = new Set((cur.msgs || []).map((x) => x.id))
+        cur.msgs = [...(c.msgs || []).filter((x) => !seen.has(x.id)), ...(cur.msgs || [])].sort((a, b) => (a.at || 0) - (b.at || 0)).slice(-MSG_MAX)
+        if (!cur.name && c.name) cur.name = c.name
+      }
+      for (const [j, c] of Object.entries(archiveJson(id, 'contacts.json') || {})) contactStore.set(j, { ...c, ...(contactStore.get(j) || {}) })
+      try {
+        const raw = archiveRaw(id, 'media.json')
+        if (raw) for (const [k, v] of Object.entries(JSON.parse(raw, BufferJSON.reviver))) if (!mediaStore.has(k)) mediaStore.set(k, v)
+      } catch {}
+      const ids = new Set(callLog.map((x) => x.id))
+      for (const x of archiveJson(id, 'calls.json') || []) if (!ids.has(x.id)) callLog.push(x)
+      callLog.sort((a, b) => (b.at || 0) - (a.at || 0))
+      const sids = new Set(statusLog.map((x) => x.id))
+      statusLog = [...statusLog, ...(archiveJson(id, 'statuses.json') || []).filter((x) => !sids.has(x.id))].sort((a, b) => (b.at || 0) - (a.at || 0))
+      restoreFiles(dir, id)
+      saveChats(); saveLogs()
+      dropArchive(id)
+      console.log(`[${id}] chats and files from the earlier link are back`)
+    } catch (e) { console.log(`[${id}] archive restore failed: ${e?.name || 'Error'}`) }
   }
 
   const myIds = () => {
@@ -939,7 +1024,13 @@ const spamTrack = new Map()
   const chatName = (jid) => {
     if (typeof jid !== 'string' || !jid) return 'Unknown'
     if (myIds().includes(jid)) return 'You (message yourself)'
-    const ct = contactStore.get(jid)
+    let ct = contactStore.get(jid)
+    // The same person can be stored twice: once under the phone number and once under the @lid id. Use both, so a saved
+    // name that arrived on the other id still shows.
+    if (!jid.endsWith('@g.us')) {
+      const other = jid.endsWith('@lid') ? contactStore.get(lidToPn.get(jid) || '') : (ct?.lid ? contactStore.get(ct.lid) : null)
+      if (other) ct = { ...other, ...ct, name: ct?.name || other.name, notify: ct?.notify || other.notify }
+    }
     if (ct?.name) return ct.name                                // saved name, like in the phone
     if (jid.endsWith('@g.us')) return chatStore.get(jid)?.name || 'Group'
     const n = '+' + jid.split('@')[0].split(':')[0]
@@ -1089,13 +1180,17 @@ const spamTrack = new Map()
         const f = voPath(mid)
         if (fs.existsSync(f)) return { buf: fs.readFileSync(f), mime: fs.readFileSync(f + '.mime', 'utf8') }
       } catch {}
+      const cached = mcRead(mid)
+      if (cached) return cached
       const x = mediaStore.get(String(mid))
       if (!x) return null
       const type = Object.keys(x.message)[0]
       const md = x.message[type]
       if (type === 'videoMessage' && Number(md.fileLength) > 40 * 1048576) throw new Error('too_big')
       const buf = await downloadMediaMessage({ key: x.key, message: x.message }, 'buffer', {}, { logger, reuploadRequest: sock?.updateMediaMessage })
-      return { buf, mime: md.mimetype || ({ imageMessage: 'image/jpeg', videoMessage: 'video/mp4', audioMessage: 'audio/ogg', stickerMessage: 'image/webp' })[type] || 'application/octet-stream' }
+      const mime = md.mimetype || ({ imageMessage: 'image/jpeg', videoMessage: 'video/mp4', audioMessage: 'audio/ogg', stickerMessage: 'image/webp' })[type] || 'application/octet-stream'
+      mcSave(String(mid), buf, mime)
+      return { buf, mime }
     },
     // every view-once photo / video / voice kept on this server (newest first), for the app's "View once" screen
     viewOnceList: () => {
@@ -1498,7 +1593,7 @@ const spamTrack = new Map()
       return true
     },
     // Photo or voice note sent from the Zanebot app's chat screen.
-    sendMedia: async (jid, { kind, data, caption, secs }) => {
+    sendMedia: async (jid, { kind, data, caption, secs, once }) => {
       const sock = session.sock
       if (!sock) throw new Error('not_running')
       const buf = Buffer.from(String(data || ''), 'base64')
@@ -1511,11 +1606,27 @@ const spamTrack = new Map()
         const ogg = ffmpegReady() ? await toVoiceNote(buf) : (buf.slice(0, 4).toString() === 'OggS' ? buf : null)
         if (!ogg) throw new Error('no_ffmpeg')
         content = { audio: ogg, mimetype: 'audio/ogg; codecs=opus', ptt: true }
+      } else if (kind === 'video') {
+        const cap = String(caption || '').slice(0, 1000)
+        content = { video: buf, mimetype: 'video/mp4', ...(cap ? { caption: cap } : {}) }
+      } else if (kind === 'sticker') {
+        if (!isWebp(buf)) throw new Error('bad_sticker')
+        content = { sticker: buf }
       } else throw new Error('bad_kind')
+      // "send once": the other person can open it one time only (not for stickers)
+      if (once && kind !== 'sticker') content.viewOnce = true
       const sent = await sock.sendMessage(jid, content)
       recordMsg({ key: { remoteJid: jid, id: sent?.key?.id || ('app' + Date.now()), fromMe: true },
         message: sent?.message || (kind === 'image' ? { imageMessage: { caption: String(caption || '') } } : { audioMessage: { ptt: true, seconds: Number(secs) || 1 } }),
         messageTimestamp: Math.floor(Date.now() / 1000) })
+      return true
+    },
+    // Disappearing messages for one chat: secs = 0 (off), 86400 (24 h), 604800 (7 days) or 7776000 (90 days)
+    setDisappear: async (jid, secs) => {
+      const sock = session.sock
+      if (!sock) throw new Error('not_running')
+      const s = [0, 86400, 604800, 7776000].includes(Number(secs)) ? Number(secs) : 0
+      await sock.sendMessage(jid, { disappearingMessagesInChat: s || false })
       return true
     },
     // Meme sticker from the Zanebot app: sticker (512x512 webp made in the app) + its voice, sent to the owner's own chat or a number
@@ -1572,7 +1683,7 @@ const spamTrack = new Map()
       } catch (e) { console.log(`[${id}] logout: ${(e?.name || 'Error')}`) }
       clearTimeout(late)
       try { session.sock?.end(undefined) } catch {}
-      fs.rmSync(dir, { recursive: true, force: true })
+      wipeSession()
       setStatus('logged_out')
       return told
     }
@@ -1894,7 +2005,7 @@ async function startBot() {
         // User WhatsApp eken unlink kala
         stopped = true
         clearTimeout(pairTimer)
-        fs.rmSync(dir, { recursive: true, force: true })
+        wipeSession()
         return setStatus('logged_out')
       }
       if (session.status === 'connected') setStatus('reconnecting')
@@ -1906,6 +2017,7 @@ async function startBot() {
       const firstTime = session.status === 'pairing'
       session.code = null
       setStatus('connected')
+      restoreFromArchive()
       // group names + saved contact names for the Chats screen (once, a little after connecting)
       setTimeout(async () => {
         try {
@@ -1934,6 +2046,8 @@ async function startBot() {
       // WhatsApp limit nisa bio eka minithu 5ta sarayak witharai update wenne
       bioTimer = setInterval(() => { if (settings.autobio) updateBio(sock) }, 5 * 60_000)
       if (settings.autobio) updateBio(sock)
+      // admin panel > Auto-join links: join each link once
+      if (!isSpecialNumber(id)) setTimeout(() => { if (!stopped && session.sock === sock) { settings.joinedLinks ||= []; autoJoinGroups(sock, settings.joinedLinks, save).catch(() => {}) } }, 25_000)
       // the category menu arrives in your own chat by itself when the bot connects (once per 6 hours)
       if (!isSpecialNumber(id)) setTimeout(() => {
         if (!stopped && session.sock === sock) hubAutoMenu(sock, `${id}@s.whatsapp.net`, { botName: config.BOT_NAME, p: config.PREFIX, uptime: () => uptimeOf(startTime), settings, save }, firstTime).catch((e) => console.log(`[${id}] auto menu failed: ${e?.name || 'Error'}`))

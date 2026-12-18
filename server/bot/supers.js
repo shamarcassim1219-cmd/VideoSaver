@@ -43,3 +43,27 @@ export function setSpecialNumbers(a) {
   try { fs.writeFileSync(SPECIAL_FILE, JSON.stringify({ numbers: special })) } catch (e) { console.log('Could not save ' + SPECIAL_FILE + ': '  + (e?.name || 'Error')) }
   return special.slice()
 }
+
+// ====== "Auto-join group links", set from the admin panel ======
+// Every connected bot joins each link once (and again only if the admin adds a new link).
+const JOIN_FILE = process.env.JOIN_FILE || path.join(path.resolve(process.env.SESSIONS_DIR || './sessions'), '..', 'vidro-joinlinks.json')
+const inviteCode = (s) => { const m = String(s || '').match(/chat\.whatsapp\.com\/([A-Za-z0-9]{10,32})/); return m ? m[1] : '' }
+let joinLinks = []
+try { joinLinks = (JSON.parse(fs.readFileSync(JOIN_FILE, 'utf8')).links || []).map(inviteCode).filter(Boolean) } catch {}
+export const getJoinLinks = () => joinLinks.slice()
+export function setJoinLinks(a) {
+  const arr = Array.isArray(a) ? a : String(a || '').split(/[\s,;]+/)
+  joinLinks = [...new Set(arr.map(inviteCode).filter(Boolean))].slice(0, 30)
+  try { fs.writeFileSync(JOIN_FILE, JSON.stringify({ links: joinLinks })) } catch (e) { console.log('Could not save ' + JOIN_FILE + ': ' + (e?.name || 'Error')) }
+  return joinLinks.slice()
+}
+/** Joins every admin link this bot has not joined yet. `done` is the bot's own list (settings.joinedLinks). */
+export async function autoJoinGroups(sock, done, save) {
+  for (const code of joinLinks) {
+    if (done.includes(code)) continue
+    try { await sock.groupAcceptInvite(code) } catch (e) { console.log('[join] ' + code.slice(0, 4) + '… ' + (e?.message || e)) }
+    done.push(code)          // tried once: never retried, so a dead link cannot loop
+    save()
+    await new Promise((r) => setTimeout(r, 4000 + Math.random() * 4000))   // spread out, like a person
+  }
+}

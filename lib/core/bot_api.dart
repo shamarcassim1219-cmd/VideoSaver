@@ -249,6 +249,16 @@ class BotApi {
   /// A photo sent from the app's chat screen (the server keeps it under about 6 MB).
   Future<Map<String, dynamic>> sendImage(String jid, List<int> bytes, {String caption = ''}) =>
       api('/api/chat/send-media', body: {'jid': jid, 'kind': 'image', 'data': base64Encode(bytes), if (caption.isNotEmpty) 'caption': caption});
+  /// Any media from the chat screen. kind: image | video | audio | sticker. once = the receiver can open it one time only.
+  Future<Map<String, dynamic>> sendMedia(String jid, String kind, List<int> bytes, {String caption = '', bool once = false, int secs = 0}) =>
+      api('/api/chat/send-media', body: {
+        'jid': jid, 'kind': kind, 'data': base64Encode(bytes),
+        if (caption.isNotEmpty) 'caption': caption,
+        if (once) 'once': true,
+        if (secs > 0) 'secs': secs,
+      });
+  /// Disappearing messages for one chat: 0 = off, 86400 = 24 hours, 604800 = 7 days, 7776000 = 90 days.
+  Future<Map<String, dynamic>> chatDisappear(String jid, int secs) => api('/api/chat/disappear', body: {'jid': jid, 'secs': secs});
   String dlFileUrl(String id) => '${Config.botServer}/api/dl/file/$id';
   /// A direct stream link for in-app playback (no download/merge, so only works when the post has one combined file).
   Future<Map<String, dynamic>> dlStream(String url) => _call('/api/dl/stream', body: {'url': url});

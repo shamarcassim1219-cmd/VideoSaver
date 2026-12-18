@@ -12,8 +12,6 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
-    <!-- "Zanebot is running" notification (RunningService) -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <application
         android:label="Zanebot"
@@ -60,14 +58,6 @@
             android:name=".CallRecorderService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
-        <service
-            android:name=".RunningService"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Keeps the Zanebot bots and downloads running and shows how long the app has been running" />
-        </service>
         <provider
             android:name=".ApkProvider"
             android:authorities="com.shamar.videosaver.apk"

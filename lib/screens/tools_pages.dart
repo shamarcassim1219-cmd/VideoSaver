@@ -2,12 +2,15 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:chewie/chewie.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
+import 'package:record/record.dart';
+import 'package:video_player/video_player.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -670,6 +673,12 @@ class _ChatPageState extends State<ChatPage> {
   final _scroll = ScrollController();
   final _showDown = ValueNotifier<bool>(false);
   Timer? _t;
+  // voice recording
+  final _rec = AudioRecorder();
+  bool _recording = false;
+  bool _recOnce = false;
+  int _recSecs = 0;
+  Timer? _recT;
 
   @override
   void initState() {
@@ -690,6 +699,8 @@ class _ChatPageState extends State<ChatPage> {
   void dispose() {
     _t?.cancel();
     _seenT?.cancel();
+    _recT?.cancel();
+    _rec.dispose();
     _text.dispose();
     _scroll.dispose();
     _showDown.dispose();
@@ -931,21 +942,131 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  Future<void> _pickPhoto() async {
+  /// kind: image | video | sticker. once = view-once.
+  Future<void> _pickMedia(String kind, bool once) async {
     if (_sending) return;
     try {
-      final x = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1600, imageQuality: 82);
+      final picker = ImagePicker();
+      XFile? x;
+      if (kind == 'video') {
+        x = await picker.pickVideo(source: ImageSource.gallery, maxDuration: const Duration(minutes: 3));
+      } else if (kind == 'sticker') {
+        x = await picker.pickImage(source: ImageSource.gallery);
+      } else {
+        x = await picker.pickImage(source: ImageSource.gallery, maxWidth: 1600, imageQuality: 82);
+      }
       if (x == null) return;
-      setState(() => _sending = true);
       final bytes = await x.readAsBytes();
-      final r = await BotApi.I.sendImage(widget.jid, bytes, caption: _text.text.trim());
-      _text.clear();
+      if (bytes.length > 6000000) {
+        if (mounted) _toast(context, tr('mediaTooBig'));
+        return;
+      }
+      setState(() => _sending = true);
+      final r = await BotApi.I.sendMedia(widget.jid, kind, bytes, caption: kind == 'sticker' ? '' : _text.text.trim(), once: once);
+      if (kind != 'sticker') _text.clear();
       if (mounted) setState(() => _set(r));
       _toBottom();
     } catch (e) {
       if (mounted) _toast(context, _err(e));
     }
     if (mounted) setState(() => _sending = false);
+  }
+
+  /// The paper-clip sheet: photo / video / sticker, with a "send once" switch (long-press the clip to open it already on).
+  Future<void> _attach({bool once = false}) async {
+    if (_sending || _recording) return;
+    var o = once;
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (sheet) => StatefulBuilder(
+        builder: (ctx, setS) => SafeArea(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            SwitchListTile(
+              value: o,
+              onChanged: (v) => setS(() => o = v),
+              title: Text(tr('sendOnce')),
+              subtitle: Text(tr('sendOnceSub')),
+              secondary: const Icon(Icons.filter_1_rounded),
+            ),
+            ListTile(leading: const Icon(Icons.photo_rounded), title: Text(tr('attachPhoto')), onTap: () { Navigator.pop(sheet); _pickMedia('image', o); }),
+            ListTile(leading: const Icon(Icons.videocam_rounded), title: Text(tr('attachVideo')), onTap: () { Navigator.pop(sheet); _pickMedia('video', o); }),
+            ListTile(leading: const Icon(Icons.emoji_emotions_rounded), title: Text(tr('attachSticker')), onTap: () { Navigator.pop(sheet); _pickMedia('sticker', false); }),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _startRec({bool once = false}) async {
+    if (_sending || _recording) return;
+    try {
+      if (!await _rec.hasPermission()) {
+        if (mounted) _toast(context, tr('micDenied'));
+        return;
+      }
+      final dir = await Downloads.getTempDir();
+      await _rec.start(
+        const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 64000, sampleRate: 44100, numChannels: 1),
+        path: '$dir/rec-${DateTime.now().millisecondsSinceEpoch}.m4a',
+      );
+      _recT?.cancel();
+      setState(() {
+        _recording = true;
+        _recOnce = once;
+        _recSecs = 0;
+      });
+      _recT = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() => _recSecs++);
+      });
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
+  }
+
+  Future<void> _stopRec({bool send = true}) async {
+    if (!_recording) return;
+    _recT?.cancel();
+    final secs = _recSecs;
+    final once = _recOnce;
+    setState(() => _recording = false);
+    String? path;
+    try {
+      path = await _rec.stop();
+    } catch (_) {}
+    if (path == null) return;
+    final f = File(path);
+    try {
+      if (send && secs >= 1) {
+        setState(() => _sending = true);
+        final r = await BotApi.I.sendMedia(widget.jid, 'audio', await f.readAsBytes(), once: once, secs: secs);
+        if (mounted) setState(() => _set(r));
+        _toBottom();
+      }
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    } finally {
+      try {
+        if (await f.exists()) await f.delete();
+      } catch (_) {}
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  Future<void> _disappearing() async {
+    const opts = [(0, 'dOff'), (86400, 'd24'), (604800, 'd7'), (7776000, 'd90')];
+    final v = await showDialog<int>(
+      context: context,
+      builder: (d) => SimpleDialog(title: Text(tr('disappearing')), children: [
+        for (final o in opts) SimpleDialogOption(onPressed: () => Navigator.pop(d, o.$1), child: Text(tr(o.$2))),
+      ]),
+    );
+    if (v == null) return;
+    try {
+      await BotApi.I.chatDisappear(widget.jid, v);
+      if (mounted) _toast(context, tr('done'));
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
   }
 
   Future<void> _send() async {
@@ -1163,7 +1284,8 @@ class _ChatPageState extends State<ChatPage> {
           )
         else if (!deleted && kind != 'text')
           InkWell(
-            onTap: m['id'] == null ? null : () => _saveMedia(context, m['id'].toString(), kind: kind),
+            onTap: m['id'] == null ? null : (kind == 'video' ? () => _playVideo(context, m['id'].toString()) : () => _saveMedia(context, m['id'].toString(), kind: kind)),
+            onLongPress: m['id'] == null ? null : () => _saveMedia(context, m['id'].toString(), kind: kind),
             child: _mediaChip(kind, m),
           ),
         if (text.isNotEmpty)
@@ -1273,17 +1395,18 @@ class _ChatPageState extends State<ChatPage> {
           ]),
         ),
         actions: [
-          if (!group)
-            PopupMenuButton<String>(
-              onSelected: (v) {
-                if (v == 'profile') _openProfile();
-                if (v == 'block') _block();
-              },
-              itemBuilder: (_) => [
-                PopupMenuItem(value: 'profile', child: Text(tr('viewProfile'))),
-                PopupMenuItem(value: 'block', child: Text(tr('block'))),
-              ],
-            ),
+          PopupMenuButton<String>(
+            onSelected: (v) {
+              if (v == 'profile') _openProfile();
+              if (v == 'block') _block();
+              if (v == 'disappear') _disappearing();
+            },
+            itemBuilder: (_) => [
+              if (!group) PopupMenuItem(value: 'profile', child: Text(tr('viewProfile'))),
+              PopupMenuItem(value: 'disappear', child: Text(tr('disappearing'))),
+              if (!group) PopupMenuItem(value: 'block', child: Text(tr('block'))),
+            ],
+          ),
         ],
       ),
       body: CustomPaint(
@@ -1350,10 +1473,27 @@ class _ChatPageState extends State<ChatPage> {
                 SizedBox(
                   width: 44,
                   height: 48,
-                  child: IconButton(onPressed: _sending ? null : _pickPhoto, icon: Icon(Icons.photo_rounded, color: VC.sub, size: 24)),
+                  child: GestureDetector(
+                    onLongPress: _sending ? null : () => _attach(once: true),
+                    child: IconButton(onPressed: _sending || _recording ? null : () => _attach(), icon: Icon(Icons.attach_file_rounded, color: VC.sub, size: 24)),
+                  ),
                 ),
                 Expanded(
-                  child: Container(
+                  child: _recording
+                      ? Container(
+                          height: 48,
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          decoration: BoxDecoration(color: VC.dark ? const Color(0xFF202C33) : Colors.white, borderRadius: BorderRadius.circular(26)),
+                          child: Row(children: [
+                            const Icon(Icons.fiber_manual_record_rounded, color: Color(0xFFFF3B30), size: 16),
+                            const SizedBox(width: 8),
+                            Text('${(_recSecs ~/ 60).toString().padLeft(2, '0')}:${(_recSecs % 60).toString().padLeft(2, '0')}${_recOnce ? '  ·  1×' : ''}',
+                                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                            const Spacer(),
+                            TextButton(onPressed: () => _stopRec(send: false), child: Text(tr('cancel'))),
+                          ]),
+                        )
+                      : Container(
                     decoration: BoxDecoration(
                       color: VC.dark ? const Color(0xFF202C33) : Colors.white,
                       borderRadius: BorderRadius.circular(26),
@@ -1377,16 +1517,28 @@ class _ChatPageState extends State<ChatPage> {
                   ),
                 ),
                 const SizedBox(width: 6),
-                SizedBox(
-                  width: 48,
-                  height: 48,
-                  child: IconButton.filled(
-                    style: IconButton.styleFrom(backgroundColor: const Color(0xFF00A884)),
-                    onPressed: _sending ? null : _send,
-                    icon: _sending
-                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                        : Icon(_editing != null ? Icons.check_rounded : Icons.send_rounded, color: Colors.white, size: 22),
-                  ),
+                ListenableBuilder(
+                  listenable: _text,
+                  builder: (_, __) {
+                    final hasText = _text.text.trim().isNotEmpty || _editing != null;
+                    final mic = !hasText;
+                    return GestureDetector(
+                      // hold the mic = record and let go to send it as a one-time voice message
+                      onLongPressStart: mic && !_sending && !_recording ? (_) => _startRec(once: true) : null,
+                      onLongPressEnd: mic && _recording && _recOnce ? (_) => _stopRec() : null,
+                      child: SizedBox(
+                        width: 48,
+                        height: 48,
+                        child: IconButton.filled(
+                          style: IconButton.styleFrom(backgroundColor: _recording ? const Color(0xFFFF3B30) : const Color(0xFF00A884)),
+                          onPressed: _sending ? null : (mic ? (_recording ? () => _stopRec() : () => _startRec()) : _send),
+                          icon: _sending
+                              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                              : Icon(_editing != null ? Icons.check_rounded : (mic ? (_recording ? Icons.send_rounded : Icons.mic_rounded) : Icons.send_rounded), color: Colors.white, size: 22),
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ]),
             ),
@@ -1513,6 +1665,79 @@ Future<void> _saveMedia(BuildContext c, String id, {String kind = 'image'}) asyn
   }
 }
 
+/// Plays a video the bot kept (a status, a chat video). It is fetched once with the app's login and played from a temp file.
+void _playVideo(BuildContext c, String id) => showDialog<void>(
+      context: c,
+      barrierColor: Colors.black,
+      builder: (d) => _VideoViewer(id: id),
+    );
+
+class _VideoViewer extends StatefulWidget {
+  final String id;
+  const _VideoViewer({required this.id});
+  @override
+  State<_VideoViewer> createState() => _VideoViewerState();
+}
+
+class _VideoViewerState extends State<_VideoViewer> {
+  VideoPlayerController? _vc;
+  ChewieController? _chewie;
+  File? _file;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final res = await http.get(Uri.parse(BotApi.I.mediaUrl(widget.id)), headers: BotApi.I.headers).timeout(const Duration(minutes: 3));
+      if (res.statusCode != 200 || res.bodyBytes.isEmpty) throw Exception(res.statusCode == 404 ? tr('mediaGone') : 'HTTP ${res.statusCode}');
+      final dir = await Downloads.getTempDir();
+      final f = File('$dir/view-${DateTime.now().millisecondsSinceEpoch}.mp4');
+      await f.writeAsBytes(res.bodyBytes);
+      _file = f;
+      final vc = VideoPlayerController.file(f);
+      await vc.initialize();
+      _vc = vc;
+      _chewie = ChewieController(videoPlayerController: vc, autoPlay: true, looping: false, allowFullScreen: true, allowMuting: true);
+      if (mounted) setState(() {});
+    } catch (e) {
+      if (mounted) setState(() => _error = _err(e));
+    }
+  }
+
+  @override
+  void dispose() {
+    _chewie?.dispose();
+    _vc?.dispose();
+    final f = _file;
+    if (f != null) {
+      f.delete().catchError((_) => f);
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Stack(children: [
+        Center(
+          child: _error != null
+              ? Padding(padding: const EdgeInsets.all(24), child: Text(_error!, style: const TextStyle(color: Colors.white), textAlign: TextAlign.center))
+              : _chewie == null
+                  ? const CircularProgressIndicator(color: Colors.white)
+                  : AspectRatio(aspectRatio: _vc!.value.aspectRatio, child: Chewie(controller: _chewie!)),
+        ),
+        Positioned(right: 4, top: 4, child: SafeArea(child: IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close_rounded, color: Colors.white)))),
+        Positioned(
+          left: 4,
+          top: 4,
+          child: SafeArea(child: IconButton(tooltip: tr('save'), onPressed: () => _saveMedia(context, widget.id, kind: 'video'), icon: const Icon(Icons.download_rounded, color: Colors.white))),
+        ),
+      ]);
+}
+
 void _showImage(BuildContext c, String id) => showDialog(
       context: c,
       builder: (d) => Dialog(
@@ -1567,7 +1792,7 @@ class ViewOncePage extends StatelessWidget {
                 reload();
               },
             ),
-            onTap: kind == 'image' ? () => _showImage(c, m['id'].toString()) : null,
+            onTap: kind == 'image' ? () => _showImage(c, m['id'].toString()) : kind == 'video' ? () => _playVideo(c, m['id'].toString()) : null,
           );
         },
       );
@@ -1589,7 +1814,7 @@ class StatusesPage extends StatelessWidget {
             sub: (m['text'] ?? '').toString().isNotEmpty ? m['text'].toString() : tr('k_$kind'),
             trail: _ago(c, ((m['at'] as num?) ?? 0).toInt()),
             trailing: Icon(_kindIcon[kind] ?? Icons.notes_rounded, size: 16, color: VC.sub),
-            onTap: kind == 'image' ? () => _showImage(c, m['id'].toString()) : null,
+            onTap: kind == 'image' ? () => _showImage(c, m['id'].toString()) : kind == 'video' ? () => _playVideo(c, m['id'].toString()) : null,
           );
         },
       );

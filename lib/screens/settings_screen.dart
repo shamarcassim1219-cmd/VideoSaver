@@ -95,18 +95,6 @@ class _UpdateBanner extends StatelessWidget {
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
-  Future<void> _testPush(BuildContext context) async {
-    _toast(context, 'Sending a test notification…');
-    try {
-      await AccountApi.I.pushTest();
-      if (context.mounted) _toast(context, 'Sent. It should appear in a few seconds. If it does not, allow notifications for Zanebot in the phone settings and turn off battery saving for it.');
-    } on AccountError catch (e) {
-      if (context.mounted) _toast(context, e.message);
-    } catch (_) {
-      if (context.mounted) _toast(context, 'Could not send the test notification.');
-    }
-  }
-
   void _open(BuildContext context, Widget w) {
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => w)).then((_) => SupportUnread.I.refresh());
   }
@@ -132,14 +120,9 @@ class SettingsScreen extends StatelessWidget {
               _Group(rows: [
                 _Row(Icons.translate_rounded, const Color(0xFF0A84FF), tr('language'), Lang.labels[Lang.I.code] ?? '',
                     () => _open(context, const LanguageScreen())),
-                _Row(Icons.content_paste_search_rounded, const Color(0xFFFF375F), tr('clipAuto'), tr('clipAutoSub'),
-                    () => Downloads.I.setClipAuto(!Downloads.I.clipAuto),
-                    toggle: Downloads.I.clipAuto),
                 _Row(Icons.notifications_rounded, const Color(0xFFFF9500), tr('notifications'), tr('notificationsSub'),
                     () => NotifPref.I.set(!NotifPref.I.value),
                     toggle: NotifPref.I.value),
-                _Row(Icons.notifications_active_rounded, const Color(0xFFFF9500), 'Send test notification', 'Check that push works on this phone',
-                    () => _testPush(context)),
                 _Row(Icons.card_giftcard_rounded, const Color(0xFF229ED9), tr('invite'), tr('inviteRow'),
                     () => _open(context, const InviteScreen())),
               ]),
@@ -153,10 +136,6 @@ class SettingsScreen extends StatelessWidget {
               const SizedBox(height: 18),
               SectionLabel(tr('about')),
               _Group(rows: [
-                _Row(Icons.system_update_rounded, VC.green, tr('updCheck'),
-                    appUpdater.available.value == null ? 'v${Config.appVersion}' : 'v${Config.appVersion} → v${appUpdater.available.value!['name'] ?? ''}',
-                    () => appUpdater.check(context, force: true, tellIfNone: true),
-                    badge: appUpdater.available.value == null ? 0 : 1),
                 _Row(Icons.info_rounded, VC.logo, tr('aboutTitle'), '', () => _open(context, const AboutScreen())),
               ]),
               // Account (change password / delete account / log out) sits at the very bottom now,

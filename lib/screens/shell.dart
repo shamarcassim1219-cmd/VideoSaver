@@ -6,8 +6,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/bot_api.dart';
 
-import '../core/downloads.dart';
-import 'download_sheet.dart';
 import 'share_image_sheet.dart';
 
 import '../core/ads.dart';
@@ -19,12 +17,10 @@ import '../core/remote.dart';
 import '../core/theme.dart';
 import 'blocked_screen.dart';
 import 'bots_screen.dart';
-import 'downloads_screen.dart';
-import 'home_screen.dart';
 import 'settings_screen.dart';
 import 'support_screen.dart';
 
-/// The app: four tabs. Follows the admin's switches (app stop, ban, parts turned off) while open.
+/// The app: two tabs (Bots, Settings). Follows the admin's switches (app stop, ban, parts turned off) while open.
 class Shell extends StatefulWidget {
   const Shell({super.key});
   @override
@@ -58,6 +54,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
     Remote.I.addListener(_onRemote);
     tabRequest.addListener(_onTab);
     Remote.I.startPolling();
+    activeTab.value = _tabKey();
     Ads.I.sync();
     // Update checks no longer run just from opening/resuming the app (that was popping the
     // sheet up too often). They now only show when this launch came from tapping the
@@ -68,8 +65,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
       appUpdater.probe(force: true);
       await _handleRoute();
       await _handleShare();
-      Downloads.I.resumeJobs();
-      _joinInvite().then((_) => _checkClip());
+      _joinInvite();
     });
   }
 
@@ -90,7 +86,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
     if (r == 'support') {
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => const HelpChatScreen()));
     } else if (const ['home', 'downloads', 'bots', 'settings'].contains(r)) {
-      tabRequest.value = r;
+      tabRequest.value = (r == 'home' || r == 'downloads') ? 'bots' : r;
     }
   }
 
@@ -103,14 +99,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
     if (sh == null || !mounted) return;
     final kind = sh['kind'] ?? '', value = sh['value'] ?? '';
     Navigator.of(context).popUntil((x) => x.isFirst);
-    if (kind == 'text') {
-      final m = RegExp(r'https?://[^\s]+').firstMatch(value);
-      if (m == null || Remote.I.isOff('downloader')) return;
-      var url = m.group(0)!;
-      url = url.replaceAll(RegExp(r'[)\]>.,;]+$'), '');
-      _go(0);
-      await DownloadSheet.show(context, url);
-    } else if (kind == 'image') {
+    if (kind == 'image') {
       await showShareImageSheet(context, value);
     }
   }
@@ -132,29 +121,11 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
     } catch (_) {}
   }
 
-  /// Settings > "Find copied links": a new TikTok / Instagram / Facebook link on the clipboard opens the download sheet.
-  bool _clipOpen = false;
-
-  /// Which tab is showing: 'home', 'downloads', 'bots' or 'settings'.
+  /// Which tab is showing: 'bots' or 'settings'.
   String _tabKey() {
     final r = Remote.I;
-    final keys = ['home', if (!r.isOff('downloader')) 'downloads', if (!r.isOff('bots')) 'bots', 'settings'];
+    final keys = [if (!r.isOff('bots')) 'bots', 'settings'];
     return keys[_tab.clamp(0, keys.length - 1)];
-  }
-
-  Future<void> _checkClip() async {
-    if (_clipOpen || Remote.I.isOff('downloader')) return;
-    // copied links are only picked up on Home / Downloads, never while the person is on Bots or Settings
-    if (!const ['home', 'downloads'].contains(_tabKey())) return;
-    // Android lets an app read the clipboard only once its window has focus
-    await Future.delayed(const Duration(milliseconds: 700));
-    if (!mounted || !const ['home', 'downloads'].contains(_tabKey())) return;
-    final url = await Downloads.I.newClipLink();
-    if (url == null || !mounted) return;
-    _clipOpen = true;
-    _go(0);
-    await DownloadSheet.show(context, url, fromClipboard: true);
-    _clipOpen = false;
   }
 
   void _onTab() {
@@ -162,7 +133,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
     if (want == null) return;
     tabRequest.value = null;
     final r = Remote.I;
-    final keys = ['home', if (!r.isOff('downloader')) 'downloads', if (!r.isOff('bots')) 'bots', 'settings'];
+    final keys = [if (!r.isOff('bots')) 'bots', 'settings'];
     final i = keys.indexOf(want);
     if (i >= 0 && mounted) _go(i);
   }
@@ -184,8 +155,6 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
       Remote.I.startPolling();
       appUpdater.probe();
       _handleRoute().then((_) => _handleShare());
-      Downloads.I.resumeJobs();
-      _checkClip();
     } else if (s == AppLifecycleState.paused) {
       Remote.I.stopPolling();
     }
@@ -206,8 +175,6 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
         // parts the admin turned off are not shown
         final r = Remote.I;
         final tabs = <(Widget, IconData, IconData, String)>[
-          (const HomeScreen(), Icons.home_outlined, Icons.home_rounded, tr('tabHome')),
-          if (!r.isOff('downloader')) (const DownloadsScreen(), Icons.download_outlined, Icons.download_rounded, tr('tabDownloads')),
           if (!r.isOff('bots')) (const BotsScreen(), Icons.smart_toy_outlined, Icons.smart_toy_rounded, tr('tabBots')),
           (const SettingsScreen(), Icons.settings_outlined, Icons.settings_rounded, tr('tabSettings')),
         ];

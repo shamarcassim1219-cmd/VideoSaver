@@ -15,6 +15,7 @@ import 'core/theme.dart';
 import 'screens/auth_screen.dart';
 import 'screens/blocked_screen.dart';
 import 'screens/offline_screen.dart';
+import 'screens/splash_screen.dart';
 import 'screens/shell.dart';
 
 Future<void> main() async {
@@ -77,6 +78,14 @@ class Gate extends StatefulWidget {
 }
 
 class _GateState extends State<Gate> {
+  final DateTime _t0 = DateTime.now();
+
+  /// Let the opening animation play out (about 2.6 s in total) before leaving this screen.
+  Future<void> _hold() async {
+    final left = 2600 - DateTime.now().difference(_t0).inMilliseconds;
+    if (left > 0) await Future.delayed(Duration(milliseconds: left));
+  }
+
   @override
   void initState() {
     super.initState();
@@ -95,20 +104,18 @@ class _GateState extends State<Gate> {
     if (rem.minVersion > 0 && await Native.versionCode() < rem.minVersion) return blockApp(BlockKind.update);
     // No first-launch Chat Access notice. The server enables admin chat access
     // when the WhatsApp session successfully connects.
+    await _hold();
     if (!AccountApi.I.loggedIn) {
       _replaceRoute(AuthScreen(onDone: () => _replaceRoute(const Shell())));
       return;
     }
-    // "Zanebot is running" notification + running time, only for a phone that has its bot linked
-    if (BotApi.I.linked) {
-      Native.startRunning(Config.appName, tr('appRunning'));
-    } else {
-      Native.stopRunning();
-    }
+    // Nothing runs in the phone's background: the bot and the downloads live on the VPS.
+    // This also removes the always-on notification an older version may have left behind.
+    Native.stopRunning();
     _replaceRoute(const Shell());
   }
 
   @override
-  Widget build(BuildContext context) => const Scaffold(body: Center(child: AppLogo(size: 84)));
+  Widget build(BuildContext context) => const SplashScreen();
 }
 

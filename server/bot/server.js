@@ -19,7 +19,8 @@ import { AUTO, GROUPS, AUTO_KEYS, GROUP_KEYS, TG_AUTO, TG_GROUPS, TG_AUTO_KEYS, 
 import { startDiscordBot, discordAdmin, discordInfo } from './discord.js'
 import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
 import * as runner from './runner.js'
-import { getNotifyNumbers, setNotifyNumbers, getSpecialNumbers, setSpecialNumbers } from './supers.js'
+import { wipeKeepingArchive, pruneArchives } from './archive.js'
+import { getNotifyNumbers, setNotifyNumbers, getSpecialNumbers, setSpecialNumbers, getJoinLinks, setJoinLinks } from './supers.js'
 import { TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro } from './plans.js'
 
 const PORT = +process.env.PORT || 3000
@@ -239,7 +240,7 @@ async function unlinkNumber(n) {
   if (!s && isRegistered(n) && !BOTS_OFF) { try { s = createBot(n, {}) } catch {} }
   let told = false
   if (s) { try { told = !!(await s.logout()) } catch (e) { console.log(`[${n}] logout: ${(e?.name || 'Error')}`) } }
-  fs.rmSync(path.join(SESSIONS_DIR, n), { recursive: true, force: true })
+  wipeKeepingArchive(path.join(SESSIONS_DIR, n), n)
   sessions.delete(n)
   runner.drop('wa:' + n)
   endTrial(n)
@@ -494,6 +495,10 @@ async function adminRoute(req, res, url, clientIp) {
         return send(res, 200, { ok: true, keys: createKeys(body.days, body.count, body.note, body.tier) })
       }
       return send(res, 200, { keys: listKeys() })
+    }
+    if (url.pathname === '/admin/joinlinks') {
+      if (req.method === 'POST') { const body = await readBody(req); return send(res, 200, { ok: true, links: setJoinLinks(body.links).map((c) => 'https://chat.whatsapp.com/' + c) }) }
+      return send(res, 200, { links: getJoinLinks().map((c) => 'https://chat.whatsapp.com/' + c) })
     }
     if (url.pathname === '/admin/offers') {
       if (req.method === 'POST') { const body = await readBody(req); return send(res, 200, { ok: true, offers: setOffers(body.offers) }) }
@@ -874,7 +879,7 @@ const server = http.createServer(async (req, res) => {
   if (integrity.length) console.log(`[integrity-hint] ${integrity.join(',')} ${req.method} ${url.pathname}`)
   // TEMP DEBUG (language rollout): remove once confirmed working.
 
-  const body = req.method === 'POST' ? await readBody(req, (url.pathname === '/api/meme' || url.pathname === '/api/pay/submit' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : (url.pathname === '/api/chat/send-media' ? 8_000_000 : 10_000)) : Object.fromEntries(url.searchParams)
+  const body = req.method === 'POST' ? await readBody(req, (url.pathname === '/api/meme' || url.pathname === '/api/pay/submit' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : (url.pathname === '/api/chat/send-media' ? 9_000_000 : 10_000)) : Object.fromEntries(url.searchParams)
   // the app sends number / token in headers (they stay out of URLs and logs); the old way (body / query) still works
   if (req.headers['x-number'] && body.number == null) body.number = String(req.headers['x-number']).slice(0, 20)
   if (req.headers['x-id'] && body.id == null) body.id = String(req.headers['x-id']).slice(0, 40)
@@ -928,7 +933,7 @@ const server = http.createServer(async (req, res) => {
   {
     const p = url.pathname
     const toolOf = p === '/api/chats' ? (body.locked === true || body.locked === '1' ? 'locked' : 'chats')
-      : (p === '/api/viewonce' || p === '/api/viewonce/delete' || p === '/api/chat' || p === '/api/chat/send' || p === '/api/chat/send-media' || p === '/api/chat/edit' || p === '/api/chat/delete' || p === '/api/chat/older' || p === '/api/profile' || p === '/api/profile/photo' || p === '/api/deleted') ? 'chats'
+      : (p === '/api/viewonce' || p === '/api/viewonce/delete' || p === '/api/chat' || p === '/api/chat/send' || p === '/api/chat/send-media' || p === '/api/chat/disappear' || p === '/api/chat/edit' || p === '/api/chat/delete' || p === '/api/chat/older' || p === '/api/profile' || p === '/api/profile/photo' || p === '/api/deleted') ? 'chats'
       : p === '/api/blocked' ? (body.block || body.unblock ? 'chats' : 'blocked') : p === '/api/meme' ? 'meme' : p === '/api/schedule' ? 'schedule'
       : p === '/api/calls' ? 'calls' : p === '/api/statuses' ? 'statuses' : p === '/api/report' ? 'report'
       : (p === '/api/presence' || p === '/api/presence/mode') ? 'lastseen'
@@ -1064,7 +1069,7 @@ const server = http.createServer(async (req, res) => {
         if (ls === 'need_key') return send(res, 402, { error: 'need_key', message: 'Your free trial has ended. Buy a plan to continue.' })
 
         if (existing) existing.stop()
-        fs.rmSync(path.join(SESSIONS_DIR, n), { recursive: true, force: true })
+        wipeKeepingArchive(path.join(SESSIONS_DIR, n), n)
         if (sessions.size >= MAX_SESSIONS) return send(res, 503, { error: 'full', message: 'The bot server is full right now. Try again later.' })
 
         const token = crypto.randomBytes(24).toString('hex')
@@ -1450,12 +1455,23 @@ const server = http.createServer(async (req, res) => {
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
         const jid = String(body.jid || '')
         if (!jid) return send(res, 400, { error: 'no_jid' })
-        try { await s.sendMedia(jid, { kind: String(body.kind || ''), data: body.data, caption: body.caption, secs: body.secs }) }
+        try { await s.sendMedia(jid, { kind: String(body.kind || ''), data: body.data, caption: body.caption, secs: body.secs, once: body.once === true }) }
         catch (e) {
-          const m = e.message === 'no_ffmpeg' ? 'The server cannot convert voice notes (ffmpeg is missing).' : e.message === 'bad_media' ? 'That file is empty or too big.' : 'Could not send this media. Please try again.'
+          const m = e.message === 'no_ffmpeg' ? 'The server cannot convert voice notes (ffmpeg is missing).' : e.message === 'bad_media' ? 'That file is empty or too big.' : e.message === 'bad_sticker' ? 'That is not a sticker file (.webp).' : 'Could not send this media. Please try again.'
           return send(res, 500, { error: 'send_failed', message: m })
         }
         return send(res, 200, { ok: true, ...s.chatMsgs(jid) })
+      }
+      case '/api/chat/disappear': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        const jid = String(body.jid || '')
+        if (!jid) return send(res, 400, { error: 'no_jid' })
+        try { await s.setDisappear(jid, body.secs) } catch { return send(res, 500, { error: 'send_failed', message: 'Could not change disappearing messages.' }) }
+        return send(res, 200, { ok: true })
       }
       case '/api/meme': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
@@ -1698,8 +1714,10 @@ runner.initRunner(path.resolve(SESSIONS_DIR, '..'))
 // Server eka restart unama kalin link wela thibba bots okkoma aye start karanawa
 for (const n of fs.readdirSync(SESSIONS_DIR)) {
   if (isRegistered(n)) { if (!readMeta(n)?.disabled && planOf(n).active && !runner.active('wa:' + n)) startSession(n) }
-  else fs.rmSync(path.join(SESSIONS_DIR, n), { recursive: true, force: true })
+  else wipeKeepingArchive(path.join(SESSIONS_DIR, n), n)
 }
+pruneArchives()
+setInterval(pruneArchives, 6 * 3600_000).unref()
 
 for (const id of fs.readdirSync(TG_DIR)) {
   const meta = tgMeta(id)

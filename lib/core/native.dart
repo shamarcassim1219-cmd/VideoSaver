@@ -30,9 +30,8 @@ class Native {
   }
 
   /// Shows / hides the "Zanebot is running" notification (it counts the running time by itself).
-  static Future<void> startRunning(String title, String text) async {
-    try { await _run.invokeMethod('start', {'title': title, 'text': text}); } catch (_) {}
-  }
+  /// No longer used: the app keeps nothing running in the background (the bot and downloads run on the VPS).
+  static Future<void> startRunning(String title, String text) async {}
 
   static Future<void> stopRunning() async {
     try { await _run.invokeMethod('stop'); } catch (_) {}

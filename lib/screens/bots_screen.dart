@@ -13,10 +13,27 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/config.dart';
 import 'support_screen.dart';
 import 'buy_screen.dart';
-import 'discord_page.dart';
-import 'telegram_add.dart';
-import 'telegram_manage.dart';
 import 'whatsapp_manage.dart';
+
+/// Telegram and Discord are switched off for now.
+void _notAvailable(BuildContext c, String name) => showDialog<void>(
+      context: c,
+      builder: (d) => AlertDialog(
+        title: Text(name),
+        content: Text(tr('notAvailableNow')),
+        actions: [TextButton(onPressed: () => Navigator.pop(d), child: Text(tr('done')))],
+      ),
+    );
+
+Widget _notAvailableCard(String name) => Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(color: VC.soft, borderRadius: BorderRadius.circular(16)),
+      child: Row(children: [
+        Icon(Icons.info_outline_rounded, color: VC.sub),
+        const SizedBox(width: 12),
+        Expanded(child: Text('$name: ${tr('notAvailableNow')}', style: TextStyle(color: VC.sub, fontSize: 14.5))),
+      ]),
+    );
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
@@ -313,7 +330,7 @@ class _BotsScreenState extends State<BotsScreen> {
         ]),
       ),
       const SizedBox(height: 14),
-      if (_addTab == 0 || !isPro) ..._linkView() else const TelegramAddCard(embedded: true),
+      if (_addTab == 0 || !isPro) ..._linkView() else _notAvailableCard('Telegram'),
     ];
   }
 
@@ -587,11 +604,7 @@ class _BotsScreenState extends State<BotsScreen> {
             sub: BotApi.I.tgLinked ? 'Settings, chats and commands' : tr('tgAddTitle'),
             colors: const [Color(0xFF37B3EB), Color(0xFF1B78B5)],
             locked: !_pro,
-            onTap: () async {
-              await Navigator.of(context).push(smoothRoute(
-                  !_pro ? const BuyScreen() : BotApi.I.tgLinked ? const TelegramManagePage() : const TelegramAddCard()));
-              if (mounted) setState(() {});
-            },
+            onTap: () => _notAvailable(context, 'Telegram'),
           ),
         ),
       ]),
@@ -604,7 +617,7 @@ class _BotsScreenState extends State<BotsScreen> {
             title: 'Discord',
             sub: 'Add the bot to your server',
             colors: const [Color(0xFF6D78F5), Color(0xFF3B45C4)],
-            onTap: () => Navigator.of(context).push(smoothRoute(const DiscordPage())),
+            onTap: () => _notAvailable(context, 'Discord'),
           ),
         ),
         const SizedBox(width: 12),

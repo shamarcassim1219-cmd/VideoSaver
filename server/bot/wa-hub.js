@@ -156,6 +156,46 @@ async function sendList(c, { image, body, footer, button, sections, textFallback
 
 const welcomeImg = () => { try { return fs.readFileSync(new URL('./welcome.jpg', import.meta.url)) } catch { return null } }
 
+// ---- tap buttons like the Zanta-mini menu: one "↩ NAME" button per category / command ----
+// Raw native-flow quick_reply buttons (the kind that also show on a normal, non-business number).
+// If WhatsApp refuses them, the old list menu is tried, then the numbered text message.
+let _bw = null
+const baileys = async () => (_bw ||= await import('@whiskeysockets/baileys'))
+
+async function sendQuick(c, { image, body, footer, buttons }) {
+  const { generateWAMessageFromContent, proto, prepareWAMessageMedia } = await baileys()
+  let header = { title: '', hasMediaAttachment: false }
+  if (image && prepareWAMessageMedia) {
+    try {
+      const m = await prepareWAMessageMedia({ image }, { upload: c.sock.waUploadToServer })
+      header = { title: '', hasMediaAttachment: true, imageMessage: m.imageMessage }
+    } catch {}
+  }
+  const msg = generateWAMessageFromContent(c.from, {
+    viewOnceMessage: { message: {
+      messageContextInfo: { deviceListMetadata: {}, deviceListMetadataVersion: 2 },
+      interactiveMessage: proto.Message.InteractiveMessage.create({
+        body: { text: body }, footer: { text: footer }, header,
+        nativeFlowMessage: { buttons: buttons.map((b) => ({ name: 'quick_reply', buttonParamsJson: JSON.stringify({ display_text: b.text, id: b.id }) })) }
+      })
+    } }
+  }, { userJid: c.sock.user?.id })
+  const additionalNodes = [{ tag: 'biz', attrs: {}, content: [{ tag: 'interactive', attrs: { type: 'native_flow', v: '1' }, content: [{ tag: 'native_flow', attrs: { v: '9', name: 'mixed' } }] }] }]
+  if (!String(c.from).endsWith('@g.us')) additionalNodes.push({ tag: 'bot', attrs: { biz_bot: '1' } })
+  await c.sock.relayMessage(c.from, msg.message, { messageId: msg.key.id, additionalNodes })
+  return note(msg)
+}
+
+// quick buttons -> (old) tap list -> numbered text
+async function sendMenuMsg(c, o) {
+  if (BUTTONS_ON && process.env.HUB_QUICK !== '0') {
+    try { return await sendQuick(c, o) } catch (e) { console.log('[hub] quick buttons failed: ' + (e?.message || e)) }
+  }
+  return sendList(c, o.list)
+}
+
+const PAGE = 7
+
 export async function hubMenu(c) {
   const { botName, uptime, p, m } = c
   const ts = Number(m?.messageTimestamp) || 0
@@ -170,27 +210,45 @@ export async function hubMenu(c) {
 
 🔽 *SELECT CATEGORY BELOW*`
   const rows = CATS.map((cat) => ({ id: `hub|cat|${cat[0]}`, title: `${cat[1]} ${cat[2]}`, description: `${cat[3].length} commands` }))
-  return sendList(c, {
-    image: welcomeImg(), body: head, footer: `© ${botName}`, button: '📂 Select Category',
-    sections: [{ title: 'Categories', rows }],
-    textFallback: `${head}\n_Reply to this message with a number:_\n\n${CATS.map((cat, i) => `*${i + 1}* ${cat[1]} ${cat[2]}`).join('\n')}\n\n© ${botName}`,
-    st: { t: 'menu' }
+  return sendMenuMsg(c, {
+    image: welcomeImg(), body: head, footer: `© ${botName}`,
+    buttons: CATS.map((cat) => ({ id: `hub|cat|${cat[0]}|0`, text: `${cat[1]} ${cat[2]}` })),
+    list: {
+      image: welcomeImg(), body: head, footer: `© ${botName}`, button: '📂 Select Category',
+      sections: [{ title: 'Categories', rows }],
+      textFallback: `${head}\n_Reply to this message with a number:_\n\n${CATS.map((cat, i) => `*${i + 1}* ${cat[1]} ${cat[2]}`).join('\n')}\n\n© ${botName}`,
+      st: { t: 'menu' }
+    }
   })
 }
 
-async function showCategory(c, cat) {
+async function showCategory(c, cat, page = 0) {
+  const pages = Math.max(1, Math.ceil(cat[3].length / PAGE))
+  page = Math.min(Math.max(0, page | 0), pages - 1)
+  const from = page * PAGE
+  const slice = cat[3].slice(from, from + PAGE)
+  const lines = slice.map((x) => `• *${c.p}${x.title || x.c}* - ${x.d}`).join('\n')
+  const body = `${cat[1]} *${cat[2]}*${pages > 1 ? `  (${page + 1}/${pages})` : ''}\n\n${lines}\n\n_Tap a button below._`
+  const buttons = slice.map((x, i) => ({ id: `hub|do|${cat[0]}|${from + i}`, text: `${c.p}${x.title || x.c}`.slice(0, 24) }))
+  if (page > 0) buttons.push({ id: `hub|cat|${cat[0]}|${page - 1}`, text: '⬅️ Previous' })
+  if (page < pages - 1) buttons.push({ id: `hub|cat|${cat[0]}|${page + 1}`, text: '➡️ Next' })
+  buttons.push({ id: 'hub|menu', text: '🔙 Back to menu' })
   const rows = cat[3].map((x, i) => ({ id: `hub|do|${cat[0]}|${i}`, title: `${c.p}${x.title || x.c}`.slice(0, 24), description: x.d.slice(0, 72) }))
   rows.push({ id: 'hub|menu', title: '⬅️ Back to menu', description: 'All categories' })
-  return sendList(c, {
-    body: `${cat[1]} *${cat[2]}*\n\nTap a command below.`, footer: `© ${c.botName}`, button: `${cat[1]} Select`,
-    sections: [{ title: cat[2], rows }],
-    textFallback: catText(cat, c.p), st: { t: 'cat', key: cat[0] }
+  return sendMenuMsg(c, {
+    body, footer: `© ${c.botName}`, buttons,
+    list: {
+      body: `${cat[1]} *${cat[2]}*\n\nTap a command below.`, footer: `© ${c.botName}`, button: `${cat[1]} Select`,
+      sections: [{ title: cat[2], rows }],
+      textFallback: catText(cat, c.p), st: { t: 'cat', key: cat[0] }
+    }
   })
 }
 
-/** Sends the menu to your own chat when the bot connects: always on first pairing, else at most once every 6 hours. */
+/** OFF by default: the menu is no longer sent to your own chat when the bot connects (it was repeating every ~6 hours).
+ *  Set HUB_AUTOMENU=1 on the server to bring it back. The menu still works with .menu. */
 export async function hubAutoMenu(sock, selfJid, o, force = false) {
-  if (process.env.HUB_AUTOMENU === '0') return
+  if (process.env.HUB_AUTOMENU !== '1') return
   const last = o.settings.hubMenuAt || 0
   if (!force && Date.now() - last < 6 * 3600_000) return
   const send = () => hubMenu({ sock, from: selfJid, sender: selfJid, m: null, botName: o.botName, uptime: o.uptime, p: o.p })
@@ -513,7 +571,7 @@ export async function hubPre(c) {
     const [, kind, a, b] = tap.split('|')
     state.delete(k)
     if (kind === 'menu') { await hubMenu(c); return true }
-    if (kind === 'cat') { const cat = CATS.find((x) => x[0] === a); if (cat) await showCategory(c, cat); return true }
+    if (kind === 'cat') { const cat = CATS.find((x) => x[0] === a); if (cat) await showCategory(c, cat, Number(b) || 0); return true }
     if (kind === 'do') {
       const cat = CATS.find((x) => x[0] === a)
       const it = cat && item(cat, Number(b))
