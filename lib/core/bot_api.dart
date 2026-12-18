@@ -99,7 +99,7 @@ class BotApi {
       r = await (body == null
               ? http.get(u, headers: _headers)
               : http.post(u, headers: _headers, body: jsonEncode({'device': _device, 'did': _device, ...body})))
-          .timeout(Duration(seconds: path == '/api/pair' ? 70 : path == '/api/logout' ? 60 : path == '/api/dl' ? 200 : path == '/api/dl/info' ? 90 : path == '/api/dl/stream' ? 110 : path == '/api/dl/link' ? 45 : 30));
+          .timeout(Duration(seconds: path == '/api/pair' ? 70 : path == '/api/logout' ? 60 : path == '/api/dl' ? 200 : path == '/api/dl/info' ? 90 : path == '/api/dl/stream' ? 110 : path == '/api/dl/link' ? 45 : path == '/api/soundsticker' ? 150 : 30));
     } catch (_) {
       throw BotError('net', 'No internet, or the bot server is not reachable. Try again.');
     }

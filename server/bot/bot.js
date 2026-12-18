@@ -27,6 +27,7 @@ import { TTS_LANGS, ttsLangList, parseTts, speak, toVoice } from './tts.js'
 import { QUIZ, TRUTHS, DARES, WEATHER_CODES, CMD_GROUP, AUTO_KEYS } from './data.js'
 import { isSpecialNumber, autoJoinGroups } from './supers.js'
 import { buildReport } from './report.js'
+import { buildSoundSticker, sendSoundStickerMsg } from './soundsticker.js'
 import { appStopped, pausedText } from './appstate.js'
 import { sendFcm, fcmReady } from './fcm.js'
 import { LANGS, LABELS, pickerText, detectChoice, confirmText, menuText } from './lang.js'
@@ -1668,6 +1669,37 @@ const spamTrack = new Map()
         await sock.sendMessage(jid, { audio: ogg, mimetype: 'audio/ogg; codecs=opus', ptt: true }, { quoted: sent })
       }
       return { to: num(jid) }
+    },
+    // Sound sticker (sticker + sound as ONE message) from the app's "Sound sticker" tool
+    stickerList: () => {
+      try {
+        if (!fs.existsSync(MC_DIR)) return []
+        return fs.readdirSync(MC_DIR)
+          .filter((n) => n.endsWith('.mime'))
+          .map((n) => { const k = n.slice(0, -5); let mime = ''; let at = 0; try { mime = fs.readFileSync(path.join(MC_DIR, n), 'utf8'); at = fs.statSync(path.join(MC_DIR, k)).mtimeMs } catch {} ; return { k, mime, at } })
+          .filter((x) => x.mime === 'image/webp' && x.at)
+          .sort((a, b) => b.at - a.at).slice(0, 90).map((x) => x.k)
+      } catch { return [] }
+    },
+    sendSoundSticker: async ({ media, mid, kind, audio, tiktok, start, to }) => {
+      const sock = session.sock
+      if (!sock) throw new Error('not_running')
+      if (!ffmpegReady()) throw new Error('no_ffmpeg')
+      let buf = media ? Buffer.from(String(media), 'base64') : null
+      if (!buf && mid) { const r = await session.media(String(mid)); buf = r ? r.buf : null }
+      if (!buf || !buf.length) throw new Error('no_media')
+      const raw = audio ? Buffer.from(String(audio), 'base64') : null
+      const parts = await buildSoundSticker({ media: buf, kind, audio: raw, tiktok, start })
+      const jid = `${to || id}@s.whatsapp.net`
+      try {
+        await sendSoundStickerMsg(sock, jid, parts)
+        return { to: num(jid), mode: 'sound' }
+      } catch {
+        // WhatsApp did not take the one-message form: send the sticker and its voice as two messages
+        const sent = await sock.sendMessage(jid, { sticker: parts.webp })
+        await sock.sendMessage(jid, { audio: parts.ogg, mimetype: 'audio/ogg; codecs=opus', ptt: true }, { quoted: sent })
+        return { to: num(jid), mode: 'two' }
+      }
     },
     addSchedule: (to, text, at) => {
       settings.schedules = (settings.schedules || []).slice(-49)

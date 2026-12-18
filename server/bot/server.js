@@ -300,7 +300,7 @@ const TOOL_LIST = [
   ['chats', 'Chats'], ['locked', 'Locked chats'], ['blocked', 'Blocked contacts'], ['meme', 'Meme sticker'],
   ['replies', 'Busy mode & auto replies'], ['schedule', 'Scheduled messages'], ['callrem', 'Call reminders'],
   ['calls', 'Calls'], ['statuses', 'Statuses'], ['report', 'Reports'], ['lastseen', 'Last seen'],
-  ['callrec', 'Voice Call Recorder']
+  ['callrec', 'Voice Call Recorder'], ['soundsticker', 'Sound sticker']
 ]
 const TOOL_KEYS = new Set(TOOL_LIST.map((t) => t[0]))
 // kept next to (not inside) the sessions folder, because unknown things inside it are cleaned on start
@@ -321,7 +321,7 @@ try {
   globalPro = [...TOOL_KEYS].filter((k) => k !== 'report')
   try { fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff, pro: globalPro })) } catch {}
 }
-const saveTools = () => { try { fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff, pro: globalPro, callrecPro: true })) } catch (e) { console.log('Could not save ' + TOOLS_FILE + ': '  + (e?.name || 'Error')) } }
+const saveTools = () => { try { fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff, pro: globalPro, callrecPro: true, soundstickerPro: true })) } catch (e) { console.log('Could not save ' + TOOLS_FILE + ': '  + (e?.name || 'Error')) } }
 // One time only: switch the Voice Call Recorder on as a Pro tool. The admin can still change it afterwards.
 try {
   const saved = JSON.parse(fs.readFileSync(TOOLS_FILE, 'utf8'))
@@ -331,6 +331,14 @@ try {
     fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff, pro: globalPro, callrecPro: true }))
   }
 } catch (e) { console.log('Call recorder Pro switch: '  + (e?.name || 'Error')) }
+// One time only: the Sound sticker tool starts as a Pro tool. The admin can still change it afterwards.
+try {
+  const saved = JSON.parse(fs.readFileSync(TOOLS_FILE, 'utf8'))
+  if (!saved.soundstickerPro) {
+    globalPro = cleanTools([...globalPro, 'soundsticker'])
+    fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff, pro: globalPro, callrecPro: true, soundstickerPro: true }))
+  }
+} catch (e) { console.log('Sound sticker Pro switch: '  + (e?.name || 'Error')) }
 const setGlobalOff = (arr) => { globalOff = cleanTools(arr); saveTools() }
 /** Which tools need the Pro plan right now, for everybody — admin-set from the Bot tools page. */
 const setGlobalPro = (arr) => { globalPro = cleanTools(arr); saveTools() }
@@ -896,7 +904,7 @@ const server = http.createServer(async (req, res) => {
   if (integrity.length) console.log(`[integrity-hint] ${integrity.join(',')} ${req.method} ${url.pathname}`)
   // TEMP DEBUG (language rollout): remove once confirmed working.
 
-  const body = req.method === 'POST' ? await readBody(req, (url.pathname === '/api/meme' || url.pathname === '/api/pay/submit' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : (url.pathname === '/api/chat/send-media' ? 9_000_000 : 10_000)) : Object.fromEntries(url.searchParams)
+  const body = req.method === 'POST' ? await readBody(req, (url.pathname === '/api/meme' || url.pathname === '/api/pay/submit' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : (url.pathname === '/api/chat/send-media' ? 9_000_000 : url.pathname === '/api/soundsticker' ? 30_000_000 : 10_000)) : Object.fromEntries(url.searchParams)
   // the app sends number / token in headers (they stay out of URLs and logs); the old way (body / query) still works
   if (req.headers['x-number'] && body.number == null) body.number = String(req.headers['x-number']).slice(0, 20)
   if (req.headers['x-id'] && body.id == null) body.id = String(req.headers['x-id']).slice(0, 40)
@@ -951,7 +959,7 @@ const server = http.createServer(async (req, res) => {
     const p = url.pathname
     const toolOf = p === '/api/chats' ? (body.locked === true || body.locked === '1' ? 'locked' : 'chats')
       : (p === '/api/viewonce' || p === '/api/viewonce/delete' || p === '/api/chat' || p === '/api/chat/send' || p === '/api/chat/send-media' || p === '/api/chat/disappear' || p === '/api/chat/edit' || p === '/api/chat/delete' || p === '/api/chat/older' || p === '/api/profile' || p === '/api/profile/photo' || p === '/api/deleted') ? 'chats'
-      : p === '/api/blocked' ? (body.block || body.unblock ? 'chats' : 'blocked') : p === '/api/meme' ? 'meme' : p === '/api/schedule' ? 'schedule'
+      : p === '/api/blocked' ? (body.block || body.unblock ? 'chats' : 'blocked') : p === '/api/meme' ? 'meme' : (p === '/api/soundsticker' || p === '/api/soundsticker/list') ? 'soundsticker' : p === '/api/schedule' ? 'schedule'
       : p === '/api/calls' ? 'calls' : p === '/api/statuses' ? 'statuses' : p === '/api/report' ? 'report'
       : (p === '/api/presence' || p === '/api/presence/mode') ? 'lastseen'
       : (p === '/api/tools' && req.method === 'POST') ? 'replies' : null
@@ -1505,6 +1513,37 @@ const server = http.createServer(async (req, res) => {
         } catch (e) {
           const msg = e.message === 'no_ffmpeg' ? 'The sticker was sent, but the voice could not be made. The bot server needs ffmpeg (pkg install ffmpeg).'
             : e.message === 'bad_sticker' ? 'The sticker could not be read. Please try again.' : 'Could not send. Please try again in a moment.'
+          return send(res, 500, { error: 'send_failed', message: msg })
+        }
+      }
+      case '/api/soundsticker/list': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        return send(res, 200, { ok: true, stickers: s.stickerList() })
+      }
+      case '/api/soundsticker': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        const to = body.to ? cleanNumber(body.to) : ''
+        if (to && !/^\d{9,15}$/.test(to)) return send(res, 400, { error: 'bad_number', message: 'Enter the number with its country code, like 94711234567.' })
+        if (!body.media && !body.mid) return send(res, 400, { error: 'no_photo', message: 'Pick a sticker first.' })
+        try {
+          const r = await s.sendSoundSticker({ media: body.media, mid: body.mid, kind: body.kind === 'video' ? 'video' : 'image', audio: body.audio, tiktok: body.tiktok, start: Number(body.start) || 0, to })
+          return send(res, 200, { ok: true, ...r })
+        } catch (e) {
+          const m = String(e && e.message || '')
+          const msg = m === 'no_ffmpeg' ? 'The bot server needs ffmpeg (pkg install ffmpeg).'
+            : m === 'no_audio' ? 'This video has no sound. Pick a sound from the phone or a TikTok link instead.'
+            : m === 'bad_audio' ? 'That sound could not be read. Try another file or link.'
+            : m === 'bad_link' || m.startsWith('yt-dlp') ? 'The sound could not be taken from that TikTok link. Check the link, or use a sound from the phone.'
+            : m === 'too_big' ? 'The sticker is too big to make. Use a smaller photo or a shorter video.'
+            : m === 'no_media' ? 'That sticker is no longer on the server. Pick it again.'
+            : 'Could not make or send it. Please try again in a moment.'
           return send(res, 500, { error: 'send_failed', message: msg })
         }
       }

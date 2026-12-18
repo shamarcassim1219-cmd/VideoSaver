@@ -1,0 +1,356 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+
+import '../core/bot_api.dart';
+import '../core/theme.dart';
+
+/// Sound sticker maker (Pro tool): a sticker + a sound, sent as ONE WhatsApp message.
+/// Sticker: a gallery photo / video, or a sticker kept from your chats.
+/// Sound: a file from the phone, a TikTok link, or the video's own sound.
+/// The result goes to your own WhatsApp chat (or a number you type); there, long-press it and tap "Add to favourites".
+class SoundStickerPage extends StatefulWidget {
+  const SoundStickerPage({super.key});
+  @override
+  State<SoundStickerPage> createState() => _SoundStickerPageState();
+}
+
+enum _Snd { phone, tiktok, video }
+
+class _SoundStickerPageState extends State<SoundStickerPage> {
+  static const _maxMedia = 10 * 1024 * 1024;
+  static const _maxAudio = 8 * 1024 * 1024;
+
+  Uint8List? _media;
+  String _kind = 'image'; // image | video
+  String _mediaName = '';
+  String? _mid; // a sticker kept from the chats
+  Uint8List? _audio;
+  String _audioName = '';
+  _Snd _snd = _Snd.phone;
+  final _link = TextEditingController();
+  final _to = TextEditingController();
+  double _start = 0;
+  bool _busy = false;
+  String _msg = '';
+  bool _ok = false;
+
+  @override
+  void dispose() {
+    _link.dispose();
+    _to.dispose();
+    super.dispose();
+  }
+
+  void _say(String m, {bool ok = false}) {
+    if (mounted) setState(() {
+      _msg = m;
+      _ok = ok;
+    });
+  }
+
+  Future<void> _pickPhoto() async {
+    final x = await ImagePicker().pickImage(source: ImageSource.gallery);
+    if (x == null) return;
+    final b = await x.readAsBytes();
+    if (b.length > _maxMedia) {
+      _say('That photo is too big (max 10 MB).');
+      return;
+    }
+    setState(() {
+      _media = b;
+      _kind = 'image';
+      _mediaName = x.name;
+      _mid = null;
+      _msg = '';
+    });
+  }
+
+  Future<void> _pickVideo() async {
+    final x = await ImagePicker().pickVideo(source: ImageSource.gallery);
+    if (x == null) return;
+    final b = await x.readAsBytes();
+    if (b.length > _maxMedia) {
+      _say('That video is too big (max 10 MB). Pick a shorter one.');
+      return;
+    }
+    setState(() {
+      _media = b;
+      _kind = 'video';
+      _mediaName = x.name;
+      _mid = null;
+      _msg = '';
+    });
+  }
+
+  Future<void> _pickKept() async {
+    final id = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => const _KeptStickers(),
+    );
+    if (id == null) return;
+    setState(() {
+      _mid = id;
+      _media = null;
+      _kind = 'image';
+      _mediaName = '';
+      _msg = '';
+    });
+  }
+
+  Future<void> _pickAudio() async {
+    final r = await FilePicker.platform.pickFiles(type: FileType.audio, withData: true);
+    if (r == null || r.files.isEmpty) return;
+    final f = r.files.first;
+    final b = f.bytes;
+    if (b == null) return;
+    if (b.length > _maxAudio) {
+      _say('That sound file is too big (max 8 MB).');
+      return;
+    }
+    setState(() {
+      _audio = b;
+      _audioName = f.name;
+      _msg = '';
+    });
+  }
+
+  Future<void> _send() async {
+    if (_media == null && _mid == null) {
+      _say('Pick a sticker first.');
+      return;
+    }
+    if (_snd == _Snd.phone && _audio == null) {
+      _say('Pick a sound from your phone.');
+      return;
+    }
+    if (_snd == _Snd.tiktok && !_link.text.toLowerCase().contains('tiktok.com')) {
+      _say('Paste a TikTok link.');
+      return;
+    }
+    if (_snd == _Snd.video && !(_media != null && _kind == 'video')) {
+      _say("Pick a video from the gallery to use the video's own sound.");
+      return;
+    }
+    final to = BotApi.fixNumber(_to.text);
+    if (_to.text.trim().isNotEmpty && !RegExp(r'^\d{9,15}$').hasMatch(to)) {
+      _say('Enter the number with its country code, like 94711234567.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _msg = '';
+    });
+    try {
+      final r = await BotApi.I.api('/api/soundsticker', body: {
+        if (_media != null) 'media': base64Encode(_media!),
+        if (_mid != null) 'mid': _mid,
+        'kind': _kind,
+        if (_snd == _Snd.phone && _audio != null) 'audio': base64Encode(_audio!),
+        if (_snd == _Snd.tiktok) 'tiktok': _link.text.trim(),
+        if (_snd != _Snd.video) 'start': _start.round(),
+        if (to.isNotEmpty) 'to': to,
+      });
+      final where = to.isEmpty ? 'your own WhatsApp chat' : to;
+      if (r['mode'] == 'two') {
+        _say('WhatsApp did not take it as one sound sticker, so the sticker and its voice were sent as two messages to $where.', ok: true);
+      } else {
+        _say('Sent to $where. Open it, long-press the sticker and tap "Add to favourites" to keep it in your stickers.', ok: true);
+      }
+    } on BotError catch (e) {
+      _say(e.message);
+    } catch (_) {
+      _say('Something went wrong. Try again.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _card(String title, List<Widget> children) => Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(16)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 10),
+          ...children,
+        ]),
+      );
+
+  Widget _preview() {
+    Widget inner;
+    if (_mid != null) {
+      inner = Image.network(BotApi.I.mediaUrl(_mid!), headers: BotApi.I.headers, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_rounded));
+    } else if (_media != null && _kind == 'image') {
+      inner = Image.memory(_media!, fit: BoxFit.contain);
+    } else if (_media != null) {
+      inner = Column(mainAxisSize: MainAxisSize.min, children: [
+        const Icon(Icons.movie_rounded, size: 44),
+        const SizedBox(height: 4),
+        Text(_mediaName, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: VC.sub)),
+      ]);
+    } else {
+      inner = Icon(Icons.emoji_emotions_rounded, size: 44, color: VC.sub);
+    }
+    return Center(
+      child: Container(
+        width: 150,
+        height: 150,
+        decoration: BoxDecoration(color: VC.soft, borderRadius: BorderRadius.circular(14)),
+        padding: const EdgeInsets.all(8),
+        child: Center(child: inner),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Sound sticker', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 19))),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(14, 8, 14, 28),
+        children: [
+          _card('1. Sticker', [
+            _preview(),
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              OutlinedButton.icon(onPressed: _busy ? null : _pickPhoto, icon: const Icon(Icons.photo_rounded), label: const Text('Photo')),
+              OutlinedButton.icon(onPressed: _busy ? null : _pickVideo, icon: const Icon(Icons.videocam_rounded), label: const Text('Video / GIF')),
+              OutlinedButton.icon(onPressed: _busy ? null : _pickKept, icon: const Icon(Icons.emoji_emotions_rounded), label: const Text('My WhatsApp stickers')),
+            ]),
+          ]),
+          _card('2. Sound', [
+            SegmentedButton<_Snd>(
+              segments: const [
+                ButtonSegment(value: _Snd.phone, label: Text('Phone'), icon: Icon(Icons.audiotrack_rounded)),
+                ButtonSegment(value: _Snd.tiktok, label: Text('TikTok'), icon: Icon(Icons.link_rounded)),
+                ButtonSegment(value: _Snd.video, label: Text('Video'), icon: Icon(Icons.movie_rounded)),
+              ],
+              selected: {_snd},
+              onSelectionChanged: _busy ? null : (s) => setState(() => _snd = s.first),
+            ),
+            const SizedBox(height: 12),
+            if (_snd == _Snd.phone)
+              OutlinedButton.icon(
+                onPressed: _busy ? null : _pickAudio,
+                icon: const Icon(Icons.folder_open_rounded),
+                label: Text(_audioName.isEmpty ? 'Pick a sound from the phone' : _audioName, maxLines: 1, overflow: TextOverflow.ellipsis),
+              ),
+            if (_snd == _Snd.tiktok)
+              TextField(
+                controller: _link,
+                enabled: !_busy,
+                keyboardType: TextInputType.url,
+                decoration: const InputDecoration(labelText: 'TikTok link', hintText: 'https://vt.tiktok.com/...', border: OutlineInputBorder()),
+              ),
+            if (_snd == _Snd.video)
+              Text("The sticker's own video sound is used. Pick a video (with sound) above.", style: TextStyle(fontSize: 12.5, color: VC.sub)),
+            if (_snd != _Snd.video) ...[
+              const SizedBox(height: 10),
+              Text('Start the sound at ${_start.round()} s (up to 8 s is used)', style: TextStyle(fontSize: 12.5, color: VC.sub)),
+              Slider(value: _start, min: 0, max: 60, divisions: 60, onChanged: _busy ? null : (v) => setState(() => _start = v)),
+            ],
+          ]),
+          _card('3. Send to', [
+            TextField(
+              controller: _to,
+              enabled: !_busy,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(labelText: 'Number (empty = your own chat)', hintText: '94711234567', border: OutlineInputBorder()),
+            ),
+          ]),
+          SizedBox(
+            height: 50,
+            child: FilledButton.icon(
+              onPressed: _busy ? null : _send,
+              icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white)) : const Icon(Icons.send_rounded),
+              label: Text(_busy ? 'Making your sound sticker...' : 'Make & send'),
+            ),
+          ),
+          if (_msg.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 14),
+              child: Text(_msg, style: TextStyle(fontSize: 13.5, color: _ok ? VC.green : VC.red, fontWeight: FontWeight.w600)),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The stickers kept on the bot server from your chats (the ones that arrived while the bot was running).
+class _KeptStickers extends StatefulWidget {
+  const _KeptStickers();
+  @override
+  State<_KeptStickers> createState() => _KeptStickersState();
+}
+
+class _KeptStickersState extends State<_KeptStickers> {
+  List<String>? _ids;
+  String _err = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final r = await BotApi.I.api('/api/soundsticker/list');
+      final l = ((r['stickers'] as List?) ?? []).map((e) => e.toString()).toList();
+      if (mounted) setState(() => _ids = l);
+    } on BotError catch (e) {
+      if (mounted) setState(() => _err = e.message);
+    } catch (_) {
+      if (mounted) setState(() => _err = 'Could not load your stickers.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final h = MediaQuery.of(context).size.height * 0.7;
+    Widget body;
+    if (_err.isNotEmpty) {
+      body = Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_err, textAlign: TextAlign.center)));
+    } else if (_ids == null) {
+      body = const Center(child: CircularProgressIndicator());
+    } else if (_ids!.isEmpty) {
+      body = Center(
+          child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text('No stickers kept yet. Stickers that arrive in your chats while the bot is running show up here.', textAlign: TextAlign.center, style: TextStyle(color: VC.sub))));
+    } else {
+      body = GridView.count(
+        crossAxisCount: 3,
+        mainAxisSpacing: 8,
+        crossAxisSpacing: 8,
+        padding: const EdgeInsets.all(12),
+        children: [
+          for (final id in _ids!)
+            InkWell(
+              onTap: () => Navigator.of(context).pop(id),
+              child: Container(
+                decoration: BoxDecoration(color: VC.soft, borderRadius: BorderRadius.circular(12)),
+                padding: const EdgeInsets.all(6),
+                child: Image.network(BotApi.I.mediaUrl(id), headers: BotApi.I.headers, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_rounded)),
+              ),
+            ),
+        ],
+      );
+    }
+    return SizedBox(
+      height: h,
+      child: Column(children: [
+        const SizedBox(height: 14),
+        const Text('My WhatsApp stickers', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 6),
+        Expanded(child: body),
+      ]),
+    );
+  }
+}

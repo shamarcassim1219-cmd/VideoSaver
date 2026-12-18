@@ -24,6 +24,7 @@ import 'bot_pages.dart';
 import 'buy_screen.dart';
 import 'call_recorder_screen.dart';
 import 'download_sheet.dart';
+import 'sound_sticker_page.dart';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
@@ -337,7 +338,7 @@ class _ToolsPageState extends State<ToolsPage> {
   // Which tool keys need Pro right now, for every user — set by the ZENTRIX TEAM admin (Bot tools page),
   // not hardcoded here. Starts at "everything except Reports" (the old default) until the real,
   // server-set list loads, so a slow/failed network call never silently unlocks everything.
-  Set<String> _proTools = {'chats', 'locked', 'blocked', 'meme', 'replies', 'schedule', 'callrem', 'calls', 'statuses', 'lastseen', 'callrec'};
+  Set<String> _proTools = {'chats', 'locked', 'blocked', 'meme', 'soundsticker', 'replies', 'schedule', 'callrem', 'calls', 'statuses', 'lastseen', 'callrec'};
   // Pro if EITHER the email account has a Pro/Premium tier, or this WhatsApp number has its own
   // active plan — starts from the (instant, cached) account tier so a slow/failed network call
   // never silently unlocks everything by leaving this at "not known yet".
@@ -415,6 +416,7 @@ class _ToolsPageState extends State<ToolsPage> {
       ('replies', Icons.do_not_disturb_on_rounded, const Color(0xFF34C759), tr('busyReplies'), const RepliesPage()),
       ('schedule', Icons.schedule_send_rounded, const Color(0xFFFF9500), tr('schedules'), const RepliesPage(part: 'schedule')),
       ('callrec', Icons.mic_rounded, const Color(0xFFFF453A), tr('tCallRec'), const CallRecorderScreen()),
+      ('soundsticker', Icons.volume_up_rounded, const Color(0xFFFF2D55), 'Sound sticker', const SoundStickerPage()),
     ];
     return LangBuilder(
       builder: (context) => Scaffold(
