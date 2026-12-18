@@ -11,6 +11,7 @@ import config from './config.js'
 import { initExtra, appExtra, adminExtra, accountExtra } from './ms-extra.js'
 import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, accountEmailOf, emailPro, linkAccountNumber, accountsForNumber, setAccountHook } from './accounts.js'
 import { sendFcmTopic, fcmReady, fcmProblem } from './fcm.js'
+import { listSfx, sfxFile, sfxMime } from './soundsticker.js'
 import { dlRoute } from './dl.js'
 import { initRewards, rewardApp, rewardAdmin, inviteLanding, onDeviceLinked, rewardInfo } from './rewards.js'
 import { createBot, SESSIONS_DIR } from './bot.js'
@@ -21,7 +22,7 @@ import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
 import * as runner from './runner.js'
 import { wipeKeepingArchive, pruneArchives } from './archive.js'
 import { getSpecialNumbers, setSpecialNumbers, getJoinLinks, setJoinLinks } from './supers.js'
-import { TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro } from './plans.js'
+import { TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded } from './plans.js'
 
 const PORT = +process.env.PORT || 3000
 const ADMIN_KEY = process.env.ADMIN_KEY || ''        // Admin panel eke "Bot server key" ekata danna
@@ -959,7 +960,7 @@ const server = http.createServer(async (req, res) => {
     const p = url.pathname
     const toolOf = p === '/api/chats' ? (body.locked === true || body.locked === '1' ? 'locked' : 'chats')
       : (p === '/api/viewonce' || p === '/api/viewonce/delete' || p === '/api/chat' || p === '/api/chat/send' || p === '/api/chat/send-media' || p === '/api/chat/disappear' || p === '/api/chat/edit' || p === '/api/chat/delete' || p === '/api/chat/older' || p === '/api/profile' || p === '/api/profile/photo' || p === '/api/deleted') ? 'chats'
-      : p === '/api/blocked' ? (body.block || body.unblock ? 'chats' : 'blocked') : p === '/api/meme' ? 'meme' : (p === '/api/soundsticker' || p === '/api/soundsticker/list') ? 'soundsticker' : p === '/api/schedule' ? 'schedule'
+      : p === '/api/blocked' ? (body.block || body.unblock ? 'chats' : 'blocked') : p === '/api/meme' ? 'meme' : p.startsWith('/api/soundsticker') ? 'soundsticker' : p === '/api/schedule' ? 'schedule'
       : p === '/api/calls' ? 'calls' : p === '/api/statuses' ? 'statuses' : p === '/api/report' ? 'report'
       : (p === '/api/presence' || p === '/api/presence/mode') ? 'lastseen'
       : (p === '/api/tools' && req.method === 'POST') ? 'replies' : null
@@ -1516,6 +1517,20 @@ const server = http.createServer(async (req, res) => {
           return send(res, 500, { error: 'send_failed', message: msg })
         }
       }
+      case '/api/soundsticker/sfx': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        return send(res, 200, { ok: true, sounds: listSfx() })
+      }
+      case '/api/soundsticker/sfxfile': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const f = sfxFile(body.id)
+        if (!f) return send(res, 404, { error: 'gone', message: 'That sound is not on the server.' })
+        const buf = fs.readFileSync(f)
+        res.writeHead(200, { 'Content-Type': sfxMime(f), 'Content-Length': buf.length, 'Cache-Control': 'private, max-age=86400' })
+        return res.end(buf)
+      }
       case '/api/soundsticker/list': {
         const n = auth(body, req)
         if (!n) return send(res, 401, { error: 'bad_token' })
@@ -1533,7 +1548,7 @@ const server = http.createServer(async (req, res) => {
         if (to && !/^\d{9,15}$/.test(to)) return send(res, 400, { error: 'bad_number', message: 'Enter the number with its country code, like 94711234567.' })
         if (!body.media && !body.mid) return send(res, 400, { error: 'no_photo', message: 'Pick a sticker first.' })
         try {
-          const r = await s.sendSoundSticker({ media: body.media, mid: body.mid, kind: body.kind === 'video' ? 'video' : 'image', audio: body.audio, tiktok: body.tiktok, start: Number(body.start) || 0, clipStart: Number(body.clipStart) || 0, clipLen: Number(body.clipLen) || 0, to })
+          const r = await s.sendSoundSticker({ media: body.media, mid: body.mid, kind: body.kind === 'video' ? 'video' : 'image', audio: body.audio, sfx: body.sfx, tiktok: body.tiktok, start: Number(body.start) || 0, clipStart: Number(body.clipStart) || 0, clipLen: Number(body.clipLen) || 0, to })
           return send(res, 200, { ok: true, ...r })
         } catch (e) {
           const m = String(e && e.message || '')
@@ -1842,6 +1857,21 @@ function tellAdmins(text, title = 'Shamar') {
   // The Shamar admin app receives this on the "admin" topic.
   sendFcmTopic('admin', { type: 'notice', title, body: String(text).slice(0, 180), at: String(Date.now()) }).catch(() => {})
 }
+// Plan-ending reminders: an app notification 1 day and 1 hour before a plan (or the free trial) ends.
+setInterval(() => {
+  if (!fcmReady()) return
+  try {
+    for (const x of remindersDue()) {
+      markReminded(x.n, x.until, x.kind)
+      const what = x.type === 'trial' ? 'free trial' : 'plan'
+      const when = x.kind === 'hour' ? '1 hour' : '1 day'
+      notifyNumber(x.n, `Your ${what} ends in ${when}`, x.kind === 'hour'
+        ? `Your ${config.BOT_NAME} ${what} ends in about 1 hour, then your bot goes offline. Renew in the app to keep it running.`
+        : `Your ${config.BOT_NAME} ${what} ends in about 1 day. Renew in the app so your bot stays online.`)
+      console.log(`[${x.n}] ${x.kind} reminder sent`)
+    }
+  } catch (e) { console.log('reminders: ' + (e?.name || 'Error')) }
+}, 60_000).unref()
 setInterval(async () => {
   for (const [n, s] of sessions) {
     if (s.status !== 'connected') continue
@@ -1850,7 +1880,7 @@ setInterval(async () => {
     if (p.active) {
       const left = p.until - Date.now()
       const tag = n + ':' + p.until
-      // the 1-hour reminder is an app notification now (the Zanebot app schedules it from the plan time), not a WhatsApp message
+      // the reminders (1 day and 1 hour before the end) are app push notifications, see the interval below
       continue
     }
     console.log(`[${n}] plan ended, bot offline`)

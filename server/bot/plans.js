@@ -50,6 +50,32 @@ export function setPro(n, on) {
 export function hasPro(n) { return TIER_RANK[tierOf(n) || ''] >= TIER_RANK.pro }
 
 /** { type: 'free' | 'paid' | 'trial' | 'expired' | 'new', until, active, tier } */
+// ---------------- plan-ending reminders (push to the app: 1 day and 1 hour before) ----------------
+const HOUR = 60 * 60 * 1000
+/** Plans that need a reminder now: [{ n, until, kind: 'day' | 'hour', type }]. Each (number, end time, kind) is returned once. */
+export function remindersDue() {
+  const now = Date.now(), out = []
+  for (const [n, r] of Object.entries(db.numbers)) {
+    if (FREE.has(n)) continue
+    const p = planOf(n)
+    if (!p.active || !p.until || (p.type !== 'paid' && p.type !== 'trial')) continue
+    const left = p.until - now
+    const sent = r.remind && r.remind.until === p.until ? r.remind : { until: p.until, d: false, h: false }
+    if (left <= HOUR) { if (!sent.h) out.push({ n, until: p.until, kind: 'hour', type: p.type }) }
+    else if (left <= 24 * HOUR && !sent.d) out.push({ n, until: p.until, kind: 'day', type: p.type })
+  }
+  return out
+}
+/** Marked before sending, so a reminder is never sent twice (a plan that is extended gets new reminders). */
+export function markReminded(n, until, kind) {
+  const r = rec(n)
+  const cur = r.remind && r.remind.until === until ? r.remind : { until, d: false, h: false }
+  cur.d = true
+  if (kind === 'hour') cur.h = true
+  r.remind = cur
+  save()
+}
+
 export function planOf(n) {
   const now = Date.now()
   if (FREE.has(n)) return { type: 'free', until: 0, active: true, tier: tierOf(n) }

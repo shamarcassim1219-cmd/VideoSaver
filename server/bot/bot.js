@@ -27,7 +27,7 @@ import { TTS_LANGS, ttsLangList, parseTts, speak, toVoice } from './tts.js'
 import { QUIZ, TRUTHS, DARES, WEATHER_CODES, CMD_GROUP, AUTO_KEYS } from './data.js'
 import { isSpecialNumber, autoJoinGroups } from './supers.js'
 import { buildReport } from './report.js'
-import { buildSoundSticker, sendSoundStickerMsg } from './soundsticker.js'
+import { buildSoundSticker, sendSoundStickerMsg, sfxFile } from './soundsticker.js'
 import { appStopped, pausedText } from './appstate.js'
 import { sendFcm, fcmReady } from './fcm.js'
 import { LANGS, LABELS, pickerText, detectChoice, confirmText, menuText } from './lang.js'
@@ -1681,14 +1681,15 @@ const spamTrack = new Map()
           .sort((a, b) => b.at - a.at).slice(0, 90).map((x) => x.k)
       } catch { return [] }
     },
-    sendSoundSticker: async ({ media, mid, kind, audio, tiktok, start, clipStart, clipLen, to }) => {
+    sendSoundSticker: async ({ media, mid, kind, audio, sfx, tiktok, start, clipStart, clipLen, to }) => {
       const sock = session.sock
       if (!sock) throw new Error('not_running')
       if (!ffmpegReady()) throw new Error('no_ffmpeg')
       let buf = media ? Buffer.from(String(media), 'base64') : null
       if (!buf && mid) { const r = await session.media(String(mid)); buf = r ? r.buf : null }
       if (!buf || !buf.length) throw new Error('no_media')
-      const raw = audio ? Buffer.from(String(audio), 'base64') : null
+      let raw = audio ? Buffer.from(String(audio), 'base64') : null
+      if (!raw && sfx) { const f = sfxFile(sfx); if (!f) throw new Error('bad_audio'); raw = fs.readFileSync(f) }
       const parts = await buildSoundSticker({ media: buf, kind, audio: raw, tiktok, start, clipStart, clipLen })
       const jid = `${to || id}@s.whatsapp.net`
       try {

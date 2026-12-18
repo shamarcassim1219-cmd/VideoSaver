@@ -13,6 +13,39 @@ const logger = pino({ level: 'silent' })
 const YTDLP = process.env.YTDLP_PATH || 'yt-dlp'
 export const SOUND_STICKER_MAX_SEC = 8
 
+// ---- the sound-effect library: audio files in a folder on the server (SFX_DIR, default ./sounds). Sub-folders = categories. ----
+const SFX_DIR = path.resolve(process.env.SFX_DIR || './sounds')
+const SFX_EXT = /\.(mp3|ogg|opus|m4a|aac|wav|webm)$/i
+const SFX_MIME = { mp3: 'audio/mpeg', ogg: 'audio/ogg', opus: 'audio/ogg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', webm: 'audio/webm' }
+let sfxCache = { at: 0, list: [] }
+export function listSfx() {
+  if (Date.now() - sfxCache.at < 60_000) return sfxCache.list
+  const out = []
+  const walk = (dir, cat, depth) => {
+    let ents = []
+    try { ents = fs.readdirSync(dir, { withFileTypes: true }) } catch { return }
+    for (const d of ents) {
+      if (d.name.startsWith('.') || out.length >= 3000) continue
+      const full = path.join(dir, d.name)
+      if (d.isDirectory()) { if (depth < 2) walk(full, depth === 0 ? d.name : cat, depth + 1) }
+      else if (SFX_EXT.test(d.name)) out.push({ id: path.relative(SFX_DIR, full).split(path.sep).join('/'), name: d.name.replace(SFX_EXT, '').replace(/[_-]+/g, ' ').trim(), cat })
+    }
+  }
+  walk(SFX_DIR, '', 0)
+  out.sort((a, b) => a.name.localeCompare(b.name))
+  sfxCache = { at: Date.now(), list: out }
+  return out
+}
+/** Full path of a library sound, or '' when the id is not a real file inside the sounds folder. */
+export function sfxFile(id) {
+  const rel = String(id || '')
+  if (!SFX_EXT.test(rel) || rel.includes('\0')) return ''
+  const full = path.resolve(SFX_DIR, rel)
+  if (!full.startsWith(SFX_DIR + path.sep)) return ''
+  try { const st = fs.statSync(full); return st.isFile() && st.size <= 10 * 1024 * 1024 ? full : '' } catch { return '' }
+}
+export const sfxMime = (file) => SFX_MIME[path.extname(file).slice(1).toLowerCase()] || 'application/octet-stream'
+
 const isWebp = (b) => b.length > 12 && b.subarray(0, 4).toString() === 'RIFF' && b.subarray(8, 12).toString() === 'WEBP'
 const isAnimWebp = (b) => isWebp(b) && b.subarray(0, 128).includes('ANIM')
 

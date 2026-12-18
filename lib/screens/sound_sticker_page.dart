@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:video_player/video_player.dart';
 
 import '../core/bot_api.dart';
 import '../core/theme.dart';
@@ -18,7 +20,7 @@ class SoundStickerPage extends StatefulWidget {
   State<SoundStickerPage> createState() => _SoundStickerPageState();
 }
 
-enum _Snd { phone, tiktok, video }
+enum _Snd { phone, tiktok, video, library }
 
 class _SoundStickerPageState extends State<SoundStickerPage> {
   static const _maxMedia = 10 * 1024 * 1024;
@@ -30,15 +32,45 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
   String? _mid; // a sticker kept from the chats
   Uint8List? _audio;
   String _audioName = '';
-  _Snd _snd = _Snd.phone;
+  _Snd _snd = _Snd.library;
   final _link = TextEditingController();
   final _to = TextEditingController();
   double _start = 0;
+  String _sfxId = ''; // a sound effect from the server's library
+  String _sfxName = '';
+  List<String> _saved = []; // numbers sent to before (newest first), kept on this phone
   double _clipStart = 0; // where the sticker clip starts in the video (s)
   double _clipLen = 8; // how long the sticker clip is (s, max 8)
   bool _busy = false;
   String _msg = '';
   bool _ok = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSaved();
+  }
+
+  Future<void> _loadSaved() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final l = p.getStringList('soundsticker_numbers') ?? [];
+      if (mounted) setState(() => _saved = l);
+    } catch (_) {}
+  }
+
+  Future<void> _storeSaved(List<String> l) async {
+    setState(() => _saved = l);
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setStringList('soundsticker_numbers', l);
+    } catch (_) {}
+  }
+
+  void _remember(String n) {
+    if (n.isEmpty) return;
+    _storeSaved([n, ..._saved.where((x) => x != n)].take(10).toList());
+  }
 
   @override
   void dispose() {
@@ -134,6 +166,20 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
     });
   }
 
+  Future<void> _pickSfx() async {
+    final r = await showModalBottomSheet<Map<String, String>>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => const _SfxPicker(),
+    );
+    if (r == null) return;
+    setState(() {
+      _sfxId = r['id'] ?? '';
+      _sfxName = r['name'] ?? '';
+      _msg = '';
+    });
+  }
+
   Future<void> _pickAudio() async {
     const group = XTypeGroup(label: 'Audio', mimeTypes: <String>['audio/*']);
     final f = await openFile(acceptedTypeGroups: <XTypeGroup>[group]);
@@ -157,6 +203,10 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
     }
     if (_snd == _Snd.phone && _audio == null) {
       _say('Pick a sound from your phone.');
+      return;
+    }
+    if (_snd == _Snd.library && _sfxId.isEmpty) {
+      _say('Pick a sound effect from the library.');
       return;
     }
     if (_snd == _Snd.tiktok && !_link.text.toLowerCase().contains('tiktok.com')) {
@@ -183,11 +233,13 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
         'kind': _kind,
         if (_snd == _Snd.phone && _audio != null) 'audio': base64Encode(_audio!),
         if (_snd == _Snd.tiktok) 'tiktok': _link.text.trim(),
+        if (_snd == _Snd.library) 'sfx': _sfxId,
         if (_snd != _Snd.video) 'start': _start.round(),
         if (_media != null && _kind == 'video') 'clipStart': _clipStart.round(),
         if (_media != null && _kind == 'video') 'clipLen': _clipLen.round(),
         if (to.isNotEmpty) 'to': to,
       });
+      _remember(to);
       final where = to.isEmpty ? 'your own WhatsApp chat' : to;
       if (r['mode'] == 'two') {
         _say('WhatsApp did not take it as one sound sticker, so the sticker and its voice were sent as two messages to $where.', ok: true);
@@ -265,15 +317,23 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
           ]),
           _card('2. Sound', [
             SegmentedButton<_Snd>(
+              showSelectedIcon: false,
               segments: const [
-                ButtonSegment(value: _Snd.phone, label: Text('Phone'), icon: Icon(Icons.audiotrack_rounded)),
-                ButtonSegment(value: _Snd.tiktok, label: Text('TikTok'), icon: Icon(Icons.link_rounded)),
-                ButtonSegment(value: _Snd.video, label: Text('Video'), icon: Icon(Icons.movie_rounded)),
+                ButtonSegment(value: _Snd.library, label: Text('Library')),
+                ButtonSegment(value: _Snd.phone, label: Text('Phone')),
+                ButtonSegment(value: _Snd.tiktok, label: Text('TikTok')),
+                ButtonSegment(value: _Snd.video, label: Text('Video')),
               ],
               selected: {_snd},
               onSelectionChanged: _busy ? null : (s) => setState(() => _snd = s.first),
             ),
             const SizedBox(height: 12),
+            if (_snd == _Snd.library)
+              OutlinedButton.icon(
+                onPressed: _busy ? null : _pickSfx,
+                icon: const Icon(Icons.queue_music_rounded),
+                label: Text(_sfxName.isEmpty ? 'Pick a sound effect' : _sfxName, maxLines: 1, overflow: TextOverflow.ellipsis),
+              ),
             if (_snd == _Snd.phone)
               OutlinedButton.icon(
                 onPressed: _busy ? null : _chooseSound,
@@ -302,6 +362,19 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
               keyboardType: TextInputType.phone,
               decoration: const InputDecoration(labelText: 'Number (empty = your own chat)', hintText: '94711234567', border: OutlineInputBorder()),
             ),
+            if (_saved.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text('Saved numbers (tap to use, x to remove)', style: TextStyle(fontSize: 12, color: VC.sub)),
+              const SizedBox(height: 6),
+              Wrap(spacing: 8, runSpacing: 6, children: [
+                for (final n in _saved)
+                  InputChip(
+                    label: Text(n),
+                    onPressed: _busy ? null : () => setState(() => _to.text = n),
+                    onDeleted: _busy ? null : () => _storeSaved(_saved.where((x) => x != n).toList()),
+                  ),
+              ]),
+            ],
           ]),
           SizedBox(
             height: 50,
@@ -391,6 +464,131 @@ class _KeptStickersState extends State<_KeptStickers> {
         const SizedBox(height: 6),
         Expanded(child: body),
       ]),
+    );
+  }
+}
+
+/// The sound-effect library kept on the bot server (like WhatsApp's "Add sound" list): search, play a preview, tap to choose.
+class _SfxPicker extends StatefulWidget {
+  const _SfxPicker();
+  @override
+  State<_SfxPicker> createState() => _SfxPickerState();
+}
+
+class _SfxPickerState extends State<_SfxPicker> {
+  List<Map<String, String>>? _all;
+  String _err = '';
+  String _q = '';
+  String? _playing;
+  VideoPlayerController? _vc;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _vc?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final r = await BotApi.I.api('/api/soundsticker/sfx');
+      final l = ((r['sounds'] as List?) ?? [])
+          .map((e) => <String, String>{
+                'id': (e as Map)['id'].toString(),
+                'name': e['name'].toString(),
+                'cat': (e['cat'] ?? '').toString(),
+              })
+          .toList();
+      if (mounted) setState(() => _all = l);
+    } on BotError catch (e) {
+      if (mounted) setState(() => _err = e.message);
+    } catch (_) {
+      if (mounted) setState(() => _err = 'Could not load the sounds.');
+    }
+  }
+
+  Future<void> _play(String id) async {
+    final old = _vc;
+    _vc = null;
+    await old?.dispose();
+    if (_playing == id) {
+      if (mounted) setState(() => _playing = null);
+      return;
+    }
+    final c = VideoPlayerController.networkUrl(Uri.parse(BotApi.I.sfxUrl(id)), httpHeaders: BotApi.I.headers);
+    _vc = c;
+    if (mounted) setState(() => _playing = id);
+    try {
+      await c.initialize();
+      c.addListener(() {
+        final v = c.value;
+        if (v.isInitialized && v.duration > Duration.zero && v.position >= v.duration && mounted && _playing == id) setState(() => _playing = null);
+      });
+      await c.play();
+    } catch (_) {
+      if (mounted) setState(() => _playing = null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final h = MediaQuery.of(context).size.height * 0.85;
+    final q = _q.trim().toLowerCase();
+    final list = (_all ?? []).where((s) => q.isEmpty || s['name']!.toLowerCase().contains(q) || s['cat']!.toLowerCase().contains(q)).toList();
+    Widget body;
+    if (_err.isNotEmpty) {
+      body = Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_err, textAlign: TextAlign.center)));
+    } else if (_all == null) {
+      body = const Center(child: CircularProgressIndicator());
+    } else if (_all!.isEmpty) {
+      body = Center(child: Padding(padding: const EdgeInsets.all(24), child: Text('No sound effects on the server yet. Add audio files to the server\'s sounds folder.', textAlign: TextAlign.center, style: TextStyle(color: VC.sub))));
+    } else if (list.isEmpty) {
+      body = Center(child: Text('Nothing found', style: TextStyle(color: VC.sub)));
+    } else {
+      body = ListView.builder(
+        itemCount: list.length,
+        itemBuilder: (_, i) {
+          final s = list[i];
+          final on = _playing == s['id'];
+          return ListTile(
+            leading: IconButton(
+              icon: Icon(on ? Icons.stop_circle_rounded : Icons.play_circle_rounded, size: 34),
+              onPressed: () => _play(s['id']!),
+            ),
+            title: Text(s['name']!, maxLines: 1, overflow: TextOverflow.ellipsis),
+            subtitle: s['cat']!.isEmpty ? null : Text(s['cat']!),
+            onTap: () => Navigator.of(context).pop(<String, String>{'id': s['id']!, 'name': s['name']!}),
+          );
+        },
+      );
+    }
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SizedBox(
+        height: h,
+        child: Column(children: [
+          const SizedBox(height: 14),
+          const Text('Sound effects', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
+            child: TextField(
+              onChanged: (v) => setState(() => _q = v),
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.search_rounded),
+                hintText: _all == null ? 'Search sounds' : 'Search ${_all!.length} sounds',
+                border: const OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+          ),
+          Expanded(child: body),
+        ]),
+      ),
     );
   }
 }
