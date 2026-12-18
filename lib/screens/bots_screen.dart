@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart' show FontAwesomeIcons;
 
 import '../core/account_api.dart';
 import '../core/bot_api.dart';
@@ -334,7 +333,7 @@ class _BotsScreenState extends State<BotsScreen> {
                 width: 48,
                 height: 48,
                 decoration: BoxDecoration(color: Colors.white.withAlpha(40), borderRadius: BorderRadius.circular(14)),
-                child: const Icon(FontAwesomeIcons.whatsapp, color: Colors.white, size: 26),
+                child: const Icon(Icons.chat_rounded, color: Colors.white, size: 26),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -512,7 +511,7 @@ class _BotsScreenState extends State<BotsScreen> {
             width: 52,
             height: 52,
             decoration: BoxDecoration(color: VC.logo, shape: BoxShape.circle),
-            child: const Icon(FontAwesomeIcons.whatsapp, color: Colors.white),
+            child: const Icon(Icons.chat_rounded, color: Colors.white),
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -572,7 +571,7 @@ class _BotsScreenState extends State<BotsScreen> {
         Expanded(
           child: _BotTile(
             index: 0,
-            icon: FontAwesomeIcons.whatsapp,
+            icon: Icons.chat_rounded,
             pro: true,
             title: 'WhatsApp',
             sub: linked ? 'Settings, chats, commands and tools' : tr('linkTitle'),
@@ -590,7 +589,7 @@ class _BotsScreenState extends State<BotsScreen> {
         Expanded(
           child: _BotTile(
             index: 1,
-            icon: FontAwesomeIcons.telegram,
+            icon: Icons.send_rounded,
             pro: true,
             title: 'Telegram',
             sub: BotApi.I.tgLinked ? 'Settings, chats and commands' : tr('tgAddTitle'),
@@ -605,7 +604,7 @@ class _BotsScreenState extends State<BotsScreen> {
         Expanded(
           child: _BotTile(
             index: 2,
-            icon: FontAwesomeIcons.discord,
+            icon: Icons.sports_esports_rounded,
             pro: true,
             title: 'Discord',
             sub: 'Add the bot to your server',
