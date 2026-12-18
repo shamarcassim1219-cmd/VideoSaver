@@ -85,12 +85,27 @@ export function bindDevice(device, n) {
 }
 /** Admin: lets this phone link a different number. Also gives it a fresh set of self-service resets. */
 export function freeDevice(device) {
-  if (!db.devices[device]) return false
+  if (!device) return false
+  // works even when the phone already used all 3 links or was self-reset (no number tied any more): everything about it is cleared
+  const had = !!(db.devices[device] || (db.deviceLinks || {})[device] || (db.deviceResets || {})[device] || (db.deviceLast || {})[device])
+  if (!had) return false
   delete db.devices[device]
   if (db.deviceResets) delete db.deviceResets[device]
   if (db.deviceLinks) delete db.deviceLinks[device]
+  if (db.deviceLast) delete db.deviceLast[device]
   save()
   return true
+}
+/** Admin "reset by old number": every phone that is tied to this number or last tried to link it, whatever format the
+ *  number was typed in (0703327225 / 94703327225 / +94 70 332 7225 all match: last 9 digits). */
+const tail9 = (x) => String(x || '').replace(/[^0-9]/g, '').slice(-9)
+export function devicesForNumber(n) {
+  const t = tail9(n)
+  if (t.length < 9) return []
+  const set = new Set()
+  for (const d of Object.keys(db.devices)) if (tail9(db.devices[d]) === t) set.add(d)
+  for (const d of Object.keys(db.deviceLast || {})) if (tail9(db.deviceLast[d]?.n) === t) set.add(d)
+  return [...set]
 }
 
 // Self-service "this isn't my number anymore" for the person themselves: a genuine phone change,

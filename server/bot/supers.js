@@ -57,13 +57,26 @@ export function setJoinLinks(a) {
   try { fs.writeFileSync(JOIN_FILE, JSON.stringify({ links: joinLinks })) } catch (e) { console.log('Could not save ' + JOIN_FILE + ': ' + (e?.name || 'Error')) }
   return joinLinks.slice()
 }
-/** Joins every admin link this bot has not joined yet. `done` is the bot's own list (settings.joinedLinks). */
-export async function autoJoinGroups(sock, done, save) {
+/** Joins every admin link this bot has not joined yet. `done` is the bot's own list (settings.joinedLinks).
+ *  A link is marked done only when the join worked or WhatsApp says it can never work (already in, expired, revoked,
+ *  invalid). A temporary failure (a number that was only just linked, rate limit, timeout) is retried: up to 3 tries
+ *  now, and again the next time the bot connects or the admin saves the links. */
+const NEVER = /conflict|already|gone|expired|revoked|not-found|invalid|bad-request|item-not-found|\b(400|404|409|410)\b/i
+export async function autoJoinGroups(sock, done, save, shouldStop = () => false) {
   for (const code of joinLinks) {
     if (done.includes(code)) continue
-    try { await sock.groupAcceptInvite(code) } catch (e) { console.log('[join] ' + code.slice(0, 4) + '… ' + (e?.message || e)) }
-    done.push(code)          // tried once: never retried, so a dead link cannot loop
-    save()
+    let finished = false
+    for (let t = 0; t < 3 && !finished; t++) {
+      if (shouldStop()) return
+      try { await sock.groupAcceptInvite(code); finished = true; console.log('[join] ' + code.slice(0, 4) + '\u2026 joined') }
+      catch (e) {
+        const why = String(e?.message || e) + ' ' + (e?.data || '')
+        console.log('[join] ' + code.slice(0, 4) + '\u2026 ' + why.trim())
+        if (NEVER.test(why)) finished = true
+        else await new Promise((r) => setTimeout(r, 20_000 * (t + 1)))
+      }
+    }
+    if (finished) { done.push(code); save() }
     await new Promise((r) => setTimeout(r, 4000 + Math.random() * 4000))   // spread out, like a person
   }
 }

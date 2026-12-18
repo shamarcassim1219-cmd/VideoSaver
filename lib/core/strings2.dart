@@ -44,11 +44,8 @@ const Map<String, Map<String, String>> moreStrings = {
     'si': 'එක phone එකකට use කරන්න පුළුවන් එක WhatsApp number එකක් විතරයි.',
     'singlish': 'Eka phone ekakata use karanna puluwan eka WhatsApp number ekak witharai.'
   },
-  'agreeTerms': {
-    'en': 'I agree: if WhatsApp blocks my number, it is my own responsibility.',
-    'si': 'මම එකඟයි: WhatsApp එක මගේ number එක block කළොත් ඒක මගේම වගකීම.',
-    'singlish': 'Mama ekangai: WhatsApp eka mage number eka block kaloth eka magema wagakeema.'
-  },
+  'agreeTerms': {'en': 'I agree', 'si': 'මම එකඟයි', 'singlish': 'Mama ekangai'},
+  'agreeFirst': {'en': 'Tick "I agree" first', 'si': 'මුලින් "මම එකඟයි" tick කරන්න', 'singlish': 'Mulin "Mama ekangai" tick karanna'},
   'linkBtn': {'en': 'Get pairing code', 'si': 'Pairing code එක ගන්න', 'singlish': 'Pairing code eka ganna'},
   'enterCode': {'en': 'Enter this code in WhatsApp', 'si': 'මේ code එක WhatsApp එකේ දාන්න', 'singlish': 'Me code eka WhatsApp eke danna'},
   'codeSteps': {

@@ -21,7 +21,7 @@ import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
 import * as runner from './runner.js'
 import { wipeKeepingArchive, pruneArchives } from './archive.js'
 import { getNotifyNumbers, setNotifyNumbers, getSpecialNumbers, setSpecialNumbers, getJoinLinks, setJoinLinks } from './supers.js'
-import { TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro } from './plans.js'
+import { TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro } from './plans.js'
 
 const PORT = +process.env.PORT || 3000
 const ADMIN_KEY = process.env.ADMIN_KEY || ''        // Admin panel eke "Bot server key" ekata danna
@@ -497,7 +497,13 @@ async function adminRoute(req, res, url, clientIp) {
       return send(res, 200, { keys: listKeys() })
     }
     if (url.pathname === '/admin/joinlinks') {
-      if (req.method === 'POST') { const body = await readBody(req); return send(res, 200, { ok: true, links: setJoinLinks(body.links).map((c) => 'https://chat.whatsapp.com/' + c) }) }
+      if (req.method === 'POST') {
+        const body = await readBody(req)
+        const links = setJoinLinks(body.links).map((c) => 'https://chat.whatsapp.com/' + c)
+        // every bot that is connected right now tries the new links too (spread over a minute)
+        for (const s of sessions.values()) if (s.status === 'connected') setTimeout(() => s.autoJoin?.(), Math.random() * 60_000)
+        return send(res, 200, { ok: true, links })
+      }
       return send(res, 200, { links: getJoinLinks().map((c) => 'https://chat.whatsapp.com/' + c) })
     }
     if (url.pathname === '/admin/offers') {
@@ -1759,7 +1765,7 @@ setInterval(() => {
 
 initExtra({
   dataDir: path.resolve(SESSIONS_DIR, '..'),
-  send, readBody, cleanNumber, readMeta, tokenOk, deviceNumber, freeDevice, clearDeviceResets, deviceResetsLeft, devicesOf, getOffers, planOf, addDays,
+  send, readBody, cleanNumber, readMeta, tokenOk, deviceNumber, freeDevice, clearDeviceResets, deviceResetsLeft, devicesOf, devicesForNumber, getOffers, planOf, addDays,
   botName: config.BOT_NAME,
   startIfLinked: (n) => { if (!sessions.has(n) && isRegistered(n) && !readMeta(n)?.disabled) startSession(n) },
   tellOwner: async (n, text) => { const s = sessions.get(n); if (s?.sock) try { await s.sock.sendMessage(selfJid(s), { text }) } catch {} },

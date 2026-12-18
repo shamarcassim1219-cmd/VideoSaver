@@ -230,7 +230,6 @@ export async function adminExtra(req, res, url) {
       C.startIfLinked?.(x.number)
       savePay()
       notify(x.device, 'Payment approved', `${x.days} days were added to your bot. Thank you!`, 'bots')
-      C.tellOwner?.(x.number, `✅ Your payment was approved. ${x.days} days were added to your ${C.botName} bot. Thank you!`)
       return send(res, 200, { ok: true, plan }), true
     }
     x.status = 'rejected'
@@ -287,19 +286,24 @@ export async function adminExtra(req, res, url) {
   if (p === '/admin/device/free' && req.method === 'POST') {
     // Free one phone, or every phone tied to a number, so it can link a different number.
     // Also confirm the action in the user's Help chat and with a push notification.
+    // By old number: every phone that used it (even one that already used all 3 links) is freed and gets 3 fresh resets.
+    // Only the phone is freed: the number's bot, plan and data are not touched.
     const devices = body.number
-      ? C.devicesOf(C.cleanNumber(body.number))
+      ? C.devicesForNumber(String(body.number))
       : [String(body.device || '').slice(0, 80)].filter(Boolean)
     let freed = 0
+    const freedDevices = []
     for (const dev of devices) {
       if (!C.freeDevice(dev)) continue
       freed++
+      freedDevices.push(dev.slice(0, 10))
       const msg = '✅ The ZENTRIX TEAM reset your phone. You can now link a different WhatsApp number.'
       const th = sup.threads.filter((t) => t.device === dev && t.type === 'help').sort((a, b) => b.updated - a.updated)[0]
       if (th) { addMsg(th, 'admin', msg); th.status = 'open'; saveSup() }
       notify(dev, 'ZENTRIX TEAM', msg, 'support')
     }
-    return send(res, 200, { ok: true, freed }), true
+    if (body.number && !freed) return send(res, 404, { error: 'not_found', message: 'No phone has used this number.' }), true
+    return send(res, 200, { ok: true, freed, devices: freedDevices, resetsLeft: 3 }), true
   }
   return false
 }

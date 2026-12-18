@@ -153,7 +153,7 @@ class _BotsScreenState extends State<BotsScreen> {
   Future<void> _link() async {
     final n = BotApi.fixNumber(_num.text);
     if (n.length < 9) return _toast(context, tr('phoneNumber'));
-    if (!_agree) return _toast(context, tr('agreeTerms'));
+    if (!_agree) return _toast(context, tr('agreeFirst'));
     setState(() {
       _busy = true;
       _err = null;
@@ -418,7 +418,7 @@ class _BotsScreenState extends State<BotsScreen> {
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   child: Row(children: [
                     Checkbox(value: _agree, activeColor: VC.green, onChanged: (v) => setState(() => _agree = v ?? false)),
-                    Expanded(child: Text(tr('agreeTerms'), style: const TextStyle(fontSize: 12.5))),
+                    Expanded(child: Text(tr('agreeTerms'), style: const TextStyle(fontSize: 14))),
                   ]),
                 ),
               ),

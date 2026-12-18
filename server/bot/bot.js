@@ -1566,6 +1566,16 @@ const spamTrack = new Map()
     // Edit one of OUR text messages (WhatsApp allows it for 15 minutes). The old text stays in msg.hist.
     // Joins a WhatsApp group from its invite link (https://chat.whatsapp.com/<code>), so the connected
     // bot is auto-added whenever this account gets such a link (admin panel "Group auto-join").
+    // Joins every admin auto-join link this number has not joined yet (also called when the admin adds a new link).
+    autoJoin: async () => {
+      const sock0 = session.sock
+      if (!sock0 || session._joining) return
+      session._joining = true
+      try {
+        settings.joinedLinks ||= []
+        await autoJoinGroups(sock0, settings.joinedLinks, save, () => session.sock !== sock0)
+      } catch {} finally { session._joining = false }
+    },
     joinGroup: async (link) => {
       const sock = session.sock
       if (!sock) throw new Error('not_running')
@@ -2061,66 +2071,26 @@ async function startBot() {
       // WhatsApp limit nisa bio eka minithu 5ta sarayak witharai update wenne
       bioTimer = setInterval(() => { if (settings.autobio) updateBio(sock) }, 5 * 60_000)
       if (settings.autobio) updateBio(sock)
-      // admin panel > Auto-join links: join each link once
-      if (!isSpecialNumber(id)) setTimeout(() => { if (!stopped && session.sock === sock) { settings.joinedLinks ||= []; autoJoinGroups(sock, settings.joinedLinks, save).catch(() => {}) } }, 25_000)
-      // the category menu arrives in your own chat by itself when the bot connects (once per 6 hours)
-      if (!isSpecialNumber(id)) setTimeout(() => {
-        if (!stopped && session.sock === sock) hubAutoMenu(sock, `${id}@s.whatsapp.net`, { botName: config.BOT_NAME, p: config.PREFIX, uptime: () => uptimeOf(startTime), settings, save }, firstTime).catch((e) => console.log(`[${id}] auto menu failed: ${e?.name || 'Error'}`))
-      }, firstTime ? 16_000 : 9_000)
-      if (firstTime && !isSpecialNumber(id)) {   // special numbers (admin panel) never get the connected message
-        // WhatsApp does not accept messages for a few seconds after linking, and the old one-shot send failed silently.
-        // Wait a bit, retry a few times and log the result.
-        const hello = `╭━━━━━━━━━━━━━━━━━━╮\n   ✅ *${config.BOT_NAME} connected!*\n╰━━━━━━━━━━━━━━━━━━╯\n\n` +
-          `Your bot is now active on this WhatsApp 🎉\n\n` +
-          `🔑 Prefix: *${config.PREFIX}*\n📋 Type *${config.PREFIX}menu* to see all commands\n🗑️ Anti delete is *ON*\n\n` +
-          `Thank you for using our service! 💚\n` +
-          `👑 Made by ${config.FOUNDER.name}`
-        let welcomeImage = null
-        try { welcomeImage = fs.readFileSync(new URL('./welcome.jpg', import.meta.url)) } catch {}
-        // Send it to OUR OWN number directly (the same number this session paired), not jidNormalizedUser(sock.user.id):
-        // on some accounts that resolves to the new "LID" identity instead of the real @s.whatsapp.net JID, and a
-        // message to that LID self-jid silently never shows up in the self chat.
+      // admin panel > Auto-join links: every connected number (special numbers too) joins each link.
+      // First try 25s after connecting, then again after 5 minutes for anything WhatsApp refused the first time.
+      setTimeout(() => { if (!stopped && session.sock === sock) session.autoJoin?.() }, 25_000)
+      setTimeout(() => { if (!stopped && session.sock === sock) session.autoJoin?.() }, 5 * 60_000)
+      // First connect: the ONLY message that goes to the user's own chat is a short thank-you.
+      // No menu, no photo, no "connected" notice to admin numbers, no language question (users type .menu themselves).
+      if (firstTime && !isSpecialNumber(id)) {
         const selfJid = `${id}@s.whatsapp.net`
         ;(async () => {
+          // WhatsApp does not accept messages for a few seconds after linking: wait and retry a few times
           for (let i = 0; i < 5 && !stopped && session.sock === sock; i++) {
             await new Promise((r) => setTimeout(r, i === 0 ? 4000 : 6000))
             try {
-              if (welcomeImage) {
-                try { await sock.sendMessage(selfJid, { image: welcomeImage, caption: hello }) } catch (e) {
-                  console.log(`[${id}] welcome photo failed, sending text: ${(e?.name || 'Error')}`)
-                  await sock.sendMessage(selfJid, { text: hello })
-                }
-              } else await sock.sendMessage(selfJid, { text: hello })
-              console.log(`[${id}] connected message sent`)
+              await sock.sendMessage(selfJid, { text: 'Thank you for choosing our servers 💚' })
+              console.log(`[${id}] thank-you message sent`)
               break
             } catch (e) {
-              console.log(`[${id}] connected message try ${i + 1} failed: ${(e?.name || 'Error')}`)
+              console.log(`[${id}] thank-you message try ${i + 1} failed: ${(e?.name || 'Error')}`)
             }
           }
-          // Plain notice to the numbers saved in the admin panel. Informational only - these
-          // numbers are not owners and get no command access on this or any other bot.
-          const notify = getNotifyNumbers()
-          for (const n of notify) {
-            if (stopped || session.sock !== sock) break
-            if (isSpecialNumber(n)) continue
-            try {
-              await sock.sendMessage(`${n}@s.whatsapp.net`, { text: `ℹ️ ${config.BOT_NAME}: the bot for +${id} just connected.` })
-            } catch (e) {
-              console.log(`[${id}] admin notify to ${n} failed: ${(e?.name || 'Error')}`)
-            }
-          }
-        })()
-      }
-      // One-time language picker: only the very first time this bot has ever connected
-      // (never re-asked on a reconnect), and only once (settings.langAsked latches it).
-      if (firstTime && !isSpecialNumber(id) && !settings.lang && !settings.langAsked) {
-        const selfJid = `${id}@s.whatsapp.net`
-        settings.langAsked = true
-        try { save() } catch {}
-        ;(async () => {
-          await new Promise((r) => setTimeout(r, 9000))
-          try { await sock.sendMessage(selfJid, { text: pickerText(config.BOT_NAME) }) }
-          catch (e) { console.log(`[${id}] language picker send failed: ${(e?.name || 'Error')}`) }
         })()
       }
     }
