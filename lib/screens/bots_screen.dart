@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/config.dart';
 import 'support_screen.dart';
 import 'buy_screen.dart';
+import 'terms_screen.dart';
 import 'whatsapp_manage.dart';
 
 /// Telegram and Discord are switched off for now.
@@ -74,7 +75,7 @@ class _BotsScreenState extends State<BotsScreen> {
   @override
   void initState() {
     super.initState();
-    // the cached account tier can be stale (e.g. the ZANTRIX TEAM just changed it from the admin panel)
+    // the cached account tier can be stale (e.g. the ZENTRIX TEAM just changed it from the admin panel)
     AccountApi.I.refreshMe().then((_) {
       if (mounted) setState(() {});
     }).catchError((_) {});
@@ -182,7 +183,7 @@ class _BotsScreenState extends State<BotsScreen> {
     }
   }
 
-  /// The 3 self-service resets are used up: send the ZANTRIX TEAM a ready-made request (phone, old number, wanted number)
+  /// The 3 self-service resets are used up: send the ZENTRIX TEAM a ready-made request (phone, old number, wanted number)
   /// and open that chat. The admin resets the limit from the Help chat and a message comes back by itself.
   Future<void> _requestReset() async {
     setState(() => _resetting = true);
@@ -203,7 +204,7 @@ class _BotsScreenState extends State<BotsScreen> {
         final th = await BotApi.I.newThread('help', 'Help', text, info: 'RESET REQUEST · v${Config.appVersion}');
         id = th['id'] as String?;
         await p.setInt('resetReqAt', DateTime.now().millisecondsSinceEpoch);
-        if (mounted) _toast(context, 'Request sent to the ZANTRIX TEAM.');
+        if (mounted) _toast(context, 'Request sent to the ZENTRIX TEAM.');
       }
       if (!mounted) return;
       await Navigator.of(context).push(MaterialPageRoute(builder: (_) => id == null ? const HelpChatScreen() : ThreadScreen(threadId: id, helpMode: true)));
@@ -284,7 +285,6 @@ class _BotsScreenState extends State<BotsScreen> {
   /// The not-yet-linked entry point: a WhatsApp / Telegram tab picker, then that tab's card.
   /// Same WhatsApp linking logic as before (_linkView), just given its own tab.
   List<Widget> _addBotView() {
-    final isPro = AccountApi.I.isPro;
     Widget tab(int i, IconData icon, Color color, String label, {bool locked = false}) => Expanded(
           child: Material(
             color: _addTab == i ? color.withAlpha(30) : Colors.transparent,
@@ -326,11 +326,12 @@ class _BotsScreenState extends State<BotsScreen> {
         decoration: BoxDecoration(color: VC.soft, borderRadius: BorderRadius.circular(16)),
         child: Row(children: [
           tab(0, Icons.chat_rounded, VC.green, tr('tgTabWhatsApp')),
-          tab(1, Icons.send_rounded, const Color(0xFF229ED9), tr('tgTabTelegram'), locked: !isPro),
+          tab(1, Icons.send_rounded, const Color(0xFF229ED9), tr('tgTabTelegram')),
+          tab(2, Icons.sports_esports_rounded, const Color(0xFF5865F2), 'Discord bot'),
         ]),
       ),
       const SizedBox(height: 14),
-      if (_addTab == 0 || !isPro) ..._linkView() else _notAvailableCard('Telegram'),
+      if (_addTab == 0) ..._linkView() else _notAvailableCard(_addTab == 1 ? 'Telegram' : 'Discord'),
     ];
   }
 
@@ -421,6 +422,15 @@ class _BotsScreenState extends State<BotsScreen> {
                   ]),
                 ),
               ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8), minimumSize: const Size(0, 32), tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TermsScreen())),
+                  icon: const Icon(Icons.description_outlined, size: 16),
+                  label: Text(termsLinkText(), style: const TextStyle(fontSize: 12.5, decoration: TextDecoration.underline)),
+                ),
+              ),
               if (_err != null)
                 Container(
                   margin: const EdgeInsets.only(bottom: 12),
@@ -461,7 +471,7 @@ class _BotsScreenState extends State<BotsScreen> {
                                 icon: _resetting
                                     ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                                     : const Icon(Icons.send_rounded, size: 18),
-                                label: const Text('Request a reset from the ZANTRIX TEAM'),
+                                label: const Text('Request a reset from the ZENTRIX TEAM'),
                               ),
                       ),
                     ],
@@ -527,7 +537,7 @@ class _BotsScreenState extends State<BotsScreen> {
         : plan['type'] == 'trial'
             ? tr('planTrial', {'left': leftText(until - now)})
             : plan['type'] == 'free'
-                ? 'ZANTRIX TEAM'
+                ? 'ZENTRIX TEAM'
                 : tr('planPaid', {'left': leftText(until - now)});
     return [
       VCard(

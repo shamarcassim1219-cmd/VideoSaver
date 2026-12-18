@@ -98,7 +98,7 @@ export function freeDevice(device) {
 // repeatedly switching numbers on one phone; past the cap they go through Help Chat (admin can
 // always free a device for free from the admin panel, which also resets this counter to 0).
 // One phone may start linking a WhatsApp number only 3 times in total, even when it is the same number every time
-// (link, unlink, link again ... each pairing counts). After that the app sends a reset request to the ZANTRIX TEAM.
+// (link, unlink, link again ... each pairing counts). After that the app sends a reset request to the ZENTRIX TEAM.
 export const MAX_DEVICE_LINKS = 3
 export const MAX_DEVICE_RESETS = MAX_DEVICE_LINKS
 export function deviceLinksUsed(device) { return (db.deviceLinks || {})[device] || 0 }

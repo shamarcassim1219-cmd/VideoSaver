@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:chewie/chewie.dart';
@@ -332,8 +333,8 @@ class ToolsPage extends StatefulWidget {
 
 class _ToolsPageState extends State<ToolsPage> {
   Set<String> _off = {};
-  Set<String> _free = {}; // tools the ZANTRIX TEAM freed for this number specifically, Pro or not
-  // Which tool keys need Pro right now, for every user — set by the ZANTRIX TEAM admin (Bot tools page),
+  Set<String> _free = {}; // tools the ZENTRIX TEAM freed for this number specifically, Pro or not
+  // Which tool keys need Pro right now, for every user — set by the ZENTRIX TEAM admin (Bot tools page),
   // not hardcoded here. Starts at "everything except Reports" (the old default) until the real,
   // server-set list loads, so a slow/failed network call never silently unlocks everything.
   Set<String> _proTools = {'chats', 'locked', 'blocked', 'meme', 'replies', 'schedule', 'callrem', 'calls', 'statuses', 'lastseen', 'callrec'};
@@ -361,7 +362,7 @@ class _ToolsPageState extends State<ToolsPage> {
   }
 
   Future<void> _loadOff() async {
-    // the cached account tier can be stale (e.g. the ZANTRIX TEAM just gave Pro from the admin panel)
+    // the cached account tier can be stale (e.g. the ZENTRIX TEAM just gave Pro from the admin panel)
     try {
       await AccountApi.I.refreshMe();
     } catch (_) {}
@@ -399,7 +400,7 @@ class _ToolsPageState extends State<ToolsPage> {
 
   @override
   Widget build(BuildContext context) {
-    // Pro-or-free per tool key is set by the ZANTRIX TEAM admin (Bot tools), not hardcoded here —
+    // Pro-or-free per tool key is set by the ZENTRIX TEAM admin (Bot tools), not hardcoded here —
     // see _proTools below.
     final tools = <(String, IconData, Color, String, Widget)>[
       ('chats', Icons.chat_rounded, const Color(0xFF1B7F5A), tr('tChats'), const ChatsPage()),
@@ -961,8 +962,16 @@ class _ChatPageState extends State<ChatPage> {
         if (mounted) _toast(context, tr('mediaTooBig'));
         return;
       }
+      if (!mounted) return;
+      // preview first: the picture (or video name), a caption box, and Send / Cancel
+      final cap = await showDialog<String>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => _MediaPreview(kind: kind, bytes: bytes, name: x!.name, once: once, caption: kind == 'sticker' ? '' : _text.text),
+      );
+      if (cap == null || !mounted) return;
       setState(() => _sending = true);
-      final r = await BotApi.I.sendMedia(widget.jid, kind, bytes, caption: kind == 'sticker' ? '' : _text.text.trim(), once: once);
+      final r = await BotApi.I.sendMedia(widget.jid, kind, bytes, caption: kind == 'sticker' ? '' : cap.trim(), once: once);
       if (kind != 'sticker') _text.clear();
       if (mounted) setState(() => _set(r));
       _toBottom();
@@ -1630,10 +1639,229 @@ class DeletedPage extends StatelessWidget {
             sub: text.isNotEmpty ? text : tr('k_$kind'),
             trail: _ago(c, ((m['at'] as num?) ?? 0).toInt()),
             trailing: kind != 'text' ? Icon(_kindIcon[kind] ?? Icons.attach_file_rounded, size: 16, color: VC.sub) : null,
-            onTap: kind == 'image' || kind == 'sticker' ? () => _showImage(c, m['id'].toString()) : null,
+            onTap: m['id'] == null
+                ? null
+                : kind == 'image' || kind == 'sticker'
+                    ? () => _showImage(c, m['id'].toString())
+                    : kind == 'video'
+                        ? () => _playVideo(c, m['id'].toString())
+                        : kind == 'audio'
+                            ? () => _playAudio(c, m['id'].toString())
+                            : kind == 'document'
+                                ? () => _saveMedia(c, m['id'].toString(), kind: 'document')
+                                : null,
           );
         },
       );
+}
+
+/// Shown after a photo / video / sticker is picked: what will be sent, an optional caption, and a Send button.
+/// Pops the caption text when Send is tapped, null when cancelled.
+class _MediaPreview extends StatefulWidget {
+  final String kind, name, caption;
+  final Uint8List bytes;
+  final bool once;
+  const _MediaPreview({required this.kind, required this.bytes, required this.name, required this.once, required this.caption});
+  @override
+  State<_MediaPreview> createState() => _MediaPreviewState();
+}
+
+class _MediaPreviewState extends State<_MediaPreview> {
+  late final TextEditingController _cap = TextEditingController(text: widget.caption);
+
+  @override
+  void dispose() {
+    _cap.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final video = widget.kind == 'video';
+    final mb = (widget.bytes.length / 1048576).toStringAsFixed(1);
+    return Dialog(
+      backgroundColor: VC.card,
+      insetPadding: const EdgeInsets.all(14),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Flexible(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: video
+                  ? Container(
+                      height: 160,
+                      width: double.infinity,
+                      color: VC.soft,
+                      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                        Icon(Icons.videocam_rounded, size: 44, color: VC.green),
+                        const SizedBox(height: 8),
+                        Text(widget.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+                        Text('$mb MB', style: TextStyle(color: VC.sub, fontSize: 12.5)),
+                      ]),
+                    )
+                  : Image.memory(widget.bytes, fit: BoxFit.contain),
+            ),
+          ),
+          if (widget.once)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.filter_1_rounded, size: 16, color: VC.green),
+                const SizedBox(width: 6),
+                Text(tr('sendOnce'), style: TextStyle(color: VC.green, fontSize: 12.5, fontWeight: FontWeight.w600)),
+              ]),
+            ),
+          if (widget.kind != 'sticker') ...[
+            const SizedBox(height: 10),
+            TextField(
+              controller: _cap,
+              maxLines: 3,
+              minLines: 1,
+              decoration: InputDecoration(
+                hintText: 'Add a caption…',
+                filled: true,
+                fillColor: VC.soft,
+                isDense: true,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
+          Row(children: [
+            TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('cancel'))),
+            const Spacer(),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(backgroundColor: VC.green, foregroundColor: Colors.white),
+              onPressed: () => Navigator.pop(context, _cap.text),
+              icon: const Icon(Icons.send_rounded, size: 18),
+              label: const Text('Send'),
+            ),
+          ]),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Plays a voice message the bot kept: fetched once with the app's login, played from a temp file. Nothing is sent to WhatsApp.
+void _playAudio(BuildContext c, String id) => showDialog<void>(context: c, builder: (d) => _AudioViewer(id: id));
+
+class _AudioViewer extends StatefulWidget {
+  final String id;
+  const _AudioViewer({required this.id});
+  @override
+  State<_AudioViewer> createState() => _AudioViewerState();
+}
+
+class _AudioViewerState extends State<_AudioViewer> {
+  VideoPlayerController? _vc;
+  File? _file;
+  String? _error;
+  bool _gone = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final res = await http.get(Uri.parse(BotApi.I.mediaUrl(widget.id)), headers: BotApi.I.headers).timeout(const Duration(minutes: 2));
+      if (_gone) return;
+      if (res.statusCode != 200 || res.bodyBytes.isEmpty) throw Exception(res.statusCode == 404 ? tr('mediaGone') : 'HTTP ${res.statusCode}');
+      final mime = (res.headers['content-type'] ?? 'audio/ogg').toLowerCase();
+      final ext = mime.contains('mpeg') ? 'mp3' : (mime.contains('mp4') || mime.contains('aac')) ? 'm4a' : 'ogg';
+      final dir = await Downloads.getTempDir();
+      final f = File('$dir/voice-${DateTime.now().millisecondsSinceEpoch}.$ext');
+      await f.writeAsBytes(res.bodyBytes);
+      _file = f;
+      if (_gone) {
+        f.delete().catchError((_) => f);
+        return;
+      }
+      final vc = VideoPlayerController.file(f);
+      await vc.initialize();
+      if (_gone) {
+        await vc.dispose();
+        return;
+      }
+      vc.addListener(() {
+        if (mounted) setState(() {});
+      });
+      _vc = vc;
+      await vc.play();
+      if (mounted) setState(() {});
+    } catch (e) {
+      if (mounted) setState(() => _error = _err(e));
+    }
+  }
+
+  @override
+  void dispose() {
+    _gone = true;
+    _vc?.dispose();
+    final f = _file;
+    if (f != null) {
+      f.delete().catchError((_) => f);
+    }
+    super.dispose();
+  }
+
+  String _mmss(Duration d) => '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
+
+  @override
+  Widget build(BuildContext context) {
+    final vc = _vc;
+    final total = vc?.value.duration ?? Duration.zero;
+    final pos = vc?.value.position ?? Duration.zero;
+    final playing = vc?.value.isPlaying ?? false;
+    final ended = total > Duration.zero && pos >= total;
+    return Dialog(
+      backgroundColor: VC.card,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (_error != null)
+            Padding(padding: const EdgeInsets.all(12), child: Text(_error!, textAlign: TextAlign.center, style: TextStyle(color: VC.sub)))
+          else if (vc == null)
+            Padding(padding: const EdgeInsets.all(24), child: CircularProgressIndicator(color: VC.green))
+          else ...[
+            Row(children: [
+              IconButton(
+                iconSize: 38,
+                color: VC.green,
+                icon: Icon(playing ? Icons.pause_circle_filled_rounded : Icons.play_circle_fill_rounded),
+                onPressed: () async {
+                  if (playing) {
+                    await vc.pause();
+                  } else {
+                    if (ended) await vc.seekTo(Duration.zero);
+                    await vc.play();
+                  }
+                },
+              ),
+              Expanded(
+                child: Slider(
+                  activeColor: VC.green,
+                  value: total.inMilliseconds == 0 ? 0 : pos.inMilliseconds.clamp(0, total.inMilliseconds).toDouble(),
+                  max: total.inMilliseconds == 0 ? 1 : total.inMilliseconds.toDouble(),
+                  onChanged: (v) => vc.seekTo(Duration(milliseconds: v.round())),
+                ),
+              ),
+            ]),
+            Text('${_mmss(pos)} / ${_mmss(total)}', style: TextStyle(fontSize: 12.5, color: VC.sub)),
+          ],
+          const SizedBox(height: 6),
+          Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+            TextButton(onPressed: () => _saveMedia(context, widget.id, kind: 'audio'), child: Text(tr('save'))),
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
+          ]),
+        ]),
+      ),
+    );
+  }
 }
 
 /// Downloads one media file from the bot server and saves it to the phone (Pictures / Movies / Music → Zanebot).
@@ -1684,6 +1912,7 @@ class _VideoViewerState extends State<_VideoViewer> {
   ChewieController? _chewie;
   File? _file;
   String? _error;
+  bool _gone = false; // the viewer was closed (back) - nothing may start playing after that
 
   @override
   void initState() {
@@ -1699,8 +1928,16 @@ class _VideoViewerState extends State<_VideoViewer> {
       final f = File('$dir/view-${DateTime.now().millisecondsSinceEpoch}.mp4');
       await f.writeAsBytes(res.bodyBytes);
       _file = f;
+      if (_gone) {
+        f.delete().catchError((_) => f);
+        return;
+      }
       final vc = VideoPlayerController.file(f);
       await vc.initialize();
+      if (_gone) {
+        await vc.dispose();
+        return;
+      }
       _vc = vc;
       _chewie = ChewieController(videoPlayerController: vc, autoPlay: true, looping: false, allowFullScreen: true, allowMuting: true);
       if (mounted) setState(() {});
@@ -1711,6 +1948,7 @@ class _VideoViewerState extends State<_VideoViewer> {
 
   @override
   void dispose() {
+    _gone = true;
     _chewie?.dispose();
     _vc?.dispose();
     final f = _file;
@@ -1799,22 +2037,90 @@ class ViewOncePage extends StatelessWidget {
 }
 
 // ======================= Statuses =======================
+/// Opens one status: a photo or a video. A text-only status has nothing more to open.
+void _openStatus(BuildContext c, Map st) {
+  final kind = (st['kind'] ?? 'text').toString();
+  if (st['id'] == null) return;
+  if (kind == 'image') {
+    _showImage(c, st['id'].toString());
+  } else if (kind == 'video') {
+    _playVideo(c, st['id'].toString());
+  }
+}
+
+/// All of one contact's statuses, newest first. Tap one to open it.
+void _showContactStatuses(BuildContext c, String name, List<Map> items) => showModalBottomSheet<void>(
+      context: c,
+      backgroundColor: VC.card,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (sheet) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(sheet).size.height * 0.75),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+              child: Row(children: [
+                Expanded(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),
+                Text('${items.length}', style: TextStyle(color: VC.sub, fontWeight: FontWeight.w700)),
+              ]),
+            ),
+            Flexible(
+              child: ListView(shrinkWrap: true, children: [
+                for (final st in items)
+                  _row(
+                    lead: IconBubble(_kindIcon[(st['kind'] ?? 'text').toString()] ?? Icons.notes_rounded, size: 40),
+                    title: (st['text'] ?? '').toString().isNotEmpty ? st['text'].toString() : tr('k_${(st['kind'] ?? 'text')}'),
+                    trail: _ago(c, ((st['at'] as num?) ?? 0).toInt()),
+                    onTap: () {
+                      Navigator.pop(sheet);
+                      _openStatus(c, st);
+                    },
+                  ),
+              ]),
+            ),
+          ]),
+        ),
+      ),
+    );
+
 class StatusesPage extends StatelessWidget {
   const StatusesPage({super.key});
+
+  /// One entry per contact (newest first) carrying all of that contact's statuses under 'items'.
+  static List<Map> _group(List<Map> all) {
+    final byKey = <String, List<Map>>{};
+    for (final m in all) {
+      final k = (m['jid'] ?? m['name'] ?? '').toString();
+      (byKey[k] ??= <Map>[]).add(m);
+    }
+    final out = <Map>[];
+    for (final l in byKey.values) {
+      l.sort((a, b) => (((b['at'] as num?) ?? 0).toInt()).compareTo(((a['at'] as num?) ?? 0).toInt()));
+      final g = Map<dynamic, dynamic>.of(l.first);
+      g['items'] = l;
+      out.add(g);
+    }
+    out.sort((a, b) => (((b['at'] as num?) ?? 0).toInt()).compareTo(((a['at'] as num?) ?? 0).toInt()));
+    return out;
+  }
+
   @override
   Widget build(BuildContext context) => _ListPage(
         title: tr('tStatuses'),
         empty: tr('noItems'),
-        load: () async => (((await BotApi.I.api('/api/statuses'))['statuses'] as List?) ?? []).cast<Map>(),
+        load: () async => _group((((await BotApi.I.api('/api/statuses'))['statuses'] as List?) ?? []).cast<Map>()),
         item: (c, m, _) {
+          final items = ((m['items'] as List?) ?? [m]).cast<Map>();
           final kind = (m['kind'] ?? 'text').toString();
           return _row(
             lead: _Avatar(m['name'].toString(), size: 42, jid: m['jid']?.toString()),
             title: m['name'].toString(),
             sub: (m['text'] ?? '').toString().isNotEmpty ? m['text'].toString() : tr('k_$kind'),
             trail: _ago(c, ((m['at'] as num?) ?? 0).toInt()),
+            badge: items.length > 1 ? items.length : 0,
             trailing: Icon(_kindIcon[kind] ?? Icons.notes_rounded, size: 16, color: VC.sub),
-            onTap: kind == 'image' ? () => _showImage(c, m['id'].toString()) : kind == 'video' ? () => _playVideo(c, m['id'].toString()) : null,
+            onTap: items.length > 1 ? () => _showContactStatuses(c, m['name'].toString(), items) : () => _openStatus(c, m),
           );
         },
       );

@@ -232,7 +232,7 @@ async function sendOtpEmail(email, code) {
     return 'failed'
   }
 }
-const EMAIL_FAIL_MSG = 'Could not send the email right now. Please wait a moment and tap Resend, or contact the ZANTRIX TEAM if this keeps happening.'
+const EMAIL_FAIL_MSG = 'Could not send the email right now. Please wait a moment and tap Resend, or contact the ZENTRIX TEAM if this keeps happening.'
 
 // The plan of an account: its own Pro, or the Pro of a WhatsApp number linked to it (time added to the number in Shamar
 // counts too) - whichever is higher.
@@ -582,7 +582,7 @@ export async function accountsApp(req, res, url, body, ip) {
       return send(res, 400, { error: 'bad_reset_token', message: 'Verify the code again.' }), true
     }
     if ((a.resetsUsed || 0) >= MAX_RESETS) {
-      return send(res, 403, { error: 'limit', message: "You've used all 3 self-service resets for this account. Contact Help Center so the ZANTRIX TEAM can reset it." }), true
+      return send(res, 403, { error: 'limit', message: "You've used all 3 self-service resets for this account. Contact Help Center so the ZENTRIX TEAM can reset it." }), true
     }
     const pw = String(body.newPassword || '')
     if (pw.length < 6) return send(res, 400, { error: 'bad_password', message: 'New password must be at least 6 characters.' }), true

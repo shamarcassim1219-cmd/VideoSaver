@@ -1,9 +1,9 @@
 name: videosaver
-description: Zanebot - video downloader and WhatsApp/Telegram bots. Made by ZANTRIX TEAM.
+description: Zanebot - video downloader and WhatsApp/Telegram bots. Made by ZENTRIX TEAM.
 publish_to: 'none'
 
 # versionName+versionCode. Old Kotlin app ended at 1.4.3 / 265, so the Flutter app starts above it.
-version: 4.0.115+519
+version: 4.0.118+522
 environment:
   sdk: '>=3.4.0 <4.0.0'
 
