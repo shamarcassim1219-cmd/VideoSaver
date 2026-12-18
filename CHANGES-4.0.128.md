@@ -1,6 +1,6 @@
 # 4.0.128 (server + app) - Bots tiles, brand icons, team name
 
-- Bots page: official WhatsApp, Telegram and Discord icons (font_awesome_flutter) on the tiles, the bot card and the link form;
+- Bots page: Material icons (font_awesome_flutter was removed: it breaks the current Flutter build) on the tiles, the bot card and the link form;
   all three tiles carry the PRO label.
 - Plan ended: the green "+" on the bot card is hidden (the "Buy a plan" card is the way back).
 - The team name "ZENTRIX TEAM" is now "Local Team" everywhere: app screens and strings (English, Sinhala, Singlish), splash,

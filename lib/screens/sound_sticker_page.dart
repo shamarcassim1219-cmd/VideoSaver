@@ -34,6 +34,8 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
   final _link = TextEditingController();
   final _to = TextEditingController();
   double _start = 0;
+  double _clipStart = 0; // where the sticker clip starts in the video (s)
+  double _clipLen = 8; // how long the sticker clip is (s, max 8)
   bool _busy = false;
   String _msg = '';
   bool _ok = false;
@@ -102,6 +104,36 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
     });
   }
 
+  /// Phone sound: ask where it comes from - the files, or a video in the gallery (its sound is taken).
+  Future<void> _chooseSound() async {
+    final c = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(leading: const Icon(Icons.folder_open_rounded), title: const Text('Files (audio)'), subtitle: const Text('mp3, m4a, ogg ...'), onTap: () => Navigator.pop(ctx, 'files')),
+          ListTile(leading: const Icon(Icons.video_library_rounded), title: const Text('Gallery (a video)'), subtitle: const Text("Its sound is used"), onTap: () => Navigator.pop(ctx, 'gallery')),
+        ]),
+      ),
+    );
+    if (c == 'files') await _pickAudio();
+    if (c == 'gallery') await _pickSoundFromVideo();
+  }
+
+  Future<void> _pickSoundFromVideo() async {
+    final x = await ImagePicker().pickVideo(source: ImageSource.gallery);
+    if (x == null) return;
+    final b = await x.readAsBytes();
+    if (b.length > _maxMedia) {
+      _say('That video is too big (max 10 MB). Pick a shorter one.');
+      return;
+    }
+    setState(() {
+      _audio = b;
+      _audioName = x.name;
+      _msg = '';
+    });
+  }
+
   Future<void> _pickAudio() async {
     const group = XTypeGroup(label: 'Audio', mimeTypes: <String>['audio/*']);
     final f = await openFile(acceptedTypeGroups: <XTypeGroup>[group]);
@@ -152,6 +184,8 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
         if (_snd == _Snd.phone && _audio != null) 'audio': base64Encode(_audio!),
         if (_snd == _Snd.tiktok) 'tiktok': _link.text.trim(),
         if (_snd != _Snd.video) 'start': _start.round(),
+        if (_media != null && _kind == 'video') 'clipStart': _clipStart.round(),
+        if (_media != null && _kind == 'video') 'clipLen': _clipLen.round(),
         if (to.isNotEmpty) 'to': to,
       });
       final where = to.isEmpty ? 'your own WhatsApp chat' : to;
@@ -221,6 +255,13 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
               OutlinedButton.icon(onPressed: _busy ? null : _pickVideo, icon: const Icon(Icons.videocam_rounded), label: const Text('Video / GIF')),
               OutlinedButton.icon(onPressed: _busy ? null : _pickKept, icon: const Icon(Icons.emoji_emotions_rounded), label: const Text('My WhatsApp stickers')),
             ]),
+            if (_media != null && _kind == 'video') ...[
+              const SizedBox(height: 12),
+              Text('Use the video from ${_clipStart.round()} s, for ${_clipLen.round()} s', style: TextStyle(fontSize: 12.5, color: VC.sub)),
+              Slider(value: _clipStart, min: 0, max: 120, divisions: 120, label: '${_clipStart.round()} s', onChanged: _busy ? null : (v) => setState(() => _clipStart = v)),
+              Slider(value: _clipLen, min: 1, max: 8, divisions: 7, label: '${_clipLen.round()} s', onChanged: _busy ? null : (v) => setState(() => _clipLen = v)),
+              Text('The sticker is always silent. Its sound is chosen in step 2. Past the end of the video, the last second is used.', style: TextStyle(fontSize: 11.5, color: VC.sub)),
+            ],
           ]),
           _card('2. Sound', [
             SegmentedButton<_Snd>(
@@ -235,9 +276,9 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
             const SizedBox(height: 12),
             if (_snd == _Snd.phone)
               OutlinedButton.icon(
-                onPressed: _busy ? null : _pickAudio,
-                icon: const Icon(Icons.folder_open_rounded),
-                label: Text(_audioName.isEmpty ? 'Pick a sound from the phone' : _audioName, maxLines: 1, overflow: TextOverflow.ellipsis),
+                onPressed: _busy ? null : _chooseSound,
+                icon: const Icon(Icons.library_music_rounded),
+                label: Text(_audioName.isEmpty ? 'Pick a sound (files or gallery)' : _audioName, maxLines: 1, overflow: TextOverflow.ellipsis),
               ),
             if (_snd == _Snd.tiktok)
               TextField(
@@ -247,7 +288,7 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
                 decoration: const InputDecoration(labelText: 'TikTok link', hintText: 'https://vt.tiktok.com/...', border: OutlineInputBorder()),
               ),
             if (_snd == _Snd.video)
-              Text("The sticker's own video sound is used. Pick a video (with sound) above.", style: TextStyle(fontSize: 12.5, color: VC.sub)),
+              Text("The sound of the video you picked above, for the part you chose, is used.", style: TextStyle(fontSize: 12.5, color: VC.sub)),
             if (_snd != _Snd.video) ...[
               const SizedBox(height: 10),
               Text('Start the sound at ${_start.round()} s (up to 8 s is used)', style: TextStyle(fontSize: 12.5, color: VC.sub)),

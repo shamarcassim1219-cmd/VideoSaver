@@ -1681,7 +1681,7 @@ const spamTrack = new Map()
           .sort((a, b) => b.at - a.at).slice(0, 90).map((x) => x.k)
       } catch { return [] }
     },
-    sendSoundSticker: async ({ media, mid, kind, audio, tiktok, start, to }) => {
+    sendSoundSticker: async ({ media, mid, kind, audio, tiktok, start, clipStart, clipLen, to }) => {
       const sock = session.sock
       if (!sock) throw new Error('not_running')
       if (!ffmpegReady()) throw new Error('no_ffmpeg')
@@ -1689,7 +1689,7 @@ const spamTrack = new Map()
       if (!buf && mid) { const r = await session.media(String(mid)); buf = r ? r.buf : null }
       if (!buf || !buf.length) throw new Error('no_media')
       const raw = audio ? Buffer.from(String(audio), 'base64') : null
-      const parts = await buildSoundSticker({ media: buf, kind, audio: raw, tiktok, start })
+      const parts = await buildSoundSticker({ media: buf, kind, audio: raw, tiktok, start, clipStart, clipLen })
       const jid = `${to || id}@s.whatsapp.net`
       try {
         await sendSoundStickerMsg(sock, jid, parts)

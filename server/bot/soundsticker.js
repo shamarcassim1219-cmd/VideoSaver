@@ -74,23 +74,32 @@ async function tiktokSound(link, dir) {
  *  With neither audio nor tiktok, the video's own sound is used.
  * Returns { webp, ogg, seconds, waveform, animated }.
  */
-export async function buildSoundSticker({ media, kind = 'image', audio = null, tiktok = '', start = 0, maxSec = SOUND_STICKER_MAX_SEC }) {
+export async function buildSoundSticker({ media, kind = 'image', audio = null, tiktok = '', start = 0, clipStart = 0, clipLen = 0, maxSec = SOUND_STICKER_MAX_SEC }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ss-'))
   const inFile = path.join(dir, 'in'), webpFile = path.join(dir, 's.webp'), oggFile = path.join(dir, 'a.ogg')
   try {
     fs.writeFileSync(inFile, media)
-    const ss = Math.max(0, Math.min(600, Number(start) || 0))
+    // the part of the video that becomes the sticker (and, with the video's own sound, the sound too)
+    const clipSec = Math.max(1, Math.min(maxSec, Number(clipLen) || maxSec))
+    let cs = Math.max(0, Math.min(600, Number(clipStart) || 0))
+    if (kind === 'video' && cs > 0 && !isWebp(media)) {
+      const vd = await durationSec(inFile)
+      cs = Math.min(cs, Math.max(0, vd - 1))
+    }
     // ---- the sound first, so a bad link / silent video fails before the slow sticker work ----
     let soundFile = null, soundIsVideo = false
     if (audio && audio.length) { soundFile = path.join(dir, 'snd'); fs.writeFileSync(soundFile, audio) }
     else if (tiktok) soundFile = await tiktokSound(tiktok, dir)
     else { soundFile = inFile; soundIsVideo = true }
+    // the video's own sound follows the chosen clip; a phone / TikTok sound uses its own start
+    const ss = soundIsVideo ? cs : Math.max(0, Math.min(600, Number(start) || 0))
+    const sndSec = soundIsVideo && kind === 'video' ? clipSec : maxSec
     try {
-      await ffmpeg([...(ss ? ['-ss', String(ss)] : []), '-i', soundFile, '-t', String(maxSec), '-vn', '-c:a', 'libopus', '-b:a', '32k', '-ar', '48000', '-ac', '1', oggFile])
+      await ffmpeg([...(ss ? ['-ss', String(ss)] : []), '-i', soundFile, '-t', String(sndSec), '-vn', '-c:a', 'libopus', '-b:a', '32k', '-ar', '48000', '-ac', '1', oggFile])
     } catch { throw new Error(soundIsVideo ? 'no_audio' : 'bad_audio') }
     if (!fs.existsSync(oggFile) || fs.statSync(oggFile).size < 200) throw new Error(soundIsVideo ? 'no_audio' : 'bad_audio')
     const ogg = fs.readFileSync(oggFile)
-    const waveform = waveFromPcm(await ffmpeg([...(ss ? ['-ss', String(ss)] : []), '-i', soundFile, '-t', String(maxSec), '-vn', '-f', 's16le', '-ac', '1', '-ar', '8000', 'pipe:1'], { stdout: true }))
+    const waveform = waveFromPcm(await ffmpeg([...(ss ? ['-ss', String(ss)] : []), '-i', soundFile, '-t', String(sndSec), '-vn', '-f', 's16le', '-ac', '1', '-ar', '8000', 'pipe:1'], { stdout: true }))
     const seconds = await durationSec(oggFile)
 
     // ---- the sticker ----
@@ -102,7 +111,7 @@ export async function buildSoundSticker({ media, kind = 'image', audio = null, t
     const tries = animated ? [[12, 40], [10, 30], [8, 20], [8, 10], [6, 5]] : [[0, 80], [0, 60], [0, 40], [0, 20]]
     for (const [fps, q] of tries) {
       await ffmpeg(animated
-        ? ['-i', inFile, '-t', String(maxSec), '-an', '-vf', `fps=${fps},${pad}`, '-c:v', 'libwebp', '-lossless', '0', '-q:v', String(q), '-compression_level', '2', '-loop', '0', webpFile]
+        ? [...(cs ? ['-ss', String(cs)] : []), '-i', inFile, '-t', String(clipSec), '-an', '-vf', `fps=${fps},${pad}`, '-c:v', 'libwebp', '-lossless', '0', '-q:v', String(q), '-compression_level', '2', '-loop', '0', webpFile]
         : ['-i', inFile, '-an', '-frames:v', '1', '-vf', pad, '-c:v', 'libwebp', '-lossless', '0', '-q:v', String(q), '-compression_level', '4', webpFile])
       if (fs.statSync(webpFile).size <= 500 * 1024) { ok = true; break }
     }
