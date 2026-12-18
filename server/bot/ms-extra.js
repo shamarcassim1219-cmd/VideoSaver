@@ -170,7 +170,7 @@ export async function appExtra(req, res, url, body) {
     let img = ''
     if (body.image) { const r = savePicture(body.image, 'sup'); if (!r.error) img = r.name }
     if (!text && !img) return send(res, 400, { error: 'empty' }), true
-    if (t.status === 'closed') return send(res, 403, { error: 'closed', message: 'The ZENTRIX TEAM closed this chat. Start a new message if you need more help.' }), true
+    if (t.status === 'closed') return send(res, 403, { error: 'closed', message: 'The Local Team closed this chat. Start a new message if you need more help.' }), true
     addMsg(t, 'user', text, img)
     saveSup()
     return send(res, 200, { ok: true, thread: pubThread(t, true) }), true
@@ -265,7 +265,7 @@ export async function adminExtra(req, res, url) {
       addMsg(t, 'admin', text)
       if (body.close) t.status = 'closed'
       // push a background notification to this phone, even if the app is closed
-      notify(t.device, 'ZENTRIX TEAM replied', text, 'support')
+      notify(t.device, 'Local Team replied', text, 'support')
     } else if (p.endsWith('/close')) t.status = 'closed'
     else sup.threads.splice(i, 1)
     saveSup()
@@ -277,10 +277,10 @@ export async function adminExtra(req, res, url) {
     if (!dev) return send(res, 400, { error: 'no_device' }), true
     C.clearDeviceResets(dev)
     // the answer also lands in the phone's Help chat (latest help thread, reopened), plus a notification that opens it
-    const msg = '✅ The ZENTRIX TEAM gave you one more number change. You can change your number now.'
+    const msg = '✅ The Local Team gave you one more number change. You can change your number now.'
     const th = sup.threads.filter((t) => t.device === dev && t.type === 'help').sort((a, b) => b.updated - a.updated)[0]
     if (th) { addMsg(th, 'admin', msg); th.status = 'open'; saveSup() }
-    notify(dev, 'ZENTRIX TEAM replied', msg, 'support')
+    notify(dev, 'Local Team replied', msg, 'support')
     return send(res, 200, { ok: true, resetsLeft: C.deviceResetsLeft(dev) }), true
   }
   if (p === '/admin/device/free' && req.method === 'POST') {
@@ -297,10 +297,10 @@ export async function adminExtra(req, res, url) {
       if (!C.freeDevice(dev)) continue
       freed++
       freedDevices.push(dev.slice(0, 10))
-      const msg = '✅ The ZENTRIX TEAM reset your phone. You can now link a different WhatsApp number.'
+      const msg = '✅ The Local Team reset your phone. You can now link a different WhatsApp number.'
       const th = sup.threads.filter((t) => t.device === dev && t.type === 'help').sort((a, b) => b.updated - a.updated)[0]
       if (th) { addMsg(th, 'admin', msg); th.status = 'open'; saveSup() }
-      notify(dev, 'ZENTRIX TEAM', msg, 'support')
+      notify(dev, 'Local Team', msg, 'support')
     }
     if (body.number && !freed) return send(res, 404, { error: 'not_found', message: 'No phone has used this number.' }), true
     return send(res, 200, { ok: true, freed, devices: freedDevices, resetsLeft: 3 }), true

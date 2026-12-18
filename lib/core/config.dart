@@ -17,7 +17,7 @@ class Config {
   static const supportWhatsApp = '94703327225';
 
   static const appName = 'Zanebot';
-  static const madeBy = 'ZENTRIX TEAM';
+  static const madeBy = 'Local Team';
 
   /// Name of the WhatsApp bot, shown in the app (the bot server has its own BOT_NAME setting).
   static const botName = 'ZANEBOT';

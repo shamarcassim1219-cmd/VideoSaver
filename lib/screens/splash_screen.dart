@@ -118,7 +118,7 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
               bottom: 34,
               child: Opacity(
                 opacity: tag,
-                child: Text('Made by ZENTRIX TEAM', textAlign: TextAlign.center, style: TextStyle(color: VC.sub, fontSize: 11, letterSpacing: 1.2)),
+                child: Text('Made by Local Team', textAlign: TextAlign.center, style: TextStyle(color: VC.sub, fontSize: 11, letterSpacing: 1.2)),
               ),
             ),
           ]);

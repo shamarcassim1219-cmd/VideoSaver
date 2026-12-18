@@ -334,8 +334,8 @@ class ToolsPage extends StatefulWidget {
 
 class _ToolsPageState extends State<ToolsPage> {
   Set<String> _off = {};
-  Set<String> _free = {}; // tools the ZENTRIX TEAM freed for this number specifically, Pro or not
-  // Which tool keys need Pro right now, for every user — set by the ZENTRIX TEAM admin (Bot tools page),
+  Set<String> _free = {}; // tools the Local Team freed for this number specifically, Pro or not
+  // Which tool keys need Pro right now, for every user — set by the Local Team admin (Bot tools page),
   // not hardcoded here. Starts at "everything except Reports" (the old default) until the real,
   // server-set list loads, so a slow/failed network call never silently unlocks everything.
   Set<String> _proTools = {'chats', 'locked', 'blocked', 'meme', 'soundsticker', 'replies', 'schedule', 'callrem', 'calls', 'statuses', 'lastseen', 'callrec'};
@@ -363,7 +363,7 @@ class _ToolsPageState extends State<ToolsPage> {
   }
 
   Future<void> _loadOff() async {
-    // the cached account tier can be stale (e.g. the ZENTRIX TEAM just gave Pro from the admin panel)
+    // the cached account tier can be stale (e.g. the Local Team just gave Pro from the admin panel)
     try {
       await AccountApi.I.refreshMe();
     } catch (_) {}
@@ -401,7 +401,7 @@ class _ToolsPageState extends State<ToolsPage> {
 
   @override
   Widget build(BuildContext context) {
-    // Pro-or-free per tool key is set by the ZENTRIX TEAM admin (Bot tools), not hardcoded here —
+    // Pro-or-free per tool key is set by the Local Team admin (Bot tools), not hardcoded here —
     // see _proTools below.
     final tools = <(String, IconData, Color, String, Widget)>[
       ('chats', Icons.chat_rounded, const Color(0xFF1B7F5A), tr('tChats'), const ChatsPage()),

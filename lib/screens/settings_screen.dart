@@ -218,7 +218,7 @@ class _Group extends StatelessWidget {
 }
 
 /// Email + plan badge, shown at the very top of Settings. The plan is asked from the server every 30 s and each time the
-/// app comes back to the front, so Pro time added by the ZENTRIX TEAM shows up without logging out.
+/// app comes back to the front, so Pro time added by the Local Team shows up without logging out.
 class _AccountHeader extends StatefulWidget {
   const _AccountHeader();
   @override

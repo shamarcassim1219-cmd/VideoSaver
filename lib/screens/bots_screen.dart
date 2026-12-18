@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart' show FontAwesomeIcons;
 
 import '../core/account_api.dart';
 import '../core/bot_api.dart';
@@ -64,7 +65,7 @@ class _BotsScreenState extends State<BotsScreen> {
   @override
   void initState() {
     super.initState();
-    // the cached account tier can be stale (e.g. the ZENTRIX TEAM just changed it from the admin panel)
+    // the cached account tier can be stale (e.g. the Local Team just changed it from the admin panel)
     AccountApi.I.refreshMe().then((_) {
       if (mounted) setState(() {});
     }).catchError((_) {});
@@ -176,7 +177,7 @@ class _BotsScreenState extends State<BotsScreen> {
     }
   }
 
-  /// The 3 self-service resets are used up: send the ZENTRIX TEAM a ready-made request (phone, old number, wanted number)
+  /// The 3 self-service resets are used up: send the Local Team a ready-made request (phone, old number, wanted number)
   /// and open that chat. The admin resets the limit from the Help chat and a message comes back by itself.
   Future<void> _requestReset() async {
     setState(() => _resetting = true);
@@ -197,7 +198,7 @@ class _BotsScreenState extends State<BotsScreen> {
         final th = await BotApi.I.newThread('help', 'Help', text, info: 'RESET REQUEST · v${Config.appVersion}', number: old);
         id = th['id'] as String?;
         await p.setInt('resetReqAt', DateTime.now().millisecondsSinceEpoch);
-        if (mounted) _toast(context, 'Request sent to the ZENTRIX TEAM.');
+        if (mounted) _toast(context, 'Request sent to the Local Team.');
       }
       if (!mounted) return;
       await Navigator.of(context).push(MaterialPageRoute(builder: (_) => id == null ? const HelpChatScreen() : ThreadScreen(threadId: id, helpMode: true)));
@@ -333,7 +334,7 @@ class _BotsScreenState extends State<BotsScreen> {
                 width: 48,
                 height: 48,
                 decoration: BoxDecoration(color: Colors.white.withAlpha(40), borderRadius: BorderRadius.circular(14)),
-                child: const Icon(Icons.chat_rounded, color: Colors.white, size: 26),
+                child: const Icon(FontAwesomeIcons.whatsapp, color: Colors.white, size: 26),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -436,7 +437,7 @@ class _BotsScreenState extends State<BotsScreen> {
                                 icon: _resetting
                                     ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                                     : const Icon(Icons.send_rounded, size: 18),
-                                label: const Text('Request a reset from the ZENTRIX TEAM'),
+                                label: const Text('Request a reset from the Local Team'),
                               ),
                       ),
                     ],
@@ -502,7 +503,7 @@ class _BotsScreenState extends State<BotsScreen> {
         : plan['type'] == 'trial'
             ? tr('planTrial', {'left': leftText(until - now)})
             : plan['type'] == 'free'
-                ? 'ZENTRIX TEAM'
+                ? 'Local Team'
                 : tr('planPaid', {'left': leftText(until - now)});
     return [
       VCard(
@@ -511,7 +512,7 @@ class _BotsScreenState extends State<BotsScreen> {
             width: 52,
             height: 52,
             decoration: BoxDecoration(color: VC.logo, shape: BoxShape.circle),
-            child: const Icon(Icons.chat_rounded, color: Colors.white),
+            child: const Icon(FontAwesomeIcons.whatsapp, color: Colors.white),
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -530,7 +531,8 @@ class _BotsScreenState extends State<BotsScreen> {
               ]),
             ]),
           ),
-          const SizedBox(width: 8),
+          if (active) const SizedBox(width: 8),
+          if (active)
           Material(
             color: VC.green,
             shape: const CircleBorder(),
@@ -570,7 +572,8 @@ class _BotsScreenState extends State<BotsScreen> {
         Expanded(
           child: _BotTile(
             index: 0,
-            icon: Icons.chat_rounded,
+            icon: FontAwesomeIcons.whatsapp,
+            pro: true,
             title: 'WhatsApp',
             sub: linked ? 'Settings, chats, commands and tools' : tr('linkTitle'),
             colors: const [Color(0xFF1FA67A), Color(0xFF0E6B52)],
@@ -587,7 +590,8 @@ class _BotsScreenState extends State<BotsScreen> {
         Expanded(
           child: _BotTile(
             index: 1,
-            icon: Icons.send_rounded,
+            icon: FontAwesomeIcons.telegram,
+            pro: true,
             title: 'Telegram',
             sub: BotApi.I.tgLinked ? 'Settings, chats and commands' : tr('tgAddTitle'),
             colors: const [Color(0xFF37B3EB), Color(0xFF1B78B5)],
@@ -601,7 +605,8 @@ class _BotsScreenState extends State<BotsScreen> {
         Expanded(
           child: _BotTile(
             index: 2,
-            icon: Icons.sports_esports_rounded,
+            icon: FontAwesomeIcons.discord,
+            pro: true,
             title: 'Discord',
             sub: 'Add the bot to your server',
             colors: const [Color(0xFF6D78F5), Color(0xFF3B45C4)],
@@ -628,8 +633,9 @@ class _BotTile extends StatefulWidget {
   final String title, sub;
   final List<Color> colors;
   final bool locked;
+  final bool pro;
   final VoidCallback onTap;
-  const _BotTile({required this.index, required this.icon, required this.title, required this.sub, required this.colors, required this.onTap, this.locked = false});
+  const _BotTile({required this.index, required this.icon, required this.title, required this.sub, required this.colors, required this.onTap, this.locked = false, this.pro = false});
   @override
   State<_BotTile> createState() => _BotTileState();
 }
@@ -677,7 +683,7 @@ class _BotTileState extends State<_BotTile> {
                         child: Icon(widget.icon, color: Colors.white, size: 25),
                       ),
                       const Spacer(),
-                      if (widget.locked)
+                      if (widget.locked || widget.pro)
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                           decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8)),

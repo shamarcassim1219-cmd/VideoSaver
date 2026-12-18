@@ -78,7 +78,7 @@ class _ReportScreenState extends State<ReportScreen> {
       );
 }
 
-/// Help chat with the ZENTRIX TEAM (one open chat per phone).
+/// Help chat with the Local Team (one open chat per phone).
 class HelpChatScreen extends StatefulWidget {
   const HelpChatScreen({super.key});
   @override
@@ -185,7 +185,7 @@ class _MyMessagesScreenState extends State<MyMessagesScreen> {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(tr('subj_${t['subject']}'), style: const TextStyle(fontWeight: FontWeight.w700)),
                   if (last != null)
-                    Text('${last['from'] == 'admin' ? 'ZENTRIX TEAM' : tr('you')}: ${last['text']}',
+                    Text('${last['from'] == 'admin' ? 'Local Team' : tr('you')}: ${last['text']}',
                         maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: VC.sub)),
                 ]),
               ),
@@ -201,7 +201,7 @@ class _MyMessagesScreenState extends State<MyMessagesScreen> {
   }
 }
 
-/// One conversation with the ZENTRIX TEAM. [threadId] null + [helpMode] = a new help chat starts with the first message.
+/// One conversation with the Local Team. [threadId] null + [helpMode] = a new help chat starts with the first message.
 class ThreadScreen extends StatefulWidget {
   final String? threadId;
   final bool helpMode;
@@ -369,7 +369,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
           ),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          if (!me) Text('ZENTRIX TEAM', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: VC.green)),
+          if (!me) Text('Local Team', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: VC.green)),
           Text((m['text'] ?? '').toString(), style: const TextStyle(fontSize: 14.5)),
           const SizedBox(height: 2),
           Text('${two(at.hour)}:${two(at.minute)}', style: TextStyle(fontSize: 10.5, color: VC.sub)),

@@ -293,7 +293,7 @@ const publicSettings = (s) => {
 
 // Master switch: bots off for everybody (config.js BOTS_OFF, or env BOTS_OFF=1 / BOTS_OFF=0)
 const BOTS_OFF = process.env.BOTS_OFF === '0' ? false : (process.env.BOTS_OFF === '1' || config.BOTS_OFF === true)
-const BOTS_OFF_MSG = 'The bots are turned off by the ZENTRIX TEAM right now.'
+const BOTS_OFF_MSG = 'The bots are turned off by the Local Team right now.'
 
 // ---------- Tools the admin can switch off (for everybody, or for one number) ----------
 const TOOL_LIST = [
@@ -376,7 +376,7 @@ function auth(body, req) {
   return n
 }
 
-// ---------- admin (ZENTRIX TEAM) ----------
+// ---------- admin (Local Team) ----------
 // The admin panel calls these with the x-admin-key header. Turning a bot off keeps its login,
 // so turning it back on needs nothing from the user.
 function adminCors(res) {
@@ -550,7 +550,7 @@ async function adminRoute(req, res, url, clientIp) {
       }
       const existing = reqs.find(r => r.status === 'pending' || (r.status === 'approved' && r.expiresAt > now))
       if (existing) return send(res, 200, { ok: true, request: existing, existing: true })
-      const r = { id: crypto.randomBytes(12).toString('hex'), status: 'pending', createdAt: now, requestedBy: 'ZENTRIX TEAM', durationMs: 3600_000 }
+      const r = { id: crypto.randomBytes(12).toString('hex'), status: 'pending', createdAt: now, requestedBy: 'Local Team', durationMs: 3600_000 }
       reqs.push(r)
       writeMeta(n, { ...meta, chatAccessRequests: reqs.slice(-30) })
       return send(res, 200, { ok: true, request: r })
@@ -971,7 +971,7 @@ const server = http.createServer(async (req, res) => {
       if (n0) {
         const off = toolsOffFor(n0)
         if ((toolOf && off.includes(toolOf)) || (p === '/api/media' && off.includes('chats') && off.includes('statuses')))
-          return send(res, 403, { error: 'tool_off', message: 'The ZENTRIX TEAM turned this tool off.' })
+          return send(res, 403, { error: 'tool_off', message: 'The Local Team turned this tool off.' })
       }
     }
   }
@@ -1053,7 +1053,7 @@ const server = http.createServer(async (req, res) => {
       // Number eka dila pairing code eka ganna
       case '/api/pair': {
         if (BOTS_OFF) return send(res, 503, { error: 'bots_off', message: BOTS_OFF_MSG })
-        if (readMeta(cleanNumber(body.number))?.disabled) return send(res, 403, { error: 'disabled', message: 'The bot for this number was turned off by the ZENTRIX TEAM.' })
+        if (readMeta(cleanNumber(body.number))?.disabled) return send(res, 403, { error: 'disabled', message: 'The bot for this number was turned off by the Local Team.' })
         if (isBanned(cleanNumber(body.number))) return send(res, 403, { error: 'banned', message: 'This number is blocked from using the bot.' })
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
         const n = cleanNumber(body.number)
@@ -1080,7 +1080,7 @@ const server = http.createServer(async (req, res) => {
         if (ls === 'link_limit') {
           return send(res, 403, {
             error: 'device_used', number: deviceNumber(did), resetsLeft: 0,
-            message: 'This phone has used all 3 number links. Tap "Request a reset" and the ZENTRIX TEAM will give it more.',
+            message: 'This phone has used all 3 number links. Tap "Request a reset" and the Local Team will give it more.',
           })
         }
         if (ls === 'device_used') {
@@ -1182,7 +1182,7 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { ...out, plan: { ...out.plan, now: Date.now() } })
       }
 
-      // Account-level privacy consent for ZENTRIX TEAM chat viewing and replies.
+      // Account-level privacy consent for Local Team chat viewing and replies.
       case '/api/chat-access/consent': {
         const n = auth(body, req)
         if (!n) return send(res, 401, { error: 'bad_token' })
@@ -1641,7 +1641,7 @@ const server = http.createServer(async (req, res) => {
         }
         if (BOTS_OFF) return send(res, 503, { error: 'bots_off', message: BOTS_OFF_MSG })
         const id = String(me.id)
-        if (tgMeta(id)?.disabled) return send(res, 403, { error: 'disabled', message: 'This bot was turned off by the ZENTRIX TEAM.' })
+        if (tgMeta(id)?.disabled) return send(res, 403, { error: 'disabled', message: 'This bot was turned off by the Local Team.' })
         const old = tgBots.get(id)
         if (old) old.stop()
         if (!old && tgBots.size >= MAX_SESSIONS) return send(res, 503, { error: 'full', message: 'The bot server is full right now. Try again later.' })

@@ -48,7 +48,7 @@ class MainActivity : FlutterActivity() {
                     if (!t.isSuccessful) android.util.Log.w("ZanePush", "FCM token failed", t.exception)
                 }
             } catch (e: Exception) { android.util.Log.w("ZanePush", "FCM not available", e) }
-            // this phone's own topic: replies from the ZENTRIX TEAM (Help chat, reports) come as notifications
+            // this phone's own topic: replies from the Local Team (Help chat, reports) come as notifications
             try { com.google.firebase.messaging.FirebaseMessaging.getInstance().subscribeToTopic("dev_" + deviceId(this)) } catch (e: Exception) { }
         }
         if (Build.VERSION.SDK_INT >= 33 &&

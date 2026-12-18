@@ -37,7 +37,7 @@ class PushService : FirebaseMessagingService() {
             val open = if (url.startsWith("http")) Intent(Intent.ACTION_VIEW, Uri.parse(url))
             else (packageManager.getLaunchIntentForPackage(packageName) ?: return).putExtra("route", route)
             val support = route == "support"
-            show(this, title, body, open, if (support) "support" else CHANNEL_NEWS, if (support) "Replies from ZENTRIX TEAM" else "News from Zanebot",
+            show(this, title, body, open, if (support) "support" else CHANNEL_NEWS, if (support) "Replies from Local Team" else "News from Zanebot",
                 (d["at"]?.takeLast(6)?.toIntOrNull() ?: 0) + 2000)
             return
         }
@@ -89,7 +89,7 @@ class PushService : FirebaseMessagingService() {
         fun createChannels(c: Context) {
             if (Build.VERSION.SDK_INT < 26) return
             val nm = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            for ((id, name) in listOf(CHANNEL to "App updates", CHANNEL_NEWS to "News from Zanebot", "support" to "Replies from ZENTRIX TEAM")) {
+            for ((id, name) in listOf(CHANNEL to "App updates", CHANNEL_NEWS to "News from Zanebot", "support" to "Replies from Local Team")) {
                 if (nm.getNotificationChannel(id) == null) nm.createNotificationChannel(NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH))
             }
         }

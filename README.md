@@ -1,6 +1,6 @@
 # Zanebot (Flutter)
 
-Video downloader + WhatsApp / Telegram bots. Made by ZENTRIX TEAM.
+Video downloader + WhatsApp / Telegram bots. Made by Local Team.
 Package `com.shamar.videosaver` (same as the old Kotlin app, so phones update and keys stay on the same phone).
 
 ## Phases
