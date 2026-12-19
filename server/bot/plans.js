@@ -138,10 +138,16 @@ export function devicesForNumber(n) {
 // a wrong number typed the first time, etc. Capped so it cannot be used to farm free trials by
 // repeatedly switching numbers on one phone; past the cap they go through Help Chat (admin can
 // always free a device for free from the admin panel, which also resets this counter to 0).
-// One phone may start linking a WhatsApp number only 3 times in total, even when it is the same number every time
-// (link, unlink, link again ... each pairing counts). After that the app sends a reset request to the Local Team.
+// One phone may start linking a WhatsApp number only 3 times PER DAY (Sri Lanka day), even when it is the same number every
+// time (link, unlink, link again ... each pairing counts). There is no total limit: the count starts again every day.
+// Past 3 in one day the app tells the person to try tomorrow or send a reset request to the Local Team.
 export const MAX_DEVICE_LINKS = 3
-export function deviceLinksUsed(device) { return (db.deviceLinks || {})[device] || 0 }
+const linkDay = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10)
+/** Pairings handed out to this phone today. (Old saved counters were plain numbers for the whole life of the phone: they count as 0.) */
+export function deviceLinksUsed(device) {
+  const e = (db.deviceLinks || {})[device]
+  return e && typeof e === 'object' && e.day === linkDay() ? e.n || 0 : 0
+}
 /** A pairing code was really handed out to this phone: that is one use. A retry for the same number whose previous
  * code was never used (it ran out) is the same use, so a slow typist is not charged twice. */
 export function countLink(device, n) {
@@ -150,7 +156,7 @@ export function countLink(device, n) {
   const last = db.deviceLast[device]
   if (last && last.n === n && !last.ok) return
   db.deviceLinks ||= {}
-  db.deviceLinks[device] = (db.deviceLinks[device] || 0) + 1
+  db.deviceLinks[device] = { day: linkDay(), n: deviceLinksUsed(device) + 1 }
   db.deviceLast[device] = { n, ok: false }
   save()
 }
@@ -160,7 +166,7 @@ export function markLinked(device, n) {
   db.deviceLast[device].ok = true
   save()
 }
-/** Uses left on this phone (shown in the app as "n left"). */
+/** Uses left on this phone today (shown in the app as "n left today"). */
 export function deviceResetsLeft(device) { return Math.max(0, MAX_DEVICE_LINKS - deviceLinksUsed(device)) }
 /** Self-service "this isn't my number anymore": frees the phone from its old number (allowed while it has uses left). */
 export function resetDevice(device) {
@@ -170,14 +176,14 @@ export function resetDevice(device) {
   save()
   return { ok: true, resetsLeft: deviceResetsLeft(device) }
 }
-/** Admin: gives a phone ONE more self-service number change (each press adds one, never more than the full 3). Works for
+/** Admin: gives a phone ONE more number change today (each press takes one off today's count, never below 0). Works for
  * any phone, with or without a number or a plan, and does not unlink anything (unlike freeDevice). */
 export function clearDeviceResets(device) {
   if (!device) return false
   db.deviceLinks ||= {}
-  const used = db.deviceLinks[device] || 0
-  if (used > 0) db.deviceLinks[device] = used - 1
-  if (!db.deviceLinks[device]) delete db.deviceLinks[device]
+  const used = deviceLinksUsed(device)
+  if (used > 1) db.deviceLinks[device] = { day: linkDay(), n: used - 1 }
+  else delete db.deviceLinks[device]
   save()
   return true
 }

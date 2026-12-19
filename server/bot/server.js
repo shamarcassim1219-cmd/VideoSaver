@@ -745,7 +745,7 @@ async function adminRoute(req, res, url, clientIp) {
         runsOn: runsOn(s?.status, !!meta?.disabled, 'wa:' + n),
         plan: { ...planOf(n), now: Date.now() },
         devices,
-        // how many of the 3 self-service "reset this phone" uses (Bots tab, app side) each phone has left
+        // how many of the 3 self-service "reset this phone" uses (Bots tab, app side) each phone has left today
         deviceResets: Object.fromEntries(devices.map((d) => [d, deviceResetsLeft(d)])),
         toolsOff: cleanTools(meta?.toolsOff), toolsOffAll: globalOff, freeTools: cleanTools(meta?.freeTools),
         features: settings ? Object.entries(settings).filter(([, v]) => typeof v === 'boolean').map(([k, v]) => ({ key: k, on: v })) : [],
@@ -1090,7 +1090,7 @@ const server = http.createServer(async (req, res) => {
         if (ls === 'link_limit') {
           return send(res, 403, {
             error: 'device_used', number: deviceNumber(did), resetsLeft: 0,
-            message: 'This phone has used all 3 number links. Tap "Request a reset" and the Local Team will give it more.',
+            message: 'This phone has already linked 3 numbers today. Try again tomorrow, or tap "Request a reset" and the Local Team will help.',
           })
         }
         if (ls === 'device_used') {
@@ -1118,7 +1118,7 @@ const server = http.createServer(async (req, res) => {
           sessions.delete(n)
           return send(res, 422, { error: 'no_code', message: "Couldn't get a code from WhatsApp. Check the number and try again." })
         }
-        countLink(did, n)   // a code was handed out: one of this phone's 3 links is used
+        countLink(did, n)   // a code was handed out: one of this phone's 3 links for today is used
         return send(res, 200, { status: 'pairing', code, token, expiresIn: 180 })
       }
 
@@ -1641,7 +1641,7 @@ const server = http.createServer(async (req, res) => {
           return send(res, 403, {
             error: r.reason,
             message: r.reason === 'limit'
-              ? "You've used all 3 resets for this phone. Contact Help Center to link a different number."
+              ? "This phone has already changed its number 3 times today. Try again tomorrow, or contact Help Center."
               : 'This phone is not tied to a number yet.',
           })
         }

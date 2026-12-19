@@ -224,7 +224,7 @@ class _BotsScreenState extends State<BotsScreen> {
   }
 
   /// Frees this phone from the old number stuck in [device_used] so a different one can be linked.
-  /// Capped on the server (3 uses); once that runs out, Help Chat is the only way forward.
+  /// Capped on the server (3 uses per day); once that runs out, try tomorrow or ask Help Chat.
   Future<void> _resetDevice() async {
     final left = ((_errData['resetsLeft'] as num?) ?? 0).toInt();
     final yes = await showDialog<bool>(
