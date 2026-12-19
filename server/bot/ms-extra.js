@@ -85,7 +85,7 @@ function mayPay(body) {
   const meta = C.readMeta(n)
   if (meta && C.tokenOk(n, meta, body.token)) return n
   const dev = String(body.device || body.did || '')
-  if (dev && C.deviceNumber(dev) === n) return n
+  if (dev && (C.deviceNumber(dev) === n || C.devicesOf?.(n)?.includes(dev))) return n
   return ''
 }
 
@@ -293,7 +293,7 @@ export async function adminExtra(req, res, url) {
     x.decided = now()
     if (body.approve) {
       x.status = 'approved'
-      const plan = C.addDays(x.number, x.days)
+      const plan = C.addDays(x.number, x.days, true, undefined, x.device)   // the days go to the phone (every number it links)
       C.startIfLinked?.(x.number)
       savePay()
       notify(x.device, 'Payment approved', `${x.days} days were added to your bot. Thank you!`, 'bots')

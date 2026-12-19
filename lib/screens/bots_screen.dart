@@ -73,12 +73,21 @@ class _BotsScreenState extends State<BotsScreen> {
     }).catchError((_) {});
     if (BotApi.I.linked) {
       _refresh();
-    } else if (_num.text.isNotEmpty) {
-      _numChanged(_num.text);
+    } else {
+      // no number linked: the phone's own plan still decides the PRO badges
+      BotApi.I.refreshDevicePro().then((_) {
+        if (mounted) setState(() {});
+      });
+      if (_num.text.isNotEmpty) _numChanged(_num.text);
     }
     // Pro can be given from the admin app at any moment: look again now and then so the PRO badges react
     _accT = Timer.periodic(const Duration(seconds: 15), (_) {
       if (activeTab.value != 'bots') return;
+      if (!BotApi.I.linked) {
+        BotApi.I.refreshDevicePro().then((_) {
+          if (mounted) setState(() {});
+        });
+      }
       AccountApi.I.refreshMe().then((_) {
         if (mounted) setState(() {});
       }).catchError((_) {});
@@ -309,9 +318,9 @@ class _BotsScreenState extends State<BotsScreen> {
         ),
       );
 
-  /// Pro belongs to the linked number only (not to the email account). Not linked = not Pro, so the PRO badges show again.
-  /// While the first answer is loading, the last known answer for this number is used so the badges do not flash.
-  bool get _pro => BotApi.I.linked && (_st?['pro'] is bool ? _st!['pro'] as bool : BotApi.I.proCached);
+  /// Pro belongs to this PHONE: it stays on when a number is unlinked, and every number linked from this phone has it.
+  /// While the first answer is loading, the last known answer is used so the badges do not flash.
+  bool get _pro => (BotApi.I.linked && _st?['pro'] is bool) ? _st!['pro'] as bool : BotApi.I.proCached;
 
   /// Not linked yet, after tapping the WhatsApp tile: number, "I agree", terms, then the pairing code.
   List<Widget> _addBotView() => [

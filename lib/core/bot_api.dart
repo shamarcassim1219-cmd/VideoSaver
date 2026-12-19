@@ -55,14 +55,20 @@ class BotApi {
   Future<void> clearLogin() async {
     await _p.remove('botNumber');
     await _p.remove('botToken');
-    // no number any more = no Pro on this phone: the PRO badges on the Bots tiles come back
-    await _p.remove('botProCached');
+    // Pro belongs to the PHONE: unlinking a number does not take it away (the phone's answer is cached in botProCached)
     await _p.remove('proBadgeBroken');
   }
 
-  /// Last Pro answer of the server for the linked number (Pro is per number, not per email).
-  bool get proCached => linked && (_p.getBool('botProCached') ?? false);
+  /// Last Pro answer of the server for THIS PHONE (Pro belongs to the phone, not to a number or an email).
+  bool get proCached => _p.getBool('botProCached') ?? false;
   Future<void> setProCached(bool v) => _p.setBool('botProCached', v);
+  /// Asks the server whether this phone has Pro (works with no number linked) and keeps the answer.
+  Future<void> refreshDevicePro() async {
+    try {
+      final r = await _call('/api/device/plan');
+      if (r['pro'] is bool) await setProCached(r['pro'] as bool);
+    } catch (_) {}
+  }
 
   /// Headers for loading the bot's pictures (Image.network).
   Map<String, String> get headers => _headers;

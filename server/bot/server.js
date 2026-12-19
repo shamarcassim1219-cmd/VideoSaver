@@ -22,7 +22,7 @@ import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
 import * as runner from './runner.js'
 import { wipeKeepingArchive, pruneArchives } from './archive.js'
 import { getSpecialNumbers, setSpecialNumbers, getJoinLinks, setJoinLinks } from './supers.js'
-import { TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded } from './plans.js'
+import { TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded, trialAvailable, planOfDevice, hasProDevice } from './plans.js'
 
 const PORT = +process.env.PORT || 3000
 const ADMIN_KEY = process.env.ADMIN_KEY || ''        // Admin panel eke "Bot server key" ekata danna
@@ -745,7 +745,7 @@ async function adminRoute(req, res, url, clientIp) {
         runsOn: runsOn(s?.status, !!meta?.disabled, 'wa:' + n),
         plan: { ...planOf(n), now: Date.now() },
         devices,
-        // how many of the 3 self-service "reset this phone" uses (Bots tab, app side) each phone has left today
+        // there is no limit on linking any more (kept so the admin app still gets the field)
         deviceResets: Object.fromEntries(devices.map((d) => [d, deviceResetsLeft(d)])),
         toolsOff: cleanTools(meta?.toolsOff), toolsOffAll: globalOff, freeTools: cleanTools(meta?.freeTools),
         features: settings ? Object.entries(settings).filter(([, v]) => typeof v === 'boolean').map(([k, v]) => ({ key: k, on: v })) : [],
@@ -1054,7 +1054,7 @@ const server = http.createServer(async (req, res) => {
         const p = planOf(n)
         return send(res, 200, {
           ok: true, number: n, state,
-          trial: state === 'ok' && p.type === 'new' && !isBanned(n) && !meta?.disabled,
+          trial: trialAvailable(n, did) && !isBanned(n) && !meta?.disabled,
           trialHours: Math.round(TRIAL_MS / 3600_000),
           banned: isBanned(n), disabled: !!meta?.disabled,
         })
@@ -1086,21 +1086,9 @@ const server = http.createServer(async (req, res) => {
         // omits it would get a free trial with no device-limit enforcement at all.
         const did = String(body.did || '').slice(0, 80)
         if (!did) return send(res, 400, { error: 'no_device', message: 'Could not read this phone\'s device id. Please update the app and try again.' })
+        // The plan belongs to the PHONE. A phone can unlink and link any number as often as it wants: no limit.
         const ls = linkState(n, did)
-        if (ls === 'link_limit') {
-          return send(res, 403, {
-            error: 'device_used', number: deviceNumber(did), resetsLeft: 0,
-            message: 'This phone has already linked 3 numbers today. Try again tomorrow, or tap "Request a reset" and the Local Team will help.',
-          })
-        }
-        if (ls === 'device_used') {
-          const other = deviceNumber(did)
-          return send(res, 403, {
-            error: 'device_used', number: other, resetsLeft: deviceResetsLeft(did),
-            message: `This phone already uses the bot with +${other}. One phone can use only one number.`,
-          })
-        }
-        bindDevice(did, n)   // this phone is now tied to this number (also lets it pay for a plan before linking)
+        bindDevice(did, n)   // this phone now holds this number (also lets it pay for a plan before linking)
         if (ls === 'need_key') return send(res, 402, { error: 'need_key', message: 'Your free trial has ended. Buy a plan to continue.' })
 
         if (existing) existing.stop()
@@ -1118,7 +1106,7 @@ const server = http.createServer(async (req, res) => {
           sessions.delete(n)
           return send(res, 422, { error: 'no_code', message: "Couldn't get a code from WhatsApp. Check the number and try again." })
         }
-        countLink(did, n)   // a code was handed out: one of this phone's 3 links for today is used
+        countLink(did, n)   // a code was handed out (only remembered: there is no limit on links)
         return send(res, 200, { status: 'pairing', code, token, expiresIn: 180 })
       }
 
@@ -1176,6 +1164,13 @@ const server = http.createServer(async (req, res) => {
         return send(res, out.ok ? 200 : 400, out)
       }
 
+      // The plan of THIS PHONE (Pro belongs to the phone, not to a number): the app shows PRO badges / tools from it, also with no number linked
+      case '/api/device/plan': {
+        const did = String(body.did || body.device || req.headers['x-id'] || '').slice(0, 80)
+        if (!did) return send(res, 400, { error: 'no_device', message: 'Device missing.' })
+        return send(res, 200, { ok: true, plan: { ...planOfDevice(did), now: Date.now() }, pro: hasProDevice(did) })
+      }
+
       // Plans (prices) the app shows
       case '/api/offers':
         return send(res, 200, { offers: getOffers(), contact: config.FOUNDER.number, ads: TRIAL_ADS })
@@ -1186,7 +1181,7 @@ const server = http.createServer(async (req, res) => {
         const n = cleanNumber(body.number)
         if (!/^\d{9,15}$/.test(n)) return send(res, 400, { error: 'bad_number', message: 'Enter the number with its country code, like 94711234567.' })
         if (rateLimited('k:' + ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
-        const out = redeem(n, body.key)
+        const out = redeem(n, body.key, String(body.did || body.device || req.headers['x-id'] || '').slice(0, 80))
         if (out.error) return send(res, 400, out)
         const meta = readMeta(n)
         if (isRegistered(n) && !sessions.has(n) && !meta?.disabled) startSession(n)
@@ -1638,12 +1633,7 @@ const server = http.createServer(async (req, res) => {
         if (!did) return send(res, 400, { error: 'no_device' })
         const r = resetDevice(did)
         if (!r.ok) {
-          return send(res, 403, {
-            error: r.reason,
-            message: r.reason === 'limit'
-              ? "This phone has already changed its number 3 times today. Try again tomorrow, or contact Help Center."
-              : 'This phone is not tied to a number yet.',
-          })
+          return send(res, 403, { error: r.reason, message: 'This phone is not tied to a number yet.' })
         }
         return send(res, 200, { ok: true, resetsLeft: r.resetsLeft })
       }
@@ -1833,7 +1823,7 @@ initExtra({
 
 initRewards({
   dataDir: path.resolve(SESSIONS_DIR, '..'),
-  send, cleanNumber, readMeta, tokenOk, deviceNumber, addTime: (n, ms) => addTime(n, ms, true), planOf,
+  send, cleanNumber, readMeta, tokenOk, deviceNumber, devicesOf, addTime: (n, ms) => addTime(n, ms, true), planOf,
   startIfLinked: (n) => { if (!sessions.has(n) && isRegistered(n) && !readMeta(n)?.disabled) startSession(n) },
 })
 
@@ -1872,13 +1862,16 @@ setInterval(() => {
   if (!fcmReady()) return
   try {
     for (const x of remindersDue()) {
-      markReminded(x.n, x.until, x.kind)
+      markReminded(x.key, x.until, x.kind)
       const what = x.type === 'trial' ? 'free trial' : 'plan'
       const when = x.kind === 'hour' ? '1 hour' : '1 day'
-      notifyNumber(x.n, `Your ${what} ends in ${when}`, x.kind === 'hour'
-        ? `Your ${config.BOT_NAME} ${what} ends in about 1 hour, then your bot goes offline. Renew in the app to keep it running.`
-        : `Your ${config.BOT_NAME} ${what} ends in about 1 day. Renew in the app so your bot stays online.`)
-      console.log(`[${x.n}] ${x.kind} reminder sent`)
+      const text = x.kind === 'hour'
+        ? `Your ${config.BOT_NAME} ${what} ends in about 1 hour, then your bots go offline. Renew in the app to keep them running.`
+        : `Your ${config.BOT_NAME} ${what} ends in about 1 day. Renew in the app so your bots stay online.`
+      // the plan belongs to the phone: the reminder goes to that phone (an old per-number plan: to the phones of that number)
+      if (x.device) sendFcmTopic(`dev_${x.device}`, { type: 'notice', title: `Your ${what} ends in ${when}`, body: text, at: Date.now() }).catch(() => {})
+      else notifyNumber(x.n, `Your ${what} ends in ${when}`, text)
+      console.log(`[${x.device ? 'phone ' + x.device.slice(0, 8) : x.n}] ${x.kind} reminder sent`)
     }
   } catch (e) { console.log('reminders: ' + (e?.name || 'Error')) }
 }, 60_000).unref()

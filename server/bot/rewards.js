@@ -163,7 +163,7 @@ export async function rewardApp(req, res, url, body, ip) {
     // the reward is bot time: only for a phone with its own linked bot
     const n = C.cleanNumber(body.number)
     const meta = n && C.readMeta(n)
-    if (!meta || !C.tokenOk(n, meta, body.token) || C.deviceNumber(dev) !== n)
+    if (!meta || !C.tokenOk(n, meta, body.token) || !(C.deviceNumber(dev) === n || C.devicesOf?.(n)?.includes(dev)))
       return send(res, 403, { error: 'no_bot', message: 'Link your WhatsApp bot first, then claim your reward.' }), true
     if ((+body.ads || 0) < st.ads) return send(res, 400, { error: 'ads', message: `Watch ${st.ads} ad(s) first.` }), true
     const hours = Math.max(0, Math.min(24 * 7, +st.hours[st.next] || 0))
