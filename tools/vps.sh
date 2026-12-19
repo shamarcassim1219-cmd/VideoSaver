@@ -10,6 +10,7 @@
 #   ~/zanebot-repo/tools/vps.sh env KEY=VALUE [KEY2=VALUE2 ...]   set any env var(s) in /etc/ms-bot.env and restart
 #       e.g. vps.sh env GOOGLE_CLIENT_ID=961476612985-o54uvugbjr0br0r349qujg0pgposv0qe.apps.googleusercontent.com
 #            vps.sh env EMAIL_PROVIDER=brevo EMAIL_API_KEY=xkeysib-xxxx EMAIL_FROM=noreply@zanebot.online
+#   ~/zanebot-repo/tools/vps.sh sounds FOLDER_OR_ZIP ["Category"]   add sound files to the Sound sticker library (default category: Sri Lanka)
 #   ~/zanebot-repo/tools/vps.sh notify "Title" "Text"   push notification to everyone with the app
 #   ~/zanebot-repo/tools/vps.sh logs | status | restart
 set -euo pipefail
@@ -124,6 +125,38 @@ case "${1:-}" in
       systemctl restart ms-bot && sleep 3 && echo restarted'
     $SSH "$RUN push.js check"
     echo "Now in the app: Settings > Send test notification."
+    ;;
+
+  sounds)
+    # Adds audio files (mp3 ogg opus m4a aac wav webm, up to 10 MB each) to the Sound sticker library on the VPS.
+    # A folder or a .zip (sub-folders are fine, they are flattened). The category is the folder the sounds go into: the app shows it
+    # as a filter chip. The bot does not need a restart (the list refreshes within a minute). Existing files with the same name are kept.
+    SRC="${2:-}"; CAT="${3:-Sri Lanka}"
+    [ -e "$SRC" ] || { echo 'Usage: vps.sh sounds FOLDER_OR_ZIP ["Category"]   e.g. vps.sh sounds ~/storage/downloads/sl-sounds.zip "Sri Lanka"'; exit 1; }
+    CATD=$(printf '%s' "$CAT" | tr -c 'A-Za-z0-9 _-' '_')
+    TMP=$(mktemp -d); OUT=$(mktemp -d)
+    if [ -f "$SRC" ]; then
+      case "$SRC" in
+        *.zip|*.ZIP) need unzip unzip; unzip -q -o "$SRC" -d "$TMP" ;;
+        *) echo "Give a folder or a .zip file"; exit 1 ;;
+      esac
+      DIR="$TMP"
+    else
+      DIR="$SRC"
+    fi
+    n=0; big=0; dup=0
+    while IFS= read -r -d '' f; do
+      b=$(basename "$f")
+      if [ "$(stat -c %s "$f")" -gt 10485760 ]; then big=$((big+1)); continue; fi
+      if [ -e "$OUT/$b" ]; then dup=$((dup+1)); continue; fi
+      cp "$f" "$OUT/$b" && n=$((n+1))
+    done < <(find "$DIR" -type f \( -iname '*.mp3' -o -iname '*.ogg' -o -iname '*.opus' -o -iname '*.m4a' -o -iname '*.aac' -o -iname '*.wav' -o -iname '*.webm' \) -print0)
+    echo "==> $n sound files found (skipped: $big over 10 MB, $dup with a repeated name)"
+    [ "$n" -gt 0 ] || { echo "No audio files found"; rm -rf "$TMP" "$OUT"; exit 1; }
+    echo "==> Uploading to the library, category \"$CATD\""
+    tar -czf - -C "$OUT" . | $SSH "D=\$(grep -E '^SFX_DIR=' /etc/ms-bot.env | tail -1 | cut -d= -f2-); D=\${D:-/opt/ms-bot/app/sounds}; mkdir -p \"\$D/$CATD\" && tar -xzf - -C \"\$D/$CATD\" && chown -R msbot:msbot \"\$D\" && echo \"Library folder: \$D/$CATD (\$(ls \"\$D/$CATD\" | wc -l) files)\""
+    rm -rf "$TMP" "$OUT"
+    echo "Done. In the app: Sound sticker > Library, the new sounds show within a minute."
     ;;
 
   notify)

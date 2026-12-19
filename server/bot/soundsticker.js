@@ -125,7 +125,13 @@ export async function buildSoundSticker({ media, kind = 'image', audio = null, t
     else if (tiktok) soundFile = await tiktokSound(tiktok, dir)
     else { soundFile = inFile; soundIsVideo = true }
     // the video's own sound follows the chosen clip; a phone / TikTok sound uses its own start
-    const ss = soundIsVideo ? cs : Math.max(0, Math.min(600, Number(start) || 0))
+    let ss = soundIsVideo ? cs : Math.max(0, Math.min(600, Number(start) || 0))
+    // a start that is past the end of a short sound (e.g. start 8 s on a 2 s effect) would give an empty file ("could not be read"):
+    // play it from the beginning instead
+    if (!soundIsVideo && ss > 0) {
+      const sd = await durationSec(soundFile)
+      if (sd > 0 && ss >= sd - 0.3) ss = 0
+    }
     const sndSec = soundIsVideo && kind === 'video' ? clipSec : Math.max(1, Math.min(maxSec, Number(soundLen) || maxSec))
     try {
       await ffmpeg([...(ss ? ['-ss', String(ss)] : []), '-i', soundFile, '-t', String(sndSec), '-vn', '-c:a', 'libopus', '-b:a', '32k', '-ar', '48000', '-ac', '1', oggFile])

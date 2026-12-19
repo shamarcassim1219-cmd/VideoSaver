@@ -725,6 +725,7 @@ class _SfxPickerState extends State<_SfxPicker> {
   List<Map<String, String>>? _all;
   String _err = '';
   String _q = '';
+  String _cat = ''; // category chip ('' = all)
   String? _playing;
   VideoPlayerController? _vc;
 
@@ -785,7 +786,8 @@ class _SfxPickerState extends State<_SfxPicker> {
   Widget build(BuildContext context) {
     final h = MediaQuery.of(context).size.height * 0.85;
     final q = _q.trim().toLowerCase();
-    final list = (_all ?? []).where((s) => q.isEmpty || s['name']!.toLowerCase().contains(q) || s['cat']!.toLowerCase().contains(q)).toList();
+    final cats = <String>{for (final s in _all ?? const <Map<String, String>>[]) if (s['cat']!.isNotEmpty) s['cat']!}.toList()..sort();
+    final list = (_all ?? []).where((s) => (_cat.isEmpty || s['cat'] == _cat) && (q.isEmpty || s['name']!.toLowerCase().contains(q) || s['cat']!.toLowerCase().contains(q))).toList();
     Widget body;
     if (_err.isNotEmpty) {
       body = Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_err, textAlign: TextAlign.center)));
@@ -832,6 +834,25 @@ class _SfxPickerState extends State<_SfxPicker> {
               ),
             ),
           ),
+          if (cats.isNotEmpty)
+            SizedBox(
+              height: 44,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                children: [
+                  for (final c in ['', ...cats])
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text(c.isEmpty ? 'All' : c),
+                        selected: _cat == c,
+                        onSelected: (_) => setState(() => _cat = c),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           Expanded(child: body),
         ]),
       ),

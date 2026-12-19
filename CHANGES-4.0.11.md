@@ -19,3 +19,8 @@
   so the list also comes back fast. (server/bot/bot.js stickerList, needs `vps.sh update`)
 - The sticker picker opens faster: pictures are built only when they scroll into view (was: all at once), they are small (240 px) and kept on
   the phone after the first load, and the last list shows at once while the new one loads. An old server still works (the app also drops repeated ids).
+- Server: "That sound could not be read" when the start position was past the end of a short sound (start 8 s on a 2 s effect gave an empty
+  file). Now such a start plays the sound from the beginning. The new app also limits the crop slider to the length of the sound.
+- Sound library: `vps.sh sounds FOLDER_OR_ZIP ["Category"]` (Termux) uploads many sound files at once to the library on the VPS
+  (default category "Sri Lanka"; the folder name is the category; flattened; files over 10 MB skipped; no restart needed).
+  The Library picker now has category chips (All / Sri Lanka / ...) above the list so hundreds of sounds are easy to browse.
