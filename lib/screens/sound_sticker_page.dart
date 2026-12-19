@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -36,12 +37,17 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
   _Snd _snd = _Snd.library;
   final _link = TextEditingController();
   final _to = TextEditingController();
-  double _start = 0;
+  // the part of the sound that is used (start .. end, 1 to 8 s); _sDur = length of the sound (0 = not known yet)
+  RangeValues _sRange = const RangeValues(0, 8);
+  double _sDur = 0;
   String _sfxId = ''; // a sound effect from the server's library
   String _sfxName = '';
   List<String> _saved = []; // numbers sent to before (newest first), kept on this phone
   // the picked video: a preview you can play, and the part of it (start .. end, at most 8 s) that becomes the sticker
   VideoPlayerController? _vc;
+  // preview of the picked sound (phone file or library effect): plays the same part that is used (start .. start + 8 s)
+  VideoPlayerController? _pc;
+  bool _previewing = false;
   double _dur = 0; // length of the video in seconds (0 = unknown)
   RangeValues _range = const RangeValues(0, 8);
   bool _wasPlaying = false;
@@ -144,9 +150,113 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
   @override
   void dispose() {
     _vc?.dispose();
+    _pc?.dispose();
     _link.dispose();
     _to.dispose();
     super.dispose();
+  }
+
+  Future<void> _stopPreview() async {
+    final c = _pc;
+    _pc = null;
+    if (mounted && _previewing) setState(() => _previewing = false);
+    try {
+      await c?.dispose();
+    } catch (_) {}
+  }
+
+  /// A player for the picked sound (phone file or library effect); null when there is nothing to play.
+  Future<VideoPlayerController?> _soundController() async {
+    if (_snd == _Snd.phone && _audio != null) {
+      var ext = _audioName.contains('.') ? _audioName.split('.').last.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '') : '';
+      if (ext.isEmpty) ext = 'mp3';
+      final f = File('${Directory.systemTemp.path}/ss_preview.$ext');
+      await f.writeAsBytes(_audio!, flush: true);
+      return VideoPlayerController.file(f);
+    }
+    if (_snd == _Snd.library && _sfxId.isNotEmpty) {
+      return VideoPlayerController.networkUrl(Uri.parse(BotApi.I.sfxUrl(_sfxId)), httpHeaders: BotApi.I.headers);
+    }
+    return null;
+  }
+
+  /// Reads the length of the picked sound, so the crop slider covers exactly the sound (and starts on its first 8 s).
+  Future<void> _probeSound() async {
+    if (mounted) setState(() {
+      _sDur = 0;
+      _sRange = const RangeValues(0, 8);
+    });
+    VideoPlayerController? c;
+    try {
+      c = await _soundController();
+      if (c == null) return;
+      await c.initialize();
+      final d = c.value.duration.inMilliseconds / 1000.0;
+      if (mounted && d > 0) setState(() {
+        _sDur = d;
+        _sRange = RangeValues(0, d < 8 ? d : 8);
+      });
+    } catch (_) {
+      // length unknown: the slider simply covers 60 s
+    } finally {
+      try {
+        await c?.dispose();
+      } catch (_) {}
+    }
+  }
+
+  /// Crop of the sound: the two ends stay 1 to 8 s apart (like the video clip).
+  void _onSoundRange(RangeValues r) {
+    if (_previewing) _stopPreview(); // the next play uses the new part
+    final max = _sDur > 0 ? _sDur : 60.0;
+    if (max <= 1) {
+      setState(() => _sRange = RangeValues(0, max));
+      return;
+    }
+    var a = r.start, b = r.end;
+    final startMoved = (a - _sRange.start).abs() > (b - _sRange.end).abs();
+    if (b - a > 8) { if (startMoved) { b = a + 8; } else { a = b - 8; } }
+    if (b - a < 1) { if (startMoved) { a = b - 1; } else { b = a + 1; } }
+    a = a.clamp(0.0, max - 1).toDouble();
+    b = b.clamp(a + 1, max).toDouble();
+    setState(() => _sRange = RangeValues(a, b));
+  }
+
+  /// Plays the picked sound so it can be heard before sending (from the chosen start, at most 8 s: what the sticker will use).
+  Future<void> _previewSound() async {
+    if (_previewing) {
+      await _stopPreview();
+      return;
+    }
+    await _stopPreview();
+    final VideoPlayerController? made;
+    try {
+      made = await _soundController();
+    } catch (_) {
+      _say('Could not play this sound.');
+      return;
+    }
+    if (made == null) return;
+    final c = made;
+    await _vc?.pause(); // the sticker video preview must not play over it
+    _pc = c;
+    if (mounted) setState(() => _previewing = true);
+    try {
+      await c.initialize();
+      final from = Duration(milliseconds: (_sRange.start * 1000).round());
+      final to = Duration(milliseconds: (_sRange.end * 1000).round());
+      await c.seekTo(from);
+      c.addListener(() {
+        final v = c.value;
+        if (_pc == c && v.isInitialized && (v.position >= to || (v.duration > Duration.zero && v.position >= v.duration))) _stopPreview();
+      });
+      await c.play();
+    } catch (_) {
+      if (_pc == c) {
+        await _stopPreview();
+        _say('Could not play this sound.');
+      }
+    }
   }
 
   void _say(String m, {bool ok = false}) {
@@ -225,6 +335,7 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
   }
 
   Future<void> _pickSoundFromVideo() async {
+    await _stopPreview();
     final x = await ImagePicker().pickVideo(source: ImageSource.gallery);
     if (x == null) return;
     final b = await x.readAsBytes();
@@ -237,9 +348,11 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
       _audioName = x.name;
       _msg = '';
     });
+    _probeSound();
   }
 
   Future<void> _pickSfx() async {
+    await _stopPreview();
     final r = await showModalBottomSheet<Map<String, String>>(
       context: context,
       isScrollControlled: true,
@@ -251,9 +364,11 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
       _sfxName = r['name'] ?? '';
       _msg = '';
     });
+    _probeSound();
   }
 
   Future<void> _pickAudio() async {
+    await _stopPreview();
     const group = XTypeGroup(label: 'Audio', mimeTypes: <String>['audio/*']);
     final f = await openFile(acceptedTypeGroups: <XTypeGroup>[group]);
     if (f == null) return;
@@ -267,9 +382,11 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
       _audioName = f.name;
       _msg = '';
     });
+    _probeSound();
   }
 
   Future<void> _send() async {
+    await _stopPreview();
     if (_media == null && _mid == null) {
       _say('Pick a sticker first.');
       return;
@@ -307,7 +424,8 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
         if (_snd == _Snd.phone && _audio != null) 'audio': base64Encode(_audio!),
         if (_snd == _Snd.tiktok) 'tiktok': _link.text.trim(),
         if (_snd == _Snd.library) 'sfx': _sfxId,
-        if (_snd != _Snd.video) 'start': _start.round(),
+        if (_snd != _Snd.video) 'start': double.parse(_sRange.start.toStringAsFixed(1)),
+        if (_snd != _Snd.video) 'soundLen': double.parse((_sRange.end - _sRange.start).toStringAsFixed(1)),
         if (_media != null && _kind == 'video') 'clipStart': double.parse(_range.start.toStringAsFixed(1)),
         if (_media != null && _kind == 'video') 'clipLen': double.parse((_range.end - _range.start).toStringAsFixed(1)),
         if (to.isNotEmpty) 'to': to,
@@ -412,7 +530,11 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
                 ButtonSegment(value: _Snd.video, label: Text('Video')),
               ],
               selected: {_snd},
-              onSelectionChanged: _busy ? null : (s) => setState(() => _snd = s.first),
+              onSelectionChanged: _busy ? null : (s) {
+                _stopPreview();
+                setState(() => _snd = s.first);
+                _probeSound();
+              },
             ),
             const SizedBox(height: 12),
             if (_snd == _Snd.library)
@@ -427,6 +549,14 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
                 icon: const Icon(Icons.library_music_rounded),
                 label: Text(_audioName.isEmpty ? 'Pick a sound (files or gallery)' : _audioName, maxLines: 1, overflow: TextOverflow.ellipsis),
               ),
+            if ((_snd == _Snd.phone && _audio != null) || (_snd == _Snd.library && _sfxId.isNotEmpty)) ...[
+              const SizedBox(height: 8),
+              FilledButton.tonalIcon(
+                onPressed: _busy ? null : _previewSound,
+                icon: Icon(_previewing ? Icons.stop_rounded : Icons.play_arrow_rounded),
+                label: Text(_previewing ? 'Stop' : 'Play sound (${_sRange.start.toStringAsFixed(1)} s to ${_sRange.end.toStringAsFixed(1)} s)'),
+              ),
+            ],
             if (_snd == _Snd.tiktok)
               TextField(
                 controller: _link,
@@ -438,8 +568,18 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
               Text("The sound of the video you picked above, for the part you chose, is used.", style: TextStyle(fontSize: 12.5, color: VC.sub)),
             if (_snd != _Snd.video) ...[
               const SizedBox(height: 10),
-              Text('Start the sound at ${_start.round()} s (up to 8 s is used)', style: TextStyle(fontSize: 12.5, color: VC.sub)),
-              Slider(value: _start, min: 0, max: 60, divisions: 60, onChanged: _busy ? null : (v) => setState(() => _start = v)),
+              Text('Sound clip: ${_sRange.start.toStringAsFixed(1)} s to ${_sRange.end.toStringAsFixed(1)} s (${(_sRange.end - _sRange.start).toStringAsFixed(1)} s, max 8 s)', style: TextStyle(fontSize: 12.5, color: VC.sub)),
+              Builder(builder: (_) {
+                final max = _sDur > 0 ? _sDur : 60.0;
+                return RangeSlider(
+                  values: RangeValues(_sRange.start.clamp(0.0, max).toDouble(), _sRange.end.clamp(0.0, max).toDouble()),
+                  min: 0,
+                  max: max,
+                  divisions: (max * 10).round().clamp(1, 3000),
+                  labels: RangeLabels('${_sRange.start.toStringAsFixed(1)} s', '${_sRange.end.toStringAsFixed(1)} s'),
+                  onChanged: _busy ? null : _onSoundRange,
+                );
+              }),
             ],
           ]),
           _card('3. Send to', [
@@ -490,7 +630,10 @@ class _KeptStickers extends StatefulWidget {
 }
 
 class _KeptStickersState extends State<_KeptStickers> {
-  List<String>? _ids;
+  // the last list stays in memory while the app is open, so the next time the sheet opens at once and refreshes in the background
+  static List<String>? _lastIds;
+  static String _lastFor = '';
+  List<String>? _ids = _lastFor == BotApi.I.number ? _lastIds : null;
   String _err = '';
 
   @override
@@ -502,12 +645,18 @@ class _KeptStickersState extends State<_KeptStickers> {
   Future<void> _load() async {
     try {
       final r = await BotApi.I.api('/api/soundsticker/list');
-      final l = ((r['stickers'] as List?) ?? []).map((e) => e.toString()).toList();
-      if (mounted) setState(() => _ids = l);
+      // each sticker once (the server also does this; this keeps an old server from showing the same id twice)
+      final l = <String>{...((r['stickers'] as List?) ?? []).map((e) => e.toString())}.toList();
+      _lastIds = l;
+      _lastFor = BotApi.I.number;
+      if (mounted) setState(() {
+        _ids = l;
+        _err = '';
+      });
     } on BotError catch (e) {
       if (mounted) setState(() => _err = e.message);
     } catch (_) {
-      if (mounted) setState(() => _err = 'Could not load your stickers.');
+      if (mounted && _ids == null) setState(() => _err = 'Could not load your stickers.');
     }
   }
 
@@ -525,22 +674,32 @@ class _KeptStickersState extends State<_KeptStickers> {
               padding: const EdgeInsets.all(24),
               child: Text('No stickers kept yet. Stickers that arrive in your chats while the bot is running show up here.', textAlign: TextAlign.center, style: TextStyle(color: VC.sub))));
     } else {
-      body = GridView.count(
-        crossAxisCount: 3,
-        mainAxisSpacing: 8,
-        crossAxisSpacing: 8,
+      // built only for the stickers on screen, small pictures, kept on the phone after the first load
+      final ids = _ids!;
+      body = GridView.builder(
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, mainAxisSpacing: 8, crossAxisSpacing: 8),
         padding: const EdgeInsets.all(12),
-        children: [
-          for (final id in _ids!)
-            InkWell(
-              onTap: () => Navigator.of(context).pop(id),
-              child: Container(
-                decoration: BoxDecoration(color: VC.soft, borderRadius: BorderRadius.circular(12)),
-                padding: const EdgeInsets.all(6),
-                child: Image.network(BotApi.I.mediaUrl(id), headers: BotApi.I.headers, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_rounded)),
+        itemCount: ids.length,
+        itemBuilder: (_, i) {
+          final id = ids[i];
+          return InkWell(
+            onTap: () => Navigator.of(context).pop(id),
+            child: Container(
+              decoration: BoxDecoration(color: VC.soft, borderRadius: BorderRadius.circular(12)),
+              padding: const EdgeInsets.all(6),
+              child: CachedNetworkImage(
+                imageUrl: BotApi.I.mediaUrl(id),
+                cacheKey: 'stk-${BotApi.I.number}-$id',
+                httpHeaders: BotApi.I.headers,
+                memCacheWidth: 240,
+                fit: BoxFit.contain,
+                fadeInDuration: const Duration(milliseconds: 120),
+                placeholder: (_, __) => const Center(child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))),
+                errorWidget: (_, __, ___) => const Icon(Icons.broken_image_rounded),
               ),
             ),
-        ],
+          );
+        },
       );
     }
     return SizedBox(

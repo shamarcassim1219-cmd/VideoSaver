@@ -132,6 +132,8 @@ class _BotsScreenState extends State<BotsScreen> {
         });
         return;
       }
+      if (s['pro'] is bool) await BotApi.I.setProCached(s['pro'] as bool);
+      if (!mounted) return;
       setState(() {
         _st = s;
         _err = null;
@@ -280,7 +282,21 @@ class _BotsScreenState extends State<BotsScreen> {
               onRefresh: _refresh,
               child: ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 24), children: [
                 Row(children: [
-                  Expanded(child: Text(tr('tabBots'), style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800))),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Stack(clipBehavior: Clip.none, children: [
+                        Text(tr('tabBots'), style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800)),
+                        // Santa hat on the first letter (the B), leaning to the left. December only.
+                        if (isChristmasTime)
+                          Positioned(
+                            left: -9,
+                            top: -17,
+                            child: IgnorePointer(child: Transform.rotate(angle: -0.5, child: const SantaHat(width: 28))),
+                          ),
+                      ]),
+                    ),
+                  ),
                   const ThemeModeToggle(),
                 ]),
                 const SizedBox(height: 16),
@@ -293,8 +309,9 @@ class _BotsScreenState extends State<BotsScreen> {
         ),
       );
 
-  /// Pro for the linked bot: the server's answer (number plan or account), else the cached account.
-  bool get _pro => _st?['pro'] is bool ? _st!['pro'] as bool : AccountApi.I.isPro;
+  /// Pro belongs to the linked number only (not to the email account). Not linked = not Pro, so the PRO badges show again.
+  /// While the first answer is loading, the last known answer for this number is used so the badges do not flash.
+  bool get _pro => BotApi.I.linked && (_st?['pro'] is bool ? _st!['pro'] as bool : BotApi.I.proCached);
 
   /// Not linked yet, after tapping the WhatsApp tile: number, "I agree", terms, then the pairing code.
   List<Widget> _addBotView() => [

@@ -2,14 +2,16 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-/// Christmas decorations (Santa hat on the bot logo + falling snow on the Bots tab).
+/// Christmas decorations (Santa hat on the "B" of the Bots title + falling snow on the Bots tab and the login / sign up screens).
 /// On only in December, so they disappear by themselves after 31 December (the phone's date decides).
 bool get isChristmasTime => DateTime.now().month == 12;
 
 /// Light falling snow. One animation, about 26 flakes drawn in a single paint call, no network, no images,
 /// so it stays smooth on slow phones. It stops while the tab is hidden or the phone asks for no animations.
 class SnowFall extends StatefulWidget {
-  const SnowFall({super.key});
+  /// true = always white flakes (for the green login screen), otherwise white in dark mode and light blue in light mode.
+  final bool white;
+  const SnowFall({super.key, this.white = false});
   @override
   State<SnowFall> createState() => _SnowFallState();
 }
@@ -20,7 +22,11 @@ class _SnowFallState extends State<SnowFall> with SingleTickerProviderStateMixin
 
   static List<_Flake> _make() {
     final r = math.Random(24);
-    return List.generate(26, (_) => _Flake(r.nextDouble(), r.nextDouble(), 1 + r.nextInt(3), 1 + r.nextInt(3), r.nextDouble() * 12 + 6, 1.2 + r.nextDouble() * 2.2, r.nextDouble()));
+    return List.generate(
+        26,
+        (i) => _Flake(r.nextDouble(), r.nextDouble(), 1 + r.nextInt(3), 1 + r.nextInt(3), r.nextDouble() * 12 + 6,
+            i % 4 == 0 ? 4.5 + r.nextDouble() * 2.5 : 1.2 + r.nextDouble() * 2.2, r.nextDouble(),
+            crystal: i % 4 == 0)); // every 4th flake is a 6-arm snowflake, the rest are round dots
   }
 
   @override
@@ -37,7 +43,7 @@ class _SnowFallState extends State<SnowFall> with SingleTickerProviderStateMixin
       child: RepaintBoundary(
         child: CustomPaint(
           size: Size.infinite,
-          painter: _SnowPainter(_c, _flakes, dark ? Colors.white : const Color(0xFF8FB0CF)),
+          painter: _SnowPainter(_c, _flakes, dark || widget.white ? Colors.white : const Color(0xFF8FB0CF)),
         ),
       ),
     );
@@ -48,7 +54,8 @@ class _Flake {
   final double x, phase;
   final int fall, sway; // whole turns per loop, so the loop has no jump
   final double swayPx, radius, alpha;
-  const _Flake(this.x, this.phase, this.fall, this.sway, this.swayPx, this.radius, this.alpha);
+  final bool crystal;
+  const _Flake(this.x, this.phase, this.fall, this.sway, this.swayPx, this.radius, this.alpha, {this.crystal = false});
 }
 
 class _SnowPainter extends CustomPainter {
@@ -64,12 +71,41 @@ class _SnowPainter extends CustomPainter {
       final y = ((f.phase + t.value * f.fall) % 1.0) * (size.height + 20) - 10;
       final x = f.x * size.width + math.sin((t.value * f.sway + f.phase) * 2 * math.pi) * f.swayPx;
       p.color = color.withAlpha((120 + 120 * f.alpha).round());
-      canvas.drawCircle(Offset(x, y), f.radius, p);
+      if (f.crystal) {
+        // 6-arm snowflake: three lines through the centre that turn slowly while it falls
+        final line = Paint()
+          ..isAntiAlias = true
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeWidth = 1.1
+          ..color = p.color;
+        final spin = (t.value * f.fall + f.phase) * math.pi;
+        for (var k = 0; k < 3; k++) {
+          final a = spin + k * math.pi / 3;
+          final dx = math.cos(a) * f.radius, dy = math.sin(a) * f.radius;
+          canvas.drawLine(Offset(x - dx, y - dy), Offset(x + dx, y + dy), line);
+        }
+      } else {
+        canvas.drawCircle(Offset(x, y), f.radius, p);
+      }
     }
   }
 
   @override
   bool shouldRepaint(_SnowPainter old) => old.color != color;
+}
+
+/// Puts the falling snow over a whole screen (login, sign up, verify email, reset password). December only.
+class SnowOver extends StatelessWidget {
+  final Widget child;
+  final bool white;
+  const SnowOver({super.key, required this.child, this.white = false});
+
+  @override
+  Widget build(BuildContext context) => Stack(children: [
+        Positioned.fill(child: child),
+        Positioned.fill(child: SnowFall(white: white)), // ignores touches
+      ]);
 }
 
 /// A small Santa hat, drawn with paths (no image file).

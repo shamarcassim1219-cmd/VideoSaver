@@ -103,11 +103,11 @@ async function tiktokSound(link, dir) {
  * Make the two parts of a sound sticker.
  *  media: Buffer of the picture (jpg / png / webp sticker) or a video / gif
  *  kind:  'image' | 'video' (a hint; a .webp sticker is detected by itself)
- *  audio: Buffer of a sound file from the phone (optional)   tiktok: a TikTok link (optional)   start: seconds to skip in the sound
+ *  audio: Buffer of a sound file from the phone (optional)   tiktok: a TikTok link (optional)   start: seconds to skip in the sound   soundLen: how many seconds of it to use (1 .. maxSec, default maxSec)
  *  With neither audio nor tiktok, the video's own sound is used.
  * Returns { webp, ogg, seconds, waveform, animated }.
  */
-export async function buildSoundSticker({ media, kind = 'image', audio = null, tiktok = '', start = 0, clipStart = 0, clipLen = 0, maxSec = SOUND_STICKER_MAX_SEC }) {
+export async function buildSoundSticker({ media, kind = 'image', audio = null, tiktok = '', start = 0, soundLen = 0, clipStart = 0, clipLen = 0, maxSec = SOUND_STICKER_MAX_SEC }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ss-'))
   const inFile = path.join(dir, 'in'), webpFile = path.join(dir, 's.webp'), oggFile = path.join(dir, 'a.ogg')
   try {
@@ -126,7 +126,7 @@ export async function buildSoundSticker({ media, kind = 'image', audio = null, t
     else { soundFile = inFile; soundIsVideo = true }
     // the video's own sound follows the chosen clip; a phone / TikTok sound uses its own start
     const ss = soundIsVideo ? cs : Math.max(0, Math.min(600, Number(start) || 0))
-    const sndSec = soundIsVideo && kind === 'video' ? clipSec : maxSec
+    const sndSec = soundIsVideo && kind === 'video' ? clipSec : Math.max(1, Math.min(maxSec, Number(soundLen) || maxSec))
     try {
       await ffmpeg([...(ss ? ['-ss', String(ss)] : []), '-i', soundFile, '-t', String(sndSec), '-vn', '-c:a', 'libopus', '-b:a', '32k', '-ar', '48000', '-ac', '1', oggFile])
     } catch { throw new Error(soundIsVideo ? 'no_audio' : 'bad_audio') }

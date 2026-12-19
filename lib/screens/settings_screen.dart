@@ -259,8 +259,6 @@ class _AccountHeaderState extends State<_AccountHeader> with WidgetsBindingObser
 
   @override
   Widget build(BuildContext context) {
-    final tier = AccountApi.I.tier;
-    final badgeColor = tier == 'premium' ? const Color(0xFF5E5CE6) : tier == 'pro' ? VC.green : VC.chevron;
     return VCard(
       child: Row(children: [
         Container(
@@ -275,14 +273,6 @@ class _AccountHeaderState extends State<_AccountHeader> with WidgetsBindingObser
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(_AccountCardState._maskEmail(AccountApi.I.email), overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-            const SizedBox(height: 5),
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 300),
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(color: badgeColor, borderRadius: BorderRadius.circular(20)),
-              child: Text(tier == 'premium' ? 'PREMIUM' : tier == 'pro' ? 'PRO' : 'FREE',
-                  style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 0.4)),
-            ),
           ]),
         ),
       ]),

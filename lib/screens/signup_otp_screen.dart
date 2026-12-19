@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../core/christmas.dart';
+
 import '../core/account_api.dart';
 import '../core/nav.dart';
 import '../core/theme.dart';
@@ -52,7 +54,8 @@ class _SignupOtpScreenState extends State<SignupOtpScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => SnowOver(
+        child: Scaffold(
         backgroundColor: VC.bg,
         appBar: AppBar(backgroundColor: VC.bg, elevation: 0, title: const Text('Verify your email')),
         body: SafeArea(
@@ -70,5 +73,5 @@ class _SignupOtpScreenState extends State<SignupOtpScreen> {
             ]),
           ),
         ),
-      );
+      ));
 }

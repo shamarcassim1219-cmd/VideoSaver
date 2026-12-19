@@ -323,7 +323,7 @@ const _kindIcon = {
 
 /// The server's own answer about Pro; older servers did not send it.
 bool _proIn(Map s, Map plan) =>
-    s['pro'] is bool ? s['pro'] as bool : AccountApi.I.isPro || (plan['active'] == true && plan['tier'] != null);
+    s['pro'] is bool ? s['pro'] as bool : (plan['active'] == true && plan['tier'] != null);
 
 // ======================= Tools hub =======================
 class ToolsPage extends StatefulWidget {
@@ -339,10 +339,9 @@ class _ToolsPageState extends State<ToolsPage> {
   // not hardcoded here. Starts at "everything except Reports" (the old default) until the real,
   // server-set list loads, so a slow/failed network call never silently unlocks everything.
   Set<String> _proTools = {'chats', 'locked', 'blocked', 'meme', 'soundsticker', 'replies', 'schedule', 'callrem', 'calls', 'statuses', 'lastseen', 'callrec'};
-  // Pro if EITHER the email account has a Pro/Premium tier, or this WhatsApp number has its own
-  // active plan — starts from the (instant, cached) account tier so a slow/failed network call
-  // never silently unlocks everything by leaving this at "not known yet".
-  bool _isPro = AccountApi.I.isPro;
+  // Pro belongs to the WhatsApp number only (not the email account). Starts from the last known answer so a
+  // slow/failed network call never flashes the wrong state.
+  bool _isPro = BotApi.I.proCached;
 
   bool _locked(String key, bool pro) => pro && !_isPro && !_free.contains(key);
 
@@ -379,7 +378,7 @@ class _ToolsPageState extends State<ToolsPage> {
         });
       }
     } catch (_) {
-      if (mounted) setState(() => _isPro = AccountApi.I.isPro);
+      if (mounted) setState(() => _isPro = BotApi.I.proCached);
     }
   }
 
@@ -493,12 +492,11 @@ class _ProGateState extends State<_ProGate> {
   }
 
   Future<void> _check() async {
-    var pro = AccountApi.I.isPro;
+    var pro = BotApi.I.proCached;
     var needsPro = true;
     var free = false;
     try {
       await AccountApi.I.refreshMe();
-      pro = AccountApi.I.isPro;
     } catch (_) {}
     try {
       final s = await BotApi.I.status();

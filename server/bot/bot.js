@@ -9,6 +9,7 @@ import makeWASocket, {
 import pino from 'pino'
 import path from 'path'
 import fs from 'fs'
+import crypto from 'node:crypto'
 import os from 'os'
 import { spawn } from 'node:child_process'
 import config from './config.js'
@@ -725,6 +726,7 @@ const spamTrack = new Map()
   // ---- Photos / voice / stickers kept on this server (survive a restart and a re-link; the chat list alone does not hold the bytes) ----
   const MC_DIR = path.join(dir, 'mcache')
   const MC_MAX = (+process.env.MEDIA_CACHE_MB || 300) * 1048576
+  const stkIdx = new Map() // sticker list index: file key -> { at, hash } (null = not a sticker)
   const mcPath = (mid) => path.join(MC_DIR, String(mid).replace(/[^A-Za-z0-9_-]/g, '_'))
   const mcRead = (mid) => {
     try { const f = mcPath(mid); if (fs.existsSync(f)) return { buf: fs.readFileSync(f), mime: fs.readFileSync(f + '.mime', 'utf8') } } catch {}
@@ -1671,17 +1673,41 @@ const spamTrack = new Map()
       return { to: num(jid) }
     },
     // Sound sticker (sticker + sound as ONE message) from the app's "Sound sticker" tool
+    // Kept stickers for the app's "My WhatsApp stickers": every sticker once (the same picture that arrived in several
+    // chats / messages is stored once per message, so they are matched by their content), newest first, at most 60.
+    // What was learnt about a file never changes, so it is remembered and a repeat call only looks at new files.
     stickerList: () => {
       try {
         if (!fs.existsSync(MC_DIR)) return []
-        return fs.readdirSync(MC_DIR)
-          .filter((n) => n.endsWith('.mime'))
-          .map((n) => { const k = n.slice(0, -5); let mime = ''; let at = 0; try { mime = fs.readFileSync(path.join(MC_DIR, n), 'utf8'); at = fs.statSync(path.join(MC_DIR, k)).mtimeMs } catch {} ; return { k, mime, at } })
-          .filter((x) => x.mime === 'image/webp' && x.at)
-          .sort((a, b) => b.at - a.at).slice(0, 90).map((x) => x.k)
+        const names = fs.readdirSync(MC_DIR).filter((n) => n.endsWith('.mime'))
+        const live = new Set()
+        for (const n of names) {
+          const k = n.slice(0, -5)
+          live.add(k)
+          if (stkIdx.has(k)) continue
+          let e = null
+          try {
+            if (fs.readFileSync(path.join(MC_DIR, n), 'utf8') === 'image/webp') {
+              const f = path.join(MC_DIR, k)
+              const buf = fs.readFileSync(f)
+              e = { at: fs.statSync(f).mtimeMs, hash: crypto.createHash('md5').update(buf).digest('hex') }
+            }
+          } catch {}
+          stkIdx.set(k, e)
+        }
+        for (const k of [...stkIdx.keys()]) if (!live.has(k)) stkIdx.delete(k) // cleaned away by the cache limit
+        const seen = new Set()
+        const out = []
+        for (const [k, e] of [...stkIdx.entries()].filter(([, e]) => e && e.at).sort((a, b) => b[1].at - a[1].at)) {
+          if (seen.has(e.hash)) continue
+          seen.add(e.hash)
+          out.push(k)
+          if (out.length >= 60) break
+        }
+        return out
       } catch { return [] }
     },
-    sendSoundSticker: async ({ media, mid, kind, audio, sfx, tiktok, start, clipStart, clipLen, to }) => {
+    sendSoundSticker: async ({ media, mid, kind, audio, sfx, tiktok, start, soundLen, clipStart, clipLen, to }) => {
       const sock = session.sock
       if (!sock) throw new Error('not_running')
       if (!ffmpegReady()) throw new Error('no_ffmpeg')
@@ -1690,7 +1716,7 @@ const spamTrack = new Map()
       if (!buf || !buf.length) throw new Error('no_media')
       let raw = audio ? Buffer.from(String(audio), 'base64') : null
       if (!raw && sfx) { const f = sfxFile(sfx); if (!f) throw new Error('bad_audio'); raw = fs.readFileSync(f) }
-      const parts = await buildSoundSticker({ media: buf, kind, audio: raw, tiktok, start, clipStart, clipLen })
+      const parts = await buildSoundSticker({ media: buf, kind, audio: raw, tiktok, start, soundLen, clipStart, clipLen })
       const jid = `${to || id}@s.whatsapp.net`
       try {
         await sendSoundStickerMsg(sock, jid, parts)

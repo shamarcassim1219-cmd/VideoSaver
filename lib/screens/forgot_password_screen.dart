@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../core/christmas.dart';
+
 import '../core/account_api.dart';
 import '../core/nav.dart';
 import '../core/theme.dart';
@@ -151,7 +153,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => SnowOver(
+        child: Scaffold(
         backgroundColor: VC.bg,
         appBar: AppBar(backgroundColor: VC.bg, elevation: 0, title: const Text('Reset password')),
         body: SafeArea(
@@ -164,5 +167,5 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             ]),
           ),
         ),
-      );
+      ));
 }

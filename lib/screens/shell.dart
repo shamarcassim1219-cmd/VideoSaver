@@ -1,3 +1,4 @@
+import '../core/christmas.dart';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -176,7 +177,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
         final r = Remote.I;
         final tabs = <(Widget, IconData, IconData, String)>[
           if (!r.isOff('bots')) (const BotsScreen(), Icons.smart_toy_outlined, Icons.smart_toy_rounded, tr('tabBots')),
-          (const SettingsScreen(), Icons.settings_outlined, Icons.settings_rounded, tr('tabSettings')),
+          (const SnowOver(child: SettingsScreen()), Icons.settings_outlined, Icons.settings_rounded, tr('tabSettings')),
         ];
         final tab = _tab.clamp(0, tabs.length - 1);
         return Scaffold(

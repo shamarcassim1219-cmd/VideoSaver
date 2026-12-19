@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import '../core/christmas.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
 import '../core/account_api.dart';
@@ -134,7 +136,9 @@ class _AuthScreenState extends State<AuthScreen> {
       );
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => SnowOver(
+        white: true,
+        child: Scaffold(
         backgroundColor: VC.greenDark,
         body: Container(
           decoration: BoxDecoration(
@@ -256,5 +260,5 @@ class _AuthScreenState extends State<AuthScreen> {
             ]),
           ),
         ),
-      );
+      ));
 }

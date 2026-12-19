@@ -1558,7 +1558,7 @@ const server = http.createServer(async (req, res) => {
         if (to && !/^\d{9,15}$/.test(to)) return send(res, 400, { error: 'bad_number', message: 'Enter the number with its country code, like 94711234567.' })
         if (!body.media && !body.mid) return send(res, 400, { error: 'no_photo', message: 'Pick a sticker first.' })
         try {
-          const r = await s.sendSoundSticker({ media: body.media, mid: body.mid, kind: body.kind === 'video' ? 'video' : 'image', audio: body.audio, sfx: body.sfx, tiktok: body.tiktok, start: Number(body.start) || 0, clipStart: Number(body.clipStart) || 0, clipLen: Number(body.clipLen) || 0, to })
+          const r = await s.sendSoundSticker({ media: body.media, mid: body.mid, kind: body.kind === 'video' ? 'video' : 'image', audio: body.audio, sfx: body.sfx, tiktok: body.tiktok, start: Number(body.start) || 0, soundLen: Number(body.soundLen) || 0, clipStart: Number(body.clipStart) || 0, clipLen: Number(body.clipLen) || 0, to })
           return send(res, 200, { ok: true, ...r })
         } catch (e) {
           const m = String(e && e.message || '')

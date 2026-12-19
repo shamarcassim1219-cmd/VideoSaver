@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
-import 'christmas.dart';
 import 'config.dart';
 import 'theme.dart';
 
@@ -47,17 +46,7 @@ class _BrandLogoState extends State<BrandLogo> {
 
   @override
   Widget build(BuildContext context) {
-    final logo = _logo();
-    if (!isChristmasTime) return logo;
-    // Santa hat on the top-left of the circle (December only)
-    return Stack(clipBehavior: Clip.none, children: [
-      logo,
-      Positioned(
-        left: -widget.size * 0.06,
-        top: -widget.size * 0.34,
-        child: IgnorePointer(child: Transform.rotate(angle: -0.32, child: SantaHat(width: widget.size * 0.72))),
-      ),
-    ]);
+    return _logo(); // no Santa hat on the logo any more (it sits on the B of "Bots")
   }
 
   Widget _logo() {
