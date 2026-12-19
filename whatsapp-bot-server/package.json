@@ -1,0 +1,21 @@
+{
+  "name": "vidro-md-server",
+  "version": "1.0.0",
+  "description": "VIDRO-MD multi-user WhatsApp bot server for the Vidro app",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@distube/ytdl-core": "^4.16.0",
+    "@whiskeysockets/baileys": "^7.0.0-rc.9",
+    "pino": "^9.5.0",
+    "sharp": "^0.33.5",
+    "wa-sticker-formatter": "^4.4.4",
+    "yt-search": "^2.13.1"
+  }
+}

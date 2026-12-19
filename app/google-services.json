@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "961476612985",
+    "project_id": "vidro-aeb6d",
+    "storage_bucket": "vidro-aeb6d.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:961476612985:android:24c940b2d724f650d195a8",
+        "android_client_info": {
+          "package_name": "com.shamar.videosaver"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAF3Qt17iJdH3v2VcwEtdHoChsANUuNhas"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

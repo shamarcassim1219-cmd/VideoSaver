@@ -7,3 +7,5 @@ signing/
 
 # Android release signing secrets
 android/key.properties
+app-debug.apk
+*.apk
