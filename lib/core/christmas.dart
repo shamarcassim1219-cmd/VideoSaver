@@ -87,15 +87,15 @@ class _HatPainter extends CustomPainter {
     final w = s.width, h = s.height;
     final body = Path()
       ..moveTo(w * 0.04, h * 0.84)
-      ..quadTo(w * 0.1, h * 0.12, w * 0.74, h * 0.16)
-      ..quadTo(w * 0.9, h * 0.5, w * 0.98, h * 0.84)
+      ..quadraticBezierTo(w * 0.1, h * 0.12, w * 0.74, h * 0.16)
+      ..quadraticBezierTo(w * 0.9, h * 0.5, w * 0.98, h * 0.84)
       ..close();
     canvas.drawPath(body, Paint()..color = const Color(0xFFD62F2F)..isAntiAlias = true);
     // a lighter fold on the hat
     final fold = Path()
       ..moveTo(w * 0.42, h * 0.84)
-      ..quadTo(w * 0.42, h * 0.3, w * 0.7, h * 0.2)
-      ..quadTo(w * 0.62, h * 0.5, w * 0.7, h * 0.84)
+      ..quadraticBezierTo(w * 0.42, h * 0.3, w * 0.7, h * 0.2)
+      ..quadraticBezierTo(w * 0.62, h * 0.5, w * 0.7, h * 0.84)
       ..close();
     canvas.drawPath(fold, Paint()..color = const Color(0xFFE85050)..isAntiAlias = true);
     final white = Paint()..color = Colors.white..isAntiAlias = true;
