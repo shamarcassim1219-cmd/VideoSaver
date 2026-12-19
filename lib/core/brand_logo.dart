@@ -3,14 +3,15 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
+import 'christmas.dart';
 import 'config.dart';
 import 'theme.dart';
 
 /// The round Zanebot logo. When the admin picked a logo in the admin app it shows that picture,
 /// otherwise the default chat icon. The version number is asked once per app start (a new logo shows after a restart).
-class AppLogo extends StatefulWidget {
+class BrandLogo extends StatefulWidget {
   final double size;
-  const AppLogo({super.key, this.size = 52});
+  const BrandLogo({super.key, this.size = 52});
 
   static int _v = 0;
   static Future<void>? _loading;
@@ -25,14 +26,14 @@ class AppLogo extends StatefulWidget {
       }();
 
   @override
-  State<AppLogo> createState() => _AppLogoState();
+  State<BrandLogo> createState() => _BrandLogoState();
 }
 
-class _AppLogoState extends State<AppLogo> {
+class _BrandLogoState extends State<BrandLogo> {
   @override
   void initState() {
     super.initState();
-    AppLogo._load().then((_) {
+    BrandLogo._load().then((_) {
       if (mounted) setState(() {});
     });
   }
@@ -46,13 +47,27 @@ class _AppLogoState extends State<AppLogo> {
 
   @override
   Widget build(BuildContext context) {
-    if (AppLogo._v == 0) return _fallback();
+    final logo = _logo();
+    if (!isChristmasTime) return logo;
+    // Santa hat on the top-left of the circle (December only)
+    return Stack(clipBehavior: Clip.none, children: [
+      logo,
+      Positioned(
+        left: -widget.size * 0.06,
+        top: -widget.size * 0.34,
+        child: IgnorePointer(child: Transform.rotate(angle: -0.32, child: SantaHat(width: widget.size * 0.72))),
+      ),
+    ]);
+  }
+
+  Widget _logo() {
+    if (BrandLogo._v == 0) return _fallback();
     return SizedBox(
       width: widget.size,
       height: widget.size,
       child: ClipOval(
         child: Image.network(
-          '${Config.botServer}/api/logo?v=${AppLogo._v}',
+          '${Config.botServer}/api/logo?v=${BrandLogo._v}',
           fit: BoxFit.cover,
           errorBuilder: (_, __, ___) => _fallback(),
         ),

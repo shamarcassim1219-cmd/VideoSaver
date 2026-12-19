@@ -4,7 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/account_api.dart';
-import '../core/app_logo.dart';
+import '../core/brand_logo.dart';
+import '../core/christmas.dart';
 import '../core/bot_api.dart';
 import '../core/smooth_route.dart';
 import '../core/lang.dart';
@@ -273,7 +274,8 @@ class _BotsScreenState extends State<BotsScreen> {
           onPopInvokedWithResult: (didPop, _) {
             if (!didPop) setState(() => _showLink = false);
           },
-          child: SafeArea(
+          child: Stack(children: [
+           SafeArea(
             child: RefreshIndicator(
               onRefresh: _refresh,
               child: ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 24), children: [
@@ -285,7 +287,9 @@ class _BotsScreenState extends State<BotsScreen> {
                 if (!BotApi.I.linked) ...(_showLink ? _addBotView() : _tiles()) else if (_code != null && _st?['status'] != 'connected') ..._codeView() else ..._statusView(),
               ]),
             ),
-          ),
+           ),
+           const Positioned.fill(child: SnowFall()), // December only, ignores touches
+          ]),
         ),
       );
 
@@ -517,7 +521,7 @@ class _BotsScreenState extends State<BotsScreen> {
     return [
       VCard(
         child: Row(children: [
-          const AppLogo(size: 52),
+          const BrandLogo(size: 52),
           const SizedBox(width: 14),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

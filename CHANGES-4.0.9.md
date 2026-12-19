@@ -6,7 +6,7 @@ App
 - App languages are English, Sinhala and Tamil only. An old Singlish / Tanglish choice moves to Sinhala / Tamil (the bot language follows).
 - Invite friends: shows the reward the admin picked (Telegram key, or WhatsApp bot time) and says each friend phone counts once.
 - Buy plan: choose the payment method the admin added (bank transfer, cash, Binance ...). The reference box takes English letters and numbers only (English keyboard).
-- The round logo on the Bots tab is the logo the admin uploaded (default icon when none).
+- The round logo on the Bots tab (widget BrandLogo) is the logo the admin uploaded (default icon when none).
 - Every account call now carries this phone's id (needed for the Pro notice below).
 
 Server (files: accounts.js, rewards.js, ms-extra.js, server.js)
