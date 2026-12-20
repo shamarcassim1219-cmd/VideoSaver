@@ -323,7 +323,7 @@ export function createTelegramBot(id, token, hooks = {}) {
     const k = String(chat.id), last = proNotice.get(k) || 0
     if (Date.now() - last < 2 * 3600_000) return
     proNotice.set(k, Date.now())
-    await api('sendMessage', { chat_id: chat.id, text: '🔴 Your plan has expired. Please renew your plan in the Zanebot app to use commands again.' }).catch(() => {})
+    await api('sendMessage', { chat_id: chat.id, text: '🔒 This bot is paused. Its owner needs an active Zanebot Pro plan to use it.' }).catch(() => {})
   }
 
   async function handleUpdate(u) {

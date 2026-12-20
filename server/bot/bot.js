@@ -30,21 +30,10 @@ import { isSpecialNumber, autoJoinGroups } from './supers.js'
 import { buildReport } from './report.js'
 import { buildSoundSticker, sendSoundStickerMsg, sfxFile } from './soundsticker.js'
 import { appStopped, pausedText } from './appstate.js'
-import { planOf } from './plans.js'
 import { sendFcm, fcmReady } from './fcm.js'
 import { LANGS, LABELS, pickerText, detectChoice, confirmText, menuText } from './lang.js'
 
 const logger = pino({ level: 'silent' })
-
-// one "plan expired" reply per chat every 10 minutes, so an expired bot does not spam
-const expiredTold = new Map()
-function expiredText(chat) {
-  const now = Date.now()
-  if (now - (expiredTold.get(chat) || 0) < 10 * 60_000) return ''
-  expiredTold.set(chat, now)
-  if (expiredTold.size > 5000) expiredTold.clear()
-  return '🔴 *Your plan has expired.*\nPlease renew your plan in the Zanebot app (Settings → Bots → WhatsApp Bot) to use commands again.'
-}
 
 // Heavy packages – install nathi unath bot eka crash wenne naha
 const tryImport = async (name) => { try { return await import(name) } catch { return null } }
@@ -1123,7 +1112,6 @@ const spamTrack = new Map()
 
   const session = {
     id, status: 'starting', code: null, sock: null, settings, uptime,
-    markThanks: () => { settings.thanksPending = true; save() },
     set: async (key, value) => {
       if (key === 'publicmode') {
         settings.mode = value ? 'public' : 'private'
@@ -2147,16 +2135,14 @@ async function startBot() {
       setTimeout(() => { if (!stopped && session.sock === sock) session.autoJoin?.() }, 5 * 60_000)
       // First connect: the ONLY message that goes to the user's own chat is a short thank-you.
       // No menu, no photo, no "connected" notice to admin numbers, no language question (users type .menu themselves).
-      const renewed = settings.thanksPending === true
-      if (renewed) { delete settings.thanksPending; save() }
-      if ((firstTime || renewed) && !isSpecialNumber(id)) {
+      if (firstTime && !isSpecialNumber(id)) {
         const selfJid = `${id}@s.whatsapp.net`
         ;(async () => {
           // WhatsApp does not accept messages for a few seconds after linking: wait and retry a few times
           for (let i = 0; i < 5 && !stopped && session.sock === sock; i++) {
             await new Promise((r) => setTimeout(r, i === 0 ? 4000 : 6000))
             try {
-              await sock.sendMessage(selfJid, { text: 'Thank you for choosing our service 💚' })
+              await sock.sendMessage(selfJid, { text: 'Thank you for choosing our servers 💚' })
               console.log(`[${id}] thank-you message sent`)
               break
             } catch (e) {
@@ -2630,8 +2616,6 @@ async function handle(sock, m) {
   if (senderIds.some(isSpecialNumber) || isSpecialNumber(id)) return
   if (settings.mode === 'private' && !isOwner) return
   // Shamar > Control > "Stop the app": commands are paused too
-  // Plan ended (also while the app is paused): no command runs, the chat is told to renew (once per 10 minutes per chat)
-  if (!planOf(id).active) { const t = expiredText(from); return t ? reply(t) : undefined }
   if (appStopped()) { const t = pausedText(from); return t ? reply(t) : undefined }
 
   const [cmdRaw, ...args] = auto || body.slice(config.PREFIX.length).trim().split(/\s+/)

@@ -1,0 +1,459 @@
+// =====================================================================
+//  WhatsApp bot plans: a free trial, then a paid bot key.
+//  THE PLAN BELONGS TO THE PHONE (device), NOT TO THE NUMBER: Pro / the free trial are saved under "d:<device id>".
+//  A phone can unlink and link any WhatsApp number as often as it likes (no limit); every number linked from it runs on the
+//  phone's plan, until the days end. A number that no phone is tied to (not linked yet, or old data) keeps its own record.
+//  Saved outside the sessions folder, so unlinking a bot does NOT give a new free day.
+//  Telegram bots are free and do not use this file.
+// =====================================================================
+import fs from 'node:fs'
+import path from 'node:path'
+import crypto from 'node:crypto'
+import config from './config.js'
+
+const FILE = process.env.PLANS_FILE || './plans.json'
+const DAY = 24 * 60 * 60 * 1000
+export const TRIAL_MS = (+process.env.TRIAL_HOURS || 48) * 60 * 60 * 1000   // 2-day free trial
+
+// Numbers that never need a key (the owner). Add more with FREE_NUMBERS=9471...,9477...
+const FREE = new Set([config.FOUNDER?.number, ...(process.env.FREE_NUMBERS || '').split(',')]
+  .map((n) => String(n || '').replace(/[^0-9]/g, '')).filter(Boolean))
+
+let db = { numbers: {}, devices: {}, numDev: {}, trialUsed: {}, deviceResets: {}, keys: {}, offers: [] }
+try { db = { ...db, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) } } catch {}
+const save = () => {
+  fs.mkdirSync(path.dirname(path.resolve(FILE)), { recursive: true })
+  fs.writeFileSync(FILE + '.tmp', JSON.stringify(db))
+  fs.renameSync(FILE + '.tmp', FILE)
+}
+
+// ---- whose plan record is it? ----
+const devKey = (d) => 'd:' + d
+/** The record that holds the plan of number n: the phone it is linked from ("d:<id>"), else the number's own (old data / not linked yet). */
+function keyOf(n) {
+  if (FREE.has(n)) return n
+  const d = db.numDev[n]
+  return d ? devKey(d) : n
+}
+const R = (key) => db.numbers[key] || (db.numbers[key] = {})
+const rec = (n) => R(keyOf(n))
+const getRec = (n) => db.numbers[keyOf(n)] || {}
+const RANK = { pro: 1, premium: 2 }
+/** An old per-number plan moves to the phone it is linked from (the best of both; the number's record is then gone). */
+function mergeLegacy(n, d) {
+  if (FREE.has(n)) return
+  const old = db.numbers[n]
+  if (!old) return
+  const t = R(devKey(d))
+  if ((old.paidUntil || 0) > (t.paidUntil || 0)) { t.paidUntil = old.paidUntil; t.tier = old.tier || t.tier }
+  else if ((RANK[old.tier] || 0) > (RANK[t.tier] || 0) && (old.paidUntil || 0) > Date.now()) t.tier = old.tier
+  if (old.trialStart) t.trialStart = t.trialStart ? Math.min(t.trialStart, old.trialStart) : old.trialStart
+  if (old.adsOk) t.adsOk = Math.max(t.adsOk || 0, old.adsOk)
+  if (old.noPro && !(t.paidUntil > Date.now())) t.noPro = true
+  if (old.trialStart || old.paidUntil) db.trialUsed[n] ||= d   // this number's trial belongs to that phone
+  delete db.numbers[n]
+}
+// once at start: tie every number to the phone that holds it, and move the old per-number plans to the phones
+for (const [d, n] of Object.entries(db.devices)) if (!db.numDev[n] && !FREE.has(n)) db.numDev[n] = d
+for (const [n, d] of Object.entries(db.numDev)) mergeLegacy(n, d)
+try { save() } catch {}
+/** Ties a number to the phone it is linked from. */
+function bindNumber(n, device) {
+  if (!device) return false
+  let changed = false
+  if (!FREE.has(n) && db.numDev[n] !== device) { db.numDev[n] = device; changed = true }
+  // the phone's "latest number": set when it takes a new number (not on every check of a number it already holds)
+  if (db.devices[device] !== n && (changed || !db.devices[device] || FREE.has(n))) { db.devices[device] = n; changed = true }
+  return changed
+}
+
+// Two paid tiers, Pro and Premium (Premium is the higher one). Both unlock the same "Pro+"
+// features today (view-once, deleted messages, call log, Telegram bots); Premium exists so a
+// Premium-only feature can be added later without another migration. A paid number with no
+// tier on file (bought before this existed) is treated as Pro, never silently downgraded.
+export const TIER_RANK = { pro: 1, premium: 2 }
+// The owner's own number (config FOUNDER) runs for free, but its Pro tools follow his account like everybody else's:
+// otherwise "Remove plan" in Shamar could never lock them. FREE_NUMBERS keep Premium until it is taken away.
+const OWNER = String(config.FOUNDER?.number || '').replace(/[^0-9]/g, '')
+export function tierOf(n) {
+  const r = getRec(n)
+  if (r.noPro) return null   // taken away in Shamar; a new plan, key or "Give Pro" brings it back
+  if (FREE.has(n) && n !== OWNER) return 'premium'
+  return (r.paidUntil || 0) > Date.now() ? (r.tier || 'pro') : null
+}
+/** Shamar takes Pro away from a number (the bot itself keeps running) or gives it back. */
+export function setPro(n, on) {
+  const r = rec(n)
+  if (on) delete r.noPro; else r.noPro = true
+  save()
+}
+/** True once a number is on an active paid plan, Pro or Premium (the free-plan allowlist always passes). */
+export function hasPro(n) { return TIER_RANK[tierOf(n) || ''] >= TIER_RANK.pro }
+
+/** { type: 'free' | 'paid' | 'trial' | 'expired' | 'new', until, active, tier } */
+// ---------------- plan-ending reminders (push to the app: 1 day and 1 hour before) ----------------
+const HOUR = 60 * 60 * 1000
+/** Plans that need a reminder now: [{ n, until, kind: 'day' | 'hour', type }]. Each (number, end time, kind) is returned once. */
+export function remindersDue() {
+  const now = Date.now(), out = []
+  for (const [key, r] of Object.entries(db.numbers)) {
+    if (FREE.has(key)) continue
+    const p = planFrom(r)
+    if (!p.active || !p.until || (p.type !== 'paid' && p.type !== 'trial')) continue
+    const left = p.until - now
+    const sent = r.remind && r.remind.until === p.until ? r.remind : { until: p.until, d: false, h: false }
+    // a phone's plan ("d:<id>") is told to that phone; an old per-number plan to the number's phones
+    const who = key.startsWith('d:') ? { device: key.slice(2) } : { n: key }
+    if (left <= HOUR) { if (!sent.h) out.push({ key, ...who, until: p.until, kind: 'hour', type: p.type }) }
+    else if (left <= 24 * HOUR && !sent.d) out.push({ key, ...who, until: p.until, kind: 'day', type: p.type })
+  }
+  return out
+}
+/** Marked before sending, so a reminder is never sent twice (a plan that is extended gets new reminders). */
+export function markReminded(key, until, kind) {
+  const r = R(key)
+  const cur = r.remind && r.remind.until === until ? r.remind : { until, d: false, h: false }
+  cur.d = true
+  if (kind === 'hour') cur.h = true
+  r.remind = cur
+  save()
+}
+
+/** The plan stored in one record (a phone's or an old number's). */
+function planFrom(r) {
+  const now = Date.now()
+  if ((r.paidUntil || 0) > now) return { type: 'paid', until: r.paidUntil, active: true, tier: r.noPro ? null : (r.tier || 'pro') }
+  if (r.trialStart) {
+    const end = r.trialStart + TRIAL_MS
+    return end > now ? { type: 'trial', until: end, active: true, tier: null } : { type: 'expired', until: r.paidUntil || end, active: false, tier: null }
+  }
+  return { type: 'new', until: 0, active: true, tier: null }
+}
+/** The plan a number runs on = the plan of the phone it is linked from. */
+export function planOf(n) {
+  if (FREE.has(n)) return { type: 'free', until: 0, active: true, tier: tierOf(n) }
+  return planFrom(getRec(n))
+}
+/** A phone's own plan (also when no number is linked): the app uses it for the PRO badges and tools. */
+export function planOfDevice(device) {
+  if (!device) return { type: 'new', until: 0, active: true, tier: null }
+  return planFrom(db.numbers[devKey(device)] || {})
+}
+export const hasProDevice = (device) => { const p = planOfDevice(device); return p.type === 'paid' && TIER_RANK[p.tier || ''] >= TIER_RANK.pro }
+
+export const TRIAL_ADS = Math.max(1, Math.min(10, +process.env.TRIAL_ADS || 3))
+const ADS_VALID_MS = 60 * 60 * 1000   // after the ads, the bot must be linked within 1 hour
+
+/** 'ok' = can link now, 'need_key' = must buy a plan. There is NO limit on how many numbers a phone links or unlinks:
+ *  the phone's plan (Pro days or the one free trial) is what decides. A phone with no plan yet gets the free trial,
+ *  unless the number already used a trial before on another phone. */
+export function linkState(n, device) {
+  if (FREE.has(n)) return 'ok'
+  const pd = device ? planFrom(db.numbers[devKey(device)] || {}) : null
+  if (pd && pd.type !== 'new') return pd.active ? 'ok' : 'need_key'
+  const pn = planFrom(db.numbers[n] || {})   // an old per-number plan that no phone holds yet
+  if (pn.type !== 'new') return pn.active ? 'ok' : 'need_key'
+  if (db.trialUsed[n] && db.trialUsed[n] !== device) return 'need_key'   // this number already used a trial on another phone
+  return 'ok'
+}
+/** Can this phone start the free trial with this number right now? (the app shows "Start free trial") */
+export function trialAvailable(n, device) {
+  if (FREE.has(n)) return false
+  return linkState(n, device) === 'ok' && (!device || planFrom(db.numbers[devKey(device)] || {}).type === 'new') && planFrom(db.numbers[n] || {}).type === 'new'
+}
+
+/** The number this phone linked last ('' = none). */
+export function deviceNumber(device) { return (device && db.devices[device]) || '' }
+/** The phone now holds this number (the pairing code was asked for). The phone's plan carries over to the number. */
+export function bindDevice(device, n) {
+  if (!device) return
+  if (bindNumber(n, device)) save()
+}
+/** Admin: unties a phone from its numbers (its plan stays on the phone). A phone may link any number anyway, so this is only housekeeping. */
+export function freeDevice(device) {
+  if (!device) return false
+  const had = !!(db.devices[device] || Object.values(db.numDev).includes(device) || (db.deviceLast || {})[device])
+  if (!had) return false
+  delete db.devices[device]
+  for (const n of Object.keys(db.numDev)) if (db.numDev[n] === device) delete db.numDev[n]
+  if (db.deviceLast) delete db.deviceLast[device]
+  save()
+  return true
+}
+/** Admin "by old number": every phone that holds this number or last tried to link it, whatever format the
+ *  number was typed in (0703327225 / 94703327225 / +94 70 332 7225 all match: last 9 digits). */
+const tail9 = (x) => String(x || '').replace(/[^0-9]/g, '').slice(-9)
+export function devicesForNumber(n) {
+  const t = tail9(n)
+  if (t.length < 9) return []
+  const set = new Set()
+  for (const d of Object.keys(db.devices)) if (tail9(db.devices[d]) === t) set.add(d)
+  for (const x of Object.keys(db.numDev)) if (tail9(x) === t) set.add(db.numDev[x])
+  for (const d of Object.keys(db.deviceLast || {})) if (tail9(db.deviceLast[d]?.n) === t) set.add(d)
+  return [...set]
+}
+
+// NO LIMIT on linking: a phone may unlink and link numbers as many times as it wants (the old "3 per day" is gone).
+export const MAX_DEVICE_LINKS = Infinity
+export function deviceLinksUsed() { return 0 }
+/** A pairing code was handed out to this phone (only remembered, nothing is counted any more). */
+export function countLink(device, n) {
+  if (!device) return
+  db.deviceLast ||= {}
+  db.deviceLast[device] = { n, ok: false }
+  save()
+}
+/** The number really connected. */
+export function markLinked(device, n) {
+  if (!device || !db.deviceLast?.[device] || db.deviceLast[device].ok) return
+  db.deviceLast[device].ok = true
+  save()
+}
+/** Kept for the apps that still show a counter: there is no limit, so it is always a big number. */
+export function deviceResetsLeft() { return 999 }
+/** "This isn't my number anymore": unties the phone from its numbers. No limit. The phone keeps its plan. */
+export function resetDevice(device) {
+  if (!device) return { ok: false, reason: 'not_linked' }
+  if (!db.devices[device] && !Object.values(db.numDev).includes(device)) return { ok: false, reason: 'not_linked' }
+  delete db.devices[device]
+  for (const n of Object.keys(db.numDev)) if (db.numDev[n] === device) delete db.numDev[n]
+  save()
+  return { ok: true, resetsLeft: 999 }
+}
+/** Kept for the admin app ("give one more number change"): nothing to give, there is no limit. */
+export function clearDeviceResets(device) { return !!device }
+/** Phones that hold a number. */
+export function devicesOf(n) {
+  const set = new Set(Object.keys(db.devices).filter((d) => db.devices[d] === n))
+  if (db.numDev[n]) set.add(db.numDev[n])
+  return [...set]
+}
+
+// ads: the server measures the time between start and claim, so the free day cannot be taken without watching
+const adsRun = new Map()   // number -> start time
+export function adsStart(n) { adsRun.set(n, Date.now()) }
+export function adsClaim(n, device, ads = TRIAL_ADS) {
+  const st = linkState(n, device)
+  if (st === 'need_key') return { error: 'need_key', message: 'The free day was already used. Choose a plan to continue.' }
+  const t = adsRun.get(n)
+  const count = Math.max(1, Math.min(10, Math.floor(+ads || TRIAL_ADS)))
+  if (!t || Date.now() - t < count * 8_000) return { error: 'too_fast', message: 'Watch all the ads to get your free day.' }
+  adsRun.delete(n)
+  rec(n).adsOk = Date.now()
+  save()
+  return { ok: true }
+}
+
+const cleanTier = (t) => (t === 'premium' ? 'premium' : 'pro')
+const DEFAULT_OFFERS = [
+  { name: 'Weekly', days: 7, price: '', tier: 'pro' },
+  { name: 'Monthly', days: 30, price: '', tier: 'pro' },
+  { name: '3 Months', days: 90, price: '', tier: 'pro' }
+]
+export function getOffers() { return db.offers?.length ? db.offers : DEFAULT_OFFERS }
+export function setOffers(list) {
+  db.offers = (Array.isArray(list) ? list : []).slice(0, 8).map((o) => ({
+    name: String(o.name || '').slice(0, 30) || 'Plan',
+    days: Math.max(1, Math.min(3650, Math.floor(+o.days || 30))),
+    price: String(o.price || '').slice(0, 30),
+    tier: cleanTier(o.tier)
+  }))
+  save()
+  return getOffers()
+}
+
+/** Called when the bot connects. Starts the free day the first time. */
+export function startTrialIfNew(n, device) {
+  if (FREE.has(n)) return
+  let changed = false
+  if (device) {   // the number now runs on this phone's plan
+    changed = bindNumber(n, device)
+    if (db.numbers[n]) { mergeLegacy(n, device); changed = true }
+  }
+  const r = rec(n)
+  if (!r.trialStart) { r.trialStart = Date.now(); changed = true }
+  if (!db.trialUsed[n]) { db.trialUsed[n] = device || '-'; changed = true }
+  if (changed) save()
+}
+
+const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+const newKey = () => 'BOT-' + Array.from(crypto.randomBytes(8), (b) => ALPHA[b % ALPHA.length]).join('').replace(/(.{4})(.{4})/, '$1-$2')
+const cleanKey = (k = '') => String(k).toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^BOT/, '')
+
+export function createKeys(days, count = 1, note = '', tier = 'pro') {
+  days = Math.max(1, Math.min(3650, Math.floor(+days || 30)))
+  count = Math.max(1, Math.min(50, Math.floor(+count || 1)))
+  tier = cleanTier(tier)
+  const out = []
+  for (let i = 0; i < count; i++) {
+    let k
+    do { k = newKey() } while (db.keys[k])
+    db.keys[k] = { days, tier, note: String(note).slice(0, 80), created: Date.now(), usedBy: '', usedAt: 0 }
+    out.push(k)
+  }
+  save()
+  return out
+}
+
+export function listKeys() {
+  return Object.entries(db.keys).map(([key, k]) => ({ key, ...k })).sort((a, b) => b.created - a.created)
+}
+
+export function deleteKey(key) {
+  if (!db.keys[key] || db.keys[key].usedBy) return false
+  delete db.keys[key]
+  save()
+  return true
+}
+
+export const KEY_MAX_NUMBERS = 3   // one key can be shared by up to 3 phones (all end together)
+
+/** Which record a purchase / key / admin change goes to: the phone the number is linked from, else the paying phone, else the number. */
+const keyFor = (n, device) => (FREE.has(n) ? n : db.numDev[n] ? devKey(db.numDev[n]) : device ? devKey(device) : keyOf(n))
+function addDaysKey(key, days, tier) {
+  const r = R(key)
+  r.paidUntil = Math.max(Date.now(), r.paidUntil || 0) + Math.floor(+days || 0) * DAY
+  r.tier = tier ? cleanTier(tier) : (r.tier || 'pro')   // never silently downgrade an existing tier
+  delete r.noPro
+  if (!r.trialStart) r.trialStart = Date.now()   // a paid phone does not get a free trial later
+}
+
+/** Adds the key's days to the PHONE (and so to every number it links). One key can be used on up to 3 phones (all end together). */
+export function redeem(n, rawKey, device) {
+  const c = cleanKey(rawKey)
+  const key = Object.keys(db.keys).find((k) => cleanKey(k) === c)
+  if (!key) return { error: 'bad_key', message: 'This bot key is not valid. Check it and try again.' }
+  const k = db.keys[key]
+  const now = Date.now()
+  const rk = keyFor(n, device)
+  // keys used before this change listed numbers; those users are now found by their phone's record
+  if (!k.users) k.users = k.usedBy ? [k.usedBy] : []
+  if (!k.end && k.usedBy) k.end = (k.usedAt || now) + k.days * DAY
+  const mine = k.users.includes(rk) || (!rk.startsWith('d:') && k.users.includes(n)) || k.users.some((u) => !u.startsWith('d:') && keyOf(u) === rk)
+  if (mine) {
+    // the same phone again (for example after unlinking and linking a number again): nothing is added twice
+    if (k.end && k.end <= now) return { error: 'used_key', message: 'This bot key has already ended.' }
+    return { ok: true, days: Math.max(1, Math.round(((k.end || now) - now) / DAY)), plan: planOf(n) }
+  }
+  if (k.users.length >= KEY_MAX_NUMBERS) {
+    return { error: 'used_key', message: `This bot key was already used on ${KEY_MAX_NUMBERS} phones.` }
+  }
+  if (!k.users.length) {
+    // first phone: the days are added from now (on top of any plan it still has)
+    addDaysKey(rk, k.days, k.tier)
+    k.end = R(rk).paidUntil
+    k.usedBy = n
+    k.usedAt = now
+  } else {
+    if (k.end <= now) return { error: 'used_key', message: 'This bot key has already ended.' }
+    // the other phones end together with the first one
+    const r = R(rk)
+    r.paidUntil = Math.max(r.paidUntil || 0, k.end)
+    r.tier = k.tier || r.tier || 'pro'
+    delete r.noPro
+    if (!r.trialStart) r.trialStart = now
+  }
+  k.users.push(rk)
+  save()
+  return { ok: true, days: Math.max(1, Math.round((k.end - now) / DAY)), plan: planOf(n) }
+}
+
+/** Adds paid days to the phone a number runs on (device = the paying phone, used when no phone holds the number yet). */
+export function addDays(n, days, store = true, tier, device) {
+  addDaysKey(keyFor(n, device), days, tier)
+  if (store) save()
+  return planOf(n)
+}
+
+export function keyStats() {
+  const all = Object.values(db.keys)
+  return { keys: all.length, unused: all.filter((k) => !k.usedBy).length }
+}
+
+export const wasPaid = (n) => !!getRec(n).paidUntil
+
+/** A number was unlinked (from the app, from WhatsApp or by the admin): it lets go of the phone. The phone keeps its plan
+ *  (Pro days, or what is left of its one free trial), so it can link any number again, as often as it wants. */
+export function endTrial(n) {
+  if (FREE.has(n)) return
+  delete db.numDev[n]
+  // an old per-number record that no phone holds: its free day ends for good, as before (paid days stay)
+  const own = db.numbers[n]
+  if (own && own.trialStart && !((own.paidUntil || 0) > Date.now())) {
+    own.trialStart = Math.min(own.trialStart, Date.now() - TRIAL_MS - 1000)
+    own.adsOk = 0
+  }
+  save()
+}
+
+// ---------------- Shamar: change time, expire, ban ----------------
+/** Adds (ms > 0) or takes away (ms < 0) time from a number's plan. The free day is shortened when there is no paid time. */
+export function addTime(n, ms, bonus = false) {
+  const now = Date.now()
+  const r = rec(n)
+  ms = Math.trunc(+ms || 0)
+  if (ms > 0 && bonus && (r.paidUntil || 0) <= now) {
+    // daily reward / invite on a bot without a plan: more free time for the bot, not a Pro plan
+    r.trialStart = Math.max(now, (r.trialStart || now - TRIAL_MS) + TRIAL_MS) + ms - TRIAL_MS
+  } else if (ms > 0) {
+    if (!bonus) delete r.noPro
+    r.paidUntil = Math.max(now, r.paidUntil || 0) + ms
+    if (!r.trialStart) r.trialStart = now
+  } else if (ms < 0) {
+    if ((r.paidUntil || 0) > now) {
+      r.paidUntil = r.paidUntil + ms
+      // paid time used up: do not fall back to a free day
+      if (r.paidUntil <= now) r.trialStart = Math.min(r.trialStart || now, now - TRIAL_MS - 1000)
+    } else if (r.trialStart) r.trialStart = r.trialStart + ms
+  }
+  save()
+  return planOf(n)   // the plan check (every minute) takes an ended bot offline and tells the owner on WhatsApp
+}
+
+/** Ends the plan now (paid time and free day). */
+export function expireNow(n) {
+  const now = Date.now()
+  const r = rec(n)
+  if ((r.paidUntil || 0) > now) r.paidUntil = now - 1000
+  r.trialStart = Math.min(r.trialStart || now, now - TRIAL_MS - 1000)
+  r.adsOk = 0
+  if (FREE.has(n)) r.noPro = true   // a free number has no end date to change
+  save()
+  return planOf(n)
+}
+
+export function isBanned(n) { return !!db.banned?.[n] }
+export function setBanned(n, on, reason = '') {
+  db.banned = db.banned || {}
+  if (on) db.banned[n] = { at: Date.now(), reason: String(reason).slice(0, 120) }
+  else delete db.banned[n]
+  save()
+}
+export function listBanned() { return Object.entries(db.banned || {}).map(([number, b]) => ({ number, ...b })) }
+
+/** Deletes a bot key even when it was used. Numbers keep the days they already got. */
+export function forceDeleteKey(key) {
+  if (!db.keys[key]) return false
+  delete db.keys[key]
+  save()
+  return true
+}
+
+/** Ends a bot key now: every number that used it loses the time that came from it. */
+export function expireKey(key) {
+  const k = db.keys[key]
+  if (!k) return false
+  const now = Date.now()
+  const users = k.users || (k.usedBy ? [k.usedBy] : [])
+  for (const u of users) {
+    const r = db.numbers[u.startsWith('d:') ? u : keyOf(u)]
+    if (r && (r.paidUntil || 0) > now && (!k.end || r.paidUntil <= k.end + 60_000)) {
+      r.paidUntil = now - 1000
+      r.trialStart = Math.min(r.trialStart || now, now - TRIAL_MS - 1000)
+    }
+  }
+  k.end = now - 1000
+  if (!k.usedBy) { k.usedBy = '-'; k.usedAt = now }   // an unused key can no longer be redeemed
+  save()
+  return true
+}

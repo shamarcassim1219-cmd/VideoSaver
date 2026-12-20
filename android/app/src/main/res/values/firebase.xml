@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Firebase settings (from google-services.json, project vidro-af822). Read by Firebase at start-up.
+     The service-account keys (GitHub secret FCM_SERVICE_ACCOUNT, VPS: tools/vps.sh fcmkey) must be from this SAME project. -->
+<resources>
+    <string name="google_app_id" translatable="false">1:86310371239:android:fea8a6b7a49fbdde268082</string>
+    <string name="gcm_defaultSenderId" translatable="false">86310371239</string>
+    <string name="google_api_key" translatable="false">AIzaSyC6VIqGRATkljdlFAKi0g_f91jQgwVJ0YY</string>
+    <string name="google_crash_reporting_api_key" translatable="false">AIzaSyC6VIqGRATkljdlFAKi0g_f91jQgwVJ0YY</string>
+    <string name="project_id" translatable="false">vidro-af822</string>
+    <string name="google_storage_bucket" translatable="false">vidro-af822.firebasestorage.app</string>
+</resources>
