@@ -33,7 +33,11 @@ export async function makeSlideshow(dir, images, music) {
   const [photos, audio] = await Promise.all([fetchPhotos(images), music.length ? fetchFirst(music, 'audio', 30).catch(() => null) : null])
   if (!photos.length) throw new Error('the photos could not be downloaded')
   if (music.length && !audio) throw new Error('the sound could not be downloaded')   // a silent video would look like a bug
+  return renderSlideshow(dir, photos, audio)
+}
 
+/** Same, from photos and sound that are already downloaded: photos = [{buf, ext}], audio = {buf, ext} | null. Makes dir/media.mp4. */
+export async function renderSlideshow(dir, photos, audio) {
   // each photo once on a 9:16 page, the empty parts filled with the same photo blurred
   for (const [i, p] of photos.entries()) {
     const raw = path.join(dir, `p${i}.${p.ext}`)

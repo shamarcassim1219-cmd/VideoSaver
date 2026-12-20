@@ -6,3 +6,6 @@
   it sends "Thank you for choosing our service" to the owner's own chat (first link still sends it too).
 - Telegram: the locked reply for an ended plan now says to renew the plan.
 - Server files: bot.js, server.js, telegram.js. Copy to the VPS and restart (`vps.sh update`).
+- WhatsApp: while the plan has ended or the app is stopped (Shamar > Control), the auto features stop too: auto status view / react,
+  anti call, anti delete, auto reply, busy mode, welcome / goodbye, scheduled messages and statuses, auto bio, online alerts.
+  A typed command only gets the "plan expired" (or "paused") notice. Everything comes back by itself when the plan is renewed.

@@ -327,10 +327,22 @@ function viaYtdlp(url, maxMb) {
   })
 }
 
-async function photoResult(post) {
+async function photoResult(post, maxMb = 49) {
   const photos = await fetchPhotos(post.images.slice(0, 35))
   if (!photos.length) throw new Error('the photos could not be downloaded')
   const audio = post.music.length ? await fetchFirst(post.music, 'audio', 20).catch(() => null) : null
+  // photos + sound arrive as ONE video, the way TikTok plays the post (photos change every few seconds, the sound plays on).
+  // Without a sound there is nothing to join: the photos go as photos. If the video cannot be made, they go separately as before.
+  if (audio) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ss-dl-'))
+    try {
+      const { renderSlideshow } = await import('./slideshow.js')
+      const v = await renderSlideshow(dir, photos, audio)
+      const buf = fs.readFileSync(v.file)
+      if (buf.length <= maxMb * 1024 * 1024) return { title: post.title, photos: [], total: post.images.length, count: photos.length, video: { buf }, audio: null, slideshow: true }
+    } catch (e) { console.log('[dl] slideshow video: ' + (e?.message || e?.name || 'Error')) }
+    finally { try { fs.rmSync(dir, { recursive: true, force: true }) } catch {} }
+  }
   return { title: post.title, photos, total: post.images.length, video: null, audio: audio && { ...audio, title: post.musicTitle || 'TikTok sound' } }
 }
 
@@ -340,7 +352,7 @@ export async function getSocial(url, maxMb = 49) {
   if (at) {
     // a known photo post: every way there is. A video: one quick try, yt-dlp is next
     const post = await tiktokPost(url, at, !at.photo).catch((e) => { if (at.photo) throw e; return null })
-    if (post?.images.length) return photoResult(post)
+    if (post?.images.length) return photoResult(post, maxMb)
     if (post?.video.length) {
       try { return { title: post.title, photos: [], video: await fetchFirst(post.video, 'video', maxMb), audio: null } } catch {}
     }
@@ -349,7 +361,7 @@ export async function getSocial(url, maxMb = 49) {
   try { f = await viaYtdlp(ytdlpUrl(at?.url || url), maxMb) } catch (e) { err = e }
   if (at && (!f || /^(mp3|m4a|opus|ogg)$/.test(f.ext)) && !/too big/.test(err?.message || '')) {   // only the sound: a photo post behind a /video/ link
     const post = await tiktokPost(url, at).catch(() => null)
-    if (post?.images.length) return photoResult(post)
+    if (post?.images.length) return photoResult(post, maxMb)
     throw err || new Error('photo post: only the sound was found')
   }
   if (!f) throw err

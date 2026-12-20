@@ -296,10 +296,13 @@ if (!settings.antideleteDefaulted) {
 
 
 
+// Plan ended or app stopped from Shamar: nothing runs, not even the auto features (auto status, anti call, anti delete, auto reply...)
+const botOff = () => appStopped() || !planOf(id).active
+
 // Scheduled messages: checked every 20 seconds
 const schedTimer = setInterval(async () => {
   const sock = session.sock
-  if (!sock || session.status !== 'connected' || !settings.schedules?.length) return
+  if (!sock || session.status !== 'connected' || !settings.schedules?.length || botOff()) return
   const now = Date.now()
   const due = settings.schedules.filter((x) => x.at <= now)
   if (!due.length) return
@@ -332,7 +335,7 @@ const extraTimer = setInterval(async () => {
       lastWin = w
     } else lastWin = null
     // scheduled statuses
-    if (sock && session.status === 'connected' && settings.statusJobs?.length) {
+    if (sock && session.status === 'connected' && settings.statusJobs?.length && !botOff()) {
       const due = settings.statusJobs.filter((x) => x.at <= now)
       if (due.length) {
         settings.statusJobs = settings.statusJobs.filter((x) => x.at > now)
@@ -533,6 +536,7 @@ const spamTrack = new Map()
   const picKey = (u) => String(u || '').split('?')[0]
   let favPollBusy = false
   const favPoll = async () => {
+    if (botOff()) return
     const sk = session.sock
     if (favPollBusy || !sk || session.status !== 'connected') return
     const list = (settings.onlineAlerts || []).slice(0, 30)
@@ -1881,6 +1885,7 @@ async function startBot() {
 
   // Observe only presence events WhatsApp actually sends to this linked account.
   sock.ev.on('presence.update', ({ presences = {} } = {}) => {
+    if (botOff()) return
     const now = Date.now()
     for (const [rawJid, entry] of Object.entries(presences || {})) {
       const jid = normJid(rawJid)
@@ -2074,7 +2079,7 @@ async function startBot() {
       if (key?.fromMe && typeof update?.status === 'number') setMsgStatus(key.remoteJid, key.id, update.status)
       { const ed = update?.message?.editedMessage?.message; if (ed) applyEdit(key, ed) }
       const targetId = revoke?.key?.id || key?.id
-      if (settings.antidelete && isRevoke && targetId && !key?.fromMe) onDeleted(sock, targetId).catch(() => {})
+      if (settings.antidelete && !botOff() && isRevoke && targetId && !key?.fromMe) onDeleted(sock, targetId).catch(() => {})
     }
   })
 
@@ -2139,8 +2144,8 @@ async function startBot() {
         schedulePresenceSubscriptions(sock)
       }, 6000)
       // WhatsApp limit nisa bio eka minithu 5ta sarayak witharai update wenne
-      bioTimer = setInterval(() => { if (settings.autobio) updateBio(sock) }, 5 * 60_000)
-      if (settings.autobio) updateBio(sock)
+      bioTimer = setInterval(() => { if (settings.autobio && !botOff()) updateBio(sock) }, 5 * 60_000)
+      if (settings.autobio && !botOff()) updateBio(sock)
       // admin panel > Auto-join links: every connected number (special numbers too) joins each link.
       // First try 25s after connecting, then again after 5 minutes for anything WhatsApp refused the first time.
       setTimeout(() => { if (!stopped && session.sock === sock) session.autoJoin?.() }, 25_000)
@@ -2170,6 +2175,7 @@ async function startBot() {
 
   // Anti call
   sock.ev.on('call', async (calls) => {
+    if (botOff()) return
     // diagnostic: confirms WhatsApp is actually delivering call events to this session at all
     // (if "Calls" in Reports stays 0 with calls really happening, this line never shows up in the logs -
     // meaning the problem is upstream of our code, not in the counting below)
@@ -2184,7 +2190,7 @@ async function startBot() {
 
   // Welcome / goodbye (+ alert when you are added to a group)
   sock.ev.on('group-participants.update', async ({ id, participants, action }) => {
-    if (settings.off.includes('group')) return
+    if (botOff() || settings.off.includes('group')) return
     const list = participants.map((p) => (typeof p === 'string' ? p : (p.phoneNumber || p.id)))
     if (action === 'add' && settings.alertgroup) {
       const mine = myIds().map(num)
@@ -2312,6 +2318,20 @@ async function onDeleted(sock, mid) {
 // ---------------- Message handler ----------------
 async function handle(sock, m) {
   if (!m.message) return
+  if (botOff()) {
+    // plan ended (or app stopped): no command and no auto feature runs; a typed command gets one short notice
+    try {
+      const from = m.key.remoteJid
+      if (!m.key.fromMe || from === jidNormalizedUser(sock.user.id)) {
+        const t = getText(m) || ''
+        if (from !== 'status@broadcast' && !from.endsWith('@newsletter') && t.startsWith(config.PREFIX)) {
+          const txt = planOf(id).active ? pausedText(from) : expiredText(from)
+          if (txt) await sock.sendMessage(from, { text: txt }, { quoted: m }).catch(() => {})
+        }
+      }
+    } catch {}
+    return
+  }
   // ===== Anti delete =====
   const proto = unwrap(m.message).protocolMessage
   if (proto && (proto.type === 0 || proto.type === 'REVOKE') && proto.key?.id) {
