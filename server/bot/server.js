@@ -1896,6 +1896,7 @@ setInterval(async () => {
           `Thank you for using our service! 💚`
       })
     } catch {}
+    try { s.markThanks?.() } catch {}
     s.stop()
     sessions.delete(n)
   }
