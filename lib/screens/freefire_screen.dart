@@ -20,7 +20,7 @@ void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
 IconData _svcIcon(String k) => k == 'guild' ? Icons.shield_rounded : k == 'like' ? Icons.thumb_up_rounded : Icons.trending_up_rounded;
 
 String _svcSub(String k) => k == 'guild'
-    ? 'Add Glory to your guild'
+    ? 'Deploy bots to farm your guild\'s glory'
     : k == 'like'
         ? 'Send likes to a player'
         : 'Raise a player\'s level';
@@ -119,7 +119,6 @@ class _FreefireScreenState extends State<FreefireScreen> {
       );
 
   Widget _body() {
-    final orders = _orders;
     return ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 28), physics: const AlwaysScrollableScrollPhysics(), children: [
       // balance
       Container(
@@ -154,144 +153,169 @@ class _FreefireScreenState extends State<FreefireScreen> {
       ),
       const SizedBox(height: 18),
       Text('Services', style: TextStyle(color: VC.sub, fontSize: 13, fontWeight: FontWeight.w700)),
-      const SizedBox(height: 8),
-      for (var i = 0; i < _services.length; i++) _serviceCard(_services[i], i),
-      const SizedBox(height: 14),
-      Text('Your orders', style: TextStyle(color: VC.sub, fontSize: 13, fontWeight: FontWeight.w700)),
-      const SizedBox(height: 8),
-      if (orders.isEmpty)
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 22),
-          child: Text('No orders yet. Pick a service above.', textAlign: TextAlign.center, style: TextStyle(color: VC.sub)),
-        )
-      else
-        for (final o in orders) _orderRow(o),
+      const SizedBox(height: 4),
+      Text('Tap the clock icon on a box to see its history.', style: TextStyle(color: VC.sub, fontSize: 11.5)),
+      const SizedBox(height: 12),
+      GridView.count(
+        crossAxisCount: 3,
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        crossAxisSpacing: 12,
+        mainAxisSpacing: 12,
+        childAspectRatio: 0.82,
+        children: [for (var i = 0; i < _services.length; i++) _serviceBox(_services[i], i)],
+      ),
     ]);
   }
 
-  Widget _serviceCard(Map<String, dynamic> s, int i) {
+  Widget _serviceBox(Map<String, dynamic> s, int i) {
     final on = s['available'] == true;
-    final packs = ((s['packs'] as List?) ?? []).whereType<Map>().toList();
-    final from = packs.isEmpty ? 0 : packs.map((p) => (p['price'] as num).toDouble()).reduce(math.min);
     final k = s['key'].toString();
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
       duration: Duration(milliseconds: 420 + i * 120),
       curve: Curves.easeOutCubic,
       builder: (_, v, child) => Opacity(opacity: v, child: Transform.translate(offset: Offset(0, 18 * (1 - v)), child: child)),
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(18),
-          onTap: () => _openService(s),
-          child: Opacity(
-            opacity: on ? 1 : 0.6,
-            child: VCard(
-              child: Row(children: [
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: () => _openService(s),
+        child: Opacity(
+          opacity: on ? 1 : 0.55,
+          child: VCard(
+            padding: const EdgeInsets.fromLTRB(10, 14, 10, 10),
+            child: Stack(children: [
+              Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                 Container(
-                  width: 48,
-                  height: 48,
+                  width: 52,
+                  height: 52,
                   decoration: BoxDecoration(
                     gradient: const LinearGradient(colors: [_fireA, _fireB], begin: Alignment.topLeft, end: Alignment.bottomRight),
-                    borderRadius: BorderRadius.circular(15),
+                    borderRadius: BorderRadius.circular(16),
                   ),
-                  child: Icon(_svcIcon(k), color: Colors.white, size: 25),
+                  child: Icon(_svcIcon(k), color: Colors.white, size: 27),
                 ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(s['title'].toString(), style: TextStyle(color: VC.text, fontSize: 16.5, fontWeight: FontWeight.w800)),
-                    const SizedBox(height: 2),
-                    Text(on ? _svcSub(k) : 'Coming soon', style: TextStyle(color: VC.sub, fontSize: 12.5)),
-                  ]),
-                ),
-                if (on)
-                  Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                    Text(_free ? 'Free' : 'from', style: TextStyle(color: VC.sub, fontSize: 11)),
-                    if (!_free) Text(walletMoney(from, _cur), style: TextStyle(color: VC.green, fontWeight: FontWeight.w800)),
-                  ])
-                else
-                  Icon(Icons.lock_clock_rounded, color: VC.chevron),
-                const SizedBox(width: 4),
-                Icon(Icons.chevron_right_rounded, color: VC.chevron),
+                const SizedBox(height: 8),
+                Text(s['title'].toString(), textAlign: TextAlign.center, maxLines: 2, style: TextStyle(color: VC.text, fontSize: 13, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 2),
+                Text(on ? 'Buy now' : 'Coming soon', textAlign: TextAlign.center, style: TextStyle(color: VC.sub, fontSize: 10.5)),
               ]),
-            ),
+              Positioned(
+                top: 0,
+                right: 0,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () => _openHistory(s),
+                  child: Padding(padding: const EdgeInsets.all(2), child: Icon(Icons.history_rounded, size: 17, color: VC.chevron)),
+                ),
+              ),
+              if (!on)
+                Positioned(top: 0, left: 0, child: Icon(Icons.lock_clock_rounded, size: 15, color: VC.chevron)),
+            ]),
           ),
         ),
       ),
     );
   }
 
-  String _stepLabel(Map<String, dynamic> o) {
-    final st = o['status'].toString();
-    if (st == 'done') return 'Delivered';
-    if (st == 'failed') return o['refunded'] == true ? 'Refunded' : 'Failed';
-    return o['sent'] == true ? 'Processing (sent to reseller)' : 'Sending your order';
+  void _openHistory(Map<String, dynamic> s) {
+    final k = s['key'].toString();
+    Navigator.of(context).push(smoothRoute(_ServiceHistoryScreen(
+      title: s['title'].toString(),
+      orders: _orders.where((o) => o['service'] == k).toList(),
+      cur: _cur,
+    )));
   }
+}
 
-  Future<void> _showDetail(Map<String, dynamic> o) async {
-    await showDialog<void>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text(o['title'].toString()),
-        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          _kv('Status', _stepLabel(o)),
-          _kv('${o['unit']}', _num(o['qty'] as num).toString()),
-          if (o['gloryNow'] != null) _kv('So far', _num(o['gloryNow'] as num).toString()),
-          _kv('ID', o['uid'].toString()),
-          _kv('Ordered', walletWhen((o['created'] as num).toInt())),
-          if ((o['finished'] as num?) != null && (o['finished'] as num) > 0) _kv(o['status'] == 'done' ? 'Delivered' : 'Ended', walletWhen((o['finished'] as num).toInt())),
-          if (!o['free'] && (o['price'] as num?) != null && (o['price'] as num) > 0) _kv('Paid', walletMoney((o['price'] as num).toDouble(), _cur)),
-          if ((o['message'] ?? '').toString().isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(o['message'].toString(), style: TextStyle(color: VC.red, fontSize: 12.5))),
-        ]),
-        actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Close'))],
-      ),
-    );
-  }
+/// A single service's own order history (reached from the history icon on its card).
+class _ServiceHistoryScreen extends StatelessWidget {
+  final String title;
+  final List<Map<String, dynamic>> orders;
+  final String cur;
+  const _ServiceHistoryScreen({required this.title, required this.orders, required this.cur});
 
-  Widget _kv(String k, String v) => Padding(
-        padding: const EdgeInsets.only(bottom: 4),
-        child: Row(children: [
-          SizedBox(width: 78, child: Text(k, style: TextStyle(color: VC.sub, fontSize: 12.5))),
-          Expanded(child: Text(v, style: const TextStyle(fontWeight: FontWeight.w700))),
-        ]),
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text('$title history', style: const TextStyle(fontWeight: FontWeight.w700))),
+        body: orders.isEmpty
+            ? Center(child: Text('No orders yet.', style: TextStyle(color: VC.sub)))
+            : ListView(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
+                children: [for (final o in orders) _orderRow(context, o, cur: cur)],
+              ),
       );
+}
 
-  Widget _orderRow(Map<String, dynamic> o) {
-    final st = o['status'].toString();
-    final color = st == 'done' ? VC.green : st == 'failed' ? VC.red : _fireA;
-    final label = st == 'done' ? 'Delivered' : st == 'failed' ? 'Declined' : 'Processing';
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: VCard(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        child: Row(children: [
-          IconBubble(_svcIcon(o['service'].toString()), size: 40, bg: color.withAlpha(30), fg: color),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${o['title']} · ${_num(o['qty'] as num)} ${o['unit']}', style: TextStyle(color: VC.text, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 2),
-              Text('${o['uid']} · ${walletWhen((o['created'] as num).toInt())}', style: TextStyle(color: VC.sub, fontSize: 12)),
-            ]),
-          ),
-          Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(color: color.withAlpha(28), borderRadius: BorderRadius.circular(20)),
-              child: Text(label, style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w800)),
-            ),
-            const SizedBox(height: 2),
-            InkWell(
-              borderRadius: BorderRadius.circular(16),
-              onTap: () => _showDetail(o),
-              child: Padding(padding: const EdgeInsets.all(4), child: Icon(Icons.info_outline_rounded, size: 18, color: VC.chevron)),
-            ),
-          ]),
-        ]),
-      ),
+String _stepLabel(Map<String, dynamic> o) {
+  final st = o['status'].toString();
+  if (st == 'done') return 'Delivered';
+  if (st == 'failed') return o['refunded'] == true ? 'Refunded' : 'Failed';
+  return o['sent'] == true ? 'Processing (sent to reseller)' : 'Sending your order';
+}
+
+Future<void> _showDetail(BuildContext context, Map<String, dynamic> o, {required String cur}) async {
+  await showDialog<void>(
+    context: context,
+    builder: (_) => AlertDialog(
+      title: Text(o['title'].toString()),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        _kv('Order', o['id'].toString()),
+        _kv('Status', _stepLabel(o)),
+        _kv('${o['unit']}', _num(o['qty'] as num).toString()),
+        if (o['groupsLaunched'] != null) _kv('Groups started', _num(o['groupsLaunched'] as num).toString()),
+        _kv('ID', o['uid'].toString()),
+        _kv('Ordered', walletWhen((o['created'] as num).toInt())),
+        if ((o['finished'] as num?) != null && (o['finished'] as num) > 0) _kv(o['status'] == 'done' ? 'Delivered' : 'Ended', walletWhen((o['finished'] as num).toInt())),
+        if (!o['free'] && (o['price'] as num?) != null && (o['price'] as num) > 0) _kv('Paid', walletMoney((o['price'] as num).toDouble(), cur)),
+        if ((o['message'] ?? '').toString().isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(o['message'].toString(), style: TextStyle(color: VC.red, fontSize: 12.5))),
+      ]),
+      actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Close'))],
+    ),
+  );
+}
+
+Widget _kv(String k, String v) => Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(children: [
+        SizedBox(width: 78, child: Text(k, style: TextStyle(color: VC.sub, fontSize: 12.5))),
+        Expanded(child: Text(v, style: const TextStyle(fontWeight: FontWeight.w700))),
+      ]),
     );
-  }
+
+Widget _orderRow(BuildContext context, Map<String, dynamic> o, {required String cur}) {
+  final st = o['status'].toString();
+  final color = st == 'done' ? VC.green : st == 'failed' ? VC.red : _fireA;
+  final label = st == 'done' ? 'Delivered' : st == 'failed' ? 'Declined' : 'Processing';
+  return Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: VCard(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Row(children: [
+        IconBubble(_svcIcon(o['service'].toString()), size: 40, bg: color.withAlpha(30), fg: color),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${o['title']} · ${_num(o['qty'] as num)} ${o['unit']}', style: TextStyle(color: VC.text, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 2),
+            Text('${o['uid']} · ${walletWhen((o['created'] as num).toInt())}', style: TextStyle(color: VC.sub, fontSize: 12)),
+          ]),
+        ),
+        Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(color: color.withAlpha(28), borderRadius: BorderRadius.circular(20)),
+            child: Text(label, style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w800)),
+          ),
+          const SizedBox(height: 2),
+          InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: () => _showDetail(context, o, cur: cur),
+            child: Padding(padding: const EdgeInsets.all(4), child: Icon(Icons.info_outline_rounded, size: 18, color: VC.chevron)),
+          ),
+        ]),
+      ]),
+    ),
+  );
 }
 
 /// Bottom sheet: ID box, package chips, total and the Buy button.

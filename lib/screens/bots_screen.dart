@@ -538,58 +538,9 @@ class _BotsScreenState extends State<BotsScreen> {
     final s = _st;
     if (s == null) return [Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator(color: VC.green)))];
     final plan = (s['plan'] as Map?) ?? {};
-    final now = ((plan['now'] as num?) ?? DateTime.now().millisecondsSinceEpoch).toInt();
-    final until = ((plan['until'] as num?) ?? 0).toInt();
     final active = plan['active'] == true && s['status'] != 'need_key';
-    final status = s['status']?.toString() ?? '';
-    final (label, color) = switch (status) {
-      'connected' => (tr('botOnline'), VC.green),
-      'pairing' || 'reconnecting' || 'connecting' => (tr('botConnecting'), const Color(0xFF9A6700)),
-      _ => (tr('botOffline'), VC.sub),
-    };
-    final planLine = !active
-        ? tr('planEnded')
-        : plan['type'] == 'trial'
-            ? tr('planTrial', {'left': leftText(until - now)})
-            : plan['type'] == 'free'
-                ? 'Local Team'
-                : tr('planPaid', {'left': leftText(until - now)});
     return [
-      VCard(
-        child: Row(children: [
-          const BrandLogo(size: 52),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('ZANEBOT', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800)),
-              Text('+${BotApi.I.number}', style: TextStyle(color: VC.sub, fontSize: 13)),
-              const SizedBox(height: 2),
-              Text(planLine,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: active ? VC.green : VC.red, fontWeight: FontWeight.w700, fontSize: 12.5)),
-              const SizedBox(height: 3),
-              Row(children: [
-                CircleAvatar(radius: 3, backgroundColor: color),
-                const SizedBox(width: 5),
-                Text(label, style: TextStyle(color: color, fontWeight: FontWeight.w600, fontSize: 11.5)),
-              ]),
-            ]),
-          ),
-          if (active) const SizedBox(width: 8),
-          if (active)
-          Material(
-            color: VC.green,
-            shape: const CircleBorder(),
-            child: InkWell(
-              customBorder: const CircleBorder(),
-              onTap: _openBuy,
-              child: const Padding(padding: EdgeInsets.all(10), child: Icon(Icons.add_rounded, color: Colors.white, size: 24)),
-            ),
-          ),
-        ]),
-      ),
-      if (_err != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_err!, style: TextStyle(color: VC.red))),
-      const SizedBox(height: 12),
+      if (_err != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(_err!, style: TextStyle(color: VC.red))),
       if (!active)
         VCard(
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

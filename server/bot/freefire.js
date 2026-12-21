@@ -20,8 +20,9 @@ const money = (x) => Math.round((+x || 0) * 100) / 100
 
 const SERVICES = ['guild', 'like', 'level']
 const TITLES = { guild: 'Guild Glory', like: 'Like Bot', level: 'Level Up Bot' }
-const UNIT = { guild: 'Glory', like: 'Likes', level: 'Levels' }
+const UNIT = { guild: 'Bots', like: 'Likes', level: 'Levels' }
 const ASKS = { guild: 'Guild ID', like: 'Player UID', level: 'Player UID' }
+const BOTS_PER_GROUP = 4 // ffglory.pro: 1 credit = 1 group = 4 bots farming a clan's glory, no fixed amount
 
 /** One service. `qty` of each package is the number sent to the reseller; `price` is what the user pays (0 = hidden from users). */
 const svc = (key, packs) => ({
@@ -40,11 +41,6 @@ const svc = (key, packs) => ({
                                           // "resets" at this clock time, not 24h after each order, so it lines up with the reseller's own cutoff.
   onceOnly: key === 'level',       // once one order for a UID is delivered, that UID cannot order this service again
   levelVerify: key === 'level',    // confirm the real level went up with the check API instead of trusting the script's own status
-  glory: {                         // Guild Glory only: poll the ffglory.pro group until it reaches the glory the user paid for, then stop it
-    on: key === 'guild',
-    actionPath: '/api/client/group-action',   // POST {"action":"get-glory"/"stop","group_id":...} - same endpoint for both
-    pollMins: 5,
-  },
   check: {                         // optional "look up this UID before paying" step, filled in once the reseller's profile-check API is set up
     on: false, path: '', method: 'GET',          // {uid} and {region} in path/body are replaced the same way as the order call
     body: '{"uid":"{uid}"}',
@@ -56,7 +52,7 @@ const svc = (key, packs) => ({
 
 let db = {
   cfg: { base: '', key: '', authHeader: 'x-api-key', authScheme: '' },
-  services: { guild: svc('guild', [1000, 5000, 10000, 50000]), like: svc('like', [100, 500, 1000]), level: svc('level', [10, 30, 50, 70]) },
+  services: { guild: svc('guild', [4, 20, 40, 100, 400]), like: svc('like', [100, 500, 1000]), level: svc('level', [10, 30, 50, 70]) },
   freeDevices: [],                 // phones that order without paying (the owner's phone)
   orders: []
 }
@@ -68,7 +64,7 @@ function loadDb() {
   try {
     const j = JSON.parse(fs.readFileSync(file(), 'utf8'))
     db = { ...db, ...j, cfg: { ...db.cfg, ...(j.cfg || {}) }, services: { ...db.services, ...(j.services || {}) } }
-    for (const k of SERVICES) db.services[k] = { ...svc(k, []), ...db.services[k], check: { ...svc(k, []).check, ...(db.services[k].check || {}) }, glory: { ...svc(k, []).glory, ...(db.services[k].glory || {}) } }
+    for (const k of SERVICES) db.services[k] = { ...svc(k, []), ...db.services[k], check: { ...svc(k, []).check, ...(db.services[k].check || {}) } }
   } catch { /* first run */ }
 }
 function saveDb() {
@@ -135,25 +131,52 @@ async function checkProfile(s, uid, region) {
   return { found: !!name, name, level: Number.isFinite(level) ? level : null, extra }
 }
 
-/** Pulls a glory number out of whatever shape the get-glory action returns (the exact field isn't documented). */
-function extractGlory(json) {
-  if (typeof json === 'number') return json
-  for (const f of ['total_glory', 'glory_farmed', 'glory', 'current_glory', 'value', 'amount', 'count']) {
-    const v = get(json, f)
-    if (typeof v === 'number') return v
+/** Guild Glory: 1 credit launches 1 group of BOTS_PER_GROUP bots, farming a clan continuously - there is no "deliver
+ * exactly N glory" call on ffglory.pro's side. So an order here buys a number of bots, in steps of BOTS_PER_GROUP:
+ * launch that many groups (one credit each) and the order is delivered the moment they're accepted - we don't track
+ * glory afterwards. If credits run out partway, whatever launched is kept and the unstarted part is refunded. */
+async function settleGuildGroups(o, s) {
+  if (!o.groupsWanted) {
+    o.groupsWanted = Math.max(1, Math.round((o.qty || BOTS_PER_GROUP) / BOTS_PER_GROUP))
+    o.groupsLaunched = 0
+    o.remoteIds = []
   }
-  if (json && typeof json === 'object') for (const v of Object.values(json)) if (typeof v === 'number') return v
-  return null
-}
-
-/** Guild Glory: ask ffglory.pro how much glory the group has farmed so far, via POST group-action {action:"get-glory"}. */
-async function gloryOf(s, groupId) {
-  const r = await callApi(s, 'POST', s.glory.actionPath || '/api/client/group-action', JSON.stringify({ action: 'get-glory', group_id: groupId }))
-  if (!r.ok) return null
-  return extractGlory(r.json)
-}
-async function stopGroup(s, groupId) {
-  try { await callApi(s, 'POST', s.glory.actionPath || '/api/client/group-action', JSON.stringify({ action: 'stop', group_id: groupId })) } catch { /* best effort */ }
+  while (o.groupsLaunched < o.groupsWanted) {
+    const body = fill(s.body, { uid: String(o.uid).replace(/"/g, ''), qty: o.qty, order: o.id, service: 'guild' })
+    const r = await callApi(s, (s.method || 'POST').toUpperCase(), s.path, body)
+    if (r.net) {
+      o.tries = (o.tries || 0) + 1
+      if (o.tries < 3) { saveDb(); return o }
+      o.lastGroupError = r.message
+      break
+    }
+    let ok = r.ok
+    if (ok && s.okPath) ok = String(get(r.json, s.okPath)).toLowerCase() === String(s.okValue).toLowerCase()
+    if (!ok) { o.lastGroupError = r.message || `The reseller refused group ${o.groupsLaunched + 1} (${r.http}).`; break }
+    o.groupsLaunched++
+    o.remoteIds.push(String(get(r.json, s.idPath) || ''))
+    o.tries = 0
+    saveDb()
+  }
+  if (o.groupsLaunched >= o.groupsWanted) return done(o)
+  if (o.groupsLaunched === 0) return fail(o, o.lastGroupError || 'The reseller could not start any group.')
+  // Partial: keep the groups that did launch, refund the share that didn't.
+  const wantedBots = o.groupsWanted * BOTS_PER_GROUP
+  const deliveredBots = o.groupsLaunched * BOTS_PER_GROUP
+  o.qty = deliveredBots
+  o.status = 'done'
+  o.finished = now()
+  o.message = `Only ${deliveredBots} of ${wantedBots} bots could be started (${o.lastGroupError || 'reseller limit reached'}).`
+  if (o.paid > 0) {
+    const refundAmt = money(o.paid * (o.groupsWanted - o.groupsLaunched) / o.groupsWanted)
+    const r = walletRefund(o.device, refundAmt, 'Guild Glory partial refund', `ff-${o.id}-p`)
+    o.partialRefund = refundAmt
+    o.refunded = !!r.ok
+    if (o.refunded) o.message += ' The unstarted part was refunded.'
+  }
+  saveDb()
+  notify(o, 'Partly delivered', `${TITLES.guild}: ${o.message}`)
+  return o
 }
 
 /** Looks at the reseller's status of an order that is not done yet. Moves it to done / failed when the reseller says so. */
@@ -162,39 +185,23 @@ async function settle(o) {
   o.busy = true
   try {
     const s = db.services[o.service]
+    if (o.service === 'guild') return await settleGuildGroups(o, s)
     // Only verify by the real level once a profile-check API is actually set up - otherwise this would hang
     // every order forever (nothing to check against), so it falls back to the usual status-endpoint behaviour.
     const verifying = s.levelVerify && s.check?.on && s.check.path
-    const gloryVerifying = o.service === 'guild' && s.glory?.on
-    const timeout = gloryVerifying ? 3 * 86_400_000 : (verifying && s.etaDays > 0 ? s.etaDays * 86_400_000 : 6 * 3600_000)
+    const timeout = verifying && s.etaDays > 0 ? s.etaDays * 86_400_000 : 6 * 3600_000
     if (!o.sent) {
       const r = await sendOrder(o)
       if (r.retry) { o.tries = (o.tries || 0) + 1; if (o.tries < 3) return o; return fail(o, r.message) }
       if (!r.accepted) return fail(o, r.message)
       o.sent = true
       o.remote = r.remoteId
-      if (verifying || gloryVerifying) { saveDb(); return o } // checked below from now on, not the script's own say-so
+      if (verifying) { saveDb(); return o } // checked below from now on, not the script's own say-so
       if (!s.statusPath) return done(o)
       const st = statusOf(s, r.json)
       if (st === 'done') return done(o)
       if (st === 'failed') return fail(o, 'The reseller could not finish the order.')
       saveDb()
-      return o
-    }
-    if (gloryVerifying) {
-      // Poll ffglory.pro's own group-action API every few minutes; stop the group and mark done once the clan has
-      // farmed the glory the user paid for. Checking rarely avoids hammering the reseller / burning rate limits.
-      const pollMs = Math.max(1, s.glory.pollMins || 5) * 60_000
-      if (o.remote && now() - (o.lastCheck || 0) > pollMs) {
-        o.lastCheck = now()
-        const glory = await gloryOf(s, o.remote)
-        if (glory != null) {
-          o.gloryNow = glory
-          if (glory >= o.qty) { await stopGroup(s, o.remote); return done(o) }
-        }
-        saveDb()
-      }
-      if (now() - o.created > timeout) { await stopGroup(s, o.remote); return fail(o, 'The glory target was not reached in time.') }
       return o
     }
     if (verifying) {
@@ -248,7 +255,7 @@ function fail(o, message) {
 const pubOrder = (o) => ({
   id: o.id, service: o.service, title: TITLES[o.service], unit: UNIT[o.service], uid: o.uid, qty: o.qty, price: o.paid, free: !!o.free,
   status: o.status, sent: !!o.sent, message: o.message || '', refunded: !!o.refunded, created: o.created, finished: o.finished || 0,
-  gloryNow: o.service === 'guild' ? (o.gloryNow ?? null) : undefined
+  groupsLaunched: o.service === 'guild' ? (o.groupsLaunched ?? null) : undefined
 })
 function pubServices(forDevice) {
   const free = db.freeDevices.includes(forDevice)
@@ -373,13 +380,13 @@ export async function ffAdmin(req, res, url) {
           if (n.check.method != null) c.method = String(n.check.method).toUpperCase() === 'POST' ? 'POST' : 'GET'
           for (const f of ['path', 'body', 'region', 'nameField', 'levelField', 'extraField', 'msgPath']) if (n.check[f] != null) c[f] = String(n.check[f]).slice(0, 400)
         }
-        if (n.glory && typeof n.glory === 'object') {
-          const g = s.glory
-          if (n.glory.on != null) g.on = !!n.glory.on
-          if (n.glory.actionPath != null) g.actionPath = String(n.glory.actionPath).slice(0, 400)
-          if (n.glory.pollMins != null) g.pollMins = Math.max(1, Math.trunc(+n.glory.pollMins) || 5)
+        if (Array.isArray(n.packs)) {
+          s.packs = n.packs.slice(0, 30).map((x) => {
+            let qty = Math.max(0, Math.trunc(+x.qty) || 0)
+            if (k === 'guild' && qty > 0) qty = Math.min(400, Math.max(BOTS_PER_GROUP, Math.round(qty / BOTS_PER_GROUP) * BOTS_PER_GROUP)) // bots come in groups of 4, 400 max (ffglory.pro's 100-group cap)
+            return { id: String(x.id || '').replace(/\W/g, '').slice(0, 12) || id8(), qty, price: Math.max(0, money(x.price)) }
+          }).filter((x) => x.qty > 0)
         }
-        if (Array.isArray(n.packs)) s.packs = n.packs.slice(0, 30).map((x) => ({ id: String(x.id || '').replace(/\W/g, '').slice(0, 12) || id8(), qty: Math.max(0, Math.trunc(+x.qty) || 0), price: Math.max(0, money(x.price)) })).filter((x) => x.qty > 0)
       }
       saveDb()
     }
