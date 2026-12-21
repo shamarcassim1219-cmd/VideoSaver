@@ -39,6 +39,7 @@ const svc = (key, packs) => ({
   resetHourUtc: key === 'like' ? 5.5 : 0, // the reseller's own daily reset clock time in UTC (5.5 = 5:30 UTC = 11:00 Colombo). The day
                                           // "resets" at this clock time, not 24h after each order, so it lines up with the reseller's own cutoff.
   onceOnly: key === 'level',       // once one order for a UID is delivered, that UID cannot order this service again
+  levelVerify: key === 'level',    // confirm the real level went up with the check API instead of trusting the script's own status
   check: {                         // optional "look up this UID before paying" step, filled in once the reseller's profile-check API is set up
     on: false, path: '', method: 'GET',          // {uid} and {region} in path/body are replaced the same way as the order call
     body: '{"uid":"{uid}"}',
@@ -116,18 +117,36 @@ async function sendOrder(o) {
   return { accepted: true, remoteId: String(get(r.json, s.idPath) || ''), json: r.json }
 }
 
+/** Calls the profile-check API for a service (if set up) and returns { found, name, level, extra, message } or null if not configured. */
+async function checkProfile(s, uid, region) {
+  if (!s.check?.on || !s.check.path) return null
+  const vars = { uid, region: region ?? (s.check.region || '') }
+  const bodyText = (s.check.method || 'GET').toUpperCase() === 'GET' ? '' : fill(s.check.body, vars)
+  const r = await callApi(s.check, (s.check.method || 'GET').toUpperCase(), fill(s.check.path, vars), bodyText)
+  if (!r.ok) return { found: false, message: r.message || 'Could not find that account.' }
+  const name = String(get(r.json, s.check.nameField) || '').slice(0, 60)
+  const level = s.check.levelField ? Number(get(r.json, s.check.levelField)) : NaN
+  const extra = s.check.extraField ? String(get(r.json, s.check.extraField) || '').slice(0, 60) : ''
+  return { found: !!name, name, level: Number.isFinite(level) ? level : null, extra }
+}
+
 /** Looks at the reseller's status of an order that is not done yet. Moves it to done / failed when the reseller says so. */
 async function settle(o) {
   if (o.status !== 'processing' || o.busy) return o
   o.busy = true
   try {
     const s = db.services[o.service]
+    // Only verify by the real level once a profile-check API is actually set up - otherwise this would hang
+    // every order forever (nothing to check against), so it falls back to the usual status-endpoint behaviour.
+    const verifying = s.levelVerify && s.check?.on && s.check.path
+    const timeout = (verifying && s.etaDays > 0 ? s.etaDays * 86_400_000 : 6 * 3600_000)
     if (!o.sent) {
       const r = await sendOrder(o)
       if (r.retry) { o.tries = (o.tries || 0) + 1; if (o.tries < 3) return o; return fail(o, r.message) }
       if (!r.accepted) return fail(o, r.message)
       o.sent = true
       o.remote = r.remoteId
+      if (verifying) { saveDb(); return o } // the script took the order; the real level is checked below from now on, not its own status
       if (!s.statusPath) return done(o)
       const st = statusOf(s, r.json)
       if (st === 'done') return done(o)
@@ -135,13 +154,23 @@ async function settle(o) {
       saveDb()
       return o
     }
+    if (verifying) {
+      // Trust what the account itself reports, not the script's say-so: done only once the level actually rose by the amount bought.
+      const chk = await checkProfile(s, o.uid)
+      if (chk?.found && chk.level != null) {
+        const start = o.startLevel ?? chk.level
+        if (chk.level - start >= o.qty || chk.level >= 99) return done(o)
+      }
+      if (now() - o.created > timeout) return fail(o, 'The level did not go up in time.')
+      return o
+    }
     if (!s.statusPath || !o.remote) return done(o)
     const r = await callApi(s, (s.statusMethod || 'GET').toUpperCase(), fill(s.statusPath, { remote: o.remote, order: o.id }), '')
-    if (r.net || !r.ok) { if (now() - o.created > 6 * 3600_000) return fail(o, 'The order took too long.'); return o }
+    if (r.net || !r.ok) { if (now() - o.created > timeout) return fail(o, 'The order took too long.'); return o }
     const st = statusOf(s, r.json)
     if (st === 'done') return done(o)
     if (st === 'failed') return fail(o, 'The reseller could not finish the order.')
-    if (now() - o.created > 6 * 3600_000) return fail(o, 'The order took too long.')
+    if (now() - o.created > timeout) return fail(o, 'The order took too long.')
     return o
   } finally { o.busy = false }
 }
@@ -207,14 +236,8 @@ export async function ffApp(req, res, url, body) {
     if (!s.check?.on || !s.check.path) return send(res, 200, { ok: true, checked: false }), true
     const uid = String(body.uid || '').replace(/\s+/g, '')
     if (!/^\d{5,16}$/.test(uid)) return send(res, 400, { error: 'bad_uid', message: `Enter a correct ${s.ask} (numbers only).` }), true
-    const vars = { uid, service: key, region: s.check.region || '' }
-    const bodyText = (s.check.method || 'GET').toUpperCase() === 'GET' ? '' : fill(s.check.body, vars)
-    const r = await callApi(s.check, (s.check.method || 'GET').toUpperCase(), fill(s.check.path, vars), bodyText)
-    if (!r.ok) return send(res, 200, { ok: true, checked: true, found: false, message: r.message || 'Could not find that account.' }), true
-    const name = String(get(r.json, s.check.nameField) || '').slice(0, 60)
-    const level = s.check.levelField ? String(get(r.json, s.check.levelField) || '').slice(0, 20) : ''
-    const extra = s.check.extraField ? String(get(r.json, s.check.extraField) || '').slice(0, 60) : ''
-    return send(res, 200, { ok: true, checked: true, found: !!name, name, level, extra, etaDays: s.etaDays || 0 }), true
+    const r = await checkProfile(s, uid)
+    return send(res, 200, { ok: true, checked: true, found: !!r.found, name: r.name || '', level: r.level ?? '', extra: r.extra || '', message: r.message || '', etaDays: s.etaDays || 0 }), true
   }
   if (p === '/api/ff/status') {
     const o = mine().find((x) => x.id === String(body.id || ''))
@@ -253,6 +276,7 @@ export async function ffApp(req, res, url, body) {
       }
     }
     const o = { id: id8(), service: key, device: dev, uid, qty: pack.qty, paid: 0, free, status: 'processing', created: now(), sent: false }
+    if (s.levelVerify && s.check?.on && s.check.path) { const chk = await checkProfile(s, uid); if (chk?.level != null) o.startLevel = chk.level }
     if (!free) {
       const pay = walletSpend(dev, pack.price, `${s.title} ${pack.qty}`, o.id, 'ffbuy')
       if (pay.error) return send(res, pay.error === 'low_balance' ? 402 : 400, pay), true
@@ -298,6 +322,7 @@ export async function ffAdmin(req, res, url) {
         if (n.dailyCap != null) s.dailyCap = Math.max(0, Math.trunc(+n.dailyCap) || 0)
         if (n.resetHourUtc != null) s.resetHourUtc = Math.max(0, Math.min(23.98, +n.resetHourUtc || 0))
         if (n.onceOnly != null) s.onceOnly = !!n.onceOnly
+        if (n.levelVerify != null) s.levelVerify = !!n.levelVerify
         if (n.check && typeof n.check === 'object') {
           const c = s.check
           if (n.check.on != null) c.on = !!n.check.on
@@ -343,6 +368,7 @@ export async function ffAdmin(req, res, url) {
     const qty = Math.trunc(+body.qty)
     if (!/^\d{5,16}$/.test(uid) || !(qty > 0)) return send(res, 400, { error: 'bad_input', message: 'Enter a UID and an amount.' }), true
     const o = { id: id8(), service: key, device: String(body.device || '').slice(0, 80), uid, qty, paid: 0, free: true, status: 'processing', created: now(), sent: false }
+    if (s.levelVerify && s.check?.on && s.check.path) { const chk = await checkProfile(s, uid); if (chk?.level != null) o.startLevel = chk.level }
     db.orders.push(o); saveDb()
     await settle(o)
     return send(res, 200, { ok: true, order: pubOrder(o) }), true
