@@ -1128,6 +1128,7 @@ const spamTrack = new Map()
   const session = {
     id, status: 'starting', code: null, sock: null, settings, uptime,
     markThanks: () => { settings.thanksPending = true; save() },
+    clearThanks: () => { delete settings.thanksPending; save() },
     set: async (key, value) => {
       if (key === 'publicmode') {
         settings.mode = value ? 'public' : 'private'
@@ -2152,7 +2153,7 @@ async function startBot() {
       setTimeout(() => { if (!stopped && session.sock === sock) session.autoJoin?.() }, 5 * 60_000)
       // First connect: the ONLY message that goes to the user's own chat is a short thank-you.
       // No menu, no photo, no "connected" notice to admin numbers, no language question (users type .menu themselves).
-      const renewed = settings.thanksPending === true
+      const renewed = settings.thanksPending === true && planOf(id).active
       if (renewed) { delete settings.thanksPending; save() }
       if ((firstTime || renewed) && !isSpecialNumber(id)) {
         const selfJid = `${id}@s.whatsapp.net`

@@ -9,3 +9,5 @@
 - WhatsApp: while the plan has ended or the app is stopped (Shamar > Control), the auto features stop too: auto status view / react,
   anti call, anti delete, auto reply, busy mode, welcome / goodbye, scheduled messages and statuses, auto bio, online alerts.
   A typed command only gets the "plan expired" (or "paused") notice. Everything comes back by itself when the plan is renewed.
+- Plan ended: the bot is no longer stopped. It stays linked but LOCKED (no commands, no auto features); a typed command gets the "plan expired" notice.
+  The "plan has ended" message goes to the owner once. When the plan is renewed the bot says "Thank you for choosing our service" and runs again, no re-link needed.

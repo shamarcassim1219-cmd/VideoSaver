@@ -1884,12 +1884,19 @@ setInterval(async () => {
       const left = p.until - Date.now()
       const tag = n + ':' + p.until
       // the reminders (1 day and 1 hour before the end) are app push notifications, see the interval below
+      if (s.endedTold) {   // the plan was renewed while the bot stayed linked: say thanks, everything runs again
+        s.endedTold = false
+        try { s.clearThanks?.() } catch {}
+        try { await s.sock.sendMessage(selfJid(s), { text: 'Thank you for choosing our service 💚\nYour plan is active again. Your bot is back on.' }) } catch {}
+      }
       continue
     }
-    console.log(`[${n}] plan ended, bot offline`)
+    if (s.endedTold) continue   // already told: the bot stays linked but locked (no commands, no auto features, a command gets the renew notice)
+    s.endedTold = true
+    console.log(`[${n}] plan ended, bot locked`)
     try {
       await s.sock.sendMessage(selfJid(s), {
-        text: `🔴 *Your ${config.BOT_NAME} bot is now offline.*\n\n` +
+        text: `🔴 *Your ${config.BOT_NAME} plan has ended.*\n\nYour bot is locked: no commands or auto features work until you renew.\n\n` +
           `Your ${wasPaid(n) ? 'plan' : 'free day'} has ended. Your settings are kept.\n\n` +
           `Choose a plan to turn it back on:\n${offersText()}\n\n` +
           `Buy a plan: wa.me/${config.FOUNDER.number}\nThen enter your bot key in the Zanebot app (Settings → Bots → WhatsApp Bot).\n\n` +
@@ -1897,8 +1904,6 @@ setInterval(async () => {
       })
     } catch {}
     try { s.markThanks?.() } catch {}
-    s.stop()
-    sessions.delete(n)
   }
 }, 60_000)
 
