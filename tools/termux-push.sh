@@ -47,7 +47,8 @@ TMP=$(mktemp -d)
 unzip -q -o "$ZIP" -d "$TMP"
 SRC="$TMP"; [ -d "$TMP/msbot" ] && SRC="$TMP/msbot"
 # replace everything except .git with the zip's files
-find "$DIR" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+# (.github holds the build itself: a zip that was made without it must not delete it)
+find "$DIR" -mindepth 1 -maxdepth 1 ! -name .git ! -name .github ! -name .gitignore -exec rm -rf {} +
 cp -r "$SRC"/. "$DIR"/
 rm -rf "$TMP"
 
