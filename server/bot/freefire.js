@@ -35,7 +35,9 @@ const svc = (key, packs) => ({
   statusField: 'status', doneValues: 'completed,done,success,finished', failValues: 'failed,error,cancelled,canceled,refunded,rejected',
   msgPath: 'message',              // field with the reseller's error text
   etaDays: 0,                      // shown to the user as "delivered within N days" before they buy (0 = not shown)
-  dailyCap: key === 'like' ? 200 : 0, // most-per-UID the service allows in 24h (0 = no limit). Like Bot defaults to the usual 200/day.
+  dailyCap: key === 'like' ? 200 : 0, // most-per-UID the service allows per reset-day (0 = no limit). Like Bot defaults to the usual 200/day.
+  resetHourUtc: key === 'like' ? 5.5 : 0, // the reseller's own daily reset clock time in UTC (5.5 = 5:30 UTC = 11:00 Colombo). The day
+                                          // "resets" at this clock time, not 24h after each order, so it lines up with the reseller's own cutoff.
   onceOnly: key === 'level',       // once one order for a UID is delivered, that UID cannot order this service again
   check: {                         // optional "look up this UID before paying" step, filled in once the reseller's profile-check API is set up
     on: false, path: '', method: 'GET',          // {uid} and {region} in path/body are replaced the same way as the order call
@@ -234,8 +236,21 @@ export async function ffApp(req, res, url, body) {
     const prior = byUid(key, uid)
     if (s.onceOnly && prior.some((o) => o.status === 'done')) return send(res, 409, { error: 'already_done', message: `${s.title} was already delivered for this ${s.ask}.` }), true
     if (s.dailyCap > 0) {
-      const used = prior.filter((o) => (o.status === 'done' || o.status === 'processing') && now() - o.created < 86_400_000).reduce((a, o) => a + o.qty, 0)
-      if (used + pack.qty > s.dailyCap) return send(res, 429, { error: 'daily_cap', message: `Only ${s.dailyCap} ${s.unit.toLowerCase()} allowed per ${s.ask} each day (${Math.max(0, s.dailyCap - used)} left today).` }), true
+      // The reseller's own day does not roll 24h from each order - it resets at a fixed UTC clock time (resetHourUtc).
+      // Two orders are "the same day" only if they fall in the same window between one reset and the next.
+      const resetMs = (s.resetHourUtc || 0) * 3600_000
+      const dayKey = (t) => Math.floor((t - resetMs) / 86_400_000)
+      const today = dayKey(now())
+      const used = prior.filter((o) => (o.status === 'done' || o.status === 'processing') && dayKey(o.created) === today).reduce((a, o) => a + o.qty, 0)
+      if (used + pack.qty > s.dailyCap) {
+        const h = Math.floor(s.resetHourUtc || 0), m = Math.round(((s.resetHourUtc || 0) % 1) * 60)
+        const resetAt = new Date(((today + 1) * 86_400_000) + resetMs)
+        return send(res, 429, {
+          error: 'daily_cap',
+          message: `Only ${s.dailyCap} ${s.unit.toLowerCase()} allowed per ${s.ask} each day (resets ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')} UTC). ${Math.max(0, s.dailyCap - used)} left today.`,
+          resetAt: resetAt.getTime(),
+        }), true
+      }
     }
     const o = { id: id8(), service: key, device: dev, uid, qty: pack.qty, paid: 0, free, status: 'processing', created: now(), sent: false }
     if (!free) {
@@ -281,6 +296,7 @@ export async function ffAdmin(req, res, url) {
         if (n.statusMethod != null) s.statusMethod = String(n.statusMethod).toUpperCase() === 'POST' ? 'POST' : 'GET'
         if (n.etaDays != null) s.etaDays = Math.max(0, Math.trunc(+n.etaDays) || 0)
         if (n.dailyCap != null) s.dailyCap = Math.max(0, Math.trunc(+n.dailyCap) || 0)
+        if (n.resetHourUtc != null) s.resetHourUtc = Math.max(0, Math.min(23.98, +n.resetHourUtc || 0))
         if (n.onceOnly != null) s.onceOnly = !!n.onceOnly
         if (n.check && typeof n.check === 'object') {
           const c = s.check

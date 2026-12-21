@@ -508,6 +508,7 @@ class _ProgressPageState extends State<_ProgressPage> with TickerProviderStateMi
   bool _ordered = false;
   String _orderId = '';
   DateTime _since = DateTime.now();
+  DateTime? _resetAt;
 
   @override
   void initState() {
@@ -530,10 +531,12 @@ class _ProgressPageState extends State<_ProgressPage> with TickerProviderStateMi
       _apply((r['order'] as Map).cast<String, dynamic>());
     } on BotError catch (e) {
       if (!mounted) return;
+      final r = (e.data['resetAt'] as num?)?.toInt() ?? 0;
       setState(() {
         _phase = 'failed';
         _msg = e.message;
         _lowBalance = e.code == 'low_balance';
+        _resetAt = r > 0 ? DateTime.fromMillisecondsSinceEpoch(r) : null;
       });
     }
   }
@@ -684,6 +687,11 @@ class _ProgressPageState extends State<_ProgressPage> with TickerProviderStateMi
         Text(_lowBalance ? 'Not enough balance' : 'Order not completed', style: TextStyle(color: VC.text, fontSize: 21, fontWeight: FontWeight.w800)),
         const SizedBox(height: 8),
         Text(_msg, textAlign: TextAlign.center, style: TextStyle(color: VC.sub, height: 1.4)),
+        if (_resetAt != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text('Opens again: ${walletWhen(_resetAt!.millisecondsSinceEpoch)}', style: TextStyle(color: VC.sub, fontSize: 12.5)),
+          ),
         const SizedBox(height: 26),
         if (_lowBalance) SizedBox(width: 240, child: GreenButton('Top up wallet', onPressed: _topUp)),
         if (_lowBalance) const SizedBox(height: 10),
