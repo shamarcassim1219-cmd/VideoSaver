@@ -211,6 +211,7 @@ class _WalletScreenState extends State<WalletScreen> {
     final (icon, color) = switch (type) {
       'topup' => (Icons.add_circle_rounded, VC.green),
       'purchase' => (Icons.workspace_premium_rounded, const Color(0xFFE08A00)),
+      'ffbuy' => (Icons.local_fire_department_rounded, const Color(0xFFD93A0B)), // Freefire box: its own icon/color, not the Pro-plan crown
       'gift' => (Icons.card_giftcard_rounded, const Color(0xFF229ED9)),
       _ => (Icons.receipt_long_rounded, const Color(0xFF5E5CE6)),
     };

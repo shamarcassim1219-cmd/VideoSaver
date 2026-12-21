@@ -87,9 +87,23 @@ class BotApi {
   Future<Map<String, dynamic>> presenceWatch(String jid) => api('/api/presence', body: {'jid': jid});
   /// Track online / offline on or off (the bot stays "available" while this is on).
   Future<Map<String, dynamic>> presenceTrack(bool on) => api('/api/presence/mode', body: {'online': on});
+  // ---- Number checker ----
+  /// Facts about a number: {valid, e164, country, line, carrier, foreign, whatsapp, scam:{reports,lastReason}, risk:{level,reasons}}.
+  Future<Map<String, dynamic>> numInfo(String number) => api('/api/numinfo', body: {'number': number});
+  /// Flag a number as a scam (one report per phone). Returns the new report count.
+  Future<Map<String, dynamic>> reportScamNumber(String number, String reason) =>
+      api('/api/numinfo/report', body: {'number': number, 'reason': reason});
   /// Notify me when this contact comes online.
   Future<Map<String, dynamic>> presenceAlert(String jid, bool on) =>
       api('/api/presence/mode', body: on ? {'alertAdd': jid} : {'alertRemove': jid});
+  // ---- Freefire box (Guild Glory / Like / Level Up) ----
+  /// {currency, balance, free, services:[{key,title,unit,ask,available,packs:[{id,qty,price}]}], orders:[...]}
+  Future<Map<String, dynamic>> ffInfo() => _call('/api/ff/info', body: const {});
+  /// Pays from the wallet and sends the order to the reseller API. Returns {order, balance}.
+  Future<Map<String, dynamic>> ffOrder(String service, String pack, String uid) => _call('/api/ff/order', body: {'service': service, 'pack': pack, 'uid': uid});
+  /// Looks the UID up before paying (only if the service has a check API set up). Never throws for "not found" - check `found`.
+  Future<Map<String, dynamic>> ffCheck(String service, String uid) => _call('/api/ff/check', body: {'service': service, 'uid': uid});
+  Future<Map<String, dynamic>> ffStatus(String id) => _call('/api/ff/status', body: {'id': id});
   /// Any bot route (tools pages).
   Future<Map<String, dynamic>> api(String path, {Map<String, dynamic>? body, Map<String, String> query = const {}}) =>
       _call(path, body: body == null ? null : {'number': number, 'token': token, ...body}, query: query);

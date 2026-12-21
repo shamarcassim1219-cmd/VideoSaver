@@ -567,3 +567,27 @@ export function walletAdjust(device, amount, note = '') {
 }
 /** Admin: every phone that has a wallet (or one phone) with its balance. */
 export function walletsAll() { return Object.entries(db.wallets || {}).map(([device, w]) => ({ device, balance: money(w.bal), entries: w.log.length, last: w.log.at(-1)?.at || 0 })) }
+
+/** Takes money for a purchase made with the wallet (Freefire orders). Returns { ok, balance } or { error: 'low_balance' }. */
+export function walletSpend(device, amount, title = 'Purchase', ref = '', type = 'purchase') {
+  amount = money(amount)
+  if (!goodDevice(device) || !(amount > 0)) return { error: 'bad_amount', message: 'Bad amount.' }
+  const w = WL(device)
+  if (w.bal + 0.0001 < amount) return { error: 'low_balance', message: 'Not enough money in your wallet.', balance: money(w.bal), price: amount, need: money(amount - w.bal) }
+  w.bal = money(w.bal - amount)
+  // type lets a purchase show its own icon in the wallet history ('purchase' = Pro plan, 'ffbuy' = Freefire box) instead of all looking like a plan.
+  walletLog(w, { type: String(type || 'purchase'), title: String(title).slice(0, 60), amount: -amount, ref: String(ref).slice(0, 40) })
+  save()
+  return { ok: true, balance: w.bal }
+}
+/** Gives the money of a failed purchase back (same order id is never refunded twice). */
+export function walletRefund(device, amount, title = 'Refund', payId = '') {
+  amount = money(amount)
+  if (!goodDevice(device) || !(amount > 0)) return { error: 'bad_amount' }
+  const w = WL(device)
+  if (payId && w.log.some((e) => e.payId === payId)) return { ok: true, balance: money(w.bal), again: true }
+  w.bal = money(w.bal + amount)
+  walletLog(w, { type: 'refund', title: String(title).slice(0, 60), amount, payId })
+  save()
+  return { ok: true, balance: w.bal }
+}

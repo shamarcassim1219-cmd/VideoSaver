@@ -1354,6 +1354,38 @@ const spamTrack = new Map()
       if (!setAlertFor(jid, true, win)) throw new Error('bad_number')
       return jid
     },
+    // Number Checker: asks WhatsApp whether a typed number is registered, and if it is a BUSINESS account,
+    // returns the profile the business itself published (name, category, address, website, verified badge).
+    // For a personal account it returns only onWa:true - never that person's push name or photo, so this can
+    // never be used to put a name/face to a stranger's number.
+    numInfo: async (numIn) => {
+      const d = digits(numIn)
+      if (d.length < 8 || d.length > 15) throw new Error('bad_number')
+      const sk = session.sock
+      if (!sk || session.status !== 'connected') throw new Error('not_connected')
+      const jid = `${d}@s.whatsapp.net`
+      let onWa = false, bizJid = null
+      try {
+        const r = await sk.onWhatsApp(jid)
+        const x = Array.isArray(r) ? r[0] : null
+        if (x && x.exists) { onWa = true; bizJid = normJid(x.jid || jid) }
+      } catch (e) { /* WhatsApp lookup failed - treat as unknown, not "not registered" */ throw new Error('lookup_failed') }
+      if (!onWa) return { onWa: false, business: false }
+      let biz = null
+      try {
+        const b = await sk.getBusinessProfile(bizJid)
+        if (b && (b.description || b.category || b.address || b.website)) {
+          biz = {
+            category: String(b.category || '').slice(0, 80) || null,
+            address: String(b.address || '').slice(0, 200) || null,
+            description: String(b.description || '').slice(0, 300) || null,
+            website: Array.isArray(b.website) ? b.website.slice(0, 2).map((w) => String(w).slice(0, 200)) : (b.website ? [String(b.website).slice(0, 200)] : []),
+            verified: b.verified === true || b.business_hours != null && b.verified === true,
+          }
+        }
+      } catch (e) { /* not a business profile, or could not fetch - leave biz null */ }
+      return { onWa: true, business: !!biz, ...(biz || {}) }
+    },
     setAlertConfig: ({ mode, token, kinds }) => {
       if (kinds && typeof kinds === 'object') settings.alertKinds = { status: kinds.status !== false, profile: kinds.profile !== false }
       if (['app', 'chat', 'both'].includes(mode)) settings.alertMode = mode

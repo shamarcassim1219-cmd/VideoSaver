@@ -6,8 +6,11 @@ import 'package:flutter/material.dart';
 /// On only in December, so they disappear by themselves after 31 December (the phone's date decides).
 bool get isChristmasTime => DateTime.now().month == 12;
 
+/// true while the Bots tab is showing: only 8 of the flakes are drawn there (all of them on every other screen).
+final ValueNotifier<bool> snowFewer = ValueNotifier(false);
+
 /// Light falling snow. One animation, about 26 flakes drawn in a single paint call, no network, no images,
-/// so it stays smooth on slow phones. It stops while the tab is hidden or the phone asks for no animations.
+/// so it stays smooth on slow phones. It always plays in December, even when the phone has animations turned down.
 class SnowFall extends StatefulWidget {
   /// true = always white flakes (for the green login screen), otherwise white in dark mode and light blue in light mode.
   final bool white;
@@ -23,7 +26,7 @@ class _SnowFallState extends State<SnowFall> with SingleTickerProviderStateMixin
   static List<_Flake> _make() {
     final r = math.Random(24);
     return List.generate(
-        38,
+        26,
         (i) => _Flake(r.nextDouble(), r.nextDouble(), 1 + r.nextInt(3), 1 + r.nextInt(3), r.nextDouble() * 12 + 6,
             i % 4 == 0 ? 4.5 + r.nextDouble() * 2.5 : 1.2 + r.nextDouble() * 2.2, r.nextDouble(),
             crystal: i % 4 == 0)); // every 4th flake is a 6-arm snowflake, the rest are round dots
@@ -37,13 +40,17 @@ class _SnowFallState extends State<SnowFall> with SingleTickerProviderStateMixin
 
   @override
   Widget build(BuildContext context) {
-    if (!isChristmasTime || MediaQuery.of(context).disableAnimations) return const SizedBox.shrink();
+    // Not switched off by the phone's "remove animations" / battery-saver setting any more: that hid the snow on many phones.
+    if (!isChristmasTime) return const SizedBox.shrink();
     final dark = Theme.of(context).brightness == Brightness.dark;
     return IgnorePointer(
       child: RepaintBoundary(
-        child: CustomPaint(
-          size: Size.infinite,
-          painter: _SnowPainter(_c, _flakes, dark || widget.white ? Colors.white : const Color(0xFF8FB0CF)),
+        child: ValueListenableBuilder<bool>(
+          valueListenable: snowFewer,
+          builder: (_, few, __) => CustomPaint(
+            size: Size.infinite,
+            painter: _SnowPainter(_c, _flakes, dark || widget.white ? Colors.white : const Color(0xFF8FB0CF), few ? 8 : _flakes.length),
+          ),
         ),
       ),
     );
@@ -62,12 +69,13 @@ class _SnowPainter extends CustomPainter {
   final Animation<double> t;
   final List<_Flake> flakes;
   final Color color;
-  _SnowPainter(this.t, this.flakes, this.color) : super(repaint: t);
+  final int count;
+  _SnowPainter(this.t, this.flakes, this.color, this.count) : super(repaint: t);
 
   @override
   void paint(Canvas canvas, Size size) {
     final p = Paint()..isAntiAlias = true;
-    for (final f in flakes) {
+    for (final f in flakes.take(count)) {
       final y = ((f.phase + t.value * f.fall) % 1.0) * (size.height + 20) - 10;
       final x = f.x * size.width + math.sin((t.value * f.sway + f.phase) * 2 * math.pi) * f.swayPx;
       p.color = color.withAlpha((120 + 120 * f.alpha).round());
@@ -92,7 +100,7 @@ class _SnowPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_SnowPainter old) => old.color != color;
+  bool shouldRepaint(_SnowPainter old) => old.color != color || old.count != count;
 }
 
 /// Kept so older screens still compile: the snow is now drawn once over the whole app ([SnowLayer] in main.dart).

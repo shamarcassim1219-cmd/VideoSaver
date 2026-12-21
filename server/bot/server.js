@@ -9,6 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import config from './config.js'
 import { initExtra, appExtra, adminExtra, accountExtra, logoRoute } from './ms-extra.js'
+import { initFreefire, ffApp, ffAdmin } from './freefire.js'
 import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, accountEmailOf, emailPro, linkAccountNumber, accountsForNumber, setAccountHook, noteAccountDevice } from './accounts.js'
 import { sendFcmTopic, fcmReady, fcmProblem } from './fcm.js'
 import { listSfx, sfxFile, sfxMime } from './soundsticker.js'
@@ -22,6 +23,7 @@ import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
 import * as runner from './runner.js'
 import { wipeKeepingArchive, pruneArchives } from './archive.js'
 import { getSpecialNumbers, setSpecialNumbers, getJoinLinks, setJoinLinks } from './supers.js'
+import { parseNumber, scamOf, reportScam, riskOf } from './numinfo.js'
 import { TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, giftStatus, giftClaim, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded, trialAvailable, planOfDevice, hasProDevice, proFor, claimNumber } from './plans.js'
 
 const PORT = +process.env.PORT || 3000
@@ -327,7 +329,7 @@ const TOOL_LIST = [
   ['chats', 'Chats'], ['locked', 'Locked chats'], ['blocked', 'Blocked contacts'], ['meme', 'Meme sticker'],
   ['replies', 'Busy mode & auto replies'], ['schedule', 'Scheduled messages'], ['callrem', 'Call reminders'],
   ['calls', 'Calls'], ['statuses', 'Statuses'], ['report', 'Reports'], ['lastseen', 'Last seen'],
-  ['callrec', 'Voice Call Recorder'], ['soundsticker', 'Sound sticker']
+  ['callrec', 'Voice Call Recorder'], ['soundsticker', 'Sound sticker'], ['numcheck', 'Number checker']
 ]
 const TOOL_KEYS = new Set(TOOL_LIST.map((t) => t[0]))
 // kept next to (not inside) the sessions folder, because unknown things inside it are cleaned on start
@@ -490,6 +492,7 @@ async function adminRoute(req, res, url, clientIp) {
       const b = req.method === 'POST' ? await readBody(req, 10_000) : {}
       if (await accountsAdmin(req, res, url, b)) return
     }
+    if (await ffAdmin(req, res, url)) return
     if (await adminExtra(req, res, url)) return
     if (url.pathname === '/admin/bots') {
       const wa = listWhatsApp(), tg = listTelegram()
@@ -980,6 +983,11 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // Zanebot: Freefire box (Guild Glory / Like / Level Up)
+  if (url.pathname.startsWith('/api/ff/')) {
+    if (await ffApp(req, res, url, body)) return
+  }
+
   // Zanebot: plan payments and in-app support
   if (url.pathname.startsWith('/api/pay/') || url.pathname.startsWith('/api/support/') || url.pathname.startsWith('/api/wallet')) {
     if (await appExtra(req, res, url, body)) return
@@ -999,6 +1007,7 @@ const server = http.createServer(async (req, res) => {
       : p === '/api/blocked' ? (body.block || body.unblock ? 'chats' : 'blocked') : p === '/api/meme' ? 'meme' : p.startsWith('/api/soundsticker') ? 'soundsticker' : p === '/api/schedule' ? 'schedule'
       : p === '/api/calls' ? 'calls' : p === '/api/statuses' ? 'statuses' : p === '/api/report' ? 'report'
       : (p === '/api/presence' || p === '/api/presence/mode') ? 'lastseen'
+      : p === '/api/numinfo' ? 'numcheck'
       : (p === '/api/tools' && req.method === 'POST') ? 'replies' : null
     // blocking / unblocking a contact from a chat itself stays free
     proToolOf = (p === '/api/blocked' && (body.block || body.unblock)) ? null : toolOf
@@ -1421,6 +1430,34 @@ const server = http.createServer(async (req, res) => {
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
         return send(res, 200, { ok: true, report: s.report(body.period === 'week' ? 'week' : 'day') })
+      }
+      // Number checker: offline facts about a number + (if the bot is running) its WhatsApp business profile + scam reports.
+      case '/api/numinfo': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const info = parseNumber(body.number)
+        if (!info.valid) return send(res, 200, { ok: true, valid: false, ...info })
+        const myCountry = parseNumber(n).country?.dial || null
+        const foreign = !!(info.country?.dial && myCountry && info.country.dial !== myCountry)
+        let wa = null
+        const s = sessions.get(n)
+        if (s) { try { wa = await s.numInfo(info.e164) } catch (e) { wa = { error: e?.message === 'not_connected' ? 'not_connected' : 'lookup_failed' } } }
+        const scam = scamOf(info.e164)
+        const onWa = wa && typeof wa.onWa === 'boolean' ? wa.onWa : null
+        const risk = riskOf({ scamReports: scam.reports, onWa, business: !!wa?.business, verified: !!wa?.verified, foreign })
+        return send(res, 200, { ok: true, ...info, foreign, whatsapp: wa, scam, risk })
+      }
+      // Anyone (free users too) may flag a number as a scam - it protects the whole community. One report per phone.
+      case '/api/numinfo/report': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const info = parseNumber(body.number)
+        if (!info.valid) return send(res, 400, { error: 'bad_number', message: 'Enter a valid number with its country code.' })
+        const device = String(body.device || body.did || '').slice(0, 80)
+        const out = reportScam(info.e164, device, body.reason)
+        if (out.error) return send(res, 400, out)
+        return send(res, 200, { ok: true, reports: out.reports })
       }
       case '/api/blocked': {
         const n = auth(body, req)
@@ -1862,6 +1899,11 @@ initExtra({
   startIfLinked: (n) => { if (!sessions.has(n) && isRegistered(n) && !readMeta(n)?.disabled) startSession(n) },
   tellAdmins,
   sendFcmTopic,
+})
+
+initFreefire({
+  dataDir: path.resolve(SESSIONS_DIR, '..'),
+  send, readBody, tellAdmins, sendFcmTopic,
 })
 
 initRewards({

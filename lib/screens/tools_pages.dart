@@ -20,6 +20,7 @@ import '../core/bot_api.dart';
 import '../core/downloads.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
+import 'number_checker_screen.dart';
 import 'bot_pages.dart';
 import 'buy_screen.dart';
 import 'call_recorder_screen.dart';
@@ -338,7 +339,7 @@ class _ToolsPageState extends State<ToolsPage> {
   // Which tool keys need Pro right now, for every user — set by the Local Team admin (Bot tools page),
   // not hardcoded here. Starts at "everything except Reports" (the old default) until the real,
   // server-set list loads, so a slow/failed network call never silently unlocks everything.
-  Set<String> _proTools = {'chats', 'locked', 'blocked', 'meme', 'soundsticker', 'replies', 'schedule', 'callrem', 'calls', 'statuses', 'lastseen', 'callrec'};
+  Set<String> _proTools = {'chats', 'locked', 'blocked', 'meme', 'soundsticker', 'replies', 'schedule', 'callrem', 'calls', 'statuses', 'lastseen', 'callrec', 'numcheck'};
   // Pro belongs to the WhatsApp number only (not the email account). Starts from the last known answer so a
   // slow/failed network call never flashes the wrong state.
   bool _isPro = BotApi.I.proCached;
@@ -418,6 +419,7 @@ class _ToolsPageState extends State<ToolsPage> {
       ('schedule', Icons.schedule_send_rounded, const Color(0xFFFF9500), tr('schedules'), const RepliesPage(part: 'schedule')),
       ('callrec', Icons.mic_rounded, const Color(0xFFFF453A), tr('tCallRec'), const CallRecorderScreen()),
       ('soundsticker', Icons.volume_up_rounded, const Color(0xFFFF2D55), 'Sound sticker', const SoundStickerPage()),
+      ('numcheck', Icons.travel_explore_rounded, const Color(0xFF007AFF), tr('tNumCheck'), const NumberCheckerScreen()),
     ];
     return LangBuilder(
       builder: (context) => Scaffold(

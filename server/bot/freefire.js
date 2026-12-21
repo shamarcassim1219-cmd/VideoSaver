@@ -1,0 +1,335 @@
+// =====================================================================
+//  Zanebot: Freefire box. Guild Glory + Like + Level Up, sold from the app and delivered by a RESELLER API
+//  (https://www.ffglory.pro/client for Guild Glory). The user pays from the wallet, the order goes to the reseller API at once,
+//  and when it is done the app plays the "Congratulations" animation. A failed order gives the money back by itself.
+//
+//  Nothing about the reseller API is hard-coded: the base address, the key, the endpoint paths and the request/response
+//  field names are all set from the admin app (Shamar) with POST /admin/ff/cfg, so when the Like / Level Up API docs arrive
+//  they are filled in there, no new build needed.
+//  Data: <data dir>/freefire.json
+// =====================================================================
+import fs from 'node:fs'
+import path from 'node:path'
+import crypto from 'node:crypto'
+import { walletOf, walletSpend, walletRefund, WALLET_CURRENCY } from './plans.js'
+
+let C = null
+const now = () => Date.now()
+const id8 = () => crypto.randomBytes(6).toString('hex')
+const money = (x) => Math.round((+x || 0) * 100) / 100
+
+const SERVICES = ['guild', 'like', 'level']
+const TITLES = { guild: 'Guild Glory', like: 'Like Bot', level: 'Level Up Bot' }
+const UNIT = { guild: 'Glory', like: 'Likes', level: 'Levels' }
+const ASKS = { guild: 'Guild ID', like: 'Player UID', level: 'Player UID' }
+
+/** One service. `qty` of each package is the number sent to the reseller; `price` is what the user pays (0 = hidden from users). */
+const svc = (key, packs) => ({
+  on: false,                       // the admin turns a service on once the API of it is filled in
+  title: TITLES[key], unit: UNIT[key], ask: ASKS[key],
+  path: '', method: 'POST',        // reseller endpoint, relative to base (or a full https:// address)
+  body: '{"uid":"{uid}","amount":{qty},"ref":"{order}"}', // template: {uid} {qty} {order} {service}
+  okPath: '', okValue: '',         // optional: the order counts as accepted only when this response field equals okValue
+  idPath: 'id',                    // field of the response that holds the reseller's order id
+  statusPath: '', statusMethod: 'GET', // optional: status endpoint, {remote} is replaced; empty = the order is done once accepted
+  statusField: 'status', doneValues: 'completed,done,success,finished', failValues: 'failed,error,cancelled,canceled,refunded,rejected',
+  msgPath: 'message',              // field with the reseller's error text
+  etaDays: 0,                      // shown to the user as "delivered within N days" before they buy (0 = not shown)
+  dailyCap: key === 'like' ? 200 : 0, // most-per-UID the service allows in 24h (0 = no limit). Like Bot defaults to the usual 200/day.
+  onceOnly: key === 'level',       // once one order for a UID is delivered, that UID cannot order this service again
+  check: {                         // optional "look up this UID before paying" step, filled in once the reseller's profile-check API is set up
+    on: false, path: '', method: 'GET',          // {uid} and {region} in path/body are replaced the same way as the order call
+    body: '{"uid":"{uid}"}',
+    region: '',                    // some lookup APIs need a fixed region code (e.g. ind) alongside the uid
+    nameField: 'name', levelField: '', extraField: '', msgPath: 'message',
+  },
+  packs: packs.map((qty) => ({ id: id8(), qty, price: 0 }))
+})
+
+let db = {
+  cfg: { base: '', key: '', authHeader: 'x-api-key', authScheme: '' },
+  services: { guild: svc('guild', [1000, 5000, 10000, 50000]), like: svc('like', [100, 500, 1000]), level: svc('level', [10, 30, 50, 70]) },
+  freeDevices: [],                 // phones that order without paying (the owner's phone)
+  orders: []
+}
+
+const byUid = (service, uid) => db.orders.filter((o) => o.service === service && o.uid === uid)
+
+const file = () => path.join(C.dataDir, 'freefire.json')
+function loadDb() {
+  try {
+    const j = JSON.parse(fs.readFileSync(file(), 'utf8'))
+    db = { ...db, ...j, cfg: { ...db.cfg, ...(j.cfg || {}) }, services: { ...db.services, ...(j.services || {}) } }
+    for (const k of SERVICES) db.services[k] = { ...svc(k, []), ...db.services[k], check: { ...svc(k, []).check, ...(db.services[k].check || {}) } }
+  } catch { /* first run */ }
+}
+function saveDb() {
+  fs.mkdirSync(C.dataDir, { recursive: true })
+  fs.writeFileSync(file() + '.tmp', JSON.stringify(db))
+  fs.renameSync(file() + '.tmp', file())
+}
+
+export function initFreefire(ctx) {
+  C = ctx
+  loadDb()
+  // orders that were still being sent when the server stopped are checked again, or given back
+  setTimeout(() => { for (const o of db.orders) if (o.status === 'processing') settle(o).catch(() => {}) }, 4000).unref?.()
+  setInterval(() => { for (const o of db.orders) if (o.status === 'processing' && now() - o.created > 4000) settle(o).catch(() => {}) }, 30_000).unref?.()
+}
+
+// ---------------- the reseller API ----------------
+const get = (obj, p) => String(p || '').split('.').filter(Boolean).reduce((a, k) => (a == null ? undefined : a[k]), obj)
+const fill = (t, vars) => String(t).replace(/\{(\w+)\}/g, (_, k) => (vars[k] == null ? '' : String(vars[k])))
+const list = (t) => String(t || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean)
+const configured = (s) => !!(db.cfg.base && db.cfg.key && s.path)
+
+function target(p) {
+  const u = /^https:\/\//i.test(p) ? p : db.cfg.base.replace(/\/+$/, '') + '/' + String(p).replace(/^\/+/, '')
+  return /^https:\/\//i.test(u) ? u : ''
+}
+
+async function callApi(s, method, p, bodyText) {
+  const url = target(p)
+  if (!url) return { ok: false, message: 'The reseller address is not set.' }
+  const headers = { Accept: 'application/json' }
+  if (db.cfg.authHeader) headers[db.cfg.authHeader] = (db.cfg.authScheme ? db.cfg.authScheme + ' ' : '') + db.cfg.key
+  const init = { method, headers, signal: AbortSignal.timeout(25_000) }
+  if (method !== 'GET' && bodyText) { headers['Content-Type'] = 'application/json'; init.body = bodyText }
+  let r, text
+  try { r = await fetch(url, init); text = await r.text() } catch { return { ok: false, net: true, message: 'The reseller did not answer.' } }
+  let j = {}
+  try { j = JSON.parse(text) } catch { /* not json */ }
+  return { ok: r.ok, http: r.status, json: j, message: String(get(j, s.msgPath) || '').slice(0, 160) }
+}
+
+/** Sends the order to the reseller. Returns { accepted, remoteId, message, retry } */
+async function sendOrder(o) {
+  const s = db.services[o.service]
+  const body = fill(s.body, { uid: String(o.uid).replace(/"/g, ''), qty: o.qty, order: o.id, service: o.service })
+  const r = await callApi(s, (s.method || 'POST').toUpperCase(), s.path, body)
+  if (r.net) return { accepted: false, retry: true, message: r.message }
+  let ok = r.ok
+  if (ok && s.okPath) ok = String(get(r.json, s.okPath)).toLowerCase() === String(s.okValue).toLowerCase()
+  if (!ok) return { accepted: false, message: r.message || `The reseller refused the order (${r.http}).` }
+  return { accepted: true, remoteId: String(get(r.json, s.idPath) || ''), json: r.json }
+}
+
+/** Looks at the reseller's status of an order that is not done yet. Moves it to done / failed when the reseller says so. */
+async function settle(o) {
+  if (o.status !== 'processing' || o.busy) return o
+  o.busy = true
+  try {
+    const s = db.services[o.service]
+    if (!o.sent) {
+      const r = await sendOrder(o)
+      if (r.retry) { o.tries = (o.tries || 0) + 1; if (o.tries < 3) return o; return fail(o, r.message) }
+      if (!r.accepted) return fail(o, r.message)
+      o.sent = true
+      o.remote = r.remoteId
+      if (!s.statusPath) return done(o)
+      const st = statusOf(s, r.json)
+      if (st === 'done') return done(o)
+      if (st === 'failed') return fail(o, 'The reseller could not finish the order.')
+      saveDb()
+      return o
+    }
+    if (!s.statusPath || !o.remote) return done(o)
+    const r = await callApi(s, (s.statusMethod || 'GET').toUpperCase(), fill(s.statusPath, { remote: o.remote, order: o.id }), '')
+    if (r.net || !r.ok) { if (now() - o.created > 6 * 3600_000) return fail(o, 'The order took too long.'); return o }
+    const st = statusOf(s, r.json)
+    if (st === 'done') return done(o)
+    if (st === 'failed') return fail(o, 'The reseller could not finish the order.')
+    if (now() - o.created > 6 * 3600_000) return fail(o, 'The order took too long.')
+    return o
+  } finally { o.busy = false }
+}
+function statusOf(s, json) {
+  const v = String(get(json, s.statusField) ?? '').toLowerCase()
+  if (list(s.doneValues).includes(v)) return 'done'
+  if (list(s.failValues).includes(v)) return 'failed'
+  return 'wait'
+}
+function notify(o, title, text) {
+  if (!o.device) return
+  Promise.resolve(C.sendFcmTopic?.(`dev_${o.device}`, { type: 'notice', title, body: text.slice(0, 180), open: 'bots', at: String(now()) })).catch(() => {})
+}
+function done(o) {
+  o.status = 'done'; o.finished = now(); o.message = ''
+  saveDb()
+  notify(o, 'Congratulations! 🎉', `${o.qty} ${UNIT[o.service]} were delivered to ${o.uid}.`)
+  return o
+}
+function fail(o, message) {
+  o.status = 'failed'; o.finished = now(); o.message = message || 'The order could not be completed.'
+  if (o.paid > 0) {
+    const r = walletRefund(o.device, o.paid, `${TITLES[o.service]} refund`, `ff-${o.id}`)
+    o.refunded = !!r.ok
+  }
+  saveDb()
+  notify(o, 'Order not completed', `${TITLES[o.service]}: ${o.message}${o.refunded ? ' Your money is back in the wallet.' : ''}`)
+  return o
+}
+
+// ---------------- shapes sent to the app ----------------
+const pubOrder = (o) => ({
+  id: o.id, service: o.service, title: TITLES[o.service], unit: UNIT[o.service], uid: o.uid, qty: o.qty, price: o.paid, free: !!o.free,
+  status: o.status, sent: !!o.sent, message: o.message || '', refunded: !!o.refunded, created: o.created, finished: o.finished || 0
+})
+function pubServices(forDevice) {
+  const free = db.freeDevices.includes(forDevice)
+  return SERVICES.map((k) => {
+    const s = db.services[k]
+    const packs = s.packs.filter((p) => p.qty > 0 && (p.price > 0 || free)).sort((a, b) => a.qty - b.qty).map((p) => ({ id: p.id, qty: p.qty, price: free ? 0 : p.price }))
+    return { key: k, title: s.title, unit: s.unit, ask: s.ask, available: !!(s.on && configured(s) && packs.length), packs, etaDays: s.etaDays || 0, canCheck: !!(s.check?.on && db.cfg.base && db.cfg.key && s.check.path) }
+  })
+}
+
+// ---------------- app routes (/api/ff/...) ----------------
+export async function ffApp(req, res, url, body) {
+  const p = url.pathname
+  const send = C.send
+  const dev = String(body.device || '').slice(0, 80)
+  if (dev.length < 8) return send(res, 400, { error: 'no_device', message: 'Device missing.' }), true
+  const mine = () => db.orders.filter((o) => o.device === dev).sort((a, b) => b.created - a.created)
+
+  if (p === '/api/ff/info') {
+    return send(res, 200, {
+      ok: true, currency: WALLET_CURRENCY, balance: walletOf(dev).balance, free: db.freeDevices.includes(dev),
+      services: pubServices(dev), orders: mine().slice(0, 40).map(pubOrder)
+    }), true
+  }
+  if (p === '/api/ff/check') {
+    const key = String(body.service || '')
+    const s = db.services[key]
+    if (!s) return send(res, 400, { error: 'bad_service', message: 'Choose a service.' }), true
+    if (!s.check?.on || !s.check.path) return send(res, 200, { ok: true, checked: false }), true
+    const uid = String(body.uid || '').replace(/\s+/g, '')
+    if (!/^\d{5,16}$/.test(uid)) return send(res, 400, { error: 'bad_uid', message: `Enter a correct ${s.ask} (numbers only).` }), true
+    const vars = { uid, service: key, region: s.check.region || '' }
+    const bodyText = (s.check.method || 'GET').toUpperCase() === 'GET' ? '' : fill(s.check.body, vars)
+    const r = await callApi(s.check, (s.check.method || 'GET').toUpperCase(), fill(s.check.path, vars), bodyText)
+    if (!r.ok) return send(res, 200, { ok: true, checked: true, found: false, message: r.message || 'Could not find that account.' }), true
+    const name = String(get(r.json, s.check.nameField) || '').slice(0, 60)
+    const level = s.check.levelField ? String(get(r.json, s.check.levelField) || '').slice(0, 20) : ''
+    const extra = s.check.extraField ? String(get(r.json, s.check.extraField) || '').slice(0, 60) : ''
+    return send(res, 200, { ok: true, checked: true, found: !!name, name, level, extra, etaDays: s.etaDays || 0 }), true
+  }
+  if (p === '/api/ff/status') {
+    const o = mine().find((x) => x.id === String(body.id || ''))
+    if (!o) return send(res, 404, { error: 'not_found', message: 'Order not found.' }), true
+    if (o.status === 'processing') await settle(o)
+    return send(res, 200, { ok: true, order: pubOrder(o), balance: walletOf(dev).balance }), true
+  }
+  if (p === '/api/ff/order' && req.method === 'POST') {
+    const key = String(body.service || '')
+    const s = db.services[key]
+    if (!s) return send(res, 400, { error: 'bad_service', message: 'Choose a service.' }), true
+    if (!s.on || !configured(s)) return send(res, 503, { error: 'off', message: `${s.title} is not available right now. Please try again later.` }), true
+    const uid = String(body.uid || '').replace(/\s+/g, '')
+    if (!/^\d{5,16}$/.test(uid)) return send(res, 400, { error: 'bad_uid', message: `Enter a correct ${s.ask} (numbers only).` }), true
+    const pack = s.packs.find((x) => x.id === String(body.pack || ''))
+    const free = db.freeDevices.includes(dev)
+    if (!pack || pack.qty <= 0 || (!(pack.price > 0) && !free)) return send(res, 400, { error: 'bad_pack', message: 'Choose a package.' }), true
+    if (mine().filter((o) => o.status === 'processing').length >= 3) return send(res, 429, { error: 'busy', message: 'You already have 3 orders being delivered. Wait for them to finish.' }), true
+    const prior = byUid(key, uid)
+    if (s.onceOnly && prior.some((o) => o.status === 'done')) return send(res, 409, { error: 'already_done', message: `${s.title} was already delivered for this ${s.ask}.` }), true
+    if (s.dailyCap > 0) {
+      const used = prior.filter((o) => (o.status === 'done' || o.status === 'processing') && now() - o.created < 86_400_000).reduce((a, o) => a + o.qty, 0)
+      if (used + pack.qty > s.dailyCap) return send(res, 429, { error: 'daily_cap', message: `Only ${s.dailyCap} ${s.unit.toLowerCase()} allowed per ${s.ask} each day (${Math.max(0, s.dailyCap - used)} left today).` }), true
+    }
+    const o = { id: id8(), service: key, device: dev, uid, qty: pack.qty, paid: 0, free, status: 'processing', created: now(), sent: false }
+    if (!free) {
+      const pay = walletSpend(dev, pack.price, `${s.title} ${pack.qty}`, o.id, 'ffbuy')
+      if (pay.error) return send(res, pay.error === 'low_balance' ? 402 : 400, pay), true
+      o.paid = pack.price
+    }
+    db.orders.push(o)
+    if (db.orders.length > 5000) db.orders.splice(0, db.orders.length - 5000)
+    saveDb()
+    C.tellAdmins?.(`🔥 Freefire order: ${s.title} ${pack.qty} → ${uid}${free ? ' (free)' : ` · ${WALLET_CURRENCY} ${pack.price}`}`)
+    await settle(o)   // sent straight away; the app keeps asking /api/ff/status while it is still processing
+    return send(res, 200, { ok: true, order: pubOrder(o), balance: walletOf(dev).balance }), true
+  }
+  return send(res, 404, { error: 'not_found' }), true
+}
+
+// ---------------- admin routes (/admin/ff/..., the admin key is already checked) ----------------
+const mask = (k) => (k ? k.slice(0, 3) + '…' + k.slice(-3) : '')
+export async function ffAdmin(req, res, url) {
+  const p = url.pathname
+  if (!p.startsWith('/admin/ff/')) return false
+  const send = C.send
+  const body = req.method === 'POST' ? await C.readBody(req, 40_000) : Object.fromEntries(url.searchParams)
+
+  if (p === '/admin/ff/cfg') {
+    if (req.method === 'POST') {
+      if (body.base != null) {
+        const b = String(body.base).trim().replace(/\/+$/, '')
+        if (b && !/^https:\/\/[\w.-]+(:\d+)?(\/[\w./-]*)?$/i.test(b)) return send(res, 400, { error: 'bad_base', message: 'The address must start with https://' }), true
+        db.cfg.base = b
+      }
+      if (body.key != null && String(body.key).trim() && !String(body.key).includes('…')) db.cfg.key = String(body.key).trim().slice(0, 300)
+      if (body.authHeader != null) db.cfg.authHeader = String(body.authHeader).replace(/[^\w-]/g, '').slice(0, 40)
+      if (body.authScheme != null) db.cfg.authScheme = String(body.authScheme).replace(/[^\w ]/g, '').slice(0, 20)
+      const S = body.services || {}
+      for (const k of SERVICES) {
+        const n = S[k]; if (!n) continue
+        const s = db.services[k]
+        if (n.on != null) s.on = !!n.on
+        for (const f of ['path', 'body', 'okPath', 'okValue', 'idPath', 'statusPath', 'statusField', 'doneValues', 'failValues', 'msgPath']) if (n[f] != null) s[f] = String(n[f]).slice(0, 400)
+        if (n.method != null) s.method = String(n.method).toUpperCase() === 'GET' ? 'GET' : 'POST'
+        if (n.statusMethod != null) s.statusMethod = String(n.statusMethod).toUpperCase() === 'POST' ? 'POST' : 'GET'
+        if (n.etaDays != null) s.etaDays = Math.max(0, Math.trunc(+n.etaDays) || 0)
+        if (n.dailyCap != null) s.dailyCap = Math.max(0, Math.trunc(+n.dailyCap) || 0)
+        if (n.onceOnly != null) s.onceOnly = !!n.onceOnly
+        if (n.check && typeof n.check === 'object') {
+          const c = s.check
+          if (n.check.on != null) c.on = !!n.check.on
+          if (n.check.method != null) c.method = String(n.check.method).toUpperCase() === 'POST' ? 'POST' : 'GET'
+          for (const f of ['path', 'body', 'region', 'nameField', 'levelField', 'extraField', 'msgPath']) if (n.check[f] != null) c[f] = String(n.check[f]).slice(0, 400)
+        }
+        if (Array.isArray(n.packs)) s.packs = n.packs.slice(0, 30).map((x) => ({ id: String(x.id || '').replace(/\W/g, '').slice(0, 12) || id8(), qty: Math.max(0, Math.trunc(+x.qty) || 0), price: Math.max(0, money(x.price)) })).filter((x) => x.qty > 0)
+      }
+      saveDb()
+    }
+    return send(res, 200, { ok: true, cfg: { base: db.cfg.base, key: mask(db.cfg.key), keySet: !!db.cfg.key, authHeader: db.cfg.authHeader, authScheme: db.cfg.authScheme }, services: db.services, freeDevices: db.freeDevices, currency: WALLET_CURRENCY }), true
+  }
+  if (p === '/admin/ff/orders') {
+    const rows = [...db.orders].sort((a, b) => b.created - a.created).slice(0, 200).map((o) => ({ ...pubOrder(o), device: o.device, remote: o.remote || '' }))
+    return send(res, 200, { ok: true, orders: rows }), true
+  }
+  // Freefire's own revenue (paid, delivered orders only), kept apart from the plan/top-up sales on the main Sales page.
+  if (p === '/admin/ff/sales') {
+    const q = body
+    const off = (+process.env.TZ_OFFSET_MIN || 330) * 60_000
+    const toMs = (v, end) => { const t = /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? Date.parse(v + 'T00:00:00Z') - off + (end ? 86400_000 - 1 : 0) : +v; return Number.isFinite(t) && t > 0 ? t : 0 }
+    const from = toMs(q.from, false) || 0, to = toMs(q.to, true) || now()
+    const rows = db.orders.filter((o) => o.paid > 0 && o.status === 'done' && o.finished >= from && o.finished <= to)
+    const by = (keyf) => { const o = {}; for (const x of rows) { const k = keyf(x) || '-'; const e = (o[k] ||= { count: 0, total: 0 }); e.count++; e.total += x.paid } return Object.entries(o).map(([name, v]) => ({ name, ...v })).sort((a, b) => b.total - a.total) }
+    const total = rows.reduce((t, x) => t + x.paid, 0)
+    return send(res, 200, { ok: true, from, to, count: rows.length, total, avg: rows.length ? total / rows.length : 0, byService: by((x) => TITLES[x.service]), currency: WALLET_CURRENCY }), true
+  }
+  if (p === '/admin/ff/free' && req.method === 'POST') {
+    const d = String(body.device || '').slice(0, 80)
+    if (d.length < 8) return send(res, 400, { error: 'no_device', message: 'Enter the phone id.' }), true
+    db.freeDevices = db.freeDevices.filter((x) => x !== d)
+    if (body.on !== false) db.freeDevices.push(d)
+    saveDb()
+    return send(res, 200, { ok: true, freeDevices: db.freeDevices }), true
+  }
+  // the admin orders for any UID with no charge (even on a phone that is not in the free list)
+  if (p === '/admin/ff/order' && req.method === 'POST') {
+    const key = String(body.service || '')
+    const s = db.services[key]
+    if (!s) return send(res, 400, { error: 'bad_service', message: 'Choose a service.' }), true
+    if (!configured(s)) return send(res, 503, { error: 'off', message: 'Fill in the reseller address, key and endpoint first.' }), true
+    const uid = String(body.uid || '').replace(/\s+/g, '')
+    const qty = Math.trunc(+body.qty)
+    if (!/^\d{5,16}$/.test(uid) || !(qty > 0)) return send(res, 400, { error: 'bad_input', message: 'Enter a UID and an amount.' }), true
+    const o = { id: id8(), service: key, device: String(body.device || '').slice(0, 80), uid, qty, paid: 0, free: true, status: 'processing', created: now(), sent: false }
+    db.orders.push(o); saveDb()
+    await settle(o)
+    return send(res, 200, { ok: true, order: pubOrder(o) }), true
+  }
+  return send(res, 404, { error: 'not_found' }), true
+}

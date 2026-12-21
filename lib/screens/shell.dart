@@ -187,6 +187,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
           (const SettingsScreen(), Icons.settings_outlined, Icons.settings_rounded, tr('tabSettings')),
         ];
         final tab = _tab.clamp(0, tabs.length - 1);
+        final few = !r.isOff('bots') && tab == 0; // Bots tab: less snow (set after this frame, never while building)
+        if (snowFewer.value != few) WidgetsBinding.instance.addPostFrameCallback((_) => snowFewer.value = few);
         return Scaffold(
           body: AnimatedBuilder(
             animation: _anim,

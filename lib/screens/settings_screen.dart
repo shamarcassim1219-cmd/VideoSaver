@@ -244,6 +244,9 @@ class _AccountHeaderState extends State<_AccountHeader> with WidgetsBindingObser
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _refresh();
+    BotApi.I.refreshDevicePro().then((_) {
+      if (mounted) setState(() {});
+    });
     _t = Timer.periodic(const Duration(seconds: 30), (_) => _refresh());
   }
 
@@ -263,11 +266,13 @@ class _AccountHeaderState extends State<_AccountHeader> with WidgetsBindingObser
     try {
       await AccountApi.I.refreshMe();
     } catch (_) {}
+    await BotApi.I.refreshDevicePro();
     if (mounted) setState(() {});
   }
 
   @override
   Widget build(BuildContext context) {
+    final pro = BotApi.I.proCached || AccountApi.I.isPro;
     return VCard(
       child: Row(children: [
         Container(
@@ -282,6 +287,10 @@ class _AccountHeaderState extends State<_AccountHeader> with WidgetsBindingObser
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(_AccountCardState._maskEmail(AccountApi.I.email), overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+            const SizedBox(height: 3),
+            // Pro belongs to the phone (wallet, slip, key or offer), so this follows the phone's answer, same as the Tools page.
+            Text(pro ? tr('accPro') : tr('accFree'),
+                style: TextStyle(color: pro ? VC.green : VC.sub, fontSize: 12.5, fontWeight: FontWeight.w700)),
           ]),
         ),
       ]),

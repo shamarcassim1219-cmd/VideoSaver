@@ -58,6 +58,16 @@ class Lang extends ChangeNotifier {
     code = c;
     await _p.setString('lang', c);
     notifyListeners();
+    // Screens built as `const` (or kept alive in a tab / the route stack) do not rebuild by themselves, so some texts kept the old
+    // language until the app was reopened. Mark every element dirty once, after this frame: state is kept, only the texts refresh.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      void dirty(Element e) {
+        e.markNeedsBuild();
+        e.visitChildren(dirty);
+      }
+      WidgetsBinding.instance.rootElement?.visitChildren(dirty);
+    });
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   Future<bool> syncBot() async {

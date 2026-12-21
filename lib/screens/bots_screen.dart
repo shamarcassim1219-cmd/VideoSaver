@@ -17,6 +17,7 @@ import 'support_screen.dart';
 import 'buy_screen.dart';
 import 'terms_screen.dart';
 import 'whatsapp_manage.dart';
+import 'freefire_screen.dart';
 
 /// Telegram and Discord are switched off for now.
 void _notAvailable(BuildContext c, String name) => showDialog<void>(
@@ -306,12 +307,12 @@ class _BotsScreenState extends State<BotsScreen> {
                       alignment: Alignment.centerLeft,
                       child: Stack(clipBehavior: Clip.none, children: [
                         Text(tr('tabBots'), style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800)),
-                        // Santa hat on the first letter (the B), leaning to the left. December only.
+                        // Santa hat on the first letter (the B), resting on top of the letter, slightly tilted. December only.
                         if (isChristmasTime)
                           Positioned(
-                            left: -9,
-                            top: -17,
-                            child: IgnorePointer(child: Transform.rotate(angle: -0.5, child: const SantaHat(width: 28))),
+                            left: 1,
+                            top: -9,
+                            child: IgnorePointer(child: Transform.rotate(angle: -0.28, alignment: Alignment.bottomLeft, child: const SantaHat(width: 24))),
                           ),
                       ]),
                     ),
@@ -622,8 +623,8 @@ class _BotsScreenState extends State<BotsScreen> {
             sub: linked ? 'Settings, chats, commands and tools' : tr('linkTitle'),
             colors: const [Color(0xFF1FA67A), Color(0xFF0E6B52)],
             onTap: () {
-              if (linked && _planEnded) {
-                _openBuy(); // plan ended: tapping goes straight to turning Pro on again (wallet or slip)
+              if (linked && (_planEnded || !_pro)) {
+                _proOnly(); // no active Pro on this phone: message + straight to turning Pro on (wallet or slip)
               } else if (linked) {
                 _openPage(const WhatsAppManagePage());
               } else {
@@ -637,12 +638,11 @@ class _BotsScreenState extends State<BotsScreen> {
           child: _BotTile(
             index: 1,
             icon: Icons.send_rounded,
-            pro: true,
+            pro: false,
             proOn: _pro,
             title: 'Telegram',
             sub: BotApi.I.tgLinked ? 'Settings, chats and commands' : tr('tgAddTitle'),
             colors: const [Color(0xFF37B3EB), Color(0xFF1B78B5)],
-            locked: !_pro,
             onTap: () => _notAvailable(context, 'Telegram'),
           ),
         ),
@@ -653,7 +653,7 @@ class _BotsScreenState extends State<BotsScreen> {
           child: _BotTile(
             index: 2,
             icon: Icons.sports_esports_rounded,
-            pro: true,
+            pro: false,
             proOn: _pro,
             title: 'Discord',
             sub: 'Add the bot to your server',
@@ -662,9 +662,27 @@ class _BotsScreenState extends State<BotsScreen> {
           ),
         ),
         const SizedBox(width: 12),
-        const Expanded(child: SizedBox.shrink()),
+        Expanded(
+          child: _BotTile(
+            index: 3,
+            icon: Icons.local_fire_department_rounded,
+            pro: false,
+            proOn: _pro,
+            title: 'Freefire',
+            sub: 'Guild Glory, Like and Level Up',
+            colors: const [Color(0xFFFF8A1F), Color(0xFFD93A0B)],
+            onTap: () => _openPage(const FreefireScreen()),
+          ),
+        ),
       ]),
     ];
+  }
+
+  void _proOnly() {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(tr('proOnlyBots'))));
+    _openBuy();
   }
 
   Future<void> _openPage(Widget page) async {
