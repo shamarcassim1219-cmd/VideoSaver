@@ -20,6 +20,7 @@ import 'invite_screen.dart';
 import 'language_screen.dart';
 import 'shell.dart';
 import 'support_screen.dart';
+import 'wallet_screen.dart';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
@@ -103,8 +104,9 @@ class SettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     SupportUnread.I.refresh();
+    WalletInfo.I.refresh();
     return ListenableBuilder(
-        listenable: Listenable.merge([Lang.I, Downloads.I, NotifPref.I, SupportUnread.I, appUpdater.available]),
+        listenable: Listenable.merge([Lang.I, Downloads.I, NotifPref.I, SupportUnread.I, WalletInfo.I, appUpdater.available]),
         builder: (context, _) => SafeArea(
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
@@ -117,6 +119,13 @@ class SettingsScreen extends StatelessWidget {
                 const SizedBox(height: 8),
                 _UpdateBanner(info: appUpdater.available.value!),
               ],
+              SectionLabel(tr('wallet')),
+              _Group(rows: [
+                _Row(Icons.account_balance_wallet_rounded, VC.green, tr('wallet'),
+                    WalletInfo.I.value.isEmpty ? tr('walletSub') : '${tr('walletBalance')}: ${WalletInfo.I.value}',
+                    () => _open(context, const WalletScreen())),
+              ]),
+              const SizedBox(height: 18),
               SectionLabel(tr('general')),
               _Group(rows: [
                 _Row(Icons.translate_rounded, const Color(0xFF0A84FF), tr('language'), Lang.labels[Lang.I.code] ?? '',

@@ -19,7 +19,7 @@ export const TRIAL_MS = (+process.env.TRIAL_HOURS || 48) * 60 * 60 * 1000   // 2
 const FREE = new Set([config.FOUNDER?.number, ...(process.env.FREE_NUMBERS || '').split(',')]
   .map((n) => String(n || '').replace(/[^0-9]/g, '')).filter(Boolean))
 
-let db = { numbers: {}, devices: {}, numDev: {}, trialUsed: {}, deviceResets: {}, keys: {}, offers: [] }
+let db = { numbers: {}, devices: {}, numDev: {}, trialUsed: {}, deviceResets: {}, keys: {}, offers: [], gifts: {}, wallets: {} }
 try { db = { ...db, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) } } catch {}
 const save = () => {
   fs.mkdirSync(path.dirname(path.resolve(FILE)), { recursive: true })
@@ -457,3 +457,83 @@ export function expireKey(key) {
   save()
   return true
 }
+
+
+// ---------------- Free gift: 30 days Pro, once per PHONE (device id, never the SIM or the number) ----------------
+export const GIFT_DAYS = Math.max(1, Math.min(365, +process.env.GIFT_DAYS || 30))
+const goodDevice = (d) => typeof d === 'string' && d.length >= 8 && d.length <= 80
+/** Can this phone still claim its free days? The app shows the "Claim" card while available is true. */
+export function giftStatus(device) {
+  if (!goodDevice(device)) return { available: false, days: GIFT_DAYS }
+  if (!db.gifts) db.gifts = {}
+  return { available: !db.gifts[device], days: GIFT_DAYS, claimedAt: db.gifts[device] || 0 }
+}
+/** The phone taps Claim: adds the days to the phone's plan (so to every number it links). Only once per phone. */
+export function giftClaim(device) {
+  if (!goodDevice(device)) return { error: 'no_device', message: 'Device missing.' }
+  if (!db.gifts) db.gifts = {}
+  if (db.gifts[device]) return { error: 'already_claimed', message: 'This phone already claimed its free days.' }
+  db.gifts[device] = Date.now()
+  addDaysKey(devKey(device), GIFT_DAYS, 'pro')
+  save()
+  return { ok: true, days: GIFT_DAYS, plan: { ...planOfDevice(device), now: Date.now() } }
+}
+
+
+// ---------------- Wallet: money kept for the PHONE (device id). Top up with a slip (the Local Team approves), pay for a plan from it. ----------------
+export const WALLET_CURRENCY = process.env.WALLET_CURRENCY || 'Rs.'
+export const WALLET_MIN_TOPUP = Math.max(1, +process.env.WALLET_MIN_TOPUP || 100)
+export const WALLET_MAX_TOPUP = Math.max(WALLET_MIN_TOPUP, +process.env.WALLET_MAX_TOPUP || 100000)
+const money = (x) => Math.round((+x || 0) * 100) / 100
+/** The first number in a price text: "Rs. 1,500" -> 1500 (0 when the price has no number). */
+export function priceAmount(text) {
+  const m = String(text || '').replace(/,/g, '').match(/\d+(?:\.\d+)?/)
+  return m ? money(+m[0]) : 0
+}
+const WL = (d) => { if (!db.wallets) db.wallets = {}; return db.wallets[d] || (db.wallets[d] = { bal: 0, log: [] }) }
+/** { balance, log } of a phone; log = the wallet's own entries (top-ups that were approved, plan purchases), oldest first. */
+export function walletOf(device) {
+  if (!goodDevice(device)) return { balance: 0, log: [] }
+  const w = (db.wallets || {})[device]
+  return w ? { balance: money(w.bal), log: w.log } : { balance: 0, log: [] }
+}
+const walletLog = (w, e) => { w.log.push({ id: crypto.randomBytes(5).toString('hex'), at: Date.now(), ...e, bal: money(w.bal) }); if (w.log.length > 500) w.log.splice(0, w.log.length - 500) }
+/** Money in (an approved top-up). payId makes it safe to call twice: the same payment is never added twice. */
+export function walletCredit(device, amount, title = 'Wallet top-up', payId = '', ref = '') {
+  amount = money(amount)
+  if (!goodDevice(device) || !(amount > 0)) return { error: 'bad_amount' }
+  const w = WL(device)
+  if (payId && w.log.some((e) => e.payId === payId)) return { ok: true, balance: money(w.bal), again: true }
+  w.bal = money(w.bal + amount)
+  walletLog(w, { type: 'topup', title: String(title).slice(0, 60), amount, payId, ref: String(ref).slice(0, 40) })
+  save()
+  return { ok: true, balance: w.bal }
+}
+/** Buys offer #i with the wallet: takes the price, adds the days to the phone's plan right away. */
+export function walletBuy(device, index) {
+  if (!goodDevice(device)) return { error: 'no_device', message: 'Device missing.' }
+  const o = getOffers()[Math.trunc(+index)]
+  if (!o) return { error: 'bad_plan', message: 'Choose a plan.' }
+  const price = priceAmount(o.price)
+  if (!(price > 0)) return { error: 'no_price', message: 'This plan cannot be paid from the wallet. Pay with a slip instead.' }
+  const w = WL(device)
+  if (w.bal + 0.0001 < price) return { error: 'low_balance', message: 'Not enough money in your wallet.', balance: money(w.bal), price, need: money(price - w.bal) }
+  w.bal = money(w.bal - price)
+  addDaysKey(devKey(device), o.days, o.tier)
+  walletLog(w, { type: 'purchase', title: `${o.name} plan`, amount: -price, days: o.days })
+  save()
+  return { ok: true, balance: w.bal, days: o.days, price, offer: o.name, plan: { ...planOfDevice(device), now: Date.now() } }
+}
+/** Admin: adds (amount > 0) or takes (amount < 0) money from a phone's wallet. The balance never goes below 0. */
+export function walletAdjust(device, amount, note = '') {
+  amount = money(amount)
+  if (!goodDevice(device) || !amount) return { error: 'bad_amount', message: 'Enter an amount.' }
+  const w = WL(device)
+  if (w.bal + amount < -0.0001) return { error: 'too_much', message: 'The wallet only has ' + money(w.bal) + '.' }
+  w.bal = money(Math.max(0, w.bal + amount))
+  walletLog(w, { type: 'adjust', title: ('Local Team' + (note ? ': ' + note : '')).slice(0, 60), amount })
+  save()
+  return { ok: true, balance: w.bal }
+}
+/** Admin: every phone that has a wallet (or one phone) with its balance. */
+export function walletsAll() { return Object.entries(db.wallets || {}).map(([device, w]) => ({ device, balance: money(w.bal), entries: w.log.length, last: w.log.at(-1)?.at || 0 })) }

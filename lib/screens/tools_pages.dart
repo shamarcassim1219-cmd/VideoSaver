@@ -388,9 +388,11 @@ class _ToolsPageState extends State<ToolsPage> {
       return;
     }
     if (_locked(key, pro)) {
-      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BuyScreen()));
-      // coming back from Buy never opens the tool: just re-check the plan, the user taps again if now Pro
-      if (mounted) _loadOff();
+      final on = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => const BuyScreen()));
+      if (!mounted) return;
+      await _loadOff();
+      // Pro was just turned on: carry on to the tool the person tapped
+      if (on == true && mounted && !_locked(key, pro)) return _open(key, page, pro: pro);
       return;
     }
     // Pro tools re-check the live plan themselves, so no route can show one to a non-Pro user

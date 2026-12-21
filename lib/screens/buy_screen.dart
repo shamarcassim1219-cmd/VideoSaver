@@ -9,6 +9,7 @@ import 'package:image_picker/image_picker.dart';
 import '../core/bot_api.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
+import 'wallet_screen.dart';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
@@ -36,6 +37,9 @@ class _BuyScreenState extends State<BuyScreen> {
   bool _sending = false;
   String? _err;
   Timer? _poll;
+  double _bal = 0;
+  String _cur = 'Rs.';
+  bool _paying = false;
 
   @override
   void initState() {
@@ -50,7 +54,60 @@ class _BuyScreenState extends State<BuyScreen> {
     super.dispose();
   }
 
+  Future<void> _loadWallet() async {
+    try {
+      final w = await BotApi.I.wallet();
+      _bal = ((w['balance'] as num?) ?? 0).toDouble();
+      _cur = (w['currency'] ?? 'Rs.').toString();
+      if (mounted) setState(() {});
+    } catch (_) {}
+  }
+
+  /// Price of plan #i as a number (the first number in its price text), 0 when it has none.
+  double _amountOf(int i) => ((_offers[i]['amount'] as num?) ?? _num((_offers[i]['price'] ?? '').toString())).toDouble();
+  static double _num(String t) => double.tryParse(RegExp(r'\d+(?:\.\d+)?').firstMatch(t.replaceAll(',', ''))?.group(0) ?? '') ?? 0;
+
+  /// Pays the chosen plan from the wallet: Pro is on right away.
+  Future<void> _payWallet() async {
+    final o = _offers[_offer];
+    final a = walletMoney(_amountOf(_offer), _cur);
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        backgroundColor: VC.card,
+        content: Text(tr('payWalletConfirm', {'a': a, 'p': o['name'].toString()})),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('cancel'))),
+          TextButton(onPressed: () => Navigator.pop(c, true), child: Text(tr('payFromWallet', {'a': a}))),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    setState(() => _paying = true);
+    try {
+      final r = await BotApi.I.walletBuy(_offer);
+      _bal = ((r['balance'] as num?) ?? _bal).toDouble();
+      _last = {'days': r['days'], 'wallet': true};
+      await BotApi.I.refreshDevicePro();
+      WalletInfo.I.refresh();
+      if (mounted) setState(() => _step = _Step.approved);
+    } on BotError catch (e) {
+      if (mounted) _toast(context, e.message);
+      _loadWallet();
+    } finally {
+      if (mounted) setState(() => _paying = false);
+    }
+  }
+
+  /// Not enough money: top up first (the missing amount is filled in), then come back here.
+  Future<void> _topUpFirst(double need) async {
+    final ok = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => TopUpScreen(amount: need)));
+    if (ok == true && mounted) _toast(context, tr('walletTopUpSent'));
+    _loadWallet();
+  }
+
   Future<void> _load() async {
+    _loadWallet();
     try {
       final d = await BotApi.I.payInfo();
       _offers = ((d['offers'] as List?) ?? []).cast<Map<String, dynamic>>();
@@ -133,12 +190,19 @@ class _BuyScreenState extends State<BuyScreen> {
 
   @override
   Widget build(BuildContext context) => LangBuilder(
-        builder: (context) => Scaffold(
+        builder: (context) => PopScope(
+          // after Pro was turned on, the phone's back button reports it too
+          canPop: _step != _Step.approved,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) Navigator.of(context).pop(true);
+          },
+          child: Scaffold(
           appBar: AppBar(title: Text(tr('buyPlan'), style: const TextStyle(fontWeight: FontWeight.w700))),
           body: AnimatedSwitcher(
             duration: const Duration(milliseconds: 250),
             child: KeyedSubtree(key: ValueKey(_step), child: _body()),
           ),
+        ),
         ),
       );
 
@@ -228,6 +292,30 @@ class _BuyScreenState extends State<BuyScreen> {
     );
   }
 
+  Widget _walletCard() {
+    final price = _amountOf(_offer);
+    final enough = _bal + 0.0001 >= price;
+    return VCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Icon(Icons.account_balance_wallet_rounded, color: VC.green),
+          const SizedBox(width: 10),
+          Expanded(child: Text(tr('walletHave', {'a': walletMoney(_bal, _cur)}), style: const TextStyle(fontWeight: FontWeight.w700))),
+        ]),
+        const SizedBox(height: 12),
+        if (enough)
+          GreenButton(tr('payFromWallet', {'a': walletMoney(price, _cur)}), busy: _paying, onPressed: _payWallet)
+        else
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50), foregroundColor: VC.green),
+            onPressed: () => _topUpFirst(price - _bal),
+            icon: const Icon(Icons.add_rounded),
+            label: Text(tr('walletNeedMore', {'a': walletMoney(price - _bal, _cur)})),
+          ),
+      ]),
+    );
+  }
+
   Widget _pay() {
     final o = _offers[_offer];
     return ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 24), children: [
@@ -242,6 +330,11 @@ class _BuyScreenState extends State<BuyScreen> {
           TextButton(onPressed: () => setState(() => _step = _Step.plans), child: Text(tr('choosePlan'))),
         ]),
       ),
+      if (_amountOf(_offer) > 0) ...[
+        const SizedBox(height: 12),
+        _walletCard(),
+        SectionLabel(tr('orPaySlip')),
+      ],
       if (_methods.length > 1) ...[
         SectionLabel(tr('payMethod')),
         Wrap(spacing: 8, runSpacing: 8, children: [
@@ -365,16 +458,16 @@ class _BuyScreenState extends State<BuyScreen> {
           IconBubble(ok ? Icons.check_circle_rounded : Icons.cancel_rounded, size: 96,
               bg: ok ? VC.greenSoft : const Color(0xFFF8E3E1), fg: ok ? VC.green : VC.red),
           const SizedBox(height: 22),
-          Text(tr(ok ? 'approved' : 'rejected'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+          Text(ok && _last?['wallet'] == true ? tr('proOnNow') : tr(ok ? 'approved' : 'rejected'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
           const SizedBox(height: 8),
           Text(
-            ok ? tr('approvedSub', {'days': '${_last?['days'] ?? ''}'}) : (_last?['reason'] ?? '').toString(),
+            ok ? (_last?['wallet'] == true ? tr('proOnNowSub', {'n': '${_last?['days'] ?? ''}'}) : tr('approvedSub', {'days': '${_last?['days'] ?? ''}'})) : (_last?['reason'] ?? '').toString(),
             textAlign: TextAlign.center,
             style: TextStyle(color: VC.sub),
           ),
           const SizedBox(height: 28),
           if (ok)
-            GreenButton(tr('done'), onPressed: () => Navigator.of(context).pop())
+            GreenButton(tr('done'), onPressed: () => Navigator.of(context).pop(true)) // true = Pro was turned on: the caller carries on
           else
             GreenButton(tr('submitAgain'), onPressed: () => setState(() => _step = _Step.plans)),
         ]),

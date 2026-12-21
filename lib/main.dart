@@ -1,4 +1,5 @@
 
+import 'core/christmas.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -43,7 +44,7 @@ class ZanebotApp extends StatelessWidget {
           builder: (context, child) {
             final mq = MediaQuery.of(context);
             final scale = (mq.textScaler.scale(10) / 10).clamp(0.8, 1.3) * 0.88;
-            return MediaQuery(data: mq.copyWith(textScaler: TextScaler.linear(scale)), child: child!);
+            return MediaQuery(data: mq.copyWith(textScaler: TextScaler.linear(scale)), child: SnowLayer(child: child!));
           },
           home: const Gate(),
         ),

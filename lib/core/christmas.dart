@@ -23,7 +23,7 @@ class _SnowFallState extends State<SnowFall> with SingleTickerProviderStateMixin
   static List<_Flake> _make() {
     final r = math.Random(24);
     return List.generate(
-        26,
+        38,
         (i) => _Flake(r.nextDouble(), r.nextDouble(), 1 + r.nextInt(3), 1 + r.nextInt(3), r.nextDouble() * 12 + 6,
             i % 4 == 0 ? 4.5 + r.nextDouble() * 2.5 : 1.2 + r.nextDouble() * 2.2, r.nextDouble(),
             crystal: i % 4 == 0)); // every 4th flake is a 6-arm snowflake, the rest are round dots
@@ -95,16 +95,26 @@ class _SnowPainter extends CustomPainter {
   bool shouldRepaint(_SnowPainter old) => old.color != color;
 }
 
-/// Puts the falling snow over a whole screen (login, sign up, verify email, reset password). December only.
+/// Kept so older screens still compile: the snow is now drawn once over the whole app ([SnowLayer] in main.dart).
 class SnowOver extends StatelessWidget {
   final Widget child;
   final bool white;
   const SnowOver({super.key, required this.child, this.white = false});
 
   @override
-  Widget build(BuildContext context) => Stack(children: [
+  Widget build(BuildContext context) => child;
+}
+
+/// The one snow layer over EVERY screen (all pages, sheets and dialogs). It ignores touches and draws nothing
+/// after 31 December: the phone's date decides, so it ends by itself.
+class SnowLayer extends StatelessWidget {
+  final Widget child;
+  const SnowLayer({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) => Stack(textDirection: TextDirection.ltr, children: [
         Positioned.fill(child: child),
-        Positioned.fill(child: SnowFall(white: white)), // ignores touches
+        if (isChristmasTime) const Positioned.fill(child: SnowFall()),
       ]);
 }
 

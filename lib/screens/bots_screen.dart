@@ -273,8 +273,18 @@ class _BotsScreenState extends State<BotsScreen> {
   }
 
   Future<void> _openBuy() async {
-    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BuyScreen()));
+    final on = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => const BuyScreen()));
+    if (on == true) await BotApi.I.refreshDevicePro(); // Pro was turned on again: the badges and the bot follow
     if (BotApi.I.linked) _refresh();
+    if (mounted) setState(() {});
+  }
+
+  /// The plan of the linked number has ended (or the server says a key / plan is needed).
+  bool get _planEnded {
+    final s = _st;
+    if (s == null || !BotApi.I.linked) return false;
+    final plan = (s['plan'] as Map?) ?? {};
+    return !(plan['active'] == true && s['status'] != 'need_key');
   }
 
   @override
@@ -313,7 +323,6 @@ class _BotsScreenState extends State<BotsScreen> {
               ]),
             ),
            ),
-           const Positioned.fill(child: SnowFall()), // December only, ignores touches
           ]),
         ),
       );
@@ -587,7 +596,7 @@ class _BotsScreenState extends State<BotsScreen> {
             const SizedBox(height: 4),
             Text(tr('planEndedSub'), style: TextStyle(color: VC.sub)),
             const SizedBox(height: 14),
-            GreenButton(tr('buyPlan'), onPressed: _openBuy),
+            GreenButton(tr('reactivatePro'), onPressed: _openBuy),
           ]),
         )
       else
@@ -613,7 +622,9 @@ class _BotsScreenState extends State<BotsScreen> {
             sub: linked ? 'Settings, chats, commands and tools' : tr('linkTitle'),
             colors: const [Color(0xFF1FA67A), Color(0xFF0E6B52)],
             onTap: () {
-              if (linked) {
+              if (linked && _planEnded) {
+                _openBuy(); // plan ended: tapping goes straight to turning Pro on again (wallet or slip)
+              } else if (linked) {
                 _openPage(const WhatsAppManagePage());
               } else {
                 setState(() => _showLink = true);

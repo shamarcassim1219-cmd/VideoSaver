@@ -17,9 +17,11 @@ import '../core/nav.dart';
 import '../core/remote.dart';
 import '../core/theme.dart';
 import 'blocked_screen.dart';
+import 'gift_claim.dart';
 import 'bots_screen.dart';
 import 'settings_screen.dart';
 import 'support_screen.dart';
+import 'wallet_screen.dart';
 
 /// The app: two tabs (Bots, Settings). Follows the admin's switches (app stop, ban, parts turned off) while open.
 class Shell extends StatefulWidget {
@@ -67,6 +69,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
       await _handleRoute();
       await _handleShare();
       _joinInvite();
+      // free 30 days for this phone: a Claim card (nothing is given before the tap)
+      await Future.delayed(const Duration(milliseconds: 1200));
+      if (mounted) await showGiftIfAvailable(context);
     });
   }
 
@@ -86,6 +91,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
     Navigator.of(context).popUntil((x) => x.isFirst);
     if (r == 'support') {
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => const HelpChatScreen()));
+    } else if (r == 'wallet') {
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WalletScreen()));
     } else if (const ['home', 'downloads', 'bots', 'settings'].contains(r)) {
       tabRequest.value = (r == 'home' || r == 'downloads') ? 'bots' : r;
     }
@@ -177,7 +184,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
         final r = Remote.I;
         final tabs = <(Widget, IconData, IconData, String)>[
           if (!r.isOff('bots')) (const BotsScreen(), Icons.smart_toy_outlined, Icons.smart_toy_rounded, tr('tabBots')),
-          (const SnowOver(child: SettingsScreen()), Icons.settings_outlined, Icons.settings_rounded, tr('tabSettings')),
+          (const SettingsScreen(), Icons.settings_outlined, Icons.settings_rounded, tr('tabSettings')),
         ];
         final tab = _tab.clamp(0, tabs.length - 1);
         return Scaffold(

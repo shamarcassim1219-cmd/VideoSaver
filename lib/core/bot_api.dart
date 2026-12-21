@@ -237,6 +237,9 @@ class BotApi {
   // ---- daily reward + invite friends ----
   Future<Map<String, dynamic>> rewardStatus() => _call('/api/reward/status');
   Future<Map<String, dynamic>> rewardClaim(int ads) => _call('/api/reward/claim', body: {'number': number, 'token': token, 'ads': ads});
+  /// Free gift (30 days Pro, once per PHONE): is it still there, and take it.
+  Future<Map<String, dynamic>> giftStatus() => _call('/api/gift/status');
+  Future<Map<String, dynamic>> giftClaim() => _call('/api/gift/claim', body: const {});
   Future<Map<String, dynamic>> inviteMe() => _call('/api/invite/me');
   Future<Map<String, dynamic>> inviteJoin(String code) => _call('/api/invite/join', body: {'code': code});
 
@@ -277,6 +280,14 @@ class BotApi {
   String dlFileUrl(String id) => '${Config.botServer}/api/dl/file/$id';
   /// A direct stream link for in-app playback (no download/merge, so only works when the post has one combined file).
   Future<Map<String, dynamic>> dlStream(String url) => _call('/api/dl/stream', body: {'url': url});
+
+  // ---- wallet (the money belongs to this PHONE) ----
+  /// {balance, currency, minTopup, maxTopup, offers, methods, pendingTopup, plan, history:[{id, at, type, title, amount, days, balance, status, ref, reason}]}
+  Future<Map<String, dynamic>> wallet() => _call('/api/wallet');
+  Future<Map<String, dynamic>> walletTopup(double amount, String ref, String slipBase64, {String method = ''}) =>
+      _call('/api/wallet/topup', body: {'amount': amount, 'ref': ref, 'slip': slipBase64, 'method': method});
+  /// Pays plan #[offer] from the wallet: the days are added at once.
+  Future<Map<String, dynamic>> walletBuy(int offer) => _call('/api/wallet/buy', body: {'offer': offer});
 
   // ---- payments ----
   String get payNumber => linked ? number : pendingNumber;

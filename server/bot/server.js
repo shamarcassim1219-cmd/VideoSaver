@@ -22,7 +22,7 @@ import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
 import * as runner from './runner.js'
 import { wipeKeepingArchive, pruneArchives } from './archive.js'
 import { getSpecialNumbers, setSpecialNumbers, getJoinLinks, setJoinLinks } from './supers.js'
-import { TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded, trialAvailable, planOfDevice, hasProDevice } from './plans.js'
+import { TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, giftStatus, giftClaim, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded, trialAvailable, planOfDevice, hasProDevice } from './plans.js'
 
 const PORT = +process.env.PORT || 3000
 const ADMIN_KEY = process.env.ADMIN_KEY || ''        // Admin panel eke "Bot server key" ekata danna
@@ -213,6 +213,16 @@ function deviceRateLimited(device) {
   deviceHits.set(device, list)
   if (deviceHits.size > 5000) for (const [k, v] of deviceHits) if (!v.length || now - v[v.length - 1] > 60 * 60_000) deviceHits.delete(k)
   return list.length > 8
+}
+
+// Gift claims: at most 6 successful claims per IP per day (a shared network, not a way to farm free days with made-up device ids)
+const giftHits = new Map()
+function giftLimited(ip) {
+  const now = Date.now()
+  const list = (giftHits.get(ip) || []).filter((x) => now - x < 24 * 3600_000)
+  giftHits.set(ip, list)
+  if (giftHits.size > 5000) for (const [k, v] of giftHits) if (!v.length || now - v[v.length - 1] > 24 * 3600_000) giftHits.delete(k)
+  return list.length >= 6
 }
 
 // Pairing walata IP ekakin minithu 10ta 5 parak witharai
@@ -914,7 +924,7 @@ const server = http.createServer(async (req, res) => {
   if (integrity.length) console.log(`[integrity-hint] ${integrity.join(',')} ${req.method} ${url.pathname}`)
   // TEMP DEBUG (language rollout): remove once confirmed working.
 
-  const body = req.method === 'POST' ? await readBody(req, (url.pathname === '/api/meme' || url.pathname === '/api/pay/submit' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : (url.pathname === '/api/chat/send-media' ? 9_000_000 : url.pathname === '/api/soundsticker' ? 30_000_000 : 10_000)) : Object.fromEntries(url.searchParams)
+  const body = req.method === 'POST' ? await readBody(req, (url.pathname === '/api/meme' || url.pathname === '/api/pay/submit' || url.pathname === '/api/wallet/topup' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : (url.pathname === '/api/chat/send-media' ? 9_000_000 : url.pathname === '/api/soundsticker' ? 30_000_000 : 10_000)) : Object.fromEntries(url.searchParams)
   // the app sends number / token in headers (they stay out of URLs and logs); the old way (body / query) still works
   if (req.headers['x-number'] && body.number == null) body.number = String(req.headers['x-number']).slice(0, 20)
   if (req.headers['x-id'] && body.id == null) body.id = String(req.headers['x-id']).slice(0, 40)
@@ -954,7 +964,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   // Zanebot: plan payments and in-app support
-  if (url.pathname.startsWith('/api/pay/') || url.pathname.startsWith('/api/support/')) {
+  if (url.pathname.startsWith('/api/pay/') || url.pathname.startsWith('/api/support/') || url.pathname.startsWith('/api/wallet')) {
     if (await appExtra(req, res, url, body)) return
   }
 
@@ -1169,6 +1179,21 @@ const server = http.createServer(async (req, res) => {
         const did = String(body.did || body.device || req.headers['x-id'] || '').slice(0, 80)
         if (!did) return send(res, 400, { error: 'no_device', message: 'Device missing.' })
         return send(res, 200, { ok: true, plan: { ...planOfDevice(did), now: Date.now() }, pro: hasProDevice(did) })
+      }
+
+      // Free gift: 30 days Pro, once per PHONE. The app shows a Claim card; nothing is given before the person taps it.
+      case '/api/gift/status':
+      case '/api/gift/claim': {
+        const did = String(body.did || body.device || req.headers['x-id'] || '').slice(0, 80)
+        if (did.length < 8) return send(res, 400, { error: 'no_device', message: 'Device missing.' })
+        if (url.pathname === '/api/gift/status') return send(res, 200, { ok: true, ...giftStatus(did) })
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        if (giftLimited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries from this network. Try again later.' })
+        const out = giftClaim(did)
+        if (out.error) return send(res, out.error === 'already_claimed' ? 409 : 400, out)
+        giftHits.set(ip, [...(giftHits.get(ip) || []), Date.now()])
+        console.log('[gift] claimed by a phone')
+        return send(res, 200, out)
       }
 
       // Plans (prices) the app shows
