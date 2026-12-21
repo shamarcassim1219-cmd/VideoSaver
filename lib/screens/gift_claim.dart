@@ -82,7 +82,7 @@ class _OfferCardState extends State<_OfferCard> with SingleTickerProviderStateMi
       }
       setState(() {
         _phase = 0;
-        _err = e.message;
+        _err = tx(e.message);
       });
     } catch (_) {
       if (!mounted) return;

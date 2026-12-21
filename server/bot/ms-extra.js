@@ -120,7 +120,7 @@ export async function appExtra(req, res, url, body) {
     const n = C.cleanNumber(body.number)
     return send(res, 200, {
       offers: pubOffers(), bank: pay.bank, methods: pubMethods(),
-      plan: n ? C.planOf(n) : null, promo: promoStatus(dev).promo,
+      plan: mayPay(body) ? C.planOf(n) : null, promo: promoStatus(dev).promo,
       last: (n ? mayPay(body) : dev.length >= 8) ? pubPay(lastFor(n, dev)) : null
     }), true
   }
@@ -501,3 +501,6 @@ export function logoRoute(req, res, url) {
   fs.createReadStream(p).pipe(res)
   return true
 }
+
+/** Help chats or payments on this phone? (devkey.js) */
+export const supportUsed = (d) => sup.threads.some((t) => t.device === d) || pay.payments.some((p) => p.device === d)

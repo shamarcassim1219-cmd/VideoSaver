@@ -15,6 +15,7 @@ import '../core/lang.dart';
 import '../core/nav.dart';
 import '../core/packages.dart';
 import '../core/theme.dart';
+import 'chat_access.dart';
 import 'about_screen.dart';
 import 'auth_screen.dart';
 import 'invite_screen.dart';
@@ -151,6 +152,9 @@ class SettingsScreen extends StatelessWidget {
                 _Row(Icons.notifications_rounded, const Color(0xFFFF9500), tr('notifications'), tr('notificationsSub'),
                     () => NotifPref.I.set(!NotifPref.I.value),
                     toggle: NotifPref.I.value),
+                if (BotApi.I.linked)
+                  _Row(Icons.privacy_tip_rounded, const Color(0xFF5E5CE6), tx('Who can see my chats'), tx('Nobody, unless you allow it'),
+                      () => _open(context, const ChatAccessPage())),
                 _Row(Icons.card_giftcard_rounded, const Color(0xFF229ED9), tr('invite'), tr('inviteRow'),
                     () => _open(context, const InviteScreen())),
               ]),

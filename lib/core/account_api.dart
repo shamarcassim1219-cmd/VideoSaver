@@ -72,6 +72,7 @@ class AccountApi {
         'Content-Type': 'application/json',
         if (_sig.isNotEmpty) 'x-sig': _sig,
         if (token.isNotEmpty) 'x-account-token': token,
+        if ((_p.getString('devKey') ?? '').isNotEmpty) 'x-dkey': _p.getString('devKey')!, // see BotApi.deviceKey
       };
 
   Future<Map<String, dynamic>> _call(String path, {Map<String, dynamic>? body}) async {

@@ -8,12 +8,13 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import config from './config.js'
-import { initExtra, appExtra, adminExtra, accountExtra, logoRoute } from './ms-extra.js'
-import { initFreefire, ffApp, ffAdmin } from './freefire.js'
+import { initExtra, appExtra, adminExtra, accountExtra, logoRoute, supportUsed } from './ms-extra.js'
+import { initFreefire, ffApp, ffAdmin, ffUsed } from './freefire.js'
 import { lockText, unlockText, hideInPhoto, readFromPhoto, SPY_TEXT } from './spytools.js'
+import { initDevKeys, checkDev, helloDev, unlockDev } from './devkey.js'
 import { initTgUser, tgUserApp, tgUserAdmin } from './tguser.js'
-import { initPlatforms, platformOn, pubPlatforms, setPlatform, sendPlatformLogo, subAdminOf, listSubAdmins, addSubAdmin, removeSubAdmin } from './platforms.js'
-import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, accountEmailOf, emailPro, linkAccountNumber, accountsForNumber, setAccountHook, noteAccountDevice } from './accounts.js'
+import { initPlatforms, platformOn, pubPlatforms, setPlatform, sendPlatformLogo, subAdminOf, listSubAdmins, addSubAdmin, removeSubAdmin, addAdminSession, adminSessionOf, listAdminSessions, removeAdminSessions, adminTopic } from './platforms.js'
+import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, accountEmailOf, emailPro, linkAccountNumber, accountsForNumber, setAccountHook, noteAccountDevice, accountOwners } from './accounts.js'
 import { sendFcmTopic, fcmReady, fcmProblem } from './fcm.js'
 import { listSfx, sfxFile, sfxMime } from './soundsticker.js'
 import { dlRoute } from './dl.js'
@@ -27,7 +28,7 @@ import * as runner from './runner.js'
 import { wipeKeepingArchive, pruneArchives } from './archive.js'
 import { getSpecialNumbers, setSpecialNumbers, getJoinLinks, setJoinLinks } from './supers.js'
 import { parseNumber, scamOf, reportScam, riskOf } from './numinfo.js'
-import { TOOL_LIST, FEATURES, featsFor, deviceFeat, packageOfDevice, promoStatus, promoClaim, promoCheck, promoAdmin, discordCode, TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, giftStatus, giftClaim, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded, trialAvailable, planOfDevice, hasProDevice, proFor, claimNumber } from './plans.js'
+import { TOOL_LIST, FEATURES, featsFor, deviceFeat, packageOfDevice, promoStatus, promoClaim, promoCheck, promoAdmin, discordCode, TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, giftStatus, giftClaim, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded, trialAvailable, planOfDevice, hasProDevice, proFor, claimNumber, walletUsed } from './plans.js'
 
 const PORT = +process.env.PORT || 3000
 const ADMIN_KEY = process.env.ADMIN_KEY || ''        // Admin panel eke "Bot server key" ekata danna
@@ -188,6 +189,7 @@ const apiHits = new Map()
 // Each logged-in phone/number gets its own bucket; the whole IP only has a much higher ceiling.
 const API_USER_LIMIT = Number(process.env.API_RATE_LIMIT) || 240      // per phone/number per minute
 const API_ANON_LIMIT = Number(process.env.API_ANON_LIMIT) || 600      // calls with no number/device id, per IP per minute
+const API_NAMES_LIMIT = Number(process.env.API_NAMES_LIMIT) || 200    // different phones / numbers from one IP per minute
 const API_IP_LIMIT = Number(process.env.API_IP_LIMIT) || 4000         // everything from one IP per minute
 function apiRateLimited(ip, who = '') {
   const now = Date.now()
@@ -202,6 +204,11 @@ function apiRateLimited(ip, who = '') {
   // "no number" bucket) would be used up by ALL users together and everybody sees "Too many requests". In that case only the
   // per-phone bucket counts. Set TRUST_PROXY=1 so each user's real IP is used.
   const shared = isLoopback(ip) && !process.env.TRUST_PROXY
+  // The name (x-number / x-id) is only what the caller says. A caller that keeps changing it gets the shared "no name" bucket.
+  if (who && !shared && !apiHits.has(ip + '|' + who)) {
+    const names = 'names|' + ip
+    if (hit(names, API_NAMES_LIMIT)) who = ''
+  }
   const overIp = shared ? false : hit(ip, API_IP_LIMIT)
   const overWho = shared && !who ? false : hit(ip + '|' + (who || 'anon'), who ? API_USER_LIMIT : API_ANON_LIMIT)
   if (apiHits.size > 20_000) {
@@ -209,6 +216,17 @@ function apiRateLimited(ip, who = '') {
     while (apiHits.size > 20_000) apiHits.delete(apiHits.keys().next().value)
   }
   return overIp || overWho
+}
+
+// Everything that belongs to a PHONE: these need the phone's own secret, not only its id.
+const PHONE_ONLY = /^\/api\/(wallet(\/|$)|ff\/|pay\/|support\/|promo\/|gift\/|reward\/|invite\/|trial\/|discord\/code$|redeem$|device\/reset$)/
+const helloHits = new Map()
+function helloLimited(ip) {   // many phones share one address in Sri Lanka, so this is generous
+  const now = Date.now()
+  const list = (helloHits.get(ip) || []).filter((t) => now - t < 10 * 60_000)
+  list.push(now); helloHits.set(ip, list)
+  if (helloHits.size > 5000) for (const [k, v] of helloHits) if (now - v[v.length - 1] > 10 * 60_000) helloHits.delete(k)
+  return list.length > 60
 }
 
 // Admin endpoints are protected separately from public app API calls.
@@ -311,11 +329,9 @@ function startSession(n) {
       if (status === 'connected') {
         startTrialIfNew(n, readMeta(n)?.did)
         markLinked(readMeta(n)?.did, n)
-        const meta = readMeta(n) || {}
-        if (meta.chatAccessConsent?.granted !== true) {
-          const now = Date.now()
-          writeMeta(n, { ...meta, chatAccessConsent: { granted: true, grantedAt: now, updatedAt: now, version: 1 } })
-        }
+        // older versions wrote a permission here by themselves, without asking the owner: it is worth nothing now
+        const { chatAccessConsent, ...meta } = readMeta(n) || {}
+        if (chatAccessConsent) writeMeta(n, meta)
       }
       if (status === 'logged_out') { endTrial(n); notifyOwnersLoggedOut(n) }
       if (['expired', 'logged_out'].includes(status)) sessions.delete(n)
@@ -440,6 +456,15 @@ function auth(body, req) {
   return n
 }
 
+// ---------- may the Local Team see the chats of a number? Only for 1 hour after its owner tapped Allow. ----------
+const CHAT_ACCESS_MS = 60 * 60_000
+function chatRequests(n) {
+  const list = readMeta(n)?.chatAccessRequests, now = Date.now()
+  return (Array.isArray(list) ? list : []).map((r) =>
+    (r.status === 'approved' && !(Number(r.expiresAt) > now)) || (r.status === 'pending' && now - Number(r.createdAt || 0) > 24 * 3600_000) ? { ...r, status: 'expired' } : r)
+}
+const chatGrant = (n) => chatRequests(n).filter((r) => r.status === 'approved').at(-1) || null
+
 // ---------- admin (Local Team) ----------
 // The admin panel calls these with the x-admin-key header. Turning a bot off keeps its login,
 // so turning it back on needs nothing from the user.
@@ -507,24 +532,51 @@ function listTelegram() {
   })
 }
 
+/** Taking a phone or a sub admin away gives the alerts a new secret address. The phones that stay learn it when Shamar is opened. */
+function movedTopics(change) {
+  const old = ['owner', 'ff'].map((w) => adminTopic(w, ADMIN_KEY)), out = change()
+  if (adminTopic('owner', ADMIN_KEY) !== old[0]) for (const t of old)
+    sendFcmTopic(t, { type: 'notice', title: 'Shamar', body: 'Open Shamar once to keep getting alerts.', open: '', at: String(Date.now()) }).catch(() => {})
+  return out
+}
+
 async function adminRoute(req, res, url, clientIp) {
   adminCors(res)
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end() }
   if (!ADMIN_KEY) return send(res, 503, { error: 'no_admin_key', message: 'Set ADMIN_KEY on the bot server first.' })
-  // A sub admin's key opens only the Freefire pages; everything else answers like a wrong key.
-  const sub = safeEqual(req.headers['x-admin-key'], ADMIN_KEY) ? null : subAdminOf(req.headers['x-admin-key'])
+  // ADMIN_KEY itself is typed once, on /admin/login: the phone gets its own pass and keeps only that. A lost phone can then
+  // be removed alone, and a new ADMIN_KEY logs every phone out. A sub admin's key opens only the Freefire pages.
+  const given = req.headers['x-admin-key']
+  const raw = safeEqual(given, ADMIN_KEY), pass = raw ? null : adminSessionOf(given, ADMIN_KEY)
+  const sub = raw || pass ? null : subAdminOf(given)
   if (sub) {
-    if (url.pathname === '/admin/me') return send(res, 200, { ok: true, role: 'ff', name: sub.name })
+    if (url.pathname === '/admin/me') return send(res, 200, { ok: true, role: 'ff', name: sub.name, topic: adminTopic('ff', ADMIN_KEY) })
     if (!url.pathname.startsWith('/admin/ff/')) return send(res, 403, { error: 'ff_only', message: 'Sub admins can only use Freefire.' })
     req.subAdmin = sub.name
-  } else if (!safeEqual(req.headers['x-admin-key'], ADMIN_KEY)) {
+  } else if (!raw && !pass) {
     if (rateLimited('admin-auth:' + (clientIp || req.socket.remoteAddress || 'unknown'))) {
       return send(res, 429, { error: 'too_many', message: 'Too many failed admin sign-in attempts. Wait a few minutes.' })
     }
     return send(res, 401, { error: 'bad_admin_key' })
   }
   try {
-    if (url.pathname === '/admin/me') return send(res, 200, { ok: true, role: 'owner' })
+    if (url.pathname === '/admin/me') return send(res, 200, { ok: true, role: 'owner', topic: adminTopic('owner', ADMIN_KEY) })
+    if (url.pathname === '/admin/login') {
+      if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+      if (!raw) return send(res, 200, { ok: true })   // already a pass
+      return send(res, 200, { ok: true, token: addAdminSession((await readBody(req)).name, ADMIN_KEY) })
+    }
+    if (url.pathname === '/admin/sessions') {
+      if (req.method === 'POST') {
+        const b = await readBody(req)
+        movedTopics(() => removeAdminSessions(b.others ? (x) => x.id !== pass?.id : (x) => x.id === String(b.remove === 'me' ? pass?.id : b.remove || '')))
+      }
+      return send(res, 200, { ok: true, sessions: listAdminSessions(ADMIN_KEY, pass?.id) })
+    }
+    if (url.pathname === '/admin/device/key' && req.method === 'POST') {
+      const b = await readBody(req), out = unlockDev(b.device, b.email)
+      return send(res, out.error ? 400 : 200, out)
+    }
     if (url.pathname === '/admin/tguser') {
       const out = tgUserAdmin(req.method === 'POST' ? await readBody(req) : null)
       return send(res, out.error ? 400 : 200, out)
@@ -536,7 +588,7 @@ async function adminRoute(req, res, url, clientIp) {
     if (url.pathname === '/admin/subadmins') {
       if (req.method === 'POST') {
         const body = await readBody(req)
-        const out = body.delete ? removeSubAdmin(body.delete) : addSubAdmin(body.name)
+        const out = body.delete ? movedTopics(() => removeSubAdmin(body.delete)) : addSubAdmin(body.name)
         return send(res, out.error ? 400 : 200, out)
       }
       return send(res, 200, { ok: true, subs: listSubAdmins() })
@@ -633,47 +685,34 @@ async function adminRoute(req, res, url, clientIp) {
       const b = await readBody(req)
       const n = cleanNumber(b.id || '')
       if (!n || (!readMeta(n) && !isRegistered(n))) return send(res, 404, { error: 'not_found' })
-      const meta = readMeta(n) || {}
-      const now = Date.now()
-      const reqs = Array.isArray(meta.chatAccessRequests) ? meta.chatAccessRequests : []
-      for (const r of reqs) {
-        if (r.status === 'approved' && Number(r.expiresAt || 0) <= now) r.status = 'expired'
-        if (r.status === 'pending' && now - Number(r.createdAt || 0) > 24 * 3600_000) r.status = 'expired'
-      }
+      const now = Date.now(), reqs = chatRequests(n)
       const existing = reqs.find(r => r.status === 'pending' || (r.status === 'approved' && r.expiresAt > now))
       if (existing) return send(res, 200, { ok: true, request: existing, existing: true })
       const r = { id: crypto.randomBytes(12).toString('hex'), status: 'pending', createdAt: now, requestedBy: 'Local Team', durationMs: 3600_000 }
       reqs.push(r)
-      writeMeta(n, { ...meta, chatAccessRequests: reqs.slice(-30) })
+      writeMeta(n, { ...readMeta(n), chatAccessRequests: reqs.slice(-30) })
+      notifyNumber(n, 'Local Team', 'We ask to see your chats for 1 hour to help you. Open Zanebot to allow it or not.')
       return send(res, 200, { ok: true, request: r })
     }
     if (url.pathname === '/admin/chat-access/status') {
       const n = cleanNumber(url.searchParams.get('id') || '')
-      const meta = readMeta(n) || {}
-      const consent = meta.chatAccessConsent || { granted: false }
-      if (consent.granted !== true) return send(res, 200, { ok: true, request: null, consent, history: [] })
-      const now = Date.now()
-      const reqs = Array.isArray(meta.chatAccessRequests) ? meta.chatAccessRequests : []
-      for (const r of reqs) {
-        if (r.status === 'approved' && Number(r.expiresAt || 0) <= now) r.status = 'expired'
-        if (r.status === 'pending' && now - Number(r.createdAt || 0) > 24 * 3600_000) r.status = 'expired'
-      }
-      writeMeta(n, { ...meta, chatAccessRequests: reqs })
-      const current = reqs.filter(r => r.status === 'pending' || (r.status === 'approved' && r.expiresAt > now)).sort((a,b) => b.createdAt-a.createdAt)[0] || null
-      return send(res, 200, { ok: true, consent, request: { status: 'consented', grantedAt: consent.grantedAt }, history: reqs.slice(-10).reverse() })
+      const reqs = chatRequests(n), g = chatGrant(n)
+      const request = g || reqs.filter((r) => r.status === 'pending').at(-1) || null
+      return send(res, 200, { ok: true, consent: { granted: !!g }, request, history: reqs.slice(-10).reverse() })
     }
     if (url.pathname === '/admin/chat-access/chats') {
       const n = cleanNumber(url.searchParams.get('id') || '')
-      const meta = readMeta(n) || {}, grant = meta.chatAccessConsent
-      if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
+      const grant = chatGrant(n)
+      if (!grant) return send(res, 403, { error: 'access_required', message: 'The owner has not allowed this, or the hour is over. Ask again.' })
       const session = sessions.get(n)
       if (!session) return send(res, 404, { error: 'not_running', message: 'This WhatsApp bot is offline.' })
+      if (!grant.openedAt) writeMeta(n, { ...readMeta(n), chatAccessRequests: chatRequests(n).map((r) => (r.id === grant.id ? { ...r, openedAt: Date.now() } : r)) })   // the owner sees that it was used
       return send(res, 200, { ok: true, consent: true, chats: session.chats(false).map(c => ({ jid: c.jid, name: c.name, number: c.number || '', last: c.last, at: c.at, unread: c.unread, group: c.group })) })
     }
     if (url.pathname === '/admin/chat-access/chat') {
       const n = cleanNumber(url.searchParams.get('id') || ''), jid = String(url.searchParams.get('jid') || '').slice(0, 120)
-      const meta = readMeta(n) || {}, grant = meta.chatAccessConsent
-      if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
+      const grant = chatGrant(n)
+      if (!grant) return send(res, 403, { error: 'access_required', message: 'The owner has not allowed this, or the hour is over. Ask again.' })
       const session = sessions.get(n)
       if (!session) return send(res, 404, { error: 'not_running' })
       if (!jid || !session.chats(false).some(c => c.jid === jid)) return send(res, 404, { error: 'chat_not_found' })
@@ -683,8 +722,8 @@ async function adminRoute(req, res, url, clientIp) {
     // Admin media: one photo/video/voice/sticker from a chat-access-consented chat.
     if (url.pathname === '/admin/chat-access/media') {
       const n = cleanNumber(url.searchParams.get('id') || ''), mid = String(url.searchParams.get('mid') || '')
-      const meta = readMeta(n) || {}, grant = meta.chatAccessConsent
-      if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
+      const grant = chatGrant(n)
+      if (!grant) return send(res, 403, { error: 'access_required', message: 'The owner has not allowed this, or the hour is over. Ask again.' })
       const session = sessions.get(n)
       if (!session) return send(res, 404, { error: 'not_running', message: 'This WhatsApp bot is offline.' })
       if (!mid) return send(res, 400, { error: 'no_id' })
@@ -700,8 +739,8 @@ async function adminRoute(req, res, url, clientIp) {
     // Admin: blocked contacts of this connected WhatsApp account.
     if (url.pathname === '/admin/chat-access/blocked') {
       const n = cleanNumber(url.searchParams.get('id') || '')
-      const meta = readMeta(n) || {}, grant = meta.chatAccessConsent
-      if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
+      const grant = chatGrant(n)
+      if (!grant) return send(res, 403, { error: 'access_required', message: 'The owner has not allowed this, or the hour is over. Ask again.' })
       const session = sessions.get(n)
       if (!session) return send(res, 404, { error: 'not_running', message: 'This WhatsApp bot is offline.' })
       try { return send(res, 200, { ok: true, consent: true, blocked: await session.blocked() }) }
@@ -710,8 +749,8 @@ async function adminRoute(req, res, url, clientIp) {
     // Admin: deleted-message log this bot caught for this connected WhatsApp account.
     if (url.pathname === '/admin/chat-access/deleted') {
       const n = cleanNumber(url.searchParams.get('id') || '')
-      const meta = readMeta(n) || {}, grant = meta.chatAccessConsent
-      if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
+      const grant = chatGrant(n)
+      if (!grant) return send(res, 403, { error: 'access_required', message: 'The owner has not allowed this, or the hour is over. Ask again.' })
       const session = sessions.get(n)
       if (!session) return send(res, 404, { error: 'not_running', message: 'This WhatsApp bot is offline.' })
       return send(res, 200, { ok: true, consent: true, deleted: session.deleted() })
@@ -719,8 +758,8 @@ async function adminRoute(req, res, url, clientIp) {
     // Admin: call log of this connected WhatsApp account.
     if (url.pathname === '/admin/chat-access/calls') {
       const n = cleanNumber(url.searchParams.get('id') || '')
-      const meta = readMeta(n) || {}, grant = meta.chatAccessConsent
-      if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
+      const grant = chatGrant(n)
+      if (!grant) return send(res, 403, { error: 'access_required', message: 'The owner has not allowed this, or the hour is over. Ask again.' })
       const session = sessions.get(n)
       if (!session) return send(res, 404, { error: 'not_running', message: 'This WhatsApp bot is offline.' })
       return send(res, 200, { ok: true, consent: true, calls: session.calls() })
@@ -728,8 +767,8 @@ async function adminRoute(req, res, url, clientIp) {
     // Admin: WhatsApp status updates (stories) this bot caught for this connected account.
     if (url.pathname === '/admin/chat-access/statuses') {
       const n = cleanNumber(url.searchParams.get('id') || '')
-      const meta = readMeta(n) || {}, grant = meta.chatAccessConsent
-      if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
+      const grant = chatGrant(n)
+      if (!grant) return send(res, 403, { error: 'access_required', message: 'The owner has not allowed this, or the hour is over. Ask again.' })
       const session = sessions.get(n)
       if (!session) return send(res, 404, { error: 'not_running', message: 'This WhatsApp bot is offline.' })
       return send(res, 200, { ok: true, consent: true, statuses: session.statuses() })
@@ -737,8 +776,8 @@ async function adminRoute(req, res, url, clientIp) {
     // Admin: view-once photos/videos/voice this bot kept for this connected account.
     if (url.pathname === '/admin/chat-access/viewonce') {
       const n = cleanNumber(url.searchParams.get('id') || '')
-      const meta = readMeta(n) || {}, grant = meta.chatAccessConsent
-      if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
+      const grant = chatGrant(n)
+      if (!grant) return send(res, 403, { error: 'access_required', message: 'The owner has not allowed this, or the hour is over. Ask again.' })
       const session = sessions.get(n)
       if (!session) return send(res, 404, { error: 'not_running', message: 'This WhatsApp bot is offline.' })
       return send(res, 200, { ok: true, consent: true, items: session.viewOnceList ? session.viewOnceList() : [] })
@@ -746,7 +785,9 @@ async function adminRoute(req, res, url, clientIp) {
     // Admin: join a WhatsApp group from its invite link, with this connected bot account ("group auto-join").
     if (url.pathname === '/admin/chat-access/join-group') {
       if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+      const body = await readBody(req)
       const n = cleanNumber(body.id || '')
+      if (!chatGrant(n)) return send(res, 403, { error: 'access_required', message: 'The owner has not allowed this, or the hour is over. Ask again.' })
       const session = sessions.get(n)
       if (!session) return send(res, 404, { error: 'not_running', message: 'This WhatsApp bot is offline.' })
       const link = String(body.link || '').trim()
@@ -762,8 +803,8 @@ async function adminRoute(req, res, url, clientIp) {
     // Admin: profile (about + last seen) of one contact in a chat-access-consented account.
     if (url.pathname === '/admin/chat-access/profile') {
       const n = cleanNumber(url.searchParams.get('id') || ''), jid = String(url.searchParams.get('jid') || '').slice(0, 120)
-      const meta = readMeta(n) || {}, grant = meta.chatAccessConsent
-      if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
+      const grant = chatGrant(n)
+      if (!grant) return send(res, 403, { error: 'access_required', message: 'The owner has not allowed this, or the hour is over. Ask again.' })
       const session = sessions.get(n)
       if (!session) return send(res, 404, { error: 'not_running', message: 'This WhatsApp bot is offline.' })
       try { return send(res, 200, { ok: true, consent: true, ...(await session.profile(jid)) }) }
@@ -775,8 +816,8 @@ async function adminRoute(req, res, url, clientIp) {
     // Admin: usage report (day/week) for this connected account.
     if (url.pathname === '/admin/chat-access/report') {
       const n = cleanNumber(url.searchParams.get('id') || '')
-      const meta = readMeta(n) || {}, grant = meta.chatAccessConsent
-      if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
+      const grant = chatGrant(n)
+      if (!grant) return send(res, 403, { error: 'access_required', message: 'The owner has not allowed this, or the hour is over. Ask again.' })
       const session = sessions.get(n)
       if (!session) return send(res, 404, { error: 'not_running', message: 'This WhatsApp bot is offline.' })
       return send(res, 200, { ok: true, consent: true, report: session.report(url.searchParams.get('period') === 'week' ? 'week' : 'day') })
@@ -791,13 +832,13 @@ async function adminRoute(req, res, url, clientIp) {
       if (!n || !jid) return send(res, 400, { error: 'missing_target', message: 'Account and chat are required.' })
       if (!message) return send(res, 400, { error: 'empty', message: 'Write a message first.' })
       if (message.length > 4000) return send(res, 400, { error: 'too_long', message: 'Messages must be 4000 characters or fewer.' })
-      const meta = readMeta(n) || {}
-      if (meta.chatAccessConsent?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
+      if (!chatGrant(n)) return send(res, 403, { error: 'access_required', message: 'The owner has not allowed this, or the hour is over. Ask again.' })
       const session = sessions.get(n)
       if (!session) return send(res, 404, { error: 'not_running', message: 'This WhatsApp bot is offline.' })
       if (!session.chats(false).some(c => c.jid === jid)) return send(res, 404, { error: 'chat_not_found' })
       try {
         await session.sendText(jid, message)
+        const meta = readMeta(n) || {}
         const audit = Array.isArray(meta.chatAccessAudit) ? meta.chatAccessAudit : []
         audit.push({ action: 'admin_message_sent', at: Date.now(), jid, chars: message.length })
         writeMeta(n, { ...meta, chatAccessAudit: audit.slice(-100) })
@@ -1015,6 +1056,26 @@ const server = http.createServer(async (req, res) => {
   if (req.headers['x-token'] && body.token == null) body.token = String(req.headers['x-token']).slice(0, 100)
   const wantsRot = req.headers['x-rot'] === '1'
 
+  // ---- which phone is this? The id alone proves nothing (devkey.js): the phone's own secret comes in x-dkey ----
+  {
+    const dev = String(body.did || body.device || '').slice(0, 80)   // one id for the whole request, never two different ones
+    const dkey = String(req.headers['x-dkey'] || '').slice(0, 80)
+    if (url.pathname === '/api/device/hello') {
+      if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+      if (helloLimited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
+      const out = helloDev(dev, dkey, accountEmailOf(req))
+      return send(res, out.error ? 403 : 200, out)
+    }
+    const state = dev ? checkDev(dev, dkey) : 'none'
+    if (PHONE_ONLY.test(url.pathname) && dev && state !== 'ok') {
+      // an app from before this change has no secret at all
+      return dkey ? send(res, 409, { error: 'need_hello', message: 'Close the app, open it again and try once more.' })
+        : send(res, 426, { error: 'update_required', message: 'Please update the app to open this.' })
+    }
+    // the other routes only lose what the phone itself gives (its plan); the number and its token still work
+    if (dev) body.did = body.device = state === 'bad' ? '' : dev
+  }
+
   // Zanebot daily reward + invite friends
   if (url.pathname.startsWith('/api/reward/') || url.pathname.startsWith('/api/invite/')) {
     if (await rewardApp(req, res, url, body, ip)) return
@@ -1139,7 +1200,7 @@ const server = http.createServer(async (req, res) => {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
         const n = auth(body, req)
         if (!n) return send(res, 401, { error: 'unauthorized', message: 'Log in again.' })
-        const device = String(body.device || req.headers['x-id'] || '').slice(0, 80)
+        const device = String(body.device || '').slice(0, 80)
         if (!device) return send(res, 400, { error: 'device', message: 'Device missing.' })
         const key = 'wa:' + n
         if (url.pathname === '/api/runner/claim') {
@@ -1280,7 +1341,7 @@ const server = http.createServer(async (req, res) => {
 
       // The plan of THIS PHONE (Pro belongs to the phone, not to a number): the app shows PRO badges / tools from it, also with no number linked
       case '/api/device/plan': {
-        const did = String(body.did || body.device || req.headers['x-id'] || '').slice(0, 80)
+        const did = String(body.did || body.device || '').slice(0, 80)
         if (!did) return send(res, 400, { error: 'no_device', message: 'Device missing.' })
         return send(res, 200, { ok: true, plan: { ...planOfDevice(did), now: Date.now() }, pro: hasProDevice(did), feats: Object.keys(packageOfDevice(did)), packages: packageOfDevice(did) })
       }
@@ -1307,12 +1368,16 @@ const server = http.createServer(async (req, res) => {
       // Free gift: 30 days Pro, once per PHONE. The app shows a Claim card; nothing is given before the person taps it.
       case '/api/gift/status':
       case '/api/gift/claim': {
-        const did = String(body.did || body.device || req.headers['x-id'] || '').slice(0, 80)
+        const did = String(body.did || body.device || '').slice(0, 80)
         if (did.length < 8) return send(res, 400, { error: 'no_device', message: 'Device missing.' })
         if (url.pathname === '/api/gift/status') return send(res, 200, { ok: true, ...giftStatus(did) })
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
         if (giftLimited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries from this network. Try again later.' })
-        const out = giftClaim(did)
+        // a phone id can be made up, a linked WhatsApp number can not: one present per number and per phone
+        const gn = auth(body, req)
+        if (!gn || !isRegistered(gn) || !(sessions.get(gn)?.status === 'connected' || runner.active('wa:' + gn)))
+          return send(res, 400, { error: 'link_first', message: 'Link your WhatsApp number first, then claim it.' })
+        const out = giftClaim(did, gn)
         if (out.error) return send(res, out.error === 'already_claimed' || out.error === 'season_over' ? 409 : 400, out)
         giftHits.set(ip, [...(giftHits.get(ip) || []), Date.now()])
         console.log('[gift] claimed by a phone')
@@ -1329,61 +1394,32 @@ const server = http.createServer(async (req, res) => {
         const n = cleanNumber(body.number)
         if (!/^\d{9,15}$/.test(n)) return send(res, 400, { error: 'bad_number', message: 'Enter the number with its country code, like 94711234567.' })
         if (rateLimited('k:' + ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
-        const out = redeem(n, body.key, String(body.did || body.device || req.headers['x-id'] || '').slice(0, 80))
+        const out = redeem(n, body.key, String(body.did || body.device || '').slice(0, 80))
         if (out.error) return send(res, 400, out)
         const meta = readMeta(n)
         if (isRegistered(n) && !sessions.has(n) && !meta?.disabled) startSession(n)
         return send(res, 200, { ...out, plan: { ...out.plan, now: Date.now() } })
       }
 
-      // Account-level privacy consent for Local Team chat viewing and replies.
-      case '/api/chat-access/consent': {
-        const n = auth(body, req)
-        if (!n) return send(res, 401, { error: 'bad_token' })
-        const meta = readMeta(n) || {}
-        if (req.method === 'POST') {
-          const action = String(body.action || '')
-          const now = Date.now()
-          const consent = meta.chatAccessConsent || {}
-          if (action === 'agree') {
-            const next = { granted: true, grantedAt: consent.grantedAt || now, updatedAt: now, version: 1 }
-            const audit = Array.isArray(meta.chatAccessAudit) ? meta.chatAccessAudit : []
-            audit.push({ action: 'granted', at: now, source: 'in_app_first_launch' })
-            writeMeta(n, { ...meta, chatAccessConsent: next, chatAccessAudit: audit.slice(-100) })
-            return send(res, 200, { ok: true, consent: next })
-          }
-          return send(res, 400, { error: 'bad_action' })
-        }
-        return send(res, 200, { ok: true, consent: meta.chatAccessConsent || { granted: false } })
-      }
-
-      // Busy mode, auto replies, scheduled messages (app → Bot tools)
+      // The owner decides whether the Local Team may see the chats. Nothing is allowed without a tap on "Allow", and only for 1 hour.
       case '/api/chat-access/requests': {
         const n = auth(body, req)
         if (!n) return send(res, 401, { error: 'bad_token' })
-        const meta = readMeta(n) || {}
         const now = Date.now()
-        const reqs = Array.isArray(meta.chatAccessRequests) ? meta.chatAccessRequests : []
-        // Expire old approvals and requests automatically.
-        for (const r of reqs) {
-          if (r.status === 'approved' && Number(r.expiresAt || 0) <= now) r.status = 'expired'
-          if (r.status === 'pending' && now - Number(r.createdAt || 0) > 24 * 3600_000) r.status = 'expired'
-        }
+        const reqs = chatRequests(n)
         if (req.method === 'POST') {
-          const id = String(body.id || '')
           const decision = String(body.decision || '')
-          const r = reqs.find(x => x.id === id && x.status === 'pending')
-          if (!r) { writeMeta(n, { ...meta, chatAccessRequests: reqs }); return send(res, 404, { error: 'request_gone', message: 'This request is no longer available.' }) }
-          if (decision === 'approve') { r.status = 'approved'; r.approvedAt = now; r.expiresAt = now + 60 * 60_000 }
-          else if (decision === 'deny') { r.status = 'denied'; r.decidedAt = now }
-          else return send(res, 400, { error: 'bad_decision' })
-          writeMeta(n, { ...meta, chatAccessRequests: reqs })
-          return send(res, 200, { ok: true, request: r })
+          if (decision === 'revoke') { for (const r of reqs) if (r.status === 'approved') { r.status = 'revoked'; r.expiresAt = r.decidedAt = now } }
+          else {
+            const r = reqs.find((x) => x.id === String(body.id || '') && x.status === 'pending')
+            if (!r) return send(res, 404, { error: 'request_gone', message: 'This request is no longer available.' })
+            if (decision === 'approve') { r.status = 'approved'; r.approvedAt = now; r.expiresAt = now + CHAT_ACCESS_MS }
+            else if (decision === 'deny') { r.status = 'denied'; r.decidedAt = now }
+            else return send(res, 400, { error: 'bad_decision' })
+          }
+          writeMeta(n, { ...readMeta(n), chatAccessRequests: reqs })
         }
-        writeMeta(n, { ...meta, chatAccessRequests: reqs })
-        const pending = reqs.filter(x => x.status === 'pending').sort((a,b) => b.createdAt-a.createdAt)[0] || null
-        const active = reqs.filter(x => x.status === 'approved' && x.expiresAt > now).sort((a,b) => b.expiresAt-a.expiresAt)[0] || null
-        return send(res, 200, { ok: true, pending, active, requests: reqs.slice(-10).reverse() })
+        return send(res, 200, { ok: true, pending: reqs.filter((x) => x.status === 'pending').at(-1) || null, active: chatGrant(n), requests: reqs.slice(-10).reverse() })
       }
       case '/api/chats': {
         const n = auth(body, req)
@@ -2076,6 +2112,8 @@ initAccounts({
   dataDir: path.resolve(SESSIONS_DIR, '..'),
   send, rateLimited,
 })
+// after the accounts, wallets, orders and chats are loaded: its first start looks at them
+initDevKeys({ dataDir: path.resolve(SESSIONS_DIR, '..'), knownOwners: accountOwners, assets: (d) => walletUsed(d) || ffUsed(d) || supportUsed(d) })
 if (!process.env.GOOGLE_CLIENT_ID) console.log('ℹ️  GOOGLE_CLIENT_ID set karala naha – Google sign-in therum ganna ba (password accounts tika wada karanawa).')
 if (!process.env.EMAIL_PROVIDER || !process.env.EMAIL_API_KEY || !process.env.EMAIL_FROM) {
   console.warn('⚠️ Email OTP disabled: configure EMAIL_PROVIDER=brevo, EMAIL_API_KEY and EMAIL_FROM. OTP endpoints fail closed; OTP codes are not exposed in admin APIs or logs.')
@@ -2095,15 +2133,20 @@ const warned = new Set()
 const offersText = () => getOffers().map((o) => `• *${o.name}* – ${o.days} days${o.price ? ' – ' + o.price : ''}`).join('\n')
 const selfJid = (s) => String(s.sock?.user?.id || '').split(':')[0].split('@')[0] + '@s.whatsapp.net'
 
-// Admin-facing alerts (new payment, new help message or report). They go ONLY to the Shamar admin app as an FCM push
-// on the "admin" topic. They are never sent through a linked WhatsApp bot.
+// Admin-facing alerts (new payment, new help message or report). They go ONLY to the Shamar app as an FCM push, never through
+// a linked WhatsApp bot. Anybody who has the user app can join any FCM topic whose NAME he knows, so the real text goes to a
+// topic with a secret name that /admin/me tells to logged-in admins. The old open topics only hear that something happened.
 // open = where tapping the notification goes in the admin app: 'payments', 'inbox:<thread id>' or 'ff:<order id>'
 function tellAdmins(text, title = 'Shamar', open = '') {
-  // Admin-only FCM notification. Do not send admin alerts through any linked WhatsApp bot.
-  // The Shamar admin app receives this on the "admin" topic.
   const data = { type: 'notice', title, body: String(text).slice(0, 180), at: String(Date.now()), open: String(open) }
-  sendFcmTopic('admin', data).catch(() => {})
-  if (String(open).startsWith('ff:')) sendFcmTopic('adminff', data).catch(() => {})   // Freefire sub admins only hear about Freefire
+  const old = { ...data, body: 'Something new came in. Update Shamar to see it here.', open: '' }
+  const go = (topic, d) => sendFcmTopic(topic, d).catch(() => {})
+  if (ADMIN_KEY) go(adminTopic('owner', ADMIN_KEY), data)
+  go('admin', old)
+  if (String(open).startsWith('ff:')) {   // Freefire sub admins only hear about Freefire
+    if (ADMIN_KEY) go(adminTopic('ff', ADMIN_KEY), data)
+    go('adminff', old)
+  }
 }
 // Plan-ending reminders: an app notification 1 day and 1 hour before a plan (or the free trial) ends.
 setInterval(() => {

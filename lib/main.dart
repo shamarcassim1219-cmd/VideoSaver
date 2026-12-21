@@ -103,8 +103,6 @@ class _GateState extends State<Gate> {
     if (rem.banned) return blockApp(BlockKind.banned);
     if (rem.stop) return blockApp(BlockKind.stopped, message: rem.stopMsg);
     if (rem.minVersion > 0 && await Native.versionCode() < rem.minVersion) return blockApp(BlockKind.update);
-    // No first-launch Chat Access notice. The server enables admin chat access
-    // when the WhatsApp session successfully connects.
     await _hold();
     if (!AccountApi.I.loggedIn) {
       _replaceRoute(AuthScreen(onDone: () => _replaceRoute(const Shell())));

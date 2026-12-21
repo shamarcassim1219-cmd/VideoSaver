@@ -9,7 +9,7 @@ import crypto from 'node:crypto'
 
 const KEYS = ['wa', 'tg', 'discord', 'ff']
 let dataDir = ''
-let db = { off: [], logos: {}, subs: [] }
+let db = { off: [], logos: {}, subs: [], admins: [], topicV: 1 }
 
 const file = () => path.join(dataDir, 'platforms.json')
 const logoDir = () => path.join(dataDir, 'platform-logos')
@@ -71,6 +71,7 @@ export function addSubAdmin(name) {
 }
 export function removeSubAdmin(id) {
   db.subs = db.subs.filter((s) => s.id !== String(id || ''))
+  db.topicV++   // the removed one stops getting alerts
   save()
   return { ok: true, subs: listSubAdmins() }
 }
@@ -79,3 +80,32 @@ export function subAdminOf(key) {
   const h = Buffer.from(hash(key))
   return db.subs.find((s) => crypto.timingSafeEqual(Buffer.from(s.hash), h)) || null
 }
+
+// ---------------- phones logged in to Shamar (owners) ----------------
+const PASS_DAYS = 60   // a pass that is not used for this long ends
+const keyMark = (adminKey) => hash('pass|' + adminKey).slice(0, 16)   // a new ADMIN_KEY ends every pass
+const livePass = (x, adminKey) => x.k === keyMark(adminKey) && Date.now() - x.last < PASS_DAYS * 86400_000
+export function addAdminSession(name, adminKey) {
+  const token = 'ad-' + crypto.randomBytes(32).toString('base64url')
+  const t = Date.now()
+  db.admins = [...db.admins.filter((x) => livePass(x, adminKey)).slice(-9),
+    { id: crypto.randomBytes(5).toString('hex'), name: String(name || 'Phone').trim().slice(0, 60) || 'Phone', hash: hash(token), k: keyMark(adminKey), created: t, last: t }]
+  save()
+  return token
+}
+export function adminSessionOf(token, adminKey) {
+  if (!String(token || '').startsWith('ad-')) return null
+  const h = Buffer.from(hash(token))
+  const x = db.admins.find((s) => crypto.timingSafeEqual(Buffer.from(s.hash), h))
+  if (!x || !livePass(x, adminKey)) return null
+  if (Date.now() - x.last > 3600_000) { x.last = Date.now(); save() }
+  return x
+}
+export const listAdminSessions = (adminKey, me) => db.admins.filter((x) => livePass(x, adminKey)).map(({ id, name, created, last }) => ({ id, name, created, last, me: id === me }))
+export function removeAdminSessions(match) {
+  const n = db.admins.length
+  db.admins = db.admins.filter((x) => !match(x))
+  if (db.admins.length !== n) { db.topicV++; save() }
+}
+/** The secret name of the push topic of the owners ('owner') or the Freefire sub admins ('ff'). */
+export const adminTopic = (who, adminKey) => `sh_${who}_` + crypto.createHmac('sha256', String(adminKey)).update(`topic|${who}|${db.topicV}`).digest('hex').slice(0, 40)

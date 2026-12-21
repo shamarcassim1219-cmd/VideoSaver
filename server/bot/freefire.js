@@ -505,3 +505,6 @@ export async function ffAdmin(req, res, url) {
   }
   return send(res, 404, { error: 'not_found' }), true
 }
+
+/** Mini Wallet or orders on this phone? (devkey.js) */
+export const ffUsed = (d) => !!db.wallets?.[d] || db.orders.some((o) => o.device === d)

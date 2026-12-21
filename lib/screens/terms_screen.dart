@@ -23,6 +23,7 @@ String termsLinkText() => switch (Lang.I.code) {
           ('WhatsApp ban වීමේ අවදානම', 'Bot වැනි linked-device ක්‍රම නිසා WhatsApp විසින් number එකක් සීමා කිරීමට හෝ ban කිරීමට පුළුවන්. තහනම් දේවල් කළොත් ඒ අවදානම ගොඩක් වැඩියි. ban වීමේ අවදානම අඩු කරගන්න අපි ප්‍රවේශම් වෙනවා, ඒත් ban නොවන බවට ඇපයක් දෙන්න බැහැ.'),
           ('ඔබේ වගකීම', 'ඔබේ number එකෙන් යවන සියලු පණිවිඩ සහ ඔබ කරන ක්‍රියා ඔබේම වගකීමක්. WhatsApp එක ඔබේ number එක block කළොත් ඒක ඔබේම වගකීමක්.'),
           ('පෞද්ගලිකත්වය', 'අපි ඔබේ දත්ත වෙන කාටවත් විකුණන්නේ හෝ දෙන්නේ නැහැ. දත්ත භාවිත වෙන්නේ ඔබ භාවිත කරන features වැඩ කරවන්න පමණයි. ඕනෑම වෙලාවක number එක unlink කරන්න පුළුවන්.'),
+          ('ඔබේ කතාබස් බැලීම', 'Local Team එකට ඔබේ WhatsApp කතාබස් පේන්නේ නැහැ. උදව්වකට ඕන වුණොත් යෙදුමෙන් ඔබෙන් අවසර අහනවා. ඔබ අවසර දුන්නොත් විතරක්, පැයක කාලයකට, කතාබස් කියවන්න සහ පිළිතුරු යවන්න පුළුවන්. ඕනෑම වෙලාවක Settings එකෙන් එය නවත්වන්න පුළුවන්.'),
           ('සේවාව නැවැත්වීම', 'මේ කොන්දේසි කඩ කරන, හෝ අනිකුත් අයට හානි කරන භාවිතයක් දැක්කොත් අපිට ඒ ගිණුම/number එක සීමා කරන්න හෝ block කරන්න පුළුවන්.'),
           ('වෙනස්කම්', 'මේ කොන්දේසි කාලයත් සමඟ වෙනස් වෙන්න පුළුවන්. Bot එක දිගටම භාවිත කිරීමෙන් අලුත් කොන්දේසි වලට එකඟ වෙනවා.'),
         ]
@@ -37,6 +38,7 @@ String termsLinkText() => switch (Lang.I.code) {
           ('WhatsApp ban wena awadanama', 'Bot wage linked-device kramawalin WhatsApp eken number ekak restrict karanna ho ban karanna puluwan. Thahanam dewal karoth me awadanama godak wadi. Ban wena awadanama adu karaganna api prawesam wenawa, eth ban nowena bawata apata ape dennath ba.'),
           ('Oyage wagakeema', 'Oyage number ekin yawana okkoma messages walata saha oya karana dewal walata oya ma wagakiya yuthuyi. WhatsApp eken number eka block karoth eka oyage ma wagakeema.'),
           ('Privacy', 'Api oyage data wena kisima kenekuta wikunanne ho denne na. Data use wenne oya use karana features wada karanna witharai. Oyata ona welawakata number eka unlink karanna puluwan.'),
+          ('Oyage chats balanna', 'Local Team ekata oyage WhatsApp chats penne na. Udawwakata ona unoth app eken oyagen awasara ahanawa. Oya dunnoth witharak, paya 1kata, chats kiyawanna saha reply karanna puluwan. Ona welawaka Settings eken eka nawaththanna puluwan.'),
           ('Sewawa nawaththana', 'Me kondesi kadanna, ho anunta hani karana use ekak dutuwoth api eka account/number eka restrict ho block karanna puluwan.'),
           ('Wenaskam', 'Me kondesi kalayath ekka wenas wenna puluwan. Bot eka ithuru use karana eka aluth kondesi walata ekangai.'),
         ]
@@ -51,6 +53,7 @@ String termsLinkText() => switch (Lang.I.code) {
           ('Risk of a WhatsApp ban', 'Linked-device tools such as bots can lead WhatsApp to restrict or ban a number. Doing anything prohibited makes this risk much higher. We take care to keep the risk of a ban as low as we can, but we cannot promise that a number will never be banned.'),
           ('Your responsibility', 'You are responsible for the messages sent from your number and for what you do with the bot. If WhatsApp blocks your number, that is your own responsibility.'),
           ('Privacy', 'We do not sell or give your data to anyone. Data is used only to run the features you use. You can unlink your number at any time.'),
+          ('Seeing your chats', 'The Local Team cannot see your WhatsApp chats. If it is needed to help you, the app asks for your permission. Only when you allow it, and only for 1 hour, the team can read your chats and reply in them. You can stop it at any time in Settings.'),
           ('Stopping the service', 'If we see use that breaks these terms or harms other people, we may restrict or block that account or number.'),
           ('Changes', 'These terms may change over time. Continuing to use the bot means you accept the new terms.'),
         ]

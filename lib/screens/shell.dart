@@ -1,5 +1,7 @@
-import '../core/christmas.dart';
+import 'dart:async';
 import 'dart:ui';
+
+import '../core/christmas.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -20,6 +22,7 @@ import 'blocked_screen.dart';
 import 'gift_claim.dart';
 import 'present_screen.dart';
 import 'bots_screen.dart';
+import 'chat_access.dart';
 import 'settings_screen.dart';
 import 'support_screen.dart';
 import 'wallet_screen.dart';
@@ -33,6 +36,7 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   int _tab = 0;
+  Timer? _accessT; // looks if the Local Team asked to see the chats
   // tabs are built the first time they are opened (not all four at start-up), then kept alive
   final Set<int> _visited = {0};
 
@@ -58,6 +62,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
     Remote.I.addListener(_onRemote);
     tabRequest.addListener(_onTab);
     Remote.I.startPolling();
+    _accessT = Timer.periodic(const Duration(seconds: 45), (_) {
+      if (mounted) ChatAccess.ask(context);
+    });
     activeTab.value = _tabKey();
     Ads.I.sync();
     // Update checks no longer run just from opening/resuming the app (that was popping the
@@ -70,6 +77,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
       await _handleRoute();
       await _handleShare();
       _joinInvite();
+      if (mounted) await ChatAccess.ask(context);
       // December Season Offer card (December only, nothing is given before the tap)
       await Future.delayed(const Duration(milliseconds: 1200));
       if (mounted) await showGiftIfAvailable(context);
@@ -164,7 +172,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
       Remote.I.refresh();
       Remote.I.startPolling();
       appUpdater.probe();
-      _handleRoute().then((_) => _handleShare());
+      _handleRoute().then((_) => _handleShare()).then((_) {
+        if (mounted) ChatAccess.ask(context);
+      });
     } else if (s == AppLifecycleState.paused) {
       Remote.I.stopPolling();
     }
@@ -172,6 +182,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
 
   @override
   void dispose() {
+    _accessT?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     Remote.I.removeListener(_onRemote);
     tabRequest.removeListener(_onTab);
