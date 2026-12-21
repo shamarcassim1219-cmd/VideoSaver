@@ -11,7 +11,7 @@ import 'forgot_password_screen.dart';
 import 'signup_otp_screen.dart';
 
 // Keep this in step with pubspec.yaml's version name on every bump.
-const String kAppVersion = '4.0.29';
+const String kAppVersion = '4.0.31';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()

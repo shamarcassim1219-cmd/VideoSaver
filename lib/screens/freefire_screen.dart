@@ -237,6 +237,7 @@ class _FreefireScreenState extends State<FreefireScreen> {
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           _kv('Status', _stepLabel(o)),
           _kv('${o['unit']}', _num(o['qty'] as num).toString()),
+          if (o['gloryNow'] != null) _kv('So far', _num(o['gloryNow'] as num).toString()),
           _kv('ID', o['uid'].toString()),
           _kv('Ordered', walletWhen((o['created'] as num).toInt())),
           if ((o['finished'] as num?) != null && (o['finished'] as num) > 0) _kv(o['status'] == 'done' ? 'Delivered' : 'Ended', walletWhen((o['finished'] as num).toInt())),
@@ -259,7 +260,7 @@ class _FreefireScreenState extends State<FreefireScreen> {
   Widget _orderRow(Map<String, dynamic> o) {
     final st = o['status'].toString();
     final color = st == 'done' ? VC.green : st == 'failed' ? VC.red : _fireA;
-    final label = st == 'done' ? 'Delivered' : st == 'failed' ? (o['refunded'] == true ? 'Refunded' : 'Failed') : 'Delivering';
+    final label = st == 'done' ? 'Delivered' : st == 'failed' ? 'Declined' : 'Processing';
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: VCard(
@@ -272,7 +273,6 @@ class _FreefireScreenState extends State<FreefireScreen> {
               Text('${o['title']} · ${_num(o['qty'] as num)} ${o['unit']}', style: TextStyle(color: VC.text, fontWeight: FontWeight.w700)),
               const SizedBox(height: 2),
               Text('${o['uid']} · ${walletWhen((o['created'] as num).toInt())}', style: TextStyle(color: VC.sub, fontSize: 12)),
-              if (st == 'failed' && (o['message'] ?? '').toString().isNotEmpty) Text(o['message'].toString(), style: TextStyle(color: VC.red, fontSize: 12)),
             ]),
           ),
           Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
