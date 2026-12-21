@@ -1,0 +1,274 @@
+import 'package:flutter/material.dart';
+
+import '../core/christmas.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+
+import '../core/account_api.dart';
+import '../core/config.dart';
+import '../core/nav.dart';
+import '../core/theme.dart';
+import 'forgot_password_screen.dart';
+import 'signup_otp_screen.dart';
+
+// Keep this in step with pubspec.yaml's version name on every bump.
+const String kAppVersion = '4.0.18';
+
+void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
+  ..hideCurrentSnackBar()
+  ..showSnackBar(SnackBar(content: Text(m)));
+
+/// First screen: logo on top, email + password, "Forgot password?", "Continue with Google",
+/// and a toggle at the bottom between "Log in" and "Create account".
+class AuthScreen extends StatefulWidget {
+  final VoidCallback onDone;
+  const AuthScreen({super.key, required this.onDone});
+  @override
+  State<AuthScreen> createState() => _AuthScreenState();
+}
+
+class _AuthScreenState extends State<AuthScreen> {
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  bool _creating = false; // false = log in, true = create account
+  bool _busy = false;
+  bool _googleBusy = false;
+  bool _obscure = true;
+  String? _err;
+
+  @override
+  void dispose() {
+    _email.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final email = _email.text.trim();
+    final pw = _password.text;
+    if (email.isEmpty || pw.isEmpty) return _toast(context, 'Enter your email and password.');
+    setState(() { _busy = true; _err = null; });
+    try {
+      if (_creating) {
+        // nothing is created yet: a 6-digit code goes to this email, and the account is
+        // actually made only once that code is verified (see SignupOtpScreen).
+        await AccountApi.I.signupStart(email, pw);
+        if (mounted) {
+          Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => SignupOtpScreen(email: email, onDone: widget.onDone),
+          ));
+        }
+      } else {
+        // password is right -> a 6-digit code is emailed; the session starts only after the code is entered
+        await AccountApi.I.loginStart(email, pw);
+        if (mounted) {
+          Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => SignupOtpScreen(email: email, onDone: widget.onDone, forLogin: true),
+          ));
+        }
+      }
+    } on AccountError catch (e) {
+      if (mounted) setState(() => _err = e.message);
+    } catch (_) {
+      if (mounted) setState(() => _err = 'Something went wrong. Try again.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _google() async {
+    setState(() { _googleBusy = true; _err = null; });
+    try {
+      final g = GoogleSignIn(
+        scopes: ['email'],
+        serverClientId: '961476612985-o54uvugbjr0br0r349qujg0pgposv0qe.apps.googleusercontent.com',
+      );
+      // forget the previous Google choice, otherwise after a log out the phone silently re-uses the same Google
+      // account and the person can never pick another one
+      try { await g.signOut(); } catch (_) {}
+      final acc = await g.signIn();
+      if (acc == null) { if (mounted) setState(() => _googleBusy = false); return; } // user cancelled
+      final auth = await acc.authentication;
+      final idToken = auth.idToken;
+      if (idToken == null) throw AccountError('no_token', "Couldn't get a Google sign-in token. Try again.");
+      final trial = await AccountApi.I.loginWithGoogle(idToken);
+      if (trial && mounted) _toast(context, '🎉 1 day of Pro activated on this account — enjoy!');
+      // onDone swaps the route through the global navKey, so it is safe even if this screen is already gone
+      widget.onDone();
+    } on AccountError catch (e) {
+      if (mounted) setState(() => _err = e.message);
+    } catch (e) {
+      // Show the real error code so the cause is visible (ApiException: 10 = SHA-1 / package not registered
+      // in Google Cloud, 12500 = consent screen / support email, 7 = network, 12501 = cancelled).
+      if (mounted) setState(() => _err = "Google sign-in failed: ${e.toString().split('\n').first}");
+    } finally {
+      if (mounted) setState(() => _googleBusy = false);
+    }
+  }
+
+  InputDecoration _dec(String label, IconData icon, {Widget? suffix}) {
+    OutlineInputBorder b(Color c, [double w = 1]) =>
+        OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: c, width: w));
+    return InputDecoration(
+      labelText: label,
+      prefixIcon: Icon(icon, color: VC.green),
+      suffixIcon: suffix,
+      filled: true,
+      fillColor: VC.card,
+      border: b(VC.line),
+      enabledBorder: b(VC.line),
+      focusedBorder: b(VC.green, 1.6),
+    );
+  }
+
+  /// Dark pill button (Green Hero style).
+  Widget _pill(String label, {required bool busy, required VoidCallback? onPressed}) => SizedBox(
+        height: 56,
+        width: double.infinity,
+        child: FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: VC.dark ? VC.green : VC.logo,
+            foregroundColor: VC.dark ? VC.bg : Colors.white,
+            shape: const StadiumBorder(),
+            textStyle: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700),
+          ),
+          onPressed: busy ? null : onPressed,
+          child: busy
+              ? SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: VC.dark ? VC.bg : Colors.white))
+              : Text(label),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) => SnowOver(
+        white: true,
+        child: Scaffold(
+        backgroundColor: VC.greenDark,
+        body: Container(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [VC.green, VC.greenDark]),
+          ),
+          child: SafeArea(
+            bottom: false,
+            child: Column(children: [
+              // green hero
+              Padding(
+                padding: const EdgeInsets.fromLTRB(28, 24, 28, 26),
+                child: Stack(children: [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                      Container(
+                        width: 56,
+                        height: 56,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
+                        child: const Text('Z', style: TextStyle(color: Color(0xFF203429), fontSize: 26, fontWeight: FontWeight.w800)),
+                      ),
+                      const SizedBox(height: 14),
+                      const Text('Zanebot', style: TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -0.5)),
+                      const SizedBox(height: 4),
+                      Text(_creating ? 'Create your account' : 'Log in to continue',
+                          style: const TextStyle(color: Color(0xFFE3F1E9), fontSize: 14.5)),
+                    ]),
+                  ),
+                  const Positioned(
+                    right: 0,
+                    bottom: 0,
+                    child: Text('v$kAppVersion', style: TextStyle(color: Color(0x99E3F1E9), fontSize: 11)),
+                  ),
+                ]),
+              ),
+              // cream sheet with the form
+              Expanded(
+                child: Container(
+                  width: double.infinity,
+                  decoration: BoxDecoration(color: VC.bg, borderRadius: const BorderRadius.vertical(top: Radius.circular(32))),
+                  child: Column(children: [
+                    Expanded(child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(28, 16, 28, 24),
+                    child: Column(children: [
+                      const Align(alignment: Alignment.centerRight, child: ThemeModeToggle()),
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: _email,
+                        keyboardType: TextInputType.emailAddress,
+                        decoration: _dec('Email', Icons.email_rounded),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _password,
+                        obscureText: _obscure,
+                        decoration: _dec('Password', Icons.lock_rounded,
+                            suffix: IconButton(
+                              icon: Icon(_obscure ? Icons.visibility_rounded : Icons.visibility_off_rounded, color: VC.sub),
+                              onPressed: () => setState(() => _obscure = !_obscure),
+                            )),
+                      ),
+                      if (!_creating)
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ForgotPasswordScreen(onDone: widget.onDone))),
+                            child: const Text('Forgot password?'),
+                          ),
+                        ),
+                      if (_err != null)
+                        Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.only(top: 6, bottom: 6),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(color: VC.red.withAlpha(28), borderRadius: BorderRadius.circular(14)),
+                          child: Text(_err!, style: TextStyle(color: VC.red, fontSize: 13.5)),
+                        ),
+                      const SizedBox(height: 12),
+                      _pill(_creating ? 'Create account' : 'Log in', busy: _busy, onPressed: _submit),
+                      const SizedBox(height: 10),
+                      Text(
+                        _creating ? 'We email you a 6-digit code to create your account.' : 'We email you a 6-digit code to finish logging in.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: VC.sub, fontSize: 12.5),
+                      ),
+                      const SizedBox(height: 16),
+                      Row(children: [
+                        Expanded(child: Divider(color: VC.line)),
+                        Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Text('or', style: TextStyle(color: VC.sub, fontSize: 12.5))),
+                        Expanded(child: Divider(color: VC.line)),
+                      ]),
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        height: 56,
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: _googleBusy ? null : _google,
+                          style: OutlinedButton.styleFrom(
+                            side: BorderSide(color: VC.line),
+                            shape: const StadiumBorder(),
+                            backgroundColor: VC.card,
+                          ),
+                          icon: _googleBusy
+                              ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: VC.green))
+                              : const Icon(Icons.g_mobiledata_rounded, size: 28, color: Color(0xFF4285F4)),
+                          label: Text('Continue with Google', style: TextStyle(color: VC.text, fontWeight: FontWeight.w600)),
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      TextButton(
+                        onPressed: () => setState(() { _creating = !_creating; _err = null; }),
+                        child: Text(_creating ? 'Already have an account? Log in' : "Don't have an account? Create one"),
+                      ),
+                    ]),
+                  )),
+                    // app version, small and quiet at the very bottom
+                    Padding(
+                      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewPadding.bottom + 12, top: 4),
+                      child: Text('v${Config.appVersion}',
+                          style: TextStyle(color: VC.sub.withAlpha(150), fontSize: 11.5, fontWeight: FontWeight.w600, letterSpacing: 0.6)),
+                    ),
+                  ]),
+                ),
+              ),
+            ]),
+          ),
+        ),
+      ));
+}

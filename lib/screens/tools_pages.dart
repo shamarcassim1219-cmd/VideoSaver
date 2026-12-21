@@ -1,0 +1,2783 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:chewie/chewie.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
+import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
+import 'package:record/record.dart';
+import 'package:video_player/video_player.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../core/account_api.dart';
+import '../core/bot_api.dart';
+import '../core/downloads.dart';
+import '../core/lang.dart';
+import '../core/theme.dart';
+import 'bot_pages.dart';
+import 'buy_screen.dart';
+import 'call_recorder_screen.dart';
+import 'download_sheet.dart';
+import 'sound_sticker_page.dart';
+
+void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
+  ..hideCurrentSnackBar()
+  ..showSnackBar(SnackBar(content: Text(m)));
+
+String _err(Object e) => e is BotError
+    ? (e.code == 'not_running'
+        ? tr('botNotRunning')
+        : e.code == 'tool_off'
+            ? tr('toolOffAdmin')
+            : e.code == 'need_pro'
+                ? tr('needProTool')
+                : e.message)
+    : tr('dlFailed');
+
+String _ago(BuildContext c, int ms) {
+  if (ms <= 0) return '';
+  final t = DateTime.fromMillisecondsSinceEpoch(ms), now = DateTime.now();
+  final d = now.difference(t);
+  if (d.inMinutes < 1) return tr('justNow');
+  if (d.inHours < 1) return '${d.inMinutes}m';
+  if (now.day == t.day && d.inHours < 24) return TimeOfDay.fromDateTime(t).format(c);
+  if (d.inDays < 7) return '${d.inDays}d';
+  return MaterialLocalizations.of(c).formatShortDate(t);
+}
+
+String _time(BuildContext c, int ms) =>
+    ms <= 0 ? '' : '${MaterialLocalizations.of(c).formatShortDate(DateTime.fromMillisecondsSinceEpoch(ms))}  ${TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch(ms)).format(c)}';
+
+final RegExp _linkRe = RegExp(r'(https?://[^\s]+|www\.[^\s]+)', caseSensitive: false);
+
+/// A link as found in a message, without the punctuation that follows it ("see https://x.com/a.").
+String _cleanLink(String raw) => raw.replaceAll(RegExp(r'[)\]>.,;!?]+$'), '');
+
+String _firstLink(String t) {
+  final m = _linkRe.firstMatch(t);
+  return m == null ? '' : _cleanLink(m.group(0)!);
+}
+
+/// Message text where every link can be tapped (opens in the browser / the matching app).
+class _LinkText extends StatefulWidget {
+  final String text;
+  final TextStyle style;
+  final Color linkColor;
+  final void Function(String url) onOpen;
+  const _LinkText({required this.text, required this.style, required this.linkColor, required this.onOpen});
+  @override
+  State<_LinkText> createState() => _LinkTextState();
+}
+
+class _LinkTextState extends State<_LinkText> {
+  final List<TapGestureRecognizer> _rec = [];
+
+  void _clear() {
+    for (final r in _rec) {
+      r.dispose();
+    }
+    _rec.clear();
+  }
+
+  @override
+  void dispose() {
+    _clear();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _clear();
+    final t = widget.text;
+    final spans = <InlineSpan>[];
+    var i = 0;
+    for (final m in _linkRe.allMatches(t)) {
+      if (m.start > i) spans.add(TextSpan(text: t.substring(i, m.start)));
+      final raw = m.group(0)!;
+      final clean = _cleanLink(raw);
+      final rec = TapGestureRecognizer()..onTap = () => widget.onOpen(clean);
+      _rec.add(rec);
+      spans.add(TextSpan(text: clean, recognizer: rec, style: TextStyle(color: widget.linkColor, decoration: TextDecoration.underline)));
+      if (clean.length < raw.length) spans.add(TextSpan(text: raw.substring(clean.length)));
+      i = m.end;
+    }
+    if (i < t.length) spans.add(TextSpan(text: t.substring(i)));
+    return Text.rich(TextSpan(style: widget.style, children: spans));
+  }
+}
+
+/// Round letter avatar (WhatsApp photos are not sent to the app).
+class _Avatar extends StatelessWidget {
+  final String name;
+  final bool group;
+  final double size;
+  final String? jid;
+  const _Avatar(this.name, {this.group = false, this.size = 42, this.jid});
+  static const _colors = [Color(0xFF1B7F5A), Color(0xFF0A84FF), Color(0xFFE08A00), Color(0xFF5E5CE6), Color(0xFFFF375F), Color(0xFF30B0C7)];
+
+  Widget _letter() {
+    final n = name.trim();
+    final letter = n.isEmpty ? '?' : n.characters.first.toUpperCase();
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(color: _colors[n.hashCode.abs() % _colors.length], shape: BoxShape.circle),
+      alignment: Alignment.center,
+      child: group
+          ? Icon(Icons.groups_rounded, color: Colors.white, size: size * 0.55)
+          : Text(letter, style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: size * 0.42)),
+    );
+  }
+
+  // Profile photos are kept on the phone (7 days), so lists and chats do not reload them every time.
+  static final CacheManager _cache = CacheManager(Config('zaneAvatars', stalePeriod: const Duration(days: 7), maxNrOfCacheObjects: 600));
+  static final Set<String> _noPhoto = <String>{};
+
+  @override
+  Widget build(BuildContext context) {
+    final j = jid ?? '';
+    if (j.isEmpty || j.endsWith('@g.us') || _noPhoto.contains(j)) return _letter();
+    return ClipOval(
+      child: CachedNetworkImage(
+        imageUrl: BotApi.I.photoUrl(j),
+        cacheKey: 'avatar-${BotApi.I.number}-$j',
+        cacheManager: _cache,
+        httpHeaders: BotApi.I.headers,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        fadeInDuration: Duration.zero,
+        fadeOutDuration: Duration.zero,
+        placeholder: (_, __) => _letter(),
+        errorWidget: (_, __, ___) {
+          _noPhoto.add(j); // no photo / not reachable: do not ask the server again until the app restarts
+          return _letter();
+        },
+      ),
+    );
+  }
+}
+
+/// Loads a list from the bot, with pull-to-refresh, loading, error and empty states.
+class _ListPage extends StatefulWidget {
+  final String title;
+  final Future<List<Map>> Function() load;
+  final Widget Function(BuildContext, Map, VoidCallback reload) item;
+  final String empty;
+  final List<Widget> Function(BuildContext, VoidCallback reload)? header;
+  final Duration? autoRefresh;
+  final bool embedded; // inside another page's tab: no app bar of its own
+  final List<Widget> Function(BuildContext, List<Map> all)? top; // e.g. filter chips (sees every item)
+  final List<Map> Function(List<Map> all)? view; // which items to show
+  const _ListPage({required this.title, required this.load, required this.item, required this.empty, this.header, this.autoRefresh, this.embedded = false, this.top, this.view});
+  @override
+  State<_ListPage> createState() => _ListPageState();
+}
+
+class _ListPageState extends State<_ListPage> {
+  List<Map>? _items;
+  String? _error;
+  bool _needPro = false;
+  Timer? _t;
+
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+    if (widget.autoRefresh != null) _t = Timer.periodic(widget.autoRefresh!, (_) => _reload(quiet: true));
+  }
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _reload({bool quiet = false}) async {
+    if (!quiet) setState(() { _error = null; _needPro = false; });
+    try {
+      final l = await widget.load();
+      if (mounted) setState(() => _items = l);
+    } catch (e) {
+      final noPro = e is BotError && e.code == 'need_pro';
+      if (mounted && (!quiet || noPro)) {
+        setState(() {
+          _error = _err(e);
+          _needPro = noPro;
+          if (noPro) _items = null; // Pro ended while the list was open: nothing stays readable
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => LangBuilder(
+        builder: (context) => Scaffold(
+          appBar: widget.embedded ? null : AppBar(title: Text(widget.title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 19))),
+          body: _error != null && _items == null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(28),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      IconBubble(_needPro ? Icons.workspace_premium_rounded : Icons.cloud_off_rounded, size: 56),
+                      const SizedBox(height: 12),
+                      Text(_error!, textAlign: TextAlign.center, style: TextStyle(color: VC.sub)),
+                      const SizedBox(height: 14),
+                      _needPro
+                          ? GreenButton(tr('upgradeToPro'),
+                              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BuyScreen())))
+                          : OutlinedButton(onPressed: _reload, child: Text(tr('retry'))),
+                    ]),
+                  ),
+                )
+              : _items == null
+                  ? Center(child: CircularProgressIndicator(color: VC.green))
+                  : RefreshIndicator(
+                      color: VC.green,
+                      onRefresh: _reload,
+                      child: ListView(
+                        padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
+                        children: [
+                          ...?widget.header?.call(context, _reload),
+                          ...?widget.top?.call(context, _items!),
+                          ...(() {
+                            final shown = widget.view?.call(_items!) ?? _items!;
+                            if (shown.isEmpty) {
+                              return <Widget>[
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 80),
+                                  child: Column(children: [
+                                    const IconBubble(Icons.inbox_rounded, size: 56),
+                                    const SizedBox(height: 12),
+                                    Text(widget.empty, textAlign: TextAlign.center, style: TextStyle(color: VC.sub)),
+                                  ]),
+                                )
+                              ];
+                            }
+                            return <Widget>[
+                              Container(
+                                decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(16)),
+                                child: Column(children: [
+                                  for (var i = 0; i < shown.length; i++) ...[
+                                    if (i > 0) Divider(height: 1, indent: 66, color: VC.rowLine),
+                                    widget.item(context, shown[i], _reload),
+                                  ],
+                                ]),
+                              )
+                            ];
+                          })(),
+                        ],
+                      ),
+                    ),
+        ),
+      );
+}
+
+Widget _row({required Widget lead, required String title, String sub = '', String trail = '', Widget? trailing, VoidCallback? onTap, int badge = 0}) =>
+    InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        child: Row(children: [
+          lead,
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
+              if (sub.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: VC.sub)),
+              ],
+            ]),
+          ),
+          const SizedBox(width: 8),
+          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            if (trail.isNotEmpty) Text(trail, style: TextStyle(fontSize: 11.5, color: badge > 0 ? VC.green : VC.sub)),
+            if (badge > 0)
+              Container(
+                margin: const EdgeInsets.only(top: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                decoration: BoxDecoration(color: VC.green, borderRadius: BorderRadius.circular(10)),
+                child: Text('$badge', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+              ),
+            if (trailing != null) trailing,
+          ]),
+        ]),
+      ),
+    );
+
+const _kindIcon = {
+  'image': Icons.photo_rounded,
+  'video': Icons.videocam_rounded,
+  'audio': Icons.mic_rounded,
+  'sticker': Icons.emoji_emotions_rounded,
+  'document': Icons.description_rounded,
+  'text': Icons.notes_rounded,
+};
+
+/// The server's own answer about Pro; older servers did not send it.
+bool _proIn(Map s, Map plan) =>
+    s['pro'] is bool ? s['pro'] as bool : (plan['active'] == true && plan['tier'] != null);
+
+// ======================= Tools hub =======================
+class ToolsPage extends StatefulWidget {
+  const ToolsPage({super.key});
+  @override
+  State<ToolsPage> createState() => _ToolsPageState();
+}
+
+class _ToolsPageState extends State<ToolsPage> {
+  Set<String> _off = {};
+  Set<String> _free = {}; // tools the Local Team freed for this number specifically, Pro or not
+  // Which tool keys need Pro right now, for every user — set by the Local Team admin (Bot tools page),
+  // not hardcoded here. Starts at "everything except Reports" (the old default) until the real,
+  // server-set list loads, so a slow/failed network call never silently unlocks everything.
+  Set<String> _proTools = {'chats', 'locked', 'blocked', 'meme', 'soundsticker', 'replies', 'schedule', 'callrem', 'calls', 'statuses', 'lastseen', 'callrec'};
+  // Pro belongs to the WhatsApp number only (not the email account). Starts from the last known answer so a
+  // slow/failed network call never flashes the wrong state.
+  bool _isPro = BotApi.I.proCached;
+
+  bool _locked(String key, bool pro) => pro && !_isPro && !_free.contains(key);
+
+  @override
+  void initState() {
+    super.initState();
+    _loadOff();
+    // Pro taken away (or given) in Shamar while this page is open: the locks follow by themselves
+    _t = Timer.periodic(const Duration(seconds: 20), (_) => _loadOff());
+  }
+
+  Timer? _t;
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _loadOff() async {
+    // the cached account tier can be stale (e.g. the Local Team just gave Pro from the admin panel)
+    try {
+      await AccountApi.I.refreshMe();
+    } catch (_) {}
+    try {
+      final s = await BotApi.I.status();
+      final plan = (s['plan'] as Map?) ?? {};
+      if (mounted) {
+        setState(() {
+          _off = ((s['toolsOff'] as List?) ?? []).map((e) => e.toString()).toSet();
+          _free = ((s['freeTools'] as List?) ?? []).map((e) => e.toString()).toSet();
+          if (s['proTools'] != null) _proTools = ((s['proTools'] as List?) ?? []).map((e) => e.toString()).toSet();
+          _isPro = _proIn(s, plan);
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _isPro = BotApi.I.proCached);
+    }
+  }
+
+  Future<void> _open(String key, Widget page, {bool pro = false}) async {
+    if (_off.contains(key)) {
+      _toast(context, tr('toolOffAdmin'));
+      return;
+    }
+    if (_locked(key, pro)) {
+      final on = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => const BuyScreen()));
+      if (!mounted) return;
+      await _loadOff();
+      // Pro was just turned on: carry on to the tool the person tapped
+      if (on == true && mounted && !_locked(key, pro)) return _open(key, page, pro: pro);
+      return;
+    }
+    // Pro tools re-check the live plan themselves, so no route can show one to a non-Pro user
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => pro ? _ProGate(toolKey: key, child: page) : page));
+    if (mounted) _loadOff();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Pro-or-free per tool key is set by the Local Team admin (Bot tools), not hardcoded here —
+    // see _proTools below.
+    final tools = <(String, IconData, Color, String, Widget)>[
+      ('chats', Icons.chat_rounded, const Color(0xFF1B7F5A), tr('tChats'), const ChatsPage()),
+      ('locked', Icons.lock_rounded, const Color(0xFF5E5CE6), tr('tLocked'), const ChatsPage(locked: true)),
+      ('chats', Icons.delete_sweep_rounded, const Color(0xFFFF375F), tr('tDeleted'), const DeletedPage()),
+      ('chats', Icons.visibility_rounded, const Color(0xFFE08A00), tr('tViewOnce'), const ViewOncePage()),
+      ('statuses', Icons.donut_large_rounded, const Color(0xFF30B0C7), tr('tStatuses'), const StatusesPage()),
+      ('calls', Icons.call_rounded, const Color(0xFF0A84FF), tr('tCalls'), const CallsPage()),
+      ('lastseen', Icons.access_time_rounded, const Color(0xFF00A884), tr('tLastSeen'), const LastSeenPage()),
+      ('blocked', Icons.block_rounded, const Color(0xFF8E8E93), tr('tBlocked'), const BlockedPage()),
+      ('report', Icons.insights_rounded, const Color(0xFFAF52DE), tr('tReport'), const ReportPage()),
+      ('replies', Icons.do_not_disturb_on_rounded, const Color(0xFF34C759), tr('busyReplies'), const RepliesPage()),
+      ('schedule', Icons.schedule_send_rounded, const Color(0xFFFF9500), tr('schedules'), const RepliesPage(part: 'schedule')),
+      ('callrec', Icons.mic_rounded, const Color(0xFFFF453A), tr('tCallRec'), const CallRecorderScreen()),
+      ('soundsticker', Icons.volume_up_rounded, const Color(0xFFFF2D55), 'Sound sticker', const SoundStickerPage()),
+    ];
+    return LangBuilder(
+      builder: (context) => Scaffold(
+        appBar: AppBar(title: Text(tr('tools'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 19))),
+        body: GridView.count(
+          padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
+          crossAxisCount: 3,
+          mainAxisSpacing: 10,
+          crossAxisSpacing: 10,
+          childAspectRatio: 0.95,
+          children: [
+            for (final t in tools)
+              Material(
+                color: VC.card,
+                borderRadius: BorderRadius.circular(16),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () => _open(t.$1, t.$5, pro: _proTools.contains(t.$1)),
+                  child: Opacity(
+                    opacity: _off.contains(t.$1) ? 0.4 : _locked(t.$1, _proTools.contains(t.$1)) ? 0.55 : 1,
+                    child: Stack(fit: StackFit.expand, children: [
+                      Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                        Container(
+                          width: 42,
+                          height: 42,
+                          decoration: BoxDecoration(color: t.$3, borderRadius: BorderRadius.circular(12)),
+                          child: Icon(t.$2, color: Colors.white, size: 22),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(t.$4, textAlign: TextAlign.center, maxLines: 2, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                      ]),
+                      ),
+                      if (_locked(t.$1, _proTools.contains(t.$1)))
+                        Positioned(
+                          top: 2,
+                          right: 2,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                            decoration: BoxDecoration(color: VC.green, borderRadius: BorderRadius.circular(6)),
+                            child: const Text('PRO', style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800)),
+                          ),
+                        ),
+                    ]),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+
+/// Wraps a Pro tool page: asks the server for the live plan + admin Pro list before showing it.
+/// Non-Pro users see a locked screen (never the tool), tools the admin made free open for everyone.
+class _ProGate extends StatefulWidget {
+  final String toolKey;
+  final Widget child;
+  const _ProGate({required this.toolKey, required this.child});
+  @override
+  State<_ProGate> createState() => _ProGateState();
+}
+
+class _ProGateState extends State<_ProGate> {
+  bool? _ok; // null = checking
+
+  @override
+  void initState() {
+    super.initState();
+    _check();
+  }
+
+  Future<void> _check() async {
+    var pro = BotApi.I.proCached;
+    var needsPro = true;
+    var free = false;
+    try {
+      await AccountApi.I.refreshMe();
+    } catch (_) {}
+    try {
+      final s = await BotApi.I.status();
+      final plan = (s['plan'] as Map?) ?? {};
+      pro = _proIn(s, plan);
+      if (s['proTools'] != null) needsPro = ((s['proTools'] as List?) ?? []).map((e) => e.toString()).contains(widget.toolKey);
+      free = ((s['freeTools'] as List?) ?? []).map((e) => e.toString()).contains(widget.toolKey);
+    } catch (_) {}
+    if (mounted) setState(() => _ok = pro || free || !needsPro);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_ok == true) return widget.child;
+    return Scaffold(
+      appBar: AppBar(),
+      body: _ok == null
+          ? Center(child: CircularProgressIndicator(color: VC.green))
+          : Center(
+              child: Padding(
+                padding: const EdgeInsets.all(28),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.lock_rounded, size: 56, color: VC.sub),
+                  const SizedBox(height: 14),
+                  const Text('PRO', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    onPressed: () async {
+                      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BuyScreen()));
+                      if (mounted) {
+                        setState(() => _ok = null);
+                        _check();
+                      }
+                    },
+                    child: Text(tr('buyPlan')),
+                  ),
+                ]),
+              ),
+            ),
+    );
+  }
+}
+
+// ======================= Chats =======================
+/// Starred chats, kept on this phone (long-press a chat to star it). [key] keeps WhatsApp and Telegram apart.
+class ChatFavs {
+  static Future<Set<String>> load(String key) async => ((await SharedPreferences.getInstance()).getStringList(key) ?? const <String>[]).toSet();
+  static Future<void> save(String key, Set<String> v) async => (await SharedPreferences.getInstance()).setStringList(key, v.toList());
+}
+
+/// WhatsApp-style filter chips: All / Unread / Favourites / Groups (counts shown for the last three).
+class ChatFilterBar extends StatelessWidget {
+  final int selected;
+  final List<int> counts; // same order as [labels]; index 0 (All) is never shown with a count
+  final ValueChanged<int> onSelect;
+  const ChatFilterBar({super.key, required this.selected, required this.counts, required this.onSelect});
+  static const labels = ['All', 'Unread', 'Favourites', 'Groups'];
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        height: 44,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          itemCount: labels.length,
+          separatorBuilder: (_, __) => const SizedBox(width: 8),
+          itemBuilder: (_, i) {
+            final on = i == selected;
+            final n = i < counts.length ? counts[i] : 0;
+            return GestureDetector(
+              onTap: () => onSelect(i),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: on ? VC.greenSoft : Colors.transparent,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: on ? VC.green : VC.line),
+                ),
+                child: Text(i > 0 && n > 0 ? '${labels[i]}  $n' : labels[i],
+                    style: TextStyle(fontSize: 13.5, fontWeight: on ? FontWeight.w800 : FontWeight.w600, color: on ? VC.green : VC.sub)),
+              ),
+            );
+          },
+        ),
+      );
+}
+
+class ChatsPage extends StatefulWidget {
+  final bool locked;
+  final bool embedded; // used as a tab inside the WhatsApp bot page
+  const ChatsPage({super.key, this.locked = false, this.embedded = false});
+  @override
+  State<ChatsPage> createState() => _ChatsPageState();
+}
+
+class _ChatsPageState extends State<ChatsPage> {
+  static const _favKey = 'favChatsWa';
+  int _f = 0;
+  Set<String> _favs = {};
+
+  @override
+  void initState() {
+    super.initState();
+    ChatFavs.load(_favKey).then((v) {
+      if (mounted) setState(() => _favs = v);
+    });
+  }
+
+  bool _fav(Map m) => _favs.contains(m['jid'].toString());
+
+  Future<void> _toggleFav(Map m) async {
+    final j = m['jid'].toString();
+    setState(() => _favs.contains(j) ? _favs.remove(j) : _favs.add(j));
+    await ChatFavs.save(_favKey, _favs);
+    if (mounted) _toast(context, _favs.contains(j) ? 'Added to favourites' : 'Removed from favourites');
+  }
+
+  @override
+  Widget build(BuildContext context) => _ListPage(
+        embedded: widget.embedded,
+        title: widget.locked ? tr('tLocked') : tr('tChats'),
+        empty: tr('noItems'),
+        autoRefresh: const Duration(seconds: 15),
+        load: () async => (((await BotApi.I.api('/api/chats', query: {'locked': widget.locked ? '1' : '0'}))['chats'] as List?) ?? []).cast<Map>(),
+        top: (c, all) => [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: ChatFilterBar(
+              selected: _f,
+              onSelect: (i) => setState(() => _f = i),
+              counts: [0, all.where((m) => ((m['unread'] as num?) ?? 0) > 0).length, all.where(_fav).length, all.where((m) => m['group'] == true).length],
+            ),
+          ),
+        ],
+        view: (all) {
+          final l = all.where((m) => switch (_f) {
+                1 => ((m['unread'] as num?) ?? 0) > 0,
+                2 => _fav(m),
+                3 => m['group'] == true,
+                _ => true,
+              }).toList();
+          // starred chats stay on top (same order otherwise)
+          return [...l.where(_fav), ...l.where((m) => !_fav(m))];
+        },
+        item: (c, m, reload) => GestureDetector(
+          onLongPress: () => _toggleFav(m),
+          child: _row(
+            lead: _Avatar(m['name'].toString(), group: m['group'] == true, jid: m['jid']?.toString()),
+            title: '${_fav(m) ? '★ ' : ''}${m['name']}',
+            sub: '${m['fromMe'] == true ? '✓ ' : ''}${m['last'] ?? ''}',
+            trail: _ago(c, ((m['at'] as num?) ?? 0).toInt()),
+            badge: ((m['unread'] as num?) ?? 0).toInt(),
+            onTap: () async {
+              await Navigator.of(c).push(MaterialPageRoute(builder: (_) => ChatPage(jid: m['jid'].toString(), name: m['name'].toString())));
+              reload();
+            },
+          ),
+        ),
+      );
+}
+
+class ChatPage extends StatefulWidget {
+  final String jid, name;
+  const ChatPage({super.key, required this.jid, required this.name});
+  @override
+  State<ChatPage> createState() => _ChatPageState();
+}
+
+class _ChatPageState extends State<ChatPage> {
+  List<Map> _msgs = [];
+  bool _loading = true, _sending = false;
+  String? _error;
+  final _text = TextEditingController();
+  final _scroll = ScrollController();
+  final _showDown = ValueNotifier<bool>(false);
+  Timer? _t;
+  // voice recording
+  final _rec = AudioRecorder();
+  bool _recording = false;
+  bool _recOnce = false;
+  int _recSecs = 0;
+  Timer? _recT;
+
+  @override
+  void initState() {
+    super.initState();
+    // the list is reversed (offset 0 = newest message), so a chat always opens at the bottom
+    _scroll.addListener(() {
+      if (!_scroll.hasClients) return;
+      final far = _scroll.position.pixels > 320;
+      if (far != _showDown.value) _showDown.value = far;
+    });
+    _load(first: true);
+    _t = Timer.periodic(const Duration(seconds: 6), (_) => _load());
+    _loadSeen();
+    _seenT = Timer.periodic(const Duration(seconds: 45), (_) => _loadSeen());
+  }
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    _seenT?.cancel();
+    _recT?.cancel();
+    _rec.dispose();
+    _text.dispose();
+    _scroll.dispose();
+    _showDown.dispose();
+    super.dispose();
+  }
+
+  void _set(Map r) {
+    final atEnd = !_scroll.hasClients || _scroll.position.pixels < 60;
+    _msgs = ((r['msgs'] as List?) ?? []).cast<Map>();
+    if (atEnd) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_scroll.hasClients) _scroll.jumpTo(0);
+      });
+    }
+  }
+
+  void _toBottom() {
+    if (_scroll.hasClients) _scroll.animateTo(0, duration: const Duration(milliseconds: 350), curve: Curves.easeOutCubic);
+  }
+
+  Future<void> _load({bool first = false}) async {
+    try {
+      final r = await BotApi.I.api('/api/chat', query: {'jid': widget.jid, if (first) 'read': '1', 'limit': '200'});
+      if (mounted) setState(() => _set(r));
+    } catch (e) {
+      if (mounted && first) setState(() => _error = _err(e));
+    }
+    if (mounted && _loading) setState(() => _loading = false);
+  }
+
+  // ---------- links in messages ----------
+  Future<void> _openLink(String url) async {
+    final u = Uri.tryParse(url.toLowerCase().startsWith('http') ? url : 'https://$url');
+    try {
+      if (u == null || !await launchUrl(u, mode: LaunchMode.externalApplication)) throw 'x';
+    } catch (_) {
+      if (mounted) _toast(context, 'Could not open this link.');
+    }
+  }
+
+  // ---------- reply / edit / delete for everyone / edit history ----------
+  Map? _replyTo;
+  Map? _editing;
+
+  String _msgText(Map m) => ((m['kind'] ?? 'text') == 'text' ? (m['text'] ?? '') : (m['caption'] ?? '')).toString();
+
+  void _startReply(Map m) {
+    if (m['del'] != null) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      _replyTo = m;
+      _editing = null;
+    });
+  }
+
+  void _startEdit(Map m) {
+    setState(() {
+      _editing = m;
+      _replyTo = null;
+      _text.text = _msgText(m);
+      _text.selection = TextSelection.collapsed(offset: _text.text.length);
+    });
+  }
+
+  Future<void> _delete(Map m) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        backgroundColor: VC.bg,
+        title: const Text('Delete for everyone?'),
+        content: const Text('This message will be removed for everyone in this chat.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('cancel'))),
+          FilledButton(style: FilledButton.styleFrom(backgroundColor: VC.red), onPressed: () => Navigator.pop(c, true), child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      final r = await BotApi.I.chatDelete(widget.jid, m['id'].toString());
+      if (mounted) setState(() => _set(r));
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
+  }
+
+  void _actions(Map m) {
+    final me = m['fromMe'] == true;
+    final kind = (m['kind'] ?? 'text').toString();
+    final age = DateTime.now().millisecondsSinceEpoch - ((m['at'] as num?) ?? 0).toInt();
+    final canEdit = me && kind == 'text' && age < 14 * 60000;
+    final hasHist = m['hist'] is List && (m['hist'] as List).isNotEmpty;
+    final text = _msgText(m);
+    final link = _firstLink(text);
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: VC.bg,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (c) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const SizedBox(height: 6),
+          ListTile(
+            leading: const Icon(Icons.reply_rounded),
+            title: const Text('Reply'),
+            onTap: () {
+              Navigator.pop(c);
+              _startReply(m);
+            },
+          ),
+          if (text.isNotEmpty)
+            ListTile(
+              leading: const Icon(Icons.copy_rounded),
+              title: const Text('Copy'),
+              onTap: () {
+                Navigator.pop(c);
+                Clipboard.setData(ClipboardData(text: text));
+                _toast(context, 'Copied');
+              },
+            ),
+          if (text.isNotEmpty)
+            ListTile(
+              leading: const Icon(Icons.share_rounded),
+              title: Text(link.isNotEmpty && text.trim() == link ? 'Share link' : 'Share'),
+              onTap: () {
+                Navigator.pop(c);
+                const MethodChannel('zane/media').invokeMethod('shareText', {'text': text});
+              },
+            ),
+          if (link.isNotEmpty)
+            ListTile(
+              leading: const Icon(Icons.open_in_new_rounded),
+              title: const Text('Open link'),
+              onTap: () {
+                Navigator.pop(c);
+                _openLink(link);
+              },
+            ),
+          if (link.isNotEmpty && Downloads.siteOf(link).isNotEmpty)
+            ListTile(
+              leading: const Icon(Icons.download_rounded),
+              title: const Text('Download with Zanebot'),
+              onTap: () {
+                Navigator.pop(c);
+                DownloadSheet.show(context, link);
+              },
+            ),
+          if (canEdit)
+            ListTile(
+              leading: const Icon(Icons.edit_rounded),
+              title: const Text('Edit'),
+              onTap: () {
+                Navigator.pop(c);
+                _startEdit(m);
+              },
+            ),
+          if (hasHist)
+            ListTile(
+              leading: const Icon(Icons.history_rounded),
+              title: const Text('See edits'),
+              onTap: () {
+                Navigator.pop(c);
+                _showEdits(m);
+              },
+            ),
+          if (me)
+            ListTile(
+              leading: Icon(Icons.delete_outline_rounded, color: VC.red),
+              title: Text('Delete for everyone', style: TextStyle(color: VC.red)),
+              onTap: () {
+                Navigator.pop(c);
+                _delete(m);
+              },
+            ),
+        ]),
+      ),
+    );
+  }
+
+  /// What the message said before it was edited (oldest first), then what it says now.
+  void _showEdits(Map m) {
+    final hist = ((m['hist'] as List?) ?? []).cast<Map>();
+    Widget row(String label, String text, int at) => Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('$label${at > 0 ? '  ·  ${_time(context, at)}' : ''}', style: TextStyle(fontSize: 12, color: VC.sub, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 3),
+            Text(text, style: const TextStyle(fontSize: 15)),
+          ]),
+        );
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: VC.bg,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (c) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.6),
+          child: ListView(shrinkWrap: true, padding: const EdgeInsets.all(18), children: [
+            const Text('Edit history', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+            const SizedBox(height: 12),
+            for (var i = 0; i < hist.length; i++)
+              row(i == 0 ? 'Original' : 'Before edit ${i + 1}', (hist[i]['text'] ?? '').toString(), 0),
+            row('Now (edited)', _msgText(m), ((m['edited'] as num?) ?? 0).toInt()),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _composerBanner() {
+    final editing = _editing != null;
+    final m = (_editing ?? _replyTo)!;
+    final title = editing ? 'Editing message' : (m['fromMe'] == true ? 'Replying to yourself' : 'Replying to ${(m['who'] ?? '').toString().isNotEmpty ? m['who'] : widget.name}');
+    final t = _msgText(m).isEmpty ? ((m['text'] ?? '').toString()) : _msgText(m);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+      padding: const EdgeInsets.fromLTRB(10, 6, 2, 6),
+      decoration: BoxDecoration(
+        color: VC.dark ? const Color(0xFF202C33) : Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border(left: BorderSide(color: VC.green, width: 4)),
+      ),
+      child: Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: VC.green)),
+            Text(t, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: VC.sub)),
+          ]),
+        ),
+        IconButton(
+          icon: const Icon(Icons.close_rounded, size: 20),
+          onPressed: () => setState(() {
+            if (editing) _text.clear();
+            _replyTo = null;
+            _editing = null;
+          }),
+        ),
+      ]),
+    );
+  }
+
+  /// kind: image | video | sticker. once = view-once.
+  Future<void> _pickMedia(String kind, bool once) async {
+    if (_sending) return;
+    try {
+      final picker = ImagePicker();
+      XFile? x;
+      if (kind == 'video') {
+        x = await picker.pickVideo(source: ImageSource.gallery, maxDuration: const Duration(minutes: 3));
+      } else if (kind == 'sticker') {
+        x = await picker.pickImage(source: ImageSource.gallery);
+      } else {
+        x = await picker.pickImage(source: ImageSource.gallery, maxWidth: 1600, imageQuality: 82);
+      }
+      if (x == null) return;
+      final bytes = await x.readAsBytes();
+      if (bytes.length > 6000000) {
+        if (mounted) _toast(context, tr('mediaTooBig'));
+        return;
+      }
+      if (!mounted) return;
+      // preview first: the picture (or video name), a caption box, and Send / Cancel
+      final cap = await showDialog<String>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => _MediaPreview(kind: kind, bytes: bytes, name: x!.name, once: once, caption: kind == 'sticker' ? '' : _text.text),
+      );
+      if (cap == null || !mounted) return;
+      setState(() => _sending = true);
+      final r = await BotApi.I.sendMedia(widget.jid, kind, bytes, caption: kind == 'sticker' ? '' : cap.trim(), once: once);
+      if (kind != 'sticker') _text.clear();
+      if (mounted) setState(() => _set(r));
+      _toBottom();
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
+    if (mounted) setState(() => _sending = false);
+  }
+
+  /// The paper-clip sheet: photo / video / sticker, with a "send once" switch (long-press the clip to open it already on).
+  Future<void> _attach({bool once = false}) async {
+    if (_sending || _recording) return;
+    var o = once;
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (sheet) => StatefulBuilder(
+        builder: (ctx, setS) => SafeArea(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            SwitchListTile(
+              value: o,
+              onChanged: (v) => setS(() => o = v),
+              title: Text(tr('sendOnce')),
+              subtitle: Text(tr('sendOnceSub')),
+              secondary: const Icon(Icons.filter_1_rounded),
+            ),
+            ListTile(leading: const Icon(Icons.photo_rounded), title: Text(tr('attachPhoto')), onTap: () { Navigator.pop(sheet); _pickMedia('image', o); }),
+            ListTile(leading: const Icon(Icons.videocam_rounded), title: Text(tr('attachVideo')), onTap: () { Navigator.pop(sheet); _pickMedia('video', o); }),
+            ListTile(leading: const Icon(Icons.emoji_emotions_rounded), title: Text(tr('attachSticker')), onTap: () { Navigator.pop(sheet); _pickMedia('sticker', false); }),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _startRec({bool once = false}) async {
+    if (_sending || _recording) return;
+    try {
+      if (!await _rec.hasPermission()) {
+        if (mounted) _toast(context, tr('micDenied'));
+        return;
+      }
+      final dir = await Downloads.getTempDir();
+      await _rec.start(
+        const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 64000, sampleRate: 44100, numChannels: 1),
+        path: '$dir/rec-${DateTime.now().millisecondsSinceEpoch}.m4a',
+      );
+      _recT?.cancel();
+      setState(() {
+        _recording = true;
+        _recOnce = once;
+        _recSecs = 0;
+      });
+      _recT = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() => _recSecs++);
+      });
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
+  }
+
+  Future<void> _stopRec({bool send = true}) async {
+    if (!_recording) return;
+    _recT?.cancel();
+    final secs = _recSecs;
+    final once = _recOnce;
+    setState(() => _recording = false);
+    String? path;
+    try {
+      path = await _rec.stop();
+    } catch (_) {}
+    if (path == null) return;
+    final f = File(path);
+    try {
+      if (send && secs >= 1) {
+        setState(() => _sending = true);
+        final r = await BotApi.I.sendMedia(widget.jid, 'audio', await f.readAsBytes(), once: once, secs: secs);
+        if (mounted) setState(() => _set(r));
+        _toBottom();
+      }
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    } finally {
+      try {
+        if (await f.exists()) await f.delete();
+      } catch (_) {}
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  Future<void> _disappearing() async {
+    const opts = [(0, 'dOff'), (86400, 'd24'), (604800, 'd7'), (7776000, 'd90')];
+    final v = await showDialog<int>(
+      context: context,
+      builder: (d) => SimpleDialog(title: Text(tr('disappearing')), children: [
+        for (final o in opts) SimpleDialogOption(onPressed: () => Navigator.pop(d, o.$1), child: Text(tr(o.$2))),
+      ]),
+    );
+    if (v == null) return;
+    try {
+      await BotApi.I.chatDisappear(widget.jid, v);
+      if (mounted) _toast(context, tr('done'));
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
+  }
+
+  Future<void> _send() async {
+    final t = _text.text.trim();
+    if (t.isEmpty || _sending) return;
+    setState(() => _sending = true);
+    try {
+      final r = _editing != null
+          ? await BotApi.I.chatEdit(widget.jid, _editing!['id'].toString(), t)
+          : await BotApi.I.chatSend(widget.jid, t, reply: _replyTo?['id']?.toString());
+      _text.clear();
+      if (mounted) {
+        setState(() {
+          _set(r);
+          _replyTo = null;
+          _editing = null;
+        });
+      }
+      _toBottom();
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
+    if (mounted) setState(() => _sending = false);
+  }
+
+  void _openProfile() {
+    if (widget.jid.endsWith('@g.us')) return;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: VC.bg,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (_) => _ProfileSheet(jid: widget.jid, name: widget.name),
+    );
+  }
+
+  Future<void> _block() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        backgroundColor: VC.bg,
+        title: Text(tr('blockQ', {'name': widget.name})),
+        content: Text(tr('blockBody')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('cancel'))),
+          FilledButton(style: FilledButton.styleFrom(backgroundColor: VC.red), onPressed: () => Navigator.pop(c, true), child: Text(tr('block'))),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await BotApi.I.setBlock(widget.jid, true);
+      if (mounted) _toast(context, tr('blocked'));
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
+  }
+
+  // ---------- last seen under the name (only what WhatsApp really tells us, never a made-up time) ----------
+  String _seen = '';
+  Timer? _seenT;
+
+  String _dayAt(int ms) {
+    final d = DateTime.fromMillisecondsSinceEpoch(ms);
+    final now = DateTime.now();
+    final t = TimeOfDay.fromDateTime(d).format(context);
+    final today = DateTime(now.year, now.month, now.day);
+    final that = DateTime(d.year, d.month, d.day);
+    final diff = today.difference(that).inDays;
+    if (diff == 0) return 'today at $t';
+    if (diff == 1) return 'yesterday at $t';
+    return '${MaterialLocalizations.of(context).formatShortDate(d)} at $t';
+  }
+
+  Future<void> _loadSeen() async {
+    if (widget.jid.endsWith('@g.us')) return;
+    String out;
+    try {
+      final p = await BotApi.I.profile(widget.jid);
+      final presence = (p['presence'] ?? '').toString();
+      final last = (p['lastSeen'] as num?)?.toInt() ?? 0;
+      if (presence == 'composing') {
+        out = 'typing…';
+      } else if (presence == 'recording') {
+        out = 'recording audio…';
+      } else if (presence == 'available') {
+        out = 'online';
+      } else if (last > 0) {
+        out = 'last seen ${_dayAt(last)}';
+      } else {
+        // WhatsApp sent nothing: this contact's "Last seen & online" privacy setting is off (or not shared with this number)
+        out = 'last seen hidden';
+      }
+    } catch (_) {
+      out = _seen;   // could not ask the server right now: keep what was shown (no wrong message)
+    }
+    if (mounted) setState(() => _seen = out);
+  }
+
+  static const _senderColors = [Color(0xFF1B7F5A), Color(0xFF0A84FF), Color(0xFFE08A00), Color(0xFF8E5CF6), Color(0xFFE0457B), Color(0xFF1AA6B7)];
+
+  bool _sameDay(int a, int b) {
+    final x = DateTime.fromMillisecondsSinceEpoch(a), y = DateTime.fromMillisecondsSinceEpoch(b);
+    return x.year == y.year && x.month == y.month && x.day == y.day;
+  }
+
+  String _dayLabel(int ms) {
+    final d = DateTime.fromMillisecondsSinceEpoch(ms);
+    final now = DateTime.now();
+    final diff = DateTime(now.year, now.month, now.day).difference(DateTime(d.year, d.month, d.day)).inDays;
+    if (diff == 0) return 'Today';
+    if (diff == 1) return 'Yesterday';
+    return MaterialLocalizations.of(context).formatMediumDate(d);
+  }
+
+  Widget _dayChip(int ms) => Center(
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+          decoration: BoxDecoration(
+            color: VC.dark ? const Color(0xFF182229) : const Color(0xFFFFF4C9).withAlpha(235),
+            borderRadius: BorderRadius.circular(10),
+            boxShadow: [BoxShadow(color: Colors.black.withAlpha(18), blurRadius: 2, offset: const Offset(0, 1))],
+          ),
+          child: Text(_dayLabel(ms), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: VC.dark ? Colors.white70 : const Color(0xFF54656F))),
+        ),
+      );
+
+  Widget _photoMissing(String kind) => Container(
+        width: kind == 'sticker' ? 120 : 220,
+        height: kind == 'sticker' ? 120 : 150,
+        decoration: BoxDecoration(color: Colors.black.withAlpha(VC.dark ? 70 : 20), borderRadius: BorderRadius.circular(8)),
+        alignment: Alignment.center,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Icon(_kindIcon[kind] ?? Icons.image_rounded, size: 34, color: VC.sub),
+          const SizedBox(height: 6),
+          Text(tr('k_$kind'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: VC.sub)),
+          Text(tr('mediaGone'), style: TextStyle(fontSize: 11, color: VC.sub)),
+        ]),
+      );
+
+  Widget _bubble(Map m, bool first) {
+    final me = m['fromMe'] == true;
+    final kind = (m['kind'] ?? 'text').toString();
+    final deleted = m['del'] != null;
+    final text0 = kind == 'text' ? (m['text'] ?? '').toString() : (m['caption'] ?? '').toString();
+    final text = deleted ? '🚫 You deleted this message' : text0;
+    final q = m['q'] is Map ? m['q'] as Map : null;
+    final hist = m['hist'] is List ? m['hist'] as List : const [];
+    final edited = m['edited'] != null && !deleted;
+    final at = ((m['at'] as num?) ?? 0).toInt();
+    final who = (m['who'] ?? '').toString();
+    final bg = me ? (VC.dark ? const Color(0xFF005C4B) : const Color(0xFFD9FDD3)) : (VC.dark ? const Color(0xFF202C33) : Colors.white);
+    final ink = VC.dark ? const Color(0xFFE9EDEF) : const Color(0xFF111B21);
+    final sub = VC.dark ? Colors.white54 : const Color(0xFF667781);
+    const r = Radius.circular(12);
+    final bubble = Container(
+      constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.76),
+      padding: kind == 'image' || kind == 'sticker' ? const EdgeInsets.fromLTRB(4, 4, 4, 5) : const EdgeInsets.fromLTRB(9, 6, 9, 5),
+      decoration: BoxDecoration(
+        color: kind == 'sticker' ? Colors.transparent : bg,
+        borderRadius: BorderRadius.only(
+          topLeft: !me && first ? Radius.zero : r,
+          topRight: me && first ? Radius.zero : r,
+          bottomLeft: r,
+          bottomRight: r,
+        ),
+        boxShadow: kind == 'sticker' ? null : [BoxShadow(color: Colors.black.withAlpha(20), blurRadius: 1.5, offset: const Offset(0, 1))],
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        if (who.isNotEmpty && !me && first)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 2, left: 2),
+            child: Text(who, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _senderColors[who.hashCode.abs() % _senderColors.length])),
+          ),
+        if (q != null && !deleted)
+          Container(
+            margin: const EdgeInsets.only(bottom: 4),
+            padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+            decoration: BoxDecoration(
+              color: Colors.black.withAlpha(VC.dark ? 50 : 14),
+              borderRadius: BorderRadius.circular(6),
+              border: Border(left: BorderSide(color: VC.green, width: 3)),
+            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(q['mine'] == true ? 'You' : (widget.jid.endsWith('@g.us') ? 'Reply' : widget.name),
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: VC.green)),
+              Text((q['text'] ?? '').toString(), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: sub)),
+            ]),
+          ),
+        if (!deleted && (kind == 'image' || kind == 'sticker'))
+          Padding(
+            padding: const EdgeInsets.only(bottom: 3),
+            child: GestureDetector(
+              onTap: () => _showImage(context, m['id'].toString()),
+              onLongPress: () => _saveMedia(context, m['id'].toString(), kind: kind),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Image.network(
+                  BotApi.I.mediaUrl(m['id'].toString()),
+                  headers: BotApi.I.headers,
+                  width: kind == 'sticker' ? 120 : 220,
+                  fit: BoxFit.cover,
+                  loadingBuilder: (_, w, p) => p == null
+                      ? w
+                      : Container(
+                          width: kind == 'sticker' ? 120 : 220,
+                          height: kind == 'sticker' ? 120 : 150,
+                          color: Colors.black.withAlpha(VC.dark ? 70 : 14),
+                          alignment: Alignment.center,
+                          child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: VC.green)),
+                        ),
+                  errorBuilder: (_, __, ___) => _photoMissing(kind),
+                ),
+              ),
+            ),
+          )
+        else if (!deleted && kind != 'text')
+          InkWell(
+            onTap: m['id'] == null ? null : (kind == 'video' ? () => _playVideo(context, m['id'].toString()) : () => _saveMedia(context, m['id'].toString(), kind: kind)),
+            onLongPress: m['id'] == null ? null : () => _saveMedia(context, m['id'].toString(), kind: kind),
+            child: _mediaChip(kind, m),
+          ),
+        if (text.isNotEmpty)
+          Padding(
+            padding: kind == 'image' ? const EdgeInsets.fromLTRB(5, 0, 5, 0) : EdgeInsets.zero,
+            child: deleted
+                ? Text(text, style: TextStyle(fontSize: 15, color: sub, height: 1.25, fontStyle: FontStyle.italic))
+                : _LinkText(
+                    text: text,
+                    style: TextStyle(fontSize: 15, color: ink, height: 1.25),
+                    linkColor: VC.dark ? const Color(0xFF53BDEB) : const Color(0xFF027EB5),
+                    onOpen: (u) {
+                      // TikTok / Instagram / Facebook links: offer the download straight away
+                      if (Downloads.siteOf(u).isNotEmpty) {
+                        DownloadSheet.show(context, u);
+                      } else {
+                        _openLink(u);
+                      }
+                    },
+                  ),
+          ),
+        const SizedBox(height: 1),
+        Align(
+          alignment: Alignment.centerRight,
+          widthFactor: 1,
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (m['vo'] == true) Padding(padding: const EdgeInsets.only(right: 4), child: Icon(Icons.visibility_rounded, size: 12, color: sub)),
+            if (edited)
+              GestureDetector(
+                onTap: hist.isEmpty ? null : () => _showEdits(m),
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 5),
+                  child: Text(hist.isEmpty ? 'edited' : 'edited · see before', style: TextStyle(fontSize: 11, color: hist.isEmpty ? sub : VC.green, fontStyle: FontStyle.italic)),
+                ),
+              ),
+            Text(TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch(at)).format(context), style: TextStyle(fontSize: 11, color: sub)),
+            if (me) ...[
+              const SizedBox(width: 3),
+              Icon(((m['st'] as num?) ?? 0) >= 3 ? Icons.done_all_rounded : Icons.done_rounded,
+                  size: 15, color: ((m['st'] as num?) ?? 0) >= 4 ? const Color(0xFF53BDEB) : sub),
+            ],
+          ]),
+        ),
+      ]),
+    );
+    final tappable = GestureDetector(
+      onLongPress: deleted ? null : () => _actions(m),
+      // swipe the message to the right = reply to it
+      onHorizontalDragEnd: (d) {
+        if ((d.primaryVelocity ?? 0) > 300) _startReply(m);
+      },
+      child: bubble,
+    );
+    final tail = (first && kind != 'sticker') ? CustomPaint(size: const Size(8, 12), painter: _TailPainter(bg, me)) : const SizedBox(width: 8);
+    return Padding(
+      padding: EdgeInsets.only(top: first ? 6 : 1.5, bottom: 1.5),
+      child: Row(
+        mainAxisAlignment: me ? MainAxisAlignment.end : MainAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: me ? [Flexible(child: tappable), tail] : [tail, Flexible(child: tappable)],
+      ),
+    );
+  }
+
+  Widget _mediaChip(String kind, Map m) => Padding(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(_kindIcon[kind] ?? Icons.attach_file_rounded, size: 20, color: VC.green),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              m['file']?.toString() ?? (m['secs'] != null ? '${tr('k_$kind')} · ${m['secs']}s' : tr('k_$kind')),
+              style: TextStyle(fontSize: 13.5, color: VC.dark ? Colors.white70 : const Color(0xFF54656F), fontWeight: FontWeight.w600),
+            ),
+          ),
+        ]),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final group = widget.jid.endsWith('@g.us');
+    return Scaffold(
+      backgroundColor: VC.dark ? const Color(0xFF0B141A) : const Color(0xFFEFE7DD),
+      appBar: AppBar(
+        titleSpacing: 0,
+        title: InkWell(
+          onTap: _openProfile,
+          child: Row(children: [
+            _Avatar(widget.name, group: group, size: 38, jid: widget.jid),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                Text(widget.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700)),
+                if (!group)
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 300),
+                    child: Text(
+                      _seen.isEmpty ? 'checking…' : _seen,
+                      key: ValueKey(_seen),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: _seen == 'online' || _seen == 'typing…' || _seen == 'recording audio…' ? VC.green : VC.sub),
+                    ),
+                  ),
+              ]),
+            ),
+          ]),
+        ),
+        actions: [
+          PopupMenuButton<String>(
+            onSelected: (v) {
+              if (v == 'profile') _openProfile();
+              if (v == 'block') _block();
+              if (v == 'disappear') _disappearing();
+            },
+            itemBuilder: (_) => [
+              if (!group) PopupMenuItem(value: 'profile', child: Text(tr('viewProfile'))),
+              PopupMenuItem(value: 'disappear', child: Text(tr('disappearing'))),
+              if (!group) PopupMenuItem(value: 'block', child: Text(tr('block'))),
+            ],
+          ),
+        ],
+      ),
+      body: CustomPaint(
+        painter: _WallpaperPainter(VC.dark),
+        child: Column(children: [
+          Expanded(
+            child: _loading
+                ? Center(child: CircularProgressIndicator(color: VC.green))
+                : _error != null
+                    ? Center(child: Text(_error!, style: TextStyle(color: VC.sub)))
+                    : Stack(children: [
+                        ListView.builder(
+                        controller: _scroll,
+                        reverse: true,
+                        padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+                        itemCount: _msgs.length,
+                        itemBuilder: (_, ri) {
+                          final i = _msgs.length - 1 - ri;
+                          final m = _msgs[i];
+                          final at = ((m['at'] as num?) ?? 0).toInt();
+                          final prev = i > 0 ? _msgs[i - 1] : null;
+                          final pAt = ((prev?['at'] as num?) ?? 0).toInt();
+                          final newDay = prev == null || !_sameDay(pAt, at);
+                          final first = prev == null || newDay || prev['fromMe'] != m['fromMe'] || (prev['who'] ?? '') != (m['who'] ?? '');
+                          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                            if (newDay && at > 0) _dayChip(at),
+                            _bubble(m, first),
+                          ]);
+                        },
+                      ),
+                        Positioned(
+                          right: 12,
+                          bottom: 10,
+                          child: ValueListenableBuilder<bool>(
+                            valueListenable: _showDown,
+                            builder: (_, show, __) => AnimatedScale(
+                              scale: show ? 1 : 0,
+                              duration: const Duration(milliseconds: 200),
+                              curve: Curves.easeOutBack,
+                              child: Material(
+                                color: VC.dark ? const Color(0xFF202C33) : Colors.white,
+                                elevation: 3,
+                                shape: const CircleBorder(),
+                                child: InkWell(
+                                  customBorder: const CircleBorder(),
+                                  onTap: _toBottom,
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(9),
+                                    child: Icon(Icons.keyboard_arrow_down_rounded, size: 28, color: VC.dark ? Colors.white70 : const Color(0xFF54656F)),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ]),
+          ),
+          if (_replyTo != null || _editing != null) _composerBanner(),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                SizedBox(
+                  width: 44,
+                  height: 48,
+                  child: GestureDetector(
+                    onLongPress: _sending ? null : () => _attach(once: true),
+                    child: IconButton(onPressed: _sending || _recording ? null : () => _attach(), icon: Icon(Icons.attach_file_rounded, color: VC.sub, size: 24)),
+                  ),
+                ),
+                Expanded(
+                  child: _recording
+                      ? Container(
+                          height: 48,
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          decoration: BoxDecoration(color: VC.dark ? const Color(0xFF202C33) : Colors.white, borderRadius: BorderRadius.circular(26)),
+                          child: Row(children: [
+                            const Icon(Icons.fiber_manual_record_rounded, color: Color(0xFFFF3B30), size: 16),
+                            const SizedBox(width: 8),
+                            Text('${(_recSecs ~/ 60).toString().padLeft(2, '0')}:${(_recSecs % 60).toString().padLeft(2, '0')}${_recOnce ? '  ·  1×' : ''}',
+                                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                            const Spacer(),
+                            TextButton(onPressed: () => _stopRec(send: false), child: Text(tr('cancel'))),
+                          ]),
+                        )
+                      : Container(
+                    decoration: BoxDecoration(
+                      color: VC.dark ? const Color(0xFF202C33) : Colors.white,
+                      borderRadius: BorderRadius.circular(26),
+                      boxShadow: [BoxShadow(color: Colors.black.withAlpha(22), blurRadius: 3, offset: const Offset(0, 1))],
+                    ),
+                    child: TextField(
+                      controller: _text,
+                      minLines: 1,
+                      maxLines: 5,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: InputDecoration(
+                        hintText: tr('typeMessage'),
+                        isDense: true,
+                        filled: false,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                ListenableBuilder(
+                  listenable: _text,
+                  builder: (_, __) {
+                    final hasText = _text.text.trim().isNotEmpty || _editing != null;
+                    final mic = !hasText;
+                    return GestureDetector(
+                      // hold the mic = record and let go to send it as a one-time voice message
+                      onLongPressStart: mic && !_sending && !_recording ? (_) => _startRec(once: true) : null,
+                      onLongPressEnd: mic && _recording && _recOnce ? (_) => _stopRec() : null,
+                      child: SizedBox(
+                        width: 48,
+                        height: 48,
+                        child: IconButton.filled(
+                          style: IconButton.styleFrom(backgroundColor: _recording ? const Color(0xFFFF3B30) : const Color(0xFF00A884)),
+                          onPressed: _sending ? null : (mic ? (_recording ? () => _stopRec() : () => _startRec()) : _send),
+                          icon: _sending
+                              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                              : Icon(_editing != null ? Icons.check_rounded : (mic ? (_recording ? Icons.send_rounded : Icons.mic_rounded) : Icons.send_rounded), color: Colors.white, size: 22),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ]),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// The little corner of a first bubble, like WhatsApp's.
+class _TailPainter extends CustomPainter {
+  final Color color;
+  final bool right;
+  _TailPainter(this.color, this.right);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path();
+    if (right) {
+      path
+        ..moveTo(0, 0)
+        ..lineTo(size.width, 0)
+        ..lineTo(0, size.height)
+        ..close();
+    } else {
+      path
+        ..moveTo(size.width, 0)
+        ..lineTo(0, 0)
+        ..lineTo(size.width, size.height)
+        ..close();
+    }
+    canvas.drawPath(path, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(covariant _TailPainter old) => old.color != color || old.right != right;
+}
+
+/// A soft doodle wallpaper (small circles, plus signs and rings on a warm paper colour).
+class _WallpaperPainter extends CustomPainter {
+  final bool dark;
+  _WallpaperPainter(this.dark);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()
+      ..color = (dark ? Colors.white : const Color(0xFF8A7A5C)).withAlpha(dark ? 10 : 22)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4
+      ..strokeCap = StrokeCap.round;
+    const step = 46.0;
+    var row = 0;
+    for (double y = 18; y < size.height; y += step, row++) {
+      for (double x = (row.isEven ? 18 : 41); x < size.width; x += step) {
+        switch (((x ~/ step) + row * 3) % 4) {
+          case 0:
+            canvas.drawCircle(Offset(x, y), 4, p);
+          case 1:
+            canvas.drawLine(Offset(x - 4, y), Offset(x + 4, y), p);
+            canvas.drawLine(Offset(x, y - 4), Offset(x, y + 4), p);
+          case 2:
+            canvas.drawCircle(Offset(x, y), 1.6, p..style = PaintingStyle.fill);
+            p.style = PaintingStyle.stroke;
+          default:
+            canvas.drawArc(Rect.fromCircle(center: Offset(x, y), radius: 5), 0.4, 4.6, false, p);
+        }
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _WallpaperPainter old) => old.dark != dark;
+}
+
+// ======================= Deleted messages =======================
+class DeletedPage extends StatelessWidget {
+  const DeletedPage({super.key});
+  @override
+  Widget build(BuildContext context) => _ListPage(
+        title: tr('tDeleted'),
+        empty: tr('noItems'),
+        load: () async => (((await BotApi.I.api('/api/deleted'))['deleted'] as List?) ?? []).cast<Map>(),
+        item: (c, m, _) {
+          final kind = (m['kind'] ?? 'text').toString();
+          final text = (m['text'] ?? '').toString();
+          final chat = (m['chat'] ?? '').toString();
+          return _row(
+            lead: _Avatar(m['name'].toString(), size: 40, jid: m['who']?.toString() ?? m['jid']?.toString()),
+            title: m['name'].toString() + (m['group'] == true && chat.isNotEmpty ? '  ·  $chat' : ''),
+            sub: text.isNotEmpty ? text : tr('k_$kind'),
+            trail: _ago(c, ((m['at'] as num?) ?? 0).toInt()),
+            trailing: kind != 'text' ? Icon(_kindIcon[kind] ?? Icons.attach_file_rounded, size: 16, color: VC.sub) : null,
+            onTap: m['id'] == null
+                ? null
+                : kind == 'image' || kind == 'sticker'
+                    ? () => _showImage(c, m['id'].toString())
+                    : kind == 'video'
+                        ? () => _playVideo(c, m['id'].toString())
+                        : kind == 'audio'
+                            ? () => _playAudio(c, m['id'].toString())
+                            : kind == 'document'
+                                ? () => _saveMedia(c, m['id'].toString(), kind: 'document')
+                                : null,
+          );
+        },
+      );
+}
+
+/// Shown after a photo / video / sticker is picked: what will be sent, an optional caption, and a Send button.
+/// Pops the caption text when Send is tapped, null when cancelled.
+class _MediaPreview extends StatefulWidget {
+  final String kind, name, caption;
+  final Uint8List bytes;
+  final bool once;
+  const _MediaPreview({required this.kind, required this.bytes, required this.name, required this.once, required this.caption});
+  @override
+  State<_MediaPreview> createState() => _MediaPreviewState();
+}
+
+class _MediaPreviewState extends State<_MediaPreview> {
+  late final TextEditingController _cap = TextEditingController(text: widget.caption);
+
+  @override
+  void dispose() {
+    _cap.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final video = widget.kind == 'video';
+    final mb = (widget.bytes.length / 1048576).toStringAsFixed(1);
+    return Dialog(
+      backgroundColor: VC.card,
+      insetPadding: const EdgeInsets.all(14),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Flexible(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: video
+                  ? Container(
+                      height: 160,
+                      width: double.infinity,
+                      color: VC.soft,
+                      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                        Icon(Icons.videocam_rounded, size: 44, color: VC.green),
+                        const SizedBox(height: 8),
+                        Text(widget.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+                        Text('$mb MB', style: TextStyle(color: VC.sub, fontSize: 12.5)),
+                      ]),
+                    )
+                  : Image.memory(widget.bytes, fit: BoxFit.contain),
+            ),
+          ),
+          if (widget.once)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.filter_1_rounded, size: 16, color: VC.green),
+                const SizedBox(width: 6),
+                Text(tr('sendOnce'), style: TextStyle(color: VC.green, fontSize: 12.5, fontWeight: FontWeight.w600)),
+              ]),
+            ),
+          if (widget.kind != 'sticker') ...[
+            const SizedBox(height: 10),
+            TextField(
+              controller: _cap,
+              maxLines: 3,
+              minLines: 1,
+              decoration: InputDecoration(
+                hintText: 'Add a caption…',
+                filled: true,
+                fillColor: VC.soft,
+                isDense: true,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
+          Row(children: [
+            TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('cancel'))),
+            const Spacer(),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(backgroundColor: VC.green, foregroundColor: Colors.white),
+              onPressed: () => Navigator.pop(context, _cap.text),
+              icon: const Icon(Icons.send_rounded, size: 18),
+              label: const Text('Send'),
+            ),
+          ]),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Plays a voice message the bot kept: fetched once with the app's login, played from a temp file. Nothing is sent to WhatsApp.
+void _playAudio(BuildContext c, String id) => showDialog<void>(context: c, builder: (d) => _AudioViewer(id: id));
+
+class _AudioViewer extends StatefulWidget {
+  final String id;
+  const _AudioViewer({required this.id});
+  @override
+  State<_AudioViewer> createState() => _AudioViewerState();
+}
+
+class _AudioViewerState extends State<_AudioViewer> {
+  VideoPlayerController? _vc;
+  File? _file;
+  String? _error;
+  bool _gone = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final res = await http.get(Uri.parse(BotApi.I.mediaUrl(widget.id)), headers: BotApi.I.headers).timeout(const Duration(minutes: 2));
+      if (_gone) return;
+      if (res.statusCode != 200 || res.bodyBytes.isEmpty) throw Exception(res.statusCode == 404 ? tr('mediaGone') : 'HTTP ${res.statusCode}');
+      final mime = (res.headers['content-type'] ?? 'audio/ogg').toLowerCase();
+      final ext = mime.contains('mpeg') ? 'mp3' : (mime.contains('mp4') || mime.contains('aac')) ? 'm4a' : 'ogg';
+      final dir = await Downloads.getTempDir();
+      final f = File('$dir/voice-${DateTime.now().millisecondsSinceEpoch}.$ext');
+      await f.writeAsBytes(res.bodyBytes);
+      _file = f;
+      if (_gone) {
+        f.delete().catchError((_) => f);
+        return;
+      }
+      final vc = VideoPlayerController.file(f);
+      await vc.initialize();
+      if (_gone) {
+        await vc.dispose();
+        return;
+      }
+      vc.addListener(() {
+        if (mounted) setState(() {});
+      });
+      _vc = vc;
+      await vc.play();
+      if (mounted) setState(() {});
+    } catch (e) {
+      if (mounted) setState(() => _error = _err(e));
+    }
+  }
+
+  @override
+  void dispose() {
+    _gone = true;
+    _vc?.dispose();
+    final f = _file;
+    if (f != null) {
+      f.delete().catchError((_) => f);
+    }
+    super.dispose();
+  }
+
+  String _mmss(Duration d) => '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
+
+  @override
+  Widget build(BuildContext context) {
+    final vc = _vc;
+    final total = vc?.value.duration ?? Duration.zero;
+    final pos = vc?.value.position ?? Duration.zero;
+    final playing = vc?.value.isPlaying ?? false;
+    final ended = total > Duration.zero && pos >= total;
+    return Dialog(
+      backgroundColor: VC.card,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (_error != null)
+            Padding(padding: const EdgeInsets.all(12), child: Text(_error!, textAlign: TextAlign.center, style: TextStyle(color: VC.sub)))
+          else if (vc == null)
+            Padding(padding: const EdgeInsets.all(24), child: CircularProgressIndicator(color: VC.green))
+          else ...[
+            Row(children: [
+              IconButton(
+                iconSize: 38,
+                color: VC.green,
+                icon: Icon(playing ? Icons.pause_circle_filled_rounded : Icons.play_circle_fill_rounded),
+                onPressed: () async {
+                  if (playing) {
+                    await vc.pause();
+                  } else {
+                    if (ended) await vc.seekTo(Duration.zero);
+                    await vc.play();
+                  }
+                },
+              ),
+              Expanded(
+                child: Slider(
+                  activeColor: VC.green,
+                  value: total.inMilliseconds == 0 ? 0 : pos.inMilliseconds.clamp(0, total.inMilliseconds).toDouble(),
+                  max: total.inMilliseconds == 0 ? 1 : total.inMilliseconds.toDouble(),
+                  onChanged: (v) => vc.seekTo(Duration(milliseconds: v.round())),
+                ),
+              ),
+            ]),
+            Text('${_mmss(pos)} / ${_mmss(total)}', style: TextStyle(fontSize: 12.5, color: VC.sub)),
+          ],
+          const SizedBox(height: 6),
+          Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+            TextButton(onPressed: () => _saveMedia(context, widget.id, kind: 'audio'), child: Text(tr('save'))),
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
+          ]),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Downloads one media file from the bot server and saves it to the phone (Pictures / Movies / Music → Zanebot).
+/// Nothing is sent to WhatsApp, so the sender is never told that it was opened.
+Future<void> _saveMedia(BuildContext c, String id, {String kind = 'image'}) async {
+  const ext = {
+    'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif',
+    'video/mp4': 'mp4', 'video/3gpp': '3gp', 'video/webm': 'webm',
+    'audio/ogg': 'ogg', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/aac': 'aac',
+    'application/pdf': 'pdf',
+  };
+  File? tmp;
+  try {
+    final res = await http.get(Uri.parse(BotApi.I.mediaUrl(id)), headers: BotApi.I.headers).timeout(const Duration(minutes: 3));
+    if (res.statusCode != 200) throw Exception(res.statusCode == 404 ? tr('mediaGone') : 'HTTP ${res.statusCode}');
+    final mime = (res.headers['content-type'] ?? 'image/jpeg').split(';').first.trim();
+    final dir = await const MethodChannel('ms/update').invokeMethod<String>('cacheDir') ?? '';
+    final e = ext[mime] ?? (mime.contains('/') ? mime.split('/').last.replaceAll(RegExp(r'[^a-z0-9]'), '') : 'bin');
+    final name = 'Zanebot-${DateTime.now().millisecondsSinceEpoch ~/ 1000}.$e';
+    tmp = File('$dir/$name');
+    await tmp.writeAsBytes(res.bodyBytes);
+    await const MethodChannel('zane/media').invokeMethod<String>('save', {'path': tmp.path, 'name': name, 'mime': mime});
+    if (c.mounted) _toast(c, tr('saved'));
+  } catch (e) {
+    try {
+      if (tmp != null && await tmp.exists()) await tmp.delete();
+    } catch (_) {}
+    if (c.mounted) _toast(c, _err(e));
+  }
+}
+
+/// Plays a video the bot kept (a status, a chat video). It is fetched once with the app's login and played from a temp file.
+void _playVideo(BuildContext c, String id) => showDialog<void>(
+      context: c,
+      barrierColor: Colors.black,
+      builder: (d) => _VideoViewer(id: id),
+    );
+
+class _VideoViewer extends StatefulWidget {
+  final String id;
+  const _VideoViewer({required this.id});
+  @override
+  State<_VideoViewer> createState() => _VideoViewerState();
+}
+
+class _VideoViewerState extends State<_VideoViewer> {
+  VideoPlayerController? _vc;
+  ChewieController? _chewie;
+  File? _file;
+  String? _error;
+  bool _gone = false; // the viewer was closed (back) - nothing may start playing after that
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final res = await http.get(Uri.parse(BotApi.I.mediaUrl(widget.id)), headers: BotApi.I.headers).timeout(const Duration(minutes: 3));
+      if (res.statusCode != 200 || res.bodyBytes.isEmpty) throw Exception(res.statusCode == 404 ? tr('mediaGone') : 'HTTP ${res.statusCode}');
+      final dir = await Downloads.getTempDir();
+      final f = File('$dir/view-${DateTime.now().millisecondsSinceEpoch}.mp4');
+      await f.writeAsBytes(res.bodyBytes);
+      _file = f;
+      if (_gone) {
+        f.delete().catchError((_) => f);
+        return;
+      }
+      final vc = VideoPlayerController.file(f);
+      await vc.initialize();
+      if (_gone) {
+        await vc.dispose();
+        return;
+      }
+      _vc = vc;
+      _chewie = ChewieController(videoPlayerController: vc, autoPlay: true, looping: false, allowFullScreen: true, allowMuting: true);
+      if (mounted) setState(() {});
+    } catch (e) {
+      if (mounted) setState(() => _error = _err(e));
+    }
+  }
+
+  @override
+  void dispose() {
+    _gone = true;
+    _chewie?.dispose();
+    _vc?.dispose();
+    final f = _file;
+    if (f != null) {
+      f.delete().catchError((_) => f);
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Stack(children: [
+        Center(
+          child: _error != null
+              ? Padding(padding: const EdgeInsets.all(24), child: Text(_error!, style: const TextStyle(color: Colors.white), textAlign: TextAlign.center))
+              : _chewie == null
+                  ? const CircularProgressIndicator(color: Colors.white)
+                  : AspectRatio(aspectRatio: _vc!.value.aspectRatio, child: Chewie(controller: _chewie!)),
+        ),
+        Positioned(right: 4, top: 4, child: SafeArea(child: IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close_rounded, color: Colors.white)))),
+        Positioned(
+          left: 4,
+          top: 4,
+          child: SafeArea(child: IconButton(tooltip: tr('save'), onPressed: () => _saveMedia(context, widget.id, kind: 'video'), icon: const Icon(Icons.download_rounded, color: Colors.white))),
+        ),
+      ]);
+}
+
+void _showImage(BuildContext c, String id) => showDialog(
+      context: c,
+      builder: (d) => Dialog(
+        backgroundColor: Colors.black,
+        insetPadding: const EdgeInsets.all(12),
+        child: Stack(children: [
+          InteractiveViewer(
+            child: Image.network(BotApi.I.mediaUrl(id),
+                headers: BotApi.I.headers,
+                fit: BoxFit.contain,
+                loadingBuilder: (_, w, p) => p == null ? w : const SizedBox(height: 300, child: Center(child: CircularProgressIndicator(color: Colors.white))),
+                errorBuilder: (_, __, ___) => Padding(padding: const EdgeInsets.all(40), child: Text(tr('mediaGone'), style: const TextStyle(color: Colors.white)))),
+          ),
+          Positioned(right: 4, top: 4, child: IconButton(onPressed: () => Navigator.pop(d), icon: const Icon(Icons.close_rounded, color: Colors.white))),
+          Positioned(left: 4, top: 4, child: IconButton(tooltip: tr('save'), onPressed: () => _saveMedia(c, id), icon: const Icon(Icons.download_rounded, color: Colors.white))),
+        ]),
+      ),
+    );
+
+// ======================= View once =======================
+class ViewOncePage extends StatelessWidget {
+  const ViewOncePage({super.key});
+  @override
+  Widget build(BuildContext context) => _ListPage(
+        title: tr('tViewOnce'),
+        empty: tr('noItems'),
+        load: () async => (((await BotApi.I.api('/api/viewonce'))['items'] as List?) ?? []).cast<Map>(),
+        item: (c, m, reload) {
+          final kind = (m['kind'] ?? 'image').toString();
+          return _row(
+            lead: kind == 'image'
+                ? ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.network(BotApi.I.mediaUrl(m['id'].toString()),
+                        headers: BotApi.I.headers,
+                        width: 46,
+                        height: 46,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => const IconBubble(Icons.photo_rounded, size: 46)),
+                  )
+                : IconBubble(_kindIcon[kind] ?? Icons.photo_rounded, size: 46),
+            title: m['name'].toString(),
+            sub: '${tr('k_$kind')}${(m['who'] ?? '').toString().isNotEmpty ? '  ·  ${m['who']}' : ''}',
+            trail: _ago(c, ((m['at'] as num?) ?? 0).toInt()),
+            trailing: IconButton(
+              visualDensity: VisualDensity.compact,
+              icon: Icon(Icons.delete_outline_rounded, color: VC.red, size: 20),
+              onPressed: () async {
+                try {
+                  await BotApi.I.api('/api/viewonce/delete', body: {'id': m['id']});
+                } catch (_) {}
+                reload();
+              },
+            ),
+            onTap: kind == 'image' ? () => _showImage(c, m['id'].toString()) : kind == 'video' ? () => _playVideo(c, m['id'].toString()) : null,
+          );
+        },
+      );
+}
+
+// ======================= Statuses =======================
+/// Opens one status: a photo or a video. A text-only status has nothing more to open.
+void _openStatus(BuildContext c, Map st) {
+  final kind = (st['kind'] ?? 'text').toString();
+  if (st['id'] == null) return;
+  if (kind == 'image') {
+    _showImage(c, st['id'].toString());
+  } else if (kind == 'video') {
+    _playVideo(c, st['id'].toString());
+  }
+}
+
+/// All of one contact's statuses, newest first. Tap one to open it.
+void _showContactStatuses(BuildContext c, String name, List<Map> items) => showModalBottomSheet<void>(
+      context: c,
+      backgroundColor: VC.card,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (sheet) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(sheet).size.height * 0.75),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+              child: Row(children: [
+                Expanded(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),
+                Text('${items.length}', style: TextStyle(color: VC.sub, fontWeight: FontWeight.w700)),
+              ]),
+            ),
+            Flexible(
+              child: ListView(shrinkWrap: true, children: [
+                for (final st in items)
+                  _row(
+                    lead: IconBubble(_kindIcon[(st['kind'] ?? 'text').toString()] ?? Icons.notes_rounded, size: 40),
+                    title: (st['text'] ?? '').toString().isNotEmpty ? st['text'].toString() : tr('k_${(st['kind'] ?? 'text')}'),
+                    trail: _ago(c, ((st['at'] as num?) ?? 0).toInt()),
+                    onTap: () {
+                      Navigator.pop(sheet);
+                      _openStatus(c, st);
+                    },
+                  ),
+              ]),
+            ),
+          ]),
+        ),
+      ),
+    );
+
+class StatusesPage extends StatelessWidget {
+  const StatusesPage({super.key});
+
+  /// One entry per contact (newest first) carrying all of that contact's statuses under 'items'.
+  static List<Map> _group(List<Map> all) {
+    final byKey = <String, List<Map>>{};
+    for (final m in all) {
+      final k = (m['jid'] ?? m['name'] ?? '').toString();
+      (byKey[k] ??= <Map>[]).add(m);
+    }
+    final out = <Map>[];
+    for (final l in byKey.values) {
+      l.sort((a, b) => (((b['at'] as num?) ?? 0).toInt()).compareTo(((a['at'] as num?) ?? 0).toInt()));
+      final g = Map<dynamic, dynamic>.of(l.first);
+      g['items'] = l;
+      out.add(g);
+    }
+    out.sort((a, b) => (((b['at'] as num?) ?? 0).toInt()).compareTo(((a['at'] as num?) ?? 0).toInt()));
+    return out;
+  }
+
+  @override
+  Widget build(BuildContext context) => _ListPage(
+        title: tr('tStatuses'),
+        empty: tr('noItems'),
+        load: () async => _group((((await BotApi.I.api('/api/statuses'))['statuses'] as List?) ?? []).cast<Map>()),
+        item: (c, m, _) {
+          final items = ((m['items'] as List?) ?? [m]).cast<Map>();
+          final kind = (m['kind'] ?? 'text').toString();
+          return _row(
+            lead: _Avatar(m['name'].toString(), size: 42, jid: m['jid']?.toString()),
+            title: m['name'].toString(),
+            sub: (m['text'] ?? '').toString().isNotEmpty ? m['text'].toString() : tr('k_$kind'),
+            trail: _ago(c, ((m['at'] as num?) ?? 0).toInt()),
+            badge: items.length > 1 ? items.length : 0,
+            trailing: Icon(_kindIcon[kind] ?? Icons.notes_rounded, size: 16, color: VC.sub),
+            onTap: items.length > 1 ? () => _showContactStatuses(c, m['name'].toString(), items) : () => _openStatus(c, m),
+          );
+        },
+      );
+}
+
+// ======================= Calls =======================
+class CallsPage extends StatelessWidget {
+  const CallsPage({super.key});
+  @override
+  Widget build(BuildContext context) => _ListPage(
+        title: tr('tCalls'),
+        empty: tr('noItems'),
+        load: () async => (((await BotApi.I.api('/api/calls'))['calls'] as List?) ?? []).cast<Map>(),
+        item: (c, m, _) {
+          final state = (m['state'] ?? '').toString();
+          final missed = state == 'missed' || state == 'rejected';
+          final secs = ((m['secs'] as num?) ?? 0).toInt();
+          return _row(
+            lead: _Avatar(m['name'].toString(), group: m['group'] == true, size: 42, jid: m['jid']?.toString()),
+            title: m['name'].toString(),
+            sub: '${tr('call_$state')}${secs > 0 ? '  ·  ${secs ~/ 60}:${(secs % 60).toString().padLeft(2, '0')}' : ''}',
+            trail: _ago(c, ((m['at'] as num?) ?? 0).toInt()),
+            trailing: Icon(m['video'] == true ? Icons.videocam_rounded : Icons.call_rounded, size: 18, color: missed ? VC.red : VC.green),
+          );
+        },
+      );
+}
+
+// ======================= Blocked =======================
+class BlockedPage extends StatelessWidget {
+  const BlockedPage({super.key});
+  @override
+  Widget build(BuildContext context) => _ListPage(
+        title: tr('tBlocked'),
+        empty: tr('noItems'),
+        load: () async => (((await BotApi.I.api('/api/blocked'))['blocked'] as List?) ?? []).cast<Map>(),
+        item: (c, m, reload) => _row(
+          lead: _Avatar(m['name'].toString(), size: 42, jid: m['jid']?.toString()),
+          title: m['name'].toString(),
+          sub: ((m['since'] as num?) ?? 0) > 0 ? '${tr('since')} ${_time(c, (m['since'] as num).toInt())}' : '',
+          trailing: TextButton(
+            onPressed: () async {
+              try {
+                await BotApi.I.api('/api/blocked', body: {'unblock': m['jid']});
+                if (c.mounted) _toast(c, tr('saved'));
+              } catch (e) {
+                if (c.mounted) _toast(c, _err(e));
+              }
+              reload();
+            },
+            child: Text(tr('unblock')),
+          ),
+        ),
+      );
+}
+
+// ======================= Report =======================
+class ReportPage extends StatefulWidget {
+  const ReportPage({super.key});
+  @override
+  State<ReportPage> createState() => _ReportPageState();
+}
+
+class _ReportPageState extends State<ReportPage> {
+  String _period = 'day';
+  Map? _r;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _r = null;
+      _error = null;
+    });
+    try {
+      final r = await BotApi.I.api('/api/report', query: {'period': _period});
+      if (mounted) setState(() => _r = r['report'] as Map?);
+    } catch (e) {
+      if (mounted) setState(() => _error = _err(e));
+    }
+  }
+
+  Widget _box(String label, Object? v, IconData icon, Color c) => Expanded(
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(14)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(icon, color: c, size: 20),
+            const SizedBox(height: 6),
+            Text('${v ?? 0}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+            Text(label, style: TextStyle(fontSize: 12, color: VC.sub)),
+          ]),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final r = _r;
+    final msgs = (r?['msgs'] as Map?) ?? {};
+    final calls = (r?['calls'] as Map?) ?? {};
+    final top = ((r?['top'] as List?) ?? []).cast<Map>();
+    final hour = ((msgs['busyHour'] as num?) ?? -1).toInt();
+    return LangBuilder(
+      builder: (context) => Scaffold(
+        appBar: AppBar(title: Text(tr('tReport'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 19))),
+        body: ListView(padding: const EdgeInsets.fromLTRB(14, 4, 14, 24), children: [
+          SegmentedButton<String>(
+            segments: [ButtonSegment(value: 'day', label: Text(tr('today'))), ButtonSegment(value: 'week', label: Text(tr('thisWeek')))],
+            selected: {_period},
+            onSelectionChanged: (s) {
+              _period = s.first;
+              _load();
+            },
+          ),
+          const SizedBox(height: 14),
+          if (_error != null)
+            Text(_error!, textAlign: TextAlign.center, style: TextStyle(color: VC.sub))
+          else if (r == null)
+            Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator(color: VC.green)))
+          else ...[
+            Row(children: [
+              _box(tr('rSent'), msgs['sent'], Icons.north_east_rounded, VC.green),
+              const SizedBox(width: 10),
+              _box(tr('rReceived'), msgs['received'], Icons.south_west_rounded, const Color(0xFF0A84FF)),
+            ]),
+            const SizedBox(height: 10),
+            Row(children: [
+              _box(tr('rChats'), msgs['chats'], Icons.chat_rounded, const Color(0xFF5E5CE6)),
+              const SizedBox(width: 10),
+              _box(tr('rCalls'), calls['total'], Icons.call_rounded, const Color(0xFFE08A00)),
+            ]),
+            const SizedBox(height: 10),
+            Row(children: [
+              _box(tr('rMissed'), calls['missed'], Icons.call_missed_rounded, VC.red),
+              const SizedBox(width: 10),
+              _box(tr('rBusyHour'), hour < 0 ? '—' : '${hour.toString().padLeft(2, '0')}:00', Icons.schedule_rounded, const Color(0xFF30B0C7)),
+            ]),
+            if (top.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              SectionLabel(tr('rTop')),
+              Container(
+                decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(16)),
+                child: Column(children: [
+                  for (var i = 0; i < top.length; i++) ...[
+                    if (i > 0) Divider(height: 1, indent: 66, color: VC.rowLine),
+                    _row(
+                      lead: _Avatar(top[i]['name'].toString(), group: top[i]['group'] == true, size: 40, jid: top[i]['jid']?.toString()),
+                      title: top[i]['name'].toString(),
+                      trail: '${top[i]['count']}',
+                    ),
+                  ],
+                ]),
+              ),
+            ],
+          ],
+        ]),
+      ),
+    );
+  }
+}
+
+/// Contact profile: big photo, name, number, about / last seen, and Block / Unblock.
+class _ProfileSheet extends StatefulWidget {
+  final String jid, name;
+  const _ProfileSheet({required this.jid, required this.name});
+  @override
+  State<_ProfileSheet> createState() => _ProfileSheetState();
+}
+
+class _ProfileSheetState extends State<_ProfileSheet> {
+  Map<String, dynamic>? _p;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    BotApi.I.profile(widget.jid).then((p) {
+      if (mounted) setState(() => _p = p);
+    }).catchError((_) {});
+  }
+
+  String _num() {
+    final d = widget.jid.split('@').first.replaceAll(RegExp(r'[^0-9]'), '');
+    return d.isEmpty ? '' : '+$d';
+  }
+
+  Future<void> _toggleBlock(bool on) async {
+    setState(() => _busy = true);
+    try {
+      await BotApi.I.setBlock(widget.jid, on);
+      if (mounted) {
+        setState(() => _p = {...?_p, 'blocked': on});
+        _toast(context, on ? tr('blocked') : tr('unblocked'));
+      }
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  /// Saves the profile photo (full size) to the gallery, Movies/Zanebot - same place the downloader saves to.
+  Future<void> _savePhoto() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    File? tmp;
+    try {
+      final res = await http.get(Uri.parse(BotApi.I.photoUrl(widget.jid)), headers: BotApi.I.headers).timeout(const Duration(seconds: 30));
+      if (res.statusCode != 200 || res.bodyBytes.isEmpty) throw Exception('empty');
+      final type = (res.headers['content-type'] ?? 'image/jpeg').split(';').first.trim();
+      final ext = type == 'image/png' ? 'png' : (type == 'image/webp' ? 'webp' : 'jpg');
+      final safe = widget.name.replaceAll(RegExp(r'[^\w\- ]+', unicode: true), '').trim();
+      final base = safe.isEmpty ? 'profile' : (safe.length > 50 ? safe.substring(0, 50) : safe);
+      final name = '$base photo ${DateTime.now().millisecondsSinceEpoch ~/ 1000}.$ext';
+      tmp = File('${await Downloads.getTempDir()}/$name');
+      await tmp.writeAsBytes(res.bodyBytes);
+      await const MethodChannel('zane/media').invokeMethod('save', {'path': tmp.path, 'name': name, 'mime': type});
+      if (mounted) _toast(context, tr('dlDone'));
+    } catch (_) {
+      if (mounted) _toast(context, tr('dlFailed'));
+    } finally {
+      try {
+        if (tmp != null && await tmp.exists()) await tmp.delete();
+      } catch (_) {}
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final about = (_p?['about'] ?? '').toString();
+    final lastSeen = (_p?['lastSeen'] as num?)?.toInt() ?? 0;
+    final blocked = _p?['blocked'] == true;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Container(width: 40, height: 4, decoration: BoxDecoration(color: VC.line, borderRadius: BorderRadius.circular(2))),
+          const SizedBox(height: 16),
+          GestureDetector(
+            onTap: () => showDialog(
+              context: context,
+              builder: (d) => Dialog(
+                backgroundColor: Colors.black,
+                insetPadding: const EdgeInsets.all(12),
+                child: Stack(children: [
+                  InteractiveViewer(
+                    child: Image.network(BotApi.I.photoUrl(widget.jid), headers: BotApi.I.headers, fit: BoxFit.contain,
+                        errorBuilder: (_, __, ___) => Padding(padding: const EdgeInsets.all(40), child: Text(tr('mediaGone'), style: const TextStyle(color: Colors.white)))),
+                  ),
+                  Positioned(
+                    left: 4,
+                    top: 4,
+                    child: IconButton(
+                      onPressed: _busy ? null : _savePhoto,
+                      icon: _busy
+                          ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                          : const Icon(Icons.download_rounded, color: Colors.white),
+                    ),
+                  ),
+                  Positioned(right: 4, top: 4, child: IconButton(onPressed: () => Navigator.pop(d), icon: const Icon(Icons.close_rounded, color: Colors.white))),
+                ]),
+              ),
+            ),
+            child: Stack(clipBehavior: Clip.none, children: [
+              ClipOval(
+                child: Image.network(
+                  BotApi.I.photoUrl(widget.jid),
+                  headers: BotApi.I.headers,
+                  width: 110,
+                  height: 110,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => Container(
+                    width: 110,
+                    height: 110,
+                    decoration: BoxDecoration(color: VC.green, shape: BoxShape.circle),
+                    alignment: Alignment.center,
+                    child: Text(widget.name.characters.first.toUpperCase(), style: const TextStyle(color: Colors.white, fontSize: 44, fontWeight: FontWeight.w700)),
+                  ),
+                ),
+              ),
+              Positioned(
+                right: -2,
+                bottom: -2,
+                child: GestureDetector(
+                  onTap: _busy ? null : _savePhoto,
+                  child: Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(color: VC.green, shape: BoxShape.circle, border: Border.all(color: VC.bg, width: 2)),
+                    alignment: Alignment.center,
+                    child: _busy
+                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        : const Icon(Icons.download_rounded, color: Colors.white, size: 18),
+                  ),
+                ),
+              ),
+            ]),
+          ),
+          const SizedBox(height: 12),
+          Text(widget.name, textAlign: TextAlign.center, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+          if (_num().isNotEmpty) Text(_num(), style: TextStyle(color: VC.sub, fontSize: 14)),
+          const SizedBox(height: 14),
+          if (about.isNotEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(14)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(tr('about'), style: TextStyle(fontSize: 12, color: VC.sub)),
+                const SizedBox(height: 3),
+                Text(about, style: const TextStyle(fontSize: 14.5)),
+              ]),
+            ),
+          if (lastSeen > 0) ...[
+            const SizedBox(height: 8),
+            Text('${tr('lastSeen')} ${_time(context, lastSeen)}', style: TextStyle(color: VC.sub, fontSize: 12.5)),
+          ],
+          const SizedBox(height: 18),
+          SizedBox(
+            width: double.infinity,
+            height: 50,
+            child: blocked
+                ? OutlinedButton.icon(
+                    onPressed: _busy ? null : () => _toggleBlock(false),
+                    icon: const Icon(Icons.check_circle_outline_rounded),
+                    label: Text(tr('unblock')),
+                  )
+                : FilledButton.icon(
+                    style: FilledButton.styleFrom(backgroundColor: VC.red),
+                    onPressed: _busy ? null : () => _toggleBlock(true),
+                    icon: const Icon(Icons.block_rounded),
+                    label: Text(tr('block')),
+                  ),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+// ======================= Last seen =======================
+/// Who is online / offline and when they changed, from the presence updates WhatsApp sends to the linked bot.
+class LastSeenPage extends StatefulWidget {
+  const LastSeenPage({super.key});
+  @override
+  State<LastSeenPage> createState() => _LastSeenPageState();
+}
+
+class _LastSeenPageState extends State<LastSeenPage> {
+  Map<String, dynamic>? _d;
+  String? _error;
+  bool _busy = false;
+  String _q = '';
+  Timer? _t;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _t = Timer.periodic(const Duration(seconds: 8), (_) => _load(quiet: true));
+  }
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load({bool quiet = false}) async {
+    if (!quiet) setState(() => _error = null);
+    try {
+      final d = await BotApi.I.presence();
+      if (mounted) setState(() => _d = d);
+    } catch (e) {
+      if (mounted && !quiet) setState(() => _error = _err(e));
+    }
+  }
+
+  Future<void> _track(bool on) async {
+    setState(() => _busy = true);
+    try {
+      await BotApi.I.presenceTrack(on);
+      await _load(quiet: true);
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  List<Map> get _contacts {
+    final all = ((_d?['contacts'] as List?) ?? const []).whereType<Map>().toList();
+    final q = _q.trim().toLowerCase();
+    if (q.isEmpty) return all;
+    return all.where((c) => '${c['name'] ?? ''} ${c['jid'] ?? ''}'.toLowerCase().contains(q)).toList();
+  }
+
+  int _i(dynamic v) => (v as num?)?.toInt() ?? 0;
+
+  (String, Color) _status(Map c) {
+    final state = (c['state'] ?? 'unknown').toString();
+    final onlineAt = _i(c['onlineAt']), offlineAt = _i(c['offlineAt']);
+    if (state == 'online') {
+      return (onlineAt > 0 ? tr('lsOnlineSince', {'t': _ago(context, onlineAt)}) : tr('lsOnline'), VC.green);
+    }
+    if (state == 'offline' && offlineAt > 0) return (tr('lsLastOnline', {'t': _time(context, offlineAt)}), VC.sub);
+    final last = (c['lastState'] ?? '').toString();
+    final at = _i(c['lastEventAt']);
+    if (last == 'offline' && at > 0) return (tr('lsLastOnline', {'t': _time(context, at)}), VC.sub);
+    if (at > 0) return (tr('lsLastUpdate', {'t': _time(context, at)}), VC.sub);
+    return (tr('lsUnknown'), VC.sub);
+  }
+
+  void _open(Map c) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: VC.bg,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (_) => _LastSeenSheet(contact: Map<String, dynamic>.from(c), onChanged: () => _load(quiet: true)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final track = _d?['trackOnline'] == true;
+    final connected = _d?['connected'] != false;
+    final online = _i(_d?['onlineCount']);
+    final list = _contacts;
+    return LangBuilder(
+      builder: (context) => Scaffold(
+        appBar: AppBar(title: Text(tr('tLastSeen'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 19))),
+        body: _error != null && _d == null
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(28),
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    const IconBubble(Icons.cloud_off_rounded, size: 56),
+                    const SizedBox(height: 12),
+                    Text(_error!, textAlign: TextAlign.center, style: TextStyle(color: VC.sub)),
+                    const SizedBox(height: 14),
+                    OutlinedButton(onPressed: _load, child: Text(tr('retry'))),
+                  ]),
+                ),
+              )
+            : _d == null
+                ? Center(child: CircularProgressIndicator(color: VC.green))
+                : RefreshIndicator(
+                    color: VC.green,
+                    onRefresh: _load,
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+                          decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(16)),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Row(children: [
+                              Expanded(child: Text(tr('lsTrack'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700))),
+                              Switch(value: track, onChanged: _busy ? null : _track),
+                            ]),
+                            Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: Text(tr('lsTrackSub'), style: TextStyle(fontSize: 12.5, color: VC.sub)),
+                            ),
+                          ]),
+                        ),
+                        const SizedBox(height: 8),
+                        if (!connected)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
+                            child: Text(tr('lsReconnecting'), style: TextStyle(fontSize: 12.5, color: VC.red)),
+                          ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                          child: Text(track ? tr('lsNote') : tr('lsOffNote'), style: TextStyle(fontSize: 12, color: VC.sub)),
+                        ),
+                        TextField(
+                          onChanged: (v) => setState(() => _q = v),
+                          decoration: InputDecoration(
+                            hintText: tr('lsSearch'),
+                            prefixIcon: const Icon(Icons.search_rounded),
+                            isDense: true,
+                            filled: true,
+                            fillColor: VC.card,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                          ),
+                        ),
+                        if (track && online > 0)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
+                            child: Text(tr('lsOnlineCount', {'n': '$online'}), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: VC.green)),
+                          ),
+                        const SizedBox(height: 10),
+                        if (list.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 60),
+                            child: Column(children: [
+                              const IconBubble(Icons.inbox_rounded, size: 56),
+                              const SizedBox(height: 12),
+                              Text(tr('lsEmpty'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub)),
+                            ]),
+                          )
+                        else
+                          Container(
+                            decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(16)),
+                            child: Column(children: [
+                              for (var i = 0; i < list.length; i++) ...[
+                                if (i > 0) Divider(height: 1, indent: 66, color: VC.rowLine),
+                                Builder(builder: (context) {
+                                  final c = list[i];
+                                  final st = _status(c);
+                                  final isOn = (c['state'] ?? '') == 'online';
+                                  final name = (c['name'] ?? '').toString();
+                                  return _row(
+                                    lead: _Avatar(name, jid: (c['jid'] ?? '').toString()),
+                                    title: name.isEmpty ? (c['jid'] ?? '').toString().split('@').first : name,
+                                    sub: st.$1,
+                                    onTap: () => _open(c),
+                                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                                      if (c['alert'] == true) Icon(Icons.notifications_active_rounded, size: 16, color: VC.sub),
+                                      if (isOn)
+                                        Container(
+                                          margin: const EdgeInsets.only(left: 6),
+                                          width: 10,
+                                          height: 10,
+                                          decoration: BoxDecoration(color: VC.green, shape: BoxShape.circle),
+                                        ),
+                                    ]),
+                                  );
+                                }),
+                              ],
+                            ]),
+                          ),
+                      ],
+                    ),
+                  ),
+      ),
+    );
+  }
+}
+
+/// One contact: current state, online / offline history, "watch" and "notify me when online".
+class _LastSeenSheet extends StatefulWidget {
+  final Map<String, dynamic> contact;
+  final VoidCallback onChanged;
+  const _LastSeenSheet({required this.contact, required this.onChanged});
+  @override
+  State<_LastSeenSheet> createState() => _LastSeenSheetState();
+}
+
+class _LastSeenSheetState extends State<_LastSeenSheet> {
+  late bool _alert = widget.contact['alert'] == true;
+  late bool _watching = widget.contact['watching'] == true;
+  bool _busy = false;
+
+  String get _jid => (widget.contact['jid'] ?? '').toString();
+
+  Future<void> _setAlert(bool on) async {
+    setState(() => _busy = true);
+    try {
+      await BotApi.I.presenceAlert(_jid, on);
+      _alert = on;
+      widget.onChanged();
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _watch() async {
+    setState(() => _busy = true);
+    try {
+      await BotApi.I.presenceWatch(_jid);
+      _watching = true;
+      widget.onChanged();
+      if (mounted) _toast(context, tr('lsWatchOk'));
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.contact;
+    final name = (c['name'] ?? '').toString();
+    final digits = _jid.split('@').first.replaceAll(RegExp(r'[^0-9]'), '');
+    final events = ((c['events'] as List?) ?? const []).whereType<Map>().toList();
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.85),
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+          children: [
+            Center(child: Container(width: 40, height: 4, decoration: BoxDecoration(color: VC.line, borderRadius: BorderRadius.circular(2)))),
+            const SizedBox(height: 16),
+            Center(child: _Avatar(name, size: 84, jid: _jid)),
+            const SizedBox(height: 10),
+            Text(name.isEmpty ? '+$digits' : name, textAlign: TextAlign.center, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+            if (name.isNotEmpty && digits.isNotEmpty) Text('+$digits', textAlign: TextAlign.center, style: TextStyle(color: VC.sub, fontSize: 14)),
+            const SizedBox(height: 14),
+            Container(
+              decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(14)),
+              child: Column(children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
+                  child: Row(children: [
+                    Expanded(child: Text(tr('lsAlert'), style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600))),
+                    Switch(value: _alert, onChanged: _busy ? null : _setAlert),
+                  ]),
+                ),
+                Divider(height: 1, color: VC.rowLine),
+                ListTile(
+                  enabled: !_busy && !_watching,
+                  leading: Icon(_watching ? Icons.visibility_rounded : Icons.visibility_outlined, color: VC.green),
+                  title: Text(_watching ? tr('lsWatching') : tr('lsWatch'), style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
+                  onTap: _watch,
+                ),
+              ]),
+            ),
+            const SizedBox(height: 16),
+            Text(tr('lsHistory'), style: TextStyle(fontSize: 12, color: VC.sub, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 6),
+            if (events.isEmpty)
+              Text(tr('lsNoEvents'), style: TextStyle(fontSize: 13, color: VC.sub))
+            else
+              Container(
+                decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(14)),
+                child: Column(children: [
+                  for (var i = 0; i < events.length; i++) ...[
+                    if (i > 0) Divider(height: 1, color: VC.rowLine),
+                    Builder(builder: (context) {
+                      final e = events[i];
+                      final on = e['state'] == 'online';
+                      final at = (e['at'] as num?)?.toInt() ?? 0;
+                      return ListTile(
+                        dense: true,
+                        leading: Icon(Icons.circle, size: 12, color: on ? VC.green : VC.sub),
+                        title: Text(on ? tr('lsOnline') : tr('lsOffline'), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                        subtitle: Text(_time(context, at) + (e['initial'] == true ? '  ·  ${tr('lsFirst')}' : ''), style: TextStyle(fontSize: 12, color: VC.sub)),
+                      );
+                    }),
+                  ],
+                ]),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
