@@ -152,7 +152,11 @@ export function claimNumber(n, device) {
  *  (or an old) phone id but THIS phone has a paid Pro plan (wallet, slip, key, gift), the number moves to this phone. */
 export function proFor(n, device) {
   if (hasPro(n)) return true
-  if (!device || FREE.has(n) || !hasProDevice(device)) return false
+  if (!device || !hasProDevice(device)) return false
+  // A free number (the owner's, FREE_NUMBERS) keeps its own record and is never moved to a phone, but a phone that
+  // paid for Pro (wallet, slip, key, December offer) still unlocks the Pro tools for it. Before, a free number's Pro
+  // only came from its own record / the account, so the owner's phone showed PRO locks even after buying a plan.
+  if (FREE.has(n)) return true
   claimNumber(n, device)
   return hasPro(n)
 }
