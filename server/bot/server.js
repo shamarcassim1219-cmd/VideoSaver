@@ -225,6 +225,22 @@ function giftLimited(ip) {
   return list.length >= 6
 }
 
+// /api/link/check tells whether a number is registered / has a free trial / is banned. That is not personal
+// data, but without a limit someone could probe thousands of numbers to learn which ones use the service.
+// Keyed on the device id (every real app call sends one), so the shared mobile-carrier IPs that put many
+// real users behind one address never trip this; a caller with no device id falls back to a per-IP bucket.
+// 40 checks/hour is far more than a person retyping their own number needs, and shuts a scripted scan down.
+const linkCheckHits = new Map()
+function linkCheckLimited(device, ip) {
+  const key = device ? 'd:' + device : 'ip:' + ip
+  const now = Date.now()
+  const list = (linkCheckHits.get(key) || []).filter((t) => now - t < 60 * 60_000)
+  list.push(now)
+  linkCheckHits.set(key, list)
+  if (linkCheckHits.size > 5000) for (const [k, v] of linkCheckHits) if (!v.length || now - v[v.length - 1] > 60 * 60_000) linkCheckHits.delete(k)
+  return list.length > 40
+}
+
 // Pairing walata IP ekakin minithu 10ta 5 parak witharai
 const pairHits = new Map()
 function rateLimited(ip) {
@@ -1060,6 +1076,7 @@ const server = http.createServer(async (req, res) => {
         const n = cleanNumber(body.number)
         if (!/^\d{9,15}$/.test(n)) return send(res, 200, { ok: true, trial: false })
         const did = String(body.device || body.did || '')
+        if (linkCheckLimited(did.slice(0, 80), ip)) return send(res, 429, { error: 'too_many', message: 'Too many checks. Wait a few minutes and try again.' })
         const meta = readMeta(n)
         const state = linkState(n, did)
         const p = planOf(n)
