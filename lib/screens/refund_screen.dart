@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/flow.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
 
@@ -51,6 +52,8 @@ class RefundScreen extends StatelessWidget {
           return Scaffold(
             appBar: AppBar(title: Text(tr('refundPolicy'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 19))),
             body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 28), children: [
+              FlowHero.of(const Color(0xFFE5484D), icon: Icons.policy_rounded, title: tr('refundPolicy'), sub: tx('Please read this before you pay.')),
+              const SizedBox(height: 14),
               VCard(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   for (var i = 0; i < items.length; i++)

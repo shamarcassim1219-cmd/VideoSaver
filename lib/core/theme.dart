@@ -30,6 +30,18 @@ class VC {
   static Color glassBorder = Colors.white.withAlpha(90);
   static Color glassShine = Colors.white.withAlpha(40);
 
+  /// Colours of the phone's own status bar and bottom bar. The bottom one has the page's colour; without
+  /// "contrastEnforced: false" newer Android puts a grey veil on it.
+  static SystemUiOverlayStyle get bars => SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+        statusBarBrightness: dark ? Brightness.dark : Brightness.light,
+        systemNavigationBarColor: bg,
+        systemNavigationBarDividerColor: Colors.transparent,
+        systemNavigationBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+        systemNavigationBarContrastEnforced: false,
+      );
+
   static void apply(bool isDark) {
     dark = isDark;
     bg = isDark ? const Color(0xFF0F1512) : const Color(0xFFF4F1EA);
@@ -95,7 +107,7 @@ ThemeData appTheme() {
   return base.copyWith(
     textTheme: GoogleFonts.interTextTheme(base.textTheme).apply(bodyColor: VC.text, displayColor: VC.text),
     appBarTheme: AppBarTheme(
-      systemOverlayStyle: VC.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      systemOverlayStyle: VC.bars,
       backgroundColor: VC.bg,
       foregroundColor: VC.text,
       elevation: 0,
@@ -215,12 +227,7 @@ class ThemeCtl extends ChangeNotifier {
     _bars();
   }
 
-  void _bars() => SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: VC.dark ? Brightness.light : Brightness.dark,
-        systemNavigationBarColor: VC.card,
-        systemNavigationBarIconBrightness: VC.dark ? Brightness.light : Brightness.dark,
-      ));
+  void _bars() => SystemChrome.setSystemUIOverlayStyle(VC.bars);
 
   Future<void> set(bool v) async {
     if (v == VC.dark) return;

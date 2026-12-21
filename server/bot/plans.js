@@ -748,6 +748,13 @@ export function discordCode(device) {
   }
   return { code, linked: !!db.dcCodes[code].user, until: discordEnd(device) }
 }
+/** The phone disconnects its Discord account. The old code dies, so whoever had it can not use it again; a new one is made. */
+export function discordUnlink(device) {
+  const codes = Object.keys(db.dcCodes || {}).filter((k) => db.dcCodes[k].device === device)
+  if (!codes.length) return
+  for (const k of codes) delete db.dcCodes[k]
+  save()
+}
 /** null = not one of these codes. The newest Discord user that enters the code has it. */
 export function discordRedeem(userId, raw) {
   const c = (db.dcCodes || {})['DC-' + String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^DC/, '')]

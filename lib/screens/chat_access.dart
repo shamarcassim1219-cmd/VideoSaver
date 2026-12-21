@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../core/bot_api.dart';
+import '../core/flow.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
 
@@ -120,6 +121,8 @@ class _ChatAccessPageState extends State<ChatAccessPage> {
       body: _d == null
           ? Center(child: _err != null ? Padding(padding: const EdgeInsets.all(28), child: Text(_err!, textAlign: TextAlign.center, style: TextStyle(color: VC.sub))) : CircularProgressIndicator(color: VC.green))
           : ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 28), children: [
+              FlowHero.of(const Color(0xFF5E5CE6), icon: Icons.privacy_tip_rounded, title: tx('Who can see my chats'), sub: tx('Nobody, unless you allow it')),
+              const SizedBox(height: 14),
               VCard(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   Row(children: [

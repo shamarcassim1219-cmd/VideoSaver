@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/flow.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
 
@@ -71,7 +72,7 @@ class TermsScreen extends StatelessWidget {
           return Scaffold(
             appBar: AppBar(title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700))),
             body: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 32), children: [
-              Text(intro, style: TextStyle(color: VC.sub, height: 1.4)),
+              FlowHero.of(const Color(0xFF3B4A6B), icon: Icons.description_rounded, title: title, sub: intro),
               const SizedBox(height: 14),
               for (var i = 0; i < items.length; i++) ...[
                 VCard(

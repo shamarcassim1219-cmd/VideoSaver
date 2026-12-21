@@ -12,6 +12,7 @@ import '../core/app_update.dart';
 import '../core/config.dart';
 import '../core/confirm.dart';
 import '../core/downloads.dart';
+import '../core/flow.dart';
 import '../core/lang.dart';
 import '../core/nav.dart';
 import '../core/packages.dart';
@@ -297,27 +298,12 @@ class _AccountHeaderState extends State<_AccountHeader> with WidgetsBindingObser
   Widget build(BuildContext context) {
     final pro = BotApi.I.proCached || AccountApi.I.isPro;
     final parts = [for (final b in packageBots) if (BotApi.I.feats.contains(b.$1)) b.$2].join(' + '); // a package: its bots
-    return VCard(
-      child: Row(children: [
-        Container(
-          width: 48,
-          height: 48,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(color: VC.greenSoft, shape: BoxShape.circle),
-          child: Text(AccountApi.I.email.isEmpty ? '?' : AccountApi.I.email[0].toUpperCase(),
-              style: TextStyle(color: VC.green, fontSize: 20, fontWeight: FontWeight.w800)),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(_AccountCardState._maskEmail(AccountApi.I.email), overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-            const SizedBox(height: 3),
-            // Pro belongs to the phone (wallet, slip, key or offer), so this follows the phone's answer, same as the Tools page.
-            Text(pro ? tr('accPro') : (parts.isNotEmpty ? parts : tr('accFree')),
-                style: TextStyle(color: pro || parts.isNotEmpty ? VC.green : VC.sub, fontSize: 12.5, fontWeight: FontWeight.w700)),
-          ]),
-        ),
-      ]),
+    return FlowHero.of(
+      pro ? const Color(0xFFD9960A) : VC.green,
+      icon: pro ? Icons.workspace_premium_rounded : Icons.person_rounded,
+      title: _AccountCardState._maskEmail(AccountApi.I.email),
+      // Pro belongs to the phone (wallet, slip, key or offer), so this follows the phone's answer, same as the Tools page.
+      sub: pro ? tr('accPro') : (parts.isNotEmpty ? parts : tr('accFree')),
     );
   }
 }
@@ -339,13 +325,22 @@ class _AccountCardState extends State<_AccountCard> {
 
   Future<void> _logout() async {
     if (_busy) return;
-    // a linked bot must be unlinked first (Telegram bots only exist on top of a linked WhatsApp bot)
-    final linked = BotApi.I.linked;
-    if (linked) {
+    // everything that is connected must be disconnected first
+    setState(() => _busy = true);
+    var discord = false;
+    try {
+      discord = (await BotApi.I.discordCode())['linked'] == true;
+    } catch (_) {
+      // cannot be asked now: without internet the log out itself fails too, with its own message
+    }
+    if (!mounted) return;
+    setState(() => _busy = false);
+    final on = [if (BotApi.I.linked) 'WhatsApp', if (BotApi.I.tgLinked || BotApi.I.tguToken.isNotEmpty) 'Telegram', if (discord) 'Discord'];
+    if (on.isNotEmpty) {
       final go = await confirmBox(context,
           icon: Icons.link_rounded,
-          title: tx('Unlink your bot first'),
-          text: tx('A WhatsApp / Telegram bot is still linked. Unlink it in the Bots tab, then log out.'),
+          title: tx('Disconnect first'),
+          text: tx('Still connected: {list}. Disconnect it in the Bots tab, then you can log out.', {'list': on.join(', ')}),
           yes: tr('tabBots'),
           color: VC.green);
       if (go) tabRequest.value = 'bots';

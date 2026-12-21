@@ -11,6 +11,7 @@ import 'package:video_player/video_player.dart';
 
 import '../core/bot_api.dart';
 import '../core/theme.dart';
+import '../core/flow.dart';
 import '../core/lang.dart';
 
 /// Sound sticker maker (Pro tool): a sticker + a sound, sent as ONE WhatsApp message.
@@ -500,6 +501,8 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(14, 8, 14, 28),
         children: [
+          FlowHero.of(const Color(0xFFFF2D55), icon: Icons.volume_up_rounded, title: tx('Sound sticker'), sub: tx('A sticker that plays a sound.')),
+          const SizedBox(height: 14),
           _card(tx('1. Sticker'), [
             _preview(),
             const SizedBox(height: 12),

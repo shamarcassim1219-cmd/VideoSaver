@@ -71,7 +71,7 @@ class BotApi {
   }
 
   /// The parts of the server that belong to the phone, not to a number.
-  static final _phoneOnly = RegExp(r'^/api/(wallet(/|$)|ff/|pay/|support/|promo/|gift/|reward/|invite/|trial/|discord/code$|redeem$|device/reset$)');
+  static final _phoneOnly = RegExp(r'^/api/(wallet(/|$)|ff/|pay/|support/|promo/|gift/|reward/|invite/|trial/|discord/(code|unlink)$|redeem$|device/reset$)');
   String get number => _p.getString('botNumber') ?? '';
   String get token => _p.getString('botToken') ?? '';
   bool get linked => number.isNotEmpty && token.isNotEmpty;
@@ -117,6 +117,8 @@ class BotApi {
   Future<Map<String, dynamic>> promoCheck(String code) => _call('/api/promo/check', body: {'code': code});
   /// {code, linked, until}: the /redeem code for Discord, code '' when the plan has no Discord.
   Future<Map<String, dynamic>> discordCode() => _call('/api/discord/code');
+  /// Disconnects the Discord account; answers like [discordCode], with a new code.
+  Future<Map<String, dynamic>> discordUnlink() => _call('/api/discord/unlink', body: const {});
 
   /// Headers for loading the bot's pictures (Image.network).
   Map<String, String> get headers => _headers;
@@ -152,8 +154,8 @@ class BotApi {
   /// Looks the UID up before paying (only if the service has a check API set up). Never throws for "not found" - check `found`.
   Future<Map<String, dynamic>> ffCheck(String service, String uid) => _call('/api/ff/check', body: {'service': service, 'uid': uid});
   Future<Map<String, dynamic>> ffStatus(String id) => _call('/api/ff/status', body: {'id': id});
-  /// Moves LKR from the main wallet into the Freefire (USDT) wallet.
-  Future<Map<String, dynamic>> ffTransfer(double lkr) => _call('/api/ff/transfer', body: {'amount': lkr});
+  /// Moves money between the two wallets: LKR into the Mini Wallet, or ([toMain]) USDT back to the main one. Returns {got, balance, ffBalance}.
+  Future<Map<String, dynamic>> ffTransfer(double amount, {bool toMain = false}) => _call('/api/ff/transfer', body: {'amount': amount, if (toMain) 'dir': 'main'});
   // ---- the Bots tab boxes: on / off and logos, set by the admin ----
   static Map<String, dynamic> platformCache = const {};
   Future<Map<String, dynamic>> platforms() async =>
@@ -397,8 +399,8 @@ class BotApi {
   // ---- wallet (the money belongs to this PHONE) ----
   /// {balance, currency, minTopup, maxTopup, offers, methods, pendingTopup, plan, history:[{id, at, type, title, amount, days, balance, status, ref, reason}]}
   Future<Map<String, dynamic>> wallet() => _call('/api/wallet');
-  Future<Map<String, dynamic>> walletTopup(double amount, String ref, String slipBase64, {String method = ''}) =>
-      _call('/api/wallet/topup', body: {'amount': amount, 'ref': ref, 'slip': slipBase64, 'method': method});
+  Future<Map<String, dynamic>> walletTopup(double amount, String ref, String slipBase64, {String method = '', bool mini = false}) =>
+      _call('/api/wallet/topup', body: {'amount': amount, 'ref': ref, 'slip': slipBase64, 'method': method, if (mini) 'to': 'mini'});
   /// Pays plan #[offer] from the wallet: the days are added at once.
   Future<Map<String, dynamic>> walletBuy(int offer, {String offerId = '', String promo = ''}) =>
       _call('/api/wallet/buy', body: {'offer': offer, 'offerId': offerId, 'promo': promo});

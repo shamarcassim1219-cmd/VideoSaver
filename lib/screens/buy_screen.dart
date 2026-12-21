@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../core/bot_api.dart';
+import '../core/flow.dart';
 import '../core/lang.dart';
 import '../core/packages.dart';
 import '../core/theme.dart';
@@ -276,7 +277,15 @@ class _BuyScreenState extends State<BuyScreen> {
         _Step.rejected => _result(false),
       };
 
+  List<Widget> _head(int at) => [
+        FlowHero.of(const Color(0xFFE08A00), icon: Icons.workspace_premium_rounded, title: tr('buyPlan'), sub: tx('WhatsApp, Telegram, Discord and tools')),
+        const SizedBox(height: 16),
+        FlowSteps([tx('Package'), tx('Pay'), tx('Check'), tx('Done')], at),
+        const SizedBox(height: 16),
+      ];
+
   Widget _plans() => ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 24), children: [
+        ..._head(0),
         if (_err != null) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(_err!, style: TextStyle(color: VC.red))),
         if (_last?['status'] == 'rejected')
           Container(
@@ -468,6 +477,7 @@ class _BuyScreenState extends State<BuyScreen> {
   Widget _pay() {
     final o = _offers[_offer];
     return ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 24), children: [
+      ..._head(1),
       VCard(
         child: Row(children: [
           Expanded(

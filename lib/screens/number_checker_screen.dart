@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/bot_api.dart';
+import '../core/flow.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
 
@@ -124,7 +125,7 @@ class _NumberCheckerScreenState extends State<NumberCheckerScreen> {
         body: ListView(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
           children: [
-            Text(tr('ncSub'), style: TextStyle(color: VC.sub, fontSize: 14.5, height: 1.4)),
+            FlowHero.of(const Color(0xFF007AFF), icon: Icons.travel_explore_rounded, title: tr('ncTitle'), sub: tr('ncSub')),
             const SizedBox(height: 16),
             TextField(
               controller: _c,

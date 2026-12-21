@@ -8,12 +8,12 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import config from './config.js'
-import { initExtra, appExtra, adminExtra, accountExtra, logoRoute, supportUsed } from './ms-extra.js'
-import { initFreefire, ffApp, ffAdmin, ffUsed } from './freefire.js'
+import { initExtra, appExtra, adminExtra, accountExtra, logoRoute, supportUsed, miniTopups } from './ms-extra.js'
+import { initFreefire, ffApp, ffAdmin, ffUsed, ffCredit, ffQuote } from './freefire.js'
 import { lockText, unlockText, hideInPhoto, readFromPhoto, SPY_TEXT } from './spytools.js'
 import { initDevKeys, checkDev, helloDev, unlockDev } from './devkey.js'
 import { initTgUser, tgUserApp, tgUserAdmin } from './tguser.js'
-import { initPlatforms, platformOn, pubPlatforms, setPlatform, sendPlatformLogo, subAdminOf, listSubAdmins, addSubAdmin, removeSubAdmin, addAdminSession, adminSessionOf, listAdminSessions, removeAdminSessions, adminTopic } from './platforms.js'
+import { initPlatforms, platformOn, pubPlatforms, setPlatform, sendPlatformLogo, subAdminOf, listSubAdmins, addSubAdmin, editSubAdmin, removeSubAdmin, loginSubAdmin, logoutSubAdmin, noteSub, subLog, addAdminSession, adminSessionOf, listAdminSessions, removeAdminSessions, adminTopic } from './platforms.js'
 import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, accountEmailOf, emailPro, linkAccountNumber, accountsForNumber, setAccountHook, noteAccountDevice, accountOwners } from './accounts.js'
 import { sendFcmTopic, fcmReady, fcmProblem } from './fcm.js'
 import { listSfx, sfxFile, sfxMime } from './soundsticker.js'
@@ -28,7 +28,7 @@ import * as runner from './runner.js'
 import { wipeKeepingArchive, pruneArchives } from './archive.js'
 import { getSpecialNumbers, setSpecialNumbers, getJoinLinks, setJoinLinks } from './supers.js'
 import { parseNumber, scamOf, reportScam, riskOf } from './numinfo.js'
-import { TOOL_LIST, FEATURES, featsFor, deviceFeat, packageOfDevice, promoStatus, promoClaim, promoCheck, promoAdmin, discordCode, TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, giftStatus, giftClaim, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded, trialAvailable, planOfDevice, hasProDevice, proFor, claimNumber, walletUsed } from './plans.js'
+import { TOOL_LIST, FEATURES, featsFor, deviceFeat, packageOfDevice, promoStatus, promoClaim, promoCheck, promoAdmin, discordCode, discordUnlink, TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, giftStatus, giftClaim, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded, trialAvailable, planOfDevice, hasProDevice, proFor, claimNumber, walletUsed } from './plans.js'
 
 const PORT = +process.env.PORT || 3000
 const ADMIN_KEY = process.env.ADMIN_KEY || ''        // Admin panel eke "Bot server key" ekata danna
@@ -219,7 +219,7 @@ function apiRateLimited(ip, who = '') {
 }
 
 // Everything that belongs to a PHONE: these need the phone's own secret, not only its id.
-const PHONE_ONLY = /^\/api\/(wallet(\/|$)|ff\/|pay\/|support\/|promo\/|gift\/|reward\/|invite\/|trial\/|discord\/code$|redeem$|device\/reset$)/
+const PHONE_ONLY = /^\/api\/(wallet(\/|$)|ff\/|pay\/|support\/|promo\/|gift\/|reward\/|invite\/|trial\/|discord\/(code|unlink)$|redeem$|device\/reset$)/
 const helloHits = new Map()
 function helloLimited(ip) {   // many phones share one address in Sri Lanka, so this is generous
   const now = Date.now()
@@ -536,7 +536,7 @@ function listTelegram() {
 function movedTopics(change) {
   const old = ['owner', 'ff'].map((w) => adminTopic(w, ADMIN_KEY)), out = change()
   if (adminTopic('owner', ADMIN_KEY) !== old[0]) for (const t of old)
-    sendFcmTopic(t, { type: 'notice', title: 'Shamar', body: 'Open Shamar once to keep getting alerts.', open: '', at: String(Date.now()) }).catch(() => {})
+    sendFcmTopic(t, { type: 'notice', title: 'Admin', body: 'Open the app once to keep getting alerts.', open: '', at: String(Date.now()) }).catch(() => {})
   return out
 }
 
@@ -544,15 +544,24 @@ async function adminRoute(req, res, url, clientIp) {
   adminCors(res)
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end() }
   if (!ADMIN_KEY) return send(res, 503, { error: 'no_admin_key', message: 'Set ADMIN_KEY on the bot server first.' })
+  // the sub admin app: ID + password made by the owner. No admin key is needed for this one route.
+  if (url.pathname === '/admin/sub/login') {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+    const { http = 200, ...out } = loginSubAdmin((await readBody(req, 2000)) || {}, clientIp || req.socket.remoteAddress || 'unknown')
+    if (out.ok) noteSub(out.name, 'Logged in')
+    return send(res, http, out)
+  }
   // ADMIN_KEY itself is typed once, on /admin/login: the phone gets its own pass and keeps only that. A lost phone can then
   // be removed alone, and a new ADMIN_KEY logs every phone out. A sub admin's key opens only the Freefire pages.
   const given = req.headers['x-admin-key']
   const raw = safeEqual(given, ADMIN_KEY), pass = raw ? null : adminSessionOf(given, ADMIN_KEY)
   const sub = raw || pass ? null : subAdminOf(given)
   if (sub) {
-    if (url.pathname === '/admin/me') return send(res, 200, { ok: true, role: 'ff', name: sub.name, topic: adminTopic('ff', ADMIN_KEY) })
+    if (url.pathname === '/admin/me') return send(res, 200, { ok: true, role: 'ff', name: sub.name, perms: sub.perms, topic: adminTopic('ff', ADMIN_KEY) })
+    if (url.pathname === '/admin/sub/logout') return send(res, 200, logoutSubAdmin(given))
     if (!url.pathname.startsWith('/admin/ff/')) return send(res, 403, { error: 'ff_only', message: 'Sub admins can only use Freefire.' })
     req.subAdmin = sub.name
+    req.subPerms = sub.perms
   } else if (!raw && !pass) {
     if (rateLimited('admin-auth:' + (clientIp || req.socket.remoteAddress || 'unknown'))) {
       return send(res, 429, { error: 'too_many', message: 'Too many failed admin sign-in attempts. Wait a few minutes.' })
@@ -588,10 +597,10 @@ async function adminRoute(req, res, url, clientIp) {
     if (url.pathname === '/admin/subadmins') {
       if (req.method === 'POST') {
         const body = await readBody(req)
-        const out = body.delete ? movedTopics(() => removeSubAdmin(body.delete)) : addSubAdmin(body.name)
+        const out = body.delete ? movedTopics(() => removeSubAdmin(body.delete)) : body.id ? movedTopics(() => editSubAdmin(body)) : addSubAdmin(body)
         return send(res, out.error ? 400 : 200, out)
       }
-      return send(res, 200, { ok: true, subs: listSubAdmins() })
+      return send(res, 200, { ok: true, subs: listSubAdmins(), log: subLog() })
     }
     if (url.pathname.startsWith('/admin/rewards')) {
       const b = req.method === 'POST' ? await readBody(req, 10_000) : {}
@@ -1360,6 +1369,12 @@ const server = http.createServer(async (req, res) => {
       }
 
       // The code for /redeem on Discord, for a phone whose plan has Discord.
+      case '/api/discord/unlink': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const did = String(body.did || body.device || '').slice(0, 80)
+        discordUnlink(did)
+        return send(res, 200, { ok: true, code: '', ...discordCode(did) })
+      }
       case '/api/discord/code': {
         const c = discordCode(String(body.did || body.device || '').slice(0, 80))
         return send(res, 200, c ? { ok: true, ...c } : { ok: true, code: '' })
@@ -2092,6 +2107,8 @@ initExtra({
   startIfLinked: (n) => { if (!sessions.has(n) && isRegistered(n) && !readMeta(n)?.disabled) startSession(n) },
   tellAdmins,
   sendFcmTopic,
+  ffCredit, ffQuote, ffOn: () => platformOn('ff'),
+  noteSub,
 })
 
 initPlatforms(path.resolve(SESSIONS_DIR, '..'))
@@ -2099,7 +2116,7 @@ initTgUser(path.resolve(SESSIONS_DIR, '..'))
 
 initFreefire({
   dataDir: path.resolve(SESSIONS_DIR, '..'),
-  send, readBody, tellAdmins, sendFcmTopic,
+  send, readBody, tellAdmins, sendFcmTopic, miniTopups, noteSub,
 })
 
 initRewards({

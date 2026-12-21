@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../core/bot_api.dart';
 import '../core/config.dart';
+import '../core/flow.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
 import 'settings_screen.dart' show SupportUnread;
@@ -47,6 +48,8 @@ class _ReportScreenState extends State<ReportScreen> {
         builder: (context) => Scaffold(
           appBar: AppBar(title: Text(tr('report'), style: const TextStyle(fontWeight: FontWeight.w700))),
           body: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 24), children: [
+            FlowHero.of(const Color(0xFFD97F00), icon: Icons.report_problem_rounded, title: tr('report'), sub: tr('reportSub')),
+            const SizedBox(height: 18),
             SectionLabel(tr('chooseSubject')),
             Wrap(spacing: 8, runSpacing: 8, children: [
               for (final s in _subjects)
@@ -152,6 +155,8 @@ class _MyMessagesScreenState extends State<MyMessagesScreen> {
           body: RefreshIndicator(
             onRefresh: _load,
             child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
+              FlowHero.of(const Color(0xFF5E5CE6), icon: Icons.forum_rounded, title: tr('myMessages'), sub: tx('Your reports and the answers.')),
+              const SizedBox(height: 14),
               if (_err != null) Padding(padding: const EdgeInsets.all(30), child: Text(_err!, textAlign: TextAlign.center)),
               if (_list == null && _err == null) Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator(color: VC.green))),
               if (_list != null && _list!.isEmpty)

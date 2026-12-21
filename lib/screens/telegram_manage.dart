@@ -592,6 +592,10 @@ class _TgChatsTabState extends State<_TgChatsTab> with AutomaticKeepAliveClientM
     final shown = [...filtered.where(isFav), ...filtered.where((c) => !isFav(c))];
     return Column(children: [
       Padding(
+        padding: const EdgeInsets.fromLTRB(14, 4, 14, 10),
+        child: FlowHero.of(_tgBlue, icon: Icons.forum_rounded, title: tx('Messages to the bot'), sub: tx('What people write to your bot.'), trailing: FlowPill('${_chats.length}')),
+      ),
+      Padding(
         padding: const EdgeInsets.fromLTRB(14, 4, 14, 0),
         child: ChatFilterBar(selected: _f, onSelect: (i) => setState(() => _f = i), counts: [0, unreadN, _chats.where(isFav).length, groupN]),
       ),
