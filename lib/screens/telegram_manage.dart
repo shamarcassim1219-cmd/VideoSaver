@@ -127,6 +127,7 @@ class _TelegramManagePageState extends State<TelegramManagePage> {
     final go = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
+        scrollable: true,
         title: Text(tx('Send to everyone?')),
         content: Text(tx('This message goes to {who} of your bot.', {'who': _target == 'all' ? tx('all users and groups') : _target == 'users' ? tx('all users') : tx('all groups')})),
         actions: [
@@ -153,6 +154,7 @@ class _TelegramManagePageState extends State<TelegramManagePage> {
     final go = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
+        scrollable: true,
         title: Text(tx('Remove this Telegram bot?')),
         content: Text(tx('The bot stops working and its saved data (notes, filters, chats) is deleted. You can add it again later.')),
         actions: [

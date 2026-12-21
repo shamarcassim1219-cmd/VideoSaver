@@ -121,7 +121,8 @@ class _BuyScreenState extends State<BuyScreen> {
     final yes = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        backgroundColor: VC.card,
+        scrollable: true,
+        backgroundColor: VC.solid,
         content: Text(tr('payWalletConfirm', {'a': a, 'p': o['name'].toString()})),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('cancel'))),

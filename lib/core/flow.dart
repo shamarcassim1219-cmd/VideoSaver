@@ -187,3 +187,7 @@ class NewLabel extends StatelessWidget {
 
 /// "3 of 8 on"
 String onOf(int on, int all) => tx('{n} of {t} on', {'n': '$on', 't': '$all'});
+
+/// Boxes in rows of 3, or 4 and more when the screen is wide, each [height] high.
+SliverGridDelegate boxGrid(BuildContext context, double height, {double gap = 10}) =>
+    SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: (MediaQuery.sizeOf(context).width ~/ 130).clamp(3, 5), mainAxisExtent: height, mainAxisSpacing: gap, crossAxisSpacing: gap);

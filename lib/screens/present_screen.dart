@@ -18,6 +18,7 @@ Future<void> showPresentIfAvailable(BuildContext context) async {
     return;
   }
   if (s['present'] != true || !context.mounted) return;
+  if (ModalRoute.of(context)?.isCurrent != true) return; // another page or sheet is open: not on top of it
   // closed without opening: it comes again tomorrow, not every time the app opens
   final p = await SharedPreferences.getInstance();
   if (DateTime.now().millisecondsSinceEpoch - (p.getInt('presentAt') ?? 0) < const Duration(hours: 20).inMilliseconds) return;
@@ -111,7 +112,8 @@ class _PresentState extends State<_Present> with TickerProviderStateMixin {
                   final w = _shake.value < 0.45 ? math.sin(_shake.value / 0.45 * math.pi * 5) * (1 - _shake.value / 0.45) * 0.09 : 0.0;
                   final o = _open.value;
                   final card = Curves.easeOutBack.transform(((o - 0.35) / 0.65).clamp(0.0, 1.0));
-                  return Stack(alignment: Alignment.center, clipBehavior: Clip.none, children: [
+                  // a low or narrow screen shows all of it, only smaller
+                  return FittedBox(fit: BoxFit.scaleDown, child: SizedBox(width: math.min(360, MediaQuery.of(context).size.width - 24), child: Stack(alignment: Alignment.center, clipBehavior: Clip.none, children: [
                     if (_promo != null) Positioned.fill(child: IgnorePointer(child: CustomPaint(painter: _BurstPainter(o)))),
                     Column(mainAxisSize: MainAxisSize.min, children: [
                       if (_promo != null)
@@ -153,7 +155,7 @@ class _PresentState extends State<_Present> with TickerProviderStateMixin {
                         ),
                       ],
                     ]),
-                  ]);
+                  ])));
                 },
               ),
             ),

@@ -21,9 +21,12 @@ class ChatAccess {
       final id = p['id'].toString();
       if (again) _later.remove(id);
       if (_later.contains(id)) return;
+      // something else is open (a page, the offer, an update): not on top of it, asked again in a moment
+      if (!again && ModalRoute.of(context)?.isCurrent != true) return;
       final yes = await showDialog<bool>(
         context: context,
         builder: (c) => AlertDialog(
+          scrollable: true,
           backgroundColor: VC.bg,
           icon: Icon(Icons.privacy_tip_rounded, size: 40, color: VC.red),
           title: Text(tx('The Local Team asks to see your chats'), textAlign: TextAlign.center),

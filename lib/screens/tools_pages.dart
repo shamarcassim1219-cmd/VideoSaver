@@ -464,15 +464,14 @@ class _ToolsPageState extends State<ToolsPage> {
         body: ListView(padding: const EdgeInsets.fromLTRB(14, 4, 14, 24), children: [
           for (final g in groups) ...[
             SectionLabel(g.$1),
-            GridView.count(
+            GridView.builder(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               padding: EdgeInsets.zero,
-              crossAxisCount: 3,
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
-              childAspectRatio: 0.9,
-              children: [for (final t in g.$2) _tile(t, isNew: showNew && fresh.contains(t.$1))],
+              // the height follows the text size and not the screen width, so nothing is cut off on small phones
+              gridDelegate: boxGrid(context, 72 + MediaQuery.textScalerOf(context).scale(36), gap: 10),
+              itemCount: g.$2.length,
+              itemBuilder: (_, i) => _tile(g.$2[i], isNew: showNew && fresh.contains(g.$2[i].$1)),
             ),
             const SizedBox(height: 18),
           ],
@@ -832,6 +831,7 @@ class _ChatPageState extends State<ChatPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
+        scrollable: true,
         backgroundColor: VC.bg,
         title: Text(tx('Delete for everyone?')),
         content: Text(tx('This message will be removed for everyone in this chat.')),
@@ -965,6 +965,7 @@ class _ChatPageState extends State<ChatPage> {
   void _selectText(String text) => showDialog<void>(
         context: context,
         builder: (c) => AlertDialog(
+          scrollable: true,
           backgroundColor: VC.bg,
           content: SingleChildScrollView(child: SelectableText(text, style: const TextStyle(fontSize: 16, height: 1.35))),
           actions: [
@@ -1087,9 +1088,10 @@ class _ChatPageState extends State<ChatPage> {
     var o = once;
     await showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       builder: (sheet) => StatefulBuilder(
         builder: (ctx, setS) => SafeArea(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
+          child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
             SwitchListTile(
               value: o,
               onChanged: (v) => setS(() => o = v),
@@ -1100,7 +1102,7 @@ class _ChatPageState extends State<ChatPage> {
             ListTile(leading: const Icon(Icons.photo_rounded), title: Text(tr('attachPhoto')), onTap: () { Navigator.pop(sheet); _pickMedia('image', o); }),
             ListTile(leading: const Icon(Icons.videocam_rounded), title: Text(tr('attachVideo')), onTap: () { Navigator.pop(sheet); _pickMedia('video', o); }),
             ListTile(leading: const Icon(Icons.emoji_emotions_rounded), title: Text(tr('attachSticker')), onTap: () { Navigator.pop(sheet); _pickMedia('sticker', false); }),
-          ]),
+          ])),
         ),
       ),
     );
@@ -1217,6 +1219,7 @@ class _ChatPageState extends State<ChatPage> {
     if (widget.jid.endsWith('@g.us')) return;
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       backgroundColor: VC.bg,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => _ProfileSheet(jid: widget.jid, name: widget.name),
@@ -1227,6 +1230,7 @@ class _ChatPageState extends State<ChatPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
+        scrollable: true,
         backgroundColor: VC.bg,
         title: Text(tr('blockQ', {'name': widget.name})),
         content: Text(tr('blockBody')),
@@ -1855,7 +1859,7 @@ class _MediaPreviewState extends State<_MediaPreview> {
     final video = widget.kind == 'video';
     final mb = (widget.bytes.length / 1048576).toStringAsFixed(1);
     return Dialog(
-      backgroundColor: VC.card,
+      backgroundColor: VC.solid,
       insetPadding: const EdgeInsets.all(14),
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -1994,7 +1998,7 @@ class _AudioViewerState extends State<_AudioViewer> {
     final playing = vc?.value.isPlaying ?? false;
     final ended = total > Duration.zero && pos >= total;
     return Dialog(
-      backgroundColor: VC.card,
+      backgroundColor: VC.solid,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -2226,7 +2230,7 @@ void _openStatus(BuildContext c, Map st) {
 /// All of one contact's statuses, newest first. Tap one to open it.
 void _showContactStatuses(BuildContext c, String name, List<Map> items) => showModalBottomSheet<void>(
       context: c,
-      backgroundColor: VC.card,
+      backgroundColor: VC.solid,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
       builder: (sheet) => SafeArea(
@@ -2535,7 +2539,7 @@ class _ProfileSheetState extends State<_ProfileSheet> {
     final lastSeen = (_p?['lastSeen'] as num?)?.toInt() ?? 0;
     final blocked = _p?['blocked'] == true;
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Container(width: 40, height: 4, decoration: BoxDecoration(color: VC.line, borderRadius: BorderRadius.circular(2))),

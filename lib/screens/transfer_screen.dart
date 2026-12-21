@@ -88,10 +88,11 @@ class _TransferScreenState extends State<TransferScreen> {
 
   Future<void> _done(double lkr, double got) => showModalBottomSheet<void>(
         context: context,
-        backgroundColor: VC.card,
+        isScrollControlled: true,
+        backgroundColor: VC.solid,
         shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
         builder: (c) => SafeArea(
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(24, 26, 24, 20),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               TweenAnimationBuilder<double>(

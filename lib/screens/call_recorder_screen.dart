@@ -108,6 +108,7 @@ class _CallRecorderScreenState extends State<CallRecorderScreen> with WidgetsBin
       barrierDismissible: false,
       builder: (c) => StatefulBuilder(
         builder: (c, setD) => AlertDialog(
+          scrollable: true,
           title: Text(tr('crAgreeTitle'), style: const TextStyle(fontWeight: FontWeight.w800)),
           content: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -265,6 +266,7 @@ class _CallRecorderScreenState extends State<CallRecorderScreen> with WidgetsBin
               final ok = await showDialog<bool>(
                 context: context,
                 builder: (c) => AlertDialog(
+                  scrollable: true,
                   content: Text(tr('crDeleteConfirm')),
                   actions: [
                     TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('crCancel'))),

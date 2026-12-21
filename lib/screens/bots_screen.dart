@@ -26,6 +26,7 @@ import 'telegram_manage.dart';
 void _notAvailable(BuildContext c, String name) => showDialog<void>(
       context: c,
       builder: (d) => AlertDialog(
+        scrollable: true,
         title: Text(name),
         content: Text(tr('notAvailableNow')),
         actions: [TextButton(onPressed: () => Navigator.pop(d), child: Text(tr('done')))],
@@ -266,7 +267,8 @@ class _BotsScreenState extends State<BotsScreen> {
     final yes = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        backgroundColor: VC.card,
+        scrollable: true,
+        backgroundColor: VC.solid,
         title: Text(tr('deviceResetQ')),
         content: Text(tr('deviceResetBody', {'n': '$left'})),
         actions: [
@@ -757,7 +759,7 @@ class _BotTileState extends State<_BotTile> {
                         ),
                     ]),
                     const Spacer(),
-                    Text(widget.title, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
+                    FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(widget.title, maxLines: 1, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800))),
                     const SizedBox(height: 2),
                     Text(widget.sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 12.5, height: 1.25)),
                   ]),

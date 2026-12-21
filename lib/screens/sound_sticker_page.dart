@@ -324,11 +324,12 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
   Future<void> _chooseSound() async {
     final c = await showModalBottomSheet<String>(
       context: context,
+      isScrollControlled: true,
       builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
+        child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(leading: const Icon(Icons.folder_open_rounded), title: Text(tx('Files (audio)')), subtitle: const Text('mp3, m4a, ogg ...'), onTap: () => Navigator.pop(ctx, 'files')),
           ListTile(leading: const Icon(Icons.video_library_rounded), title: Text(tx('Gallery (a video)')), subtitle: Text(tx("Its sound is used")), onTap: () => Navigator.pop(ctx, 'gallery')),
-        ]),
+        ])),
       ),
     );
     if (c == 'files') await _pickAudio();

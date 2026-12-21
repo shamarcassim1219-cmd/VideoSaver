@@ -469,6 +469,7 @@ class _RepliesPageState extends State<RepliesPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
+        scrollable: true,
         title: Text(tr('addReply')),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           TextField(controller: k, maxLength: 60, decoration: InputDecoration(labelText: tr('word'))),
@@ -529,6 +530,7 @@ class _RepliesPageState extends State<RepliesPage> {
       context: context,
       builder: (c) => StatefulBuilder(
         builder: (c, set) => AlertDialog(
+          scrollable: true,
           title: Text(tr('addSchedule')),
           content: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [

@@ -66,7 +66,8 @@ class _NumberCheckerScreenState extends State<NumberCheckerScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (dctx) => AlertDialog(
-        backgroundColor: VC.card,
+        scrollable: true,
+        backgroundColor: VC.solid,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text(tr('ncReportTitle'), style: TextStyle(color: VC.text, fontWeight: FontWeight.w800, fontSize: 18)),
         content: Column(

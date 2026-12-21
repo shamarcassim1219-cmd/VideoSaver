@@ -183,14 +183,13 @@ class _FreefireScreenState extends State<FreefireScreen> {
       const SizedBox(height: 4),
       Text(tx('Tap the clock icon on a box to see its history.'), style: TextStyle(color: VC.sub, fontSize: 11.5)),
       const SizedBox(height: 12),
-      GridView.count(
-        crossAxisCount: 3,
+      GridView.builder(
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
-        crossAxisSpacing: 12,
-        mainAxisSpacing: 12,
-        childAspectRatio: 0.82,
-        children: [for (var i = 0; i < _services.length; i++) _serviceBox(_services[i], i)],
+        padding: EdgeInsets.zero,
+        gridDelegate: boxGrid(context, 90 + MediaQuery.textScalerOf(context).scale(58), gap: 12),
+        itemCount: _services.length,
+        itemBuilder: (_, i) => _serviceBox(_services[i], i),
       ),
     ]);
   }
@@ -222,9 +221,9 @@ class _FreefireScreenState extends State<FreefireScreen> {
                   child: Icon(_svcIcon(k), color: Colors.white, size: 27),
                 ),
                 const SizedBox(height: 8),
-                Text(s['title'].toString(), textAlign: TextAlign.center, maxLines: 2, style: TextStyle(color: VC.text, fontSize: 13, fontWeight: FontWeight.w700)),
+                Text(s['title'].toString(), textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: VC.text, fontSize: 13, height: 1.2, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 2),
-                Text(on ? tx('Buy now') : tx('Coming soon'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub, fontSize: 10.5)),
+                Text(on ? tx('Buy now') : tx('Coming soon'), textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: VC.sub, fontSize: 10.5)),
               ]),
               Positioned(
                 top: 0,
@@ -284,6 +283,7 @@ Future<void> _showDetail(BuildContext context, Map<String, dynamic> o, {required
   await showDialog<void>(
     context: context,
     builder: (_) => AlertDialog(
+      scrollable: true,
       title: Text(o['title'].toString()),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
         _kv(tx('Order'), o['id'].toString()),
@@ -522,6 +522,7 @@ class _VerifySheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+        scrollable: true,
         title: Text(!checked ? tx('Confirm the {ask}', {'ask': '$ask'}) : (found ? tx('Confirm this account') : tx('Account not found'))),
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('$ask: $uid', style: const TextStyle(fontWeight: FontWeight.w700)),

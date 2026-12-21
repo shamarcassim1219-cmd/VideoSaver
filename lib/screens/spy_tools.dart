@@ -1021,6 +1021,7 @@ class _CountdownState extends State<_Countdown> with SingleTickerProviderStateMi
           if (!did) _close(false); // the back button cancels too
         },
         child: AlertDialog(
+          scrollable: true,
           backgroundColor: VC.bg,
           content: Column(mainAxisSize: MainAxisSize.min, children: [
             const SizedBox(height: 8),

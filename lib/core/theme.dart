@@ -10,6 +10,8 @@ class VC {
   static bool dark = false;
   static Color bg = const Color(0xFFF4F1EA);
   static Color card = const Color(0xFFFFFFFF);
+  /// Like [card], but nothing shows through it: for dialogs and sheets, which lie on top of other things.
+  static Color solid = const Color(0xFFFFFFFF);
   static Color soft = const Color(0xFFF4F1EA);
   static Color segment = const Color(0xFFE9E5DC);
   static Color line = const Color(0xFFE4E0D6);
@@ -31,6 +33,7 @@ class VC {
   static void apply(bool isDark) {
     dark = isDark;
     bg = isDark ? const Color(0xFF0F1512) : const Color(0xFFF4F1EA);
+    solid = isDark ? const Color(0xFF1A231E) : const Color(0xFFFFFFFF);
     // Same hues as before — just translucent now, so every card/surface reads as frosted glass.
     card = (isDark ? const Color(0xFF1A231E) : const Color(0xFFFFFFFF)).withAlpha(isDark ? 158 : 173);
     soft = (isDark ? const Color(0xFF222D27) : const Color(0xFFF4F1EA)).withAlpha(isDark ? 158 : 173);

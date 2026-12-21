@@ -10,6 +10,7 @@ import 'refund_screen.dart';
 import '../core/account_api.dart';
 import '../core/app_update.dart';
 import '../core/config.dart';
+import '../core/confirm.dart';
 import '../core/downloads.dart';
 import '../core/lang.dart';
 import '../core/nav.dart';
@@ -340,21 +341,18 @@ class _AccountCardState extends State<_AccountCard> {
     if (_busy) return;
     // a linked bot must be unlinked first (Telegram bots only exist on top of a linked WhatsApp bot)
     final linked = BotApi.I.linked;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (d) => AlertDialog(
-        backgroundColor: VC.card,
-        title: Text(linked ? tx('Unlink your bot first') : tx('Log out?')),
-        content: Text(linked
-            ? tx('A WhatsApp / Telegram bot is still linked. Unlink it in the Bots tab, then log out.')
-            : tx('Do you want to log out of this account?')),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(d, false), child: Text(linked ? 'OK' : tx('Cancel'))),
-          if (!linked) TextButton(onPressed: () => Navigator.pop(d, true), child: Text(tx('Log out'))),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
+    if (linked) {
+      final go = await confirmBox(context,
+          icon: Icons.link_rounded,
+          title: tx('Unlink your bot first'),
+          text: tx('A WhatsApp / Telegram bot is still linked. Unlink it in the Bots tab, then log out.'),
+          yes: tr('tabBots'),
+          color: VC.green);
+      if (go) tabRequest.value = 'bots';
+      return;
+    }
+    final ok = await confirmBox(context, icon: Icons.logout_rounded, title: tx('Log out?'), text: tx('Do you want to log out of this account?'), yes: tx('Log out'));
+    if (!ok || !mounted) return;
     setState(() => _busy = true);
     // Waiting dialog: nothing leaves the app screens until the server has confirmed the log out.
     showDialog<void>(
@@ -363,7 +361,8 @@ class _AccountCardState extends State<_AccountCard> {
       builder: (_) => PopScope(
         canPop: false,
         child: AlertDialog(
-          backgroundColor: VC.card,
+          scrollable: true,
+          backgroundColor: VC.solid,
           content: Row(children: [
             SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5, color: VC.green)),
             const SizedBox(width: 16),
@@ -399,7 +398,8 @@ class _AccountCardState extends State<_AccountCard> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (d) => AlertDialog(
-        backgroundColor: VC.card,
+        scrollable: true,
+        backgroundColor: VC.solid,
         title: Text(tx('Change password')),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           TextField(controller: old, obscureText: true, decoration: InputDecoration(labelText: tx('Current password'))),
@@ -430,7 +430,8 @@ class _AccountCardState extends State<_AccountCard> {
     final sure = await showDialog<bool>(
       context: context,
       builder: (d) => AlertDialog(
-        backgroundColor: VC.card,
+        scrollable: true,
+        backgroundColor: VC.solid,
         title: Text(tx('Delete account?')),
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(tx('This permanently deletes your Zanebot account. Your WhatsApp bot itself is not affected.')),
@@ -460,7 +461,8 @@ class _AccountCardState extends State<_AccountCard> {
       builder: (_) => PopScope(
         canPop: false,
         child: AlertDialog(
-          backgroundColor: VC.card,
+          scrollable: true,
+          backgroundColor: VC.solid,
           content: Row(children: [
             SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5, color: VC.green)),
             const SizedBox(width: 16),
