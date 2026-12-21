@@ -33,3 +33,7 @@ This build is 4.0.14 (full project) + 4.0.15 (expired plan lock) + 4.0.16 (free 
 - Admin app: use ms-admin 4.0.32 (Payments page shows top-ups, new Wallets page).
 - Copy the server files to the VPS and restart (`vps.sh update`). No Flutter SDK was available here: server code was tested by running it,
   the Dart code was reviewed by reading only, please build once.
+
+## Contact number in the admin chat view
+- Server: bot.js (numberOf(): the phone number of a chat, also for @lid chats once the number is known) and server.js (/admin/chat-access/chats and /chat now return `number`).
+  Used by admin app 4.0.32 to show "+94..." in the chat list, the chat header and the Profile box.

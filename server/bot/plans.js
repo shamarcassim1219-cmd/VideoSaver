@@ -140,6 +140,22 @@ export function planOfDevice(device) {
   return planFrom(db.numbers[devKey(device)] || {})
 }
 export const hasProDevice = (device) => { const p = planOfDevice(device); return p.type === 'paid' && TIER_RANK[p.tier || ''] >= TIER_RANK.pro }
+/** The number now runs on THIS phone's plan (the phone it was just used or paid from). Old per-number data moves along. */
+export function claimNumber(n, device) {
+  if (!device || FREE.has(n) || !n) return false
+  let changed = bindNumber(n, device)
+  if (db.numbers[n]) { mergeLegacy(n, device); changed = true }
+  if (changed) save()
+  return changed
+}
+/** Pro for a request of number n from phone `device`. Pro belongs to the PHONE: when the number is still tied to another
+ *  (or an old) phone id but THIS phone has a paid Pro plan (wallet, slip, key, gift), the number moves to this phone. */
+export function proFor(n, device) {
+  if (hasPro(n)) return true
+  if (!device || FREE.has(n) || !hasProDevice(device)) return false
+  claimNumber(n, device)
+  return hasPro(n)
+}
 
 export const TRIAL_ADS = Math.max(1, Math.min(10, +process.env.TRIAL_ADS || 3))
 const ADS_VALID_MS = 60 * 60 * 1000   // after the ads, the bot must be linked within 1 hour

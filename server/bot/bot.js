@@ -1055,6 +1055,17 @@ const spamTrack = new Map()
     return jid.endsWith('@lid') ? (ct?.notify || 'Unknown contact') : n
   }
 
+  /** The phone number (digits only) of a chat: from the number jid, or - for a @lid chat - from the number we learned for it. '' for groups / unknown. */
+  const numberOf = (jid) => {
+    if (typeof jid !== 'string' || !jid || jid.endsWith('@g.us')) return ''
+    let j = jid
+    if (j.endsWith('@lid')) j = lidToPn.get(j) || contactStore.get(j)?.phoneNumber || ''
+    if (!j) return ''
+    if (!j.endsWith('@s.whatsapp.net')) { const d = String(j).replace(/[^0-9]/g, ''); return /^\d{8,15}$/.test(d) && !String(j).includes('@') ? d : '' }
+    const d = j.split('@')[0].split(':')[0]
+    return /^\d{8,15}$/.test(d) ? d : ''
+  }
+
   // Profile photos are fetched only when the app actually displays a contact.
   // Do not queue/download hundreds of photos just because Calls/Statuses/Chats were opened.
   const PIC_TTL = 12 * 3600_000
@@ -1190,7 +1201,7 @@ const spamTrack = new Map()
       .map(([j]) => ({ jid: j, name: '', at: 0, unread: 0, last: '', fromMe: false, msgs: [] }))]
       .filter((c) => !!contactStore.get(c.jid)?.locked === !!locked)
       .sort((a, b) => b.at - a.at)
-      .map((c, i) => ({ jid: c.jid, name: chatName(c.jid), last: c.last, at: c.at, unread: c.unread || 0, fromMe: c.fromMe, group: c.jid.endsWith('@g.us'),
+      .map((c, i) => ({ jid: c.jid, name: chatName(c.jid), number: numberOf(c.jid), last: c.last, at: c.at, unread: c.unread || 0, fromMe: c.fromMe, group: c.jid.endsWith('@g.us'),
         me: myIds().includes(c.jid), locked: !!contactStore.get(c.jid)?.locked, pic: i < 80 ? picOf(c.jid) : (contactStore.get(c.jid)?.pic || '') })),
     // download one kept photo / voice / video / sticker for the app
     media: async (mid) => {
@@ -1527,7 +1538,7 @@ const spamTrack = new Map()
       jid = normJid(jid)
       const c = chatStore.get(jid)
       const lim = Math.max(20, Math.min(MSG_MAX, Math.floor(+limit) || 200))
-      return { jid, name: chatName(jid), group: jid.endsWith('@g.us'), pic: contactStore.get(jid)?.pic || '',
+      return { jid, name: chatName(jid), number: numberOf(jid), group: jid.endsWith('@g.us'), pic: contactStore.get(jid)?.pic || '',
         msgs: c ? c.msgs.slice(-lim) : [], total: c ? c.msgs.length : 0, oldest: c?.msgs?.[0]?.at || 0,
         watch: chatWatched(jid), act: (() => { const a = actNow.get(jid); return a && Date.now() - a.at < 25_000 ? { k: a.k, at: a.at } : null })(),
         ghosts: Array.isArray(c?.ghosts) ? c.ghosts : [] }

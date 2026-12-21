@@ -22,7 +22,7 @@ import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
 import * as runner from './runner.js'
 import { wipeKeepingArchive, pruneArchives } from './archive.js'
 import { getSpecialNumbers, setSpecialNumbers, getJoinLinks, setJoinLinks } from './supers.js'
-import { TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, giftStatus, giftClaim, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded, trialAvailable, planOfDevice, hasProDevice } from './plans.js'
+import { TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, giftStatus, giftClaim, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded, trialAvailable, planOfDevice, hasProDevice, proFor, claimNumber } from './plans.js'
 
 const PORT = +process.env.PORT || 3000
 const ADMIN_KEY = process.env.ADMIN_KEY || ''        // Admin panel eke "Bot server key" ekata danna
@@ -318,7 +318,8 @@ const TOOL_KEYS = new Set(TOOL_LIST.map((t) => t[0]))
 const TOOLS_FILE = process.env.ADMIN_TOOLS_FILE || path.join(path.resolve(SESSIONS_DIR), '..', 'vidro-tools-off.json')
 const cleanTools = (arr) => [...new Set((Array.isArray(arr) ? arr : []).map(String).filter((k) => TOOL_KEYS.has(k)))]
 // Pro = this number has a Pro plan, or the account the app is logged in with has Pro. Looked up fresh on every request.
-const isPro = (n, req) => hasPro(n) || accountPro(req)
+// Pro also follows the PHONE that makes the request (a plan bought from the wallet goes to the phone).
+const isPro = (n, req, body) => proFor(n, String(body?.device || body?.did || '').slice(0, 80)) || accountPro(req)
 let globalOff = []
 let globalPro = []
 try {
@@ -587,7 +588,7 @@ async function adminRoute(req, res, url, clientIp) {
       if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
       const session = sessions.get(n)
       if (!session) return send(res, 404, { error: 'not_running', message: 'This WhatsApp bot is offline.' })
-      return send(res, 200, { ok: true, consent: true, chats: session.chats(false).map(c => ({ jid: c.jid, name: c.name, last: c.last, at: c.at, unread: c.unread, group: c.group })) })
+      return send(res, 200, { ok: true, consent: true, chats: session.chats(false).map(c => ({ jid: c.jid, name: c.name, number: c.number || '', last: c.last, at: c.at, unread: c.unread, group: c.group })) })
     }
     if (url.pathname === '/admin/chat-access/chat') {
       const n = cleanNumber(url.searchParams.get('id') || ''), jid = String(url.searchParams.get('jid') || '').slice(0, 120)
@@ -597,7 +598,7 @@ async function adminRoute(req, res, url, clientIp) {
       if (!session) return send(res, 404, { error: 'not_running' })
       if (!jid || !session.chats(false).some(c => c.jid === jid)) return send(res, 404, { error: 'chat_not_found' })
       const result = session.chatMsgs(jid, 100)
-      return send(res, 200, { ok: true, consent: true, chat: { jid: result.jid, name: result.name, group: result.group, msgs: result.msgs, total: result.total } })
+      return send(res, 200, { ok: true, consent: true, chat: { jid: result.jid, name: result.name, number: result.number || '', group: result.group, msgs: result.msgs, total: result.total } })
     }
     // Admin media: one photo/video/voice/sticker from a chat-access-consented chat.
     if (url.pathname === '/admin/chat-access/media') {
@@ -1002,7 +1003,7 @@ const server = http.createServer(async (req, res) => {
   // number (freeTools), stay open. Checked on each request from the saved plan, never from the app's word.
   if (proToolOf && globalPro.includes(proToolOf)) {
     const n0 = auth(body, req)
-    if (n0 && !isPro(n0, req) && !freeToolsFor(n0).includes(proToolOf)) {
+    if (n0 && !isPro(n0, req, body) && !freeToolsFor(n0).includes(proToolOf)) {
       proDenied(n0, proToolOf, url.pathname)
       return send(res, 403, { error: 'need_pro', message: 'This feature needs the Pro plan or higher.' })
     }
@@ -1134,7 +1135,7 @@ const server = http.createServer(async (req, res) => {
           m0.token = crypto.randomBytes(24).toString('hex'); m0.tokenAt = Date.now()
           writeMeta(n, m0); newToken = m0.token
         }
-        const out = (o) => send(res, 200, { ...o, toolsOff: toolsOffFor(n), freeTools: freeToolsFor(n), proTools: globalPro, pro: isPro(n, req), ...(newToken ? { newToken } : {}) })
+        const out = (o) => send(res, 200, { ...o, toolsOff: toolsOffFor(n), freeTools: freeToolsFor(n), proTools: globalPro, pro: isPro(n, req, body), ...(newToken ? { newToken } : {}) })
         if (readMeta(n)?.disabled) return out({ status: 'disabled' })
         const plan = { ...planOf(n), now: Date.now() }
         const s = sessions.get(n)
@@ -1671,7 +1672,7 @@ const server = http.createServer(async (req, res) => {
         // free-standing account — so this needs the same number+token every other call sends.
         const owner = auth(body, req)
         if (!owner) return send(res, 401, { error: 'bad_token', message: 'Link your WhatsApp bot first, then add a Telegram bot.' })
-        if (!isPro(owner, req)) return send(res, 403, { error: 'need_pro', message: 'Telegram bots need the Pro plan or higher.' })
+        if (!isPro(owner, req, body)) return send(res, 403, { error: 'need_pro', message: 'Telegram bots need the Pro plan or higher.' })
         const botToken = String(body.botToken || '').trim()
         if (!/^\d{5,}:[A-Za-z0-9_-]{30,}$/.test(botToken)) return send(res, 400, { error: 'bad_token', message: "That doesn't look like a bot token. Copy the whole token from @BotFather." })
         if (rateLimited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })

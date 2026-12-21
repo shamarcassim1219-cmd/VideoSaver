@@ -5,7 +5,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { walletOf, walletCredit, walletAdjust, walletsAll, walletBuy, giftStatus, planOfDevice, priceAmount, WALLET_CURRENCY, WALLET_MIN_TOPUP, WALLET_MAX_TOPUP } from './plans.js'
+import { walletOf, walletCredit, walletAdjust, walletsAll, walletBuy, claimNumber, giftStatus, planOfDevice, priceAmount, WALLET_CURRENCY, WALLET_MIN_TOPUP, WALLET_MAX_TOPUP } from './plans.js'
 
 let C = null            // helpers from server.js (see initExtra)
 let pay = { payments: [], bank: { holder: '', account: '', bank: '', branch: '', note: '' }, bankOn: true, methods: [], logo: { file: '', v: 0 } }
@@ -182,7 +182,10 @@ export async function appExtra(req, res, url, body) {
       const out = walletBuy(dev, body.offer)
       if (out.error) return send(res, out.error === 'low_balance' ? 402 : 400, out), true
       const n = C.deviceNumber(dev)
-      if (n) C.startIfLinked?.(n)   // a bot that was locked by the ended plan runs again
+      if (n) {
+        claimNumber(n, dev)   // the bot number of this phone runs on the plan just bought (it may still be tied to an old phone id)
+        C.startIfLinked?.(n)  // a bot that was locked by the ended plan runs again
+      }
       return send(res, 200, out), true
     }
     // top-up: amount + reference + slip, the Local Team approves it and the money lands in the wallet
