@@ -39,6 +39,29 @@ const R = (key) => db.numbers[key] || (db.numbers[key] = {})
 const rec = (n) => R(keyOf(n))
 const getRec = (n) => db.numbers[keyOf(n)] || {}
 const RANK = { pro: 1, premium: 2 }
+
+// ---- packages: a plan can unlock everything (Pro) or only the parts the admin picked for it ----
+/** The tools inside the WhatsApp box. */
+export const TOOL_LIST = [
+  ['chats', 'Chats'], ['locked', 'Locked chats'], ['blocked', 'Blocked contacts'], ['meme', 'Meme sticker'],
+  ['replies', 'Busy mode & auto replies'], ['schedule', 'Scheduled messages'], ['callrem', 'Call reminders'],
+  ['calls', 'Calls'], ['statuses', 'Statuses'], ['report', 'Reports'], ['lastseen', 'Last seen'],
+  ['callrec', 'Voice Call Recorder'], ['soundsticker', 'Sound sticker'], ['numcheck', 'Number checker'],
+  ['spy', 'Secret message'], ['stego', 'Hidden message in photo'], ['boom', 'Self-destruct message'], ['prank', 'Hacker prank'],
+  ['password', 'Password toolkit'], ['bulk', 'Bulk message']
+]
+/** Everything a package can hold: the three bots and the WhatsApp tools. */
+export const FEATURES = [['wa', 'WhatsApp'], ['tg', 'Telegram'], ['discord', 'Discord'], ...TOOL_LIST]
+const FEATURE_KEYS = FEATURES.map((f) => f[0])
+/** null = everything. A tool needs the WhatsApp bot, so that comes along. */
+function cleanFeats(list) {
+  if (!Array.isArray(list)) return null
+  const want = new Set(list.map(String).filter((k) => FEATURE_KEYS.includes(k)))
+  if (!want.size) return null
+  if ([...want].some((k) => k !== 'tg' && k !== 'discord')) want.add('wa')
+  return want.size === FEATURE_KEYS.length ? null : FEATURE_KEYS.filter((k) => want.has(k))
+}
+const liveFeats = (r) => { const t = Date.now(); return Object.fromEntries(Object.entries(r?.feat || {}).filter(([, end]) => end > t)) }
 /** An old per-number plan moves to the phone it is linked from (the best of both; the number's record is then gone). */
 function mergeLegacy(n, d) {
   if (FREE.has(n)) return
@@ -50,6 +73,7 @@ function mergeLegacy(n, d) {
   if (old.trialStart) t.trialStart = t.trialStart ? Math.min(t.trialStart, old.trialStart) : old.trialStart
   if (old.adsOk) t.adsOk = Math.max(t.adsOk || 0, old.adsOk)
   if (old.noPro && !(t.paidUntil > Date.now())) t.noPro = true
+  for (const [k, end] of Object.entries(old.feat || {})) { t.feat ||= {}; t.feat[k] = Math.max(t.feat[k] || 0, end) }
   if (old.trialStart || old.paidUntil) db.trialUsed[n] ||= d   // this number's trial belongs to that phone
   delete db.numbers[n]
 }
@@ -84,7 +108,13 @@ export function tierOf(n) {
 /** Shamar takes Pro away from a number (the bot itself keeps running) or gives it back. */
 export function setPro(n, on) {
   const r = rec(n)
-  if (on) delete r.noPro; else r.noPro = true
+  if (on) {
+    delete r.noPro
+    if (r.featHeld) { r.feat = { ...r.featHeld, ...r.feat }; delete r.featHeld }
+  } else {
+    r.noPro = true
+    if (r.feat) { r.featHeld = { ...r.featHeld, ...r.feat }; delete r.feat }   // the packages go too, "Give Pro" brings them back
+  }
   save()
 }
 /** True once a number is on an active paid plan, Pro or Premium (the free-plan allowlist always passes). */
@@ -123,6 +153,8 @@ export function markReminded(key, until, kind) {
 function planFrom(r) {
   const now = Date.now()
   if ((r.paidUntil || 0) > now) return { type: 'paid', until: r.paidUntil, active: true, tier: r.noPro ? null : (r.tier || 'pro') }
+  // a package with the WhatsApp bot in it keeps the bot running, but it is not Pro (tier null): only its own parts are open
+  if ((r.feat?.wa || 0) > now) return { type: 'paid', until: r.feat.wa, active: true, tier: null, pkg: true }
   if (r.trialStart) {
     const end = r.trialStart + TRIAL_MS
     return end > now ? { type: 'trial', until: end, active: true, tier: null } : { type: 'expired', until: r.paidUntil || end, active: false, tier: null }
@@ -140,6 +172,12 @@ export function planOfDevice(device) {
   return planFrom(db.numbers[devKey(device)] || {})
 }
 export const hasProDevice = (device) => { const p = planOfDevice(device); return p.type === 'paid' && TIER_RANK[p.tier || ''] >= TIER_RANK.pro }
+/** The parts a phone has from packages: { key: end time }. Pro (everything) is not listed here, see hasProDevice. */
+export const packageOfDevice = (device) => (device ? liveFeats(db.numbers[devKey(device)]) : {})
+/** Is part `key` open on this phone (Pro, or a package that has it)? */
+export const deviceFeat = (device, key) => !!device && (hasProDevice(device) || key in packageOfDevice(device))
+/** The parts open for number n when phone `device` asks (the number's phone and the asking phone). */
+export const featsFor = (n, device) => [...new Set([...(n ? Object.keys(liveFeats(getRec(n))) : []), ...Object.keys(packageOfDevice(device))])]
 /** The number now runs on THIS phone's plan (the phone it was just used or paid from). Old per-number data moves along. */
 export function claimNumber(n, device) {
   if (!device || FREE.has(n) || !n) return false
@@ -272,12 +310,20 @@ const DEFAULT_OFFERS = [
 ]
 export function getOffers() { return db.offers?.length ? db.offers : DEFAULT_OFFERS }
 export function setOffers(list) {
-  db.offers = (Array.isArray(list) ? list : []).slice(0, 8).map((o) => ({
+  const ids = new Set()
+  db.offers = (Array.isArray(list) ? list : []).slice(0, 20).map((o) => {
+    let id = String(o.id || '').replace(/[^a-z0-9]/gi, '').slice(0, 12)
+    if (!id || ids.has(id)) id = crypto.randomBytes(4).toString('hex')
+    ids.add(id)
+    return {
+    id,
     name: String(o.name || '').slice(0, 30) || 'Plan',
     days: Math.max(1, Math.min(3650, Math.floor(+o.days || 30))),
     price: String(o.price || '').slice(0, 30),
-    tier: cleanTier(o.tier)
-  }))
+    tier: cleanTier(o.tier),
+    feats: cleanFeats(o.feats)
+    }
+  })
   save()
   return getOffers()
 }
@@ -336,6 +382,20 @@ function addDaysKey(key, days, tier) {
   r.tier = tier ? cleanTier(tier) : (r.tier || 'pro')   // never silently downgrade an existing tier
   delete r.noPro
   if (!r.trialStart) r.trialStart = Date.now()   // a paid phone does not get a free trial later
+  for (const k of Object.keys(liveFeats(r))) r.feat[k] += Math.floor(+days || 0) * DAY   // package days wait while Pro runs
+}
+/** Adds a bought plan: everything (feats = null) or only the parts of a package. */
+function addPlanKey(key, days, tier, feats) {
+  if (!feats?.length) return addDaysKey(key, days, tier)
+  const r = R(key), now = Date.now()
+  const proEnd = r.noPro ? 0 : (r.paidUntil || 0)   // on Pro now: the package starts after it
+  r.feat ||= {}
+  for (const k of feats) r.feat[k] = Math.max(now, proEnd, r.feat[k] || 0) + Math.floor(+days || 0) * DAY
+}
+/** The offer the app means. The id wins, so a price list that changed meanwhile can never sell the wrong plan. */
+export function findOffer(index, id) {
+  const all = getOffers()
+  return id ? all.find((o) => o.id === String(id)) : all[Math.trunc(+index)]
 }
 
 /** Adds the key's days to the PHONE (and so to every number it links). One key can be used on up to 3 phones (all end together). */
@@ -379,8 +439,8 @@ export function redeem(n, rawKey, device) {
 }
 
 /** Adds paid days to the phone a number runs on (device = the paying phone, used when no phone holds the number yet). */
-export function addDays(n, days, store = true, tier, device) {
-  addDaysKey(keyFor(n, device), days, tier)
+export function addDays(n, days, store = true, tier, device, feats = null) {
+  addPlanKey(keyFor(n, device), days, tier, feats)
   if (store) save()
   return planOf(n)
 }
@@ -414,7 +474,7 @@ export function addTime(n, ms, bonus = false) {
   ms = Math.trunc(+ms || 0)
   if (ms > 0 && bonus && (r.paidUntil || 0) <= now) {
     // daily reward / invite on a bot without a plan: more free time for the bot, not a Pro plan
-    r.trialStart = Math.max(now, (r.trialStart || now - TRIAL_MS) + TRIAL_MS) + ms - TRIAL_MS
+    r.trialStart = Math.max(now, r.feat?.wa || 0, (r.trialStart || now - TRIAL_MS) + TRIAL_MS) + ms - TRIAL_MS
   } else if (ms > 0) {
     if (!bonus) delete r.noPro
     r.paidUntil = Math.max(now, r.paidUntil || 0) + ms
@@ -424,7 +484,8 @@ export function addTime(n, ms, bonus = false) {
       r.paidUntil = r.paidUntil + ms
       // paid time used up: do not fall back to a free day
       if (r.paidUntil <= now) r.trialStart = Math.min(r.trialStart || now, now - TRIAL_MS - 1000)
-    } else if (r.trialStart) r.trialStart = r.trialStart + ms
+    } else if (Object.keys(liveFeats(r)).length) { for (const k of Object.keys(liveFeats(r))) r.feat[k] += ms }
+    else if (r.trialStart) r.trialStart = r.trialStart + ms
   }
   save()
   return planOf(n)   // the plan check (every minute) takes an ended bot offline and tells the owner on WhatsApp
@@ -435,6 +496,8 @@ export function expireNow(n) {
   const now = Date.now()
   const r = rec(n)
   if ((r.paidUntil || 0) > now) r.paidUntil = now - 1000
+  delete r.feat
+  delete r.featHeld
   r.trialStart = Math.min(r.trialStart || now, now - TRIAL_MS - 1000)
   r.adsOk = 0
   if (FREE.has(n)) r.noPro = true   // a free number has no end date to change
@@ -540,17 +603,23 @@ export function walletCredit(device, amount, title = 'Wallet top-up', payId = ''
   return { ok: true, balance: w.bal }
 }
 /** Buys offer #i with the wallet: takes the price, adds the days to the phone's plan right away. */
-export function walletBuy(device, index) {
+export function walletBuy(device, index, id = '', promo = '') {
   if (!goodDevice(device)) return { error: 'no_device', message: 'Device missing.' }
-  const o = getOffers()[Math.trunc(+index)]
+  const o = findOffer(index, id)
   if (!o) return { error: 'bad_plan', message: 'Choose a plan.' }
-  const price = priceAmount(o.price)
+  let price = priceAmount(o.price), off = null
+  if (promo) {
+    off = promoCheck(device, promo)
+    if (off.error) return off
+    price = promoPrice(price, off.percent)
+  }
   if (!(price > 0)) return { error: 'no_price', message: 'This plan cannot be paid from the wallet. Pay with a slip instead.' }
   const w = WL(device)
   if (w.bal + 0.0001 < price) return { error: 'low_balance', message: 'Not enough money in your wallet.', balance: money(w.bal), price, need: money(price - w.bal) }
   w.bal = money(w.bal - price)
-  addDaysKey(devKey(device), o.days, o.tier)
-  walletLog(w, { type: 'purchase', title: `${o.name} plan`, amount: -price, days: o.days })
+  addPlanKey(devKey(device), o.days, o.tier, o.feats)
+  if (off) promoUse(device, 'wallet')
+  walletLog(w, { type: 'purchase', title: `${o.name} plan` + (off ? ` (-${off.percent}%)` : ''), amount: -price, days: o.days })
   save()
   return { ok: true, balance: w.bal, days: o.days, price, offer: o.name, plan: { ...planOfDevice(device), now: Date.now() } }
 }
@@ -590,4 +659,105 @@ export function walletRefund(device, amount, title = 'Refund', payId = '') {
   walletLog(w, { type: 'refund', title: String(title).slice(0, 60), amount, payId })
   save()
   return { ok: true, balance: w.bal }
+}
+
+// ---------------- Promo codes: a phone that is new gets ONE present with a random code. The admin sets the discount. ----------------
+const PROMO_NEW_MS = 7 * DAY   // a phone counts as new for a week after it was first seen
+const promoDb = () => {
+  if (!db.promo) {
+    // the first time: every phone the server already knows is an old user, so only new ones get the present
+    db.promo = { cfg: { on: false, percent: 0, days: 7 }, dev: {} }
+    const known = [...Object.keys(db.numbers).filter((k) => k.startsWith('d:')).map((k) => k.slice(2)), ...Object.keys(db.devices),
+      ...Object.values(db.numDev), ...Object.keys(db.wallets || {}), ...Object.keys(db.gifts || {}), ...Object.keys(db.deviceLast || {})]
+    for (const d of known) db.promo.dev[d] = { at: 0 }
+    save()
+  }
+  return db.promo
+}
+promoDb()
+/** The price after a discount: whole rupees from 100 up, cents below that. */
+export function promoPrice(amount, percent) {
+  const v = amount * (100 - percent) / 100
+  return amount >= 100 ? Math.max(1, Math.round(v)) : Math.max(0.01, money(v))
+}
+const pubPromo = (e) => (e?.code && !e.used ? { code: e.code, percent: e.percent, until: e.until, pending: !!e.pending, expired: !e.pending && e.until <= Date.now() } : null)
+/** What the app shows: present = the falling gift, promo = this phone's own unused code. */
+export function promoStatus(device) {
+  if (!goodDevice(device)) return { present: false, promo: null }
+  const p = promoDb()
+  let e = p.dev[device]
+  if (!e) { e = p.dev[device] = { at: Date.now() }; save() }
+  const own = pubPromo(e)
+  return { present: p.cfg.on && p.cfg.percent > 0 && !e.code && Date.now() - e.at < PROMO_NEW_MS, promo: own?.expired ? null : own }
+}
+/** The present was opened: makes this phone's random code (always the same one afterwards). */
+export function promoClaim(device) {
+  const st = promoStatus(device)
+  if (st.promo) return { ok: true, promo: st.promo }
+  if (!st.present) return { error: 'no_present', message: 'This present is not available any more.' }
+  const p = promoDb(), e = p.dev[device]
+  const taken = new Set(Object.values(p.dev).map((x) => x.code).filter(Boolean))
+  let code
+  do { code = 'ZANE-' + Array.from(crypto.randomBytes(6), (b) => ALPHA[b % ALPHA.length]).join('') } while (taken.has(code))
+  Object.assign(e, { code, percent: p.cfg.percent, claimed: Date.now(), until: Date.now() + p.cfg.days * DAY })
+  save()
+  return { ok: true, promo: pubPromo(e) }
+}
+/** A code works once, only on the phone that got it. */
+export function promoCheck(device, raw) {
+  const plain = (x) => String(x || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+  const e = goodDevice(device) ? promoDb().dev[device] : null
+  if (!plain(raw) || !e?.code || plain(e.code) !== plain(raw)) return { error: 'bad_promo', message: 'This promo code is not valid on this phone.' }
+  if (e.used) return { error: 'used_promo', message: 'This promo code was already used.' }
+  if (e.pending) return { error: 'pending_promo', message: 'This promo code is in a payment that is still being checked.' }
+  if (e.until <= Date.now()) return { error: 'old_promo', message: 'This promo code has ended.' }
+  return { ok: true, code: e.code, percent: e.percent, until: e.until }
+}
+export function promoUse(device, how) { const e = promoDb().dev[device]; if (e?.code) { e.used = Date.now(); e.how = how; delete e.pending; save() } }
+/** A slip payment holds the code until the admin decided; a rejected one gives it back. */
+export function promoHold(device, on) { const e = promoDb().dev[device]; if (e?.code && !e.used) { if (on) e.pending = Date.now(); else delete e.pending; save() } }
+/** Admin: reads / changes the discount. New values count for codes given from now on. */
+export function promoAdmin(body) {
+  const p = promoDb()
+  if (body) {
+    const percent = Math.floor(+(body.percent ?? p.cfg.percent)), days = Math.floor(+(body.days ?? p.cfg.days))
+    const on = !!(body.on ?? p.cfg.on)
+    if (!(percent >= (on ? 1 : 0) && percent <= 90)) return { error: 'bad_percent', message: 'The discount must be 1 to 90 percent.' }
+    if (!(days >= 1 && days <= 365)) return { error: 'bad_days', message: 'The code must last 1 to 365 days.' }
+    p.cfg = { on, percent, days }
+    save()
+  }
+  const all = Object.entries(p.dev).filter(([, e]) => e.code).map(([device, e]) => ({ device, code: e.code, percent: e.percent, claimed: e.claimed, until: e.until, used: e.used || 0, pending: !!e.pending }))
+  all.sort((a, b) => b.claimed - a.claimed)
+  return { ok: true, ...p.cfg, given: all.length, used: all.filter((x) => x.used).length, codes: all.slice(0, 200) }
+}
+
+// ---------------- Discord from the app: a phone whose plan has Discord gets a code for /redeem. ----------------
+// It is not a bot key: it opens Discord only, for one Discord user, for as long as the phone's plan has Discord.
+const discordEnd = (device) => Math.max(hasProDevice(device) ? planOfDevice(device).until : 0, packageOfDevice(device).discord || 0)
+export function discordCode(device) {
+  if (!goodDevice(device) || !deviceFeat(device, 'discord')) return null
+  db.dcCodes ||= {}
+  let code = Object.keys(db.dcCodes).find((k) => db.dcCodes[k].device === device)
+  if (!code) {
+    do { code = 'DC-' + Array.from(crypto.randomBytes(8), (b) => ALPHA[b % ALPHA.length]).join('') } while (db.dcCodes[code])
+    db.dcCodes[code] = { device, user: '' }
+    save()
+  }
+  return { code, linked: !!db.dcCodes[code].user, until: discordEnd(device) }
+}
+/** null = not one of these codes. The newest Discord user that enters the code has it. */
+export function discordRedeem(userId, raw) {
+  const c = (db.dcCodes || {})['DC-' + String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^DC/, '')]
+  if (!c) return null
+  if (!deviceFeat(c.device, 'discord')) return { error: 'ended', message: 'The plan of this code has ended.' }
+  c.user = String(userId)
+  save()
+  return { ok: true, until: discordEnd(c.device) }
+}
+/** End time of the Discord part a user has through a phone's plan, 0 = none. */
+export function discordUntil(userId) {
+  let end = 0
+  for (const c of Object.values(db.dcCodes || {})) if (c.user === String(userId)) end = Math.max(end, discordEnd(c.device))
+  return end > Date.now() ? end : 0
 }

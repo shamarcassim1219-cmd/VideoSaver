@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/bot_api.dart';
+import '../core/flow.dart';
 import '../core/lang.dart';
 import '../core/smooth_route.dart';
 import '../core/theme.dart';
@@ -14,8 +15,8 @@ void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..showSnackBar(SnackBar(content: Text(m)));
 
 String _err(Object e) => e is BotError
-    ? (e.code == 'not_running' ? 'Your WhatsApp bot is not running right now.' : e.message)
-    : 'Something went wrong. Try again.';
+    ? (e.code == 'not_running' ? tx('Your WhatsApp bot is not running right now.') : e.message)
+    : tx('Something went wrong. Try again.');
 
 /// Manage the linked WhatsApp bot from the app: switches, command groups, texts and its chats.
 class WhatsAppManagePage extends StatefulWidget {
@@ -60,7 +61,7 @@ class _WhatsAppManagePageState extends State<WhatsAppManagePage> {
     try {
       final i = await BotApi.I.info();
       final s = await BotApi.I.status();
-      if (s['status'] != 'connected' || s['settings'] is! Map) throw BotError('not_running', 'not running');
+      if (s['status'] != 'connected' || s['settings'] is! Map) throw BotError('not_running', tx('not running'));
       _info = i;
       _st = s;
       _stAt = DateTime.now();
@@ -109,7 +110,7 @@ class _WhatsAppManagePageState extends State<WhatsAppManagePage> {
     setState(() => _busyText = true);
     try {
       await BotApi.I.waTexts(_welcome.text.trim(), _goodbye.text.trim(), _rules.text.trim());
-      if (mounted) _toast(context, 'Saved');
+      if (mounted) _toast(context, tx('Saved'));
     } catch (e) {
       if (mounted) _toast(context, _err(e));
     }
@@ -126,9 +127,9 @@ class _WhatsAppManagePageState extends State<WhatsAppManagePage> {
       backgroundColor: VC.bg,
       builder: (c) => SafeArea(
         child: ListView(shrinkWrap: true, padding: const EdgeInsets.symmetric(vertical: 10), children: [
-          const Padding(
+          Padding(
             padding: EdgeInsets.fromLTRB(20, 6, 20, 10),
-            child: Text('Bot language', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+            child: Text(tx('Bot language'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
           ),
           for (final l in langs)
             ListTile(
@@ -143,19 +144,22 @@ class _WhatsAppManagePageState extends State<WhatsAppManagePage> {
     try {
       await BotApi.I.setBotLanguage(c);
       if (mounted) setState(() => _lang = {...?_lang, 'lang': c});
-      if (mounted) _toast(context, 'Saved');
+      if (mounted) _toast(context, tx('Saved'));
     } catch (e) {
       if (mounted) _toast(context, _err(e));
     }
   }
 
   // ---------- pieces ----------
-  Widget _switchRow(String title, String sub, bool v, String key) => Padding(
+  Widget _switchRow(String title, String sub, bool v, String key, {bool isNew = false}) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
         child: Row(children: [
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600)),
+              Row(children: [
+                Flexible(child: Text(title, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600))),
+                if (isNew) const Padding(padding: EdgeInsets.only(left: 8), child: NewLabel()),
+              ]),
               if (sub.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(sub, style: TextStyle(fontSize: 12.5, color: VC.sub))),
             ]),
           ),
@@ -165,18 +169,20 @@ class _WhatsAppManagePageState extends State<WhatsAppManagePage> {
 
   Widget _card(List<Widget> rows) => Container(
         decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(18)),
-        child: Column(children: [
-          for (var i = 0; i < rows.length; i++) ...[
-            if (i > 0) Divider(height: 1, indent: 16, endIndent: 16, color: VC.line),
-            rows[i],
-          ]
-        ]),
+        child: _rows(rows),
       );
+
+  Widget _rows(List<Widget> rows) => Column(children: [
+        for (var i = 0; i < rows.length; i++) ...[
+          if (i > 0) Divider(height: 1, indent: 16, endIndent: 16, color: VC.line),
+          rows[i],
+        ]
+      ]);
 
   Widget _stat(String label, Object? v) => Expanded(
         child: Column(children: [
-          Text('${v ?? 0}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-          Text(label, style: TextStyle(fontSize: 11.5, color: VC.sub)),
+          Text('${v ?? 0}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Colors.white)),
+          Text(label, style: const TextStyle(fontSize: 11.5, color: Colors.white)),
         ]),
       );
 
@@ -204,34 +210,22 @@ class _WhatsAppManagePageState extends State<WhatsAppManagePage> {
     final stats = (st['stats'] as Map?) ?? const {};
     final on = (st['status'] ?? '') == 'connected';
     final name = (st['name'] ?? '').toString();
-    return VCard(
+    return FlowHero(
+      icon: Icons.chat_rounded,
+      colors: const [Color(0xFF1B8A64), Color(0xFF0B5540)],
+      title: 'WhatsApp',
+      sub: '+${BotApi.I.number}${name.isNotEmpty ? '  ·  $name' : ''}',
+      trailing: FlowPill(on ? tx('Online') : tx('Offline'), on: on),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          IconBubble(Icons.chat_rounded, bg: VC.greenSoft, fg: VC.green),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('ZANEBOT', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-              Text('+${BotApi.I.number}${name.isNotEmpty ? '  ·  $name' : ''}',
-                  maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: VC.sub, fontSize: 13)),
-            ]),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(color: on ? VC.greenSoft : const Color(0x22C9362B), borderRadius: BorderRadius.circular(20)),
-            child: Text(on ? 'Online' : 'Offline', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: on ? VC.green : VC.red)),
-          ),
-        ]),
-        const SizedBox(height: 14),
-        Row(children: [
-          _stat('Chats', stats['chats']),
-          _stat('Groups', stats['groups']),
-          _stat('Commands', stats['commands']),
-          _stat('Downloads', stats['downloads']),
+          _stat(tx('Chats'), stats['chats']),
+          _stat(tx('Groups'), stats['groups']),
+          _stat(tx('Commands'), stats['commands']),
+          _stat(tx('Downloads'), stats['downloads']),
         ]),
         if (st['uptime'] != null) ...[
           const SizedBox(height: 10),
-          LiveUptime(uptime: st['uptime'].toString(), at: _stAt, style: TextStyle(color: VC.sub, fontSize: 12)),
+          LiveUptime(uptime: st['uptime'].toString(), at: _stAt, style: const TextStyle(color: Colors.white, fontSize: 12)),
         ],
       ]),
     );
@@ -243,56 +237,67 @@ class _WhatsAppManagePageState extends State<WhatsAppManagePage> {
     final groups = ((_info?['groups'] as List?) ?? const []).map((e) => (e as Map).cast<String, dynamic>()).toList();
     final labels = (_lang?['labels'] as Map?) ?? const {};
     final curLang = _lang?['lang']?.toString();
-    Widget section(String title, String key) {
+    Widget section(IconData icon, Color color, String title, String key) {
       final list = autos.where((a) => (a['section'] ?? 'general') == key).toList();
       if (list.isEmpty) return const SizedBox.shrink();
-      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const SizedBox(height: 18),
-        SectionLabel(title),
-        _card([for (final a in list) _switchRow(a['title'].toString(), a['desc'].toString(), sw[a['key']] ?? false, a['key'].toString())]),
-      ]);
+      return FlowSection(
+        icon: icon,
+        color: color,
+        title: title,
+        sub: onOf(list.where((a) => sw[a['key']] ?? false).length, list.length),
+        child: _rows([for (final a in list) _switchRow(a['title'].toString(), a['desc'].toString(), sw[a['key']] ?? false, a['key'].toString())]),
+      );
     }
 
     return [
       _header(),
       const SizedBox(height: 14),
       _card([
-        _linkRow(Icons.handyman_rounded, 'Tools', 'Busy mode, auto replies, scheduled messages, last seen and more', '', () {
+        _linkRow(Icons.handyman_rounded, tx('Tools'), tx('Busy mode, auto replies, scheduled messages, last seen and more'), '', () {
           Navigator.of(context).push(smoothRoute(const ToolsPage()));
         }),
         if (_lang != null)
-          _linkRow(Icons.translate_rounded, 'Bot language', 'The language of the bot menu', (labels[curLang] ?? curLang ?? '').toString(), _pickLang),
+          _linkRow(Icons.translate_rounded, tx('Bot language'), tx('The language of the bot menu'), (labels[curLang] ?? curLang ?? '').toString(), _pickLang),
       ]),
-      section('General', 'general'),
-      section('Status', 'status'),
-      section('Group protection (all groups)', 'protect'),
-      section('Alerts to you', 'alerts'),
-      const SizedBox(height: 18),
-      const SectionLabel('Command groups'),
-      _card([for (final g in groups) _switchRow(g['title'].toString(), g['desc'].toString(), sw[g['key']] ?? true, g['key'].toString())]),
-      const SizedBox(height: 18),
-      const SectionLabel('Welcome, goodbye and rules'),
-      VCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          TextField(controller: _welcome, maxLines: 3, maxLength: 600, decoration: const InputDecoration(labelText: 'Welcome message', helperText: 'Use {name} and {group}')),
+      const SizedBox(height: 14),
+      section(Icons.tune_rounded, const Color(0xFF1B7F5A), tx('General'), 'general'),
+      section(Icons.donut_large_rounded, const Color(0xFF1C93A8), tx('Status'), 'status'),
+      section(Icons.shield_rounded, const Color(0xFF5E5CE6), tx('Group protection (all groups)'), 'protect'),
+      section(Icons.notifications_active_rounded, const Color(0xFFC77700), tx('Alerts to you'), 'alerts'),
+      FlowSection(
+        icon: Icons.terminal_rounded,
+        color: const Color(0xFF0A78D6),
+        title: tx('Command groups'),
+        sub: onOf(groups.where((g) => sw[g['key']] ?? true).length, groups.length),
+        child: _rows([for (final g in groups) _switchRow(g['title'].toString(), g['desc'].toString(), sw[g['key']] ?? true, g['key'].toString(), isNew: g['isNew'] == true)]),
+      ),
+      FlowSection(
+        icon: Icons.waving_hand_rounded,
+        color: const Color(0xFFB03A8C),
+        title: tx('Welcome, goodbye and rules'),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          TextField(controller: _welcome, maxLines: 3, maxLength: 600, decoration: InputDecoration(labelText: tx('Welcome message'), helperText: tx('Use {name} and {group}'))),
           const SizedBox(height: 8),
-          TextField(controller: _goodbye, maxLines: 2, maxLength: 600, decoration: const InputDecoration(labelText: 'Goodbye message', helperText: 'Use {name} and {group}')),
+          TextField(controller: _goodbye, maxLines: 2, maxLength: 600, decoration: InputDecoration(labelText: tx('Goodbye message'), helperText: tx('Use {name} and {group}'))),
           const SizedBox(height: 8),
-          TextField(controller: _rules, maxLines: 4, maxLength: 1200, decoration: const InputDecoration(labelText: 'Group rules (.rules)')),
+          TextField(controller: _rules, maxLines: 4, maxLength: 1200, decoration: InputDecoration(labelText: tx('Group rules (.rules)'))),
           const SizedBox(height: 4),
-          Text('These are used in every group. A group can have its own text with .setwelcome, .setgoodbye and .setrules.',
+          Text(tx('These are used in every group. A group can have its own text with .setwelcome, .setgoodbye and .setrules.'),
               style: TextStyle(color: VC.sub, fontSize: 12)),
           const SizedBox(height: 10),
-          GreenButton('Save texts', busy: _busyText, onPressed: _busyText ? null : _saveTexts),
+          GreenButton(tx('Save texts'), busy: _busyText, onPressed: _busyText ? null : _saveTexts),
         ]),
       ),
+      ),
       const SizedBox(height: 18),
-      const SectionLabel('Danger zone'),
+      SectionLabel(tx('Danger zone')),
       VCard(
         child: Row(children: [
           Icon(Icons.link_off_rounded, color: VC.red),
           const SizedBox(width: 12),
-          Expanded(child: Text('Unlink this WhatsApp number from the bot', style: TextStyle(color: VC.sub, fontSize: 13))),
+          Expanded(child: Text(tx('Unlink this WhatsApp number from the bot'), style: TextStyle(color: VC.sub, fontSize: 13))),
           TextButton(onPressed: _unlink, style: TextButton.styleFrom(foregroundColor: VC.red), child: Text(tr('unlink'))),
         ]),
       ),
@@ -357,7 +362,7 @@ class _WhatsAppManagePageState extends State<WhatsAppManagePage> {
     return [
       Padding(
         padding: const EdgeInsets.only(bottom: 10, left: 4, right: 4),
-        child: Text('Everything your bot understands. Start a command with "$p". Turn a group off in Settings > Command groups.\nMore: ${p}menu more',
+        child: Text(tx('Everything your bot understands. Start a command with "{p}". Turn a group off in Settings > Command groups.\nMore: {p}menu more', {'p': '$p'}),
             style: TextStyle(color: VC.sub, fontSize: 13)),
       ),
       for (final g in groups)
@@ -369,7 +374,9 @@ class _WhatsAppManagePageState extends State<WhatsAppManagePage> {
               data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
               child: ExpansionTile(
                 title: Row(children: [
-                  Expanded(child: Text(g['title'].toString(), style: const TextStyle(fontWeight: FontWeight.w700))),
+                  Flexible(child: Text(g['title'].toString(), style: const TextStyle(fontWeight: FontWeight.w700))),
+                  if (g['isNew'] == true) const Padding(padding: EdgeInsets.only(left: 8), child: NewLabel()),
+                  const Spacer(),
                   if (sw[g['key']] == false) Text('OFF', style: TextStyle(color: VC.red, fontSize: 11, fontWeight: FontWeight.w800)),
                 ]),
                 subtitle: Text(g['desc'].toString(), style: TextStyle(color: VC.sub, fontSize: 12.5)),
@@ -382,7 +389,7 @@ class _WhatsAppManagePageState extends State<WhatsAppManagePage> {
                       onTap: () {
                         Clipboard.setData(ClipboardData(text: it['cmd'].toString()));
                         HapticFeedback.selectionClick();
-                        _toast(context, 'Copied: ${it['cmd']}');
+                        _toast(context, tx('Copied: {t}', {'t': '${it['cmd']}'}));
                       },
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
@@ -423,7 +430,7 @@ class _WhatsAppManagePageState extends State<WhatsAppManagePage> {
     if (_loading) {
       body = Center(child: CircularProgressIndicator(color: VC.green));
     } else if (_error != null || _st == null || _info == null) {
-      body = _centerMsg(_error ?? 'Could not load.', action: 'Try again', onTap: _load);
+      body = _centerMsg(_error ?? tx('Could not load.'), action: tx('Try again'), onTap: _load);
     } else {
       body = TabBarView(children: [
         RefreshIndicator(onRefresh: () => _load(quiet: true), child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 28), children: _settingsTab())),
@@ -435,8 +442,8 @@ class _WhatsAppManagePageState extends State<WhatsAppManagePage> {
       length: 3,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('WhatsApp bot', style: TextStyle(fontWeight: FontWeight.w800)),
-          bottom: const TabBar(tabs: [Tab(text: 'Settings'), Tab(text: 'Chats'), Tab(text: 'Commands')]),
+          title: Text(tx('WhatsApp bot'), style: TextStyle(fontWeight: FontWeight.w800)),
+          bottom: TabBar(tabs: [Tab(text: tx('Settings')), Tab(text: tx('Chats')), Tab(text: tx('Commands'))]),
         ),
         body: body,
       ),

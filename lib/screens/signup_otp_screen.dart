@@ -7,6 +7,7 @@ import '../core/nav.dart';
 import '../core/theme.dart';
 import '../widgets/otp_panel.dart';
 import 'auth_screen.dart';
+import '../core/lang.dart';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
@@ -44,8 +45,8 @@ class _SignupOtpScreenState extends State<SignupOtpScreen> {
     try { await AccountApi.I.logoutServer(); } catch (_) { await AccountApi.I.logout(); }
     if (mounted) {
       _toast(context, trial
-          ? '🎉 Account created! 1 day of Pro activated — log in to continue.'
-          : 'Account created successfully! Please log in.');
+          ? tx('🎉 Account created! 1 day of Pro activated — log in to continue.')
+          : tx('Account created successfully! Please log in.'));
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(builder: (_) => AuthScreen(onDone: widget.onDone)),
         (r) => false,
@@ -57,7 +58,7 @@ class _SignupOtpScreenState extends State<SignupOtpScreen> {
   Widget build(BuildContext context) => SnowOver(
         child: Scaffold(
         backgroundColor: VC.bg,
-        appBar: AppBar(backgroundColor: VC.bg, elevation: 0, title: const Text('Verify your email')),
+        appBar: AppBar(backgroundColor: VC.bg, elevation: 0, title: Text(tx('Verify your email'))),
         body: SafeArea(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(20),
@@ -66,7 +67,7 @@ class _SignupOtpScreenState extends State<SignupOtpScreen> {
               const SizedBox(height: 20),
               OtpPanel(
                 email: widget.email,
-                button: widget.forLogin ? 'Verify & log in' : 'Verify & create account',
+                button: widget.forLogin ? tx('Verify & log in') : tx('Verify & create account'),
                 onVerify: _verify,
                 onResend: () => widget.forLogin ? AccountApi.I.loginResend(widget.email) : AccountApi.I.signupResend(widget.email),
               ),

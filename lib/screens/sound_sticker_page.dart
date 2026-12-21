@@ -11,6 +11,7 @@ import 'package:video_player/video_player.dart';
 
 import '../core/bot_api.dart';
 import '../core/theme.dart';
+import '../core/lang.dart';
 
 /// Sound sticker maker (Pro tool): a sticker + a sound, sent as ONE WhatsApp message.
 /// Sticker: a gallery photo / video, or a sticker kept from your chats.
@@ -233,7 +234,7 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
     try {
       made = await _soundController();
     } catch (_) {
-      _say('Could not play this sound.');
+      _say(tx('Could not play this sound.'));
       return;
     }
     if (made == null) return;
@@ -254,7 +255,7 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
     } catch (_) {
       if (_pc == c) {
         await _stopPreview();
-        _say('Could not play this sound.');
+        _say(tx('Could not play this sound.'));
       }
     }
   }
@@ -271,7 +272,7 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
     if (x == null) return;
     final b = await x.readAsBytes();
     if (b.length > _maxMedia) {
-      _say('That photo is too big (max 10 MB).');
+      _say(tx('That photo is too big (max 10 MB).'));
       return;
     }
     await _disposeVideo();
@@ -289,7 +290,7 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
     if (x == null) return;
     final b = await x.readAsBytes();
     if (b.length > _maxMedia) {
-      _say('That video is too big (max 10 MB). Pick a shorter one.');
+      _say(tx('That video is too big (max 10 MB). Pick a shorter one.'));
       return;
     }
     setState(() {
@@ -325,8 +326,8 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
       context: context,
       builder: (ctx) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(leading: const Icon(Icons.folder_open_rounded), title: const Text('Files (audio)'), subtitle: const Text('mp3, m4a, ogg ...'), onTap: () => Navigator.pop(ctx, 'files')),
-          ListTile(leading: const Icon(Icons.video_library_rounded), title: const Text('Gallery (a video)'), subtitle: const Text("Its sound is used"), onTap: () => Navigator.pop(ctx, 'gallery')),
+          ListTile(leading: const Icon(Icons.folder_open_rounded), title: Text(tx('Files (audio)')), subtitle: const Text('mp3, m4a, ogg ...'), onTap: () => Navigator.pop(ctx, 'files')),
+          ListTile(leading: const Icon(Icons.video_library_rounded), title: Text(tx('Gallery (a video)')), subtitle: Text(tx("Its sound is used")), onTap: () => Navigator.pop(ctx, 'gallery')),
         ]),
       ),
     );
@@ -340,7 +341,7 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
     if (x == null) return;
     final b = await x.readAsBytes();
     if (b.length > _maxMedia) {
-      _say('That video is too big (max 10 MB). Pick a shorter one.');
+      _say(tx('That video is too big (max 10 MB). Pick a shorter one.'));
       return;
     }
     setState(() {
@@ -369,12 +370,12 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
 
   Future<void> _pickAudio() async {
     await _stopPreview();
-    const group = XTypeGroup(label: 'Audio', mimeTypes: <String>['audio/*']);
+    final group = XTypeGroup(label: tx('Audio'), mimeTypes: <String>['audio/*']);
     final f = await openFile(acceptedTypeGroups: <XTypeGroup>[group]);
     if (f == null) return;
     final b = await f.readAsBytes();
     if (b.length > _maxAudio) {
-      _say('That sound file is too big (max 8 MB).');
+      _say(tx('That sound file is too big (max 8 MB).'));
       return;
     }
     setState(() {
@@ -388,28 +389,28 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
   Future<void> _send() async {
     await _stopPreview();
     if (_media == null && _mid == null) {
-      _say('Pick a sticker first.');
+      _say(tx('Pick a sticker first.'));
       return;
     }
     if (_snd == _Snd.phone && _audio == null) {
-      _say('Pick a sound from your phone.');
+      _say(tx('Pick a sound from your phone.'));
       return;
     }
     if (_snd == _Snd.library && _sfxId.isEmpty) {
-      _say('Pick a sound effect from the library.');
+      _say(tx('Pick a sound effect from the library.'));
       return;
     }
     if (_snd == _Snd.tiktok && !_link.text.toLowerCase().contains('tiktok.com')) {
-      _say('Paste a TikTok link.');
+      _say(tx('Paste a TikTok link.'));
       return;
     }
     if (_snd == _Snd.video && !(_media != null && _kind == 'video')) {
-      _say("Pick a video from the gallery to use the video's own sound.");
+      _say(tx("Pick a video from the gallery to use the video's own sound."));
       return;
     }
     final to = BotApi.fixNumber(_to.text);
     if (_to.text.trim().isNotEmpty && !RegExp(r'^\d{9,15}$').hasMatch(to)) {
-      _say('Enter the number with its country code, like 94711234567.');
+      _say(tx('Enter the number with its country code, like 94711234567.'));
       return;
     }
     setState(() {
@@ -431,16 +432,16 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
         if (to.isNotEmpty) 'to': to,
       });
       _remember(to);
-      final where = to.isEmpty ? 'your own WhatsApp chat' : to;
+      final where = to.isEmpty ? tx('your own WhatsApp chat') : to;
       if (r['mode'] == 'two') {
-        _say('WhatsApp did not take it as one sound sticker, so the sticker and its voice were sent as two messages to $where.', ok: true);
+        _say(tx('WhatsApp did not take it as one sound sticker, so the sticker and its voice were sent as two messages to {where}.', {'where': where}), ok: true);
       } else {
-        _say('Sent to $where. Open it, long-press the sticker and tap "Add to favourites" to keep it in your stickers.', ok: true);
+        _say(tx('Sent to {where}. Open it, long-press the sticker and tap "Add to favourites" to keep it in your stickers.', {'where': where}), ok: true);
       }
     } on BotError catch (e) {
       _say(e.message);
     } catch (_) {
-      _say('Something went wrong. Try again.');
+      _say(tx('Something went wrong. Try again.'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -494,21 +495,21 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Sound sticker', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 19))),
+      appBar: AppBar(title: Text(tx('Sound sticker'), style: TextStyle(fontWeight: FontWeight.w800, fontSize: 19))),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(14, 8, 14, 28),
         children: [
-          _card('1. Sticker', [
+          _card(tx('1. Sticker'), [
             _preview(),
             const SizedBox(height: 12),
             Wrap(spacing: 8, runSpacing: 8, children: [
-              OutlinedButton.icon(onPressed: _busy ? null : _pickPhoto, icon: const Icon(Icons.photo_rounded), label: const Text('Photo')),
-              OutlinedButton.icon(onPressed: _busy ? null : _pickVideo, icon: const Icon(Icons.videocam_rounded), label: const Text('Video / GIF')),
-              OutlinedButton.icon(onPressed: _busy ? null : _pickKept, icon: const Icon(Icons.emoji_emotions_rounded), label: const Text('My WhatsApp stickers')),
+              OutlinedButton.icon(onPressed: _busy ? null : _pickPhoto, icon: const Icon(Icons.photo_rounded), label: Text(tx('Photo'))),
+              OutlinedButton.icon(onPressed: _busy ? null : _pickVideo, icon: const Icon(Icons.videocam_rounded), label: Text(tx('Video / GIF'))),
+              OutlinedButton.icon(onPressed: _busy ? null : _pickKept, icon: const Icon(Icons.emoji_emotions_rounded), label: Text(tx('My WhatsApp stickers'))),
             ]),
             if (_media != null && _kind == 'video') ...[
               const SizedBox(height: 12),
-              Text('Tap the picture to play. Clip: ${_range.start.toStringAsFixed(1)} s to ${_range.end.toStringAsFixed(1)} s (${(_range.end - _range.start).toStringAsFixed(1)} s, max 8 s)', style: TextStyle(fontSize: 12.5, color: VC.sub)),
+              Text('${tx('Tap the picture to play.')} ${_range.start.toStringAsFixed(1)} s – ${_range.end.toStringAsFixed(1)} s (${(_range.end - _range.start).toStringAsFixed(1)} s / 8 s)', style: TextStyle(fontSize: 12.5, color: VC.sub)),
               RangeSlider(
                 values: RangeValues(_range.start.clamp(0.0, _dur > 0 ? _dur : 60.0).toDouble(), _range.end.clamp(0.0, _dur > 0 ? _dur : 60.0).toDouble()),
                 min: 0,
@@ -517,17 +518,17 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
                 labels: RangeLabels('${_range.start.toStringAsFixed(1)} s', '${_range.end.toStringAsFixed(1)} s'),
                 onChanged: _busy ? null : _onRange,
               ),
-              Text('The sticker is always silent. Its sound is chosen in step 2. The longest clip is 8 seconds.', style: TextStyle(fontSize: 11.5, color: VC.sub)),
+              Text(tx('The sticker is always silent. Its sound is chosen in step 2. The longest clip is 8 seconds.'), style: TextStyle(fontSize: 11.5, color: VC.sub)),
             ],
           ]),
-          _card('2. Sound', [
+          _card(tx('2. Sound'), [
             SegmentedButton<_Snd>(
               showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: _Snd.library, label: Text('Library')),
-                ButtonSegment(value: _Snd.phone, label: Text('Phone')),
+              segments: [
+                ButtonSegment(value: _Snd.library, label: Text(tx('Library'))),
+                ButtonSegment(value: _Snd.phone, label: Text(tx('Phone'))),
                 ButtonSegment(value: _Snd.tiktok, label: Text('TikTok')),
-                ButtonSegment(value: _Snd.video, label: Text('Video')),
+                ButtonSegment(value: _Snd.video, label: Text(tx('Video'))),
               ],
               selected: {_snd},
               onSelectionChanged: _busy ? null : (s) {
@@ -541,20 +542,20 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
               OutlinedButton.icon(
                 onPressed: _busy ? null : _pickSfx,
                 icon: const Icon(Icons.queue_music_rounded),
-                label: Text(_sfxName.isEmpty ? 'Pick a sound effect' : _sfxName, maxLines: 1, overflow: TextOverflow.ellipsis),
+                label: Text(_sfxName.isEmpty ? tx('Pick a sound effect') : _sfxName, maxLines: 1, overflow: TextOverflow.ellipsis),
               ),
             if (_snd == _Snd.phone)
               OutlinedButton.icon(
                 onPressed: _busy ? null : _chooseSound,
                 icon: const Icon(Icons.library_music_rounded),
-                label: Text(_audioName.isEmpty ? 'Pick a sound (files or gallery)' : _audioName, maxLines: 1, overflow: TextOverflow.ellipsis),
+                label: Text(_audioName.isEmpty ? tx('Pick a sound (files or gallery)') : _audioName, maxLines: 1, overflow: TextOverflow.ellipsis),
               ),
             if ((_snd == _Snd.phone && _audio != null) || (_snd == _Snd.library && _sfxId.isNotEmpty)) ...[
               const SizedBox(height: 8),
               FilledButton.tonalIcon(
                 onPressed: _busy ? null : _previewSound,
                 icon: Icon(_previewing ? Icons.stop_rounded : Icons.play_arrow_rounded),
-                label: Text(_previewing ? 'Stop' : 'Play sound (${_sRange.start.toStringAsFixed(1)} s to ${_sRange.end.toStringAsFixed(1)} s)'),
+                label: Text(_previewing ? tx('Stop') : '${tx('Play sound')} (${_sRange.start.toStringAsFixed(1)} s – ${_sRange.end.toStringAsFixed(1)} s)'),
               ),
             ],
             if (_snd == _Snd.tiktok)
@@ -562,13 +563,13 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
                 controller: _link,
                 enabled: !_busy,
                 keyboardType: TextInputType.url,
-                decoration: const InputDecoration(labelText: 'TikTok link', hintText: 'https://vt.tiktok.com/...', border: OutlineInputBorder()),
+                decoration: InputDecoration(labelText: tx('TikTok link'), hintText: 'https://vt.tiktok.com/...', border: OutlineInputBorder()),
               ),
             if (_snd == _Snd.video)
-              Text("The sound of the video you picked above, for the part you chose, is used.", style: TextStyle(fontSize: 12.5, color: VC.sub)),
+              Text(tx("The sound of the video you picked above, for the part you chose, is used."), style: TextStyle(fontSize: 12.5, color: VC.sub)),
             if (_snd != _Snd.video) ...[
               const SizedBox(height: 10),
-              Text('Sound clip: ${_sRange.start.toStringAsFixed(1)} s to ${_sRange.end.toStringAsFixed(1)} s (${(_sRange.end - _sRange.start).toStringAsFixed(1)} s, max 8 s)', style: TextStyle(fontSize: 12.5, color: VC.sub)),
+              Text('${tx('Sound clip')}: ${_sRange.start.toStringAsFixed(1)} s – ${_sRange.end.toStringAsFixed(1)} s (${(_sRange.end - _sRange.start).toStringAsFixed(1)} s / 8 s)', style: TextStyle(fontSize: 12.5, color: VC.sub)),
               Builder(builder: (_) {
                 final max = _sDur > 0 ? _sDur : 60.0;
                 return RangeSlider(
@@ -582,16 +583,16 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
               }),
             ],
           ]),
-          _card('3. Send to', [
+          _card(tx('3. Send to'), [
             TextField(
               controller: _to,
               enabled: !_busy,
               keyboardType: TextInputType.phone,
-              decoration: const InputDecoration(labelText: 'Number (empty = your own chat)', hintText: '94711234567', border: OutlineInputBorder()),
+              decoration: InputDecoration(labelText: tx('Number (empty = your own chat)'), hintText: '94711234567', border: OutlineInputBorder()),
             ),
             if (_saved.isNotEmpty) ...[
               const SizedBox(height: 10),
-              Text('Saved numbers (tap to use, x to remove)', style: TextStyle(fontSize: 12, color: VC.sub)),
+              Text(tx('Saved numbers (tap to use, x to remove)'), style: TextStyle(fontSize: 12, color: VC.sub)),
               const SizedBox(height: 6),
               Wrap(spacing: 8, runSpacing: 6, children: [
                 for (final n in _saved)
@@ -608,7 +609,7 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
             child: FilledButton.icon(
               onPressed: _busy ? null : _send,
               icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white)) : const Icon(Icons.send_rounded),
-              label: Text(_busy ? 'Making your sound sticker...' : 'Make & send'),
+              label: Text(_busy ? tx('Making your sound sticker...') : tx('Make & send')),
             ),
           ),
           if (_msg.isNotEmpty)
@@ -656,7 +657,7 @@ class _KeptStickersState extends State<_KeptStickers> {
     } on BotError catch (e) {
       if (mounted) setState(() => _err = e.message);
     } catch (_) {
-      if (mounted && _ids == null) setState(() => _err = 'Could not load your stickers.');
+      if (mounted && _ids == null) setState(() => _err = tx('Could not load your stickers.'));
     }
   }
 
@@ -672,7 +673,7 @@ class _KeptStickersState extends State<_KeptStickers> {
       body = Center(
           child: Padding(
               padding: const EdgeInsets.all(24),
-              child: Text('No stickers kept yet. Stickers that arrive in your chats while the bot is running show up here.', textAlign: TextAlign.center, style: TextStyle(color: VC.sub))));
+              child: Text(tx('No stickers kept yet. Stickers that arrive in your chats while the bot is running show up here.'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub))));
     } else {
       // built only for the stickers on screen, small pictures, kept on the phone after the first load
       final ids = _ids!;
@@ -706,7 +707,7 @@ class _KeptStickersState extends State<_KeptStickers> {
       height: h,
       child: Column(children: [
         const SizedBox(height: 14),
-        const Text('My WhatsApp stickers', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+        Text(tx('My WhatsApp stickers'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
         const SizedBox(height: 6),
         Expanded(child: body),
       ]),
@@ -755,7 +756,7 @@ class _SfxPickerState extends State<_SfxPicker> {
     } on BotError catch (e) {
       if (mounted) setState(() => _err = e.message);
     } catch (_) {
-      if (mounted) setState(() => _err = 'Could not load the sounds.');
+      if (mounted) setState(() => _err = tx('Could not load the sounds.'));
     }
   }
 
@@ -794,9 +795,9 @@ class _SfxPickerState extends State<_SfxPicker> {
     } else if (_all == null) {
       body = const Center(child: CircularProgressIndicator());
     } else if (_all!.isEmpty) {
-      body = Center(child: Padding(padding: const EdgeInsets.all(24), child: Text('No sound effects on the server yet. Add audio files to the server\'s sounds folder.', textAlign: TextAlign.center, style: TextStyle(color: VC.sub))));
+      body = Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(tx('No sound effects on the server yet. Add audio files to the server\'s sounds folder.'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub))));
     } else if (list.isEmpty) {
-      body = Center(child: Text('Nothing found', style: TextStyle(color: VC.sub)));
+      body = Center(child: Text(tx('Nothing found'), style: TextStyle(color: VC.sub)));
     } else {
       body = ListView.builder(
         itemCount: list.length,
@@ -821,14 +822,14 @@ class _SfxPickerState extends State<_SfxPicker> {
         height: h,
         child: Column(children: [
           const SizedBox(height: 14),
-          const Text('Sound effects', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+          Text(tx('Sound effects'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
             child: TextField(
               onChanged: (v) => setState(() => _q = v),
               decoration: InputDecoration(
                 prefixIcon: const Icon(Icons.search_rounded),
-                hintText: _all == null ? 'Search sounds' : 'Search ${_all!.length} sounds',
+                hintText: _all == null ? tx('Search sounds') : tx('Search {n} sounds', {'n': '${_all!.length}'}),
                 border: const OutlineInputBorder(),
                 isDense: true,
               ),
@@ -845,7 +846,7 @@ class _SfxPickerState extends State<_SfxPicker> {
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: ChoiceChip(
-                        label: Text(c.isEmpty ? 'All' : c),
+                        label: Text(c.isEmpty ? tx('All') : c),
                         selected: _cat == c,
                         onSelected: (_) => setState(() => _cat = c),
                       ),

@@ -1,13 +1,20 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/bot_api.dart';
+import '../core/flow.dart';
 import '../core/smooth_route.dart';
 import '../core/theme.dart';
 import 'telegram_add.dart';
 import 'tools_pages.dart' show ChatFavs, ChatFilterBar;
+import 'tg_account.dart';
+import 'tg_media.dart';
+import 'buy_screen.dart';
+import '../core/lang.dart';
 
 const _tgBlue = Color(0xFF229ED9);
 
@@ -15,9 +22,9 @@ void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
   ..showSnackBar(SnackBar(content: Text(m)));
 
-String _err(Object e) => e is BotError ? (e.code == 'not_running' ? 'Your Telegram bot is not running right now.' : e.message) : 'Something went wrong. Try again.';
+String _err(Object e) => e is BotError ? (e.code == 'not_running' ? tx('Your Telegram bot is not running right now.') : e.message) : tx('Something went wrong. Try again.');
 
-/// Manage the linked Telegram bot from the app: switches, command groups, texts, broadcast and its chats.
+/// The Telegram page: the person's own chats, the switches of their bot, and its commands to copy.
 class TelegramManagePage extends StatefulWidget {
   const TelegramManagePage({super.key});
   @override
@@ -52,9 +59,14 @@ class _TelegramManagePageState extends State<TelegramManagePage> {
   }
 
   Future<void> _load({bool quiet = false}) async {
+    if (!BotApi.I.tgLinked) { // no bot yet: its tabs show how to add one
+      if (mounted) setState(() => _loading = false);
+      return;
+    }
     if (!quiet) setState(() { _loading = true; _error = null; });
     try {
       final r = await BotApi.I.tgStatus();
+      _gone = false;
       _st = r;
       _stAt = DateTime.now();
       final t = (r['texts'] as Map?) ?? const {};
@@ -102,7 +114,7 @@ class _TelegramManagePageState extends State<TelegramManagePage> {
     setState(() => _busyText = true);
     try {
       await BotApi.I.tgTexts(_welcome.text.trim(), _rules.text.trim());
-      if (mounted) _toast(context, 'Saved');
+      if (mounted) _toast(context, tx('Saved'));
     } catch (e) {
       if (mounted) _toast(context, _err(e));
     }
@@ -111,15 +123,15 @@ class _TelegramManagePageState extends State<TelegramManagePage> {
 
   Future<void> _sendBroadcast() async {
     final t = _broadcast.text.trim();
-    if (t.isEmpty) return _toast(context, 'Write a message first.');
+    if (t.isEmpty) return _toast(context, tx('Write a message first.'));
     final go = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('Send to everyone?'),
-        content: Text('This message goes to ${_target == 'all' ? 'all users and groups' : _target == 'users' ? 'all users' : 'all groups'} of your bot.'),
+        title: Text(tx('Send to everyone?')),
+        content: Text(tx('This message goes to {who} of your bot.', {'who': _target == 'all' ? tx('all users and groups') : _target == 'users' ? tx('all users') : tx('all groups')})),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Send')),
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tx('Cancel'))),
+          TextButton(onPressed: () => Navigator.pop(c, true), child: Text(tx('Send'))),
         ],
       ),
     );
@@ -129,7 +141,7 @@ class _TelegramManagePageState extends State<TelegramManagePage> {
       final r = await BotApi.I.tgBroadcast(t, _target);
       final b = (r['broadcast'] as Map?) ?? const {};
       _broadcast.clear();
-      if (mounted) _toast(context, 'Sending to ${b['total'] ?? 0} chats...');
+      if (mounted) _toast(context, tx('Sending to {n} chats...', {'n': '${b['total'] ?? 0}'}));
       Future.delayed(const Duration(seconds: 4), () => mounted ? _load(quiet: true) : null);
     } catch (e) {
       if (mounted) _toast(context, _err(e));
@@ -141,30 +153,33 @@ class _TelegramManagePageState extends State<TelegramManagePage> {
     final go = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('Remove this Telegram bot?'),
-        content: const Text('The bot stops working and its saved data (notes, filters, chats) is deleted. You can add it again later.'),
+        title: Text(tx('Remove this Telegram bot?')),
+        content: Text(tx('The bot stops working and its saved data (notes, filters, chats) is deleted. You can add it again later.')),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(c, true), child: Text('Remove', style: TextStyle(color: VC.red))),
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tx('Cancel'))),
+          TextButton(onPressed: () => Navigator.pop(c, true), child: Text(tx('Remove'), style: TextStyle(color: VC.red))),
         ],
       ),
     );
     if (go != true) return;
     try {
       await BotApi.I.tgRemove();
-      if (mounted) Navigator.of(context).pop();
+      if (mounted) setState(() => _st = null);
     } catch (e) {
       if (mounted) _toast(context, _err(e));
     }
   }
 
   // ---------- pieces ----------
-  Widget _switchRow(String title, String sub, bool v, String key) => Padding(
+  Widget _switchRow(String title, String sub, bool v, String key, {bool isNew = false}) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
         child: Row(children: [
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600)),
+              Row(children: [
+                Flexible(child: Text(title, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600))),
+                if (isNew) const Padding(padding: EdgeInsets.only(left: 8), child: NewLabel()),
+              ]),
               if (sub.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(sub, style: TextStyle(fontSize: 12.5, color: VC.sub))),
             ]),
           ),
@@ -172,20 +187,17 @@ class _TelegramManagePageState extends State<TelegramManagePage> {
         ]),
       );
 
-  Widget _card(List<Widget> rows) => Container(
-        decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(18)),
-        child: Column(children: [
-          for (var i = 0; i < rows.length; i++) ...[
-            if (i > 0) Divider(height: 1, indent: 16, endIndent: 16, color: VC.line),
-            rows[i],
-          ]
-        ]),
-      );
+  Widget _rows(List<Widget> rows) => Column(children: [
+        for (var i = 0; i < rows.length; i++) ...[
+          if (i > 0) Divider(height: 1, indent: 16, endIndent: 16, color: VC.line),
+          rows[i],
+        ]
+      ]);
 
   Widget _stat(String label, Object? v) => Expanded(
         child: Column(children: [
-          Text('${v ?? 0}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-          Text(label, style: TextStyle(fontSize: 11.5, color: VC.sub)),
+          Text('${v ?? 0}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Colors.white)),
+          Text(label, style: const TextStyle(fontSize: 11.5, color: Colors.white)),
         ]),
       );
 
@@ -195,41 +207,44 @@ class _TelegramManagePageState extends State<TelegramManagePage> {
     final claim = (st['claimLink'] ?? '').toString();
     final status = (st['status'] ?? '').toString();
     final on = status == 'connected';
-    return VCard(
+    return FlowHero(
+      icon: Icons.send_rounded,
+      colors: const [Color(0xFF1F86BC), Color(0xFF125279)],
+      title: (st['name'] ?? tx('Telegram bot')).toString(),
+      sub: '@${st['username'] ?? ''}',
+      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+        FlowPill(on ? tx('Online') : status.isEmpty ? tx('Offline') : status, on: on),
+        IconButton(
+          tooltip: tx('Messages to the bot'),
+          onPressed: () async {
+            await Navigator.of(context).push(MaterialPageRoute(builder: (_) => _BotInboxPage(enabled: _settings['chatlog'] ?? false)));
+            _load(quiet: true);
+          },
+          icon: const Icon(Icons.mark_unread_chat_alt_rounded, color: Colors.white),
+        ),
+      ]),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          const IconBubble(Icons.send_rounded, bg: Color(0xFFD6EAF8), fg: _tgBlue),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text((st['name'] ?? 'Telegram bot').toString(), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-              Text('@${st['username'] ?? ''}', style: TextStyle(color: VC.sub, fontSize: 13)),
-            ]),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(color: on ? VC.greenSoft : const Color(0x22C9362B), borderRadius: BorderRadius.circular(20)),
-            child: Text(on ? 'Online' : status.isEmpty ? 'Offline' : status, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: on ? VC.green : VC.red)),
-          ),
-        ]),
-        const SizedBox(height: 14),
-        Row(children: [
-          _stat('Users', stats['users']),
-          _stat('Groups', stats['groups']),
-          _stat('Commands', stats['commands']),
-          _stat('Downloads', stats['downloads']),
+          _stat(tx('Users'), stats['users']),
+          _stat(tx('Groups'), stats['groups']),
+          _stat(tx('Commands'), stats['commands']),
+          _stat(tx('Downloads'), stats['downloads']),
         ]),
         if (st['owner'] != null) ...[
           const SizedBox(height: 10),
-          Text('Owner: ${st['owner']}', style: TextStyle(color: VC.sub, fontSize: 13)),
+          Text(tx('Owner: {name}', {'name': '${st['owner']}'}), style: const TextStyle(color: Colors.white, fontSize: 13)),
         ],
         if (claim.isNotEmpty) ...[
           const SizedBox(height: 12),
-          GreenButton('Open Telegram to become the owner', onPressed: () => launchUrl(Uri.parse(claim), mode: LaunchMode.externalApplication)),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: const Color(0xFF125279), minimumSize: const Size(0, 48)),
+            onPressed: () => launchUrl(Uri.parse(claim), mode: LaunchMode.externalApplication),
+            child: Text(tx('Open Telegram to become the owner'), style: const TextStyle(fontWeight: FontWeight.w800)),
+          ),
         ],
         if (st['uptime'] != null) ...[
           const SizedBox(height: 8),
-          LiveUptime(uptime: st['uptime'].toString(), at: _stAt, style: TextStyle(color: VC.sub, fontSize: 12)),
+          LiveUptime(uptime: st['uptime'].toString(), at: _stAt, style: const TextStyle(color: Colors.white, fontSize: 12)),
         ],
       ]),
     );
@@ -241,14 +256,16 @@ class _TelegramManagePageState extends State<TelegramManagePage> {
     final autos = ((st['auto'] as List?) ?? const []).map((e) => (e as Map).cast<String, dynamic>()).toList();
     final groups = ((st['groups'] as List?) ?? const []).map((e) => (e as Map).cast<String, dynamic>()).toList();
     final bc = st['broadcast'] is Map ? (st['broadcast'] as Map) : null;
-    Widget section(String title, String key) {
+    Widget section(IconData icon, Color color, String title, String key) {
       final list = autos.where((a) => a['section'] == key).toList();
       if (list.isEmpty) return const SizedBox.shrink();
-      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const SizedBox(height: 18),
-        SectionLabel(title),
-        _card([for (final a in list) _switchRow(a['title'].toString(), a['desc'].toString(), sw[a['key']] ?? false, a['key'].toString())]),
-      ]);
+      return FlowSection(
+        icon: icon,
+        color: color,
+        title: title,
+        sub: onOf(list.where((a) => sw[a['key']] ?? false).length, list.length),
+        child: _rows([for (final a in list) _switchRow(a['title'].toString(), a['desc'].toString(), sw[a['key']] ?? false, a['key'].toString())]),
+      );
     }
 
     return [
@@ -260,58 +277,80 @@ class _TelegramManagePageState extends State<TelegramManagePage> {
           child: Row(children: [
             const Icon(Icons.lock_rounded, color: Color(0xFF9A6700)),
             const SizedBox(width: 12),
-            const Expanded(
-              child: Text('This bot is paused. Telegram bots work only while your Zanebot account is on Pro. Get Pro and it starts again by itself.',
+            Expanded(
+              child: Text(tx('This bot is paused: Telegram is not in your package now. Buy a package with Telegram and it starts again by itself.'),
                   style: TextStyle(color: Color(0xFF5C4400), fontSize: 13.5, fontWeight: FontWeight.w600)),
+            ),
+            const SizedBox(width: 8),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: const Color(0xFF9A6700), padding: const EdgeInsets.symmetric(horizontal: 12)),
+              onPressed: () async {
+                await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BuyScreen(feature: 'tg')));
+                _load(quiet: true);
+              },
+              child: Text(tx('Buy')),
             ),
           ]),
         ),
       _header(),
-      section('General', 'general'),
-      section('Group protection (all groups)', 'protect'),
-      section('Alerts to you', 'alerts'),
-      const SizedBox(height: 18),
-      const SectionLabel('Command groups'),
-      _card([for (final g in groups) _switchRow(g['title'].toString(), g['desc'].toString(), sw[g['key']] ?? true, g['key'].toString())]),
-      const SizedBox(height: 18),
-      const SectionLabel('Welcome and rules'),
-      VCard(
+      const SizedBox(height: 14),
+      FlowSection(
+        icon: Icons.terminal_rounded,
+        color: _tgBlue,
+        title: tx('Commands on / off'),
+        sub: onOf(groups.where((g) => sw[g['key']] ?? true).length, groups.length),
+        child: _rows([for (final g in groups) _switchRow(g['title'].toString(), g['desc'].toString(), sw[g['key']] ?? true, g['key'].toString(), isNew: g['isNew'] == true)]),
+      ),
+      section(Icons.tune_rounded, const Color(0xFF1B7F5A), tx('General'), 'general'),
+      section(Icons.shield_rounded, const Color(0xFF5E5CE6), tx('Group protection (all groups)'), 'protect'),
+      section(Icons.notifications_active_rounded, const Color(0xFFC77700), tx('Alerts to you'), 'alerts'),
+      FlowSection(
+        icon: Icons.waving_hand_rounded,
+        color: const Color(0xFFB03A8C),
+        title: tx('Welcome and rules'),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          TextField(controller: _welcome, maxLines: 3, maxLength: 1000, decoration: const InputDecoration(labelText: 'Welcome message', helperText: 'Use {name} and {group}')),
+          TextField(controller: _welcome, maxLines: 3, maxLength: 1000, decoration: InputDecoration(labelText: tx('Welcome message'), helperText: tx('Use {name} and {group}'))),
           const SizedBox(height: 8),
-          TextField(controller: _rules, maxLines: 4, maxLength: 2000, decoration: const InputDecoration(labelText: 'Group rules (/rules)')),
+          TextField(controller: _rules, maxLines: 4, maxLength: 2000, decoration: InputDecoration(labelText: tx('Group rules (/rules)'))),
           const SizedBox(height: 8),
-          GreenButton('Save texts', busy: _busyText, onPressed: _busyText ? null : _saveTexts),
+          GreenButton(tx('Save texts'), busy: _busyText, onPressed: _busyText ? null : _saveTexts),
         ]),
       ),
-      const SizedBox(height: 18),
-      const SectionLabel('Message everyone'),
-      VCard(
+      ),
+      FlowSection(
+        icon: Icons.campaign_rounded,
+        color: const Color(0xFFE5484D),
+        title: tx('Message everyone'),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          TextField(controller: _broadcast, maxLines: 3, maxLength: 4000, decoration: const InputDecoration(labelText: 'Message')),
+          TextField(controller: _broadcast, maxLines: 3, maxLength: 4000, decoration: InputDecoration(labelText: tx('Message'))),
           const SizedBox(height: 4),
           SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'all', label: Text('All')),
-              ButtonSegment(value: 'users', label: Text('Users')),
-              ButtonSegment(value: 'groups', label: Text('Groups')),
+            segments: [
+              ButtonSegment(value: 'all', label: Text(tx('All'))),
+              ButtonSegment(value: 'users', label: Text(tx('Users'))),
+              ButtonSegment(value: 'groups', label: Text(tx('Groups'))),
             ],
             selected: {_target},
             onSelectionChanged: (s) => setState(() => _target = s.first),
           ),
           const SizedBox(height: 10),
-          GreenButton('Send', busy: _busyBc, onPressed: _busyBc ? null : _sendBroadcast),
+          GreenButton(tx('Send'), busy: _busyBc, onPressed: _busyBc ? null : _sendBroadcast),
           if (bc != null && bc['total'] != null) ...[
             const SizedBox(height: 8),
             Text(
-              'Last: ${bc['sent'] ?? 0} sent, ${bc['failed'] ?? 0} failed of ${bc['total']}${bc['running'] == true ? ' (sending...)' : ''}',
+              '${tx('Last: {s} sent, {f} failed of {t}', {'s': '${bc['sent'] ?? 0}', 'f': '${bc['failed'] ?? 0}', 't': '${bc['total']}'})}${bc['running'] == true ? ' …' : ''}',
               style: TextStyle(color: VC.sub, fontSize: 12.5),
             ),
           ],
         ]),
       ),
+      ),
       const SizedBox(height: 18),
-      Center(child: TextButton(onPressed: _remove, style: TextButton.styleFrom(foregroundColor: VC.red), child: const Text('Remove this Telegram bot'))),
+      Center(child: TextButton(onPressed: _remove, style: TextButton.styleFrom(foregroundColor: VC.red), child: Text(tx('Remove this Telegram bot')))),
     ];
   }
 
@@ -321,7 +360,7 @@ class _TelegramManagePageState extends State<TelegramManagePage> {
     return [
       Padding(
         padding: const EdgeInsets.only(bottom: 10, left: 4, right: 4),
-        child: Text('Everything your bot understands. Turn a group off in Settings > Command groups.', style: TextStyle(color: VC.sub, fontSize: 13)),
+        child: Text(tx('Tap a command to copy it.'), style: TextStyle(color: VC.sub, fontSize: 13)),
       ),
       for (final g in groups)
         Padding(
@@ -332,7 +371,9 @@ class _TelegramManagePageState extends State<TelegramManagePage> {
               data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
               child: ExpansionTile(
                 title: Row(children: [
-                  Expanded(child: Text(g['title'].toString(), style: const TextStyle(fontWeight: FontWeight.w700))),
+                  Flexible(child: Text(g['title'].toString(), style: const TextStyle(fontWeight: FontWeight.w700))),
+                  if (g['isNew'] == true) const Padding(padding: EdgeInsets.only(left: 8), child: NewLabel()),
+                  const Spacer(),
                   if (sw[g['key']] == false) Text('OFF', style: TextStyle(color: VC.red, fontSize: 11, fontWeight: FontWeight.w800)),
                 ]),
                 subtitle: Text(g['desc'].toString(), style: TextStyle(color: VC.sub, fontSize: 12.5)),
@@ -340,12 +381,25 @@ class _TelegramManagePageState extends State<TelegramManagePage> {
                 expandedCrossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   for (final it in (g['items'] as List).cast<Map>())
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(it['cmd'].toString(), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
-                        Text(it['desc'].toString(), style: TextStyle(color: VC.sub, fontSize: 12.5)),
-                      ]),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () {
+                        Clipboard.setData(ClipboardData(text: it['cmd'].toString()));
+                        HapticFeedback.selectionClick();
+                        _toast(context, tx('Copied: {t}', {'t': '${it['cmd']}'}));
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                        child: Row(children: [
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(it['cmd'].toString(), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                              Text(it['desc'].toString(), style: TextStyle(color: VC.sub, fontSize: 12.5)),
+                            ]),
+                          ),
+                          Icon(Icons.copy_rounded, size: 17, color: VC.green),
+                        ]),
+                      ),
                     ),
                 ],
               ),
@@ -367,37 +421,64 @@ class _TelegramManagePageState extends State<TelegramManagePage> {
         ),
       );
 
-  @override
-  Widget build(BuildContext context) {
-    Widget body;
-    if (_loading) {
-      body = Center(child: CircularProgressIndicator(color: VC.green));
-    } else if (_gone) {
-      body = _centerMsg('This Telegram bot is not linked any more.', action: 'Add a Telegram bot', onTap: () async {
-        await BotApi.I.clearTg();
-        if (!mounted) return;
-        Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const TelegramAddCard()));
-      });
-    } else if (_error != null || _st == null) {
-      body = _centerMsg(_error ?? 'Could not load.', action: 'Try again', onTap: _load);
-    } else {
-      body = TabBarView(children: [
-        RefreshIndicator(onRefresh: () => _load(quiet: true), child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 28), children: _settingsTab())),
-        _TgChatsTab(enabled: (_settings['chatlog'] ?? false), onEnable: () => _flip('chatlog', true)),
-        ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 28), children: _commandsTab()),
+  /// A tab of the bot: how to add one, loading, an error, or [ready].
+  Widget _botTab(List<Widget> Function() ready) {
+    if (_loading) return Center(child: CircularProgressIndicator(color: VC.green));
+    if (!BotApi.I.tgLinked) {
+      return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 28), children: [
+        TelegramAddCard(embedded: true, onAdded: () => _load()),
       ]);
     }
-    return DefaultTabController(
-      length: 3,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('Telegram bot', style: TextStyle(fontWeight: FontWeight.w800)),
-          bottom: const TabBar(tabs: [Tab(text: 'Settings'), Tab(text: 'Chats'), Tab(text: 'Commands')]),
-        ),
-        body: body,
-      ),
-    );
+    if (_gone) {
+      return _centerMsg(tx('This Telegram bot is not linked any more.'), action: tx('Add a Telegram bot'), onTap: () async {
+        await BotApi.I.clearTg();
+        if (mounted) setState(() => _gone = false);
+      });
+    }
+    if (_error != null || _st == null) return _centerMsg(_error ?? tx('Could not load.'), action: tx('Try again'), onTap: _load);
+    return RefreshIndicator(onRefresh: () => _load(quiet: true), child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 28), children: ready()));
   }
+
+  @override
+  Widget build(BuildContext context) => LangBuilder(
+        builder: (context) => DefaultTabController(
+          length: 3,
+          child: Scaffold(
+            appBar: AppBar(
+              title: const Text('Telegram', style: TextStyle(fontWeight: FontWeight.w800)),
+              bottom: TabBar(tabs: [Tab(text: tx('Chats')), Tab(text: tx('On / off')), Tab(text: tx('Commands'))]),
+            ),
+            body: TabBarView(children: [const TgAccountPage(), _botTab(_settingsTab), _botTab(_commandsTab)]),
+          ),
+        ),
+      );
+}
+
+/// Messages people sent to the BOT (they are not in the own account). Opened from the small icon on the bot's card.
+class _BotInboxPage extends StatefulWidget {
+  final bool enabled;
+  const _BotInboxPage({required this.enabled});
+  @override
+  State<_BotInboxPage> createState() => _BotInboxPageState();
+}
+
+class _BotInboxPageState extends State<_BotInboxPage> {
+  late bool _on = widget.enabled;
+
+  Future<void> _enable() async {
+    try {
+      await BotApi.I.tgSet('chatlog', true);
+      if (mounted) setState(() => _on = true);
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(tx('Messages to the bot'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 19))),
+        body: _TgChatsTab(enabled: _on, onEnable: _enable),
+      );
 }
 
 // =====================================================================
@@ -418,6 +499,7 @@ class _TgChatsTabState extends State<_TgChatsTab> with AutomaticKeepAliveClientM
   Timer? _timer;
   int _f = 0;
   Set<String> _favs = {};
+  bool _readsGroups = true;
   static const _favKey = 'favChatsTg';
 
   @override
@@ -450,6 +532,7 @@ class _TgChatsTabState extends State<_TgChatsTab> with AutomaticKeepAliveClientM
     try {
       final r = await BotApi.I.tgChats();
       _chats = ((r['chats'] as List?) ?? const []).map((e) => (e as Map).cast<String, dynamic>()).toList();
+      _readsGroups = r['readsGroups'] != false;
       _error = null;
     } catch (e) {
       if (!quiet) _error = _err(e);
@@ -458,6 +541,7 @@ class _TgChatsTabState extends State<_TgChatsTab> with AutomaticKeepAliveClientM
   }
 
   String _ago(int ms) {
+    if (ms <= 0) return '';
     final d = DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(ms));
     if (d.inMinutes < 1) return 'now';
     if (d.inHours < 1) return '${d.inMinutes}m';
@@ -475,10 +559,10 @@ class _TgChatsTabState extends State<_TgChatsTab> with AutomaticKeepAliveClientM
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             const IconBubble(Icons.forum_rounded, size: 64, bg: Color(0xFFD6EAF8), fg: _tgBlue),
             const SizedBox(height: 14),
-            Text('Chats in the app is off. Turn it on to read what people send your bot and answer from here. The server keeps the last 60 messages of each chat.',
+            Text(tx('Chats in the app is off. Turn it on to read what people send your bot and answer from here. The server keeps the last 200 messages of each chat.'),
                 textAlign: TextAlign.center, style: TextStyle(color: VC.sub, fontSize: 14.5)),
             const SizedBox(height: 16),
-            SizedBox(width: 220, child: GreenButton('Turn on', onPressed: widget.onEnable)),
+            SizedBox(width: 220, child: GreenButton(tx('Turn on'), onPressed: widget.onEnable)),
           ]),
         ),
       );
@@ -488,11 +572,11 @@ class _TgChatsTabState extends State<_TgChatsTab> with AutomaticKeepAliveClientM
       return Center(child: Padding(padding: const EdgeInsets.all(28), child: Column(mainAxisSize: MainAxisSize.min, children: [
         Text(_error!, textAlign: TextAlign.center, style: TextStyle(color: VC.sub)),
         const SizedBox(height: 12),
-        OutlinedButton(onPressed: _load, child: const Text('Try again')),
+        OutlinedButton(onPressed: _load, child: Text(tx('Try again'))),
       ])));
     }
     if (_chats.isEmpty) {
-      return Center(child: Padding(padding: const EdgeInsets.all(28), child: Text('No chats yet. When someone writes to your bot, the chat shows up here.', textAlign: TextAlign.center, style: TextStyle(color: VC.sub, fontSize: 14.5))));
+      return Center(child: Padding(padding: const EdgeInsets.all(28), child: Text(tx('No chats yet. When someone writes to your bot, the chat shows up here.'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub, fontSize: 14.5))));
     }
     bool isFav(Map<String, dynamic> c) => _favs.contains(c['id'].toString());
     final unreadN = _chats.where((c) => ((c['unread'] as num?)?.toInt() ?? 0) > 0).length;
@@ -509,9 +593,25 @@ class _TgChatsTabState extends State<_TgChatsTab> with AutomaticKeepAliveClientM
         padding: const EdgeInsets.fromLTRB(14, 4, 14, 0),
         child: ChatFilterBar(selected: _f, onSelect: (i) => setState(() => _f = i), counts: [0, unreadN, _chats.where(isFav).length, groupN]),
       ),
+      // Telegram gives a bot only the commands of a group until its privacy mode is turned off
+      if (!_readsGroups && _chats.any((c) => c['type'] == 'group' || c['type'] == 'supergroup'))
+        Container(
+          margin: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: VC.soft, borderRadius: BorderRadius.circular(14)),
+          child: Row(children: [
+            const Icon(Icons.info_rounded, color: _tgBlue, size: 20),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(tx('To see every group message: open @BotFather, send /setprivacy, choose this bot, tap Disable. Then add the bot to the group again.'),
+                  style: TextStyle(fontSize: 12.5, color: VC.sub)),
+            ),
+            TextButton(onPressed: () => launchUrl(Uri.parse('https://t.me/BotFather'), mode: LaunchMode.externalApplication), child: Text(tx('Open'))),
+          ]),
+        ),
       Expanded(
         child: shown.isEmpty
-            ? Center(child: Text('Nothing here.', style: TextStyle(color: VC.sub, fontSize: 14.5)))
+            ? Center(child: Text(tx('Nothing here.'), style: TextStyle(color: VC.sub, fontSize: 14.5)))
             : RefreshIndicator(
       onRefresh: () => _load(quiet: true),
       child: ListView.separated(
@@ -522,18 +622,14 @@ class _TgChatsTabState extends State<_TgChatsTab> with AutomaticKeepAliveClientM
           final c = shown[i];
           final title = (c['title'] ?? '').toString();
           final unread = (c['unread'] as num?)?.toInt() ?? 0;
-          final group = c['type'] != 'private';
           return ListTile(
-            leading: CircleAvatar(
-              backgroundColor: group ? VC.greenSoft : const Color(0xFFD6EAF8),
-              child: group ? Icon(Icons.groups_rounded, color: VC.green) : Text(title.isEmpty ? '?' : title.characters.first.toUpperCase(), style: const TextStyle(color: _tgBlue, fontWeight: FontWeight.w800)),
-            ),
+            leading: TgAvatar(chat: c['id'].toString(), title: title, type: (c['type'] ?? 'private').toString()),
             title: Text('${isFav(c) ? '★ ' : ''}$title', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
             onLongPress: () async {
               final id = c['id'].toString();
               setState(() => _favs.contains(id) ? _favs.remove(id) : _favs.add(id));
               await ChatFavs.save(_favKey, _favs);
-              if (mounted) _toast(context, _favs.contains(id) ? 'Added to favourites' : 'Removed from favourites');
+              if (mounted) _toast(context, _favs.contains(id) ? tx('Added to favourites') : tx('Removed from favourites'));
             },
             subtitle: Text((c['last'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
             trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -547,7 +643,7 @@ class _TgChatsTabState extends State<_TgChatsTab> with AutomaticKeepAliveClientM
                 ),
             ]),
             onTap: () async {
-              await Navigator.of(context).push(MaterialPageRoute(builder: (_) => _TgChatPage(id: c['id'].toString(), title: title)));
+              await Navigator.of(context).push(MaterialPageRoute(builder: (_) => _TgChatPage(id: c['id'].toString(), title: title, type: (c['type'] ?? 'private').toString())));
               if (mounted) _load(quiet: true);
             },
           );
@@ -560,8 +656,8 @@ class _TgChatsTabState extends State<_TgChatsTab> with AutomaticKeepAliveClientM
 }
 
 class _TgChatPage extends StatefulWidget {
-  final String id, title;
-  const _TgChatPage({required this.id, required this.title});
+  final String id, title, type;
+  const _TgChatPage({required this.id, required this.title, required this.type});
   @override
   State<_TgChatPage> createState() => _TgChatPageState();
 }
@@ -626,6 +722,23 @@ class _TgChatPageState extends State<_TgChatPage> {
     if (mounted) setState(() => _sending = false);
   }
 
+  Future<void> _sendPhoto() async {
+    if (_sending) return;
+    final x = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1600, maxHeight: 2400, imageQuality: 82);
+    if (x == null || !mounted) return;
+    setState(() => _sending = true);
+    try {
+      final r = await BotApi.I.tgSendPhoto(widget.id, await x.readAsBytes(), caption: _text.text.trim());
+      _text.clear();
+      final c = r['chat'];
+      if (c is Map && c['msgs'] is List) _msgs = (c['msgs'] as List).map((e) => (e as Map).cast<String, dynamic>()).toList();
+      if (mounted) _toBottom();
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
+    if (mounted) setState(() => _sending = false);
+  }
+
   String _clock(int ms) {
     final d = DateTime.fromMillisecondsSinceEpoch(ms);
     return '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
@@ -635,7 +748,14 @@ class _TgChatPageState extends State<_TgChatPage> {
   Widget build(BuildContext context) {
     final multi = _msgs.map((m) => m['n']).toSet().length > 2;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.title, style: const TextStyle(fontWeight: FontWeight.w800))),
+      appBar: AppBar(
+        titleSpacing: 0,
+        title: Row(children: [
+          TgAvatar(chat: widget.id, title: widget.title, type: widget.type, size: 38),
+          const SizedBox(width: 10),
+          Expanded(child: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18))),
+        ]),
+      ),
       body: Column(children: [
         Expanded(
           child: _loading
@@ -662,7 +782,12 @@ class _TgChatPageState extends State<_TgChatPage> {
                             ),
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                               if (!mine && multi) Text((m['n'] ?? '').toString(), style: const TextStyle(color: _tgBlue, fontSize: 12, fontWeight: FontWeight.w700)),
-                              Text((m['t'] ?? '').toString(), style: TextStyle(color: mine ? Colors.white : null, fontSize: 15)),
+                              if (m['f'] is Map) TgMedia(key: ValueKey((m['f'] as Map)['id']), f: m['f'] as Map, mine: mine, text: (m['t'] ?? '').toString()),
+                              if (tgCaption(m).isNotEmpty)
+                                Padding(
+                                  padding: EdgeInsets.only(top: m['f'] is Map ? 6 : 0),
+                                  child: SelectableText(tgCaption(m), style: TextStyle(color: mine ? Colors.white : VC.text, fontSize: 15)),
+                                ),
                               const SizedBox(height: 2),
                               Align(
                                 alignment: Alignment.centerRight,
@@ -679,6 +804,7 @@ class _TgChatPageState extends State<_TgChatPage> {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 6, 8, 8),
             child: Row(children: [
+              IconButton(tooltip: tx('Photo'), onPressed: _sending ? null : _sendPhoto, icon: const Icon(Icons.add_photo_alternate_rounded, color: _tgBlue)),
               Expanded(
                 child: TextField(
                   controller: _text,
@@ -687,7 +813,7 @@ class _TgChatPageState extends State<_TgChatPage> {
                   textInputAction: TextInputAction.send,
                   onSubmitted: (_) => _send(),
                   decoration: InputDecoration(
-                    hintText: 'Reply as your bot',
+                    hintText: tx('Reply as your bot'),
                     filled: true,
                     fillColor: VC.card,
                     contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),

@@ -126,37 +126,91 @@ class SnowLayer extends StatelessWidget {
       ]);
 }
 
-/// A small Santa hat, drawn with paths (no image file).
-class SantaHat extends StatelessWidget {
+/// A small Santa hat, drawn with paths (no image file). Its heavy tip hangs over to the other side and swings slowly,
+/// as if it is about to fall off.
+class SantaHat extends StatefulWidget {
   final double width;
   const SantaHat({super.key, required this.width});
-
   @override
-  Widget build(BuildContext context) => SizedBox(width: width, height: width * 0.8, child: CustomPaint(painter: _HatPainter()));
+  State<SantaHat> createState() => _SantaHatState();
 }
 
-class _HatPainter extends CustomPainter {
+class _SantaHatState extends State<SantaHat> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 3200))..repeat();
+
   @override
-  void paint(Canvas canvas, Size s) {
-    final w = s.width, h = s.height;
-    final body = Path()
-      ..moveTo(w * 0.04, h * 0.84)
-      ..quadraticBezierTo(w * 0.1, h * 0.12, w * 0.74, h * 0.16)
-      ..quadraticBezierTo(w * 0.9, h * 0.5, w * 0.98, h * 0.84)
-      ..close();
-    canvas.drawPath(body, Paint()..color = const Color(0xFFD62F2F)..isAntiAlias = true);
-    // a lighter fold on the hat
-    final fold = Path()
-      ..moveTo(w * 0.42, h * 0.84)
-      ..quadraticBezierTo(w * 0.42, h * 0.3, w * 0.7, h * 0.2)
-      ..quadraticBezierTo(w * 0.62, h * 0.5, w * 0.7, h * 0.84)
-      ..close();
-    canvas.drawPath(fold, Paint()..color = const Color(0xFFE85050)..isAntiAlias = true);
-    final white = Paint()..color = Colors.white..isAntiAlias = true;
-    canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(0, h * 0.72, w, h * 0.28), Radius.circular(h * 0.14)), white);
-    canvas.drawCircle(Offset(w * 0.76, h * 0.14), h * 0.15, white);
+  void dispose() {
+    _c.dispose();
+    super.dispose();
   }
 
   @override
-  bool shouldRepaint(_HatPainter old) => false;
+  Widget build(BuildContext context) => RepaintBoundary(
+        child: AnimatedBuilder(
+          animation: _c,
+          builder: (_, __) {
+            final a = _c.value * 2 * math.pi;
+            // the tip swings, the whole hat only gives way a little, a moment later
+            return Transform.rotate(
+              angle: math.sin(a - 0.7) * 0.025,
+              alignment: Alignment.bottomCenter,
+              child: SizedBox(width: widget.width, height: widget.width * 0.95, child: CustomPaint(painter: _HatPainter(math.sin(a) * 0.13 + math.sin(2 * a) * 0.03))),
+            );
+          },
+        ),
+      );
+}
+
+class _HatPainter extends CustomPainter {
+  final double swing;
+  _HatPainter(this.swing);
+
+  @override
+  void paint(Canvas canvas, Size s) {
+    final w = s.width, h = s.height;
+    Paint fill(Color c) => Paint()
+      ..color = c
+      ..isAntiAlias = true;
+    // the tip turns around the top of the hat
+    final cx = 0.50 * w, cy = 0.10 * h, cs = math.cos(swing), sn = math.sin(swing);
+    Offset turn(double x, double y) => Offset(cx + (x * w - cx) * cs - (y * h - cy) * sn, cy + (x * w - cx) * sn + (y * h - cy) * cs);
+    final tip = turn(-0.10, 0.66), outer = turn(0.02, 0.04), inner = turn(0.16, 0.34);
+    final body = Path()
+      ..moveTo(w * 0.94, h * 0.80)
+      ..cubicTo(w * 0.96, h * 0.40, w * 0.84, h * 0.02, cx, h * 0.03)
+      ..quadraticBezierTo(outer.dx, outer.dy, tip.dx - w * 0.045, tip.dy)
+      ..lineTo(tip.dx + w * 0.06, tip.dy + h * 0.02)
+      ..quadraticBezierTo(inner.dx, inner.dy, w * 0.33, h * 0.34)
+      ..quadraticBezierTo(w * 0.14, h * 0.52, w * 0.10, h * 0.80)
+      ..close();
+    canvas.drawPath(body, fill(const Color(0xFFD62F2F)));
+    // the shadow where it folds over
+    final fold = Path()
+      ..moveTo(w * 0.33, h * 0.34)
+      ..quadraticBezierTo(w * 0.44, h * 0.24, w * 0.60, h * 0.26)
+      ..quadraticBezierTo(w * 0.42, h * 0.34, w * 0.24, h * 0.56)
+      ..quadraticBezierTo(w * 0.27, h * 0.42, w * 0.33, h * 0.34)
+      ..close();
+    canvas.drawPath(fold, fill(const Color(0xFFA81F1F)));
+    final light = Path()
+      ..moveTo(w * 0.70, h * 0.80)
+      ..cubicTo(w * 0.78, h * 0.50, w * 0.72, h * 0.20, w * 0.58, h * 0.10)
+      ..cubicTo(w * 0.84, h * 0.20, w * 0.90, h * 0.50, w * 0.88, h * 0.80)
+      ..close();
+    canvas.drawPath(light, fill(const Color(0xFFE85050)));
+    final edge = Paint()
+      ..color = const Color(0x22000000)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = math.max(0.5, w * 0.014)
+      ..isAntiAlias = true;
+    final brim = RRect.fromRectAndRadius(Rect.fromLTWH(0, h * 0.72, w, h * 0.27), Radius.circular(h * 0.13));
+    canvas.drawRRect(brim, fill(Colors.white));
+    canvas.drawRRect(brim, edge);
+    final ball = Offset(tip.dx, tip.dy + h * 0.05);
+    canvas.drawCircle(ball, w * 0.14, fill(Colors.white));
+    canvas.drawCircle(ball, w * 0.14, edge);
+  }
+
+  @override
+  bool shouldRepaint(_HatPainter old) => old.swing != swing;
 }

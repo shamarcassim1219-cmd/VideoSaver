@@ -13,6 +13,7 @@ import '../core/config.dart';
 import '../core/downloads.dart';
 import '../core/lang.dart';
 import '../core/nav.dart';
+import '../core/packages.dart';
 import '../core/theme.dart';
 import 'about_screen.dart';
 import 'auth_screen.dart';
@@ -20,6 +21,7 @@ import 'invite_screen.dart';
 import 'language_screen.dart';
 import 'shell.dart';
 import 'support_screen.dart';
+import 'buy_screen.dart';
 import 'wallet_screen.dart';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
@@ -66,6 +68,7 @@ class _UpdateBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final name = (info['name'] ?? '').toString();
+    final dl = appUpdater.download.value, state = dl['state'], f = appUpdater.fraction;
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
       decoration: BoxDecoration(
@@ -78,16 +81,29 @@ class _UpdateBanner extends StatelessWidget {
         const SizedBox(width: 12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(name.isEmpty ? 'New version ready' : 'Zanebot $name is ready', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+            Text(name.isEmpty ? tx('New version ready') : tx('Zanebot {name} is ready', {'name': '$name'}), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
             const SizedBox(height: 2),
-            Text('Update now to get the newest features and fixes.', style: TextStyle(color: VC.sub, fontSize: 12.5)),
+            Text(
+              state == 'ready'
+                  ? tx('Downloaded. Tap Install.')
+                  : state != 'running'
+                      ? tx('Update now to get the newest features and fixes.')
+                      : dl['wait'] == 'wifi'
+                          ? tx('It will download by itself on Wi-Fi.')
+                          : '${tx('Downloading in the background')}${f == null ? '…' : ' ${(f * 100).round()}%'}',
+              style: TextStyle(color: VC.sub, fontSize: 12.5),
+            ),
+            if (state == 'running' && dl['wait'] != 'wifi') ...[
+              const SizedBox(height: 6),
+              ClipRRect(borderRadius: BorderRadius.circular(3), child: LinearProgressIndicator(value: f, minHeight: 5, color: VC.green, backgroundColor: VC.line)),
+            ],
           ]),
         ),
         const SizedBox(width: 8),
         FilledButton(
           style: FilledButton.styleFrom(backgroundColor: VC.green, padding: const EdgeInsets.symmetric(horizontal: 16)),
-          onPressed: () => appUpdater.check(context, force: true),
-          child: const Text('Update'),
+          onPressed: () => appUpdater.check(context, force: true, autoStart: state == 'ready' || (state == 'running' && dl['wait'] != 'wifi')),
+          child: Text(state == 'ready' ? tx('Install') : tx('Update')),
         ),
       ]),
     );
@@ -106,7 +122,7 @@ class SettingsScreen extends StatelessWidget {
     SupportUnread.I.refresh();
     WalletInfo.I.refresh();
     return ListenableBuilder(
-        listenable: Listenable.merge([Lang.I, Downloads.I, NotifPref.I, SupportUnread.I, WalletInfo.I, appUpdater.available]),
+        listenable: Listenable.merge([Lang.I, Downloads.I, NotifPref.I, SupportUnread.I, WalletInfo.I, appUpdater.available, appUpdater.download]),
         builder: (context, _) => SafeArea(
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
@@ -124,6 +140,8 @@ class SettingsScreen extends StatelessWidget {
                 _Row(Icons.account_balance_wallet_rounded, VC.green, tr('wallet'),
                     WalletInfo.I.value.isEmpty ? tr('walletSub') : '${tr('walletBalance')}: ${WalletInfo.I.value}',
                     () => _open(context, const WalletScreen())),
+                _Row(Icons.workspace_premium_rounded, const Color(0xFFE08A00), tx('Buy package'), tx('WhatsApp, Telegram, Discord and tools'),
+                    () => _open(context, const BuyScreen())),
               ]),
               const SizedBox(height: 18),
               SectionLabel(tr('general')),
@@ -146,14 +164,14 @@ class SettingsScreen extends StatelessWidget {
               const SizedBox(height: 18),
               SectionLabel(tr('about')),
               _Group(rows: [
-                _Row(Icons.policy_rounded, const Color(0xFFE5484D), tr('refundPolicy'), tr('refundPolicySub'), () => _open(context, const RefundScreen())),
+                _Row(Icons.policy_rounded, const Color(0xFFE5484D), tr('refundPolicy'), '', () => _open(context, const RefundScreen())),
                 _Row(Icons.info_rounded, VC.logo, tr('aboutTitle'), '', () => _open(context, const AboutScreen())),
               ]),
               // Account (change password / delete account / log out) sits at the very bottom now,
               // past everything else — the normal place these least-used, most-destructive actions go.
               if (AccountApi.I.loggedIn) ...[
                 const SizedBox(height: 18),
-                const SectionLabel('Account'),
+                SectionLabel(tx('Account')),
                 const _AccountCard(),
               ],
               const SizedBox(height: 24),
@@ -273,6 +291,7 @@ class _AccountHeaderState extends State<_AccountHeader> with WidgetsBindingObser
   @override
   Widget build(BuildContext context) {
     final pro = BotApi.I.proCached || AccountApi.I.isPro;
+    final parts = [for (final b in packageBots) if (BotApi.I.feats.contains(b.$1)) b.$2].join(' + '); // a package: its bots
     return VCard(
       child: Row(children: [
         Container(
@@ -289,8 +308,8 @@ class _AccountHeaderState extends State<_AccountHeader> with WidgetsBindingObser
             Text(_AccountCardState._maskEmail(AccountApi.I.email), overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
             const SizedBox(height: 3),
             // Pro belongs to the phone (wallet, slip, key or offer), so this follows the phone's answer, same as the Tools page.
-            Text(pro ? tr('accPro') : tr('accFree'),
-                style: TextStyle(color: pro ? VC.green : VC.sub, fontSize: 12.5, fontWeight: FontWeight.w700)),
+            Text(pro ? tr('accPro') : (parts.isNotEmpty ? parts : tr('accFree')),
+                style: TextStyle(color: pro || parts.isNotEmpty ? VC.green : VC.sub, fontSize: 12.5, fontWeight: FontWeight.w700)),
           ]),
         ),
       ]),
@@ -321,13 +340,13 @@ class _AccountCardState extends State<_AccountCard> {
       context: context,
       builder: (d) => AlertDialog(
         backgroundColor: VC.card,
-        title: Text(linked ? 'Unlink your bot first' : 'Log out?'),
+        title: Text(linked ? tx('Unlink your bot first') : tx('Log out?')),
         content: Text(linked
-            ? 'A WhatsApp / Telegram bot is still linked. Unlink it in the Bots tab, then log out.'
-            : 'Do you want to log out of this account?'),
+            ? tx('A WhatsApp / Telegram bot is still linked. Unlink it in the Bots tab, then log out.')
+            : tx('Do you want to log out of this account?')),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(d, false), child: Text(linked ? 'OK' : 'Cancel')),
-          if (!linked) TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Log out')),
+          TextButton(onPressed: () => Navigator.pop(d, false), child: Text(linked ? 'OK' : tx('Cancel'))),
+          if (!linked) TextButton(onPressed: () => Navigator.pop(d, true), child: Text(tx('Log out'))),
         ],
       ),
     );
@@ -344,7 +363,7 @@ class _AccountCardState extends State<_AccountCard> {
           content: Row(children: [
             SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5, color: VC.green)),
             const SizedBox(width: 16),
-            const Expanded(child: Text('Logging out…')),
+            Expanded(child: Text(tx('Logging out…'))),
           ]),
         ),
       ),
@@ -359,12 +378,12 @@ class _AccountCardState extends State<_AccountCard> {
     } on AccountError catch (e) {
       if (mounted) {
         Navigator.of(context, rootNavigator: true).pop();
-        _toast(context, "Couldn't log out: ${e.message} You are still logged in.");
+        _toast(context, tx("Couldn't log out: {why} You are still logged in.", {'why': e.message}));
       }
     } catch (_) {
       if (mounted) {
         Navigator.of(context, rootNavigator: true).pop();
-        _toast(context, "Couldn't log out. You are still logged in. Try again.");
+        _toast(context, tx("Couldn't log out. You are still logged in. Try again."));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -377,15 +396,15 @@ class _AccountCardState extends State<_AccountCard> {
       context: context,
       builder: (d) => AlertDialog(
         backgroundColor: VC.card,
-        title: const Text('Change password'),
+        title: Text(tx('Change password')),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: old, obscureText: true, decoration: const InputDecoration(labelText: 'Current password')),
+          TextField(controller: old, obscureText: true, decoration: InputDecoration(labelText: tx('Current password'))),
           const SizedBox(height: 10),
-          TextField(controller: nw, obscureText: true, decoration: const InputDecoration(labelText: 'New password')),
+          TextField(controller: nw, obscureText: true, decoration: InputDecoration(labelText: tx('New password'))),
         ]),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Save')),
+          TextButton(onPressed: () => Navigator.pop(d, false), child: Text(tx('Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(d, true), child: Text(tx('Save'))),
         ],
       ),
     );
@@ -393,7 +412,7 @@ class _AccountCardState extends State<_AccountCard> {
     setState(() => _busy = true);
     try {
       await AccountApi.I.changePassword(old.text, nw.text);
-      if (mounted) _toast(context, 'Password changed.');
+      if (mounted) _toast(context, tx('Password changed.'));
     } on AccountError catch (e) {
       if (mounted) _toast(context, e.message);
     } finally {
@@ -408,27 +427,27 @@ class _AccountCardState extends State<_AccountCard> {
       context: context,
       builder: (d) => AlertDialog(
         backgroundColor: VC.card,
-        title: const Text('Delete account?'),
+        title: Text(tx('Delete account?')),
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('This permanently deletes your Zanebot account. Your WhatsApp bot itself is not affected.'),
+          Text(tx('This permanently deletes your Zanebot account. Your WhatsApp bot itself is not affected.')),
           const SizedBox(height: 14),
           TextField(
             controller: ctl,
             obscureText: byPassword,
             autofocus: true,
-            decoration: InputDecoration(labelText: byPassword ? 'Enter your password to confirm' : 'Type DELETE to confirm'),
+            decoration: InputDecoration(labelText: byPassword ? tx('Enter your password to confirm') : tx('Type DELETE to confirm')),
           ),
         ]),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
-          FilledButton(style: FilledButton.styleFrom(backgroundColor: VC.red), onPressed: () => Navigator.pop(d, true), child: const Text('Delete')),
+          TextButton(onPressed: () => Navigator.pop(d, false), child: Text(tx('Cancel'))),
+          FilledButton(style: FilledButton.styleFrom(backgroundColor: VC.red), onPressed: () => Navigator.pop(d, true), child: Text(tx('Delete'))),
         ],
       ),
     );
     final typed = ctl.text;
     ctl.dispose();
     if (sure != true || !mounted) return;
-    if (typed.trim().isEmpty) return _toast(context, byPassword ? 'Enter your password to delete the account.' : 'Type DELETE to delete the account.');
+    if (typed.trim().isEmpty) return _toast(context, byPassword ? tx('Enter your password to delete the account.') : tx('Type DELETE to delete the account.'));
     setState(() => _busy = true);
     // waiting dialog: the success message only appears after the SERVER confirmed the deletion
     showDialog<void>(
@@ -441,7 +460,7 @@ class _AccountCardState extends State<_AccountCard> {
           content: Row(children: [
             SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5, color: VC.green)),
             const SizedBox(width: 16),
-            const Expanded(child: Text('Deleting account…')),
+            Expanded(child: Text(tx('Deleting account…'))),
           ]),
         ),
       ),
@@ -452,7 +471,7 @@ class _AccountCardState extends State<_AccountCard> {
       if (mounted) Navigator.of(context, rootNavigator: true).pop(); // close the waiting dialog
       _toAuth();
       final ctx = navKey.currentContext;
-      if (ctx != null) _toast(ctx, 'Your account was deleted.');
+      if (ctx != null) _toast(ctx, tx('Your account was deleted.'));
     } on AccountError catch (e) {
       if (mounted) {
         Navigator.of(context, rootNavigator: true).pop();
@@ -461,7 +480,7 @@ class _AccountCardState extends State<_AccountCard> {
     } catch (_) {
       if (mounted) {
         Navigator.of(context, rootNavigator: true).pop();
-        _toast(context, 'Could not delete the account. It was NOT deleted. Try again.');
+        _toast(context, tx('Could not delete the account. It was NOT deleted. Try again.'));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -500,10 +519,10 @@ class _AccountCardState extends State<_AccountCard> {
   Widget build(BuildContext context) {
     return VCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (AccountApi.I.provider == 'password') _action(Icons.lock_reset_rounded, const Color(0xFF0A84FF), 'Change password', _changePassword),
-        _action(Icons.delete_forever_rounded, VC.red, 'Delete account', _deleteAccount, danger: true),
+        if (AccountApi.I.provider == 'password') _action(Icons.lock_reset_rounded, const Color(0xFF0A84FF), tx('Change password'), _changePassword),
+        _action(Icons.delete_forever_rounded, VC.red, tx('Delete account'), _deleteAccount, danger: true),
         // last on purpose: the order picked earlier (Change password, Delete account, then Log out)
-        _action(Icons.logout_rounded, const Color(0xFFFF9500), 'Log out', _logout),
+        _action(Icons.logout_rounded, const Color(0xFFFF9500), tx('Log out'), _logout),
       ]),
     );
   }

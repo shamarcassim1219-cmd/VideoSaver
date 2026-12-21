@@ -18,6 +18,7 @@ import '../core/remote.dart';
 import '../core/theme.dart';
 import 'blocked_screen.dart';
 import 'gift_claim.dart';
+import 'present_screen.dart';
 import 'bots_screen.dart';
 import 'settings_screen.dart';
 import 'support_screen.dart';
@@ -72,6 +73,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
       // December Season Offer card (December only, nothing is given before the tap)
       await Future.delayed(const Duration(milliseconds: 1200));
       if (mounted) await showGiftIfAvailable(context);
+      if (mounted) await showPresentIfAvailable(context); // a new phone's promo code
     });
   }
 

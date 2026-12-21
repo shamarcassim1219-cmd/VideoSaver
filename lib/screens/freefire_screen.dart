@@ -6,12 +6,18 @@ import 'package:flutter/services.dart';
 
 import '../core/bot_api.dart';
 import '../core/christmas.dart';
+import '../core/flow.dart';
 import '../core/smooth_route.dart';
 import '../core/theme.dart';
+import 'transfer_screen.dart';
 import 'wallet_screen.dart';
+import '../core/lang.dart';
 
 const _fireA = Color(0xFFFF8A1F);
 const _fireB = Color(0xFFD93A0B);
+
+/// The same four steps on every Freefire page: choose, ID, pay, delivered.
+Widget _steps(int at) => FlowSteps([tx('Service'), tx('Player ID'), tx('Pay'), tx('Delivered')], at, color: _fireB);
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
@@ -20,10 +26,10 @@ void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
 IconData _svcIcon(String k) => k == 'guild' ? Icons.shield_rounded : k == 'like' ? Icons.thumb_up_rounded : Icons.trending_up_rounded;
 
 String _svcSub(String k) => k == 'guild'
-    ? 'Deploy bots to farm your guild\'s glory'
+    ? tx('Deploy bots to farm your guild\'s glory')
     : k == 'like'
-        ? 'Send likes to a player'
-        : 'Raise a player\'s level';
+        ? tx('Send likes to a player')
+        : tx('Raise a player\'s level');
 
 String _num(num v) => v.toInt().toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
 
@@ -71,24 +77,31 @@ class _FreefireScreenState extends State<FreefireScreen> {
 
   String get _cur => (_d?['currency'] ?? 'Rs.').toString();
   double get _bal => ((_d?['balance'] as num?) ?? 0).toDouble();
+  double get _ffBal => ((_d?['ffBalance'] as num?) ?? 0).toDouble();
+  double get _rate => ((_d?['rate'] as num?) ?? 0).toDouble();
   bool get _free => _d?['free'] == true;
   List<Map<String, dynamic>> get _services => ((_d?['services'] as List?) ?? []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
   List<Map<String, dynamic>> get _orders => ((_d?['orders'] as List?) ?? []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
 
   Future<void> _openService(Map<String, dynamic> s) async {
     if (s['available'] != true) {
-      _toast(context, '${s['title']} is coming soon.');
+      _toast(context, tx('{title} is coming soon.', {'title': '${s['title']}'}));
       return;
     }
     final pick = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => _OrderSheet(service: s, currency: _cur, balance: _bal, free: _free),
+      builder: (_) => _OrderSheet(service: s, currency: _cur, balance: _ffBal, free: _free),
     );
     if (pick == null || !mounted) return;
     final ordered = await Navigator.of(context).push<bool>(smoothRoute(_ProgressPage(service: s, pack: pick['pack'] as Map<String, dynamic>, uid: pick['uid'] as String, currency: _cur)));
     if (ordered == true) _load();
+  }
+
+  Future<void> _transfer() async {
+    await Navigator.of(context).push(smoothRoute(const TransferScreen()));
+    _load();
   }
 
   Future<void> _topUp() async {
@@ -108,7 +121,7 @@ class _FreefireScreenState extends State<FreefireScreen> {
                         child: Column(mainAxisSize: MainAxisSize.min, children: [
                           Text(_err!, textAlign: TextAlign.center, style: TextStyle(color: VC.sub)),
                           const SizedBox(height: 12),
-                          OutlinedButton(onPressed: _load, child: const Text('Try again')),
+                          OutlinedButton(onPressed: _load, child: Text(tx('Try again'))),
                         ]),
                       ),
                     )
@@ -120,7 +133,7 @@ class _FreefireScreenState extends State<FreefireScreen> {
 
   Widget _body() {
     return ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 28), physics: const AlwaysScrollableScrollPhysics(), children: [
-      // balance
+      // the Mini Wallet (USDT)
       Container(
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
@@ -128,33 +141,47 @@ class _FreefireScreenState extends State<FreefireScreen> {
           borderRadius: BorderRadius.circular(22),
           boxShadow: [BoxShadow(color: _fireB.withAlpha(70), blurRadius: 18, offset: const Offset(0, 8))],
         ),
-        child: Row(children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(color: Colors.white.withAlpha(48), shape: BoxShape.circle),
-            child: const Icon(Icons.local_fire_department_rounded, color: Colors.white, size: 28),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(_free ? 'Free access' : 'Wallet balance', style: const TextStyle(color: Colors.white70, fontSize: 13)),
-              const SizedBox(height: 2),
-              Text(_free ? 'No charge' : walletMoney(_bal, _cur), style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w800)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(_free ? tx('Free access') : tx('Mini Wallet'), style: const TextStyle(color: Colors.white70, fontSize: 13)),
+          const SizedBox(height: 2),
+          Text(_free ? tx('No charge') : usdtMoney(_ffBal), style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w800)),
+          if (!_free) ...[
+            Text('${tx('Main wallet')}: ${walletMoney(_bal, _cur)}${_rate > 0 ? '  ·  1 USDT = ${walletMoney(_rate, _cur)}' : ''}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+            const SizedBox(height: 12),
+            Row(children: [
+              Expanded(
+                child: FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: _fireB),
+                  onPressed: _transfer,
+                  child: Text(tx('Transfer'), style: const TextStyle(fontWeight: FontWeight.w800)),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white)),
+                  onPressed: _topUp,
+                  child: Text(tx('Top up'), style: const TextStyle(fontWeight: FontWeight.w800)),
+                ),
+              ),
             ]),
+          ],
+          const SizedBox(height: 6),
+          InkWell(
+            onTap: () {
+              Clipboard.setData(ClipboardData(text: BotApi.I.device));
+              _toast(context, tx('Copied'));
+            },
+            child: Text('${tx('Phone ID')}: ${BotApi.I.device}  ⧉', style: const TextStyle(color: Colors.white70, fontSize: 11)),
           ),
-          if (!_free)
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: _fireB, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
-              onPressed: _topUp,
-              child: const Text('Top up', style: TextStyle(fontWeight: FontWeight.w800)),
-            ),
         ]),
       ),
       const SizedBox(height: 18),
-      Text('Services', style: TextStyle(color: VC.sub, fontSize: 13, fontWeight: FontWeight.w700)),
+      _steps(0),
+      const SizedBox(height: 18),
+      Text(tx('Services'), style: TextStyle(color: VC.sub, fontSize: 13, fontWeight: FontWeight.w700)),
       const SizedBox(height: 4),
-      Text('Tap the clock icon on a box to see its history.', style: TextStyle(color: VC.sub, fontSize: 11.5)),
+      Text(tx('Tap the clock icon on a box to see its history.'), style: TextStyle(color: VC.sub, fontSize: 11.5)),
       const SizedBox(height: 12),
       GridView.count(
         crossAxisCount: 3,
@@ -197,7 +224,7 @@ class _FreefireScreenState extends State<FreefireScreen> {
                 const SizedBox(height: 8),
                 Text(s['title'].toString(), textAlign: TextAlign.center, maxLines: 2, style: TextStyle(color: VC.text, fontSize: 13, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 2),
-                Text(on ? 'Buy now' : 'Coming soon', textAlign: TextAlign.center, style: TextStyle(color: VC.sub, fontSize: 10.5)),
+                Text(on ? tx('Buy now') : tx('Coming soon'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub, fontSize: 10.5)),
               ]),
               Positioned(
                 top: 0,
@@ -238,7 +265,7 @@ class _ServiceHistoryScreen extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: Text('$title history', style: const TextStyle(fontWeight: FontWeight.w700))),
         body: orders.isEmpty
-            ? Center(child: Text('No orders yet.', style: TextStyle(color: VC.sub)))
+            ? Center(child: Text(tx('No orders yet.'), style: TextStyle(color: VC.sub)))
             : ListView(
                 padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
                 children: [for (final o in orders) _orderRow(context, o, cur: cur)],
@@ -248,9 +275,9 @@ class _ServiceHistoryScreen extends StatelessWidget {
 
 String _stepLabel(Map<String, dynamic> o) {
   final st = o['status'].toString();
-  if (st == 'done') return 'Delivered';
-  if (st == 'failed') return o['refunded'] == true ? 'Refunded' : 'Failed';
-  return o['sent'] == true ? 'Processing (sent to reseller)' : 'Sending your order';
+  if (st == 'done') return tx('Delivered');
+  if (st == 'failed') return o['refunded'] == true ? tx('Refunded') : tx('Failed');
+  return o['sent'] == true ? tx('Processing (sent to reseller)') : tx('Sending your order');
 }
 
 Future<void> _showDetail(BuildContext context, Map<String, dynamic> o, {required String cur}) async {
@@ -259,17 +286,17 @@ Future<void> _showDetail(BuildContext context, Map<String, dynamic> o, {required
     builder: (_) => AlertDialog(
       title: Text(o['title'].toString()),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        _kv('Order', o['id'].toString()),
-        _kv('Status', _stepLabel(o)),
+        _kv(tx('Order'), o['id'].toString()),
+        _kv(tx('Status'), _stepLabel(o)),
         _kv('${o['unit']}', _num(o['qty'] as num).toString()),
-        if (o['groupsLaunched'] != null) _kv('Groups started', _num(o['groupsLaunched'] as num).toString()),
+        if (o['groupsLaunched'] != null) _kv(tx('Groups started'), _num(o['groupsLaunched'] as num).toString()),
         _kv('ID', o['uid'].toString()),
-        _kv('Ordered', walletWhen((o['created'] as num).toInt())),
-        if ((o['finished'] as num?) != null && (o['finished'] as num) > 0) _kv(o['status'] == 'done' ? 'Delivered' : 'Ended', walletWhen((o['finished'] as num).toInt())),
-        if (!o['free'] && (o['price'] as num?) != null && (o['price'] as num) > 0) _kv('Paid', walletMoney((o['price'] as num).toDouble(), cur)),
+        _kv(tx('Ordered'), walletWhen((o['created'] as num).toInt())),
+        if ((o['finished'] as num?) != null && (o['finished'] as num) > 0) _kv(o['status'] == 'done' ? tx('Delivered') : tx('Ended'), walletWhen((o['finished'] as num).toInt())),
+        if (!o['free'] && (o['price'] as num?) != null && (o['price'] as num) > 0) _kv(tx('Paid'), ((o['usdt'] as num?) ?? 0) > 0 ? usdtMoney(o['usdt'] as num) : walletMoney((o['price'] as num).toDouble(), cur)),
         if ((o['message'] ?? '').toString().isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(o['message'].toString(), style: TextStyle(color: VC.red, fontSize: 12.5))),
       ]),
-      actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Close'))],
+      actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(tx('Close')))],
     ),
   );
 }
@@ -285,7 +312,7 @@ Widget _kv(String k, String v) => Padding(
 Widget _orderRow(BuildContext context, Map<String, dynamic> o, {required String cur}) {
   final st = o['status'].toString();
   final color = st == 'done' ? VC.green : st == 'failed' ? VC.red : _fireA;
-  final label = st == 'done' ? 'Delivered' : st == 'failed' ? 'Declined' : 'Processing';
+  final label = st == 'done' ? tx('Delivered') : st == 'failed' ? tx('Declined') : tx('Processing');
   return Padding(
     padding: const EdgeInsets.only(bottom: 10),
     child: VCard(
@@ -359,12 +386,12 @@ class _OrderSheetState extends State<_OrderSheet> {
   Future<void> _buy() async {
     final uid = _uid.text.replaceAll(RegExp(r'\s'), '');
     if (!RegExp(r'^\d{5,16}$').hasMatch(uid)) {
-      setState(() => _err = 'Enter a correct ${widget.service['ask']} (numbers only).');
+      setState(() => _err = tx('Enter a correct {ask} (numbers only).', {'ask': '${widget.service['ask']}'}));
       return;
     }
     final p = _sel;
     if (p == null) {
-      setState(() => _err = 'Choose a package.');
+      setState(() => _err = tx('Choose a package.'));
       return;
     }
     // Always confirm the ID before paying. If the service has a profile-check API set up, look the UID up first
@@ -401,7 +428,7 @@ class _OrderSheetState extends State<_OrderSheet> {
   Widget build(BuildContext context) {
     final k = widget.service['key'].toString();
     final p = _sel;
-    final price = p == null ? 0.0 : (p['price'] as num).toDouble();
+    final price = p == null ? 0.0 : ((p['usdt'] as num?) ?? 0).toDouble();
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       child: Container(
@@ -422,6 +449,8 @@ class _OrderSheetState extends State<_OrderSheet> {
               Text(widget.service['title'].toString(), style: TextStyle(color: VC.text, fontSize: 20, fontWeight: FontWeight.w800)),
             ]),
             const SizedBox(height: 18),
+            _steps(_uid.text.length >= 6 && p != null ? 2 : 1),
+            const SizedBox(height: 18),
             Text(widget.service['ask'].toString(), style: TextStyle(color: VC.sub, fontSize: 13, fontWeight: FontWeight.w700)),
             const SizedBox(height: 6),
             TextField(
@@ -434,11 +463,11 @@ class _OrderSheetState extends State<_OrderSheet> {
                 filled: true,
                 fillColor: VC.card,
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: VC.line)),
-                suffixIcon: IconButton(icon: const Icon(Icons.content_paste_rounded), onPressed: _paste, tooltip: 'Paste'),
+                suffixIcon: IconButton(icon: const Icon(Icons.content_paste_rounded), onPressed: _paste, tooltip: tx('Paste')),
               ),
             ),
             const SizedBox(height: 16),
-            Text('Package', style: TextStyle(color: VC.sub, fontSize: 13, fontWeight: FontWeight.w700)),
+            Text(tx('Package'), style: TextStyle(color: VC.sub, fontSize: 13, fontWeight: FontWeight.w700)),
             const SizedBox(height: 8),
             Wrap(spacing: 10, runSpacing: 10, children: [
               for (final pk in _packs)
@@ -451,7 +480,7 @@ class _OrderSheetState extends State<_OrderSheet> {
                     padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
                       Text(_num(pk['qty'] as num), style: TextStyle(color: VC.text, fontWeight: FontWeight.w800, fontSize: 16)),
-                      Text(widget.free ? 'Free' : walletMoney((pk['price'] as num), widget.currency), style: TextStyle(color: VC.sub, fontSize: 11.5)),
+                      Text(widget.free ? tx('Free') : usdtMoney((pk['usdt'] as num?) ?? 0), style: TextStyle(color: VC.sub, fontSize: 11.5)),
                     ]),
                   ),
                   onSelected: (_) => setState(() {
@@ -466,16 +495,16 @@ class _OrderSheetState extends State<_OrderSheet> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Row(children: [
-                  Text('Total', style: TextStyle(color: VC.sub)),
+                  Text(tx('Total'), style: TextStyle(color: VC.sub)),
                   const Spacer(),
-                  Text(walletMoney(price, widget.currency), style: TextStyle(color: VC.text, fontWeight: FontWeight.w800, fontSize: 17)),
+                  Text(usdtMoney(price), style: TextStyle(color: VC.text, fontWeight: FontWeight.w800, fontSize: 17)),
                 ]),
               ),
-            GreenButton(_checking ? 'Checking…' : (widget.free ? 'Get it now' : 'Buy now'), onPressed: _checking ? null : _buy),
+            GreenButton(_checking ? tx('Checking…') : (widget.free ? tx('Get it now') : tx('Buy now')), onPressed: _checking ? null : _buy),
             const SizedBox(height: 8),
-            Center(child: Text(widget.free ? 'Delivered automatically' : 'Paid from your wallet. Delivered automatically. Refunded if it fails.', textAlign: TextAlign.center, style: TextStyle(color: VC.sub, fontSize: 12))),
+            Center(child: Text(widget.free ? tx('Delivered automatically') : tx('Paid from your Mini Wallet. Delivered automatically. Refunded if it fails.'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub, fontSize: 12))),
             if ((widget.service['etaDays'] as num?) != null && (widget.service['etaDays'] as num) > 0)
-              Center(child: Padding(padding: const EdgeInsets.only(top: 2), child: Text('Usually within ${(widget.service['etaDays'] as num).toInt()} day(s)', style: TextStyle(color: VC.sub, fontSize: 12)))),
+              Center(child: Padding(padding: const EdgeInsets.only(top: 2), child: Text(tx('Usually within {n} day(s)', {'n': '${(widget.service['etaDays'] as num).toInt()}'}), style: TextStyle(color: VC.sub, fontSize: 12)))),
           ]),
         ),
       ),
@@ -493,18 +522,18 @@ class _VerifySheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-        title: Text(!checked ? 'Confirm the $ask' : (found ? 'Confirm this account' : 'Account not found')),
+        title: Text(!checked ? tx('Confirm the {ask}', {'ask': '$ask'}) : (found ? tx('Confirm this account') : tx('Account not found'))),
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('$ask: $uid', style: const TextStyle(fontWeight: FontWeight.w700)),
           if (checked && found && name.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text('Name: $name')),
           if (checked && found && level.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text('Level: $level')),
-          if (checked && !found) Padding(padding: const EdgeInsets.only(top: 6), child: Text('We could not find an account for this $ask. Double check it before buying.', style: TextStyle(color: VC.sub))),
-          if (!checked) Padding(padding: const EdgeInsets.only(top: 6), child: Text('Make sure this $ask is correct - once sent, it cannot be undone.', style: TextStyle(color: VC.sub))),
-          if (etaDays > 0) Padding(padding: const EdgeInsets.only(top: 10), child: Text('Usually delivered within $etaDays day${etaDays == 1 ? '' : 's'}.', style: TextStyle(color: VC.sub, fontSize: 12.5))),
+          if (checked && !found) Padding(padding: const EdgeInsets.only(top: 6), child: Text(tx('We could not find an account for this {ask}. Double check it before buying.', {'ask': '$ask'}), style: TextStyle(color: VC.sub))),
+          if (!checked) Padding(padding: const EdgeInsets.only(top: 6), child: Text(tx('Make sure this {ask} is correct - once sent, it cannot be undone.', {'ask': '$ask'}), style: TextStyle(color: VC.sub))),
+          if (etaDays > 0) Padding(padding: const EdgeInsets.only(top: 10), child: Text(tx('Usually delivered within {n} day(s).', {'n': '$etaDays'}), style: TextStyle(color: VC.sub, fontSize: 12.5))),
         ]),
         actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.of(context).pop(true), child: Text(checked && found ? 'Confirm & buy' : (checked ? 'Buy anyway' : 'Confirm & buy'))),
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text(tx('Cancel'))),
+          FilledButton(onPressed: () => Navigator.of(context).pop(true), child: Text(checked && found ? tx('Confirm & buy') : (checked ? tx('Buy anyway') : tx('Confirm & buy')))),
         ],
       );
 }
@@ -578,7 +607,7 @@ class _ProgressPageState extends State<_ProgressPage> with TickerProviderStateMi
       _poll?.cancel();
       setState(() {
         _phase = 'failed';
-        _msg = (o['message'] ?? 'The order could not be completed.').toString() + (o['refunded'] == true ? ' Your money is back in the wallet.' : '');
+        _msg = (o['message'] ?? tx('The order could not be completed.')).toString() + (o['refunded'] == true ? tx(' Your money is back in the wallet.') : '');
       });
     } else {
       setState(() => _phase = 'processing');
@@ -591,11 +620,6 @@ class _ProgressPageState extends State<_ProgressPage> with TickerProviderStateMi
       final r = await BotApi.I.ffStatus(_orderId);
       _apply((r['order'] as Map).cast<String, dynamic>());
     } catch (_) {}
-  }
-
-  Future<void> _topUp() async {
-    await Navigator.of(context).push(smoothRoute(const WalletScreen()));
-    if (mounted) Navigator.of(context).pop(_ordered);
   }
 
   @override
@@ -618,6 +642,7 @@ class _ProgressPageState extends State<_ProgressPage> with TickerProviderStateMi
                 ),
               ),
             ),
+            if (_phase != 'failed') Positioned(top: 56, left: 20, right: 20, child: _steps(_phase == 'done' ? 4 : _phase == 'processing' ? 3 : 2)),
             Positioned(
               top: 4,
               left: 4,
@@ -645,14 +670,14 @@ class _ProgressPageState extends State<_ProgressPage> with TickerProviderStateMi
         ),
       ),
       const SizedBox(height: 30),
-      Text(_phase == 'sending' ? 'Placing your order…' : 'Delivering…', style: TextStyle(color: VC.text, fontSize: 22, fontWeight: FontWeight.w800)),
+      Text(_phase == 'sending' ? tx('Placing your order…') : tx('Delivering…'), style: TextStyle(color: VC.text, fontSize: 22, fontWeight: FontWeight.w800)),
       const SizedBox(height: 8),
       Text('${widget.service['title']} · ${_num(widget.pack['qty'] as num)} ${widget.service['unit']}\n${widget.service['ask']}: ${widget.uid}', textAlign: TextAlign.center, style: TextStyle(color: VC.sub, height: 1.4)),
       const SizedBox(height: 26),
       SizedBox(width: 220, child: ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(minHeight: 7, color: _fireA, backgroundColor: VC.line))),
       if (long) ...[
         const SizedBox(height: 22),
-        Text('This is taking a little longer. You can leave this page, we will notify you when it is done.', textAlign: TextAlign.center, style: TextStyle(color: VC.sub, fontSize: 13)),
+        Text(tx('This is taking a little longer. You can leave this page, we will notify you when it is done.'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub, fontSize: 13)),
       ],
     ]);
   }
@@ -688,14 +713,14 @@ class _ProgressPageState extends State<_ProgressPage> with TickerProviderStateMi
           child: Column(children: [
             ShaderMask(
               shaderCallback: (r) => const LinearGradient(colors: [_fireA, _fireB]).createShader(r),
-              child: const Text('Congratulations!', style: TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.w900)),
+              child: Text(tx('Congratulations!'), style: TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.w900)),
             ),
             const SizedBox(height: 10),
-            Text('${_num(widget.pack['qty'] as num)} ${widget.service['unit']} delivered', style: TextStyle(color: VC.text, fontSize: 18, fontWeight: FontWeight.w800)),
+            Text(tx('{what} delivered', {'what': '${_num(widget.pack['qty'] as num)} ${widget.service['unit']}'}), style: TextStyle(color: VC.text, fontSize: 18, fontWeight: FontWeight.w800)),
             const SizedBox(height: 4),
             Text('${widget.service['ask']}: ${widget.uid}', style: TextStyle(color: VC.sub)),
             const SizedBox(height: 30),
-            SizedBox(width: 240, child: GreenButton('Done', onPressed: () => Navigator.of(context).pop(true))),
+            SizedBox(width: 240, child: GreenButton(tx('Done'), onPressed: () => Navigator.of(context).pop(true))),
           ]),
         ),
       ]);
@@ -708,18 +733,18 @@ class _ProgressPageState extends State<_ProgressPage> with TickerProviderStateMi
           child: Icon(_lowBalance ? Icons.account_balance_wallet_rounded : Icons.error_outline_rounded, color: VC.red, size: 50),
         ),
         const SizedBox(height: 22),
-        Text(_lowBalance ? 'Not enough balance' : 'Order not completed', style: TextStyle(color: VC.text, fontSize: 21, fontWeight: FontWeight.w800)),
+        Text(_lowBalance ? tx('Not enough balance') : tx('Order not completed'), style: TextStyle(color: VC.text, fontSize: 21, fontWeight: FontWeight.w800)),
         const SizedBox(height: 8),
         Text(_msg, textAlign: TextAlign.center, style: TextStyle(color: VC.sub, height: 1.4)),
         if (_resetAt != null)
           Padding(
             padding: const EdgeInsets.only(top: 6),
-            child: Text('Opens again: ${walletWhen(_resetAt!.millisecondsSinceEpoch)}', style: TextStyle(color: VC.sub, fontSize: 12.5)),
+            child: Text(tx('Opens again: {when}', {'when': walletWhen(_resetAt!.millisecondsSinceEpoch)}), style: TextStyle(color: VC.sub, fontSize: 12.5)),
           ),
         const SizedBox(height: 26),
-        if (_lowBalance) SizedBox(width: 240, child: GreenButton('Top up wallet', onPressed: _topUp)),
+        if (_lowBalance) SizedBox(width: 240, child: GreenButton(tx('Add money'), onPressed: () => Navigator.of(context).pop(_ordered))),
         if (_lowBalance) const SizedBox(height: 10),
-        SizedBox(width: 240, child: OutlinedButton(onPressed: () => Navigator.of(context).pop(_ordered), child: const Text('Back'))),
+        SizedBox(width: 240, child: OutlinedButton(onPressed: () => Navigator.of(context).pop(_ordered), child: Text(tx('Back')))),
       ]);
 }
 
@@ -760,4 +785,13 @@ class _ConfettiPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ConfettiPainter old) => old.t != t;
+}
+
+/// A USDT amount: 2 decimals, up to 4 when the small part matters.
+String usdtMoney(num v) {
+  var t = v.toStringAsFixed(4);
+  while (t.endsWith('0') && t.length - t.indexOf('.') > 3) {
+    t = t.substring(0, t.length - 1);
+  }
+  return '$t USDT';
 }

@@ -5,7 +5,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { walletOf, walletCredit, walletAdjust, walletsAll, walletBuy, claimNumber, giftStatus, planOfDevice, priceAmount, WALLET_CURRENCY, WALLET_MIN_TOPUP, WALLET_MAX_TOPUP } from './plans.js'
+import { walletOf, walletCredit, walletAdjust, walletsAll, walletBuy, claimNumber, giftStatus, planOfDevice, priceAmount, findOffer, promoStatus, promoCheck, promoPrice, promoHold, promoUse, WALLET_CURRENCY, WALLET_MIN_TOPUP, WALLET_MAX_TOPUP } from './plans.js'
 
 let C = null            // helpers from server.js (see initExtra)
 let pay = { payments: [], bank: { holder: '', account: '', bank: '', branch: '', note: '' }, bankOn: true, methods: [], logo: { file: '', v: 0 } }
@@ -77,6 +77,9 @@ function pubMethods() {
   return out
 }
 const lastOf = (n) => pay.payments.filter((p) => p.number === n).sort((a, b) => b.created - a.created)[0] || null
+/** The last plan payment: of the number, or of this phone when no number is linked. */
+const lastFor = (n, dev) => (n ? lastOf(n) : pay.payments.filter((p) => !p.number && p.device === dev && p.type !== 'topup').sort((a, b) => b.created - a.created)[0] || null)
+const pubOffers = () => C.getOffers().map((o) => ({ ...o, amount: priceAmount(o.price) }))
 const pubPay = (p) => p && ({ type: p.type || 'plan', amount: p.amount || 0, id: p.id, status: p.status, reason: p.reason || '', offer: p.offer, days: p.days, price: p.price, method: p.method || '', ref: p.ref, created: p.created, decided: p.decided || 0 })
 
 /** The app may pay for a number when it owns the bot (token), or when this phone is tied to that number. */
@@ -116,27 +119,34 @@ export async function appExtra(req, res, url, body) {
   if (p === '/api/pay/info') {
     const n = C.cleanNumber(body.number)
     return send(res, 200, {
-      offers: C.getOffers(), bank: pay.bank, methods: pubMethods(),
-      plan: n ? C.planOf(n) : null,
-      last: n && mayPay(body) ? pubPay(lastOf(n)) : null
+      offers: pubOffers(), bank: pay.bank, methods: pubMethods(),
+      plan: n ? C.planOf(n) : null, promo: promoStatus(dev).promo,
+      last: (n ? mayPay(body) : dev.length >= 8) ? pubPay(lastFor(n, dev)) : null
     }), true
   }
   if (p === '/api/pay/status') {
     const n = mayPay(body)
-    if (!n) return send(res, 403, { error: 'not_yours', message: 'This number is not linked on this phone.' }), true
-    return send(res, 200, { last: pubPay(lastOf(n)), plan: C.planOf(n) }), true
+    if (!n && (C.cleanNumber(body.number) || dev.length < 8)) return send(res, 403, { error: 'not_yours', message: 'This number is not linked on this phone.' }), true
+    return send(res, 200, { last: pubPay(lastFor(n, dev)), plan: n ? C.planOf(n) : planOfDevice(dev) }), true
   }
   if (p === '/api/pay/submit' && req.method === 'POST') {
+    // no number typed at all = the plan goes to this phone (for example a Telegram package without a WhatsApp bot)
     const n = mayPay(body)
-    if (!n) return send(res, 403, { error: 'not_yours', message: 'This number is not linked on this phone.' }), true
-    const offers = C.getOffers()
-    const o = offers[Math.trunc(+body.offer)]
+    if (!n && (C.cleanNumber(body.number) || dev.length < 8)) return send(res, 403, { error: 'not_yours', message: 'This number is not linked on this phone.' }), true
+    const o = findOffer(body.offer, body.offerId)
     if (!o) return send(res, 400, { error: 'bad_plan', message: 'Choose a plan.' }), true
     const ref = cleanRef(body.ref)
     if (ref.length < 4) return send(res, 400, { error: 'bad_ref', message: 'Enter the reference number from your payment.' }), true
     if (refUsed(ref)) return send(res, 409, { error: 'ref_used', message: 'This reference number was already used. Check it and try again.' }), true
-    const last = lastOf(n)
+    const last = lastFor(n, dev)
     if (last && last.status === 'pending') return send(res, 409, { error: 'pending', message: 'Your last payment is still being checked.' }), true
+    let price = o.price, promo = null
+    if (body.promo) {
+      promo = promoCheck(dev, body.promo)
+      if (promo.error) return send(res, 400, promo), true
+      const a = priceAmount(o.price)
+      if (a > 0) price = String(o.price).replace(/\d[\d,]*(?:\.\d+)?/, String(promoPrice(a, promo.percent)))
+    }
     const methods = pubMethods()
     const method = methods.find((m) => m.id === String(body.method || '')) || methods[0] || { id: 'bank', name: 'Bank transfer', needSlip: true }
     let slipName = ''
@@ -145,10 +155,11 @@ export async function appExtra(req, res, url, body) {
       if (pic.error) return send(res, 400, { error: pic.error, message: 'Add a clear photo of your payment slip.' }), true
       slipName = pic.name
     }
-    const rec = { id: id8(), number: n, device: dev, offer: o.name, days: o.days, price: o.price, ref, slip: slipName, method: method.name, status: 'pending', created: now() }
+    const rec = { id: id8(), number: n, device: dev, offer: o.name, days: o.days, price, tier: o.tier, feats: o.feats || null, ref, slip: slipName, method: method.name, status: 'pending', created: now() }
+    if (promo) { rec.promo = promo.code; rec.percent = promo.percent; promoHold(dev, true) }
     pay.payments.push(rec)
     savePay()
-    C.tellAdmins?.(`💳 New payment (${method.name}): +${n} · ${o.name} (${o.days} days${o.price ? ', ' + o.price : ''}) · ref ${ref}. Open Shamar to check it.`)
+    C.tellAdmins?.(`💳 New payment (${method.name}): ${n ? '+' + n : 'phone ' + dev.slice(0, 8)} · ${o.name} (${o.days} days${price ? ', ' + price : ''}${promo ? `, promo -${promo.percent}%` : ''}) · ref ${ref}. Open Shamar to check it.`, 'Shamar', 'payments')
     return send(res, 200, { ok: true, last: pubPay(rec) }), true
   }
 
@@ -172,14 +183,14 @@ export async function appExtra(req, res, url, body) {
       if (g.claimedAt) rows.push({ id: 'gift', at: g.claimedAt, type: 'gift', title: 'December Season Offer', amount: 0, days: g.days, balance: null, status: 'done', ref: '' })
       rows.sort((a, b) => b.at - a.at)   // newest first, by date and time
       return { ok: true, balance: w.balance, currency: WALLET_CURRENCY, minTopup: WALLET_MIN_TOPUP, maxTopup: WALLET_MAX_TOPUP,
-        offers: C.getOffers().map((o) => ({ ...o, amount: priceAmount(o.price) })), methods: pubMethods(),
+        offers: pubOffers(), methods: pubMethods(),
         pendingTopup: pay.payments.some((x) => x.device === dev && x.type === 'topup' && x.status === 'pending'),
         plan: { ...planOfDevice(dev), now: now() }, history: rows.slice(0, 300) }
     }
     if (p === '/api/wallet') return send(res, 200, wInfo()), true
     if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
     if (p === '/api/wallet/buy') {
-      const out = walletBuy(dev, body.offer)
+      const out = walletBuy(dev, body.offer, body.offerId, body.promo)
       if (out.error) return send(res, out.error === 'low_balance' ? 402 : 400, out), true
       const n = C.deviceNumber(dev)
       if (n) {
@@ -206,7 +217,7 @@ export async function appExtra(req, res, url, body) {
     const rec = { id: id8(), type: 'topup', amount, number: '', device: dev, offer: 'Wallet top-up', days: 0, price: `${WALLET_CURRENCY} ${amount}`, ref, slip: slipName, method: method.name, status: 'pending', created: now() }
     pay.payments.push(rec)
     savePay()
-    C.tellAdmins?.(`💰 Wallet top-up (${method.name}): ${WALLET_CURRENCY} ${amount} · ref ${ref}. Open Shamar to check it.`)
+    C.tellAdmins?.(`💰 Wallet top-up (${method.name}): ${WALLET_CURRENCY} ${amount} · ref ${ref}. Open Shamar to check it.`, 'Shamar', 'payments')
     return send(res, 200, { ok: true, ...wInfo() }), true
   }
 
@@ -226,7 +237,7 @@ export async function appExtra(req, res, url, body) {
     if (open.length >= 5) return send(res, 429, { error: 'too_many', message: 'You already have 5 open messages. Wait for a reply first.' }), true
     if (type === 'help') {
       const h = open.find((t) => t.type === 'help')
-      if (h) { addMsg(h, 'user', text); saveSup(); return send(res, 200, { ok: true, thread: pubThread(h, true) }), true }
+      if (h) { addMsg(h, 'user', text); saveSup(); C.tellAdmins?.(`💬 Help chat: ${text.slice(0, 120)}`, 'Shamar', 'inbox:' + h.id); return send(res, 200, { ok: true, thread: pubThread(h, true) }), true }
     }
     let img = ''
     if (body.image) { const r = savePicture(body.image, 'sup'); if (!r.error) img = r.name }
@@ -239,7 +250,7 @@ export async function appExtra(req, res, url, body) {
     sup.threads.push(t)
     if (sup.threads.length > 3000) sup.threads.splice(0, sup.threads.length - 3000)
     saveSup()
-    C.tellAdmins?.(`📩 New ${type === 'help' ? 'help message' : 'report (' + t.subject + ')'}: ${text.slice(0, 120)}`)
+    C.tellAdmins?.(`📩 New ${type === 'help' ? 'help message' : 'report (' + t.subject + ')'}: ${text.slice(0, 120)}`, 'Shamar', 'inbox:' + t.id)
     return send(res, 200, { ok: true, thread: pubThread(t, true) }), true
   }
   if (p === '/api/support/thread') {
@@ -258,6 +269,7 @@ export async function appExtra(req, res, url, body) {
     if (t.status === 'closed') return send(res, 403, { error: 'closed', message: 'The Local Team closed this chat. Start a new message if you need more help.' }), true
     addMsg(t, 'user', text, img)
     saveSup()
+    C.tellAdmins?.(`💬 ${t.type === 'help' ? 'Help chat' : t.subject}: ${(text || 'Photo').slice(0, 120)}`, 'Shamar', 'inbox:' + t.id)
     return send(res, 200, { ok: true, thread: pubThread(t, true) }), true
   }
   if (p === '/api/support/img') {
@@ -377,14 +389,17 @@ export async function adminExtra(req, res, url) {
     }
     if (body.approve) {
       x.status = 'approved'
-      const plan = C.addDays(x.number, x.days, true, undefined, x.device)   // the days go to the phone (every number it links)
-      C.startIfLinked?.(x.number)
+      const plan = C.addDays(x.number, x.days, true, !x.feats && x.tier === 'premium' ? 'premium' : undefined, x.device, x.feats)   // the days go to the phone (every number it links)
+      if (x.promo) promoUse(x.device, 'slip')
+      const linked = x.number || C.deviceNumber(x.device)
+      if (linked) C.startIfLinked?.(linked)
       savePay()
       notify(x.device, 'Payment approved', `${x.days} days were added to your bot. Thank you!`, 'bots')
       return send(res, 200, { ok: true, plan }), true
     }
     x.status = 'rejected'
     x.reason = String(body.reason || 'The payment could not be confirmed.').slice(0, 200)
+    if (x.promo) promoHold(x.device, false)
     savePay()
     notify(x.device, x.type === 'topup' ? 'Top-up not approved' : 'Payment not approved', x.reason, x.type === 'topup' ? 'wallet' : 'bots')
     return send(res, 200, { ok: true }), true

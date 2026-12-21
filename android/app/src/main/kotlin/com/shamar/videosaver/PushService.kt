@@ -50,6 +50,7 @@ class PushService : FirebaseMessagingService() {
         val open = (packageManager.getLaunchIntentForPackage(packageName) ?: Intent(Intent.ACTION_VIEW, Uri.parse(RELEASES_URL)))
             .putExtra("route", "update")
         show(this, "Zanebot ${name.ifBlank { "update" }} is ready", notes, open, CHANNEL, "App updates", code)
+        UpdateDownloader.checkServer(applicationContext)   // on Wi-Fi it is downloaded right away, without opening the app
     }
 
     companion object {

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../core/account_api.dart';
 import '../core/theme.dart';
+import '../core/lang.dart';
 
 const _resendWait = 60; // seconds, same as the server
 
@@ -80,7 +81,7 @@ class _OtpPanelState extends State<OtpPanel> {
   Future<void> _verify() async {
     if (_busy || _locked) return;
     if (_code.text.length != 6) {
-      setState(() => _err = 'Enter all 6 digits.');
+      setState(() => _err = tx('Enter all 6 digits.'));
       return;
     }
     setState(() {
@@ -92,7 +93,7 @@ class _OtpPanelState extends State<OtpPanel> {
     } on AccountError catch (e) {
       _fail(e);
     } catch (_) {
-      _fail(AccountError('app', 'Something went wrong. Try again.'));
+      _fail(AccountError('app', tx('Something went wrong. Try again.')));
     } finally {
       if (mounted) {
         setState(() => _busy = false);
@@ -124,11 +125,11 @@ class _OtpPanelState extends State<OtpPanel> {
       });
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(const SnackBar(content: Text('A new code was sent.')));
+        ..showSnackBar(SnackBar(content: Text(tx('A new code was sent.'))));
     } on AccountError catch (e) {
       _fail(e);
     } catch (_) {
-      _fail(AccountError('app', 'Something went wrong. Try again.'));
+      _fail(AccountError('app', tx('Something went wrong. Try again.')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -154,7 +155,7 @@ class _OtpPanelState extends State<OtpPanel> {
   /// Six boxes are only the picture; one see-through text field on top takes the typing, so paste,
   /// backspace and the keyboard's code suggestion all work.
   Widget _boxes() => Semantics(
-        label: '6-digit code',
+        label: tx('6-digit code'),
         child: SizedBox(
           height: 58,
           child: Stack(children: [
@@ -205,10 +206,10 @@ class _OtpPanelState extends State<OtpPanel> {
     final message = !_locked
         ? _err
         : left > 0
-            ? 'Too many wrong codes. You can get a new code in ${_clock(left)}.'
-            : 'You can get a new code now.';
+            ? tx('Too many wrong codes. You can get a new code in {t}.', {'t': _clock(left)})
+            : tx('You can get a new code now.');
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('Enter the 6-digit code sent to ${widget.email}.', style: TextStyle(color: VC.sub)),
+      Text(tx('Enter the 6-digit code sent to {email}.', {'email': widget.email}), style: TextStyle(color: VC.sub)),
       const SizedBox(height: 18),
       _boxes(),
       if (message != null)
@@ -220,14 +221,14 @@ class _OtpPanelState extends State<OtpPanel> {
         ),
       const SizedBox(height: 18),
       if (_locked)
-        GreenButton('Get a new code', busy: _busy, onPressed: left > 0 ? null : _resend)
+        GreenButton(tx('Get a new code'), busy: _busy, onPressed: left > 0 ? null : _resend)
       else ...[
         GreenButton(widget.button, busy: _busy, onPressed: _verify),
         const SizedBox(height: 10),
         Center(
           child: TextButton(
             onPressed: (left > 0 || _busy) ? null : _resend,
-            child: Text(left > 0 ? 'Resend code (${_clock(left)})' : 'Resend code'),
+            child: Text(left > 0 ? tx('Resend code ({t})', {'t': _clock(left)}) : tx('Resend code')),
           ),
         ),
       ],

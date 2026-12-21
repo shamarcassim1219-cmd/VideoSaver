@@ -9,6 +9,8 @@ import 'config.dart';
 import 'strings2.dart';
 import 'strings3.dart';
 import 'strings4.dart';
+import 'strings5.dart';
+import 'strings_ta.dart';
 import 'native.dart';
 
 /// One language for the whole app AND the WhatsApp bot. The app offers English, Sinhala and Tamil only
@@ -118,7 +120,7 @@ class LangBuilder extends StatelessWidget {
 /// Text in the chosen language. {name} parts are filled from [args].
 String tr(String key, [Map<String, String> args = const {}]) {
   final row = _strings[key] ?? moreStrings[key] ?? pageStrings[key] ?? extraStrings[key];
-  var s = row?[Lang.I.code] ?? row?['en'] ?? key;
+  var s = row?[Lang.I.code] ?? (Lang.I.code == 'ta' ? tamilStrings[key] : null) ?? row?['en'] ?? key;
   args.forEach((k, v) => s = s.replaceAll('{$k}', v));
   return s;
 }
@@ -362,3 +364,11 @@ const Map<String, Map<String, String>> _strings = {
   },
   'madeBy': {'en': 'Made by {team}', 'si': '{team} විසින් හැදුවේ', 'singlish': 'Made by {team}', 'ta': '{team} உருவாக்கியது', 'tanglish': 'Made by {team}'},
 };
+
+/// The app's own screens: the English text is the key (see strings5.dart). {name} parts are filled from [args].
+String tx(String en, [Map<String, String>? args]) {
+  final i = Lang.I.code == 'si' ? 0 : (Lang.I.code == 'ta' ? 1 : -1);
+  var s = i < 0 ? en : (kUi[en]?[i] ?? en);
+  args?.forEach((k, v) => s = s.replaceAll('{$k}', v));
+  return s;
+}

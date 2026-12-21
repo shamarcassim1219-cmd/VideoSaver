@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../core/nav.dart';
 import '../core/theme.dart';
+import '../core/lang.dart';
 
 /// Opening animation: the logo spins in inside a glowing scanner ring with comets orbiting it,
 /// the name ZANEBOT "decodes" letter by letter (random characters settle into the real ones),
@@ -118,7 +119,7 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
               bottom: 34,
               child: Opacity(
                 opacity: tag,
-                child: Text('Made by Local Team', textAlign: TextAlign.center, style: TextStyle(color: VC.sub, fontSize: 11, letterSpacing: 1.2)),
+                child: Text(tx('Made by Local Team'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub, fontSize: 11, letterSpacing: 1.2)),
               ),
             ),
           ]);

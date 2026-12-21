@@ -68,7 +68,7 @@ class _OfferCardState extends State<_OfferCard> with SingleTickerProviderStateMi
     });
     try {
       final r = await BotApi.I.giftClaim();
-      if (r['ok'] != true) throw BotError('failed', 'Something went wrong. Try again.');
+      if (r['ok'] != true) throw BotError('failed', tx('Something went wrong. Try again.'));
       BotApi.I.refreshDevicePro();
       HapticFeedback.mediumImpact();
       if (!mounted) return;
@@ -88,7 +88,7 @@ class _OfferCardState extends State<_OfferCard> with SingleTickerProviderStateMi
       if (!mounted) return;
       setState(() {
         _phase = 0;
-        _err = 'Something went wrong. Try again.';
+        _err = tx('Something went wrong. Try again.');
       });
     }
   }

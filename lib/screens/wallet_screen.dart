@@ -10,6 +10,7 @@ import '../core/bot_api.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
 import 'buy_screen.dart';
+import 'transfer_screen.dart';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
@@ -89,11 +90,6 @@ class _WalletScreenState extends State<WalletScreen> {
 
   String get _cur => (_w?['currency'] ?? 'Rs.').toString();
   double get _bal => ((_w?['balance'] as num?) ?? 0).toDouble();
-  bool get _planActive {
-    final p = (_w?['plan'] as Map?) ?? {};
-    return p['type'] == 'paid' && p['active'] == true;
-  }
-
   Future<void> _topUp([double? amount]) async {
     final ok = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => TopUpScreen(amount: amount)));
     if (ok == true && mounted) {
@@ -132,7 +128,6 @@ class _WalletScreenState extends State<WalletScreen> {
   Widget _body() {
     final hist = ((_w!['history'] as List?) ?? []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
     final pending = _w!['pendingTopup'] == true;
-    final planExpired = !_planActive;
     return ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 28), physics: const AlwaysScrollableScrollPhysics(), children: [
       Container(
         padding: const EdgeInsets.all(20),
@@ -149,16 +144,60 @@ class _WalletScreenState extends State<WalletScreen> {
           const SizedBox(height: 8),
           Text(walletMoney(_bal, _cur), style: const TextStyle(color: Colors.white, fontSize: 34, fontWeight: FontWeight.w800)),
           const SizedBox(height: 16),
-          SizedBox(
-            height: 46,
-            child: FilledButton.icon(
-              style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: VC.greenDark),
-              onPressed: pending ? null : () => _topUp(),
-              icon: const Icon(Icons.add_rounded),
-              label: Text(tr('walletTopUp'), style: const TextStyle(fontWeight: FontWeight.w800)),
+          Row(children: [
+            Expanded(
+              child: SizedBox(
+                height: 46,
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: VC.greenDark, padding: const EdgeInsets.symmetric(horizontal: 8)),
+                  onPressed: pending ? null : () => _topUp(),
+                  icon: const Icon(Icons.add_rounded),
+                  label: FittedBox(child: Text(tr('walletTopUp'), style: const TextStyle(fontWeight: FontWeight.w800))),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: SizedBox(
+                height: 46,
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white70), padding: const EdgeInsets.symmetric(horizontal: 8)),
+                  onPressed: () async {
+                    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TransferScreen()));
+                    _load();
+                  },
+                  icon: const Icon(Icons.swap_horiz_rounded),
+                  label: FittedBox(child: Text(tx('Transfer'), style: const TextStyle(fontWeight: FontWeight.w800))),
+                ),
+              ),
+            ),
+          ]),
+        ]),
+      ),
+      Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: Material(
+          color: VC.card,
+          borderRadius: BorderRadius.circular(18),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(18),
+            onTap: _turnOn,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(children: [
+                const IconBubble(Icons.workspace_premium_rounded, size: 42, bg: Color(0x22E08A00), fg: Color(0xFFE08A00)),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(tx('Buy package'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                    Text(tx('WhatsApp, Telegram, Discord and tools'), style: TextStyle(fontSize: 12.5, color: VC.sub)),
+                  ]),
+                ),
+                Icon(Icons.chevron_right_rounded, color: VC.chevron),
+              ]),
             ),
           ),
-        ]),
+        ),
       ),
       if (pending)
         Padding(
@@ -168,17 +207,6 @@ class _WalletScreenState extends State<WalletScreen> {
               Icon(Icons.hourglass_top_rounded, color: VC.green),
               const SizedBox(width: 10),
               Expanded(child: Text(tr('walletPending'), style: const TextStyle(fontWeight: FontWeight.w700))),
-            ]),
-          ),
-        ),
-      if (planExpired)
-        Padding(
-          padding: const EdgeInsets.only(top: 12),
-          child: VCard(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text(tr('proExpiredWallet'), style: TextStyle(color: VC.sub)),
-              const SizedBox(height: 12),
-              GreenButton(tr('reactivatePro'), onPressed: _turnOn),
             ]),
           ),
         ),
@@ -211,6 +239,7 @@ class _WalletScreenState extends State<WalletScreen> {
     final (icon, color) = switch (type) {
       'topup' => (Icons.add_circle_rounded, VC.green),
       'purchase' => (Icons.workspace_premium_rounded, const Color(0xFFE08A00)),
+      'ffmove' => (Icons.swap_horiz_rounded, const Color(0xFFFF6B1A)),
       'ffbuy' => (Icons.local_fire_department_rounded, const Color(0xFFD93A0B)), // Freefire box: its own icon/color, not the Pro-plan crown
       'gift' => (Icons.card_giftcard_rounded, const Color(0xFF229ED9)),
       _ => (Icons.receipt_long_rounded, const Color(0xFF5E5CE6)),
@@ -353,7 +382,7 @@ class _TopUpScreenState extends State<TopUpScreen> {
           ]),
         ),
         IconButton(
-          tooltip: 'Copy',
+          tooltip: tx('Copy'),
           visualDensity: VisualDensity.compact,
           icon: Icon(Icons.copy_rounded, size: 18, color: VC.green),
           onPressed: () {

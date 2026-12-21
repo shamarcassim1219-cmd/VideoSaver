@@ -9,9 +9,10 @@ import '../core/nav.dart';
 import '../core/theme.dart';
 import 'forgot_password_screen.dart';
 import 'signup_otp_screen.dart';
+import '../core/lang.dart';
 
 // Keep this in step with pubspec.yaml's version name on every bump.
-const String kAppVersion = '4.0.37';
+const String kAppVersion = '4.0.42';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
@@ -45,7 +46,7 @@ class _AuthScreenState extends State<AuthScreen> {
   Future<void> _submit() async {
     final email = _email.text.trim();
     final pw = _password.text;
-    if (email.isEmpty || pw.isEmpty) return _toast(context, 'Enter your email and password.');
+    if (email.isEmpty || pw.isEmpty) return _toast(context, tx('Enter your email and password.'));
     setState(() { _busy = true; _err = null; });
     try {
       if (_creating) {
@@ -69,7 +70,7 @@ class _AuthScreenState extends State<AuthScreen> {
     } on AccountError catch (e) {
       if (mounted) setState(() => _err = e.message);
     } catch (_) {
-      if (mounted) setState(() => _err = 'Something went wrong. Try again.');
+      if (mounted) setState(() => _err = tx('Something went wrong. Try again.'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -89,9 +90,9 @@ class _AuthScreenState extends State<AuthScreen> {
       if (acc == null) { if (mounted) setState(() => _googleBusy = false); return; } // user cancelled
       final auth = await acc.authentication;
       final idToken = auth.idToken;
-      if (idToken == null) throw AccountError('no_token', "Couldn't get a Google sign-in token. Try again.");
+      if (idToken == null) throw AccountError('no_token', tx("Couldn't get a Google sign-in token. Try again."));
       final trial = await AccountApi.I.loginWithGoogle(idToken);
-      if (trial && mounted) _toast(context, '🎉 1 day of Pro activated on this account — enjoy!');
+      if (trial && mounted) _toast(context, tx('🎉 1 day of Pro activated on this account — enjoy!'));
       // onDone swaps the route through the global navKey, so it is safe even if this screen is already gone
       widget.onDone();
     } on AccountError catch (e) {
@@ -99,7 +100,7 @@ class _AuthScreenState extends State<AuthScreen> {
     } catch (e) {
       // Show the real error code so the cause is visible (ApiException: 10 = SHA-1 / package not registered
       // in Google Cloud, 12500 = consent screen / support email, 7 = network, 12501 = cancelled).
-      if (mounted) setState(() => _err = "Google sign-in failed: ${e.toString().split('\n').first}");
+      if (mounted) setState(() => _err = '${tx('Google sign-in failed')}: ${e.toString().split('\n').first}');
     } finally {
       if (mounted) setState(() => _googleBusy = false);
     }
@@ -167,7 +168,7 @@ class _AuthScreenState extends State<AuthScreen> {
                       const SizedBox(height: 14),
                       const Text('Zanebot', style: TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -0.5)),
                       const SizedBox(height: 4),
-                      Text(_creating ? 'Create your account' : 'Log in to continue',
+                      Text(_creating ? tx('Create your account') : tx('Log in to continue'),
                           style: const TextStyle(color: Color(0xFFE3F1E9), fontSize: 14.5)),
                     ]),
                   ),
@@ -192,13 +193,13 @@ class _AuthScreenState extends State<AuthScreen> {
                       TextField(
                         controller: _email,
                         keyboardType: TextInputType.emailAddress,
-                        decoration: _dec('Email', Icons.email_rounded),
+                        decoration: _dec(tx('Email'), Icons.email_rounded),
                       ),
                       const SizedBox(height: 12),
                       TextField(
                         controller: _password,
                         obscureText: _obscure,
-                        decoration: _dec('Password', Icons.lock_rounded,
+                        decoration: _dec(tx('Password'), Icons.lock_rounded,
                             suffix: IconButton(
                               icon: Icon(_obscure ? Icons.visibility_rounded : Icons.visibility_off_rounded, color: VC.sub),
                               onPressed: () => setState(() => _obscure = !_obscure),
@@ -209,7 +210,7 @@ class _AuthScreenState extends State<AuthScreen> {
                           alignment: Alignment.centerRight,
                           child: TextButton(
                             onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ForgotPasswordScreen(onDone: widget.onDone))),
-                            child: const Text('Forgot password?'),
+                            child: Text(tx('Forgot password?')),
                           ),
                         ),
                       if (_err != null)
@@ -221,10 +222,10 @@ class _AuthScreenState extends State<AuthScreen> {
                           child: Text(_err!, style: TextStyle(color: VC.red, fontSize: 13.5)),
                         ),
                       const SizedBox(height: 12),
-                      _pill(_creating ? 'Create account' : 'Log in', busy: _busy, onPressed: _submit),
+                      _pill(_creating ? tx('Create account') : tx('Log in'), busy: _busy, onPressed: _submit),
                       const SizedBox(height: 10),
                       Text(
-                        _creating ? 'We email you a 6-digit code to create your account.' : 'We email you a 6-digit code to finish logging in.',
+                        _creating ? tx('We email you a 6-digit code to create your account.') : tx('We email you a 6-digit code to finish logging in.'),
                         textAlign: TextAlign.center,
                         style: TextStyle(color: VC.sub, fontSize: 12.5),
                       ),
@@ -248,13 +249,13 @@ class _AuthScreenState extends State<AuthScreen> {
                           icon: _googleBusy
                               ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: VC.green))
                               : const Icon(Icons.g_mobiledata_rounded, size: 28, color: Color(0xFF4285F4)),
-                          label: Text('Continue with Google', style: TextStyle(color: VC.text, fontWeight: FontWeight.w600)),
+                          label: Text(tx('Continue with Google'), style: TextStyle(color: VC.text, fontWeight: FontWeight.w600)),
                         ),
                       ),
                       const SizedBox(height: 18),
                       TextButton(
                         onPressed: () => setState(() { _creating = !_creating; _err = null; }),
-                        child: Text(_creating ? 'Already have an account? Log in' : "Don't have an account? Create one"),
+                        child: Text(_creating ? tx('Already have an account? Log in') : tx("Don't have an account? Create one")),
                       ),
                     ]),
                   )),

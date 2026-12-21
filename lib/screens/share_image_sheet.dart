@@ -4,12 +4,13 @@ import 'package:flutter/material.dart';
 
 import '../core/bot_api.dart';
 import '../core/theme.dart';
+import '../core/lang.dart';
 
 /// A photo shared to Zanebot from another app: pick the WhatsApp chat to send it to.
 Future<void> showShareImageSheet(BuildContext context, String path) async {
   final m = ScaffoldMessenger.of(context);
   if (!BotApi.I.linked) {
-    m.showSnackBar(const SnackBar(content: Text('Link your WhatsApp bot first (Bots tab), then share the photo again.')));
+    m.showSnackBar(SnackBar(content: Text(tx('Link your WhatsApp bot first (Bots tab), then share the photo again.'))));
     return;
   }
   await showModalBottomSheet<void>(
@@ -47,7 +48,7 @@ class _ShareImageSheetState extends State<_ShareImageSheet> {
       final r = await BotApi.I.api('/api/chats', query: {'locked': '0'});
       _chats = ((r['chats'] as List?) ?? []).cast<Map>();
     } catch (e) {
-      _error = e is BotError ? e.message : 'Could not load your chats.';
+      _error = e is BotError ? e.message : tx('Could not load your chats.');
     }
     if (mounted) setState(() => _loading = false);
   }
@@ -60,15 +61,15 @@ class _ShareImageSheetState extends State<_ShareImageSheet> {
     try {
       final bytes = await File(widget.path).readAsBytes();
       if (bytes.length > 5500000) {
-        m.showSnackBar(const SnackBar(content: Text('This photo is too big (about 5 MB at most).')));
+        m.showSnackBar(SnackBar(content: Text(tx('This photo is too big (about 5 MB at most).'))));
         if (mounted) setState(() => _sending = false);
         return;
       }
       await BotApi.I.sendImage(c['jid'].toString(), bytes);
       nav.pop();
-      m.showSnackBar(const SnackBar(content: Text('Photo sent.')));
+      m.showSnackBar(SnackBar(content: Text(tx('Photo sent.'))));
     } catch (e) {
-      m.showSnackBar(SnackBar(content: Text(e is BotError ? e.message : 'Could not send the photo.')));
+      m.showSnackBar(SnackBar(content: Text(e is BotError ? e.message : tx('Could not send the photo.'))));
       if (mounted) setState(() => _sending = false);
     }
   }
@@ -81,9 +82,9 @@ class _ShareImageSheetState extends State<_ShareImageSheet> {
         child: Column(children: [
           const SizedBox(height: 14),
           ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.file(File(widget.path), height: 90, fit: BoxFit.cover)),
-          const Padding(
+          Padding(
             padding: EdgeInsets.all(12),
-            child: Text('Send this photo to…', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+            child: Text(tx('Send this photo to…'), style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
           ),
           Expanded(
             child: _loading

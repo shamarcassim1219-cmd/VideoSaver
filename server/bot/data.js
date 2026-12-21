@@ -87,6 +87,7 @@ export const AUTO = [
 ]
 
 export const GROUPS = [
+  ['spy', 'Spy tools', 'Secret texts, hidden messages, self-destruct and a prank', [['.lock <password> <message>', 'Make a secret text (do this in your own chat)'], ['.unlock <password> <secret text>', 'Read a secret text'], ['.hide <message>', 'Hide a message in a photo (as its caption)'], ['.reveal', 'Reply to the photo file to read it'], ['.boom 30 <message>', 'Deletes itself after 30 seconds'], ['.prank', 'Fake hacking joke']], ['lock', 'unlock', 'hide', 'reveal', 'boom', 'prank'], '2026-12-22'],
   ['status', 'Status saver', 'Save statuses by replying "save"', [['send / save', 'Reply to a status to save it'], ['.save', 'Save a status or message']], ['save']],
   ['social', 'Social downloads', 'TikTok videos and photos, Instagram and Facebook', [['.dl <link>', 'Download from a link (or reply to the link)']], ['dl', 'tiktok', 'tt', 'ig', 'insta', 'fb']],
   ['download', 'YouTube Music', 'Songs and videos from YouTube', [['.song <name or link>', 'Download a song from YouTube Music'], ['.video <name or link>', 'Download a video'], ['.yts <name>', 'Search YouTube']], ['song', 'play', 'ytm', 'video', 'yts']],
@@ -135,7 +136,13 @@ export const TG_AUTO = [
   ['alertgroup', 'Alert: added to a group', 'Messages you in Telegram when the bot is added to a group', 'alerts']
 ]
 
+// The 6th value is the day a command was added: the app shows a small "New" label on it for 10 days (Sri Lanka time).
 export const TG_GROUPS = [
+  ['age', 'Age', 'Age and days to the next birthday', [['/age 2001-05-20', 'How old, and when is the next birthday']], ['age'], '2026-12-22'],
+  ['countdown', 'Countdown', 'Days left to a date', [['/countdown 2027-04-14', 'How many days are left']], ['countdown'], '2026-12-22'],
+  ['split', 'Split a bill', 'Shares a bill between people', [['/split 4500 3', 'Each person\'s share'], ['/split 4500 3 10', 'The same with a 10% tip']], ['split'], '2026-12-22'],
+  ['convert', 'Unit converter', 'km, miles, kg, lb, °C, °F and more', [['/convert 10 km mi', 'Change a unit into another one']], ['convert'], '2026-12-22'],
+  ['fancy', 'Fancy text', 'Text in stylish letters', [['/fancy <text>', 'Your text in 5 styles']], ['fancy'], '2026-12-22'],
   ['social', 'Social downloads', 'TikTok, Instagram and Facebook', [['/dl <link>', 'Download from a link'], ['Send a link', 'Downloads by itself when Auto download links is on']], ['dl', 'tiktok', 'tt', 'ig', 'insta', 'fb']],
   ['download', 'YouTube Music', 'Songs and videos from YouTube', [['/song <name or link>', 'Download a song from YouTube Music'], ['/video <name or link>', 'Download a video'], ['/yts <name>', 'Search YouTube']], ['song', 'play', 'ytm', 'video', 'yts']],
   ['sticker', 'Stickers', 'Make stickers and get profile photos', [['/sticker', 'Reply to a photo to make a sticker'], ['/toimg', 'Reply to a sticker to get a photo'], ['/getpp', 'Get a profile photo']], ['sticker', 's', 'toimg', 'getpp']],
@@ -151,3 +158,5 @@ export const TG_GROUPS = [
 export const TG_AUTO_KEYS = TG_AUTO.map((a) => a[0])
 export const TG_GROUP_KEYS = TG_GROUPS.map((g) => g[0])
 export const TG_CMD_GROUP = Object.fromEntries(TG_GROUPS.flatMap(([key, , , , cmds]) => cmds.map((c) => [c, key])))
+const NEW_MS = 10 * 86400000
+export const isNewGroup = (g, now = Date.now()) => !!g[5] && now < Date.parse(g[5] + 'T00:00:00+05:30') + NEW_MS

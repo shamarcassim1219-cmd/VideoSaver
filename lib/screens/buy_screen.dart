@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../core/bot_api.dart';
 import '../core/lang.dart';
+import '../core/packages.dart';
 import '../core/theme.dart';
 import 'wallet_screen.dart';
 
@@ -19,7 +20,9 @@ enum _Step { loading, plans, pay, pending, approved, rejected }
 
 /// Buy a bot plan: choose plan -> pay to the admin's account -> reference number + slip photo -> pending -> result.
 class BuyScreen extends StatefulWidget {
-  const BuyScreen({super.key});
+  /// Opened from something locked: only the packages that have this part are listed first.
+  final String? feature;
+  const BuyScreen({super.key, this.feature});
   @override
   State<BuyScreen> createState() => _BuyScreenState();
 }
@@ -40,6 +43,49 @@ class _BuyScreenState extends State<BuyScreen> {
   double _bal = 0;
   String _cur = 'Rs.';
   bool _paying = false;
+  Map<String, dynamic>? _promo; // {code, percent, until}: this phone's own code, or one that was typed in
+  bool _usePromo = true;
+  bool _promoBusy = false;
+  final _promoText = TextEditingController();
+
+  int get _percent => _promo != null && _usePromo ? ((_promo!['percent'] as num?) ?? 0).toInt() : 0;
+  String get _promoCode => _percent > 0 ? _promo!['code'].toString() : '';
+
+  /// The price after the promo code, the same rounding as the server (which decides the real price).
+  double _finalOf(int i) {
+    final a = _amountOf(i);
+    if (_percent == 0 || a <= 0) return a;
+    final v = a * (100 - _percent) / 100;
+    return a >= 100 ? v.roundToDouble().clamp(1, double.infinity).toDouble() : (v * 100).round() / 100;
+  }
+
+  /// The price as the admin typed it, with the discount already taken off.
+  String _priceText(int i) {
+    final text = (_offers[i]['price'] ?? '').toString(), now = _finalOf(i);
+    if (now >= _amountOf(i)) return text;
+    return text.replaceFirst(RegExp(r'\d[\d,]*(?:\.\d+)?'), walletMoney(now, '').trim());
+  }
+
+  List<String>? _feats(int i) => (_offers[i]['feats'] as List?)?.map((e) => e.toString()).toList(); // null = everything
+  bool _has(int i, String key) => _feats(i)?.contains(key) ?? true;
+
+  Future<void> _applyPromo() async {
+    final code = _promoText.text.trim();
+    if (code.isEmpty || _promoBusy) return;
+    FocusScope.of(context).unfocus();
+    setState(() => _promoBusy = true);
+    try {
+      final r = await BotApi.I.promoCheck(code);
+      _promo = r;
+      _usePromo = true;
+      _promoText.clear();
+      if (mounted) _toast(context, tx('Promo code added: {p}% off', {'p': '${r['percent']}'}));
+    } on BotError catch (e) {
+      if (mounted) _toast(context, e.message);
+    } finally {
+      if (mounted) setState(() => _promoBusy = false);
+    }
+  }
 
   @override
   void initState() {
@@ -51,6 +97,7 @@ class _BuyScreenState extends State<BuyScreen> {
   void dispose() {
     _poll?.cancel();
     _ref.dispose();
+    _promoText.dispose();
     super.dispose();
   }
 
@@ -70,7 +117,7 @@ class _BuyScreenState extends State<BuyScreen> {
   /// Pays the chosen plan from the wallet: Pro is on right away.
   Future<void> _payWallet() async {
     final o = _offers[_offer];
-    final a = walletMoney(_amountOf(_offer), _cur);
+    final a = walletMoney(_finalOf(_offer), _cur);
     final yes = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
@@ -85,15 +132,15 @@ class _BuyScreenState extends State<BuyScreen> {
     if (yes != true || !mounted) return;
     setState(() => _paying = true);
     try {
-      final r = await BotApi.I.walletBuy(_offer);
+      final r = await BotApi.I.walletBuy(_offer, offerId: (o['id'] ?? '').toString(), promo: _promoCode);
       _bal = ((r['balance'] as num?) ?? _bal).toDouble();
-      _last = {'days': r['days'], 'wallet': true};
+      _last = {'days': r['days'], 'wallet': true, 'all': o['feats'] == null};
       await BotApi.I.refreshDevicePro();
       WalletInfo.I.refresh();
       if (mounted) setState(() => _step = _Step.approved);
     } on BotError catch (e) {
       if (mounted) _toast(context, e.message);
-      _loadWallet();
+      _load(quiet: true); // the prices, the code or the balance may have changed
     } finally {
       if (mounted) setState(() => _paying = false);
     }
@@ -106,8 +153,13 @@ class _BuyScreenState extends State<BuyScreen> {
     _loadWallet();
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool quiet = false}) async {
     _loadWallet();
+    if (BotApi.platformCache.isEmpty) {
+      BotApi.I.platforms().then((_) {
+        if (mounted) setState(() {});
+      }).catchError((_) {});
+    }
     try {
       final d = await BotApi.I.payInfo();
       _offers = ((d['offers'] as List?) ?? []).cast<Map<String, dynamic>>();
@@ -115,7 +167,14 @@ class _BuyScreenState extends State<BuyScreen> {
       _methods = ((d['methods'] as List?) ?? []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
       if (_method >= _methods.length) _method = 0;
       _last = (d['last'] as Map?)?.cast<String, dynamic>();
+      final own = (d['promo'] as Map?)?.cast<String, dynamic>();
+      _promo = own == null || own['pending'] == true ? null : own;
+      if (_offer >= _offers.length) _offer = 0;
       _err = null;
+      if (quiet && _offers.isNotEmpty) {
+        if (mounted) setState(() {});
+        return;
+      }
       if (_last?['status'] == 'pending') {
         _goPending();
       } else {
@@ -176,7 +235,8 @@ class _BuyScreenState extends State<BuyScreen> {
     if (_needSlip && _slip == null) return _toast(context, tr('needSlip'));
     setState(() => _sending = true);
     try {
-      final d = await BotApi.I.paySubmit(_offer, ref, _slip == null ? '' : base64Encode(_slip!), method: _methods.isEmpty ? '' : _methods[_method]['id'].toString());
+      final d = await BotApi.I.paySubmit(_offer, ref, _slip == null ? '' : base64Encode(_slip!), method: _methods.isEmpty ? '' : _methods[_method]['id'].toString(),
+          offerId: (_offers[_offer]['id'] ?? '').toString(), promo: _promoCode);
       _last = (d['last'] as Map?)?.cast<String, dynamic>();
       _ref.clear();
       _slip = null;
@@ -224,49 +284,137 @@ class _BuyScreenState extends State<BuyScreen> {
             decoration: BoxDecoration(color: const Color(0xFFF8E3E1), borderRadius: BorderRadius.circular(14)),
             child: Text(tr('lastRejected', {'reason': (_last!['reason'] ?? '').toString()}), style: TextStyle(color: VC.red)),
           ),
-        SectionLabel(tr('choosePlan')),
+        _promoCard(),
+        const SizedBox(height: 16),
+        SectionLabel(widget.feature == null ? tr('choosePlan') : tx('Packages with {name}', {'name': featureName(widget.feature!)})),
+        if (_err == null && !_offers.asMap().keys.any((i) => widget.feature == null || _has(i, widget.feature!)))
+          Padding(padding: const EdgeInsets.symmetric(vertical: 20), child: Text(tx('No package has this right now.'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub))),
         for (var i = 0; i < _offers.length; i++)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: Material(
-              color: VC.card,
-              borderRadius: BorderRadius.circular(18),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(18),
-                onTap: () => setState(() {
-                  _offer = i;
-                  _step = _Step.pay;
-                }),
-                child: Padding(
-                  padding: const EdgeInsets.all(18),
-                  child: Row(children: [
-                    IconBubble(Icons.workspace_premium_rounded, size: 48, bg: VC.greenSoft, fg: VC.green),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Row(children: [
-                          Text(_offers[i]['name'].toString(), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                            decoration: BoxDecoration(
-                                color: (_offers[i]['tier'] ?? 'pro') == 'premium' ? const Color(0xFF5E5CE6) : VC.green,
-                                borderRadius: BorderRadius.circular(8)),
-                            child: Text((_offers[i]['tier'] ?? 'pro') == 'premium' ? 'PREMIUM' : 'PRO',
-                                style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800)),
-                          ),
-                        ]),
-                        Text(tr('nDays', {'n': '${_offers[i]['days']}'}), style: TextStyle(color: VC.sub)),
-                      ]),
-                    ),
-                    Text((_offers[i]['price'] ?? '').toString(), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: VC.green)),
-                    Icon(Icons.chevron_right_rounded, color: VC.chevron),
+          if (widget.feature == null || _has(i, widget.feature!)) _package(i),
+        if (widget.feature != null && _offers.asMap().keys.any((i) => !_has(i, widget.feature!))) ...[
+          const SizedBox(height: 10),
+          SectionLabel(tx('Other packages')),
+          for (var i = 0; i < _offers.length; i++)
+            if (!_has(i, widget.feature!)) _package(i),
+        ],
+      ]);
+
+  /// This phone's promo code with a switch, or a box to type one.
+  Widget _promoCard() {
+    if (_promo != null) {
+      return Container(
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF2C14E).withAlpha(VC.dark ? 40 : 60),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: const Color(0xFFD9A62E)),
+        ),
+        child: Row(children: [
+          const Text('🎁', style: TextStyle(fontSize: 26)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(tx('You have a promo code'), style: const TextStyle(fontWeight: FontWeight.w800)),
+              Text('${_promo!['code']}  ·  -${_promo!['percent']}%', style: TextStyle(color: VC.sub, fontWeight: FontWeight.w700, fontSize: 13)),
+            ]),
+          ),
+          Text(tx('Use it'), style: TextStyle(fontSize: 12.5, color: VC.sub)),
+          Switch(value: _usePromo, activeColor: VC.green, onChanged: (v) => setState(() => _usePromo = v)),
+        ]),
+      );
+    }
+    return Row(children: [
+      Expanded(
+        child: TextField(
+          controller: _promoText,
+          textCapitalization: TextCapitalization.characters,
+          autocorrect: false,
+          enableSuggestions: false,
+          onSubmitted: (_) => _applyPromo(),
+          decoration: InputDecoration(
+            hintText: tx('Promo code'),
+            isDense: true,
+            filled: true,
+            fillColor: VC.card,
+            prefixIcon: const Icon(Icons.local_offer_rounded, size: 20),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: VC.line)),
+            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: VC.line)),
+          ),
+        ),
+      ),
+      const SizedBox(width: 8),
+      OutlinedButton(onPressed: _promoBusy ? null : _applyPromo, child: Text(tx('Apply'))),
+    ]);
+  }
+
+  /// One package: the logos of its bots, what is inside and what stays locked, the price.
+  Widget _package(int i) {
+    final o = _offers[i], feats = _feats(i), all = feats == null;
+    final premium = (o['tier'] ?? 'pro') == 'premium';
+    final accent = premium ? const Color(0xFF5E5CE6) : VC.green;
+    final tools = (feats ?? const <String>[]).where((k) => !packageBots.any((b) => b.$1 == k)).toList();
+    final price = _amountOf(i), now = _finalOf(i);
+    Widget line(bool on, String text) => Padding(
+          padding: const EdgeInsets.only(top: 5),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(on ? Icons.check_circle_rounded : Icons.lock_rounded, size: 17, color: on ? VC.green : VC.chevron),
+            const SizedBox(width: 8),
+            Expanded(child: Text(text, style: TextStyle(fontSize: 13.5, color: on ? VC.text : VC.sub))),
+          ]),
+        );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Material(
+        color: VC.card,
+        borderRadius: BorderRadius.circular(20),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: () => setState(() {
+            _offer = i;
+            _step = _Step.pay;
+          }),
+          child: Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), border: Border.all(color: all ? accent.withAlpha(150) : VC.line, width: all ? 1.6 : 1)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                for (final b in packageBots)
+                  if (_has(i, b.$1)) Padding(padding: const EdgeInsets.only(right: 6), child: PlatformLogo(b.$1, size: 36)),
+                const Spacer(),
+                if (all)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                    decoration: BoxDecoration(color: accent, borderRadius: BorderRadius.circular(8)),
+                    child: Text(premium ? 'PREMIUM' : 'PRO', style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800)),
+                  ),
+              ]),
+              const SizedBox(height: 12),
+              Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(o['name'].toString(), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                    Text(tr('nDays', {'n': '${o['days']}'}), style: TextStyle(color: VC.sub)),
                   ]),
                 ),
-              ),
-            ),
+                Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  if (now < price)
+                    Text((o['price'] ?? '').toString(), style: TextStyle(fontSize: 13, color: VC.sub, decoration: TextDecoration.lineThrough)),
+                  Text(_priceText(i), style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: accent)),
+                ]),
+              ]),
+              const SizedBox(height: 6),
+              if (all)
+                line(true, tx('Everything: WhatsApp, Telegram, Discord and all tools'))
+              else ...[
+                for (final b in packageBots) line(_has(i, b.$1), b.$2),
+                if (tools.isNotEmpty) line(true, tools.map(featureName).join(', ')) else if (_has(i, 'wa')) line(false, tx('WhatsApp Pro tools')),
+              ],
+            ]),
           ),
-      ]);
+        ),
+      ),
+    );
+  }
 
   Widget _copyRow(String label, String value) {
     if (value.isEmpty) return const SizedBox.shrink();
@@ -280,7 +428,7 @@ class _BuyScreenState extends State<BuyScreen> {
           ]),
         ),
         IconButton(
-          tooltip: 'Copy',
+          tooltip: tx('Copy'),
           visualDensity: VisualDensity.compact,
           icon: Icon(Icons.copy_rounded, size: 18, color: VC.green),
           onPressed: () {
@@ -293,7 +441,7 @@ class _BuyScreenState extends State<BuyScreen> {
   }
 
   Widget _walletCard() {
-    final price = _amountOf(_offer);
+    final price = _finalOf(_offer);
     final enough = _bal + 0.0001 >= price;
     return VCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -330,6 +478,7 @@ class _BuyScreenState extends State<BuyScreen> {
           TextButton(onPressed: () => setState(() => _step = _Step.plans), child: Text(tr('choosePlan'))),
         ]),
       ),
+      if (_promo != null && _amountOf(_offer) > 0) ...[const SizedBox(height: 12), _promoCard()],
       if (_amountOf(_offer) > 0) ...[
         const SizedBox(height: 12),
         _walletCard(),
@@ -353,7 +502,7 @@ class _BuyScreenState extends State<BuyScreen> {
       VCard(
         padding: const EdgeInsets.fromLTRB(16, 8, 6, 8),
         child: Column(children: [
-          _copyRow(tr('amount'), (o['price'] ?? '').toString()),
+          _copyRow(tr('amount'), _priceText(_offer)),
           if (_m != null) ...[
             for (final f in ((_m!['fields'] as List?) ?? []).whereType<Map>())
               _copyRow((f['label'] ?? '').toString().isEmpty ? _m!['name'].toString() : f['label'].toString(), (f['value'] ?? '').toString()),
@@ -458,7 +607,7 @@ class _BuyScreenState extends State<BuyScreen> {
           IconBubble(ok ? Icons.check_circle_rounded : Icons.cancel_rounded, size: 96,
               bg: ok ? VC.greenSoft : const Color(0xFFF8E3E1), fg: ok ? VC.green : VC.red),
           const SizedBox(height: 22),
-          Text(ok && _last?['wallet'] == true ? tr('proOnNow') : tr(ok ? 'approved' : 'rejected'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+          Text(ok && _last?['wallet'] == true ? (_last?['all'] == false ? tx('Your package is on') : tr('proOnNow')) : tr(ok ? 'approved' : 'rejected'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
           const SizedBox(height: 8),
           Text(
             ok ? (_last?['wallet'] == true ? tr('proOnNowSub', {'n': '${_last?['days'] ?? ''}'}) : tr('approvedSub', {'days': '${_last?['days'] ?? ''}'})) : (_last?['reason'] ?? '').toString(),

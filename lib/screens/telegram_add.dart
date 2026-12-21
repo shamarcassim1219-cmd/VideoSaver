@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../core/account_api.dart';
 import '../core/bot_api.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
@@ -17,7 +18,8 @@ void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
 /// is linked); [embedded]=false wraps it in its own Scaffold (pushed from the Bots dashboard).
 class TelegramAddCard extends StatefulWidget {
   final bool embedded;
-  const TelegramAddCard({super.key, this.embedded = false});
+  final VoidCallback? onAdded; // the bot was started: the page around this card goes on
+  const TelegramAddCard({super.key, this.embedded = false, this.onAdded});
   @override
   State<TelegramAddCard> createState() => _TelegramAddCardState();
 }
@@ -51,6 +53,7 @@ class _TelegramAddCardState extends State<TelegramAddCard> {
           await launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication);
         } catch (_) {}
       }
+      if (mounted) widget.onAdded?.call();
     } on BotError catch (e) {
       if (mounted) setState(() { _err = e.message; _needPro = e.code == 'need_pro'; });
     } catch (_) {
@@ -61,7 +64,8 @@ class _TelegramAddCardState extends State<TelegramAddCard> {
   }
 
   Widget _body(BuildContext context) {
-    if (!BotApi.I.linked) {
+    // a phone with a Telegram package needs no WhatsApp bot
+    if (!BotApi.I.linked && !BotApi.I.canUse('tg') && !AccountApi.I.isPro) {
       return VCard(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
@@ -174,8 +178,8 @@ class _TelegramAddCardState extends State<TelegramAddCard> {
                     ]),
                     if (_needPro) ...[
                       const SizedBox(height: 10),
-                      GreenButton(tr('upgradeToPro'),
-                          onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BuyScreen()))),
+                      GreenButton(tx('Buy package'),
+                          onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BuyScreen(feature: 'tg')))),
                     ],
                   ]),
                 ),

@@ -111,12 +111,19 @@ class MainActivity : FlutterActivity() {
                     }
                     // a link or photo shared to Zanebot from another app (read once, then cleared)
                     "pendingShare" -> result.success(readShare())
+                    // background download by Android itself (goes on while the app is closed)
+                    "dlSchedule" -> { UpdateDownloader.schedule(this, call.argument<String>("api") ?: ""); result.success(true) }
+                    "dlStart" -> result.success(UpdateDownloader.start(this, call.argument<String>("url") ?: "", call.argument<Int>("code") ?: 0,
+                        call.argument<String>("name") ?: "", call.argument<Boolean>("metered") ?: false))
+                    "dlStatus" -> result.success(UpdateDownloader.status(this))
+                    "dlClear" -> { UpdateDownloader.clear(this); result.success(true) }
                     "canInstall" -> result.success(ApkInstaller.canInstall(this))
                     "openInstallSettings" -> { ApkInstaller.openInstallSettings(this); result.success(true) }
                     "verifyApk" -> result.success(verifyApk(call.argument<String>("path") ?: ""))
                     "install" -> {
                         // last guard: never install an APK that is not this app signed with our own key
                         if (!verifyApk(call.argument<String>("path") ?: "")) throw IllegalStateException("bad signature")
+                        UpdateDownloader.cancelNotification(this)
                         ApkInstaller.install(this, call.argument<String>("path") ?: ""); result.success(true)
                     }
                     else -> result.notImplemented()
@@ -359,38 +366,8 @@ class MainActivity : FlutterActivity() {
         } catch (e: Exception) { false }
     }
 
-    /** SHA-256 (upper-case hex) of the first signing certificate in a PackageInfo, or "". */
-    @Suppress("DEPRECATION")
-    private fun firstSigHash(info: PackageInfo?): String = try {
-        if (info == null) "" else {
-            val sigs = if (Build.VERSION.SDK_INT >= 28) {
-                val s = info.signingInfo
-                if (s == null) emptyList()
-                else (if (s.hasMultipleSigners()) s.apkContentsSigners else s.signingCertificateHistory)?.toList() ?: emptyList()
-            } else {
-                info.signatures?.toList() ?: emptyList()
-            }
-            sigs.firstOrNull()?.let { s ->
-                MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02X".format(it) }
-            } ?: ""
-        }
-    } catch (e: Exception) { "" }
-
-    /**
-     * Security: the downloaded APK must be THIS package and signed with the same key as the running app.
-     * Blocks a tampered update link from installing a foreign/malicious APK.
-     */
-    @Suppress("DEPRECATION")
-    private fun verifyApk(path: String): Boolean = try {
-        val f = java.io.File(path)
-        if (!f.isFile || f.length() <= 0) false
-        else {
-            val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
-            val apk = packageManager.getPackageArchiveInfo(path, flags)
-            val mine = sigHash()
-            apk != null && apk.packageName == packageName && mine.isNotEmpty() && firstSigHash(apk).equals(mine, ignoreCase = true)
-        }
-    } catch (e: Exception) { false }
+    /** Security: the downloaded APK must be THIS app signed with our own key (see UpdateDownloader). */
+    private fun verifyApk(path: String): Boolean = UpdateDownloader.verify(this, path)
 
     private fun isOnline(): Boolean = try {
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager

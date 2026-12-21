@@ -8,8 +8,9 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// In-app updates (same file in Zanebot and ZEN Admin).
-/// Asks the license Worker for the newest release, downloads the APK with progress,
-/// verifies it is signed with this app's own key, and installs it over this app.
+/// Asks the license Worker for the newest release and lets Android's own DownloadManager get the APK
+/// (UpdateDownloader.kt): it goes on while the app is closed. Found by itself = Wi-Fi only, "Update now" = also mobile
+/// data. The APK is checked to be signed with this app's own key, then installed over this app.
 class Updater {
   final String worker; // license Worker address
   final String app; // "msbot" or "msadmin"
@@ -27,16 +28,79 @@ class Updater {
   final ValueNotifier<Map<String, dynamic>?> available = ValueNotifier(null);
   DateTime _lastProbe = DateTime.fromMillisecondsSinceEpoch(0);
 
+  /// The background download: {state: none|running|ready|failed, got, total, wait, path, code}. Settings shows it.
+  final ValueNotifier<Map<String, dynamic>> download = ValueNotifier(const {'state': 'none'});
+  Timer? _watch;
+
+  /// 0..1 while downloading, null when the size is not known yet.
+  double? get fraction {
+    final got = (download.value['got'] as num?) ?? 0;
+    var total = (download.value['total'] as num?) ?? 0;
+    if (total <= 0) total = (available.value?['size'] as num?) ?? 0;
+    return total > 0 ? (got / total).clamp(0.0, 1.0).toDouble() : null;
+  }
+
+  Future<Map<String, dynamic>> readDownload() async {
+    try {
+      download.value = await _ch.invokeMapMethod<String, dynamic>('dlStatus') ?? const {'state': 'none'};
+    } catch (_) {
+      download.value = const {'state': 'none'};
+    }
+    return download.value;
+  }
+
+  /// Follows the download while the app is open (stops by itself).
+  void _follow() {
+    _watch?.cancel();
+    _watch = Timer.periodic(const Duration(seconds: 1), (t) async {
+      if ((await readDownload())['state'] != 'running') t.cancel();
+    });
+  }
+
+  /// Hands the APK to Android's DownloadManager. false = this phone cannot (the sheet then downloads it itself).
+  Future<bool> startBackground(Map<String, dynamic> info, {required bool metered}) async {
+    try {
+      final ok = await _ch.invokeMethod<bool>('dlStart', {
+            'url': info['url'].toString(),
+            'code': (info['code'] as num).toInt(),
+            'name': (info['name'] ?? '').toString(),
+            'metered': metered,
+          }) ??
+          false;
+      if (ok && (await readDownload())['state'] == 'running') _follow();
+      return ok;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> clearDownload() async {
+    _watch?.cancel();
+    try {
+      await _ch.invokeMethod('dlClear');
+    } catch (_) {}
+    await readDownload();
+  }
+
+  /// Everything that follows from the server's answer: the banner, and the quiet download on Wi-Fi.
+  void _found(Map<String, dynamic> j, bool newer) {
+    available.value = newer ? j : null;
+    if (newer) startBackground(j, metered: false);
+  }
+
   /// Quiet look for a new version (no sheet): feeds [available]. At most every 10 minutes unless [force].
   Future<void> probe({bool force = false}) async {
     if (!force && DateTime.now().difference(_lastProbe) < const Duration(minutes: 10)) return;
     _lastProbe = DateTime.now();
     try {
+      await _ch.invokeMethod('dlSchedule', {'api': '$worker/api/app-update?app=$app'});
+    } catch (_) {}
+    try {
       final r = await http.get(Uri.parse('$worker/api/app-update?app=$app')).timeout(const Duration(seconds: 15));
       final j = jsonDecode(r.body) as Map<String, dynamic>;
       final code = (j['code'] as num?)?.toInt() ?? 0;
       final mine = await _ch.invokeMethod<int>('versionCode') ?? 0;
-      available.value = code > mine && (j['url'] ?? '').toString().startsWith('https://') ? j : null;
+      _found(j, code > mine && (j['url'] ?? '').toString().startsWith('https://'));
     } catch (_) {}
   }
 
@@ -69,7 +133,7 @@ class Updater {
       final j = jsonDecode(r.body) as Map<String, dynamic>;
       final code = (j['code'] as num?)?.toInt() ?? 0;
       final mine = await _ch.invokeMethod<int>('versionCode') ?? 0;
-      available.value = code > mine && (j['url'] ?? '').toString().startsWith('https://') ? j : null;
+      _found(j, code > mine && (j['url'] ?? '').toString().startsWith('https://'));
       if (code <= mine) {
         if (tellIfNone && context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text('updNone', 'You have the newest version.'))));
@@ -131,6 +195,49 @@ class _UpdateSheetState extends State<_UpdateSheet> {
   Updater get u => widget.updater;
   String t(String k, String f, [Map<String, String> a = const {}]) => u.text(k, f, a);
   bool get _working => _progress != null; // downloading / verifying / installing
+  bool _bg = false; // Android is downloading: the sheet may be closed, the download goes on
+  String _wait = '';
+
+  /// Through Android's DownloadManager. Returns the APK's path, '' = closed meanwhile, null = download it here instead.
+  Future<String?> _background() async {
+    var restarts = 0, still = 0;
+    num last = -1;
+    if (!await u.startBackground(widget.info, metered: true)) return null;
+    if (mounted) setState(() => _bg = true);
+    while (mounted) {
+      final d = await u.readDownload();
+      if (!mounted) break;
+      if (d['state'] == 'ready') {
+        setState(() => _bg = false);
+        return (d['path'] ?? '').toString();
+      }
+      if (d['state'] == 'failed' && restarts++ < 2) {
+        if (!await u.startBackground(widget.info, metered: true)) return null;
+      } else if (d['state'] == 'none') {
+        setState(() { // cancelled in the notification bar
+          _bg = false;
+          _progress = null;
+        });
+        return '';
+      } else if (d['state'] != 'running') {
+        break; // failed again
+      }
+      final got = (d['got'] as num?) ?? 0;
+      still = got == last ? still + 1 : 0;
+      last = got;
+      // some phones never let the DownloadManager begin: get it inside the app instead
+      if (got <= 0 && still > 25 && d['wait'] != 'net') break;
+      setState(() {
+        _progress = (u.fraction ?? 0).clamp(0.0, 0.99).toDouble();
+        _wait = (d['wait'] ?? '').toString();
+      });
+      await Future.delayed(const Duration(milliseconds: 900));
+    }
+    if (!mounted) return ''; // closed: the download goes on and a notification comes when it is done
+    setState(() => _bg = false);
+    await u.clearDownload();
+    return null;
+  }
 
   Future<void> _go() async {
     const ch = MethodChannel('ms/update');
@@ -139,6 +246,11 @@ class _UpdateSheetState extends State<_UpdateSheet> {
         _progress = 0;
         _msg = null;
       });
+      final bg = await _background();
+      if (!mounted || bg == '') return;
+      _apk = bg;
+    }
+    if (_apk == null) {
       try {
         final url = widget.info['url'].toString();
         if (!url.startsWith('https://')) throw Exception('bad url');
@@ -195,6 +307,7 @@ class _UpdateSheetState extends State<_UpdateSheet> {
       final okSig = await ch.invokeMethod<bool>('verifyApk', {'path': _apk}) ?? false;
       if (!okSig) {
         _apk = null; // throw the bad file away, download a fresh one next time
+        await u.clearDownload();
         if (mounted) {
           setState(() {
             _progress = null;
@@ -235,6 +348,7 @@ class _UpdateSheetState extends State<_UpdateSheet> {
       }
     } catch (e) {
       _apk = null; // download again next time
+      await u.clearDownload();
       if (mounted) {
         setState(() {
           _progress = null;
@@ -258,7 +372,7 @@ class _UpdateSheetState extends State<_UpdateSheet> {
     final red = dark ? const Color(0xFFFF6B5E) : const Color(0xFFC9362B);
     // back button: blocked while working or forced; otherwise "Later" (remembers the snooze)
     return PopScope(
-      canPop: !widget.forced && !_working,
+      canPop: !widget.forced && (!_working || _bg),
       onPopInvoked: (didPop) {
         if (didPop) u._remember((widget.info['code'] as num?)?.toInt() ?? 0);
       },
@@ -301,6 +415,14 @@ class _UpdateSheetState extends State<_UpdateSheet> {
               textAlign: TextAlign.center,
               style: TextStyle(color: sub),
             ),
+            if (_bg) ...[
+              if (_wait.isNotEmpty) Text(t('updWait', 'Waiting for the internet…'), textAlign: TextAlign.center, style: TextStyle(color: red, fontSize: 13)),
+              const SizedBox(height: 4),
+              Text(t('updBgInfo', 'You can close the app. The download goes on and a notification tells you when it is ready.'),
+                  textAlign: TextAlign.center, style: TextStyle(color: sub, fontSize: 12.5)),
+              if (!widget.forced)
+                TextButton(onPressed: () => Navigator.pop(context), child: Text(t('updBg', 'Continue in the background'))),
+            ],
           ] else ...[
             if (_msg != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(_msg!, textAlign: TextAlign.center, style: TextStyle(color: red))),
             SizedBox(

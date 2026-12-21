@@ -10,6 +10,7 @@ import '../core/bot_api.dart';
 import '../core/smooth_route.dart';
 import '../core/lang.dart';
 import '../core/nav.dart';
+import '../core/packages.dart';
 import '../core/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/config.dart';
@@ -18,8 +19,10 @@ import 'buy_screen.dart';
 import 'terms_screen.dart';
 import 'whatsapp_manage.dart';
 import 'freefire_screen.dart';
+import 'discord_page.dart';
+import 'telegram_manage.dart';
 
-/// Telegram and Discord are switched off for now.
+/// The admin switched this box off.
 void _notAvailable(BuildContext c, String name) => showDialog<void>(
       context: c,
       builder: (d) => AlertDialog(
@@ -65,9 +68,29 @@ class _BotsScreenState extends State<BotsScreen> {
   Timer? _poll;
   Timer? _accT;
 
+  Future<void> _loadPlatforms() async {
+    try {
+      await BotApi.I.platforms();
+      if (mounted) setState(() {});
+    } catch (_) {}
+  }
+
+  /// Is this box in the phone's package (Pro has all of them)?
+  bool _mine(String k) => _pro || AccountApi.I.isPro || BotApi.I.feats.contains(k);
+
+  bool _on(String k) => (BotApi.platformCache[k] as Map?)?['on'] != false;
+  String? _logo(String k) {
+    final v = ((BotApi.platformCache[k] as Map?)?['logo'] as num?) ?? 0;
+    return v > 0 ? BotApi.I.platformLogoUrl(k, v) : null;
+  }
+
+  /// Runs [go], unless the admin switched this box off.
+  void _box(String k, String name, VoidCallback go) => _on(k) ? go() : _notAvailable(context, name);
+
   @override
   void initState() {
     super.initState();
+    _loadPlatforms();
     // the cached account tier can be stale (e.g. the Local Team just changed it from the admin panel)
     AccountApi.I.refreshMe().then((_) {
       if (mounted) setState(() {});
@@ -84,6 +107,7 @@ class _BotsScreenState extends State<BotsScreen> {
     // Pro can be given from the admin app at any moment: look again now and then so the PRO badges react
     _accT = Timer.periodic(const Duration(seconds: 15), (_) {
       if (activeTab.value != 'bots') return;
+      _loadPlatforms();
       if (!BotApi.I.linked) {
         BotApi.I.refreshDevicePro().then((_) {
           if (mounted) setState(() {});
@@ -124,6 +148,8 @@ class _BotsScreenState extends State<BotsScreen> {
   }
 
   Future<void> _refresh() async {
+    _loadPlatforms();
+    if (!BotApi.I.linked) return;
     try {
       final s = await BotApi.I.status();
       if (s['newToken'] != null) await BotApi.I.saveLogin(BotApi.I.number, s['newToken'].toString());
@@ -220,7 +246,7 @@ class _BotsScreenState extends State<BotsScreen> {
         final th = await BotApi.I.newThread('help', 'Help', text, info: 'RESET REQUEST · v${Config.appVersion}', number: old);
         id = th['id'] as String?;
         await p.setInt('resetReqAt', DateTime.now().millisecondsSinceEpoch);
-        if (mounted) _toast(context, 'Request sent to the Local Team.');
+        if (mounted) _toast(context, tx('Request sent to the Local Team.'));
       }
       if (!mounted) return;
       await Navigator.of(context).push(MaterialPageRoute(builder: (_) => id == null ? const HelpChatScreen() : ThreadScreen(threadId: id, helpMode: true)));
@@ -300,7 +326,7 @@ class _BotsScreenState extends State<BotsScreen> {
            SafeArea(
             child: RefreshIndicator(
               onRefresh: _refresh,
-              child: ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 24), children: [
+              child: ListView(padding: const EdgeInsets.fromLTRB(20, 24, 20, 24), children: [
                 Row(children: [
                   Expanded(
                     child: Align(
@@ -310,9 +336,9 @@ class _BotsScreenState extends State<BotsScreen> {
                         // Santa hat on the first letter (the B), resting on top of the letter, slightly tilted. December only.
                         if (isChristmasTime)
                           Positioned(
-                            left: 1,
-                            top: -9,
-                            child: IgnorePointer(child: Transform.rotate(angle: -0.28, alignment: Alignment.bottomLeft, child: const SantaHat(width: 24))),
+                            left: -2,
+                            top: -17,
+                            child: IgnorePointer(child: Transform.rotate(angle: -0.12, child: const SantaHat(width: 28))),
                           ),
                       ]),
                     ),
@@ -486,7 +512,7 @@ class _BotsScreenState extends State<BotsScreen> {
                                 icon: _resetting
                                     ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                                     : const Icon(Icons.send_rounded, size: 18),
-                                label: const Text('Request a reset from the Local Team'),
+                                label: Text(tx('Request a reset from the Local Team')),
                               ),
                       ),
                     ],
@@ -569,19 +595,20 @@ class _BotsScreenState extends State<BotsScreen> {
             index: 0,
             icon: Icons.chat_rounded,
             pro: true,
-            proOn: _pro,
+            proOn: _mine('wa'),
             title: 'WhatsApp',
-            sub: linked ? 'Settings, chats, commands and tools' : tr('linkTitle'),
+            logo: _logo('wa'),
+            locked: !_on('wa'),
+            sub: !_on('wa') ? tr('notAvailableNow') : linked ? tx('Settings, chats, commands and tools') : tr('linkTitle'),
             colors: const [Color(0xFF1FA67A), Color(0xFF0E6B52)],
-            onTap: () {
-              if (linked && (_planEnded || !_pro)) {
-                _proOnly(); // no active Pro on this phone: message + straight to turning Pro on (wallet or slip)
-              } else if (linked) {
-                _openPage(const WhatsAppManagePage());
+            onTap: () => _box('wa', 'WhatsApp', () {
+              if (linked) {
+                // not in this phone's package (or the plan has ended): locked, with the packages that have it
+                _planEnded ? _locked('wa') : openIfAllowed(context, 'wa', () => _openPage(const WhatsAppManagePage()));
               } else {
                 setState(() => _showLink = true);
               }
-            },
+            }),
           ),
         ),
         const SizedBox(width: 12),
@@ -591,10 +618,20 @@ class _BotsScreenState extends State<BotsScreen> {
             icon: Icons.send_rounded,
             pro: false,
             proOn: _pro,
+            needPlan: !_mine('tg'),
             title: 'Telegram',
-            sub: BotApi.I.tgLinked ? 'Settings, chats and commands' : tr('tgAddTitle'),
+            logo: _logo('tg'),
+            locked: !_on('tg'),
+            sub: !_on('tg') ? tr('notAvailableNow') : tx('Chats and commands'),
             colors: const [Color(0xFF37B3EB), Color(0xFF1B78B5)],
-            onTap: () => _notAvailable(context, 'Telegram'),
+            onTap: () => _box('tg', 'Telegram', () {
+              // already set up: always opens, so a bot or an account can be removed after the package ended too
+              if (BotApi.I.tgLinked || BotApi.I.tguToken.isNotEmpty) {
+                _openPage(const TelegramManagePage());
+              } else {
+                openIfAllowed(context, 'tg', () => _openPage(const TelegramManagePage()));
+              }
+            }),
           ),
         ),
       ]),
@@ -607,9 +644,11 @@ class _BotsScreenState extends State<BotsScreen> {
             pro: false,
             proOn: _pro,
             title: 'Discord',
-            sub: 'Add the bot to your server',
+            logo: _logo('discord'),
+            locked: !_on('discord'),
+            sub: !_on('discord') ? tr('notAvailableNow') : tx('Add the bot to your server'),
             colors: const [Color(0xFF6D78F5), Color(0xFF3B45C4)],
-            onTap: () => _notAvailable(context, 'Discord'),
+            onTap: () => _box('discord', 'Discord', () => _openPage(const DiscordPage())),
           ),
         ),
         const SizedBox(width: 12),
@@ -620,20 +659,22 @@ class _BotsScreenState extends State<BotsScreen> {
             pro: false,
             proOn: _pro,
             title: 'Freefire',
-            sub: 'Guild Glory, Like and Level Up',
+            logo: _logo('ff'),
+            locked: !_on('ff'),
+            sub: !_on('ff') ? tr('notAvailableNow') : tx('Guild Glory, Like and Level Up'),
             colors: const [Color(0xFFFF8A1F), Color(0xFFD93A0B)],
-            onTap: () => _openPage(const FreefireScreen()),
+            onTap: () => _box('ff', 'Freefire', () => _openPage(const FreefireScreen())),
           ),
         ),
       ]),
     ];
   }
 
-  void _proOnly() {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(tr('proOnlyBots'))));
-    _openBuy();
+  Future<void> _locked(String key) async {
+    if (await showLocked(context, key) && mounted) {
+      if (BotApi.I.linked) _refresh();
+      setState(() {});
+    }
   }
 
   Future<void> _openPage(Widget page) async {
@@ -652,8 +693,10 @@ class _BotTile extends StatefulWidget {
   final bool locked;
   final bool pro;
   final bool proOn;
+  final bool needPlan; // not in this phone's package: shows a small lock
+  final String? logo; // the admin's own picture instead of the icon
   final VoidCallback onTap;
-  const _BotTile({required this.index, required this.icon, required this.title, required this.sub, required this.colors, required this.onTap, this.locked = false, this.pro = false, this.proOn = false});
+  const _BotTile({required this.index, required this.icon, required this.title, required this.sub, required this.colors, required this.onTap, this.locked = false, this.pro = false, this.proOn = false, this.needPlan = false, this.logo});
   @override
   State<_BotTile> createState() => _BotTileState();
 }
@@ -698,10 +741,20 @@ class _BotTileState extends State<_BotTile> {
                         width: 46,
                         height: 46,
                         decoration: BoxDecoration(color: Colors.white.withAlpha(48), shape: BoxShape.circle),
-                        child: Icon(widget.icon, color: Colors.white, size: 25),
+                        child: widget.logo == null
+                            ? Icon(widget.icon, color: Colors.white, size: 25)
+                            : ClipOval(
+                                child: Image.network(widget.logo!, width: 46, height: 46, fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) => Icon(widget.icon, color: Colors.white, size: 25))),
                       ),
                       const Spacer(),
-                      if (widget.locked || widget.pro) ProBadge(color: widget.colors.last, proOn: widget.proOn),
+                      if (widget.pro) ProBadge(color: widget.colors.last, proOn: widget.proOn),
+                      if (widget.needPlan)
+                        Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(color: Colors.white.withAlpha(48), shape: BoxShape.circle),
+                          child: const Icon(Icons.lock_rounded, color: Colors.white, size: 16),
+                        ),
                     ]),
                     const Spacer(),
                     Text(widget.title, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),

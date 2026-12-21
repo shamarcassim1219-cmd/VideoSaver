@@ -18,5 +18,8 @@
     "sharp": "^0.33.5",
     "wa-sticker-formatter": "^4.4.4",
     "yt-search": "^2.13.1"
+  },
+  "optionalDependencies": {
+    "teleproto": "^1.229.1"
   }
 }

@@ -56,7 +56,7 @@ class AboutScreen extends StatelessWidget {
         ),
       );
 
-  String _storyTitle() => switch (Lang.I.code) { 'si' => 'අපේ ගමන', 'singlish' => 'Ape gamana', _ => 'Our journey' };
+  String _storyTitle() => switch (Lang.I.code) { 'si' => 'අපේ ගමන', 'singlish' => tx('Ape gamana'), _ => 'Our journey' };
 
   String _story() => switch (Lang.I.code) {
         'si' =>

@@ -18,7 +18,9 @@ import 'package:url_launcher/url_launcher.dart';
 import '../core/account_api.dart';
 import '../core/bot_api.dart';
 import '../core/downloads.dart';
+import '../core/flow.dart';
 import '../core/lang.dart';
+import '../core/packages.dart';
 import '../core/theme.dart';
 import 'number_checker_screen.dart';
 import 'bot_pages.dart';
@@ -26,6 +28,7 @@ import 'buy_screen.dart';
 import 'call_recorder_screen.dart';
 import 'download_sheet.dart';
 import 'sound_sticker_page.dart';
+import 'spy_tools.dart';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
@@ -280,9 +283,10 @@ class _ListPageState extends State<_ListPage> {
       );
 }
 
-Widget _row({required Widget lead, required String title, String sub = '', String trail = '', Widget? trailing, VoidCallback? onTap, int badge = 0}) =>
+Widget _row({required Widget lead, required String title, String sub = '', Widget? subLead, VoidCallback? onLongPress, String trail = '', Widget? trailing, VoidCallback? onTap, int badge = 0}) =>
     InkWell(
       onTap: onTap,
+      onLongPress: onLongPress,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
         child: Row(children: [
@@ -293,7 +297,10 @@ Widget _row({required Widget lead, required String title, String sub = '', Strin
               Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
               if (sub.isNotEmpty) ...[
                 const SizedBox(height: 2),
-                Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: VC.sub)),
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  if (subLead != null) Padding(padding: const EdgeInsets.only(right: 3), child: subLead),
+                  Expanded(child: Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: VC.sub))),
+                ]),
               ],
             ]),
           ),
@@ -312,6 +319,20 @@ Widget _row({required Widget lead, required String title, String sub = '', Strin
         ]),
       ),
     );
+
+/// The ticks of one of our own messages: one = sent, two = delivered, two blue = read.
+Widget _ticks(Object? st, Color grey, {double size = 15}) {
+  final n = (st as num?) ?? 0;
+  return Icon(n >= 3 ? Icons.done_all_rounded : Icons.done_rounded, size: size, color: n >= 4 ? const Color(0xFF53BDEB) : grey);
+}
+
+/// Copies [text]. Used by every list where a message can be held.
+void _copyText(BuildContext c, String text) {
+  if (text.trim().isEmpty) return;
+  Clipboard.setData(ClipboardData(text: text));
+  HapticFeedback.selectionClick();
+  _toast(c, tx('Copied'));
+}
 
 const _kindIcon = {
   'image': Icons.photo_rounded,
@@ -339,12 +360,12 @@ class _ToolsPageState extends State<ToolsPage> {
   // Which tool keys need Pro right now, for every user — set by the Local Team admin (Bot tools page),
   // not hardcoded here. Starts at "everything except Reports" (the old default) until the real,
   // server-set list loads, so a slow/failed network call never silently unlocks everything.
-  Set<String> _proTools = {'chats', 'locked', 'blocked', 'meme', 'soundsticker', 'replies', 'schedule', 'callrem', 'calls', 'statuses', 'lastseen', 'callrec', 'numcheck'};
+  Set<String> _proTools = {'chats', 'locked', 'blocked', 'meme', 'soundsticker', 'replies', 'schedule', 'callrem', 'calls', 'statuses', 'lastseen', 'callrec', 'numcheck', 'spy', 'stego', 'boom', 'prank', 'password', 'bulk'};
   // Pro belongs to the WhatsApp number only (not the email account). Starts from the last known answer so a
   // slow/failed network call never flashes the wrong state.
   bool _isPro = BotApi.I.proCached;
 
-  bool _locked(String key, bool pro) => pro && !_isPro && !_free.contains(key);
+  bool _locked(String key, bool pro) => pro && !_isPro && !_free.contains(key) && !BotApi.I.feats.contains(key);
 
   @override
   void initState() {
@@ -389,11 +410,11 @@ class _ToolsPageState extends State<ToolsPage> {
       return;
     }
     if (_locked(key, pro)) {
-      final on = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => const BuyScreen()));
+      final on = await showLocked(context, key);
       if (!mounted) return;
       await _loadOff();
-      // Pro was just turned on: carry on to the tool the person tapped
-      if (on == true && mounted && !_locked(key, pro)) return _open(key, page, pro: pro);
+      // a package with this tool was just bought: carry on to it
+      if (on && mounted && !_locked(key, pro)) return _open(key, page, pro: pro);
       return;
     }
     // Pro tools re-check the live plan themselves, so no route can show one to a non-Pro user
@@ -405,76 +426,103 @@ class _ToolsPageState extends State<ToolsPage> {
   Widget build(BuildContext context) {
     // Pro-or-free per tool key is set by the Local Team admin (Bot tools), not hardcoded here —
     // see _proTools below.
-    final tools = <(String, IconData, Color, String, Widget)>[
-      ('chats', Icons.chat_rounded, const Color(0xFF1B7F5A), tr('tChats'), const ChatsPage()),
-      ('locked', Icons.lock_rounded, const Color(0xFF5E5CE6), tr('tLocked'), const ChatsPage(locked: true)),
-      ('chats', Icons.delete_sweep_rounded, const Color(0xFFFF375F), tr('tDeleted'), const DeletedPage()),
-      ('chats', Icons.visibility_rounded, const Color(0xFFE08A00), tr('tViewOnce'), const ViewOncePage()),
-      ('statuses', Icons.donut_large_rounded, const Color(0xFF30B0C7), tr('tStatuses'), const StatusesPage()),
-      ('calls', Icons.call_rounded, const Color(0xFF0A84FF), tr('tCalls'), const CallsPage()),
-      ('lastseen', Icons.access_time_rounded, const Color(0xFF00A884), tr('tLastSeen'), const LastSeenPage()),
-      ('blocked', Icons.block_rounded, const Color(0xFF8E8E93), tr('tBlocked'), const BlockedPage()),
-      ('report', Icons.insights_rounded, const Color(0xFFAF52DE), tr('tReport'), const ReportPage()),
-      ('replies', Icons.do_not_disturb_on_rounded, const Color(0xFF34C759), tr('busyReplies'), const RepliesPage()),
-      ('schedule', Icons.schedule_send_rounded, const Color(0xFFFF9500), tr('schedules'), const RepliesPage(part: 'schedule')),
-      ('callrec', Icons.mic_rounded, const Color(0xFFFF453A), tr('tCallRec'), const CallRecorderScreen()),
-      ('soundsticker', Icons.volume_up_rounded, const Color(0xFFFF2D55), 'Sound sticker', const SoundStickerPage()),
-      ('numcheck', Icons.travel_explore_rounded, const Color(0xFF007AFF), tr('tNumCheck'), const NumberCheckerScreen()),
+    final groups = <(String, List<(String, IconData, Color, String, Widget)>)>[
+      (tx('Spy tools'), [
+        ('spy', Icons.enhanced_encryption_rounded, const Color(0xFF3B4A6B), tx('Secret message'), const SecretPage()),
+        ('stego', Icons.image_search_rounded, const Color(0xFF5E5CE6), tx('Hidden message in photo'), const StegoPage()),
+        ('boom', Icons.timer_rounded, const Color(0xFFE5484D), tx('Self-destruct message'), const BoomPage()),
+        ('prank', Icons.terminal_rounded, const Color(0xFF1E7A45), tx('Hacker prank'), const PrankPage()),
+        ('password', Icons.key_rounded, const Color(0xFF2D7DD2), tx('Password toolkit'), const PasswordPage()),
+      ]),
+      (tx('Chats and messages'), [
+        ('chats', Icons.chat_rounded, const Color(0xFF1B7F5A), tr('tChats'), const ChatsPage()),
+        ('bulk', Icons.campaign_rounded, const Color(0xFF0E8A66), tx('Bulk message'), const BulkPage()),
+        ('schedule', Icons.schedule_send_rounded, const Color(0xFFFF9500), tr('schedules'), const RepliesPage(part: 'schedule')),
+        ('replies', Icons.do_not_disturb_on_rounded, const Color(0xFF34C759), tr('busyReplies'), const RepliesPage()),
+        ('locked', Icons.lock_rounded, const Color(0xFF5E5CE6), tr('tLocked'), const ChatsPage(locked: true)),
+        ('chats', Icons.delete_sweep_rounded, const Color(0xFFFF375F), tr('tDeleted'), const DeletedPage()),
+        ('chats', Icons.visibility_rounded, const Color(0xFFE08A00), tr('tViewOnce'), const ViewOncePage()),
+      ]),
+      (tx('Activity'), [
+        ('statuses', Icons.donut_large_rounded, const Color(0xFF30B0C7), tr('tStatuses'), const StatusesPage()),
+        ('calls', Icons.call_rounded, const Color(0xFF0A84FF), tr('tCalls'), const CallsPage()),
+        ('lastseen', Icons.access_time_rounded, const Color(0xFF00A884), tr('tLastSeen'), const LastSeenPage()),
+        ('blocked', Icons.block_rounded, const Color(0xFF8E8E93), tr('tBlocked'), const BlockedPage()),
+        ('report', Icons.insights_rounded, const Color(0xFFAF52DE), tr('tReport'), const ReportPage()),
+        ('numcheck', Icons.travel_explore_rounded, const Color(0xFF007AFF), tr('tNumCheck'), const NumberCheckerScreen()),
+      ]),
+      (tx('Sound'), [
+        ('callrec', Icons.mic_rounded, const Color(0xFFFF453A), tr('tCallRec'), const CallRecorderScreen()),
+        ('soundsticker', Icons.volume_up_rounded, const Color(0xFFFF2D55), tx('Sound sticker'), const SoundStickerPage()),
+      ]),
     ];
+    const fresh = {'spy', 'stego', 'boom', 'prank', 'password', 'bulk'};
+    final showNew = DateTime.now().isBefore(DateTime(2027, 1, 1));
     return LangBuilder(
       builder: (context) => Scaffold(
         appBar: AppBar(title: Text(tr('tools'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 19))),
-        body: GridView.count(
-          padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
-          crossAxisCount: 3,
-          mainAxisSpacing: 10,
-          crossAxisSpacing: 10,
-          childAspectRatio: 0.95,
-          children: [
-            for (final t in tools)
-              Material(
-                color: VC.card,
-                borderRadius: BorderRadius.circular(16),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(16),
-                  onTap: () => _open(t.$1, t.$5, pro: _proTools.contains(t.$1)),
-                  child: Opacity(
-                    opacity: _off.contains(t.$1) ? 0.4 : _locked(t.$1, _proTools.contains(t.$1)) ? 0.55 : 1,
-                    child: Stack(fit: StackFit.expand, children: [
-                      Padding(
-                      padding: const EdgeInsets.all(8),
-                      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                        Container(
-                          width: 42,
-                          height: 42,
-                          decoration: BoxDecoration(color: t.$3, borderRadius: BorderRadius.circular(12)),
-                          child: Icon(t.$2, color: Colors.white, size: 22),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(t.$4, textAlign: TextAlign.center, maxLines: 2, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
-                      ]),
-                      ),
-                      if (_locked(t.$1, _proTools.contains(t.$1)))
-                        Positioned(
-                          top: 2,
-                          right: 2,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                            decoration: BoxDecoration(color: VC.green, borderRadius: BorderRadius.circular(6)),
-                            child: const Text('PRO', style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800)),
-                          ),
-                        ),
-                    ]),
-                  ),
+        body: ListView(padding: const EdgeInsets.fromLTRB(14, 4, 14, 24), children: [
+          for (final g in groups) ...[
+            SectionLabel(g.$1),
+            GridView.count(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              padding: EdgeInsets.zero,
+              crossAxisCount: 3,
+              mainAxisSpacing: 10,
+              crossAxisSpacing: 10,
+              childAspectRatio: 0.9,
+              children: [for (final t in g.$2) _tile(t, isNew: showNew && fresh.contains(t.$1))],
+            ),
+            const SizedBox(height: 18),
+          ],
+        ]),
+      ),
+    );
+  }
+
+  Widget _tile((String, IconData, Color, String, Widget) t, {required bool isNew}) {
+    final pro = _proTools.contains(t.$1);
+    final locked = _locked(t.$1, pro);
+    return Material(
+      color: VC.card,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => _open(t.$1, t.$5, pro: pro),
+        child: Opacity(
+          opacity: _off.contains(t.$1) ? 0.4 : locked ? 0.55 : 1,
+          child: Stack(fit: StackFit.expand, children: [
+            Padding(
+              padding: const EdgeInsets.all(8),
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(color: t.$3, borderRadius: BorderRadius.circular(12)),
+                  child: Icon(t.$2, color: Colors.white, size: 22),
+                ),
+                const SizedBox(height: 8),
+                Text(t.$4, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, height: 1.2, fontWeight: FontWeight.w600)),
+              ]),
+            ),
+            if (isNew) const Positioned(top: 5, left: 5, child: NewLabel()),
+            if (locked)
+              Positioned(
+                top: 5,
+                right: 5,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                  decoration: BoxDecoration(color: VC.green, borderRadius: BorderRadius.circular(6)),
+                  child: const Icon(Icons.lock_rounded, color: Colors.white, size: 12),
                 ),
               ),
-          ],
+          ]),
         ),
       ),
     );
   }
 }
-
 
 /// Wraps a Pro tool page: asks the server for the live plan + admin Pro list before showing it.
 /// Non-Pro users see a locked screen (never the tool), tools the admin made free open for everyone.
@@ -509,7 +557,7 @@ class _ProGateState extends State<_ProGate> {
       if (s['proTools'] != null) needsPro = ((s['proTools'] as List?) ?? []).map((e) => e.toString()).contains(widget.toolKey);
       free = ((s['freeTools'] as List?) ?? []).map((e) => e.toString()).contains(widget.toolKey);
     } catch (_) {}
-    if (mounted) setState(() => _ok = pro || free || !needsPro);
+    if (mounted) setState(() => _ok = pro || free || !needsPro || BotApi.I.feats.contains(widget.toolKey));
   }
 
   @override
@@ -529,7 +577,7 @@ class _ProGateState extends State<_ProGate> {
                   const SizedBox(height: 16),
                   FilledButton(
                     onPressed: () async {
-                      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BuyScreen()));
+                      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => BuyScreen(feature: widget.toolKey)));
                       if (mounted) {
                         setState(() => _ok = null);
                         _check();
@@ -580,7 +628,7 @@ class ChatFilterBar extends StatelessWidget {
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(color: on ? VC.green : VC.line),
                 ),
-                child: Text(i > 0 && n > 0 ? '${labels[i]}  $n' : labels[i],
+                child: Text(i > 0 && n > 0 ? '${tx(labels[i])}  $n' : tx(labels[i]),
                     style: TextStyle(fontSize: 13.5, fontWeight: on ? FontWeight.w800 : FontWeight.w600, color: on ? VC.green : VC.sub)),
               ),
             );
@@ -616,7 +664,7 @@ class _ChatsPageState extends State<ChatsPage> {
     final j = m['jid'].toString();
     setState(() => _favs.contains(j) ? _favs.remove(j) : _favs.add(j));
     await ChatFavs.save(_favKey, _favs);
-    if (mounted) _toast(context, _favs.contains(j) ? 'Added to favourites' : 'Removed from favourites');
+    if (mounted) _toast(context, _favs.contains(j) ? tx('Added to favourites') : tx('Removed from favourites'));
   }
 
   @override
@@ -651,7 +699,8 @@ class _ChatsPageState extends State<ChatsPage> {
           child: _row(
             lead: _Avatar(m['name'].toString(), group: m['group'] == true, jid: m['jid']?.toString()),
             title: '${_fav(m) ? '★ ' : ''}${m['name']}',
-            sub: '${m['fromMe'] == true ? '✓ ' : ''}${m['last'] ?? ''}',
+            subLead: m['fromMe'] == true && (m['last'] ?? '').toString().isNotEmpty ? _ticks(m['st'], VC.sub) : null,
+            sub: (m['last'] ?? '').toString(),
             trail: _ago(c, ((m['at'] as num?) ?? 0).toInt()),
             badge: ((m['unread'] as num?) ?? 0).toInt(),
             onTap: () async {
@@ -683,7 +732,8 @@ class _ChatPageState extends State<ChatPage> {
   bool _recording = false;
   bool _recOnce = false;
   int _recSecs = 0;
-  Timer? _recT;
+  Timer? _recT, _ampT;
+  final _levels = ValueNotifier<List<double>>(const []); // how loud the mic is, newest last (0 to 1)
 
   @override
   void initState() {
@@ -705,6 +755,8 @@ class _ChatPageState extends State<ChatPage> {
     _t?.cancel();
     _seenT?.cancel();
     _recT?.cancel();
+    _ampT?.cancel();
+    _levels.dispose();
     _rec.dispose();
     _text.dispose();
     _scroll.dispose();
@@ -714,7 +766,13 @@ class _ChatPageState extends State<ChatPage> {
 
   void _set(Map r) {
     final atEnd = !_scroll.hasClients || _scroll.position.pixels < 60;
-    _msgs = ((r['msgs'] as List?) ?? []).cast<Map>();
+    final next = ((r['msgs'] as List?) ?? []).cast<Map>();
+    // an answer that was asked for earlier can arrive later: ticks never go back
+    final seen = {for (final m in _msgs) if (m['fromMe'] == true) m['id']: ((m['st'] as num?) ?? 0)};
+    for (final m in next) {
+      if (m['fromMe'] == true && (seen[m['id']] ?? 0) > ((m['st'] as num?) ?? 0)) m['st'] = seen[m['id']];
+    }
+    _msgs = next;
     if (atEnd) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (_scroll.hasClients) _scroll.jumpTo(0);
@@ -742,7 +800,7 @@ class _ChatPageState extends State<ChatPage> {
     try {
       if (u == null || !await launchUrl(u, mode: LaunchMode.externalApplication)) throw 'x';
     } catch (_) {
-      if (mounted) _toast(context, 'Could not open this link.');
+      if (mounted) _toast(context, tx('Could not open this link.'));
     }
   }
 
@@ -775,11 +833,11 @@ class _ChatPageState extends State<ChatPage> {
       context: context,
       builder: (c) => AlertDialog(
         backgroundColor: VC.bg,
-        title: const Text('Delete for everyone?'),
-        content: const Text('This message will be removed for everyone in this chat.'),
+        title: Text(tx('Delete for everyone?')),
+        content: Text(tx('This message will be removed for everyone in this chat.')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('cancel'))),
-          FilledButton(style: FilledButton.styleFrom(backgroundColor: VC.red), onPressed: () => Navigator.pop(c, true), child: const Text('Delete')),
+          FilledButton(style: FilledButton.styleFrom(backgroundColor: VC.red), onPressed: () => Navigator.pop(c, true), child: Text(tx('Delete'))),
         ],
       ),
     );
@@ -800,16 +858,18 @@ class _ChatPageState extends State<ChatPage> {
     final hasHist = m['hist'] is List && (m['hist'] as List).isNotEmpty;
     final text = _msgText(m);
     final link = _firstLink(text);
+    HapticFeedback.selectionClick();
     showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: VC.bg,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (c) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
+        child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
           const SizedBox(height: 6),
           ListTile(
             leading: const Icon(Icons.reply_rounded),
-            title: const Text('Reply'),
+            title: Text(tx('Reply')),
             onTap: () {
               Navigator.pop(c);
               _startReply(m);
@@ -818,17 +878,34 @@ class _ChatPageState extends State<ChatPage> {
           if (text.isNotEmpty)
             ListTile(
               leading: const Icon(Icons.copy_rounded),
-              title: const Text('Copy'),
+              title: Text(tx('Copy')),
               onTap: () {
                 Navigator.pop(c);
-                Clipboard.setData(ClipboardData(text: text));
-                _toast(context, 'Copied');
+                _copyText(context, text);
+              },
+            ),
+          if (text.isNotEmpty)
+            ListTile(
+              leading: const Icon(Icons.text_fields_rounded),
+              title: Text(tx('Select a part')),
+              onTap: () {
+                Navigator.pop(c);
+                _selectText(text);
+              },
+            ),
+          if (kind != 'text' && m['id'] != null)
+            ListTile(
+              leading: const Icon(Icons.download_rounded),
+              title: Text(tx('Save to the phone')),
+              onTap: () {
+                Navigator.pop(c);
+                _saveMedia(context, m['id'].toString(), kind: kind);
               },
             ),
           if (text.isNotEmpty)
             ListTile(
               leading: const Icon(Icons.share_rounded),
-              title: Text(link.isNotEmpty && text.trim() == link ? 'Share link' : 'Share'),
+              title: Text(link.isNotEmpty && text.trim() == link ? tx('Share link') : tx('Share')),
               onTap: () {
                 Navigator.pop(c);
                 const MethodChannel('zane/media').invokeMethod('shareText', {'text': text});
@@ -837,7 +914,7 @@ class _ChatPageState extends State<ChatPage> {
           if (link.isNotEmpty)
             ListTile(
               leading: const Icon(Icons.open_in_new_rounded),
-              title: const Text('Open link'),
+              title: Text(tx('Open link')),
               onTap: () {
                 Navigator.pop(c);
                 _openLink(link);
@@ -846,7 +923,7 @@ class _ChatPageState extends State<ChatPage> {
           if (link.isNotEmpty && Downloads.siteOf(link).isNotEmpty)
             ListTile(
               leading: const Icon(Icons.download_rounded),
-              title: const Text('Download with Zanebot'),
+              title: Text(tx('Download with Zanebot')),
               onTap: () {
                 Navigator.pop(c);
                 DownloadSheet.show(context, link);
@@ -855,7 +932,7 @@ class _ChatPageState extends State<ChatPage> {
           if (canEdit)
             ListTile(
               leading: const Icon(Icons.edit_rounded),
-              title: const Text('Edit'),
+              title: Text(tx('Edit')),
               onTap: () {
                 Navigator.pop(c);
                 _startEdit(m);
@@ -864,7 +941,7 @@ class _ChatPageState extends State<ChatPage> {
           if (hasHist)
             ListTile(
               leading: const Icon(Icons.history_rounded),
-              title: const Text('See edits'),
+              title: Text(tx('See edits')),
               onTap: () {
                 Navigator.pop(c);
                 _showEdits(m);
@@ -873,16 +950,35 @@ class _ChatPageState extends State<ChatPage> {
           if (me)
             ListTile(
               leading: Icon(Icons.delete_outline_rounded, color: VC.red),
-              title: Text('Delete for everyone', style: TextStyle(color: VC.red)),
+              title: Text(tx('Delete for everyone'), style: TextStyle(color: VC.red)),
               onTap: () {
                 Navigator.pop(c);
                 _delete(m);
               },
             ),
-        ]),
+        ])),
       ),
     );
   }
+
+  /// The whole message as text that can be marked, to copy only a word or a line of it.
+  void _selectText(String text) => showDialog<void>(
+        context: context,
+        builder: (c) => AlertDialog(
+          backgroundColor: VC.bg,
+          content: SingleChildScrollView(child: SelectableText(text, style: const TextStyle(fontSize: 16, height: 1.35))),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c), child: Text(tr('done'))),
+            FilledButton(
+              onPressed: () {
+                Navigator.pop(c);
+                _copyText(context, text);
+              },
+              child: Text(tx('Copy all')),
+            ),
+          ],
+        ),
+      );
 
   /// What the message said before it was edited (oldest first), then what it says now.
   void _showEdits(Map m) {
@@ -904,11 +1000,11 @@ class _ChatPageState extends State<ChatPage> {
         child: ConstrainedBox(
           constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.6),
           child: ListView(shrinkWrap: true, padding: const EdgeInsets.all(18), children: [
-            const Text('Edit history', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+            Text(tx('Edit history'), style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
             const SizedBox(height: 12),
             for (var i = 0; i < hist.length; i++)
-              row(i == 0 ? 'Original' : 'Before edit ${i + 1}', (hist[i]['text'] ?? '').toString(), 0),
-            row('Now (edited)', _msgText(m), ((m['edited'] as num?) ?? 0).toInt()),
+              row(i == 0 ? tx('Original') : tx('Before edit {n}', {'n': '${i + 1}'}), (hist[i]['text'] ?? '').toString(), 0),
+            row(tx('Now (edited)'), _msgText(m), ((m['edited'] as num?) ?? 0).toInt()),
           ]),
         ),
       ),
@@ -918,7 +1014,7 @@ class _ChatPageState extends State<ChatPage> {
   Widget _composerBanner() {
     final editing = _editing != null;
     final m = (_editing ?? _replyTo)!;
-    final title = editing ? 'Editing message' : (m['fromMe'] == true ? 'Replying to yourself' : 'Replying to ${(m['who'] ?? '').toString().isNotEmpty ? m['who'] : widget.name}');
+    final title = editing ? tx('Editing message') : (m['fromMe'] == true ? tx('Replying to yourself') : tx('Replying to {name}', {'name': '${(m['who'] ?? '').toString().isNotEmpty ? m['who'] : widget.name}'}));
     final t = _msgText(m).isEmpty ? ((m['text'] ?? '').toString()) : _msgText(m);
     return Container(
       margin: const EdgeInsets.fromLTRB(8, 4, 8, 0),
@@ -1031,6 +1127,17 @@ class _ChatPageState extends State<ChatPage> {
       _recT = Timer.periodic(const Duration(seconds: 1), (_) {
         if (mounted) setState(() => _recSecs++);
       });
+      _levels.value = const [];
+      _ampT?.cancel();
+      _ampT = Timer.periodic(const Duration(milliseconds: 90), (_) async {
+        try {
+          final a = await _rec.getAmplitude(); // dB: about -50 is silence, 0 is as loud as it gets
+          if (!mounted || !_recording) return;
+          final v = a.current.isFinite ? ((a.current + 50) / 50).clamp(0.0, 1.0).toDouble() : 0.0;
+          final l = [..._levels.value, v];
+          _levels.value = l.length > 60 ? l.sublist(l.length - 60) : l;
+        } catch (_) {}
+      });
     } catch (e) {
       if (mounted) _toast(context, _err(e));
     }
@@ -1039,6 +1146,7 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _stopRec({bool send = true}) async {
     if (!_recording) return;
     _recT?.cancel();
+    _ampT?.cancel();
     final secs = _recSecs;
     final once = _recOnce;
     setState(() => _recording = false);
@@ -1148,8 +1256,8 @@ class _ChatPageState extends State<ChatPage> {
     final today = DateTime(now.year, now.month, now.day);
     final that = DateTime(d.year, d.month, d.day);
     final diff = today.difference(that).inDays;
-    if (diff == 0) return 'today at $t';
-    if (diff == 1) return 'yesterday at $t';
+    if (diff == 0) return tx('today at {t}', {'t': '$t'});
+    if (diff == 1) return tx('yesterday at {t}', {'t': '$t'});
     return '${MaterialLocalizations.of(context).formatShortDate(d)} at $t';
   }
 
@@ -1163,14 +1271,14 @@ class _ChatPageState extends State<ChatPage> {
       if (presence == 'composing') {
         out = 'typing…';
       } else if (presence == 'recording') {
-        out = 'recording audio…';
+        out = tx('recording audio…');
       } else if (presence == 'available') {
         out = 'online';
       } else if (last > 0) {
-        out = 'last seen ${_dayAt(last)}';
+        out = tx('last seen {t}', {'t': _dayAt(last)});
       } else {
         // WhatsApp sent nothing: this contact's "Last seen & online" privacy setting is off (or not shared with this number)
-        out = 'last seen hidden';
+        out = tx('last seen hidden');
       }
     } catch (_) {
       out = _seen;   // could not ask the server right now: keep what was shown (no wrong message)
@@ -1189,8 +1297,8 @@ class _ChatPageState extends State<ChatPage> {
     final d = DateTime.fromMillisecondsSinceEpoch(ms);
     final now = DateTime.now();
     final diff = DateTime(now.year, now.month, now.day).difference(DateTime(d.year, d.month, d.day)).inDays;
-    if (diff == 0) return 'Today';
-    if (diff == 1) return 'Yesterday';
+    if (diff == 0) return tx('Today');
+    if (diff == 1) return tx('Yesterday');
     return MaterialLocalizations.of(context).formatMediumDate(d);
   }
 
@@ -1225,7 +1333,7 @@ class _ChatPageState extends State<ChatPage> {
     final kind = (m['kind'] ?? 'text').toString();
     final deleted = m['del'] != null;
     final text0 = kind == 'text' ? (m['text'] ?? '').toString() : (m['caption'] ?? '').toString();
-    final text = deleted ? '🚫 You deleted this message' : text0;
+    final text = deleted ? tx('🚫 You deleted this message') : text0;
     final q = m['q'] is Map ? m['q'] as Map : null;
     final hist = m['hist'] is List ? m['hist'] as List : const [];
     final edited = m['edited'] != null && !deleted;
@@ -1264,7 +1372,7 @@ class _ChatPageState extends State<ChatPage> {
               border: Border(left: BorderSide(color: VC.green, width: 3)),
             ),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text(q['mine'] == true ? 'You' : (widget.jid.endsWith('@g.us') ? 'Reply' : widget.name),
+              Text(q['mine'] == true ? tx('You') : (widget.jid.endsWith('@g.us') ? tx('Reply') : widget.name),
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: VC.green)),
               Text((q['text'] ?? '').toString(), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: sub)),
             ]),
@@ -1274,7 +1382,6 @@ class _ChatPageState extends State<ChatPage> {
             padding: const EdgeInsets.only(bottom: 3),
             child: GestureDetector(
               onTap: () => _showImage(context, m['id'].toString()),
-              onLongPress: () => _saveMedia(context, m['id'].toString(), kind: kind),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(8),
                 child: Image.network(
@@ -1299,7 +1406,7 @@ class _ChatPageState extends State<ChatPage> {
         else if (!deleted && kind != 'text')
           InkWell(
             onTap: m['id'] == null ? null : (kind == 'video' ? () => _playVideo(context, m['id'].toString()) : () => _saveMedia(context, m['id'].toString(), kind: kind)),
-            onLongPress: m['id'] == null ? null : () => _saveMedia(context, m['id'].toString(), kind: kind),
+            onLongPress: () => _actions(m),
             child: _mediaChip(kind, m),
           ),
         if (text.isNotEmpty)
@@ -1332,14 +1439,13 @@ class _ChatPageState extends State<ChatPage> {
                 onTap: hist.isEmpty ? null : () => _showEdits(m),
                 child: Padding(
                   padding: const EdgeInsets.only(right: 5),
-                  child: Text(hist.isEmpty ? 'edited' : 'edited · see before', style: TextStyle(fontSize: 11, color: hist.isEmpty ? sub : VC.green, fontStyle: FontStyle.italic)),
+                  child: Text(hist.isEmpty ? 'edited' : tx('edited · see before'), style: TextStyle(fontSize: 11, color: hist.isEmpty ? sub : VC.green, fontStyle: FontStyle.italic)),
                 ),
               ),
             Text(TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch(at)).format(context), style: TextStyle(fontSize: 11, color: sub)),
             if (me) ...[
               const SizedBox(width: 3),
-              Icon(((m['st'] as num?) ?? 0) >= 3 ? Icons.done_all_rounded : Icons.done_rounded,
-                  size: 15, color: ((m['st'] as num?) ?? 0) >= 4 ? const Color(0xFF53BDEB) : sub),
+              _ticks(m['st'], sub),
             ],
           ]),
         ),
@@ -1401,7 +1507,7 @@ class _ChatPageState extends State<ChatPage> {
                       key: ValueKey(_seen),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: _seen == 'online' || _seen == 'typing…' || _seen == 'recording audio…' ? VC.green : VC.sub),
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: _seen == 'online' || _seen == 'typing…' || _seen == tx('recording audio…') ? VC.green : VC.sub),
                     ),
                   ),
               ]),
@@ -1499,11 +1605,12 @@ class _ChatPageState extends State<ChatPage> {
                           padding: const EdgeInsets.symmetric(horizontal: 14),
                           decoration: BoxDecoration(color: VC.dark ? const Color(0xFF202C33) : Colors.white, borderRadius: BorderRadius.circular(26)),
                           child: Row(children: [
-                            const Icon(Icons.fiber_manual_record_rounded, color: Color(0xFFFF3B30), size: 16),
+                            const _BlinkDot(),
                             const SizedBox(width: 8),
                             Text('${(_recSecs ~/ 60).toString().padLeft(2, '0')}:${(_recSecs % 60).toString().padLeft(2, '0')}${_recOnce ? '  ·  1×' : ''}',
                                 style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-                            const Spacer(),
+                            const SizedBox(width: 10),
+                            Expanded(child: SizedBox(height: 30, child: RepaintBoundary(child: CustomPaint(painter: _WavePainter(_levels, VC.green), size: Size.infinite)))),
                             TextButton(onPressed: () => _stopRec(send: false), child: Text(tr('cancel'))),
                           ]),
                         )
@@ -1540,7 +1647,20 @@ class _ChatPageState extends State<ChatPage> {
                       // hold the mic = record and let go to send it as a one-time voice message
                       onLongPressStart: mic && !_sending && !_recording ? (_) => _startRec(once: true) : null,
                       onLongPressEnd: mic && _recording && _recOnce ? (_) => _stopRec() : null,
-                      child: SizedBox(
+                      // the ring is always here (invisible when not recording), so holding the button is not interrupted
+                      child: ValueListenableBuilder<List<double>>(
+                        valueListenable: _levels,
+                        builder: (_, l, button) {
+                          final v = _recording && l.isNotEmpty ? l.last : 0.0;
+                          return AnimatedContainer(
+                            duration: const Duration(milliseconds: 110),
+                            decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: [
+                              BoxShadow(color: const Color(0xFFFF3B30).withAlpha(_recording ? 70 : 0), spreadRadius: _recording ? 2 + 12 * v : 0),
+                            ]),
+                            child: button,
+                          );
+                        },
+                        child: SizedBox(
                         width: 48,
                         height: 48,
                         child: IconButton.filled(
@@ -1550,6 +1670,7 @@ class _ChatPageState extends State<ChatPage> {
                               ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                               : Icon(_editing != null ? Icons.check_rounded : (mic ? (_recording ? Icons.send_rounded : Icons.mic_rounded) : Icons.send_rounded), color: Colors.white, size: 22),
                         ),
+                      ),
                       ),
                     );
                   },
@@ -1561,6 +1682,52 @@ class _ChatPageState extends State<ChatPage> {
       ),
     );
   }
+}
+
+/// The red dot that blinks while a voice message is recorded.
+class _BlinkDot extends StatefulWidget {
+  const _BlinkDot();
+  @override
+  State<_BlinkDot> createState() => _BlinkDotState();
+}
+
+class _BlinkDotState extends State<_BlinkDot> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 650))..repeat(reverse: true);
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(
+        opacity: Tween<double>(begin: 0.2, end: 1).animate(_c),
+        child: const Icon(Icons.fiber_manual_record_rounded, color: Color(0xFFFF3B30), size: 16),
+      );
+}
+
+/// Live sound bars while recording: the newest on the right, tall = loud. It follows the real microphone level.
+class _WavePainter extends CustomPainter {
+  final ValueNotifier<List<double>> levels;
+  final Color color;
+  _WavePainter(this.levels, this.color) : super(repaint: levels);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()
+      ..color = color
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round;
+    final l = levels.value;
+    var x = size.width - 2;
+    for (var i = l.length - 1; x > 1; i--, x -= 5.5) {
+      final h = i >= 0 ? 3 + l[i] * (size.height - 6) : 3.0;
+      p.color = color.withAlpha(i >= 0 ? 255 : 70);
+      canvas.drawLine(Offset(x, (size.height - h) / 2), Offset(x, (size.height + h) / 2), p);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _WavePainter old) => old.color != color;
 }
 
 /// The little corner of a first bubble, like WhatsApp's.
@@ -1643,8 +1810,11 @@ class DeletedPage extends StatelessWidget {
             title: m['name'].toString() + (m['group'] == true && chat.isNotEmpty ? '  ·  $chat' : ''),
             sub: text.isNotEmpty ? text : tr('k_$kind'),
             trail: _ago(c, ((m['at'] as num?) ?? 0).toInt()),
-            trailing: kind != 'text' ? Icon(_kindIcon[kind] ?? Icons.attach_file_rounded, size: 16, color: VC.sub) : null,
-            onTap: m['id'] == null
+            trailing: kind != 'text' ? Icon(_kindIcon[kind] ?? Icons.attach_file_rounded, size: 16, color: VC.sub) : Icon(Icons.copy_rounded, size: 15, color: VC.sub),
+            onLongPress: text.isEmpty ? null : () => _copyText(c, text),
+            onTap: kind == 'text'
+                ? () => _copyText(c, text)
+                : m['id'] == null
                 ? null
                 : kind == 'image' || kind == 'sticker'
                     ? () => _showImage(c, m['id'].toString())
@@ -1724,7 +1894,7 @@ class _MediaPreviewState extends State<_MediaPreview> {
               maxLines: 3,
               minLines: 1,
               decoration: InputDecoration(
-                hintText: 'Add a caption…',
+                hintText: tx('Add a caption…'),
                 filled: true,
                 fillColor: VC.soft,
                 isDense: true,
@@ -1740,7 +1910,7 @@ class _MediaPreviewState extends State<_MediaPreview> {
               style: FilledButton.styleFrom(backgroundColor: VC.green, foregroundColor: Colors.white),
               onPressed: () => Navigator.pop(context, _cap.text),
               icon: const Icon(Icons.send_rounded, size: 18),
-              label: const Text('Send'),
+              label: Text(tx('Send')),
             ),
           ]),
         ]),
@@ -1861,7 +2031,7 @@ class _AudioViewerState extends State<_AudioViewer> {
           const SizedBox(height: 6),
           Row(mainAxisAlignment: MainAxisAlignment.end, children: [
             TextButton(onPressed: () => _saveMedia(context, widget.id, kind: 'audio'), child: Text(tr('save'))),
-            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
+            TextButton(onPressed: () => Navigator.pop(context), child: Text(tx('Close'))),
           ]),
         ]),
       ),
@@ -2125,6 +2295,7 @@ class StatusesPage extends StatelessWidget {
             trail: _ago(c, ((m['at'] as num?) ?? 0).toInt()),
             badge: items.length > 1 ? items.length : 0,
             trailing: Icon(_kindIcon[kind] ?? Icons.notes_rounded, size: 16, color: VC.sub),
+            onLongPress: () => _copyText(c, (m['text'] ?? '').toString()),
             onTap: items.length > 1 ? () => _showContactStatuses(c, m['name'].toString(), items) : () => _openStatus(c, m),
           );
         },

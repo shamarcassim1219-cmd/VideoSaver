@@ -10,6 +10,9 @@ import path from 'node:path'
 import config from './config.js'
 import { initExtra, appExtra, adminExtra, accountExtra, logoRoute } from './ms-extra.js'
 import { initFreefire, ffApp, ffAdmin } from './freefire.js'
+import { lockText, unlockText, hideInPhoto, readFromPhoto, SPY_TEXT } from './spytools.js'
+import { initTgUser, tgUserApp, tgUserAdmin } from './tguser.js'
+import { initPlatforms, platformOn, pubPlatforms, setPlatform, sendPlatformLogo, subAdminOf, listSubAdmins, addSubAdmin, removeSubAdmin } from './platforms.js'
 import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, accountEmailOf, emailPro, linkAccountNumber, accountsForNumber, setAccountHook, noteAccountDevice } from './accounts.js'
 import { sendFcmTopic, fcmReady, fcmProblem } from './fcm.js'
 import { listSfx, sfxFile, sfxMime } from './soundsticker.js'
@@ -17,14 +20,14 @@ import { dlRoute } from './dl.js'
 import { initRewards, rewardApp, rewardAdmin, inviteLanding, onDeviceLinked, rewardInfo } from './rewards.js'
 import { createBot, SESSIONS_DIR } from './bot.js'
 import { requireDataKey, readSecure } from './vault.js'
-import { AUTO, GROUPS, AUTO_KEYS, GROUP_KEYS, TG_AUTO, TG_GROUPS, TG_AUTO_KEYS, TG_GROUP_KEYS } from './data.js'
+import { AUTO, GROUPS, AUTO_KEYS, GROUP_KEYS, TG_AUTO, TG_GROUPS, TG_AUTO_KEYS, TG_GROUP_KEYS, isNewGroup } from './data.js'
 import { startDiscordBot, discordAdmin, discordInfo } from './discord.js'
 import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
 import * as runner from './runner.js'
 import { wipeKeepingArchive, pruneArchives } from './archive.js'
 import { getSpecialNumbers, setSpecialNumbers, getJoinLinks, setJoinLinks } from './supers.js'
 import { parseNumber, scamOf, reportScam, riskOf } from './numinfo.js'
-import { TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, giftStatus, giftClaim, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded, trialAvailable, planOfDevice, hasProDevice, proFor, claimNumber } from './plans.js'
+import { TOOL_LIST, FEATURES, featsFor, deviceFeat, packageOfDevice, promoStatus, promoClaim, promoCheck, promoAdmin, discordCode, TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, giftStatus, giftClaim, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded, trialAvailable, planOfDevice, hasProDevice, proFor, claimNumber } from './plans.js'
 
 const PORT = +process.env.PORT || 3000
 const ADMIN_KEY = process.env.ADMIN_KEY || ''        // Admin panel eke "Bot server key" ekata danna
@@ -56,6 +59,8 @@ fs.mkdirSync(TG_DIR, { recursive: true })
 
 // ---------- Telegram bots ----------
 const tgBots = new Map()   // bot id -> session
+/** The command groups as the app draws them. */
+const tgGroupsOut = () => TG_GROUPS.map((g) => ({ key: g[0], title: g[1], desc: g[2], isNew: isNewGroup(g), items: g[3].map(([cmd, d]) => ({ cmd, desc: d })) }))
 const TG_KEYS = new Set([...TG_AUTO_KEYS, ...TG_GROUP_KEYS])
 const tgMetaFile = (id) => path.join(TG_DIR, String(id), 'meta.json')
 const tgMeta = (id) => { try { return JSON.parse(fs.readFileSync(tgMetaFile(id), 'utf8')) } catch { return null } }
@@ -81,10 +86,10 @@ function startTg(id, botToken, claimCode) {
  * was recorded keeps working until the owner opens the app once (which records the account, see tgAuth). */
 const tgProOk = (id) => {
   const m = tgMeta(id)
-  if (!m) return true
-  if (m.ownerEmail) return emailPro(m.ownerEmail)
-  if (m.ownerNumber) return hasPro(m.ownerNumber)
-  return true
+  if (!m || !(m.ownerEmail || m.ownerNumber || m.ownerDevice)) return true
+  return (!!m.ownerEmail && emailPro(m.ownerEmail)) ||
+    (!!m.ownerNumber && (hasPro(m.ownerNumber) || featsFor(m.ownerNumber, m.ownerDevice).includes('tg'))) ||
+    deviceFeat(m.ownerDevice, 'tg')
 }
 const tgAuth = (body, req) => {
   // Accept Telegram credentials from JSON/query parameters and Android headers.
@@ -92,6 +97,9 @@ const tgAuth = (body, req) => {
   const token = body.token || req?.headers?.['x-token']
   const meta = id && tgMeta(id)
   if (!meta || !safeEqual(meta.appToken, token)) return null
+  // the owner's phone: a Telegram package belongs to the phone
+  const dev = String(body.device || body.did || '').slice(0, 80)
+  if (dev.length >= 8 && meta.ownerDevice !== dev && (!meta.ownerDevice || deviceFeat(dev, 'tg'))) { meta.ownerDevice = dev; try { tgSaveMeta(id, meta) } catch {} }
   // learn which account owns this bot the first time its owner opens the app
   if (!meta.ownerEmail) {
     const em = accountEmailOf(req)
@@ -130,6 +138,21 @@ const cleanNumber = (v = '') => {
 function send(res, code, obj) {
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
   res.end(JSON.stringify(obj))
+}
+
+/** A file { data, mime }; video players ask for parts of it. */
+function sendBytes(req, res, f) {
+  const m = /^bytes=(\d+)-(\d*)$/.exec(String(req.headers.range || '')), size = f.data.length
+  const head = { 'Content-Type': f.mime, 'Cache-Control': 'private, max-age=86400', 'Accept-Ranges': 'bytes' }
+  if (m && +m[1] < size) {
+    const from = +m[1], to = Math.min(m[2] ? +m[2] : size - 1, size - 1)
+    if (to >= from) {
+      res.writeHead(206, { ...head, 'Content-Range': `bytes ${from}-${to}/${size}`, 'Content-Length': to - from + 1 })
+      return res.end(f.data.subarray(from, to + 1))
+    }
+  }
+  res.writeHead(200, { ...head, 'Content-Length': size })
+  return res.end(f.data)
 }
 
 function readBody(req, max = 10_000) {
@@ -280,6 +303,9 @@ async function unlinkNumber(n) {
 function startSession(n) {
   if (BOTS_OFF) return null
   const s = createBot(n, {
+    // for commands typed in WhatsApp: 'off' = switched off in Shamar, 'pro' = not in this number's package, '' = open
+    toolOff: (key) => toolsOffFor(n).includes(key) ? 'off'
+      : globalPro.includes(key) && !freeToolsFor(n).includes(key) && !proFor(n, '') && !featsFor(n, '').includes(key) ? 'pro' : '',
     onStatus: (status) => {
       console.log(`[${n}] ${status}`)
       if (status === 'connected') {
@@ -325,12 +351,7 @@ const BOTS_OFF = process.env.BOTS_OFF === '0' ? false : (process.env.BOTS_OFF ==
 const BOTS_OFF_MSG = 'The bots are turned off by the Local Team right now.'
 
 // ---------- Tools the admin can switch off (for everybody, or for one number) ----------
-const TOOL_LIST = [
-  ['chats', 'Chats'], ['locked', 'Locked chats'], ['blocked', 'Blocked contacts'], ['meme', 'Meme sticker'],
-  ['replies', 'Busy mode & auto replies'], ['schedule', 'Scheduled messages'], ['callrem', 'Call reminders'],
-  ['calls', 'Calls'], ['statuses', 'Statuses'], ['report', 'Reports'], ['lastseen', 'Last seen'],
-  ['callrec', 'Voice Call Recorder'], ['soundsticker', 'Sound sticker'], ['numcheck', 'Number checker']
-]
+// TOOL_LIST lives in plans.js: a package can hold single tools
 const TOOL_KEYS = new Set(TOOL_LIST.map((t) => t[0]))
 // kept next to (not inside) the sessions folder, because unknown things inside it are cleaned on start
 const TOOLS_FILE = process.env.ADMIN_TOOLS_FILE || path.join(path.resolve(SESSIONS_DIR), '..', 'vidro-tools-off.json')
@@ -338,6 +359,8 @@ const cleanTools = (arr) => [...new Set((Array.isArray(arr) ? arr : []).map(Stri
 // Pro = this number has a Pro plan, or the account the app is logged in with has Pro. Looked up fresh on every request.
 // Pro also follows the PHONE that makes the request (a plan bought from the wallet goes to the phone).
 const isPro = (n, req, body) => proFor(n, String(body?.device || body?.did || '').slice(0, 80)) || accountPro(req)
+/** Is this part open: Pro (everything), or a package of the number / phone that has it. */
+const canUse = (n, req, body, key) => isPro(n, req, body) || featsFor(n, String(body?.device || body?.did || '').slice(0, 80)).includes(key)
 let globalOff = []
 let globalPro = []
 try {
@@ -351,7 +374,7 @@ try {
   globalPro = [...TOOL_KEYS].filter((k) => k !== 'report')
   try { fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff, pro: globalPro })) } catch {}
 }
-const saveTools = () => { try { fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff, pro: globalPro, callrecPro: true, soundstickerPro: true })) } catch (e) { console.log('Could not save ' + TOOLS_FILE + ': '  + (e?.name || 'Error')) } }
+const saveTools = () => { try { fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff, pro: globalPro, callrecPro: true, soundstickerPro: true, spyPro: true })) } catch (e) { console.log('Could not save ' + TOOLS_FILE + ': '  + (e?.name || 'Error')) } }
 // One time only: switch the Voice Call Recorder on as a Pro tool. The admin can still change it afterwards.
 try {
   const saved = JSON.parse(fs.readFileSync(TOOLS_FILE, 'utf8'))
@@ -369,6 +392,17 @@ try {
     fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff, pro: globalPro, callrecPro: true, soundstickerPro: true }))
   }
 } catch (e) { console.log('Sound sticker Pro switch: '  + (e?.name || 'Error')) }
+// One time only: the spy tools, the password toolkit and the bulk sender start as Pro tools. The admin can change it afterwards.
+{
+  let old = {}
+  try { old = JSON.parse(fs.readFileSync(TOOLS_FILE, 'utf8')) } catch {}
+  if (!old.spyPro) {
+    const add = ['spy', 'stego', 'boom', 'prank', 'password', 'bulk']
+    globalOff = globalOff.filter((k) => !add.includes(k))
+    globalPro = cleanTools([...globalPro, ...add])
+    saveTools()
+  }
+}
 const setGlobalOff = (arr) => { globalOff = cleanTools(arr); saveTools() }
 /** Which tools need the Pro plan right now, for everybody — admin-set from the Bot tools page. */
 const setGlobalPro = (arr) => { globalPro = cleanTools(arr); saveTools() }
@@ -477,13 +511,36 @@ async function adminRoute(req, res, url, clientIp) {
   adminCors(res)
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end() }
   if (!ADMIN_KEY) return send(res, 503, { error: 'no_admin_key', message: 'Set ADMIN_KEY on the bot server first.' })
-  if (!safeEqual(req.headers['x-admin-key'], ADMIN_KEY)) {
+  // A sub admin's key opens only the Freefire pages; everything else answers like a wrong key.
+  const sub = safeEqual(req.headers['x-admin-key'], ADMIN_KEY) ? null : subAdminOf(req.headers['x-admin-key'])
+  if (sub) {
+    if (url.pathname === '/admin/me') return send(res, 200, { ok: true, role: 'ff', name: sub.name })
+    if (!url.pathname.startsWith('/admin/ff/')) return send(res, 403, { error: 'ff_only', message: 'Sub admins can only use Freefire.' })
+    req.subAdmin = sub.name
+  } else if (!safeEqual(req.headers['x-admin-key'], ADMIN_KEY)) {
     if (rateLimited('admin-auth:' + (clientIp || req.socket.remoteAddress || 'unknown'))) {
       return send(res, 429, { error: 'too_many', message: 'Too many failed admin sign-in attempts. Wait a few minutes.' })
     }
     return send(res, 401, { error: 'bad_admin_key' })
   }
   try {
+    if (url.pathname === '/admin/me') return send(res, 200, { ok: true, role: 'owner' })
+    if (url.pathname === '/admin/tguser') {
+      const out = tgUserAdmin(req.method === 'POST' ? await readBody(req) : null)
+      return send(res, out.error ? 400 : 200, out)
+    }
+    if (url.pathname === '/admin/platforms') {
+      if (req.method === 'POST') { const out = setPlatform(await readBody(req, 1_500_000)); return send(res, out.error ? 400 : 200, out) }
+      return send(res, 200, { ok: true, platforms: pubPlatforms() })
+    }
+    if (url.pathname === '/admin/subadmins') {
+      if (req.method === 'POST') {
+        const body = await readBody(req)
+        const out = body.delete ? removeSubAdmin(body.delete) : addSubAdmin(body.name)
+        return send(res, out.error ? 400 : 200, out)
+      }
+      return send(res, 200, { ok: true, subs: listSubAdmins() })
+    }
     if (url.pathname.startsWith('/admin/rewards')) {
       const b = req.method === 'POST' ? await readBody(req, 10_000) : {}
       if (await rewardAdmin(req, res, url, b)) return
@@ -542,7 +599,11 @@ async function adminRoute(req, res, url, clientIp) {
     }
     if (url.pathname === '/admin/offers') {
       if (req.method === 'POST') { const body = await readBody(req); return send(res, 200, { ok: true, offers: setOffers(body.offers) }) }
-      return send(res, 200, { offers: getOffers() })
+      return send(res, 200, { offers: getOffers(), features: FEATURES.map(([key, title]) => ({ key, title })) })
+    }
+    if (url.pathname === '/admin/promo') {
+      const out = promoAdmin(req.method === 'POST' ? await readBody(req) : null)
+      return send(res, out.error ? 400 : 200, out)
     }
     if (url.pathname === '/admin/botkeys/delete' && req.method === 'POST') {
       const body = await readBody(req)
@@ -915,7 +976,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (!url.pathname.startsWith('/api/')) return send(res, 404, { error: 'not_found' })
   // every profile photo and every chat picture is its own request: they must not use up the per-phone limit ("Too many requests")
-  const isImg = url.pathname === '/api/media' || url.pathname === '/api/profile/photo'
+  const isImg = url.pathname === '/api/media' || url.pathname === '/api/profile/photo' || url.pathname === '/api/tg/photo' || url.pathname === '/api/tg/file' || url.pathname === '/api/tgu/file' || url.pathname === '/api/tgu/photo'
   if (!isImg && apiRateLimited(ip, String(req.headers['x-number'] || req.headers['x-id'] || '').slice(0, 40))) {
     res.setHeader('Retry-After', '60')
     return send(res, 429, { error: 'too_many', message: 'Too many requests. Wait a minute and try again.' })
@@ -931,6 +992,9 @@ const server = http.createServer(async (req, res) => {
   }
   if (/^\/api\/dl\/(file\/[a-f0-9]{24}|img\/[a-f0-9]{24}\/\d{1,2}\.jpg)$/.test(url.pathname)) return dlRoute(req, res, url, {}, ip, send)
   if (url.pathname === '/api/logo' || url.pathname === '/api/logo/info') { if (logoRoute(req, res, url)) return }   // public: only the picture the admin chose
+  // which Bots boxes are on, and their logos (public: nothing private in it)
+  if (url.pathname === '/api/platforms') return send(res, 200, { ok: true, platforms: pubPlatforms() })
+  if (url.pathname === '/api/platforms/logo') return sendPlatformLogo(res, send, url.searchParams.get('k'))
   const sig = String(req.headers['x-sig'] || '').toUpperCase()
   if (REQUIRE_SIG && !sig) return send(res, 401, { error: 'bad_signature', message: 'Update to the official signed app.' })
   if (sig && !APK_SIG_ALLOW.some((allowed) => safeEqual(sig, allowed))) {
@@ -944,7 +1008,7 @@ const server = http.createServer(async (req, res) => {
   if (integrity.length) console.log(`[integrity-hint] ${integrity.join(',')} ${req.method} ${url.pathname}`)
   // TEMP DEBUG (language rollout): remove once confirmed working.
 
-  const body = req.method === 'POST' ? await readBody(req, (url.pathname === '/api/meme' || url.pathname === '/api/pay/submit' || url.pathname === '/api/wallet/topup' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : (url.pathname === '/api/chat/send-media' ? 9_000_000 : url.pathname === '/api/soundsticker' ? 30_000_000 : 10_000)) : Object.fromEntries(url.searchParams)
+  const body = req.method === 'POST' ? await readBody(req, (url.pathname === '/api/meme' || url.pathname === '/api/pay/submit' || url.pathname === '/api/wallet/topup' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : ((url.pathname === '/api/chat/send-media' || url.pathname.startsWith('/api/stego/') || url.pathname === '/api/tg/send-media' || url.pathname === '/api/tgu/send') ? 9_000_000 : url.pathname === '/api/soundsticker' ? 30_000_000 : (url.pathname.startsWith('/api/spy/') || url.pathname === '/api/bulk') ? 60_000 : 10_000)) : Object.fromEntries(url.searchParams)
   // the app sends number / token in headers (they stay out of URLs and logs); the old way (body / query) still works
   if (req.headers['x-number'] && body.number == null) body.number = String(req.headers['x-number']).slice(0, 20)
   if (req.headers['x-id'] && body.id == null) body.id = String(req.headers['x-id']).slice(0, 40)
@@ -983,6 +1047,18 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // A box the admin switched off refuses new links / new orders, not only hides them in the app.
+  if (((url.pathname === '/api/tg/link' || url.pathname === '/api/tgu/start') && !platformOn('tg')) || ((url.pathname === '/api/ff/order' || url.pathname === '/api/ff/transfer') && !platformOn('ff'))) {
+    return send(res, 503, { error: 'off', message: 'This is temporarily unavailable. Please try again later.' })
+  }
+
+  // the person's own Telegram account
+  if (url.pathname.startsWith('/api/tgu/')) {
+    const n = auth(body, req) || '', did = String(body.device || body.did || '').slice(0, 80)
+    const can = n ? canUse(n, req, body, 'tg') : (deviceFeat(did, 'tg') || accountPro(req))
+    return tgUserApp(req, res, url, body, { send, sendFile: (f) => sendBytes(req, res, f), can, limited: rateLimited })
+  }
+
   // Zanebot: Freefire box (Guild Glory / Like / Level Up)
   if (url.pathname.startsWith('/api/ff/')) {
     if (await ffApp(req, res, url, body)) return
@@ -1008,6 +1084,7 @@ const server = http.createServer(async (req, res) => {
       : p === '/api/calls' ? 'calls' : p === '/api/statuses' ? 'statuses' : p === '/api/report' ? 'report'
       : (p === '/api/presence' || p === '/api/presence/mode') ? 'lastseen'
       : p === '/api/numinfo' ? 'numcheck'
+      : p.startsWith('/api/spy/') ? 'spy' : p.startsWith('/api/stego/') ? 'stego' : p === '/api/boom' ? 'boom' : p === '/api/prank' ? 'prank' : p === '/api/bulk' ? 'bulk'
       : (p === '/api/tools' && req.method === 'POST') ? 'replies' : null
     // blocking / unblocking a contact from a chat itself stays free
     proToolOf = (p === '/api/blocked' && (body.block || body.unblock)) ? null : toolOf
@@ -1028,9 +1105,9 @@ const server = http.createServer(async (req, res) => {
   // number (freeTools), stay open. Checked on each request from the saved plan, never from the app's word.
   if (proToolOf && globalPro.includes(proToolOf)) {
     const n0 = auth(body, req)
-    if (n0 && !isPro(n0, req, body) && !freeToolsFor(n0).includes(proToolOf)) {
+    if (n0 && !canUse(n0, req, body, proToolOf) && !freeToolsFor(n0).includes(proToolOf)) {
       proDenied(n0, proToolOf, url.pathname)
-      return send(res, 403, { error: 'need_pro', message: 'This feature needs the Pro plan or higher.' })
+      return send(res, 403, { error: 'need_pro', message: 'This is not in your package. Buy a package that has it.' })
     }
   }
 
@@ -1044,10 +1121,10 @@ const server = http.createServer(async (req, res) => {
           prefix: config.PREFIX,
           founder: config.FOUNDER,
           auto: AUTO.map(([key, title, desc, section]) => ({ key, title, desc, section })),
-          groups: GROUPS.map(([key, title, desc, items]) => ({ key, title, desc, items: items.map(([cmd, d]) => ({ cmd, desc: d })) })),
+          groups: GROUPS.map((g) => ({ key: g[0], title: g[1], desc: g[2], isNew: isNewGroup(g), items: g[3].map(([cmd, d]) => ({ cmd, desc: d })) })),
           telegram: {
             auto: TG_AUTO.map(([key, title, desc]) => ({ key, title, desc })),
-            groups: TG_GROUPS.map(([key, title, desc, items]) => ({ key, title, desc, items: items.map(([cmd, d]) => ({ cmd, desc: d })) }))
+            groups: tgGroupsOut()
           }
         })
 
@@ -1161,7 +1238,7 @@ const server = http.createServer(async (req, res) => {
           m0.token = crypto.randomBytes(24).toString('hex'); m0.tokenAt = Date.now()
           writeMeta(n, m0); newToken = m0.token
         }
-        const out = (o) => send(res, 200, { ...o, toolsOff: toolsOffFor(n), freeTools: freeToolsFor(n), proTools: globalPro, pro: isPro(n, req, body), ...(newToken ? { newToken } : {}) })
+        const out = (o) => send(res, 200, { ...o, toolsOff: toolsOffFor(n), freeTools: freeToolsFor(n), proTools: globalPro, pro: isPro(n, req, body), feats: featsFor(n, String(body.device || body.did || '').slice(0, 80)), ...(newToken ? { newToken } : {}) })
         if (readMeta(n)?.disabled) return out({ status: 'disabled' })
         const plan = { ...planOf(n), now: Date.now() }
         const s = sessions.get(n)
@@ -1205,7 +1282,26 @@ const server = http.createServer(async (req, res) => {
       case '/api/device/plan': {
         const did = String(body.did || body.device || req.headers['x-id'] || '').slice(0, 80)
         if (!did) return send(res, 400, { error: 'no_device', message: 'Device missing.' })
-        return send(res, 200, { ok: true, plan: { ...planOfDevice(did), now: Date.now() }, pro: hasProDevice(did) })
+        return send(res, 200, { ok: true, plan: { ...planOfDevice(did), now: Date.now() }, pro: hasProDevice(did), feats: Object.keys(packageOfDevice(did)), packages: packageOfDevice(did) })
+      }
+
+      // The welcome present of a new phone: a random promo code, once.
+      case '/api/promo/status':
+      case '/api/promo/claim':
+      case '/api/promo/check': {
+        const did = String(body.did || body.device || '').slice(0, 80)
+        if (did.length < 8) return send(res, 400, { error: 'no_device', message: 'Device missing.' })
+        if (url.pathname === '/api/promo/status') return send(res, 200, { ok: true, ...promoStatus(did) })
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        if (url.pathname === '/api/promo/check' && rateLimited('promo:' + did)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
+        const out = url.pathname === '/api/promo/claim' ? promoClaim(did) : promoCheck(did, body.code)
+        return send(res, out.error ? 400 : 200, out)
+      }
+
+      // The code for /redeem on Discord, for a phone whose plan has Discord.
+      case '/api/discord/code': {
+        const c = discordCode(String(body.did || body.device || '').slice(0, 80))
+        return send(res, 200, c ? { ok: true, ...c } : { ok: true, code: '' })
       }
 
       // Free gift: 30 days Pro, once per PHONE. The app shows a Claim card; nothing is given before the person taps it.
@@ -1566,7 +1662,7 @@ const server = http.createServer(async (req, res) => {
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
         const jid = String(body.jid || '')
         if (!jid) return send(res, 400, { error: 'no_jid' })
-        try { await s.sendMedia(jid, { kind: String(body.kind || ''), data: body.data, caption: body.caption, secs: body.secs, once: body.once === true }) }
+        try { await s.sendMedia(jid, { kind: String(body.kind || ''), data: body.data, caption: body.caption, secs: body.secs, once: body.once === true, name: body.name }) }
         catch (e) {
           const m = e.message === 'no_ffmpeg' ? 'The server cannot convert voice notes (ffmpeg is missing).' : e.message === 'bad_media' ? 'That file is empty or too big.' : e.message === 'bad_sticker' ? 'That is not a sticker file (.webp).' : 'Could not send this media. Please try again.'
           return send(res, 500, { error: 'send_failed', message: m })
@@ -1655,6 +1751,39 @@ const server = http.createServer(async (req, res) => {
         if (req.method === 'POST') return send(res, 200, { ok: true, ...s.setTools(body) })
         return send(res, 200, { ok: true, ...s.tools() })
       }
+      // ---- spy tools and the bulk sender (spytools.js) ----
+      case '/api/spy/lock':
+      case '/api/spy/unlock':
+      case '/api/stego/hide':
+      case '/api/stego/read':
+      case '/api/stego/send':
+      case '/api/boom':
+      case '/api/prank':
+      case '/api/bulk': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const p = url.pathname
+        const list = req.method !== 'POST'   // GET = who can be picked
+        if (list && !['/api/bulk', '/api/boom', '/api/prank', '/api/stego/send'].includes(p)) return send(res, 405, { error: 'method' })
+        try {
+          if (p === '/api/spy/lock') return send(res, 200, { ok: true, text: await lockText(body.text, body.password) })
+          if (p === '/api/spy/unlock') return send(res, 200, { ok: true, text: await unlockText(body.text, body.password) })
+          if (p === '/api/stego/hide') return send(res, 200, { ok: true, photo: (await hideInPhoto(Buffer.from(String(body.photo || ''), 'base64'), body.text, String(body.password || ''))).toString('base64') })
+          if (p === '/api/stego/read') return send(res, 200, { ok: true, ...await readFromPhoto(Buffer.from(String(body.photo || ''), 'base64'), String(body.password || '')) })
+          const s = sessions.get(n)
+          if (!s?.spy) throw new Error('not_running')
+          if (list && p !== '/api/bulk') return send(res, 200, { ok: true, people: s.spy.people(true) })
+          if (p === '/api/bulk') return send(res, 200, { ok: true, ...(req.method !== 'POST' ? s.spy.bulkInfo() : body.cancel ? s.spy.bulkCancel() : body.state ? s.spy.bulkState() : s.spy.bulkStart(body.jids, body.text)) })
+          const jid = String(body.jid || '')
+          if (!/@(s\.whatsapp\.net|g\.us|lid)$/.test(jid)) throw new Error('no_chat')
+          if (p === '/api/stego/send') { await s.sendMedia(jid, { kind: 'document', data: body.photo, name: 'photo.png' }); return send(res, 200, { ok: true }) }
+          return send(res, 200, { ok: true, ...(p === '/api/boom' ? await s.spy.boom(jid, body.text, body.secs) : await s.spy.prank(jid)) })
+        } catch (e) {
+          const known = SPY_TEXT[e?.message]
+          return send(res, known ? 400 : 502, { error: known ? e.message : 'failed', message: known || 'That did not work. Please try again.' })
+        }
+      }
+
       case '/api/schedule': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
         const n = auth(body, req)
@@ -1724,9 +1853,10 @@ const server = http.createServer(async (req, res) => {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
         // A Telegram bot is a Pro+ add-on of an already-linked, paid WhatsApp bot — not its own
         // free-standing account — so this needs the same number+token every other call sends.
-        const owner = auth(body, req)
-        if (!owner) return send(res, 401, { error: 'bad_token', message: 'Link your WhatsApp bot first, then add a Telegram bot.' })
-        if (!isPro(owner, req, body)) return send(res, 403, { error: 'need_pro', message: 'Telegram bots need the Pro plan or higher.' })
+        // A phone with a Telegram package may add one without a WhatsApp bot.
+        const owner = auth(body, req) || ''
+        const did = String(body.device || body.did || '').slice(0, 80)
+        if (!(owner ? canUse(owner, req, body, 'tg') : (deviceFeat(did, 'tg') || accountPro(req)))) return send(res, 403, { error: 'need_pro', message: 'Telegram is not in your package. Buy a package that has it.' })
         const botToken = String(body.botToken || '').trim()
         if (!/^\d{5,}:[A-Za-z0-9_-]{30,}$/.test(botToken)) return send(res, 400, { error: 'bad_token', message: "That doesn't look like a bot token. Copy the whole token from @BotFather." })
         if (rateLimited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
@@ -1743,7 +1873,7 @@ const server = http.createServer(async (req, res) => {
         // whoever has the token controls the bot: new app token + new owner claim
         const appToken = crypto.randomBytes(24).toString('hex')
         const claimCode = crypto.randomBytes(6).toString('hex')
-        tgSaveMeta(id, { appToken, botToken, claimCode, username: me.username, name: me.first_name, created: Date.now(), ownerNumber: owner, ownerEmail: accountEmailOf(req) })
+        tgSaveMeta(id, { appToken, botToken, claimCode, username: me.username, name: me.first_name, created: Date.now(), ownerNumber: owner, ownerEmail: accountEmailOf(req), ownerDevice: did })
         const s = startTg(id, botToken, claimCode)
         s.resetOwner(claimCode)
         return send(res, 200, { id, username: me.username, name: me.first_name, token: appToken, claimLink: `https://t.me/${me.username}?start=${claimCode}` })
@@ -1771,7 +1901,7 @@ const server = http.createServer(async (req, res) => {
           settings: tgSettings(s),
           // what the app draws: the switches (with their section) and the command groups
           auto: TG_AUTO.map(([key, title, desc, section]) => ({ key, title, desc, section: section || 'general' })),
-          groups: TG_GROUPS.map(([key, title, desc, items]) => ({ key, title, desc, items: items.map(([cmd, d]) => ({ cmd, desc: d })) }))
+          groups: tgGroupsOut()
         })
       }
 
@@ -1781,7 +1911,7 @@ const server = http.createServer(async (req, res) => {
         if (!a) return send(res, 401, { error: 'bad_token' })
         const s = tgBots.get(a.id)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
-        return send(res, 200, { chats: s.chats().slice(0, 200), enabled: !!s.settings.chatlog })
+        return send(res, 200, { chats: s.chats().slice(0, 1000), enabled: !!s.settings.chatlog, username: s.me?.username || a.meta.username || '', readsGroups: s.me?.can_read_all_group_messages === true })
       }
 
       case '/api/tg/chat': {
@@ -1792,6 +1922,33 @@ const server = http.createServer(async (req, res) => {
         const c = s.chat(String(body.chat || ''))
         if (!c) return send(res, 404, { error: 'not_found', message: 'No messages from this chat yet.' })
         return send(res, 200, c)
+      }
+
+      // photos, videos, voice messages and stickers of the chats (?f=<file id>), and the picture of a chat (?chat=<id>)
+      case '/api/tg/file':
+      case '/api/tg/photo': {
+        const a = tgAuth(body, req)
+        if (!a) return send(res, 401, { error: 'bad_token' })
+        const s = tgBots.get(a.id)
+        if (!s) return send(res, 404, { error: 'not_running' })
+        const f = await (url.pathname === '/api/tg/photo' ? s.photo(String(body.chat || '')) : s.file(String(body.f || ''))).catch(() => null)
+        if (!f) return send(res, 404, { error: 'not_found', message: 'This file is not available.' })
+        return sendBytes(req, res, f)
+      }
+
+      // a photo or video from the app, sent as the bot
+      case '/api/tg/send-media': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const a = tgAuth(body, req)
+        if (!a) return send(res, 401, { error: 'bad_token' })
+        const s = tgBots.get(a.id)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        const data = Buffer.from(String(body.data || ''), 'base64')
+        if (data.length < 100) return send(res, 400, { error: 'empty', message: 'Choose a photo.' })
+        try { await s.sendPhoto(String(body.chat || ''), data, String(body.caption || '')) } catch (e) {
+          return send(res, e.code === 404 ? 404 : 502, { error: 'telegram', message: e.code === 404 ? 'Unknown chat.' : 'Telegram could not send this message. Please try again.' })
+        }
+        return send(res, 200, { ok: true, chat: s.chat(String(body.chat), false) })
       }
 
       case '/api/tg/send': {
@@ -1901,6 +2058,9 @@ initExtra({
   sendFcmTopic,
 })
 
+initPlatforms(path.resolve(SESSIONS_DIR, '..'))
+initTgUser(path.resolve(SESSIONS_DIR, '..'))
+
 initFreefire({
   dataDir: path.resolve(SESSIONS_DIR, '..'),
   send, readBody, tellAdmins, sendFcmTopic,
@@ -1937,10 +2097,13 @@ const selfJid = (s) => String(s.sock?.user?.id || '').split(':')[0].split('@')[0
 
 // Admin-facing alerts (new payment, new help message or report). They go ONLY to the Shamar admin app as an FCM push
 // on the "admin" topic. They are never sent through a linked WhatsApp bot.
-function tellAdmins(text, title = 'Shamar') {
+// open = where tapping the notification goes in the admin app: 'payments', 'inbox:<thread id>' or 'ff:<order id>'
+function tellAdmins(text, title = 'Shamar', open = '') {
   // Admin-only FCM notification. Do not send admin alerts through any linked WhatsApp bot.
   // The Shamar admin app receives this on the "admin" topic.
-  sendFcmTopic('admin', { type: 'notice', title, body: String(text).slice(0, 180), at: String(Date.now()) }).catch(() => {})
+  const data = { type: 'notice', title, body: String(text).slice(0, 180), at: String(Date.now()), open: String(open) }
+  sendFcmTopic('admin', data).catch(() => {})
+  if (String(open).startsWith('ff:')) sendFcmTopic('adminff', data).catch(() => {})   // Freefire sub admins only hear about Freefire
 }
 // Plan-ending reminders: an app notification 1 day and 1 hour before a plan (or the free trial) ends.
 setInterval(() => {

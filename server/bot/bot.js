@@ -22,6 +22,7 @@ import { ffmpegReady, ffmpegSharp } from './imgtool.js'
 import { ytFetch, findSong, ytReason } from './ytget.js'
 import { getSocial, SOCIAL_RE } from './social.js'
 import { extraCommand, moreMenu } from './wa-extra.js'
+import { createSpy, lockText, unlockText, hideInPhoto, readFromPhoto, SPY_TEXT } from './spytools.js'
 import { hubPre, hubMenu, hubCommand, hubReshow } from './wa-hub.js'
 import { parseWhen, parseClock, fmtClock, fmtAt, inWindow, digits } from './extras.js'
 import { TTS_LANGS, ttsLangList, parseTts, speak, toVoice } from './tts.js'
@@ -209,6 +210,9 @@ const streamToBuffer = (stream) => new Promise((res, rej) => {
 // ======================================================================
 // Ekka user kenekta (number ekakata) ekka bot session ekak
 // ======================================================================
+/** Spy commands -> the tool in Shamar that turns them on / off. */
+const SPY_CMDS = { lock: 'spy', unlock: 'spy', hide: 'stego', reveal: 'stego', boom: 'boom', prank: 'prank' }
+
 export function createBot(id, hooks = {}) {
   const dir = path.join(SESSIONS_DIR, id)
   fs.mkdirSync(dir, { recursive: true })
@@ -791,6 +795,7 @@ const spamTrack = new Map()
       for (const [j, c] of Object.entries(ac || {})) {
         const cur = chatStore.get(j)
         if (!cur) { chatStore.set(j, { ...c, unread: 0 }); continue }
+        keepTicks(cur.msgs, c.msgs)
         const seen = new Set((cur.msgs || []).map((x) => x.id))
         cur.msgs = [...(c.msgs || []).filter((x) => !seen.has(x.id)), ...(cur.msgs || [])].sort((a, b) => (a.at || 0) - (b.at || 0)).slice(-MSG_MAX)
         if (!cur.name && c.name) cur.name = c.name
@@ -830,12 +835,18 @@ const spamTrack = new Map()
     return jid
   }
   /** A @lid chat that we now know the number of: join it into the number chat. */
+  // Two copies of the same sent message: the higher delivery state stays (it went back from two ticks to one before).
+  const keepTicks = (keep, other) => {
+    const st = new Map((other || []).filter((x) => x.fromMe && x.st).map((x) => [x.id, x.st]))
+    for (const x of keep || []) if (x.fromMe && (st.get(x.id) || 0) > (x.st || 0)) x.st = st.get(x.id)
+  }
   const mergeLid = (lid, pn) => {
     const old = chatStore.get(lid)
     if (!old) return
     chatStore.delete(lid)
     const c = chatStore.get(pn)
     if (!c) { chatStore.set(pn, { ...old, jid: pn }); return }
+    keepTicks(c.msgs, old.msgs)
     const seen = new Set(c.msgs.map((x) => x.id))
     c.msgs = [...c.msgs, ...old.msgs.filter((x) => !seen.has(x.id))].sort((x, y) => x.at - y.at).slice(-MSG_MAX)
     c.unread = (c.unread || 0) + (old.unread || 0)
@@ -867,13 +878,15 @@ const spamTrack = new Map()
   // A delivered / read receipt can arrive BEFORE the message itself is recorded (the app's own send is recorded only after
   // WhatsApp answered). It was dropped then, so the message stayed on one tick for ever. Remember it and apply it on record.
   const pendingSt = new Map()
-  const setMsgStatus = (jid, id, st) => {
+  const setMsgStatus = (jid, id, st, alt) => {
     try {
       const n = Number(st) >= 5 ? 4 : Number(st)
       if (!(n >= 2) || !jid || !id) return
-      const nj = normJid(jid)
+      const nj = normJid(jid, alt)
       const c = chatStore.get(nj)
-      const x = c?.msgs?.find((y) => y.id === id)
+      let x = c?.msgs?.find((y) => y.id === id)
+      // the receipt can name the chat by another id (@lid) than the one the message is kept under
+      if (!x) for (const o of chatStore.values()) { x = o.msgs?.slice(-60).find((y) => y.id === id && y.fromMe); if (x) break }
       if (x && x.fromMe) { if (n > (x.st || 0)) { x.st = n; saveChats() }; return }
       const k = nj + '|' + id
       if (n > (pendingSt.get(k) || 0)) {
@@ -906,7 +919,7 @@ const spamTrack = new Map()
         const ct = contactStore.get(jid) || {}
         if (ct.notify !== nameHint) { ct.notify = String(nameHint).slice(0, 80); contactStore.set(jid, ct) }
       }
-      if (c.msgs.some((x) => x.id === m.key.id)) return
+      if (c.msgs.some((x) => x.id === m.key.id)) { if (fromMe) setMsgStatus(raw, m.key.id, m.status, m.key.remoteJidAlt); return }
       const at = (Number(m.messageTimestamp?.low ?? m.messageTimestamp) || Math.floor(Date.now() / 1000)) * 1000
       // the copy recorded when the app sent it (id "app...") and WhatsApp's echo of the same message are ONE message
       if (fromMe && !String(m.key.id).startsWith('app')) {
@@ -1201,7 +1214,7 @@ const spamTrack = new Map()
       .map(([j]) => ({ jid: j, name: '', at: 0, unread: 0, last: '', fromMe: false, msgs: [] }))]
       .filter((c) => !!contactStore.get(c.jid)?.locked === !!locked)
       .sort((a, b) => b.at - a.at)
-      .map((c, i) => ({ jid: c.jid, name: chatName(c.jid), number: numberOf(c.jid), last: c.last, at: c.at, unread: c.unread || 0, fromMe: c.fromMe, group: c.jid.endsWith('@g.us'),
+      .map((c, i) => ({ jid: c.jid, name: chatName(c.jid), number: numberOf(c.jid), last: c.last, at: c.at, unread: c.unread || 0, fromMe: c.fromMe, st: c.fromMe ? (c.msgs?.[c.msgs.length - 1]?.st || 0) : 0, group: c.jid.endsWith('@g.us'),
         me: myIds().includes(c.jid), locked: !!contactStore.get(c.jid)?.locked, pic: i < 80 ? picOf(c.jid) : (contactStore.get(c.jid)?.pic || '') })),
     // download one kept photo / voice / video / sticker for the app
     media: async (mid) => {
@@ -1623,7 +1636,7 @@ const spamTrack = new Map()
       // use the id WhatsApp gave the message: the copy WhatsApp echoes back is then recognised and not shown twice
       recordMsg({ key: { remoteJid: jid, id: mid, fromMe: true }, message: { conversation: body }, messageTimestamp: Math.floor(Date.now() / 1000) })
       if (q) { const mm = chatStore.get(normJid(jid))?.msgs?.find((y) => y.id === mid); if (mm && !mm.q) { mm.q = q; saveChats() } }
-      return true
+      return mid
     },
     // Edit one of OUR text messages (WhatsApp allows it for 15 minutes). The old text stays in msg.hist.
     // Joins a WhatsApp group from its invite link (https://chat.whatsapp.com/<code>), so the connected
@@ -1680,7 +1693,7 @@ const spamTrack = new Map()
       return true
     },
     // Photo or voice note sent from the Zanebot app's chat screen.
-    sendMedia: async (jid, { kind, data, caption, secs, once }) => {
+    sendMedia: async (jid, { kind, data, caption, secs, once, name }) => {
       const sock = session.sock
       if (!sock) throw new Error('not_running')
       const buf = Buffer.from(String(data || ''), 'base64')
@@ -1699,9 +1712,12 @@ const spamTrack = new Map()
       } else if (kind === 'sticker') {
         if (!isWebp(buf)) throw new Error('bad_sticker')
         content = { sticker: buf }
+      } else if (kind === 'document') {
+        // a photo with a hidden message: only as a file does it arrive unchanged
+        content = { document: buf, mimetype: 'image/png', fileName: String(name || 'photo.png').replace(/[^\w .-]/g, '').slice(0, 60) || 'photo.png' }
       } else throw new Error('bad_kind')
       // "send once": the other person can open it one time only (not for stickers)
-      if (once && kind !== 'sticker') content.viewOnce = true
+      if (once && kind !== 'sticker' && kind !== 'document') content.viewOnce = true
       const sent = await sock.sendMessage(jid, content)
       recordMsg({ key: { remoteJid: jid, id: sent?.key?.id || ('app' + Date.now()), fromMe: true },
         message: sent?.message || (kind === 'image' ? { imageMessage: { caption: String(caption || '') } } : { audioMessage: { ptt: true, seconds: Number(secs) || 1 } }),
@@ -1801,7 +1817,7 @@ const spamTrack = new Map()
     },
     stop: () => {
       stopped = true
-      clearInterval(schedTimer); clearInterval(extraTimer)
+      clearInterval(schedTimer); clearInterval(extraTimer); session.spy?.stop()
       clearInterval(onlineTimer); clearInterval(bioTimer); clearTimeout(pairTimer); clearInterval(favPollTimer)
       clearTimeout(presenceQueueTimer); clearTimeout(presenceSaveTimer); markPresenceUnknown()
       try { writeSecure(PRESENCE_FILE, Object.fromEntries(presenceStore)) } catch {}
@@ -1814,7 +1830,7 @@ const spamTrack = new Map()
       for (let i = 0; i < 24 && !['connected', 'pairing'].includes(session.status) && !stopped; i++) await new Promise((r) => setTimeout(r, 500))
       const online = session.status === 'connected'
       removed = stopped = true
-      clearInterval(schedTimer); clearInterval(extraTimer)
+      clearInterval(schedTimer); clearInterval(extraTimer); session.spy?.stop()
       clearInterval(onlineTimer); clearInterval(bioTimer); clearTimeout(pairTimer); clearInterval(favPollTimer)
       clearTimeout(presenceQueueTimer); clearTimeout(presenceSaveTimer); markPresenceUnknown()
       try { writeSecure(PRESENCE_FILE, Object.fromEntries(presenceStore)) } catch {}
@@ -1831,6 +1847,17 @@ const spamTrack = new Map()
       return told
     }
   }
+  const spy = session.spy = createSpy({
+    sock: () => session.sock, online: () => session.status === 'connected', off: botOff, settings, save,
+    send: async (jid, text) => { const mid = await session.sendText(jid, text); if (String(mid).startsWith('app')) throw new Error('send_failed'); return mid },
+    drop: async (jid, mid) => { await session.sock.sendMessage(jid, { delete: { remoteJid: jid, id: mid, fromMe: true } }); const t = chatStore.get(normJid(jid))?.msgs?.find((y) => y.id === mid); if (t) { t.del = Date.now(); saveChats() } },
+    nameOf: (jid) => chatName(jid),
+    blocked: () => hooks.toolOff?.('bulk') === 'off',
+    // people who have written to this number, newest first (no groups, not the own chat)
+    knows: (jid) => { const x = chatStore.get(normJid(jid)); return !!x && (x.jid.endsWith('@g.us') || x.msgs?.some((y) => !y.fromMe)) },
+    people: (groups = false) => [...chatStore.values()].filter((x) => (x.jid.endsWith('@s.whatsapp.net') || (groups && x.jid.endsWith('@g.us'))) && !contactStore.get(x.jid)?.locked && !myIds().includes(x.jid) && x.msgs?.some((y) => !y.fromMe))
+      .sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 500).map((x) => ({ jid: x.jid, name: chatName(x.jid), at: x.at || 0 })),
+  })
   const setStatus = (s) => { session.status = s; hooks.onStatus?.(s, session) }
 
   // WhatsApp increasingly uses LID JIDs before a phone-number mapping is known.
@@ -2120,7 +2147,7 @@ async function startBot() {
       const updatedMessage = update?.message ? unwrap(update.message) : null
       const revoke = updatedMessage?.protocolMessage
       const isRevoke = update?.message === null || revoke?.type === 0 || revoke?.type === 'REVOKE'
-      if (key?.fromMe && typeof update?.status === 'number') setMsgStatus(key.remoteJid, key.id, update.status)
+      if (key?.fromMe && typeof update?.status === 'number') setMsgStatus(key.remoteJid, key.id, update.status, key.remoteJidAlt)
       { const ed = update?.message?.editedMessage?.message; if (ed) applyEdit(key, ed) }
       const targetId = revoke?.key?.id || key?.id
       if (settings.antidelete && !botOff() && isRevoke && targetId && !key?.fromMe) onDeleted(sock, targetId).catch(() => {})
@@ -2131,7 +2158,7 @@ async function startBot() {
   sock.ev.on('message-receipt.update', (updates) => {
     for (const { key, receipt } of updates || []) {
       if (!key?.fromMe || !receipt) continue
-      setMsgStatus(key.remoteJid, key.id, receipt.readTimestamp ? 4 : receipt.receiptTimestamp ? 3 : 0)
+      setMsgStatus(key.remoteJid, key.id, receipt.readTimestamp ? 4 : receipt.receiptTimestamp ? 3 : 0, key.remoteJidAlt)
     }
   })
 
@@ -3385,6 +3412,34 @@ ${WEATHER_CODES[c.weather_code] || '🌡️'}
 
     default:
       // fun, utilities and extra group tools live in wa-extra.js
+      if (SPY_CMDS[cmd]) {
+        const shut = hooks.toolOff?.(SPY_CMDS[cmd])
+        if (shut) return isOwner || shut === 'off' ? reply(shut === 'off' ? '🔒 This tool is turned off right now.' : '🔒 This tool is not in your package. Open Zanebot to get it.') : undefined
+        const P = config.PREFIX
+        try {
+          if (cmd === 'lock') return args.length < 2 ? reply(`Use: ${P}lock <password> <message>`) : reply(await lockText(q.slice(args[0].length).trim(), args[0]))
+          if (cmd === 'unlock') {
+            const code = args.slice(1).join(' ') || (quoted ? getText(quoted.msg) : '')
+            return !args[0] || !code ? reply(`Use: ${P}unlock <password> <secret text>\nor reply to the secret text with ${P}unlock <password>`) : reply('🔓 ' + await unlockText(code, args[0]))
+          }
+          if (cmd === 'hide') {
+            const img = await getImage()
+            if (!img || !q) return reply(`Send a photo with the caption ${P}hide <message>`)
+            return sock.sendMessage(from, { document: await hideInPhoto(img, q), mimetype: 'image/png', fileName: 'photo.png', caption: `🖼️ Send this on as a *document*. ${P}reveal shows the message.` }, { quoted: m })
+          }
+          if (cmd === 'reveal') {
+            const src = quoted?.msg || m, inner = unwrap(src.message), d = inner?.documentMessage
+            if (d && Number(d.fileLength?.low ?? d.fileLength ?? 0) > 9_000_000) return reply(SPY_TEXT.bad_photo)
+            if (!d && !inner?.imageMessage) return reply(`Reply to the photo file with ${P}reveal`)
+            const r = await readFromPhoto(await downloadMediaMessage({ ...src, message: inner }, 'buffer', {}, { logger, reuploadRequest: sock.updateMediaMessage }), q)
+            return reply(r.locked ? `🔒 It has a password: ${P}reveal <password>` : '🖼️ ' + r.text)
+          }
+          // these write in the owner's name: the owner only
+          if (!isOwner) return reply('⛔ Only the owner of this bot can use this.')
+          if (cmd === 'boom') return /^\d+$/.test(args[0] || '') && args[1] ? await spy.boom(from, q.slice(args[0].length).trim(), args[0]) : reply(`Use: ${P}boom 30 <message>   (seconds)`)
+          return await spy.prank(from)
+        } catch (e) { return reply('❌ ' + (SPY_TEXT[e?.message] || 'That did not work. Try again.')) }
+      }
       if (await hubCommand(hubCtx)) return
       return extraCommand({ cmd, q, args, arg, reply, sock, from, m, isGroup, isAdmin, botAdmin, isOwner, meta, target, sender, quoted, settings, save, p: config.PREFIX, num, getText })
   }

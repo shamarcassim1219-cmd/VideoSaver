@@ -45,6 +45,64 @@ const FACTS = [
 ]
 const MORSE = { a: '.-', b: '-...', c: '-.-.', d: '-..', e: '.', f: '..-.', g: '--.', h: '....', i: '..', j: '.---', k: '-.-', l: '.-..', m: '--', n: '-.', o: '---', p: '.--.', q: '--.-', r: '.-.', s: '...', t: '-', u: '..-', v: '...-', w: '.--', x: '-..-', y: '-.--', z: '--..', 0: '-----', 1: '.----', 2: '..---', 3: '...--', 4: '....-', 5: '.....', 6: '-....', 7: '--...', 8: '---..', 9: '----.' }
 
+// ---- new commands (22 Dec 2026) ----
+const DAY = 86400000
+/** "2001-05-20" (also with / or .) as a UTC day, null when there is no such day. */
+function dayOf(t) {
+  const m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(String(t || '').trim())
+  if (!m) return null
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]))
+  return d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3] ? d : null
+}
+/** Today in Sri Lanka, as a UTC day. */
+const today = (now) => { const d = new Date(now + 330 * 60000); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())) }
+export function ageText(t, now = Date.now()) {
+  const b = dayOf(t), n = today(now)
+  if (!b) return 'Use: /age 2001-05-20 (year-month-day)'
+  if (b > n || n.getUTCFullYear() - b.getUTCFullYear() > 130) return '❌ Check the birthday.'
+  const at = (y) => new Date(Date.UTC(y, b.getUTCMonth(), b.getUTCDate()))   // 29 Feb becomes 1 March in other years
+  const y = n.getUTCFullYear(), years = y - b.getUTCFullYear() - (at(y) > n ? 1 : 0)
+  const next = at(y) >= n ? at(y) : at(y + 1), left = Math.round((next - n) / DAY)
+  return `🎂 ${years} years old\n📅 ${Math.round((n - b) / DAY).toLocaleString('en-US')} days since birth\n` + (left ? `🎁 Next birthday in ${left} day${left === 1 ? '' : 's'}` : '🎉 Happy birthday!')
+}
+export function countdownText(t, now = Date.now()) {
+  const d = dayOf(t)
+  if (!d) return 'Use: /countdown 2027-04-14 (year-month-day)'
+  const n = Math.round((d - today(now)) / DAY), s = Math.abs(n) === 1 ? '' : 's'
+  return n > 0 ? `⏳ ${n.toLocaleString('en-US')} day${s} left` : n < 0 ? `📅 That was ${(-n).toLocaleString('en-US')} day${s} ago` : '🎉 It is today!'
+}
+export function splitText(args) {
+  const total = +String(args[0] || '').replace(/,/g, ''), people = +args[1], tip = args[2] == null ? 0 : +String(args[2]).replace('%', '')
+  if (!(total > 0 && total < 1e12) || !(Number.isInteger(people) && people > 0 && people <= 1000) || !(tip >= 0 && tip <= 100)) return 'Use: /split 4500 3\nWith a 10% tip: /split 4500 3 10'
+  const all = total * (1 + tip / 100), f = (x) => x.toLocaleString('en-US', { maximumFractionDigits: 2 })
+  return `💵 Total: ${f(all)}${tip ? ` (with ${tip}% tip)` : ''}\n👥 ${people} people\n➡️ Each: ${f(all / people)}`
+}
+const UNITS = {
+  length: { mm: 0.001, cm: 0.01, m: 1, km: 1000, in: 0.0254, ft: 0.3048, yd: 0.9144, mi: 1609.344 },
+  weight: { mg: 1e-6, g: 0.001, kg: 1, oz: 0.028349523125, lb: 0.45359237, t: 1000 },
+  volume: { ml: 0.001, l: 1, cup: 0.2365882365, gal: 3.785411784 },
+  data: { kb: 1 / 1024, mb: 1, gb: 1024, tb: 1048576 },
+}
+export function convertText(args) {
+  const v = Number(String(args[0] ?? '').replace(/,/g, '') || NaN), norm = (x) => String(x || '').toLowerCase().replace('°', '')
+  const [a, b] = [norm(args[1]), norm(args[2] === 'to' ? args[3] : args[2])]
+  const f = (x) => Number(x.toPrecision(7)).toLocaleString('en-US', { maximumFractionDigits: 6 })
+  if (Number.isFinite(v)) {
+    if (/^[cfk]$/.test(a) && /^[cfk]$/.test(b)) {
+      const c = a === 'c' ? v : a === 'f' ? (v - 32) * 5 / 9 : v - 273.15
+      return `🌡 ${f(v)} ${a.toUpperCase()} = ${f(b === 'c' ? c : b === 'f' ? c * 9 / 5 + 32 : c + 273.15)} ${b.toUpperCase()}`
+    }
+    for (const u of Object.values(UNITS)) if (Object.hasOwn(u, a) && Object.hasOwn(u, b)) return `📏 ${f(v)} ${a} = ${f(v * u[a] / u[b])} ${b}`
+  }
+  return 'Use: /convert 10 km mi\n\nLength: mm cm m km in ft yd mi\nWeight: mg g kg t oz lb\nVolume: ml l cup gal\nData: kb mb gb tb\nHeat: c f k'
+}
+// start of A, a and 0 of each style in Unicode (0 = the style has no numbers)
+const STYLES = [[0x1D5D4, 0x1D5EE, 0x1D7EC], [0x1D63C, 0x1D656, 0], [0x1D670, 0x1D68A, 0x1D7F6], [0x1D4D0, 0x1D4EA, 0], [0x24B6, 0x24D0, 0]]
+export const fancyText = (t) => STYLES.map(([A, a, n]) => [...t].map((ch) => {
+  const c = ch.codePointAt(0)
+  return c >= 65 && c <= 90 ? String.fromCodePoint(A + c - 65) : c >= 97 && c <= 122 ? String.fromCodePoint(a + c - 97) : n && c >= 48 && c <= 57 ? String.fromCodePoint(n + c - 48) : ch
+}).join('')).join('\n\n')
+
 /**
  * c = { cmd, q, args, arg, reply, send, api, msg, chat, chatId, from, isGroup, isAdmin, botAdmin, isOwner,
  *       target, needGroup, needAdmin, needBotAdmin, nameOf, me, replyTo }
@@ -55,6 +113,11 @@ export async function extraCommand(c) {
   const textArg = q || repliedText
 
   switch (cmd) {
+    case 'age': return reply(ageText(args[0]))
+    case 'countdown': return reply(countdownText(args[0]))
+    case 'split': return reply(splitText(args))
+    case 'convert': return reply(convertText(args))
+    case 'fancy': return reply(/[A-Za-z0-9]/.test(textArg) ? fancyText(textArg.slice(0, 300)) : 'Use: /fancy Hello (English letters)')
     // ================= FUN =================
     case 'dice': return api('sendDice', { chat_id: chatId, emoji: '🎲', ...replyTo })
     case 'slot': return api('sendDice', { chat_id: chatId, emoji: '🎰', ...replyTo })

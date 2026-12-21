@@ -125,5 +125,12 @@ const Map<String, Map<String, String>> moreStrings = {
     'si': 'Zanebot එකට apps install කරන්න allow කරලා, ආයෙත් Update now ඔබන්න.',
     'singlish': 'Zanebot ekata apps install karanna allow karala, aye Update now obanna.'
   },
+  'updWait': {'en': 'Waiting for the internet…', 'si': 'අන්තර්ජාලය එනකන් බලාගෙන ඉන්නවා…', 'ta': 'இணையத்திற்காகக் காத்திருக்கிறது…'},
+  'updBgInfo': {
+    'en': 'You can close the app. The download goes on and a notification tells you when it is ready.',
+    'si': 'ඇප් එක වහන්න පුළුවන්. බාගැනීම දිගටම වෙනවා, ඉවර වුණාම දැනුම්දීමක් එනවා.',
+    'ta': 'ஆப்பை மூடலாம். பதிவிறக்கம் தொடரும்; முடிந்ததும் அறிவிப்பு வரும்.'
+  },
+  'updBg': {'en': 'Continue in the background', 'si': 'පසුබිමෙන් කරගෙන යන්න', 'ta': 'பின்னணியில் தொடர்'},
   'updNone': {'en': 'You have the newest version.', 'si': 'ඔයා ළඟ තියෙන්නේ අලුත්ම version එක.', 'singlish': 'Oya langa thiyenne aluthma version eka.'},
 };

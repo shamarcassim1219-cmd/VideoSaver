@@ -2,7 +2,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { redeem, planOf, hasPro, addDays, setPro } from './plans.js'
+import { redeem, planOf, hasPro, addDays, setPro, discordRedeem, discordUntil } from './plans.js'
 import config from './config.js'
 
 const rand = (list) => list[crypto.randomInt(list.length)]
@@ -28,12 +28,18 @@ export const COMMANDS = [
     const id = i.user.id, last = tries.get(id) || 0
     if (Date.now() - last < 10_000) return 'Wait a few seconds and try again.'
     tries.set(id, Date.now())
+    const app = discordRedeem(id, i.options.getString('key'))   // the DC- code from the Zanebot app
+    if (app) {
+      if (app.error) return '❌ ' + app.message
+      remember(id)
+      return `✅ Pro is on until <t:${Math.floor(app.until / 1000)}:f>.`
+    }
     const r = redeem(uid(id), i.options.getString('key'))
     if (r.error) return '❌ ' + r.message
     remember(id)
     return `✅ Pro is on (${r.days} days).`
   }, [['key', 'BOT-XXXX-XXXX']]),
-  cmd('myplan', 'See your plan', (i) => hasPro(uid(i.user.id)) ? `⭐ Pro until <t:${Math.floor(planOf(uid(i.user.id)).until / 1000)}:f>` : 'You do not have Pro. Use /redeem with a bot key.'),
+  cmd('myplan', 'See your plan', (i) => isProUser(i.user.id) ? `⭐ Pro until <t:${Math.floor(proUntil(i.user.id) / 1000)}:f>` : 'You do not have Pro. Use /redeem with a bot key.'),
   cmd('help', 'List all commands', () => COMMANDS.map((c) => `\`/${c.name}\` – ${c.description}`).join('\n')),
   cmd('ping', 'Check the bot speed', (i) => `🏓 ${Math.max(0, Math.round(i.client.ws.ping))} ms`),
   cmd('about', 'About this bot', () => `🤖 *${config.BOT_NAME}* – made by ${config.FOUNDER.name}`),
@@ -93,6 +99,8 @@ let rules = { off: [], pro: locked(), users: [] }      // first start: everythin
 try { rules = { ...rules, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) } } catch {}
 const saveRules = () => { try { fs.writeFileSync(FILE, JSON.stringify(rules)) } catch (e) { console.log('[discord] could not save rules: '  + (e?.name || 'Error')) } }
 const uid = (id) => 'dc:' + id
+const isProUser = (id) => hasPro(uid(id)) || discordUntil(id) > 0
+const proUntil = (id) => Math.max(hasPro(uid(id)) ? planOf(uid(id)).until : 0, discordUntil(id))
 const tries = new Map()
 const remember = (id) => { if (!rules.users.includes(id)) { rules.users.push(id); saveRules() } }
 const clean = (list) => [...new Set((Array.isArray(list) ? list : []).map(String).filter((n) => locked().includes(n)))]
@@ -100,7 +108,7 @@ const clean = (list) => [...new Set((Array.isArray(list) ? list : []).map(String
 /** '' = allowed, otherwise the message to show. */
 export function refusal(name, userId) {
   if (rules.off.includes(name)) return '⛔ This command is turned off right now.'
-  if (rules.pro.includes(name) && !hasPro(uid(userId))) return '🔒 This is a Pro command. Use /redeem with your bot key.'
+  if (rules.pro.includes(name) && !isProUser(userId)) return '🔒 This is a Pro command. Use /redeem with your bot key.'
   return ''
 }
 
@@ -131,7 +139,7 @@ export function discordAdmin(body = {}) {
     tools: locked().map((key) => ({ key, title: COMMANDS.find((c) => c.name === key).description })),
     off: rules.off,
     pro: rules.pro,
-    users: rules.users.map((u) => ({ id: u, pro: hasPro(uid(u)), until: planOf(uid(u)).until }))
+    users: rules.users.map((u) => ({ id: u, pro: isProUser(u), until: proUntil(u) }))
   }
 }
 

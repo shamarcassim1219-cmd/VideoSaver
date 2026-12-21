@@ -47,6 +47,18 @@
                 <data android:mimeType="image/*" />
             </intent-filter>
         </activity>
+        <!-- background updates: Android tells us when the download is finished, and a check every 6 hours on Wi-Fi -->
+        <receiver
+            android:name=".UpdateReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.DOWNLOAD_COMPLETE" />
+            </intent-filter>
+        </receiver>
+        <service
+            android:name=".UpdateJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <service
             android:name=".PushService"
             android:exported="false">

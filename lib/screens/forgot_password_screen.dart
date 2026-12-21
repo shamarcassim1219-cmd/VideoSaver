@@ -6,6 +6,7 @@ import '../core/account_api.dart';
 import '../core/nav.dart';
 import '../core/theme.dart';
 import '../widgets/otp_panel.dart';
+import '../core/lang.dart';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
@@ -43,7 +44,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
   Future<void> _sendCode() async {
     final email = _email.text.trim();
-    if (email.isEmpty) return _toast(context, 'Enter your email.');
+    if (email.isEmpty) return _toast(context, tx('Enter your email.'));
     setState(() { _busy = true; _err = null; });
     try {
       await AccountApi.I.forgotStart(email);
@@ -63,7 +64,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
   Future<void> _reset() async {
     final pw = _pw.text;
-    if (pw.length < 6) return _toast(context, 'New password must be at least 6 characters.');
+    if (pw.length < 6) return _toast(context, tx('New password must be at least 6 characters.'));
     setState(() { _busy = true; _err = null; });
     try {
       await AccountApi.I.forgotReset(_email.text.trim(), _resetToken, pw);
@@ -102,42 +103,42 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     switch (_step) {
       case _Step.email:
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('Enter the email on your account. We will send a 6-digit code to it.', style: TextStyle(color: VC.sub)),
+          Text(tx('Enter the email on your account. We will send a 6-digit code to it.'), style: TextStyle(color: VC.sub)),
           const SizedBox(height: 16),
-          _field(_email, 'Email', type: TextInputType.emailAddress),
+          _field(_email, tx('Email'), type: TextInputType.emailAddress),
           _errBox(),
           const SizedBox(height: 16),
-          GreenButton('Send code', busy: _busy, onPressed: _sendCode),
+          GreenButton(tx('Send code'), busy: _busy, onPressed: _sendCode),
         ]);
       case _Step.otp:
         return OtpPanel(
           email: _email.text.trim(),
-          button: 'Verify code',
+          button: tx('Verify code'),
           onVerify: _verify,
           onResend: () => AccountApi.I.forgotStart(_email.text.trim()),
         );
       case _Step.newPassword:
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('Choose a new password.', style: TextStyle(color: VC.sub)),
+          Text(tx('Choose a new password.'), style: TextStyle(color: VC.sub)),
           const SizedBox(height: 16),
-          _field(_pw, 'New password', obscure: _obscure,
+          _field(_pw, tx('New password'), obscure: _obscure,
               suffix: IconButton(
                 icon: Icon(_obscure ? Icons.visibility_rounded : Icons.visibility_off_rounded, color: VC.sub),
                 onPressed: () => setState(() => _obscure = !_obscure),
               )),
           _errBox(),
           const SizedBox(height: 16),
-          GreenButton('Reset password', busy: _busy, onPressed: _reset),
+          GreenButton(tx('Reset password'), busy: _busy, onPressed: _reset),
         ]);
       case _Step.done:
         return Column(mainAxisSize: MainAxisSize.min, children: [
           IconBubble(Icons.check_circle_rounded, size: 72, bg: VC.greenSoft, fg: VC.green),
           const SizedBox(height: 16),
-          Text('Password reset', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: VC.text)),
+          Text(tx('Password reset'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: VC.text)),
           const SizedBox(height: 8),
-          Text('You are logged in with your new password.', textAlign: TextAlign.center, style: TextStyle(color: VC.sub)),
+          Text(tx('You are logged in with your new password.'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub)),
           const SizedBox(height: 20),
-          GreenButton('Done', onPressed: () {
+          GreenButton(tx('Done'), onPressed: () {
             // A fresh session was already saved (forgotReset above) — go straight into the app
             // when we have that callback, instead of landing back on the login screen and
             // forcing a second login + OTP for a password the user just finished proving.
@@ -156,7 +157,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   Widget build(BuildContext context) => SnowOver(
         child: Scaffold(
         backgroundColor: VC.bg,
-        appBar: AppBar(backgroundColor: VC.bg, elevation: 0, title: const Text('Reset password')),
+        appBar: AppBar(backgroundColor: VC.bg, elevation: 0, title: Text(tx('Reset password'))),
         body: SafeArea(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(20),

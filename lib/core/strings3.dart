@@ -10,11 +10,7 @@ const Map<String, Map<String, String>> pageStrings = {
   'saved': {'en': 'Saved', 'si': 'Save කළා', 'singlish': 'Save kala'},
   'prefixIs': {'en': 'Commands start with {p}  ·  type {p}menu in WhatsApp for the full list', 'si': 'Commands පටන් ගන්නේ {p} වලින්  ·  සම්පූර්ණ list එකට WhatsApp එකේ {p}menu type කරන්න', 'singlish': 'Commands patan ganne {p} walin  ·  full list ekata WhatsApp eke {p}menu type karanna'},
   'toolOffAdmin': {'en': 'The Local Team turned this off for now.', 'si': 'Local Team එක මේක දැනට off කරලා.', 'singlish': 'Local Team eka meka danata off karala.'},
-  'needProTool': {
-    'en': 'This feature needs the Pro plan or higher.',
-    'si': 'මේ feature එකට Pro plan එක හරි ඊට උඩ plan එක හරි ඕන.',
-    'singlish': 'Me feature ekata Pro plan eka hari eeta uda plan eka hari one.'
-  },
+  'needProTool': {'en': 'This is not in your package. Buy a package that has it.', 'si': 'මේක ඔයාගේ package එකේ නෑ. මේක තියෙන package එකක් ගන්න.'},
   'upgradeToPro': {'en': 'Upgrade to Pro', 'si': 'Pro එකට upgrade කරන්න', 'singlish': 'Pro ekata upgrade karanna'},
   'tgTabWhatsApp': {'en': 'WhatsApp bot', 'si': 'WhatsApp bot', 'singlish': 'WhatsApp bot'},
   'tgTabTelegram': {'en': 'Telegram bot', 'si': 'Telegram bot', 'singlish': 'Telegram bot'},
@@ -24,7 +20,7 @@ const Map<String, Map<String, String>> pageStrings = {
     'singlish': 'Kalin WhatsApp bot eka link karanna, eetapassa methanin Telegram bot ekak add karanna.'
   },
   'tgAddTitle': {'en': 'Add a Telegram bot', 'si': 'Telegram bot එකක් add කරන්න', 'singlish': 'Telegram bot ekak add karanna'},
-  'tgAddSub': {'en': 'A Pro+ add-on of your WhatsApp bot', 'si': 'ඔයාගේ WhatsApp bot එකට Pro+ add-on එකක්', 'singlish': 'Oyage WhatsApp bot ekata Pro+ add-on ekak'},
+  'tgAddSub': {'en': 'Your own Telegram bot', 'si': 'ඔයාගේම Telegram bot එකක්'},
   'tgHowTo': {
     'en': 'Open @BotFather in Telegram, create a new bot, and paste the token it gives you below.',
     'si': 'Telegram එකේ @BotFather open කරලා, අලුත් bot එකක් හදලා, ඒකෙන් දෙන token එක පහළින් paste කරන්න.',

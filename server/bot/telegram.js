@@ -34,6 +34,7 @@ const MENU_COMMANDS = [
   ['ttt', 'Tic-tac-toe'], ['quiz', 'Quiz'], ['truth', 'Truth'], ['dare', 'Dare'],
   ['notes', 'Saved notes'], ['filters', 'Saved auto replies'], ['rules', 'Group rules'],
   ['warn', 'Warn a member'], ['ginfo', 'Group info'], ['dice', 'Roll a dice'], ['8ball', 'Ask the magic ball'], ['time', 'Time in any place'],
+  ['age', 'Age and next birthday'], ['countdown', 'Days left to a date'], ['split', 'Split a bill'], ['convert', 'Change units'], ['fancy', 'Stylish letters'],
   ['poll', 'Make a poll'], ['admins', 'List the admins'], ['founder', 'Who made this bot']
 ].map(([command, description]) => ({ command, description }))
 
@@ -71,7 +72,7 @@ async function upload(token, method, params, field, buffer, filename, mime) {
   fd.append(field, new Blob([buffer], { type: mime }), filename)
   const r = await fetch(`${API}/bot${token}/${method}`, { method: 'POST', body: fd })
   const j = await r.json().catch(() => ({ ok: false, description: 'Bad response' }))
-  if (!j.ok) throw new Error(j.description || 'Upload failed')
+  if (!j.ok) throw Object.assign(new Error(j.description || 'Upload failed'), { code: j.error_code })
   return j.result
 }
 
@@ -86,7 +87,7 @@ const getBuffer = async (url, opts) => {
 
 const chunk = (a, n) => a.reduce((r, x, i) => (i % n ? r[r.length - 1].push(x) : r.push([x]), r), [])
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-const CAT_ICON = { social: '📲', download: '🎵', sticker: '🖼️', image: '🎨', tools: '🛠️', games: '🎮', notes: '📝', group: '👥', fun: '🎉', utils: '🧰' }
+const CAT_ICON = { age: '🎂', countdown: '⏳', split: '💵', convert: '📏', fancy: '✨', social: '📲', download: '🎵', sticker: '🖼️', image: '🎨', tools: '🛠️', games: '🎮', notes: '📝', group: '👥', fun: '🎉', utils: '🧰' }
 const ALL_PERMS = (on) => ({
   can_send_messages: on, can_send_audios: on, can_send_documents: on, can_send_photos: on,
   can_send_videos: on, can_send_video_notes: on, can_send_voice_notes: on, can_send_polls: on,
@@ -130,14 +131,14 @@ export function createTelegramBot(id, token, hooks = {}) {
   const cooldowns = new Map()
   let meAt = 0
 
-  // ---- chats shown in the app (last 60 messages per chat, only while "Chats in the app" is on) ----
+  // ---- chats shown in the app (last 200 messages per chat, only while "Chats in the app" is on) ----
   const CHATS_FILE = path.join(dir, 'chats.json')
   let chatlog = {}
   try { chatlog = JSON.parse(fs.readFileSync(CHATS_FILE, 'utf8')) } catch {}
   let chatsTimer = null
   const saveChats = () => { try { fs.writeFileSync(CHATS_FILE, JSON.stringify(chatlog)) } catch {} }
   const saveChatsSoon = () => { if (!chatsTimer) chatsTimer = setTimeout(() => { chatsTimer = null; saveChats() }, 8000) }
-  const LOG_MAX = 60, LOG_CHATS = 300
+  const LOG_MAX = 200, LOG_CHATS = 500
   const logChat = (cid, info, entry) => {
     if (!settings.chatlog) return
     const k = String(cid)
@@ -152,6 +153,18 @@ export function createTelegramBot(id, token, hooks = {}) {
     const keys = Object.keys(chatlog)
     if (keys.length > LOG_CHATS) for (const old of keys.sort((a, b) => chatlog[a].at - chatlog[b].at).slice(0, keys.length - LOG_CHATS)) delete chatlog[old]
     saveChatsSoon()
+  }
+  // the file of a message, so the app can show the photo / play the video or voice message: { k: kind, id, th: small picture, mime, name, dur }
+  const fileOf = (m) => {
+    if (!m || typeof m !== 'object') return undefined
+    const th = (x) => (x?.thumbnail || x?.thumb)?.file_id
+    if (m.photo?.length) return { k: 'photo', id: m.photo[m.photo.length - 1].file_id }
+    if (m.sticker) return m.sticker.is_animated || m.sticker.is_video ? (th(m.sticker) ? { k: 'sticker', id: th(m.sticker) } : undefined) : { k: 'sticker', id: m.sticker.file_id }
+    const v = m.video || m.video_note || m.animation
+    if (v) return { k: 'video', id: v.file_id, th: th(v), dur: v.duration, big: (v.file_size || 0) > 20_000_000 || undefined }
+    const a = m.voice || m.audio
+    if (a) return { k: 'audio', id: a.file_id, dur: a.duration, name: m.audio ? [a.performer, a.title].filter(Boolean).join(' - ') || a.file_name : undefined, big: (a.file_size || 0) > 20_000_000 || undefined }
+    if (m.document) return { k: 'doc', id: m.document.file_id, th: th(m.document), name: m.document.file_name, big: (m.document.file_size || 0) > 20_000_000 || undefined }
   }
   const OUT_LABEL = { sendPhoto: '📷 Photo', sendVideo: '🎬 Video', sendAudio: '🎵 Audio', sendVoice: '🎤 Voice', sendSticker: '🖼 Sticker', sendDocument: '📎 File', sendAnimation: '🎞 GIF', sendPoll: '📊 Poll', sendDice: '🎲 Dice', sendMediaGroup: '📷 Album', sendLocation: '📍 Location', sendVideoNote: '⭕ Video message' }
   // an edited message (the "Pong!" that replaces "Pinging...", game boards) or a deleted one changes the saved copy too
@@ -184,13 +197,31 @@ export function createTelegramBot(id, token, hooks = {}) {
           if (method === 'sendMessage') text = String(params.text || '')
           else if (method === 'sendDice') text = `🎲 ${params.emoji || '🎲'} ${r?.dice?.value ?? ''}`.trim()
           else text = `${OUT_LABEL[method]}${params.caption ? ' ' + params.caption : params.question ? ' ' + params.question : ''}`
-          if (text) logChat(params.chat_id, null, { o: 1, n: me?.first_name || 'Bot', t: text.slice(0, 1000), at: Date.now(), m: Array.isArray(r) ? r[0]?.message_id : r?.message_id })
+          if (text) logChat(params.chat_id, null, { o: 1, n: me?.first_name || 'Bot', t: text.slice(0, 1000), at: Date.now(), m: Array.isArray(r) ? r[0]?.message_id : r?.message_id, f: fileOf(Array.isArray(r) ? r[0] : r) })
         } else if ((method === 'editMessageText' || method === 'editMessageCaption') && params.message_id != null) {
           fixLog(params.chat_id, params.message_id, method === 'editMessageText' ? String(params.text || '') : String(params.caption || ''))
         } else if (method === 'deleteMessage' && params.message_id != null) dropLog(params.chat_id, params.message_id)
       }
     } catch {}
     return r
+  }
+
+  const photoIds = new Map()     // chat id -> its picture's file id
+  const fileCache = new Map()    // the last files, so a video that is read in parts is fetched once
+  const FILE_MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', oga: 'audio/ogg', ogg: 'audio/ogg', mp3: 'audio/mpeg', m4a: 'audio/mp4', pdf: 'application/pdf' }
+  const loadFile = async (fid) => {
+    if (!/^[A-Za-z0-9_-]{10,250}$/.test(fid)) return null
+    const hit = fileCache.get(fid)
+    if (hit) return hit
+    const job = (async () => {
+      const f = await rawApi('getFile', { file_id: fid })
+      const ext = String(f.file_path || '').split('.').pop().toLowerCase()
+      return { data: await getBuffer(`${API}/file/bot${token}/${f.file_path}`), mime: FILE_MIME[ext] || (/^photos|profile/.test(f.file_path || '') ? 'image/jpeg' : 'application/octet-stream') }
+    })()
+    fileCache.set(fid, job)
+    if (fileCache.size > 24) fileCache.delete(fileCache.keys().next().value)
+    job.catch(() => fileCache.delete(fid))
+    return job
   }
 
   const session = {
@@ -211,14 +242,14 @@ export function createTelegramBot(id, token, hooks = {}) {
     // only reach a bot that is an admin there, or when privacy mode is off in BotFather)
     chats: () => [
       ...Object.entries(chatlog).map(([id, c]) => ({ id, title: c.title || id, type: c.type, last: c.last, at: c.at, unread: c.unread || 0 })),
-      ...Object.entries(settings.groups || {}).filter(([id]) => !chatlog[id]).map(([id, g]) => ({ id, title: g?.title || id, type: 'supergroup', last: '', at: 0, unread: 0 })),
+      ...Object.entries(settings.groups || {}).filter(([id]) => !chatlog[id]).map(([id, g]) => ({ id, title: g?.title || id, type: g?.type || 'supergroup', last: '', at: 0, unread: 0 })),
       ...Object.entries(settings.users || {}).filter(([id]) => !chatlog[id]).map(([id, u]) => ({ id, title: u?.n || id, type: 'private', last: '', at: 0, unread: 0 })),
     ].sort((a, b) => b.at - a.at),
     chat: (cid, markRead = true) => {
       const c = chatlog[String(cid)]
       if (!c) {
         const g = settings.groups?.[String(cid)], u = settings.users?.[String(cid)]
-        return g || u ? { id: String(cid), title: g?.title || u?.n || String(cid), type: g ? 'supergroup' : 'private', msgs: [] } : null
+        return g || u ? { id: String(cid), title: g?.title || u?.n || String(cid), type: g ? (g.type || 'supergroup') : 'private', msgs: [] } : null
       }
       if (markRead && c.unread) { c.unread = 0; saveChatsSoon() }
       return { id: String(cid), title: c.title || String(cid), type: c.type, msgs: c.msgs }
@@ -228,6 +259,26 @@ export function createTelegramBot(id, token, hooks = {}) {
       const k = String(cid)
       if (!chatlog[k] && !settings.users[k] && !settings.groups[k]) throw Object.assign(new Error('Unknown chat'), { code: 404 })
       return api('sendMessage', { chat_id: /^-?\d+$/.test(k) ? Number(k) : k, text: String(text).slice(0, 4000) })
+    },
+    sendPhoto: async (cid, data, caption) => {
+      const k = String(cid)
+      if (!chatlog[k] && !settings.users[k] && !settings.groups[k]) throw Object.assign(new Error('Unknown chat'), { code: 404 })
+      const r = await upload(token, 'sendPhoto', { chat_id: k, caption: String(caption || '').slice(0, 1000) || undefined }, 'photo', data, 'photo.jpg', 'image/jpeg')
+      logChat(k, null, { o: 1, n: me?.first_name || 'Bot', t: ['📷 Photo', caption].filter(Boolean).join(' ').slice(0, 1000), at: Date.now(), m: r?.message_id, f: fileOf(r) })
+    },
+    // a file of the chats, read through Telegram (bots can load files up to 20 MB)
+    file: (fid) => loadFile(fid),
+    photo: async (cid) => {
+      const k = String(cid)
+      if (!chatlog[k] && !settings.users[k] && !settings.groups[k]) return null
+      let p = photoIds.get(k)
+      if (!p || Date.now() - p.t > 6 * 3600_000) {
+        const c = await rawApi('getChat', { chat_id: k })
+        p = { t: Date.now(), id: c.photo?.small_file_id || '' }
+        if (photoIds.size > 2000) photoIds.clear()
+        photoIds.set(k, p)
+      }
+      return p.id ? loadFile(p.id) : null
     },
     resetOwner: (code) => {
       settings.owner = null; settings.ownerName = ''; save()
@@ -295,7 +346,7 @@ export function createTelegramBot(id, token, hooks = {}) {
         }
         ctrl = new AbortController()
         const updates = await call(token, 'getUpdates',
-          { offset, timeout: 30, allowed_updates: ['message', 'edited_message', 'callback_query', 'inline_query', 'my_chat_member'] }, ctrl.signal)
+          { offset, timeout: 30, allowed_updates: ['message', 'edited_message', 'callback_query', 'inline_query', 'my_chat_member', 'channel_post', 'edited_channel_post'] }, ctrl.signal)
         if (session.status !== 'connected') setStatus('connected')
         for (const u of updates) {
           offset = u.update_id + 1
@@ -326,7 +377,26 @@ export function createTelegramBot(id, token, hooks = {}) {
     await api('sendMessage', { chat_id: chat.id, text: '🔴 Your plan has expired. Please renew your plan in the Zanebot app to use commands again.' }).catch(() => {})
   }
 
+  /** The app's Chats tab: every message that reaches the bot, also while the plan has ended or the message is not a command. */
+  function logIncoming(msg) {
+    if (!settings.chatlog || msg.from?.is_bot || msg.new_chat_members || msg.left_chat_member) return
+    const chat = msg.chat, who = msg.from ? nameOf(msg.from) : (chat.title || ''), priv = chat.type === 'private'
+    const label = msg.sticker ? `🖼 Sticker ${msg.sticker.emoji || ''}` : msg.photo ? '📷 Photo' : msg.video ? '🎬 Video' : msg.animation ? '🎞 GIF' : msg.voice ? '🎤 Voice message'
+      : msg.audio ? '🎵 Audio' : msg.video_note ? '⭕ Video message' : msg.document ? `📎 ${msg.document.file_name || 'File'}` : msg.location ? '📍 Location' : msg.contact ? '👤 Contact' : msg.poll ? '📊 Poll' : ''
+    const body = [label, msg.text || msg.caption || ''].filter(Boolean).join(' ')
+    if (body) logChat(chat.id, { title: priv ? who : (chat.title || ''), type: chat.type }, { o: 0, n: who, t: body.slice(0, 1000), at: (msg.date || 0) * 1000 || Date.now(), m: msg.message_id, f: fileOf(msg) })
+  }
+
   async function handleUpdate(u) {
+    const inc = u.message || u.channel_post
+    if (inc) logIncoming(inc)
+    if (u.channel_post || u.edited_channel_post) {   // channels are only shown in the app
+      const e = u.edited_channel_post
+      if (e && settings.chatlog) fixLog(e.chat.id, e.message_id, [e.text || e.caption || '', '✏️'].filter(Boolean).join(' '))
+      const c = (u.channel_post || e).chat
+      if (settings.groups[c.id]?.type !== 'channel') { settings.groups[c.id] = { title: c.title || '', type: 'channel' }; saveSoon() }
+      return
+    }
     if (hooks.isPro && !hooks.isPro()) {
       if (u.my_chat_member) return onMembership(u.my_chat_member)
       if (u.message?.text?.startsWith('/start') && settings.owner == null) { /* claiming the bot is still allowed */ } else return lockedReply(u)
@@ -419,7 +489,7 @@ export function createTelegramBot(id, token, hooks = {}) {
     const st = u.new_chat_member?.status
     const cid = u.chat.id
     if (['left', 'kicked'].includes(st)) { delete settings.users[cid]; delete settings.groups[cid] }
-    else if (u.chat.type !== 'private') settings.groups[cid] = { title: u.chat.title || '' }
+    else if (u.chat.type !== 'private') settings.groups[cid] = { title: u.chat.title || '', type: u.chat.type }
     saveSoon()
   }
 
@@ -451,7 +521,7 @@ export function createTelegramBot(id, token, hooks = {}) {
       fd.append('media', JSON.stringify(part.map((_, i) => ({ type: 'photo', media: `attach://p${i}`, ...(i === 0 ? cap : {}) }))))
       part.forEach((p, i) => fd.append(`p${i}`, new Blob([p.buf], { type: p.mime }), `p${i}.${p.ext}`))
       const j = await (await fetch(`${API}/bot${token}/sendMediaGroup`, { method: 'POST', body: fd })).json().catch(() => ({ ok: false }))
-      if (!j.ok) throw new Error(j.description || 'Upload failed')
+      if (!j.ok) throw Object.assign(new Error(j.description || 'Upload failed'), { code: j.error_code })
     }
   }
 
@@ -591,15 +661,7 @@ export function createTelegramBot(id, token, hooks = {}) {
       settings.users[chatId] = { n: nameOf(from), t: Date.now() }; saveSoon()
       if (settings.alertnew && settings.owner && from.id !== settings.owner) session.notifyOwner(`🆕 New user: ${nameOf(from)}${from.username ? ' @' + from.username : ''}`)
     }
-    if (isGroup && !settings.groups[chatId]) { settings.groups[chatId] = { title: chat.title || '' }; saveSoon() }
-
-    // for the app's Chats tab
-    if (settings.chatlog && !msg.new_chat_members && !msg.left_chat_member) {
-      const label = msg.sticker ? `🖼 Sticker ${msg.sticker.emoji || ''}` : msg.photo ? '📷 Photo' : msg.video ? '🎬 Video' : msg.animation ? '🎞 GIF' : msg.voice ? '🎤 Voice message'
-        : msg.audio ? '🎵 Audio' : msg.video_note ? '⭕ Video message' : msg.document ? `📎 ${msg.document.file_name || 'File'}` : msg.location ? '📍 Location' : msg.contact ? '👤 Contact' : msg.poll ? '📊 Poll' : ''
-      const body = [label, msg.text || msg.caption || ''].filter(Boolean).join(' ')
-      if (body) logChat(chatId, { title: isGroup ? (chat.title || '') : nameOf(from), type: chat.type }, { o: 0, n: nameOf(from), t: body.slice(0, 1000), at: Date.now(), m: msg.message_id })
-    }
+    if (isGroup && !settings.groups[chatId]) { settings.groups[chatId] = { title: chat.title || '', type: chat.type }; saveSoon() }
 
     // joins: captcha first, then the welcome
     if (msg.new_chat_members) {
