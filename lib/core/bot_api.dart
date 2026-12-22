@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -70,8 +71,35 @@ class BotApi {
       final r = await _call('/api/device/plan');
       if (r['pro'] is bool) await setProCached(r['pro'] as bool);
       if (r['feats'] is List) await setFeats(r['feats'] as List);
+      // when it ends, in this phone's own time (its clock may be wrong): Settings counts down to it
+      final plan = r['plan'], packs = r['packages'];
+      if (plan is Map) {
+        final now = (plan['now'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch;
+        var until = (plan['until'] as num?)?.toInt() ?? 0;
+        if (packs is Map && r['pro'] != true) {
+          for (final u in packs.values) {
+            if (u is num && u > until) until = u.toInt();
+          }
+        }
+        await _p.setInt('planUntil', until <= 0 ? 0 : DateTime.now().millisecondsSinceEpoch + until - now);
+        await _p.setString('planType', (plan['type'] ?? '').toString());
+      }
+      plan_.value++;
     } catch (_) {}
   }
+
+  /// Goes up each time the server told the plan of this phone.
+  final ValueNotifier<int> plan_ = ValueNotifier(0);
+  /// 'paid', 'trial', 'expired', 'new' or 'free' (the plan of THIS PHONE).
+  String get planType => _p.getString('planType') ?? '';
+  DateTime? get planUntil {
+    final t = _p.getInt('planUntil') ?? 0;
+    return t > 0 ? DateTime.fromMillisecondsSinceEpoch(t) : null;
+  }
+
+  /// The December offer opens by itself one time on a phone. After "Not now" it waits in Settings.
+  bool get giftAsked => _p.getBool('giftAsked') ?? false;
+  Future<void> setGiftAsked() => _p.setBool('giftAsked', true);
 
   /// The parts this phone has from packages ('wa', 'tg', 'discord' and WhatsApp tool keys). Pro opens everything.
   List<String> get feats => _p.getStringList('botFeats') ?? const [];

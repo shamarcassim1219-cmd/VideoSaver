@@ -10,15 +10,14 @@ import '../core/lang.dart';
 /// December Season Offer. The server decides the season (Sri Lanka time) and whether this phone already
 /// claimed it; the phone's own date is only a second guard, so nothing shows after December either way.
 /// Nothing is given before the person taps "Claim offer".
-Future<void> showGiftIfAvailable(BuildContext context) async {
+/// It opens by itself one time on a phone; after that only from its row in Settings ([asked] = the row was tapped).
+Future<void> showGiftIfAvailable(BuildContext context, {bool asked = false}) async {
   if (!isChristmasTime) return;
-  Map<String, dynamic> s;
-  try {
-    s = await BotApi.I.giftStatus();
-  } catch (_) {
-    return;
-  }
-  if (s['available'] != true || !context.mounted) return;
+  final s = await GiftOffer.I.refresh();
+  if (s == null || !GiftOffer.I.value || !context.mounted) return;
+  if (!asked && BotApi.I.giftAsked) return;
+  await BotApi.I.setGiftAsked();
+  if (!context.mounted) return;
   final days = (s['days'] is num) ? (s['days'] as num).toInt() : 30;
   await showGeneralDialog<void>(
     context: context,
@@ -35,6 +34,21 @@ Future<void> showGiftIfAvailable(BuildContext context) async {
       );
     },
   );
+}
+
+/// true while this phone can still claim the offer. The server knows: once per phone, account and number.
+class GiftOffer extends ValueNotifier<bool> {
+  GiftOffer._() : super(false);
+  static final I = GiftOffer._();
+  Future<Map<String, dynamic>?> refresh() async {
+    try {
+      final s = await BotApi.I.giftStatus();
+      value = isChristmasTime && s['available'] == true;
+      return s;
+    } catch (_) {
+      return null;
+    }
+  }
 }
 
 class _OfferCard extends StatefulWidget {
@@ -69,6 +83,7 @@ class _OfferCardState extends State<_OfferCard> with SingleTickerProviderStateMi
     try {
       final r = await BotApi.I.giftClaim();
       if (r['ok'] != true) throw BotError('failed', tx('Something went wrong. Try again.'));
+      GiftOffer.I.value = false;
       BotApi.I.refreshDevicePro();
       HapticFeedback.mediumImpact();
       if (!mounted) return;
@@ -77,6 +92,7 @@ class _OfferCardState extends State<_OfferCard> with SingleTickerProviderStateMi
     } on BotError catch (e) {
       if (!mounted) return;
       if (e.code == 'already_claimed' || e.code == 'season_over') {
+        GiftOffer.I.value = false;
         Navigator.of(context).pop();
         return;
       }

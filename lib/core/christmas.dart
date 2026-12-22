@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'native.dart';
+
 /// Christmas decorations (Santa hat on the "B" of the Bots title + falling snow on the Bots tab and the login / sign up screens).
 /// On only in December, so they disappear by themselves after 31 December (the phone's date decides).
 bool get isChristmasTime => DateTime.now().month == 12;
@@ -49,7 +51,7 @@ class _SnowFallState extends State<SnowFall> with SingleTickerProviderStateMixin
           valueListenable: snowFewer,
           builder: (_, few, __) => CustomPaint(
             size: Size.infinite,
-            painter: _SnowPainter(_c, _flakes, dark || widget.white ? Colors.white : const Color(0xFF8FB0CF), few ? 8 : _flakes.length),
+            painter: _SnowPainter(_c, _flakes, dark || widget.white ? Colors.white : const Color(0xFF8FB0CF), few || isIos ? 8 : _flakes.length),
           ),
         ),
       ),

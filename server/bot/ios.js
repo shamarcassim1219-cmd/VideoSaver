@@ -18,6 +18,63 @@ export function initIos(dataDir) {
   dir = dataDir
   try { cfg = { ...cfg, ...JSON.parse(fs.readFileSync(path.join(dir, 'ios.json'), 'utf8')) } } catch { /* first run: on */ }
 }
+
+// ---------- notices ----------
+// Apple lets a server push only to apps signed with a paid developer account. This app is installed with a free one, so
+// its notices wait here, and the phone asks for them: while it is open, and from time to time in the background.
+const KEEP_MS = 3 * 86400_000, KEEP_N = 30
+let inbox = null, inboxTimer = null
+const inboxFile = () => path.join(dir, 'ios-notices.json')
+function notices() {
+  if (!inbox) { try { inbox = JSON.parse(fs.readFileSync(inboxFile(), 'utf8')) } catch { inbox = {} } }
+  return inbox
+}
+function saveNotices() {
+  if (inboxTimer) return
+  inboxTimer = setTimeout(() => {
+    inboxTimer = null
+    try { fs.writeFileSync(inboxFile() + '.tmp', JSON.stringify(inbox), { mode: 0o600 }); fs.renameSync(inboxFile() + '.tmp', inboxFile()) } catch (e) { console.log('[ios] notices not saved: ' + (e?.code || 'Error')) }
+  }, 500)
+}
+export function iosQueue(device, data) {
+  const m = /^ios-[a-f0-9]{40}$/.exec(String(device || ''))
+  if (!m || data?.type !== 'notice') return false
+  const all = notices(), now = Date.now(), old = (all[device] || []).filter((x) => now - x.at < KEEP_MS)
+  // the id is a time that always grows: the phone sends the last one it has shown
+  const id = Math.max(now, (old.at(-1)?.id || 0) + 1)
+  all[device] = [...old, { id, at: now, title: String(data.title || 'Zanebot').slice(0, 80), body: String(data.body || '').slice(0, 300), open: String(data.open || '').slice(0, 40) }].slice(-KEEP_N)
+  if (Object.keys(all).length > 20_000) for (const [d, l] of Object.entries(all)) if (!l.length || now - l.at(-1).at > KEEP_MS) delete all[d]
+  saveNotices()
+  return true
+}
+/** What the phone has not shown yet. after = the id of the last one it has shown (those are deleted here). */
+export function iosNotices(device, after) {
+  const all = notices(), now = Date.now(), n = Math.max(0, +after || 0)
+  if (!all[device]) return []
+  const left = all[device].filter((x) => x.id > n && now - x.at < KEEP_MS)
+  if (left.length !== all[device].length) { if (left.length) all[device] = left; else delete all[device]; saveNotices() }
+  return left
+}
+
+// ---------- the newest .ipa (the app shows "Update available") ----------
+const REPO = process.env.IOS_REPO || 'shamarcassim1219-cmd/zanbotipa'
+let latest = null, latestAt = 0, latestRun = null
+export async function iosLatest() {
+  if (Date.now() - latestAt > 10 * 60_000) {
+    latestRun ||= (async () => {
+      try {
+        const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { 'User-Agent': 'zanebot', Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(5000) })
+        const j = await r.json(), m = /^ios-v([\d.]+)-(\d+)$/.exec(j.tag_name || ''), f = (j.assets || []).find((x) => x.name === 'Zanebot.ipa')
+        if (m && f) latest = { build: +m[2], name: m[1], size: f.size, url: `https://github.com/${REPO}/releases/download/${j.tag_name}/Zanebot.ipa` }
+      } catch { /* GitHub cannot be reached: the last answer is kept */ }
+      latestAt = Date.now()
+      latestRun = null
+    })()
+    if (!latest) await latestRun
+  }
+  return latest
+}
+
 export const iosConfig = () => ({ ...cfg })
 export function setIosConfig(b) {
   if (b.on != null) cfg.on = !!b.on

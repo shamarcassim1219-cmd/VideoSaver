@@ -556,23 +556,26 @@ export function giftSeason(t = Date.now()) {
   if (d.getUTCMonth() !== 11) return { on: false, endsAt: 0 }
   return { on: true, endsAt: Date.UTC(d.getUTCFullYear() + 1, 0, 1) - LK_OFFSET_MS }   // 1 Jan 00:00 Colombo
 }
-/** One gift per WhatsApp number too: the same number cannot take it once in the app and once more on the web. */
+/** One gift per phone, per account and per WhatsApp number: logging out and in, or another email, never brings it back. */
 const numberHadGift = (n) => !!n && !!(db.gifts?.['n:' + n] || devicesForNumber(n).some((d) => db.gifts?.[d]))
+const mailKey = (email) => 'e:' + crypto.createHash('sha256').update(String(email).trim().toLowerCase()).digest('hex').slice(0, 40)
+const hadGift = (device, number, email) => !!(db.gifts?.[device] || numberHadGift(number) || (email && db.gifts?.[mailKey(email)]))
 /** Can this phone still claim the offer? The app shows the offer card while available is true. */
-export function giftStatus(device, number = '') {
+export function giftStatus(device, number = '', email = '') {
   const s = giftSeason()
   if (!goodDevice(device)) return { available: false, days: GIFT_DAYS, season: s.on, endsAt: s.endsAt }
   if (!db.gifts) db.gifts = {}
-  return { available: s.on && !db.gifts[device] && !numberHadGift(number), days: GIFT_DAYS, season: s.on, endsAt: s.endsAt, claimedAt: db.gifts[device] || 0 }
+  return { available: s.on && !hadGift(device, number, email), days: GIFT_DAYS, season: s.on, endsAt: s.endsAt, claimedAt: db.gifts[device] || 0 }
 }
-/** The phone taps Claim: adds the days to the phone's plan (so to every number it links). Only once per phone, only in December. */
-export function giftClaim(device, number = '') {
+/** The phone taps Claim: Pro starts on THIS phone at once, with or without a linked number. Only once, only in December. */
+export function giftClaim(device, number = '', email = '') {
   if (!goodDevice(device)) return { error: 'no_device', message: 'Device missing.' }
   if (!giftSeason().on) return { error: 'season_over', message: 'The December Season Offer has ended.' }
   if (!db.gifts) db.gifts = {}
-  if (db.gifts[device] || numberHadGift(number)) return { error: 'already_claimed', message: 'This offer was already claimed.' }
+  if (hadGift(device, number, email)) return { error: 'already_claimed', message: 'This offer was already claimed.' }
   db.gifts[device] = Date.now()
   if (number) db.gifts['n:' + number] = Date.now()
+  if (email) db.gifts[mailKey(email)] = Date.now()
   addDaysKey(devKey(device), GIFT_DAYS, 'pro')
   save()
   return { ok: true, days: GIFT_DAYS, plan: { ...planOfDevice(device), now: Date.now() } }

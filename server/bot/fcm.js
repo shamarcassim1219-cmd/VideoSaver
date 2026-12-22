@@ -4,6 +4,7 @@
 import crypto from 'node:crypto'
 import config from './config.js'
 import { webPush } from './webpush.js'
+import { iosQueue } from './ios.js'
 
 let account = null
 try {
@@ -71,6 +72,7 @@ export async function sendFcm(token, data) {
  *  joins it on start, see MainActivity.kt / PushService.kt). Used for Help-chat reply pushes. */
 export async function sendFcmTopic(topic, data) {
   if (!topic) return false
+  if (String(topic).startsWith('dev_ios-')) return iosQueue(topic.slice(4), data)   // an iPhone asks for its notices by itself
   if (String(topic).startsWith('dev_web-')) return webPush(topic.slice(4), data)   // a browser, not an Android phone
   return fcmSend({ topic }, data, '259200s')   // 3 days: a reply still arrives when the phone was off
 }

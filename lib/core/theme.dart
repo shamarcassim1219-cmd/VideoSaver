@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'native.dart';
 
 /// Zanebot colours (cream + green). Dark mode swaps them at runtime (Settings > Dark mode).
 class VC {
@@ -138,22 +139,23 @@ class VCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ClipRRect(
         borderRadius: BorderRadius.circular(radius),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-          child: Container(
-            padding: padding,
-            decoration: BoxDecoration(
-              gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [
-                Color.alphaBlend(VC.glassShine, VC.card),
-                VC.card,
-              ]),
-              borderRadius: BorderRadius.circular(radius),
-              border: Border.all(color: VC.glassBorder, width: 1),
-              boxShadow: [BoxShadow(color: Colors.black.withAlpha(VC.dark ? 60 : 14), blurRadius: 18, offset: const Offset(0, 6))],
-            ),
-            child: child,
-          ),
+        // The page behind a card is one plain colour, so its blur cannot be seen, but an older iPhone had to work it out
+        // again for every card in every frame: that made scrolling stutter.
+        child: isIos ? _face() : BackdropFilter(filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14), child: _face()),
+      );
+
+  Widget _face() => Container(
+        padding: padding,
+        decoration: BoxDecoration(
+          gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [
+            Color.alphaBlend(VC.glassShine, VC.card),
+            VC.card,
+          ]),
+          borderRadius: BorderRadius.circular(radius),
+          border: Border.all(color: VC.glassBorder, width: 1),
+          boxShadow: [BoxShadow(color: Colors.black.withAlpha(VC.dark ? 60 : 14), blurRadius: 18, offset: const Offset(0, 6))],
         ),
+        child: child,
       );
 }
 

@@ -23,6 +23,7 @@ import 'language_screen.dart';
 import 'shell.dart';
 import 'support_screen.dart';
 import 'buy_screen.dart';
+import 'gift_claim.dart';
 import 'wallet_screen.dart';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
@@ -85,7 +86,9 @@ class _UpdateBanner extends StatelessWidget {
             Text(name.isEmpty ? tx('New version ready') : tx('Zanebot {name} is ready', {'name': '$name'}), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
             const SizedBox(height: 2),
             Text(
-              state == 'ready'
+              isIos
+                  ? tx('Update now to get the newest features and fixes.')
+                  : state == 'ready'
                   ? tx('Downloaded. Tap Install.')
                   : state != 'running'
                       ? tx('Update now to get the newest features and fixes.')
@@ -111,8 +114,28 @@ class _UpdateBanner extends StatelessWidget {
   }
 }
 
+/// "29 days 4 h", "5 h 12 min", "8 min": the two largest parts.
+String _timeLeft(Duration d) {
+  final days = d.inDays, h = d.inHours % 24, m = d.inMinutes % 60;
+  if (days > 0) return tx('{d} days {h} h', {'d': '$days', 'h': '$h'});
+  if (h > 0) return tx('{h} h {m} min', {'h': '$h', 'm': '$m'});
+  return tx('{m} min', {'m': '${m < 1 ? 1 : m}'});
+}
+
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
+
+  static DateTime _asked = DateTime.fromMillisecondsSinceEpoch(0);
+  /// build runs often: the server is asked at most every 15 seconds, and never in the middle of a frame.
+  static void _refresh() {
+    if (DateTime.now().difference(_asked) < const Duration(seconds: 15)) return;
+    _asked = DateTime.now();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      SupportUnread.I.refresh();
+      WalletInfo.I.refresh();
+      GiftOffer.I.refresh();
+    });
+  }
 
   void _open(BuildContext context, Widget w) {
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => w)).then((_) => SupportUnread.I.refresh());
@@ -120,14 +143,14 @@ class SettingsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    SupportUnread.I.refresh();
-    WalletInfo.I.refresh();
+    _refresh();
     return ListenableBuilder(
-        listenable: Listenable.merge([Lang.I, Downloads.I, NotifPref.I, SupportUnread.I, WalletInfo.I, appUpdater.available, appUpdater.download]),
+        listenable: Listenable.merge([Lang.I, Downloads.I, NotifPref.I, SupportUnread.I, WalletInfo.I, GiftOffer.I, appUpdater.available, appUpdater.download]),
         builder: (context, _) => SafeArea(
-          child: ListView(
+          // not a ListView: that throws away what scrolls out and makes it again (with its requests) on the way up, which stuttered
+          child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-            children: [
+            child: RepaintBoundary(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Text(tr('tabSettings'), style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800)),
               const SizedBox(height: 12),
               const _AccountHeader(),
@@ -135,6 +158,12 @@ class SettingsScreen extends StatelessWidget {
               if (appUpdater.available.value != null) ...[
                 const SizedBox(height: 8),
                 _UpdateBanner(info: appUpdater.available.value!),
+              ],
+              if (GiftOffer.I.value) ...[
+                const SizedBox(height: 8),
+                _Group(rows: [
+                  _Row(Icons.redeem_rounded, const Color(0xFFB0413E), tr('giftTitle'), tx('30 days of Pro for this phone'), () => showGiftIfAvailable(context, asked: true)),
+                ]),
               ],
               SectionLabel(tr('wallet')),
               _Group(rows: [
@@ -165,6 +194,8 @@ class SettingsScreen extends StatelessWidget {
               const SizedBox(height: 18),
               SectionLabel(tr('about')),
               _Group(rows: [
+                if (isIos)
+                  _Row(Icons.system_update_rounded, VC.green, tx('Check for updates'), '', () => appUpdater.check(context, force: true, tellIfNone: true)),
                 _Row(Icons.policy_rounded, const Color(0xFFE5484D), tr('refundPolicy'), '', () => _open(context, const RefundScreen())),
                 _Row(Icons.info_rounded, VC.logo, tr('aboutTitle'), '', () => _open(context, const AboutScreen())),
               ]),
@@ -177,7 +208,7 @@ class SettingsScreen extends StatelessWidget {
               ],
               const SizedBox(height: 24),
               Text(tr('rights'), textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: VC.sub)),
-            ],
+            ])),
           ),
         ),
       );
@@ -289,8 +320,32 @@ class _AccountHeaderState extends State<_AccountHeader> with WidgetsBindingObser
     if (mounted) setState(() {});
   }
 
+  /// What is left of the plan on this phone: "29 days 4 h left on this phone".
+  Widget? _left() {
+    final until = BotApi.I.planUntil, type = BotApi.I.planType;
+    if (until == null || type == 'free') return null;
+    final d = until.difference(DateTime.now());
+    final over = d.isNegative || type == 'expired';
+    return Padding(
+      padding: const EdgeInsets.only(top: 3),
+      child: Row(children: [
+        Icon(over ? Icons.timer_off_outlined : Icons.schedule_rounded, size: 14, color: over ? const Color(0xFFE5484D) : VC.sub),
+        const SizedBox(width: 5),
+        Expanded(
+          child: Text(
+            over ? tx('The plan of this phone has ended') : tx(type == 'trial' ? 'Free trial: {t} left on this phone' : '{t} left on this phone', {'t': _timeLeft(d)}),
+            style: TextStyle(color: over ? const Color(0xFFE5484D) : VC.sub, fontSize: 12.5),
+          ),
+        ),
+      ]),
+    );
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ValueListenableBuilder<int>(valueListenable: BotApi.I.plan_, builder: (context, _, __) => _card(context));
+
+  Widget _card(BuildContext context) {
+    final left = _left();
     final pro = BotApi.I.proCached || AccountApi.I.isPro;
     final parts = [for (final b in packageBots) if (BotApi.I.feats.contains(b.$1)) b.$2].join(' + '); // a package: its bots
     return VCard(
@@ -311,6 +366,7 @@ class _AccountHeaderState extends State<_AccountHeader> with WidgetsBindingObser
             // Pro belongs to the phone (wallet, slip, key or offer), so this follows the phone's answer, same as the Tools page.
             Text(pro ? tr('accPro') : (parts.isNotEmpty ? parts : tr('accFree')),
                 style: TextStyle(color: pro || parts.isNotEmpty ? VC.green : VC.sub, fontSize: 12.5, fontWeight: FontWeight.w700)),
+            if (left != null) left,
           ]),
         ),
       ]),

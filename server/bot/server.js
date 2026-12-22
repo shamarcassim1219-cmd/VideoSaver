@@ -19,7 +19,7 @@ import { VCALL_TEXT } from './videocall.js'
 import { mediaOk } from './safemedia.js'
 import { WEB_PATHS, webTools, toWebp } from './webtools.js'
 import { initWebPush, webPushKey, webPushAdd, webPushRemove } from './webpush.js'
-import { initIos, iosHello, helloLimited, iosDevice, iosConfig, setIosConfig, forIphone } from './ios.js'
+import { initIos, iosHello, helloLimited, iosDevice, iosConfig, setIosConfig, forIphone, iosNotices, iosLatest } from './ios.js'
 import { dlRoute } from './dl.js'
 import { initRewards, rewardApp, rewardAdmin, inviteLanding, onDeviceLinked, rewardInfo } from './rewards.js'
 import { createBot, SESSIONS_DIR } from './bot.js'
@@ -968,10 +968,10 @@ setAccountHook((numbers, accDevs, c) => {
 })
 
 // ---------- routes ----------
-// ---------- the web app (zanebot.online/app, for Android and Windows browsers) ----------
+// ---------- the web app: closed, people use the Android and iPhone apps ----------
 // A browser cannot send the APK signature, so ONLY the site's own origin and ONLY these few paths are let in without it.
-// WEB_ORIGINS= (empty) on the server turns the web app off.
-const WEB_ORIGINS = (process.env.WEB_ORIGINS ?? 'https://zanebot.online,https://www.zanebot.online').split(',').map((s) => s.trim()).filter(Boolean)
+// WEB_ORIGINS=https://zanebot.online on the server would open it again.
+const WEB_ORIGINS = (process.env.WEB_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean)
 // A browser forgets its own ids, and money and plans hang on the "phone id". So a web user's phone id is made here from
 // the linked number (secret, never sent out); whatever id the browser sends is ignored.
 const WEB_KEY_FILE = path.join(path.dirname(TOOLS_FILE), 'web-device-key')
@@ -1045,11 +1045,12 @@ const server = http.createServer(async (req, res) => {
     const out = iosHello(await readBody(req, 2000))
     return send(res, out.error ? 400 : 200, out)
   }
-  if (url.pathname === '/api/ios/config') return send(res, 200, { ok: true, ...iosConfig() })
+  if (url.pathname === '/api/ios/config') return send(res, 200, { ok: true, ...iosConfig(), latest: await iosLatest() })
   const iosTicket = web ? '' : String(req.headers['x-ios'] || '')
   const ios = iosTicket ? iosDevice(iosTicket) : ''
   if (iosTicket && !ios) return send(res, 403, { error: 'ios_ticket', message: 'Try again.' })
   if (ios && !iosConfig().on) return send(res, 503, { error: 'off', message: iosConfig().message || 'This is temporarily unavailable. Please try again later.' })
+  if (ios && url.pathname === '/api/ios/notices') return send(res, 200, { ok: true, items: iosNotices(ios, url.searchParams.get('after')) })
   const sig = ios ? '' : String(req.headers['x-sig'] || '').toUpperCase()
   if (REQUIRE_SIG && !sig && !web && !ios) return send(res, 401, { error: 'bad_signature', message: 'Update to the official signed app.' })
   if (sig && !APK_SIG_ALLOW.some((allowed) => safeEqual(sig, allowed))) {
@@ -1389,18 +1390,16 @@ const server = http.createServer(async (req, res) => {
       case '/api/gift/status':
       case '/api/gift/claim': {
         const did = String(body.did || body.device || req.headers['x-id'] || '').slice(0, 80)
-        // the web app before a number is linked: show the offer, it is claimed after linking
-        // One gift per WhatsApp number: a phone id alone can be made up, a linked number cannot. Same rule for Android, iPhone and the web.
-        const giftNo = auth(body, req)
-        if (web ? !did : did.length >= 8 && !(giftNo && isRegistered(giftNo))) {
-          const g = giftStatus(did)
-          return url.pathname === '/api/gift/status' ? send(res, 200, { ok: true, ...g, available: web ? g.season : g.available, needLink: true }) : send(res, 400, { error: 'need_link', message: 'Link a WhatsApp number first.' })
-        }
         if (did.length < 8) return send(res, 400, { error: 'no_device', message: 'Device missing.' })
-        if (url.pathname === '/api/gift/status') return send(res, 200, { ok: true, ...giftStatus(did, giftNo) })
+        // A phone id alone can be made up, so the offer also needs a login: the account of the app, or a number that is really linked.
+        // No number has to be linked: Pro starts on the phone itself.
+        const no = auth(body, req), giftNo = no && isRegistered(no) ? no : '', mail = accountEmailOf(req)
+        const g = giftStatus(did, giftNo, mail)
+        if (url.pathname === '/api/gift/status') return send(res, 200, { ok: true, ...g })
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
-        if (giftLimited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries from this network. Try again later.' })
-        const out = giftClaim(did, giftNo)
+        if (!giftNo && !mail) return send(res, 401, { error: 'need_login', message: 'Log in first.' })
+        if (g.available && giftLimited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries from this network. Try again later.' })
+        const out = giftClaim(did, giftNo, mail)
         if (out.error) return send(res, out.error === 'already_claimed' || out.error === 'season_over' ? 409 : 400, out)
         giftHits.set(ip, [...(giftHits.get(ip) || []), Date.now()])
         console.log('[gift] claimed by a phone')
