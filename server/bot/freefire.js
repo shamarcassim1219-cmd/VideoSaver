@@ -311,7 +311,7 @@ async function lookupPlayer(uid, region) {
   const url = (process.env.FF_INFO_URL || 'https://info-api.raadvai.workers.dev/info') + `?uid=${uid}` + (region ? `&region=${region}` : '')
   const headers = process.env.FF_INFO_KEY ? { 'x-api-key': process.env.FF_INFO_KEY } : {}
   const r = await fetch(url, { headers, signal: AbortSignal.timeout(20_000) })
-  if (r.status === 429 || r.status >= 500) throw new Error('lookup down')
+  if (!r.ok && r.status !== 404) throw new Error('lookup down') // blocked or down is not "no such player"
   const j = await r.json()
   if (!r.ok || j.status !== 'success' || !j.identity?.name) return null
   const mode = (m = {}) => ({ matches: +m.matches_played || 0, wins: +m.wins || 0, kills: +m.kills || 0, kd: +m.kd_ratio || 0 })
