@@ -240,20 +240,27 @@ class _AuthScreenState extends State<AuthScreen> {
                         Expanded(child: Divider(color: VC.line)),
                       ]),
                       const SizedBox(height: 16),
-                      SizedBox(
-                        height: 56,
-                        width: double.infinity,
-                        child: OutlinedButton.icon(
-                          onPressed: _googleBusy ? null : _google,
-                          style: OutlinedButton.styleFrom(
-                            side: BorderSide(color: VC.line),
-                            shape: const StadiumBorder(),
-                            backgroundColor: VC.card,
+                      // only Google's own "G" in a small round button; screen readers still say what it does
+                      Semantics(
+                        button: true,
+                        label: tx('Continue with Google'),
+                        excludeSemantics: true,
+                        child: Material(
+                          color: Colors.white,
+                          shape: CircleBorder(side: BorderSide(color: VC.line)),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: _googleBusy ? null : _google,
+                            child: SizedBox(
+                              width: 54,
+                              height: 54,
+                              child: Center(
+                                child: _googleBusy
+                                    ? SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: VC.green))
+                                    : Image.asset('assets/google.png', width: 26, height: 26),
+                              ),
+                            ),
                           ),
-                          icon: _googleBusy
-                              ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: VC.green))
-                              : const Icon(Icons.g_mobiledata_rounded, size: 28, color: Color(0xFF4285F4)),
-                          label: Text(tx('Continue with Google'), style: TextStyle(color: VC.text, fontWeight: FontWeight.w600)),
                         ),
                       ),
                       const SizedBox(height: 18),
