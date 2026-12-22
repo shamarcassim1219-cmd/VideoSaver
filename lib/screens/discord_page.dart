@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/bot_api.dart';
-import '../core/confirm.dart';
 import '../core/flow.dart';
 import '../core/theme.dart';
 import '../core/lang.dart';
@@ -113,23 +112,6 @@ class _DiscordPageState extends State<DiscordPage> {
     );
   }
 
-  Future<void> _unlink() async {
-    final yes = await confirmBox(context,
-        icon: Icons.link_off_rounded,
-        title: tx('Disconnect Discord?'),
-        text: tx('The Pro commands stop working for that Discord account. You get a new code to connect again.'),
-        yes: tx('Disconnect'));
-    if (!yes || !mounted) return;
-    var said = tx('Discord is disconnected.');
-    try {
-      final c = await BotApi.I.discordUnlink();
-      if (mounted) setState(() => _code = c);
-    } on BotError catch (e) {
-      said = e.message;
-    }
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(said)));
-  }
-
   /// Discord is in the plan: the code for /redeem. Not in it: locked, with the packages that have it.
   Widget _proCard() {
     final code = (_code!['code'] ?? '').toString();
@@ -171,15 +153,6 @@ class _DiscordPageState extends State<DiscordPage> {
             ]),
           ),
         ),
-        if (_code!['linked'] == true) ...[
-          const SizedBox(height: 8),
-          TextButton.icon(
-            style: TextButton.styleFrom(foregroundColor: VC.red),
-            onPressed: _unlink,
-            icon: const Icon(Icons.link_off_rounded, size: 19),
-            label: Text(tx('Disconnect Discord')),
-          ),
-        ],
       ]),
     );
   }

@@ -30,7 +30,6 @@ class DownloadSheet extends StatefulWidget {
       final a = await showDialog<String>(
         context: context,
         builder: (c) => AlertDialog(
-          scrollable: true,
           backgroundColor: VC.bg,
           icon: const IconBubble(Icons.download_done_rounded, size: 52),
           title: Text(tr('dlBefore'), textAlign: TextAlign.center),

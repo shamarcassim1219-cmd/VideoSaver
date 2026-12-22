@@ -20,7 +20,7 @@ if ! command -v node >/dev/null || [ "$(node -v | cut -d. -f1 | tr -d v)" -lt 22
 fi
 node -v
 
-echo "==> cloudflared (keeps bot.handloom.online working through the same tunnel)"
+echo "==> cloudflared (the bot is reached through its tunnel)"
 if ! command -v cloudflared >/dev/null; then
   mkdir -p --mode=0755 /usr/share/keyrings
   curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg -o /usr/share/keyrings/cloudflare-main.gpg
@@ -64,6 +64,21 @@ if grep -q '^NODE_ENV=' "$ENV_FILE"; then sed -i 's/^NODE_ENV=.*/NODE_ENV=produc
 if grep -q '^REQUIRE_SIG=' "$ENV_FILE"; then sed -i 's/^REQUIRE_SIG=.*/REQUIRE_SIG=1/' "$ENV_FILE"; else echo 'REQUIRE_SIG=1' >> "$ENV_FILE"; fi
 chmod 600 "$ENV_FILE"
 
+# DATA_KEY encrypts the WhatsApp logins and the chats. One is made only when there is nothing yet that was saved with another key.
+if ! grep -q '^DATA_KEY=.' "$ENV_FILE" && [ ! -f "$DATA/.vidro-datakey" ]; then
+  if [ -e "$DATA/.vidro-key-check" ] || [ -n "$(ls -A "$DATA/sessions" 2>/dev/null)" ]; then
+    echo "!! There is data in $DATA but no DATA_KEY. Put the OLD key into $ENV_FILE, then run this again."; exit 1
+  fi
+  sed -i '/^DATA_KEY=/d' "$ENV_FILE"
+  echo "DATA_KEY=$(head -c 48 /dev/urandom | base64 | tr -d '/+=\n')" >> "$ENV_FILE"
+  echo "   New DATA_KEY made. Keep a copy of $ENV_FILE in a safe place: without it the saved data can not be read."
+fi
+# The fingerprint of the key that signs the app (secret SIGNING_CERT_SHA256 on GitHub). It can not be guessed here.
+if [ -n "${APK_SIG_ALLOW:-}" ]; then
+  sed -i '/^APK_SIG_ALLOW=/d' "$ENV_FILE"; echo "APK_SIG_ALLOW=$(printf '%s' "$APK_SIG_ALLOW" | tr -d ': ' | tr a-f A-F)" >> "$ENV_FILE"
+fi
+SIG_OK=1; grep -qiE '^APK_SIG_ALLOW=([^#]*[^A-F0-9])?[A-F0-9]{64}' "$ENV_FILE" || SIG_OK=0
+
 bash /root/media.sh
 
 echo "==> Bot server packages"
@@ -99,9 +114,12 @@ echo "==> Firewall: only SSH open (the bot is reached through the Cloudflare tun
 ufw allow 22/tcp >/dev/null
 ufw --force enable >/dev/null
 
-if [ -f "$DATA/sessions/.migrated" ]; then
+if [ "$SIG_OK" = 0 ]; then
+  echo "!! APK_SIG_ALLOW is missing: the server does not start without it. From Termux:"
+  echo "   ~/zanebot-repo/tools/vps.sh env APK_SIG_ALLOW=THE_64_LETTERS_AND_NUMBERS"
+elif [ -f "$DATA/sessions/.migrated" ]; then
   systemctl restart ms-bot
   echo "==> ms-bot started"
 else
-  echo "==> Setup done. ms-bot is NOT started yet: run 'tools/vps.sh migrate' from Termux to bring the bots over first."
+  echo "==> Setup done. ms-bot is NOT started yet: run 'tools/vps.sh move NEW_IP' from Termux to bring everything from the old VPS (new project: tools/vps.sh restart)."
 fi

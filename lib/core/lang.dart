@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'config.dart';
+import 'device_key.dart';
 import 'strings2.dart';
 import 'strings3.dart';
 import 'strings4.dart';
@@ -80,14 +81,18 @@ class Lang extends ChangeNotifier {
       return true;
     }
     try {
+      await DeviceKey.init();
       final sig = await Native.sigHash();
       final r = await http
           .post(Uri.parse('${Config.botServer}/api/language'),
               headers: {
                 'Content-Type': 'application/json',
+                ...DeviceKey.headers,
+                'x-number': creds.$1,
+                'x-token': creds.$2,
                 if (sig.isNotEmpty) 'x-sig': sig,
               },
-              body: jsonEncode({'number': creds.$1, 'token': creds.$2, 'lang': code}))
+              body: jsonEncode({'lang': code}))
           .timeout(const Duration(seconds: 15));
       final ok = r.statusCode == 200 && (jsonDecode(r.body) as Map)['ok'] == true;
       if (ok) await _p.setBool('botLangPending', false);

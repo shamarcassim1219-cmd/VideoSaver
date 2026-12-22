@@ -11,7 +11,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { walletOf, walletSpend, walletCredit, walletRefund, WALLET_CURRENCY } from './plans.js'
+import { walletOf, walletSpend, walletRefund, WALLET_CURRENCY, WALLET_MIN_TOPUP, WALLET_MAX_TOPUP } from './plans.js'
 
 let C = null
 const now = () => Date.now()
@@ -55,6 +55,7 @@ let db = {
   services: { guild: svc('guild', [4, 20, 40, 100, 400]), like: svc('like', [100, 500, 1000]), level: svc('level', [10, 30, 50, 70]) },
   freeDevices: [],                 // phones that order without paying (the owner's phone)
   orders: [],
+  topups: [],                      // Mini Wallet top-ups: a slip of a user, or money a sub admin asked for (by)
   rate: 335,                       // how many LKR make 1 USDT, changed by the admin (335 = about the market price in December 2026)
   wallets: {}                      // Freefire's own wallet per phone, kept in USDT: { bal, log[] }
 }
@@ -74,21 +75,14 @@ function ffMove(dev, usdt, title, ref = '', by = '') {
   saveDb()
   return { ok: true }
 }
-// A transfer always cuts, never rounds up: with rounding, many tiny moves back and forth would make money out of nothing.
-const cut = (n, d) => Math.floor((+n || 0) * 10 ** d + 1e-6) / 10 ** d
-/** What an amount of LKR gives in USDT at today's rate (0 = the rate is not set). */
-export const ffQuote = (lkr) => (db.rate > 0 ? cut(lkr / db.rate, 4) : 0)
-/** An approved Mini Wallet top-up. payId makes sure the same payment is never added twice. */
-export const ffCredit = (dev, usdt, payId, by = '') => {
-  if (!(usdt > 0)) return { error: 'bad_amount' }
-  const r = ffMove(dev, usdt, 'Top-up', 'top-' + payId, by)
-  return r.error ? r : { ok: true, balance: ffBal(dev) }
-}
 /** Money of an order goes back where it came from: the Mini Wallet, or the main wallet for older orders. */
 function giveBack(o, share, title, ref) {
   if (o.paidUsdt > 0) return ffMove(o.device, u4(o.paidUsdt * share), title, ref)
   return walletRefund(o.device, money(o.paid * share), title, ref)
 }
+
+/** What of the Freefire box belongs to this phone (see valueOf in server.js). */
+export const ffHas = (dev) => ffBal(dev) > 0 || db.freeDevices.includes(dev) || db.orders.some((o) => o.device === dev && o.status === 'processing') || db.topups.some((t) => t.device === dev && t.status === 'pending')
 
 const byUid = (service, uid) => db.orders.filter((o) => o.service === service && o.uid === uid)
 
@@ -98,12 +92,16 @@ function loadDb() {
     const j = JSON.parse(fs.readFileSync(file(), 'utf8'))
     db = { ...db, ...j, cfg: { ...db.cfg, ...(j.cfg || {}) }, services: { ...db.services, ...(j.services || {}) } }
     for (const k of SERVICES) db.services[k] = { ...svc(k, []), ...db.services[k], check: { ...svc(k, []).check, ...(db.services[k].check || {}) } }
+    for (const o of db.orders) {
+      delete o.busy   // it could be saved as "busy" and then stayed so for ever
+      if (o.sending) { delete o.sending; if (o.status === 'processing') o.check = { at: now(), why: 'The server stopped while this order was being sent.' } }
+    }
     if (!(db.rate > 0)) db.rate = 335   // saved before a rate was set: transfers must not stay closed
-  } catch { /* first run */ }
+  } catch (e) { if (fs.existsSync(file())) throw e /* a damaged file must not be overwritten with empty wallets */ }
 }
 function saveDb() {
   fs.mkdirSync(C.dataDir, { recursive: true })
-  fs.writeFileSync(file() + '.tmp', JSON.stringify(db))
+  fs.writeFileSync(file() + '.tmp', JSON.stringify(db, (k, v) => (k === 'busy' ? undefined : v)), { mode: 0o600 })
   fs.renameSync(file() + '.tmp', file())
 }
 
@@ -126,6 +124,8 @@ function target(p) {
   return /^https:\/\//i.test(u) ? u : ''
 }
 
+const UNSENT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT', 'EHOSTUNREACH', 'ENETUNREACH'])
+const GATEWAY = new Set([408, 502, 504, 520, 522, 524])
 async function callApi(s, method, p, bodyText) {
   const url = target(p)
   if (!url) return { ok: false, message: 'The reseller address is not set.' }
@@ -134,7 +134,10 @@ async function callApi(s, method, p, bodyText) {
   const init = { method, headers, signal: AbortSignal.timeout(25_000) }
   if (method !== 'GET' && bodyText) { headers['Content-Type'] = 'application/json'; init.body = bodyText }
   let r, text
-  try { r = await fetch(url, init); text = await r.text() } catch { return { ok: false, net: true, message: 'The reseller did not answer.' } }
+  // unsent = the connection was never made, so trying again is safe. Any other break may have come after the reseller took the order.
+  try { r = await fetch(url, init); text = await r.text() } catch (e) { return { ok: false, net: true, unsent: UNSENT.has(e?.cause?.code), message: 'The reseller did not answer.' } }
+  // a gateway in between gave up waiting: the reseller itself may have done it
+  if (GATEWAY.has(r.status)) return { ok: false, net: true, unsent: false, http: r.status, message: `The reseller did not answer in time (${r.status}).` }
   let j = {}
   try { j = JSON.parse(text) } catch { /* not json */ }
   return { ok: r.ok, http: r.status, json: j, message: String(get(j, s.msgPath) || '').slice(0, 160) }
@@ -145,7 +148,7 @@ async function sendOrder(o) {
   const s = db.services[o.service]
   const body = fill(s.body, { uid: String(o.uid).replace(/"/g, ''), qty: o.qty, order: o.id, service: o.service })
   const r = await callApi(s, (s.method || 'POST').toUpperCase(), s.path, body)
-  if (r.net) return { accepted: false, retry: true, message: r.message }
+  if (r.net) return { accepted: false, retry: r.unsent, unsure: !r.unsent, message: r.message }
   let ok = r.ok
   if (ok && s.okPath) ok = String(get(r.json, s.okPath)).toLowerCase() === String(s.okValue).toLowerCase()
   if (!ok) return { accepted: false, message: r.message || `The reseller refused the order (${r.http}).` }
@@ -177,7 +180,10 @@ async function settleGuildGroups(o, s) {
   }
   while (o.groupsLaunched < o.groupsWanted) {
     const body = fill(s.body, { uid: String(o.uid).replace(/"/g, ''), qty: o.qty, order: o.id, service: 'guild' })
+    o.sending = true; saveDb()
     const r = await callApi(s, (s.method || 'POST').toUpperCase(), s.path, body)
+    delete o.sending
+    if (r.net && !r.unsent) return hold(o, `Group ${o.groupsLaunched + 1} of ${o.groupsWanted}: ${r.message}`)
     if (r.net) {
       o.tries = (o.tries || 0) + 1
       if (o.tries < 3) { saveDb(); return o }
@@ -192,6 +198,9 @@ async function settleGuildGroups(o, s) {
     o.tries = 0
     saveDb()
   }
+  return endGuild(o)
+}
+function endGuild(o) {
   if (o.groupsLaunched >= o.groupsWanted) return done(o)
   if (o.groupsLaunched === 0) return fail(o, o.lastGroupError || 'The reseller could not start any group.')
   // Partial: keep the groups that did launch, refund the share that didn't.
@@ -215,7 +224,7 @@ async function settleGuildGroups(o, s) {
 
 /** Looks at the reseller's status of an order that is not done yet. Moves it to done / failed when the reseller says so. */
 async function settle(o) {
-  if (o.status !== 'processing' || o.busy) return o
+  if (o.status !== 'processing' || o.busy || o.check) return o
   o.busy = true
   try {
     const s = db.services[o.service]
@@ -225,8 +234,11 @@ async function settle(o) {
     const verifying = s.levelVerify && s.check?.on && s.check.path
     const timeout = verifying && s.etaDays > 0 ? s.etaDays * 86_400_000 : 6 * 3600_000
     if (!o.sent) {
+      o.sending = true; saveDb()
       const r = await sendOrder(o)
-      if (r.retry) { o.tries = (o.tries || 0) + 1; if (o.tries < 3) return o; return fail(o, r.message) }
+      delete o.sending
+      if (r.unsure) return hold(o, r.message)
+      if (r.retry) { o.tries = (o.tries || 0) + 1; if (o.tries < 3) { saveDb(); return o } return fail(o, r.message) }
       if (!r.accepted) return fail(o, r.message)
       o.sent = true
       o.remote = r.remoteId
@@ -250,11 +262,11 @@ async function settle(o) {
     }
     if (!s.statusPath || !o.remote) return done(o)
     const r = await callApi(s, (s.statusMethod || 'GET').toUpperCase(), fill(s.statusPath, { remote: o.remote, order: o.id }), '')
-    if (r.net || !r.ok) { if (now() - o.created > timeout) return fail(o, 'The order took too long.'); return o }
+    if (r.net || !r.ok) { if (now() - o.created > timeout) return hold(o, 'The reseller took the order but its status can not be read.'); return o }
     const st = statusOf(s, r.json)
     if (st === 'done') return done(o)
     if (st === 'failed') return fail(o, 'The reseller could not finish the order.')
-    if (now() - o.created > timeout) return fail(o, 'The order took too long.')
+    if (now() - o.created > timeout) return hold(o, 'The reseller took the order but did not finish it in time.')
     return o
   } finally { o.busy = false }
 }
@@ -267,6 +279,26 @@ function statusOf(s, json) {
 function notify(o, title, text) {
   if (!o.device) return
   Promise.resolve(C.sendFcmTopic?.(`dev_${o.device}`, { type: 'notice', title, body: text.slice(0, 180), open: 'bots', at: String(now()) })).catch(() => {})
+}
+/** Nobody knows if the reseller did this order: it is not sent again and not refunded until the admin looked at the reseller's page. */
+function hold(o, why) {
+  o.check = { at: now(), why: String(why || '').slice(0, 200) }
+  o.message = 'We are checking this order with the supplier. Your money is safe.'
+  saveDb()
+  C.tellAdmins?.(`⚠️ Check order ${o.id}: ${TITLES[o.service]} ${o.qty} → ${o.uid}. ${o.check.why}`, 'Shamar', 'ff:' + o.id)
+  return o
+}
+/** The admin's answer for an order on hold. For Guild Glory it is about the one group that was unclear. */
+async function resolve(o, delivered) {
+  if (o.status !== 'processing' || !o.check || o.busy) return { error: 'not_waiting', message: 'This order is not waiting for a check.' }
+  const why = o.check.why
+  delete o.check
+  o.message = ''
+  if (o.service === 'guild' && o.groupsWanted) {
+    if (delivered) { o.groupsLaunched++; saveDb(); await settle(o) } else { o.lastGroupError = why; endGuild(o) }
+  } else if (delivered) done(o)
+  else fail(o, 'The reseller could not finish the order.')
+  return { ok: true }
 }
 function done(o) {
   o.status = 'done'; o.finished = now(); o.message = ''
@@ -285,10 +317,27 @@ function fail(o, message) {
   return o
 }
 
+// ---------------- Mini Wallet top-ups ----------------
+export const miniRefUsed = (ref) => db.topups.some((t) => t.ref && t.ref === ref && t.status !== 'rejected')
+function addTopup(t) {
+  const x = { id: id8(), type: 'mini', ref: '', method: '', slip: '', by: '', note: '', ...t, price: `${WALLET_CURRENCY} ${t.amount}`, status: 'pending', created: now() }
+  db.topups.push(x)
+  // old decided ones go first, waiting ones never
+  if (db.topups.length > 5000) { const i = db.topups.findIndex((y) => y.status !== 'pending'); if (i >= 0) db.topups.splice(i, 1) }
+  saveDb()
+  return x
+}
+/** The USDT a waiting top-up gives: at the rate of today, never more than at the rate of the day it was sent. Otherwise somebody could
+ *  send a slip just before the rate goes up and get the old, cheaper USDT. */
+const usdtNow = (t) => (t.status === 'pending' && t.usdt > 0 ? Math.min(t.usdt, toUsdt(t.amount) || t.usdt) : t.usdt)
+/** The same shape as a payment, for the Payments page of Shamar. */
+export const miniTopups = () => db.topups.map((t) => ({ ...t, usdt: usdtNow(t), offer: 'Mini Wallet top-up', days: 0, number: '' }))
+
 // ---------------- shapes sent to the app ----------------
 const pubOrder = (o) => ({
   id: o.id, service: o.service, title: TITLES[o.service], unit: UNIT[o.service], uid: o.uid, qty: o.qty, price: o.paid, usdt: o.paidUsdt || 0, free: !!o.free,
   status: o.status, sent: !!o.sent, message: o.message || '', refunded: !!o.refunded, created: o.created, finished: o.finished || 0,
+  check: !!o.check,
   groupsLaunched: o.service === 'guild' ? (o.groupsLaunched ?? null) : undefined
 })
 function pubServices(forDevice) {
@@ -311,25 +360,40 @@ export async function ffApp(req, res, url, body) {
   if (p === '/api/ff/info') {
     return send(res, 200, {
       ok: true, currency: WALLET_CURRENCY, balance: walletOf(dev).balance, free: db.freeDevices.includes(dev),
-      rate: db.rate, ffBalance: ffBal(dev), topups: C.miniTopups?.of(dev) || [], ffLog: (db.wallets[dev]?.log || []).slice(-30).reverse().map(({ at, title, amount, bal }) => ({ at, title, amount, bal })),
+      rate: db.rate, ffBalance: ffBal(dev), ffLog: (db.wallets[dev]?.log || []).slice(-30).reverse().map(({ at, title, amount, bal }) => ({ at, title, amount, bal })),
+      methods: C.pay?.methods() || [], minTopup: WALLET_MIN_TOPUP, maxTopup: WALLET_MAX_TOPUP, pendingTopup: db.topups.some((t) => t.device === dev && !t.by && t.status === 'pending'),
       services: pubServices(dev), orders: mine().slice(0, 40).map(pubOrder)
     }), true
   }
-  // main wallet (LKR) -> Mini Wallet (USDT); with dir 'main' the other way round, and the amount is then USDT
-  if (p === '/api/ff/transfer' && req.method === 'POST') {
-    if (!(db.rate > 0)) return send(res, 503, { error: 'off', message: 'The Mini Wallet is being set up. Please try again later.' }), true
-    const back = body.dir === 'main', id = id8()
-    const give = back ? cut(body.amount, 4) : cut(body.amount, 2)
-    const get = back ? cut(give * db.rate, 2) : ffQuote(give)
-    if (!(give > 0) || !(get > 0)) return send(res, 400, { error: 'bad_amount', message: 'Enter an amount.' }), true
-    const pay = back ? ffMove(dev, -give, 'To main wallet', 'out-' + id) : walletSpend(dev, give, 'Moved to Mini Wallet', id, 'ffmove')
-    if (pay.error) return send(res, pay.error === 'low_balance' ? 402 : 400, pay), true
-    const put = back ? walletCredit(dev, get, 'From Mini Wallet', 'mini-' + id) : ffMove(dev, get, 'From main wallet', 'in-' + id)
-    if (put.error) {   // never lose money on the way
-      if (back) ffMove(dev, give, 'Transfer returned', 'ret-' + id); else walletRefund(dev, give, 'Transfer returned', 'ret-' + id)
-      return send(res, 500, { error: 'failed', message: 'The transfer did not work. Your money is back.' }), true
+  // Mini Wallet top-up with a slip: approved in Shamar, or by a sub admin who may
+  if (p === '/api/ff/topup' && req.method === 'POST') {
+    const lkr = money(body.amount), usdt = toUsdt(lkr)
+    if (!(usdt > 0) || lkr < WALLET_MIN_TOPUP || lkr > WALLET_MAX_TOPUP) return send(res, 400, { error: 'bad_amount', message: `Enter an amount from ${WALLET_CURRENCY} ${WALLET_MIN_TOPUP} to ${WALLET_CURRENCY} ${WALLET_MAX_TOPUP}.` }), true
+    const ref = C.pay.cleanRef(body.ref)
+    if (ref.length < 4) return send(res, 400, { error: 'bad_ref', message: 'Enter the reference number from your payment.' }), true
+    if (C.pay.refUsed(ref) || miniRefUsed(ref)) return send(res, 409, { error: 'ref_used', message: 'This reference number was already used. Check it and try again.' }), true
+    if (db.topups.some((t) => t.device === dev && !t.by && t.status === 'pending')) return send(res, 409, { error: 'pending', message: 'Your last top-up is still being checked.' }), true
+    const methods = C.pay.methods()
+    const method = methods.find((m) => m.id === String(body.method || '')) || methods[0] || { name: 'Bank transfer', needSlip: true }
+    let slip = ''
+    if (method.needSlip !== false || body.slip) {
+      const pic = C.pay.savePicture(body.slip, 'slip')
+      if (pic.error) return send(res, 400, { error: pic.error, message: 'Add a clear photo of your payment slip.' }), true
+      slip = pic.name
     }
-    return send(res, 200, { ok: true, got: get, balance: walletOf(dev).balance, ffBalance: ffBal(dev) }), true
+    addTopup({ device: dev, amount: lkr, usdt, ref, method: method.name, slip })
+    C.tellAdmins?.(`💰 Mini Wallet top-up (${method.name}): ${WALLET_CURRENCY} ${lkr} · ref ${ref}. Open it to check.`, 'Shamar', 'ff:topups')
+    return send(res, 200, { ok: true }), true
+  }
+  // main wallet (LKR) -> Mini Wallet (USDT), one way
+  if (p === '/api/ff/transfer' && req.method === 'POST') {
+    const lkr = money(body.amount)
+    if (!(db.rate > 0)) return send(res, 503, { error: 'off', message: 'The Mini Wallet is being set up. Please try again later.' }), true
+    if (!(lkr > 0) || !(toUsdt(lkr) > 0)) return send(res, 400, { error: 'bad_amount', message: 'Enter an amount.' }), true
+    const pay = walletSpend(dev, lkr, 'Moved to Mini Wallet', id8(), 'ffmove')
+    if (pay.error) return send(res, pay.error === 'low_balance' ? 402 : 400, pay), true
+    ffMove(dev, toUsdt(lkr), 'From main wallet')
+    return send(res, 200, { ok: true, balance: walletOf(dev).balance, ffBalance: ffBal(dev) }), true
   }
   if (p === '/api/ff/check') {
     const key = String(body.service || '')
@@ -357,9 +421,11 @@ export async function ffApp(req, res, url, body) {
     const pack = s.packs.find((x) => x.id === String(body.pack || ''))
     const free = db.freeDevices.includes(dev)
     if (!pack || pack.qty <= 0 || (!(pack.price > 0) && !free)) return send(res, 400, { error: 'bad_pack', message: 'Choose a package.' }), true
+    // looked up first: nothing may wait between the limits below and the payment, or two orders at once would both pass
+    const chk = s.levelVerify && s.check?.on && s.check.path ? await checkProfile(s, uid) : null
     if (mine().filter((o) => o.status === 'processing').length >= 3) return send(res, 429, { error: 'busy', message: 'You already have 3 orders being delivered. Wait for them to finish.' }), true
     const prior = byUid(key, uid)
-    if (s.onceOnly && prior.some((o) => o.status === 'done')) return send(res, 409, { error: 'already_done', message: `${s.title} was already delivered for this ${s.ask}.` }), true
+    if (s.onceOnly && prior.some((o) => o.status === 'done' || o.status === 'processing')) return send(res, 409, { error: 'already_done', message: `${s.title} was already delivered for this ${s.ask}.` }), true
     if (s.dailyCap > 0) {
       // The reseller's own day does not roll 24h from each order - it resets at a fixed UTC clock time (resetHourUtc).
       // Two orders are "the same day" only if they fall in the same window between one reset and the next.
@@ -378,7 +444,7 @@ export async function ffApp(req, res, url, body) {
       }
     }
     const o = { id: id8(), service: key, device: dev, uid, qty: pack.qty, paid: 0, free, status: 'processing', created: now(), sent: false }
-    if (s.levelVerify && s.check?.on && s.check.path) { const chk = await checkProfile(s, uid); if (chk?.level != null) o.startLevel = chk.level }
+    if (chk?.level != null) o.startLevel = chk.level
     if (!free) {
       const usdt = toUsdt(pack.price)
       if (!(usdt > 0)) return send(res, 503, { error: 'off', message: 'The Mini Wallet is being set up. Please try again later.' }), true
@@ -405,19 +471,58 @@ export async function ffAdmin(req, res, url) {
   const send = C.send
   const body = req.method === 'POST' ? await C.readBody(req, 40_000) : Object.fromEntries(url.searchParams)
 
-  const sub = req.subAdmin || ''
-  const may = (k) => !sub || req.subPerms?.[k] === true
-  const no = () => (send(res, 403, { error: 'not_allowed', message: 'The admin did not allow this for you.' }), true)
-  const note = (t) => { if (sub) C.noteSub?.(sub, t) }
+  const who = req.subAdmin || null, sub = who?.name || ''
+  const may = (perm) => !who || who.perms?.[perm] === true
+  const no = () => (send(res, 403, { error: 'not_allowed', message: 'The admin did not allow you to do this.' }), true)
+  const log = (text) => { if (who) C.noteSub?.(sub, text) }
 
-  // top-ups that go to the Mini Wallet only: a slip from the user, or money a sub admin asks the owner to add
-  if (p === '/admin/ff/topups') return send(res, 200, { ok: true, ...C.miniTopups.list(String(body.status || '')), rate: db.rate, currency: WALLET_CURRENCY }), true
-  if (p === '/admin/ff/topups/slip') return C.miniTopups.slip(res, String(body.id || '')), true
-  if (p === '/admin/ff/topups/decide' && req.method === 'POST') {
-    if (!may('slips')) return no()
-    const out = C.miniTopups.decide(String(body.id || ''), body.approve === true, String(body.reason || ''), sub)
-    return send(res, out.error ? out.http || 400 : 200, out), true
+  // ---- Mini Wallet top-ups ----
+  if (p === '/admin/ff/topups') {
+    const st = String(body.status || '')
+    // without the right for slips only the money this sub admin asked for himself
+    const mine = may('slips') ? db.topups : db.topups.filter((t) => t.by === sub)
+    const counts = { pending: 0, approved: 0, rejected: 0 }
+    for (const t of mine) counts[t.status]++
+    const rows = mine.filter((t) => !st || t.status === st).sort((a, b) => b.created - a.created).slice(0, 300).map((t) => ({ ...t, usdt: usdtNow(t), slip: !!t.slip }))
+    return send(res, 200, { ok: true, topups: rows, counts }), true
   }
+  if (p === '/admin/ff/topups/slip') {
+    if (!may('slips')) return no()
+    const t = db.topups.find((x) => x.id === String(body.id || ''))
+    if (!t?.slip) return send(res, 404, { error: 'not_found' }), true
+    return C.pay.sendPicture(res, t.slip), true
+  }
+  if (p === '/admin/ff/topups/decide' && req.method === 'POST') {
+    const t = db.topups.find((x) => x.id === String(body.id || ''))
+    if (!t) return send(res, 404, { error: 'not_found', message: 'Top-up not found.' }), true
+    if (who && (t.by || !may('slips'))) return no()   // money a sub admin asked for is approved by the owner only
+    if (t.status !== 'pending') return send(res, 409, { error: 'done', message: 'This top-up was already checked.' }), true
+    if (body.approve === true) {
+      t.usdt = usdtNow(t)
+      const r = ffMove(t.device, t.usdt, t.by ? (t.usdt > 0 ? 'Added by admin' : 'Removed by admin') : 'Top-up', 'top-' + t.id, t.by || sub || 'owner')
+      if (r.error) return send(res, 400, { error: r.error, message: 'That is more than this wallet holds.' }), true
+    } else t.reason = String(body.reason || 'The payment could not be confirmed.').slice(0, 200)
+    t.status = body.approve === true ? 'approved' : 'rejected'
+    t.decided = now()
+    t.decidedBy = sub || 'owner'
+    saveDb()
+    log(`${t.status === 'approved' ? 'Approved' : 'Rejected'} top-up ${t.price} (ref ${t.ref}) · phone ${t.device.slice(0, 8)}`)
+    if (t.status === 'approved' && t.usdt > 0) notify(t, 'Mini Wallet topped up', `${t.usdt} USDT was added to your Mini Wallet.`)
+    if (t.status === 'rejected' && !t.by) notify(t, 'Top-up not approved', t.reason)
+    return send(res, 200, { ok: true, balance: ffBal(t.device) }), true
+  }
+  // ---- an order the reseller never answered for ----
+  if (p === '/admin/ff/order/resolve' && req.method === 'POST') {
+    if (who) return no()
+    const o = db.orders.find((x) => x.id === String(body.id || ''))
+    if (!o) return send(res, 404, { error: 'not_found', message: 'Order not found.' }), true
+    if (typeof body.delivered !== 'boolean') return send(res, 400, { error: 'bad_input', message: 'Say if it was delivered.' }), true
+    const r = await resolve(o, body.delivered)
+    return send(res, r.error ? 409 : 200, r.error ? r : { ok: true, order: pubOrder(o) }), true
+  }
+  // what a sub admin may not do, whatever the app shows
+  if (req.method === 'POST' && (p === '/admin/ff/rate' || p === '/admin/ff/cfg') && !may('prices')) return no()
+  if (req.method === 'POST' && (p === '/admin/ff/free' || p === '/admin/ff/order') && !may('free')) return no()
   if (p === '/admin/ff/wallets') {
     const rows = Object.entries(db.wallets).map(([device, w]) => ({ device, balance: w.bal, last: w.log.at(-1)?.at || 0 })).sort((a, b) => b.last - a.last).slice(0, 300)
     return send(res, 200, { ok: true, rate: db.rate, wallets: rows }), true
@@ -430,26 +535,25 @@ export async function ffAdmin(req, res, url) {
     if (!(db.rate > 0)) return send(res, 400, { error: 'no_rate', message: 'Set the USDT rate first.' }), true
     if (!lkr) return send(res, 400, { error: 'bad_amount', message: 'Enter an amount.' }), true
     if (!may('money')) {
-      if (lkr < 0) return no()
-      const out = C.miniTopups.ask(d, lkr, sub, String(body.note || ''))
-      return send(res, out.error ? 400 : 200, out), true
+      addTopup({ device: d, amount: lkr, usdt: toUsdt(lkr), by: sub })
+      log(`Asked for ${WALLET_CURRENCY} ${lkr} · phone ${d.slice(0, 8)}`)
+      C.tellAdmins?.(`✋ ${sub} asks for ${WALLET_CURRENCY} ${lkr} on a Mini Wallet.`, 'Shamar', 'payments')
+      return send(res, 200, { ok: true, asked: true }), true
     }
     const r = ffMove(d, toUsdt(lkr), lkr > 0 ? 'Added by admin' : 'Removed by admin', '', sub || 'owner')
     if (r.error) return send(res, 400, { error: r.error, message: 'That is more than this wallet holds.' }), true
-    note(`${lkr > 0 ? 'Added' : 'Removed'} ${WALLET_CURRENCY} ${Math.abs(lkr)} · phone ${d.slice(0, 8)}`)
+    log(`${lkr > 0 ? 'Added' : 'Removed'} ${WALLET_CURRENCY} ${Math.abs(lkr)} · phone ${d.slice(0, 8)}`)
     return send(res, 200, { ok: true, balance: ffBal(d) }), true
   }
   if (p === '/admin/ff/rate' && req.method === 'POST') {
-    if (!may('prices')) return no()
     const r = money(body.rate)
     if (!(r >= 1 && r <= 100000)) return send(res, 400, { error: 'bad_rate', message: 'Enter how many LKR make 1 USDT.' }), true
     db.rate = r; saveDb()
-    note(`Set the rate: 1 USDT = ${WALLET_CURRENCY} ${r}`)
+    log(`Set the rate to ${r}`)
     return send(res, 200, { ok: true, rate: r }), true
   }
   if (p === '/admin/ff/cfg') {
     if (req.method === 'POST') {
-      if (!may('prices')) return no()
       if (sub) {
         // packages, prices and on/off only
         for (const k of SERVICES) {
@@ -495,7 +599,7 @@ export async function ffAdmin(req, res, url) {
         }
       }
       saveDb()
-      note('Changed packages or prices')
+      log('Changed packages or prices')
     }
     if (sub) {
       const services = Object.fromEntries(SERVICES.map((k) => { const s = db.services[k]; return [k, { on: s.on, packs: s.packs, etaDays: s.etaDays, dailyCap: s.dailyCap, resetHourUtc: s.resetHourUtc, onceOnly: s.onceOnly }] }))
@@ -504,7 +608,7 @@ export async function ffAdmin(req, res, url) {
     return send(res, 200, { ok: true, cfg: { base: db.cfg.base, key: mask(db.cfg.key), keySet: !!db.cfg.key, authHeader: db.cfg.authHeader, authScheme: db.cfg.authScheme }, services: db.services, freeDevices: db.freeDevices, currency: WALLET_CURRENCY, rate: db.rate }), true
   }
   if (p === '/admin/ff/orders') {
-    const rows = [...db.orders].sort((a, b) => b.created - a.created).slice(0, 200).map((o) => ({ ...pubOrder(o), device: o.device, remote: o.remote || '' }))
+    const rows = [...db.orders].sort((a, b) => b.created - a.created).slice(0, 200).map((o) => ({ ...pubOrder(o), device: o.device, remote: o.remote || '', checkWhy: o.check?.why || '' }))
     return send(res, 200, { ok: true, orders: rows }), true
   }
   // Freefire's own revenue (paid, delivered orders only), kept apart from the plan/top-up sales on the main Sales page.
@@ -519,18 +623,16 @@ export async function ffAdmin(req, res, url) {
     return send(res, 200, { ok: true, from, to, count: rows.length, total, avg: rows.length ? total / rows.length : 0, byService: by((x) => TITLES[x.service]), currency: WALLET_CURRENCY }), true
   }
   if (p === '/admin/ff/free' && req.method === 'POST') {
-    if (!may('free')) return no()
     const d = String(body.device || '').slice(0, 80)
     if (d.length < 8) return send(res, 400, { error: 'no_device', message: 'Enter the phone id.' }), true
     db.freeDevices = db.freeDevices.filter((x) => x !== d)
     if (body.on !== false) db.freeDevices.push(d)
     saveDb()
-    note(`${body.on !== false ? 'Made free' : 'No longer free'}: phone ${d.slice(0, 8)}`)
+    log(`${body.on !== false ? 'Made free' : 'Removed free'}: phone ${d.slice(0, 8)}`)
     return send(res, 200, { ok: true, freeDevices: db.freeDevices }), true
   }
   // the admin orders for any UID with no charge (even on a phone that is not in the free list)
   if (p === '/admin/ff/order' && req.method === 'POST') {
-    if (!may('free')) return no()
     const key = String(body.service || '')
     const s = db.services[key]
     if (!s) return send(res, 400, { error: 'bad_service', message: 'Choose a service.' }), true
@@ -541,12 +643,9 @@ export async function ffAdmin(req, res, url) {
     const o = { id: id8(), service: key, device: String(body.device || '').slice(0, 80), uid, qty, paid: 0, free: true, status: 'processing', created: now(), sent: false }
     if (s.levelVerify && s.check?.on && s.check.path) { const chk = await checkProfile(s, uid); if (chk?.level != null) o.startLevel = chk.level }
     db.orders.push(o); saveDb()
-    note(`Free order: ${s.title} ${qty} → ${uid}`)
+    log(`Free order: ${TITLES[key]} ${qty} → ${uid}`)
     await settle(o)
     return send(res, 200, { ok: true, order: pubOrder(o) }), true
   }
   return send(res, 404, { error: 'not_found' }), true
 }
-
-/** Mini Wallet or orders on this phone? (devkey.js) */
-export const ffUsed = (d) => !!db.wallets?.[d] || db.orders.some((o) => o.device === d)

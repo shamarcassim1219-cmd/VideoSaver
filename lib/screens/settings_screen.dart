@@ -10,14 +10,11 @@ import 'refund_screen.dart';
 import '../core/account_api.dart';
 import '../core/app_update.dart';
 import '../core/config.dart';
-import '../core/confirm.dart';
 import '../core/downloads.dart';
-import '../core/flow.dart';
 import '../core/lang.dart';
 import '../core/nav.dart';
 import '../core/packages.dart';
 import '../core/theme.dart';
-import 'chat_access.dart';
 import 'about_screen.dart';
 import 'auth_screen.dart';
 import 'invite_screen.dart';
@@ -154,9 +151,6 @@ class SettingsScreen extends StatelessWidget {
                 _Row(Icons.notifications_rounded, const Color(0xFFFF9500), tr('notifications'), tr('notificationsSub'),
                     () => NotifPref.I.set(!NotifPref.I.value),
                     toggle: NotifPref.I.value),
-                if (BotApi.I.linked)
-                  _Row(Icons.privacy_tip_rounded, const Color(0xFF5E5CE6), tx('Who can see my chats'), tx('Nobody, unless you allow it'),
-                      () => _open(context, const ChatAccessPage())),
                 _Row(Icons.card_giftcard_rounded, const Color(0xFF229ED9), tr('invite'), tr('inviteRow'),
                     () => _open(context, const InviteScreen())),
               ]),
@@ -298,12 +292,27 @@ class _AccountHeaderState extends State<_AccountHeader> with WidgetsBindingObser
   Widget build(BuildContext context) {
     final pro = BotApi.I.proCached || AccountApi.I.isPro;
     final parts = [for (final b in packageBots) if (BotApi.I.feats.contains(b.$1)) b.$2].join(' + '); // a package: its bots
-    return FlowHero.of(
-      pro ? const Color(0xFFD9960A) : VC.green,
-      icon: pro ? Icons.workspace_premium_rounded : Icons.person_rounded,
-      title: _AccountCardState._maskEmail(AccountApi.I.email),
-      // Pro belongs to the phone (wallet, slip, key or offer), so this follows the phone's answer, same as the Tools page.
-      sub: pro ? tr('accPro') : (parts.isNotEmpty ? parts : tr('accFree')),
+    return VCard(
+      child: Row(children: [
+        Container(
+          width: 48,
+          height: 48,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: VC.greenSoft, shape: BoxShape.circle),
+          child: Text(AccountApi.I.email.isEmpty ? '?' : AccountApi.I.email[0].toUpperCase(),
+              style: TextStyle(color: VC.green, fontSize: 20, fontWeight: FontWeight.w800)),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(_AccountCardState._maskEmail(AccountApi.I.email), overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+            const SizedBox(height: 3),
+            // Pro belongs to the phone (wallet, slip, key or offer), so this follows the phone's answer, same as the Tools page.
+            Text(pro ? tr('accPro') : (parts.isNotEmpty ? parts : tr('accFree')),
+                style: TextStyle(color: pro || parts.isNotEmpty ? VC.green : VC.sub, fontSize: 12.5, fontWeight: FontWeight.w700)),
+          ]),
+        ),
+      ]),
     );
   }
 }
@@ -325,29 +334,23 @@ class _AccountCardState extends State<_AccountCard> {
 
   Future<void> _logout() async {
     if (_busy) return;
-    // everything that is connected must be disconnected first
-    setState(() => _busy = true);
-    var discord = false;
-    try {
-      discord = (await BotApi.I.discordCode())['linked'] == true;
-    } catch (_) {
-      // cannot be asked now: without internet the log out itself fails too, with its own message
-    }
-    if (!mounted) return;
-    setState(() => _busy = false);
-    final on = [if (BotApi.I.linked) 'WhatsApp', if (BotApi.I.tgLinked || BotApi.I.tguToken.isNotEmpty) 'Telegram', if (discord) 'Discord'];
-    if (on.isNotEmpty) {
-      final go = await confirmBox(context,
-          icon: Icons.link_rounded,
-          title: tx('Disconnect first'),
-          text: tx('Still connected: {list}. Disconnect it in the Bots tab, then you can log out.', {'list': on.join(', ')}),
-          yes: tr('tabBots'),
-          color: VC.green);
-      if (go) tabRequest.value = 'bots';
-      return;
-    }
-    final ok = await confirmBox(context, icon: Icons.logout_rounded, title: tx('Log out?'), text: tx('Do you want to log out of this account?'), yes: tx('Log out'));
-    if (!ok || !mounted) return;
+    // a linked bot must be unlinked first (Telegram bots only exist on top of a linked WhatsApp bot)
+    final linked = BotApi.I.linked;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        backgroundColor: VC.card,
+        title: Text(linked ? tx('Unlink your bot first') : tx('Log out?')),
+        content: Text(linked
+            ? tx('A WhatsApp / Telegram bot is still linked. Unlink it in the Bots tab, then log out.')
+            : tx('Do you want to log out of this account?')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: Text(linked ? 'OK' : tx('Cancel'))),
+          if (!linked) TextButton(onPressed: () => Navigator.pop(d, true), child: Text(tx('Log out'))),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
     setState(() => _busy = true);
     // Waiting dialog: nothing leaves the app screens until the server has confirmed the log out.
     showDialog<void>(
@@ -356,8 +359,7 @@ class _AccountCardState extends State<_AccountCard> {
       builder: (_) => PopScope(
         canPop: false,
         child: AlertDialog(
-          scrollable: true,
-          backgroundColor: VC.solid,
+          backgroundColor: VC.card,
           content: Row(children: [
             SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5, color: VC.green)),
             const SizedBox(width: 16),
@@ -393,8 +395,7 @@ class _AccountCardState extends State<_AccountCard> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (d) => AlertDialog(
-        scrollable: true,
-        backgroundColor: VC.solid,
+        backgroundColor: VC.card,
         title: Text(tx('Change password')),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           TextField(controller: old, obscureText: true, decoration: InputDecoration(labelText: tx('Current password'))),
@@ -425,8 +426,7 @@ class _AccountCardState extends State<_AccountCard> {
     final sure = await showDialog<bool>(
       context: context,
       builder: (d) => AlertDialog(
-        scrollable: true,
-        backgroundColor: VC.solid,
+        backgroundColor: VC.card,
         title: Text(tx('Delete account?')),
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(tx('This permanently deletes your Zanebot account. Your WhatsApp bot itself is not affected.')),
@@ -456,8 +456,7 @@ class _AccountCardState extends State<_AccountCard> {
       builder: (_) => PopScope(
         canPop: false,
         child: AlertDialog(
-          scrollable: true,
-          backgroundColor: VC.solid,
+          backgroundColor: VC.card,
           content: Row(children: [
             SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5, color: VC.green)),
             const SizedBox(width: 16),
