@@ -103,6 +103,8 @@ const pubThread = (t, withMsgs) => ({
   last: t.messages.length ? { from: t.messages.at(-1).from, text: t.messages.at(-1).text, at: t.messages.at(-1).at } : null,
   ...(withMsgs ? { messages: t.messages } : {})
 })
+/** For the user's own app: without the phone id. */
+const userThread = (t, withMsgs) => { const { device, ...out } = pubThread(t, withMsgs); return out }
 function addMsg(t, from, text, img) {
   t.messages.push({ from, text: String(text || '').slice(0, 2000), img: img || '', at: now() })
   if (t.messages.length > 300) t.messages.splice(0, t.messages.length - 300)
@@ -122,7 +124,7 @@ export async function appExtra(req, res, url, body) {
     const n = C.cleanNumber(body.number)
     return send(res, 200, {
       offers: pubOffers(), bank: pay.bank, methods: pubMethods(),
-      plan: n ? C.planOf(n) : null, promo: promoStatus(dev).promo,
+      plan: n && mayPay(body) ? C.planOf(n) : null, promo: promoStatus(dev).promo,
       last: (n ? mayPay(body) : dev.length >= 8) ? pubPay(lastFor(n, dev)) : null
     }), true
   }
@@ -229,7 +231,7 @@ export async function appExtra(req, res, url, body) {
   const mine = (id) => sup.threads.find((t) => t.id === String(id || '') && t.device === dev)
   if (p === '/api/support/subjects') return send(res, 200, { subjects: SUBJECTS }), true
   if (p === '/api/support/list') {
-    return send(res, 200, { threads: sup.threads.filter((t) => t.device === dev).sort((a, b) => b.updated - a.updated).map((t) => pubThread(t)) }), true
+    return send(res, 200, { threads: sup.threads.filter((t) => t.device === dev).sort((a, b) => b.updated - a.updated).map((t) => userThread(t)) }), true
   }
   if (p === '/api/support/new' && req.method === 'POST') {
     const type = body.type === 'help' ? 'help' : 'report'
@@ -239,7 +241,7 @@ export async function appExtra(req, res, url, body) {
     if (open.length >= 5) return send(res, 429, { error: 'too_many', message: 'You already have 5 open messages. Wait for a reply first.' }), true
     if (type === 'help') {
       const h = open.find((t) => t.type === 'help')
-      if (h) { addMsg(h, 'user', text); saveSup(); C.tellAdmins?.(`💬 Help chat: ${text.slice(0, 120)}`, 'Shamar', 'inbox:' + h.id); return send(res, 200, { ok: true, thread: pubThread(h, true) }), true }
+      if (h) { addMsg(h, 'user', text); saveSup(); C.tellAdmins?.(`💬 Help chat: ${text.slice(0, 120)}`, 'Shamar', 'inbox:' + h.id); return send(res, 200, { ok: true, thread: userThread(h, true) }), true }
     }
     let img = ''
     if (body.image) { const r = savePicture(body.image, 'sup'); if (!r.error) img = r.name }
@@ -253,13 +255,13 @@ export async function appExtra(req, res, url, body) {
     if (sup.threads.length > 3000) sup.threads.splice(0, sup.threads.length - 3000)
     saveSup()
     C.tellAdmins?.(`📩 New ${type === 'help' ? 'help message' : 'report (' + t.subject + ')'}: ${text.slice(0, 120)}`, 'Shamar', 'inbox:' + t.id)
-    return send(res, 200, { ok: true, thread: pubThread(t, true) }), true
+    return send(res, 200, { ok: true, thread: userThread(t, true) }), true
   }
   if (p === '/api/support/thread') {
     const t = mine(body.id)
     if (!t) return send(res, 404, { error: 'not_found' }), true
     if (t.unreadUser) { t.unreadUser = 0; saveSup() }
-    return send(res, 200, { thread: pubThread(t, true) }), true
+    return send(res, 200, { thread: userThread(t, true) }), true
   }
   if (p === '/api/support/send' && req.method === 'POST') {
     const t = mine(body.id)
@@ -272,7 +274,7 @@ export async function appExtra(req, res, url, body) {
     addMsg(t, 'user', text, img)
     saveSup()
     C.tellAdmins?.(`💬 ${t.type === 'help' ? 'Help chat' : t.subject}: ${(text || 'Photo').slice(0, 120)}`, 'Shamar', 'inbox:' + t.id)
-    return send(res, 200, { ok: true, thread: pubThread(t, true) }), true
+    return send(res, 200, { ok: true, thread: userThread(t, true) }), true
   }
   if (p === '/api/support/img') {
     const t = mine(body.id)

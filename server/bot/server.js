@@ -17,6 +17,7 @@ import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, acc
 import { sendFcmTopic, fcmReady, fcmProblem } from './fcm.js'
 import { listSfx, sfxFile, sfxMime } from './soundsticker.js'
 import { VCALL_TEXT } from './videocall.js'
+import { mediaOk } from './safemedia.js'
 import { WEB_PATHS, webTools, toWebp } from './webtools.js'
 import { dlRoute } from './dl.js'
 import { initRewards, rewardApp, rewardAdmin, inviteLanding, onDeviceLinked, rewardInfo } from './rewards.js'
@@ -365,6 +366,10 @@ const cleanTools = (arr) => [...new Set((Array.isArray(arr) ? arr : []).map(Stri
 const isPro = (n, req, body) => proFor(n, String(body?.device || body?.did || '').slice(0, 80)) || accountPro(req)
 /** Is this part open: Pro (everything), or a package of the number / phone that has it. */
 const canUse = (n, req, body, key) => isPro(n, req, body) || featsFor(n, String(body?.device || body?.did || '').slice(0, 80)).includes(key)
+// longest video call in minutes (1 to 5), set by the admin
+const cleanMins = (v) => Math.min(5, Math.max(1, Math.round(Number(v)) || 1))
+let vcallMax = 1
+try { vcallMax = cleanMins(JSON.parse(fs.readFileSync(TOOLS_FILE, 'utf8')).vcallMax) } catch {}
 let globalOff = []
 let globalPro = []
 try {
@@ -415,10 +420,7 @@ const setGlobalOff = (arr) => { globalOff = cleanTools(arr); saveTools() }
 const setGlobalPro = (arr) => { globalPro = cleanTools([...(Array.isArray(arr) ? arr : []), 'vcall']); saveTools() }
 // Video call is always Pro: it cannot be freed for everybody or for one number
 if (!globalPro.includes('vcall')) setGlobalPro(globalPro)
-// longest video call in minutes (1 to 5), set by the admin
-const cleanMins = (v) => Math.min(5, Math.max(1, Math.round(Number(v)) || 1))
-let vcallMax = 1
-try { vcallMax = cleanMins(JSON.parse(fs.readFileSync(TOOLS_FILE, 'utf8')).vcallMax) } catch {}
+
 /** Tools that are off for this number: the ones off for everybody + the ones off for this number only. */
 const toolsOffFor = (n) => [...new Set([...globalOff, ...cleanTools(readMeta(n)?.toolsOff)])]
 /** Admin override, per number: Pro-only tools this one user gets free (see server.js's two Pro gates below). */
@@ -1055,6 +1057,11 @@ const server = http.createServer(async (req, res) => {
   if (req.headers['x-token'] && body.token == null) body.token = String(req.headers['x-token']).slice(0, 100)
   // number checker: "number" there is the number to look up, so the login number comes from the header (or "target" is used)
   if (url.pathname.startsWith('/api/numinfo') && req.headers['x-number'] && body.target == null) { body.target = body.number; body.number = String(req.headers['x-number']).slice(0, 20) }
+  // uploads that go to ffmpeg must be real pictures / videos / sounds
+  if (!mediaOk(...({ '/api/soundsticker': [body.media, body.audio], '/api/meme': [body.sticker, body.audio], '/api/stego/hide': [body.photo], '/api/stego/read': [body.photo], '/api/videocall': [body.video],
+    '/api/chat/send-media': body.kind === 'document' ? [] : [body.data] }[url.pathname] || []))) return send(res, 400, { error: 'bad_file', message: 'That file is not a photo, video or sound this tool can use.' })
+  // the phone id of a web user is made on this server; nobody may send one from outside
+  if (!web && /^web-/i.test(String(body.device || body.did || req.headers['x-id'] || ''))) return send(res, 403, { error: 'bad_device', message: 'Device not accepted.' })
   if (web) {
     delete req.headers['x-id']
     // before linking there is no login yet: these only ever act on the number that was typed
