@@ -16,8 +16,8 @@ import '../core/lang.dart';
 const _fireA = Color(0xFFFF8A1F);
 const _fireB = Color(0xFFD93A0B);
 
-/// The same four steps on every Freefire page: choose, ID, pay, delivered.
-Widget _steps(int at) => FlowSteps([tx('Service'), tx('Player ID'), tx('Pay'), tx('Delivered')], at, color: _fireB);
+/// The same four steps on every Freefire page: confirm the ID, choose the plan, confirm and pay, delivered.
+Widget _steps(int at) => FlowSteps([tx('Player ID'), tx('Package'), tx('Confirm'), tx('Delivered')], at, color: _fireB);
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
@@ -88,15 +88,10 @@ class _FreefireScreenState extends State<FreefireScreen> {
       _toast(context, tx('{title} is coming soon.', {'title': '${s['title']}'}));
       return;
     }
-    final pick = await showModalBottomSheet<Map<String, dynamic>>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => _OrderSheet(service: s, currency: _cur, balance: _ffBal, free: _free),
-    );
-    if (pick == null || !mounted) return;
-    final ordered = await Navigator.of(context).push<bool>(smoothRoute(_ProgressPage(service: s, pack: pick['pack'] as Map<String, dynamic>, uid: pick['uid'] as String, currency: _cur)));
-    if (ordered == true) _load();
+    final ordered = await Navigator.of(context).push<bool>(smoothRoute(_BuyPage(service: s, currency: _cur, balance: _ffBal, free: _free)));
+    if (!mounted) return;
+    await _load();
+    if (ordered == true && mounted) _openHistory(s);
   }
 
   Future<void> _transfer() async {
@@ -277,7 +272,7 @@ String _stepLabel(Map<String, dynamic> o) {
   final st = o['status'].toString();
   if (st == 'done') return tx('Delivered');
   if (st == 'failed') return o['refunded'] == true ? tx('Refunded') : tx('Failed');
-  return o['sent'] == true ? tx('Processing (sent to reseller)') : tx('Sending your order');
+  return tx('Processing');
 }
 
 Future<void> _showDetail(BuildContext context, Map<String, dynamic> o, {required String cur}) async {
@@ -289,12 +284,16 @@ Future<void> _showDetail(BuildContext context, Map<String, dynamic> o, {required
         _kv(tx('Order'), o['id'].toString()),
         _kv(tx('Status'), _stepLabel(o)),
         _kv('${o['unit']}', _num(o['qty'] as num).toString()),
-        if (o['groupsLaunched'] != null) _kv(tx('Groups started'), _num(o['groupsLaunched'] as num).toString()),
+        if ((o['name'] ?? '').toString().isNotEmpty) _kv(tx('Name'), o['name'].toString()),
         _kv('ID', o['uid'].toString()),
+        if (o['service'] == 'level' && o['startLevel'] != null) _kv(tx('Level'), '${o['startLevel']} → ${(o['startLevel'] as num).toInt() + (o['qty'] as num).toInt()}'),
+        if (o['service'] == 'like' && o['startLikes'] != null) _kv(tx('Likes before'), _num(o['startLikes'] as num)),
+        if (((o['days'] as num?) ?? 1) > 1) _kv(tx('Days'), '${o['daysDone'] ?? 0} / ${o['days']}'),
+        if (((o['nextAt'] as num?) ?? 0) > 0) _kv(tx('Next'), walletWhen((o['nextAt'] as num).toInt())),
         _kv(tx('Ordered'), walletWhen((o['created'] as num).toInt())),
         if ((o['finished'] as num?) != null && (o['finished'] as num) > 0) _kv(o['status'] == 'done' ? tx('Delivered') : tx('Ended'), walletWhen((o['finished'] as num).toInt())),
         if (!o['free'] && (o['price'] as num?) != null && (o['price'] as num) > 0) _kv(tx('Paid'), ((o['usdt'] as num?) ?? 0) > 0 ? usdtMoney(o['usdt'] as num) : walletMoney((o['price'] as num).toDouble(), cur)),
-        if ((o['message'] ?? '').toString().isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(o['message'].toString(), style: TextStyle(color: VC.red, fontSize: 12.5))),
+        if ((o['message'] ?? '').toString().isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(tx(o['message'].toString()), style: TextStyle(color: VC.red, fontSize: 12.5))),
       ]),
       actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(tx('Close')))],
     ),
@@ -311,8 +310,9 @@ Widget _kv(String k, String v) => Padding(
 
 Widget _orderRow(BuildContext context, Map<String, dynamic> o, {required String cur}) {
   final st = o['status'].toString();
+  final days = ((o['days'] as num?) ?? 1).toInt();
   final color = st == 'done' ? VC.green : st == 'failed' ? VC.red : _fireA;
-  final label = st == 'done' ? tx('Delivered') : st == 'failed' ? tx('Declined') : tx('Processing');
+  final label = st == 'done' ? tx('Delivered') : st == 'failed' ? (o['refunded'] == true ? tx('Refunded') : tx('Failed')) : tx('Processing');
   return Padding(
     padding: const EdgeInsets.only(bottom: 10),
     child: VCard(
@@ -322,9 +322,15 @@ Widget _orderRow(BuildContext context, Map<String, dynamic> o, {required String 
         const SizedBox(width: 12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('${o['title']} · ${_num(o['qty'] as num)} ${o['unit']}', style: TextStyle(color: VC.text, fontWeight: FontWeight.w700)),
+            Text('${o['title']} · ${_num(o['qty'] as num)} ${o['unit']}${days > 1 ? ' × $days ${tx('days')}' : ''}', style: TextStyle(color: VC.text, fontWeight: FontWeight.w700)),
             const SizedBox(height: 2),
-            Text('${o['uid']} · ${walletWhen((o['created'] as num).toInt())}', style: TextStyle(color: VC.sub, fontSize: 12)),
+            Text('${'${o['name'] ?? ''}'.isEmpty ? o['uid'] : o['name']} · ${walletWhen((o['created'] as num).toInt())}', style: TextStyle(color: VC.sub, fontSize: 12)),
+            if (days > 1) ...[
+              const SizedBox(height: 6),
+              ClipRRect(borderRadius: BorderRadius.circular(6), child: LinearProgressIndicator(minHeight: 5, value: ((o['daysDone'] as num?) ?? 0) / days, color: color, backgroundColor: VC.line)),
+              const SizedBox(height: 3),
+              Text(tx('Day {a} of {b} delivered', {'a': '${o['daysDone'] ?? 0}', 'b': '$days'}), style: TextStyle(color: VC.sub, fontSize: 11.5)),
+            ],
           ]),
         ),
         Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
@@ -345,346 +351,332 @@ Widget _orderRow(BuildContext context, Map<String, dynamic> o, {required String 
   );
 }
 
-/// Bottom sheet: ID box, package chips, total and the Buy button.
-class _OrderSheet extends StatefulWidget {
+/// Buying, one step per screen: 1. the ID is looked up and shown back, 2. the package, 3. a summary to confirm. Only then money moves.
+class _BuyPage extends StatefulWidget {
   final Map<String, dynamic> service;
   final String currency;
   final double balance;
   final bool free;
-  const _OrderSheet({required this.service, required this.currency, required this.balance, required this.free});
+  const _BuyPage({required this.service, required this.currency, required this.balance, required this.free});
   @override
-  State<_OrderSheet> createState() => _OrderSheetState();
+  State<_BuyPage> createState() => _BuyPageState();
 }
 
-class _OrderSheetState extends State<_OrderSheet> {
+class _BuyPageState extends State<_BuyPage> {
   final _uid = TextEditingController();
-  String? _pack;
+  final _member = TextEditingController(); // optional: shows the name of a guild we do not know yet
+  int _step = 0;
+  bool _busy = false;
   String? _err;
+  Map<String, dynamic>? _found; // the player or the guild
+  String _ticket = '';
+  String? _pack;
+  int _days = 1;
 
+  String get _key => widget.service['key'].toString();
+  bool get _guild => _key == 'guild';
+  bool get _unchecked => _found?['unchecked'] == true;
+  int get _maxDays => ((widget.service['maxDays'] as num?) ?? 1).toInt();
+  int get _level => ((_found?['level'] as num?) ?? 0).toInt();
   List<Map<String, dynamic>> get _packs => ((widget.service['packs'] as List?) ?? []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
   Map<String, dynamic>? get _sel {
     for (final p in _packs) {
-      if (p['id'] == _pack) return p;
+      if (p['id'].toString() == _pack) return p;
     }
     return null;
   }
 
-  // Like / Level Up: the player behind the UID is shown before the order is sent.
-  Map<String, dynamic>? _player;
-  String _seen = ''; // the UID that _player / _playerMsg belong to
-  String? _playerMsg;
-  bool _looking = false;
-  bool _unavailable = false; // the lookup itself failed (not "no such player")
-  Timer? _debounce;
-  Future<void>? _pending;
+  double get _total => ((_sel?['usdt'] as num?) ?? 0).toDouble() * _days;
 
-  bool get _lookupOn => widget.service['key'] != 'guild';
-
-  void _onUid({bool now = false}) {
-    _debounce?.cancel();
-    final uid = _uid.text;
-    setState(() {
-      _err = null;
-      if (uid != _seen) {
-        _seen = '';
-        _player = null;
-        _playerMsg = null;
-        _looking = false;
-      }
-    });
-    if (!_lookupOn || uid.length < 8 || uid == _seen) return;
-    _debounce = Timer(Duration(milliseconds: now ? 0 : 700), () => _pending = _lookup(uid));
-  }
-
-  Future<void> _lookup(String uid) async {
-    setState(() {
-      _seen = uid;
-      _looking = true;
-      _player = null;
-      _playerMsg = null;
-      _unavailable = false;
-    });
-    try {
-      final r = await BotApi.I.ffPlayer(uid, '');
-      if (!mounted || _seen != uid) return;
-      setState(() {
-        _player = (r['player'] as Map).cast<String, dynamic>();
-        _looking = false;
-      });
-    } on BotError catch (e) {
-      if (!mounted || _seen != uid) return;
-      setState(() {
-        _unavailable = e.code != 'not_found' && e.code != 'bad_uid';
-        _playerMsg = e.message;
-        _looking = false;
-      });
-    }
-  }
-
-  /// A green "Verified" card that drops from the top for 2 seconds.
-  Future<void> _showVerified(String name) async {
-    final entry = OverlayEntry(
-      builder: (c) => Positioned(
-        top: MediaQuery.of(c).padding.top + 10,
-        left: 16,
-        right: 16,
-        child: TweenAnimationBuilder<double>(
-          tween: Tween(begin: 0, end: 1),
-          duration: const Duration(milliseconds: 400),
-          curve: Curves.easeOutBack,
-          builder: (_, v, child) => Transform.translate(offset: Offset(0, -160 * (1 - v)), child: child),
-          child: Material(
-            color: const Color(0xFF16A34A),
-            elevation: 10,
-            borderRadius: BorderRadius.circular(18),
-            child: ListTile(
-              leading: const Icon(Icons.verified_rounded, color: Colors.white, size: 32),
-              title: Text(tx('Verified'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
-              subtitle: Text(name, style: const TextStyle(color: Colors.white)),
-            ),
-          ),
-        ),
-      ),
-    );
-    Overlay.of(context, rootOverlay: true).insert(entry);
-    HapticFeedback.mediumImpact();
-    await Future<void>.delayed(const Duration(seconds: 2));
-    entry.remove();
-  }
-
-  Widget _playerBox() {
-    if (_looking) return const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator(color: _fireB));
-    final p = _player;
-    if (p == null) {
-      if (_playerMsg == null) return const SizedBox.shrink();
-      return Padding(padding: const EdgeInsets.only(top: 10), child: Text(_playerMsg!, style: TextStyle(color: VC.red, fontSize: 13)));
-    }
-    Widget row(String label, Object? value) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 2),
-          child: Row(children: [
-            Expanded(child: Text(label, style: TextStyle(color: VC.sub, fontSize: 12.5))),
-            Text('${value ?? '-'}', style: TextStyle(color: VC.text, fontSize: 13, fontWeight: FontWeight.w700)),
-          ]),
-        );
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: VCard(
-        padding: const EdgeInsets.all(14),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('${p['name']}', style: TextStyle(color: VC.text, fontSize: 17, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 6),
-          row('ID', p['uid']),
-          row(tx('Region'), p['region']),
-          row(tx('Level'), p['level']),
-          row(tx('Likes'), p['likes']),
-          if ('${p['guild'] ?? ''}'.isNotEmpty) row(tx('Guild'), p['guild']),
-        ]),
-      ),
-    );
-  }
+  /// Level Up: a package that would go over level 100 cannot be chosen.
+  bool _fits(Map<String, dynamic> p) => _key != 'level' || _level <= 0 || _level + (p['qty'] as num).toInt() <= 100;
 
   @override
   void dispose() {
-    _debounce?.cancel();
     _uid.dispose();
+    _member.dispose();
     super.dispose();
   }
 
+  void _changed() => setState(() {
+        _member.clear();
+        _err = null;
+        _found = null;
+        _ticket = '';
+        _pack = null;
+        _days = 1;
+      });
+
   Future<void> _paste() async {
     final t = (await Clipboard.getData('text/plain'))?.text ?? '';
-    final digits = t.replaceAll(RegExp(r'[^0-9]'), '');
+    var digits = t.replaceAll(RegExp(r'[^0-9]'), '');
     if (digits.isEmpty || !mounted) return;
+    if (digits.length > 14) digits = digits.substring(0, 14);
     _uid.text = digits;
-    _onUid(now: true);
+    _changed();
   }
 
-  bool _checking = false;
+  Future<void> _verify() async {
+    final uid = _uid.text;
+    if (!RegExp(r'^\d{5,14}$').hasMatch(uid)) {
+      setState(() => _err = tx('Enter a correct {ask} (numbers only).', {'ask': _guild ? 'Guild ID' : 'Player UID'}));
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _busy = true;
+      _err = null;
+    });
+    try {
+      final r = await BotApi.I.ffVerify(_key, uid, member: _found == null ? '' : _member.text);
+      if (!mounted || _uid.text != uid) return;
+      HapticFeedback.mediumImpact();
+      setState(() {
+        _found = ((_guild ? r['guild'] : r['player']) as Map).cast<String, dynamic>();
+        _ticket = r['ticket'].toString();
+      });
+    } on BotError catch (e) {
+      if (mounted) setState(() => _err = tx(e.message));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
-  Future<void> _buy() async {
-    final uid = _uid.text.replaceAll(RegExp(r'\s'), '');
-    if (!RegExp(r'^\d{5,16}$').hasMatch(uid)) {
-      setState(() => _err = tx('Enter a correct {ask} (numbers only).', {'ask': '${widget.service['ask']}'}));
-      return;
-    }
+  void _verifyMember() {
+    if (_member.text.isNotEmpty && !_busy) _verify();
+  }
+
+  Future<void> _pay() async {
     final p = _sel;
-    if (p == null) {
-      setState(() => _err = tx('Choose a package.'));
-      return;
+    if (p == null || _busy) return;
+    setState(() => _busy = true);
+    final ordered = await Navigator.of(context).push<bool>(smoothRoute(_ProgressPage(
+      service: widget.service,
+      pack: p,
+      uid: (_guild ? _found!['id'] : _found!['uid']).toString(),
+      name: (_found!['name'] ?? '').toString(),
+      ticket: _ticket,
+      days: _days,
+      currency: widget.currency,
+    )));
+    if (!mounted) return;
+    if (ordered == true) {
+      Navigator.of(context).pop(true);
+    } else {
+      setState(() => _busy = false);
     }
-    if (_lookupOn) {
-      setState(() {
-        _checking = true;
-        _err = null;
-      });
-      _debounce?.cancel();
-      if (_seen != uid || _unavailable) _pending = _lookup(uid);
-      await _pending;
-      if (!mounted) return;
-      if (_uid.text != uid) {
-        setState(() => _checking = false);
-        return;
-      }
-      if (_player != null) {
-        await _showVerified('${_player!['name']}');
-        if (mounted) Navigator.of(context).pop({'pack': p, 'uid': uid});
-        return;
-      }
-      setState(() => _checking = false);
-      // no such player: stop here. Lookup down: fall back to the usual confirm box below.
-      if (!_unavailable) return;
+  }
+
+  void _back() {
+    if (_step == 0) {
+      Navigator.of(context).pop(false);
+    } else {
+      setState(() => _step--);
     }
-    // Always confirm the ID before paying. If the service has a profile-check API set up, look the UID up first
-    // and show the account back; otherwise just ask the user to double check the ID they typed.
-    final canCheck = widget.service['canCheck'] == true;
-    Map<String, dynamic>? r;
-    if (canCheck) {
-      setState(() {
-        _checking = true;
-        _err = null;
-      });
-      try {
-        r = await BotApi.I.ffCheck(widget.service['key'].toString(), uid);
-      } catch (_) {}
-      if (!mounted) return;
-      setState(() => _checking = false);
-    }
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (_) => _VerifySheet(
-        uid: uid,
-        ask: widget.service['ask'].toString(),
-        etaDays: (r?['etaDays'] as num?)?.toInt() ?? (widget.service['etaDays'] as num?)?.toInt() ?? 0,
-        checked: canCheck,
-        found: r?['found'] == true,
-        name: (r?['name'] ?? '').toString(),
-        level: (r?['level'] ?? '').toString(),
-      ),
-    );
-    if (ok == true && mounted) Navigator.of(context).pop({'pack': p, 'uid': uid});
   }
 
   @override
-  Widget build(BuildContext context) {
-    final k = widget.service['key'].toString();
-    final p = _sel;
-    final price = p == null ? 0.0 : ((p['usdt'] as num?) ?? 0).toDouble();
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-      child: Container(
-        decoration: BoxDecoration(color: VC.bg, borderRadius: const BorderRadius.vertical(top: Radius.circular(26))),
-        padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
-        child: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Center(child: Container(width: 40, height: 4, decoration: BoxDecoration(color: VC.line, borderRadius: BorderRadius.circular(4)))),
-            const SizedBox(height: 16),
-            Row(children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(gradient: const LinearGradient(colors: [_fireA, _fireB]), borderRadius: BorderRadius.circular(14)),
-                child: Icon(_svcIcon(k), color: Colors.white, size: 24),
-              ),
-              const SizedBox(width: 12),
-              Text(widget.service['title'].toString(), style: TextStyle(color: VC.text, fontSize: 20, fontWeight: FontWeight.w800)),
+  Widget build(BuildContext context) => PopScope(
+        canPop: _step == 0,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _back();
+        },
+        child: Scaffold(
+          backgroundColor: VC.bg,
+          appBar: AppBar(
+            leading: IconButton(icon: const Icon(Icons.arrow_back_rounded), onPressed: _back),
+            title: Text(widget.service['title'].toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
+          ),
+          body: SafeArea(
+            child: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 28), children: [
+              _steps(_step),
+              const SizedBox(height: 24),
+              if (_step == 0) ..._idStep() else if (_step == 1) ..._planStep() else ..._confirmStep(),
             ]),
-            const SizedBox(height: 18),
-            _steps(_uid.text.length >= 6 && p != null ? 2 : 1),
-            const SizedBox(height: 18),
-            Text(widget.service['ask'].toString(), style: TextStyle(color: VC.sub, fontSize: 13, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 6),
+          ),
+        ),
+      );
+
+  Widget _label(String t) => Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(t, style: TextStyle(color: VC.sub, fontSize: 13, fontWeight: FontWeight.w700)));
+
+  Widget _row(String label, String value) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(children: [
+          Text(label, style: TextStyle(color: VC.sub, fontSize: 13)),
+          const SizedBox(width: 12),
+          Expanded(child: Text(value, textAlign: TextAlign.end, style: TextStyle(color: VC.text, fontSize: 14, fontWeight: FontWeight.w700))),
+        ]),
+      );
+
+  Widget _card() {
+    final f = _found!;
+    int n(String k) => ((f[k] as num?) ?? 0).toInt();
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 350),
+      curve: Curves.easeOutCubic,
+      builder: (_, v, child) => Opacity(opacity: v, child: Transform.translate(offset: Offset(0, 16 * (1 - v)), child: child)),
+      child: VCard(
+        child: Column(children: [
+          Row(children: [
+            IconBubble(_svcIcon(_key), size: 44, bg: _fireA.withAlpha(35), fg: _fireB),
+            const SizedBox(width: 12),
+            Expanded(child: Text('${f['name'] ?? ''}'.isEmpty ? '${f['id'] ?? f['uid']}' : '${f['name']}', style: TextStyle(color: VC.text, fontSize: 18, fontWeight: FontWeight.w800))),
+            Icon(_unchecked ? Icons.help_outline_rounded : Icons.verified_rounded, color: _unchecked ? _fireA : VC.green, size: 26),
+          ]),
+          const SizedBox(height: 10),
+          if (_guild) ...[
+            _row('Guild ID', '${f['id']}'),
+            if ('${f['region'] ?? ''}'.isNotEmpty) _row(tx('Region'), '${f['region']}'),
+            if (_unchecked) Padding(padding: const EdgeInsets.only(top: 6), child: Text(tx('The guild name could not be checked now. Compare the Guild ID with the one in the game.'), style: TextStyle(color: VC.red, fontSize: 12.5))),
+            if (n('level') > 0) _row(tx('Level'), '${n('level')}'),
+            if (n('members') > 0) _row(tx('Members'), n('capacity') > 0 ? '${n('members')} / ${n('capacity')}' : '${n('members')}'),
+            if ('${f['leader'] ?? ''}'.isNotEmpty) _row(tx('Leader'), '${f['leader']}'),
+          ] else ...[
+            _row('UID', '${f['uid']}'),
+            if ('${f['region'] ?? ''}'.isNotEmpty) _row(tx('Region'), '${f['region']}'),
+            if (!_unchecked) _row(tx('Level'), '${n('level')}'),
+            if (!_unchecked) _row(tx('Likes'), _num(n('likes'))),
+            if (_unchecked) Padding(padding: const EdgeInsets.only(top: 6), child: Text(tx('The player could not be checked now. Compare the UID with the one in the game.'), style: TextStyle(color: VC.red, fontSize: 12.5))),
+            if ('${f['guild'] ?? ''}'.isNotEmpty) _row(tx('Guild'), '${f['guild']}'),
+          ],
+        ]),
+      ),
+    );
+  }
+
+  List<Widget> _idStep() => [
+        _label(_guild ? 'Guild ID' : 'Player UID'),
+        TextField(
+          controller: _uid,
+          enabled: !_busy,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(14)],
+          onChanged: (_) => _changed(),
+          onSubmitted: (_) => _verify(),
+          decoration: InputDecoration(
+            hintText: 'e.g. 1234567890',
+            filled: true,
+            fillColor: VC.card,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: VC.line)),
+            suffixIcon: IconButton(icon: const Icon(Icons.content_paste_rounded), onPressed: _busy ? null : _paste, tooltip: tx('Paste')),
+          ),
+        ),
+        if (_guild) Padding(padding: const EdgeInsets.only(top: 8), child: Text(tx('The Guild ID is on the guild page inside Free Fire.'), style: TextStyle(color: VC.sub, fontSize: 12))),
+        if (_err != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_err!, style: TextStyle(color: VC.red, fontSize: 13))),
+        const SizedBox(height: 18),
+        if (_found != null) ...[
+          _card(),
+          if (_guild && _unchecked) ...[
+            const SizedBox(height: 14),
+            _label(tx('Want to see the guild name? Enter the UID of one member (optional)')),
             TextField(
-              controller: _uid,
+              controller: _member,
+              enabled: !_busy,
               keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(16)],
-              onChanged: (_) => _onUid(),
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(14)],
               decoration: InputDecoration(
-                hintText: 'e.g. 1234567890',
+                hintText: 'Player UID',
                 filled: true,
                 fillColor: VC.card,
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: VC.line)),
-                suffixIcon: IconButton(icon: const Icon(Icons.content_paste_rounded), onPressed: _paste, tooltip: tx('Paste')),
+                suffixIcon: IconButton(icon: const Icon(Icons.search_rounded), tooltip: tx('Confirm'), onPressed: _busy ? null : _verifyMember),
               ),
+              onSubmitted: (_) => _verifyMember(),
             ),
-            if (_lookupOn) _playerBox(),
-            const SizedBox(height: 16),
-            Text(tx('Package'), style: TextStyle(color: VC.sub, fontSize: 13, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 8),
-            Wrap(spacing: 10, runSpacing: 10, children: [
-              for (final pk in _packs)
-                ChoiceChip(
-                  selected: _pack == pk['id'],
-                  showCheckmark: false,
-                  selectedColor: _fireA.withAlpha(45),
-                  side: BorderSide(color: _pack == pk['id'] ? _fireB : VC.line),
-                  label: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
-                    child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      Text(_num(pk['qty'] as num), style: TextStyle(color: VC.text, fontWeight: FontWeight.w800, fontSize: 16)),
-                      Text(widget.free ? tx('Free') : usdtMoney((pk['usdt'] as num?) ?? 0), style: TextStyle(color: VC.sub, fontSize: 11.5)),
-                    ]),
-                  ),
-                  onSelected: (_) => setState(() {
-                    _pack = pk['id'].toString();
-                    _err = null;
-                  }),
-                ),
-            ]),
-            if (_err != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_err!, style: TextStyle(color: VC.red, fontSize: 13))),
-            const SizedBox(height: 18),
-            if (!widget.free && p != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Row(children: [
-                  Text(tx('Total'), style: TextStyle(color: VC.sub)),
-                  const Spacer(),
-                  Text(usdtMoney(price), style: TextStyle(color: VC.text, fontWeight: FontWeight.w800, fontSize: 17)),
-                ]),
-              ),
-            GreenButton(_checking ? tx('Checking…') : (widget.free ? tx('Get it now') : tx('Buy now')), onPressed: _checking ? null : _buy),
-            const SizedBox(height: 8),
-            Center(child: Text(widget.free ? tx('Delivered automatically') : tx('Paid from your Mini Wallet. Delivered automatically. Refunded if it fails.'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub, fontSize: 12))),
-            if ((widget.service['etaDays'] as num?) != null && (widget.service['etaDays'] as num) > 0)
-              Center(child: Padding(padding: const EdgeInsets.only(top: 2), child: Text(tx('Usually within {n} day(s)', {'n': '${(widget.service['etaDays'] as num).toInt()}'}), style: TextStyle(color: VC.sub, fontSize: 12)))),
+          ],
+          const SizedBox(height: 14),
+          Text(_guild ? tx('Is this the right guild?') : tx('Is this the right player?'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub, fontSize: 13)),
+          const SizedBox(height: 12),
+          GreenButton(tx('Continue'), onPressed: _busy ? null : () => setState(() => _step = 1)),
+        ] else
+          GreenButton(_busy ? tx('Checking…') : tx('Confirm'), onPressed: _busy ? null : _verify),
+      ];
+
+  List<Widget> _planStep() {
+    final p = _sel;
+    return [
+      _card(),
+      const SizedBox(height: 20),
+      _label(_maxDays > 1 ? tx('Likes per day') : tx('Package')),
+      Wrap(spacing: 10, runSpacing: 10, children: [
+        for (final pk in _packs)
+          ChoiceChip(
+            selected: _pack == pk['id'].toString(),
+            showCheckmark: false,
+            selectedColor: _fireA.withAlpha(45),
+            side: BorderSide(color: _pack == pk['id'].toString() ? _fireB : VC.line),
+            label: Padding(
+              padding: const EdgeInsets.all(4),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Text(_num(pk['qty'] as num), style: TextStyle(color: VC.text, fontWeight: FontWeight.w800, fontSize: 16)),
+                if (_key == 'level' && _level > 0 && _fits(pk)) Text('$_level → ${_level + (pk['qty'] as num).toInt()}', style: const TextStyle(color: _fireB, fontSize: 12, fontWeight: FontWeight.w700)),
+                Text(widget.free ? tx('Free') : usdtMoney((pk['usdt'] as num?) ?? 0), style: TextStyle(color: VC.sub, fontSize: 11.5)),
+              ]),
+            ),
+            onSelected: _fits(pk) ? (_) => setState(() => _pack = pk['id'].toString()) : null,
+          ),
+      ]),
+      if (_key == 'level' && _packs.every((x) => !_fits(x)))
+        Padding(padding: const EdgeInsets.only(top: 10), child: Text(tx('No package fits this level.'), style: TextStyle(color: VC.red, fontSize: 13))),
+      if (_maxDays > 1) ...[
+        const SizedBox(height: 20),
+        _label(tx('How many days?')),
+        VCard(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          child: Row(children: [
+            IconButton(icon: const Icon(Icons.remove_rounded), onPressed: _days > 1 ? () => setState(() => _days--) : null),
+            Expanded(child: Text('$_days', textAlign: TextAlign.center, style: TextStyle(color: VC.text, fontSize: 22, fontWeight: FontWeight.w800))),
+            IconButton(icon: const Icon(Icons.add_rounded), onPressed: _days < _maxDays ? () => setState(() => _days++) : null),
           ]),
         ),
-      ),
-    );
+        const SizedBox(height: 8),
+        Text(tx('The first likes are sent now, then every day at the same time.'), style: TextStyle(color: VC.sub, fontSize: 12)),
+      ],
+      const SizedBox(height: 20),
+      if (p != null && !widget.free) _row(tx('Total'), usdtMoney(_total)),
+      const SizedBox(height: 10),
+      GreenButton(tx('Continue'), onPressed: p == null ? null : () => setState(() => _step = 2)),
+    ];
   }
-}
 
-/// Shown before paying, only for a service whose reseller profile-check API is set up: confirms the account found
-/// (or warns none was found) and shows the estimated delivery time, so the user can back out before money moves.
-class _VerifySheet extends StatelessWidget {
-  final String uid, ask, name, level;
-  final int etaDays;
-  final bool found, checked;
-  const _VerifySheet({required this.uid, required this.ask, required this.etaDays, required this.checked, required this.found, required this.name, required this.level});
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-        title: Text(!checked ? tx('Confirm the {ask}', {'ask': '$ask'}) : (found ? tx('Confirm this account') : tx('Account not found'))),
-        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('$ask: $uid', style: const TextStyle(fontWeight: FontWeight.w700)),
-          if (checked && found && name.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text('Name: $name')),
-          if (checked && found && level.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text('Level: $level')),
-          if (checked && !found) Padding(padding: const EdgeInsets.only(top: 6), child: Text(tx('We could not find an account for this {ask}. Double check it before buying.', {'ask': '$ask'}), style: TextStyle(color: VC.sub))),
-          if (!checked) Padding(padding: const EdgeInsets.only(top: 6), child: Text(tx('Make sure this {ask} is correct - once sent, it cannot be undone.', {'ask': '$ask'}), style: TextStyle(color: VC.sub))),
-          if (etaDays > 0) Padding(padding: const EdgeInsets.only(top: 10), child: Text(tx('Usually delivered within {n} day(s).', {'n': '$etaDays'}), style: TextStyle(color: VC.sub, fontSize: 12.5))),
+  List<Widget> _confirmStep() {
+    final p = _sel!;
+    final qty = (p['qty'] as num).toInt();
+    final eta = ((widget.service['etaDays'] as num?) ?? 0).toInt();
+    final low = !widget.free && widget.balance + 0.00001 < _total;
+    return [
+      _card(),
+      const SizedBox(height: 14),
+      VCard(
+        child: Column(children: [
+          _row(tx('Package'), '${_num(qty)} ${widget.service['unit']}${_days > 1 ? ' × $_days ${tx('days')}' : ''}'),
+          if (_days > 1) _row(tx('In total'), '${_num(qty * _days)} ${widget.service['unit']}'),
+          if (_key == 'level' && _level > 0) _row(tx('Level'), '$_level → ${_level + qty}'),
+          if (eta > 0) _row(tx('Delivery'), tx('Usually within {n} day(s)', {'n': '$eta'})),
+          if (!widget.free) ...[
+            _row(tx('Mini Wallet'), usdtMoney(widget.balance)),
+            _row(tx('Total'), usdtMoney(_total)),
+          ],
         ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text(tx('Cancel'))),
-          FilledButton(onPressed: () => Navigator.of(context).pop(true), child: Text(checked && found ? tx('Confirm & buy') : (checked ? tx('Buy anyway') : tx('Confirm & buy')))),
-        ],
-      );
+      ),
+      const SizedBox(height: 18),
+      if (low) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(tx('Not enough balance'), textAlign: TextAlign.center, style: TextStyle(color: VC.red, fontSize: 13))),
+      GreenButton(widget.free ? tx('Get it now') : tx('Confirm & buy'), onPressed: low || _busy ? null : _pay),
+      const SizedBox(height: 8),
+      Text(widget.free ? tx('Delivered automatically') : tx('Paid from your Mini Wallet. Delivered automatically. Refunded if it fails.'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub, fontSize: 12)),
+    ];
+  }
 }
 
 /// Sends the order, shows it being delivered, then the Congratulations animation.
 class _ProgressPage extends StatefulWidget {
   final Map<String, dynamic> service;
   final Map<String, dynamic> pack;
-  final String uid;
+  final String uid, name, ticket;
+  final int days;
   final String currency;
-  const _ProgressPage({required this.service, required this.pack, required this.uid, required this.currency});
+  const _ProgressPage({required this.service, required this.pack, required this.uid, required this.name, required this.ticket, required this.days, required this.currency});
   @override
   State<_ProgressPage> createState() => _ProgressPageState();
 }
@@ -695,13 +687,14 @@ class _ProgressPageState extends State<_ProgressPage> with TickerProviderStateMi
   final _rnd = math.Random(11);
   late final List<_Piece> _pieces = List.generate(70, (_) => _Piece(_rnd));
   Timer? _poll;
-  String _phase = 'sending'; // sending | processing | done | failed
+  String _phase = 'sending'; // sending | processing | planned (a daily plan that goes on) | done | failed
   String _msg = '';
   bool _lowBalance = false;
   bool _ordered = false;
   String _orderId = '';
-  DateTime _since = DateTime.now();
+  final DateTime _since = DateTime.now();
   DateTime? _resetAt;
+  int _nextAt = 0, _daysDone = 0;
 
   @override
   void initState() {
@@ -719,7 +712,7 @@ class _ProgressPageState extends State<_ProgressPage> with TickerProviderStateMi
 
   Future<void> _run() async {
     try {
-      final r = await BotApi.I.ffOrder(widget.service['key'].toString(), widget.pack['id'].toString(), widget.uid);
+      final r = await BotApi.I.ffOrder(widget.service['key'].toString(), widget.pack['id'].toString(), widget.uid, ticket: widget.ticket, days: widget.days);
       _ordered = true;
       _apply((r['order'] as Map).cast<String, dynamic>());
     } on BotError catch (e) {
@@ -727,7 +720,7 @@ class _ProgressPageState extends State<_ProgressPage> with TickerProviderStateMi
       final r = (e.data['resetAt'] as num?)?.toInt() ?? 0;
       setState(() {
         _phase = 'failed';
-        _msg = e.message;
+        _msg = tx(e.message);
         _lowBalance = e.code == 'low_balance';
         _resetAt = r > 0 ? DateTime.fromMillisecondsSinceEpoch(r) : null;
       });
@@ -747,8 +740,18 @@ class _ProgressPageState extends State<_ProgressPage> with TickerProviderStateMi
       _poll?.cancel();
       setState(() {
         _phase = 'failed';
-        _msg = (o['message'] ?? tx('The order could not be completed.')).toString() + (o['refunded'] == true ? tx(' Your money is back in the wallet.') : '');
+        _msg = tx((o['message'] ?? 'The order could not be completed.').toString()) + (o['refunded'] == true ? tx(' Your money is back in the wallet.') : '');
       });
+    } else if (((o['daysDone'] as num?) ?? 0) > 0) {
+      // the first day is delivered, the rest follows by itself: History shows it
+      _poll?.cancel();
+      HapticFeedback.heavyImpact();
+      setState(() {
+        _phase = 'planned';
+        _daysDone = (o['daysDone'] as num).toInt();
+        _nextAt = ((o['nextAt'] as num?) ?? 0).toInt();
+      });
+      _win.forward(from: 0);
     } else {
       setState(() => _phase = 'processing');
       _poll ??= Timer.periodic(const Duration(seconds: 3), (_) => _check());
@@ -764,12 +767,13 @@ class _ProgressPageState extends State<_ProgressPage> with TickerProviderStateMi
 
   @override
   Widget build(BuildContext context) {
-    final finished = _phase == 'done' || _phase == 'failed';
+    final won = _phase == 'done' || _phase == 'planned';
+    final finished = won || _phase == 'failed';
     return Scaffold(
         backgroundColor: VC.bg,
         body: SafeArea(
           child: Stack(children: [
-            if (_phase == 'done')
+            if (won)
               Positioned.fill(
                 child: IgnorePointer(child: AnimatedBuilder(animation: _win, builder: (_, __) => CustomPaint(painter: _ConfettiPainter(_win.value, _pieces)))),
               ),
@@ -778,11 +782,11 @@ class _ProgressPageState extends State<_ProgressPage> with TickerProviderStateMi
                 padding: const EdgeInsets.all(28),
                 child: AnimatedSwitcher(
                   duration: const Duration(milliseconds: 350),
-                  child: KeyedSubtree(key: ValueKey(_phase), child: _phase == 'done' ? _doneView() : _phase == 'failed' ? _failView() : _busyView()),
+                  child: KeyedSubtree(key: ValueKey(_phase), child: won ? _doneView() : _phase == 'failed' ? _failView() : _busyView()),
                 ),
               ),
             ),
-            if (_phase != 'failed') Positioned(top: 56, left: 20, right: 20, child: _steps(_phase == 'done' ? 4 : _phase == 'processing' ? 3 : 2)),
+            if (_phase != 'failed') Positioned(top: 56, left: 20, right: 20, child: _steps(_phase == 'done' ? 4 : _phase == 'sending' ? 2 : 3)),
             Positioned(
               top: 4,
               left: 4,
@@ -812,7 +816,7 @@ class _ProgressPageState extends State<_ProgressPage> with TickerProviderStateMi
       const SizedBox(height: 30),
       Text(_phase == 'sending' ? tx('Placing your order…') : tx('Delivering…'), style: TextStyle(color: VC.text, fontSize: 22, fontWeight: FontWeight.w800)),
       const SizedBox(height: 8),
-      Text('${widget.service['title']} · ${_num(widget.pack['qty'] as num)} ${widget.service['unit']}\n${widget.service['ask']}: ${widget.uid}', textAlign: TextAlign.center, style: TextStyle(color: VC.sub, height: 1.4)),
+      Text('${widget.service['title']} · ${_num(widget.pack['qty'] as num)} ${widget.service['unit']}${widget.days > 1 ? ' × ${widget.days} ${tx('days')}' : ''}\n${widget.name.isEmpty ? '' : '${widget.name}\n'}${widget.uid}', textAlign: TextAlign.center, style: TextStyle(color: VC.sub, height: 1.4)),
       const SizedBox(height: 26),
       SizedBox(width: 220, child: ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(minHeight: 7, color: _fireA, backgroundColor: VC.line))),
       if (long) ...[
@@ -858,7 +862,12 @@ class _ProgressPageState extends State<_ProgressPage> with TickerProviderStateMi
             const SizedBox(height: 10),
             Text(tx('{what} delivered', {'what': '${_num(widget.pack['qty'] as num)} ${widget.service['unit']}'}), style: TextStyle(color: VC.text, fontSize: 18, fontWeight: FontWeight.w800)),
             const SizedBox(height: 4),
-            Text('${widget.service['ask']}: ${widget.uid}', style: TextStyle(color: VC.sub)),
+            Text(widget.name.isEmpty ? widget.uid : '${widget.name} · ${widget.uid}', textAlign: TextAlign.center, style: TextStyle(color: VC.sub)),
+            if (_phase == 'planned') ...[
+              const SizedBox(height: 10),
+              Text(tx('Day {a} of {b} delivered', {'a': '$_daysDone', 'b': '${widget.days}'}), style: TextStyle(color: VC.text, fontWeight: FontWeight.w700)),
+              if (_nextAt > 0) Text(tx('Next: {when}', {'when': walletWhen(_nextAt)}), style: TextStyle(color: VC.sub, fontSize: 13)),
+            ],
             const SizedBox(height: 30),
             SizedBox(width: 240, child: GreenButton(tx('Done'), onPressed: () => Navigator.of(context).pop(true))),
           ]),

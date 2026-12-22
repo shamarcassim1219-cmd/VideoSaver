@@ -12,6 +12,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { walletOf, walletSpend, walletRefund, WALLET_CURRENCY } from './plans.js'
+import { lookupPlayer, lookupGuild, initGuilds } from './ffinfo.js'
 
 let C = null
 const now = () => Date.now()
@@ -23,6 +24,13 @@ const TITLES = { guild: 'Guild Glory', like: 'Like Bot', level: 'Level Up Bot' }
 const UNIT = { guild: 'Bots', like: 'Likes', level: 'Levels' }
 const ASKS = { guild: 'Guild ID', like: 'Player UID', level: 'Player UID' }
 const BOTS_PER_GROUP = 4 // ffglory.pro: 1 credit = 1 group = 4 bots farming a clan's glory, no fixed amount
+
+const MAX_LEVEL = 100
+const MAX_DAYS = 30
+const DAY = 86_400_000
+const multi = (o) => (o.days || 1) > 1
+// What the customer reads. The reseller's own words are kept in o.message and only shown to the admin.
+const FAIL_TEXT = 'This order could not be completed.'
 
 /** One service. `qty` of each package is the number sent to the reseller; `price` is what the user pays (0 = hidden from users). */
 const svc = (key, packs) => ({
@@ -99,6 +107,7 @@ function saveDb() {
 
 export function initFreefire(ctx) {
   C = ctx
+  initGuilds(C.dataDir)
   loadDb()
   // orders that were still being sent when the server stopped are checked again, or given back
   setTimeout(() => { for (const o of db.orders) if (o.status === 'processing') settle(o).catch(() => {}) }, 4000).unref?.()
@@ -133,7 +142,7 @@ async function callApi(s, method, p, bodyText) {
 /** Sends the order to the reseller. Returns { accepted, remoteId, message, retry } */
 async function sendOrder(o) {
   const s = db.services[o.service]
-  const body = fill(s.body, { uid: String(o.uid).replace(/"/g, ''), qty: o.qty, order: o.id, service: o.service })
+  const body = fill(s.body, { uid: String(o.uid).replace(/"/g, ''), qty: o.qty, order: o.daysDone ? `${o.id}-d${o.daysDone + 1}` : o.id, service: o.service })
   const r = await callApi(s, (s.method || 'POST').toUpperCase(), s.path, body)
   if (r.net) return { accepted: false, retry: true, message: r.message }
   let ok = r.ok
@@ -190,6 +199,7 @@ async function settleGuildGroups(o, s) {
   o.qty = deliveredBots
   o.status = 'done'
   o.finished = now()
+  o.partial = true
   o.message = `Only ${deliveredBots} of ${wantedBots} bots could be started (${o.lastGroupError || 'reseller limit reached'}).`
   if (o.paid > 0) {
     const share = (o.groupsWanted - o.groupsLaunched) / o.groupsWanted
@@ -199,13 +209,15 @@ async function settleGuildGroups(o, s) {
     if (o.refunded) o.message += ' The unstarted part was refunded.'
   }
   saveDb()
-  notify(o, 'Partly delivered', `${TITLES.guild}: ${o.message}`)
+  C.tellAdmins?.(`⚠️ Freefire order ${o.id}: ${o.message}`, 'Shamar', 'ff-fail:' + o.id)
+  notify(o, 'Partly delivered', partText(o))
   return o
 }
 
 /** Looks at the reseller's status of an order that is not done yet. Moves it to done / failed when the reseller says so. */
 async function settle(o) {
   if (o.status !== 'processing' || o.busy) return o
+  if (o.nextAt > now()) return o   // waiting for the next day of a daily plan
   o.busy = true
   try {
     const s = db.services[o.service]
@@ -220,6 +232,7 @@ async function settle(o) {
       if (!r.accepted) return fail(o, r.message)
       o.sent = true
       o.remote = r.remoteId
+      o.sentAt = now()
       if (verifying) { saveDb(); return o } // checked below from now on, not the script's own say-so
       if (!s.statusPath) return done(o)
       const st = statusOf(s, r.json)
@@ -235,16 +248,16 @@ async function settle(o) {
         const start = o.startLevel ?? chk.level
         if (chk.level - start >= o.qty || chk.level >= 99) return done(o)
       }
-      if (now() - o.created > timeout) return fail(o, 'The level did not go up in time.')
+      if (now() - (o.sentAt || o.created) > timeout) return fail(o, 'The level did not go up in time.')
       return o
     }
     if (!s.statusPath || !o.remote) return done(o)
     const r = await callApi(s, (s.statusMethod || 'GET').toUpperCase(), fill(s.statusPath, { remote: o.remote, order: o.id }), '')
-    if (r.net || !r.ok) { if (now() - o.created > timeout) return fail(o, 'The order took too long.'); return o }
+    if (r.net || !r.ok) { if (now() - (o.sentAt || o.created) > timeout) return fail(o, 'The order took too long.'); return o }
     const st = statusOf(s, r.json)
     if (st === 'done') return done(o)
     if (st === 'failed') return fail(o, 'The reseller could not finish the order.')
-    if (now() - o.created > timeout) return fail(o, 'The order took too long.')
+    if (now() - (o.sentAt || o.created) > timeout) return fail(o, 'The order took too long.')
     return o
   } finally { o.busy = false }
 }
@@ -258,27 +271,59 @@ function notify(o, title, text) {
   if (!o.device) return
   Promise.resolve(C.sendFcmTopic?.(`dev_${o.device}`, { type: 'notice', title, body: text.slice(0, 180), open: 'bots', at: String(now()) })).catch(() => {})
 }
+/** One day of a daily plan is delivered: wait for the same clock time tomorrow. */
+function nextDay(o) {
+  o.daysDone = (o.daysDone || 0) + 1
+  if (o.daysDone >= o.days) return false
+  o.sent = false; o.remote = ''; o.tries = 0; o.dayTries = 0
+  o.nextAt = Math.max(o.created + o.daysDone * DAY, now() + 60_000)
+  saveDb()
+  notify(o, `Day ${o.daysDone} of ${o.days} delivered`, `${o.qty} ${UNIT[o.service]} were sent to ${o.name || o.uid}.`)
+  return true
+}
 function done(o) {
+  if (multi(o) && nextDay(o)) return o
   o.status = 'done'; o.finished = now(); o.message = ''
   saveDb()
   notify(o, 'Congratulations! 🎉', `${o.qty} ${UNIT[o.service]} were delivered to ${o.uid}.`)
   return o
 }
 function fail(o, message) {
+  C.tellAdmins?.(`⚠️ Freefire order ${o.id} (${TITLES[o.service]}): ${message || 'failed'}${/\b402\b|credit|balance/i.test(message || '') ? ' - the reseller account looks empty, add credits.' : ''}`, 'Shamar', 'ff-fail:' + o.id)
+  if (multi(o) && o.daysDone > 0) {
+    // some days are delivered already: try this day again (only when it was never accepted), then pay back the days that are left
+    o.dayTries = (o.dayTries || 0) + 1
+    if (!o.sent && o.dayTries < 4) { o.tries = 0; o.nextAt = now() + 3600_000; saveDb(); return o }
+    const share = (o.days - o.daysDone) / o.days
+    if (o.paid > 0) {
+      const r = giveBack(o, share, `${TITLES[o.service]} refund`, `ff-${o.id}-p`)
+      o.refunded = !!r.ok
+      if (r.ok) { o.paid = money(o.paid * (1 - share)); o.paidUsdt = u4(o.paidUsdt * (1 - share)) }
+    }
+    o.status = 'done'; o.finished = now(); o.nextAt = 0; o.partial = true
+    o.message = message || ''
+    saveDb()
+    notify(o, 'Partly delivered', partText(o))
+    return o
+  }
   o.status = 'failed'; o.finished = now(); o.message = message || 'The order could not be completed.'
   if (o.paid > 0) {
     const r = giveBack(o, 1, `${TITLES[o.service]} refund`, `ff-${o.id}`)
     o.refunded = !!r.ok
   }
   saveDb()
-  notify(o, 'Order not completed', `${TITLES[o.service]}: ${o.message}${o.refunded ? ' Your money is back in the wallet.' : ''}`)
+  notify(o, 'Order not completed', `${TITLES[o.service]}: ${FAIL_TEXT}${o.refunded ? ' Your money is back in the wallet.' : ''}`)
   return o
 }
 
 // ---------------- shapes sent to the app ----------------
-const pubOrder = (o) => ({
+const partText = (o) => (multi(o) ? `${o.daysDone} of ${o.days} days were delivered.` : 'Only a part of the order was delivered.') + (o.refunded ? ' The rest was refunded.' : '')
+const pubMessage = (o) => (o.status === 'failed' ? FAIL_TEXT : o.status === 'done' && (o.partial || o.message) ? partText(o) : '')
+const pubOrder = (o, admin = false) => ({
   id: o.id, service: o.service, title: TITLES[o.service], unit: UNIT[o.service], uid: o.uid, qty: o.qty, price: o.paid, usdt: o.paidUsdt || 0, free: !!o.free,
-  status: o.status, sent: !!o.sent, message: o.message || '', refunded: !!o.refunded, created: o.created, finished: o.finished || 0,
+  status: o.status, sent: !!o.sent, message: admin ? o.message || '' : pubMessage(o), refunded: !!o.refunded, created: o.created, finished: o.finished || 0,
+  name: o.name || '', startLevel: o.startLevel ?? null, startLikes: o.startLikes ?? null,
+  days: o.days || 1, daysDone: multi(o) ? o.daysDone || 0 : undefined, nextAt: o.status === 'processing' ? o.nextAt || 0 : 0,
   groupsLaunched: o.service === 'guild' ? (o.groupsLaunched ?? null) : undefined
 })
 function pubServices(forDevice) {
@@ -286,14 +331,14 @@ function pubServices(forDevice) {
   return SERVICES.map((k) => {
     const s = db.services[k]
     const packs = s.packs.filter((p) => p.qty > 0 && (p.price > 0 || free)).sort((a, b) => a.qty - b.qty).map((p) => ({ id: p.id, qty: p.qty, price: free ? 0 : p.price, usdt: free ? 0 : toUsdt(p.price) }))
-    return { key: k, title: s.title, unit: s.unit, ask: s.ask, available: !!(s.on && configured(s) && packs.length), packs, etaDays: s.etaDays || 0, canCheck: !!(s.check?.on && db.cfg.base && db.cfg.key && s.check.path) }
+    return { key: k, title: s.title, unit: s.unit, ask: s.ask, available: !!(s.on && configured(s) && packs.length), packs, etaDays: s.etaDays || 0, maxDays: k === 'like' ? MAX_DAYS : 1, canCheck: !!(s.check?.on && db.cfg.base && db.cfg.key && s.check.path) }
   })
 }
 
 // ---------------- player lookup by UID (read only) ----------------
-// FF_INFO_URL / FF_INFO_KEY can point at our own ff-api (http://127.0.0.1:3100/player) instead.
+// The lookup itself (and its settings) is in ffinfo.js.
 const REGIONS = ['SG', 'IND', 'BD', 'PK', 'ID', 'TH', 'VN', 'TW', 'ME', 'BR', 'US', 'RU', 'CIS']
-const infoCache = new Map(), infoHits = new Map()
+const infoHits = new Map()
 
 function tooMany(key, max, ms) {
   const t = now(), hits = (infoHits.get(key) || []).filter((x) => t - x < ms)
@@ -304,27 +349,13 @@ function tooMany(key, max, ms) {
   return false
 }
 
-async function lookupPlayer(uid, region) {
-  const key = `${region}:${uid}`
-  const hit = infoCache.get(key)
-  if (hit && now() - hit.at < 5 * 60_000) return hit.player
-  const url = (process.env.FF_INFO_URL || 'https://info-api.raadvai.workers.dev/info') + `?uid=${uid}` + (region ? `&region=${region}` : '')
-  const headers = process.env.FF_INFO_KEY ? { 'x-api-key': process.env.FF_INFO_KEY } : {}
-  const r = await fetch(url, { headers, signal: AbortSignal.timeout(20_000) })
-  if (!r.ok && r.status !== 404) throw new Error('lookup down') // blocked or down is not "no such player"
-  const j = await r.json()
-  if (!r.ok || j.status !== 'success' || !j.identity?.name) return null
-  const mode = (m = {}) => ({ matches: +m.matches_played || 0, wins: +m.wins || 0, kills: +m.kills || 0, kd: +m.kd_ratio || 0 })
-  const player = {
-    name: String(j.identity.name).slice(0, 60), uid, region: String(j.identity.region || region),
-    level: +j.profile?.level || 0, likes: +j.profile?.likes || 0, lastLogin: String(j.profile?.last_login || ''),
-    guild: String(j.guild?.guild_name || ''),
-    brPoints: +j.rank_info?.br_points || 0, csPoints: +j.rank_info?.cs_points || 0,
-    solo: mode(j.battle_statistics?.solo), duo: mode(j.battle_statistics?.duo), squad: mode(j.battle_statistics?.squad)
-  }
-  if (infoCache.size > 500) infoCache.clear()
-  infoCache.set(key, { at: now(), player })
-  return player
+// A confirmed lookup: the app shows the card, the person presses Continue, and the order then carries this ticket.
+const tickets = new Map()
+function newTicket(t) {
+  for (const [k, v] of tickets) if (now() - v.at > 30 * 60_000) tickets.delete(k)
+  const id = crypto.randomBytes(12).toString('hex')
+  tickets.set(id, { ...t, at: now() })
+  return id
 }
 
 // ---------------- app routes (/api/ff/...) ----------------
@@ -339,7 +370,7 @@ export async function ffApp(req, res, url, body) {
     return send(res, 200, {
       ok: true, currency: WALLET_CURRENCY, balance: walletOf(dev).balance, free: db.freeDevices.includes(dev),
       rate: db.rate, ffBalance: ffBal(dev), ffLog: (db.wallets[dev]?.log || []).slice(-30).reverse().map(({ at, title, amount, bal }) => ({ at, title, amount, bal })),
-      services: pubServices(dev), orders: mine().slice(0, 40).map(pubOrder)
+      services: pubServices(dev), orders: mine().slice(0, 40).map((o) => pubOrder(o))
     }), true
   }
   // main wallet (LKR) -> Mini Wallet (USDT), one way
@@ -363,6 +394,42 @@ export async function ffApp(req, res, url, body) {
     if (!player) return send(res, 404, { error: 'not_found', message: 'Player not found. Check the UID and region.' }), true
     return send(res, 200, { ok: true, player }), true
   }
+  // step 1 of buying: look the ID up, show it back, and give a ticket for the order. Guild Glory takes the guild ID;
+  // when guilds cannot be looked up right now, the card says so and the person checks the ID with their own eyes.
+  if (p === '/api/ff/verify' && req.method === 'POST') {
+    const key = String(body.service || '')
+    if (!SERVICES.includes(key)) return send(res, 400, { error: 'bad_service', message: 'Choose a service.' }), true
+    const uid = String(body.uid || '').replace(/\s+/g, '')
+    if (!/^\d{5,14}$/.test(uid)) return send(res, 400, { error: 'bad_uid', message: `Enter a correct ${ASKS[key]} (numbers only).` }), true
+    if (tooMany('dev:' + dev, 30, 10 * 60_000) || tooMany('all', 60, 60_000)) return send(res, 429, { error: 'too_many', message: 'Too many searches. Try again in a few minutes.' }), true
+    try {
+      if (key === 'guild') {
+        // a guild that is not in our list yet: the UID of one member (optional) tells its name, and the list remembers it
+        const member = String(body.member || '').replace(/\s+/g, '')
+        if (member) {
+          if (!/^\d{5,14}$/.test(member)) return send(res, 400, { error: 'bad_member', message: 'Enter a correct Player UID (numbers only).' }), true
+          const m = await lookupPlayer(member, '', true)
+          if (!m) return send(res, 404, { error: 'member_not_found', message: 'Player not found. Check the UID.' }), true
+          if (m.guildId !== uid) return send(res, 404, { error: 'other_guild', message: 'This player is not in that guild.' }), true
+        }
+        let guild
+        try { guild = await lookupGuild(uid) } catch (e) { console.log('[ff]', e?.message || 'guild lookup failed'); guild = { id: uid, name: '', unchecked: true } }
+        if (!guild) return send(res, 404, { error: 'not_found', message: 'Guild not found. Check the Guild ID.' }), true
+        return send(res, 200, { ok: true, guild, ticket: newTicket({ key, dev, uid: guild.id, name: guild.name }) }), true
+      }
+      let player
+      try { player = await lookupPlayer(uid, '', key === 'level') } catch (e) {
+        // the lookup service is down or limited: do not stop the sale, but say clearly that nothing was checked
+        console.log('[ff]', e?.message || 'player lookup failed')
+        return send(res, 200, { ok: true, player: { uid, name: '', unchecked: true }, ticket: newTicket({ key, dev, uid, name: '' }) }), true
+      }
+      if (!player) return send(res, 404, { error: 'not_found', message: 'Player not found. Check the UID.' }), true
+      return send(res, 200, { ok: true, player, ticket: newTicket({ key, dev, uid, name: player.name, level: player.level, likes: player.likes }) }), true
+    } catch (e) {
+      console.log('[ff] lookup failed:', e?.message || 'error')
+      return send(res, 502, { error: 'lookup_failed', message: 'The lookup is not available right now. Please try again later.' }), true
+    }
+  }
   if (p === '/api/ff/check') {
     const key = String(body.service || '')
     const s = db.services[key]
@@ -384,21 +451,28 @@ export async function ffApp(req, res, url, body) {
     const s = db.services[key]
     if (!s) return send(res, 400, { error: 'bad_service', message: 'Choose a service.' }), true
     if (!s.on || !configured(s)) return send(res, 503, { error: 'off', message: `${s.title} is not available right now. Please try again later.` }), true
-    const uid = String(body.uid || '').replace(/\s+/g, '')
+    // the new app sends the ticket of a confirmed lookup; older apps still send only the uid
+    const t = body.ticket ? tickets.get(String(body.ticket)) : null
+    if (body.ticket && (!t || t.dev !== dev || t.key !== key || now() - t.at > 30 * 60_000)) return send(res, 409, { error: 'ticket', message: 'Confirm the ID again.' }), true
+    const uid = t ? t.uid : String(body.uid || '').replace(/\s+/g, '')
     if (!/^\d{5,16}$/.test(uid)) return send(res, 400, { error: 'bad_uid', message: `Enter a correct ${s.ask} (numbers only).` }), true
+    const days = key === 'like' ? Math.trunc(+body.days || 1) : 1
+    if (!(days >= 1 && days <= MAX_DAYS)) return send(res, 400, { error: 'bad_days', message: `Choose 1 to ${MAX_DAYS} days.` }), true
     const pack = s.packs.find((x) => x.id === String(body.pack || ''))
     const free = db.freeDevices.includes(dev)
     if (!pack || pack.qty <= 0 || (!(pack.price > 0) && !free)) return send(res, 400, { error: 'bad_pack', message: 'Choose a package.' }), true
-    if (mine().filter((o) => o.status === 'processing').length >= 3) return send(res, 429, { error: 'busy', message: 'You already have 3 orders being delivered. Wait for them to finish.' }), true
+    if (mine().filter((o) => o.status === 'processing' && !(o.nextAt > now())).length >= 3) return send(res, 429, { error: 'busy', message: 'You already have 3 orders being delivered. Wait for them to finish.' }), true
     const prior = byUid(key, uid)
     if (s.onceOnly && prior.some((o) => o.status === 'done')) return send(res, 409, { error: 'already_done', message: `${s.title} was already delivered for this ${s.ask}.` }), true
+    if (t && key === 'level' && t.level > 0 && t.level + pack.qty > MAX_LEVEL) return send(res, 400, { error: 'too_high', message: `This player is level ${t.level}. The highest level is ${MAX_LEVEL}.` }), true
+    if (prior.some((o) => o.status === 'processing' && multi(o))) return send(res, 409, { error: 'plan_running', message: 'This ID already has a daily plan running. Wait for it to finish.' }), true
     if (s.dailyCap > 0) {
       // The reseller's own day does not roll 24h from each order - it resets at a fixed UTC clock time (resetHourUtc).
       // Two orders are "the same day" only if they fall in the same window between one reset and the next.
       const resetMs = (s.resetHourUtc || 0) * 3600_000
       const dayKey = (t) => Math.floor((t - resetMs) / 86_400_000)
       const today = dayKey(now())
-      const used = prior.filter((o) => (o.status === 'done' || o.status === 'processing') && dayKey(o.created) === today).reduce((a, o) => a + o.qty, 0)
+      const used = prior.filter((o) => (o.status === 'done' || o.status === 'processing') && dayKey(multi(o) ? o.finished || o.created : o.created) === today).reduce((a, o) => a + o.qty, 0)
       if (used + pack.qty > s.dailyCap) {
         const h = Math.floor(s.resetHourUtc || 0), m = Math.round(((s.resetHourUtc || 0) % 1) * 60)
         const resetAt = new Date(((today + 1) * 86_400_000) + resetMs)
@@ -410,19 +484,22 @@ export async function ffApp(req, res, url, body) {
       }
     }
     const o = { id: id8(), service: key, device: dev, uid, qty: pack.qty, paid: 0, free, status: 'processing', created: now(), sent: false }
+    if (t) { o.name = t.name; if (t.level > 0) o.startLevel = t.level; if (t.likes != null) o.startLikes = t.likes }
+    if (days > 1) { o.days = days; o.daysDone = 0 }
     if (s.levelVerify && s.check?.on && s.check.path) { const chk = await checkProfile(s, uid); if (chk?.level != null) o.startLevel = chk.level }
     if (!free) {
-      const usdt = toUsdt(pack.price)
+      const usdt = u4(toUsdt(pack.price) * days)
       if (!(usdt > 0)) return send(res, 503, { error: 'off', message: 'The Mini Wallet is being set up. Please try again later.' }), true
-      const pay = ffMove(dev, -usdt, `${s.title} ${pack.qty}`, `buy-${o.id}`)
+      const pay = ffMove(dev, -usdt, `${s.title} ${pack.qty}${days > 1 ? ` × ${days} days` : ''}`, `buy-${o.id}`)
       if (pay.error) return send(res, 402, pay), true
-      o.paid = pack.price       // LKR value, used by the sales page
+      o.paid = money(pack.price * days)       // LKR value, used by the sales page
       o.paidUsdt = usdt
     }
+    if (body.ticket) tickets.delete(String(body.ticket))   // one confirmation = one order (a double tap cannot buy twice)
     db.orders.push(o)
     if (db.orders.length > 5000) db.orders.splice(0, db.orders.length - 5000)
     saveDb()
-    C.tellAdmins?.(`🔥 Freefire order: ${s.title} ${pack.qty} → ${uid}${free ? ' (free)' : ` · ${o.paidUsdt} USDT`}`, 'Shamar', 'ff:' + o.id)
+    C.tellAdmins?.(`🔥 Freefire order: ${s.title} ${pack.qty}${days > 1 ? ` × ${days} days` : ''} → ${uid}${free ? ' (free)' : ` · ${o.paidUsdt} USDT`}`, 'Shamar', 'ff:' + o.id)
     await settle(o)   // sent straight away; the app keeps asking /api/ff/status while it is still processing
     return send(res, 200, { ok: true, order: pubOrder(o), balance: walletOf(dev).balance }), true
   }
@@ -514,7 +591,7 @@ export async function ffAdmin(req, res, url) {
     return send(res, 200, { ok: true, cfg: { base: db.cfg.base, key: mask(db.cfg.key), keySet: !!db.cfg.key, authHeader: db.cfg.authHeader, authScheme: db.cfg.authScheme }, services: db.services, freeDevices: db.freeDevices, currency: WALLET_CURRENCY, rate: db.rate }), true
   }
   if (p === '/admin/ff/orders') {
-    const rows = [...db.orders].sort((a, b) => b.created - a.created).slice(0, 200).map((o) => ({ ...pubOrder(o), device: o.device, remote: o.remote || '' }))
+    const rows = [...db.orders].sort((a, b) => b.created - a.created).slice(0, 200).map((o) => ({ ...pubOrder(o, true), device: o.device, remote: o.remote || '' }))
     return send(res, 200, { ok: true, orders: rows }), true
   }
   // Freefire's own revenue (paid, delivered orders only), kept apart from the plan/top-up sales on the main Sales page.
