@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../core/flow.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
 
@@ -29,8 +28,10 @@ class _LanguageScreenState extends State<LanguageScreen> {
           body: ListView(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
             children: [
-              FlowHero.of(const Color(0xFF0A84FF), icon: Icons.translate_rounded, title: tr('language'), sub: tr('languageAppSub')),
-              const SizedBox(height: 16),
+              Padding(
+                padding: const EdgeInsets.only(left: 4, bottom: 14),
+                child: Text(tr('languageAppSub'), style: TextStyle(fontSize: 14, color: VC.sub)),
+              ),
               VCard(
                 padding: EdgeInsets.zero,
                 radius: 16,

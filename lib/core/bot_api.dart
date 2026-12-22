@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:math';
 
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -41,37 +40,6 @@ class BotApi {
   }
 
   String get device => _device;
-
-  // ---- this phone's own secret ----
-  // The phone id is only a name (people copy it and send it in chats). The wallet, orders, Help chats and presents also
-  // need this secret. It is made here once, never shown, and the server keeps only its fingerprint.
-  String get deviceKey => _p.getString('devKey') ?? '';
-  String get _account => _p.getString('accountEmail') ?? '';
-  Future<void>? _helloing;
-
-  /// Tells the server this phone's secret: once per install and account. Throws [BotError] when the phone is locked.
-  Future<void> _hello() {
-    if (_account.isEmpty || (_p.getString('devKeyFor') == _account && deviceKey.isNotEmpty)) return Future.value();
-    return _helloing ??= _sayHello().whenComplete(() => _helloing = null);
-  }
-
-  Future<void> _sayHello() async {
-    final who = _account;
-    if (deviceKey.isEmpty) {
-      final r = Random.secure();
-      await _p.setString('devKey', List.generate(32, (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0')).join());
-    }
-    try {
-      await _send('/api/device/hello', body: const {});
-      await _p.setString('devKeyFor', who);
-    } on BotError catch (e) {
-      if (e.code == 'device_locked') throw BotError(e.code, '${e.message}\n+${Config.supportWhatsApp}', e.data);
-      if (e.code != 'not_found') rethrow; // an older server does not know this yet: go on without it
-    }
-  }
-
-  /// The parts of the server that belong to the phone, not to a number.
-  static final _phoneOnly = RegExp(r'^/api/(wallet(/|$)|ff/|pay/|support/|promo/|gift/|reward/|invite/|trial/|discord/(code|unlink)$|redeem$|device/reset$)');
   String get number => _p.getString('botNumber') ?? '';
   String get token => _p.getString('botToken') ?? '';
   bool get linked => number.isNotEmpty && token.isNotEmpty;
@@ -117,8 +85,6 @@ class BotApi {
   Future<Map<String, dynamic>> promoCheck(String code) => _call('/api/promo/check', body: {'code': code});
   /// {code, linked, until}: the /redeem code for Discord, code '' when the plan has no Discord.
   Future<Map<String, dynamic>> discordCode() => _call('/api/discord/code');
-  /// Disconnects the Discord account; answers like [discordCode], with a new code.
-  Future<Map<String, dynamic>> discordUnlink() => _call('/api/discord/unlink', body: const {});
 
   /// Headers for loading the bot's pictures (Image.network).
   Map<String, String> get headers => _headers;
@@ -127,7 +93,7 @@ class BotApi {
   String sfxUrl(String id) => '${Config.botServer}/api/soundsticker/sfxfile?id=${Uri.encodeQueryComponent(id)}&device=${Uri.encodeQueryComponent(_device)}';
   /// Profile photo of a chat/contact (WhatsApp Web style). Loads with [headers].
   String photoUrl(String jid) =>
-      '${Config.botServer}/api/profile/photo?jid=${Uri.encodeQueryComponent(jid)}';
+      '${Config.botServer}/api/profile/photo?jid=${Uri.encodeQueryComponent(jid)}&number=${Uri.encodeQueryComponent(number)}&token=${Uri.encodeQueryComponent(token)}&device=${Uri.encodeQueryComponent(_device)}';
   Future<Map<String, dynamic>> profile(String jid) => api('/api/profile', query: {'jid': jid});
   Future<void> setBlock(String jid, bool block) => api('/api/blocked', body: {if (block) 'block': jid else 'unblock': jid});
   // ---- last seen (contact online / offline history) ----
@@ -154,8 +120,8 @@ class BotApi {
   /// Looks the UID up before paying (only if the service has a check API set up). Never throws for "not found" - check `found`.
   Future<Map<String, dynamic>> ffCheck(String service, String uid) => _call('/api/ff/check', body: {'service': service, 'uid': uid});
   Future<Map<String, dynamic>> ffStatus(String id) => _call('/api/ff/status', body: {'id': id});
-  /// Moves money between the two wallets: LKR into the Mini Wallet, or ([toMain]) USDT back to the main one. Returns {got, balance, ffBalance}.
-  Future<Map<String, dynamic>> ffTransfer(double amount, {bool toMain = false}) => _call('/api/ff/transfer', body: {'amount': amount, if (toMain) 'dir': 'main'});
+  /// Moves LKR from the main wallet into the Freefire (USDT) wallet.
+  Future<Map<String, dynamic>> ffTransfer(double lkr) => _call('/api/ff/transfer', body: {'amount': lkr});
   // ---- the Bots tab boxes: on / off and logos, set by the admin ----
   static Map<String, dynamic> platformCache = const {};
   Future<Map<String, dynamic>> platforms() async =>
@@ -175,33 +141,11 @@ class BotApi {
         // Client-reported SHA-256 certificate fingerprint. The production server requires an
         // approved value; this is a compatibility gate, not cryptographic attestation.
         if (_sig.isNotEmpty) 'x-sig': _sig,
-        if (deviceKey.isNotEmpty) 'x-dkey': deviceKey,
         // Best-effort root/Frida/debugger signals, for the server to log/flag - never a hard gate by itself.
         if (_integrity.isNotEmpty) 'x-integrity': _integrity,
       };
 
   Future<Map<String, dynamic>> _call(String path, {Map<String, dynamic>? body, Map<String, String> query = const {}}) async {
-    if (!_phoneOnly.hasMatch(path)) {
-      _hello().catchError((_) {}); // these work without it
-      return _send(path, body: body, query: query);
-    }
-    await _hello();
-    try {
-      return await _send(path, body: body, query: query);
-    } on BotError catch (e) {
-      if (e.code != 'need_hello') rethrow; // the server has no secret of this phone (any more): register again, once
-      await _p.remove('devKeyFor');
-      await _hello();
-      return _send(path, body: body, query: query);
-    }
-  }
-
-  Future<Map<String, dynamic>> _send(String path, {Map<String, dynamic>? body, Map<String, String> query = const {}}) async {
-    // the login goes in the headers: an address (with everything in it) can stay in logs
-    query = {
-      for (final q in query.entries)
-        if (q.key != 'token' && !(q.key == 'number' && q.value == number)) q.key: q.value,
-    };
     final http.Response r;
     try {
       final u = Uri.parse('${Config.botServer}$path').replace(queryParameters: {'device': _device, ...query});
@@ -218,12 +162,13 @@ class BotApi {
     } catch (_) {
       throw BotError('server', 'Server error (${r.statusCode}). Please try again in a moment.');
     }
-    if (j['error'] != null) throw BotError(j['error'].toString(), tx((j['message'] ?? 'Something went wrong. Try again.').toString()), j);
+    if (j['error'] != null) throw BotError(j['error'].toString(), (j['message'] ?? tx('Something went wrong. Try again.')).toString(), j);
     return j;
   }
 
-  // ---- may the Local Team see the chats? The owner decides, for 1 hour at a time ----
-  /// {pending: {id}?, active: {expiresAt, openedAt?}?, requests: [...]}
+  // ---- account-level admin chat access consent ----
+  Future<Map<String, dynamic>> chatAccessConsent() => api('/api/chat-access/consent');
+  // ---- legacy owner-controlled temporary admin chat access (kept for compatibility) ----
   Future<Map<String, dynamic>> chatAccessRequests() => api('/api/chat-access/requests');
   Future<Map<String, dynamic>> decideChatAccess(String id, bool approve) =>
       api('/api/chat-access/requests', body: {'id': id, 'decision': approve ? 'approve' : 'deny'});
@@ -297,7 +242,7 @@ class BotApi {
   /// {id, title, type, msgs: [{o: 0|1, n, t, at}]}
   Future<Map<String, dynamic>> tgChat(String id) => _tg('/api/tg/chat', {'chat': id});
   /// Headers + addresses of the pictures, videos and voice messages in the Telegram chats.
-  Map<String, String> get tgHeaders => {'x-id': tgId, 'x-token': tgAppToken, if (deviceKey.isNotEmpty) 'x-dkey': deviceKey, if (tguToken.isNotEmpty) 'x-tgu': tguToken, if (_sig.isNotEmpty) 'x-sig': _sig};
+  Map<String, String> get tgHeaders => {'x-id': tgId, 'x-token': tgAppToken, if (tguToken.isNotEmpty) 'x-tgu': tguToken, if (_sig.isNotEmpty) 'x-sig': _sig};
   /// Files of the person's own account start with "u:" / "t:", the others belong to the bot.
   String tgFileUrl(String fileId) =>
       '${Config.botServer}/api/${fileId.startsWith('u:') || fileId.startsWith('t:') ? 'tgu' : 'tg'}/file?f=${Uri.encodeQueryComponent(fileId)}&device=${Uri.encodeQueryComponent(_device)}';
@@ -399,8 +344,8 @@ class BotApi {
   // ---- wallet (the money belongs to this PHONE) ----
   /// {balance, currency, minTopup, maxTopup, offers, methods, pendingTopup, plan, history:[{id, at, type, title, amount, days, balance, status, ref, reason}]}
   Future<Map<String, dynamic>> wallet() => _call('/api/wallet');
-  Future<Map<String, dynamic>> walletTopup(double amount, String ref, String slipBase64, {String method = '', bool mini = false}) =>
-      _call('/api/wallet/topup', body: {'amount': amount, 'ref': ref, 'slip': slipBase64, 'method': method, if (mini) 'to': 'mini'});
+  Future<Map<String, dynamic>> walletTopup(double amount, String ref, String slipBase64, {String method = ''}) =>
+      _call('/api/wallet/topup', body: {'amount': amount, 'ref': ref, 'slip': slipBase64, 'method': method});
   /// Pays plan #[offer] from the wallet: the days are added at once.
   Future<Map<String, dynamic>> walletBuy(int offer, {String offerId = '', String promo = ''}) =>
       _call('/api/wallet/buy', body: {'offer': offer, 'offerId': offerId, 'promo': promo});

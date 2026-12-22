@@ -19,7 +19,6 @@ Future<void> showGiftIfAvailable(BuildContext context) async {
     return;
   }
   if (s['available'] != true || !context.mounted) return;
-  if (ModalRoute.of(context)?.isCurrent != true) return; // another page or sheet is open: not on top of it
   final days = (s['days'] is num) ? (s['days'] as num).toInt() : 30;
   await showGeneralDialog<void>(
     context: context,
@@ -83,7 +82,7 @@ class _OfferCardState extends State<_OfferCard> with SingleTickerProviderStateMi
       }
       setState(() {
         _phase = 0;
-        _err = tx(e.message);
+        _err = e.message;
       });
     } catch (_) {
       if (!mounted) return;
@@ -107,7 +106,7 @@ class _OfferCardState extends State<_OfferCard> with SingleTickerProviderStateMi
     return PopScope(
       canPop: false,
       child: Center(
-        child: SingleChildScrollView(child: Material(
+        child: Material(
           color: Colors.transparent,
           child: Container(
             margin: const EdgeInsets.symmetric(horizontal: 26),
@@ -231,7 +230,7 @@ class _OfferCardState extends State<_OfferCard> with SingleTickerProviderStateMi
               ],
             ),
           ),
-        )),
+        ),
       ),
     );
   }

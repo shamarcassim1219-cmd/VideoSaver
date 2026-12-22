@@ -2,8 +2,7 @@
 # Zanebot VPS helper, run from Termux.
 #   ~/zanebot-repo/tools/vps.sh key       one time: log in with a key instead of the password
 #   ~/zanebot-repo/tools/vps.sh deploy    one time: set up the VPS and upload the bot server
-#   ~/zanebot-repo/tools/vps.sh move NEW_IP   move everything (bots, wallets, keys, tunnel) from the VPS of now to a new one
-#   ~/zanebot-repo/tools/vps.sh migrate   OLD, only for the first move from the phone: refuses when the VPS already has bots
+#   ~/zanebot-repo/tools/vps.sh migrate   one time: stop the bot on this phone and move bots + tunnel to the VPS
 #   ~/zanebot-repo/tools/vps.sh update    after a code change: upload server/bot, update yt-dlp and restart
 #   ~/zanebot-repo/tools/vps.sh test      check YouTube Music and yt-dlp on the VPS (add a TikTok link to test it too)
 #   ~/zanebot-repo/tools/vps.sh cookies FILE.txt   only if YouTube says "sign in": YouTube cookies (use a spare Google account)
@@ -16,9 +15,7 @@
 #   ~/zanebot-repo/tools/vps.sh logs | status | restart
 set -euo pipefail
 
-# The address of the VPS. "vps.sh move" writes the new one to this file.
-VPS_FILE="$HOME/.zanebot-vps"
-VPS="root@$(cat "$VPS_FILE" 2>/dev/null || echo 172.104.33.220)"
+VPS="root@172.104.33.220"
 REPO="$HOME/zanebot-repo"
 PHONE_BOT="$HOME/vidro-bot"          # where the bot ran on the phone
 RUN="systemd-run --wait --pipe --quiet -p User=msbot -p EnvironmentFile=/etc/ms-bot.env -p WorkingDirectory=/opt/ms-bot/app /usr/bin/node"
@@ -52,8 +49,6 @@ case "${1:-}" in
 
   migrate)
     [ -d "$PHONE_BOT" ] || { echo "No $PHONE_BOT folder on this phone"; exit 1; }
-    # the phone has only the old data: it must never go over the bots of a VPS that is in use
-    if $SSH 'test -e /opt/ms-bot/data/sessions/.migrated'; then echo "!! The VPS already has the bots. Nothing was changed. To go to another VPS: vps.sh move NEW_IP"; exit 1; fi
     echo "==> Stopping the bot and the tunnel on this phone (a WhatsApp login must run in one place only)"
     pkill -f "node.*server.js" 2>/dev/null || true
     pkill -f cloudflared 2>/dev/null || true
@@ -102,61 +97,7 @@ case "${1:-}" in
     echo "Done. Check the app: the bot should be online. The phone does not need Termux running any more."
     ;;
 
-  move)
-    IP="${2:-}"
-    [[ "$IP" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || { echo "Usage: vps.sh move NEW_IP"; exit 1; }
-    [ "root@$IP" != "$VPS" ] || { echo "That is the VPS of now"; exit 1; }
-    OLD="$SSH"
-    # Every step stops the script when it fails; until step 4 the old server goes on running.
-    echo "==> 1. Both servers"
-    $OLD 'test -d /opt/ms-bot/data/sessions && grep -qiE "^APK_SIG_ALLOW=([^#]*[^A-F0-9])?[A-F0-9]{64}" /etc/ms-bot.env && { grep -q "^DATA_KEY=." /etc/ms-bot.env || test -f /opt/ms-bot/data/.vidro-datakey; }' \
-      || { echo "!! The old VPS has no data, no APK_SIG_ALLOW or no DATA_KEY. Nothing was changed."; exit 1; }
-    [ -f "$HOME/.ssh/id_ed25519.pub" ] || { echo "Run first: vps.sh key"; exit 1; }
-    echo "The root password of the NEW VPS may be asked once:"
-    NEW="ssh -o StrictHostKeyChecking=accept-new root@$IP"
-    $NEW 'mkdir -p ~/.ssh && chmod 700 ~/.ssh && K=$(cat) && { grep -qxF "$K" ~/.ssh/authorized_keys 2>/dev/null || echo "$K" >> ~/.ssh/authorized_keys; } && chmod 600 ~/.ssh/authorized_keys' < "$HOME/.ssh/id_ed25519.pub"
-    if $NEW 'test -e /opt/ms-bot/data/sessions/.migrated'; then echo "!! The new VPS already has bots. Nothing was changed."; exit 1; fi
-
-    echo "==> 2. Settings and keys"
-    $OLD 'cat /etc/ms-bot.env' | $NEW 'umask 077; cat > /etc/ms-bot.env.tmp && test -s /etc/ms-bot.env.tmp && mv /etc/ms-bot.env.tmp /etc/ms-bot.env'
-    # an older server keeps the data key in a file: setup.sh must see it, or it would make a new key
-    if $OLD 'test -f /opt/ms-bot/data/.vidro-datakey'; then
-      $OLD 'cat /opt/ms-bot/data/.vidro-datakey' | $NEW 'umask 077; mkdir -p /opt/ms-bot/data && cat > /opt/ms-bot/data/.vidro-datakey && test -s /opt/ms-bot/data/.vidro-datakey'
-    fi
-
-    echo "==> 3. Setting up the new VPS (a few minutes, the old one still works)"
-    SSH="$NEW"; upload_code
-    $NEW 'bash /root/setup.sh'
-
-    echo "==> 4. Stopping the old server (a WhatsApp login must run in one place only) and copying the data"
-    back() { echo "!! It did not work. Starting the old server again."; $NEW 'systemctl disable --now ms-bot cloudflared' >/dev/null 2>&1 || true; $OLD 'systemctl enable --now ms-bot cloudflared' || true; }
-    trap back ERR
-    $OLD 'systemctl disable --now ms-bot'
-    $OLD 'tar -czf - -C /opt/ms-bot data $(cd /opt/ms-bot && ls -d app/sounds 2>/dev/null)' | $NEW 'tar -xzf - -C /opt/ms-bot && touch /opt/ms-bot/data/sessions/.migrated && chown -R msbot:msbot /opt/ms-bot'
-
-    echo "==> 5. Starting the new server"
-    $NEW 'systemctl enable --now ms-bot; for i in $(seq 1 30); do curl -fsS -m 3 http://127.0.0.1:$(grep -oP "^PORT=\K[0-9]+" /etc/ms-bot.env || echo 3000)/health && exit 0; sleep 2; done; journalctl -u ms-bot --no-pager -n 20; exit 1'
-    echo
-
-    echo "==> 6. The Cloudflare tunnel"
-    # the token of the tunnel stays between the two servers and is not printed
-    if $OLD 'systemctl cat cloudflared 2>/dev/null | grep -q -- "--token"'; then
-      $OLD 'systemctl cat cloudflared | grep -oE -- "--token[= ]+[A-Za-z0-9_=-]{40,}" | tail -1 | sed -E "s/--token[= ]+//"' \
-        | $NEW 'read -r t; test -n "$t"; cloudflared service uninstall >/dev/null 2>&1 || true; cloudflared service install "$t" && systemctl enable --now cloudflared'
-    else
-      $OLD 'test -d /etc/cloudflared && tar -czf - -C /etc/cloudflared .' | $NEW 'mkdir -p /etc/cloudflared && tar -xzf - -C /etc/cloudflared && { cloudflared --config /etc/cloudflared/config.yml service install 2>/dev/null || true; } && systemctl enable --now cloudflared'
-    fi
-    $NEW 'sleep 5; systemctl is-active cloudflared'
-    $OLD 'systemctl disable --now cloudflared'
-    trap - ERR
-    echo "$IP" > "$VPS_FILE"
-    echo "Done. This phone now uses $IP. Check the app. Keep the old VPS (it is stopped, its data is still there) until everything is right."
-    ;;
-
   update)
-    # without these two the new code does not start: look before anything is changed
-    $SSH 'grep -qiE "^APK_SIG_ALLOW=([^#]*[^A-F0-9])?[A-F0-9]{64}" /etc/ms-bot.env' || { echo "!! APK_SIG_ALLOW is not set on the VPS. Nothing was changed. Run: vps.sh env APK_SIG_ALLOW=..."; exit 1; }
-    $SSH 'grep -q "^DATA_KEY=." /etc/ms-bot.env || test -f /opt/ms-bot/data/.vidro-datakey' || { echo "!! DATA_KEY is not set on the VPS. Nothing was changed."; exit 1; }
     # Remove the old shared app secret and require the official Android certificate fingerprint.
     $SSH 'set -e; sed -i "/^APP_KEY=/d" /etc/ms-bot.env;
       if grep -q "^NODE_ENV=" /etc/ms-bot.env; then sed -i "s/^NODE_ENV=.*/NODE_ENV=production/" /etc/ms-bot.env; else echo NODE_ENV=production >> /etc/ms-bot.env; fi;
@@ -257,5 +198,5 @@ case "${1:-}" in
     $SSH 'chmod 600 /etc/ms-bot.env; systemctl restart ms-bot && sleep 3 && journalctl -u ms-bot --no-pager -n 10'
     ;;
 
-  *) sed -n 2,15p "$0" ;;
+  *) sed -n 2,13p "$0" ;;
 esac

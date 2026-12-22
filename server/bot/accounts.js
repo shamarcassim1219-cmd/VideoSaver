@@ -701,10 +701,3 @@ export async function accountsAdmin(req, res, url, body) {
 
   return false
 }
-
-/** { phone id: [emails that logged in on it] } (devkey.js, read once) */
-export function accountOwners() {
-  const out = Object.create(null)
-  for (const [email, a] of Object.entries(db.byEmail)) for (const d of a.devs || []) (out[d] ||= []).push(email)
-  return out
-}

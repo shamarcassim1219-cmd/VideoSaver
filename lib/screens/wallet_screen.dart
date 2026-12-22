@@ -7,11 +7,9 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../core/bot_api.dart';
-import '../core/flow.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
 import 'buy_screen.dart';
-import 'freefire_screen.dart' show usdtMoney;
 import 'transfer_screen.dart';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
@@ -131,11 +129,22 @@ class _WalletScreenState extends State<WalletScreen> {
     final hist = ((_w!['history'] as List?) ?? []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
     final pending = _w!['pendingTopup'] == true;
     return ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 28), physics: const AlwaysScrollableScrollPhysics(), children: [
-      FlowHero.of(VC.green,
-        icon: Icons.account_balance_wallet_rounded,
-        title: walletMoney(_bal, _cur),
-        sub: tr('walletBalance'),
-        child: Row(children: [
+      Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(22),
+          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [VC.green, VC.greenDark]),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Icon(Icons.account_balance_wallet_rounded, color: Colors.white70, size: 20),
+            const SizedBox(width: 8),
+            Text(tr('walletBalance'), style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w600)),
+          ]),
+          const SizedBox(height: 8),
+          Text(walletMoney(_bal, _cur), style: const TextStyle(color: Colors.white, fontSize: 34, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 16),
+          Row(children: [
             Expanded(
               child: SizedBox(
                 height: 46,
@@ -163,6 +172,7 @@ class _WalletScreenState extends State<WalletScreen> {
               ),
             ),
           ]),
+        ]),
       ),
       Padding(
         padding: const EdgeInsets.only(top: 12),
@@ -282,9 +292,7 @@ class _WalletScreenState extends State<WalletScreen> {
 /// Pops true when the top-up was sent.
 class TopUpScreen extends StatefulWidget {
   final double? amount;
-  /// LKR for 1 USDT. When set, the money goes straight to the Mini Wallet (Freefire) and never to the main one.
-  final double miniRate;
-  const TopUpScreen({super.key, this.amount, this.miniRate = 0});
+  const TopUpScreen({super.key, this.amount});
   @override
   State<TopUpScreen> createState() => _TopUpScreenState();
 }
@@ -330,9 +338,6 @@ class _TopUpScreenState extends State<TopUpScreen> {
     }
   }
 
-  bool get _mini => widget.miniRate > 0;
-  static const _fire = Color(0xFFE8590C);
-  double get _usdt => ((double.tryParse(_amount.text.trim()) ?? 0) / widget.miniRate * 10000).floorToDouble() / 10000;
   String get _cur => (_w?['currency'] ?? 'Rs.').toString();
   double get _min => ((_w?['minTopup'] as num?) ?? 100).toDouble();
   double get _max => ((_w?['maxTopup'] as num?) ?? 100000).toDouble();
@@ -356,7 +361,7 @@ class _TopUpScreenState extends State<TopUpScreen> {
     if (_needSlip && _slip == null) return _toast(context, tr('needSlip'));
     setState(() => _sending = true);
     try {
-      await BotApi.I.walletTopup(amt, ref, _slip == null ? '' : base64Encode(_slip!), method: _methods.isEmpty ? '' : _methods[_method]['id'].toString(), mini: _mini);
+      await BotApi.I.walletTopup(amt, ref, _slip == null ? '' : base64Encode(_slip!), method: _methods.isEmpty ? '' : _methods[_method]['id'].toString());
       if (mounted) Navigator.of(context).pop(true);
     } on BotError catch (e) {
       if (mounted) _toast(context, e.message);
@@ -409,20 +414,13 @@ class _TopUpScreenState extends State<TopUpScreen> {
   @override
   Widget build(BuildContext context) => LangBuilder(
         builder: (context) => Scaffold(
-          appBar: AppBar(title: Text(_mini ? tx('Mini Wallet top-up') : tr('walletTopUpTitle'), style: const TextStyle(fontWeight: FontWeight.w700))),
+          appBar: AppBar(title: Text(tr('walletTopUpTitle'), style: const TextStyle(fontWeight: FontWeight.w700))),
           body: _w == null
               ? Center(child: _err != null ? Text(_err!, style: TextStyle(color: VC.red)) : CircularProgressIndicator(color: VC.green))
               : ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 28), children: [
-                  if (_mini)
-                    FlowHero.of(_fire,
-                        icon: Icons.local_fire_department_rounded, title: tx('Mini Wallet top-up'), sub: tx('This money goes to your Mini Wallet only, not to the main wallet.'))
-                  else
-                    FlowHero.of(VC.green, icon: Icons.add_card_rounded, title: tr('walletTopUpTitle'), sub: tx('Pay, send the slip, and the money comes to your wallet.')),
-                  const SizedBox(height: 16),
                   SectionLabel(tr('walletAmount')),
                   TextField(
                     controller: _amount,
-                    onChanged: _mini ? (_) => setState(() {}) : null,
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
                     inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
                     style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
@@ -433,22 +431,6 @@ class _TopUpScreenState extends State<TopUpScreen> {
                     for (final a in const [500, 1000, 2000, 5000])
                       ActionChip(label: Text('$a', style: const TextStyle(fontWeight: FontWeight.w700)), onPressed: () => setState(() => _amount.text = '$a')),
                   ]),
-                  if (_mini) ...[
-                    const SizedBox(height: 12),
-                    VCard(
-                      child: Column(children: [
-                        Row(children: [
-                          Expanded(child: Text(tx('You receive'), style: TextStyle(color: VC.sub))),
-                          Text(usdtMoney(_usdt), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-                        ]),
-                        const SizedBox(height: 6),
-                        Row(children: [
-                          Expanded(child: Text(tx('Rate'), style: TextStyle(color: VC.sub))),
-                          Text('1 USDT = ${walletMoney(widget.miniRate, _cur)}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                        ]),
-                      ]),
-                    ),
-                  ],
                   if (_methods.length > 1) ...[
                     const SizedBox(height: 14),
                     SectionLabel(tr('payMethod')),

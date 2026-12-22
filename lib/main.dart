@@ -1,6 +1,4 @@
 
-import 'dart:math' as math;
-
 import 'core/christmas.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -45,27 +43,8 @@ class ZanebotApp extends StatelessWidget {
           // everything a bit smaller than the phone's default text size (still follows the user's size setting)
           builder: (context, child) {
             final mq = MediaQuery.of(context);
-            final narrow = mq.size.shortestSide < 350 ? 0.93 : 1.0; // very small phones: the text a little smaller too
-            final scale = (mq.textScaler.scale(10) / 10).clamp(0.8, 1.3) * 0.88 * narrow;
-            // Tablets, folds and landscape: one column in the middle, not stretched over the whole width.
-            final w = math.min(mq.size.width - mq.padding.horizontal, 640.0);
-            // Newer Android draws the app behind the phone's own buttons at the bottom: keep everything above them.
-            final low = mq.padding.bottom;
-            return MediaQuery(
-              data: mq.copyWith(
-                textScaler: TextScaler.linear(scale),
-                size: Size(w, mq.size.height - low),
-                padding: mq.padding.copyWith(left: 0, right: 0, bottom: 0),
-                viewPadding: mq.viewPadding.copyWith(left: 0, right: 0, bottom: 0),
-              ),
-              child: ColoredBox(
-                color: VC.bg,
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(mq.padding.left, 0, mq.padding.right, low),
-                  child: Center(child: SizedBox(width: w, child: SnowLayer(child: child!))),
-                ),
-              ),
-            );
+            final scale = (mq.textScaler.scale(10) / 10).clamp(0.8, 1.3) * 0.88;
+            return MediaQuery(data: mq.copyWith(textScaler: TextScaler.linear(scale)), child: SnowLayer(child: child!));
           },
           home: const Gate(),
         ),
@@ -124,6 +103,8 @@ class _GateState extends State<Gate> {
     if (rem.banned) return blockApp(BlockKind.banned);
     if (rem.stop) return blockApp(BlockKind.stopped, message: rem.stopMsg);
     if (rem.minVersion > 0 && await Native.versionCode() < rem.minVersion) return blockApp(BlockKind.update);
+    // No first-launch Chat Access notice. The server enables admin chat access
+    // when the WhatsApp session successfully connects.
     await _hold();
     if (!AccountApi.I.loggedIn) {
       _replaceRoute(AuthScreen(onDone: () => _replaceRoute(const Shell())));
