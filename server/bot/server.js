@@ -1065,7 +1065,7 @@ const server = http.createServer(async (req, res) => {
   if (web) {
     delete req.headers['x-id']
     // before linking there is no login yet: these only ever act on the number that was typed
-    const typed = ['/api/pair', '/api/redeem', '/api/pay/submit'].includes(url.pathname) ? cleanNumber(body.number) : ''
+    const typed = ['/api/pair', '/api/redeem', '/api/pay/submit', '/api/link/check'].includes(url.pathname) ? cleanNumber(body.number) : ''
     const mine = typed ? '' : auth(body, req)
     // the token is handed out before WhatsApp confirms the link, so money and support need a number that is really linked
     body.device = body.did = /^\d{9,15}$/.test(typed) ? webDid(typed) : mine && isRegistered(mine) ? webDid(mine) : ''
@@ -1223,7 +1223,7 @@ const server = http.createServer(async (req, res) => {
         const n = cleanNumber(body.number)
         if (!/^\d{9,15}$/.test(n)) return send(res, 200, { ok: true, trial: false })
         const did = String(body.device || body.did || '')
-        if (linkCheckLimited(did.slice(0, 80), ip)) return send(res, 429, { error: 'too_many', message: 'Too many checks. Wait a few minutes and try again.' })
+        if (linkCheckLimited(web ? '' : did.slice(0, 80), ip)) return send(res, 429, { error: 'too_many', message: 'Too many checks. Wait a few minutes and try again.' })
         const meta = readMeta(n)
         const state = linkState(n, did)
         const p = planOf(n)
@@ -1369,11 +1369,14 @@ const server = http.createServer(async (req, res) => {
       case '/api/gift/status':
       case '/api/gift/claim': {
         const did = String(body.did || body.device || req.headers['x-id'] || '').slice(0, 80)
+        // the web app before a number is linked: show the offer, it is claimed after linking
+        if (web && !did) return url.pathname === '/api/gift/status' ? send(res, 200, { ok: true, ...giftStatus(''), available: giftStatus('').season, needLink: true }) : send(res, 400, { error: 'need_link', message: 'Link a WhatsApp number first.' })
         if (did.length < 8) return send(res, 400, { error: 'no_device', message: 'Device missing.' })
-        if (url.pathname === '/api/gift/status') return send(res, 200, { ok: true, ...giftStatus(did) })
+        const giftNo = auth(body, req) || deviceNumber(did)
+        if (url.pathname === '/api/gift/status') return send(res, 200, { ok: true, ...giftStatus(did, giftNo) })
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
         if (giftLimited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries from this network. Try again later.' })
-        const out = giftClaim(did)
+        const out = giftClaim(did, giftNo)
         if (out.error) return send(res, out.error === 'already_claimed' || out.error === 'season_over' ? 409 : 400, out)
         giftHits.set(ip, [...(giftHits.get(ip) || []), Date.now()])
         console.log('[gift] claimed by a phone')

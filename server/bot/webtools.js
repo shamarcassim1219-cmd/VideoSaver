@@ -66,7 +66,7 @@ const FIXED = ['info', 'web/tools', 'pair', 'status', 'settings', 'logout', 'lan
   'dl', 'dl/info', 'pay/info', 'pay/submit', 'wallet', 'wallet/topup', 'wallet/buy', 'support/list', 'support/thread', 'support/new', 'support/send',
   'ff/info', 'ff/transfer', 'ff/player', 'ff/check', 'ff/status', 'ff/order',
   'tg/link', 'tg/status', 'tg/settings', 'tg/texts', 'tg/broadcast', 'tg/logout',
-  'account/login/start', 'account/login/verify', 'account/signup/start', 'account/signup/verify', 'account/me', 'account/logout',
+  'account/login/start', 'account/login/verify', 'account/signup/start', 'account/signup/verify', 'account/me', 'account/logout', 'account/google', 'link/check', 'gift/status', 'gift/claim', 'promo/status', 'promo/claim',
   'account/login/resend', 'account/signup/resend', 'account/change-password', 'account/delete', 'account/forgot/start', 'account/forgot/verify', 'account/forgot/reset',
   'discord/info', 'discord/code', 'invite/me', 'offers'].map((p) => '/api/' + p)
 /** The only paths a browser may call. */
