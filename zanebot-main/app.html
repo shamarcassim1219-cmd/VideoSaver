@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Zanebot Web App</title>
+<meta name="theme-color" content="#1B7F5A">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Zanebot">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" href="/favicon.ico">
+<link rel="manifest" href="/app.webmanifest">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#F4F1EA;color:#18231F}
+  main{max-width:480px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 18px) 16px 60px}
+  h1{font-size:1.5rem;margin:0 0 14px}
+  .card{background:#fff;border:1px solid #E4E0D6;border-radius:16px;padding:16px;margin-bottom:12px}
+  .card h2{font-size:1.05rem;margin:0 0 10px}
+  input,button{font:inherit;width:100%;border-radius:12px;padding:13px}
+  input{border:1px solid #E4E0D6;margin-bottom:10px;background:#fff}
+  input[type=checkbox]{width:22px;height:22px;margin:0;flex:none}
+  button{border:0;background:#1B7F5A;color:#fff;font-weight:700}
+  button.ghost{background:#E3F1E9;color:#145F43;margin-top:8px}
+  button:disabled{opacity:.6}
+  label.row{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 0;border-top:1px solid #E4E0D6}
+  small,.sub{color:#6D736F}
+  .code{font-size:2rem;font-weight:800;letter-spacing:4px;text-align:center;margin:10px 0}
+  #msg{min-height:1.4em;color:#145F43;font-weight:600}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <h1>Zanebot</h1>
+  <p id="msg" role="status"></p>
+
+  <section class="card" id="link">
+    <h2>Link your WhatsApp</h2>
+    <input id="number" type="tel" inputmode="numeric" placeholder="94711234567">
+    <label class="row"><span>I agree to the <a href="/privacy">terms</a>. This is an unofficial tool; if WhatsApp bans the number, that is my responsibility.</span><input id="agree" type="checkbox"></label>
+    <button id="pair">Get pairing code</button>
+  </section>
+
+  <section class="card" id="codebox" hidden>
+    <h2>Enter this code in WhatsApp</h2>
+    <div class="code" id="code">...</div>
+    <p class="sub">WhatsApp → Settings → Linked devices → Link a device → Link with phone number instead.</p>
+    <button class="ghost" id="cancel">Cancel</button>
+  </section>
+
+  <div id="home" hidden>
+    <section class="card"><h2 id="who"></h2><p class="sub" id="state"></p></section>
+    <section class="card">
+      <h2>Video call (Pro)</h2>
+      <input id="video" type="file" accept="video/*">
+      <input id="to" type="tel" inputmode="numeric" placeholder="Number, like 94711234567">
+      <button id="call">Call</button>
+      <button class="ghost" id="stop">End call</button>
+      <small>Only your own number or people who have sent you a message. Video up to 30 MB.</small>
+    </section>
+    <section class="card"><h2>Bot features</h2><div id="features"></div></section>
+    <button class="ghost" id="logout">Unlink bot</button>
+  </div>
+
+  <p><small>iPhone: tap Share, then "Add to Home Screen" to use it like an app.</small></p>
+</main>
+<script>
+(function () {
+  var API = 'https://bot.handloom.online';
+  var $ = function (id) { return document.getElementById(id); };
+  var store = {
+    get: function (k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } },
+    set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+    del: function (k) { try { localStorage.removeItem(k); } catch (e) {} }
+  };
+  var number = store.get('zb_number'), token = store.get('zb_token'), did = store.get('zb_did');
+  if (!did) {
+    did = 'web-' + Array.from(crypto.getRandomValues(new Uint8Array(16)), function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+    store.set('zb_did', did);
+  }
+  var timer = 0, names = {}, drawn = '';
+
+  function say(t) { $('msg').textContent = t || ''; }
+  function api(path, body) {
+    var h = { 'content-type': 'application/json' };
+    if (token) { h['x-number'] = number; h['x-token'] = token; }
+    var url = API + path, opt = { headers: h };
+    if (body) { opt.method = 'POST'; opt.body = JSON.stringify(Object.assign({ number: number, token: token, device: did, did: did }, body)); }
+    else url += '?device=' + encodeURIComponent(did);
+    return fetch(url, opt).then(function (r) {
+      return r.json().then(function (j) {
+        if (!r.ok) { var e = new Error(j.message || 'Something went wrong. Try again.'); e.status = r.status; throw e; }
+        return j;
+      });
+    }, function () { throw new Error('The server cannot be reached. Try again.'); });
+  }
+  function show(id) { ['link', 'codebox', 'home'].forEach(function (x) { $(x).hidden = x !== id; }); }
+  function forget() { clearInterval(timer); token = ''; drawn = ''; store.del('zb_token'); show('link'); }
+
+  function features(settings) {
+    var key = JSON.stringify(settings || {});
+    if (!settings || key === drawn) return;
+    drawn = key;
+    $('features').textContent = '';
+    Object.keys(settings).forEach(function (k) {
+      var row = document.createElement('label'), text = document.createElement('span'), box = document.createElement('input');
+      row.className = 'row'; text.textContent = names[k] || k; box.type = 'checkbox'; box.checked = settings[k];
+      box.onchange = function () { api('/api/settings', { key: k, value: box.checked }).then(function () { say('Saved.'); }, function (e) { box.checked = !box.checked; say(e.message); }); };
+      row.append(text, box); $('features').append(row);
+    });
+  }
+  function refresh() {
+    return api('/api/status').then(function (s) {
+      if (s.status === 'pairing') { show('codebox'); if (s.code) $('code').textContent = s.code; return; }
+      if (s.status === 'not_linked') { forget(); return; }
+      show('home');
+      $('who').textContent = s.name || number;
+      $('state').textContent = s.status === 'need_key' ? 'Your free trial or plan has ended. Buy a plan in the Android app.' : 'Bot: ' + s.status;
+      features(s.settings);
+    }, function (e) { if (e.status === 401) forget(); say(e.message); });
+  }
+  function watch() { clearInterval(timer); refresh(); timer = setInterval(function () { if (!document.hidden) refresh(); }, 5000); }
+
+  $('pair').onclick = function () {
+    var n = $('number').value.replace(/\D/g, '');
+    if (/^0\d{9}$/.test(n)) n = '94' + n.slice(1);
+    if (!/^\d{9,15}$/.test(n)) return say('Enter the number with its country code.');
+    if (!$('agree').checked) return say('Please accept the terms first.');
+    number = n; token = ''; $('pair').disabled = true; say('Getting your code...');
+    api('/api/pair', { number: n, agreed: true, agreedAt: Date.now() }).then(function (r) {
+      token = r.token; store.set('zb_number', n); store.set('zb_token', token);
+      $('code').textContent = r.code || '...'; say(''); show('codebox'); watch();
+    }).catch(function (e) { say(e.message); }).then(function () { $('pair').disabled = false; });
+  };
+  function unlink() { api('/api/logout', {}).then(function () { forget(); say('Unlinked.'); }, function (e) { say(e.message); }); }
+  $('cancel').onclick = unlink;
+  $('logout').onclick = function () { if (confirm('Unlink the bot from this WhatsApp?')) unlink(); };
+  $('call').onclick = function () {
+    var f = $('video').files[0];
+    if (!f) return say('Pick a video first.');
+    if (f.size > 30 * 1024 * 1024) return say('Pick a video smaller than 30 MB.');
+    var rd = new FileReader();
+    $('call').disabled = true; say('Starting the call...');
+    rd.onload = function () {
+      api('/api/videocall', { to: $('to').value.replace(/\D/g, ''), video: String(rd.result).split(',')[1] })
+        .then(function () { say('Calling...'); }, function (e) { say(e.message); })
+        .then(function () { $('call').disabled = false; });
+    };
+    rd.onerror = function () { $('call').disabled = false; say('Could not read that video.'); };
+    rd.readAsDataURL(f);
+  };
+  $('stop').onclick = function () { api('/api/videocall', { stop: true }).then(function () { say('Call ended.'); }, function (e) { say(e.message); }); };
+
+  api('/api/info').then(function (i) { (i.auto || []).forEach(function (a) { names[a.key] = a.title; }); (i.groups || []).forEach(function (g) { names[g.key] = g.title; }); names.publicmode = 'Public mode'; })
+    .catch(function () {}).then(function () { if (token) watch(); else show('link'); });
+})();
+</script>
+</body>
+</html>
