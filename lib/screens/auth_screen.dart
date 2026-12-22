@@ -233,12 +233,6 @@ class _AuthScreenState extends State<AuthScreen> {
                         ),
                       const SizedBox(height: 12),
                       _pill(_creating ? tx('Create account') : tx('Log in'), busy: _busy, onPressed: _submit),
-                      const SizedBox(height: 10),
-                      Text(
-                        _creating ? tx('We email you a 6-digit code to create your account.') : tx('We email you a 6-digit code to finish logging in.'),
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: VC.sub, fontSize: 12.5),
-                      ),
                       const SizedBox(height: 16),
                       Row(children: [
                         Expanded(child: Divider(color: VC.line)),
