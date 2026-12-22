@@ -190,6 +190,8 @@ export function claimNumber(n, device) {
 /** Pro for a request of number n from phone `device`. Pro belongs to the PHONE: when the number is still tied to another
  *  (or an old) phone id but THIS phone has a paid Pro plan (wallet, slip, key, gift), the number moves to this phone. */
 export function proFor(n, device) {
+  // iPhone and web: what was bought on one device works on that device only, also for the same number
+  if (/^(ios|web)-/.test(device || '') && !FREE.has(n) && db.numDev[n] && db.numDev[n] !== device) return hasProDevice(device)
   if (hasPro(n)) return true
   if (!device || !hasProDevice(device)) return false
   // A free number (the owner's, FREE_NUMBERS) keeps its own record and is never moved to a phone, but a phone that
@@ -640,30 +642,6 @@ export function walletAdjust(device, amount, note = '') {
 }
 /** Admin: every phone that has a wallet (or one phone) with its balance. */
 export function walletsAll() { return Object.entries(db.wallets || {}).map(([device, w]) => ({ device, balance: money(w.bal), entries: w.log.length, last: w.log.at(-1)?.at || 0 })) }
-
-/** Takes money for a purchase made with the wallet (Freefire orders). Returns { ok, balance } or { error: 'low_balance' }. */
-export function walletSpend(device, amount, title = 'Purchase', ref = '', type = 'purchase') {
-  amount = money(amount)
-  if (!goodDevice(device) || !(amount > 0)) return { error: 'bad_amount', message: 'Bad amount.' }
-  const w = WL(device)
-  if (w.bal + 0.0001 < amount) return { error: 'low_balance', message: 'Not enough money in your wallet.', balance: money(w.bal), price: amount, need: money(amount - w.bal) }
-  w.bal = money(w.bal - amount)
-  // type lets a purchase show its own icon in the wallet history ('purchase' = Pro plan, 'ffbuy' = Freefire box) instead of all looking like a plan.
-  walletLog(w, { type: String(type || 'purchase'), title: String(title).slice(0, 60), amount: -amount, ref: String(ref).slice(0, 40) })
-  save()
-  return { ok: true, balance: w.bal }
-}
-/** Gives the money of a failed purchase back (same order id is never refunded twice). */
-export function walletRefund(device, amount, title = 'Refund', payId = '') {
-  amount = money(amount)
-  if (!goodDevice(device) || !(amount > 0)) return { error: 'bad_amount' }
-  const w = WL(device)
-  if (payId && w.log.some((e) => e.payId === payId)) return { ok: true, balance: money(w.bal), again: true }
-  w.bal = money(w.bal + amount)
-  walletLog(w, { type: 'refund', title: String(title).slice(0, 60), amount, payId })
-  save()
-  return { ok: true, balance: w.bal }
-}
 
 // ---------------- Promo codes: a phone that is new gets ONE present with a random code. The admin sets the discount. ----------------
 const PROMO_NEW_MS = 7 * DAY   // a phone counts as new for a week after it was first seen

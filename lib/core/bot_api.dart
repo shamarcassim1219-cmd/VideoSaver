@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'config.dart';
+import 'ios_gate.dart';
 import 'native.dart';
 import 'lang.dart';
 
@@ -112,18 +113,6 @@ class BotApi {
   /// Notify me when this contact comes online.
   Future<Map<String, dynamic>> presenceAlert(String jid, bool on) =>
       api('/api/presence/mode', body: on ? {'alertAdd': jid} : {'alertRemove': jid});
-  // ---- Freefire box (Guild Glory / Like / Level Up) ----
-  /// {currency, balance, free, services:[{key,title,unit,ask,available,packs:[{id,qty,price}]}], orders:[...]}
-  Future<Map<String, dynamic>> ffInfo() => _call('/api/ff/info', body: const {});
-  /// Pays from the wallet and sends the order to the reseller API. Returns {order, balance}.
-  Future<Map<String, dynamic>> ffOrder(String service, String pack, String uid) => _call('/api/ff/order', body: {'service': service, 'pack': pack, 'uid': uid});
-  /// Looks the UID up before paying (only if the service has a check API set up). Never throws for "not found" - check `found`.
-  Future<Map<String, dynamic>> ffCheck(String service, String uid) => _call('/api/ff/check', body: {'service': service, 'uid': uid});
-  /// Looks a player up by UID (read only). Returns {player}.
-  Future<Map<String, dynamic>> ffPlayer(String uid, String region) => _call('/api/ff/player', body: {'uid': uid, 'region': region});
-  Future<Map<String, dynamic>> ffStatus(String id) => _call('/api/ff/status', body: {'id': id});
-  /// Moves LKR from the main wallet into the Freefire (USDT) wallet.
-  Future<Map<String, dynamic>> ffTransfer(double lkr) => _call('/api/ff/transfer', body: {'amount': lkr});
   // ---- the Bots tab boxes: on / off and logos, set by the admin ----
   static Map<String, dynamic> platformCache = const {};
   Future<Map<String, dynamic>> platforms() async =>
@@ -143,11 +132,13 @@ class BotApi {
         // Client-reported SHA-256 certificate fingerprint. The production server requires an
         // approved value; this is a compatibility gate, not cryptographic attestation.
         if (_sig.isNotEmpty) 'x-sig': _sig,
+        ...IosGate.headers,
         // Best-effort root/Frida/debugger signals, for the server to log/flag - never a hard gate by itself.
         if (_integrity.isNotEmpty) 'x-integrity': _integrity,
       };
 
-  Future<Map<String, dynamic>> _call(String path, {Map<String, dynamic>? body, Map<String, String> query = const {}}) async {
+  Future<Map<String, dynamic>> _call(String path, {Map<String, dynamic>? body, Map<String, String> query = const {}, bool again = false}) async {
+    await IosGate.ensure();
     final http.Response r;
     try {
       final u = Uri.parse('${Config.botServer}$path').replace(queryParameters: {'device': _device, ...query});
@@ -163,6 +154,10 @@ class BotApi {
       j = jsonDecode(r.body) as Map<String, dynamic>;
     } catch (_) {
       throw BotError('server', 'Server error (${r.statusCode}). Please try again in a moment.');
+    }
+    if (j['error'] == 'ios_ticket' && !again) {
+      await IosGate.ensure(force: true);
+      return _call(path, body: body, query: query, again: true);
     }
     if (j['error'] != null) throw BotError(j['error'].toString(), (j['message'] ?? tx('Something went wrong. Try again.')).toString(), j);
     return j;
@@ -244,7 +239,7 @@ class BotApi {
   /// {id, title, type, msgs: [{o: 0|1, n, t, at}]}
   Future<Map<String, dynamic>> tgChat(String id) => _tg('/api/tg/chat', {'chat': id});
   /// Headers + addresses of the pictures, videos and voice messages in the Telegram chats.
-  Map<String, String> get tgHeaders => {'x-id': tgId, 'x-token': tgAppToken, if (tguToken.isNotEmpty) 'x-tgu': tguToken, if (_sig.isNotEmpty) 'x-sig': _sig};
+  Map<String, String> get tgHeaders => {'x-id': tgId, 'x-token': tgAppToken, if (tguToken.isNotEmpty) 'x-tgu': tguToken, if (_sig.isNotEmpty) 'x-sig': _sig, ...IosGate.headers};
   /// Files of the person's own account start with "u:" / "t:", the others belong to the bot.
   String tgFileUrl(String fileId) =>
       '${Config.botServer}/api/${fileId.startsWith('u:') || fileId.startsWith('t:') ? 'tgu' : 'tg'}/file?f=${Uri.encodeQueryComponent(fileId)}&device=${Uri.encodeQueryComponent(_device)}';

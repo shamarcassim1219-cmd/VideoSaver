@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'native.dart';
 import 'remote.dart';
 
 /// Unity ads through the official Android SDK (UnityAdsBridge.kt). Everything is set in the admin app
@@ -58,7 +59,8 @@ class Ads extends ChangeNotifier {
   DateTime _lastInter = DateTime.fromMillisecondsSinceEpoch(0);
 
   Map<String, dynamic> get _cfg => Remote.I.ads;
-  bool get on => _cfg['enabled'] == true && (_cfg['game_id'] ?? '').toString().trim().isNotEmpty;
+  // the ads run through the Android SDK, the iPhone app has none
+  bool get on => !isIos && _cfg['enabled'] == true && (_cfg['game_id'] ?? '').toString().trim().isNotEmpty;
   bool get bannerOn => on && ready && _cfg['banner_on'] == true && banner.isNotEmpty;
   String get banner => (_cfg['banner'] ?? '').toString().trim();
   String get _inter => (_cfg['interstitial'] ?? '').toString().trim();

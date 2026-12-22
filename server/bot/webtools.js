@@ -61,10 +61,9 @@ export const WEB_TOOLS = {
 // listed by the packages, but not a page of its own in the app either
 const HIDDEN = new Set(['callrem'])
 
-const FIXED = ['info', 'web/tools', 'pair', 'status', 'settings', 'logout', 'language', 'wa/texts', 'tools', 'redeem', 'platforms', 'pay/status',
+const FIXED = ['info', 'web/tools', 'pair', 'status', 'settings', 'logout', 'language', 'wa/texts', 'tools', 'platforms', 'pay/status',
   'chats', 'chat', 'chat/send', 'chat/send-media', 'chat/older', 'chat/edit', 'chat/delete', 'media',
   'dl', 'dl/info', 'pay/info', 'pay/submit', 'wallet', 'wallet/topup', 'wallet/buy', 'support/list', 'support/thread', 'support/new', 'support/send',
-  'ff/info', 'ff/transfer', 'ff/player', 'ff/check', 'ff/status', 'ff/order',
   'tg/link', 'tg/status', 'tg/settings', 'tg/texts', 'tg/broadcast', 'tg/logout',
   'account/login/start', 'account/login/verify', 'account/signup/start', 'account/signup/verify', 'account/me', 'account/logout', 'account/google', 'link/check', 'gift/status', 'gift/claim', 'promo/status', 'promo/claim',
   'account/login/resend', 'account/signup/resend', 'account/change-password', 'account/delete', 'account/forgot/start', 'account/forgot/verify', 'account/forgot/reset',

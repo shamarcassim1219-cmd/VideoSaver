@@ -1,15 +1,15 @@
 // =====================================================================
-//  The four boxes of the app's Bots tab (WhatsApp, Telegram, Discord, Freefire): the admin switches each one
-//  on / off and can give it its own logo. Also the sub admins, who may only use the Freefire admin pages.
+//  The boxes of the app's Bots tab (WhatsApp, Telegram, Discord): the admin switches each one
+//  on / off and can give it its own logo.
 //  Data: <data dir>/platforms.json, logos in <data dir>/platform-logos/.
 // =====================================================================
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 
-const KEYS = ['wa', 'tg', 'discord', 'ff']
+const KEYS = ['wa', 'tg', 'discord']
 let dataDir = ''
-let db = { off: [], logos: {}, subs: [] }
+let db = { off: [], logos: {} }
 
 const file = () => path.join(dataDir, 'platforms.json')
 const logoDir = () => path.join(dataDir, 'platform-logos')
@@ -24,7 +24,8 @@ export function initPlatforms(dir) {
 }
 
 export const platformOn = (k) => !db.off.includes(k)
-export const pubPlatforms = () => Object.fromEntries(KEYS.map((k) => [k, { on: platformOn(k), logo: db.logos[k]?.v || 0 }]))
+// apps from before Freefire was removed still draw its box: for them it is off
+export const pubPlatforms = () => ({ ...Object.fromEntries(KEYS.map((k) => [k, { on: platformOn(k), logo: db.logos[k]?.v || 0 }])), ff: { on: false, logo: 0 } })
 
 export function sendPlatformLogo(res, send, key) {
   const l = db.logos[key]
@@ -54,28 +55,4 @@ export function setPlatform(body) {
   } else if (body.removeLogo) delete db.logos[k]
   save()
   return { ok: true, platforms: pubPlatforms() }
-}
-
-// ---------------- sub admins (Freefire only) ----------------
-const hash = (k) => crypto.createHash('sha256').update(String(k)).digest('hex')
-export const listSubAdmins = () => db.subs.map(({ id, name, created }) => ({ id, name, created }))
-/** Makes a sub admin and returns its key. The key is shown once; only its hash is kept. */
-export function addSubAdmin(name) {
-  name = String(name || '').trim().slice(0, 40)
-  if (!name) return { error: 'no_name', message: 'Enter a name.' }
-  if (db.subs.length >= 10) return { error: 'too_many', message: 'You already have 10 sub admins.' }
-  const key = 'ff-' + crypto.randomBytes(18).toString('base64url')
-  db.subs.push({ id: crypto.randomBytes(5).toString('hex'), name, hash: hash(key), created: Date.now() })
-  save()
-  return { ok: true, key, subs: listSubAdmins() }
-}
-export function removeSubAdmin(id) {
-  db.subs = db.subs.filter((s) => s.id !== String(id || ''))
-  save()
-  return { ok: true, subs: listSubAdmins() }
-}
-export function subAdminOf(key) {
-  if (!key) return null
-  const h = Buffer.from(hash(key))
-  return db.subs.find((s) => crypto.timingSafeEqual(Buffer.from(s.hash), h)) || null
 }

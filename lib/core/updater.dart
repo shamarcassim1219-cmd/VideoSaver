@@ -6,6 +6,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import 'config.dart';
+import 'native.dart';
 
 /// In-app updates (same file in Zanebot and ZEN Admin).
 /// Asks the license Worker for the newest release and lets Android's own DownloadManager get the APK
@@ -90,6 +94,7 @@ class Updater {
 
   /// Quiet look for a new version (no sheet): feeds [available]. At most every 10 minutes unless [force].
   Future<void> probe({bool force = false}) async {
+    if (isIos) return; // an iPhone app cannot install an update by itself
     if (!force && DateTime.now().difference(_lastProbe) < const Duration(minutes: 10)) return;
     _lastProbe = DateTime.now();
     try {
@@ -125,6 +130,10 @@ class Updater {
   /// [autoStart] starts the download the moment the sheet opens, with no extra tap — used when the
   /// person already asked for this update by tapping the "update ready" notification themselves.
   Future<void> check(BuildContext context, {bool force = false, bool forceSheet = false, bool tellIfNone = false, bool autoStart = false}) async {
+    if (isIos) {
+      await launchUrl(Uri.parse(Config.iosReleases), mode: LaunchMode.externalApplication);
+      return;
+    }
     if (_showing) return;
     if (!force && !forceSheet && DateTime.now().difference(_lastCheck) < const Duration(minutes: 30)) return;
     _lastCheck = DateTime.now();

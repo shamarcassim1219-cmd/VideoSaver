@@ -10,7 +10,6 @@ import '../core/bot_api.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
 import 'buy_screen.dart';
-import 'transfer_screen.dart';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
@@ -156,21 +155,6 @@ class _WalletScreenState extends State<WalletScreen> {
                 ),
               ),
             ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: SizedBox(
-                height: 46,
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white70), padding: const EdgeInsets.symmetric(horizontal: 8)),
-                  onPressed: () async {
-                    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TransferScreen()));
-                    _load();
-                  },
-                  icon: const Icon(Icons.swap_horiz_rounded),
-                  label: FittedBox(child: Text(tx('Transfer'), style: const TextStyle(fontWeight: FontWeight.w800))),
-                ),
-              ),
-            ),
           ]),
         ]),
       ),
@@ -239,8 +223,6 @@ class _WalletScreenState extends State<WalletScreen> {
     final (icon, color) = switch (type) {
       'topup' => (Icons.add_circle_rounded, VC.green),
       'purchase' => (Icons.workspace_premium_rounded, const Color(0xFFE08A00)),
-      'ffmove' => (Icons.swap_horiz_rounded, const Color(0xFFFF6B1A)),
-      'ffbuy' => (Icons.local_fire_department_rounded, const Color(0xFFD93A0B)), // Freefire box: its own icon/color, not the Pro-plan crown
       'gift' => (Icons.card_giftcard_rounded, const Color(0xFF229ED9)),
       _ => (Icons.receipt_long_rounded, const Color(0xFF5E5CE6)),
     };

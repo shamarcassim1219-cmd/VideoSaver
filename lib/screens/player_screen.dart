@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:chewie/chewie.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -6,6 +8,7 @@ import 'package:video_player/video_player.dart';
 import '../core/bot_api.dart';
 import '../core/downloads.dart';
 import '../core/lang.dart';
+import '../core/native.dart';
 import '../core/theme.dart';
 
 /// Plays a TikTok / Instagram / Facebook video inside Zanebot (no external app opens).
@@ -48,7 +51,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
     try {
       final VideoPlayerController vc;
       if (widget.localUri != null) {
-        vc = VideoPlayerController.contentUri(Uri.parse(widget.localUri!));
+        vc = isIos
+            ? VideoPlayerController.file(File(await Native.iosFile(widget.localUri!)))
+            : VideoPlayerController.contentUri(Uri.parse(widget.localUri!));
       } else {
         final r = await BotApi.I.dlStream(widget.url);
         final stream = (r['url'] ?? '').toString();
@@ -73,7 +78,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
-  Future<void> _openExternally() => launchUrl(Uri.parse(widget.localUri ?? widget.url), mode: LaunchMode.externalApplication);
+  Future<void> _openExternally() async {
+    if (isIos && widget.localUri != null) return Downloads.openFile(widget.localUri!, 'video/mp4');
+    await launchUrl(Uri.parse(widget.localUri ?? widget.url), mode: LaunchMode.externalApplication);
+  }
 
   @override
   void dispose() {

@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'bot_api.dart';
 import 'config.dart';
+import 'ios_gate.dart';
 import 'native.dart';
 
 class AccountError implements Exception {
@@ -71,10 +72,12 @@ class AccountApi {
   Map<String, String> get _headers => {
         'Content-Type': 'application/json',
         if (_sig.isNotEmpty) 'x-sig': _sig,
+        ...IosGate.headers,
         if (token.isNotEmpty) 'x-account-token': token,
       };
 
-  Future<Map<String, dynamic>> _call(String path, {Map<String, dynamic>? body}) async {
+  Future<Map<String, dynamic>> _call(String path, {Map<String, dynamic>? body, bool again = false}) async {
+    await IosGate.ensure();
     final http.Response r;
     // every account call carries this phone's id, so a Pro notice can reach this phone even with no WhatsApp number linked
     if (body != null && !body.containsKey('device')) {
@@ -94,6 +97,10 @@ class AccountApi {
       j = jsonDecode(r.body) as Map<String, dynamic>;
     } catch (_) {
       throw AccountError('server', 'Server error (${r.statusCode}). Please try again in a moment.');
+    }
+    if (j['error'] == 'ios_ticket' && !again) {
+      await IosGate.ensure(force: true);
+      return _call(path, body: body, again: true);
     }
     if (j['error'] != null) throw AccountError(j['error'].toString(), (j['message'] ?? 'Something went wrong. Try again.').toString(), wait: ((j['wait'] as num?) ?? 0).toInt());
     // The server answers ok:true here even when it could not actually email the code (so a working

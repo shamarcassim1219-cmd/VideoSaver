@@ -18,7 +18,6 @@ import 'support_screen.dart';
 import 'buy_screen.dart';
 import 'terms_screen.dart';
 import 'whatsapp_manage.dart';
-import 'freefire_screen.dart';
 import 'discord_page.dart';
 import 'telegram_manage.dart';
 
@@ -649,21 +648,6 @@ class _BotsScreenState extends State<BotsScreen> {
             sub: !_on('discord') ? tr('notAvailableNow') : tx('Add the bot to your server'),
             colors: const [Color(0xFF6D78F5), Color(0xFF3B45C4)],
             onTap: () => _box('discord', 'Discord', () => _openPage(const DiscordPage())),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _BotTile(
-            index: 3,
-            icon: Icons.local_fire_department_rounded,
-            pro: false,
-            proOn: _pro,
-            title: 'Freefire',
-            logo: _logo('ff'),
-            locked: !_on('ff'),
-            sub: !_on('ff') ? tr('notAvailableNow') : tx('Guild Glory, Like and Level Up'),
-            colors: const [Color(0xFFFF8A1F), Color(0xFFD93A0B)],
-            onTap: () => _box('ff', 'Freefire', () => _openPage(const FreefireScreen())),
           ),
         ),
       ]),

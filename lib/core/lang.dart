@@ -11,6 +11,7 @@ import 'strings3.dart';
 import 'strings4.dart';
 import 'strings5.dart';
 import 'strings_ta.dart';
+import 'ios_gate.dart';
 import 'native.dart';
 
 /// One language for the whole app AND the WhatsApp bot. The app offers English, Sinhala and Tamil only
@@ -81,11 +82,13 @@ class Lang extends ChangeNotifier {
     }
     try {
       final sig = await Native.sigHash();
+      await IosGate.ensure();
       final r = await http
           .post(Uri.parse('${Config.botServer}/api/language'),
               headers: {
                 'Content-Type': 'application/json',
                 if (sig.isNotEmpty) 'x-sig': sig,
+                ...IosGate.headers,
               },
               body: jsonEncode({'number': creds.$1, 'token': creds.$2, 'lang': code}))
           .timeout(const Duration(seconds: 15));

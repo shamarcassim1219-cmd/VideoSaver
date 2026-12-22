@@ -24,7 +24,7 @@ const JOKES = ['Why do programmers prefer dark mode? Because light attracts bugs
 const QUOTES = ['Small steps every day add up.', 'Done is better than perfect.', 'Learn from yesterday, work today.']
 
 export const COMMANDS = [
-  cmd('redeem', 'Turn on Pro with your bot key', (i) => {
+  cmd('redeem', 'Turn on Pro with the code from the Zanebot app', (i) => {
     const id = i.user.id, last = tries.get(id) || 0
     if (Date.now() - last < 10_000) return 'Wait a few seconds and try again.'
     tries.set(id, Date.now())
@@ -38,8 +38,8 @@ export const COMMANDS = [
     if (r.error) return '❌ ' + r.message
     remember(id)
     return `✅ Pro is on (${r.days} days).`
-  }, [['key', 'BOT-XXXX-XXXX']]),
-  cmd('myplan', 'See your plan', (i) => isProUser(i.user.id) ? `⭐ Pro until <t:${Math.floor(proUntil(i.user.id) / 1000)}:f>` : 'You do not have Pro. Use /redeem with a bot key.'),
+  }, [['key', 'DC-XXXXXXXX']]),
+  cmd('myplan', 'See your plan', (i) => isProUser(i.user.id) ? `⭐ Pro until <t:${Math.floor(proUntil(i.user.id) / 1000)}:f>` : 'You do not have Pro. Buy a package with Discord in the Zanebot app, then use /redeem.'),
   cmd('help', 'List all commands', () => COMMANDS.map((c) => `\`/${c.name}\` – ${c.description}`).join('\n')),
   cmd('ping', 'Check the bot speed', (i) => `🏓 ${Math.max(0, Math.round(i.client.ws.ping))} ms`),
   cmd('about', 'About this bot', () => `🤖 *${config.BOT_NAME}* – made by ${config.FOUNDER.name}`),
@@ -108,7 +108,7 @@ const clean = (list) => [...new Set((Array.isArray(list) ? list : []).map(String
 /** '' = allowed, otherwise the message to show. */
 export function refusal(name, userId) {
   if (rules.off.includes(name)) return '⛔ This command is turned off right now.'
-  if (rules.pro.includes(name) && !isProUser(userId)) return '🔒 This is a Pro command. Use /redeem with your bot key.'
+  if (rules.pro.includes(name) && !isProUser(userId)) return '🔒 This is a Pro command. Buy a package with Discord in the Zanebot app, then use /redeem.'
   return ''
 }
 

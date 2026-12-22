@@ -370,7 +370,7 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
 
   Future<void> _pickAudio() async {
     await _stopPreview();
-    final group = XTypeGroup(label: tx('Audio'), mimeTypes: <String>['audio/*']);
+    final group = XTypeGroup(label: tx('Audio'), mimeTypes: <String>['audio/*'], uniformTypeIdentifiers: <String>['public.audio']);
     final f = await openFile(acceptedTypeGroups: <XTypeGroup>[group]);
     if (f == null) return;
     final b = await f.readAsBytes();

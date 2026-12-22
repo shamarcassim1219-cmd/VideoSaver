@@ -20,6 +20,7 @@ import '../core/bot_api.dart';
 import '../core/downloads.dart';
 import '../core/flow.dart';
 import '../core/lang.dart';
+import '../core/native.dart';
 import '../core/packages.dart';
 import '../core/theme.dart';
 import 'number_checker_screen.dart';
@@ -453,7 +454,8 @@ class _ToolsPageState extends State<ToolsPage> {
         ('numcheck', Icons.travel_explore_rounded, const Color(0xFF007AFF), tr('tNumCheck'), const NumberCheckerScreen()),
       ]),
       (tx('Sound'), [
-        ('callrec', Icons.mic_rounded, const Color(0xFFFF453A), tr('tCallRec'), const CallRecorderScreen()),
+        // iOS gives no app the sound of a call, so this tool cannot exist on an iPhone
+        if (!isIos) ('callrec', Icons.mic_rounded, const Color(0xFFFF453A), tr('tCallRec'), const CallRecorderScreen()),
         ('vcall', Icons.video_call_rounded, const Color(0xFF00A884), tx('Video call'), const VideoCallPage()),
         ('soundsticker', Icons.volume_up_rounded, const Color(0xFFFF2D55), tx('Sound sticker'), const SoundStickerPage()),
       ]),

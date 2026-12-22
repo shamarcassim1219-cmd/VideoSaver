@@ -2,7 +2,7 @@
 const Map<String, Map<String, String>> extraStrings = {
   'refundPolicy': {'en': 'Refund policy', 'si': 'මුදල් ආපසු ගෙවීමේ policy', 'ta': 'பணம் திருப்பித் தரும் கொள்கை'},
   'refundPolicySub': {'en': 'When payments can and cannot be refunded', 'si': 'refund කරන සහ නොකරන අවස්ථා', 'ta': 'எப்போது refund கிடைக்கும், கிடைக்காது'},
-  'inviteTitleTg': {'en': 'Get a {t} Telegram bot key', 'si': '{t} Telegram bot key එකක් ගන්න', 'ta': '{t} Telegram bot key பெறுங்கள்'},
+  'inviteTitleTg': {'en': 'Get a {t} Telegram bot reward', 'si': '{t} Telegram bot reward එකක් ගන්න', 'ta': '{t} Telegram bot reward பெறுங்கள்'},
   'inviteTitleWa': {'en': 'Get {t} of WhatsApp bot time', 'si': 'WhatsApp bot කාලය {t}ක් ගන්න', 'ta': '{t} WhatsApp bot நேரம் பெறுங்கள்'},
   'inviteRowWa': {'en': 'Get free WhatsApp bot time', 'si': 'නොමිලේ WhatsApp bot කාලය', 'ta': 'இலவச WhatsApp bot நேரம்'},
   'inviteOnce': {

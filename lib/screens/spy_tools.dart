@@ -295,7 +295,7 @@ class _StegoPageState extends State<StegoPage> {
       Uint8List? b;
       if (_read) {
         // the untouched file is needed, so the file picker and not the photo picker
-        final group = XTypeGroup(label: tx('Photo'), mimeTypes: <String>['image/png']);
+        final group = XTypeGroup(label: tx('Photo'), mimeTypes: <String>['image/png'], uniformTypeIdentifiers: <String>['public.png']);
         b = await (await openFile(acceptedTypeGroups: <XTypeGroup>[group]))?.readAsBytes();
       } else {
         b = await (await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1600, maxHeight: 1600, imageQuality: 92))?.readAsBytes();

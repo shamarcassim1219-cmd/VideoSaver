@@ -9,16 +9,16 @@ import fs from 'node:fs'
 import path from 'node:path'
 import config from './config.js'
 import { initExtra, appExtra, adminExtra, accountExtra, logoRoute } from './ms-extra.js'
-import { initFreefire, ffApp, ffAdmin } from './freefire.js'
 import { lockText, unlockText, hideInPhoto, readFromPhoto, SPY_TEXT } from './spytools.js'
 import { initTgUser, tgUserApp, tgUserAdmin } from './tguser.js'
-import { initPlatforms, platformOn, pubPlatforms, setPlatform, sendPlatformLogo, subAdminOf, listSubAdmins, addSubAdmin, removeSubAdmin } from './platforms.js'
+import { initPlatforms, platformOn, pubPlatforms, setPlatform, sendPlatformLogo } from './platforms.js'
 import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, accountEmailOf, emailPro, linkAccountNumber, accountsForNumber, setAccountHook, noteAccountDevice } from './accounts.js'
 import { sendFcmTopic, fcmReady, fcmProblem } from './fcm.js'
 import { listSfx, sfxFile, sfxMime } from './soundsticker.js'
 import { VCALL_TEXT } from './videocall.js'
 import { mediaOk } from './safemedia.js'
 import { WEB_PATHS, webTools, toWebp } from './webtools.js'
+import { initIos, iosHello, helloLimited, iosDevice, iosConfig, setIosConfig, forIphone } from './ios.js'
 import { dlRoute } from './dl.js'
 import { initRewards, rewardApp, rewardAdmin, inviteLanding, onDeviceLinked, rewardInfo } from './rewards.js'
 import { createBot, SESSIONS_DIR } from './bot.js'
@@ -526,13 +526,7 @@ async function adminRoute(req, res, url, clientIp) {
   adminCors(res)
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end() }
   if (!ADMIN_KEY) return send(res, 503, { error: 'no_admin_key', message: 'Set ADMIN_KEY on the bot server first.' })
-  // A sub admin's key opens only the Freefire pages; everything else answers like a wrong key.
-  const sub = safeEqual(req.headers['x-admin-key'], ADMIN_KEY) ? null : subAdminOf(req.headers['x-admin-key'])
-  if (sub) {
-    if (url.pathname === '/admin/me') return send(res, 200, { ok: true, role: 'ff', name: sub.name })
-    if (!url.pathname.startsWith('/admin/ff/')) return send(res, 403, { error: 'ff_only', message: 'Sub admins can only use Freefire.' })
-    req.subAdmin = sub.name
-  } else if (!safeEqual(req.headers['x-admin-key'], ADMIN_KEY)) {
+  if (!safeEqual(req.headers['x-admin-key'], ADMIN_KEY)) {
     if (rateLimited('admin-auth:' + (clientIp || req.socket.remoteAddress || 'unknown'))) {
       return send(res, 429, { error: 'too_many', message: 'Too many failed admin sign-in attempts. Wait a few minutes.' })
     }
@@ -548,14 +542,8 @@ async function adminRoute(req, res, url, clientIp) {
       if (req.method === 'POST') { const out = setPlatform(await readBody(req, 1_500_000)); return send(res, out.error ? 400 : 200, out) }
       return send(res, 200, { ok: true, platforms: pubPlatforms() })
     }
-    if (url.pathname === '/admin/subadmins') {
-      if (req.method === 'POST') {
-        const body = await readBody(req)
-        const out = body.delete ? removeSubAdmin(body.delete) : addSubAdmin(body.name)
-        return send(res, out.error ? 400 : 200, out)
-      }
-      return send(res, 200, { ok: true, subs: listSubAdmins() })
-    }
+    // the iPhone app: on / off, the message people see, and the oldest build that may still be used
+    if (url.pathname === '/admin/ios') return send(res, 200, req.method === 'POST' ? setIosConfig(await readBody(req)) : { ok: true, ...iosConfig() })
     if (url.pathname.startsWith('/admin/rewards')) {
       const b = req.method === 'POST' ? await readBody(req, 10_000) : {}
       if (await rewardAdmin(req, res, url, b)) return
@@ -564,7 +552,6 @@ async function adminRoute(req, res, url, clientIp) {
       const b = req.method === 'POST' ? await readBody(req, 10_000) : {}
       if (await accountsAdmin(req, res, url, b)) return
     }
-    if (await ffAdmin(req, res, url)) return
     if (await adminExtra(req, res, url)) return
     if (url.pathname === '/admin/bots') {
       const wa = listWhatsApp(), tg = listTelegram()
@@ -967,7 +954,7 @@ setAccountHook((numbers, accDevs, c) => {
 })
 
 // ---------- routes ----------
-// ---------- the web app (zanebot.online/app, for iPhone users) ----------
+// ---------- the web app (zanebot.online/app, for Windows users) ----------
 // A browser cannot send the APK signature, so ONLY the site's own origin and ONLY these few paths are let in without it.
 // WEB_ORIGINS= (empty) on the server turns the web app off.
 const WEB_ORIGINS = (process.env.WEB_ORIGINS ?? 'https://zanebot.online,https://www.zanebot.online').split(',').map((s) => s.trim()).filter(Boolean)
@@ -1037,8 +1024,20 @@ const server = http.createServer(async (req, res) => {
   // which Bots boxes are on, and their logos (public: nothing private in it)
   if (url.pathname === '/api/platforms') return send(res, 200, { ok: true, platforms: pubPlatforms() })
   if (url.pathname === '/api/platforms/logo') return sendPlatformLogo(res, send, url.searchParams.get('k'))
-  const sig = String(req.headers['x-sig'] || '').toUpperCase()
-  if (REQUIRE_SIG && !sig && !web) return send(res, 401, { error: 'bad_signature', message: 'Update to the official signed app.' })
+  // the iPhone app: no APK signature, a signed hello and a ticket instead (see ios.js)
+  if (url.pathname === '/api/ios/hello') {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+    if (web || helloLimited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
+    const out = iosHello(await readBody(req, 2000))
+    return send(res, out.error ? 400 : 200, out)
+  }
+  if (url.pathname === '/api/ios/config') return send(res, 200, { ok: true, ...iosConfig() })
+  const iosTicket = web ? '' : String(req.headers['x-ios'] || '')
+  const ios = iosTicket ? iosDevice(iosTicket) : ''
+  if (iosTicket && !ios) return send(res, 403, { error: 'ios_ticket', message: 'Try again.' })
+  if (ios && !iosConfig().on) return send(res, 503, { error: 'off', message: iosConfig().message || 'This is temporarily unavailable. Please try again later.' })
+  const sig = ios ? '' : String(req.headers['x-sig'] || '').toUpperCase()
+  if (REQUIRE_SIG && !sig && !web && !ios) return send(res, 401, { error: 'bad_signature', message: 'Update to the official signed app.' })
   if (sig && !APK_SIG_ALLOW.some((allowed) => safeEqual(sig, allowed))) {
     return send(res, 401, { error: 'bad_signature', message: 'This app build is not on the approved signing list.' })
   }
@@ -1061,11 +1060,15 @@ const server = http.createServer(async (req, res) => {
   if (!mediaOk(...({ '/api/soundsticker': [body.media, body.audio], '/api/meme': [body.sticker, body.audio], '/api/stego/hide': [body.photo], '/api/stego/read': [body.photo], '/api/videocall': [body.video],
     '/api/chat/send-media': body.kind === 'document' ? [] : [body.data] }[url.pathname] || []))) return send(res, 400, { error: 'bad_file', message: 'That file is not a photo, video or sound this tool can use.' })
   // the phone id of a web user is made on this server; nobody may send one from outside
-  if (!web && /^web-/i.test(String(body.device || body.did || req.headers['x-id'] || ''))) return send(res, 403, { error: 'bad_device', message: 'Device not accepted.' })
+  if (!web && !ios && [body.device, body.did, req.headers['x-id']].some((d) => /^\s*(web|ios)-/i.test(String(d || '')))) return send(res, 403, { error: 'bad_device', message: 'Device not accepted.' })
+  if (ios) {
+    delete req.headers['x-id']
+    body.device = body.did = ios   // from the ticket: whatever id the request itself names is ignored
+  }
   if (web) {
     delete req.headers['x-id']
     // before linking there is no login yet: these only ever act on the number that was typed
-    const typed = ['/api/pair', '/api/redeem', '/api/pay/submit', '/api/link/check'].includes(url.pathname) ? cleanNumber(body.number) : ''
+    const typed = ['/api/pair', '/api/pay/submit', '/api/link/check'].includes(url.pathname) ? cleanNumber(body.number) : ''
     const mine = typed ? '' : auth(body, req)
     // the token is handed out before WhatsApp confirms the link, so money and support need a number that is really linked
     body.device = body.did = /^\d{9,15}$/.test(typed) ? webDid(typed) : mine && isRegistered(mine) ? webDid(mine) : ''
@@ -1108,8 +1111,8 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  // A box the admin switched off refuses new links / new orders, not only hides them in the app.
-  if (((url.pathname === '/api/tg/link' || url.pathname === '/api/tgu/start') && !platformOn('tg')) || ((url.pathname === '/api/ff/order' || url.pathname === '/api/ff/transfer') && !platformOn('ff'))) {
+  // A box the admin switched off refuses new links, not only hides them in the app.
+  if ((url.pathname === '/api/tg/link' || url.pathname === '/api/tgu/start') && !platformOn('tg')) {
     return send(res, 503, { error: 'off', message: 'This is temporarily unavailable. Please try again later.' })
   }
 
@@ -1117,12 +1120,7 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname.startsWith('/api/tgu/')) {
     const n = auth(body, req) || '', did = String(body.device || body.did || '').slice(0, 80)
     const can = n ? canUse(n, req, body, 'tg') : (deviceFeat(did, 'tg') || accountPro(req))
-    return tgUserApp(req, res, url, body, { send, sendFile: (f) => sendBytes(req, res, f), can, limited: rateLimited })
-  }
-
-  // Zanebot: Freefire box (Guild Glory / Like / Level Up)
-  if (url.pathname.startsWith('/api/ff/')) {
-    if (await ffApp(req, res, url, body)) return
+    return tgUserApp(req, res, url, body, { send, sendFile: async (f) => sendBytes(req, res, ios ? await forIphone(f) : f), can, limited: rateLimited })
   }
 
   // Zanebot: plan payments and in-app support
@@ -1370,9 +1368,13 @@ const server = http.createServer(async (req, res) => {
       case '/api/gift/claim': {
         const did = String(body.did || body.device || req.headers['x-id'] || '').slice(0, 80)
         // the web app before a number is linked: show the offer, it is claimed after linking
-        if (web && !did) return url.pathname === '/api/gift/status' ? send(res, 200, { ok: true, ...giftStatus(''), available: giftStatus('').season, needLink: true }) : send(res, 400, { error: 'need_link', message: 'Link a WhatsApp number first.' })
+        // One gift per WhatsApp number: a phone id alone can be made up, a linked number cannot. Same rule for Android, iPhone and the web.
+        const giftNo = auth(body, req)
+        if (web ? !did : did.length >= 8 && !(giftNo && isRegistered(giftNo))) {
+          const g = giftStatus(did)
+          return url.pathname === '/api/gift/status' ? send(res, 200, { ok: true, ...g, available: web ? g.season : g.available, needLink: true }) : send(res, 400, { error: 'need_link', message: 'Link a WhatsApp number first.' })
+        }
         if (did.length < 8) return send(res, 400, { error: 'no_device', message: 'Device missing.' })
-        const giftNo = auth(body, req) || deviceNumber(did)
         if (url.pathname === '/api/gift/status') return send(res, 200, { ok: true, ...giftStatus(did, giftNo) })
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
         if (giftLimited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries from this network. Try again later.' })
@@ -1389,6 +1391,7 @@ const server = http.createServer(async (req, res) => {
 
       // Bot key eka dala dawas add karanawa
       case '/api/redeem': {
+        if (ios) return send(res, 410, { error: 'gone', message: 'Buy a package in the app.' })
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
         const n = cleanNumber(body.number)
         if (!/^\d{9,15}$/.test(n)) return send(res, 400, { error: 'bad_number', message: 'Enter the number with its country code, like 94711234567.' })
@@ -1465,8 +1468,7 @@ const server = http.createServer(async (req, res) => {
         try {
           const r = await s.media(body.id)
           if (!r) return send(res, 404, { error: 'gone', message: 'This file is no longer available.' })
-          res.writeHead(200, { 'Content-Type': r.mime, 'Content-Length': r.buf.length, 'Cache-Control': 'private, max-age=86400' })
-          return res.end(r.buf)
+          return sendBytes(req, res, ios ? await forIphone({ data: r.buf, mime: r.mime }) : { data: r.buf, mime: r.mime })
         } catch (e) {
           return send(res, e.message === 'too_big' ? 413 : 500, { error: 'failed', message: e.message === 'too_big' ? 'This video is too big to open here.' : 'Could not open this file. It may be too old.' })
         }
@@ -1773,9 +1775,8 @@ const server = http.createServer(async (req, res) => {
         if (!n) return send(res, 401, { error: 'bad_token' })
         const f = sfxFile(body.id)
         if (!f) return send(res, 404, { error: 'gone', message: 'That sound is not on the server.' })
-        const buf = fs.readFileSync(f)
-        res.writeHead(200, { 'Content-Type': sfxMime(f), 'Content-Length': buf.length, 'Cache-Control': 'private, max-age=86400' })
-        return res.end(buf)
+        const snd = { data: fs.readFileSync(f), mime: sfxMime(f) }
+        return sendBytes(req, res, ios ? await forIphone(snd) : snd)   // an iPhone only plays from a server that can send parts
       }
       case '/api/soundsticker/list': {
         const n = auth(body, req)
@@ -2024,7 +2025,7 @@ const server = http.createServer(async (req, res) => {
         if (!s) return send(res, 404, { error: 'not_running' })
         const f = await (url.pathname === '/api/tg/photo' ? s.photo(String(body.chat || '')) : s.file(String(body.f || ''))).catch(() => null)
         if (!f) return send(res, 404, { error: 'not_found', message: 'This file is not available.' })
-        return sendBytes(req, res, f)
+        return sendBytes(req, res, ios ? await forIphone(f) : f)
       }
 
       // a photo or video from the app, sent as the bot
@@ -2150,12 +2151,8 @@ initExtra({
 })
 
 initPlatforms(path.resolve(SESSIONS_DIR, '..'))
+initIos(path.resolve(SESSIONS_DIR, '..'))
 initTgUser(path.resolve(SESSIONS_DIR, '..'))
-
-initFreefire({
-  dataDir: path.resolve(SESSIONS_DIR, '..'),
-  send, readBody, tellAdmins, sendFcmTopic,
-})
 
 initRewards({
   dataDir: path.resolve(SESSIONS_DIR, '..'),
@@ -2188,13 +2185,12 @@ const selfJid = (s) => String(s.sock?.user?.id || '').split(':')[0].split('@')[0
 
 // Admin-facing alerts (new payment, new help message or report). They go ONLY to the Shamar admin app as an FCM push
 // on the "admin" topic. They are never sent through a linked WhatsApp bot.
-// open = where tapping the notification goes in the admin app: 'payments', 'inbox:<thread id>' or 'ff:<order id>'
+// open = where tapping the notification goes in the admin app: 'payments' or 'inbox:<thread id>'
 function tellAdmins(text, title = 'Shamar', open = '') {
   // Admin-only FCM notification. Do not send admin alerts through any linked WhatsApp bot.
   // The Shamar admin app receives this on the "admin" topic.
   const data = { type: 'notice', title, body: String(text).slice(0, 180), at: String(Date.now()), open: String(open) }
   sendFcmTopic('admin', data).catch(() => {})
-  if (String(open).startsWith('ff:')) sendFcmTopic('adminff', data).catch(() => {})   // Freefire sub admins only hear about Freefire
 }
 // Plan-ending reminders: an app notification 1 day and 1 hour before a plan (or the free trial) ends.
 setInterval(() => {
@@ -2238,7 +2234,7 @@ setInterval(async () => {
         text: `🔴 *Your ${config.BOT_NAME} plan has ended.*\n\nYour bot is locked: no commands or auto features work until you renew.\n\n` +
           `Your ${wasPaid(n) ? 'plan' : 'free day'} has ended. Your settings are kept.\n\n` +
           `Choose a plan to turn it back on:\n${offersText()}\n\n` +
-          `Buy a plan: wa.me/${config.FOUNDER.number}\nThen enter your bot key in the Zanebot app (Settings → Bots → WhatsApp Bot).\n\n` +
+          `Buy a plan: wa.me/${config.FOUNDER.number}\nOr buy it in the Zanebot app: Settings → Buy package.\n\n` +
           `Thank you for using our service! 💚`
       })
     } catch {}

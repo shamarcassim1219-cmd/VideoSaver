@@ -5,6 +5,8 @@ import 'package:google_sign_in/google_sign_in.dart';
 
 import '../core/account_api.dart';
 import '../core/config.dart';
+import '../core/ios_gate.dart';
+import '../core/native.dart';
 import '../core/nav.dart';
 import '../core/theme.dart';
 import 'forgot_password_screen.dart';
@@ -79,9 +81,17 @@ class _AuthScreenState extends State<AuthScreen> {
   Future<void> _google() async {
     setState(() { _googleBusy = true; _err = null; });
     try {
+      if (isIos) {
+        final token = await IosGate.google();
+        if (token == null) return; // closed the window (finally switches the button back on)
+        final trial = await AccountApi.I.loginWithGoogle(token);
+        if (trial && mounted) _toast(context, tx('🎉 1 day of Pro activated on this account — enjoy!'));
+        widget.onDone();
+        return;
+      }
       final g = GoogleSignIn(
         scopes: ['email'],
-        serverClientId: '961476612985-o54uvugbjr0br0r349qujg0pgposv0qe.apps.googleusercontent.com',
+        serverClientId: Config.googleClientId,
       );
       // forget the previous Google choice, otherwise after a log out the phone silently re-uses the same Google
       // account and the person can never pick another one

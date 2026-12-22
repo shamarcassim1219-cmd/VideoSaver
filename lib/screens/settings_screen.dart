@@ -12,6 +12,7 @@ import '../core/app_update.dart';
 import '../core/config.dart';
 import '../core/downloads.dart';
 import '../core/lang.dart';
+import '../core/native.dart';
 import '../core/nav.dart';
 import '../core/packages.dart';
 import '../core/theme.dart';
@@ -372,7 +373,7 @@ class _AccountCardState extends State<_AccountCard> {
       await AccountApi.I.logoutServer(); // server confirms first, then the phone forgets the session
       // also sign out of Google, otherwise "Continue with Google" silently re-uses the same account
       // (Google Play services can hang here: never keep the person waiting for it)
-      try { await GoogleSignIn().signOut().timeout(const Duration(seconds: 4)); } catch (_) {}
+      if (!isIos) try { await GoogleSignIn().signOut().timeout(const Duration(seconds: 4)); } catch (_) {}
       if (mounted) Navigator.of(context, rootNavigator: true).pop(); // close the waiting dialog
       _toAuth();
     } on AccountError catch (e) {
@@ -467,7 +468,7 @@ class _AccountCardState extends State<_AccountCard> {
     );
     try {
       await AccountApi.I.deleteAccount(password: byPassword ? typed : '', confirm: byPassword ? '' : typed);
-      try { await GoogleSignIn().signOut().timeout(const Duration(seconds: 4)); } catch (_) {}
+      if (!isIos) try { await GoogleSignIn().signOut().timeout(const Duration(seconds: 4)); } catch (_) {}
       if (mounted) Navigator.of(context, rootNavigator: true).pop(); // close the waiting dialog
       _toAuth();
       final ctx = navKey.currentContext;

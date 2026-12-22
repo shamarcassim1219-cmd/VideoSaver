@@ -522,7 +522,8 @@ class Downloads extends ChangeNotifier {
   static Future<String> getTempDir() async => (await const MethodChannel('ms/update').invokeMethod<String>('cacheDir')) ?? Directory.systemTemp.path;
 
   Future<bool> exists(DlItem i) async => (await _ch.invokeMethod<bool>('exists', {'uri': i.uri})) ?? false;
-  Future<void> open(DlItem i) => _ch.invokeMethod('open', {'uri': i.uri, 'mime': i.mime});
+  Future<void> open(DlItem i) => openFile(i.uri, i.mime);
+  static Future<void> openFile(String uri, String mime) => _ch.invokeMethod('open', {'uri': uri, 'mime': mime});
   Future<void> share(DlItem i) => _ch.invokeMethod('share', {'uri': i.uri, 'mime': i.mime});
   Future<void> remove(DlItem i) async {
     items.remove(i);

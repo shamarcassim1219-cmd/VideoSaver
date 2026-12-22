@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import 'config.dart';
+import 'ios_gate.dart';
 import 'native.dart';
 
 /// Settings the admin sets in Shamar: app stop, parts turned off, ads, banned phone, oldest allowed version.
@@ -25,6 +26,8 @@ class Remote extends ChangeNotifier {
 
   /// Reads the settings. Keeps the last known ones when the server cannot be reached.
   Future<void> refresh() async {
+    // the iPhone app has its own switch, message and oldest build (Android's version codes mean nothing here)
+    final own = isIos ? await IosGate.config() : null;
     try {
       final dev = await Native.deviceId();
       final r = await http
@@ -37,6 +40,13 @@ class Remote extends ChangeNotifier {
       banned = j['banned'] == true;
       minVersion = (j['min_v'] as num?)?.toInt() ?? 0;
       toolsOff = ((j['tools_off'] as List?) ?? const []).map((e) => e.toString()).toSet();
+      if (isIos) {
+        minVersion = (own?['minBuild'] as num?)?.toInt() ?? 0;
+        if (own?['on'] == false && !stop) {
+          stop = true;
+          stopMsg = (own?['message'] ?? '').toString();
+        }
+      }
       ads = (j['ads'] as Map?)?.cast<String, dynamic>() ?? {};
       loaded = true;
       notifyListeners();

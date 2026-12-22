@@ -8,7 +8,7 @@ import '../core/theme.dart';
 import '../core/lang.dart';
 import 'buy_screen.dart';
 
-/// Discord: one shared Zanebot bot. Add it to your server, then use its slash commands (/redeem turns Pro on with a bot key).
+/// Discord: one shared Zanebot bot. Add it to your server, then use its slash commands (/redeem turns Pro on with the code from this page).
 class DiscordPage extends StatefulWidget {
   const DiscordPage({super.key});
   @override

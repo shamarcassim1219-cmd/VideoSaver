@@ -1,13 +1,18 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/services.dart';
 
-/// Calls into the Android side (MainActivity.kt). Device id, signature check and the
+/// The iPhone app is built from the same code: only what the two systems do differently asks this.
+final bool isIos = Platform.isIOS;
+
+/// Calls into the phone's own side (MainActivity.kt on Android, ZaneNative.swift on iPhone). Device id, signature check and the
 /// ECDSA verify run there with the same code as the old Kotlin app, so old keys keep working.
 class Native {
   static const _ch = MethodChannel('vidro/native');
   static const _run = MethodChannel('zane/running');
 
   static Future<String> deviceId() async => (await _ch.invokeMethod<String>('deviceId')) ?? '';
-  static Future<String> deviceName() async => (await _ch.invokeMethod<String>('deviceName')) ?? 'Android device';
+  static Future<String> deviceName() async => (await _ch.invokeMethod<String>('deviceName')) ?? (isIos ? 'iPhone' : 'Android device');
   static Future<int> versionCode() async => (await _ch.invokeMethod<int>('versionCode')) ?? 0;
   static Future<String> sigHash() async => (await _ch.invokeMethod<String>('sigHash')) ?? '';
 
@@ -17,6 +22,16 @@ class Native {
 
   static Future<bool> verify(String payload, String sig, String publicKey) async =>
       (await _ch.invokeMethod<bool>('verify', {'payload': payload, 'sig': sig, 'key': publicKey})) ?? false;
+
+  /// iPhone: signs [text] with the phone's own key. {pub, sig}, both base64.
+  static Future<Map<String, String>> iosSign(String text) async =>
+      await _ch.invokeMapMethod<String, String>('sign', {'text': text}) ?? const {};
+
+  /// iPhone: opens [url] in the system login window, returns the zanebot:// address it ends on ('' = closed).
+  static Future<String> iosLogin(String url) async => (await _ch.invokeMethod<String>('login', {'url': url})) ?? '';
+
+  /// iPhone: the real place of a saved download (the app's folder moves with every update).
+  static Future<String> iosFile(String uri) async => (await _ch.invokeMethod<String>('file', {'uri': uri})) ?? '';
 
   static Future<bool> isOnline() async => (await _ch.invokeMethod<bool>('isOnline')) ?? true;
 
