@@ -265,7 +265,7 @@ class _BotsScreenState extends State<BotsScreen> {
     final yes = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        backgroundColor: VC.card,
+        backgroundColor: VC.dialog,
         title: Text(tr('deviceResetQ')),
         content: Text(tr('deviceResetBody', {'n': '$left'})),
         actions: [
@@ -353,7 +353,7 @@ class _BotsScreenState extends State<BotsScreen> {
         ),
       );
 
-  /// Pro belongs to this PHONE: it stays on when a number is unlinked, and every number linked from this phone has it.
+  /// Pro belongs to the account: it stays on when a number is unlinked.
   /// While the first answer is loading, the last known answer is used so the badges do not flash.
   bool get _pro => (BotApi.I.linked && _st?['pro'] is bool) ? _st!['pro'] as bool : BotApi.I.proCached;
 

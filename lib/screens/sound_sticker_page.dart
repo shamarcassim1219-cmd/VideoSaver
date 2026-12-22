@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
 
 import '../core/bot_api.dart';
+import '../core/native.dart';
 import '../core/theme.dart';
 import '../core/lang.dart';
 
@@ -127,6 +128,7 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
     } else {
       await c.setVolume(_snd == _Snd.video ? 1 : 0);
       await c.seekTo(Duration(milliseconds: (_range.start * 1000).round()));
+      await Native.speaker();
       await c.play();
     }
   }
@@ -251,6 +253,7 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
         final v = c.value;
         if (_pc == c && v.isInitialized && (v.position >= to || (v.duration > Duration.zero && v.position >= v.duration))) _stopPreview();
       });
+      await Native.speaker();
       await c.play();
     } catch (_) {
       if (_pc == c) {
@@ -777,6 +780,7 @@ class _SfxPickerState extends State<_SfxPicker> {
         final v = c.value;
         if (v.isInitialized && v.duration > Duration.zero && v.position >= v.duration && mounted && _playing == id) setState(() => _playing = null);
       });
+      await Native.speaker();
       await c.play();
     } catch (_) {
       if (mounted) setState(() => _playing = null);

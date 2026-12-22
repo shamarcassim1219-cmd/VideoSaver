@@ -16,6 +16,7 @@ import '../core/native.dart';
 import '../core/nav.dart';
 import '../core/packages.dart';
 import '../core/theme.dart';
+import '../core/updater.dart';
 import 'about_screen.dart';
 import 'auth_screen.dart';
 import 'invite_screen.dart';
@@ -162,7 +163,7 @@ class SettingsScreen extends StatelessWidget {
               if (GiftOffer.I.value) ...[
                 const SizedBox(height: 8),
                 _Group(rows: [
-                  _Row(Icons.redeem_rounded, const Color(0xFFB0413E), tr('giftTitle'), tx('30 days of Pro for this phone'), () => showGiftIfAvailable(context, asked: true)),
+                  _Row(Icons.redeem_rounded, const Color(0xFFB0413E), tr('giftTitle'), tx('30 days of Pro'), () => showGiftIfAvailable(context, asked: true)),
                 ]),
               ],
               SectionLabel(tr('wallet')),
@@ -195,7 +196,7 @@ class SettingsScreen extends StatelessWidget {
               SectionLabel(tr('about')),
               _Group(rows: [
                 if (isIos)
-                  _Row(Icons.system_update_rounded, VC.green, tx('Check for updates'), '', () => appUpdater.check(context, force: true, tellIfNone: true)),
+                  _Row(Icons.system_update_rounded, VC.green, tx('Check for updates'), '', () => _open(context, IphoneUpdatePage(updater: appUpdater))),
                 _Row(Icons.policy_rounded, const Color(0xFFE5484D), tr('refundPolicy'), '', () => _open(context, const RefundScreen())),
                 _Row(Icons.info_rounded, VC.logo, tr('aboutTitle'), '', () => _open(context, const AboutScreen())),
               ]),
@@ -320,7 +321,7 @@ class _AccountHeaderState extends State<_AccountHeader> with WidgetsBindingObser
     if (mounted) setState(() {});
   }
 
-  /// What is left of the plan on this phone: "29 days 4 h left on this phone".
+  /// What is left of the account's plan: "29 days 4 h remaining".
   Widget? _left() {
     final until = BotApi.I.planUntil, type = BotApi.I.planType;
     if (until == null || type == 'free') return null;
@@ -333,7 +334,7 @@ class _AccountHeaderState extends State<_AccountHeader> with WidgetsBindingObser
         const SizedBox(width: 5),
         Expanded(
           child: Text(
-            over ? tx('The plan of this phone has ended') : tx(type == 'trial' ? 'Free trial: {t} left on this phone' : '{t} left on this phone', {'t': _timeLeft(d)}),
+            over ? tx('Your plan has ended') : tx(type == 'trial' ? 'Free trial: {t} remaining' : '{t} remaining', {'t': _timeLeft(d)}),
             style: TextStyle(color: over ? const Color(0xFFE5484D) : VC.sub, fontSize: 12.5),
           ),
         ),
@@ -363,7 +364,6 @@ class _AccountHeaderState extends State<_AccountHeader> with WidgetsBindingObser
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(_AccountCardState._maskEmail(AccountApi.I.email), overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
             const SizedBox(height: 3),
-            // Pro belongs to the phone (wallet, slip, key or offer), so this follows the phone's answer, same as the Tools page.
             Text(pro ? tr('accPro') : (parts.isNotEmpty ? parts : tr('accFree')),
                 style: TextStyle(color: pro || parts.isNotEmpty ? VC.green : VC.sub, fontSize: 12.5, fontWeight: FontWeight.w700)),
             if (left != null) left,
@@ -391,19 +391,16 @@ class _AccountCardState extends State<_AccountCard> {
 
   Future<void> _logout() async {
     if (_busy) return;
-    // a linked bot must be unlinked first (Telegram bots only exist on top of a linked WhatsApp bot)
-    final linked = BotApi.I.linked;
+    if (BotApi.I.linked && !BotApi.I.planByAccount) return _toast(context, tx('A WhatsApp / Telegram bot is still linked. Unlink it in the Bots tab, then log out.'));
     final ok = await showDialog<bool>(
       context: context,
       builder: (d) => AlertDialog(
-        backgroundColor: VC.card,
-        title: Text(linked ? tx('Unlink your bot first') : tx('Log out?')),
-        content: Text(linked
-            ? tx('A WhatsApp / Telegram bot is still linked. Unlink it in the Bots tab, then log out.')
-            : tx('Do you want to log out of this account?')),
+        backgroundColor: VC.dialog,
+        title: Text(tx('Log out?')),
+        content: Text(tx('Do you want to log out? Pro, the wallet and your linked number stay with {email}. Log in with it again to get them back.', {'email': AccountApi.I.email})),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(d, false), child: Text(linked ? 'OK' : tx('Cancel'))),
-          if (!linked) TextButton(onPressed: () => Navigator.pop(d, true), child: Text(tx('Log out'))),
+          TextButton(onPressed: () => Navigator.pop(d, false), child: Text(tx('Cancel'))),
+          TextButton(onPressed: () => Navigator.pop(d, true), child: Text(tx('Log out'))),
         ],
       ),
     );
@@ -416,7 +413,7 @@ class _AccountCardState extends State<_AccountCard> {
       builder: (_) => PopScope(
         canPop: false,
         child: AlertDialog(
-          backgroundColor: VC.card,
+          backgroundColor: VC.dialog,
           content: Row(children: [
             SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5, color: VC.green)),
             const SizedBox(width: 16),
@@ -427,6 +424,9 @@ class _AccountCardState extends State<_AccountCard> {
     );
     try {
       await AccountApi.I.logoutServer(); // server confirms first, then the phone forgets the session
+      WalletInfo.I.value = '';
+      GiftOffer.I.value = false;
+      SettingsScreen._asked = DateTime.fromMillisecondsSinceEpoch(0);
       // also sign out of Google, otherwise "Continue with Google" silently re-uses the same account
       // (Google Play services can hang here: never keep the person waiting for it)
       if (!isIos) try { await GoogleSignIn().signOut().timeout(const Duration(seconds: 4)); } catch (_) {}
@@ -452,7 +452,7 @@ class _AccountCardState extends State<_AccountCard> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (d) => AlertDialog(
-        backgroundColor: VC.card,
+        backgroundColor: VC.dialog,
         title: Text(tx('Change password')),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           TextField(controller: old, obscureText: true, decoration: InputDecoration(labelText: tx('Current password'))),
@@ -483,10 +483,10 @@ class _AccountCardState extends State<_AccountCard> {
     final sure = await showDialog<bool>(
       context: context,
       builder: (d) => AlertDialog(
-        backgroundColor: VC.card,
+        backgroundColor: VC.dialog,
         title: Text(tx('Delete account?')),
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(tx('This permanently deletes your Zanebot account. Your WhatsApp bot itself is not affected.')),
+          Text(tx('This permanently deletes your Zanebot account. Your Pro, wallet and linked number are then gone from this phone. If you want your WhatsApp bot to stop, unlink it first.')),
           const SizedBox(height: 14),
           TextField(
             controller: ctl,
@@ -513,7 +513,7 @@ class _AccountCardState extends State<_AccountCard> {
       builder: (_) => PopScope(
         canPop: false,
         child: AlertDialog(
-          backgroundColor: VC.card,
+          backgroundColor: VC.dialog,
           content: Row(children: [
             SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5, color: VC.green)),
             const SizedBox(width: 16),

@@ -12,8 +12,8 @@ import { initExtra, appExtra, adminExtra, accountExtra, logoRoute } from './ms-e
 import { lockText, unlockText, hideInPhoto, readFromPhoto, SPY_TEXT } from './spytools.js'
 import { initTgUser, tgUserApp, tgUserAdmin } from './tguser.js'
 import { initPlatforms, platformOn, pubPlatforms, setPlatform, sendPlatformLogo, addAdminSession, adminSessionOf, listAdminSessions, removeAdminSessions, adminTopic } from './platforms.js'
-import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, accountEmailOf, emailPro, linkAccountNumber, accountsForNumber, setAccountHook, noteAccountDevice } from './accounts.js'
-import { sendFcmTopic, fcmReady, fcmProblem } from './fcm.js'
+import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, accountEmailOf, emailPro, linkAccountNumber, accountsForNumber, setAccountHook, noteAccountDevice, accountEmail, accountPhones, accountTrialOn, accountOwnPlan } from './accounts.js'
+import { sendFcmTopic, fcmReady, fcmProblem, setAccountPhones } from './fcm.js'
 import { listSfx, sfxFile, sfxMime } from './soundsticker.js'
 import { VCALL_TEXT } from './videocall.js'
 import { mediaOk } from './safemedia.js'
@@ -31,7 +31,7 @@ import * as runner from './runner.js'
 import { wipeKeepingArchive, pruneArchives } from './archive.js'
 import { getSpecialNumbers, setSpecialNumbers, getJoinLinks, setJoinLinks } from './supers.js'
 import { parseNumber, scamOf, reportScam, riskOf } from './numinfo.js'
-import { TOOL_LIST, FEATURES, featsFor, deviceFeat, packageOfDevice, promoStatus, promoClaim, promoCheck, promoAdmin, discordCode, TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, giftStatus, giftClaim, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded, trialAvailable, planOfDevice, hasProDevice, proFor, claimNumber } from './plans.js'
+import { TOOL_LIST, FEATURES, featsFor, deviceFeat, packageOfDevice, promoStatus, promoClaim, promoCheck, promoAdmin, discordCode, TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, giftStatus, giftClaim, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded, trialAvailable, planOfDevice, hasProDevice, proFor, claimNumber, accId, isAcc, ownerOf, holderOf, adoptPhone, linkStateOn } from './plans.js'
 
 const PORT = +process.env.PORT || 3000
 const ADMIN_KEY = process.env.ADMIN_KEY || ''        // Admin panel eke "Bot server key" ekata danna
@@ -92,8 +92,8 @@ const tgProOk = (id) => {
   const m = tgMeta(id)
   if (!m || !(m.ownerEmail || m.ownerNumber || m.ownerDevice)) return true
   return (!!m.ownerEmail && emailPro(m.ownerEmail)) ||
-    (!!m.ownerNumber && (hasPro(m.ownerNumber) || featsFor(m.ownerNumber, m.ownerDevice).includes('tg'))) ||
-    deviceFeat(m.ownerDevice, 'tg')
+    (!!m.ownerNumber && (hasPro(m.ownerNumber) || featsFor(m.ownerNumber, ownerOf(m.ownerDevice)).includes('tg'))) ||
+    deviceFeat(ownerOf(m.ownerDevice), 'tg')
 }
 const tgAuth = (body, req) => {
   // Accept Telegram credentials from JSON/query parameters and Android headers.
@@ -115,6 +115,20 @@ const tgSettings = (s) => {
   const out = {}
   for (const k of TG_AUTO_KEYS) out[k] = !!s.settings[k]
   for (const k of TG_GROUP_KEYS) out[k] = !s.settings.off.includes(k)
+  return out
+}
+
+/** The bots of an account, for a phone that just logged in with it: its WhatsApp number and its Telegram bot link by themselves. */
+function accountBots(acc, mail) {
+  const out = {}
+  const n = deviceNumber(acc), m = n && readMeta(n)
+  if (m && m.acc === acc && m.token && !m.disabled && isRegistered(n)) out.wa = { number: n, token: m.token }
+  try {
+    for (const id of fs.readdirSync(TG_DIR)) {
+      const t = tgMeta(id)
+      if (t?.appToken && !t.disabled && mail && t.ownerEmail === mail) { out.tg = { id, token: t.appToken }; break }
+    }
+  } catch {}
   return out
 }
 
@@ -447,12 +461,17 @@ function tokenOk(n, meta, tok) {
   }
   return !!(meta.prevToken && safeEqual(meta.prevToken, tok) && Date.now() - (meta.rotatedAt || 0) < 7 * 24 * 3600_000)
 }
+const ACC = Symbol('account')   // set by the server on a request; a request body cannot hold a symbol
 function auth(body, req) {
   // Accept credentials from JSON/query parameters and Android request headers.
   const n = cleanNumber(body.number || req?.headers?.['x-number'])
   const token = body.token || req?.headers?.['x-token']
   const meta = readMeta(n)
   if (!n || !tokenOk(n, meta, token)) return null
+  // a linked number belongs to the account it was linked with: another email on the same phone does not get it
+  const acc = body[ACC]
+  if (acc && meta.acc && meta.acc !== acc) return null
+  if (acc && !meta.acc) { meta.acc = acc; try { writeMeta(n, meta) } catch {} }
   return n
 }
 
@@ -858,10 +877,10 @@ async function adminRoute(req, res, url, clientIp) {
         toolsOff: cleanTools(meta?.toolsOff), toolsOffAll: globalOff, freeTools: cleanTools(meta?.freeTools),
         features: settings ? Object.entries(settings).filter(([, v]) => typeof v === 'boolean').map(([k, v]) => ({ key: k, on: v })) : [],
         usage,
-        rewards: rewardInfo(devices),
+        rewards: rewardInfo(devices.flatMap((d) => (isAcc(d) ? accountPhones(d) : [d]))),
         // the email account(s) linked to this number: Pro here unlocks the tools even when the number itself has no plan
         accounts: accountsForNumber(n),
-        ...accountExtra(n, devices),
+        ...accountExtra(n, devices.flatMap((d) => (isAcc(d) ? [d, ...accountPhones(d)] : [d]))),
       })
     }
     if (url.pathname === '/admin/bot' && req.method === 'POST') {
@@ -1075,7 +1094,7 @@ const server = http.createServer(async (req, res) => {
   if (!mediaOk(...({ '/api/soundsticker': [body.media, body.audio], '/api/meme': [body.sticker, body.audio], '/api/stego/hide': [body.photo], '/api/stego/read': [body.photo], '/api/videocall': [body.video],
     '/api/chat/send-media': body.kind === 'document' ? [] : [body.data] }[url.pathname] || []))) return send(res, 400, { error: 'bad_file', message: 'That file is not a photo, video or sound this tool can use.' })
   // the phone id of a web user is made on this server; nobody may send one from outside
-  if (!web && !ios && [body.device, body.did, req.headers['x-id']].some((d) => /^\s*(web|ios)-/i.test(String(d || '')))) return send(res, 403, { error: 'bad_device', message: 'Device not accepted.' })
+  if (!web && !ios && [body.device, body.did, req.headers['x-id']].some((d) => /^\s*(web|ios|acc)-/i.test(String(d || '')))) return send(res, 403, { error: 'bad_device', message: 'Device not accepted.' })
   if (ios) {
     delete req.headers['x-id']
     body.device = body.did = ios   // from the ticket: whatever id the request itself names is ignored
@@ -1091,6 +1110,16 @@ const server = http.createServer(async (req, res) => {
       if (rateLimited('webpay:' + ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
       body[Symbol.for('webPay')] = true
     }
+  }
+  // the plan, wallet and number belong to the account: from here on "device" is the account for everything that asks about them.
+  // Things of one real phone (notices, help chat, downloads, a bot running on the phone, invites) keep the phone's own id.
+  const phone = String(body.device || body.did || '').slice(0, 80)
+  const mail = accountEmailOf(req), acc = mail ? accId(mail) : ''
+  body.phone = phone
+  body[ACC] = acc
+  if (acc) {
+    if (phone) { noteAccountDevice(req, phone); adoptPhone(phone, acc) }
+    if (!/^\/api\/(account|support|dl|push|runner|reward|invite)(\/|$)/.test(url.pathname)) body.device = body.did = acc
   }
   const wantsRot = req.headers['x-rot'] === '1'
 
@@ -1246,11 +1275,11 @@ const server = http.createServer(async (req, res) => {
         const did = String(body.device || body.did || '')
         if (linkCheckLimited(web ? '' : did.slice(0, 80), ip)) return send(res, 429, { error: 'too_many', message: 'Too many checks. Wait a few minutes and try again.' })
         const meta = readMeta(n)
-        const state = linkState(n, did)
+        const state = linkStateOn(n, did, body.phone)
         const p = planOf(n)
         return send(res, 200, {
           ok: true, number: n, state,
-          trial: trialAvailable(n, did) && !isBanned(n) && !meta?.disabled,
+          trial: state === 'ok' && trialAvailable(n, did) && !isBanned(n) && !meta?.disabled,
           trialHours: Math.round(TRIAL_MS / 3600_000),
           banned: isBanned(n), disabled: !!meta?.disabled,
         })
@@ -1269,7 +1298,7 @@ const server = http.createServer(async (req, res) => {
 
         const meta = readMeta(n)
         const existing = sessions.get(n)
-        const owns = meta && tokenOk(n, meta, body.token)
+        const owns = meta && (body[ACC] && meta.acc ? meta.acc === body[ACC] : tokenOk(n, meta, body.token))
 
         // Dan link wela thiyena number ekak – token eka thiyena kenata witharai
         if (isRegistered(n)) {
@@ -1283,7 +1312,7 @@ const server = http.createServer(async (req, res) => {
         const did = String(body.did || '').slice(0, 80)
         if (!did) return send(res, 400, { error: 'no_device', message: 'Could not read this phone\'s device id. Please update the app and try again.' })
         // The plan belongs to the PHONE. A phone can unlink and link any number as often as it wants: no limit.
-        const ls = linkState(n, did)
+        const ls = linkStateOn(n, did, body.phone)
         bindDevice(did, n)   // this phone now holds this number (also lets it pay for a plan before linking)
         if (ls === 'need_key') return send(res, 402, { error: 'need_key', message: 'Your free trial has ended. Buy a plan to continue.' })
 
@@ -1294,7 +1323,7 @@ const server = http.createServer(async (req, res) => {
         const token = crypto.randomBytes(24).toString('hex')
         // record that the user accepted the linking terms, with the time
         const agreedAt = body.agreed ? (Number(body.agreedAt) > 0 ? Number(body.agreedAt) : Date.now()) : 0
-        writeMeta(n, { token, created: Date.now(), device: String(body.device || '').slice(0, 64), did, agreedAt, ...(web ? { web: true } : {}) })
+        writeMeta(n, { token, created: Date.now(), device: String(body.phone || '').slice(0, 64), did, agreedAt, ...(body[ACC] ? { acc: body[ACC] } : {}), ...(web ? { web: true } : {}) })
         const s = startSession(n)
         const code = await waitForCode(s)
         if (!code) {
@@ -1311,7 +1340,6 @@ const server = http.createServer(async (req, res) => {
         const n = auth(body, req)
         if (!n) return send(res, 401, { error: 'bad_token' })
         linkAccountNumber(req, n)
-        noteAccountDevice(req, body.device)
         // token older than 30 days: hand the new app a fresh one
         let newToken
         const m0 = readMeta(n)
@@ -1328,8 +1356,8 @@ const server = http.createServer(async (req, res) => {
         if (!s) return out({ status: isRegistered(n) ? 'offline' : 'not_linked', plan })
         // a friend invited this phone and its bot is now really linked: the friend gets a Telegram key (once)
         if (s.status === 'connected' && body.device && deviceNumber(String(body.device)) === n) {
-          onDeviceLinked(String(body.device), n)
-          applyDeviceTrialToNumber(String(body.device), n)   // this device's signup Pro trial (if any) also reaches this number
+          onDeviceLinked(String(body.phone), n)
+          if (!body[ACC] || accountTrialOn(accountEmailOf(req), body.phone)) applyDeviceTrialToNumber(String(body.phone), n)   // this device's signup Pro trial (if any) also reaches this number
         }
         return out({
           plan,
@@ -1364,7 +1392,10 @@ const server = http.createServer(async (req, res) => {
       case '/api/device/plan': {
         const did = String(body.did || body.device || req.headers['x-id'] || '').slice(0, 80)
         if (!did) return send(res, 400, { error: 'no_device', message: 'Device missing.' })
-        return send(res, 200, { ok: true, plan: { ...planOfDevice(did), now: Date.now() }, pro: hasProDevice(did), feats: Object.keys(packageOfDevice(did)), packages: packageOfDevice(did) })
+        const own = body[ACC] ? accountOwnPlan(accountEmailOf(req)) : null
+        let plan = planOfDevice(did)
+        if (own && (!plan.tier || own.until > plan.until)) plan = { ...plan, type: 'paid', active: true, tier: own.tier, until: own.until }
+        return send(res, 200, { ok: true, account: !!body[ACC], ...(req.method === 'POST' && body[ACC] ? { bots: accountBots(body[ACC], accountEmailOf(req)) } : {}), plan: { ...plan, now: Date.now() }, pro: hasProDevice(did) || !!own, feats: Object.keys(packageOfDevice(did)), packages: packageOfDevice(did) })
       }
 
       // The welcome present of a new phone: a random promo code, once.
@@ -1393,13 +1424,13 @@ const server = http.createServer(async (req, res) => {
         if (did.length < 8) return send(res, 400, { error: 'no_device', message: 'Device missing.' })
         // A phone id alone can be made up, so the offer also needs a login: the account of the app, or a number that is really linked.
         // No number has to be linked: Pro starts on the phone itself.
-        const no = auth(body, req), giftNo = no && isRegistered(no) ? no : '', mail = accountEmailOf(req)
-        const g = giftStatus(did, giftNo, mail)
+        const no = auth(body, req), giftNo = no && isRegistered(no) ? no : ''
+        const g = giftStatus(did, giftNo, mail, body.phone)
         if (url.pathname === '/api/gift/status') return send(res, 200, { ok: true, ...g })
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
         if (!giftNo && !mail) return send(res, 401, { error: 'need_login', message: 'Log in first.' })
         if (g.available && giftLimited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries from this network. Try again later.' })
-        const out = giftClaim(did, giftNo, mail)
+        const out = giftClaim(did, giftNo, mail, body.phone)
         if (out.error) return send(res, out.error === 'already_claimed' || out.error === 'season_over' ? 409 : 400, out)
         giftHits.set(ip, [...(giftHits.get(ip) || []), Date.now()])
         console.log('[gift] claimed by a phone')
@@ -2164,13 +2195,14 @@ setInterval(() => {
 
 initExtra({
   dataDir: path.resolve(SESSIONS_DIR, '..'),
-  send, readBody, cleanNumber, readMeta, tokenOk, deviceNumber, freeDevice, clearDeviceResets, deviceResetsLeft, devicesOf, devicesForNumber, getOffers, planOf, addDays,
+  send, readBody, cleanNumber, readMeta, tokenOk, deviceNumber, clearDeviceResets, deviceResetsLeft, devicesOf, devicesForNumber, getOffers, planOf, addDays, freeDevice: (d) => freeDevice(holderOf(d)), ownerOf, accountEmail, accId,
   botName: config.BOT_NAME,
   startIfLinked: (n) => { if (!sessions.has(n) && isRegistered(n) && !readMeta(n)?.disabled) startSession(n) },
   tellAdmins,
   sendFcmTopic,
 })
 
+setAccountPhones(accountPhones)
 initPlatforms(path.resolve(SESSIONS_DIR, '..'))
 initIos(path.resolve(SESSIONS_DIR, '..'))
 initWebPush(path.resolve(SESSIONS_DIR, '..'))
@@ -2178,7 +2210,7 @@ initTgUser(path.resolve(SESSIONS_DIR, '..'))
 
 initRewards({
   dataDir: path.resolve(SESSIONS_DIR, '..'),
-  send, cleanNumber, readMeta, tokenOk, deviceNumber, devicesOf, addTime: (n, ms) => addTime(n, ms, true), planOf,
+  send, cleanNumber, readMeta, tokenOk, deviceNumber: (d) => deviceNumber(holderOf(d)), devicesOf, addTime: (n, ms) => addTime(n, ms, true), planOf,
   startIfLinked: (n) => { if (!sessions.has(n) && isRegistered(n) && !readMeta(n)?.disabled) startSession(n) },
 })
 

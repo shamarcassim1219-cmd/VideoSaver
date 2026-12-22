@@ -12,6 +12,8 @@ import 'config.dart';
 import 'ios_gate.dart';
 import 'lang.dart';
 import 'native.dart';
+import 'nav.dart';
+import 'theme.dart';
 
 /// In-app updates (same file in Zanebot and ZEN Admin).
 /// Asks the license Worker for the newest release and lets Android's own DownloadManager get the APK
@@ -117,11 +119,25 @@ class Updater {
 
   /// iPhone: {newer, code, name, url} of the newest .ipa, null when the server cannot be asked.
   Future<Map<String, dynamic>?> _iphone() async {
-    final l = (await IosGate.config())?['latest'];
+    var l = (await IosGate.config())?['latest'];
+    l ??= await _github();
     if (l is! Map) return null;
     final code = (l['build'] as num?)?.toInt() ?? 0, url = (l['url'] ?? '').toString();
     if (!url.startsWith('https://github.com/')) return null;
     return {'newer': code > await Native.versionCode(), 'code': code, 'name': (l['name'] ?? '').toString(), 'url': url};
+  }
+
+  /// The same answer straight from the place the files are kept, for when our server does not say it.
+  static Future<Map<String, dynamic>?> _github() async {
+    try {
+      final r = await http.get(Uri.parse('https://api.github.com/repos/shamarcassim1219-cmd/zanbotipa/releases/latest'), headers: const {'Accept': 'application/vnd.github+json'}).timeout(const Duration(seconds: 12));
+      final tag = ((jsonDecode(r.body) as Map)['tag_name'] ?? '').toString();
+      final m = RegExp(r'^ios-v([\d.]+)-(\d+)$').firstMatch(tag);
+      if (m == null) return null;
+      return {'name': m[1], 'build': int.parse(m[2]!), 'url': 'https://github.com/shamarcassim1219-cmd/zanbotipa/releases/download/$tag/Zanebot.ipa'};
+    } catch (_) {
+      return null;
+    }
   }
 
   /// "Later" on a non-forced update hides it for this long so it stops popping up on every tap / resume.
@@ -207,16 +223,114 @@ class Updater {
   }
 }
 
+/// iPhone, Settings > Check for updates: says whether this is the newest version, and at the bottom which one is the newest.
+class IphoneUpdatePage extends StatefulWidget {
+  final Updater updater;
+  const IphoneUpdatePage({super.key, required this.updater});
+  @override
+  State<IphoneUpdatePage> createState() => _IphoneUpdatePageState();
+}
+
+class _IphoneUpdatePageState extends State<IphoneUpdatePage> {
+  Map<String, dynamic>? _info;
+  int _mine = 0;
+  bool _busy = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _busy = true);
+    try {
+      _mine = await Native.versionCode();
+    } catch (_) {}
+    _info = await widget.updater._iphone();
+    widget.updater.available.value = _info?['newer'] == true ? _info : null;
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Widget _line(String a, String b) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 13),
+        child: Row(children: [
+          Expanded(child: Text(a, style: TextStyle(color: VC.sub, fontSize: 15))),
+          Text(b, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700)),
+        ]),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final i = _info, newer = i?['newer'] == true;
+    return Scaffold(
+      appBar: AppBar(title: Text(tx('Check for updates'), style: const TextStyle(fontWeight: FontWeight.w700))),
+      body: ListView(padding: const EdgeInsets.fromLTRB(20, 24, 20, 32), children: [
+        const Center(child: AppLogo(size: 84)),
+        const SizedBox(height: 18),
+        if (_busy)
+          Center(child: SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2.5, color: VC.green)))
+        else
+          Text(i == null ? tx('Could not check right now. Try again.') : tx(newer ? 'A new version is ready' : 'You have the newest version'),
+              textAlign: TextAlign.center, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 20),
+        if (newer) ...[_IphoneInstall(info: i!), const SizedBox(height: 16)],
+        if (!_busy && i == null) ...[
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: VC.green, minimumSize: const Size.fromHeight(50)),
+            onPressed: _load,
+            child: Text(tr('retry')),
+          ),
+          const SizedBox(height: 16),
+        ],
+        VCard(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+          child: Column(children: [
+            _line(tx('Your version'), '${Config.appVersion}${_mine > 0 ? ' ($_mine)' : ''}'),
+            Divider(height: 1, color: VC.rowLine),
+            _line(tx('Latest version'), i == null ? '-' : '${i['name']} (${i['code']})'),
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
 /// iPhone: Apple lets only the App Store install an app by itself, so the new file goes to the tool that installed this one.
-class _IphoneSheet extends StatefulWidget {
+class _IphoneSheet extends StatelessWidget {
   final Updater updater;
   final Map<String, dynamic> info;
   const _IphoneSheet({required this.updater, required this.info});
   @override
-  State<_IphoneSheet> createState() => _IphoneSheetState();
+  Widget build(BuildContext context) {
+    final t = updater.text, name = '${info['name']} (${info['code']})';
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Icon(Icons.system_update_rounded, color: VC.green, size: 44),
+          const SizedBox(height: 12),
+          Text(t('updTitle', 'Update available'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 4),
+          Text(t('updNew', '${updater.appName} $name is ready', {'app': updater.appName, 'v': name}), textAlign: TextAlign.center, style: TextStyle(color: VC.sub)),
+          const SizedBox(height: 12),
+          _IphoneInstall(info: info),
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(t('updLater', 'Later'))),
+        ]),
+      ),
+    );
+  }
 }
 
-class _IphoneSheetState extends State<_IphoneSheet> {
+/// The buttons that install the new .ipa (the update sheet and the update page).
+class _IphoneInstall extends StatefulWidget {
+  final Map<String, dynamic> info;
+  const _IphoneInstall({required this.info});
+  @override
+  State<_IphoneInstall> createState() => _IphoneInstallState();
+}
+
+class _IphoneInstallState extends State<_IphoneInstall> {
   final List<(String, String)> _tools = []; // name, address that opens the tool with the new file
 
   @override
@@ -237,49 +351,32 @@ class _IphoneSheetState extends State<_IphoneSheet> {
 
   void _go(String url) => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
 
-  @override
-  Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final green = dark ? const Color(0xFF2FB07C) : const Color(0xFF1B7F5A);
-    final sub = dark ? const Color(0xFF93A099) : const Color(0xFF6D736F);
-    final t = widget.updater.text, name = '${widget.info['name']} (${widget.info['code']})';
-    Widget main(String label, String url) => Padding(
-          padding: const EdgeInsets.only(top: 10),
-          child: SizedBox(
-            height: 52,
-            child: FilledButton(
-              onPressed: () => _go(url),
-              style: FilledButton.styleFrom(backgroundColor: green, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-              child: Text(label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-            ),
+  Widget _main(String label, String url) => Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: SizedBox(
+          height: 52,
+          child: FilledButton(
+            onPressed: () => _go(url),
+            style: FilledButton.styleFrom(backgroundColor: VC.green, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+            child: Text(label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
           ),
-        );
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Icon(Icons.system_update_rounded, color: green, size: 44),
-          const SizedBox(height: 12),
-          Text(t('updTitle', 'Update available'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 4),
-          Text(t('updNew', '${widget.updater.appName} $name is ready', {'app': widget.updater.appName, 'v': name}), textAlign: TextAlign.center, style: TextStyle(color: sub)),
-          const SizedBox(height: 12),
-          Text(
-              _tools.isEmpty
-                  ? tx('Download the new file and install it over this app, with the same tool and the same Apple ID as before. Do not delete the app: your login stays.')
-                  : tx('Tap the button: the new version is installed over this one and your login stays.'),
-              textAlign: TextAlign.center,
-              style: TextStyle(color: sub, height: 1.45)),
-          const SizedBox(height: 6),
-          for (final (tool, url) in _tools) main(tx('Update with {tool}', {'tool': tool}), url),
-          if (_tools.isEmpty) main(tx('Download the new version'), widget.info['url'].toString()),
-          if (_tools.isNotEmpty) TextButton(onPressed: () => _go(widget.info['url'].toString()), child: Text(tx('Download the new version'))),
-          TextButton(onPressed: () => _go(Config.iosReleases), child: Text(tx('How to install it'))),
-          TextButton(onPressed: () => Navigator.pop(context), child: Text(t('updLater', 'Later'))),
-        ]),
-      ),
-    );
-  }
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(
+            _tools.isEmpty
+                ? tx('Download the new file and install it over this app, with the same tool and the same Apple ID as before. Do not delete the app: your login stays.')
+                : tx('Tap the button: the new version is installed over this one and your login stays.'),
+            textAlign: TextAlign.center,
+            style: TextStyle(color: VC.sub, height: 1.45)),
+        const SizedBox(height: 6),
+        for (final (tool, url) in _tools) _main(tx('Update with {tool}', {'tool': tool}), url),
+        if (_tools.isEmpty) _main(tx('Download the new version'), widget.info['url'].toString()),
+        if (_tools.isNotEmpty) TextButton(onPressed: () => _go(widget.info['url'].toString()), child: Text(tx('Download the new version'))),
+        TextButton(onPressed: () => _go(Config.iosReleases), child: Text(tx('How to install it'))),
+      ]);
 }
 
 class _UpdateSheet extends StatefulWidget {

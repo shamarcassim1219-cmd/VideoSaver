@@ -33,6 +33,15 @@ class Native {
   /// iPhone: the real place of a saved download (the app's folder moves with every update).
   static Future<String> iosFile(String uri) async => (await _ch.invokeMethod<String>('file', {'uri': uri})) ?? '';
 
+  /// iPhone: before something is played. After a voice recording the sound came out of the small ear piece, and with the
+  /// silent switch on it was not heard at all; from here on it uses the loudspeaker.
+  static Future<void> speaker() async {
+    if (!isIos) return;
+    try {
+      await _ch.invokeMethod('speaker');
+    } catch (_) {}
+  }
+
   static Future<bool> isOnline() async => (await _ch.invokeMethod<bool>('isOnline')) ?? true;
 
   /// The key the old Kotlin app saved (same package, so it is still on the phone after the update), or ''.

@@ -92,6 +92,78 @@ function bindNumber(n, device) {
   return changed
 }
 
+// ---------------- the plan belongs to the EMAIL ACCOUNT ----------------
+// An account is one more kind of owner next to a phone: its id "acc-<hash of the email>" stands where a phone id stood, so the
+// plan, the wallet, the packages and the linked number of an account are the same on every phone it logs in on, and a phone
+// that logs out has none of them. What a phone had before moves ONCE to the first account that opens the app on it.
+export const accId = (email) => 'acc-' + crypto.createHash('sha256').update('zanebot-account|' + String(email).trim().toLowerCase()).digest('hex').slice(0, 40)
+export const isAcc = (d) => String(d || '').startsWith('acc-')
+/** Who holds what was bought on this phone: the account it moved to, else the phone itself. */
+export const ownerOf = (d) => (d && db.moved?.[d]) || d
+/** The account that used this phone last (for invites and rewards, which stay per phone). */
+export const holderOf = (d) => (d && db.phoneAcc?.[d]) || d
+/** The account (or phone) that holds number n, '' = nobody. */
+export const numberOwner = (n) => db.numDev[n] || ''
+/** Called on every request of a logged-in app. */
+export function adoptPhone(phone, acc) {
+  if (!phone || !isAcc(acc) || isAcc(phone)) return
+  db.moved ||= {}; db.phoneAcc ||= {}
+  let changed = false
+  if (db.phoneAcc[phone] !== acc) { db.phoneAcc[phone] = acc; changed = true }
+  if (!db.moved[phone]) { db.moved[phone] = acc; moveToAccount(phone, acc); changed = true }
+  const promo = db.promo?.dev
+  // the welcome present is for a new phone: another email on the same phone does not bring it back
+  if (promo && !promo[acc] && promo[phone]) { promo[acc] = { at: 0 }; changed = true }
+  // this phone now had a plan or a free day: the next email on it starts without a free trial
+  if (!db.phoneUsed?.[phone] && planFrom(db.numbers[devKey(acc)] || {}).type !== 'new') { (db.phoneUsed ||= {})[phone] = acc; changed = true }
+  if (changed) save()
+}
+function moveToAccount(phone, acc) {
+  const now = Date.now(), old = db.numbers[devKey(phone)]
+  if (old) {
+    const t = R(devKey(acc)), left = Math.max(0, (old.paidUntil || 0) - now), had = Math.max(0, (t.paidUntil || 0) - now)
+    if (left > 0) {
+      t.paidUntil = now + had + left   // days paid on two phones are both kept
+      t.tier = (RANK[old.tier] || 1) >= (RANK[t.tier] || 1) ? (old.tier || 'pro') : t.tier
+      if (old.noPro && !had) t.noPro = true; else if (!old.noPro) delete t.noPro
+    } else if (old.paidUntil && !t.paidUntil) t.paidUntil = old.paidUntil
+    if (old.trialStart) t.trialStart = t.trialStart ? Math.min(t.trialStart, old.trialStart) : old.trialStart
+    for (const f of ['feat', 'featHeld']) for (const [k, end] of Object.entries(old[f] || {})) { t[f] ||= {}; t[f][k] = Math.max(t[f][k] || 0, end) }
+    ;(db.phoneUsed ||= {})[phone] = acc
+    delete db.numbers[devKey(phone)]
+  }
+  const w = db.wallets?.[phone]
+  if (w) {
+    const t = WL(acc)
+    t.bal = money(t.bal + w.bal)
+    t.log = [...t.log, ...w.log].sort((a, b) => a.at - b.at)
+    delete db.wallets[phone]
+  }
+  for (const n of Object.keys(db.numDev)) if (db.numDev[n] === phone) db.numDev[n] = acc
+  for (const n of Object.keys(db.trialUsed)) if (db.trialUsed[n] === phone) db.trialUsed[n] = acc
+  if (db.devices[phone]) { db.devices[acc] ||= db.devices[phone]; delete db.devices[phone] }
+  if (db.deviceLast?.[phone]) { db.deviceLast[acc] ||= db.deviceLast[phone]; delete db.deviceLast[phone] }
+  if (db.gifts?.[phone]) db.gifts[acc] ||= db.gifts[phone]   // the phone's own mark stays: one offer per phone
+  const p = db.promo?.dev
+  if (p?.[phone]?.code && !p[acc]?.code) { p[acc] = p[phone]; p[phone] = { at: 0 } }
+  for (const c of Object.values(db.dcCodes || {})) if (c.device === phone) c.device = acc
+  for (const k of Object.values(db.keys)) if (k.users?.includes(devKey(phone))) k.users = [...new Set(k.users.map((u) => (u === devKey(phone) ? devKey(acc) : u)))]
+}
+/** Can this account link number n from this phone? A second email on a phone that already had its free day has to buy first. */
+export function linkStateOn(n, owner, phone) {
+  const st = linkState(n, owner)
+  if (st !== 'ok' || FREE.has(n) || !phone) return st
+  const used = db.phoneUsed?.[phone]
+  return used && used !== owner && planOfDevice(owner).type === 'new' ? 'need_key' : 'ok'
+}
+/** Admin: Pro of an account taken away or given back, also when it has no number. */
+export function setProOwner(owner, on) {
+  const r = R(devKey(owner))
+  if (on) { delete r.noPro; if (r.featHeld) { r.feat = { ...r.featHeld, ...r.feat }; delete r.featHeld } }
+  else { r.noPro = true; if (r.feat) { r.featHeld = { ...r.featHeld, ...r.feat }; delete r.feat } }
+  save()
+}
+
 // Two paid tiers, Pro and Premium (Premium is the higher one). Both unlock the same "Pro+"
 // features today (view-once, deleted messages, call log, Telegram bots); Premium exists so a
 // Premium-only feature can be added later without another migration. A paid number with no
@@ -561,19 +633,20 @@ const numberHadGift = (n) => !!n && !!(db.gifts?.['n:' + n] || devicesForNumber(
 const mailKey = (email) => 'e:' + crypto.createHash('sha256').update(String(email).trim().toLowerCase()).digest('hex').slice(0, 40)
 const hadGift = (device, number, email) => !!(db.gifts?.[device] || numberHadGift(number) || (email && db.gifts?.[mailKey(email)]))
 /** Can this phone still claim the offer? The app shows the offer card while available is true. */
-export function giftStatus(device, number = '', email = '') {
+export function giftStatus(device, number = '', email = '', phone = '') {
   const s = giftSeason()
   if (!goodDevice(device)) return { available: false, days: GIFT_DAYS, season: s.on, endsAt: s.endsAt }
   if (!db.gifts) db.gifts = {}
-  return { available: s.on && !hadGift(device, number, email), days: GIFT_DAYS, season: s.on, endsAt: s.endsAt, claimedAt: db.gifts[device] || 0 }
+  return { available: s.on && !hadGift(device, number, email) && !db.gifts[phone], days: GIFT_DAYS, season: s.on, endsAt: s.endsAt, claimedAt: db.gifts[device] || 0 }
 }
 /** The phone taps Claim: Pro starts on THIS phone at once, with or without a linked number. Only once, only in December. */
-export function giftClaim(device, number = '', email = '') {
+export function giftClaim(device, number = '', email = '', phone = '') {
   if (!goodDevice(device)) return { error: 'no_device', message: 'Device missing.' }
   if (!giftSeason().on) return { error: 'season_over', message: 'The December Season Offer has ended.' }
   if (!db.gifts) db.gifts = {}
-  if (hadGift(device, number, email)) return { error: 'already_claimed', message: 'This offer was already claimed.' }
+  if (hadGift(device, number, email) || db.gifts[phone]) return { error: 'already_claimed', message: 'This offer was already claimed.' }
   db.gifts[device] = Date.now()
+  if (phone) db.gifts[phone] = Date.now()
   if (number) db.gifts['n:' + number] = Date.now()
   if (email) db.gifts[mailKey(email)] = Date.now()
   addDaysKey(devKey(device), GIFT_DAYS, 'pro')
@@ -692,7 +765,7 @@ export function promoClaim(device) {
 export function promoCheck(device, raw) {
   const plain = (x) => String(x || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
   const e = goodDevice(device) ? promoDb().dev[device] : null
-  if (!plain(raw) || !e?.code || plain(e.code) !== plain(raw)) return { error: 'bad_promo', message: 'This promo code is not valid on this phone.' }
+  if (!plain(raw) || !e?.code || plain(e.code) !== plain(raw)) return { error: 'bad_promo', message: 'This promo code is not valid for this account.' }
   if (e.used) return { error: 'used_promo', message: 'This promo code was already used.' }
   if (e.pending) return { error: 'pending_promo', message: 'This promo code is in a payment that is still being checked.' }
   if (e.until <= Date.now()) return { error: 'old_promo', message: 'This promo code has ended.' }

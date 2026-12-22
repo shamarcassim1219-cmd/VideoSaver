@@ -1859,7 +1859,7 @@ class _MediaPreviewState extends State<_MediaPreview> {
     final video = widget.kind == 'video';
     final mb = (widget.bytes.length / 1048576).toStringAsFixed(1);
     return Dialog(
-      backgroundColor: VC.card,
+      backgroundColor: VC.dialog,
       insetPadding: const EdgeInsets.all(14),
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -1970,6 +1970,7 @@ class _AudioViewerState extends State<_AudioViewer> {
         if (mounted) setState(() {});
       });
       _vc = vc;
+      await Native.speaker();
       await vc.play();
       if (mounted) setState(() {});
     } catch (e) {
@@ -1998,7 +1999,7 @@ class _AudioViewerState extends State<_AudioViewer> {
     final playing = vc?.value.isPlaying ?? false;
     final ended = total > Duration.zero && pos >= total;
     return Dialog(
-      backgroundColor: VC.card,
+      backgroundColor: VC.dialog,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -2017,6 +2018,7 @@ class _AudioViewerState extends State<_AudioViewer> {
                     await vc.pause();
                   } else {
                     if (ended) await vc.seekTo(Duration.zero);
+                    await Native.speaker();
                     await vc.play();
                   }
                 },
@@ -2118,6 +2120,7 @@ class _VideoViewerState extends State<_VideoViewer> {
         return;
       }
       _vc = vc;
+      await Native.speaker();
       _chewie = ChewieController(videoPlayerController: vc, autoPlay: true, looping: false, allowFullScreen: true, allowMuting: true);
       if (mounted) setState(() {});
     } catch (e) {
@@ -2230,7 +2233,7 @@ void _openStatus(BuildContext c, Map st) {
 /// All of one contact's statuses, newest first. Tap one to open it.
 void _showContactStatuses(BuildContext c, String name, List<Map> items) => showModalBottomSheet<void>(
       context: c,
-      backgroundColor: VC.card,
+      backgroundColor: VC.dialog,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
       builder: (sheet) => SafeArea(

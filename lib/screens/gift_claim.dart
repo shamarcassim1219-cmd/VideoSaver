@@ -36,7 +36,7 @@ Future<void> showGiftIfAvailable(BuildContext context, {bool asked = false}) asy
   );
 }
 
-/// true while this phone can still claim the offer. The server knows: once per phone, account and number.
+/// true while this phone can still claim the offer. The server knows: once per account, phone and number.
 class GiftOffer extends ValueNotifier<bool> {
   GiftOffer._() : super(false);
   static final I = GiftOffer._();

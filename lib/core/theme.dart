@@ -11,6 +11,8 @@ class VC {
   static bool dark = false;
   static Color bg = const Color(0xFFF4F1EA);
   static Color card = const Color(0xFFFFFFFF);
+  /// Dialogs and sheets lie on top of text, so this one is never see-through.
+  static Color dialog = const Color(0xFFFFFFFF);
   static Color soft = const Color(0xFFF4F1EA);
   static Color segment = const Color(0xFFE9E5DC);
   static Color line = const Color(0xFFE4E0D6);
@@ -34,6 +36,7 @@ class VC {
     bg = isDark ? const Color(0xFF0F1512) : const Color(0xFFF4F1EA);
     // Same hues as before — just translucent now, so every card/surface reads as frosted glass.
     card = (isDark ? const Color(0xFF1A231E) : const Color(0xFFFFFFFF)).withAlpha(isDark ? 158 : 173);
+    dialog = isDark ? const Color(0xFF1A231E) : const Color(0xFFFFFFFF);
     soft = (isDark ? const Color(0xFF222D27) : const Color(0xFFF4F1EA)).withAlpha(isDark ? 158 : 173);
     segment = isDark ? const Color(0xFF26322B) : const Color(0xFFE9E5DC);
     line = isDark ? const Color(0xFF2A3630) : const Color(0xFFE4E0D6);
@@ -200,7 +203,7 @@ class GreenButton extends StatelessWidget {
       );
 }
 
-/// Light / dark mode (Settings). Light is the default.
+/// Light / dark mode. Black is the default; who chose light keeps it.
 class ThemeCtl extends ChangeNotifier {
   ThemeCtl._();
   static final I = ThemeCtl._();
@@ -210,7 +213,7 @@ class ThemeCtl extends ChangeNotifier {
 
   Future<void> init() async {
     _p = await SharedPreferences.getInstance();
-    VC.apply(_p.getBool('darkMode') ?? false);
+    VC.apply(_p.getBool('darkMode') ?? true);
     _bars();
   }
 

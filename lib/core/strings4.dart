@@ -57,7 +57,7 @@ const Map<String, Map<String, String>> extraStrings = {
   'walletHave': {'en': 'In your wallet: {a}', 'si': 'Wallet එකේ: {a}', 'ta': 'Wallet-இல்: {a}'},
   'orPaySlip': {'en': 'Or pay with a slip', 'si': 'නැත්නම් slip එකෙන් ගෙවන්න', 'ta': 'அல்லது slip மூலம் செலுத்துங்கள்'},
   'proOnNow': {'en': 'Pro is on!', 'si': 'Pro on වුණා!', 'ta': 'Pro இயங்குகிறது!'},
-  'proOnNowSub': {'en': '{n} days of Pro were added to this phone.', 'si': 'Pro දවස් {n}ක් මේ phone එකට එකතු වුණා.', 'ta': 'Pro {n} நாட்கள் இந்த தொலைபேசியில் சேர்ந்தன.'},
+  'proOnNowSub': {'en': '{n} days of Pro were added to your account.', 'si': 'Pro දවස් {n}ක් ඔබේ ගිණුමට එකතු වුණා.', 'ta': 'Pro {n} நாட்கள் உங்கள் கணக்கில் சேர்ந்தன.'},
   'reactivatePro': {'en': 'Turn Pro on again', 'si': 'Pro ආයෙත් on කරන්න', 'ta': 'Pro-வை மீண்டும் இயக்கு'},
   'proExpiredWallet': {'en': 'Your Pro ended. Pay from your wallet to turn it on again.', 'si': 'ඔයාගේ Pro ඉවරයි. ආයෙත් on කරන්න wallet එකෙන් ගෙවන්න.', 'ta': 'உங்கள் Pro முடிந்தது. மீண்டும் இயக்க wallet-இல் செலுத்துங்கள்.'},
 };

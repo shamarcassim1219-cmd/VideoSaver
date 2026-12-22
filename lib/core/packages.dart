@@ -85,7 +85,7 @@ Future<bool> showLocked(BuildContext context, String key) async {
   final buy = await showDialog<bool>(
     context: context,
     builder: (c) => AlertDialog(
-      backgroundColor: VC.card,
+      backgroundColor: VC.dialog,
       content: Column(mainAxisSize: MainAxisSize.min, children: [
         Stack(clipBehavior: Clip.none, children: [
           if (bot) PlatformLogo(key, size: 68) else IconBubble(Icons.handyman_rounded, size: 68, bg: VC.greenSoft, fg: VC.green),

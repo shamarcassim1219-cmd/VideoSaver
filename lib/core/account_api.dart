@@ -41,10 +41,13 @@ class AccountApi {
 
   Future<void> _saveSession(Map<String, dynamic> d) async {
     final acc = (d['account'] as Map?) ?? {};
+    final mail = (acc['email'] ?? '').toString();
+    if (email.isNotEmpty && email != mail) await BotApi.I.forgetAccount();
     await _p.setString('accountToken', (d['accountToken'] ?? '').toString());
     await _p.setString('accountEmail', (acc['email'] ?? '').toString());
     await _p.setString('accountTier', (acc['tier'] ?? '').toString());
     await _p.setString('accountProvider', (acc['provider'] ?? 'password').toString());
+    await BotApi.I.refreshDevicePro(); // the Pro time and the number of this account, before the first page opens
   }
 
   Future<void> logout() async {
@@ -52,6 +55,8 @@ class AccountApi {
     await _p.remove('accountEmail');
     await _p.remove('accountTier');
     await _p.remove('accountProvider');
+    // Pro, the wallet and the linked bots belong to the account: this phone has none of them now
+    await BotApi.I.forgetAccount();
   }
 
   /// Log out on the SERVER first. Only when the server answers OK is the phone's own session cleared,

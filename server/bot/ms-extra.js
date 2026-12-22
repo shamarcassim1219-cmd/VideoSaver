@@ -78,7 +78,9 @@ function pubMethods() {
 }
 const lastOf = (n) => pay.payments.filter((p) => p.number === n).sort((a, b) => b.created - a.created)[0] || null
 /** The last plan payment: of the number, or of this phone when no number is linked. */
-const lastFor = (n, dev) => (n ? lastOf(n) : pay.payments.filter((p) => !p.number && p.device === dev && p.type !== 'topup').sort((a, b) => b.created - a.created)[0] || null)
+const lastFor = (n, dev) => (n ? lastOf(n) : pay.payments.filter((p) => !p.number && own(p) === dev && p.type !== 'topup').sort((a, b) => b.created - a.created)[0] || null)
+/** The account (or phone) a payment belongs to: what was sent before the account update moved along. */
+const own = (p) => C.ownerOf(p.device)
 const pubOffers = () => C.getOffers().map((o) => ({ ...o, amount: priceAmount(o.price) }))
 const pubPay = (p) => p && ({ type: p.type || 'plan', amount: p.amount || 0, id: p.id, status: p.status, reason: p.reason || '', offer: p.offer, days: p.days, price: p.price, method: p.method || '', ref: p.ref, created: p.created, decided: p.decided || 0 })
 
@@ -87,6 +89,8 @@ function mayPay(body) {
   const n = C.cleanNumber(body.number)
   if (!/^\d{9,15}$/.test(n)) return ''
   const meta = C.readMeta(n)
+  const d0 = String(body.device || '')
+  if (d0.startsWith('acc-') && meta?.acc && meta.acc !== d0) return ''   // linked with another account
   if (meta && C.tokenOk(n, meta, body.token)) return n
   // web app, number not linked yet: anyone may SEND a payment for a number (set in server.js; a request body cannot hold a symbol)
   if (body[Symbol.for('webPay')]) return n
@@ -159,16 +163,16 @@ export async function appExtra(req, res, url, body) {
       if (pic.error) return send(res, 400, { error: pic.error, message: 'Add a clear photo of your payment slip.' }), true
       slipName = pic.name
     }
-    const rec = { id: id8(), number: n, device: dev, offer: o.name, days: o.days, price, tier: o.tier, feats: o.feats || null, ref, slip: slipName, method: method.name, status: 'pending', created: now() }
+    const rec = { id: id8(), number: n, device: dev, email: C.accountEmail(dev), phone: String(body.phone || ''), offer: o.name, days: o.days, price, tier: o.tier, feats: o.feats || null, ref, slip: slipName, method: method.name, status: 'pending', created: now() }
     if (promo) { rec.promo = promo.code; rec.percent = promo.percent; promoHold(dev, true) }
     pay.payments.push(rec)
     savePay()
-    C.tellAdmins?.(`💳 New payment (${method.name}): ${n ? '+' + n : 'phone ' + dev.slice(0, 8)} · ${o.name} (${o.days} days${price ? ', ' + price : ''}${promo ? `, promo -${promo.percent}%` : ''}) · ref ${ref}. Open Shamar to check it.`, 'Shamar', 'payments')
+    C.tellAdmins?.(`💳 New payment (${method.name}): ${rec.email || (n ? '+' + n : 'phone ' + dev.slice(0, 8))} · ${o.name} (${o.days} days${price ? ', ' + price : ''}${promo ? `, promo -${promo.percent}%` : ''}) · ref ${ref}. Open Shamar to check it.`, 'Shamar', 'payments')
     return send(res, 200, { ok: true, last: pubPay(rec) }), true
   }
 
 
-  // ---- wallet (money belongs to the PHONE) ----
+  // ---- wallet (money belongs to the ACCOUNT the app is logged in with) ----
   if (p === '/api/wallet' || p === '/api/wallet/topup' || p === '/api/wallet/buy') {
     if (dev.length < 8) return send(res, 400, { error: 'no_device', message: 'Device missing.' }), true
     const wInfo = () => {
@@ -176,7 +180,7 @@ export async function appExtra(req, res, url, body) {
       const g = giftStatus(dev)
       const rows = w.log.map((e) => ({ id: e.id, at: e.at, type: e.type, title: e.title, amount: e.amount, days: e.days || 0, balance: e.bal, status: 'done', ref: e.ref || '' }))
       for (const x of pay.payments) {
-        if (x.device !== dev) continue
+        if (own(x) !== dev) continue
         if (x.type === 'topup') {
           if (x.status === 'approved') continue   // already in the wallet's own entries
           rows.push({ id: x.id, at: x.created, type: 'topup', title: 'Wallet top-up', amount: x.amount || 0, days: 0, balance: null, status: x.status, ref: x.ref, reason: x.reason || '' })
@@ -188,7 +192,7 @@ export async function appExtra(req, res, url, body) {
       rows.sort((a, b) => b.at - a.at)   // newest first, by date and time
       return { ok: true, balance: w.balance, currency: WALLET_CURRENCY, minTopup: WALLET_MIN_TOPUP, maxTopup: WALLET_MAX_TOPUP,
         offers: pubOffers(), methods: pubMethods(),
-        pendingTopup: pay.payments.some((x) => x.device === dev && x.type === 'topup' && x.status === 'pending'),
+        pendingTopup: pay.payments.some((x) => own(x) === dev && x.type === 'topup' && x.status === 'pending'),
         plan: { ...planOfDevice(dev), now: now() }, history: rows.slice(0, 300) }
     }
     if (p === '/api/wallet') return send(res, 200, wInfo()), true
@@ -209,7 +213,7 @@ export async function appExtra(req, res, url, body) {
     const ref = cleanRef(body.ref)
     if (ref.length < 4) return send(res, 400, { error: 'bad_ref', message: 'Enter the reference number from your payment.' }), true
     if (refUsed(ref)) return send(res, 409, { error: 'ref_used', message: 'This reference number was already used. Check it and try again.' }), true
-    if (pay.payments.some((x) => x.device === dev && x.type === 'topup' && x.status === 'pending')) return send(res, 409, { error: 'pending', message: 'Your last top-up is still being checked.' }), true
+    if (pay.payments.some((x) => own(x) === dev && x.type === 'topup' && x.status === 'pending')) return send(res, 409, { error: 'pending', message: 'Your last top-up is still being checked.' }), true
     const methods = pubMethods()
     const method = methods.find((m) => m.id === String(body.method || '')) || methods[0] || { id: 'bank', name: 'Bank transfer', needSlip: true }
     let slipName = ''
@@ -218,10 +222,10 @@ export async function appExtra(req, res, url, body) {
       if (pic.error) return send(res, 400, { error: pic.error, message: 'Add a clear photo of your payment slip.' }), true
       slipName = pic.name
     }
-    const rec = { id: id8(), type: 'topup', amount, number: '', device: dev, offer: 'Wallet top-up', days: 0, price: `${WALLET_CURRENCY} ${amount}`, ref, slip: slipName, method: method.name, status: 'pending', created: now() }
+    const rec = { id: id8(), type: 'topup', amount, number: '', device: dev, email: C.accountEmail(dev), phone: String(body.phone || ''), offer: 'Wallet top-up', days: 0, price: `${WALLET_CURRENCY} ${amount}`, ref, slip: slipName, method: method.name, status: 'pending', created: now() }
     pay.payments.push(rec)
     savePay()
-    C.tellAdmins?.(`💰 Wallet top-up (${method.name}): ${WALLET_CURRENCY} ${amount} · ref ${ref}. Open Shamar to check it.`, 'Shamar', 'payments')
+    C.tellAdmins?.(`💰 Wallet top-up (${method.name})${rec.email ? ' from ' + rec.email : ''}: ${WALLET_CURRENCY} ${amount} · ref ${ref}. Open Shamar to check it.`, 'Shamar', 'payments')
     return send(res, 200, { ok: true, ...wInfo() }), true
   }
 
@@ -292,6 +296,17 @@ function notify(device, title, text, open = '') {
     .catch((e) => console.log(`[push] ${title}: ${e?.name || 'Error'}`))
 }
 
+/** Changes the money of a top-up; what the user typed first is kept in "asked". */
+function setAmount(x, v) {
+  const a = Math.round((+v || 0) * 100) / 100
+  if (!(a > 0) || a > WALLET_MAX_TOPUP) return { error: 'bad_amount', message: `Enter an amount up to ${WALLET_CURRENCY} ${WALLET_MAX_TOPUP}.` }
+  if (a === x.amount) return null
+  x.asked ??= x.amount
+  x.amount = a
+  x.price = `${WALLET_CURRENCY} ${a}`
+  return null
+}
+
 /** Admin routes (the admin key is already checked). Returns true when handled. */
 export async function adminExtra(req, res, url) {
   const p = url.pathname
@@ -354,10 +369,10 @@ export async function adminExtra(req, res, url) {
     const s = String(q.q || '').trim()
     let devices = []
     if (s) {
-      devices = /^\+?[\d\s-]{9,16}$/.test(s) ? (C.devicesForNumber?.(s) || []) : [s]
+      devices = s.includes('@') ? [C.accId(s)] : /^\+?[\d\s-]{9,16}$/.test(s) ? (C.devicesForNumber?.(s) || []) : [C.ownerOf(s)]
     }
     const rows = (s ? devices.map((d) => ({ device: d, ...walletOf(d) })) : walletsAll().sort((a, b) => b.balance - a.balance).slice(0, 100).map((r) => ({ ...r, ...walletOf(r.device) })))
-      .map((r) => ({ device: r.device, number: C.deviceNumber?.(r.device) || '', balance: r.balance, history: r.log.slice(-30).reverse() }))
+      .map((r) => ({ device: r.device, email: C.accountEmail(r.device), number: C.deviceNumber?.(r.device) || '', balance: r.balance, history: r.log.slice(-30).reverse() }))
     return send(res, 200, { wallets: rows, currency: WALLET_CURRENCY }), true
   }
   if (p === '/admin/wallet/adjust' && req.method === 'POST') {
@@ -369,6 +384,7 @@ export async function adminExtra(req, res, url) {
   if (p === '/admin/payments') {
     const st = String(q.status || '')
     const list = pay.payments.filter((x) => !st || x.status === st).sort((a, b) => b.created - a.created).slice(0, 500)
+      .map((x) => ({ ...x, email: x.email || C.accountEmail(own(x)), linked: x.number || C.deviceNumber(own(x)) || '' }))
     const counts = { pending: 0, approved: 0, rejected: 0 }
     for (const x of pay.payments) counts[x.status] = (counts[x.status] || 0) + 1
     return send(res, 200, { payments: list, counts }), true
@@ -378,34 +394,55 @@ export async function adminExtra(req, res, url) {
     if (!x) return send(res, 404, { error: 'not_found' }), true
     return sendPicture(res, x.slip), true
   }
+  // an approved top-up had the wrong amount: the wallet gets (or gives back) the difference
+  if (p === '/admin/payments/correct' && req.method === 'POST') {
+    const x = pay.payments.find((y) => y.id === String(body.id || ''))
+    if (!x || x.type !== 'topup') return send(res, 404, { error: 'not_found', message: 'Top-up not found.' }), true
+    if (x.status !== 'approved') return send(res, 409, { error: 'not_approved', message: 'Only an approved top-up can be corrected here.' }), true
+    const before = x.amount, copy = { ...x }
+    const bad = setAmount(copy, body.amount)
+    if (bad) return send(res, 400, bad), true
+    const diff = Math.round((copy.amount - before) * 100) / 100
+    if (!diff) return send(res, 200, { ok: true, balance: walletOf(own(x)).balance }), true
+    const w = walletAdjust(own(x), diff, 'top-up corrected')
+    if (w.error) return send(res, 400, w), true
+    Object.assign(x, copy, { corrected: now() })
+    savePay()
+    notify(own(x), 'Top-up corrected', `Your top-up is now ${WALLET_CURRENCY} ${x.amount}.`, 'wallet')
+    return send(res, 200, { ok: true, balance: w.balance }), true
+  }
   if (p === '/admin/payments/decide' && req.method === 'POST') {
     const x = pay.payments.find((y) => y.id === String(body.id || ''))
     if (!x) return send(res, 404, { error: 'not_found', message: 'Payment not found.' }), true
     if (x.status !== 'pending') return send(res, 409, { error: 'done', message: 'This payment was already checked.' }), true
+    if (body.approve && x.type === 'topup' && body.amount != null) {   // the slip shows another amount than the user typed
+      const bad = setAmount(x, body.amount)
+      if (bad) return send(res, 400, bad), true
+    }
     x.decided = now()
     if (body.approve && x.type === 'topup') {
-      const w = walletCredit(x.device, x.amount, 'Wallet top-up', x.id, x.ref)
+      const w = walletCredit(own(x), x.amount, 'Wallet top-up', x.id, x.ref)
       if (w.error) { x.decided = 0; return send(res, 400, { error: w.error, message: 'Could not add the money to the wallet.' }), true }
       x.status = 'approved'
       savePay()
-      notify(x.device, 'Wallet topped up', `${WALLET_CURRENCY} ${x.amount} was added to your wallet. Thank you!`, 'wallet')
+      notify(own(x), 'Wallet topped up', `${WALLET_CURRENCY} ${x.amount} was added to your wallet. Thank you!`, 'wallet')
       return send(res, 200, { ok: true, balance: w.balance }), true
     }
     if (body.approve) {
       x.status = 'approved'
-      const plan = C.addDays(x.number, x.days, true, !x.feats && x.tier === 'premium' ? 'premium' : undefined, x.device, x.feats)   // the days go to the phone (every number it links)
-      if (x.promo) promoUse(x.device, 'slip')
-      const linked = x.number || C.deviceNumber(x.device)
+      const plan = C.addDays(x.number, x.days, true, !x.feats && x.tier === 'premium' ? 'premium' : undefined, own(x), x.feats)   // the days go to the phone (every number it links)
+      if (x.promo) promoUse(own(x), 'slip')
+      const linked = x.number || C.deviceNumber(own(x))
       if (linked) C.startIfLinked?.(linked)
       savePay()
-      notify(x.device, 'Payment approved', `${x.days} days were added to your bot. Thank you!`, 'bots')
+      notify(own(x), 'Payment approved', `${x.days} days were added to your bot. Thank you!`, 'bots')
       return send(res, 200, { ok: true, plan }), true
     }
     x.status = 'rejected'
     x.reason = String(body.reason || 'The payment could not be confirmed.').slice(0, 200)
-    if (x.promo) promoHold(x.device, false)
+    if (x.promo) promoHold(own(x), false)
     savePay()
-    notify(x.device, x.type === 'topup' ? 'Top-up not approved' : 'Payment not approved', x.reason, x.type === 'topup' ? 'wallet' : 'bots')
+    notify(own(x), x.type === 'topup' ? 'Top-up not approved' : 'Payment not approved', x.reason, x.type === 'topup' ? 'wallet' : 'bots')
     return send(res, 200, { ok: true }), true
   }
   if (p === '/admin/support') {

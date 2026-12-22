@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:video_player/video_player.dart';
 
 import '../core/bot_api.dart';
+import '../core/native.dart';
 import '../core/downloads.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
@@ -204,6 +205,7 @@ class _TgVideoPageState extends State<TgVideoPage> {
   void initState() {
     super.initState();
     _v.initialize().then((_) {
+      Native.speaker();
       if (mounted) setState(() => _c = ChewieController(videoPlayerController: _v, autoPlay: true));
     }).catchError((_) {
       if (mounted) setState(() => _failed = true);
@@ -259,6 +261,7 @@ class _TgAudioState extends State<_TgAudio> {
         await v.pause();
       } else {
         if (v.value.position >= v.value.duration) await v.seekTo(Duration.zero);
+        await Native.speaker();
         await v.play();
       }
       return;
@@ -275,6 +278,7 @@ class _TgAudioState extends State<_TgAudio> {
         if (mounted) setState(() {});
       });
       _v = n;
+      await Native.speaker();
       await n.play();
     } catch (_) {
       await n.dispose();

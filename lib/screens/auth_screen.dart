@@ -14,7 +14,6 @@ import 'signup_otp_screen.dart';
 import '../core/lang.dart';
 
 // Keep this in step with pubspec.yaml's version name on every bump.
-const String kAppVersion = '4.0.42';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
@@ -181,11 +180,6 @@ class _AuthScreenState extends State<AuthScreen> {
                       Text(_creating ? tx('Create your account') : tx('Log in to continue'),
                           style: const TextStyle(color: Color(0xFFE3F1E9), fontSize: 14.5)),
                     ]),
-                  ),
-                  const Positioned(
-                    right: 0,
-                    bottom: 0,
-                    child: Text('v$kAppVersion', style: TextStyle(color: Color(0x99E3F1E9), fontSize: 11)),
                   ),
                 ]),
               ),

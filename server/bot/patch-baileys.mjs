@@ -19,10 +19,30 @@ export function patch(src) {
     `                            : sendReceipt(msg.key.remoteJid, participant, [msg.key.id], type, ${cond}? 'status' : undefined));`)
   return { src: out, state: 'patched' }
 }
+export function patchCaller(src) {
+  if (src.includes('ZANE_NEWEST_CALL')) return src
+  const old = /if \(!WasmEngine\.#globalCallbacksRegistered\)\s*this\.#registerGlobalCallbacks\(\);/
+  const wait = 'const VOIP_READY_TIMEOUT_MS = 15_000;'
+  if (!old.test(src)) return ''
+  return src
+    .replace(old, 'WasmEngine.#globalCallbackListeners.clear(); /* ZANE_NEWEST_CALL */\n        this.#registerGlobalCallbacks();\n' +
+      '        WasmEngine.registerGlobalCallbackListener("onVoipReady", () => this.#voipReadyResolver?.());')
+    // it waited 15 s before every call for a sign that never came; the engine is ready long before
+    .replace(wait, 'const VOIP_READY_TIMEOUT_MS = 2_500;')
+}
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   // Video call library: it ships its WASM as text parts that have to be decoded once
   const decode = path.join(dir, 'node_modules', 'baileys-caller', 'scripts', 'decode-voip-wasm.mjs')
   if (fs.existsSync(decode)) await import(pathToFileURL(decode).href).catch((e) => console.log(`[video-call] decode failed: ${e.message}`))
+  // The library sends events of its helper threads only to the first call since the server started, and waits 15 s before it dials.
+  const engine = path.join(dir, 'node_modules', 'baileys-caller', 'dist', 'wasm-engine.js')
+  try {
+    if (fs.existsSync(engine)) {
+      const src = fs.readFileSync(engine, 'utf8'), out = patchCaller(src)
+      if (out && out !== src) fs.writeFileSync(engine, out)
+      console.log(`[video-call] ${out ? 'ready' : 'the library has changed, later calls may stay silent'}`)
+    } else console.log('[video-call] library is not installed')
+  } catch (e) { console.log(`[video-call] patch skipped: ${e.message}`) }
   try {
     const r = patch(fs.readFileSync(file, 'utf8'))
     if (r.state === 'patched') fs.writeFileSync(file, r.src)

@@ -9,7 +9,6 @@ import 'package:image_picker/image_picker.dart';
 import '../core/bot_api.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
-import 'buy_screen.dart';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
@@ -46,7 +45,7 @@ class WalletInfo extends ValueNotifier<String> {
   }
 }
 
-/// Settings > Wallet: the balance, Top up, turning Pro on again from the wallet, and the whole history (newest first, date and time).
+/// Settings > Wallet: the balance, Top up, and the whole history (newest first, date and time).
 class WalletScreen extends StatefulWidget {
   const WalletScreen({super.key});
   @override
@@ -94,12 +93,6 @@ class _WalletScreenState extends State<WalletScreen> {
     if (ok == true && mounted) {
       _toast(context, tr('walletTopUpSent'));
     }
-    _load();
-  }
-
-  Future<void> _turnOn() async {
-    final ok = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => const BuyScreen()));
-    if (ok == true) await BotApi.I.refreshDevicePro();
     _load();
   }
 
@@ -157,31 +150,6 @@ class _WalletScreenState extends State<WalletScreen> {
             ),
           ]),
         ]),
-      ),
-      Padding(
-        padding: const EdgeInsets.only(top: 12),
-        child: Material(
-          color: VC.card,
-          borderRadius: BorderRadius.circular(18),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(18),
-            onTap: _turnOn,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(children: [
-                const IconBubble(Icons.workspace_premium_rounded, size: 42, bg: Color(0x22E08A00), fg: Color(0xFFE08A00)),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(tx('Buy package'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-                    Text(tx('WhatsApp, Telegram, Discord and tools'), style: TextStyle(fontSize: 12.5, color: VC.sub)),
-                  ]),
-                ),
-                Icon(Icons.chevron_right_rounded, color: VC.chevron),
-              ]),
-            ),
-          ),
-        ),
       ),
       if (pending)
         Padding(

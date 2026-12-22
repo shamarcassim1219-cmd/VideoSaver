@@ -6,10 +6,46 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { spawn } from 'node:child_process'
 
 const GAP_MS = 60_000, DAILY = 10
-const MAX_AT_ONCE = Number(process.env.VCALL_MAX || 2)
+// One call at a time on the whole server: the library hands the events of every call to the newest one,
+// so two calls at once would get each other's picture and sound.
+const MAX_AT_ONCE = 1
+const RING_MS = 60_000
 let running = 0
+
+const FFMPEG = process.env.FFMPEG_PATH || 'ffmpeg'
+const ffmpeg = (args, ms = 180_000) => new Promise((resolve, reject) => {
+  const p = spawn(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', ...args], { stdio: ['ignore', 'ignore', 'pipe'] })
+  let err = ''
+  const t = setTimeout(() => p.kill('SIGKILL'), ms)
+  p.stderr.on('data', (d) => { err = (err + d).slice(-600) })
+  p.on('error', (e) => { clearTimeout(t); reject(e) })
+  p.on('close', (c) => { clearTimeout(t); c === 0 ? resolve() : reject(new Error('ffmpeg: ' + err.trim().split('\n')[0])) })
+})
+/** Makes the picked video light and even: same speed all through, clear and loud sound, and a silent sound track when it has none
+ *  (the call ends when the sound ends, so a video without one was cut off at once). Also its first picture, shown until it starts. */
+export async function prepareVideo (src, out, poster, seconds) {
+  const video = ['-vf', "scale=640:640:force_original_aspect_ratio=decrease:force_divisible_by=2,fps=24,format=yuv420p", '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23', '-g', '48']
+  const tail = ['-c:a', 'aac', '-b:a', '96k', '-ar', '48000', '-ac', '1', '-shortest', '-t', String(seconds), '-movflags', '+faststart', out]
+  try {
+    await ffmpeg(['-i', src, '-map', '0:v:0', '-map', '0:a:0', ...video, '-af', 'aresample=async=1:first_pts=0,loudnorm=I=-14:TP=-1.5:LRA=11,apad', ...tail])
+  } catch (e) {
+    if (!/matches no streams/i.test(e.message)) throw e
+    await ffmpeg(['-i', src, '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-map', '0:v:0', '-map', '1:a:0', ...video, ...tail])
+  }
+  await ffmpeg(['-i', out, '-frames:v', '1', '-q:v', '3', poster])
+  return lengthOf(out)
+}
+/** Length in ms (0 = not known). */
+const lengthOf = (f) => new Promise((resolve) => {
+  const p = spawn(FFMPEG, ['-hide_banner', '-nostdin', '-i', f], { stdio: ['ignore', 'ignore', 'pipe'] })
+  let t = ''
+  p.stderr.on('data', (d) => { t += d })
+  p.on('error', () => resolve(0))
+  p.on('close', () => { const m = /Duration: (\d+):(\d+):([\d.]+)/.exec(t); resolve(m ? Math.round((+m[1] * 3600 + +m[2] * 60 + +m[3]) * 1000) : 0) })
+})
 
 export const VCALL_TEXT = {
   bad_number: 'Enter the number with its country code, like 94711234567.',
@@ -22,12 +58,16 @@ export const VCALL_TEXT = {
   bad_time: 'Pick a time between now and 30 days ahead.',
   too_many: 'You can have 3 scheduled calls at a time.',
   no_library: 'Video calling is not installed on the server yet.',
-  not_running: 'Your bot is not running right now.'
+  not_running: 'Your bot is not running right now.',
+  no_answer: 'The call was not answered.',
+  bad_file: 'This video cannot be played. Pick another one.',
+  failed: 'The call did not go through. Try again.'
 }
 const fail = (code) => { throw new Error(code) }
 
-export function createVideoCall ({ sock, online, off, settings, save, allowed, dir, shut }) {
-  let current = null   // { call, stopped }
+export function createVideoCall ({ sock, online, off, settings, save, allowed, dir, shut, library = () => import('baileys-caller'), playDelay = 1200 }) {
+  let current = null   // { call, stopped, state: preparing | ringing | playing, to }
+  let last = null      // how the newest call ended: { to, at, ok, why }
 
   const stop = () => {
     if (!current) return { stopped: false }
@@ -37,6 +77,7 @@ export function createVideoCall ({ sock, online, off, settings, save, allowed, d
   }
 
   const note = (to, ok, why = '') => {
+    last = { to, at: Date.now(), ok, why }
     settings.vcallHistory = [{ to, at: Date.now(), ok, why }, ...(settings.vcallHistory || [])].slice(0, 20); save()
   }
   const decode = (video) => {
@@ -59,32 +100,70 @@ export function createVideoCall ({ sock, online, off, settings, save, allowed, d
     if (log.length && now - log[log.length - 1] < GAP_MS) fail('too_soon')
     if (log.length >= DAILY) fail('daily_limit')
 
-    const job = current = { call: null, stopped: false }
+    const lib = await library().catch((e) => { console.log(`[video-call] library: ${e?.message || e}`); fail('no_library') })
+    if (current) fail('busy')
+    if (running >= MAX_AT_ONCE) fail('server_busy')
+
+    const job = current = { call: null, stopped: false, state: 'preparing', to: number }
     running++
-    const file = path.join(os.tmpdir(), `vcall-${crypto.randomUUID()}.mp4`)
-    let client = null
-    const cleanup = async () => {
+    settings.vcallLog = [...log, now]; save()
+    // the app gets its answer now and asks how the call is going: preparing, ringing and playing can take minutes
+    run(job, lib, number, buf, maxMs).catch((e) => console.log(`[video-call] ${e?.message || e}`))
+    return { ringing: true, maxMinutes: maxMs / 60_000 }
+  }
+
+  const run = async (job, lib, number, buf, maxMs) => {
+    const base = path.join(os.tmpdir(), `vcall-${crypto.randomUUID()}`)
+    const src = base + '.src', file = base + '.mp4', poster = base + '.jpg'
+    const seen = []   // the library's last steps, written to the log only when a call fails
+    const logger = (...a) => { seen.push(a.map((x) => typeof x === 'string' ? x : typeof x === 'number' ? String(x) : '').join(' ').slice(0, 160)); if (seen.length > 30) seen.shift() }
+    const bot = sock(), keys = bot?.authState?.keys, keysSet = keys?.set
+    let client = null, why = 'failed', played = false, timers = []
+    try {
+      await fs.writeFile(src, buf, { mode: 0o600 })
+      const length = await prepareVideo(src, file, poster, Math.round(maxMs / 1000)).catch((e) => { console.log(`[video-call] ${e.message}`); fail('bad_file') })
+      if (job.stopped) return note(number, false, 'stopped')
+      if (!online() || sock() !== bot) fail('not_running')
+      client = await lib.makeVoipClient(bot, { logger })
+      if (job.stopped) return note(number, false, 'stopped')
+      // While it rings nothing of the video is used up: only its first picture and silence are ready.
+      const call = job.call = await client.call(number, { isVideo: true, videoSource: poster, audioSource: 'silence', audioStartDelayMs: 0, durationMs: 0, endWhenQueueEmpty: false })
+      job.state = 'ringing'
+      if (job.stopped) call.end()
+      timers.push(setTimeout(() => { if (!played) call.end() }, RING_MS))
+      const ACTIVE = lib.CallState?.Active ?? 6
+      const watcher = setInterval(() => {
+        if (played || call.state !== ACTIVE) return
+        played = true
+        clearInterval(watcher)
+        // answered: a moment for the line to open, then picture and sound start together from the beginning
+        timers.push(setTimeout(() => {
+          job.state = 'playing'
+          call._audioSource = call._videoSource = file   // if the line drops and comes back, it is this video again
+          call.play(file)
+          call.playVideo(file)
+          // pictures of the ringing time that still wait in the line would hold the video back behind its sound
+          const v = call._videoFeeder
+          if (v) { v._queue = []; v._pendingParts = []; v._pendingBytes = 0 }
+        }, playDelay))
+        // the library does not always notice the end of the sound, so the call ends by the length of the video
+        timers.push(setTimeout(() => call.end(), Math.min(maxMs, length || maxMs) + playDelay + 1500))
+      }, 100)
+      timers.push(watcher)
+      const reason = await call.waitForEnd()
+      if (!played && !job.stopped) why = /error|failed/.test(String(reason)) ? 'failed' : 'no_answer'
+      note(number, played, played ? '' : job.stopped ? 'stopped' : why)
+      if (!played && why === 'failed') console.log(`[video-call] ended (${reason}): ${seen.join(' | ')}`)
+    } catch (e) {
+      note(number, false, VCALL_TEXT[e?.message] ? e.message : 'failed')
+      if (!VCALL_TEXT[e?.message]) console.log(`[video-call] ${e?.message || e}: ${seen.join(' | ')}`)
+    } finally {
+      for (const t of timers) { clearTimeout(t); clearInterval(t) }
       try { client?.disconnect() } catch {}   // leaves the bot's own connection open
-      await fs.unlink(file).catch(() => {})
+      if (keys && keysSet) keys.set = keysSet  // the library wraps this for each call
+      await Promise.all([src, file, poster].map((f) => fs.unlink(f).catch(() => {})))
       running--
       current = null
-    }
-    try {
-      const lib = await import('baileys-caller').catch(() => fail('no_library'))
-      await fs.writeFile(file, buf, { mode: 0o600 })
-      client = await lib.makeVoipClient(sock())
-      if (job.stopped) { await cleanup(); return { ringing: false } }
-      job.call = await client.call(number, { isVideo: true, videoSource: file, audioSource: file, durationMs: maxMs })
-      settings.vcallLog = [...log, now]; save()
-      if (job.stopped) job.call.end()
-      // safety net in case the library never reports the end
-      const guard = setTimeout(() => job.call.end(), maxMs + 5000)
-      job.call.waitForEnd().finally(() => { clearTimeout(guard); cleanup() })
-      note(number, true)
-      return { ringing: true, maxMinutes: maxMs / 60_000 }
-    } catch (e) {
-      await cleanup()
-      throw e
     }
   }
 
@@ -113,7 +192,7 @@ export function createVideoCall ({ sock, online, off, settings, save, allowed, d
     if (jobs().some((x) => x.id === id)) await drop(id)
     return list()
   }
-  const list = () => ({ jobs: jobs(), history: settings.vcallHistory || [] })
+  const list = () => ({ jobs: jobs(), history: settings.vcallHistory || [], call: current ? { to: current.to, state: current.state } : null, last: last && { ...last, message: last.why ? (VCALL_TEXT[last.why] || '') : '' } })
 
   let ticking = false
   const tick = async (maxMins) => {

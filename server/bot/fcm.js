@@ -70,8 +70,15 @@ export async function sendFcm(token, data) {
 
 /** Same, but to everyone subscribed to a topic (e.g. "dev_<deviceId>", one per phone — the app
  *  joins it on start, see MainActivity.kt / PushService.kt). Used for Help-chat reply pushes. */
+let phonesOf = () => []
+/** server.js: the phones an account is logged in on. */
+export function setAccountPhones(f) { phonesOf = f }
 export async function sendFcmTopic(topic, data) {
   if (!topic) return false
+  if (String(topic).startsWith('dev_acc-')) {   // a notice for an account goes to every phone that is logged in with it
+    const r = await Promise.allSettled([...new Set(phonesOf(topic.slice(4)))].map((d) => sendFcmTopic('dev_' + d, data)))
+    return r.some((x) => x.status === 'fulfilled' && x.value)
+  }
   if (String(topic).startsWith('dev_ios-')) return iosQueue(topic.slice(4), data)   // an iPhone asks for its notices by itself
   if (String(topic).startsWith('dev_web-')) return webPush(topic.slice(4), data)   // a browser, not an Android phone
   return fcmSend({ topic }, data, '259200s')   // 3 days: a reply still arrives when the phone was off

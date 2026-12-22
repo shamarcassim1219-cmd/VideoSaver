@@ -10,7 +10,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { addDays as addPlanDays, setPro, tierOf, planOf, TIER_RANK } from './plans.js'
+import { addDays as addPlanDays, setPro, setProOwner, tierOf, planOf, TIER_RANK, accId, isAcc, numberOwner, planOfDevice } from './plans.js'
 
 // server.js sets this so an admin change on an account can push a notice to that account's phones
 let changeHook = null
@@ -67,6 +67,23 @@ function rememberDevice(a, device) {
   if (!a || !d) return
   const list = (a.devs || []).filter((x) => x !== d)
   a.devs = [...list, d].slice(-5)
+}
+const byAcc = new Map()
+/** The email behind an account id of plans.js ('' = not known). */
+export function accountEmail(acc) {
+  if (!isAcc(acc)) return ''
+  if (!byAcc.has(acc)) for (const e of Object.keys(db.byEmail)) byAcc.set(accId(e), e)
+  const e = byAcc.get(acc)
+  return e && db.byEmail[e] ? e : ''
+}
+/** The phones that are logged in with this account. */
+export const accountPhones = (acc) => accountDevices(accountEmail(acc))
+/** The one free day of a new account counts for its number only on the phone it was given on. */
+export const accountTrialOn = (email, phone) => db.byEmail[email]?.trialDevice === phone
+/** The Pro an account got by itself (sign-up day, or given in Shamar): { tier, until } */
+export function accountOwnPlan(email) {
+  const a = db.byEmail[email]
+  return a && a.tier && (a.tierUntil || 0) > Date.now() ? { tier: a.tier, until: a.tierUntil } : null
 }
 export function accountDevices(email) { return [...(db.byEmail[cleanEmail(email)]?.devs || [])] }
 /** Call with a request that carries the account token and the phone id, so the phone is known for notices. */
@@ -161,7 +178,7 @@ export function linkAccountNumber(req, n) {
   if (!a || !n || (a.numbers || []).includes(n)) return
   a.numbers = [...(a.numbers || []).slice(-4), n]
   save()
-  if (a.proRemoved && !proNow(a)) setPro(n, false)   // removed before this number was known
+  if (a.proRemoved && !proNow(a) && numberOwner(n) === accId(a.email)) setPro(n, false)   // removed before this number was known
 }
 
 const MAX_RESETS = 3
@@ -275,7 +292,14 @@ const EMAIL_FAIL_MSG = 'Could not send the email right now. Please wait a moment
 function effective(a) {
   let tier = a.tierUntil && a.tierUntil > Date.now() ? a.tier : null
   let until = a.tierUntil || 0
+  const me = accId(a.email), own = planOfDevice(me)
+  if (own.type === 'paid' && own.tier) {
+    if ((TIER_RANK[own.tier] || 0) > (TIER_RANK[tier || ''] || 0)) tier = own.tier
+    if (own.until > until) until = own.until
+  }
   for (const n of a.numbers || []) {
+    const o = numberOwner(n)
+    if (isAcc(o) && o !== me) continue   // this number runs on another account now
     const t = tierOf(n)
     if (!t) continue
     if ((TIER_RANK[t] || 0) > (TIER_RANK[tier || ''] || 0)) tier = t
@@ -523,6 +547,7 @@ export async function accountsApp(req, res, url, body, ip) {
     if (email) {
       const a = db.byEmail[email]
       a.tokens = (a.tokens || []).filter((x) => !tokenEntryMatch(x, t))
+      a.devs = (a.devs || []).filter((x) => x !== cleanDevId(body.device))   // no more notices of this account on this phone
       save()
     }
     // a token the server no longer knows is already logged out: that is a success too
@@ -676,11 +701,13 @@ export async function accountsAdmin(req, res, url, body) {
     if (!tier) {
       // the sign-up day and paid plans are also written on the WhatsApp number: take Pro away there too
       a.tier = null; a.tierUntil = 0; a.proRemoved = Date.now()
-      for (const n of a.numbers || []) setPro(n, false)
+      setProOwner(accId(email), false)
+      for (const n of a.numbers || []) if (!isAcc(numberOwner(n)) || numberOwner(n) === accId(email)) setPro(n, false)
       if (a.trialDevice && db.deviceTrials) delete db.deviceTrials[a.trialDevice]
     } else {
       delete a.proRemoved
-      for (const n of a.numbers || []) setPro(n, true)
+      setProOwner(accId(email), true)
+      for (const n of a.numbers || []) if (!isAcc(numberOwner(n)) || numberOwner(n) === accId(email)) setPro(n, true)
       const days = Math.max(1, Math.min(3650, Math.floor(+body.days || 30)))
       a.tier = tier
       a.tierUntil = Math.max(Date.now(), a.tierUntil || 0) + days * 24 * 3600_000

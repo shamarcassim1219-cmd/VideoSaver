@@ -309,7 +309,7 @@ class _WhatsAppManagePageState extends State<WhatsAppManagePage> {
     final yes = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        backgroundColor: VC.card,
+        backgroundColor: VC.dialog,
         title: Text(tr('unlinkQ')),
         content: Text(tr('unlinkBody')),
         actions: [
@@ -326,7 +326,7 @@ class _WhatsAppManagePageState extends State<WhatsAppManagePage> {
       builder: (_) => PopScope(
         canPop: false,
         child: AlertDialog(
-          backgroundColor: VC.card,
+          backgroundColor: VC.dialog,
           content: Row(children: [
             SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5, color: VC.green)),
             const SizedBox(width: 16),

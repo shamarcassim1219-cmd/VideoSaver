@@ -65,6 +65,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         vc.dispose();
         return;
       }
+      Native.speaker();
       _video = vc;
       _chewie = ChewieController(videoPlayerController: vc, autoPlay: true, looping: false, allowFullScreen: true, allowMuting: true);
       setState(() => _loading = false);

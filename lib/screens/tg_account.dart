@@ -147,7 +147,7 @@ class _TgAccountPageState extends State<TgAccountPage> with AutomaticKeepAliveCl
     final yes = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        backgroundColor: VC.card,
+        backgroundColor: VC.dialog,
         title: Text(tx('Log out of Telegram here?')),
         content: Text(tx('The app forgets your account. Telegram on your phone is not changed.')),
         actions: [

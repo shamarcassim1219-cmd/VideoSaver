@@ -58,17 +58,41 @@ class BotApi {
   Future<void> clearLogin() async {
     await _p.remove('botNumber');
     await _p.remove('botToken');
-    // Pro belongs to the PHONE: unlinking a number does not take it away (the phone's answer is cached in botProCached)
+    // Pro belongs to the account: unlinking a number does not take it away
     await _p.remove('proBadgeBroken');
   }
 
-  /// Last Pro answer of the server for THIS PHONE (Pro belongs to the phone, not to a number or an email).
+  /// The server keeps plan, wallet and number with the account. An older server does not: then a bot has to be unlinked before log out.
+  bool get planByAccount => _p.getBool('planByAccount') ?? false;
+
+  /// After log out: this phone keeps nothing of the account (its Pro, its number, its Telegram bot).
+  Future<void> forgetAccount() async {
+    await clearLogin();
+    await clearTg();
+    await clearTgu();
+    for (final k in ['botProCached', 'botFeats', 'planUntil', 'planType', 'botPendingNumber']) {
+      await _p.remove(k);
+    }
+    plan_.value++;
+  }
+
+  /// Last Pro answer of the server for the account this phone is logged in with.
   bool get proCached => _p.getBool('botProCached') ?? false;
   Future<void> setProCached(bool v) => _p.setBool('botProCached', v);
-  /// Asks the server whether this phone has Pro (works with no number linked) and keeps the answer.
+  /// Asks the server for the account's plan (works with no number linked) and keeps the answer. The number and the Telegram
+  /// bot of the account link by themselves on a phone that has none.
   Future<void> refreshDevicePro() async {
     try {
-      final r = await _call('/api/device/plan');
+      final mail = _p.getString('accountEmail') ?? '';
+      final r = await _call('/api/device/plan', body: const {});
+      if ((_p.getString('accountEmail') ?? '') != mail) return; // logged out meanwhile
+      await _p.setBool('planByAccount', r['account'] == true);
+      final bots = r['bots'];
+      if (bots is Map) {
+        final wa = bots['wa'], tg = bots['tg'];
+        if (wa is Map && !linked) await saveLogin(wa['number'].toString(), wa['token'].toString());
+        if (tg is Map && !tgLinked) await saveTg(tg['id'].toString(), tg['token'].toString());
+      }
       if (r['pro'] is bool) await setProCached(r['pro'] as bool);
       if (r['feats'] is List) await setFeats(r['feats'] as List);
       // when it ends, in this phone's own time (its clock may be wrong): Settings counts down to it
@@ -90,7 +114,7 @@ class BotApi {
 
   /// Goes up each time the server told the plan of this phone.
   final ValueNotifier<int> plan_ = ValueNotifier(0);
-  /// 'paid', 'trial', 'expired', 'new' or 'free' (the plan of THIS PHONE).
+  /// 'paid', 'trial', 'expired', 'new' or 'free' (the plan of the account).
   String get planType => _p.getString('planType') ?? '';
   DateTime? get planUntil {
     final t = _p.getInt('planUntil') ?? 0;
