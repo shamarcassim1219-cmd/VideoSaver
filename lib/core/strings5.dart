@@ -1,10 +1,10 @@
 // English text -> [Sinhala, Tamil]. Used through tx() in lang.dart.
 const Map<String, List<String>> kUi = {
   'The player could not be checked now. Compare the UID with the one in the game.': ['ක්‍රීඩකයාගේ විස්තර දැන් බලන්න බැහැ. අංකය ගේම් එකේ අංකයට සමාන දැයි බලන්න.', 'வீரரை இப்போது சரிபார்க்க முடியவில்லை. UID-ஐ விளையாட்டில் உள்ளதுடன் ஒப்பிடவும்.'],
-  'Want to see the guild name? Enter the UID of one member (optional)': ['ගිල්ඩ් නම බලන්න ඕනද? සාමාජිකයෙකුගේ UID එකක් දෙන්න (අනිවාර්ය නැහැ)', 'கில்ட் பெயரைப் பார்க்க வேண்டுமா? ஓர் உறுப்பினரின் UID-ஐ உள்ளிடவும் (விருப்பம்)'],
+  'Want to see the guild details? Enter the UID of one member (optional)': ['ගිල්ඩ් විස්තර බලන්න ඕනද? සාමාජිකයෙකුගේ UID එකක් දෙන්න (අනිවාර්ය නැහැ)', 'கில்ட் விவரங்களைப் பார்க்க வேண்டுமா? ஓர் உறுப்பினரின் UID-ஐ உள்ளிடவும் (விருப்பம்)'],
   'This player is not in that guild.': ['මේ ක්‍රීඩකයා ඒ ගිල්ඩ් එකේ නැහැ.', 'இந்த வீரர் அந்த கில்டில் இல்லை.'],
   'The Guild ID is on the guild page inside Free Fire.': ['ගිල්ඩ් අංකය Free Fire එකේ ගිල්ඩ් පිටුවේ තියෙනවා.', 'கில்ட் ID, Free Fire-இன் கில்ட் பக்கத்தில் உள்ளது.'],
-  'The guild name could not be checked now. Compare the Guild ID with the one in the game.': ['ගිල්ඩ් නම දැන් බලන්න බැහැ. අංකය ගේම් එකේ අංකයට සමාන දැයි බලන්න.', 'கில்ட் பெயரை இப்போது சரிபார்க்க முடியவில்லை. ID-ஐ விளையாட்டில் உள்ளதுடன் ஒப்பிடவும்.'],
+  'The guild could not be checked now. Compare the Guild ID with the one in the game.': ['ගිල්ඩ් විස්තර දැන් බලන්න බැහැ. අංකය ගේම් එකේ අංකයට සමාන දැයි බලන්න.', 'கில்டை இப்போது சரிபார்க்க முடியவில்லை. ID-ஐ விளையாட்டில் உள்ளதுடன் ஒப்பிடவும்.'],
   'Guild not found. Check the Guild ID.': ['ගිල්ඩ් එක හමු වුණේ නැහැ. අංකය බලන්න.', 'கில்ட் கிடைக்கவில்லை. Guild ID-ஐச் சரிபார்க்கவும்.'],
   'Is this the right guild?': ['මේ ගිල්ඩ් එක නිවැරදිද?', 'இது சரியான கில்டா?'],
   'Is this the right player?': ['මේ ක්‍රීඩකයා නිවැරදිද?', 'இது சரியான வீரரா?'],

@@ -45,10 +45,12 @@ export function initGuilds(dir) {
   try { guilds = JSON.parse(fs.readFileSync(listFile, 'utf8')) } catch { guilds = {} }
 }
 function learnGuild(j) {
-  const g = j?.guild, id = text(g?.guild_id, 20), name = text(g?.guild_name)
-  if (!listFile || !name || !/^\d{5,14}$/.test(id)) return ''
+  const g = j?.guild, id = text(g?.guild_id, 20)
+  if (!/^\d{5,14}$/.test(id)) return ''
+  if (!listFile) return id
+  const name = text(g.guild_name) || guilds[id]?.name || ''   // the service often has no name (null): the rest is still useful
   const [members, capacity] = String(g.members_formatted || '').split('/').map((x) => parseInt(x, 10) || 0)
-  const row = { name, level: +g.guild_level || 0, members: members || 0, capacity: capacity || 0, leader: text(g.leader), region: text(j.identity?.region, 8) }
+  const row = { name, level: +g.guild_level || 0, members: +g.member_count || members || 0, capacity: +g.capacity || capacity || 0, leader: text(g.leader), region: text(j.identity?.region, 8) }
   const { at, ...old } = guilds[id] || {}
   if (JSON.stringify(old) !== JSON.stringify(row)) {
     guilds[id] = { ...row, at: Date.now() }

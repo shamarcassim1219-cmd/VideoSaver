@@ -528,7 +528,7 @@ class _BuyPageState extends State<_BuyPage> {
           if (_guild) ...[
             _row('Guild ID', '${f['id']}'),
             if ('${f['region'] ?? ''}'.isNotEmpty) _row(tx('Region'), '${f['region']}'),
-            if (_unchecked) Padding(padding: const EdgeInsets.only(top: 6), child: Text(tx('The guild name could not be checked now. Compare the Guild ID with the one in the game.'), style: TextStyle(color: VC.red, fontSize: 12.5))),
+            if (_unchecked) Padding(padding: const EdgeInsets.only(top: 6), child: Text(tx('The guild could not be checked now. Compare the Guild ID with the one in the game.'), style: TextStyle(color: VC.red, fontSize: 12.5))),
             if (n('level') > 0) _row(tx('Level'), '${n('level')}'),
             if (n('members') > 0) _row(tx('Members'), n('capacity') > 0 ? '${n('members')} / ${n('capacity')}' : '${n('members')}'),
             if ('${f['leader'] ?? ''}'.isNotEmpty) _row(tx('Leader'), '${f['leader']}'),
@@ -569,7 +569,7 @@ class _BuyPageState extends State<_BuyPage> {
           _card(),
           if (_guild && _unchecked) ...[
             const SizedBox(height: 14),
-            _label(tx('Want to see the guild name? Enter the UID of one member (optional)')),
+            _label(tx('Want to see the guild details? Enter the UID of one member (optional)')),
             TextField(
               controller: _member,
               enabled: !_busy,
