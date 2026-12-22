@@ -69,6 +69,9 @@ function rememberDevice(a, device) {
   a.devs = [...list, d].slice(-5)
 }
 export function accountDevices(email) { return [...(db.byEmail[cleanEmail(email)]?.devs || [])] }
+export const accountExists = (email) => !!db.byEmail[cleanEmail(email)]
+/** Every email that was logged in on this phone. */
+export const emailsOfDevice = (id) => Object.values(db.byEmail).filter((a) => (a.devs || []).includes(id)).map((a) => a.email)
 /** Call with a request that carries the account token and the phone id, so the phone is known for notices. */
 export function noteAccountDevice(req, device) {
   const email = accountByToken(req?.headers?.['x-account-token'])
@@ -700,11 +703,4 @@ export async function accountsAdmin(req, res, url, body) {
   }
 
   return false
-}
-
-/** { phone id: [emails that logged in on it] } (devkey.js, read once) */
-export function accountOwners() {
-  const out = Object.create(null)
-  for (const [email, a] of Object.entries(db.byEmail)) for (const d of a.devs || []) (out[d] ||= []).push(email)
-  return out
 }

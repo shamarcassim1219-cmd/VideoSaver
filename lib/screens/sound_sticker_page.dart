@@ -11,7 +11,6 @@ import 'package:video_player/video_player.dart';
 
 import '../core/bot_api.dart';
 import '../core/theme.dart';
-import '../core/flow.dart';
 import '../core/lang.dart';
 
 /// Sound sticker maker (Pro tool): a sticker + a sound, sent as ONE WhatsApp message.
@@ -325,12 +324,11 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
   Future<void> _chooseSound() async {
     final c = await showModalBottomSheet<String>(
       context: context,
-      isScrollControlled: true,
       builder: (ctx) => SafeArea(
-        child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(leading: const Icon(Icons.folder_open_rounded), title: Text(tx('Files (audio)')), subtitle: const Text('mp3, m4a, ogg ...'), onTap: () => Navigator.pop(ctx, 'files')),
           ListTile(leading: const Icon(Icons.video_library_rounded), title: Text(tx('Gallery (a video)')), subtitle: Text(tx("Its sound is used")), onTap: () => Navigator.pop(ctx, 'gallery')),
-        ])),
+        ]),
       ),
     );
     if (c == 'files') await _pickAudio();
@@ -501,8 +499,6 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(14, 8, 14, 28),
         children: [
-          FlowHero.of(const Color(0xFFFF2D55), icon: Icons.volume_up_rounded, title: tx('Sound sticker'), sub: tx('A sticker that plays a sound.')),
-          const SizedBox(height: 14),
           _card(tx('1. Sticker'), [
             _preview(),
             const SizedBox(height: 12),

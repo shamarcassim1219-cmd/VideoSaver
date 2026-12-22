@@ -51,7 +51,7 @@ class _FreefireScreenState extends State<FreefireScreen> {
     super.initState();
     _load();
     _poll = Timer.periodic(const Duration(seconds: 12), (_) {
-      if (_waiting != null || _orders.any((o) => o['status'] == 'processing')) _load();
+      if (_orders.any((o) => o['status'] == 'processing')) _load();
     });
   }
 
@@ -83,44 +83,6 @@ class _FreefireScreenState extends State<FreefireScreen> {
   List<Map<String, dynamic>> get _services => ((_d?['services'] as List?) ?? []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
   List<Map<String, dynamic>> get _orders => ((_d?['orders'] as List?) ?? []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
 
-  List<Map<String, dynamic>> get _topups => ((_d?['topups'] as List?) ?? []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
-  /// The Mini Wallet top-up that is still being checked.
-  Map<String, dynamic>? get _waiting {
-    for (final t in _topups) {
-      if (t['status'] == 'pending') return t;
-    }
-    return null;
-  }
-
-  /// The newest top-up when it was refused less than 3 days ago: the user has to see why.
-  Map<String, dynamic>? get _refused {
-    final t = _topups.isEmpty ? null : _topups.first;
-    if (t == null || t['status'] != 'rejected') return null;
-    return DateTime.now().millisecondsSinceEpoch - ((t['decided'] as num?) ?? 0) < 3 * 86400000 ? t : null;
-  }
-
-  Widget _topUpNote() {
-    final w = _waiting, r = _refused;
-    if (w == null && r == null) return const SizedBox.shrink();
-    final c = w != null ? const Color(0xFFD97F00) : VC.red, t = (w ?? r)!;
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: VCard(
-        child: Row(children: [
-          Icon(w != null ? Icons.hourglass_top_rounded : Icons.error_outline_rounded, color: c),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(w != null ? tx('Top-up is being checked') : tx('Top-up not approved'), style: const TextStyle(fontWeight: FontWeight.w800)),
-              Text('${walletMoney((t['amount'] as num?) ?? 0, _cur)}  →  ${usdtMoney((t['usdt'] as num?) ?? 0)}', style: TextStyle(color: VC.sub, fontSize: 13)),
-              if (r != null && w == null) Text((t['reason'] ?? '').toString(), style: TextStyle(color: VC.red, fontSize: 13)),
-            ]),
-          ),
-        ]),
-      ),
-    );
-  }
-
   Future<void> _openService(Map<String, dynamic> s) async {
     if (s['available'] != true) {
       _toast(context, tx('{title} is coming soon.', {'title': '${s['title']}'}));
@@ -143,13 +105,7 @@ class _FreefireScreenState extends State<FreefireScreen> {
   }
 
   Future<void> _topUp() async {
-    if (_d?['topups'] is! List) {
-      // a server that is not updated yet would put this money into the main wallet: open that one instead
-      await Navigator.of(context).push(smoothRoute(const WalletScreen()));
-      return _load();
-    }
-    if (_rate <= 0) return _toast(context, tx('The Mini Wallet is being set up. Please try again later.'));
-    final ok = await Navigator.of(context).push<bool>(smoothRoute(TopUpScreen(miniRate: _rate)));
+    final ok = await Navigator.of(context).push<bool>(smoothRoute(const TopUpScreen(mini: true)));
     if (ok == true && mounted) _toast(context, tr('walletTopUpSent'));
     _load();
   }
@@ -204,8 +160,8 @@ class _FreefireScreenState extends State<FreefireScreen> {
               const SizedBox(width: 10),
               Expanded(
                 child: OutlinedButton(
-                  style: OutlinedButton.styleFrom(foregroundColor: Colors.white, disabledForegroundColor: Colors.white60, side: const BorderSide(color: Colors.white)),
-                  onPressed: _waiting != null ? null : _topUp,
+                  style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white)),
+                  onPressed: _topUp,
                   child: Text(tx('Top up'), style: const TextStyle(fontWeight: FontWeight.w800)),
                 ),
               ),
@@ -221,7 +177,6 @@ class _FreefireScreenState extends State<FreefireScreen> {
           ),
         ]),
       ),
-      if (!_free) _topUpNote(),
       const SizedBox(height: 18),
       _steps(0),
       const SizedBox(height: 18),
@@ -229,13 +184,14 @@ class _FreefireScreenState extends State<FreefireScreen> {
       const SizedBox(height: 4),
       Text(tx('Tap the clock icon on a box to see its history.'), style: TextStyle(color: VC.sub, fontSize: 11.5)),
       const SizedBox(height: 12),
-      GridView.builder(
+      GridView.count(
+        crossAxisCount: 3,
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
-        padding: EdgeInsets.zero,
-        gridDelegate: boxGrid(context, 90 + MediaQuery.textScalerOf(context).scale(58), gap: 12),
-        itemCount: _services.length,
-        itemBuilder: (_, i) => _serviceBox(_services[i], i),
+        crossAxisSpacing: 12,
+        mainAxisSpacing: 12,
+        childAspectRatio: 0.82,
+        children: [for (var i = 0; i < _services.length; i++) _serviceBox(_services[i], i)],
       ),
     ]);
   }
@@ -267,9 +223,9 @@ class _FreefireScreenState extends State<FreefireScreen> {
                   child: Icon(_svcIcon(k), color: Colors.white, size: 27),
                 ),
                 const SizedBox(height: 8),
-                Text(s['title'].toString(), textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: VC.text, fontSize: 13, height: 1.2, fontWeight: FontWeight.w700)),
+                Text(s['title'].toString(), textAlign: TextAlign.center, maxLines: 2, style: TextStyle(color: VC.text, fontSize: 13, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 2),
-                Text(on ? tx('Buy now') : tx('Coming soon'), textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: VC.sub, fontSize: 10.5)),
+                Text(on ? tx('Buy now') : tx('Coming soon'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub, fontSize: 10.5)),
               ]),
               Positioned(
                 top: 0,
@@ -313,11 +269,7 @@ class _ServiceHistoryScreen extends StatelessWidget {
             ? Center(child: Text(tx('No orders yet.'), style: TextStyle(color: VC.sub)))
             : ListView(
                 padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
-                children: [
-                  FlowHero(icon: Icons.history_rounded, colors: const [Color(0xFFD9640F), Color(0xFF9E2A08)], title: title, sub: tx('Your orders'), trailing: FlowPill('${orders.length}')),
-                  const SizedBox(height: 14),
-                  for (final o in orders) _orderRow(context, o, cur: cur),
-                ],
+                children: [for (final o in orders) _orderRow(context, o, cur: cur)],
               ),
       );
 }
@@ -333,7 +285,6 @@ Future<void> _showDetail(BuildContext context, Map<String, dynamic> o, {required
   await showDialog<void>(
     context: context,
     builder: (_) => AlertDialog(
-      scrollable: true,
       title: Text(o['title'].toString()),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
         _kv(tx('Order'), o['id'].toString()),
@@ -572,7 +523,6 @@ class _VerifySheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-        scrollable: true,
         title: Text(!checked ? tx('Confirm the {ask}', {'ask': '$ask'}) : (found ? tx('Confirm this account') : tx('Account not found'))),
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('$ask: $uid', style: const TextStyle(fontWeight: FontWeight.w700)),

@@ -13,6 +13,7 @@
 #            vps.sh env EMAIL_PROVIDER=brevo EMAIL_API_KEY=xkeysib-xxxx EMAIL_FROM=noreply@zanebot.online
 #   ~/zanebot-repo/tools/vps.sh sounds FOLDER_OR_ZIP ["Category"]   add sound files to the Sound sticker library (default category: Sri Lanka)
 #   ~/zanebot-repo/tools/vps.sh notify "Title" "Text"   push notification to everyone with the app
+#   ~/zanebot-repo/tools/vps.sh adminphone add "My phone" | list | remove ID   own password for each phone with the Shamar app
 #   ~/zanebot-repo/tools/vps.sh logs | status | restart
 set -euo pipefail
 
@@ -223,6 +224,16 @@ case "${1:-}" in
     $SSH "$RUN push.js notify $(printf '%s' "$2" | base64 | tr -d '\n') $(printf '%s' "$3" | base64 | tr -d '\n')"
     ;;
 
+  adminphone)
+    case "${2:-list}" in
+      add) [ -n "${3:-}" ] || { echo 'Usage: vps.sh adminphone add "Name of the phone"'; exit 1; }
+           $SSH "$RUN adminphone.js add $(printf '%s' "$3" | base64 | tr -d '\n')" ;;
+      remove) case "${3:-}" in ''|*[!a-f0-9]*) echo "Usage: vps.sh adminphone remove ID   (see: vps.sh adminphone list)"; exit 1 ;; esac
+           $SSH "$RUN adminphone.js remove $3" ;;
+      *) $SSH "$RUN adminphone.js list" ;;
+    esac
+    ;;
+
   test)
     LINK="${2:-}"
     case "$LINK" in *[!A-Za-z0-9:/.@_?=\&%-]*) echo "That does not look like a link"; exit 1 ;; esac
@@ -257,5 +268,5 @@ case "${1:-}" in
     $SSH 'chmod 600 /etc/ms-bot.env; systemctl restart ms-bot && sleep 3 && journalctl -u ms-bot --no-pager -n 10'
     ;;
 
-  *) sed -n 2,15p "$0" ;;
+  *) sed -n 2,19p "$0" ;;
 esac

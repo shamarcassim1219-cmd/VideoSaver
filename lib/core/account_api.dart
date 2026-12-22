@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'bot_api.dart';
 import 'config.dart';
+import 'device_key.dart';
 import 'native.dart';
 
 class AccountError implements Exception {
@@ -28,6 +29,7 @@ class AccountApi {
 
   Future<void> init() async {
     _p = await SharedPreferences.getInstance();
+    try { await DeviceKey.init(); } catch (_) {}
     try { _sig = await Native.sigHash(); } catch (_) { _sig = ''; }
   }
 
@@ -70,9 +72,9 @@ class AccountApi {
 
   Map<String, String> get _headers => {
         'Content-Type': 'application/json',
+        ...DeviceKey.headers,
         if (_sig.isNotEmpty) 'x-sig': _sig,
         if (token.isNotEmpty) 'x-account-token': token,
-        if ((_p.getString('devKey') ?? '').isNotEmpty) 'x-dkey': _p.getString('devKey')!, // see BotApi.deviceKey
       };
 
   Future<Map<String, dynamic>> _call(String path, {Map<String, dynamic>? body}) async {
