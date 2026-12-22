@@ -104,7 +104,7 @@ case "${1:-}" in
       if grep -q "^REQUIRE_SIG=" /etc/ms-bot.env; then sed -i "s/^REQUIRE_SIG=.*/REQUIRE_SIG=1/" /etc/ms-bot.env; else echo REQUIRE_SIG=1 >> /etc/ms-bot.env; fi;
       chmod 600 /etc/ms-bot.env'
     upload_code
-    $SSH 'bash /root/media.sh; cd /opt/ms-bot/app && npm install --omit=dev --fund=false >/dev/null && npm update --omit=dev --fund=false >/dev/null && { npm audit --omit=dev --audit-level=high || echo "WARNING: npm audit found vulnerable packages"; } && chown -R msbot:msbot /opt/ms-bot &&
+    $SSH 'bash /root/media.sh; cd /opt/ms-bot/app && { npm ci --omit=dev --fund=false || npm install --omit=dev --fund=false; } >/dev/null && { npm audit --omit=dev --audit-level=high || echo "WARNING: npm audit found vulnerable packages"; } && chown -R msbot:msbot /opt/ms-bot &&
       systemctl restart ms-bot && sleep 4 && journalctl -u ms-bot --no-pager -n 8'
     ;;
 

@@ -11,6 +11,8 @@ set_env() { sed -i "/^$1=/d" "$ENV_FILE"; printf '%s=%s\n' "$1" "$2" >> "$ENV_FI
 
 echo "==> yt-dlp (nightly: gets YouTube / TikTok fixes first)"
 if curl -fsSL --retry 3 -o "$T/yt-dlp.new" https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/latest/download/yt-dlp_linux \
+  && want=$(curl -fsSL --retry 3 https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/latest/download/SHA2-256SUMS | awk '$2=="yt-dlp_linux"{print $1}') \
+  && [ -n "$want" ] && echo "$want  $T/yt-dlp.new" | sha256sum -c --status \
   && chmod +x "$T/yt-dlp.new" && "$T/yt-dlp.new" --version >/dev/null 2>&1; then
   mv -f "$T/yt-dlp.new" "$T/yt-dlp"
 else

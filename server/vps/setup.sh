@@ -68,8 +68,8 @@ bash /root/media.sh
 
 echo "==> Bot server packages"
 cd "$APP"
-npm install --omit=dev --fund=false
-npm update --omit=dev --fund=false
+# install exactly what package-lock.json lists (no silent upgrades)
+npm ci --omit=dev --fund=false || { echo "!! package-lock.json is out of date, using npm install. Commit the new lock file."; npm install --omit=dev --fund=false; }
 npm audit --omit=dev --audit-level=high
 chown -R msbot:msbot /opt/ms-bot
 
@@ -88,6 +88,10 @@ ExecStart=/usr/bin/node --max-old-space-size=6144 server.js
 Restart=always
 RestartSec=5
 LimitNOFILE=65535
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
 
 [Install]
 WantedBy=multi-user.target
