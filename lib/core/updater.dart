@@ -87,9 +87,9 @@ class Updater {
   }
 
   /// Everything that follows from the server's answer: the banner, and the quiet download on Wi-Fi.
-  void _found(Map<String, dynamic> j, bool newer) {
+  Future<void> _found(Map<String, dynamic> j, bool newer) async {
     available.value = newer ? j : null;
-    if (newer) startBackground(j, metered: false);
+    if (newer) await startBackground(j, metered: false);
   }
 
   /// Quiet look for a new version (no sheet): feeds [available]. At most every 10 minutes unless [force].
@@ -105,7 +105,7 @@ class Updater {
       final j = jsonDecode(r.body) as Map<String, dynamic>;
       final code = (j['code'] as num?)?.toInt() ?? 0;
       final mine = await _ch.invokeMethod<int>('versionCode') ?? 0;
-      _found(j, code > mine && (j['url'] ?? '').toString().startsWith('https://'));
+      await _found(j, code > mine && (j['url'] ?? '').toString().startsWith('https://'));
     } catch (_) {}
   }
 
@@ -142,7 +142,7 @@ class Updater {
       final j = jsonDecode(r.body) as Map<String, dynamic>;
       final code = (j['code'] as num?)?.toInt() ?? 0;
       final mine = await _ch.invokeMethod<int>('versionCode') ?? 0;
-      _found(j, code > mine && (j['url'] ?? '').toString().startsWith('https://'));
+      await _found(j, code > mine && (j['url'] ?? '').toString().startsWith('https://'));
       if (code <= mine) {
         if (tellIfNone && context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text('updNone', 'You have the newest version.'))));
@@ -198,7 +198,24 @@ class _UpdateSheetState extends State<_UpdateSheet> {
     super.initState();
     // Tapped the "update ready" notification themselves — they already asked for this update, so
     // don't make them tap "Update now" again: start the download the moment the sheet is on screen.
-    if (widget.autoStart) WidgetsBinding.instance.addPostFrameCallback((_) => _go());
+    // Otherwise a download that is already going (or finished) is shown as it is, not as a new "Update now".
+    WidgetsBinding.instance.addPostFrameCallback((_) => widget.autoStart ? _go() : _join());
+  }
+
+  int get _code => (widget.info['code'] as num?)?.toInt() ?? 0;
+
+  Future<void> _join() async {
+    final d = await u.readDownload();
+    if (!mounted || _working || (d['code'] as num?)?.toInt() != _code) return;
+    if (d['state'] == 'ready') return setState(() => _apk = (d['path'] ?? '').toString());
+    if (d['state'] != 'running' || d['wait'] == 'wifi') return; // waiting for Wi-Fi: "Update now" gets it on mobile data
+    setState(() => _progress = (u.fraction ?? 0).clamp(0.0, 0.99).toDouble());
+    final path = await _background(join: true);
+    if (!mounted || path == null || path.isEmpty) return;
+    setState(() {
+      _apk = path;
+      _progress = null;
+    });
   }
 
   Updater get u => widget.updater;
@@ -208,10 +225,14 @@ class _UpdateSheetState extends State<_UpdateSheet> {
   String _wait = '';
 
   /// Through Android's DownloadManager. Returns the APK's path, '' = closed meanwhile, null = download it here instead.
-  Future<String?> _background() async {
+  /// [join] = only follow the download that is already going: it never starts one that the person did not ask for.
+  Future<String?> _background({bool join = false}) async {
     var restarts = 0, still = 0;
     num last = -1;
-    if (!await u.startBackground(widget.info, metered: true)) return null;
+    // starting a running download again would throw away what it has got so far
+    final now = await u.readDownload();
+    final going = now['state'] == 'running' && now['wait'] != 'wifi' && (now['code'] as num?)?.toInt() == _code;
+    if (!going && !await u.startBackground(widget.info, metered: true)) return null;
     if (mounted) setState(() => _bg = true);
     while (mounted) {
       final d = await u.readDownload();
@@ -220,7 +241,14 @@ class _UpdateSheetState extends State<_UpdateSheet> {
         setState(() => _bg = false);
         return (d['path'] ?? '').toString();
       }
-      if (d['state'] == 'failed' && restarts++ < 2) {
+      if (join && (d['state'] != 'running' || d['wait'] == 'wifi')) {
+        setState(() { // stopped or waiting for Wi-Fi: the person decides with "Update now"
+          _bg = false;
+          _progress = null;
+        });
+        return '';
+      }
+      if ((d['state'] == 'failed' || d['wait'] == 'wifi') && restarts++ < 2) {
         if (!await u.startBackground(widget.info, metered: true)) return null;
       } else if (d['state'] == 'none') {
         setState(() { // cancelled in the notification bar
@@ -235,7 +263,7 @@ class _UpdateSheetState extends State<_UpdateSheet> {
       still = got == last ? still + 1 : 0;
       last = got;
       // some phones never let the DownloadManager begin: get it inside the app instead
-      if (got <= 0 && still > 25 && d['wait'] != 'net') break;
+      if (!join && got <= 0 && still > 25 && d['wait'] != 'net') break;
       setState(() {
         _progress = (u.fraction ?? 0).clamp(0.0, 0.99).toDouble();
         _wait = (d['wait'] ?? '').toString();

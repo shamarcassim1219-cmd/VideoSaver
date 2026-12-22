@@ -9,7 +9,7 @@ import crypto from 'node:crypto'
 
 const KEYS = ['wa', 'tg', 'discord']
 let dataDir = ''
-let db = { off: [], logos: {} }
+let db = { off: [], logos: {}, admins: [], topicV: 1 }
 
 const file = () => path.join(dataDir, 'platforms.json')
 const logoDir = () => path.join(dataDir, 'platform-logos')
@@ -56,3 +56,36 @@ export function setPlatform(body) {
   save()
   return { ok: true, platforms: pubPlatforms() }
 }
+
+// ---------------- phones logged in to Shamar ----------------
+// ADMIN_KEY is typed once; the phone gets a pass of its own and keeps only that, so a lost phone is removed alone.
+const PASS_DAYS = 60   // a pass that is not used for this long ends
+const hash = (s) => crypto.createHash('sha256').update(String(s)).digest('hex')
+const keyMark = (adminKey) => hash('pass|' + adminKey).slice(0, 16)   // a new ADMIN_KEY ends every pass
+const livePass = (x, adminKey) => x.k === keyMark(adminKey) && Date.now() - x.last < PASS_DAYS * 86400_000
+export function addAdminSession(name, adminKey) {
+  const token = 'ad-' + crypto.randomBytes(32).toString('base64url'), t = Date.now()
+  db.admins = [...db.admins.filter((x) => livePass(x, adminKey)).slice(-9),
+    { id: crypto.randomBytes(5).toString('hex'), name: String(name || 'Phone').trim().slice(0, 60) || 'Phone', hash: hash(token), k: keyMark(adminKey), created: t, last: t }]
+  save()
+  return token
+}
+export function adminSessionOf(token, adminKey) {
+  if (!String(token || '').startsWith('ad-')) return null
+  const h = Buffer.from(hash(token)), x = db.admins.find((s) => crypto.timingSafeEqual(Buffer.from(s.hash), h))
+  if (!x || !livePass(x, adminKey)) return null
+  if (Date.now() - x.last > 3600_000) { x.last = Date.now(); save() }
+  return x
+}
+export const listAdminSessions = (adminKey, me) => db.admins.filter((x) => livePass(x, adminKey)).map(({ id, name, created, last }) => ({ id, name, created, last, me: id === me }))
+/** true = a phone was taken away: the alerts got a new address. */
+export function removeAdminSessions(match) {
+  const n = db.admins.length
+  db.admins = db.admins.filter((x) => !match(x))
+  if (db.admins.length === n) return false
+  db.topicV++
+  save()
+  return true
+}
+/** The secret name of the push topic of Shamar: anybody who knows a topic's name can join it. */
+export const adminTopic = (adminKey) => 'sh_owner_' + crypto.createHmac('sha256', String(adminKey)).update(`topic|owner|${db.topicV}`).digest('hex').slice(0, 40)

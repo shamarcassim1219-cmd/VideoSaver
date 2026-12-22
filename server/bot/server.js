@@ -11,13 +11,14 @@ import config from './config.js'
 import { initExtra, appExtra, adminExtra, accountExtra, logoRoute } from './ms-extra.js'
 import { lockText, unlockText, hideInPhoto, readFromPhoto, SPY_TEXT } from './spytools.js'
 import { initTgUser, tgUserApp, tgUserAdmin } from './tguser.js'
-import { initPlatforms, platformOn, pubPlatforms, setPlatform, sendPlatformLogo } from './platforms.js'
+import { initPlatforms, platformOn, pubPlatforms, setPlatform, sendPlatformLogo, addAdminSession, adminSessionOf, listAdminSessions, removeAdminSessions, adminTopic } from './platforms.js'
 import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, accountEmailOf, emailPro, linkAccountNumber, accountsForNumber, setAccountHook, noteAccountDevice } from './accounts.js'
 import { sendFcmTopic, fcmReady, fcmProblem } from './fcm.js'
 import { listSfx, sfxFile, sfxMime } from './soundsticker.js'
 import { VCALL_TEXT } from './videocall.js'
 import { mediaOk } from './safemedia.js'
 import { WEB_PATHS, webTools, toWebp } from './webtools.js'
+import { initWebPush, webPushKey, webPushAdd, webPushRemove } from './webpush.js'
 import { initIos, iosHello, helloLimited, iosDevice, iosConfig, setIosConfig, forIphone } from './ios.js'
 import { dlRoute } from './dl.js'
 import { initRewards, rewardApp, rewardAdmin, inviteLanding, onDeviceLinked, rewardInfo } from './rewards.js'
@@ -526,14 +527,27 @@ async function adminRoute(req, res, url, clientIp) {
   adminCors(res)
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end() }
   if (!ADMIN_KEY) return send(res, 503, { error: 'no_admin_key', message: 'Set ADMIN_KEY on the bot server first.' })
-  if (!safeEqual(req.headers['x-admin-key'], ADMIN_KEY)) {
+  const given = req.headers['x-admin-key'], raw = safeEqual(given, ADMIN_KEY), pass = raw ? null : adminSessionOf(given, ADMIN_KEY)
+  if (!raw && !pass) {
     if (rateLimited('admin-auth:' + (clientIp || req.socket.remoteAddress || 'unknown'))) {
       return send(res, 429, { error: 'too_many', message: 'Too many failed admin sign-in attempts. Wait a few minutes.' })
     }
     return send(res, 401, { error: 'bad_admin_key' })
   }
   try {
-    if (url.pathname === '/admin/me') return send(res, 200, { ok: true, role: 'owner' })
+    if (url.pathname === '/admin/me') return send(res, 200, { ok: true, role: 'owner', topic: adminTopic(ADMIN_KEY) })
+    if (url.pathname === '/admin/login') {
+      if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+      return send(res, 200, raw ? { ok: true, token: addAdminSession((await readBody(req)).name, ADMIN_KEY) } : { ok: true })
+    }
+    if (url.pathname === '/admin/sessions') {
+      if (req.method === 'POST') {
+        const b = await readBody(req), old = adminTopic(ADMIN_KEY)
+        if (removeAdminSessions(b.others ? (x) => x.id !== pass?.id : (x) => x.id === String(b.remove === 'me' ? pass?.id : b.remove || '')))
+          sendFcmTopic(old, { type: 'notice', title: 'Shamar', body: 'Open the app once to keep getting alerts.', open: '', at: String(Date.now()) }).catch(() => {})
+      }
+      return send(res, 200, { ok: true, sessions: listAdminSessions(ADMIN_KEY, pass?.id) })
+    }
     if (url.pathname === '/admin/tguser') {
       const out = tgUserAdmin(req.method === 'POST' ? await readBody(req) : null)
       return send(res, out.error ? 400 : 200, out)
@@ -954,7 +968,7 @@ setAccountHook((numbers, accDevs, c) => {
 })
 
 // ---------- routes ----------
-// ---------- the web app (zanebot.online/app, for Windows users) ----------
+// ---------- the web app (zanebot.online/app, for Android and Windows browsers) ----------
 // A browser cannot send the APK signature, so ONLY the site's own origin and ONLY these few paths are let in without it.
 // WEB_ORIGINS= (empty) on the server turns the web app off.
 const WEB_ORIGINS = (process.env.WEB_ORIGINS ?? 'https://zanebot.online,https://www.zanebot.online').split(',').map((s) => s.trim()).filter(Boolean)
@@ -999,7 +1013,7 @@ const server = http.createServer(async (req, res) => {
   if (web) {
     res.setHeader('Access-Control-Allow-Origin', req.headers.origin)
     res.setHeader('Vary', 'Origin')
-    res.setHeader('Access-Control-Allow-Headers', 'content-type, x-number, x-token, x-account-token')
+    res.setHeader('Access-Control-Allow-Headers', 'content-type, x-number, x-token, x-account-token, x-id, x-tgu')
     res.setHeader('Access-Control-Max-Age', '7200')
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
     if (req.method === 'OPTIONS') { res.writeHead(204); return res.end() }
@@ -1087,6 +1101,14 @@ const server = http.createServer(async (req, res) => {
   // Zanebot video downloader
   if (url.pathname === '/api/dl' || url.pathname.startsWith('/api/dl/')) {
     if (await dlRoute(req, res, url, body, ip, send)) return
+  }
+
+  // the web app's notifications: the server's public key, and this browser on / off
+  if (web && url.pathname === '/api/push/web') {
+    if (req.method !== 'POST') return send(res, 200, { ok: true, key: webPushKey() })
+    if (!body.device) return send(res, 401, { error: 'need_link', message: 'Link a WhatsApp number first.' })
+    if (body.off) { webPushRemove(body.device, body.off); return send(res, 200, { ok: true }) }
+    return webPushAdd(body.device, body.sub) ? send(res, 200, { ok: true }) : send(res, 400, { error: 'bad_sub', message: 'This browser cannot get notifications.' })
   }
 
   // Zanebot: "Send test notification" in Settings: pushes one message to this phone's own FCM topic, so the
@@ -2152,6 +2174,7 @@ initExtra({
 
 initPlatforms(path.resolve(SESSIONS_DIR, '..'))
 initIos(path.resolve(SESSIONS_DIR, '..'))
+initWebPush(path.resolve(SESSIONS_DIR, '..'))
 initTgUser(path.resolve(SESSIONS_DIR, '..'))
 
 initRewards({
@@ -2184,13 +2207,13 @@ const offersText = () => getOffers().map((o) => `• *${o.name}* – ${o.days} d
 const selfJid = (s) => String(s.sock?.user?.id || '').split(':')[0].split('@')[0] + '@s.whatsapp.net'
 
 // Admin-facing alerts (new payment, new help message or report). They go ONLY to the Shamar admin app as an FCM push
-// on the "admin" topic. They are never sent through a linked WhatsApp bot.
+// on a topic with a secret name. They are never sent through a linked WhatsApp bot.
 // open = where tapping the notification goes in the admin app: 'payments' or 'inbox:<thread id>'
 function tellAdmins(text, title = 'Shamar', open = '') {
   // Admin-only FCM notification. Do not send admin alerts through any linked WhatsApp bot.
-  // The Shamar admin app receives this on the "admin" topic.
+  // The Shamar admin app learns the topic's secret name from /admin/me.
   const data = { type: 'notice', title, body: String(text).slice(0, 180), at: String(Date.now()), open: String(open) }
-  sendFcmTopic('admin', data).catch(() => {})
+  if (ADMIN_KEY) sendFcmTopic(adminTopic(ADMIN_KEY), data).catch(() => {})
 }
 // Plan-ending reminders: an app notification 1 day and 1 hour before a plan (or the free trial) ends.
 setInterval(() => {

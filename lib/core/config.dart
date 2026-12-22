@@ -22,7 +22,7 @@ class Config {
   static const googleClientId = '961476612985-o54uvugbjr0br0r349qujg0pgposv0qe.apps.googleusercontent.com';
 
   /// Where new versions of the iPhone app are.
-  static const iosReleases = 'https://github.com/shamarcassim1219-cmd/zanbotipa/releases/latest';
+  static const iosReleases = 'https://zanebot.online/iphone';
   static const madeBy = 'Local Team';
 
   /// Name of the WhatsApp bot, shown in the app (the bot server has its own BOT_NAME setting).

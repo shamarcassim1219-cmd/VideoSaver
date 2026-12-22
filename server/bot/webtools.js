@@ -62,6 +62,9 @@ export const WEB_TOOLS = {
 const HIDDEN = new Set(['callrem'])
 
 const FIXED = ['info', 'web/tools', 'pair', 'status', 'settings', 'logout', 'language', 'wa/texts', 'tools', 'platforms', 'pay/status',
+  'chat/disappear', 'stego/send', 'push/web', 'soundsticker/sfxfile',
+  'tg/chats', 'tg/chat', 'tg/send', 'tg/send-media', 'tg/file',   // the chats of the person's Telegram bot
+  'tgu/status', 'tgu/start', 'tgu/code', 'tgu/password', 'tgu/chats', 'tgu/chat', 'tgu/send', 'tgu/file', 'tgu/logout',   // and of the person's own account
   'chats', 'chat', 'chat/send', 'chat/send-media', 'chat/older', 'chat/edit', 'chat/delete', 'media',
   'dl', 'dl/info', 'pay/info', 'pay/submit', 'wallet', 'wallet/topup', 'wallet/buy', 'support/list', 'support/thread', 'support/new', 'support/send',
   'tg/link', 'tg/status', 'tg/settings', 'tg/texts', 'tg/broadcast', 'tg/logout',
