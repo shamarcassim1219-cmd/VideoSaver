@@ -369,8 +369,123 @@ class _OrderSheetState extends State<_OrderSheet> {
     return null;
   }
 
+  // Like / Level Up: the player behind the UID is shown before the order is sent.
+  Map<String, dynamic>? _player;
+  String _seen = ''; // the UID that _player / _playerMsg belong to
+  String? _playerMsg;
+  bool _looking = false;
+  bool _unavailable = false; // the lookup itself failed (not "no such player")
+  Timer? _debounce;
+  Future<void>? _pending;
+
+  bool get _lookupOn => widget.service['key'] != 'guild';
+
+  void _onUid({bool now = false}) {
+    _debounce?.cancel();
+    final uid = _uid.text;
+    setState(() {
+      _err = null;
+      if (uid != _seen) {
+        _seen = '';
+        _player = null;
+        _playerMsg = null;
+        _looking = false;
+      }
+    });
+    if (!_lookupOn || uid.length < 8 || uid == _seen) return;
+    _debounce = Timer(Duration(milliseconds: now ? 0 : 700), () => _pending = _lookup(uid));
+  }
+
+  Future<void> _lookup(String uid) async {
+    setState(() {
+      _seen = uid;
+      _looking = true;
+      _player = null;
+      _playerMsg = null;
+      _unavailable = false;
+    });
+    try {
+      final r = await BotApi.I.ffPlayer(uid, '');
+      if (!mounted || _seen != uid) return;
+      setState(() {
+        _player = (r['player'] as Map).cast<String, dynamic>();
+        _looking = false;
+      });
+    } on BotError catch (e) {
+      if (!mounted || _seen != uid) return;
+      setState(() {
+        _unavailable = e.code != 'not_found' && e.code != 'bad_uid';
+        _playerMsg = e.message;
+        _looking = false;
+      });
+    }
+  }
+
+  /// A green "Verified" card that drops from the top for 2 seconds.
+  Future<void> _showVerified(String name) async {
+    final entry = OverlayEntry(
+      builder: (c) => Positioned(
+        top: MediaQuery.of(c).padding.top + 10,
+        left: 16,
+        right: 16,
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: 1),
+          duration: const Duration(milliseconds: 400),
+          curve: Curves.easeOutBack,
+          builder: (_, v, child) => Transform.translate(offset: Offset(0, -160 * (1 - v)), child: child),
+          child: Material(
+            color: const Color(0xFF16A34A),
+            elevation: 10,
+            borderRadius: BorderRadius.circular(18),
+            child: ListTile(
+              leading: const Icon(Icons.verified_rounded, color: Colors.white, size: 32),
+              title: Text(tx('Verified'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+              subtitle: Text(name, style: const TextStyle(color: Colors.white)),
+            ),
+          ),
+        ),
+      ),
+    );
+    Overlay.of(context, rootOverlay: true).insert(entry);
+    HapticFeedback.mediumImpact();
+    await Future<void>.delayed(const Duration(seconds: 2));
+    entry.remove();
+  }
+
+  Widget _playerBox() {
+    if (_looking) return const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator(color: _fireB));
+    final p = _player;
+    if (p == null) {
+      if (_playerMsg == null) return const SizedBox.shrink();
+      return Padding(padding: const EdgeInsets.only(top: 10), child: Text(_playerMsg!, style: TextStyle(color: VC.red, fontSize: 13)));
+    }
+    Widget row(String label, Object? value) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(children: [
+            Expanded(child: Text(label, style: TextStyle(color: VC.sub, fontSize: 12.5))),
+            Text('${value ?? '-'}', style: TextStyle(color: VC.text, fontSize: 13, fontWeight: FontWeight.w700)),
+          ]),
+        );
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: VCard(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${p['name']}', style: TextStyle(color: VC.text, fontSize: 17, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 6),
+          row('ID', p['uid']),
+          row(tx('Region'), p['region']),
+          row(tx('Level'), p['level']),
+          row(tx('Likes'), p['likes']),
+          if ('${p['guild'] ?? ''}'.isNotEmpty) row(tx('Guild'), p['guild']),
+        ]),
+      ),
+    );
+  }
+
   @override
   void dispose() {
+    _debounce?.cancel();
     _uid.dispose();
     super.dispose();
   }
@@ -378,7 +493,9 @@ class _OrderSheetState extends State<_OrderSheet> {
   Future<void> _paste() async {
     final t = (await Clipboard.getData('text/plain'))?.text ?? '';
     final digits = t.replaceAll(RegExp(r'[^0-9]'), '');
-    if (digits.isNotEmpty) setState(() => _uid.text = digits);
+    if (digits.isEmpty || !mounted) return;
+    _uid.text = digits;
+    _onUid(now: true);
   }
 
   bool _checking = false;
@@ -393,6 +510,28 @@ class _OrderSheetState extends State<_OrderSheet> {
     if (p == null) {
       setState(() => _err = tx('Choose a package.'));
       return;
+    }
+    if (_lookupOn) {
+      setState(() {
+        _checking = true;
+        _err = null;
+      });
+      _debounce?.cancel();
+      if (_seen != uid || _unavailable) _pending = _lookup(uid);
+      await _pending;
+      if (!mounted) return;
+      if (_uid.text != uid) {
+        setState(() => _checking = false);
+        return;
+      }
+      if (_player != null) {
+        await _showVerified('${_player!['name']}');
+        if (mounted) Navigator.of(context).pop({'pack': p, 'uid': uid});
+        return;
+      }
+      setState(() => _checking = false);
+      // no such player: stop here. Lookup down: fall back to the usual confirm box below.
+      if (!_unavailable) return;
     }
     // Always confirm the ID before paying. If the service has a profile-check API set up, look the UID up first
     // and show the account back; otherwise just ask the user to double check the ID they typed.
@@ -457,7 +596,7 @@ class _OrderSheetState extends State<_OrderSheet> {
               controller: _uid,
               keyboardType: TextInputType.number,
               inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(16)],
-              onChanged: (_) => setState(() => _err = null),
+              onChanged: (_) => _onUid(),
               decoration: InputDecoration(
                 hintText: 'e.g. 1234567890',
                 filled: true,
@@ -466,6 +605,7 @@ class _OrderSheetState extends State<_OrderSheet> {
                 suffixIcon: IconButton(icon: const Icon(Icons.content_paste_rounded), onPressed: _paste, tooltip: tx('Paste')),
               ),
             ),
+            if (_lookupOn) _playerBox(),
             const SizedBox(height: 16),
             Text(tx('Package'), style: TextStyle(color: VC.sub, fontSize: 13, fontWeight: FontWeight.w700)),
             const SizedBox(height: 8),

@@ -119,6 +119,8 @@ class BotApi {
   Future<Map<String, dynamic>> ffOrder(String service, String pack, String uid) => _call('/api/ff/order', body: {'service': service, 'pack': pack, 'uid': uid});
   /// Looks the UID up before paying (only if the service has a check API set up). Never throws for "not found" - check `found`.
   Future<Map<String, dynamic>> ffCheck(String service, String uid) => _call('/api/ff/check', body: {'service': service, 'uid': uid});
+  /// Looks a player up by UID (read only). Returns {player}.
+  Future<Map<String, dynamic>> ffPlayer(String uid, String region) => _call('/api/ff/player', body: {'uid': uid, 'region': region});
   Future<Map<String, dynamic>> ffStatus(String id) => _call('/api/ff/status', body: {'id': id});
   /// Moves LKR from the main wallet into the Freefire (USDT) wallet.
   Future<Map<String, dynamic>> ffTransfer(double lkr) => _call('/api/ff/transfer', body: {'amount': lkr});

@@ -290,6 +290,43 @@ function pubServices(forDevice) {
   })
 }
 
+// ---------------- player lookup by UID (read only) ----------------
+// FF_INFO_URL / FF_INFO_KEY can point at our own ff-api (http://127.0.0.1:3100/player) instead.
+const REGIONS = ['SG', 'IND', 'BD', 'PK', 'ID', 'TH', 'VN', 'TW', 'ME', 'BR', 'US', 'RU', 'CIS']
+const infoCache = new Map(), infoHits = new Map()
+
+function tooMany(key, max, ms) {
+  const t = now(), hits = (infoHits.get(key) || []).filter((x) => t - x < ms)
+  if (hits.length >= max) return true
+  hits.push(t)
+  if (infoHits.size > 2000) infoHits.clear()
+  infoHits.set(key, hits)
+  return false
+}
+
+async function lookupPlayer(uid, region) {
+  const key = `${region}:${uid}`
+  const hit = infoCache.get(key)
+  if (hit && now() - hit.at < 5 * 60_000) return hit.player
+  const url = (process.env.FF_INFO_URL || 'https://info-api.raadvai.workers.dev/info') + `?uid=${uid}` + (region ? `&region=${region}` : '')
+  const headers = process.env.FF_INFO_KEY ? { 'x-api-key': process.env.FF_INFO_KEY } : {}
+  const r = await fetch(url, { headers, signal: AbortSignal.timeout(20_000) })
+  if (r.status === 429 || r.status >= 500) throw new Error('lookup down')
+  const j = await r.json()
+  if (!r.ok || j.status !== 'success' || !j.identity?.name) return null
+  const mode = (m = {}) => ({ matches: +m.matches_played || 0, wins: +m.wins || 0, kills: +m.kills || 0, kd: +m.kd_ratio || 0 })
+  const player = {
+    name: String(j.identity.name).slice(0, 60), uid, region: String(j.identity.region || region),
+    level: +j.profile?.level || 0, likes: +j.profile?.likes || 0, lastLogin: String(j.profile?.last_login || ''),
+    guild: String(j.guild?.guild_name || ''),
+    brPoints: +j.rank_info?.br_points || 0, csPoints: +j.rank_info?.cs_points || 0,
+    solo: mode(j.battle_statistics?.solo), duo: mode(j.battle_statistics?.duo), squad: mode(j.battle_statistics?.squad)
+  }
+  if (infoCache.size > 500) infoCache.clear()
+  infoCache.set(key, { at: now(), player })
+  return player
+}
+
 // ---------------- app routes (/api/ff/...) ----------------
 export async function ffApp(req, res, url, body) {
   const p = url.pathname
@@ -314,6 +351,17 @@ export async function ffApp(req, res, url, body) {
     if (pay.error) return send(res, pay.error === 'low_balance' ? 402 : 400, pay), true
     ffMove(dev, toUsdt(lkr), 'From main wallet')
     return send(res, 200, { ok: true, balance: walletOf(dev).balance, ffBalance: ffBal(dev) }), true
+  }
+  if (p === '/api/ff/player' && req.method === 'POST') {
+    const uid = String(body.uid || '').replace(/\s+/g, '')
+    const region = String(body.region || '').toUpperCase()   // empty = any region
+    if (!/^\d{5,16}$/.test(uid)) return send(res, 400, { error: 'bad_uid', message: 'Enter a correct Player UID (numbers only).' }), true
+    if (region && !REGIONS.includes(region)) return send(res, 400, { error: 'bad_region', message: 'Choose a region.' }), true
+    if (tooMany('dev:' + dev, 30, 10 * 60_000) || tooMany('all', 60, 60_000)) return send(res, 429, { error: 'too_many', message: 'Too many searches. Try again in a few minutes.' }), true
+    let player
+    try { player = await lookupPlayer(uid, region) } catch { return send(res, 502, { error: 'lookup_failed', message: 'Player lookup is not available right now.' }), true }
+    if (!player) return send(res, 404, { error: 'not_found', message: 'Player not found. Check the UID and region.' }), true
+    return send(res, 200, { ok: true, player }), true
   }
   if (p === '/api/ff/check') {
     const key = String(body.service || '')
