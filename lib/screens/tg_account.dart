@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../core/bot_api.dart';
+import '../core/confirm.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
 import 'tg_media.dart';
@@ -144,19 +145,12 @@ class _TgAccountPageState extends State<TgAccountPage> with AutomaticKeepAliveCl
   }
 
   Future<void> _logout() async {
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        backgroundColor: VC.card,
-        title: Text(tx('Log out of Telegram here?')),
-        content: Text(tx('The app forgets your account. Telegram on your phone is not changed.')),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tx('Cancel'))),
-          TextButton(onPressed: () => Navigator.pop(c, true), child: Text(tx('Log out'), style: TextStyle(color: VC.red))),
-        ],
-      ),
-    );
-    if (yes != true || !mounted) return;
+    final yes = await confirmBox(context,
+        icon: Icons.logout_rounded,
+        title: tx('Log out of Telegram here?'),
+        text: tx('The app forgets your account. Telegram on your phone is not changed.'),
+        yes: tx('Log out'));
+    if (!yes || !mounted) return;
     try {
       await BotApi.I.tgu('logout');
       await BotApi.I.clearTgu();

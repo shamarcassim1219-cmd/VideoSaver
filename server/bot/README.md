@@ -16,10 +16,10 @@ REQUIRE_SIG=0 PORT=3000 npm start
 | Env | Mokakda |
 |---|---|
 | `REQUIRE_SIG` | Default `1`: require the official Android signing-certificate fingerprint (`x-sig`). Set `0` only for local development. This header is a compatibility/tamper signal, not proof against a custom client that spoofs headers. |
-| `APK_SIG_ALLOW` | Comma-separated SHA-256 fingerprints of approved Android signing certificates. Required while `REQUIRE_SIG` is 1: there is no default and the server does not start without it (the `SIGNING_CERT_SHA256` secret on GitHub). |
+| `APK_SIG_ALLOW` | Comma-separated SHA-256 fingerprints of approved Android signing certificates. Defaults to the Local Team release certificate. |
 | `ADMIN_ORIGINS` | Comma-separated exact origins allowed to call the admin API from a browser. Empty disables cross-origin browser access; wildcard origins are not enabled. |
 | `PORT` | Default `3000` |
-| `DATA_KEY` | Any long secret. Chats, contacts, calls and statuses saved on this server are encrypted with it (AES-256). Keep it safe: if you lose it that saved data cannot be read. Required. `setup.sh` makes one on a new, empty server. Older servers may have it in the file `.vidro-datakey` next to the sessions folder instead - back that up too. |
+| `DATA_KEY` | Any long secret. Chats, contacts, calls and statuses saved on this server are encrypted with it (AES-256). Keep it safe: if you lose it that saved data cannot be read. Without it, a random key file `.vidro-datakey` is made next to the sessions folder - back it up too. |
 | `ADMIN_TOOLS_FILE` | Where the admin's "tool off" switches are saved (default: `vidro-tools-off.json` next to the sessions folder). |
 | `TRUST_PROXY` | Set to `1` behind Cloudflare Tunnel / Caddy / Nginx, so wrong-token blocking works per real IP. |
 | `SESSIONS_DIR` | Users la link wela inna data save wena folder eka (default `./sessions`). **Delete karanna epa**, delete kaloth okkotama aye link karanna wenawa. |
@@ -38,10 +38,6 @@ Docker: `docker build -t zanebot . && docker run -d -p 3000:3000 -e REQUIRE_SIG=
 - `sessions` folder eka restart unath nathi wenne nathi disk ekaka thiyenna one.
 - App eka `https://` URL ekak witharai bara ganne. VPS ekaka nam domain ekak + Caddy/Nginx (free SSL) danna.
 - Admin panel eka වෙන domain ekakin run wenawanam `/etc/ms-bot.env` eke `ADMIN_ORIGINS=https://your-exact-admin-domain` set karala service restart karanna. `*` use karanna epa.
-
-## Phone key
-
-Wallet, Freefire, payments, support, gifts, invites, rewards, bot keys and linking need the headers `x-device` (phone id) and `x-dev-key` (that phone's secret key), see `devices.js`. Logins go in `x-number` + `x-token`, never in the address.
 
 ## App eka connect karanna
 
@@ -85,7 +81,7 @@ App API: `POST /api/tg/texts {id, token, welcome, rules}`, `POST /api/tg/broadca
 
 ## Admin API (admin panel → Bots tab)
 
-Header: `x-admin-key: <ADMIN_KEY>` or a phone's own password (`tools/vps.sh adminphone`)
+Header: `x-admin-key: <ADMIN_KEY>`
 
 | Method | Path | Body | |
 |---|---|---|---|

@@ -1,10 +1,10 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'config.dart';
-import 'device_key.dart';
 import 'native.dart';
 import 'lang.dart';
 
@@ -29,7 +29,6 @@ class BotApi {
 
   Future<void> init() async {
     _p = await SharedPreferences.getInstance();
-    await DeviceKey.init();
     _device = await Native.deviceId();
     _sig = await Native.sigHash();
     // best-effort tamper signals (root/Frida/debugger); sent as a header, never used to gate anything in-app
@@ -42,6 +41,37 @@ class BotApi {
   }
 
   String get device => _device;
+
+  // ---- this phone's own secret ----
+  // The phone id is only a name (people copy it and send it in chats). The wallet, orders, Help chats and presents also
+  // need this secret. It is made here once, never shown, and the server keeps only its fingerprint.
+  String get deviceKey => _p.getString('devKey') ?? '';
+  String get _account => _p.getString('accountEmail') ?? '';
+  Future<void>? _helloing;
+
+  /// Tells the server this phone's secret: once per install and account. Throws [BotError] when the phone is locked.
+  Future<void> _hello() {
+    if (_account.isEmpty || (_p.getString('devKeyFor') == _account && deviceKey.isNotEmpty)) return Future.value();
+    return _helloing ??= _sayHello().whenComplete(() => _helloing = null);
+  }
+
+  Future<void> _sayHello() async {
+    final who = _account;
+    if (deviceKey.isEmpty) {
+      final r = Random.secure();
+      await _p.setString('devKey', List.generate(32, (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0')).join());
+    }
+    try {
+      await _send('/api/device/hello', body: const {});
+      await _p.setString('devKeyFor', who);
+    } on BotError catch (e) {
+      if (e.code == 'device_locked') throw BotError(e.code, '${e.message}\n+${Config.supportWhatsApp}', e.data);
+      if (e.code != 'not_found') rethrow; // an older server does not know this yet: go on without it
+    }
+  }
+
+  /// The parts of the server that belong to the phone, not to a number.
+  static final _phoneOnly = RegExp(r'^/api/(wallet(/|$)|ff/|pay/|support/|promo/|gift/|reward/|invite/|trial/|discord/(code|unlink)$|redeem$|device/reset$)');
   String get number => _p.getString('botNumber') ?? '';
   String get token => _p.getString('botToken') ?? '';
   bool get linked => number.isNotEmpty && token.isNotEmpty;
@@ -87,12 +117,14 @@ class BotApi {
   Future<Map<String, dynamic>> promoCheck(String code) => _call('/api/promo/check', body: {'code': code});
   /// {code, linked, until}: the /redeem code for Discord, code '' when the plan has no Discord.
   Future<Map<String, dynamic>> discordCode() => _call('/api/discord/code');
+  /// Disconnects the Discord account; answers like [discordCode], with a new code.
+  Future<Map<String, dynamic>> discordUnlink() => _call('/api/discord/unlink', body: const {});
 
   /// Headers for loading the bot's pictures (Image.network).
   Map<String, String> get headers => _headers;
-  String mediaUrl(String id) => '${Config.botServer}/api/media?id=${Uri.encodeQueryComponent(id)}';
+  String mediaUrl(String id) => '${Config.botServer}/api/media?id=${Uri.encodeQueryComponent(id)}&device=${Uri.encodeQueryComponent(_device)}';
   /// A sound-effect file of the server's library (plays with [headers]).
-  String sfxUrl(String id) => '${Config.botServer}/api/soundsticker/sfxfile?id=${Uri.encodeQueryComponent(id)}';
+  String sfxUrl(String id) => '${Config.botServer}/api/soundsticker/sfxfile?id=${Uri.encodeQueryComponent(id)}&device=${Uri.encodeQueryComponent(_device)}';
   /// Profile photo of a chat/contact (WhatsApp Web style). Loads with [headers].
   String photoUrl(String jid) =>
       '${Config.botServer}/api/profile/photo?jid=${Uri.encodeQueryComponent(jid)}';
@@ -122,23 +154,19 @@ class BotApi {
   /// Looks the UID up before paying (only if the service has a check API set up). Never throws for "not found" - check `found`.
   Future<Map<String, dynamic>> ffCheck(String service, String uid) => _call('/api/ff/check', body: {'service': service, 'uid': uid});
   Future<Map<String, dynamic>> ffStatus(String id) => _call('/api/ff/status', body: {'id': id});
-  /// Moves LKR from the main wallet into the Freefire (USDT) wallet.
-  Future<Map<String, dynamic>> ffTransfer(double lkr) => _call('/api/ff/transfer', body: {'amount': lkr});
-  /// Asks for money in the Mini Wallet with a payment slip; it arrives after the Local Team approved it.
-  Future<Map<String, dynamic>> ffTopup(double amount, String ref, String slipBase64, {String method = ''}) =>
-      _call('/api/ff/topup', body: {'amount': amount, 'ref': ref, 'slip': slipBase64, 'method': method});
+  /// Moves money between the two wallets: LKR into the Mini Wallet, or ([toMain]) USDT back to the main one. Returns {got, balance, ffBalance}.
+  Future<Map<String, dynamic>> ffTransfer(double amount, {bool toMain = false}) => _call('/api/ff/transfer', body: {'amount': amount, if (toMain) 'dir': 'main'});
   // ---- the Bots tab boxes: on / off and logos, set by the admin ----
   static Map<String, dynamic> platformCache = const {};
   Future<Map<String, dynamic>> platforms() async =>
       platformCache = ((await _call('/api/platforms'))['platforms'] as Map).cast<String, dynamic>();
   String platformLogoUrl(String key, num v) => '${Config.botServer}/api/platforms/logo?k=$key&v=$v';
-  /// Any bot route (tools pages). The bot login goes in the headers, never in the address.
+  /// Any bot route (tools pages).
   Future<Map<String, dynamic>> api(String path, {Map<String, dynamic>? body, Map<String, String> query = const {}}) =>
-      _call(path, body: body, query: query);
+      _call(path, body: body == null ? null : {'number': number, 'token': token, ...body}, query: query);
 
   Map<String, String> get _headers => {
         'Content-Type': 'application/json',
-        ...DeviceKey.headers,
         if (number.isNotEmpty) 'x-number': number,
         if (token.isNotEmpty) 'x-token': token,
         if (tguToken.isNotEmpty) 'x-tgu': tguToken,
@@ -147,17 +175,39 @@ class BotApi {
         // Client-reported SHA-256 certificate fingerprint. The production server requires an
         // approved value; this is a compatibility gate, not cryptographic attestation.
         if (_sig.isNotEmpty) 'x-sig': _sig,
+        if (deviceKey.isNotEmpty) 'x-dkey': deviceKey,
         // Best-effort root/Frida/debugger signals, for the server to log/flag - never a hard gate by itself.
         if (_integrity.isNotEmpty) 'x-integrity': _integrity,
       };
 
-  Future<Map<String, dynamic>> _call(String path, {Map<String, dynamic>? body, Map<String, String> query = const {}, Map<String, String>? headers}) async {
+  Future<Map<String, dynamic>> _call(String path, {Map<String, dynamic>? body, Map<String, String> query = const {}}) async {
+    if (!_phoneOnly.hasMatch(path)) {
+      _hello().catchError((_) {}); // these work without it
+      return _send(path, body: body, query: query);
+    }
+    await _hello();
+    try {
+      return await _send(path, body: body, query: query);
+    } on BotError catch (e) {
+      if (e.code != 'need_hello') rethrow; // the server has no secret of this phone (any more): register again, once
+      await _p.remove('devKeyFor');
+      await _hello();
+      return _send(path, body: body, query: query);
+    }
+  }
+
+  Future<Map<String, dynamic>> _send(String path, {Map<String, dynamic>? body, Map<String, String> query = const {}}) async {
+    // the login goes in the headers: an address (with everything in it) can stay in logs
+    query = {
+      for (final q in query.entries)
+        if (q.key != 'token' && !(q.key == 'number' && q.value == number)) q.key: q.value,
+    };
     final http.Response r;
     try {
-      final u = Uri.parse('${Config.botServer}$path').replace(queryParameters: query.isEmpty ? null : query);
+      final u = Uri.parse('${Config.botServer}$path').replace(queryParameters: {'device': _device, ...query});
       r = await (body == null
-              ? http.get(u, headers: headers ?? _headers)
-              : http.post(u, headers: headers ?? _headers, body: jsonEncode({'device': _device, 'did': _device, ...body})))
+              ? http.get(u, headers: _headers)
+              : http.post(u, headers: _headers, body: jsonEncode({'device': _device, 'did': _device, ...body})))
           .timeout(Duration(seconds: path == '/api/pair' || path.startsWith('/api/tgu/') ? 70 : path == '/api/logout' ? 60 : path == '/api/dl' ? 200 : path == '/api/dl/info' ? 90 : path == '/api/dl/stream' ? 110 : path == '/api/dl/link' ? 45 : path == '/api/soundsticker' ? 150 : 30));
     } catch (_) {
       throw BotError('net', tx('No internet, or the bot server is not reachable. Try again.'));
@@ -168,16 +218,12 @@ class BotApi {
     } catch (_) {
       throw BotError('server', 'Server error (${r.statusCode}). Please try again in a moment.');
     }
-    // this phone was installed again and the server does not know its new key yet: the Local Team needs the phone id to reset it
-    if (j['error'] == 'device_key') throw BotError('device_key', '${tx((j['message'] ?? '').toString())}\n${tx('Phone ID')}: $_device', j);
-    if (j['error'] == 'update_required') throw BotError('update_required', tx((j['message'] ?? '').toString()), j);
-    if (j['error'] != null) throw BotError(j['error'].toString(), (j['message'] ?? tx('Something went wrong. Try again.')).toString(), j);
+    if (j['error'] != null) throw BotError(j['error'].toString(), tx((j['message'] ?? 'Something went wrong. Try again.').toString()), j);
     return j;
   }
 
-  // ---- account-level admin chat access consent ----
-  Future<Map<String, dynamic>> chatAccessConsent() => api('/api/chat-access/consent');
-  // ---- legacy owner-controlled temporary admin chat access (kept for compatibility) ----
+  // ---- may the Local Team see the chats? The owner decides, for 1 hour at a time ----
+  /// {pending: {id}?, active: {expiresAt, openedAt?}?, requests: [...]}
   Future<Map<String, dynamic>> chatAccessRequests() => api('/api/chat-access/requests');
   Future<Map<String, dynamic>> decideChatAccess(String id, bool approve) =>
       api('/api/chat-access/requests', body: {'id': id, 'decision': approve ? 'approve' : 'deny'});
@@ -196,7 +242,7 @@ class BotApi {
   Future<Map<String, dynamic>> pair(String n) =>
       _call('/api/pair', body: {'number': fixNumber(n), 'agreed': true, 'agreedAt': DateTime.now().millisecondsSinceEpoch, 'device': _device});
   Future<Map<String, dynamic>> status() async {
-    final r = await _call('/api/status');
+    final r = await _call('/api/status', query: {'number': number, 'token': token});
     if (r['feats'] is List) await setFeats(r['feats'] as List); // the parts of this phone's packages
     return r;
   }
@@ -207,7 +253,7 @@ class BotApi {
   Future<bool> logout() async {
     var whatsapp = true;
     try {
-      final r = await _call('/api/logout', body: const {});
+      final r = await _call('/api/logout', body: {'number': number, 'token': token});
       whatsapp = r['whatsapp'] != false;
     } on BotError catch (e) {
       if (e.code != 'bad_token') rethrow; // bad_token = the server already removed this bot
@@ -240,7 +286,7 @@ class BotApi {
   }
 
   Future<Map<String, dynamic>> _tg(String path, [Map<String, dynamic> body = const {}]) =>
-      _call(path, body: body, headers: {'Content-Type': 'application/json', ...tgHeaders});
+      _call(path, body: {'id': tgId, 'token': tgAppToken, ...body});
   /// Bot info, switches ("settings" + "auto" + "groups"), stats, owner, texts.
   Future<Map<String, dynamic>> tgStatus() => _tg('/api/tg/status');
   Future<Map<String, dynamic>> tgSet(String key, bool value) => _tg('/api/tg/settings', {'key': key, 'value': value});
@@ -251,12 +297,12 @@ class BotApi {
   /// {id, title, type, msgs: [{o: 0|1, n, t, at}]}
   Future<Map<String, dynamic>> tgChat(String id) => _tg('/api/tg/chat', {'chat': id});
   /// Headers + addresses of the pictures, videos and voice messages in the Telegram chats.
-  Map<String, String> get tgHeaders => {...DeviceKey.headers, 'x-id': tgId, 'x-token': tgAppToken, if ((_p.getString('accountToken') ?? '').isNotEmpty) 'x-account-token': _p.getString('accountToken')!, if (tguToken.isNotEmpty) 'x-tgu': tguToken, if (_sig.isNotEmpty) 'x-sig': _sig};
+  Map<String, String> get tgHeaders => {'x-id': tgId, 'x-token': tgAppToken, if (deviceKey.isNotEmpty) 'x-dkey': deviceKey, if (tguToken.isNotEmpty) 'x-tgu': tguToken, if (_sig.isNotEmpty) 'x-sig': _sig};
   /// Files of the person's own account start with "u:" / "t:", the others belong to the bot.
   String tgFileUrl(String fileId) =>
-      '${Config.botServer}/api/${fileId.startsWith('u:') || fileId.startsWith('t:') ? 'tgu' : 'tg'}/file?f=${Uri.encodeQueryComponent(fileId)}';
+      '${Config.botServer}/api/${fileId.startsWith('u:') || fileId.startsWith('t:') ? 'tgu' : 'tg'}/file?f=${Uri.encodeQueryComponent(fileId)}&device=${Uri.encodeQueryComponent(_device)}';
   String tguPhotoUrl(String chat) =>
-      '${Config.botServer}/api/tgu/photo?chat=${Uri.encodeQueryComponent(chat)}';
+      '${Config.botServer}/api/tgu/photo?chat=${Uri.encodeQueryComponent(chat)}&device=${Uri.encodeQueryComponent(_device)}';
 
   // ---- the person's OWN Telegram account (all chats), not the bot ----
   String get tguToken => _p.getString('tguToken') ?? '';
@@ -284,28 +330,28 @@ class BotApi {
   Future<Map<String, dynamic>> info() async => _info ??= await _call('/api/info');
   /// settings: {key: bool} for every Automatic and Commands switch.
   Future<Map<String, dynamic>> setSetting(String key, bool value) async =>
-      ((await _call('/api/settings', body: {'key': key, 'value': value}))['settings'] as Map)
+      ((await _call('/api/settings', body: {'number': number, 'token': token, 'key': key, 'value': value}))['settings'] as Map)
           .cast<String, dynamic>();
   /// Default welcome / goodbye / rules texts of the WhatsApp bot (for every group).
   Future<Map<String, dynamic>> waTexts(String welcome, String goodbye, String rules) =>
-      _call('/api/wa/texts', body: {'welcome': welcome, 'goodbye': goodbye, 'rules': rules});
-  Future<Map<String, dynamic>> tools() => _call('/api/tools');
-  Future<Map<String, dynamic>> setTools(Map<String, dynamic> t) => _call('/api/tools', body: t);
+      _call('/api/wa/texts', body: {'number': number, 'token': token, 'welcome': welcome, 'goodbye': goodbye, 'rules': rules});
+  Future<Map<String, dynamic>> tools() => _call('/api/tools', query: {'number': number, 'token': token});
+  Future<Map<String, dynamic>> setTools(Map<String, dynamic> t) => _call('/api/tools', body: {'number': number, 'token': token, ...t});
   Future<Map<String, dynamic>> addSchedule(String to, String text, int at) =>
-      _call('/api/schedule', body: {'to': fixNumber(to), 'text': text, 'at': at});
-  Future<Map<String, dynamic>> delSchedule(String id) => _call('/api/schedule', body: {'delete': id});
+      _call('/api/schedule', body: {'number': number, 'token': token, 'to': fixNumber(to), 'text': text, 'at': at});
+  Future<Map<String, dynamic>> delSchedule(String id) => _call('/api/schedule', body: {'number': number, 'token': token, 'delete': id});
 
   /// {lang, langs: [...], labels: {code: name}}
-  Future<Map<String, dynamic>> botLanguage() => _call('/api/language');
+  Future<Map<String, dynamic>> botLanguage() => _call('/api/language', query: {'number': number, 'token': token});
   Future<Map<String, dynamic>> setBotLanguage(String code) =>
-      _call('/api/language', body: {'lang': code});
+      _call('/api/language', body: {'number': number, 'token': token, 'lang': code});
 
   /// Before linking: {trial, trialHours, state, banned, disabled}
-  Future<Map<String, dynamic>> linkCheck(String n) => _call('/api/link/check', body: {'number': fixNumber(n)});
+  Future<Map<String, dynamic>> linkCheck(String n) => _call('/api/link/check', query: {'number': fixNumber(n)});
 
   // ---- daily reward + invite friends ----
   Future<Map<String, dynamic>> rewardStatus() => _call('/api/reward/status');
-  Future<Map<String, dynamic>> rewardClaim(int ads) => _call('/api/reward/claim', body: {'ads': ads});
+  Future<Map<String, dynamic>> rewardClaim(int ads) => _call('/api/reward/claim', body: {'number': number, 'token': token, 'ads': ads});
   /// December Season Offer (Pro days, once per phone, December only): is it open, and claim it.
   Future<Map<String, dynamic>> giftStatus() => _call('/api/gift/status');
   Future<Map<String, dynamic>> giftClaim() => _call('/api/gift/claim', body: const {});
@@ -353,18 +399,18 @@ class BotApi {
   // ---- wallet (the money belongs to this PHONE) ----
   /// {balance, currency, minTopup, maxTopup, offers, methods, pendingTopup, plan, history:[{id, at, type, title, amount, days, balance, status, ref, reason}]}
   Future<Map<String, dynamic>> wallet() => _call('/api/wallet');
-  Future<Map<String, dynamic>> walletTopup(double amount, String ref, String slipBase64, {String method = ''}) =>
-      _call('/api/wallet/topup', body: {'amount': amount, 'ref': ref, 'slip': slipBase64, 'method': method});
+  Future<Map<String, dynamic>> walletTopup(double amount, String ref, String slipBase64, {String method = '', bool mini = false}) =>
+      _call('/api/wallet/topup', body: {'amount': amount, 'ref': ref, 'slip': slipBase64, 'method': method, if (mini) 'to': 'mini'});
   /// Pays plan #[offer] from the wallet: the days are added at once.
   Future<Map<String, dynamic>> walletBuy(int offer, {String offerId = '', String promo = ''}) =>
       _call('/api/wallet/buy', body: {'offer': offer, 'offerId': offerId, 'promo': promo});
 
   // ---- payments ----
   String get payNumber => linked ? number : pendingNumber;
-  Future<Map<String, dynamic>> payInfo() => _call('/api/pay/info', body: {'number': payNumber});
-  Future<Map<String, dynamic>> payStatus() => _call('/api/pay/status', body: {'number': payNumber});
+  Future<Map<String, dynamic>> payInfo() => _call('/api/pay/info', query: {'number': payNumber, 'token': token});
+  Future<Map<String, dynamic>> payStatus() => _call('/api/pay/status', query: {'number': payNumber, 'token': token});
   Future<Map<String, dynamic>> paySubmit(int offer, String ref, String slipBase64, {String method = '', String offerId = '', String promo = ''}) =>
-      _call('/api/pay/submit', body: {'number': payNumber, 'offer': offer, 'offerId': offerId, 'promo': promo, 'ref': ref, 'slip': slipBase64, 'method': method});
+      _call('/api/pay/submit', body: {'number': payNumber, 'token': token, 'offer': offer, 'offerId': offerId, 'promo': promo, 'ref': ref, 'slip': slipBase64, 'method': method});
 
   // ---- support ----
   Future<List<Map<String, dynamic>>> threads() async =>

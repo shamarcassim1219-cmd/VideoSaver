@@ -47,14 +47,9 @@ TMP=$(mktemp -d)
 unzip -q -o "$ZIP" -d "$TMP"
 SRC="$TMP"; [ -d "$TMP/msbot" ] && SRC="$TMP/msbot"
 # replace everything except .git with the zip's files
-find "$DIR" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+# (.github holds the build itself: a zip that was made without it must not delete it)
+find "$DIR" -mindepth 1 -maxdepth 1 ! -name .git ! -name .github ! -name .gitignore -exec rm -rf {} +
 cp -r "$SRC"/. "$DIR"/
-# Phone file managers often leave hidden folders out of a zip. Without .github there is no APK build, so the last one in git is kept.
-if [ ! -d "$DIR/.github" ]; then
-  C=$(git log -1 --format=%H --diff-filter=AM -- .github 2>/dev/null || true)
-  if [ -n "$C" ] && git checkout -q "$C" -- .github; then echo "==> .github is not in the zip: kept the one from git"
-  else echo "!! No .github folder in the zip or in git: GitHub will not build an APK"; fi
-fi
 rm -rf "$TMP"
 
 cp "$DIR/tools/termux-push.sh" "$HOME/zanebot-push.sh" && chmod +x "$HOME/zanebot-push.sh"

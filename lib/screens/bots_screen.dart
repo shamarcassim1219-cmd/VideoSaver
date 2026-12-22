@@ -19,7 +19,6 @@ import 'buy_screen.dart';
 import 'terms_screen.dart';
 import 'whatsapp_manage.dart';
 import 'freefire_screen.dart';
-import 'gift_claim.dart';
 import 'discord_page.dart';
 import 'telegram_manage.dart';
 
@@ -27,6 +26,7 @@ import 'telegram_manage.dart';
 void _notAvailable(BuildContext c, String name) => showDialog<void>(
       context: c,
       builder: (d) => AlertDialog(
+        scrollable: true,
         title: Text(name),
         content: Text(tr('notAvailableNow')),
         actions: [TextButton(onPressed: () => Navigator.pop(d), child: Text(tr('done')))],
@@ -171,7 +171,6 @@ class _BotsScreenState extends State<BotsScreen> {
       }
       if (s['pro'] is bool) await BotApi.I.setProCached(s['pro'] as bool);
       if (!mounted) return;
-      final justLinked = st == 'connected' && _code != null;
       setState(() {
         _st = s;
         _err = null;
@@ -181,7 +180,6 @@ class _BotsScreenState extends State<BotsScreen> {
           _code = s['code'].toString(); // app was closed after asking for the code: show it again
         }
       });
-      if (justLinked) await showGiftIfAvailable(context); // the December offer needs a linked number: now there is one
     } on BotError catch (e) {
       if (e.code == 'bad_token') {
         await BotApi.I.clearLogin();
@@ -269,7 +267,8 @@ class _BotsScreenState extends State<BotsScreen> {
     final yes = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        backgroundColor: VC.card,
+        scrollable: true,
+        backgroundColor: VC.solid,
         title: Text(tr('deviceResetQ')),
         content: Text(tr('deviceResetBody', {'n': '$left'})),
         actions: [
@@ -760,7 +759,7 @@ class _BotTileState extends State<_BotTile> {
                         ),
                     ]),
                     const Spacer(),
-                    Text(widget.title, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
+                    FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(widget.title, maxLines: 1, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800))),
                     const SizedBox(height: 2),
                     Text(widget.sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 12.5, height: 1.25)),
                   ]),

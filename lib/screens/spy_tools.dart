@@ -442,11 +442,7 @@ class _BoomPageState extends State<BoomPage> {
     super.dispose();
   }
 
-  static String _label(int s) => s < 60
-      ? tx('{n} seconds', {'n': '$s'})
-      : s < 3600
-          ? tx('{n} minutes', {'n': '${s ~/ 60}'})
-          : tx('{n} hours', {'n': '${s ~/ 3600}'});
+  static String _label(int s) => s < 60 ? howLong(s, 'second') : s < 3600 ? howLong(s ~/ 60, 'minute') : howLong(s ~/ 3600, 'hour');
 
   Future<void> _go() async {
     if (_to == null) return _toast(context, tx('Choose a chat.'));
@@ -634,13 +630,12 @@ class _PasswordPageState extends State<PasswordPage> {
   }
 
   static String _time(double s) {
-    String n(double v) => v < 10 ? v.toStringAsFixed(0) : v.round().toString();
     if (s < 1) return tx('less than a second');
-    if (s < 60) return tx('{n} seconds', {'n': n(s)});
-    if (s < 3600) return tx('{n} minutes', {'n': n(s / 60)});
-    if (s < 86400) return tx('{n} hours', {'n': n(s / 3600)});
-    if (s < 31557600) return tx('{n} days', {'n': n(s / 86400)});
-    if (s < 31557600e6) return tx('{n} years', {'n': n(s / 31557600)});
+    if (s < 60) return howLong(s.round(), 'second');
+    if (s < 3600) return howLong((s / 60).round(), 'minute');
+    if (s < 86400) return howLong((s / 3600).round(), 'hour');
+    if (s < 31557600) return howLong((s / 86400).round(), 'day');
+    if (s < 31557600e6) return howLong((s / 31557600).round(), 'year');
     return tx('more than a million years');
   }
 
@@ -1021,6 +1016,7 @@ class _CountdownState extends State<_Countdown> with SingleTickerProviderStateMi
           if (!did) _close(false); // the back button cancels too
         },
         child: AlertDialog(
+          scrollable: true,
           backgroundColor: VC.bg,
           content: Column(mainAxisSize: MainAxisSize.min, children: [
             const SizedBox(height: 8),

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/flow.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
 
@@ -108,6 +109,7 @@ class _CallRecorderScreenState extends State<CallRecorderScreen> with WidgetsBin
       barrierDismissible: false,
       builder: (c) => StatefulBuilder(
         builder: (c, setD) => AlertDialog(
+          scrollable: true,
           title: Text(tr('crAgreeTitle'), style: const TextStyle(fontWeight: FontWeight.w800)),
           content: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -170,29 +172,11 @@ class _CallRecorderScreenState extends State<CallRecorderScreen> with WidgetsBin
               : ListView(
                   padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(16)),
-                      child: Row(children: [
-                        Container(
-                          width: 46, height: 46,
-                          decoration: BoxDecoration(
-                            color: _on ? VC.green : VC.toggleOff,
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: Icon(Icons.mic_rounded, color: Colors.white, size: 24),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text(_on ? tr('crOn') : tr('crOff'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-                            const SizedBox(height: 3),
-                            Text(tr('crToggleHint'), style: TextStyle(fontSize: 12, color: VC.sub)),
-                          ]),
-                        ),
-                        Switch(value: _on, activeColor: VC.green, onChanged: _toggle),
-                      ]),
-                    ),
+                    FlowHero.of(_on ? const Color(0xFFFF453A) : const Color(0xFF6C757D),
+                        icon: Icons.mic_rounded,
+                        title: _on ? tr('crOn') : tr('crOff'),
+                        sub: tr('crToggleHint'),
+                        trailing: Switch(value: _on, activeColor: Colors.white, activeTrackColor: Colors.white54, onChanged: _toggle)),
                     const SizedBox(height: 10),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -265,6 +249,7 @@ class _CallRecorderScreenState extends State<CallRecorderScreen> with WidgetsBin
               final ok = await showDialog<bool>(
                 context: context,
                 builder: (c) => AlertDialog(
+                  scrollable: true,
                   content: Text(tr('crDeleteConfirm')),
                   actions: [
                     TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('crCancel'))),

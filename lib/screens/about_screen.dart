@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/config.dart';
+import '../core/flow.dart';
 import '../core/lang.dart';
 import '../core/nav.dart';
 import '../core/theme.dart';
@@ -14,12 +15,8 @@ class AboutScreen extends StatelessWidget {
         builder: (context) => Scaffold(
           appBar: AppBar(title: Text(tr('aboutTitle'), style: const TextStyle(fontWeight: FontWeight.w700))),
           body: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 32), children: [
-            const SizedBox(height: 8),
-            const Center(child: AppLogo(size: 88)),
-            const SizedBox(height: 14),
-            const Text(Config.appName, textAlign: TextAlign.center, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
-            Text('${tr('version')} ${Config.appVersion}', textAlign: TextAlign.center, style: TextStyle(color: VC.sub)),
-            const SizedBox(height: 20),
+            FlowHero.of(const Color(0xFF1B8A64), icon: Icons.smart_toy_rounded, title: Config.appName, sub: '${tr('version')} ${Config.appVersion}', trailing: const AppLogo(size: 48)),
+            const SizedBox(height: 16),
             VCard(child: Text(tr('aboutDesc'), style: const TextStyle(fontSize: 15, height: 1.45))),
             const SizedBox(height: 12),
             VCard(
