@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/bot_api.dart';
+import '../core/flow.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
 
@@ -15,7 +16,8 @@ class _Page extends StatelessWidget {
   final String? error;
   final VoidCallback onRetry;
   final List<Widget> children;
-  const _Page({required this.title, required this.loading, required this.error, required this.onRetry, required this.children});
+  final (IconData, Color, String) hero;
+  const _Page({required this.title, required this.hero, required this.loading, required this.error, required this.onRetry, required this.children});
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -35,7 +37,11 @@ class _Page extends StatelessWidget {
                       ]),
                     ),
                   )
-                : ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 28), children: children),
+                : ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 28), children: [
+                    FlowHero.of(hero.$2, icon: hero.$1, title: title, sub: hero.$3),
+                    const SizedBox(height: 16),
+                    ...children,
+                  ]),
       );
 }
 
@@ -184,6 +190,7 @@ class _AutomaticPageState extends State<AutomaticPage> with _SettingsPage<Automa
     return LangBuilder(
       builder: (context) => _Page(
         title: tr('automatic'),
+        hero: (Icons.auto_awesome_rounded, const Color(0xFF1B8A64), tx('What the bot does by itself.')),
         loading: loading,
         error: error,
         onRetry: load,
@@ -239,6 +246,7 @@ class _CommandsPageState extends State<CommandsPage> with _SettingsPage<Commands
     return LangBuilder(
       builder: (context) => _Page(
         title: tr('commands'),
+        hero: (Icons.terminal_rounded, const Color(0xFF3B4A6B), tx('Choose which commands people can use.')),
         loading: loading,
         error: error,
         onRetry: load,
@@ -369,6 +377,9 @@ class _RepliesPageState extends State<RepliesPage> {
   Widget build(BuildContext context) => LangBuilder(
         builder: (context) => _Page(
           title: widget.part == 'schedule' ? tr('schedules') : tr('busyReplies'),
+          hero: widget.part == 'schedule'
+              ? (Icons.schedule_send_rounded, const Color(0xFFE07B00), tx('Write a message now, the bot sends it later.'))
+              : (Icons.do_not_disturb_on_rounded, const Color(0xFF2BA24C), tx('The bot answers when you can not.')),
           loading: _loading,
           error: _error,
           onRetry: _load,
@@ -469,6 +480,7 @@ class _RepliesPageState extends State<RepliesPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
+        scrollable: true,
         title: Text(tr('addReply')),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           TextField(controller: k, maxLength: 60, decoration: InputDecoration(labelText: tr('word'))),
@@ -529,6 +541,7 @@ class _RepliesPageState extends State<RepliesPage> {
       context: context,
       builder: (c) => StatefulBuilder(
         builder: (c, set) => AlertDialog(
+          scrollable: true,
           title: Text(tr('addSchedule')),
           content: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [

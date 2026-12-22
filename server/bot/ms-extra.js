@@ -55,9 +55,7 @@ function sendPicture(res, name) {
 
 // ---------------- payments ----------------
 const cleanRef = (r) => String(r || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 40)
-const ownRefUsed = (ref) => pay.payments.some((p) => p.ref === ref && p.status !== 'rejected')
-/** One bank slip counts once: not for a plan and the wallet and the Mini Wallet. */
-const refUsed = (ref) => ownRefUsed(ref) || !!C.miniRefUsed?.(ref)
+const refUsed = (ref) => pay.payments.some((p) => p.ref === ref && p.status !== 'rejected')
 
 const KINDS = ['bank', 'cash', 'crypto', 'wallet', 'other']
 /** "Label: value" lines -> [{label, value}] (a line without a colon is a value with no label) */
@@ -78,26 +76,19 @@ function pubMethods() {
   for (const m of pay.methods || []) if (m.on !== false) out.push({ id: m.id, name: m.name, kind: m.kind, needSlip: m.needSlip !== false, note: m.note || '', fields: parseFields(m.details) })
   return out
 }
-const lastOf = (n, dev) => pay.payments.filter((p) => p.number === n && (!dev || p.device === dev)).sort((a, b) => b.created - a.created)[0] || null
-/** The last plan payment: of the number, or of this phone when no number is linked. Without the bot's own login (`own`) only what
- *  this phone paid itself: typing a number is not proof that it is yours. */
-const lastFor = (n, dev, own) => (n ? lastOf(n, own ? '' : dev) : pay.payments.filter((p) => !p.number && p.device === dev && p.type !== 'topup').sort((a, b) => b.created - a.created)[0] || null)
+const isTopup = (p) => p.type === 'topup' || p.type === 'mini'   // mini = goes to the Freefire Mini Wallet, never to the main one
+const lastOf = (n) => pay.payments.filter((p) => p.number === n).sort((a, b) => b.created - a.created)[0] || null
+/** The last plan payment: of the number, or of this phone when no number is linked. */
+const lastFor = (n, dev) => (n ? lastOf(n) : pay.payments.filter((p) => !p.number && p.device === dev && !isTopup(p)).sort((a, b) => b.created - a.created)[0] || null)
 const pubOffers = () => C.getOffers().map((o) => ({ ...o, amount: priceAmount(o.price) }))
 const pubPay = (p) => p && ({ type: p.type || 'plan', amount: p.amount || 0, id: p.id, status: p.status, reason: p.reason || '', offer: p.offer, days: p.days, price: p.price, method: p.method || '', ref: p.ref, created: p.created, decided: p.decided || 0 })
 
-/** Does this phone have a payment that is being checked, or help chats? */
-export const payHas = (dev) => pay.payments.some((p) => p.device === dev && p.status === 'pending')
-export const chatHas = (dev) => sup.threads.some((t) => t.device === dev)
-
-/** For the Mini Wallet top-ups (freefire.js): the same payment methods, slips and reference numbers. */
-export const payHelpers = { cleanRef, refUsed: ownRefUsed, savePicture, sendPicture, methods: () => pubMethods() }
-
 /** The app may pay for a number when it owns the bot (token), or when this phone is tied to that number. */
-const ownsBot = (n, body) => { const meta = n && C.readMeta(n); return !!meta && C.tokenOk(n, meta, body.token) }
 function mayPay(body) {
   const n = C.cleanNumber(body.number)
   if (!/^\d{9,15}$/.test(n)) return ''
-  if (ownsBot(n, body)) return n
+  const meta = C.readMeta(n)
+  if (meta && C.tokenOk(n, meta, body.token)) return n
   const dev = String(body.device || body.did || '')
   if (dev && (C.deviceNumber(dev) === n || C.devicesOf?.(n)?.includes(dev))) return n
   return ''
@@ -127,17 +118,17 @@ export async function appExtra(req, res, url, body) {
 
   // ---- payments ----
   if (p === '/api/pay/info') {
-    const typed = C.cleanNumber(body.number), n = mayPay(body)
+    const n = C.cleanNumber(body.number)
     return send(res, 200, {
       offers: pubOffers(), bank: pay.bank, methods: pubMethods(),
-      plan: n ? C.planOf(n) : null, promo: promoStatus(dev).promo,
-      last: n || !typed ? pubPay(lastFor(n, dev, ownsBot(n, body))) : null
+      plan: mayPay(body) ? C.planOf(n) : null, promo: promoStatus(dev).promo,
+      last: (n ? mayPay(body) : dev.length >= 8) ? pubPay(lastFor(n, dev)) : null
     }), true
   }
   if (p === '/api/pay/status') {
     const n = mayPay(body)
     if (!n && (C.cleanNumber(body.number) || dev.length < 8)) return send(res, 403, { error: 'not_yours', message: 'This number is not linked on this phone.' }), true
-    return send(res, 200, { last: pubPay(lastFor(n, dev, ownsBot(n, body))), plan: n ? C.planOf(n) : planOfDevice(dev) }), true
+    return send(res, 200, { last: pubPay(lastFor(n, dev)), plan: n ? C.planOf(n) : planOfDevice(dev) }), true
   }
   if (p === '/api/pay/submit' && req.method === 'POST') {
     // no number typed at all = the plan goes to this phone (for example a Telegram package without a WhatsApp bot)
@@ -148,7 +139,7 @@ export async function appExtra(req, res, url, body) {
     const ref = cleanRef(body.ref)
     if (ref.length < 4) return send(res, 400, { error: 'bad_ref', message: 'Enter the reference number from your payment.' }), true
     if (refUsed(ref)) return send(res, 409, { error: 'ref_used', message: 'This reference number was already used. Check it and try again.' }), true
-    const last = lastFor(n, dev, ownsBot(n, body))
+    const last = lastFor(n, dev)
     if (last && last.status === 'pending') return send(res, 409, { error: 'pending', message: 'Your last payment is still being checked.' }), true
     let price = o.price, promo = null
     if (body.promo) {
@@ -182,7 +173,7 @@ export async function appExtra(req, res, url, body) {
       const g = giftStatus(dev)
       const rows = w.log.map((e) => ({ id: e.id, at: e.at, type: e.type, title: e.title, amount: e.amount, days: e.days || 0, balance: e.bal, status: 'done', ref: e.ref || '' }))
       for (const x of pay.payments) {
-        if (x.device !== dev) continue
+        if (x.device !== dev || x.type === 'mini') continue   // Mini Wallet top-ups are shown on the Freefire page
         if (x.type === 'topup') {
           if (x.status === 'approved') continue   // already in the wallet's own entries
           rows.push({ id: x.id, at: x.created, type: 'topup', title: 'Wallet top-up', amount: x.amount || 0, days: 0, balance: null, status: x.status, ref: x.ref, reason: x.reason || '' })
@@ -195,6 +186,7 @@ export async function appExtra(req, res, url, body) {
       return { ok: true, balance: w.balance, currency: WALLET_CURRENCY, minTopup: WALLET_MIN_TOPUP, maxTopup: WALLET_MAX_TOPUP,
         offers: pubOffers(), methods: pubMethods(),
         pendingTopup: pay.payments.some((x) => x.device === dev && x.type === 'topup' && x.status === 'pending'),
+        pendingMini: pay.payments.some((x) => x.device === dev && x.type === 'mini' && !x.by && x.status === 'pending'),
         plan: { ...planOfDevice(dev), now: now() }, history: rows.slice(0, 300) }
     }
     if (p === '/api/wallet') return send(res, 200, wInfo()), true
@@ -212,10 +204,14 @@ export async function appExtra(req, res, url, body) {
     // top-up: amount + reference + slip, the Local Team approves it and the money lands in the wallet
     const amount = Math.round((+body.amount || 0) * 100) / 100
     if (!(amount >= WALLET_MIN_TOPUP) || amount > WALLET_MAX_TOPUP) return send(res, 400, { error: 'bad_amount', message: `Enter an amount from ${WALLET_CURRENCY} ${WALLET_MIN_TOPUP} to ${WALLET_CURRENCY} ${WALLET_MAX_TOPUP}.` }), true
+    // to: 'mini' = straight to the Freefire Mini Wallet (USDT at the rate of this moment)
+    const mini = body.to === 'mini', type = mini ? 'mini' : 'topup'
+    const usdt = mini ? C.ffQuote(amount) : 0
+    if (mini && (!(usdt > 0) || !C.ffOn())) return send(res, 503, { error: 'off', message: 'The Mini Wallet is being set up. Please try again later.' }), true
     const ref = cleanRef(body.ref)
     if (ref.length < 4) return send(res, 400, { error: 'bad_ref', message: 'Enter the reference number from your payment.' }), true
     if (refUsed(ref)) return send(res, 409, { error: 'ref_used', message: 'This reference number was already used. Check it and try again.' }), true
-    if (pay.payments.some((x) => x.device === dev && x.type === 'topup' && x.status === 'pending')) return send(res, 409, { error: 'pending', message: 'Your last top-up is still being checked.' }), true
+    if (pay.payments.some((x) => x.device === dev && x.type === type && !x.by && x.status === 'pending')) return send(res, 409, { error: 'pending', message: 'Your last top-up is still being checked.' }), true
     const methods = pubMethods()
     const method = methods.find((m) => m.id === String(body.method || '')) || methods[0] || { id: 'bank', name: 'Bank transfer', needSlip: true }
     let slipName = ''
@@ -224,10 +220,11 @@ export async function appExtra(req, res, url, body) {
       if (pic.error) return send(res, 400, { error: pic.error, message: 'Add a clear photo of your payment slip.' }), true
       slipName = pic.name
     }
-    const rec = { id: id8(), type: 'topup', amount, number: '', device: dev, offer: 'Wallet top-up', days: 0, price: `${WALLET_CURRENCY} ${amount}`, ref, slip: slipName, method: method.name, status: 'pending', created: now() }
+    const rec = { id: id8(), type, amount, ...(mini ? { usdt } : {}), number: '', device: dev, offer: mini ? 'Mini Wallet top-up' : 'Wallet top-up', days: 0, price: `${WALLET_CURRENCY} ${amount}`, ref, slip: slipName, method: method.name, status: 'pending', created: now() }
     pay.payments.push(rec)
     savePay()
-    C.tellAdmins?.(`💰 Wallet top-up (${method.name}): ${WALLET_CURRENCY} ${amount} · ref ${ref}. Open Shamar to check it.`, 'Shamar', 'payments')
+    if (mini) C.tellAdmins?.(`🔥 Mini Wallet top-up (${method.name}): ${WALLET_CURRENCY} ${amount} = ${usdt} USDT · ref ${ref}. Open the app to check it.`, 'Mini Wallet top-up', 'ff:topups')
+    else C.tellAdmins?.(`💰 Wallet top-up (${method.name}): ${WALLET_CURRENCY} ${amount} · ref ${ref}. Open Shamar to check it.`, 'Shamar', 'payments')
     return send(res, 200, { ok: true, ...wInfo() }), true
   }
 
@@ -290,6 +287,62 @@ export async function appExtra(req, res, url, body) {
   return send(res, 404, { error: 'not_found' }), true
 }
 
+// ---------------- top-ups of the Freefire Mini Wallet: checked by the owner or by a sub admin ----------------
+// A waiting slip gives the USDT of today's rate, never more than on the day it was sent: a slip sent just before the rate goes up must not get the cheaper USDT.
+const usdtNow = (x) => (x.status === 'pending' && !x.by ? Math.min(x.usdt, C.ffQuote(x.amount) || x.usdt) : x.usdt)
+const pubMini = (x) => ({ id: x.id, device: x.device, amount: x.amount, usdt: usdtNow(x), price: x.price, ref: x.ref, method: x.method || '', slip: !!x.slip,
+  by: x.by || '', note: x.note || '', status: x.status, reason: x.reason || '', decidedBy: x.decidedBy || '', created: x.created, decided: x.decided || 0 })
+export const miniTopups = {
+  /** The user's own ones, newest first. */
+  of: (dev) => pay.payments.filter((x) => x.type === 'mini' && !x.by && x.device === dev).slice(-20).reverse()
+    .map((x) => ({ id: x.id, amount: x.amount, usdt: x.usdt, status: x.status, reason: x.reason || '', ref: x.ref, created: x.created, decided: x.decided || 0 })),
+  list(status, onlyBy = '') {
+    const all = pay.payments.filter((x) => x.type === 'mini' && (!onlyBy || x.by === onlyBy)), counts = { pending: 0, approved: 0, rejected: 0 }
+    for (const x of all) counts[x.status] = (counts[x.status] || 0) + 1
+    return { topups: all.filter((x) => !status || x.status === status).sort((a, b) => b.created - a.created).slice(0, 300).map(pubMini), counts }
+  },
+  slip(res, id) {
+    const x = pay.payments.find((y) => y.id === id && y.type === 'mini')
+    return x?.slip ? sendPicture(res, x.slip) : C.send(res, 404, { error: 'not_found' })
+  },
+  /** A sub admin without the "money" permission: the owner has to approve it. */
+  ask(device, amount, by, noteText) {
+    const usdt = C.ffQuote(amount)
+    if (!(usdt > 0) || amount > WALLET_MAX_TOPUP) return { error: 'bad_amount', message: `Enter an amount up to ${WALLET_CURRENCY} ${WALLET_MAX_TOPUP}.` }
+    if (pay.payments.filter((x) => x.type === 'mini' && x.by === by && x.status === 'pending').length >= 20) return { error: 'too_many', message: 'Too many requests are waiting for the admin.' }
+    pay.payments.push({ id: id8(), type: 'mini', amount, usdt, number: '', device, offer: 'Mini Wallet, asked by ' + by, days: 0, price: `${WALLET_CURRENCY} ${amount}`, ref: '', slip: '', method: '', by, note: noteText.trim().slice(0, 120), status: 'pending', created: now() })
+    savePay()
+    C.noteSub?.(by, `Asked to add ${WALLET_CURRENCY} ${amount} · phone ${device.slice(0, 8)}`)
+    C.tellAdmins?.(`🙋 ${by} asks to add ${WALLET_CURRENCY} ${amount} to a Mini Wallet. Open Shamar to approve it.`, 'Shamar', 'payments')
+    return { ok: true, asked: true }
+  },
+  /** by = the sub admin's name, '' = the owner */
+  decide(id, approve, reason, by) {
+    const x = pay.payments.find((y) => y.id === id && y.type === 'mini')
+    if (!x) return { http: 404, error: 'not_found', message: 'Top-up not found.' }
+    if (x.status !== 'pending') return { http: 409, error: 'done', message: 'This top-up was already checked.' }
+    if (by && x.by) return { http: 403, error: 'owner_only', message: 'Only the admin can approve this one.' }
+    let balance
+    if (approve) {
+      x.usdt = usdtNow(x)
+      const w = C.ffCredit(x.device, x.usdt, x.id, x.by || by || 'owner')
+      if (w.error) return { error: w.error, message: 'Could not add the money to the Mini Wallet.' }
+      balance = w.balance
+    } else x.reason = (reason.trim() || 'The payment could not be confirmed.').slice(0, 200)
+    x.status = approve ? 'approved' : 'rejected'
+    x.decided = now()
+    x.decidedBy = by || 'owner'
+    savePay()
+    if (approve) notify(x.device, 'Mini Wallet topped up', `${x.usdt} USDT was added to your Mini Wallet. Thank you!`, 'bots')
+    else if (!x.by) notify(x.device, 'Top-up not approved', x.reason, 'bots')
+    if (by) {
+      C.noteSub?.(by, `${approve ? 'Approved' : 'Rejected'} ${x.price} · ref ${x.ref}`)
+      C.tellAdmins?.(`${approve ? '✅' : '❌'} ${by} ${approve ? 'approved' : 'rejected'} a Mini Wallet top-up: ${x.price} · ref ${x.ref}`, 'Shamar', 'payments')
+    } else if (x.by) C.tellAdmins?.(`${approve ? '✅ Approved' : '❌ Not approved'}: ${x.price} asked by ${x.by}`, 'Mini Wallet', 'ff:topups')
+    return { ok: true, balance }
+  },
+}
+
 /** Notification on one phone, also when the app is closed (the app joins the topic dev_<device id>). */
 function notify(device, title, text, open = '') {
   if (!device) return
@@ -348,11 +401,11 @@ export async function adminExtra(req, res, url) {
     const toMs = (v, end) => { const t = /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? Date.parse(v + 'T00:00:00Z') - off + (end ? 86400_000 - 1 : 0) : +v; return Number.isFinite(t) && t > 0 ? t : 0 }
     const from = toMs(q.from, false) || 0, to = toMs(q.to, true) || now()
     const money = (x) => { const m = /[0-9][0-9,]*(\.[0-9]+)?/.exec(String(x || '')); return m ? parseFloat(m[0].replace(/,/g, '')) : 0 }
-    const rows = pay.payments.filter((x) => x.status === 'approved' && (x.decided || x.created) >= from && (x.decided || x.created) <= to)
+    const rows = pay.payments.filter((x) => !x.by && x.status === 'approved' && (x.decided || x.created) >= from && (x.decided || x.created) <= to)
     const by = (keyf) => { const o = {}; for (const x of rows) { const k = keyf(x) || '-'; const e = (o[k] ||= { count: 0, total: 0 }); e.count++; e.total += money(x.price) } return Object.entries(o).map(([name, v]) => ({ name, ...v })).sort((a, b) => b.total - a.total) }
     const byDay = by((x) => day(x.decided || x.created)).sort((a, b) => a.name.localeCompare(b.name))
     const total = rows.reduce((t, x) => t + money(x.price), 0)
-    const pending = pay.payments.filter((x) => x.status === 'pending')
+    const pending = pay.payments.filter((x) => !x.by && x.status === 'pending')
     return send(res, 200, { ok: true, from, to, count: rows.length, total, avg: rows.length ? total / rows.length : 0, byOffer: by((x) => x.offer), byMethod: by((x) => x.method || 'Bank transfer'), byDay, pending: { count: pending.length, total: pending.reduce((t, x) => t + money(x.price), 0) }, today: day(now()) }), true
   }
   // wallets: look one up by number / phone id (or list the biggest), give or take money
@@ -374,10 +427,9 @@ export async function adminExtra(req, res, url) {
   }
   if (p === '/admin/payments') {
     const st = String(q.status || '')
-    const all = [...pay.payments, ...(C.miniTopups?.() || [])]   // the Mini Wallet ones are decided on /admin/ff/topups/decide
-    const list = all.filter((x) => !st || x.status === st).sort((a, b) => b.created - a.created).slice(0, 500)
+    const list = pay.payments.filter((x) => !st || x.status === st).sort((a, b) => b.created - a.created).slice(0, 500)
     const counts = { pending: 0, approved: 0, rejected: 0 }
-    for (const x of all) counts[x.status] = (counts[x.status] || 0) + 1
+    for (const x of pay.payments) counts[x.status] = (counts[x.status] || 0) + 1
     return send(res, 200, { payments: list, counts }), true
   }
   if (p === '/admin/payments/slip') {
@@ -389,6 +441,10 @@ export async function adminExtra(req, res, url) {
     const x = pay.payments.find((y) => y.id === String(body.id || ''))
     if (!x) return send(res, 404, { error: 'not_found', message: 'Payment not found.' }), true
     if (x.status !== 'pending') return send(res, 409, { error: 'done', message: 'This payment was already checked.' }), true
+    if (x.type === 'mini') {
+      const out = miniTopups.decide(x.id, body.approve === true, String(body.reason || ''), '')
+      return send(res, out.error ? out.http || 400 : 200, out), true
+    }
     x.decided = now()
     if (body.approve && x.type === 'topup') {
       const w = walletCredit(x.device, x.amount, 'Wallet top-up', x.id, x.ref)
@@ -468,12 +524,10 @@ export async function adminExtra(req, res, url) {
     const devices = body.number
       ? C.devicesForNumber(String(body.number))
       : [String(body.device || '').slice(0, 80)].filter(Boolean)
-    let freed = 0, closed = 0
+    let freed = 0
     const freedDevices = []
     for (const dev of devices) {
-      const opened = C.resetDeviceKey(dev)   // a phone that was installed again may set its new key, when nothing is on it
-      if (!opened) closed++
-      if (!C.freeDevice(dev) && !opened) continue
+      if (!C.freeDevice(dev)) continue
       freed++
       freedDevices.push(dev.slice(0, 10))
       const msg = '✅ The Local Team reset your phone. You can now link a different WhatsApp number.'
@@ -482,7 +536,7 @@ export async function adminExtra(req, res, url) {
       notify(dev, 'Local Team', msg, 'support')
     }
     if (body.number && !freed) return send(res, 404, { error: 'not_found', message: 'No phone has used this number.' }), true
-    return send(res, 200, { ok: true, freed, devices: freedDevices, closed, resetsLeft: 3 }), true
+    return send(res, 200, { ok: true, freed, devices: freedDevices, resetsLeft: 3 }), true
   }
   return false
 }
@@ -514,3 +568,6 @@ export function logoRoute(req, res, url) {
   fs.createReadStream(p).pipe(res)
   return true
 }
+
+/** Help chats or payments on this phone? (devkey.js) */
+export const supportUsed = (d) => sup.threads.some((t) => t.device === d) || pay.payments.some((p) => p.device === d)

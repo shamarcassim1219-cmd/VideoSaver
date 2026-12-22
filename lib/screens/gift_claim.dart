@@ -9,8 +9,7 @@ import '../core/lang.dart';
 
 /// December Season Offer. The server decides the season (Sri Lanka time) and whether this phone already
 /// claimed it; the phone's own date is only a second guard, so nothing shows after December either way.
-/// Nothing is given before the person taps "Claim offer". It needs a linked WhatsApp number (once per number): without one
-/// the card is not shown at all.
+/// Nothing is given before the person taps "Claim offer".
 Future<void> showGiftIfAvailable(BuildContext context) async {
   if (!isChristmasTime) return;
   Map<String, dynamic> s;
@@ -20,6 +19,7 @@ Future<void> showGiftIfAvailable(BuildContext context) async {
     return;
   }
   if (s['available'] != true || !context.mounted) return;
+  if (ModalRoute.of(context)?.isCurrent != true) return; // another page or sheet is open: not on top of it
   final days = (s['days'] is num) ? (s['days'] as num).toInt() : 30;
   await showGeneralDialog<void>(
     context: context,
@@ -83,7 +83,7 @@ class _OfferCardState extends State<_OfferCard> with SingleTickerProviderStateMi
       }
       setState(() {
         _phase = 0;
-        _err = e.message;
+        _err = tx(e.message);
       });
     } catch (_) {
       if (!mounted) return;
@@ -107,7 +107,7 @@ class _OfferCardState extends State<_OfferCard> with SingleTickerProviderStateMi
     return PopScope(
       canPop: false,
       child: Center(
-        child: Material(
+        child: SingleChildScrollView(child: Material(
           color: Colors.transparent,
           child: Container(
             margin: const EdgeInsets.symmetric(horizontal: 26),
@@ -186,7 +186,7 @@ class _OfferCardState extends State<_OfferCard> with SingleTickerProviderStateMi
                 Padding(
                   padding: const EdgeInsets.fromLTRB(22, 8, 22, 18),
                   child: Text(
-                    done ? tr('giftDoneSub', {'n': '${widget.days}'}) : '${tr('giftSub')}\n${tx('Only for a linked WhatsApp number, once per number.')}',
+                    done ? tr('giftDoneSub', {'n': '${widget.days}'}) : tr('giftSub'),
                     style: TextStyle(color: sub, fontSize: 14, height: 1.4),
                   ),
                 ),
@@ -231,7 +231,7 @@ class _OfferCardState extends State<_OfferCard> with SingleTickerProviderStateMi
               ],
             ),
           ),
-        ),
+        )),
       ),
     );
   }

@@ -553,34 +553,22 @@ export function giftSeason(t = Date.now()) {
   if (d.getUTCMonth() !== 11) return { on: false, endsAt: 0 }
   return { on: true, endsAt: Date.UTC(d.getUTCFullYear() + 1, 0, 1) - LK_OFFSET_MS }   // 1 Jan 00:00 Colombo
 }
-/** Numbers that had the offer (last 9 digits), so one number never gets it twice, from any phone. */
-function giftNums() {
-  if (!db.giftNums) {
-    // first time: the numbers of the phones that already claimed
-    db.giftNums = {}
-    for (const [n, d] of [...Object.entries(db.devices).map(([d, n]) => [n, d]), ...Object.entries(db.numDev)]) if (db.gifts?.[d]) db.giftNums[tail9(n)] = db.gifts[d]
-    save()
-  }
-  return db.giftNums
-}
-/** number = the WhatsApp number linked on this phone ('' = none): without one there is no offer.
- *  The app shows the offer card while available is true, or needLink (link WhatsApp first). */
-export function giftStatus(device, number = '') {
+/** Can this phone still claim the offer? The app shows the offer card while available is true. */
+export function giftStatus(device) {
   const s = giftSeason()
   if (!goodDevice(device)) return { available: false, days: GIFT_DAYS, season: s.on, endsAt: s.endsAt }
   if (!db.gifts) db.gifts = {}
-  const open = s.on && !db.gifts[device]
-  return { available: open && !!number && !giftNums()[tail9(number)], needLink: open && !number, days: GIFT_DAYS, season: s.on, endsAt: s.endsAt, claimedAt: db.gifts[device] || 0 }
+  return { available: s.on && !db.gifts[device], days: GIFT_DAYS, season: s.on, endsAt: s.endsAt, claimedAt: db.gifts[device] || 0 }
 }
-/** The phone taps Claim: adds the days to the phone's plan (so to every number it links). Once per phone and once per number, only in December. */
-export function giftClaim(device, number = '') {
+/** The phone taps Claim: adds the days to the phone's plan (so to every number it links). Only once per phone, only in December. */
+export function giftClaim(device, number) {
   if (!goodDevice(device)) return { error: 'no_device', message: 'Device missing.' }
   if (!giftSeason().on) return { error: 'season_over', message: 'The December Season Offer has ended.' }
   if (!db.gifts) db.gifts = {}
-  if (db.gifts[device]) return { error: 'already_claimed', message: 'This offer was already claimed.' }
-  if (!number) return { error: 'need_link', message: 'Link your WhatsApp number first, then claim the offer.' }
-  if (giftNums()[tail9(number)]) return { error: 'already_claimed', message: 'This offer was already claimed with this number.' }
-  db.gifts[device] = db.giftNums[tail9(number)] = Date.now()
+  // presents from before this rule count for the number their phone had
+  if (!db.giftNums) { db.giftNums = {}; for (const d of Object.keys(db.gifts)) if (db.devices[d]) db.giftNums[db.devices[d]] = db.gifts[d] }
+  if (db.gifts[device] || !number || db.giftNums[number]) return { error: 'already_claimed', message: 'This offer was already claimed.' }
+  db.gifts[device] = db.giftNums[number] = Date.now()
   addDaysKey(devKey(device), GIFT_DAYS, 'pro')
   save()
   return { ok: true, days: GIFT_DAYS, plan: { ...planOfDevice(device), now: Date.now() } }
@@ -760,6 +748,13 @@ export function discordCode(device) {
   }
   return { code, linked: !!db.dcCodes[code].user, until: discordEnd(device) }
 }
+/** The phone disconnects its Discord account. The old code dies, so whoever had it can not use it again; a new one is made. */
+export function discordUnlink(device) {
+  const codes = Object.keys(db.dcCodes || {}).filter((k) => db.dcCodes[k].device === device)
+  if (!codes.length) return
+  for (const k of codes) delete db.dcCodes[k]
+  save()
+}
 /** null = not one of these codes. The newest Discord user that enters the code has it. */
 export function discordRedeem(userId, raw) {
   const c = (db.dcCodes || {})['DC-' + String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^DC/, '')]
@@ -775,3 +770,6 @@ export function discordUntil(userId) {
   for (const c of Object.values(db.dcCodes || {})) if (c.user === String(userId)) end = Math.max(end, discordEnd(c.device))
   return end > Date.now() ? end : 0
 }
+
+/** Has this phone money, or a history of it? (devkey.js) */
+export const walletUsed = (d) => !!db.wallets?.[d]?.log?.length

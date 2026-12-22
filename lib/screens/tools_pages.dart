@@ -51,6 +51,7 @@ String _ago(BuildContext c, int ms) {
   if (d.inMinutes < 1) return tr('justNow');
   if (d.inHours < 1) return '${d.inMinutes}m';
   if (now.day == t.day && d.inHours < 24) return TimeOfDay.fromDateTime(t).format(c);
+  if (d.inHours < 24) return '${d.inHours}h'; // yesterday, but not a whole day ago
   if (d.inDays < 7) return '${d.inDays}d';
   return MaterialLocalizations.of(c).formatShortDate(t);
 }
@@ -179,7 +180,8 @@ class _ListPage extends StatefulWidget {
   final bool embedded; // inside another page's tab: no app bar of its own
   final List<Widget> Function(BuildContext, List<Map> all)? top; // e.g. filter chips (sees every item)
   final List<Map> Function(List<Map> all)? view; // which items to show
-  const _ListPage({required this.title, required this.load, required this.item, required this.empty, this.header, this.autoRefresh, this.embedded = false, this.top, this.view});
+  final (IconData, Color, String)? hero; // icon, colour and one line for the coloured card at the top
+  const _ListPage({required this.title, required this.load, required this.item, required this.empty, this.hero, this.header, this.autoRefresh, this.embedded = false, this.top, this.view});
   @override
   State<_ListPage> createState() => _ListPageState();
 }
@@ -248,6 +250,10 @@ class _ListPageState extends State<_ListPage> {
                       child: ListView(
                         padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
                         children: [
+                          if (widget.hero != null && !widget.embedded) ...[
+                            FlowHero.of(widget.hero!.$2, icon: widget.hero!.$1, title: widget.title, sub: widget.hero!.$3, trailing: _items!.isEmpty ? null : FlowPill('${_items!.length}')),
+                            const SizedBox(height: 14),
+                          ],
                           ...?widget.header?.call(context, _reload),
                           ...?widget.top?.call(context, _items!),
                           ...(() {
@@ -462,17 +468,18 @@ class _ToolsPageState extends State<ToolsPage> {
       builder: (context) => Scaffold(
         appBar: AppBar(title: Text(tr('tools'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 19))),
         body: ListView(padding: const EdgeInsets.fromLTRB(14, 4, 14, 24), children: [
+          FlowHero.of(const Color(0xFF1B8A64), icon: Icons.handyman_rounded, title: tr('tools'), sub: tx('Everything your WhatsApp bot can do for you.')),
+          const SizedBox(height: 18),
           for (final g in groups) ...[
             SectionLabel(g.$1),
-            GridView.count(
+            GridView.builder(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               padding: EdgeInsets.zero,
-              crossAxisCount: 3,
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
-              childAspectRatio: 0.9,
-              children: [for (final t in g.$2) _tile(t, isNew: showNew && fresh.contains(t.$1))],
+              // the height follows the text size and not the screen width, so nothing is cut off on small phones
+              gridDelegate: boxGrid(context, 72 + MediaQuery.textScalerOf(context).scale(36), gap: 10),
+              itemCount: g.$2.length,
+              itemBuilder: (_, i) => _tile(g.$2[i], isNew: showNew && fresh.contains(g.$2[i].$1)),
             ),
             const SizedBox(height: 18),
           ],
@@ -672,6 +679,9 @@ class _ChatsPageState extends State<ChatsPage> {
         embedded: widget.embedded,
         title: widget.locked ? tr('tLocked') : tr('tChats'),
         empty: tr('noItems'),
+        hero: widget.locked
+            ? (Icons.lock_rounded, const Color(0xFF5E5CE6), tx('The chats you locked in WhatsApp.'))
+            : (Icons.chat_rounded, const Color(0xFF1B8A64), tx('Read and answer your chats here.')),
         autoRefresh: const Duration(seconds: 15),
         load: () async => (((await BotApi.I.api('/api/chats', query: {'locked': widget.locked ? '1' : '0'}))['chats'] as List?) ?? []).cast<Map>(),
         top: (c, all) => [
@@ -832,6 +842,7 @@ class _ChatPageState extends State<ChatPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
+        scrollable: true,
         backgroundColor: VC.bg,
         title: Text(tx('Delete for everyone?')),
         content: Text(tx('This message will be removed for everyone in this chat.')),
@@ -965,6 +976,7 @@ class _ChatPageState extends State<ChatPage> {
   void _selectText(String text) => showDialog<void>(
         context: context,
         builder: (c) => AlertDialog(
+          scrollable: true,
           backgroundColor: VC.bg,
           content: SingleChildScrollView(child: SelectableText(text, style: const TextStyle(fontSize: 16, height: 1.35))),
           actions: [
@@ -1087,9 +1099,10 @@ class _ChatPageState extends State<ChatPage> {
     var o = once;
     await showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       builder: (sheet) => StatefulBuilder(
         builder: (ctx, setS) => SafeArea(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
+          child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
             SwitchListTile(
               value: o,
               onChanged: (v) => setS(() => o = v),
@@ -1100,7 +1113,7 @@ class _ChatPageState extends State<ChatPage> {
             ListTile(leading: const Icon(Icons.photo_rounded), title: Text(tr('attachPhoto')), onTap: () { Navigator.pop(sheet); _pickMedia('image', o); }),
             ListTile(leading: const Icon(Icons.videocam_rounded), title: Text(tr('attachVideo')), onTap: () { Navigator.pop(sheet); _pickMedia('video', o); }),
             ListTile(leading: const Icon(Icons.emoji_emotions_rounded), title: Text(tr('attachSticker')), onTap: () { Navigator.pop(sheet); _pickMedia('sticker', false); }),
-          ]),
+          ])),
         ),
       ),
     );
@@ -1217,6 +1230,7 @@ class _ChatPageState extends State<ChatPage> {
     if (widget.jid.endsWith('@g.us')) return;
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       backgroundColor: VC.bg,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => _ProfileSheet(jid: widget.jid, name: widget.name),
@@ -1227,6 +1241,7 @@ class _ChatPageState extends State<ChatPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
+        scrollable: true,
         backgroundColor: VC.bg,
         title: Text(tr('blockQ', {'name': widget.name})),
         content: Text(tr('blockBody')),
@@ -1800,6 +1815,7 @@ class DeletedPage extends StatelessWidget {
   Widget build(BuildContext context) => _ListPage(
         title: tr('tDeleted'),
         empty: tr('noItems'),
+        hero: (Icons.delete_sweep_rounded, const Color(0xFFE5375F), tx('Messages that somebody deleted. Tap a text to copy it.')),
         load: () async => (((await BotApi.I.api('/api/deleted'))['deleted'] as List?) ?? []).cast<Map>(),
         item: (c, m, _) {
           final kind = (m['kind'] ?? 'text').toString();
@@ -1855,7 +1871,7 @@ class _MediaPreviewState extends State<_MediaPreview> {
     final video = widget.kind == 'video';
     final mb = (widget.bytes.length / 1048576).toStringAsFixed(1);
     return Dialog(
-      backgroundColor: VC.card,
+      backgroundColor: VC.solid,
       insetPadding: const EdgeInsets.all(14),
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -1994,7 +2010,7 @@ class _AudioViewerState extends State<_AudioViewer> {
     final playing = vc?.value.isPlaying ?? false;
     final ended = total > Duration.zero && pos >= total;
     return Dialog(
-      backgroundColor: VC.card,
+      backgroundColor: VC.solid,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -2177,6 +2193,7 @@ class ViewOncePage extends StatelessWidget {
   Widget build(BuildContext context) => _ListPage(
         title: tr('tViewOnce'),
         empty: tr('noItems'),
+        hero: (Icons.visibility_rounded, const Color(0xFFD97F00), tx('Photos and videos that could be opened only once.')),
         load: () async => (((await BotApi.I.api('/api/viewonce'))['items'] as List?) ?? []).cast<Map>(),
         item: (c, m, reload) {
           final kind = (m['kind'] ?? 'image').toString();
@@ -2226,7 +2243,7 @@ void _openStatus(BuildContext c, Map st) {
 /// All of one contact's statuses, newest first. Tap one to open it.
 void _showContactStatuses(BuildContext c, String name, List<Map> items) => showModalBottomSheet<void>(
       context: c,
-      backgroundColor: VC.card,
+      backgroundColor: VC.solid,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
       builder: (sheet) => SafeArea(
@@ -2284,6 +2301,7 @@ class StatusesPage extends StatelessWidget {
   Widget build(BuildContext context) => _ListPage(
         title: tr('tStatuses'),
         empty: tr('noItems'),
+        hero: (Icons.donut_large_rounded, const Color(0xFF2A9DB2), tx('Status updates of your contacts, kept for you.')),
         load: () async => _group((((await BotApi.I.api('/api/statuses'))['statuses'] as List?) ?? []).cast<Map>()),
         item: (c, m, _) {
           final items = ((m['items'] as List?) ?? [m]).cast<Map>();
@@ -2309,6 +2327,7 @@ class CallsPage extends StatelessWidget {
   Widget build(BuildContext context) => _ListPage(
         title: tr('tCalls'),
         empty: tr('noItems'),
+        hero: (Icons.call_rounded, const Color(0xFF0A84FF), tx('Who called you, also when you missed it.')),
         load: () async => (((await BotApi.I.api('/api/calls'))['calls'] as List?) ?? []).cast<Map>(),
         item: (c, m, _) {
           final state = (m['state'] ?? '').toString();
@@ -2332,6 +2351,7 @@ class BlockedPage extends StatelessWidget {
   Widget build(BuildContext context) => _ListPage(
         title: tr('tBlocked'),
         empty: tr('noItems'),
+        hero: (Icons.block_rounded, const Color(0xFF6C757D), tx('Contacts you blocked, and since when.')),
         load: () async => (((await BotApi.I.api('/api/blocked'))['blocked'] as List?) ?? []).cast<Map>(),
         item: (c, m, reload) => _row(
           lead: _Avatar(m['name'].toString(), size: 42, jid: m['jid']?.toString()),
@@ -2408,6 +2428,8 @@ class _ReportPageState extends State<ReportPage> {
       builder: (context) => Scaffold(
         appBar: AppBar(title: Text(tr('tReport'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 19))),
         body: ListView(padding: const EdgeInsets.fromLTRB(14, 4, 14, 24), children: [
+          FlowHero.of(const Color(0xFFAF52DE), icon: Icons.insights_rounded, title: tr('tReport'), sub: tx('Your messages and calls in numbers.')),
+          const SizedBox(height: 14),
           SegmentedButton<String>(
             segments: [ButtonSegment(value: 'day', label: Text(tr('today'))), ButtonSegment(value: 'week', label: Text(tr('thisWeek')))],
             selected: {_period},
@@ -2535,7 +2557,7 @@ class _ProfileSheetState extends State<_ProfileSheet> {
     final lastSeen = (_p?['lastSeen'] as num?)?.toInt() ?? 0;
     final blocked = _p?['blocked'] == true;
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Container(width: 40, height: 4, decoration: BoxDecoration(color: VC.line, borderRadius: BorderRadius.circular(2))),
@@ -2754,6 +2776,9 @@ class _LastSeenPageState extends State<LastSeenPage> {
                     child: ListView(
                       padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
                       children: [
+                        FlowHero.of(const Color(0xFF00A884),
+                            icon: Icons.access_time_rounded, title: tr('tLastSeen'), sub: tx('When your contacts were online.'), trailing: online > 0 ? FlowPill('$online') : null),
+                        const SizedBox(height: 14),
                         Container(
                           padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
                           decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(16)),

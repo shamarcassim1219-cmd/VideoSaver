@@ -15,6 +15,10 @@ class FlowHero extends StatelessWidget {
   final Widget? child;
   const FlowHero({super.key, required this.icon, required this.colors, required this.title, this.sub = '', this.trailing, this.child});
 
+  /// The same card from one colour. It is made a little darker, so the white text can always be read.
+  FlowHero.of(Color color, {super.key, required this.icon, required this.title, this.sub = '', this.trailing, this.child})
+      : colors = [Color.lerp(color, const Color(0xFF101714), 0.2)!, Color.lerp(color, const Color(0xFF101714), 0.55)!];
+
   @override
   Widget build(BuildContext context) => TweenAnimationBuilder<double>(
         tween: Tween(begin: 0, end: 1),
@@ -50,6 +54,9 @@ class FlowHero extends StatelessWidget {
         ),
       );
 }
+
+/// "3 minutes" / "1 minute"
+String howLong(int n, String unit) => n == 1 ? tx('1 $unit') : tx('{n} ${unit}s', {'n': '$n'});
 
 /// White pill for a hero ("Online").
 class FlowPill extends StatelessWidget {
@@ -187,3 +194,7 @@ class NewLabel extends StatelessWidget {
 
 /// "3 of 8 on"
 String onOf(int on, int all) => tx('{n} of {t} on', {'n': '$on', 't': '$all'});
+
+/// Boxes in rows of 3, or 4 and more when the screen is wide, each [height] high.
+SliverGridDelegate boxGrid(BuildContext context, double height, {double gap = 10}) =>
+    SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: (MediaQuery.sizeOf(context).width ~/ 130).clamp(3, 5), mainAxisExtent: height, mainAxisSpacing: gap, crossAxisSpacing: gap);

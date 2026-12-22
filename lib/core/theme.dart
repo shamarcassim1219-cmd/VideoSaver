@@ -10,6 +10,8 @@ class VC {
   static bool dark = false;
   static Color bg = const Color(0xFFF4F1EA);
   static Color card = const Color(0xFFFFFFFF);
+  /// Like [card], but nothing shows through it: for dialogs and sheets, which lie on top of other things.
+  static Color solid = const Color(0xFFFFFFFF);
   static Color soft = const Color(0xFFF4F1EA);
   static Color segment = const Color(0xFFE9E5DC);
   static Color line = const Color(0xFFE4E0D6);
@@ -28,9 +30,22 @@ class VC {
   static Color glassBorder = Colors.white.withAlpha(90);
   static Color glassShine = Colors.white.withAlpha(40);
 
+  /// Colours of the phone's own status bar and bottom bar. The bottom one has the page's colour; without
+  /// "contrastEnforced: false" newer Android puts a grey veil on it.
+  static SystemUiOverlayStyle get bars => SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+        statusBarBrightness: dark ? Brightness.dark : Brightness.light,
+        systemNavigationBarColor: bg,
+        systemNavigationBarDividerColor: Colors.transparent,
+        systemNavigationBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+        systemNavigationBarContrastEnforced: false,
+      );
+
   static void apply(bool isDark) {
     dark = isDark;
     bg = isDark ? const Color(0xFF0F1512) : const Color(0xFFF4F1EA);
+    solid = isDark ? const Color(0xFF1A231E) : const Color(0xFFFFFFFF);
     // Same hues as before — just translucent now, so every card/surface reads as frosted glass.
     card = (isDark ? const Color(0xFF1A231E) : const Color(0xFFFFFFFF)).withAlpha(isDark ? 158 : 173);
     soft = (isDark ? const Color(0xFF222D27) : const Color(0xFFF4F1EA)).withAlpha(isDark ? 158 : 173);
@@ -92,7 +107,7 @@ ThemeData appTheme() {
   return base.copyWith(
     textTheme: GoogleFonts.interTextTheme(base.textTheme).apply(bodyColor: VC.text, displayColor: VC.text),
     appBarTheme: AppBarTheme(
-      systemOverlayStyle: VC.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      systemOverlayStyle: VC.bars,
       backgroundColor: VC.bg,
       foregroundColor: VC.text,
       elevation: 0,
@@ -212,12 +227,7 @@ class ThemeCtl extends ChangeNotifier {
     _bars();
   }
 
-  void _bars() => SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: VC.dark ? Brightness.light : Brightness.dark,
-        systemNavigationBarColor: VC.card,
-        systemNavigationBarIconBrightness: VC.dark ? Brightness.light : Brightness.dark,
-      ));
+  void _bars() => SystemChrome.setSystemUIOverlayStyle(VC.bars);
 
   Future<void> set(bool v) async {
     if (v == VC.dark) return;

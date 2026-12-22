@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../core/account_api.dart';
 import '../core/bot_api.dart';
+import '../core/flow.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
 import 'buy_screen.dart';
@@ -199,7 +200,11 @@ class _TelegramAddCardState extends State<TelegramAddCard> {
     if (widget.embedded) return body;
     return Scaffold(
       appBar: AppBar(title: Text(tr('tgAddTitle'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 19))),
-      body: ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 24), children: [body]),
+      body: ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 24), children: [
+        FlowHero.of(const Color(0xFF229ED9), icon: Icons.send_rounded, title: tr('tgAddTitle')),
+        const SizedBox(height: 14),
+        body,
+      ]),
     );
   }
 }

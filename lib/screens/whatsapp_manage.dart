@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/bot_api.dart';
+import '../core/confirm.dart';
 import '../core/flow.dart';
 import '../core/lang.dart';
 import '../core/smooth_route.dart';
@@ -306,19 +307,8 @@ class _WhatsAppManagePageState extends State<WhatsAppManagePage> {
   }
 
   Future<void> _unlink() async {
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        backgroundColor: VC.card,
-        title: Text(tr('unlinkQ')),
-        content: Text(tr('unlinkBody')),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('cancel'))),
-          TextButton(onPressed: () => Navigator.pop(c, true), style: TextButton.styleFrom(foregroundColor: VC.red), child: Text(tr('unlink'))),
-        ],
-      ),
-    );
-    if (yes != true || !mounted) return;
+    final yes = await confirmBox(context, icon: Icons.link_off_rounded, title: tr('unlinkQ'), text: tr('unlinkBody'), yes: tr('unlink'));
+    if (!yes || !mounted) return;
     // wait for the server: the bot is gone from the app only when it is gone there too
     showDialog<void>(
       context: context,
@@ -326,7 +316,8 @@ class _WhatsAppManagePageState extends State<WhatsAppManagePage> {
       builder: (_) => PopScope(
         canPop: false,
         child: AlertDialog(
-          backgroundColor: VC.card,
+          scrollable: true,
+          backgroundColor: VC.solid,
           content: Row(children: [
             SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5, color: VC.green)),
             const SizedBox(width: 16),

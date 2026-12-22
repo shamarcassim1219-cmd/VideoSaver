@@ -262,7 +262,7 @@ async function loadFile(uid, s, ref) {
 }
 
 /** App routes /api/tgu/... `can` = Telegram is in this phone's package. sendFile answers with bytes (parts allowed). */
-export async function tgUserApp(req, res, url, body, { send, sendFile, can, who, limited }) {
+export async function tgUserApp(req, res, url, body, { send, sendFile, can, limited }) {
   const p = url.pathname.slice('/api/tgu/'.length)
   const bad = (code, error, message) => send(res, code, { error, message })
   if (p === 'status') {
@@ -290,7 +290,7 @@ export async function tgUserApp(req, res, url, body, { send, sendFile, can, who,
     const device = String(body.device || '').slice(0, 80)
     if (!/^\+\d{8,15}$/.test(phone)) return bad(400, 'bad_phone', TEXT.PHONE_NUMBER_INVALID)
     if (device.length < 8) return bad(400, 'no_device', 'Device missing.')
-    if (limited('tgu:' + (who || device)) || limited('tgu:' + phone)) return bad(429, 'too_many', 'Too many tries. Wait a few minutes and try again.')
+    if (limited('tgu:' + device) || limited('tgu:' + phone)) return bad(429, 'too_many', 'Too many tries. Wait a few minutes and try again.')
     const out = await startLogin(phone, device)
     if (!out.error && out.step === 'wait') { dropLogin(out.token.split('.')[0]); return bad(502, 'slow', 'Telegram did not answer. Please try again.') }
     return send(res, out.error ? 400 : 200, out)

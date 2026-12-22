@@ -12,7 +12,7 @@ import 'signup_otp_screen.dart';
 import '../core/lang.dart';
 
 // Keep this in step with pubspec.yaml's version name on every bump.
-const String kAppVersion = '4.0.43';
+const String kAppVersion = '4.0.8';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
