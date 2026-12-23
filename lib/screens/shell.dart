@@ -20,6 +20,7 @@ import 'blocked_screen.dart';
 import 'gift_claim.dart';
 import 'login_ask.dart';
 import 'present_screen.dart';
+import 'promo_code_screen.dart';
 import 'bots_screen.dart';
 import 'settings_screen.dart';
 import 'support_screen.dart';
@@ -69,6 +70,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       LoginAsks.I.start(Navigator.of(context));
       appUpdater.probe(force: true);
+      if (mounted) await askPromoCodeIfNew(context); // a new account: "do you have a promo code?", once
       await _handleRoute();
       await _handleShare();
       _joinInvite();

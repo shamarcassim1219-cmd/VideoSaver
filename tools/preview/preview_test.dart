@@ -19,6 +19,7 @@ import 'package:videosaver/screens/invite_screen.dart';
 import 'package:videosaver/screens/offline_screen.dart';
 import 'package:videosaver/screens/signup_otp_screen.dart';
 import 'package:videosaver/screens/support_screen.dart';
+import 'package:videosaver/screens/promo_code_screen.dart';
 import 'package:videosaver/screens/tools_pages.dart';
 import 'package:videosaver/screens/whatsapp_manage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -96,6 +97,7 @@ Map<String, Object?>? _ask; // the device that wants to log in
 String _answered = '';
 int _waits = 0;
 http.Response _j(Object o) => http.Response(jsonEncode(o), 200, headers: {'content-type': 'application/json; charset=utf-8'});
+var _skips = 0;
 final _mock = MockClient((r) async {
   if (r.url.host.contains('gstatic')) return _font(r);
   final p = r.url.path, now = DateTime.now().millisecondsSinceEpoch;
@@ -103,6 +105,12 @@ final _mock = MockClient((r) async {
   if (p == '/api/device/plan') {
     return _j({'ok': true, 'account': true, 'pro': !_loggedOut, 'feats': [], 'packages': {}, if (!_loggedOut) 'bots': {'wa': {'number': '94711234567', 'token': 't'}},
       'plan': {'type': _loggedOut ? 'new' : 'paid', 'until': _loggedOut ? 0 : now + (16 * 24 + 4) * 3600000 + 60000, 'now': now, 'active': true, 'tier': _loggedOut ? null : 'pro'}});
+  }
+  if (p == '/api/promo/status') return _j({'ok': true, 'present': false, 'promo': null, 'ask': true});
+  if (p == '/api/promo/skip') { _skips++; return _j({'ok': true}); }
+  if (p == '/api/promo/code') {
+    if (!r.body.contains('kasun10')) return http.Response(jsonEncode({'error': 'bad_promo', 'message': 'This promo code is not valid.'}), 400);
+    return _j({'ok': true, 'code': 'KASUN10', 'percent': 10, 'until': now + 7 * 86400000});
   }
   if (p == '/api/videocall') return _j({'ok': true, 'jobs': [], 'history': [{'to': '94771234567', 'at': now - 900000, 'ok': true, 'why': ''}, {'to': '94771234567', 'at': now - 4000000, 'ok': false, 'why': 'no_answer'}], 'call': {'to': '94771234567', 'state': 'playing'}, 'last': null});
   if (p == '/api/wallet') {
@@ -437,6 +445,7 @@ void main() {
     'auto': () => const AutomaticPage(),
     'help': () => const HelpChatScreen(),
     'about': () => const AboutScreen(),
+    'code2': () => const PromoCodeScreen(),
     'iupdate': () => IphoneUpdatePage(updater: appUpdater),
   };
   for (final e in pages.entries) {
@@ -476,6 +485,40 @@ void main() {
           }
         }, () => _mock));
   }
+  testWidgets('promo code', (t) => http.runWithClient(() async {
+        for (final l in const ['si', 'en']) {
+          await _start(t);
+          Lang.I.code = l;
+          await t.pumpWidget(_app(Builder(builder: (c) => Scaffold(body: TextButton(onPressed: () => askPromoCodeIfNew(c), child: const Text('go'))))));
+          await t.tap(find.text('go'));
+          await _wait(t, 5);
+          expect(find.byType(PromoCodeScreen), findsOneWidget);
+          await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/pc_ask_$l.png'));
+          await t.enterText(find.byType(TextField), 'nope');
+          await t.tap(find.byType(FilledButton));
+          await _wait(t, 4);
+          await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/pc_bad_$l.png'));
+          await t.enterText(find.byType(TextField), 'kasun10');
+          await t.tap(find.byType(FilledButton));
+          await _wait(t, 4);
+          expect(find.text('KASUN10'), findsOneWidget);
+          await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/pc_ok_$l.png'));
+          await t.tap(find.byType(FilledButton));
+          await _wait(t, 4);
+          expect(find.text('go'), findsOneWidget);
+          expect(_skips, 0);
+          await t.tap(find.text('go'));
+          await _wait(t, 4);
+          await t.tap(find.byType(TextButton));
+          await _wait(t, 4);
+          expect(find.text('go'), findsOneWidget);
+          expect(_skips, 1);
+          _skips = 0;
+          await t.pumpWidget(const SizedBox());
+          await _wait(t, 1);
+        }
+        Lang.I.code = 'en';
+      }, () => _mock));
   testWidgets('about, whole page', (t) => http.runWithClient(() async {
         for (final l in const ['si', 'ta', 'en']) {
           await _start(t);

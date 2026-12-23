@@ -249,22 +249,6 @@ class _ThreadScreenState extends State<ThreadScreen> {
     }
   }
 
-  Future<void> _human() async {
-    final id = _id;
-    if (id == null || _sending) return;
-    _askNo++;
-    setState(() => _sending = true);
-    try {
-      final t = await BotApi.I.supportHuman(id);
-      if (mounted) setState(() => _t = t);
-      _toBottom();
-    } on BotError catch (e) {
-      if (mounted) _toast(context, e.message);
-    } finally {
-      if (mounted) setState(() => _sending = false);
-    }
-  }
-
   @override
   void initState() {
     super.initState();
@@ -338,14 +322,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
         final ai = _t?['ai'] == true && _t?['status'] != 'closed';
         final waiting = _t?['status'] != 'closed' && (_t?['typing'] == true || (ai && msgs.isNotEmpty && msgs.last['from'] == 'user'));
         return Scaffold(
-          appBar: AppBar(title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)), actions: [
-            if (ai)
-              TextButton.icon(
-                onPressed: _sending ? null : _human,
-                icon: Icon(Icons.support_agent_rounded, size: 18, color: VC.green),
-                label: Text(tx('Talk to the team'), style: TextStyle(color: VC.green, fontWeight: FontWeight.w700)),
-              ),
-          ]),
+          appBar: AppBar(title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700))),
           body: Column(children: [
             Expanded(
               child: ListView(controller: _scroll, padding: const EdgeInsets.fromLTRB(16, 8, 16, 8), children: [

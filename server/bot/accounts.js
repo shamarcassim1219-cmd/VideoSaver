@@ -425,6 +425,8 @@ const pubAccount = (a) => {
   const e = effective(a)
   return { email: a.email, provider: a.provider, tier: e.tier, tierUntil: e.until, resetsLeft: Math.max(0, MAX_RESETS - (a.resetsUsed || 0)), created: a.created }
 }
+/** When this account was created (0 = unknown). */
+export const accountMade = (email) => db.byEmail[email]?.created || 0
 /** The email this request is logged in with ('' = none). */
 export function accountEmailOf(req) { return accountByToken(req?.headers?.['x-account-token']) || '' }
 /** Is this email's account on Pro / Premium right now (its own plan or a linked number's)? */

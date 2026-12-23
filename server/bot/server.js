@@ -8,11 +8,11 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import config from './config.js'
-import { initExtra, appExtra, adminExtra, accountExtra, logoRoute } from './ms-extra.js'
+import { initExtra, appExtra, adminExtra, accountExtra, logoRoute, boughtSince } from './ms-extra.js'
 import { lockText, unlockText, hideInPhoto, readFromPhoto, SPY_TEXT } from './spytools.js'
 import { initTgUser, tgUserApp, tgUserAdmin, tguOf } from './tguser.js'
 import { initPlatforms, platformOn, platformFull, FULL_MSG, pubPlatforms, setPlatform, sendPlatformLogo, addAdminSession, adminSessionOf, listAdminSessions, removeAdminSessions, adminTopic } from './platforms.js'
-import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, accountEmailOf, emailPro, linkAccountNumber, accountsForNumber, accountDevices, setAccountHook, setAskHook, accountGone, loginPage, noteAccountDevice, cutAccountPlan, accountEmail, accountPhones, accountTrialOn, accountOwnPlan, endWebSessions, endToken } from './accounts.js'
+import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, accountEmailOf, accountMade, emailPro, linkAccountNumber, accountsForNumber, accountDevices, setAccountHook, setAskHook, accountGone, loginPage, noteAccountDevice, cutAccountPlan, accountEmail, accountPhones, accountTrialOn, accountOwnPlan, endWebSessions, endToken } from './accounts.js'
 import { sendFcmTopic, fcmReady, fcmProblem, setAccountPhones } from './fcm.js'
 import { listSfx, sfxFile, sfxMime } from './soundsticker.js'
 import { VCALL_TEXT } from './videocall.js'
@@ -35,7 +35,7 @@ import { startWatchdog } from './watchdog.js'
 import { openOffline, hasOfflineData } from './chatview-offline.js'
 import { getSpecialNumbers, setSpecialNumbers, getJoinLinks, setJoinLinks } from './supers.js'
 import { parseNumber, scamOf, reportScam, riskOf } from './numinfo.js'
-import { numberOwner, TOOL_LIST, FEATURES, featsFor, deviceFeat, packageOfDevice, promoStatus, promoClaim, promoCheck, promoAdmin, TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, giftStatus, giftClaim, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded, trialAvailable, planOfDevice, hasProDevice, proFor, claimNumber, accId, isAcc, ownerOf, holderOf, adoptPhone, linkStateOn } from './plans.js'
+import { numberOwner, TOOL_LIST, FEATURES, featsFor, deviceFeat, packageOfDevice, promoStatus, promoClaim, promoCheck, promoAdmin, codeAsk, codeSkip, codeTake, codesAdmin, codeSave, codeUsers, codeDelete, TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, giftStatus, giftClaim, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded, trialAvailable, planOfDevice, hasProDevice, proFor, claimNumber, accId, isAcc, ownerOf, holderOf, adoptPhone, linkStateOn } from './plans.js'
 
 const PORT = +process.env.PORT || 3000
 const ADMIN_KEY = process.env.ADMIN_KEY || ''        // Admin panel eke "Bot server key" ekata danna
@@ -689,6 +689,16 @@ async function adminRoute(req, res, url, clientIp) {
     if (url.pathname === '/admin/promo') {
       const out = promoAdmin(req.method === 'POST' ? await readBody(req) : null)
       return send(res, out.error ? 400 : 200, out)
+    }
+    // promo codes that new people type when they make their account, and who came through which code
+    if (url.pathname === '/admin/codes' || url.pathname.startsWith('/admin/codes/')) {
+      const post = req.method === 'POST', b = post ? await readBody(req) : null
+      const out = url.pathname === '/admin/codes' ? (post ? codeSave(b) : codesAdmin(boughtSince))
+        : url.pathname === '/admin/codes/users' ? codeUsers(url.searchParams.get('code'), boughtSince)
+          : url.pathname === '/admin/codes/delete' && post ? codeDelete(b.code) : { error: 'not_found', message: 'Not found.' }
+      if (out.people) for (const x of out.people) { x.email = accountEmail(x.acc) || '(deleted account)'; delete x.acc }
+      if (post && out.ok) Object.assign(out, codesAdmin(boughtSince))
+      return send(res, out.error === 'not_found' ? 404 : out.error ? 400 : 200, out)
     }
     if (url.pathname === '/admin/botkeys/delete' && req.method === 'POST') {
       const body = await readBody(req)
@@ -1536,13 +1546,23 @@ async function handle(req, res) {
       // The welcome present of a new phone: a random promo code, once.
       case '/api/promo/status':
       case '/api/promo/claim':
-      case '/api/promo/check': {
+      case '/api/promo/check':
+      case '/api/promo/code':
+      case '/api/promo/skip': {
         const did = String(body.did || body.device || '').slice(0, 80)
         if (did.length < 8) return send(res, 400, { error: 'no_device', message: 'Device missing.' })
-        if (url.pathname === '/api/promo/status') return send(res, 200, { ok: true, ...promoStatus(did) })
+        if (url.pathname === '/api/promo/status') return send(res, 200, { ok: true, ...promoStatus(did), ask: codeAsk(body[ACC], body.phone, accountMade(accountEmailOf(req))) })
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
-        if (url.pathname === '/api/promo/check' && rateLimited('promo:' + did)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
-        const out = url.pathname === '/api/promo/claim' ? promoClaim(did) : promoCheck(did, body.code)
+        if (url.pathname === '/api/promo/skip') { codeSkip(body[ACC]); return send(res, 200, { ok: true }) }
+        if (url.pathname !== '/api/promo/claim' && rateLimited('promo:' + did)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
+        const take = () => codeTake(body[ACC], body.phone, accountMade(accountEmailOf(req)), body.code)
+        let out = url.pathname === '/api/promo/claim' ? promoClaim(did) : url.pathname === '/api/promo/code' ? take() : promoCheck(did, body.code)
+        // a new person who pressed Skip can still type the code on the Buy page
+        if (url.pathname === '/api/promo/check' && out.error === 'bad_promo') {
+          const t = take()
+          if (t.ok) out = t.percent > 0 ? promoCheck(did, body.code) : { error: 'no_discount', message: 'Your code was added. It has no discount.' }
+          else if (t.error !== 'bad_promo') out = t
+        }
         return send(res, out.error ? 400 : 200, out)
       }
 

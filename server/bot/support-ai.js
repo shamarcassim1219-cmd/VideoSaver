@@ -75,7 +75,7 @@ TOOLS:
 
 TELEGRAM BOT (Bots tab > Telegram): open @BotFather in Telegram, create a new bot, copy the token and paste it in the app, press "Start this Telegram bot", then open the claim link once in Telegram and press Start: that makes the person the owner. It needs a package with Telegram; when that ends the bot is paused and starts again by itself after buying. To see every group message: @BotFather > /setprivacy > the bot > Disable, then add the bot to the group again. The bot must be an admin of a group for the group tools. "Chats in the app" and "Message everyone" are in its manage page.
 
-PLANS: Settings > Buy package. When it is shown there, the number of days (1 to 30) can be chosen with - and + and paid from the wallet. Pro opens everything; some packages open only parts (listed below). Pay from the wallet and it turns on right away, or pay with one of the shown ways and send the reference number and a photo of the slip; the Local Team checks it by hand. A promo code can be typed on that page. If a payment was rejected, the reason is shown there and it can be sent again.
+PLANS: Settings > Buy package. When it is shown there, the number of days (1 to 30) can be chosen with - and + and paid from the wallet. Pro opens everything; some packages open only parts (listed below). Pay from the wallet and it turns on right away, or pay with one of the shown ways and send the reference number and a photo of the slip; the Local Team checks it by hand. A promo code can be typed on that page; a new account is also asked for one right after it is made (it can be skipped). One code per account and phone, only in the first 7 days. If a payment was rejected, the reason is shown there and it can be sent again.
 WALLET: Settings > Wallet > Top up, with a slip, also checked by hand. The history is on the same page.
 FREE TIME: a number that was never linked before may get a free trial, and a new account may get a little Pro time. Invite friends (Settings): share your link; the reward comes when a friend installs Zanebot from it and links a bot. Each friend's phone counts once.
 REFUND POLICY: an activated plan is not refunded, also not when WhatsApp or Telegram bans a number, or when a wrong number, plan or slip was sent. If the bot did not work because of a fault on our side, write here within 24 hours: the team fixes it or adds time. Any refund is decided only by the Local Team.
@@ -91,7 +91,8 @@ For a command write it exactly, with a short example, for example: .song shape o
 Somebody angry or rude: stay calm, say sorry for the trouble once, and solve it. Small talk and jokes: one friendly line back, then ask what they need. A greeting alone: greet back and ask how you can help.
 Never invent a button, page, price, command or feature. Things that no app can do (reading messages from before the bot was linked, seeing a hidden last seen, knowing for sure who blocked someone, hiding "edited"): say so honestly.
 Do not help to spy on, threaten, cheat or spam other people, or to get around the payment.
-Set "forward" to true when: the customer asks for an admin / human / the team; you do not understand or are not sure; the same problem is still there after two tries; it is about a problem with a payment (how to buy or pay is not a problem: answer it), slip, top-up, refund, missing money or missing plan of theirs, a ban, a lost account, deleting data, a security problem or a complaint; or the photo shows an error you do not know.
+There is no button for a human in the chat: you pass the chat on yourself. Do it only when it is needed, never just to be safe when the answer is in the facts.
+Set "forward" to true when: the customer wants a person instead of you, in whatever words, spelling or language (admin, operator, oparator, agent, owner, "ara kattiya", "manussayek ekka katha karanna", "team ekata danna", "you are only a bot, give me someone"): do it at once, without asking why; you do not understand or are not sure after one question; the same problem is still there after two tries; it is about a problem with a payment (how to buy or pay is not a problem: answer it), slip, top-up, refund, missing money or missing plan of theirs, a ban, a lost account, deleting data, a security problem or a complaint; or the photo shows an error you do not know.
 When you forward, the reply tells them in one or two sentences that you are passing the chat to the Local Team and what details or photo would help.
 Never promise refunds, free days, discounts or a time for an answer, never confirm a payment, never say that you changed something. Never ask for passwords, login codes, pairing codes, card numbers or bot tokens; if they send one, tell them not to share it.
 Only help with Zanebot. For anything else say kindly that you can only help with the app.
@@ -227,9 +228,11 @@ export async function supportAnswer({ who, messages, offers, methods, mine, note
 /** A message that is only a request for a human: no AI needed. */
 export const wantsHuman = (text) => {
   const t = String(text || '').trim().toLowerCase().replace(/[.!?…]+$/, '').replace(/\s+/g, ' ')
-  return t.length <= 60 && /(^|\s)(admin|human|agent|real person|local team|ඇඩ්මින්|අයිතිකාරයා|அட்மின்)(ට|ව|\s|$)/u.test(t) &&
-    (/^(admin|human|agent|local team|ඇඩ්මින්|அட்மின்)$/u.test(t) ||
-     /\b(talk|speak|connect|chat|call|need|want|please|ona|one|oni|ekka|ekkala|katha|kata|venum|vendum|pesa|pesanum)\b|ඕන|කතා|දෙන්න|வேண்டும்|பேச/u.test(t))
+  if (t.length > 70 || /\b(group|bot|command)|ගෲප්|බොට්/u.test(t)) return false   // "make the bot an admin" is a question: the AI reads it
+  const who = '(?:admin|human|agent|op[ae]?r[ae]?i?t[aeo]r|real person|local team|support team|customer (?:care|service)|manussayek|minihek|minihekuta|ඇඩ්මින්|ඔපරේටර්|අයිතිකාරයා|මනුස්සයෙක්|அட்மின்|ஆபரேட்டர்)'
+  if (!new RegExp(`(^|\\s)${who}(la|ta|kenek|ට|ව|\\s|$)`, 'u').test(t)) return false
+  return new RegExp(`^${who}(?: (?:kenek|ekkenek|please|pls|plz))?$`, 'u').test(t) ||
+    /\b(talk|speak|connect|chat|call|need|want|please|transfer|forward|ona|one|oni|onee|ekka|ekkala|ekk|katha|kata|kathaa|denna|dennako|yawanna|yawannako|venum|vendum|pesa|pesanum)\b|ඕන|කතා|දෙන්න|යවන්න|එක්ක|வேண்டும்|பேச/u.test(t)
 }
 
 /** The language of the fixed texts: the letters first, then common Singlish / Tanglish words, then the language of the app. */

@@ -846,7 +846,75 @@ export function promoAdmin(body) {
     p.cfg = { on, percent, days }
     save()
   }
-  const all = Object.entries(p.dev).filter(([, e]) => e.code).map(([device, e]) => ({ device, code: e.code, percent: e.percent, claimed: e.claimed, until: e.until, used: e.used || 0, pending: !!e.pending }))
+  const all = Object.entries(p.dev).filter(([, e]) => e.code && !e.shared).map(([device, e]) => ({ device, code: e.code, percent: e.percent, claimed: e.claimed, until: e.until, used: e.used || 0, pending: !!e.pending }))
   all.sort((a, b) => b.claimed - a.claimed)
   return { ok: true, ...p.cfg, given: all.length, used: all.filter((x) => x.used).length, codes: all.slice(0, 200) }
+}
+
+// ---------------- Codes made in Shamar (SALE2026, KASUN10 ...): a NEW account may type one, once. ----------------
+// They show who came through which code, and can give a discount on the first package. One code per account and per phone.
+const plainCode = (x) => String(x || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+const liveCode = (c) => !!c?.on && (!c.until || c.until > Date.now()) && (!c.max || c.users.length < c.max)
+const mayTakeCode = (acc, phone, made) => isAcc(acc) && goodDevice(phone) && Date.now() - (made || 0) < PROMO_NEW_MS && !db.codeDone?.[acc] && !db.codePhones?.[phone]
+/** Shall the app ask this account for a code? Only when it is new, was not asked before, and there is a code to type. */
+export const codeAsk = (acc, phone, made) => mayTakeCode(acc, phone, made) && !db.codeSkip?.[acc] && Object.values(db.codes || {}).some(liveCode)
+export function codeSkip(acc) { if (isAcc(acc) && !db.codeSkip?.[acc] && !db.codeDone?.[acc]) { (db.codeSkip ||= {})[acc] = Date.now(); save() } }
+/** made = when the account was created (from the server's own records). */
+export function codeTake(acc, phone, made, raw) {
+  const key = plainCode(raw), c = Object.hasOwn(db.codes || {}, key) ? db.codes[key] : null
+  if (!key || !c) return { error: 'bad_promo', message: 'This promo code is not valid.' }
+  if (db.codeDone?.[acc]) return { error: 'one_code', message: 'This account has already used a promo code.' }
+  if (db.codePhones?.[phone]) return { error: 'one_code', message: 'A promo code was already used on this phone.' }
+  if (!mayTakeCode(acc, phone, made)) return { error: 'not_new', message: 'This promo code is only for new accounts.' }
+  if (!liveCode(c)) return { error: 'old_promo', message: 'This promo code has ended.' }
+  const p = promoDb(), e = p.dev[acc]
+  if (e?.pending || e?.used) return { error: 'not_new', message: 'This promo code is only for new accounts.' }
+  const now = Date.now()
+  c.users.push({ acc, at: now })
+  ;(db.codeDone ||= {})[acc] = key
+  ;(db.codePhones ||= {})[phone] = acc
+  // a better discount that the account already has stays
+  if (c.percent > 0 && !(e?.code && e.until > now && e.percent > c.percent)) p.dev[acc] = { at: e?.at ?? now, code: c.code, percent: c.percent, claimed: now, until: now + c.days * DAY, shared: true }
+  save()
+  return { ok: true, code: c.code, percent: c.percent, until: c.percent ? now + c.days * DAY : 0, promo: pubPromo(p.dev[acc]) }
+}
+const codeRow = (c, bought) => ({ code: c.code, note: c.note || '', percent: c.percent, days: c.days, max: c.max || 0, until: c.until || 0, on: !!c.on, live: liveCode(c), made: c.made,
+  users: c.users.length, bought: c.users.filter((u) => bought(u.acc, u.at)).length, last: c.users.at(-1)?.at || 0 })
+/** Shamar: all codes. bought(acc, since) says if that account has paid for something since then. */
+export const codesAdmin = (bought) => ({ ok: true, codes: Object.values(db.codes || {}).sort((a, b) => b.made - a.made).map((c) => codeRow(c, bought)) })
+/** Shamar: makes a code (isNew) or changes one. What people already have does not change. */
+export function codeSave(b) {
+  const code = String(b?.code || '').toUpperCase().trim(), key = plainCode(code)
+  if (!/^[A-Z0-9][A-Z0-9-]{1,18}[A-Z0-9]$/.test(code) || key.length < 3) return { error: 'bad_code', message: 'The code needs 3 to 20 letters (A to Z) or numbers.' }
+  const old = Object.hasOwn(db.codes || {}, key) ? db.codes[key] : null
+  if (b.isNew && old) return { error: 'exists', message: 'This code already exists.' }
+  if (!b.isNew && !old) return { error: 'not_found', message: 'This code does not exist any more.' }
+  if (!old && Object.keys(db.codes || {}).length >= 500) return { error: 'too_many', message: 'There are already 500 codes. Delete old ones first.' }
+  const num = (v, d) => (v === undefined || v === null || v === '' ? d : Number(v))
+  const percent = num(b.percent, old?.percent ?? 0), days = num(b.days, old?.days ?? 30), max = num(b.max, old?.max ?? 0)
+  if (!Number.isInteger(percent) || percent < 0 || percent > 90) return { error: 'bad_percent', message: 'The discount must be 0 to 90 percent.' }
+  if (!Number.isInteger(days) || days < 1 || days > 365) return { error: 'bad_days', message: 'The discount must last 1 to 365 days.' }
+  if (!Number.isInteger(max) || max < 0 || max > 1_000_000) return { error: 'bad_max', message: 'Enter how many people can use the code (0 = no limit).' }
+  let until = old?.until || 0
+  if (b.endDays !== undefined && b.endDays !== null && b.endDays !== '') {
+    const n = Number(b.endDays)
+    if (!Number.isInteger(n) || n < 0 || n > 3650) return { error: 'bad_end', message: 'Enter after how many days the code ends (0 = never).' }
+    until = n ? Date.now() + n * DAY : 0
+  }
+  const note = String(b.note ?? old?.note ?? '').replace(/\s+/g, ' ').trim().slice(0, 80)
+  ;(db.codes ||= {})[key] = { ...(old || { code, made: Date.now(), users: [] }), percent, days, max, until, note, on: b.on === undefined ? (old?.on ?? true) : b.on === true }
+  save()
+  return { ok: true }
+}
+export function codeUsers(raw, bought) {
+  const key = plainCode(raw), c = Object.hasOwn(db.codes || {}, key) ? db.codes[key] : null
+  if (!c) return { error: 'not_found', message: 'This code does not exist any more.' }
+  return { ok: true, ...codeRow(c, bought), people: c.users.slice(-1000).reverse().map((u) => { const e = promoDb().dev[u.acc]; return { acc: u.acc, at: u.at, bought: bought(u.acc, u.at), discount: e?.shared && plainCode(e.code) === key ? (e.used ? 'used' : e.pending ? 'pending' : e.until > Date.now() ? 'open' : 'ended') : '' } }) }
+}
+/** The people keep what they got, and still cannot use a second code. */
+export function codeDelete(raw) {
+  const key = plainCode(raw)
+  if (!Object.hasOwn(db.codes || {}, key)) return { error: 'not_found', message: 'This code does not exist any more.' }
+  delete db.codes[key]; save()
+  return { ok: true }
 }
