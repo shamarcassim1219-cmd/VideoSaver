@@ -476,6 +476,20 @@ void main() {
           }
         }, () => _mock));
   }
+  testWidgets('about, whole page', (t) => http.runWithClient(() async {
+        for (final l in const ['si', 'ta', 'en']) {
+          await _start(t);
+          Lang.I.code = l;
+          t.view.physicalSize = const Size(780, 3700);
+          t.view.devicePixelRatio = 2;
+          await t.pumpWidget(_app(const AboutScreen()));
+          await _wait(t, 5);
+          await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/about_$l.png'));
+          await t.pumpWidget(const SizedBox());
+          await _wait(t, 1);
+        }
+        Lang.I.code = 'en';
+      }, () => _mock));
   testWidgets('update goes on after breaks', (t) async {
     final data = List<int>.generate(600000, (i) => i % 251), asked = <String>[];
     var n = 0;
