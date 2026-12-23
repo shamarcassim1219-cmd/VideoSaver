@@ -89,7 +89,7 @@ void _size(WidgetTester t) {
   addTearDown(t.view.reset);
 }
 int _latest = 15;
-bool _loggedOut = false, _cvDone = false, _photoGone = false;
+bool _loggedOut = false, _cvDone = false;
 bool _full = false; // as many bots as Shamar allows are connected
 final _seen = <String>[];
 Map<String, Object?>? _ask; // the device that wants to log in
@@ -156,7 +156,7 @@ final _mock = MockClient((r) async {
   if (p == '/api/photos') {
     final b = jsonDecode(r.body) as Map;
     debugPrint('PHOTOS-ASKED ${b['jids']} open=${b['open']}');
-    return _j({'ok': true, 'v': {for (final j in b['jids'] as List) j: '$j'.contains('00@') && !_photoGone ? 'v1' : ''}, 'wait': false});
+    return _j({'ok': true, 'v': {for (final j in b['jids'] as List) j: '$j'.contains('00@') ? 'v1' : ''}, 'wait': false});
   }
   if (p == '/api/profile/photo') {
     debugPrint('PHOTO-LOADED ${r.url.queryParameters['v']}');
@@ -336,17 +336,14 @@ void main() {
   });
   shot('8_call', () => const VideoCallPage());
   shot('9_chats', () => const ChatsPage(), then: (t) async {
-    await _wait(t, 10);
-    debugPrint('PHOTO-SHOWN ${find.byType(RawImage).evaluate().where((e) => (e.widget as RawImage).image != null).length}');
+    int shown() => find.byType(RawImage).evaluate().where((e) => (e.widget as RawImage).image != null).length;
+    for (var i = 0; i < 150 && shown() == 0; i++) {
+      await t.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+      await t.pump(const Duration(milliseconds: 16));
+    }
+    debugPrint('PHOTO-SHOWN ${shown()}');
     await t.pump(const Duration(seconds: 11)); // the photo store tidies up after 10 seconds
-  });
-  shot('9_chats_blocked', () {
-    _photoGone = true;
-    return const ChatsPage();
-  }, then: (t) async {
-    await _wait(t, 10);
-    debugPrint('PHOTO-AFTER-BLOCK ${find.byType(RawImage).evaluate().where((e) => (e.widget as RawImage).image != null).length}');
-    await t.pump(const Duration(seconds: 11));
+    expect(shown(), 1); // Kasun has a photo; the two others are blocked / have none: a letter
   });
   shot('9_cvpick', () => const ChatVideoPick(jid: 'a@s.whatsapp.net', name: 'Kasun', first: '2'));
   shot('9_cvstudio', () => ChatVideoStudio(lines: [ChatLine(false, 'කෝ මචං උඹ?'), ChatLine(true, 'එන ගමන්, විනාඩි 5යි'), ChatLine(false, 'පැයකට කලිනුත් ඕකම කිව්වා 😒')]));
