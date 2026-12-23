@@ -155,7 +155,7 @@ async function answer(t) {
           mine: `App: ${/^ios-/.test(t.device) ? 'iPhone' : 'Android'} ${/v[\d.]{1,12}/.exec(t.info || '')?.[0] || ''}\nPlan: ${left > 0 ? `active, about ${Math.ceil(left / 3600_000)} hours left` : 'no active plan'}\nLanguage of their app: ${{ si: 'Sinhala', singlish: 'Singlish', ta: 'Tamil', tanglish: 'Tanglish' }[t.lang] || 'English'} (use it only when the message itself does not show a language)`,
           readImg: (name) => { try { return fs.readFileSync(path.join(upDir(), path.basename(name))) } catch { return null } }
         })
-      } catch (e) { console.log('[support ai] ' + String(e?.message || 'error').slice(0, 40)) }
+      } catch (e) { console.log('[support ai] ' + String(e?.message || 'error').slice(0, 140)) }
       if (t.human || t.status === 'closed' || !sup.threads.includes(t)) return   // the team was faster
       if (t.messages.at(-1) !== seen) continue       // more was written meanwhile: answer all of it together
       if (!r || r.forward) return handOver(t, r?.reply)

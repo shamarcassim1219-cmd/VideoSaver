@@ -8,7 +8,8 @@ const KEY = () => process.env.GEMINI_API_KEY || ''
 const MODEL = () => (process.env.GEMINI_MODEL || 'gemini-3.8-flash').replace(/[^\w.-]/g, '')
 const PER_DAY = () => Number(process.env.SUPPORT_AI_DAY) || 40          // answers for one phone / account a day
 const ALL_DAY = () => Number(process.env.SUPPORT_AI_TOTAL) || 1000      // answers of the whole server a day
-export const aiReady = () => !!KEY()
+let restUntil = 0
+export const aiReady = () => !!KEY() && Date.now() > restUntil
 
 let use = { day: '', all: 0, n: new Map() }
 const today = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10)
@@ -86,6 +87,27 @@ const mimeOf = (b) => b[0] === 0xff && b[1] === 0xd8 ? 'image/jpeg' : b.slice(0,
  * The next answer. messages = the thread ({from, text, img}), readImg(name) = Buffer or null.
  * Returns {reply, forward}; throws when there is no usable answer (the caller hands over to the team).
  */
+/** Asks Gemini. A busy, limited or missing model: the next one. A refused key: the helper rests for 10 minutes and the team answers. */
+async function ask(body) {
+  let why = ''
+  for (const model of [...new Set([MODEL(), 'gemini-3.6-flash', 'gemini-3.5-flash-lite'])]) {
+    let r
+    try {
+      r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: 'POST', signal: AbortSignal.timeout(30_000),
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': KEY() },   // in a header: never in a URL or a log
+        body: JSON.stringify(body)
+      })
+    } catch (e) { why = `${model} no answer (${e?.name || 'Error'})`; continue }
+    if (r.ok) return r.json()
+    const e = (await r.json().catch(() => null))?.error
+    why = `${model} http_${r.status} ${(e?.details || []).map((d) => d.reason).filter(Boolean).join(',') || e?.status || ''}`.trim()
+    if (r.status === 401 || (r.status === 403 && !/model/i.test(e?.message || ''))) { restUntil = Date.now() + 10 * 60_000; break }
+    if (![403, 404, 429].includes(r.status) && r.status < 500) break   // our own request is wrong: another model will not help
+  }
+  throw new Error(why)
+}
+
 export async function supportAnswer({ who, messages, offers, methods, mine, readImg }) {
   if (!aiReady()) throw new Error('off')
   if (!count(who)) throw new Error('limit')
@@ -108,14 +130,8 @@ export async function supportAnswer({ who, messages, offers, methods, mine, read
     if (prev?.role === role) prev.parts.push(...parts); else contents.push({ role, parts })
   })
   if (contents[contents.length - 1]?.role !== 'user') throw new Error('nothing')
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL()}:generateContent`, {
-    method: 'POST', signal: AbortSignal.timeout(45_000),
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': KEY() },   // in a header: never in a URL or a log
-    body: JSON.stringify({ system_instruction: { parts: [{ text: knowledge(offers, methods, mine) }] }, contents, store: false,
-      generationConfig: { maxOutputTokens: 4096, responseMimeType: 'application/json' } })
-  })
-  if (!r.ok) throw new Error('http_' + r.status)
-  const j = await r.json()
+  const j = await ask({ system_instruction: { parts: [{ text: knowledge(offers, methods, mine) }] }, contents, store: false,
+    generationConfig: { maxOutputTokens: 4096, responseMimeType: 'application/json' } })
   const raw = (j?.candidates?.[0]?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || '').join('')
   const o = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1))
   const reply = String(o.reply || '').trim().slice(0, 1900)

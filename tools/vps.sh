@@ -13,6 +13,7 @@
 #            vps.sh env EMAIL_PROVIDER=brevo EMAIL_API_KEY=xkeysib-xxxx EMAIL_FROM=noreply@zanebot.online
 #   ~/zanebot-repo/tools/vps.sh sounds FOLDER_OR_ZIP ["Category"]   add sound files to the Sound sticker library (default category: Sri Lanka)
 #   ~/zanebot-repo/tools/vps.sh notify "Title" "Text"   push notification to everyone with the app
+#   ~/zanebot-repo/tools/vps.sh ai        does the AI helper's key (GEMINI_API_KEY) work? Never shows the key
 #   ~/zanebot-repo/tools/vps.sh logs | status | restart
 set -euo pipefail
 
@@ -212,6 +213,7 @@ case "${1:-}" in
     ;;
 
   logs)    $SSH 'journalctl -u ms-bot -f -n 50' ;;
+  ai)      $SSH "$RUN ai-check.js" ;;
   vcall)   $SSH 'journalctl -u ms-bot --no-pager -n 3000 | grep "steps:" | tail -1; cut -c1-230 /opt/ms-bot/data/vcall-short.log 2>/dev/null' ;;
   status)  $SSH 'systemctl --no-pager status ms-bot cloudflared | head -20; free -h; df -h / | tail -1' ;;
   restart) $SSH 'systemctl restart ms-bot && echo restarted' ;;
