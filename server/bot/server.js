@@ -1303,7 +1303,7 @@ async function handle(req, res) {
   {
     const p = url.pathname
     const toolOf = p === '/api/chats' ? (body.locked === true || body.locked === '1' ? 'locked' : 'chats')
-      : (p === '/api/viewonce' || p === '/api/viewonce/delete' || p === '/api/chat' || p === '/api/chat/seen' || p === '/api/chat/send' || p === '/api/chat/send-media' || p === '/api/chat/send-sticker' || p === '/api/chat/send-location' || p === '/api/chat/send-contact' || p === '/api/chat/send-poll' || p === '/api/chat/stickers' || p === '/api/chat/remove' || p === '/api/chats/clear' || p === '/api/chat/archive' || p === '/api/chat/disappear' || p === '/api/chat/edit' || p === '/api/chat/delete' || p === '/api/chat/older' || p === '/api/profile' || p === '/api/profile/photo' || p === '/api/photos' || p === '/api/deleted') ? 'chats'
+      : (p === '/api/viewonce' || p === '/api/viewonce/delete' || p === '/api/chat' || p === '/api/chat/seen' || p === '/api/chat/send' || p === '/api/chat/send-media' || p === '/api/chat/send-sticker' || p === '/api/chat/send-location' || p === '/api/chat/send-contact' || p === '/api/chat/send-poll' || p === '/api/chat/stickers' || p === '/api/chat/remove' || p === '/api/chats/clear' || p === '/api/chat/archive' || p === '/api/chat/disappear' || p === '/api/chat/edit' || p === '/api/chat/react' || p === '/api/chat/delete' || p === '/api/chat/older' || p === '/api/profile' || p === '/api/profile/photo' || p === '/api/photos' || p === '/api/deleted') ? 'chats'
       : p === '/api/blocked' ? (body.block || body.unblock ? 'chats' : 'blocked') : p === '/api/meme' ? 'meme' : p.startsWith('/api/soundsticker') ? 'soundsticker' : p === '/api/schedule' ? 'schedule'
       : p === '/api/calls' ? 'calls' : (p === '/api/statuses' || p === '/api/status/reply') ? 'statuses' : p === '/api/report' ? 'report'
       : (p === '/api/presence' || p === '/api/presence/mode') ? 'lastseen'
@@ -1930,6 +1930,22 @@ async function handle(req, res) {
         if (!jid) return send(res, 400, { error: 'no_jid' })
         if (!text) return send(res, 400, { error: 'empty', message: 'Write a message first.' })
         try { await s.sendText(jid, text, body.reply ? String(body.reply).slice(0, 80) : undefined) } catch { return send(res, 502, { error: 'send_failed', message: 'WhatsApp could not send this message. Please try again.' }) }
+        return send(res, 200, { ok: true, ...s.chatMsgs(jid) })
+      }
+      case '/api/chat/react': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s?.reactMsg) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        const jid = String(body.jid || '').slice(0, 100); const mid = String(body.id || '').slice(0, 80)
+        if (!jid || !mid) return send(res, 400, { error: 'no_jid' })
+        try { await s.reactMsg(jid, mid, typeof body.emoji === 'string' ? body.emoji : '') }
+        catch (e) {
+          if (e.message === 'gone') return send(res, 404, { error: 'gone', message: 'This message is not available any more.' })
+          if (e.message === 'bad_emoji') return send(res, 400, { error: 'bad_emoji', message: 'Choose one emoji.' })
+          return send(res, 502, { error: 'send_failed', message: 'WhatsApp could not do this. Please try again.' })
+        }
         return send(res, 200, { ok: true, ...s.chatMsgs(jid) })
       }
       case '/api/chat/edit':

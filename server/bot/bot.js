@@ -93,8 +93,17 @@ const getBuffer = async (url, opts) => {
 
 function unwrap(message = {}) {
   let msg = message
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 6; i++) {
     const next = msg.ephemeralMessage?.message ||
+      msg.deviceSentMessage?.message ||
+      msg.associatedChildMessage?.message ||          // the photos of one album / the HD copy
+      msg.groupMentionedMessage?.message ||
+      msg.botInvokeMessage?.message ||
+      msg.lottieStickerMessage?.message ||
+      msg.audioStickerMessage?.message ||
+      msg.groupStatusMessage?.message ||
+      msg.groupStatusMessageV2?.message ||
+      msg.pollCreationMessageV4?.message ||
       msg.viewOnceMessage?.message ||
       msg.viewOnceMessageV2?.message ||
       msg.viewOnceMessageV2Extension?.message ||
@@ -102,7 +111,27 @@ function unwrap(message = {}) {
     if (!next) break
     msg = next
   }
+  if (msg?.ptvMessage && !msg.videoMessage) { const { ptvMessage, ...rest } = msg; return { ...rest, videoMessage: ptvMessage } }   // round video note
   return msg
+}
+
+/** What a message without plain text says, so it is never missing from the chat. '' = nothing to show (keys, votes, pins ...). */
+function otherText(inner = {}) {
+  const t = inner.templateMessage?.hydratedTemplate || inner.templateMessage?.hydratedFourRowTemplate
+  const said = t?.hydratedContentText || inner.templateMessage?.interactiveMessageTemplate?.body?.text || inner.buttonsMessage?.contentText || inner.interactiveMessage?.body?.text ||
+    inner.listMessage?.description || inner.listMessage?.title || inner.buttonsResponseMessage?.selectedDisplayText ||
+    inner.templateButtonReplyMessage?.selectedDisplayText || inner.listResponseMessage?.title || inner.interactiveResponseMessage?.body?.text
+  if (said) return String(said)
+  const one = (k, label, name) => inner[k] ? label + (name ? ': ' + String(name).slice(0, 200) : '') : ''
+  const known = one('groupInviteMessage', '👥 Group invite', inner.groupInviteMessage?.groupName) || one('eventMessage', '📅 Event', inner.eventMessage?.name) ||
+    one('productMessage', '🛍️ Product', inner.productMessage?.product?.title) || one('orderMessage', '🛒 Order', inner.orderMessage?.orderTitle) ||
+    one('stickerPackMessage', '🖼️ Sticker pack', inner.stickerPackMessage?.name) || one('callLogMesssage', '📞 Call') ||
+    one('pollCreationMessageV5', '📊 Poll', inner.pollCreationMessageV5?.name) || one('pollCreationMessageV6', '📊 Poll', inner.pollCreationMessageV6?.name) ||
+    one('placeholderMessage', '📱 Open WhatsApp on your phone to see this message')
+  if (known) return known
+  const quiet = /^(senderKeyDistributionMessage|fastRatchetKeySenderKeyDistributionMessage|messageContextInfo|albumMessage|poll.*|enc.*|secretEncryptedMessage|keepInChatMessage|pinInChatMessage|protocolMessage|reactionMessage|editedMessage|messageHistory.*|call|chat|statusMentionMessage|groupStatusMentionMessage|statusNotificationMessage|requestPhoneNumberMessage|bcallMessage|stickerSyncRmrMessage|extendedTextMessage|conversation|deviceSentMessage)$/
+  const real = Object.keys(inner).find((k) => inner[k] && typeof inner[k] === 'object' && !quiet.test(k))
+  return real ? '📱 Open WhatsApp on your phone to see this message' : ''
 }
 
 
@@ -888,10 +917,15 @@ const spamTrack = new Map()
     if (!jid) return jid
     jid = jidNormalizedUser(jid)
     if (jid.endsWith('@lid')) {
-      const pn = isPn(alt) ? jidNormalizedUser(alt) : lidToPn.get(jid)
-      if (pn) { lidToPn.set(jid, pn); return pn }
       const me = myIds()
       if (me[1] === jid) return me[0]
+      // A message sent from the owner's phone can carry the OWNER's number as the "other id" of the chat. Taking it put
+      // that message into the chat with oneself, so it was missing from the right chat.
+      const other = (p) => p && p !== me[0] && p !== id + '@s.whatsapp.net'
+      const given = isPn(alt) ? jidNormalizedUser(alt) : ''
+      const pn = other(given) ? given : lidToPn.get(jid)
+      if (other(pn)) { lidToPn.set(jid, pn); return pn }
+      lidToPn.delete(jid)
     }
     return jid
   }
@@ -959,19 +993,57 @@ const spamTrack = new Map()
       }
     } catch {}
   }
+  // ---- reactions: msg.re = { me | jid: { e: emoji, n: name } } ----
+  const setReaction = (jid, mid, who, emoji, name) => {
+    const x = chatStore.get(jid)?.msgs?.find((y) => y.id === mid)
+    if (!x) return false
+    const re = { ...(x.re || {}) }
+    const e = String(emoji || '').slice(0, 24)
+    if ((re[who]?.e || '') === e) return true
+    if (e) re[who] = { e, ...(name ? { n: String(name).slice(0, 60) } : {}) }; else delete re[who]
+    if (Object.keys(re).length > 300) return true
+    if (Object.keys(re).length) x.re = re; else delete x.re
+    saveChats()
+    return true
+  }
+  const reactorOf = (key, chat) => key?.fromMe ? 'me' : normJid(key?.participant || key?.remoteJid || chat, key?.participantAlt || key?.remoteJidAlt)
+  const recordReaction = (m, r) => {
+    const jid = normJid(m.key.remoteJid, m.key.remoteJidAlt)
+    const who = reactorOf(m.key, jid)
+    setReaction(jid, r?.key?.id, who, r?.text, who === 'me' ? '' : contactStore.get(who)?.name || m.pushName || contactStore.get(who)?.notify)
+  }
+  // A chat known only by its hidden id: ask for the number once, then both halves become one chat.
+  const lidAsked = new Set()
+  const findNumber = async (lid) => {
+    if (lidAsked.has(lid)) return
+    lidAsked.add(lid)
+    try {
+      const pn = await session.sock?.signalRepository?.lidMapping?.getPNForLID?.(lid)
+      if (isPn(pn) && jidNormalizedUser(pn) !== myIds()[0]) addContact({ id: jidNormalizedUser(pn), lid })
+      else setTimeout(() => lidAsked.delete(lid), 10 * 60_000).unref?.()
+    } catch { lidAsked.delete(lid) }
+  }
+  // A message that arrived but cannot be read yet. WhatsApp sends it again; when that takes longer the chat says so, instead of nothing.
+  const waitingFor = (m) => {
+    if (m.message || !m.key?.id || !(m.messageStubType === 2 || m.key.isViewOnce)) return
+    setTimeout(() => recordMsg({ ...m, messageStubType: undefined, message: { conversation: m.key.isViewOnce ? '👁️ View once. Open it on your phone.' : '⏳ Waiting for this message. Open WhatsApp on your phone.' }, waiting: true }, m.pushName), m.key.isViewOnce ? 3000 : 20_000).unref?.()
+  }
   const recordMsg = (m, nameHint, history = false) => {
     try {
       const raw = m.key?.remoteJid
       if (!raw || raw === 'status@broadcast' || raw.endsWith('@newsletter') || raw.endsWith('@broadcast')) return
       const jid = normJid(raw, m.key.remoteJidAlt)
       if (raw !== jid && raw.endsWith('@lid')) mergeLid(jidNormalizedUser(raw), jid)
-      const inner = unwrap(m.message); if (!inner) return
-      if (inner.protocolMessage || inner.reactionMessage) return
+      const inner = unwrap(m.message || undefined); if (!inner) return
+      if (inner.reactionMessage) return recordReaction(m, inner.reactionMessage)
+      if (inner.protocolMessage) return
+      if (jid.endsWith('@lid')) findNumber(jid)
       const fromMe = !!m.key.fromMe
       const kind = kindOf(inner)
       const vo = kind !== 'text' && isViewOnce(m.message, inner)
       let text = getText(m)
       if (!text && kind !== 'text') text = ({ image: '📷 Photo', video: '🎥 Video', audio: '🎤 Voice', sticker: '🖼️ Sticker', document: '📄 File', location: '📍 Location', contact: '👤 Contact', poll: '📊 Poll' })[kind] || ''
+      if (!text) text = otherText(inner)
       if (!text) {
         // diagnostics: a message that arrives but shows nothing (for example a view-once photo WhatsApp did not send to this linked device)
         if (emptyLogs++ < 60) console.log(`[empty-msg] wrapper=${Object.keys(m.message || {}).join(',')} inner=${Object.keys(inner).join(',')} stub=${m.messageStubType || ''}`)
@@ -983,6 +1055,8 @@ const spamTrack = new Map()
         const ct = contactStore.get(jid) || {}
         if (ct.notify !== nameHint) { ct.notify = String(nameHint).slice(0, 80); contactStore.set(jid, ct) }
       }
+      const wait = c.msgs.findIndex((x) => x.id === m.key.id && x.ph)
+      if (wait >= 0 && !m.waiting) { c.msgs.splice(wait, 1); history = true }   // the real message is here now
       if (c.msgs.some((x) => x.id === m.key.id)) { if (fromMe) setMsgStatus(raw, m.key.id, m.status, m.key.remoteJidAlt); return }
       const at = (Number(m.messageTimestamp?.low ?? m.messageTimestamp) || Math.floor(Date.now() / 1000)) * 1000
       // the copy recorded when the app sent it (id "app...") and WhatsApp's echo of the same message are ONE message
@@ -998,7 +1072,7 @@ const spamTrack = new Map()
         who = (pj && (contactStore.get(pj)?.name || m.pushName || contactStore.get(pj)?.notify)) || ''
       }
       if (vo && !history) saveViewOnce(m, inner)
-      const msg = { id: m.key.id, text: String(text).slice(0, 5000), at, fromMe, kind, who, rj: raw, ...(vo ? { vo: true } : {}), ...(m.key.participant ? { part: m.key.participant } : {}) }
+      const msg = { id: m.key.id, text: String(text).slice(0, 5000), at, fromMe, kind, who, rj: raw, ...(m.waiting ? { ph: true } : {}), ...(vo ? { vo: true } : {}), ...(m.key.participant ? { part: m.key.participant } : {}) }
       // delivery state of our own messages: 2 sent, 3 delivered, 4 read (later raised by messages.update / receipts)
       if (fromMe) {
         let st0 = Number(m.status) > 0 ? Number(m.status) : (history ? 0 : 2)
@@ -1022,6 +1096,11 @@ const spamTrack = new Map()
         if (md?.fileName) msg.file = String(md.fileName).slice(0, 80)
         // the caption is the text; "📷 Photo" style labels are not shown under a photo
         msg.caption = (md?.caption || '').slice(0, 2000)
+      }
+      for (const r of Array.isArray(m.reactions) ? m.reactions : []) {         // old messages bring their reactions along
+        if (!r?.text) continue
+        const w = reactorOf(r.key, jid)
+        ;(msg.re ||= {})[w] = { e: String(r.text).slice(0, 24), ...(w !== 'me' && contactStore.get(w)?.name ? { n: contactStore.get(w).name } : {}) }
       }
       c.msgs.push(msg)
       c.msgs.sort((x, y) => x.at - y.at)
@@ -1814,6 +1893,19 @@ const spamTrack = new Map()
         if (String(e?.message || '').includes('conflict') || e?.data === 409) throw new Error('already_in')
         throw new Error('join_failed')
       }
+    },
+    // put an emoji on a message ('' takes it off again)
+    reactMsg: async (jid, id, emoji) => {
+      const sock = session.sock
+      if (!sock || session.status !== 'connected') throw new Error('not_running')
+      const cj = normJid(jid), e = String(emoji || '')
+      const t = chatStore.get(cj)?.msgs?.find((y) => y.id === String(id))
+      if (!t || t.del || t.ph || String(t.id).startsWith('app')) throw new Error('gone')
+      if (e && (e.length > 24 || [...new Intl.Segmenter().segment(e)].length !== 1 || !/\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3/u.test(e))) throw new Error('bad_emoji')
+      const key = { remoteJid: t.rj || cj, id: t.id, fromMe: !!t.fromMe, ...(t.part ? { participant: t.part } : {}) }
+      await sock.sendMessage(key.remoteJid, { react: { text: e, key } })
+      setReaction(cj, t.id, 'me', e)
+      return true
     },
     editMsg: async (jid, id, text) => {
       const sock = session.sock
@@ -2661,6 +2753,8 @@ async function startBot() {
       }
       return
     }
+    // into the chat first: a slow command or download of one message must not hold back the others
+    if (!botOff()) for (const m of messages) { if (m.message) recordMsg(m, m.pushName); else waitingFor(m) }
     for (const m of messages) {
       if (m.key?.remoteJid === 'status@broadcast' && m.key.id) {
         if (!firstTime(m)) continue

@@ -1104,6 +1104,138 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  // ---------- reactions ----------
+  static const _quick = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+  static const _more = [
+    '😀', '😁', '🤣', '😊', '😍', '🥰', '😘', '😎', '🤩', '🥳', '😇', '🙂', '😉', '😋', '😜', '🤪', '🤔', '🤨', '😏', '🙄',
+    '😴', '😷', '🤒', '😭', '🥺', '🥹', '😤', '😡', '🤬', '😱', '😳', '🤯', '😅', '🤗', '🫣', '🤭', '🤫', '💀', '💩', '🤡',
+    '👎', '👏', '🙌', '💪', '👌', '✌️', '🤞', '🤝', '👋', '🫶', '💚', '💙', '💜', '🧡', '💛', '🖤', '💔', '💯', '🔥', '✨',
+    '🎉', '🎂', '🎁', '🌹', '🌸', '☀️', '🌙', '⭐', '⚡', '✅', '❌', '❓', '❗', '👀', '🍀', '☕', '🍕', '⚽', '🏏', '🇱🇰',
+  ];
+
+  String _mine(Map m) => (((m['re'] as Map?)?['me'] as Map?)?['e'] ?? '').toString();
+
+  Future<void> _react(Map m, String emoji) async {
+    final old = m['re'], id = m['id'].toString();
+    final e = _mine(m) == emoji ? '' : emoji; // the same emoji again takes it off
+    HapticFeedback.selectionClick();
+    setState(() {
+      final re = Map<String, dynamic>.of((old as Map?)?.cast<String, dynamic>() ?? const {});
+      if (e.isEmpty) {
+        re.remove('me');
+      } else {
+        re['me'] = {'e': e};
+      }
+      m['re'] = re;
+    });
+    try {
+      final r = await BotApi.I.chatReact(widget.jid, id, e);
+      if (mounted) setState(() => _set(r));
+    } catch (x) {
+      if (!mounted) return;
+      setState(() => m['re'] = old);
+      _toast(context, _err(x));
+    }
+  }
+
+  void _moreEmojis(Map m) => showModalBottomSheet<void>(
+        context: context,
+        backgroundColor: VC.bg,
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+        builder: (c) => SafeArea(
+          child: GridView.count(
+            crossAxisCount: 8,
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(12, 16, 12, 12),
+            children: [for (final e in [..._quick, ..._more]) _emojiButton(c, m, e, 27)],
+          ),
+        ),
+      );
+
+  Widget _emojiButton(BuildContext c, Map m, String e, double size) => InkWell(
+        customBorder: const CircleBorder(),
+        onTap: () {
+          Navigator.pop(c);
+          _react(m, e);
+        },
+        child: Container(
+          width: 44,
+          height: 44,
+          alignment: Alignment.center,
+          decoration: _mine(m) == e ? BoxDecoration(color: VC.green.withAlpha(70), shape: BoxShape.circle) : null,
+          child: Text(e, style: TextStyle(fontSize: size)),
+        ),
+      );
+
+  Widget _reactRow(BuildContext c, Map m) => Padding(
+        padding: const EdgeInsets.fromLTRB(10, 10, 10, 4),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(children: [
+            for (final e in {..._quick, if (_mine(m).isNotEmpty) _mine(m)}) _emojiButton(c, m, e, 28),
+            IconButton(
+              tooltip: tx('More emojis'),
+              onPressed: () {
+                Navigator.pop(c);
+                _moreEmojis(m);
+              },
+              icon: Icon(Icons.add_circle_outline_rounded, size: 30, color: VC.sub),
+            ),
+          ]),
+        ),
+      );
+
+  /// Who reacted with what. Tap your own to take it off.
+  void _reactions(Map m) {
+    final re = (m['re'] as Map?) ?? const {};
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: VC.bg,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (c) => SafeArea(
+        child: ListView(shrinkWrap: true, padding: const EdgeInsets.symmetric(vertical: 10), children: [
+          for (final x in re.entries)
+            ListTile(
+              leading: Text(((x.value as Map)['e'] ?? '').toString(), style: const TextStyle(fontSize: 26)),
+              title: Text(x.key == 'me'
+                  ? tx('You')
+                  : !widget.jid.endsWith('@g.us')
+                      ? widget.name
+                      : ((x.value as Map)['n'] ?? (x.key.toString().endsWith('@lid') ? tx('Someone') : '+${x.key.toString().split('@').first}')).toString()),
+              subtitle: x.key == 'me' ? Text(tx('Tap to remove')) : null,
+              onTap: x.key == 'me'
+                  ? () {
+                      Navigator.pop(c);
+                      _react(m, _mine(m));
+                    }
+                  : null,
+            ),
+        ]),
+      ),
+    );
+  }
+
+  /// The small pill under a message.
+  Widget _reactPill(Map m, bool me) {
+    final re = (m['re'] as Map).values.map((x) => ((x as Map)['e'] ?? '').toString()).where((e) => e.isNotEmpty).toList();
+    return Transform.translate(
+      offset: const Offset(0, -5),
+      child: GestureDetector(
+        onTap: () => _reactions(m),
+        child: Container(
+          margin: const EdgeInsets.symmetric(horizontal: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+          decoration: BoxDecoration(
+            color: VC.dark ? const Color(0xFF202C33) : Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: VC.dark ? const Color(0xFF0B141A) : const Color(0xFFEFE7DD), width: 1.5),
+          ),
+          child: Text('${re.toSet().take(4).join()}${re.length > 1 ? ' ${re.length}' : ''}', style: TextStyle(fontSize: 13.5, color: VC.sub)),
+        ),
+      ),
+    );
+  }
+
   void _actions(Map m) {
     final me = m['fromMe'] == true;
     final kind = (m['kind'] ?? 'text').toString();
@@ -1121,6 +1253,7 @@ class _ChatPageState extends State<ChatPage> {
       builder: (c) => SafeArea(
         child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
           const SizedBox(height: 6),
+          if (m['id'] != null && m['ph'] != true) _reactRow(c, m),
           ListTile(
             leading: const Icon(Icons.reply_rounded),
             title: Text(tx('Reply')),
@@ -1978,7 +2111,9 @@ class _ChatPageState extends State<ChatPage> {
       onHorizontalDragEnd: (d) {
         if ((d.primaryVelocity ?? 0) > 300) _startReply(m);
       },
-      child: bubble,
+      child: deleted || m['re'] is! Map || (m['re'] as Map).isEmpty
+          ? bubble
+          : Column(crossAxisAlignment: me ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [bubble, _reactPill(m, me)]),
     );
     final tail = (first && kind != 'sticker') ? CustomPaint(size: const Size(8, 12), painter: _TailPainter(bg, me)) : const SizedBox(width: 8);
     return Padding(

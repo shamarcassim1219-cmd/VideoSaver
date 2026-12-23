@@ -168,6 +168,11 @@ final _mock = MockClient((r) async {
       {'id': 's2', 'jid': '94711234567@s.whatsapp.net', 'name': 'x', 'at': now - 3600000, 'kind': 'text', 'text': 'Mine', 'me': true},
     ]});
   }
+  if (p == '/api/chat/react') {
+    final b = jsonDecode(r.body) as Map;
+    debugPrint('REACT ${b['id']} "${b['emoji']}"');
+    return _j({'ok': true, 'rev': 'r2', 'msgs': [{'id': 'm', 'kind': 'text', 'text': 'Hi', 'fromMe': true, 'st': 4, 'at': now - 5000, 're': {'me': {'e': b['emoji']}, 'x@s.whatsapp.net': {'e': '😂'}}}]});
+  }
   if (p == '/api/chat' && r.url.queryParameters['jid']!.contains('01@')) {
     final q = r.url.queryParameters, rev = q['rev'];
     if (rev != null) debugPrint('CHAT-LIVE rev=$rev wait=${q['wait']}');
@@ -363,6 +368,12 @@ void main() {
     await t.tap(find.text('Nimali'));
     await _wait(t, 12);
     debugPrint('CHAT-ICONS ${find.byIcon(Icons.done_all_rounded).evaluate().map((e) => (e.widget as Icon).color).toList()}');
+    await t.longPress(find.text('Hi'));
+    await _wait(t, 4);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/9_react_row.png'));
+    await t.tap(find.text('❤️'));
+    await _wait(t, 4);
+    expect(find.text('❤️😂 2'), findsOneWidget);
   });
   shot('9_cvpick', () => const ChatVideoPick(jid: 'a@s.whatsapp.net', name: 'Kasun', first: '2'));
   shot('9_cvstudio', () => ChatVideoStudio(lines: [ChatLine(false, 'කෝ මචං උඹ?'), ChatLine(true, 'එන ගමන්, විනාඩි 5යි'), ChatLine(false, 'පැයකට කලිනුත් ඕකම කිව්වා 😒')]));

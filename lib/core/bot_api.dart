@@ -410,6 +410,8 @@ class BotApi {
   /// Chat: send (optionally as a reply to message [reply]), edit one of our messages, delete one for everyone.
   Future<Map<String, dynamic>> chatSend(String jid, String text, {String? reply}) =>
       api('/api/chat/send', body: {'jid': jid, 'text': text, if (reply != null) 'reply': reply});
+  /// Puts [emoji] on a message; '' takes your reaction off again.
+  Future<Map<String, dynamic>> chatReact(String jid, String id, String emoji) => api('/api/chat/react', body: {'jid': jid, 'id': id, 'emoji': emoji});
   Future<Map<String, dynamic>> chatEdit(String jid, String id, String text) => api('/api/chat/edit', body: {'jid': jid, 'id': id, 'text': text});
   Future<Map<String, dynamic>> chatDelete(String jid, String id) => api('/api/chat/delete', body: {'jid': jid, 'id': id});
   /// VPS download: the server does everything (even while the app is closed). Returns {ok, job}.
