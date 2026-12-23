@@ -25,7 +25,8 @@ jobs:
           sed -i 's/GoogleFonts.interTextTheme(base.textTheme)/base.textTheme.apply(fontFamily: "Inter")/' lib/core/theme.dart
           sed -i "s/static const appVersion = '.*';/static const appVersion = '1.0.0';/" lib/core/config.dart 2>/dev/null || true
           cp tools/preview/preview_test.dart test/
-          (flutter pub get && flutter analyze --no-fatal-infos --no-fatal-warnings lib && echo ANALYZE-OK; timeout 200 flutter test test/preview_test.dart --update-goldens --timeout 100s; echo "TEST-EXIT $?") > /tmp/log/log.txt 2>&1 || true
+          (sudo apt-get update -q; sudo apt-get install -yq fonts-noto-core) > /dev/null 2>&1 || true   # Sinhala and Tamil letters
+          (flutter pub get && flutter analyze --no-fatal-infos --no-fatal-warnings lib && echo ANALYZE-OK; timeout 700 flutter test test/preview_test.dart --update-goldens --timeout 150s; echo "TEST-EXIT $?") > /tmp/log/log.txt 2>&1 || true
           cp test/shots/*.png /tmp/log/shots/ || true
           (cd server/bot && node -v && { npm ci --omit=dev --fund=false || npm install --omit=dev --fund=false; } 2>&1 | tail -25; cp ../../tools/preview/call-engine.mjs . && timeout 120 node call-engine.mjs; echo "ENGINE-EXIT $?"; NODE_ENV=production node -e "import('./videocall.js').then(()=>console.log('videocall ok'))") > /tmp/log/engine.txt 2>&1 || true
           cd /tmp/log && git init -q -b preview-shots && git add -A

@@ -34,9 +34,19 @@ export function initRewards(ctx) {
 }
 
 // ---------- daily reward ----------
-function rewardState(dev) {
+/** One reward a day for one person: the account and its bot count, not the phone. The newest claim of any of them is the one. */
+function claimOf(dev, n = '') {
+  const own = C.holderOf?.(dev) || dev
+  let best = null
+  for (const [k, c] of Object.entries(R.claims)) {
+    if (k !== own && k !== dev && !(n && c.number === n)) continue
+    if (!best || c.last > best.last || (c.last === best.last && c.day > best.day)) best = c
+  }
+  return best || { day: 0, last: '' }
+}
+function rewardState(dev, n = C.cleanNumber(C.deviceNumber(dev) || '')) {
   const c = cfg().reward
-  const st = R.claims[dev] || { day: 0, last: '' }          // day = days claimed in the current streak (0..7)
+  const st = claimOf(dev, n)                                // day = days claimed in the current streak (0..7)
   const today = dayKey()
   const claimedToday = st.last === today
   const alive = st.last === today || st.last === prevDay(today)
@@ -179,7 +189,7 @@ export async function rewardApp(req, res, url, body, ip) {
     const hours = Math.max(0, Math.min(24 * 7, +st.hours[st.next] || 0))
     C.addTime(n, hours * 3600_000)
     C.startIfLinked?.(n)
-    R.claims[dev] = { day: st.next + 1, last: st.today, number: n }
+    R.claims[C.holderOf?.(dev) || dev] = { day: st.next + 1, last: st.today, number: n }
     save()
     return send(res, 200, { ok: true, added: hours, ...rewardState(dev), plan: { ...C.planOf(n), now: Date.now() } }), true
   }
@@ -239,7 +249,7 @@ export async function rewardAdmin(req, res, url, body) {
 
 /** Admin: reward + invite activity of one account's phones. */
 export function rewardInfo(devices) {
-  const claims = devices.map((d) => ({ device: d, ...(R.claims[d] || { day: 0, last: '' }) }))
+  const claims = devices.map((d) => ({ device: d, ...claimOf(d) }))
   const joins = Object.values(R.joins).filter((j) => devices.includes(j.by))
   const keys = R.keys.filter((k) => devices.includes(k.owner))
   const invitedBy = devices.map((d) => R.joins[d]?.by).find(Boolean) || ''

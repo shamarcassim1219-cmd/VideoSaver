@@ -2325,7 +2325,7 @@ initTgUser(path.resolve(SESSIONS_DIR, '..'))
 
 initRewards({
   dataDir: path.resolve(SESSIONS_DIR, '..'),
-  send, cleanNumber, readMeta, tokenOk, deviceNumber: (d) => deviceNumber(holderOf(d)), devicesOf, addTime: (n, ms) => addTime(n, ms, true), planOf,
+  send, cleanNumber, readMeta, tokenOk, holderOf, deviceNumber: (d) => deviceNumber(holderOf(d)), devicesOf, addTime: (n, ms) => addTime(n, ms, true), planOf,
   startIfLinked: (n) => { if (!sessions.has(n) && isRegistered(n) && !readMeta(n)?.disabled) startSession(n) },
 })
 

@@ -11,6 +11,16 @@ import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 import 'package:http/testing.dart';
 import 'package:videosaver/screens/bots_screen.dart';
+import 'package:videosaver/screens/about_screen.dart';
+import 'package:videosaver/screens/bot_pages.dart';
+import 'package:videosaver/screens/buy_screen.dart';
+import 'package:videosaver/screens/forgot_password_screen.dart';
+import 'package:videosaver/screens/invite_screen.dart';
+import 'package:videosaver/screens/offline_screen.dart';
+import 'package:videosaver/screens/signup_otp_screen.dart';
+import 'package:videosaver/screens/support_screen.dart';
+import 'package:videosaver/screens/tools_pages.dart';
+import 'package:videosaver/screens/whatsapp_manage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:videosaver/core/account_api.dart';
 import 'package:videosaver/core/app_update.dart';
@@ -49,10 +59,18 @@ Future<void> _fonts() async {
     inter.addFont(Future.value(ByteData.sublistView(File('/tmp/inter/Inter-$w.ttf').readAsBytesSync())));
   }
   await inter.load();
+  for (final (name, file) in const [('NotoSi', 'NotoSansSinhala'), ('NotoTa', 'NotoSansTamil')]) {
+    final l = FontLoader(name);
+    for (final w in ['Regular', 'Bold']) {
+      final x = File('/usr/share/fonts/truetype/noto/$file-$w.ttf');
+      if (x.existsSync()) l.addFont(Future.value(ByteData.sublistView(x.readAsBytesSync())));
+    }
+    await l.load();
+  }
   HttpOverrides.global = null; // the letters come from Google Fonts, everything else from the answers below
 }
 
-ThemeData _roboto(ThemeData t) => t.copyWith(appBarTheme: t.appBarTheme.copyWith(titleTextStyle: (t.appBarTheme.titleTextStyle ?? t.textTheme.titleLarge)?.copyWith(fontFamily: 'Inter')));
+ThemeData _roboto(ThemeData t) => t.copyWith(textTheme: t.textTheme.apply(fontFamilyFallback: const ['NotoSi', 'NotoTa']), appBarTheme: t.appBarTheme.copyWith(titleTextStyle: (t.appBarTheme.titleTextStyle ?? t.textTheme.titleLarge)?.copyWith(fontFamily: 'Inter', fontFamilyFallback: const ['NotoSi', 'NotoTa'])));
 final _net = IOClient(HttpClient());
 
 Future<http.Response> _font(http.Request r) async => http.Response.fromStream(await _net.send(http.Request('GET', r.url)));
@@ -272,6 +290,69 @@ void main() {
     _latest = 14;
     return IphoneUpdatePage(updater: appUpdater);
   });
+  // every page on a small phone, an iPhone 8 Plus and a phone with big letters, in three languages: nothing may run out of its place
+  final pages = <String, Widget Function()>{
+    'auth': () => AuthScreen(onDone: () {}),
+    'wait': () => LoginWaitScreen(wait: w1, onDone: () {}),
+    'email': () => LoginWaitScreen(wait: w2, onDone: () {}),
+    'mailfail': () => LoginWaitScreen(wait: const LoginWait(poll: 'x', byEmail: true, left: 871, againIn: 0, failed: true, email: 'ni••••@gmail.com'), onDone: () {}),
+    'ask': () => const Scaffold(body: LoginAskBox(device: 'Samsung Galaxy S23 Ultra 5G')),
+    'paused': () => BlockedScreen(kind: BlockKind.stopped, message: 'Zanebot is being updated. We will be back in about 20 minutes. Thank you for waiting.', onRetry: () {}),
+    'banned': () => BlockedScreen(kind: BlockKind.banned, message: '', onRetry: () {}),
+    'old': () => BlockedScreen(kind: BlockKind.update, message: '', onRetry: () {}),
+    'offline': () => OfflineScreen(onRetry: () {}),
+    'bots': () => const Scaffold(body: BotsScreen()),
+    'settings': () => const Scaffold(body: SettingsScreen()),
+    'wallet': () => const WalletScreen(),
+    'topup': () => const TopUpScreen(),
+    'buy': () => const BuyScreen(),
+    'invite': () => const InviteScreen(),
+    'forgot': () => const ForgotPasswordScreen(),
+    'code': () => SignupOtpScreen(email: 'nimal.perera.colombo@gmail.com', onDone: () {}),
+    'manage': () => const WhatsAppManagePage(),
+    'tools': () => const Scaffold(body: ToolsPage()),
+    'auto': () => const AutomaticPage(),
+    'help': () => const HelpChatScreen(),
+    'about': () => const AboutScreen(),
+    'iupdate': () => IphoneUpdatePage(updater: appUpdater),
+  };
+  for (final e in pages.entries) {
+    testWidgets('size ${e.key}', (t) => http.runWithClient(() async {
+          final old = FlutterError.onError;
+          var at = '';
+          final said = <String>{};
+          FlutterError.onError = (d) {
+            final m = d.exceptionAsString().split('\n').first;
+            if (said.add('$at$m')) debugPrint('SIZE-ERROR ${e.key} $at: $m ${d.context ?? ''}');
+          };
+          try {
+            for (final (w, h, scale) in const [(320.0, 568.0, 1.0), (414.0, 736.0, 1.0), (360.0, 640.0, 1.3)]) {
+              for (final l in const ['en', 'si', 'ta']) {
+                at = '${w.toInt()} x$scale $l';
+                await _start(t, login: !const ['auth', 'wait', 'email', 'mailfail', 'forgot', 'code'].contains(e.key));
+                Lang.I.code = l;
+                t.view.physicalSize = Size(w * 2, h * 2);
+                t.platformDispatcher.textScaleFactorTestValue = scale;
+                await t.pumpWidget(_app(e.value()));
+                await _wait(t, 4);
+                for (final x in const ['wait', 'email', 'mailfail', 'paused', 'banned', 'old', 'offline']) {
+                  if (x != e.key) continue;
+                  final f = find.byType(IconBubble);
+                  if (f.evaluate().isNotEmpty && (t.getCenter(f.first).dx - w / 2).abs() > 1) debugPrint('SIZE-ERROR ${e.key} $at: not in the middle');
+                }
+                if (l == 'si' || w == 320) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/z_${e.key}_${w.toInt()}_$l.png'));
+                await t.pumpWidget(const SizedBox());
+                await _wait(t, 1);
+              }
+            }
+            debugPrint('SIZES ${e.key} seen');
+          } finally {
+            t.platformDispatcher.clearTextScaleFactorTestValue();
+            Lang.I.code = 'en';
+            FlutterError.onError = old;
+          }
+        }, () => _mock));
+  }
   testWidgets('update goes on after breaks', (t) async {
     final data = List<int>.generate(600000, (i) => i % 251), asked = <String>[];
     var n = 0;

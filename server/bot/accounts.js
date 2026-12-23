@@ -10,7 +10,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { addDays as addPlanDays, setPro, setProOwner, tierOf, planOf, TIER_RANK, accId, isAcc, numberOwner, planOfDevice, holderOf, expireNow, endOwner, raiseOwner, leftOver } from './plans.js'
+import { raiseNumber, setPro, setProOwner, tierOf, planOf, TIER_RANK, accId, isAcc, numberOwner, planOfDevice, holderOf, expireNow, endOwner, raiseOwner, leftOver } from './plans.js'
 import { createLogins, deviceLabel, linkEmailHtml } from './logins.js'
 
 // server.js sets this so an admin change on an account can push a notice to that account's phones
@@ -471,8 +471,7 @@ export function applyDeviceTrialToNumber(device, number) {
   device = String(device || '')
   const t = db.deviceTrials?.[device]
   if (!t || t.appliedTo || Date.now() > t.tierUntil) return false
-  const days = Math.max(1, Math.ceil((t.tierUntil - Date.now()) / DAY_MS))
-  addPlanDays(number, days, true, 'pro')
+  raiseNumber(number, t.tierUntil)
   t.appliedTo = number
   save()
   return true
@@ -862,7 +861,9 @@ export async function accountsAdmin(req, res, url, body) {
       for (const n of a.numbers || []) if (!isAcc(numberOwner(n)) || numberOwner(n) === accId(email)) setPro(n, true)
       const days = Math.max(1, Math.min(3650, Math.floor(+body.days || 30)))
       a.tier = tier
-      a.tierUntil = Math.max(Date.now(), a.tierUntil || 0) + days * 24 * 3600_000
+      // on top of whatever the account has left, also when it was bought: "30 days" always adds 30
+      const has = planOfDevice(accId(email))
+      a.tierUntil = Math.max(Date.now(), a.tierUntil || 0, has.type === 'paid' && has.tier ? has.until : 0) + days * 24 * 3600_000
       raiseOwner(accId(email), a.tierUntil, tier)
     }
     const note = { tier, days: Math.max(1, Math.min(3650, Math.floor(+body.days || 30))), at: Date.now() }, to = accountPhones(accId(email))

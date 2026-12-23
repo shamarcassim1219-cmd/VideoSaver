@@ -125,11 +125,14 @@ function moveToAccount(phone, acc) {
     // The free December days are for one person once: an account that has a plan, or had them already, gets nothing by logging in on
     // another phone that has them too. Bought days always come along.
     const free = db.gifts?.[phone] && (had > 0 || db.gifts[acc]) ? Math.min(left, GIFT_DAYS * DAY) : 0
-    if (left - free > 0) {
-      t.paidUntil = now + had + left - free   // days paid on two phones are both kept
+    // one bot key can be used on three phones that all end together: when the account used it too, its days are there already
+    const key = had > 0 ? Object.values(db.keys).filter((k) => k.end > now && k.users?.includes(devKey(phone)) && k.users.includes(devKey(acc))).reduce((m, k) => Math.max(m, k.end - now), 0) : 0
+    const more = Math.max(0, left - free - Math.min(key, had))
+    if (more > 0) {
+      t.paidUntil = now + had + more   // days paid on two phones are both kept
       t.tier = (RANK[old.tier] || 1) >= (RANK[t.tier] || 1) ? (old.tier || 'pro') : t.tier
       if (old.noPro && !had) t.noPro = true; else if (!old.noPro) delete t.noPro
-    } else if (old.paidUntil && !t.paidUntil && !free) t.paidUntil = old.paidUntil
+    } else if (old.paidUntil && !t.paidUntil && !free && !key) t.paidUntil = old.paidUntil
     if (old.trialStart) t.trialStart = t.trialStart ? Math.min(t.trialStart, old.trialStart) : old.trialStart
     for (const f of ['feat', 'featHeld']) for (const [k, end] of Object.entries(old[f] || {})) { t[f] ||= {}; t[f][k] = Math.max(t[f][k] || 0, end) }
     ;(db.phoneUsed ||= {})[phone] = acc
@@ -185,6 +188,16 @@ export function raiseOwner(owner, until, tier) {
   r.paidUntil = Math.max(r.paidUntil || 0, until)
   if (!r.trialStart) r.trialStart = Date.now()
   save()
+}
+/** The Pro day of a new sign-up reaches the number it is linked with: Pro until that moment, never a day on top of other days. */
+export function raiseNumber(n, until, tier = 'pro') {
+  const r = rec(n)
+  if ((r.paidUntil || 0) >= until || r.noPro) return false
+  if (!((r.paidUntil || 0) > Date.now())) r.tier = tier
+  r.paidUntil = until
+  if (!r.trialStart) r.trialStart = Date.now()
+  save()
+  return true
 }
 /** Was Pro taken away from this account while days were still left on it? (done by an older server) */
 export const leftOver = (owner) => { const r = db.numbers[devKey(owner)]; return !!r?.noPro && (r.paidUntil || 0) > Date.now() }
