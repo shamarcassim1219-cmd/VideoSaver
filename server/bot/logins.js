@@ -1,7 +1,8 @@
 // =====================================================================
 //  Zanebot: one email = one device at a time.
 //  A log in from another device waits until the device that is logged in accepts it. When nobody answers for 3 minutes, or
-//  no device is logged in (after a log out, also on the same phone), a link goes to the email. A code from the email counts too. After "Accept" (or the link) every other device
+//  no device is logged in but a bot is still linked, a link goes to the email. A code from the email counts too. With nobody logged in
+//  and no bot linked the person goes straight in: Google (or the code) has already shown that the email is theirs. After "Accept" (or the link) every other device
 //  is logged out. "Decline" three times on one day closes new log ins until the next day (Sri Lanka time).
 //  What waits here lives only in memory: after a restart the person just logs in again.
 // =====================================================================
@@ -31,7 +32,7 @@ export function deviceLabel(req, body, kind) {
   return name || (kind === 'ios' ? 'iPhone' : 'Android')
 }
 
-/** env: { db, save, grant(email, ask) -> answer with a new token, live(a) -> [{hash, who, ask, seen}], notify(a, label), mail(email, label, link) } */
+/** env: { db, save, grant(email, ask) -> answer with a new token, live(a) -> [{hash, who, ask, seen}], linked(a), notify(a, label), mail(email, label, link) } */
 export function createLogins(env) {
   const byPoll = new Map(), byLink = new Map(), byMail = new Map()   // sha of the secrets -> what waits; email -> what waits
   const made = new Map()                                             // email -> times of the latest asks
@@ -76,7 +77,7 @@ export function createLogins(env) {
       }
       if (same) return null                                                             // the same device again
       if (d.device && live.some((s) => !s.who) && (a.devs || []).includes(d.device)) return null   // the same phone, logged in before this rule
-      if (!live.length && proven) return null
+      if (!live.length && (proven || !env.linked(a))) return null
       if (before && d.who && before.who === d.who && (before.state === 'ask' || before.state === 'mail')) return [200, { ...view(before), poll: before.pollRaw }]
       const times = (made.get(email) || []).filter((t) => Date.now() - t < 3600_000)
       if (times.length >= 6) return [429, { error: 'too_many', message: 'Too many log in requests for this account. Try again in an hour.' }]

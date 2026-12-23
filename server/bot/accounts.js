@@ -281,6 +281,7 @@ export function linkAccountNumber(req, n) {
 // ---------------- log in on one device at a time ----------------
 const logins = createLogins({
   db: () => db, save, live: liveSessions,
+  linked: (a) => (C.botsOf?.(a.email) || []).length > 0,
   grant: (email, d) => { const accountToken = newToken(email, d); return { ok: true, accountToken, account: pubAccount(db.byEmail[email]) } },
   notify: (a) => { try { askHook?.(accountPhones(accId(a.email))) } catch {} },
   mail: (email, label, link) => sendMail(email, 'Log in to Zanebot?', linkEmailHtml(label, link)),
