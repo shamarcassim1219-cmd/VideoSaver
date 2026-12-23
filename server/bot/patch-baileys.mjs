@@ -30,6 +30,38 @@ export function patchCaller(src) {
     // it waited 15 s before every call for a sign that never came; the engine is ready long before
     .replace(wait, 'const VOIP_READY_TIMEOUT_MS = 2_500;')
 }
+/** The line for picture and sound of a call goes over WhatsApp's relays. Two mistakes in the library left it at "connecting" for ever:
+ *  - it took the first login it was given even when WebRTC refuses it (too long, empty, a line break in it);
+ *  - after one refused try the relay stayed marked "connecting", so the right login that came a moment later was never used. */
+export function patchRelay(src) {
+  if (src.includes('ZANE_RELAY')) return src
+  const cred = 'answerSdp = replaceIceCredentials(answerSdp, info.authToken ?? info.token, info.key);'
+  const quit = 'if (connection.state === "open" || connection.state === "connecting") {'
+  const miss = 'this._log("[RTC RELAY ENSURE CONNECTION ERROR]", connection.info?.id, err?.message || err);'
+  const head = 'const buildRemoteRelayAnswer = '
+  if (![cred, quit, miss, head].every((x) => src.split(x).length === 2)) return ''
+  return src
+    .replace(head, () => `/* ZANE_RELAY */
+const iceClean = (x) => String(x ?? "").replace(/\\s+/g, "");
+const iceOk = (x, min) => x.length >= min && x.length <= 256 && /^[A-Za-z0-9+\\/=_#-]+$/.test(x);
+const iceUser = info => { const all = [info.authToken, info.token].map(iceClean); return all.find(x => iceOk(x, 4)) ?? ""; };
+const iceShape = x => { const c = String(x ?? ""); return x == null ? "none" : c.length + (/[^A-Za-z0-9+\\/=]/.test(c) ? " odd:" + [...new Set(c.replace(/[A-Za-z0-9+\\/=]/g, ""))].slice(0, 5).map(z => z.charCodeAt(0)).join(",") : ""); };
+const iceKeyOf = info => iceUser(info) + "|" + iceClean(info.key);
+` + head)
+    .replace(cred, 'answerSdp = replaceIceCredentials(answerSdp, iceUser(info), iceClean(info.key));')
+    .replace(quit, () => `if (!iceUser(info) || !iceOk(iceClean(info.key), 22)) {
+                this._log("[RTC RELAY LOGIN WARNING]", "auth " + iceShape(info.authToken), "token " + iceShape(info.token), "key " + iceShape(info.key));
+                return;   // packets wait in the buffer until the relay list brings a usable login
+            }
+            if (connection.refused === iceKeyOf(info)) return;
+            ` + quit)
+    .replace(miss, () => miss + `
+                connection.refused = iceKeyOf(info);
+                connection.state = "failed";
+                if (connection.connectionTimeout) { clearTimeout(connection.connectionTimeout); connection.connectionTimeout = null; }
+                this._closePeerObjects(connection);
+                this._log("[RTC RELAY LOGIN ERROR]", "auth " + iceShape(info.authToken), "token " + iceShape(info.token), "key " + iceShape(info.key));`)
+}
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   // Video call library: it ships its WASM as text parts that have to be decoded once
   const decode = path.join(dir, 'node_modules', 'baileys-caller', 'scripts', 'decode-voip-wasm.mjs')
@@ -41,6 +73,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       const src = fs.readFileSync(engine, 'utf8'), out = patchCaller(src)
       if (out && out !== src) fs.writeFileSync(engine, out)
       console.log(`[video-call] ${out ? 'ready' : 'the library has changed, later calls may stay silent'}`)
+      const relay = path.join(dir, 'node_modules', 'baileys-caller', 'dist', 'relay-transport.js')
+      const r0 = fs.readFileSync(relay, 'utf8'), r1 = patchRelay(r0)
+      if (r1 && r1 !== r0) fs.writeFileSync(relay, r1)
+      console.log(`[video-call] media line ${r1 ? 'ready' : 'has changed in the library, left alone'}`)
     } else console.log('[video-call] library is not installed')
   } catch (e) { console.log(`[video-call] patch skipped: ${e.message}`) }
   try {

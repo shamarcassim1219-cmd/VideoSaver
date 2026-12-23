@@ -115,7 +115,7 @@ export function createVideoCall ({ sock, online, off, settings, save, allowed, d
   const run = async (job, lib, number, buf, maxMs) => {
     const base = path.join(os.tmpdir(), `vcall-${crypto.randomUUID()}`)
     const src = base + '.src', file = base + '.mp4', poster = base + '.jpg'
-    const seen = [], t0 = Date.now()   // the library's last steps
+    const t0 = Date.now()
     // times of the main steps, one line in the log for every call: it shows where a slow or silent call stopped
     const steps = [], step = (x) => steps.push(`${x} ${((Date.now() - t0) / 1000).toFixed(1)}s`)
     // what WhatsApp and the media line said, each change once: call states, answers, relay connections, errors (no names or numbers)
@@ -126,18 +126,14 @@ export function createVideoCall ({ sock, online, off, settings, save, allowed, d
       if (tag === 'RTC CALL STATE') remark(`state${a[1]}@${((Date.now() - t0) / 1000).toFixed(1)}`)
       else if (tag === 'RTC INCOMING CALL STANZA') remark(`got-${o?.tag}`)
       else if (/RELAY (CONN|ICE) STATE|RELAY DC/.test(tag)) remark(`${tag.replace('RTC RELAY ', '').toLowerCase()} ${a[2] ?? ''}`.trim())
-      else if (/ERROR|WARNING|MISMATCH/.test(tag)) remark(`${tag}: ${a.slice(1).filter((x) => typeof x === 'string').join(' ').replace(/\d{5,}/g, '#').slice(0, 100)}`)
-      seen.push(a.map((x) => typeof x === 'string' ? x : typeof x === 'number' ? String(x) : '').join(' ').slice(0, 160)); if (seen.length > 30) seen.shift()
+      else if (/ERROR|WARNING|MISMATCH/.test(tag)) remark(`${tag}: ${a.slice(1).filter((x) => typeof x === 'string').join(' ').replace(/\d{5,}/g, '#').slice(0, 240)}`)
     }
     const bot = sock(), keys = bot?.authState?.keys, keysSet = keys?.set
     let client = null, why = 'failed', played = false, timers = []
     try {
       await fs.writeFile(src, buf, { mode: 0o600 })
       if (!await lengthOf(src)) fail('bad_file')
-      // the video is made ready WHILE it rings, so the phone rings at once
       let badFile = false
-      const ready = prepareVideo(src, file, poster, Math.round(maxMs / 1000)).then((ms) => { step('video ready'); return ms })
-        .catch((e) => { console.log(`[video-call] ${e.message}`); badFile = true; job.call?.end(); return 0 })
       if (job.stopped) return note(number, false, 'stopped')
       if (!online() || sock() !== bot) fail('not_running')
       client = await lib.makeVoipClient(bot, { logger })
@@ -146,6 +142,9 @@ export function createVideoCall ({ sock, online, off, settings, save, allowed, d
       // While it rings nothing of the video is used up: only a black picture and silence are sent.
       const call = job.call = await client.call(number, { isVideo: true, videoSource: 'black', audioSource: 'silence', audioStartDelayMs: 0, durationMs: 0, endWhenQueueEmpty: false })
       job.state = 'ringing'; step('ringing')
+      // the video is made ready WHILE it rings, so the phone rings at once
+      const ready = prepareVideo(src, file, poster, Math.round(maxMs / 1000)).then((ms) => { step('video ready'); return ms })
+        .catch((e) => { console.log(`[video-call] ${e.message}`); badFile = true; job.call?.end(); return 0 })
       if (job.stopped || badFile) call.end()
       timers.push(setTimeout(() => { if (!played) call.end() }, RING_MS))
       const ACTIVE = lib.CallState?.Active ?? 6
@@ -178,10 +177,10 @@ export function createVideoCall ({ sock, online, off, settings, save, allowed, d
       if (badFile) { played = false; why = 'bad_file'; return note(number, false, why) }
       if (!played && !job.stopped) why = /error|failed/.test(String(reason)) ? 'failed' : 'no_answer'
       note(number, played, played ? '' : job.stopped ? 'stopped' : why)
-      if (!played && why === 'failed') console.log(`[video-call] ended (${reason}): ${seen.join(' | ')}`)
+      if (!played && why === 'failed') console.log(`[video-call] ended (${reason})`)
     } catch (e) {
       note(number, false, VCALL_TEXT[e?.message] ? e.message : 'failed')
-      if (!VCALL_TEXT[e?.message]) console.log(`[video-call] ${e?.message || e}: ${seen.join(' | ')}`)
+      if (!VCALL_TEXT[e?.message]) console.log(`[video-call] ${e?.message || e}`)
     } finally {
       console.log(`[video-call] steps: ${steps.join(', ')} | ${media.join(' ; ')}`)
       for (const t of timers) { clearTimeout(t); clearInterval(t) }
