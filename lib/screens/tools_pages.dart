@@ -647,8 +647,9 @@ class ChatFilterBar extends StatelessWidget {
 
 class ChatsPage extends StatefulWidget {
   final bool locked;
+  final bool archived; // the Archived folder
   final bool embedded; // used as a tab inside the WhatsApp bot page
-  const ChatsPage({super.key, this.locked = false, this.embedded = false});
+  const ChatsPage({super.key, this.locked = false, this.archived = false, this.embedded = false});
   @override
   State<ChatsPage> createState() => _ChatsPageState();
 }
@@ -688,6 +689,11 @@ class _ChatsPageState extends State<ChatsPage> {
             onTap: () { Navigator.pop(sheet); _toggleFav(m); },
           ),
           ListTile(
+            leading: Icon(m['archived'] == true ? Icons.unarchive_outlined : Icons.archive_outlined),
+            title: Text(m['archived'] == true ? tx('Unarchive') : tx('Archive')),
+            onTap: () { Navigator.pop(sheet); _archive(m, m['archived'] != true, reload); },
+          ),
+          ListTile(
             leading: Icon(Icons.delete_outline_rounded, color: VC.red),
             title: Text(tx('Delete chat'), style: TextStyle(color: VC.red)),
             onTap: () { Navigator.pop(sheet); _deleteChat(c, m, reload); },
@@ -723,6 +729,16 @@ class _ChatsPageState extends State<ChatsPage> {
     }
   }
 
+  Future<void> _archive(Map m, bool on, VoidCallback reload) async {
+    try {
+      await BotApi.I.archiveChat(m['jid'].toString(), on);
+      reload();
+      if (mounted) _toast(context, on ? tx('Chat archived') : tx('Chat unarchived'));
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
+  }
+
   Future<void> _clearAll(BuildContext c, VoidCallback reload) async {
     final ok = await showDialog<bool>(
       context: c,
@@ -747,11 +763,24 @@ class _ChatsPageState extends State<ChatsPage> {
   @override
   Widget build(BuildContext context) => _ListPage(
         embedded: widget.embedded,
-        title: widget.locked ? tr('tLocked') : tr('tChats'),
+        title: widget.archived ? tx('Archived') : widget.locked ? tr('tLocked') : tr('tChats'),
         empty: tr('noItems'),
         autoRefresh: const Duration(seconds: 15),
-        load: () async => (((await BotApi.I.api('/api/chats', query: {'locked': widget.locked ? '1' : '0'}))['chats'] as List?) ?? []).cast<Map>(),
+        load: () async => (((await BotApi.I.api('/api/chats', query: {'locked': widget.locked ? '1' : '0', 'archived': widget.archived ? '1' : '0'}))['chats'] as List?) ?? []).cast<Map>(),
         top: (c, all) => [
+          // the Archived folder, shown only on the normal list (like WhatsApp)
+          if (!widget.archived && !widget.locked)
+            InkWell(
+              onTap: () => Navigator.of(c).push(MaterialPageRoute(builder: (_) => const ChatsPage(archived: true))),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(4, 2, 4, 8),
+                child: Row(children: [
+                  Icon(Icons.archive_outlined, size: 22, color: VC.sub),
+                  const SizedBox(width: 14),
+                  Text(tx('Archived'), style: const TextStyle(fontWeight: FontWeight.w600)),
+                ]),
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
             child: ChatFilterBar(

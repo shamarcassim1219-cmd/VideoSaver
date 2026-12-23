@@ -1219,13 +1219,19 @@ const spamTrack = new Map()
     },
     // locked = false: normal list (locked chats hidden, like on the phone); true: only the locked chats
     // groups you are in show up even before a message was seen in them (names come from WhatsApp's group list)
-    chats: (locked = false) => [...chatStore.values(), ...[...contactStore.entries()]
+    chats: (locked = false, archived = false) => [...chatStore.values(), ...[...contactStore.entries()]
       .filter(([j, ct]) => j.endsWith('@g.us') && ct?.name && !chatStore.has(j))
       .map(([j]) => ({ jid: j, name: '', at: 0, unread: 0, last: '', fromMe: false, msgs: [] }))]
-      .filter((c) => !!contactStore.get(c.jid)?.locked === !!locked)
+      .filter((c) => {
+        const ct = contactStore.get(c.jid)
+        if (archived) return !!ct?.archived && !ct?.locked   // the Archived folder
+        if (locked) return !!ct?.locked                       // the Locked folder (its own, archive aside)
+        return !ct?.locked && !ct?.archived                   // the normal list hides locked and archived
+      })
       .sort((a, b) => b.at - a.at)
       .map((c, i) => ({ jid: c.jid, name: chatName(c.jid), number: numberOf(c.jid), last: c.last, at: c.at, unread: c.unread || 0, fromMe: c.fromMe, st: c.fromMe ? (c.msgs?.[c.msgs.length - 1]?.st || 0) : 0, group: c.jid.endsWith('@g.us'),
-        me: myIds().includes(c.jid), locked: !!contactStore.get(c.jid)?.locked, pic: i < 80 ? picOf(c.jid) : (contactStore.get(c.jid)?.pic || '') })),
+        me: myIds().includes(c.jid), locked: !!contactStore.get(c.jid)?.locked, archived: !!contactStore.get(c.jid)?.archived, pic: i < 80 ? picOf(c.jid) : (contactStore.get(c.jid)?.pic || '') })),
+    archivedCount: () => [...chatStore.keys()].filter((j) => contactStore.get(j)?.archived && !contactStore.get(j)?.locked).length,
     // download one kept photo / voice / video / sticker for the app
     media: async (mid) => {
       const sock = session.sock
@@ -1711,6 +1717,15 @@ const spamTrack = new Map()
     // Clear every chat from the app's chat list.
     clearChats: () => {
       chatStore.clear()
+      saveChats()
+      return true
+    },
+    // Archive / unarchive a chat (it moves to the Archived folder, like WhatsApp).
+    archiveChat: (jid, on) => {
+      const j = normJid(jid)
+      const ct = contactStore.get(j) || {}
+      if (on) ct.archived = true; else delete ct.archived
+      contactStore.set(j, ct)
       saveChats()
       return true
     },

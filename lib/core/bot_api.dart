@@ -442,6 +442,8 @@ class BotApi {
   Future<void> clearChats() => api('/api/chats/clear', body: const {});
   /// Replies to a contact's status (quotes it like WhatsApp, or sends a plain message if the quote can't be built).
   Future<void> replyStatus(String jid, String id, String text) => api('/api/status/reply', body: {'jid': jid, 'id': id, 'text': text});
+  /// Archives or unarchives a chat (it moves to the Archived folder, like WhatsApp).
+  Future<void> archiveChat(String jid, bool on) => api('/api/chat/archive', body: {'jid': jid, 'on': on});
   /// Disappearing messages for one chat: 0 = off, 86400 = 24 hours, 604800 = 7 days, 7776000 = 90 days.
   Future<Map<String, dynamic>> chatDisappear(String jid, int secs) => api('/api/chat/disappear', body: {'jid': jid, 'secs': secs});
   String dlFileUrl(String id) => '${Config.botServer}/api/dl/file/$id';

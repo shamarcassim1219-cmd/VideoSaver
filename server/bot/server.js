@@ -1282,7 +1282,7 @@ async function handle(req, res) {
   {
     const p = url.pathname
     const toolOf = p === '/api/chats' ? (body.locked === true || body.locked === '1' ? 'locked' : 'chats')
-      : (p === '/api/viewonce' || p === '/api/viewonce/delete' || p === '/api/chat' || p === '/api/chat/send' || p === '/api/chat/send-media' || p === '/api/chat/send-sticker' || p === '/api/chat/send-location' || p === '/api/chat/send-contact' || p === '/api/chat/send-poll' || p === '/api/chat/stickers' || p === '/api/chat/remove' || p === '/api/chats/clear' || p === '/api/chat/disappear' || p === '/api/chat/edit' || p === '/api/chat/delete' || p === '/api/chat/older' || p === '/api/profile' || p === '/api/profile/photo' || p === '/api/deleted') ? 'chats'
+      : (p === '/api/viewonce' || p === '/api/viewonce/delete' || p === '/api/chat' || p === '/api/chat/send' || p === '/api/chat/send-media' || p === '/api/chat/send-sticker' || p === '/api/chat/send-location' || p === '/api/chat/send-contact' || p === '/api/chat/send-poll' || p === '/api/chat/stickers' || p === '/api/chat/remove' || p === '/api/chats/clear' || p === '/api/chat/archive' || p === '/api/chat/disappear' || p === '/api/chat/edit' || p === '/api/chat/delete' || p === '/api/chat/older' || p === '/api/profile' || p === '/api/profile/photo' || p === '/api/deleted') ? 'chats'
       : p === '/api/blocked' ? (body.block || body.unblock ? 'chats' : 'blocked') : p === '/api/meme' ? 'meme' : p.startsWith('/api/soundsticker') ? 'soundsticker' : p === '/api/schedule' ? 'schedule'
       : p === '/api/calls' ? 'calls' : (p === '/api/statuses' || p === '/api/status/reply') ? 'statuses' : p === '/api/report' ? 'report'
       : (p === '/api/presence' || p === '/api/presence/mode') ? 'lastseen'
@@ -1611,7 +1611,19 @@ async function handle(req, res) {
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
         const locked = body.locked === true || body.locked === '1'
-        return send(res, 200, { ok: true, chats: s.chats(locked), lockedCount: s.lockedCount() })
+        const archived = body.archived === true || body.archived === '1'
+        return send(res, 200, { ok: true, chats: s.chats(locked, archived), lockedCount: s.lockedCount(), archivedCount: s.archivedCount() })
+      }
+      case '/api/chat/archive': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        const jid = String(body.jid || '')
+        if (!jid) return send(res, 400, { error: 'no_jid' })
+        try { s.archiveChat(jid, body.on !== false) } catch { return send(res, 500, { error: 'failed', message: 'Could not archive this chat.' }) }
+        return send(res, 200, { ok: true })
       }
       case '/api/media': {
         const n = auth(body, req)
