@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import '../core/christmas.dart';
 import '../core/lang.dart';
 import '../core/native.dart';
 import '../core/theme.dart';
@@ -234,6 +235,7 @@ class _PhotoEditorState extends State<PhotoEditor> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => SnowLayer.clear.value++);
     _open();
   }
 
@@ -250,6 +252,7 @@ class _PhotoEditorState extends State<PhotoEditor> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.addPostFrameCallback((_) => SnowLayer.clear.value--);
     _cap.dispose();
     for (final i in {for (final l in [..._undo, _look, _cut]) if (l != null) l.image}) {
       i.dispose();
@@ -574,7 +577,7 @@ class _PhotoEditorState extends State<PhotoEditor> {
                     setState(() => _once = !_once);
                     ScaffoldMessenger.of(context)
                       ..hideCurrentSnackBar()
-                      ..showSnackBar(SnackBar(duration: const Duration(seconds: 2), content: Text(_once ? tr('sendOnceSub') : tx('It can be opened any number of times.'))));
+                      ..showSnackBar(SnackBar(behavior: SnackBarBehavior.floating, margin: const EdgeInsets.fromLTRB(16, 0, 16, 78), duration: const Duration(seconds: 2), content: Text(_once ? tr('sendOnceSub') : tx('It can be opened any number of times.'))));
                   },
                   icon: Container(
                     width: 26,

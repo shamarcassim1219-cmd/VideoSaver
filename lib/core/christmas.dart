@@ -121,10 +121,13 @@ class SnowLayer extends StatelessWidget {
   final Widget child;
   const SnowLayer({super.key, required this.child});
 
+  /// Pages that must be seen without snow (the photo editor: it looked as if it was drawn on the photo) count themselves in here.
+  static final clear = ValueNotifier<int>(0);
+
   @override
   Widget build(BuildContext context) => Stack(textDirection: TextDirection.ltr, children: [
         Positioned.fill(child: child),
-        if (isChristmasTime) const Positioned.fill(child: SnowFall()),
+        if (isChristmasTime) Positioned.fill(child: ValueListenableBuilder<int>(valueListenable: clear, builder: (_, n, __) => n > 0 ? const SizedBox() : const SnowFall())),
       ]);
 }
 
