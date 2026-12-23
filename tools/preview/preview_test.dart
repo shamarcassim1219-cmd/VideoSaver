@@ -189,7 +189,7 @@ void main() {
     await LoginAsks.I.look();
     await _wait(t, 3);
     await t.tap(find.text('Accept'));
-    await _wait(t, 5);
+    await _wait(t, 16); // the phone looks again after 1.4 seconds
     expect(_answered, 'true');
     expect(AccountApi.I.loggedIn, false);
     expect(loginNote.isNotEmpty, true);
