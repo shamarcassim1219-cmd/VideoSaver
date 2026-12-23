@@ -878,10 +878,13 @@ export function codeTake(acc, phone, made, raw) {
   save()
   return { ok: true, code: c.code, percent: c.percent, until: c.percent ? now + c.days * DAY : 0, promo: pubPromo(p.dev[acc]) }
 }
-const codeRow = (c, bought) => ({ code: c.code, note: c.note || '', percent: c.percent, days: c.days, max: c.max || 0, until: c.until || 0, on: !!c.on, live: liveCode(c), made: c.made,
-  users: c.users.length, bought: c.users.filter((u) => bought(u.acc, u.at)).length, last: c.users.at(-1)?.at || 0 })
-/** Shamar: all codes. bought(acc, since) says if that account has paid for something since then. */
-export const codesAdmin = (bought) => ({ ok: true, codes: Object.values(db.codes || {}).sort((a, b) => b.made - a.made).map((c) => codeRow(c, bought)) })
+const codeRow = (c, paid) => {
+  const all = c.users.map((u) => paid(u.acc, u.at)), sum = (f) => money(all.reduce((a, x) => a + x[f], 0))
+  return { code: c.code, note: c.note || '', percent: c.percent, days: c.days, max: c.max || 0, until: c.until || 0, on: !!c.on, live: liveCode(c), made: c.made,
+  users: c.users.length, deposits: all.filter((x) => x.deposited > 0).length, bought: all.filter((x) => x.buys.length).length, deposited: sum('deposited'), spent: sum('spent'), last: c.users.at(-1)?.at || 0 }
+}
+/** Shamar: all codes. paid(acc, since) = { deposited, spent, buys } of that account since then. */
+export const codesAdmin = (paid) => ({ ok: true, currency: WALLET_CURRENCY, codes: Object.values(db.codes || {}).sort((a, b) => b.made - a.made).map((c) => codeRow(c, paid)) })
 /** Shamar: makes a code (isNew) or changes one. What people already have does not change. */
 export function codeSave(b) {
   const code = String(b?.code || '').toUpperCase().trim(), key = plainCode(code)
@@ -906,10 +909,10 @@ export function codeSave(b) {
   save()
   return { ok: true }
 }
-export function codeUsers(raw, bought) {
+export function codeUsers(raw, paid) {
   const key = plainCode(raw), c = Object.hasOwn(db.codes || {}, key) ? db.codes[key] : null
   if (!c) return { error: 'not_found', message: 'This code does not exist any more.' }
-  return { ok: true, ...codeRow(c, bought), people: c.users.slice(-1000).reverse().map((u) => { const e = promoDb().dev[u.acc]; return { acc: u.acc, at: u.at, bought: bought(u.acc, u.at), discount: e?.shared && plainCode(e.code) === key ? (e.used ? 'used' : e.pending ? 'pending' : e.until > Date.now() ? 'open' : 'ended') : '' } }) }
+  return { ok: true, currency: WALLET_CURRENCY, ...codeRow(c, paid), people: c.users.slice(-1000).reverse().map((u) => { const e = promoDb().dev[u.acc]; return { acc: u.acc, at: u.at, ...paid(u.acc, u.at), discount: e?.shared && plainCode(e.code) === key ? (e.used ? 'used' : e.pending ? 'pending' : e.until > Date.now() ? 'open' : 'ended') : '' } }) }
 }
 /** The people keep what they got, and still cannot use a second code. */
 export function codeDelete(raw) {

@@ -8,7 +8,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import config from './config.js'
-import { initExtra, appExtra, adminExtra, accountExtra, logoRoute, boughtSince } from './ms-extra.js'
+import { initExtra, appExtra, adminExtra, accountExtra, logoRoute, paidSince } from './ms-extra.js'
 import { lockText, unlockText, hideInPhoto, readFromPhoto, SPY_TEXT } from './spytools.js'
 import { initTgUser, tgUserApp, tgUserAdmin, tguOf } from './tguser.js'
 import { initPlatforms, platformOn, platformFull, FULL_MSG, pubPlatforms, setPlatform, sendPlatformLogo, addAdminSession, adminSessionOf, listAdminSessions, removeAdminSessions, adminTopic } from './platforms.js'
@@ -693,11 +693,11 @@ async function adminRoute(req, res, url, clientIp) {
     // promo codes that new people type when they make their account, and who came through which code
     if (url.pathname === '/admin/codes' || url.pathname.startsWith('/admin/codes/')) {
       const post = req.method === 'POST', b = post ? await readBody(req) : null
-      const out = url.pathname === '/admin/codes' ? (post ? codeSave(b) : codesAdmin(boughtSince))
-        : url.pathname === '/admin/codes/users' ? codeUsers(url.searchParams.get('code'), boughtSince)
+      const out = url.pathname === '/admin/codes' ? (post ? codeSave(b) : codesAdmin(paidSince))
+        : url.pathname === '/admin/codes/users' ? codeUsers(url.searchParams.get('code'), paidSince)
           : url.pathname === '/admin/codes/delete' && post ? codeDelete(b.code) : { error: 'not_found', message: 'Not found.' }
       if (out.people) for (const x of out.people) { x.email = accountEmail(x.acc) || '(deleted account)'; delete x.acc }
-      if (post && out.ok) Object.assign(out, codesAdmin(boughtSince))
+      if (post && out.ok) Object.assign(out, codesAdmin(paidSince))
       return send(res, out.error === 'not_found' ? 404 : out.error ? 400 : 200, out)
     }
     if (url.pathname === '/admin/botkeys/delete' && req.method === 'POST') {

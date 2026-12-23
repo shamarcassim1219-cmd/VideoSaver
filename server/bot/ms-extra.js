@@ -95,9 +95,13 @@ const lastOf = (n) => pay.payments.filter((p) => p.number === n).sort((a, b) => 
 const lastFor = (n, dev) => (n ? lastOf(n) : pay.payments.filter((p) => !p.number && own(p) === dev && p.type !== 'topup').sort((a, b) => b.created - a.created)[0] || null)
 /** The account (or phone) a payment belongs to: what was sent before the account update moved along. */
 const own = (p) => p.acc || C.ownerOf(p.device)
-/** Has this account paid for a package since then (from the wallet, or a slip that was approved)? */
-export const boughtSince = (acc, since) => walletOf(acc).log.some((e) => e.type === 'purchase' && e.at >= since) ||
-  pay.payments.some((x) => x.type !== 'topup' && x.status === 'approved' && x.created >= since && own(x) === acc)
+/** What an account put into its wallet and bought since then: approved top-ups, wallet purchases and approved slips. */
+export function paidSince(acc, since) {
+  const log = walletOf(acc).log.filter((e) => e.at >= since), sum = (l) => Math.round(l.reduce((a, x) => a + x.amount, 0) * 100) / 100
+  const buys = log.filter((e) => e.type === 'purchase').map((e) => ({ name: e.title, amount: Math.abs(e.amount), at: e.at }))
+  for (const x of pay.payments) if (x.type !== 'topup' && x.status === 'approved' && x.created >= since && own(x) === acc) buys.push({ name: `${x.offer} plan (slip)`, amount: priceAmount(x.price), at: x.decided || x.created })
+  return { deposited: sum(log.filter((e) => e.type === 'topup')), spent: sum(buys), buys: buys.sort((a, b) => b.at - a.at) }
+}
 const pubOffers = () => C.getOffers().filter((o) => !o.feats || o.feats.length).map((o) => ({ ...o, amount: priceAmount(o.price) }))
 const pubPay = (p) => p && ({ type: p.type || 'plan', amount: p.amount || 0, id: p.id, status: p.status, reason: p.reason || '', offer: p.offer, days: p.days, price: p.price, method: p.method || '', ref: p.ref, created: p.created, decided: p.decided || 0 })
 
