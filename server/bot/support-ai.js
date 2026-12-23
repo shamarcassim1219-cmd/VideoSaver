@@ -1,7 +1,7 @@
 // The AI helper of the in-app Help chat (Gemini). It knows the app, reads the photos people send, and hands the chat to
 // the Local Team when it is not sure or when the person asks for a human. It cannot change anything: it only writes text.
 // The key stays on this server (GEMINI_API_KEY in /etc/ms-bot.env). Without it every message goes to the team, as before.
-import { AUTO, GROUPS } from './data.js'
+import { AUTO, GROUPS, TG_AUTO, TG_GROUPS } from './data.js'
 import { TOOL_LIST } from './plans.js'
 
 const KEY = () => process.env.GEMINI_API_KEY || ''
@@ -21,24 +21,46 @@ function count(who) {
   return true
 }
 
-const APP = `ZANEBOT is an Android and iPhone app by the Local Team (Sri Lanka). Tabs at the bottom: the video downloader, Bots, and Settings.
-ACCOUNT: a person logs in with email and password or with Google. One account works on one phone at a time; a second phone waits until the first one allows it. Pro, the wallet and the linked WhatsApp number belong to the account (email). Forgot password: the link on the login page. Change password, language, light/dark look, log out and Delete account are in Settings.
-DOWNLOADER: paste or share a video link (TikTok, Instagram, Facebook, YouTube and more) and choose a quality.
-LINK A WHATSAPP BOT: Bots tab > WhatsApp > type the number with its country code > get a code. Then in WhatsApp on that phone: Linked devices > Link a device > "Link with phone number instead" > type the code. The code works for a short time; when it has expired ask for a new one. One phone can use one WhatsApp number. The WhatsApp phone must have internet while linking. If linking fails: check the number and country code, remove old linked devices in WhatsApp (it allows only a few), update WhatsApp, wait a few minutes and try once more. The bot runs on our server day and night, so the app does not have to stay open.
-BOT STOPPED: usually the plan ended (Bots tab shows it) or the bot was removed under Linked devices in WhatsApp: then link it again.
-CHANGING THE NUMBER: Bots tab > unlink. The number of changes is limited; the app has a button to ask the Local Team for a reset.
-COMMANDS start with a dot, for example .menu. By default only the owner of the bot can use them; ".mode public" lets everyone, ".mode private" only the owner.
-MANAGE THE BOT: Bots tab > WhatsApp opens Chats, Tools, Automatic (on/off switches, bot language) and Commands.
-CHATS in the app: send text, photos, videos, voice, documents, stickers, location, contacts, polls and "send once" photos. Long-press a chat to favourite, archive or delete it.
-STATUSES: Tools > Statuses; a status can be answered with text or voice.
-TELEGRAM BOT: Bots tab > Telegram. Make a bot with @BotFather in Telegram, paste its token in the app, then open the bot and press Start.
-PLANS: Settings > Buy package. Pay from the wallet (works right away), or pay by one of the shown methods and send the reference number with a photo of the slip; the team checks it by hand and then the plan turns on. Rejected payments show the reason there. WALLET: Settings > Wallet > Top up, also checked by hand. A new number can get a free trial once. The daily reward gives a little bot time every day, and Invite friends gives a reward when a friend links a bot.
-UPDATES: Settings > Check for updates. The iPhone app is installed as a file with a sideloading tool such as SideStore or AltStore, from zanebot.online; it is not in the App Store.
-CALL RECORDER exists only on Android.
-REPORT A PROBLEM: Settings > Report a problem.`
+const APP = `ZANEBOT is an Android and iPhone app by the Local Team (Sri Lanka). It runs a person's own WhatsApp bot and Telegram bot on our server day and night, so the app does not have to stay open. The app has two tabs at the bottom: Bots and Settings. There is no download page in the app: videos and songs are downloaded with the bot's commands in WhatsApp or Telegram (.dl, .song, .video).
+
+ACCOUNT: sign up or log in with email and password or with Google. One account works on one device at a time: a new device waits until Accept is pressed on the device that is logged in, or until the person opens the link in the email that was sent and presses Verify. After that the old device is logged out. Pro, the wallet and the linked WhatsApp number belong to the email. Forgot password: on the login page, a 6-digit code comes to the email (look in spam too); a password needs 6 letters or more. The light / dark switch is on the login page and at the top of the app.
+SETTINGS PAGE, from top to bottom: Wallet, Buy package, Language (English, Sinhala, Singlish, Tamil, Tanglish), Notifications, Invite friends, Help chat (this chat), Report a problem, My messages, Check for updates (iPhone), Refund policy, About Zanebot (also the Terms), and at the very bottom Account: Change password, Log out, Delete account. A linked bot must be unlinked in the Bots tab before logging out if the app asks for it.
+
+LINK A WHATSAPP BOT: Bots tab > WhatsApp > agree to the terms > type the WhatsApp number with its country code (example 94711234567) > a code is shown. In WhatsApp on that phone: the three dots > Linked devices > Link a device > "Link with phone number instead" > type the code. The code works for 3 minutes; then ask for a new one.
+If linking does not work: check the number and the country code, make sure the phone has internet, remove old devices under Linked devices, update WhatsApp, wait a few minutes and try again with a new code. When the box says that it is full or off, new bots cannot be linked right now.
+One phone can use only one WhatsApp number. To change it: unlink the old number, or press "Reset this phone" in the Bots tab. It can be changed 3 times a day on one phone; after that "Request a reset from the Local Team" is there.
+THE BOT DOES NOT ANSWER: 1) Bots tab: does it say that the plan has ended? Then buy a plan. 2) Is it still under Linked devices in WhatsApp? If not, link it again. 3) By default only the owner can use the commands: ".mode public" opens them for everyone, ".mode private" closes them. 4) A command starts with a dot, like .menu. 5) The command group can be switched off in the bot's Settings page.
+BAN RISK: tools like bots can lead WhatsApp to restrict or ban a number. We keep the risk low but nobody can promise that it is zero. Bulk messages, spam and unofficial calls make it much higher.
+UNLINK: Bots tab > WhatsApp > Settings > Danger zone > Unlink. If it still shows in WhatsApp > Linked devices, remove it there.
+
+MANAGE THE WHATSAPP BOT (Bots tab > WhatsApp): Settings (automatic switches, command groups on / off, bot language, welcome / goodbye / rules texts where {name} and {group} work, unlink), Chats, Commands, Tools.
+CHATS: send text, photos, videos, voice messages, documents, stickers kept from the chats, location, contacts, polls and "send once" photos. Long-press a chat to add it to favourites, archive it or delete it. Deleting only removes it from the app's list.
+TOOLS:
+- Chats, Locked chats, Deleted messages, View once: messages that arrive while the bot is connected are kept there. Older ones cannot be brought back.
+- Statuses: contacts' statuses of the last 24 hours; answer one with text or voice.
+- Calls, Reports (a day or a week), Blocked contacts.
+- Under the name in a chat: online, typing or last seen. "tap to see last seen" means that tracking is off; "last seen hidden" means that the contact (or your own WhatsApp privacy setting) hides it.
+- Last seen: turn on "Track online / offline". Nothing shows for a contact who hides it in WhatsApp.
+- Busy mode and auto replies: answers new messages while busy, for hours that can be set, or when a message is a certain word. Scheduled messages: sent at the chosen time.
+- Bulk message: one message to many chats, one by one, only to people who have written before. High ban risk.
+- Secret message (locked with a password), Hidden message in photo (always send that photo as a document, otherwise the message is lost), Self-destruct message (deleted for everyone after a time), Hacker prank (always ends by saying it was a joke), Password toolkit.
+- Number checker: country, line type, WhatsApp business profile and scam reports of a number.
+- Sound sticker: a sticker with a sound; video up to 10 MB, sound up to 8 MB, the clip is 8 seconds at most.
+- Video call: plays a video (under 30 MB) as a WhatsApp call to yourself or someone who has written to you, 10 calls a day.
+- Voice Call Recorder: Android only, needs the microphone permission and the call on loudspeaker. It does not exist on iPhone.
+"The Local Team turned this off for now" means the tool is closed for everyone. A lock means that it needs a package.
+
+TELEGRAM BOT (Bots tab > Telegram): open @BotFather in Telegram, create a new bot, copy the token and paste it in the app, press "Start this Telegram bot", then open the claim link once in Telegram and press Start: that makes the person the owner. It needs a package with Telegram; when that ends the bot is paused and starts again by itself after buying. To see every group message: @BotFather > /setprivacy > the bot > Disable, then add the bot to the group again. The bot must be an admin of a group for the group tools. "Chats in the app" and "Message everyone" are in its manage page.
+
+PLANS: Settings > Buy package. Pro opens everything; some packages open only parts (listed below). Pay from the wallet and it turns on right away, or pay with one of the shown ways and send the reference number and a photo of the slip; the Local Team checks it by hand. A promo code can be typed on that page. If a payment was rejected, the reason is shown there and it can be sent again.
+WALLET: Settings > Wallet > Top up, with a slip, also checked by hand. The history is on the same page.
+FREE TIME: a number that was never linked before may get a free trial, and a new account may get a little Pro time. Invite friends (Settings): share your link; the reward comes when a friend installs Zanebot from it and links a bot. Each friend's phone counts once.
+REFUND POLICY: an activated plan is not refunded, also not when WhatsApp or Telegram bans a number, or when a wrong number, plan or slip was sent. If the bot did not work because of a fault on our side, write here within 24 hours: the team fixes it or adds time. Any refund is decided only by the Local Team.
+UPDATES: Android shows a banner and a notification when a new version is ready and installs it from the app. The iPhone app is not in the App Store: it is a file from zanebot.online that is installed with a sideloading tool such as SideStore or AltStore, and has to be signed again regularly there. An iPhone app that closes by itself right after opening was a fault of versions 1.1.2 and 1.1.3: install the newest one over it.`
 
 const RULES = `You are the support assistant in the Help chat of the Zanebot app. You are an AI, never say you are a human.
-Answer in the language and script the customer writes in (Sinhala, Singlish, Tamil, Tanglish or English), friendly, simple and short, with numbered steps when they have to do something. Plain text, no markdown.
+You speak five languages: Sinhala (සිංහල), Singlish (Sinhala in English letters), Tamil (தமிழ்), Tanglish (Tamil in English letters) and English.
+Always answer in the language AND the letters of the customer's last message: "bot eka wada na" gets Singlish, "bot velai seyyala" gets Tanglish, "බොට් එක වැඩ නෑ" gets Sinhala, a mix gets the main one. People make spelling mistakes: work out what they mean. If they ask for another language, change to it. Names of buttons stay as they are in the app. Be friendly, simple and short, with numbered steps when they have to do something. Plain text, no markdown.
 Use only the facts below. If the answer is not there, do not guess: forward.
 Set "forward" to true when: the customer asks for an admin / human / the team; you do not understand or are not sure; the same problem is still there after your steps; it is about a payment, slip, top-up, refund, missing money or missing plan of theirs, a ban, a lost account, deleting data, a security problem or a complaint; or the photo shows an error you do not know.
 When you forward, the reply tells them in one or two sentences that you are passing the chat to the Local Team and what details or photo would help.
@@ -49,10 +71,11 @@ Answer with JSON only: {"reply": "text for the customer", "forward": true or fal
 
 /** What the helper knows. offers = the packages on sale now, mine = facts about this customer that the server looked up itself. */
 function knowledge(offers, methods, mine) {
-  const plans = offers.map((o) => `- ${o.name}: ${o.price || 'price in the app'}, ${o.hours ? o.hours + ' hours' : o.days + ' days'}${o.feats?.length ? `, only: ${o.feats.join(', ')}` : ', everything'}`).join('\n')
+  const plans = offers.map((o) => `- ${o.name}: ${o.price || 'price in the app'}, ${o.hours ? o.hours + ' hours' : o.days + ' days'}${o.feats?.length ? `, only: ${o.feats.map((k) => ({ wa: 'WhatsApp bot', tg: 'Telegram bot' }[k] || TOOL_LIST.find((t) => t[0] === k)?.[1] || k)).join(', ')}` : ', everything'}`).join('\n')
   return `${RULES}\n\n=== THE APP ===\n${APP}\n\n=== TOOLS (Bots > WhatsApp > Tools; some need a package) ===\n${TOOL_LIST.map((t) => t[1]).join(', ')}\n\n` +
-    `=== AUTOMATIC SWITCHES ===\n${AUTO.map((a) => `- ${a[1]}: ${a[2]}`).join('\n')}\n\n` +
-    `=== COMMANDS ===\n${GROUPS.map((g) => `${g[1]}: ${g[3].map(([c, d]) => `${c} (${d})`).join('; ')}`).join('\n')}\n\n` +
+    `=== WHATSAPP AUTOMATIC SWITCHES ===\n${AUTO.map((a) => `- ${a[1]}: ${a[2]}`).join('\n')}\n\n` +
+    `=== WHATSAPP COMMANDS ===\n${GROUPS.map((g) => `${g[1]}: ${g[3].map(([c, d]) => `${c} (${d})`).join('; ')}`).join('\n')}\n\n` +
+    `=== TELEGRAM SWITCHES ===\n${TG_AUTO.map((a) => `- ${a[1]}: ${a[2]}`).join('\n')}\n\n=== TELEGRAM COMMANDS ===\n${TG_GROUPS.map((g) => `${g[1]}: ${g[3].map(([c, d]) => `${c} (${d})`).join('; ')}`).join('\n')}\n\n` +
     `=== PACKAGES NOW ===\n${plans || 'See Buy package in the app.'}\nWays to pay: wallet${methods.length ? ', ' + methods.join(', ') : ''} (account details are on the Buy package page).\n\n=== THIS CUSTOMER ===\n${mine || 'Nothing known.'}`
 }
 
@@ -100,14 +123,38 @@ export async function supportAnswer({ who, messages, offers, methods, mine, read
 }
 
 /** A message that is only a request for a human: no AI needed. */
-export const wantsHuman = (text) => /^(please |pls )?((talk|speak|connect|chat)( me)? (to|with) )?(an? |the )?(admin|human|agent|real person|local team|ඇඩ්මින්|admin ?t? (ona|one)|ඇඩ්මින් (ඕන|ඕනේ)|admin (ඕන|ඕනේ)|அட்மின்)( please| pls)?[.!?]*$/i.test(String(text || '').trim())
+export const wantsHuman = (text) => {
+  const t = String(text || '').trim().toLowerCase().replace(/[.!?…]+$/, '').replace(/\s+/g, ' ')
+  return t.length <= 60 && /(^|\s)(admin|human|agent|real person|local team|ඇඩ්මින්|අයිතිකාරයා|அட்மின்)(ට|ව|\s|$)/u.test(t) &&
+    (/^(admin|human|agent|local team|ඇඩ්මින්|அட்மின்)$/u.test(t) ||
+     /\b(talk|speak|connect|chat|call|need|want|please|ona|one|oni|ekka|ekkala|katha|kata|venum|vendum|pesa|pesanum)\b|ඕන|කතා|දෙන්න|வேண்டும்|பேச/u.test(t))
+}
 
-const pick = (text, en, si, ta) => (/[\u0D80-\u0DFF]/.test(text) ? si : /[\u0B80-\u0BFF]/.test(text) ? ta : en)
-export const helloText = (text) => pick(text,
-  '👋 Hi! I am the Zanebot AI assistant. I will answer right here. You can also send a photo of the problem. Your messages are read by Google Gemini, so do not send passwords. Type "admin" any time to talk to the Local Team.',
-  '👋 ආයුබෝවන්! මම Zanebot AI සහායකයා. මෙතනම පිළිතුරු දෙන්නම්. ප්‍රශ්නයේ පින්තූරයක් එවන්නත් පුළුවන්. පණිවිඩ Google Gemini මගින් කියවන නිසා මුරපද එවන්න එපා. Local Team එක්ක කතා කරන්න ඕන නම් "admin" කියලා ලියන්න.',
-  '👋 வணக்கம்! நான் Zanebot AI உதவியாளர். இங்கேயே பதில் தருகிறேன். பிரச்சினையின் படத்தையும் அனுப்பலாம். செய்திகளை Google Gemini படிப்பதால் கடவுச்சொற்களை அனுப்ப வேண்டாம். Local Team உடன் பேச "admin" என்று எழுதுங்கள்.')
-export const handText = (text) => pick(text,
-  '👤 I have passed this chat to the Local Team. They will reply here.',
-  '👤 මේ කතාබහ Local Team එකට යැව්වා. එයාලා මෙතනින්ම පිළිතුරු දෙයි.',
-  '👤 இந்த உரையாடலை Local Team-க்கு அனுப்பிவிட்டேன். அவர்கள் இங்கே பதிலளிப்பார்கள்.')
+/** The language of the fixed texts: the letters first, then common Singlish / Tanglish words, then the language of the app. */
+export function langOf(text, app = '') {
+  const t = ' ' + String(text || '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ') + ' '
+  if (/[\u0D80-\u0DFF]/.test(t)) return 'si'
+  if (/[\u0B80-\u0BFF]/.test(t)) return 'ta'
+  const hits = (words) => words.filter((w) => t.includes(` ${w} `)).length
+  const sl = hits(['mage', 'mata', 'eka', 'eke', 'ekak', 'oya', 'oyage', 'mama', 'nane', 'nehe', 'naha', 'wenne', 'venne', 'wenawa', 'venava', 'karanne', 'krnne', 'karanna', 'krnna', 'kohomada', 'mokada', 'mokakda', 'ai', 'puluwan', 'puluwanda', 'thiyenawa', 'wada', 'ona', 'machan', 'bn', 'danna', 'ganna', 'kiyala', 'kiyanna'])
+  const tl = hits(['enna', 'epdi', 'eppadi', 'illa', 'irukku', 'iruku', 'panna', 'pannanum', 'pannunga', 'venum', 'vendum', 'vela', 'velai', 'seyyala', 'en', 'enoda', 'ennoda', 'enakku', 'enaku', 'naan', 'unga', 'sollunga', 'mudiyala', 'mudiyuma', 'varala', 'aagala', 'anna', 'ithu', 'romba'])
+  if (sl || tl) return sl >= tl ? 'singlish' : 'tanglish'
+  if (!t.trim() || t.trim().length < 3) return ['si', 'ta', 'singlish', 'tanglish'].includes(app) ? app : 'en'
+  return 'en'
+}
+const HELLO = {
+  en: '👋 Hi! I am the Zanebot AI assistant. I will answer right here. You can also send a photo of the problem. Your messages are read by Google Gemini, so do not send passwords. Type "admin" any time to talk to the Local Team.',
+  si: '👋 ආයුබෝවන්! මම Zanebot AI සහායකයා. මෙතනම පිළිතුරු දෙන්නම්. ප්‍රශ්නයේ පින්තූරයක් එවන්නත් පුළුවන්. පණිවිඩ Google Gemini මගින් කියවන නිසා මුරපද එවන්න එපා. Local Team එක්ක කතා කරන්න ඕන නම් "admin" කියලා ලියන්න.',
+  singlish: '👋 Ayubowan! Mama Zanebot AI assistant. Methanama uththara dennam. Prashnaye photo ekak ewannath puluwan. Messages Google Gemini eken kiyawana nisa passwords ewanna epa. Local Team ekka katha karanna ona nam "admin" kiyala liyanna.',
+  ta: '👋 வணக்கம்! நான் Zanebot AI உதவியாளர். இங்கேயே பதில் தருகிறேன். பிரச்சினையின் படத்தையும் அனுப்பலாம். செய்திகளை Google Gemini படிப்பதால் கடவுச்சொற்களை அனுப்ப வேண்டாம். Local Team உடன் பேச "admin" என்று எழுதுங்கள்.',
+  tanglish: '👋 Vanakkam! Naan Zanebot AI assistant. Ingaye bathil tharen. Problem oda photo kooda anuppalam. Messages ah Google Gemini padikkum, athanala passwords anuppa vendam. Local Team kooda pesa "admin" nu type pannunga.'
+}
+const HAND = {
+  en: '👤 I have passed this chat to the Local Team. They will reply here.',
+  si: '👤 මේ කතාබහ Local Team එකට යැව්වා. එයාලා මෙතනින්ම පිළිතුරු දෙයි.',
+  singlish: '👤 Me chat eka Local Team ekata yawwa. Eyala methaninma reply karai.',
+  ta: '👤 இந்த உரையாடலை Local Team-க்கு அனுப்பிவிட்டேன். அவர்கள் இங்கே பதிலளிப்பார்கள்.',
+  tanglish: '👤 Intha chat ah Local Team ku anuppitten. Avanga ingaye reply pannuvanga.'
+}
+export const helloText = (text, app) => HELLO[langOf(text, app)]
+export const handText = (text, app) => HAND[langOf(text, app)]

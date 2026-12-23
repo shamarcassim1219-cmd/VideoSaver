@@ -149,6 +149,8 @@ class BotApi {
   String photoUrl(String jid) =>
       '${Config.botServer}/api/profile/photo?jid=${Uri.encodeQueryComponent(jid)}&device=${Uri.encodeQueryComponent(_device)}';
   Future<Map<String, dynamic>> profile(String jid) => api('/api/profile', query: {'jid': jid});
+  /// Online / typing / last seen of one contact: {presence, lastSeen, tracking, connected}.
+  Future<Map<String, dynamic>> chatSeen(String jid) => api('/api/chat/seen', query: {'jid': jid});
   Future<void> setBlock(String jid, bool block) => api('/api/blocked', body: {if (block) 'block': jid else 'unblock': jid});
   // ---- last seen (contact online / offline history) ----
   /// {connected, trackOnline, onlineCount, watchingCount, contacts: [{jid, name, state, lastState, lastEventAt, onlineAt, offlineAt, alert, watching, events}]}
@@ -474,7 +476,7 @@ class BotApi {
   Future<Map<String, dynamic>> thread(String id) async =>
       ((await _call('/api/support/thread', query: {'id': id}))['thread'] as Map).cast<String, dynamic>();
   Future<Map<String, dynamic>> newThread(String type, String subject, String text, {String info = '', String? number, List<int>? photo}) async =>
-      ((await _call('/api/support/new', body: {'type': type, 'subject': subject, 'text': text, 'number': number ?? this.number, 'info': info, if (photo != null) 'image': base64Encode(photo)}))['thread'] as Map)
+      ((await _call('/api/support/new', body: {'type': type, 'subject': subject, 'text': text, 'number': number ?? this.number, 'info': info, 'lang': Lang.I.code, if (photo != null) 'image': base64Encode(photo)}))['thread'] as Map)
           .cast<String, dynamic>();
   Future<Map<String, dynamic>> sendMessage(String id, String text, {List<int>? photo}) async =>
       ((await _call('/api/support/send', body: {'id': id, 'text': text, if (photo != null) 'image': base64Encode(photo)}))['thread'] as Map).cast<String, dynamic>();

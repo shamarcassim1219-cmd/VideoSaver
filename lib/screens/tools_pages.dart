@@ -853,7 +853,7 @@ class _ChatPageState extends State<ChatPage> {
     _load(first: true);
     _t = Timer.periodic(const Duration(seconds: 6), (_) => _load());
     _loadSeen();
-    _seenT = Timer.periodic(const Duration(seconds: 45), (_) => _loadSeen());
+    _seenT = Timer.periodic(const Duration(seconds: 4), (_) => _loadSeen());
   }
 
   @override
@@ -1552,6 +1552,36 @@ class _ChatPageState extends State<ChatPage> {
   // ---------- last seen under the name (only what WhatsApp really tells us, never a made-up time) ----------
   String _seen = '';
   Timer? _seenT;
+  bool _seenBusy = false;
+  bool _seenOff = false; // "Track online / offline" is off and WhatsApp told nothing: a tap on the line turns it on
+
+  Future<void> _turnOnSeen() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text(tx('Turn on last seen?')),
+        content: Text(tx('WhatsApp only shows the last seen of others while your account is online. So while this is on, your contacts can see you online too. You can turn it off again in Tools > Last seen.')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: Text(tr('cancel'))),
+          FilledButton(style: FilledButton.styleFrom(backgroundColor: VC.green), onPressed: () => Navigator.pop(d, true), child: Text(tx('Turn on'))),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await BotApi.I.presenceTrack(true);
+      if (mounted) {
+        setState(() {
+          _seen = '';
+          _seenOff = false;
+        });
+      }
+      await Future<void>.delayed(const Duration(seconds: 2));
+      await _loadSeen();
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
+  }
 
   String _dayAt(int ms) {
     final d = DateTime.fromMillisecondsSinceEpoch(ms);
@@ -1566,28 +1596,50 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _loadSeen() async {
-    if (widget.jid.endsWith('@g.us')) return;
+    if (widget.jid.endsWith('@g.us') || _seenBusy || !mounted) return;
+    _seenBusy = true;
     String out;
+    var off = false;
     try {
-      final p = await BotApi.I.profile(widget.jid);
+      Map<String, dynamic> p;
+      try {
+        p = await BotApi.I.chatSeen(widget.jid);
+      } on BotError catch (e) {
+        if (e.code != 'not_found') rethrow;
+        p = await BotApi.I.profile(widget.jid); // a server that is not updated yet
+      }
+      if (!mounted) return;
       final presence = (p['presence'] ?? '').toString();
       final last = (p['lastSeen'] as num?)?.toInt() ?? 0;
       if (presence == 'composing') {
-        out = 'typing…';
+        out = tx('typing…');
       } else if (presence == 'recording') {
         out = tx('recording audio…');
       } else if (presence == 'available') {
         out = 'online';
       } else if (last > 0) {
         out = tx('last seen {t}', {'t': _dayAt(last)});
+      } else if (p['connected'] == false) {
+        out = _seen;
+      } else if ((p['tracking'] ?? p['trackOnline']) == false) {
+        off = true;
+        out = tx('tap to see last seen');
       } else {
         // WhatsApp sent nothing: this contact's "Last seen & online" privacy setting is off (or not shared with this number)
         out = tx('last seen hidden');
       }
     } catch (_) {
       out = _seen;   // could not ask the server right now: keep what was shown (no wrong message)
+      off = _seenOff;
+    } finally {
+      _seenBusy = false;
     }
-    if (mounted) setState(() => _seen = out);
+    if (mounted && (out != _seen || off != _seenOff)) {
+      setState(() {
+        _seen = out;
+        _seenOff = off;
+      });
+    }
   }
 
   static const _senderColors = [Color(0xFF1B7F5A), Color(0xFF0A84FF), Color(0xFFE08A00), Color(0xFF8E5CF6), Color(0xFFE0457B), Color(0xFF1AA6B7)];
@@ -1809,14 +1861,18 @@ class _ChatPageState extends State<ChatPage> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                 Text(widget.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700)),
                 if (!group)
-                  AnimatedSwitcher(
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _seenOff ? _turnOnSeen : null,
+                    child: AnimatedSwitcher(
                     duration: const Duration(milliseconds: 300),
                     child: Text(
-                      _seen.isEmpty ? 'checking…' : _seen,
+                      _seen.isEmpty ? tx('checking…') : _seen,
                       key: ValueKey(_seen),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: _seen == 'online' || _seen == 'typing…' || _seen == tx('recording audio…') ? VC.green : VC.sub),
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: _seenOff || _seen == 'online' || _seen == tx('typing…') || _seen == tx('recording audio…') ? VC.green : VC.sub),
+                    ),
                     ),
                   ),
               ]),

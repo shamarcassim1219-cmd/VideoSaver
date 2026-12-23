@@ -61,15 +61,15 @@ class AboutScreen extends StatelessWidget {
   String _story() => switch (Lang.I.code) {
         'si' =>
           'අපි මේ project එක පටන් ගත්තේ 2024.01.01 දින. මේක දිගු ගමනක්, අපි දිගටම වැඩි දියුණු කරනවා.\n\n'
-              'ඔබේ පෞද්ගලිකත්වය අපිට වැදගත්. ඔබේ දත්ත අපි වෙන කාටවත් දෙන්නේ නැහැ.\n\n'
+              'ඔබේ පෞද්ගලිකත්වය අපිට වැදගත්. ඔබේ දත්ත අපි වෙන කාටවත් දෙන්නේ නැහැ. සහාය කතාබහ විතරක් පිළිතුරු දෙන්න AI සේවාවක් (Google Gemini) කියවනවා.\n\n'
               'ඔබේ WhatsApp number එක ban නොවෙන්න අපි ප්‍රවේශම් වෙනවා, ඒ අවදානම හැකි තරම් අඩු කරන දේවල් අපි කරනවා. ඒත් අවදානමක් කිසිසේත් නැහැ කියලා කිසිවෙකුටත් ඇප වෙන්න බැහැ.',
         'singlish' =>
           'Api me project eka patan gaththe 2024.01.01 dina. Meka digu gamanak, api digatama wadi diyunu karanawa.\n\n'
-              'Oyage privacy apita wadagath. Oyage data api wena kawuruta denne na.\n\n'
+              'Oyage privacy apita wadagath. Oyage data api wena kawuruta denne na. Help chat eka witharak uththara denna AI sewawak (Google Gemini) kiyawanawa.\n\n'
               'Oyage WhatsApp number eka ban nowenna api prawesam wenawa, me awadanama hakitharam adu karana dewal api karanawa. Eth awadanamak kisisema naha kiyala kawuruta ape wenna ba.',
         _ =>
           'We started this project on 1 January 2024. It has been a long journey and we keep improving it.\n\n'
-              'Your privacy matters to us. We do not give your data to anyone.\n\n'
+              'Your privacy matters to us. We do not give your data to anyone. Only the Help chat is read by an AI service (Google Gemini) to answer you.\n\n'
               'We take care so that your WhatsApp number does not get banned, and we do what we can to keep that risk as low as possible. Still, nobody can promise that the risk is zero.',
       };
 

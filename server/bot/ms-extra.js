@@ -127,7 +127,7 @@ function handOver(t, say) {
   if (t.human) return
   t.human = true
   const asked = t.messages.filter((m) => m.from === 'user').at(-1)?.text || ''
-  addMsg(t, 'admin', say || handText(asked), '', true)
+  addMsg(t, 'admin', say || handText(asked, t.lang), '', true)
   t.unreadAdmin = Math.max(1, t.unreadAdmin || 0)
   saveSup()
   C.tellAdmins?.(`👤 Needs you: ${(asked || 'Photo').slice(0, 120)}`, 'Shamar', 'inbox:' + t.id)
@@ -152,7 +152,7 @@ async function answer(t) {
         const plan = planOfDevice(own(t)), left = (plan?.until || 0) - now()
         r = await supportAnswer({
           who: t.device, messages: t.messages, offers: pubOffers(), methods: pubMethods().map((m) => m.name),
-          mine: `App: ${/^ios-/.test(t.device) ? 'iPhone' : 'Android'} ${/v[\d.]{1,12}/.exec(t.info || '')?.[0] || ''}\nPlan: ${left > 0 ? `active, about ${Math.ceil(left / 3600_000)} hours left` : 'no active plan'}`,
+          mine: `App: ${/^ios-/.test(t.device) ? 'iPhone' : 'Android'} ${/v[\d.]{1,12}/.exec(t.info || '')?.[0] || ''}\nPlan: ${left > 0 ? `active, about ${Math.ceil(left / 3600_000)} hours left` : 'no active plan'}\nLanguage of their app: ${{ si: 'Sinhala', singlish: 'Singlish', ta: 'Tamil', tanglish: 'Tanglish' }[t.lang] || 'English'} (use it only when the message itself does not show a language)`,
           readImg: (name) => { try { return fs.readFileSync(path.join(upDir(), path.basename(name))) } catch { return null } }
         })
       } catch (e) { console.log('[support ai] ' + String(e?.message || 'error').slice(0, 40)) }
@@ -306,10 +306,10 @@ export async function appExtra(req, res, url, body) {
     const t = {
       id: id8(), type, device: dev, number: C.cleanNumber(body.number || ''),
       subject: type === 'help' ? 'Help' : (SUBJECTS.includes(body.subject) ? body.subject : 'Other'),
-      info: String(body.info || '').slice(0, 300), status: 'open', created: now(), updated: now(), messages: []
+      info: String(body.info || '').slice(0, 300), lang: ['en', 'si', 'singlish', 'ta', 'tanglish'].includes(body.lang) ? body.lang : '', status: 'open', created: now(), updated: now(), messages: []
     }
     // greet them straight away; with the AI on, it says that it is one, and its answer follows
-    if (type === 'help' && aiReady()) { t.bot = true; addMsg(t, 'admin', helloText(text), '', true) }
+    if (type === 'help' && aiReady()) { t.bot = true; addMsg(t, 'admin', helloText(text, t.lang), '', true) }
     addMsg(t, 'user', text, img)
     if (type === 'help' && !t.bot) addMsg(t, 'admin', WELCOME_SUPPORT)
     sup.threads.push(t)
