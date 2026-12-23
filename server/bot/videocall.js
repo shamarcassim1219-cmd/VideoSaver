@@ -7,11 +7,13 @@ import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { spawn } from 'node:child_process'
+import { callRunning, callsRest } from './watchdog.js'
 
 const GAP_MS = 60_000, DAILY = 10
 // One call at a time on the whole server: the library hands the events of every call to the newest one,
 // so two calls at once would get each other's picture and sound.
 const MAX_AT_ONCE = 1
+let preparing = Promise.resolve()
 const RING_MS = 60_000
 let running = 0
 
@@ -51,6 +53,7 @@ export const VCALL_TEXT = {
   bad_number: 'Enter the number with its country code, like 94711234567.',
   not_known: 'You can only call your own number or someone who has sent you a message.',
   no_video: 'Pick a video first (up to 30 MB).',
+  gone: 'Pick the video again.',
   busy: 'A video call is already running.',
   server_busy: 'The server is busy with other calls. Try again in a minute.',
   too_soon: 'Wait one minute between calls.',
@@ -58,6 +61,7 @@ export const VCALL_TEXT = {
   bad_time: 'Pick a time between now and 30 days ahead.',
   too_many: 'You can have 3 scheduled calls at a time.',
   no_library: 'Video calling is not installed on the server yet.',
+  resting: 'Video calls are paused for a short time. Try again later.',
   not_running: 'Your bot is not running right now.',
   no_answer: 'The call was not answered.',
   bad_file: 'This video cannot be played. Pick another one.',
@@ -80,19 +84,41 @@ export function createVideoCall ({ sock, online, off, settings, save, allowed, d
     last = { to, at: Date.now(), ok, why }
     settings.vcallHistory = [{ to, at: Date.now(), ok, why }, ...(settings.vcallHistory || [])].slice(0, 20); save()
   }
+  // The app sends the video as soon as it is picked: it waits here, made ready, and "Send" only names it.
+  let kept = null   // { id, src, file, ready, at }
+  const KEEP_MS = 30 * 60_000
+  const forget = (k) => { if (k) k.ready.finally(() => Promise.all([k.src, k.file, k.poster].map((f) => fs.unlink(f).catch(() => {})))) }
+  const keep = async (video, mins = 1) => {
+    const buf = decode(video)
+    const id = crypto.randomBytes(9).toString('hex'), base = path.join(os.tmpdir(), `vkeep-${id}`)
+    const k = { id, src: base + '.src', file: base + '.mp4', poster: base + '.jpg', at: Date.now() }
+    await fs.writeFile(k.src, buf, { mode: 0o600 })
+    if (!await lengthOf(k.src)) { await fs.unlink(k.src).catch(() => {}); fail('bad_file') }
+    // one at a time on the whole server; null = it can not be played
+    k.ready = preparing = preparing.then(() => prepareVideo(k.src, k.file, k.poster, Math.min(5, Math.max(1, mins)) * 60)).catch((e) => { console.log(`[video-call] ${e.message}`); return null })
+    const old = kept
+    kept = k
+    if (old && old !== current?.kept) forget(old)
+    setTimeout(() => { if (kept === k) { kept = null; if (current?.kept !== k) forget(k) } }, KEEP_MS).unref?.()
+    return { id }
+  }
+  const keptOf = (id) => (kept && kept.id === String(id) ? kept : fail('gone'))
+
   const decode = (video) => {
-    const buf = Buffer.from(String(video || ''), 'base64')
+    const buf = Buffer.isBuffer(video) ? video : Buffer.from(String(video || ''), 'base64')
     if (buf.length < 1000 || buf.length > 30 * 1024 * 1024 || buf.toString('latin1', 4, 8) !== 'ftyp') fail('no_video')
     return buf
   }
 
+  /** video: the file (base64), or { id } of one that keep() has. */
   const start = async (number, video, mins = 1) => {
     const maxMs = Math.min(5, Math.max(1, mins)) * 60_000
     if (off() || !online() || !sock()) fail('not_running')
+    if (callsRest()) fail('resting')
     if (!/^\d{9,15}$/.test(number)) fail('bad_number')
     if (!allowed(`${number}@s.whatsapp.net`)) fail('not_known')
     // mp4 / mov / 3gp files carry "ftyp" at byte 4; nothing else is handed to ffmpeg
-    const buf = decode(video)
+    const have = video?.id ? keptOf(video.id) : null, buf = have ? null : decode(video)
     if (current) fail('busy')
     if (running >= MAX_AT_ONCE) fail('server_busy')
     const now = Date.now()
@@ -104,8 +130,9 @@ export function createVideoCall ({ sock, online, off, settings, save, allowed, d
     if (current) fail('busy')
     if (running >= MAX_AT_ONCE) fail('server_busy')
 
-    const job = current = { call: null, stopped: false, state: 'preparing', to: number }
+    const job = current = { call: null, stopped: false, state: 'preparing', to: number, kept: have }
     running++
+    callRunning(true)
     settings.vcallLog = [...log, now]; save()
     // the app gets its answer now and asks how the call is going: preparing, ringing and playing can take minutes
     run(job, lib, number, buf, maxMs).catch((e) => console.log(`[video-call] ${e?.message || e}`))
@@ -114,7 +141,7 @@ export function createVideoCall ({ sock, online, off, settings, save, allowed, d
 
   const run = async (job, lib, number, buf, maxMs) => {
     const base = path.join(os.tmpdir(), `vcall-${crypto.randomUUID()}`)
-    const src = base + '.src', file = base + '.mp4', poster = base + '.jpg'
+    const src = base + '.src', file = job.kept ? job.kept.file : base + '.mp4', poster = base + '.jpg'
     const t0 = Date.now()
     // times of the main steps, one line in the log for every call: it shows where a slow or silent call stopped
     const steps = [], step = (x) => steps.push(`${x} ${((Date.now() - t0) / 1000).toFixed(1)}s`)
@@ -131,8 +158,10 @@ export function createVideoCall ({ sock, online, off, settings, save, allowed, d
     const bot = sock(), keys = bot?.authState?.keys, keysSet = keys?.set
     let client = null, why = 'failed', played = false, timers = []
     try {
-      await fs.writeFile(src, buf, { mode: 0o600 })
-      if (!await lengthOf(src)) fail('bad_file')
+      if (buf) {
+        await fs.writeFile(src, buf, { mode: 0o600 })
+        if (!await lengthOf(src)) fail('bad_file')
+      }
       let badFile = false
       if (job.stopped) return note(number, false, 'stopped')
       if (!online() || sock() !== bot) fail('not_running')
@@ -143,7 +172,7 @@ export function createVideoCall ({ sock, online, off, settings, save, allowed, d
       const call = job.call = await client.call(number, { isVideo: true, videoSource: 'black', audioSource: 'silence', audioStartDelayMs: 0, durationMs: 0, endWhenQueueEmpty: false })
       job.state = 'ringing'; step('ringing')
       // the video is made ready WHILE it rings, so the phone rings at once
-      const ready = prepareVideo(src, file, poster, Math.round(maxMs / 1000)).then((ms) => { step('video ready'); return ms })
+      const ready = (job.kept ? job.kept.ready.then((ms) => ms ?? fail('bad_file')) : prepareVideo(src, file, poster, Math.round(maxMs / 1000))).then((ms) => { step('video ready'); return ms })
         .catch((e) => { console.log(`[video-call] ${e.message}`); badFile = true; job.call?.end(); return 0 })
       if (job.stopped || badFile) call.end()
       timers.push(setTimeout(() => { if (!played) call.end() }, RING_MS))
@@ -186,8 +215,10 @@ export function createVideoCall ({ sock, online, off, settings, save, allowed, d
       for (const t of timers) { clearTimeout(t); clearInterval(t) }
       try { client?.disconnect() } catch {}   // leaves the bot's own connection open
       if (keys && keysSet) keys.set = keysSet  // the library wraps this for each call
-      await Promise.all([src, file, poster].map((f) => fs.unlink(f).catch(() => {})))
+      if (job.kept) { if (kept !== job.kept) forget(job.kept) }   // else it stays for the next call
+      else await Promise.all([src, file, poster].map((f) => fs.unlink(f).catch(() => {})))
       running--
+      callRunning(false)
       current = null
     }
   }
@@ -205,7 +236,7 @@ export function createVideoCall ({ sock, online, off, settings, save, allowed, d
     if (!/^\d{9,15}$/.test(number)) fail('bad_number')
     if (!allowed(`${number}@s.whatsapp.net`)) fail('not_known')
     if (!Number.isFinite(at) || at < Date.now() + 30_000 || at > Date.now() + 30 * 24 * 60 * 60_000) fail('bad_time')
-    const buf = decode(video)
+    const buf = video?.id ? await fs.readFile(keptOf(video.id).src) : decode(video)
     if (jobs().length >= MAX_JOBS) fail('too_many')
     const id = crypto.randomBytes(6).toString('hex')
     await fs.writeFile(fileOf(id), buf, { mode: 0o600 })
@@ -244,7 +275,7 @@ export function createVideoCall ({ sock, online, off, settings, save, allowed, d
   }
   let timer = null
   const watch = (maxMins) => { clearInterval(timer); timer = setInterval(() => tick(maxMins).catch(() => {}), 20_000) }
-  const dispose = () => { clearInterval(timer); stop() }
+  const dispose = () => { clearInterval(timer); stop(); if (kept) { const k = kept; kept = null; if (current?.kept !== k) forget(k) } }
 
-  return { start, stop, schedule, cancel, list, tick, watch, dispose }
+  return { start, keep, stop, schedule, cancel, list, tick, watch, dispose }
 }

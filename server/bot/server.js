@@ -29,6 +29,7 @@ import { startDiscordBot, discordAdmin, discordInfo } from './discord.js'
 import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
 import * as runner from './runner.js'
 import { wipeKeepingArchive, pruneArchives } from './archive.js'
+import { startWatchdog } from './watchdog.js'
 import { openOffline, hasOfflineData } from './chatview-offline.js'
 import { getSpecialNumbers, setSpecialNumbers, getJoinLinks, setJoinLinks } from './supers.js'
 import { parseNumber, scamOf, reportScam, riskOf } from './numinfo.js'
@@ -184,6 +185,20 @@ function readBody(req, max = 10_000) {
     req.on('end', () => { try { finish(JSON.parse(data || '{}')) } catch { finish({}) } })
     req.on('close', () => finish({}))
     req.on('error', () => finish({}))
+  })
+}
+
+/** A file sent as it is (no base64, a quarter less to send). Empty when it is too big or was cut off. */
+function readFile(req, max) {
+  return new Promise((resolve) => {
+    const parts = []
+    let size = 0
+    const none = () => resolve(Buffer.alloc(0))
+    if (+req.headers['content-length'] > max) { req.resume(); return none() }
+    req.on('data', (c) => { size += c.length; if (size > max) { none(); req.destroy() } else parts.push(c) })
+    req.on('end', () => resolve(Buffer.concat(parts)))
+    req.on('close', none)
+    req.on('error', none)
   })
 }
 
@@ -1101,7 +1116,8 @@ const server = http.createServer(async (req, res) => {
   if (integrity.length) console.log(`[integrity-hint] ${integrity.join(',')} ${req.method} ${url.pathname}`)
   // TEMP DEBUG (language rollout): remove once confirmed working.
 
-  const body = req.method === 'POST' ? await readBody(req, (url.pathname === '/api/meme' || url.pathname === '/api/pay/submit' || url.pathname === '/api/wallet/topup' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : ((url.pathname === '/api/chat/send-media' || url.pathname.startsWith('/api/stego/') || url.pathname === '/api/tg/send-media' || url.pathname === '/api/tgu/send') ? 9_000_000 : url.pathname === '/api/soundsticker' ? 30_000_000 : url.pathname === '/api/videocall' ? 42_000_000 : (url.pathname.startsWith('/api/spy/') || url.pathname === '/api/bulk') ? 60_000 : 10_000)) : Object.fromEntries(url.searchParams)
+  const body = req.method === 'POST' && url.pathname === '/api/videocall/file' ? { file: await readFile(req, 30 * 1024 * 1024), device: url.searchParams.get('device') || '', did: url.searchParams.get('device') || '' }
+    : req.method === 'POST' ? await readBody(req, (url.pathname === '/api/meme' || url.pathname === '/api/pay/submit' || url.pathname === '/api/wallet/topup' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : ((url.pathname === '/api/chat/send-media' || url.pathname.startsWith('/api/stego/') || url.pathname === '/api/tg/send-media' || url.pathname === '/api/tgu/send') ? 9_000_000 : url.pathname === '/api/soundsticker' ? 30_000_000 : url.pathname === '/api/videocall' ? 42_000_000 : (url.pathname.startsWith('/api/spy/') || url.pathname === '/api/bulk') ? 60_000 : 10_000)) : Object.fromEntries(url.searchParams)
   // the app sends number / token in headers (they stay out of URLs and logs); the old way (body / query) still works
   if (req.headers['x-number'] && body.number == null) body.number = String(req.headers['x-number']).slice(0, 20)
   if (req.headers['x-id'] && body.id == null) body.id = String(req.headers['x-id']).slice(0, 40)
@@ -1218,7 +1234,7 @@ const server = http.createServer(async (req, res) => {
       : p === '/api/calls' ? 'calls' : p === '/api/statuses' ? 'statuses' : p === '/api/report' ? 'report'
       : (p === '/api/presence' || p === '/api/presence/mode') ? 'lastseen'
       : p === '/api/numinfo' ? 'numcheck'
-      : p.startsWith('/api/spy/') ? 'spy' : p.startsWith('/api/stego/') ? 'stego' : p === '/api/boom' ? 'boom' : p === '/api/prank' ? 'prank' : p === '/api/bulk' ? 'bulk' : p === '/api/videocall' ? 'vcall'
+      : p.startsWith('/api/spy/') ? 'spy' : p.startsWith('/api/stego/') ? 'stego' : p === '/api/boom' ? 'boom' : p === '/api/prank' ? 'prank' : p === '/api/bulk' ? 'bulk' : p.startsWith('/api/videocall') ? 'vcall'
       : (p === '/api/tools' && req.method === 'POST') ? 'replies' : null
     // blocking / unblocking a contact from a chat itself stays free
     proToolOf = (p === '/api/blocked' && (body.block || body.unblock)) ? null : toolOf
@@ -1908,6 +1924,18 @@ const server = http.createServer(async (req, res) => {
         const off = toolsOffFor(n), free = freeToolsFor(n)
         return send(res, 200, { ok: true, tools: webTools(TOOL_LIST, (k) => off.includes(k) ? 'off' : !globalPro.includes(k) || free.includes(k) || canUse(n, req, body, k) ? 'open' : 'locked') })
       }
+      // the video goes up as soon as it is picked and is made ready here; "Send" then only names it
+      case '/api/videocall/file': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s?.vcall) return send(res, 404, { error: 'not_running', message: VCALL_TEXT.not_running })
+        try { return send(res, 200, { ok: true, ...await s.vcall.keep(body.file, vcallMax) }) } catch (e) {
+          const known = VCALL_TEXT[e?.message]
+          return send(res, known ? 400 : 502, { error: known ? e.message : 'failed', message: known || VCALL_TEXT.failed })
+        }
+      }
       case '/api/videocall': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
         const n = auth(body, req)
@@ -1918,8 +1946,8 @@ const server = http.createServer(async (req, res) => {
           const out = body.stop ? s.vcall.stop()
             : body.list ? s.vcall.list()
             : body.cancel ? await s.vcall.cancel(String(body.cancel))
-            : body.at ? await s.vcall.schedule(cleanNumber(body.to), body.video, Number(body.at), vcallMax)
-            : await s.vcall.start(cleanNumber(body.to), body.video, vcallMax)
+            : body.at ? await s.vcall.schedule(cleanNumber(body.to), body.videoId ? { id: String(body.videoId) } : body.video, Number(body.at), vcallMax)
+            : await s.vcall.start(cleanNumber(body.to), body.videoId ? { id: String(body.videoId) } : body.video, vcallMax)
           return send(res, 200, { ok: true, ...out })
         } catch (e) {
           const known = VCALL_TEXT[e?.message]
@@ -2245,6 +2273,7 @@ initExtra({
 setAccountPhones(accountPhones)
 initPlatforms(path.resolve(SESSIONS_DIR, '..'))
 initIos(path.resolve(SESSIONS_DIR, '..'))
+startWatchdog(path.resolve(SESSIONS_DIR, '..'))
 initWebPush(path.resolve(SESSIONS_DIR, '..'))
 initTgUser(path.resolve(SESSIONS_DIR, '..'))
 
