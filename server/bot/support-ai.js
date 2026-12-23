@@ -234,11 +234,11 @@ export function langOf(text, app = '') {
   return 'en'
 }
 const HELLO = {
-  en: '🤖 I am the Zanebot AI assistant (messages are read by {ai}, do not send passwords). Type "admin" to talk to the Local Team.',
-  si: '🤖 මම Zanebot AI සහායකයා (පණිවිඩ {ai} මගින් කියවනවා, මුරපද එවන්න එපා). Local Team එක්ක කතා කරන්න "admin" කියලා ලියන්න.',
-  singlish: '🤖 Mama Zanebot AI assistant (messages {ai} eken kiyawanawa, passwords ewanna epa). Local Team ekka katha karanna "admin" kiyala liyanna.',
-  ta: '🤖 நான் Zanebot AI உதவியாளர் (செய்திகளை {ai} படிக்கிறது, கடவுச்சொற்களை அனுப்ப வேண்டாம்). Local Team உடன் பேச "admin" என்று எழுதுங்கள்.',
-  tanglish: '🤖 Naan Zanebot AI assistant (messages ah {ai} padikkum, passwords anuppa vendam). Local Team kooda pesa "admin" nu type pannunga.'
+  en: '👋 Hi! I am your Zanebot AI assistant.',
+  si: '👋 ආයුබෝවන්! මම ඔයාගේ Zanebot AI සහායකයා.',
+  singlish: '👋 Hi! Mama oyage Zanebot AI assistant.',
+  ta: '👋 வணக்கம்! நான் உங்கள் Zanebot AI உதவியாளர்.',
+  tanglish: '👋 Vanakkam! Naan unga Zanebot AI assistant.'
 }
 const HAND = {
   en: '👤 I have passed this chat to the Local Team. They will reply here.',
@@ -247,5 +247,5 @@ const HAND = {
   ta: '👤 இந்த உரையாடலை Local Team-க்கு அனுப்பிவிட்டேன். அவர்கள் இங்கே பதிலளிப்பார்கள்.',
   tanglish: '👤 Intha chat ah Local Team ku anuppitten. Avanga ingaye reply pannuvanga.'
 }
-export const helloText = (text, app) => HELLO[langOf(text, app)].replace('{ai}', CF_TOKEN() ? 'Cloudflare AI' : 'Google Gemini')
+export const helloText = (text, app) => HELLO[langOf(text, app)]   // which AI service reads the chat is said in the app's Terms and About page
 export const handText = (text, app) => HAND[langOf(text, app)]
