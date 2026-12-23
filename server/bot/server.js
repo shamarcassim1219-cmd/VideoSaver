@@ -987,10 +987,10 @@ setAccountHook((numbers, accDevs, c) => {
 })
 
 // ---------- routes ----------
-// ---------- the web app: closed, people use the Android and iPhone apps ----------
+// ---------- the web app (zanebot.online/app) ----------
 // A browser cannot send the APK signature, so ONLY the site's own origin and ONLY these few paths are let in without it.
-// WEB_ORIGINS=https://zanebot.online on the server would open it again.
-const WEB_ORIGINS = (process.env.WEB_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean)
+// WEB_ORIGINS= (empty) on the server closes it.
+const WEB_ORIGINS = (process.env.WEB_ORIGINS ?? 'https://zanebot.online').split(',').map((s) => s.trim()).filter(Boolean)
 // A browser forgets its own ids, and money and plans hang on the "phone id". So a web user's phone id is made here from
 // the linked number (secret, never sent out); whatever id the browser sends is ignored.
 const WEB_KEY_FILE = path.join(path.dirname(TOOLS_FILE), 'web-device-key')
@@ -1117,6 +1117,11 @@ const server = http.createServer(async (req, res) => {
   const mail = accountEmailOf(req), acc = mail ? accId(mail) : ''
   body.phone = phone
   body[ACC] = acc
+  // help chat and notices of a web user with no number linked: an id made from the account
+  if (web && acc && !phone && /^\/api\/(support|push)\//.test(url.pathname)) {
+    body.device = body.did = body.phone = webDid(acc)
+    noteAccountDevice(req, body.phone)
+  }
   if (acc) {
     if (phone) { noteAccountDevice(req, phone); adoptPhone(phone, acc) }
     if (!/^\/api\/(account|support|dl|push|runner|reward|invite)(\/|$)/.test(url.pathname)) body.device = body.did = acc
@@ -1426,6 +1431,8 @@ const server = http.createServer(async (req, res) => {
         // No number has to be linked: Pro starts on the phone itself.
         const no = auth(body, req), giftNo = no && isRegistered(no) ? no : ''
         const g = giftStatus(did, giftNo, mail, body.phone)
+        // a browser has no id of its own, so there the offer hangs on a linked number: else every new email would get it again
+        if (web && !giftNo && g.available) { g.needLink = true; if (url.pathname === '/api/gift/claim') return send(res, 401, { error: 'need_link', message: 'Link a WhatsApp number first.' }) }
         if (url.pathname === '/api/gift/status') return send(res, 200, { ok: true, ...g })
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
         if (!giftNo && !mail) return send(res, 401, { error: 'need_login', message: 'Log in first.' })
