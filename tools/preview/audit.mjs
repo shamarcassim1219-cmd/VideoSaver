@@ -10,7 +10,7 @@ const src = fs.readFileSync('./server.js', 'utf8') + fs.readFileSync('./ms-extra
 const routes = [...new Set([...src.matchAll(/'(\/(?:api|admin)\/[a-z0-9/-]*[a-z0-9])'/g)].map((m) => m[1]))]
 // a bot of account A on the server's disk; B will try to get it with A's own bot key
 const NA = '94722222222', KA = crypto.randomBytes(24).toString('hex'), accOf = (e) => 'acc-' + sha('zanebot-account|' + e).slice(0, 40)
-fs.mkdirSync(path.join(S, NA)); fs.writeFileSync(path.join(S, NA, 'meta.json'), JSON.stringify({ token: KA, created: now, acc: accOf('a@audit.test'), device: 'android-audit-phone-000a' }))
+const makeBot = () => { fs.mkdirSync(path.join(S, NA), { recursive: true }); fs.writeFileSync(path.join(S, NA, 'meta.json'), JSON.stringify({ token: KA, created: now, acc: accOf('a@audit.test'), device: 'android-audit-phone-000a' })) }
 let bad = 0, n = 0
 const ok = (c, what) => { n++; if (!c) { bad++; console.log('AUDIT-FAIL ' + what) } }
 const p = spawn('node', ['server.js'], { env: { PATH: process.env.PATH, HOME: R, NODE_ENV: 'production', PORT, HOST: '127.0.0.1', SESSIONS_DIR: S, PLANS_FILE: path.join(R, 'plans.json'), ADMIN_KEY: KEY, DATA_KEY: crypto.randomBytes(32).toString('hex'), REQUIRE_SIG: '0', TRUST_PROXY: '1', EMAIL_PROVIDER: 'brevo', EMAIL_API_KEY: 'x', EMAIL_FROM: 'a@audit.test', EMAIL_TEST_URL: 'http://127.0.0.1:9/' }, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -71,6 +71,8 @@ try {
   // without a login the Help chat is limited
   let stop = 0; for (let i = 0; i < 20; i++) if ((await call('/api/support/new', { dev: 'android-flood-' + i, body: { type: 'help', text: 'x' }, fresh: false })).c === 429) stop++
   ok(stop >= 4, 'flood of help chats is not stopped')
+  makeBot()   // after the start: the server clears folders of bots that were never linked
+  { const x = await call('/api/chats', { token: TA, dev: 'android-audit-phone-000a', body: { number: NA, token: KA } }); ok(x.c === 403 && x.j?.error === 'need_pro', 'the test bot of A is not known: ' + x.c + x.t.slice(0, 80)) }
   // a changed app: B has A's phone id and A's bot key, and calls every tool directly
   for (const r of routes.filter((x) => /^\/api\/(chat|media|photos|profile|status|settings|bulk|spy|stego|boom|prank|schedule|calls|viewonce|deleted|logout|report|blocked|videocall|presence|meme|hide-online)/.test(x))) {
     for (const t of [TB, '']) { const x = await call(r, { token: t, dev: 'android-audit-phone-000a', body: { number: NA, token: KA, jid: 'x@s.whatsapp.net', id: 'x', text: 'x', acc: accOf('a@audit.test') } }); ok(x.c >= 400 && !x.t.includes(KA), `${r} works with a stolen bot key: ${x.c}`) }
