@@ -1860,6 +1860,7 @@ const spamTrack = new Map()
       .sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 500).map((x) => ({ jid: x.jid, name: chatName(x.jid), at: x.at || 0 })),
   })
   session.vcall = createVideoCall({
+    web: asBrowser,
     sock: () => session.sock, online: () => session.status === 'connected', off: botOff, settings, save, dir, shut: () => botOff() || !!hooks.toolOff?.('vcall'),
     // the own number, or someone who has written to this number
     allowed: (jid) => myIds().includes(jid) || !!chatStore.get(normJid(jid))?.msgs?.some((y) => !y.fromMe)
@@ -1939,6 +1940,31 @@ const updateBio = (sock) => sock.updateProfileStatus(
   `🤖 ${config.BOT_NAME} | ⏱ ${uptime()} | 👑 ${config.FOUNDER.name}`
 ).catch(() => {})
 
+// WhatsApp gives a call its media line only when this device is a browser. With WA_DEVICE=android the bot therefore connects as
+// a browser for the time of a video call, and as Android (needed for view-once media) again a few minutes later.
+let webUntil = 0, webNow = false, webTimer = null
+const wantsAndroid = (creds) => process.env.WA_DEVICE === 'android' && creds?.registered && typeof Browsers.android === 'function'
+function asBrowser (ms = 4 * 60_000) {
+  if (process.env.WA_DEVICE !== 'android') return Promise.resolve(true)
+  webUntil = Math.max(webUntil, Date.now() + ms)
+  clearTimeout(webTimer)
+  webTimer = setTimeout(function back () {
+    if (stopped) return
+    if (session.vcall?.list().call) { webUntil = Date.now() + 60_000; webTimer = setTimeout(back, 60_000); return }
+    webUntil = 0
+    if (webNow) quickRestart()
+  }, webUntil - Date.now() + 500)
+  if (!webNow && session.status === 'connected') quickRestart()
+  return new Promise((resolve) => {
+    const t0 = Date.now(), t = setInterval(() => {
+      const ok = webNow && session.status === 'connected'
+      if (ok || stopped || Date.now() - t0 > 20_000) { clearInterval(t); resolve(ok) }
+    }, 100)
+  })
+}
+let quick = false
+function quickRestart () { quick = true; try { session.sock?.end(undefined) } catch {} }
+
 async function startBot() {
   if (stopped) return
   const { state, saveCreds } = await useEncryptedMultiFileAuthState(dir)
@@ -1950,8 +1976,7 @@ async function startBot() {
     logger,
     // WA_DEVICE=android: an already linked session connects as an Android device (view-once media is delivered only then).
     // A new link (pairing code) always uses the normal browser identity, because the pairing code does not work in Android mode.
-    browser: (process.env.WA_DEVICE === 'android' && state.creds.registered && typeof Browsers.android === 'function')
-      ? Browsers.android('13') : Browsers.ubuntu('Chrome'),
+    browser: (webNow = !wantsAndroid(state.creds) || Date.now() < webUntil) ? Browsers.ubuntu('Chrome') : Browsers.android('13'),
     markOnlineOnConnect: presenceOnline()
   })
 
@@ -2188,7 +2213,8 @@ async function startBot() {
         return setStatus('logged_out')
       }
       if (session.status === 'connected') setStatus('reconnecting')
-      setTimeout(startBot, 3000)
+      setTimeout(startBot, quick ? 50 : 3000)
+      quick = false
     } else if (connection === 'open') {
       clearTimeout(pairTimer)
       if (presenceOnline()) startOnline(sock)

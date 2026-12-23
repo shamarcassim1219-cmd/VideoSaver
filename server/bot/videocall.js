@@ -8,6 +8,12 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { callRunning, callsRest } from './watchdog.js'
+import { callLibrary } from './callproc.js'
+import { createRequire } from 'node:module'
+
+const here = createRequire(import.meta.url)
+/** The library and its media part must be installed; the call itself runs in a process of its own. */
+const ownProcess = async () => { for (const m of ['baileys-caller', '@roamhq/wrtc']) try { here.resolve(m) } catch (e) { if (e.code === 'MODULE_NOT_FOUND') throw e } return callLibrary() }
 
 const GAP_MS = 60_000, DAILY = 10
 // One call at a time on the whole server: the library hands the events of every call to the newest one,
@@ -69,7 +75,7 @@ export const VCALL_TEXT = {
 }
 const fail = (code) => { throw new Error(code) }
 
-export function createVideoCall ({ sock, online, off, settings, save, allowed, dir, shut, library = async () => (await Promise.all([import('baileys-caller'), import('@roamhq/wrtc')]))[0], playDelay = 1200 }) {
+export function createVideoCall ({ web = async () => true, sock, online, off, settings, save, allowed, dir, shut, library = ownProcess, playDelay = 1200 }) {
   let current = null   // { call, stopped, state: preparing | ringing | playing, to }
   let last = null      // how the newest call ended: { to, at, ok, why }
 
@@ -90,6 +96,7 @@ export function createVideoCall ({ sock, online, off, settings, save, allowed, d
   const forget = (k) => { if (k) k.ready.finally(() => Promise.all([k.src, k.file, k.poster].map((f) => fs.unlink(f).catch(() => {})))) }
   const keep = async (video, mins = 1) => {
     const buf = decode(video)
+    web().catch(() => {})   // a call will follow: the line is made ready meanwhile
     const id = crypto.randomBytes(9).toString('hex'), base = path.join(os.tmpdir(), `vkeep-${id}`)
     const k = { id, src: base + '.src', file: base + '.mp4', poster: base + '.jpg', at: Date.now() }
     await fs.writeFile(k.src, buf, { mode: 0o600 })
@@ -155,8 +162,7 @@ export function createVideoCall ({ sock, online, off, settings, save, allowed, d
       else if (/RELAY (CONN|ICE) STATE|RELAY DC/.test(tag)) remark(`${tag.replace('RTC RELAY ', '').toLowerCase()} ${a[2] ?? ''}`.trim())
       else if (/ERROR|WARNING|MISMATCH/.test(tag)) remark(`${tag}: ${a.slice(1).filter((x) => typeof x === 'string').join(' ').replace(/\d{5,}/g, '#').slice(0, 240)}`)
     }
-    const bot = sock(), keys = bot?.authState?.keys, keysSet = keys?.set
-    let client = null, why = 'failed', played = false, timers = []
+    let client = null, why = 'failed', played = false, timers = [], bot, keys, keysSet
     try {
       if (buf) {
         await fs.writeFile(src, buf, { mode: 0o600 })
@@ -164,7 +170,11 @@ export function createVideoCall ({ sock, online, off, settings, save, allowed, d
       }
       let badFile = false
       if (job.stopped) return note(number, false, 'stopped')
-      if (!online() || sock() !== bot) fail('not_running')
+      if (!await web()) fail('not_running')
+      step('connected')
+      if (job.stopped) return note(number, false, 'stopped')
+      bot = sock(); keys = bot?.authState?.keys; keysSet = keys?.set
+      if (!online() || !bot) fail('not_running')
       client = await lib.makeVoipClient(bot, { logger })
       step('engine')
       if (job.stopped) return note(number, false, 'stopped')
@@ -187,12 +197,15 @@ export function createVideoCall ({ sock, online, off, settings, save, allowed, d
           const length = await ready
           if (badFile || job.stopped) return
           job.state = 'playing'; step('playing')
+          if (call.startVideo) call.startVideo(file)
+          else {
           call._audioSource = call._videoSource = file   // if the line drops and comes back, it is this video again
           call.play(file)
           call.playVideo(file)
           // pictures of the ringing time that still wait in the line would hold the video back behind its sound
           const v = call._videoFeeder
           if (v) { v._queue = []; v._pendingParts = []; v._pendingBytes = 0 }
+          }
           // the library does not always notice the end of the sound, so the call ends by the length of the video
           timers.push(setTimeout(() => call.end(), Math.min(maxMs, length || maxMs) + 1500))
         }, playDelay))
@@ -204,7 +217,8 @@ export function createVideoCall ({ sock, online, off, settings, save, allowed, d
       if (net) remark(`packets sent ${net.sentPackets} received ${net.receivedPackets}`)
       await ready   // its files are removed below
       if (badFile) { played = false; why = 'bad_file'; return note(number, false, why) }
-      if (!played && !job.stopped) why = /error|failed/.test(String(reason)) ? 'failed' : 'no_answer'
+      if (/STUCK|engine_exit/.test(String(reason))) played = false
+      if (!played && !job.stopped) why = /error|failed|STUCK|engine_exit/.test(String(reason)) ? 'failed' : 'no_answer'
       note(number, played, played ? '' : job.stopped ? 'stopped' : why)
       if (!played && why === 'failed') console.log(`[video-call] ended (${reason})`)
     } catch (e) {
