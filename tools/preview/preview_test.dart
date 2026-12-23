@@ -89,7 +89,7 @@ void _size(WidgetTester t) {
   addTearDown(t.view.reset);
 }
 int _latest = 15;
-bool _loggedOut = false;
+bool _loggedOut = false, _cvDone = false;
 bool _full = false; // as many bots as Shamar allows are connected
 final _seen = <String>[];
 Map<String, Object?>? _ask; // the device that wants to log in
@@ -136,6 +136,16 @@ final _mock = MockClient((r) async {
       {'id': '1', 'jid': 'a@s.whatsapp.net', 'name': 'Nimal', 'me': true, 'kind': 'text', 'text': 'හෙට උදේ 9ට හම්බවෙමු', 'sentAt': now - 9000000, 'at': now - 60000, 'group': false},
       {'id': '2', 'jid': 'b@g.us', 'name': 'Family', 'me': false, 'from': 'Kamal', 'kind': 'image', 'text': '', 'sentAt': now - 9900000, 'at': now - 600000, 'group': true},
     ]});
+  }
+  if (p == '/api/chatvideo') {
+    final b = jsonDecode(r.body) as Map;
+    Directory('test/shots').createSync(recursive: true);
+    for (final (i, f) in (b['frames'] as List).indexed) {
+      File('test/shots/cvframe_$i.png').writeAsBytesSync(base64Decode(f as String));
+    }
+    debugPrint('CV-STEPS ${jsonEncode(b['steps'])}');
+    _cvDone = true;
+    return http.Response(jsonEncode({'error': 'cv_busy', 'message': 'Another video is being made. Try again in a moment.'}), 429);
   }
   if (p == '/api/chat') {
     return _j({'ok': true, 'msgs': [
@@ -311,6 +321,16 @@ void main() {
   shot('8_call', () => const VideoCallPage());
   shot('9_cvpick', () => const ChatVideoPick(jid: 'a@s.whatsapp.net', name: 'Kasun', first: '2'));
   shot('9_cvstudio', () => ChatVideoStudio(lines: [ChatLine(false, 'කෝ මචං උඹ?'), ChatLine(true, 'එන ගමන්, විනාඩි 5යි'), ChatLine(false, 'පැයකට කලිනුත් ඕකම කිව්වා 😒')]));
+  shot('9_cvmade', () => ChatVideoStudio(lines: [ChatLine(false, 'කෝ මචං උඹ?'), ChatLine(true, 'එන ගමන්, විනාඩි 5යි'), ChatLine(false, 'පැයකට කලිනුත් ඕකම කිව්වා 😒')]), then: (t) async {
+    await t.runAsync(() async {
+      t.widget<FilledButton>(find.byWidgetPredicate((w) => w is FilledButton).last).onPressed!();
+    });
+    for (var i = 0; i < 400 && !_cvDone; i++) {
+      await t.pump(const Duration(milliseconds: 16));
+      await t.runAsync(() => Future.delayed(const Duration(milliseconds: 15)));
+    }
+    debugPrint('CV-REQUEST $_cvDone');
+  });
   shot('9_voice', () => const VoicePage());
   shot('8_support', () => const ThreadScreen(threadId: 'x', helpMode: true));
   shot('4_wallet', () => const WalletScreen());

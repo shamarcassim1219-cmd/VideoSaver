@@ -93,11 +93,15 @@ class _DaysCardState extends State<DaysCard> {
         SizedBox(
           height: 52,
           child: FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: VC.green, foregroundColor: Colors.white, shape: const StadiumBorder(), textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+            style: FilledButton.styleFrom(backgroundColor: VC.green, foregroundColor: Colors.white, shape: const StadiumBorder()),
             onPressed: _busy ? null : (short > 0.0001 ? () => widget.onTopUp(short) : _buy),
             child: _busy
                 ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
-                : Text(short > 0.0001 ? tr('walletNeedMore', {'a': walletMoney(short, widget.currency)}) : tr('payFromWallet', {'a': walletMoney(_price, widget.currency)}), textAlign: TextAlign.center),
+                : FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(short > 0.0001 ? tr('walletNeedMore', {'a': walletMoney(short, widget.currency)}) : tr('payFromWallet', {'a': walletMoney(_price, widget.currency)}),
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                  ),
           ),
         ),
       ]),

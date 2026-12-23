@@ -550,10 +550,10 @@ class _ChatVideoStudioState extends State<ChatVideoStudio> {
             width: double.infinity,
             height: 54,
             child: FilledButton.icon(
-              style: FilledButton.styleFrom(backgroundColor: VC.green, foregroundColor: Colors.white, shape: const StadiumBorder(), textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              style: FilledButton.styleFrom(backgroundColor: VC.green, foregroundColor: Colors.white, shape: const StadiumBorder()),
               onPressed: _make,
               icon: const Icon(Icons.auto_awesome_rounded),
-              label: Text(tx('Make the video')),
+              label: Text(tx('Make the video'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
             ),
           ),
         ]),
