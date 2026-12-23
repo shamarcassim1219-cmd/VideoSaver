@@ -26,7 +26,6 @@ import '../core/lang.dart';
 import '../core/native.dart';
 import '../core/packages.dart';
 import '../core/theme.dart';
-import 'ai_page.dart';
 import 'number_checker_screen.dart';
 import 'photo_editor.dart';
 import 'bot_pages.dart';
@@ -442,7 +441,6 @@ class _ToolsPageState extends State<ToolsPage> {
         ('password', Icons.key_rounded, const Color(0xFF2D7DD2), tx('Password toolkit'), const PasswordPage()),
       ]),
       (tx('Chats and messages'), [
-        ('ai', Icons.auto_awesome_rounded, const Color(0xFF7C5CFC), tx('Ask AI'), const AiPage()),
         ('chats', Icons.chat_rounded, const Color(0xFF1B7F5A), tr('tChats'), const ChatsPage()),
         ('bulk', Icons.campaign_rounded, const Color(0xFF0E8A66), tx('Bulk message'), const BulkPage()),
         ('schedule', Icons.schedule_send_rounded, const Color(0xFFFF9500), tr('schedules'), const RepliesPage(part: 'schedule')),
@@ -466,7 +464,7 @@ class _ToolsPageState extends State<ToolsPage> {
         ('soundsticker', Icons.volume_up_rounded, const Color(0xFFFF2D55), tx('Sound sticker'), const SoundStickerPage()),
       ]),
     ];
-    const fresh = {'ai', 'vcall', 'spy', 'stego', 'boom', 'prank', 'password', 'bulk'};
+    const fresh = {'vcall', 'spy', 'stego', 'boom', 'prank', 'password', 'bulk'};
     final showNew = DateTime.now().isBefore(DateTime(2027, 1, 1));
     return LangBuilder(
       builder: (context) => Scaffold(

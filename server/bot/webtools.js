@@ -49,7 +49,6 @@ export const WEB_TOOLS = {
   deleted: { of: 'chats', title: 'Deleted messages', group: 'Chats and messages', icon: 'DeleteSweep', color: '#FF375F', parts: [{ list: '/api/deleted', key: 'deleted', title: 'Deleted messages', head: 'name', sub: 'text', at: 'at' }] },
   blocked: { group: 'Activity', icon: 'Block', color: '#8E8E93', parts: [{ list: '/api/blocked', key: 'blocked', title: 'Blocked contacts', head: 'name', at: 'since', remove: { path: '/api/blocked', name: 'unblock', value: 'jid', label: 'Unblock' } }] },
   report: { group: 'Activity', icon: 'Insights', color: '#AF52DE', screen: 'report', paths: ['/api/report'], parts: [] },
-  ai: { group: 'Chats and messages', icon: 'AutoAwesome', color: '#7C5CFC', parts: [{ form: '/api/ai', button: 'Ask', result: 'text', fields: [{ name: 'text', type: 'area', label: 'Question', need: true }] }] },
   numcheck: { group: 'Activity', icon: 'TravelExplore', color: '#007AFF', parts: [
     { form: '/api/numinfo', button: 'Check', result: 'number', fields: [{ name: 'target', type: 'tel', label: 'Number with country code', need: true }] },
     { form: '/api/numinfo/report', title: 'Report a scam number', button: 'Report', done: 'Reported.', fields: [{ name: 'target', type: 'tel', label: 'Number', need: true }, { name: 'reason', type: 'text', label: 'What happened?' }] }] },

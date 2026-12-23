@@ -17,7 +17,6 @@ import { sendFcmTopic, fcmReady, fcmProblem, setAccountPhones } from './fcm.js'
 import { listSfx, sfxFile, sfxMime } from './soundsticker.js'
 import { VCALL_TEXT } from './videocall.js'
 import { mediaOk } from './safemedia.js'
-import { askAi, aiReady, aiLeft, AI_ERRORS } from './ai.js'
 import { WEB_PATHS, webTools, toWebp } from './webtools.js'
 import { initWebPush, webPushKey, webPushAdd, webPushRemove, webPushClear } from './webpush.js'
 import { initIos, iosHello, helloLimited, iosDevice, iosConfig, setIosConfig, forIphone, iosNotices, iosLatest } from './ios.js'
@@ -346,7 +345,6 @@ function startSession(n) {
     // for commands typed in WhatsApp: 'off' = switched off in Shamar, 'pro' = not in this number's package, '' = open
     toolOff: (key) => toolsOffFor(n).includes(key) ? 'off'
       : globalPro.includes(key) && !freeToolsFor(n).includes(key) && !proFor(n, '') && !featsFor(n, '').includes(key) ? 'pro' : '',
-    ai: (q) => askAi({ ...q, n, pro: !!proFor(n, '') || featsFor(n, '').includes('ai') }),
     onStatus: (status) => {
       console.log(`[${n}] ${status}`)
       if (status === 'connected') {
@@ -459,7 +457,7 @@ const setGlobalPro = (arr) => { globalPro = cleanTools([...(Array.isArray(arr) ?
 if (!globalPro.includes('vcall')) setGlobalPro(globalPro)
 
 /** Tools that are off for this number: the ones off for everybody + the ones off for this number only. */
-const toolsOffFor = (n) => [...new Set([...globalOff, ...(aiReady() ? [] : ['ai']), ...cleanTools(readMeta(n)?.toolsOff)])]
+const toolsOffFor = (n) => [...new Set([...globalOff, ...cleanTools(readMeta(n)?.toolsOff)])]
 /** Admin override, per number: Pro-only tools this one user gets free (see server.js's two Pro gates below). */
 const freeToolsFor = (n) => cleanTools(readMeta(n)?.freeTools).filter((k) => k !== 'vcall')
 /** Pro gate refused a request: log it (at most one line per number+tool per 10 minutes). */
@@ -1166,7 +1164,7 @@ async function handle(req, res) {
   if (integrity.length) console.log(`[integrity-hint] ${integrity.join(',')} ${req.method} ${url.pathname}`)
 
   const body = req.method === 'POST' && url.pathname === '/api/videocall/file' ? { file: await readFile(req, 30 * 1024 * 1024), device: url.searchParams.get('device') || '', did: url.searchParams.get('device') || '' }
-    : req.method === 'POST' ? await readBody(req, (url.pathname === '/api/meme' || url.pathname === '/api/pay/submit' || url.pathname === '/api/wallet/topup' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : ((url.pathname === '/api/chat/send-media' || url.pathname === '/api/status/reply' || url.pathname.startsWith('/api/stego/') || url.pathname === '/api/tg/send-media' || url.pathname === '/api/tgu/send') ? 9_000_000 : url.pathname === '/api/soundsticker' ? 30_000_000 : url.pathname === '/api/ai' ? 8_000_000 : url.pathname === '/api/videocall' ? 42_000_000 : (url.pathname.startsWith('/api/spy/') || url.pathname === '/api/bulk') ? 60_000 : 10_000)) : Object.fromEntries(url.searchParams)
+    : req.method === 'POST' ? await readBody(req, (url.pathname === '/api/meme' || url.pathname === '/api/pay/submit' || url.pathname === '/api/wallet/topup' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : ((url.pathname === '/api/chat/send-media' || url.pathname === '/api/status/reply' || url.pathname.startsWith('/api/stego/') || url.pathname === '/api/tg/send-media' || url.pathname === '/api/tgu/send') ? 9_000_000 : url.pathname === '/api/soundsticker' ? 30_000_000 : url.pathname === '/api/videocall' ? 42_000_000 : (url.pathname.startsWith('/api/spy/') || url.pathname === '/api/bulk') ? 60_000 : 10_000)) : Object.fromEntries(url.searchParams)
   // the app sends number / token in headers (they stay out of URLs and logs); the old way (body / query) still works
   if (req.headers['x-number'] && body.number == null) body.number = String(req.headers['x-number']).slice(0, 20)
   if (req.headers['x-id'] && body.id == null) body.id = String(req.headers['x-id']).slice(0, 40)
@@ -1288,7 +1286,7 @@ async function handle(req, res) {
       : p === '/api/blocked' ? (body.block || body.unblock ? 'chats' : 'blocked') : p === '/api/meme' ? 'meme' : p.startsWith('/api/soundsticker') ? 'soundsticker' : p === '/api/schedule' ? 'schedule'
       : p === '/api/calls' ? 'calls' : (p === '/api/statuses' || p === '/api/status/reply') ? 'statuses' : p === '/api/report' ? 'report'
       : (p === '/api/presence' || p === '/api/presence/mode') ? 'lastseen'
-      : p === '/api/numinfo' ? 'numcheck' : p === '/api/ai' ? 'ai'
+      : p === '/api/numinfo' ? 'numcheck'
       : p.startsWith('/api/spy/') ? 'spy' : p.startsWith('/api/stego/') ? 'stego' : p === '/api/boom' ? 'boom' : p === '/api/prank' ? 'prank' : p === '/api/bulk' ? 'bulk' : p.startsWith('/api/videocall') ? 'vcall'
       : (p === '/api/tools' && req.method === 'POST') ? 'replies' : null
     // blocking / unblocking a contact from a chat itself stays free
@@ -1775,20 +1773,6 @@ async function handle(req, res) {
         const onWa = wa && typeof wa.onWa === 'boolean' ? wa.onWa : null
         const risk = riskOf({ scamReports: scam.reports, onWa, business: !!wa?.business, verified: !!wa?.verified, foreign })
         return send(res, 200, { ok: true, ...info, foreign, whatsapp: wa, scam, risk })
-      }
-      // Ask AI: a question and/or a photo. GET (or no question) = how many are left today.
-      case '/api/ai': {
-        const n = auth(body, req)
-        if (!n) return send(res, 401, { error: 'bad_token' })
-        const pro = canUse(n, req, body, 'ai')
-        if (req.method !== 'POST' || body.left === true) return send(res, 200, { ok: true, left: aiLeft(n, pro) })
-        try {
-          const r = await askAi({ n, pro, text: body.text, history: body.history, image: body.photo ? Buffer.from(String(body.photo), 'base64') : null })
-          return send(res, 200, { ok: true, ...r })
-        } catch (e) {
-          const code = AI_ERRORS[e?.ai] ? e.ai : 'busy'
-          return send(res, code === 'limit' || code === 'wait' ? 429 : code === 'busy' || code === 'off' ? 503 : 400, { error: 'ai_' + code, message: AI_ERRORS[code] })
-        }
       }
       // Anyone (free users too) may flag a number as a scam - it protects the whole community. One report per phone.
       case '/api/numinfo/report': {

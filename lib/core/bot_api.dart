@@ -160,11 +160,6 @@ class BotApi {
   // ---- Number checker ----
   /// Facts about a number: {valid, e164, country, line, carrier, foreign, whatsapp, scam:{reports,lastReason}, risk:{level,reasons}}.
   Future<Map<String, dynamic>> numInfo(String number) => api('/api/numinfo', body: {'number': number});
-  /// Ask AI: a question and/or a photo. [history] = the last messages, oldest first. Returns {text, left}.
-  Future<Map<String, dynamic>> askAi(String text, {List<int>? photo, List<Map<String, Object>> history = const []}) =>
-      api('/api/ai', body: {'text': text, 'history': history, if (photo != null) 'photo': base64Encode(photo)});
-  /// How many AI questions are left today.
-  Future<int> aiLeft() async => ((await api('/api/ai', body: {'left': true}))['left'] as num?)?.toInt() ?? 0;
   /// Flag a number as a scam (one report per phone). Returns the new report count.
   Future<Map<String, dynamic>> reportScamNumber(String number, String reason) =>
       api('/api/numinfo/report', body: {'number': number, 'reason': reason});
@@ -213,7 +208,7 @@ class BotApi {
       r = await (body == null
               ? http.get(u, headers: _headers)
               : http.post(u, headers: _headers, body: jsonEncode({'device': _device, 'did': _device, ...body})))
-          .timeout(Duration(seconds: path == '/api/pair' || path.startsWith('/api/tgu/') ? 70 : path == '/api/logout' ? 60 : path == '/api/dl' ? 200 : path == '/api/dl/info' ? 90 : path == '/api/dl/stream' ? 110 : path == '/api/dl/link' ? 45 : path == '/api/soundsticker' ? 150 : path == '/api/videocall' ? 240 : path == '/api/ai' ? 70 : 30));
+          .timeout(Duration(seconds: path == '/api/pair' || path.startsWith('/api/tgu/') ? 70 : path == '/api/logout' ? 60 : path == '/api/dl' ? 200 : path == '/api/dl/info' ? 90 : path == '/api/dl/stream' ? 110 : path == '/api/dl/link' ? 45 : path == '/api/soundsticker' ? 150 : path == '/api/videocall' ? 240 : 30));
     } catch (_) {
       throw BotError('net', tx('No internet, or the bot server is not reachable. Try again.'));
     }

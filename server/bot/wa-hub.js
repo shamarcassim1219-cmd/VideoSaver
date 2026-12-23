@@ -83,7 +83,6 @@ const CATS = [
     L('anime', 'Anime info', 'arg', { ask: '🎌 Type the anime name.' }),
     L('trailer', 'Trailer link', 'arg', { ask: '🎞️ Type the movie or series name.' })]],
   ['tools', '🛠️', 'TOOLS', [
-    L('ai', 'Ask AI', 'arg', { ask: '🤖 Type your question.' }),
     L('wiki', 'Wikipedia summary', 'arg', { ask: '📖 Type the topic.' }),
     L('define', 'Dictionary', 'arg', { ask: '📚 Type the word.' }),
     L('currency', 'Currency converter', 'arg', { ask: '💱 Type like: 100 usd lkr' }),
