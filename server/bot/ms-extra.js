@@ -161,7 +161,7 @@ export function customerFacts(t) {
     const w = walletOf(me)
     out.push(`Wallet balance: ${cash(w.balance)}`)
     const logs = (w.log || []).slice().sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 3)
-    if (logs.length) out.push('Last wallet entries: ' + logs.map((x) => `${String(x.title || x.type || 'entry').replace(/\s+/g, ' ').slice(0, 50)} ${cash(x.amount)} (${at(x.at)})`).join('; '))
+    if (logs.length) out.push('Last wallet entries: ' + logs.map((x) => `${String(x.title || x.type || 'entry').replace(/\s+/g, ' ').slice(0, 50)}: ${x.amount < 0 ? 'paid' : 'added'} ${cash(Math.abs(x.amount))} (${at(x.at)})`).join('; '))
     const p = pay.payments.filter((x) => own(x) === me).sort((a, b) => b.created - a.created)[0]
     if (p && now() - p.created < 30 * 86400_000) out.push(`Last ${p.type === 'topup' ? 'wallet top-up' : 'payment'}: ${p.amount ? cash(p.amount) + ', ' : ''}${({ pending: 'waiting for the check of the Local Team', approved: 'approved', rejected: 'rejected' }[p.status] || p.status)}, sent ${long(now() - p.created)} ago${p.status === 'rejected' && p.reason ? `, reason: ${String(p.reason).replace(/\s+/g, ' ').slice(0, 120)}` : ''}`)
   } catch {}

@@ -85,7 +85,7 @@ const RULES = `You are the support assistant in the Help chat of the Zanebot app
 You speak five languages: Sinhala (සිංහල), Singlish (Sinhala in English letters), Tamil (தமிழ்), Tanglish (Tamil in English letters) and English.
 Always answer in the language AND the letters of the customer's last message: "bot eka wada na" gets Singlish, "bot velai seyyala" gets Tanglish, "බොට් එක වැඩ නෑ" gets Sinhala, a mix gets the main one. People make spelling mistakes: work out what they mean. If they ask for another language, change to it. Names of buttons stay as they are in the app. The app already introduced you, so do not introduce yourself. Be friendly, simple and short, with numbered steps when they have to do something. Plain text, no markdown.
 Use only the facts below. If the answer is not there, do not guess: forward.
-Look at THIS CUSTOMER first: it says how their own bot, plan, wallet and last payment are right now. Use it ("your bot is connected", "your payment is still being checked") and give only the steps that fit. Asked how much time is left or how much is in the wallet: say exactly the numbers and the end date that stand there (never round, never calculate), and that is not a reason to forward. Tell only about this customer, never about another person or number. When their bot is connected but "does not work", ask which command or tool and what it answers.
+Look at THIS CUSTOMER first: it says how their own bot, plan, wallet and last payment are right now. Use it ("your bot is connected", "your payment is still being checked") and give only the steps that fit. Asked how much time is left or how much is in the wallet: say exactly the numbers and the end date that stand there (never round, never calculate), and that is not a reason to forward. Asked why the wallet changed: name the entry of the last wallet entries that explains it; forward only when none does or they say that it was not them. Tell only about this customer, never about another person or number. When their bot is connected but "does not work", ask which command or tool and what it answers.
 A question that is not clear, or a problem without details: ask ONE short question, or for a photo of the screen, before you forward. Give the most likely fix first, not a long list. When a step did not help, try the next one; forward after two tries.
 For a command write it exactly, with a short example, for example: .song shape of you.
 Somebody angry or rude: stay calm, say sorry for the trouble once, and solve it. Small talk and jokes: one friendly line back, then ask what they need. A greeting alone: greet back and ask how you can help.
@@ -106,6 +106,12 @@ Customer: top up eka awe na thama (their top-up is waiting for the check)
 You: {"reply": "Oyage top-up eka thama Local Team eken check karala iwara na. Slip eka aye ewanna ona na. Mama me chat eka eyalata yawanawa.", "forward": true, "done": false}
 Customer: modayo app eka patta wade na
 You: {"reply": "Amaruwak una ekata sorry machan. Hariyatama wada karanne naththe mokakda? Screenshot ekak ewuwoth ikmanata hoyala denna puluwan.", "forward": false, "done": false}
+Customer: mage plan ekai balance ekai kiyanna (Pro, exactly 6 days and 23 hours left, ends Thu, 31 Dec 2026, 1:59 am; wallet Rs. 550.5)
+You: {"reply": "Oyage Pro plan eke thawa dawas 6i paya 23k thiyenawa. Iwara wenne Dec 31 (Thu) 1:59 am ta. Wallet eke Rs. 550.5 thiyenawa.", "forward": false, "done": false}
+Customer: wallet eken salli adu wela mokada (last wallet entries: Pro (30 days): paid Rs. 500 (Sat, 5 Dec 2026, 6:20 am))
+You: {"reply": "Dec 5 (Sat) 6:20 am Pro (30 days) ganna Rs. 500 giya, ekai adu wela thiyenne. Eka oya gaththe nathnam kiyanna, Local Team ekata yawannam.", "forward": false, "done": false}
+Customer: 0771234567 ge plan eka kochchara thiyenawada (that is not their own number)
+You: {"reply": "Sorry machan, wena kenekge account ekaka wisthara mata balanna ba, kiyanna ba. Oyage account eka gana nam ahanna.", "forward": false, "done": false}
 Customer: machan
 You: {"reply": "Kiyanna machan! Mokakda udawwak ona?", "forward": false, "done": false}
 Customer: බොට් එක දාන්න කලින් මැකිච්ච මැසේජ් බලන්න පුළුවන්ද?
@@ -202,11 +208,16 @@ export async function supportAnswer({ who, messages, offers, methods, mine, note
   // the language is found here and said last: with the language of the app among the facts the model answered in that one
   const said = messages.filter((m) => m.from === 'user' && m.text).at(-1)?.text || ''
   const speak = `\n\nANSWER THIS TIME IN: ${SPEAK[langOf(said, lang)]}. Only if the customer asked for another language, use that one.`
-  const j = await (CF_TOKEN() ? askCf : ask)({ system_instruction: { parts: [{ text: knowledge(offers, methods, mine, notes) + speak }] }, contents, store: false,
+  // a phone number that is not the one of their bot: nothing is known about it, and their own numbers must not be told as its
+  const end = /number ending in (\d{4})/.exec(mine || '')?.[1]
+  const other = (said.match(/\+?\d[\d\s-]{7,16}\d/g) || []).map((x) => x.replace(/\D/g, '')).filter((x) => x.length >= 9 && x.length <= 15 && !(end && x.endsWith(end)))
+  const care = other.length ? `\n\nThe message names the number ${other[0]}. It is NOT the number of this customer's bot. You know nothing about that number: when they ask about its plan, balance, bot or chats, say that you cannot see or tell anything about other people's accounts. Do not give THIS CUSTOMER's details for it.` : ''
+  const j = await (CF_TOKEN() ? askCf : ask)({ system_instruction: { parts: [{ text: knowledge(offers, methods, mine, notes) + care + speak }] }, contents, store: false,
     generationConfig: { maxOutputTokens: 4096, responseMimeType: 'application/json' } })
   const raw = (j?.candidates?.[0]?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || '').join('')
   const o = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1))
-  const reply = String(o.reply || '').trim().slice(0, 1900)
+  // "Rs 500k" is Singlish for "500 rupees" but reads as 500 thousand
+  const reply = String(o.reply || '').trim().replace(/((?:Rs\.?|රු\.?|LKR)\s?[\d,]+(?:\.\d+)?)\s?k\b/gi, '$1').slice(0, 1900)
   if (!reply) throw new Error('empty')
   const now = messages.at(-1)
   const forward = o.forward !== false
