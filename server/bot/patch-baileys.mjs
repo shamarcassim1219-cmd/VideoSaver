@@ -29,7 +29,7 @@ export function patchCaller(src) {
   }
   return src
     // it waited 15 s before every call for a sign that never came; the engine is ready long before
-    .replace('const VOIP_READY_TIMEOUT_MS = 15_000;', 'const VOIP_READY_TIMEOUT_MS = 2_500;')
+    .replace(/const VOIP_READY_TIMEOUT_MS = [\d_]+;/, 'const VOIP_READY_TIMEOUT_MS = 500;')
     // an answered video call starts many threads at once; with none left the engine waits for one for ever
     .replace('const PTHREAD_POOL_SIZE = 20;', 'const PTHREAD_POOL_SIZE = 32;')
     // the engine's own notes, for the log of the last call
@@ -67,6 +67,65 @@ const iceKeyOf = info => iceUser(info) + "|" + iceClean(info.key);
                 this._closePeerObjects(connection);
                 this._log("[RTC RELAY LOGIN ERROR]", "auth " + iceShape(info.authToken), "token " + iceShape(info.token), "key " + iceShape(info.key));`)
 }
+/** Picture and sound of a call (three files of the library). Found by letting two of WhatsApp's engines call each other:
+ *  - the engine was told its own address without the device number, so it signed picture and sound as somebody else and the phone threw all of it away;
+ *  - pictures went to every helper thread, all of them busy: none was ever read and the memory filled by a gigabyte a second.
+ *    WhatsApp Web starts one thread for them, so does this now;
+ *  - the picture format was named wrong (NV12 is 0 here);
+ *  - the engine cuts every picture to a wide one. An upright video is sent lying down with the mark "turn me", as phone cameras do. */
+export function patchPictures ({ engine, index, feeder }) {
+  if ([engine, index, feeder].every((x) => x.includes('ZANE_VIDEO'))) return { engine, index, feeder }
+  const a = engine.indexOf('    sendVideoFrame = (frame'), b = engine.indexOf('    sendAudioData = (data, ptr)')
+  const me = 'this._engine.initVoipStack(selfDeviceJid, selfPnJid, selfBareLid);'
+  const send = 'this._engine.sendVideoFrame(frame, w, h, rate, VIDEO_FORMAT_I420, 0, useDesktopCapture);'
+  const size = ['const width = config?.width ?? 640;', 'const height = config?.height ?? 480;', 'const fps = config?.fps ?? 24;']
+  const pix = "'-pix_fmt', 'yuv420p'", idle = '    get queuedFrames() {'
+  const vf = "'-vf', `scale=${this.width}:${this.height}:force_original_aspect_ratio=decrease,pad=${this.width}:${this.height}:(ow-iw)/2:(oh-ih)/2,fps=${this.fps}`"
+  const once = (src, x) => src.split(x).length === 2
+  if (a < 0 || b < a || ![me, send, ...size].every((x) => once(index, x)) || ![pix, idle, vf].every((x) => once(feeder, x))) return null
+  return {
+    engine: engine.slice(0, a) + `    /* ZANE_VIDEO */
+    #videoThread = null;
+    #videoPort = () => {
+        if (this.#videoThread) return this.#videoThread.port;
+        const m = this.#instance;
+        if (typeof m?.startJsWorkerThread !== "function") return null;
+        const thread = m.startJsWorkerThread(), port = m.PThread?.pthreads?.[m.getJsWorkerPThreadId(thread)] ?? null;
+        globalThis.zaneLog?.("log", "picture thread " + (port ? "ready" : "missing"));
+        this.#videoThread = { thread, port };
+        return port;
+    };
+    sendVideoFrame = (frame, width, height, fps, format = 0, orientation = 0, useDesktopCapture = false) => {
+        if (!frame?.byteLength || !width || !height) return false;
+        const port = this.#videoPort();
+        if (!port) return false;
+        const copy = frame.buffer.slice(frame.byteOffset, frame.byteOffset + frame.byteLength);
+        port.postMessage({ type: "jsWorkerCmd", jsWorkerCmd: "pushRawVideoFrame", useDesktopCapture, frameBuffer: copy, width, height, fps, format, orientation, timestamp: Date.now() }, [copy]);
+        return true;
+    };
+    releaseVideoFrameBuffer = () => {
+        try { this.#videoThread?.port?.postMessage({ type: "jsWorkerCmd", jsWorkerCmd: "releaseRawVideoFrameBuffer" }); } catch { }
+    };
+` + engine.slice(b),
+    index: index
+      .replace(me, 'this._engine.initVoipStack(selfDeviceJid, selfPnJid, this._signaling._getCallCreatorDeviceJid() || selfBareLid); /* ZANE_VIDEO */')
+      // 1 = upright as it is, 2 = to be turned to the right by the phone
+      .replace(send, 'this._engine.sendVideoFrame(frame, w, h, rate, VIDEO_FORMAT_I420, this._videoFeeder?.lying ? 2 : 1, useDesktopCapture);')
+      .replace(size[0], 'const width = 640;')
+      .replace(size[1], 'const height = 360;   // the engine makes it smaller by itself when the line is slow')
+      .replace(size[2], 'const fps = 15;   // the engine takes no more than this'),
+    feeder: feeder.replace(pix, "'-pix_fmt', 'nv12'")
+      .replace(vf, "'-vf', this.lying // ZANE_VIDEO: an upright video, laid on its left side\n                ? `scale=${this.height}:${this.width}:force_original_aspect_ratio=decrease,pad=${this.height}:${this.width}:(ow-iw)/2:(oh-ih)/2,fps=${this.fps},transpose=2`\n                : " + vf.slice("'-vf', ".length))
+      .replace(idle, `    /** Plays this next, at once; what waits of the old source is dropped. */
+    turnTo(source, lying) {
+        this._stopSource();
+        this._playlist = []; this._queue = []; this._pendingParts = []; this._pendingBytes = 0; this._buffering = true;
+        this.lying = lying;
+        this.enqueue(source);
+    }
+` + idle)
+  }
+}
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   // Video call library: it ships its WASM as text parts that have to be decoded once
   const decode = path.join(dir, 'node_modules', 'baileys-caller', 'scripts', 'decode-voip-wasm.mjs')
@@ -81,6 +140,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       const relay = path.join(dir, 'node_modules', 'baileys-caller', 'dist', 'relay-transport.js')
       const r0 = fs.readFileSync(relay, 'utf8'), r1 = patchRelay(r0)
       if (r1 && r1 !== r0) fs.writeFileSync(relay, r1)
+      const files = { engine, index: path.join(path.dirname(engine), 'index.js'), feeder: path.join(path.dirname(engine), 'video-feeder.js') }
+      const was = Object.fromEntries(Object.entries(files).map(([k, f]) => [k, fs.readFileSync(f, 'utf8')])), now = patchPictures(was)
+      if (now) for (const [k, f] of Object.entries(files)) if (now[k] !== was[k]) fs.writeFileSync(f, now[k])
+      console.log(`[video-call] picture and sound ${now ? 'ready' : 'have changed in the library, left alone'}`)
       console.log(`[video-call] media line ${r1 ? 'ready' : 'has changed in the library, left alone'}`)
     } else console.log('[video-call] library is not installed')
   } catch (e) { console.log(`[video-call] patch skipped: ${e.message}`) }

@@ -85,7 +85,7 @@ export function digest (lines) {
 }
 const fail = (code) => { throw new Error(code) }
 
-export function createVideoCall ({ web = async () => true, sock, online, off, settings, save, allowed, dir, shut, library = ownProcess, playDelay = 1200 }) {
+export function createVideoCall ({ web = async () => true, sock, online, off, settings, save, allowed, dir, shut, library = ownProcess, playDelay = 400 }) {
   let current = null   // { call, stopped, state: preparing | ringing | playing, to }
   let last = null      // how the newest call ended: { to, at, ok, why }
 
@@ -168,7 +168,7 @@ export function createVideoCall ({ web = async () => true, sock, online, off, se
     const remark = (x) => { if (!media.includes(x) && media.length < 40) media.push(x) }
     const logger = (...a) => {
       if (a[0] === '[ENGINE NOTES]') { if (book.length < 6000) book.push(...a[1]); return }
-      if (a[0] === '[PULSE]') { pulse = `sound ${a[1]}, picture ${a[2]}`; return }
+      if (a[0] === '[PULSE]') { if (a[1] !== 'off' || a[2] !== 'off') pulse = `sound ${a[1]}, picture ${a[2]}`; return }
       const tag = String(a[0]).replace(/[[\]]/g, ''), o = a.find((x) => x && typeof x === 'object')
       if (tag === 'RTC CALL STATE') remark(`state${a[1]}@${((Date.now() - t0) / 1000).toFixed(1)}`)
       else if (tag === 'RTC INCOMING CALL STANZA') remark(`got-${o?.tag}`)
@@ -183,12 +183,11 @@ export function createVideoCall ({ web = async () => true, sock, online, off, se
       }
       let badFile = false
       if (job.stopped) return note(number, false, 'stopped')
-      if (!await web()) fail('not_running')
-      step('connected')
-      if (job.stopped) return note(number, false, 'stopped')
-      bot = sock(); keys = bot?.authState?.keys; keysSet = keys?.set
-      if (!online() || !bot) fail('not_running')
-      client = await lib.makeVoipClient(bot, { logger })
+      // the engine starts while the bot changes its connection
+      const later = web().then((ok) => { step('connected'); bot = sock(); keys = bot?.authState?.keys; keysSet = keys?.set; return ok && online() && bot ? bot : fail('not_running') })
+      const first = sock()
+      client = await (first ? lib.makeVoipClient(first, { logger, later }) : later.then((x) => lib.makeVoipClient(x, { logger })))
+      await later
       step('engine')
       if (job.stopped) return note(number, false, 'stopped')
       // While it rings nothing of the video is used up: only a black picture and silence are sent.

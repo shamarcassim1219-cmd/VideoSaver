@@ -3,6 +3,7 @@
 // It has no login of its own: everything it needs from WhatsApp it asks the server's connection for (see "rpc").
 import { EventEmitter } from 'node:events'
 import { Worker } from 'node:worker_threads'
+import { spawn } from 'node:child_process'
 
 const say = (m) => { try { process.send(m) } catch {} }
 process.on('disconnect', () => process.exit(0))
@@ -73,7 +74,7 @@ process.on('message', async (m) => {
   try {
     if (m.t === 'init') await init(m)
     if (m.t === 'call') await start(m)
-    if (m.t === 'play' && call) play(m.file)
+    if (m.t === 'play' && call) await play(m.file)
     if (m.t === 'end') call ? call.end() : process.exit(0)
   } catch (e) { say({ t: 'fail', error: String(e?.message || e) }) }
 })
@@ -119,11 +120,18 @@ async function start ({ number, opts }) {
   setTimeout(() => process.exit(0), 1500)
 }
 
-function play (file) {
+/** Width and height of the made-ready video. */
+const sizeOf = (file) => new Promise((resolve) => {
+  const p = spawn(process.env.FFMPEG_PATH || 'ffmpeg', ['-hide_banner', '-nostdin', '-i', file], { stdio: ['ignore', 'ignore', 'pipe'] })
+  let t = ''
+  p.stderr.on('data', (d) => { t += d })
+  p.on('error', () => resolve(null))
+  p.on('close', () => { const m = /Video:.*?[ ,](\d{2,4})x(\d{2,4})[ ,]/.exec(t); resolve(m ? [+m[1], +m[2]] : null) })
+})
+async function play (file) {
+  const size = await sizeOf(file)
   call._audioSource = call._videoSource = file   // if the line drops and comes back, it is this video again
-  call.play(file)
-  call.playVideo(file)
-  // pictures of the ringing time that still wait in the line would hold the video back behind its sound
   const v = call._videoFeeder
-  if (v) { v._queue = []; v._pendingParts = []; v._pendingBytes = 0 }
+  if (v?.turnTo) v.turnTo(file, !!size && size[1] > size[0]); else call.playVideo(file)
+  call.play(file)
 }
