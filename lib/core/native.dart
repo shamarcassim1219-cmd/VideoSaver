@@ -58,6 +58,16 @@ class Native {
     }
   }
 
+  /// Packs plain RGBA pixels as a JPEG (Flutter itself can only write PNG, which is several times bigger for a photo).
+  static Future<Uint8List?> jpeg(Uint8List rgba, int width, int height, {int quality = 88}) async {
+    try {
+      final b = await _ch.invokeMethod<Uint8List>('jpeg', {'rgba': rgba, 'w': width, 'h': height, 'q': quality});
+      return b == null || b.isEmpty ? null : b;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// How far the running cut is, 0..100.
   static Future<int> clipProgress() async {
     try {

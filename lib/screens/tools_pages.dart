@@ -24,6 +24,7 @@ import '../core/native.dart';
 import '../core/packages.dart';
 import '../core/theme.dart';
 import 'number_checker_screen.dart';
+import 'photo_editor.dart';
 import 'bot_pages.dart';
 import 'buy_screen.dart';
 import 'call_recorder_screen.dart';
@@ -1047,6 +1048,25 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
+  Future<void> _sendPhoto(EditedPhoto e) async {
+    if (_sending || !mounted) return;
+    if (e.bytes.length > 6000000) return _toast(context, tr('mediaTooBig'));
+    setState(() => _sending = true);
+    try {
+      final r = await BotApi.I.sendMedia(widget.jid, 'image', e.bytes, caption: e.caption.trim(), once: e.once);
+      if (mounted) setState(() => _set(r));
+      _toBottom();
+    } catch (x) {
+      // what was drawn is not lost: it can be sent again
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(duration: const Duration(seconds: 15), content: Text(_err(x)), action: SnackBarAction(label: tx('Try again'), onPressed: () => _sendPhoto(e))));
+      }
+    }
+    if (mounted) setState(() => _sending = false);
+  }
+
   /// kind: image | video | sticker. once = view-once.
   Future<void> _pickMedia(String kind, bool once) async {
     if (_sending) return;
@@ -1062,11 +1082,18 @@ class _ChatPageState extends State<ChatPage> {
       }
       if (x == null) return;
       final bytes = await x.readAsBytes();
+      if (!mounted) return;
+      if (kind == 'image') {
+        // like WhatsApp: the photo fills the screen and can be drawn on, written on and cropped before it goes
+        final e = await PhotoEditor.open(context, bytes, caption: _text.text, once: once);
+        if (e == null || !mounted) return;
+        _text.clear();
+        return _sendPhoto(e);
+      }
       if (bytes.length > 6000000) {
-        if (mounted) _toast(context, tr('mediaTooBig'));
+        _toast(context, tr('mediaTooBig'));
         return;
       }
-      if (!mounted) return;
       // preview first: the picture (or video name), a caption box, and Send / Cancel
       final cap = await showDialog<String>(
         context: context,

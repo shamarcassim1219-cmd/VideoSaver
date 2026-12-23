@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -18,6 +20,7 @@ import 'package:videosaver/core/lang.dart';
 import 'package:videosaver/core/theme.dart';
 import 'package:videosaver/core/updater.dart';
 import 'package:videosaver/screens/auth_screen.dart';
+import 'package:videosaver/screens/photo_editor.dart';
 import 'package:videosaver/screens/settings_screen.dart';
 import 'package:videosaver/screens/video_call_page.dart';
 import 'package:videosaver/screens/wallet_screen.dart';
@@ -239,4 +242,160 @@ void main() {
     expect(b - a, closeTo(n, .01));
     expect(done, 3);
   });
+  test('the crop frame', () {
+    const s = Size(400, 800);
+    const all = Rect.fromLTWH(0, 0, 400, 800), r = Rect.fromLTWH(100, 200, 200, 300);
+    expect(PhotoEditor.pull(all, (-1, -1), const Offset(50, 80), s), const Rect.fromLTRB(50, 80, 400, 800));
+    expect(PhotoEditor.pull(r, (0, 0), const Offset(-500, 900), s), const Rect.fromLTWH(0, 500, 200, 300)); // stays inside
+    expect(PhotoEditor.pull(r, (1, 0), const Offset(-500, 0), s).width, 60); // not smaller than this
+    expect(PhotoEditor.pull(r, (1, 1), const Offset(9000, 9000), s), const Rect.fromLTRB(100, 200, 400, 800));
+    for (final side in [(-1, -1), (1, -1), (-1, 1), (1, 1), (1, 0), (0, 1), (-1, 0), (0, -1)]) {
+      for (final by in [const Offset(700, 20), const Offset(-30, -900), const Offset(15, 12), const Offset(-15, 40)]) {
+        for (final q in [1.0, 4 / 5, 9 / 16, 16 / 9]) {
+          final x = PhotoEditor.pull(PhotoEditor.biggest(s, q).deflate(0), side, by, s, ratio: q);
+          expect(x.width / x.height, closeTo(q, .01), reason: '$side $by $q');
+          expect(x.left >= -.01 && x.top >= -.01 && x.right <= 400.01 && x.bottom <= 800.01, true, reason: '$side $by $q $x');
+        }
+      }
+    }
+  });
+
+  Future<Uint8List> photo(WidgetTester t) async => (await t.runAsync(() async {
+        const w = 900.0, h = 1200.0;
+        final r = ui.PictureRecorder(), c = Canvas(r);
+        c.drawRect(const Rect.fromLTWH(0, 0, w, h), Paint()..shader = ui.Gradient.linear(Offset.zero, const Offset(0, 800), const [Color(0xFF2B4C8C), Color(0xFFF7A76C)]));
+        c.drawCircle(const Offset(640, 520), 90, Paint()..color = const Color(0xFFFFE3A3));
+        for (final (y, col) in [(640.0, 0xFF5B4B7A), (760.0, 0xFF3C3560), (900.0, 0xFF1E2140)]) {
+          final p = Path()..moveTo(0, y);
+          for (var x = 0.0; x <= w; x += 150) {
+            p.quadraticBezierTo(x + 40, y - 120 + (x % 300) * .3, x + 150, y + (x % 300) * .2);
+          }
+          c.drawPath(p..lineTo(w, h)..lineTo(0, h)..close(), Paint()..color = Color(col));
+        }
+        final i = await r.endRecording().toImage(w.toInt(), h.toInt());
+        return (await i.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+      }))!;
+
+  testWidgets('photo editor', (t) => http.runWithClient(() async {
+        await _start(t);
+        final old = FlutterError.onError;
+        FlutterError.onError = (d) => debugPrint('PAGE-ERROR editor ${d.exceptionAsString().split('\n').first}');
+        final bytes = await photo(t);
+        EditedPhoto? got;
+        await t.pumpWidget(_app(Builder(builder: (c) => Scaffold(body: Center(child: TextButton(onPressed: () async => got = await PhotoEditor.open(c, bytes, caption: 'hello'), child: const Text('go')))))));
+        Future<void> shot(String n) async {
+          await _wait(t, 3);
+          await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/$n.png'));
+        }
+
+        Future<void> open() async {
+          got = null;
+          await t.tap(find.text('go'));
+          await _wait(t);
+        }
+
+        Future<ui.Image> sent() async {
+          await t.tap(find.byIcon(Icons.send_rounded));
+          await _wait(t, 10);
+          expect(got, isNotNull);
+          return (await t.runAsync(() async => (await (await ui.instantiateImageCodec(got!.bytes)).getNextFrame()).image))!;
+        }
+
+        Future<Color> at(ui.Image i, int x, int y) async {
+          final d = (await t.runAsync(() => i.toByteData(format: ui.ImageByteFormat.rawRgba)))!;
+          final o = (y * i.width + x) * 4;
+          return Color.fromARGB(255, d.getUint8(o), d.getUint8(o + 1), d.getUint8(o + 2));
+        }
+
+        // nothing changed: the photo itself goes
+        await open();
+        await shot('e1_editor');
+        await t.tap(find.text('1'));
+        await _wait(t, 2);
+        await sent();
+        expect(identical(got!.bytes, bytes), true);
+        expect((got!.caption, got!.once), ('hello', true));
+
+        // draw, write, take one step back
+        await open();
+        await t.tap(find.byIcon(Icons.edit_rounded));
+        await _wait(t, 2);
+        final box = t.getRect(find.byWidgetPredicate((w) => w is CustomPaint && w.painter.runtimeType.toString() == '_LookPainter'));
+        final g = await t.startGesture(box.center + const Offset(-110, -40));
+        for (var i = 1; i <= 44; i++) {
+          await g.moveBy(Offset(5, 9 * (i % 12 < 6 ? 1 : -1).toDouble()));
+          await t.pump(const Duration(milliseconds: 8));
+        }
+        await g.up();
+        final h = await t.startGesture(box.center + const Offset(-60, 120));
+        await h.moveBy(const Offset(120, 0));
+        await h.moveBy(const Offset(20, 0));
+        await h.up();
+        await shot('e2_draw');
+        await t.tap(find.byIcon(Icons.undo_rounded)); // the second line goes
+        await _wait(t, 2);
+        await t.tap(find.byIcon(Icons.title_rounded));
+        await _wait(t, 4);
+        await t.enterText(find.byType(TextField).last, 'Good morning');
+        await shot('e3_text');
+        await t.tap(find.text('Done'));
+        await _wait(t, 4);
+        // the text is carried up
+        await t.timedDragFrom(box.center, const Offset(0, -170), const Duration(milliseconds: 400));
+        await shot('e4_moved');
+        // crop: turn, square, pull a corner
+        await t.tap(find.byIcon(Icons.crop_rotate_rounded));
+        await _wait(t, 3);
+        await shot('e5_crop');
+        await t.tap(find.text('1:1'));
+        await _wait(t, 2);
+        await shot('e6_square');
+        await t.tap(find.text('Done'));
+        await _wait(t, 6);
+        await shot('e7_done');
+        var i = await sent();
+        debugPrint('EDITOR square ${i.width}x${i.height} ${got!.bytes.length}');
+        expect((i.width, i.height), (900, 900));
+
+        // turned to the right: what was at the left is at the top
+        await open();
+        await t.tap(find.byIcon(Icons.edit_rounded));
+        await _wait(t, 2);
+        final fit = 900 / 1200 > box.width / box.height ? box.width / 900 : box.height / 1200;
+        Offset on(double x, double y) => box.center + Offset((x - 450) * fit, (y - 600) * fit);
+        final l = await t.startGesture(on(100, 300));
+        await l.moveTo(on(100, 420));
+        await l.moveTo(on(100, 500));
+        await l.up();
+        await _wait(t, 2);
+        await t.tap(find.byIcon(Icons.crop_rotate_rounded));
+        await _wait(t, 3);
+        await t.tap(find.byIcon(Icons.rotate_90_degrees_cw_rounded));
+        await _wait(t, 6);
+        await shot('e8_turned');
+        await t.tap(find.text('Done'));
+        await _wait(t, 6);
+        i = await sent();
+        expect((i.width, i.height), (1200, 900));
+        final red = await at(i, 1200 - 400, 100); // (100, 400) -> (h - y, x)
+        debugPrint('EDITOR turned ${i.width}x${i.height} line $red');
+        expect((red.r * 255).round() > 230 && (red.g * 255).round() < 90, true);
+
+        // leaving asks when something was changed
+        await open();
+        await t.tap(find.byIcon(Icons.edit_rounded));
+        await _wait(t, 2);
+        final d = await t.startGesture(box.center);
+        await d.moveBy(const Offset(40, 0));
+        await d.up();
+        await _wait(t, 2);
+        await t.tap(find.byIcon(Icons.close_rounded));
+        await _wait(t, 3);
+        await t.tap(find.text('Leave'));
+        await _wait(t, 5);
+        expect(got, isNull);
+        expect(find.text('go'), findsOneWidget);
+        FlutterError.onError = old;
+        await t.pumpWidget(const SizedBox());
+      }, () => _mock));
 }

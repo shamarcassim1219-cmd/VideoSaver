@@ -186,6 +186,14 @@ class MainActivity : FlutterActivity() {
                     "isOnline" -> result.success(isOnline())
                     "clipVideo" -> VideoClip.start(this, call.argument<String>("path") ?: "", (call.argument<Number>("start") ?: 0).toLong(), (call.argument<Number>("end") ?: 0).toLong(),
                         call.argument<Int>("side") ?: 640, call.argument<Int>("bitrate") ?: 650_000) { result.success(it) }
+                    "jpeg" -> {
+                        val b = android.graphics.Bitmap.createBitmap(call.argument<Int>("w") ?: 1, call.argument<Int>("h") ?: 1, android.graphics.Bitmap.Config.ARGB_8888)
+                        b.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(call.argument<ByteArray>("rgba") ?: ByteArray(4)))
+                        val o = java.io.ByteArrayOutputStream()
+                        b.compress(android.graphics.Bitmap.CompressFormat.JPEG, call.argument<Int>("q") ?: 88, o)
+                        b.recycle()
+                        result.success(o.toByteArray())
+                    }
                     "clipProgress" -> result.success(VideoClip.progress())
                     "clipCancel" -> { VideoClip.cancel(); result.success(true) }
                     "videoFrames" -> VideoClip.frames(call.argument<String>("path") ?: "", call.argument<Int>("count") ?: 8) { result.success(it) }

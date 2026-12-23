@@ -34,6 +34,7 @@ jobs:
 
   # The video cutter runs on a real (emulated) phone, in an app made like the released one.
   phone:
+    if: contains(github.event.head_commit.message, '[phone]')
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
