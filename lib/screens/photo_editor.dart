@@ -224,7 +224,8 @@ class _PhotoEditorState extends State<PhotoEditor> {
   int? _finger;
   int _held = -1; // the text that is moved now
   _Label? _heldAt; // how it was when the fingers came down
-  Offset _from = Offset.zero;
+  Offset _from = Offset.zero, _touch = Offset.zero; // _touch: where the first finger came down
+  int _fingers = 0;
   bool _onBin = false;
   // cropping works on a copy: "Cancel" throws it away
   _Look? _cut;
@@ -470,7 +471,13 @@ class _PhotoEditorState extends State<PhotoEditor> {
           child: view,
         );
       }
-      return GestureDetector(
+      return Listener(
+        onPointerDown: (e) {
+          if (_fingers++ == 0) _touch = e.localPosition;
+        },
+        onPointerUp: (_) => _fingers = math.max(0, _fingers - 1),
+        onPointerCancel: (_) => _fingers = math.max(0, _fingers - 1),
+        child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTapUp: (d) {
           FocusScope.of(context).unfocus();
@@ -478,7 +485,9 @@ class _PhotoEditorState extends State<PhotoEditor> {
           if (i >= 0) _write(i);
         },
         onScaleStart: (d) {
-          final i = _labelAt(px(d.localFocalPoint), 24 * k);
+          // the finger has moved on a little by now: what it touched first counts, or with two fingers the middle of them
+          var i = _labelAt(px(_touch), 24 * k);
+          if (i < 0) i = _labelAt(px(d.localFocalPoint), 24 * k);
           if (i < 0) return;
           _held = i;
           _heldAt = look.items[i] as _Label;
@@ -518,6 +527,7 @@ class _PhotoEditorState extends State<PhotoEditor> {
               ),
             ),
         ]),
+        ),
       );
     });
   }

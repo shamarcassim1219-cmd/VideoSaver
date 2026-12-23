@@ -344,6 +344,14 @@ void main() {
         // the text is carried up
         await t.timedDragFrom(box.center, const Offset(0, -170), const Duration(milliseconds: 400));
         await shot('e4_moved');
+        // text and line are both still there; the text is away from the middle now
+        final near = await t.startGesture(box.center + const Offset(0, -170));
+        await near.moveBy(const Offset(0, 30));
+        await near.moveBy(const Offset(0, -30));
+        await t.pump();
+        expect(find.byIcon(Icons.delete_outline_rounded), findsOneWidget);
+        await near.up();
+        await _wait(t, 2);
         // crop: turn, square, pull a corner
         await t.tap(find.byIcon(Icons.crop_rotate_rounded));
         await _wait(t, 3);
