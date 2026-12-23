@@ -1,6 +1,7 @@
 #!/data/data/com.termux/files/usr/bin/bash
 # Zanebot VPS helper, run from Termux.
 #   ~/zanebot-repo/tools/vps.sh key       one time: log in with a key instead of the password
+#   ~/zanebot-repo/tools/vps.sh lock      after "key": nobody can log in with a password any more, only this phone's key (unlock = back)
 #   ~/zanebot-repo/tools/vps.sh deploy    one time: set up the VPS and upload the bot server
 #   ~/zanebot-repo/tools/vps.sh migrate   one time: stop the bot on this phone and move bots + tunnel to the VPS
 #   ~/zanebot-repo/tools/vps.sh update    after a code change: upload server/bot, update yt-dlp and restart
@@ -39,6 +40,32 @@ case "${1:-}" in
     $SSH 'mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys' \
       < "$HOME/.ssh/id_ed25519.pub"
     echo "Done. From now on no password is asked."
+    ;;
+
+  lock)
+    KEYONLY="ssh -o StrictHostKeyChecking=accept-new -o BatchMode=yes -o PasswordAuthentication=no $VPS"
+    $KEYONLY true 2>/dev/null || { echo "The key does not work yet. First run: tools/vps.sh key"; exit 1; }
+    # undone by itself after 3 minutes, unless a new login with the key works
+    $KEYONLY 'set -e
+      F=/etc/ssh/sshd_config.d/00-zanebot-lock.conf
+      grep -qiE "^\s*Include\s+/etc/ssh/sshd_config.d/" /etc/ssh/sshd_config || { echo "This server reads its settings in another way: nothing was changed."; exit 1; }
+      printf "PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\n" > $F
+      if ! sshd -t; then rm -f $F; echo "Not accepted: nothing was changed."; exit 1; fi
+      systemctl stop zanebot-unlock.timer 2>/dev/null || true
+      systemd-run --quiet --collect --unit=zanebot-unlock --on-active=180 sh -c "rm -f $F; systemctl reload ssh || systemctl reload sshd"
+      systemctl reload ssh 2>/dev/null || systemctl reload sshd'
+    sleep 2
+    if $KEYONLY 'systemctl stop zanebot-unlock.timer' ; then
+      echo "Done. Only this phone's key opens the VPS now."
+      echo "KEEP A COPY of $HOME/.ssh/id_ed25519 in a safe place: without it only the Linode console opens the server."
+    else
+      echo "!! The new login did not work. The old way comes back by itself in 3 minutes."; exit 1
+    fi
+    ;;
+
+  unlock)
+    $SSH 'rm -f /etc/ssh/sshd_config.d/00-zanebot-lock.conf && { systemctl reload ssh 2>/dev/null || systemctl reload sshd; }'
+    echo "Passwords work again."
     ;;
 
   deploy)
