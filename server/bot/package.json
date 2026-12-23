@@ -20,6 +20,7 @@
     "yt-search": "^2.13.1"
   },
   "optionalDependencies": {
+    "@roamhq/wrtc": "^0.10.0",
     "teleproto": "^1.229.1",
     "baileys-caller": "https://codeload.github.com/krsna081/baileys-caller/tar.gz/6ed84b8c499e5ff12f59a10f6cbec748ade9630b"
   }

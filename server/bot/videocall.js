@@ -65,7 +65,7 @@ export const VCALL_TEXT = {
 }
 const fail = (code) => { throw new Error(code) }
 
-export function createVideoCall ({ sock, online, off, settings, save, allowed, dir, shut, library = () => import('baileys-caller'), playDelay = 1200 }) {
+export function createVideoCall ({ sock, online, off, settings, save, allowed, dir, shut, library = async () => (await Promise.all([import('baileys-caller'), import('@roamhq/wrtc')]))[0], playDelay = 1200 }) {
   let current = null   // { call, stopped, state: preparing | ringing | playing, to }
   let last = null      // how the newest call ended: { to, at, ok, why }
 
@@ -115,42 +115,67 @@ export function createVideoCall ({ sock, online, off, settings, save, allowed, d
   const run = async (job, lib, number, buf, maxMs) => {
     const base = path.join(os.tmpdir(), `vcall-${crypto.randomUUID()}`)
     const src = base + '.src', file = base + '.mp4', poster = base + '.jpg'
-    const seen = []   // the library's last steps, written to the log only when a call fails
-    const logger = (...a) => { seen.push(a.map((x) => typeof x === 'string' ? x : typeof x === 'number' ? String(x) : '').join(' ').slice(0, 160)); if (seen.length > 30) seen.shift() }
+    const seen = [], t0 = Date.now()   // the library's last steps
+    // times of the main steps, one line in the log for every call: it shows where a slow or silent call stopped
+    const steps = [], step = (x) => steps.push(`${x} ${((Date.now() - t0) / 1000).toFixed(1)}s`)
+    // what WhatsApp and the media line said, each change once: call states, answers, relay connections, errors (no names or numbers)
+    const media = []
+    const remark = (x) => { if (!media.includes(x) && media.length < 40) media.push(x) }
+    const logger = (...a) => {
+      const tag = String(a[0]).replace(/[[\]]/g, ''), o = a.find((x) => x && typeof x === 'object')
+      if (tag === 'RTC CALL STATE') remark(`state${a[1]}@${((Date.now() - t0) / 1000).toFixed(1)}`)
+      else if (tag === 'RTC INCOMING CALL STANZA') remark(`got-${o?.tag}`)
+      else if (/RELAY (CONN|ICE) STATE|RELAY DC/.test(tag)) remark(`${tag.replace('RTC RELAY ', '').toLowerCase()} ${a[2] ?? ''}`.trim())
+      else if (/ERROR|WARNING|MISMATCH/.test(tag)) remark(`${tag}: ${a.slice(1).filter((x) => typeof x === 'string').join(' ').replace(/\d{5,}/g, '#').slice(0, 100)}`)
+      seen.push(a.map((x) => typeof x === 'string' ? x : typeof x === 'number' ? String(x) : '').join(' ').slice(0, 160)); if (seen.length > 30) seen.shift()
+    }
     const bot = sock(), keys = bot?.authState?.keys, keysSet = keys?.set
     let client = null, why = 'failed', played = false, timers = []
     try {
       await fs.writeFile(src, buf, { mode: 0o600 })
-      const length = await prepareVideo(src, file, poster, Math.round(maxMs / 1000)).catch((e) => { console.log(`[video-call] ${e.message}`); fail('bad_file') })
+      if (!await lengthOf(src)) fail('bad_file')
+      // the video is made ready WHILE it rings, so the phone rings at once
+      let badFile = false
+      const ready = prepareVideo(src, file, poster, Math.round(maxMs / 1000)).then((ms) => { step('video ready'); return ms })
+        .catch((e) => { console.log(`[video-call] ${e.message}`); badFile = true; job.call?.end(); return 0 })
       if (job.stopped) return note(number, false, 'stopped')
       if (!online() || sock() !== bot) fail('not_running')
       client = await lib.makeVoipClient(bot, { logger })
+      step('engine')
       if (job.stopped) return note(number, false, 'stopped')
-      // While it rings nothing of the video is used up: only its first picture and silence are ready.
-      const call = job.call = await client.call(number, { isVideo: true, videoSource: poster, audioSource: 'silence', audioStartDelayMs: 0, durationMs: 0, endWhenQueueEmpty: false })
-      job.state = 'ringing'
-      if (job.stopped) call.end()
+      // While it rings nothing of the video is used up: only a black picture and silence are sent.
+      const call = job.call = await client.call(number, { isVideo: true, videoSource: 'black', audioSource: 'silence', audioStartDelayMs: 0, durationMs: 0, endWhenQueueEmpty: false })
+      job.state = 'ringing'; step('ringing')
+      if (job.stopped || badFile) call.end()
       timers.push(setTimeout(() => { if (!played) call.end() }, RING_MS))
       const ACTIVE = lib.CallState?.Active ?? 6
       const watcher = setInterval(() => {
         if (played || call.state !== ACTIVE) return
         played = true
         clearInterval(watcher)
+        step('answered')
         // answered: a moment for the line to open, then picture and sound start together from the beginning
-        timers.push(setTimeout(() => {
-          job.state = 'playing'
+        timers.push(setTimeout(async () => {
+          const length = await ready
+          if (badFile || job.stopped) return
+          job.state = 'playing'; step('playing')
           call._audioSource = call._videoSource = file   // if the line drops and comes back, it is this video again
           call.play(file)
           call.playVideo(file)
           // pictures of the ringing time that still wait in the line would hold the video back behind its sound
           const v = call._videoFeeder
           if (v) { v._queue = []; v._pendingParts = []; v._pendingBytes = 0 }
+          // the library does not always notice the end of the sound, so the call ends by the length of the video
+          timers.push(setTimeout(() => call.end(), Math.min(maxMs, length || maxMs) + 1500))
         }, playDelay))
-        // the library does not always notice the end of the sound, so the call ends by the length of the video
-        timers.push(setTimeout(() => call.end(), Math.min(maxMs, length || maxMs) + playDelay + 1500))
       }, 100)
       timers.push(watcher)
       const reason = await call.waitForEnd()
+      const net = client._relay?.getStats?.()
+      step(`ended(${reason})`)
+      if (net) remark(`packets sent ${net.sentPackets} received ${net.receivedPackets}`)
+      await ready   // its files are removed below
+      if (badFile) { played = false; why = 'bad_file'; return note(number, false, why) }
       if (!played && !job.stopped) why = /error|failed/.test(String(reason)) ? 'failed' : 'no_answer'
       note(number, played, played ? '' : job.stopped ? 'stopped' : why)
       if (!played && why === 'failed') console.log(`[video-call] ended (${reason}): ${seen.join(' | ')}`)
@@ -158,6 +183,7 @@ export function createVideoCall ({ sock, online, off, settings, save, allowed, d
       note(number, false, VCALL_TEXT[e?.message] ? e.message : 'failed')
       if (!VCALL_TEXT[e?.message]) console.log(`[video-call] ${e?.message || e}: ${seen.join(' | ')}`)
     } finally {
+      console.log(`[video-call] steps: ${steps.join(', ')} | ${media.join(' ; ')}`)
       for (const t of timers) { clearTimeout(t); clearInterval(t) }
       try { client?.disconnect() } catch {}   // leaves the bot's own connection open
       if (keys && keysSet) keys.set = keysSet  // the library wraps this for each call

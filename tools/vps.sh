@@ -108,7 +108,7 @@ case "${1:-}" in
     # so every update removed them: the second npm install puts them back, and the check says if one is missing.
     $SSH 'bash /root/media.sh; cd /opt/ms-bot/app && { npm ci --omit=dev --fund=false || npm install --omit=dev --fund=false; } >/dev/null &&
       { npm install --omit=dev --no-save --no-audit --fund=false >/dev/null || true; } &&
-      { for m in baileys-caller teleproto; do node -e "import(process.argv[1]).then(() => { console.log(process.argv[1] + \": ready\"); process.exit(0) }, (e) => { console.log(\"WARNING: \" + process.argv[1] + \" is missing: \" + String(e.message).slice(0, 160)); process.exit(0) })" "$m"; done; } &&
+      { for m in baileys-caller @roamhq/wrtc teleproto; do node -e "import(process.argv[1]).then(() => { console.log(process.argv[1] + \": ready\"); process.exit(0) }, (e) => { console.log(\"WARNING: \" + process.argv[1] + \" is missing: \" + String(e.message).slice(0, 160)); process.exit(0) })" "$m"; done; } &&
       { npm audit --omit=dev --audit-level=high || echo "WARNING: npm audit found vulnerable packages"; } && chown -R msbot:msbot /opt/ms-bot &&
       systemctl restart ms-bot && sleep 4 && journalctl -u ms-bot --no-pager -n 8'
     ;;
