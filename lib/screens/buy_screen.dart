@@ -55,12 +55,9 @@ class _BuyScreenState extends State<BuyScreen> {
   String get _promoCode => _percent > 0 ? _promo!['code'].toString() : '';
 
   /// The price after the promo code, the same rounding as the server (which decides the real price).
-  double _finalOf(int i) {
-    final a = _amountOf(i);
-    if (_percent == 0 || a <= 0) return a;
-    final v = a * (100 - _percent) / 100;
-    return a >= 100 ? v.roundToDouble().clamp(1, double.infinity).toDouble() : (v * 100).round() / 100;
-  }
+  double _finalOf(int i) => priceAfter(_amountOf(i), _percent);
+
+  Widget _tag(int i, {Color? color}) => PriceTag(now: _priceText(i), old: (_offers[i]['price'] ?? '').toString(), percent: _finalOf(i) < _amountOf(i) ? _percent : 0, color: color);
 
   /// The price as the admin typed it, with the discount already taken off.
   String _priceText(int i) {
@@ -319,6 +316,8 @@ class _BuyScreenState extends State<BuyScreen> {
       max: _dayMax,
       balance: _bal,
       currency: _cur,
+      percent: _percent,
+      promo: _promoCode,
       onTopUp: _topUpFirst,
       onBought: (r) async {
         _bal = ((r['balance'] as num?) ?? _bal).toDouble();
@@ -384,7 +383,6 @@ class _BuyScreenState extends State<BuyScreen> {
     final premium = (o['tier'] ?? 'pro') == 'premium';
     final accent = premium ? const Color(0xFF5E5CE6) : VC.green;
     final tools = (feats ?? const <String>[]).where((k) => !packageBots.any((b) => b.$1 == k)).toList();
-    final price = _amountOf(i), now = _finalOf(i);
     Widget line(bool on, String text) => Padding(
           padding: const EdgeInsets.only(top: 5),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -428,9 +426,7 @@ class _BuyScreenState extends State<BuyScreen> {
                   ]),
                 ),
                 Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                  if (now < price)
-                    Text((o['price'] ?? '').toString(), style: TextStyle(fontSize: 13, color: VC.sub, decoration: TextDecoration.lineThrough)),
-                  Text(_priceText(i), style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: accent)),
+                  _tag(i, color: accent),
                 ]),
               ]),
               const SizedBox(height: 6),
@@ -504,6 +500,8 @@ class _BuyScreenState extends State<BuyScreen> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(o['name'].toString(), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
               Text(tr('nDays', {'n': '${o['days']}'}), style: TextStyle(color: VC.sub)),
+              const SizedBox(height: 4),
+              _tag(_offer),
             ]),
           ),
           TextButton(onPressed: () => setState(() => _step = _Step.plans), child: Text(tr('choosePlan'))),

@@ -98,6 +98,8 @@ String _answered = '';
 int _waits = 0;
 http.Response _j(Object o) => http.Response(jsonEncode(o), 200, headers: {'content-type': 'application/json; charset=utf-8'});
 var _skips = 0;
+var _code = false;
+Map<String, dynamic> _paid = {};
 final _mock = MockClient((r) async {
   if (r.url.host.contains('gstatic')) return _font(r);
   final p = r.url.path, now = DateTime.now().millisecondsSinceEpoch;
@@ -106,6 +108,7 @@ final _mock = MockClient((r) async {
     return _j({'ok': true, 'account': true, 'pro': !_loggedOut, 'feats': [], 'packages': {}, if (!_loggedOut) 'bots': {'wa': {'number': '94711234567', 'token': 't'}},
       'plan': {'type': _loggedOut ? 'new' : 'paid', 'until': _loggedOut ? 0 : now + (16 * 24 + 4) * 3600000 + 60000, 'now': now, 'active': true, 'tier': _loggedOut ? null : 'pro'}});
   }
+  if (p == '/api/wallet/buy') { _paid = (jsonDecode(r.body) as Map).cast<String, dynamic>(); return _j({'ok': true, 'balance': 900, 'days': 7, 'price': 126}); }
   if (p == '/api/promo/status') return _j({'ok': true, 'present': false, 'promo': null, 'ask': true});
   if (p == '/api/promo/skip') { _skips++; return _j({'ok': true}); }
   if (p == '/api/promo/code') {
@@ -207,7 +210,7 @@ final _mock = MockClient((r) async {
     ]});
   }
   if (p == '/api/pay/info') {
-    return _j({'offers': [{'id': 'o1', 'name': 'Monthly', 'days': 30, 'price': 'Rs. 500', 'amount': 500, 'tier': 'pro'}], 'dayPrice': {'pro': 20, 'voice': 50}, 'dayMax': 30, 'bank': {}, 'methods': []});
+    return _j({'offers': [{'id': 'o1', 'name': 'Monthly', 'days': 30, 'price': 'Rs. 500', 'amount': 500, 'tier': 'pro'}], 'dayPrice': {'pro': 20, 'voice': 50}, 'dayMax': 30, 'bank': {}, 'methods': [], if (_code) 'promo': {'code': 'KASUN10', 'percent': 10, 'until': now + 7 * 86400000, 'pending': false}});
   }
   if (p == '/api/support/list') return _j({'threads': []});
   if (p == '/api/support/thread') {
@@ -518,6 +521,40 @@ void main() {
           await _wait(t, 1);
         }
         Lang.I.code = 'en';
+      }, () => _mock));
+  testWidgets('buy with a code', (t) => http.runWithClient(() async {
+        _code = true;
+        for (final l in const ['si', 'en']) {
+          await _start(t);
+          Lang.I.code = l;
+          await t.pumpWidget(_app(const BuyScreen()));
+          await _wait(t, 5);
+          expect(find.text('Rs. 450'), findsOneWidget); // 500 - 10%
+          expect(find.text('Rs. 126'), findsOneWidget); // 7 days x 20 - 10%
+          await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/bc_$l.png'));
+          await t.drag(find.byType(ListView), const Offset(0, -700));
+          await _wait(t, 3);
+          await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/bc_${l}2.png'));
+          await t.tap(find.text('Rs. 450'));
+          await _wait(t, 4);
+          await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/bc_${l}3.png'));
+          await t.pumpWidget(const SizedBox());
+          await _wait(t, 1);
+        }
+        Lang.I.code = 'en';
+        await _start(t);
+        await t.pumpWidget(_app(const BuyScreen()));
+        await _wait(t, 5);
+        await t.tap(find.textContaining('126').last);
+        await _wait(t, 3);
+        await t.tap(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextButton)).last);
+        await _wait(t, 4);
+        debugPrint('PAID $_paid');
+        expect(_paid['promo'], 'KASUN10');
+        expect(_paid['price'], 126);
+        _code = false;
+        await t.pumpWidget(const SizedBox());
+        await _wait(t, 1);
       }, () => _mock));
   testWidgets('about, whole page', (t) => http.runWithClient(() async {
         for (final l in const ['si', 'ta', 'en']) {

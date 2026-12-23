@@ -749,12 +749,17 @@ export function walletBuy(device, index, id = '', promo = '') {
 }
 /** Days the person picks (1 to 30), paid from the wallet: what = 'pro' or one part ('voice'). perDay is the price the admin set. */
 export const PICK_MAX = 30
-export function walletBuyDays(device, what, days, perDay, shown) {
+export function walletBuyDays(device, what, days, perDay, shown, promo = '') {
   if (!goodDevice(device)) return { error: 'no_device', message: 'Device missing.' }
   days = Number(days)
   if (!Number.isInteger(days) || days < 1 || days > PICK_MAX) return { error: 'bad_days', message: `Choose 1 to ${PICK_MAX} days.` }
   if (!['pro', 'voice'].includes(what) || !(perDay > 0)) return { error: 'not_sold', message: 'This cannot be bought right now.' }
-  const price = money(perDay * days)
+  let price = money(perDay * days), off = null
+  if (promo) {
+    off = promoCheck(device, promo)
+    if (off.error) return off
+    price = promoPrice(price, off.percent)
+  }
   if (shown != null && Math.abs(Number(shown) - price) > 0.001) return { error: 'price_changed', message: 'The price has changed. Check it and try again.', price }
   const w = WL(device)
   if (w.bal + 0.0001 < price) return { error: 'low_balance', message: 'Not enough money in your wallet.', balance: money(w.bal), price, need: money(price - w.bal) }
@@ -762,7 +767,8 @@ export function walletBuyDays(device, what, days, perDay, shown) {
   const key = devKey(device)
   if (what === 'pro') addPlanKey(key, days, 'pro', null)
   else { const r = R(key); r.feat ||= {}; r.feat[what] = Math.max(Date.now(), r.feat[what] || 0) + days * DAY }   // its own days: Pro does not have it
-  walletLog(w, { type: 'purchase', title: `${what === 'pro' ? 'Pro' : 'Voice changer'} (${days} days)`, amount: -price, days })
+  if (off) promoUse(device, 'wallet')
+  walletLog(w, { type: 'purchase', title: `${what === 'pro' ? 'Pro' : 'Voice changer'} (${days} days)` + (off ? ` (-${off.percent}%)` : ''), amount: -price, days })
   save()
   return { ok: true, balance: w.bal, days, price, offer: what === 'pro' ? 'Pro' : 'Voice changer', plan: { ...planOfDevice(device), now: Date.now() } }
 }

@@ -306,7 +306,7 @@ export async function appExtra(req, res, url, body) {
     if (p === '/api/wallet') return send(res, 200, wInfo()), true
     if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
     if (p === '/api/wallet/buy') {
-      const out = body.what ? walletBuyDays(dev, String(body.what), body.days, Number(C.dayPrice?.()[String(body.what)]) || 0, body.price)
+      const out = body.what ? walletBuyDays(dev, String(body.what), body.days, Number(C.dayPrice?.()[String(body.what)]) || 0, body.price, body.promo)
         : walletBuy(dev, body.offer, body.offerId, body.promo)
       if (out.error) return send(res, out.error === 'low_balance' ? 402 : 400, out), true
       const n = C.deviceNumber(dev)

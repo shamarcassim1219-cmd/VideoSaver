@@ -6,9 +6,46 @@ import '../core/lang.dart';
 import '../core/theme.dart';
 import 'wallet_screen.dart';
 
+/// The price after a discount, with the same rounding as the server (which decides the real price).
+double priceAfter(double amount, int percent) {
+  if (percent <= 0 || amount <= 0) return amount;
+  final v = amount * (100 - percent) / 100;
+  return amount >= 100 ? v.roundToDouble().clamp(1, double.infinity).toDouble() : ((v * 100).round() / 100).clamp(.01, double.infinity).toDouble();
+}
+
+/// The new price, and beside it the old one crossed out with the percent.
+class PriceTag extends StatelessWidget {
+  const PriceTag({super.key, required this.now, this.old = '', this.percent = 0, this.color, this.size = 20, this.center = false});
+  final String now, old;
+  final int percent;
+  final Color? color;
+  final double size;
+  final bool center;
+  @override
+  Widget build(BuildContext context) => Wrap(
+        alignment: center ? WrapAlignment.center : WrapAlignment.end,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        runSpacing: 2,
+        children: [
+          if (percent > 0) ...[
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(color: VC.red, borderRadius: BorderRadius.circular(8)),
+              child: Text('-$percent%', style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w800)),
+            ),
+            Text(old, style: TextStyle(fontSize: size * .74, color: VC.sub, fontWeight: FontWeight.w600, decoration: TextDecoration.lineThrough, decorationColor: VC.red, decorationThickness: 2)),
+          ],
+          Text(now, style: TextStyle(fontSize: size, fontWeight: FontWeight.w800, color: color ?? VC.green)),
+        ],
+      );
+}
+
 /// "Choose your days": minus / plus (1 to [max]), the price moves along, paid from the wallet.
 class DaysCard extends StatefulWidget {
-  const DaysCard({super.key, required this.what, required this.title, required this.sub, required this.perDay, required this.max, required this.balance, required this.currency, required this.onBought, required this.onTopUp});
+  const DaysCard({super.key, required this.what, required this.title, required this.sub, required this.perDay, required this.max, required this.balance, required this.currency, required this.onBought, required this.onTopUp, this.percent = 0, this.promo = ''});
+  final int percent; // discount of the promo code in use
+  final String promo;
   final String what, title, sub, currency;
   final double perDay, balance;
   final int max;
@@ -22,7 +59,8 @@ class _DaysCardState extends State<DaysCard> {
   late int _days = widget.max < 7 ? widget.max : 7;
   bool _busy = false;
 
-  double get _price => (widget.perDay * _days * 100).round() / 100;
+  double get _full => (widget.perDay * _days * 100).round() / 100;
+  double get _price => priceAfter(_full, widget.percent);
 
   void _set(int d) {
     final v = d.clamp(1, widget.max).toInt();
@@ -47,7 +85,7 @@ class _DaysCardState extends State<DaysCard> {
     if (yes != true || !mounted) return;
     setState(() => _busy = true);
     try {
-      final r = await BotApi.I.walletBuyDays(widget.what, days, price);
+      final r = await BotApi.I.walletBuyDays(widget.what, days, price, promo: widget.promo);
       if (mounted) widget.onBought(r);
     } on BotError catch (e) {
       if (mounted) {
@@ -89,7 +127,9 @@ class _DaysCardState extends State<DaysCard> {
         ]),
         if (widget.max > 1)
           Slider(value: _days.toDouble(), min: 1, max: widget.max.toDouble(), divisions: widget.max - 1, activeColor: VC.green, onChanged: _busy ? null : (v) => _set(v.round())),
-        const SizedBox(height: 6),
+        const SizedBox(height: 2),
+        PriceTag(now: walletMoney(_price, widget.currency), old: walletMoney(_full, widget.currency), percent: _price < _full ? widget.percent : 0, size: 22, center: true),
+        const SizedBox(height: 10),
         SizedBox(
           height: 52,
           child: FilledButton(
