@@ -122,11 +122,14 @@ function moveToAccount(phone, acc) {
   const now = Date.now(), old = db.numbers[devKey(phone)]
   if (old) {
     const t = R(devKey(acc)), left = Math.max(0, (old.paidUntil || 0) - now), had = Math.max(0, (t.paidUntil || 0) - now)
-    if (left > 0) {
-      t.paidUntil = now + had + left   // days paid on two phones are both kept
+    // The free December days are for one person once: an account that has a plan, or had them already, gets nothing by logging in on
+    // another phone that has them too. Bought days always come along.
+    const free = db.gifts?.[phone] && (had > 0 || db.gifts[acc]) ? Math.min(left, GIFT_DAYS * DAY) : 0
+    if (left - free > 0) {
+      t.paidUntil = now + had + left - free   // days paid on two phones are both kept
       t.tier = (RANK[old.tier] || 1) >= (RANK[t.tier] || 1) ? (old.tier || 'pro') : t.tier
       if (old.noPro && !had) t.noPro = true; else if (!old.noPro) delete t.noPro
-    } else if (old.paidUntil && !t.paidUntil) t.paidUntil = old.paidUntil
+    } else if (old.paidUntil && !t.paidUntil && !free) t.paidUntil = old.paidUntil
     if (old.trialStart) t.trialStart = t.trialStart ? Math.min(t.trialStart, old.trialStart) : old.trialStart
     for (const f of ['feat', 'featHeld']) for (const [k, end] of Object.entries(old[f] || {})) { t[f] ||= {}; t[f][k] = Math.max(t[f][k] || 0, end) }
     ;(db.phoneUsed ||= {})[phone] = acc
