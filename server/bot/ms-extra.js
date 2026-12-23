@@ -170,6 +170,7 @@ async function answer(t) {
       const first = !t.messages.some((m) => m.ai && !isHand(m))
       addMsg(t, 'admin', (first ? helloText(seen.text, t.lang) + '\n\n' : '') + r.reply, '', true)
       t.unreadAdmin = 0
+      if (r.done) { t.status = 'closed'; t.bye = true }   // they said goodbye
       saveSup()
     }
   } finally { answering.delete(t.id) }
@@ -347,6 +348,7 @@ export async function appExtra(req, res, url, body) {
     let img = ''
     if (body.image) { const r = savePicture(body.image, 'sup'); if (r.error) return send(res, 400, BAD_PIC), true; img = r.name }
     if (!text && !img) return send(res, 400, { error: 'empty' }), true
+    if (t.status === 'closed' && t.bye) { t.status = 'open'; t.bye = false }   // the helper closed it after a goodbye: writing opens it again
     if (t.status === 'closed') return send(res, 403, { error: 'closed', message: 'The Local Team closed this chat. Start a new message if you need more help.' }), true
     addMsg(t, 'user', text, img)
     typingAt.delete(t.id + ':user')
@@ -558,10 +560,10 @@ export async function adminExtra(req, res, url) {
       addMsg(t, 'admin', text)
       typingAt.delete(t.id + ':admin')
       if (t.bot) t.human = true   // a person took over
-      if (body.close) t.status = 'closed'
+      if (body.close) { t.status = 'closed'; t.bye = false }
       // push a background notification to this phone, even if the app is closed
       notify(t.device, 'Local Team replied', text, 'support')
-    } else if (p.endsWith('/close')) t.status = 'closed'
+    } else if (p.endsWith('/close')) { t.status = 'closed'; t.bye = false }
     else sup.threads.splice(i, 1)
     saveSup()
     return send(res, 200, { ok: true }), true

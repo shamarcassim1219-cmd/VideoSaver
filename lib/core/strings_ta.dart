@@ -202,7 +202,7 @@ const Map<String, String> tamilStrings = {
   'rMissed': 'தவறிய அழைப்புகள்',
   'rBusyHour': 'அதிக பிஸியான நேரம்',
   'rTop': 'முதன்மை அரட்டைகள்',
-  'chatClosed': 'Local Team இந்த அரட்டையை மூடியது',
+  'chatClosed': 'இந்த அரட்டை முடிந்தது. எப்போது வேண்டுமானாலும் மீண்டும் எழுதுங்கள்.',
   'newChat': 'புதிய அரட்டை தொடங்கு',
   'gMorning': 'காலை வணக்கம்',
   'gAfternoon': 'மதிய வணக்கம்',

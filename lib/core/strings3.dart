@@ -135,7 +135,7 @@ const Map<String, Map<String, String>> pageStrings = {
   'rMissed': {'en': 'Missed calls', 'si': 'Miss වුණ calls', 'singlish': 'Miss una calls'},
   'rBusyHour': {'en': 'Busiest hour', 'si': 'වැඩිම busy වෙලාව', 'singlish': 'Wadima busy welawa'},
   'rTop': {'en': 'Top chats', 'si': 'වැඩිපුරම chat කරපු අය', 'singlish': 'Wadipurama chat karapu aya'},
-  'chatClosed': {'en': 'The Local Team closed this chat', 'si': 'Local Team එක මේ chat එක close කළා', 'singlish': 'Local Team eka me chat eka close kala'},
+  'chatClosed': {'en': 'This chat is finished. Write again any time.', 'si': 'මේ කතාබහ ඉවරයි. ඕන වෙලාවක ආයෙත් ලියන්න.', 'singlish': 'Me chat eka iwarai. Ona welawaka ayeth liyanna.'},
   'newChat': {'en': 'Start a new chat', 'si': 'අලුත් chat එකක් පටන් ගන්න', 'singlish': 'Aluth chat ekak patan ganna'},
   'gMorning': {'en': 'Good morning', 'si': 'සුබ උදෑසනක්', 'singlish': 'Suba udesanak'},
   'gAfternoon': {'en': 'Good afternoon', 'si': 'සුබ දහවලක්', 'singlish': 'Suba dahawalak'},
