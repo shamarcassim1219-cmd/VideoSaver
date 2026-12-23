@@ -70,6 +70,7 @@ void _size(WidgetTester t) {
 }
 int _latest = 15;
 bool _loggedOut = false;
+bool _full = false; // as many bots as Shamar allows are connected
 final _seen = <String>[];
 Map<String, Object?>? _ask; // the device that wants to log in
 String _answered = '';
@@ -105,6 +106,7 @@ final _mock = MockClient((r) async {
   }
   if (p == '/api/account/google') return _j({'ok': true, 'wait': 'device', 'left': 180, 'email': 'ni••••@gmail.com', 'poll': 'p' * 64});
   if (p == '/api/account/me') return _j({'ok': true, 'account': {'email': 'nimal@gmail.com', 'tier': 'pro'}});
+  if (p == '/api/platforms') return _j({'ok': true, 'platforms': {'wa': {'on': true, 'logo': 0, 'full': _full}, 'tg': {'on': true, 'logo': 0, 'full': false}}});
   if (p == '/api/pair/cancel') return _j({'ok': true});
   if (p == '/api/status') return _j({'status': 'pairing', 'code': 'K7QM-4XRD', 'pairLeft': 161000, 'plan': {'type': 'new', 'until': 0, 'now': now, 'active': true}});
   if (p == '/api/link/check') return _j({'state': 'ok', 'trial': false});
@@ -232,6 +234,20 @@ void main() {
     await _wait(t, 2);
     await t.tap(find.text('Delete account').first);
     await _wait(t, 3);
+  });
+  shot('B1_full', () {
+    _full = true;
+    _loggedOut = true;
+    return const Scaffold(body: BotsScreen());
+  }, then: (t) async {
+    expect(find.text('Not available right now.'), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/B1_full_first.png'));
+    await t.tap(find.text('WhatsApp'));
+    await _wait(t, 3);
+    expect(find.text('Not available right now.'), findsNWidgets(2));
+    _full = false;
+    _loggedOut = false;
+    debugPrint('FULL-FLOW ok');
   });
   shot('9_code', () => const Scaffold(body: BotsScreen()), then: (t) async {
     await BotApi.I.saveLogin('94711234567', 't');
