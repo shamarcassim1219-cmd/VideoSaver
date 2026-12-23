@@ -982,7 +982,7 @@ const spamTrack = new Map()
         if (ci?.stanzaId && ci.quotedMessage) {
           const qi = unwrap(ci.quotedMessage) || {}
           const qk = kindOf(qi)
-          const qt = String(getText({ message: ci.quotedMessage }) || ({ image: '📷 Photo', video: '🎥 Video', audio: '🎤 Voice', sticker: '🖼️ Sticker', document: '📄 File', location: '📍 Location', contact: '👤 Contact', poll: '📊 Poll' })[qk] || '').slice(0, 160)
+          const qt = String(getText({ message: ci.quotedMessage }) || ({ image: '📷 Photo', video: '🎥 Video', audio: '🎤 Voice', sticker: '🖼️ Sticker', document: '📄 File', location: '📍 Location', contact: '👤 Contact', poll: '📊 Poll' })[qk] || '').slice(0, 1500)
           if (qt) msg.q = { id: ci.stanzaId, text: qt, mine: ci.participant ? myIds().includes(jidNormalizedUser(ci.participant)) : false }
         }
       }
@@ -1091,19 +1091,39 @@ const spamTrack = new Map()
   // What the message said is taken from the kept chat. A message the bot never got cannot be shown. ----
   const FORME_FILE = path.join(dir, 'deletedme.json')
   let forMeLog = (() => { const x = readJson(FORME_FILE, []); return Array.isArray(x) ? x.filter((e) => e && typeof e === 'object' && e.id) : [] })()
+  // Deleted before the bot was linked: the phone still names those messages when the bot is linked, but not what they said.
+  // If somebody answered one of them, the answer carries a copy of it: that copy is shown. Ids wait here until the chats have arrived.
+  const forMeWait = new Map()
+  const quotedCopy = (jid, id) => {
+    const m = chatStore.get(jid)?.msgs?.find((x) => x.q?.id === id && x.q.text)
+    return m ? { text: m.q.text, at: m.at, kind: 'text', quote: true } : null
+  }
+  const retryForMe = () => { if (forMeWait.size) logForMe([...forMeWait.values()]) }
   const logForMe = (keys) => {
     let added = 0
     for (const k of Array.isArray(keys) ? keys : []) {
       if (!k?.id || !k.remoteJid || k.remoteJid === 'status@broadcast' || forMeLog.some((e) => e.id === k.id)) continue
       const jid = normJid(k.remoteJid)
       const kept = chatStore.get(jid)?.msgs?.find((x) => x.id === k.id), old = kept ? null : msgCache.get(k.id)
-      if (!kept && !old) continue
+      const copy = kept || old ? null : quotedCopy(jid, k.id)
+      if (!kept && !old && !copy) {
+        forMeWait.set(k.id, { id: k.id, remoteJid: k.remoteJid, fromMe: k.fromMe })
+        if (forMeWait.size > 5000) forMeWait.delete(forMeWait.keys().next().value)
+        continue
+      }
+      forMeWait.delete(k.id)
+      if (copy) {
+        forMeLog.push({ id: k.id, jid, me: !!k.fromMe, from: '', kind: 'text', quote: true, text: String(copy.text).slice(0, 5000), sentAt: 0, at: copy.at })
+        added++
+        continue
+      }
       const kind = kept?.kind || old?.kind || 'text'
       const text = kept ? (kind === 'text' || !('caption' in kept) ? kept.text : kept.caption || (['location', 'contact', 'poll'].includes(kind) ? kept.text : '')) : old.text
       forMeLog.unshift({ id: k.id, jid, me: kept ? !!kept.fromMe : !!k.fromMe, from: String(kept?.who || old?.name || '').slice(0, 80), kind, text: String(text || '').slice(0, 5000), sentAt: kept?.at || old?.at || 0, at: Date.now() })
       added++
     }
     if (!added) return
+    forMeLog.sort((x, y) => y.at - x.at)
     if (forMeLog.length > 400) forMeLog.length = 400
     try { writeSecure(FORME_FILE, forMeLog) } catch {}
   }
@@ -2326,6 +2346,7 @@ async function startBot() {
       if (c && typeof ch.unreadCount === 'number') c.unread = Math.max(0, ch.unreadCount)
     }
     saveChats()
+    try { retryForMe() } catch {}
     schedulePresenceSubscriptions(sock)
   })
   sock.ev.on('messages.delete', (d) => { try { logForMe(d?.keys) } catch {} })

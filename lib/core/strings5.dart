@@ -4,7 +4,7 @@ const Map<String, List<String>> kUi = {
   'Clear this list?': ['මේ ලැයිස්තුව මකන්නද?', 'இந்தப் பட்டியலை அழிக்கவா?'],
   'These messages are removed from this list for good.': ['මේ පණිවිඩ ලැයිස්තුවෙන් සදහටම අයින් වෙනවා.', 'இந்தச் செய்திகள் பட்டியலிலிருந்து நிரந்தரமாக நீக்கப்படும்.'],
   'Nothing here yet. When you delete a message "for me" on your phone, it shows up here.': ['තාම මුකුත් නැහැ. ඔයා දුරකථනයෙන් "delete for me" කරපු පණිවිඩ මෙතන පේනවා.', 'இன்னும் எதுவும் இல்லை. உங்கள் தொலைபேசியில் "delete for me" செய்த செய்திகள் இங்கே தெரியும்.'],
-  'Only messages that the bot had received before you deleted them.': ['මකන්න කලින් බොට් එකට ආපු පණිවිඩ විතරයි පේන්නේ.', 'நீங்கள் நீக்கும் முன் பாட் பெற்ற செய்திகள் மட்டும்.'],
+  'Messages the bot had received before you deleted them. From before the bot was linked, only those that somebody replied to.': ['මකන්න කලින් බොට් එකට ආපු පණිවිඩ. බොට් එක සම්බන්ධ කරන්න කලින් මැකුව ඒවායින්, කවුරුහරි පිළිතුරක් දීපු ඒවා විතරයි.', 'நீங்கள் நீக்கும் முன் பாட் பெற்ற செய்திகள். பாட் இணைக்கும் முன் நீக்கியவற்றில், யாராவது பதிலளித்தவை மட்டும்.'],
   'checking…': ['බලනවා…', 'பார்க்கிறது…'],
   'tap to see last seen': ['last seen බලන්න ඔබන්න', 'last seen பார்க்க தட்டவும்'],
   'Turn on last seen?': ['last seen සක්‍රිය කරන්නද?', 'last seen-ஐ இயக்கவா?'],

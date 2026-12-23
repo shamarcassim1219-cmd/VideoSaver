@@ -2486,7 +2486,7 @@ class DeletedForMePage extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(4, 4, 0, 8),
             child: Row(children: [
               Expanded(
-                child: Text(tx('Only messages that the bot had received before you deleted them.'), style: TextStyle(color: VC.sub, fontSize: 12.5)),
+                child: Text(tx('Messages the bot had received before you deleted them. From before the bot was linked, only those that somebody replied to.'), style: TextStyle(color: VC.sub, fontSize: 12.5)),
               ),
               IconButton(tooltip: tx('Delete all'), onPressed: () => _clear(c, reload), icon: Icon(Icons.delete_sweep_outlined, color: VC.red)),
             ]),
@@ -2502,7 +2502,7 @@ class DeletedForMePage extends StatelessWidget {
             title: m['name'].toString(),
             sub: from.isEmpty ? body : '$from: $body',
             trail: _ago(c, ((m['at'] as num?) ?? 0).toInt()),
-            trailing: kind != 'text' ? Icon(_kindIcon[kind] ?? Icons.attach_file_rounded, size: 16, color: VC.sub) : null,
+            trailing: m['quote'] == true ? Icon(Icons.reply_rounded, size: 16, color: VC.sub) : kind != 'text' ? Icon(_kindIcon[kind] ?? Icons.attach_file_rounded, size: 16, color: VC.sub) : null,
             onLongPress: text.isEmpty ? null : () => _copyText(c, text),
             onTap: () => _full(c, m),
           );
