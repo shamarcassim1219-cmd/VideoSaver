@@ -93,7 +93,10 @@ class _LoginWaitScreenState extends State<LoginWaitScreen> with WidgetsBindingOb
           body: SafeArea(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(28, 10, 28, 24),
-              child: Column(children: [
+              // as wide as the page: else the column is as wide as its longest line and stands on the left
+              child: SizedBox(
+                width: double.infinity,
+                child: Column(children: [
                 const Spacer(),
                 IconBubble(mail ? Icons.mark_email_unread_rounded : Icons.phonelink_lock_rounded, size: 92, bg: VC.card, fg: VC.green),
                 const SizedBox(height: 22),
@@ -122,7 +125,8 @@ class _LoginWaitScreenState extends State<LoginWaitScreen> with WidgetsBindingOb
                               if (mounted) setState(() => _sending = false);
                             }),
                 TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(tr('cancel'))),
-              ]),
+                ]),
+              ),
             ),
           ),
         ),

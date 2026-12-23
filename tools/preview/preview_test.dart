@@ -152,8 +152,12 @@ void main() {
 
   shot('1_login', () => AuthScreen(onDone: () {}), login: false);
   const w1 = LoginWait(poll: 'x', byEmail: false, left: 172, email: 'ni••••@gmail.com'), w2 = LoginWait(poll: 'x', byEmail: true, left: 871, againIn: 34, email: 'ni••••@gmail.com');
-  shot('L1_wait', () => LoginWaitScreen(wait: w1, onDone: () {}), login: false);
-  shot('L2_email', () => LoginWaitScreen(wait: w2, onDone: () {}), login: false);
+  shot('L1_wait', () => LoginWaitScreen(wait: w1, onDone: () {}), login: false, then: (t) async {
+    expect(t.getCenter(find.byType(IconBubble)).dx, closeTo(195, 1)); // in the middle of the 390 wide page
+  });
+  shot('L2_email', () => LoginWaitScreen(wait: w2, onDone: () {}), login: false, then: (t) async {
+    expect(t.getCenter(find.byType(IconBubble)).dx, closeTo(195, 1)); // in the middle of the 390 wide page
+  });
   shot('L3_paused', () => BlockedScreen(kind: BlockKind.stopped, message: 'Zanebot is being updated. Back in 20 minutes.', onRetry: () {}));
   shot('L4_note', () {
     loginNote = 'You were logged out: this account is in use on another device.';
