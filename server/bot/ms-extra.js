@@ -123,11 +123,12 @@ function addMsg(t, from, text, img, ai = false) {
 
 const tellTeam = (t, text) => C.tellAdmins?.(`${t.type === 'help' ? '💬 Help chat' : '💬 ' + t.subject}: ${(text || 'Photo').slice(0, 120)}`, 'Shamar', 'inbox:' + t.id)
 /** From here on people answer this chat, the AI stays quiet. */
-function handOver(t, say) {
+function handOver(t, say, tech = false) {
   if (t.human) return
   t.human = true
+  t.tech = tech      // only because the AI could not be reached: it may try again with the next message
   const asked = t.messages.filter((m) => m.from === 'user').at(-1)?.text || ''
-  addMsg(t, 'admin', say || handText(asked, t.lang), '', true)
+  if (!tech || !isHand(t.messages.filter((m) => m.from === 'admin').at(-1))) addMsg(t, 'admin', say || handText(asked, t.lang), '', true)   // said once is enough
   t.unreadAdmin = Math.max(1, t.unreadAdmin || 0)
   saveSup()
   C.tellAdmins?.(`👤 Needs you: ${(asked || 'Photo').slice(0, 120)}`, 'Shamar', 'inbox:' + t.id)
@@ -137,11 +138,17 @@ const answering = new Set()
 const typingAt = new Map()
 const setTyping = (id, who) => { typingAt.set(`${id}:${who}`, now()); if (typingAt.size > 500) for (const [k, v] of typingAt) if (now() - v > 6000) typingAt.delete(k) }
 const isTyping = (id, who) => now() - (typingAt.get(`${id}:${who}`) || 0) < 6000
+/** The AI gave up only for a technical reason, nobody of the team has written since, and it works again. */
+const isHand = (m) => !!m?.ai && m.text.startsWith('👤')
+const canRetry = (t) => t.bot && t.human && t.status !== 'closed' && aiReady() && !t.messages.some((m) => m.from === 'admin' && !m.ai) &&
+  (t.tech === true || (t.tech === undefined && t.created < Date.parse('2026-12-23T20:30:00Z') && isHand(t.messages.filter((m) => m.ai).at(-1)) && !t.messages.some((m) => m.from === 'user' && wantsHuman(m.text))))   // older chats: handed over while the key did not work
 /** A new message of the customer: the AI answers it in the background, or the team is told. */
 async function answer(t) {
   const lastUser = () => t.messages.at(-1)?.from === 'user' ? t.messages.at(-1) : null
+  if (canRetry(t)) { t.human = false; t.tech = false }
   if (!t.bot || t.human || t.status === 'closed') return tellTeam(t, lastUser()?.text)
-  if (!aiReady() || wantsHuman(lastUser()?.text)) return handOver(t)
+  if (wantsHuman(lastUser()?.text)) return handOver(t)
+  if (!aiReady()) return handOver(t, '', true)
   if (answering.has(t.id)) return   // the running one looks again when it is done
   answering.add(t.id)
   try {
@@ -158,8 +165,10 @@ async function answer(t) {
       } catch (e) { console.log('[support ai] ' + String(e?.message || 'error').slice(0, 140)) }
       if (t.human || t.status === 'closed' || !sup.threads.includes(t)) return   // the team was faster
       if (t.messages.at(-1) !== seen) continue       // more was written meanwhile: answer all of it together
-      if (!r || r.forward) return handOver(t, r?.reply)
-      addMsg(t, 'admin', r.reply, '', true)
+      if (!r || r.forward) return handOver(t, r?.reply, !r)
+      // the first answer also says that it is an AI: one message, not a greeting and an answer
+      const first = !t.messages.some((m) => m.ai && !isHand(m))
+      addMsg(t, 'admin', (first ? helloText(seen.text, t.lang) + '\n\n' : '') + r.reply, '', true)
       t.unreadAdmin = 0
       saveSup()
     }
@@ -309,8 +318,8 @@ export async function appExtra(req, res, url, body) {
       subject: type === 'help' ? 'Help' : (SUBJECTS.includes(body.subject) ? body.subject : 'Other'),
       info: String(body.info || '').slice(0, 300), lang: ['en', 'si', 'singlish', 'ta', 'tanglish'].includes(body.lang) ? body.lang : '', status: 'open', created: now(), updated: now(), messages: []
     }
-    // greet them straight away; with the AI on, it says that it is one, and its answer follows
-    if (type === 'help' && aiReady()) { t.bot = true; addMsg(t, 'admin', helloText(text, t.lang), '', true) }
+    // with the AI on, its first answer says that it is one
+    if (type === 'help' && aiReady()) t.bot = true
     addMsg(t, 'user', text, img)
     if (type === 'help' && !t.bot) addMsg(t, 'admin', WELCOME_SUPPORT)
     sup.threads.push(t)

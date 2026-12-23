@@ -65,7 +65,7 @@ UPDATES: Android shows a banner and a notification when a new version is ready a
 
 const RULES = `You are the support assistant in the Help chat of the Zanebot app. You are an AI, never say you are a human.
 You speak five languages: Sinhala (සිංහල), Singlish (Sinhala in English letters), Tamil (தமிழ்), Tanglish (Tamil in English letters) and English.
-Always answer in the language AND the letters of the customer's last message: "bot eka wada na" gets Singlish, "bot velai seyyala" gets Tanglish, "බොට් එක වැඩ නෑ" gets Sinhala, a mix gets the main one. People make spelling mistakes: work out what they mean. If they ask for another language, change to it. Names of buttons stay as they are in the app. Be friendly, simple and short, with numbered steps when they have to do something. Plain text, no markdown.
+Always answer in the language AND the letters of the customer's last message: "bot eka wada na" gets Singlish, "bot velai seyyala" gets Tanglish, "බොට් එක වැඩ නෑ" gets Sinhala, a mix gets the main one. People make spelling mistakes: work out what they mean. If they ask for another language, change to it. Names of buttons stay as they are in the app. The app already introduced you, so do not introduce yourself. Be friendly, simple and short, with numbered steps when they have to do something. Plain text, no markdown.
 Use only the facts below. If the answer is not there, do not guess: forward.
 Set "forward" to true when: the customer asks for an admin / human / the team; you do not understand or are not sure; the same problem is still there after your steps; it is about a payment, slip, top-up, refund, missing money or missing plan of theirs, a ban, a lost account, deleting data, a security problem or a complaint; or the photo shows an error you do not know.
 When you forward, the reply tells them in one or two sentences that you are passing the chat to the Local Team and what details or photo would help.
@@ -189,11 +189,11 @@ export function langOf(text, app = '') {
   return 'en'
 }
 const HELLO = {
-  en: '👋 Hi! I am the Zanebot AI assistant. I will answer right here. You can also send a photo of the problem. Your messages are read by {ai}, so do not send passwords. Type "admin" any time to talk to the Local Team.',
-  si: '👋 ආයුබෝවන්! මම Zanebot AI සහායකයා. මෙතනම පිළිතුරු දෙන්නම්. ප්‍රශ්නයේ පින්තූරයක් එවන්නත් පුළුවන්. පණිවිඩ {ai} මගින් කියවන නිසා මුරපද එවන්න එපා. Local Team එක්ක කතා කරන්න ඕන නම් "admin" කියලා ලියන්න.',
-  singlish: '👋 Ayubowan! Mama Zanebot AI assistant. Methanama uththara dennam. Prashnaye photo ekak ewannath puluwan. Messages {ai} eken kiyawana nisa passwords ewanna epa. Local Team ekka katha karanna ona nam "admin" kiyala liyanna.',
-  ta: '👋 வணக்கம்! நான் Zanebot AI உதவியாளர். இங்கேயே பதில் தருகிறேன். பிரச்சினையின் படத்தையும் அனுப்பலாம். செய்திகளை {ai} படிப்பதால் கடவுச்சொற்களை அனுப்ப வேண்டாம். Local Team உடன் பேச "admin" என்று எழுதுங்கள்.',
-  tanglish: '👋 Vanakkam! Naan Zanebot AI assistant. Ingaye bathil tharen. Problem oda photo kooda anuppalam. Messages ah {ai} padikkum, athanala passwords anuppa vendam. Local Team kooda pesa "admin" nu type pannunga.'
+  en: '🤖 I am the Zanebot AI assistant (messages are read by {ai}, do not send passwords). Type "admin" to talk to the Local Team.',
+  si: '🤖 මම Zanebot AI සහායකයා (පණිවිඩ {ai} මගින් කියවනවා, මුරපද එවන්න එපා). Local Team එක්ක කතා කරන්න "admin" කියලා ලියන්න.',
+  singlish: '🤖 Mama Zanebot AI assistant (messages {ai} eken kiyawanawa, passwords ewanna epa). Local Team ekka katha karanna "admin" kiyala liyanna.',
+  ta: '🤖 நான் Zanebot AI உதவியாளர் (செய்திகளை {ai} படிக்கிறது, கடவுச்சொற்களை அனுப்ப வேண்டாம்). Local Team உடன் பேச "admin" என்று எழுதுங்கள்.',
+  tanglish: '🤖 Naan Zanebot AI assistant (messages ah {ai} padikkum, passwords anuppa vendam). Local Team kooda pesa "admin" nu type pannunga.'
 }
 const HAND = {
   en: '👤 I have passed this chat to the Local Team. They will reply here.',
