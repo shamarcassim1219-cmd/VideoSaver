@@ -61,6 +61,7 @@ class _BotsScreenState extends State<BotsScreen> {
   // Not linked yet: false = the big WhatsApp / Telegram / Discord tiles, true = the number + "I agree" + pairing-code form.
   bool _showLink = false;
   bool _resetting = false;
+  DateTime? _codeEnds; // the pairing code stops working then (3 minutes after it was made)
   Map<String, dynamic>? _check;
   Timer? _checkT;
   final _num = TextEditingController(text: BotApi.I.pendingNumber);
@@ -150,7 +151,9 @@ class _BotsScreenState extends State<BotsScreen> {
     _loadPlatforms();
     if (!BotApi.I.linked) return;
     try {
+      final asked = BotApi.I.token;
       final s = await BotApi.I.status();
+      if (BotApi.I.token != asked) return; // cancelled, or another number, while the answer was on its way
       if (s['newToken'] != null) await BotApi.I.saveLogin(BotApi.I.number, s['newToken'].toString());
       if (!mounted) return;
       final st = s['status']?.toString() ?? '';
@@ -176,6 +179,7 @@ class _BotsScreenState extends State<BotsScreen> {
           _code = null;
         } else if (st == 'pairing' && s['code'] != null) {
           _code = s['code'].toString(); // app was closed after asking for the code: show it again
+          _setCodeEnds(s);
         }
       });
     } on BotError catch (e) {
@@ -186,6 +190,14 @@ class _BotsScreenState extends State<BotsScreen> {
         setState(() => _err = e.message);
       }
     }
+  }
+
+  void _setCodeEnds(Map<String, dynamic> r) {
+    final ms = (r['pairLeft'] as num?)?.toInt() ?? (r['expiresIn'] is num ? (r['expiresIn'] as num).toInt() * 1000 : null);
+    if (ms == null) return;
+    final end = DateTime.now().add(Duration(milliseconds: ms));
+    // every answer is a little late: move the clock only when it is really off, so the seconds do not jump
+    if (_codeEnds == null || (end.difference(_codeEnds!).inMilliseconds).abs() > 2500) _codeEnds = end;
   }
 
   Future<void> _link() async {
@@ -205,6 +217,8 @@ class _BotsScreenState extends State<BotsScreen> {
       if (!mounted) return;
       setState(() {
         _code = r['code']?.toString();
+        _codeEnds = null;
+        _setCodeEnds(r);
         _showLink = false;
       });
       _refresh();
@@ -555,6 +569,10 @@ class _BotsScreenState extends State<BotsScreen> {
               const SizedBox(width: 10),
               Text(tr('waitingLink'), style: TextStyle(color: VC.sub)),
             ]),
+            if (_codeEnds != null) ...[
+              const SizedBox(height: 16),
+              PairCountdown(ends: _codeEnds!, onEnd: _refresh),
+            ],
           ]),
         ),
       ];
@@ -874,5 +892,61 @@ class _ProBadgeState extends State<ProBadge> with SingleTickerProviderStateMixin
         ),
       ),
     );
+  }
+}
+
+/// How long the pairing code still works: "Code expires in 2:41" and a bar that gets shorter. [onEnd] runs once at 0:00.
+class PairCountdown extends StatefulWidget {
+  final DateTime ends;
+  final VoidCallback onEnd;
+  const PairCountdown({super.key, required this.ends, required this.onEnd});
+  @override
+  State<PairCountdown> createState() => _PairCountdownState();
+}
+
+class _PairCountdownState extends State<PairCountdown> {
+  Timer? _t;
+  bool _told = false;
+
+  int get _left => widget.ends.difference(DateTime.now()).inMilliseconds.clamp(0, 180000);
+
+  @override
+  void initState() {
+    super.initState();
+    _t = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() {});
+      if (_left > 0) {
+        _told = false;
+      } else if (!_told) {
+        _told = true;
+        widget.onEnd();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ms = _left, s = (ms / 1000).ceil();
+    final color = s <= 30 ? VC.red : VC.green;
+    return Column(children: [
+      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        Icon(Icons.timer_outlined, size: 18, color: color),
+        const SizedBox(width: 6),
+        Text(s == 0 ? tx('The code has expired') : tx('Code expires in {t}', {'t': '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}'}),
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: color)),
+      ]),
+      const SizedBox(height: 8),
+      ClipRRect(
+        borderRadius: BorderRadius.circular(6),
+        child: LinearProgressIndicator(value: ms / 180000, minHeight: 6, color: color, backgroundColor: VC.soft),
+      ),
+    ]);
   }
 }

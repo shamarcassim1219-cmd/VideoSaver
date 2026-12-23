@@ -163,7 +163,7 @@ const Map<String, Map<String, String>> pageStrings = {
   'darkMode': {'en': 'Dark mode', 'si': 'Dark mode', 'singlish': 'Dark mode'},
   'invite': {'en': 'Invite friends', 'si': 'යාළුවන්ට කියන්න', 'singlish': 'Yaluwanta kiyanna'},
   'inviteRow': {'en': 'Get a free Telegram bot reward', 'si': 'නොමිලේ Telegram bot reward එකක්', 'singlish': 'Nomile Telegram bot reward ekak'},
-  'inviteShareText': {'en': 'Download TikTok, Instagram and Facebook videos and get your own WhatsApp bot with Zanebot: {link}', 'si': 'TikTok, Instagram, Facebook videos download කරන්න සහ ඔයාගේම WhatsApp bot එකක් ගන්න Zanebot: {link}', 'singlish': 'TikTok, Instagram, Facebook videos download karanna saha oyagema WhatsApp bot ekak ganna Zanebot: {link}'},
+  'inviteShareText': {'en': 'Get your own bot with Zanebot: {link}', 'si': 'Zanebot එකෙන් ඔයාගේම bot එකක් ගන්න: {link}', 'singlish': 'Zanebot eken oyagema bot ekak ganna: {link}'},
   'inviteOff': {'en': 'Invites are turned off right now.', 'si': 'Invites දැනට off කරලා.', 'singlish': 'Invites danata off karala.'},
   'inviteTitle': {'en': 'Get a {h}-hour Telegram bot reward', 'si': 'පැය {h} Telegram bot reward එකක් ගන්න', 'singlish': 'Paya {h} Telegram bot reward ekak ganna'},
   'inviteSub': {'en': 'for every friend who links a bot from your link', 'si': 'ඔයාගේ link එකෙන් bot එකක් link කරන හැම යාළුවෙක්ටම', 'singlish': 'Oyage link eken bot ekak link karana hama yaluwektama'},

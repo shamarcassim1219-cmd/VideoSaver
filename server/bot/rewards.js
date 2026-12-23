@@ -112,7 +112,7 @@ function landing(code) {
 a.b{display:block;background:#1B7F5A;color:#fff;text-decoration:none;font-weight:800;border-radius:14px;padding:15px;margin-top:18px;font-size:17px}
 a.b.loading{opacity:.6;pointer-events:none}
 p{color:#6D736F;line-height:1.5}</style></head><body><div class="c"><div class="l">Z</div>
-<h2 style="margin:0">You're invited to Zanebot</h2><p>Download videos from TikTok, Instagram and Facebook, and get your own WhatsApp bot with a free trial.</p>
+<h2 style="margin:0">You're invited to Zanebot</h2><p>Get your own bot, with a free trial.</p>
 <a class="b" id="d" href="#">Download Zanebot</a><p style="font-size:12px;margin-top:14px">Made by Local Team</p></div>
 <script>
 // The Worker needs a specific release-asset id to stream the APK (plain app=msbot alone 404s), so the real

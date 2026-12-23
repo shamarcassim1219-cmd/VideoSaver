@@ -104,7 +104,12 @@ case "${1:-}" in
       if grep -q "^REQUIRE_SIG=" /etc/ms-bot.env; then sed -i "s/^REQUIRE_SIG=.*/REQUIRE_SIG=1/" /etc/ms-bot.env; else echo REQUIRE_SIG=1 >> /etc/ms-bot.env; fi;
       chmod 600 /etc/ms-bot.env'
     upload_code
-    $SSH 'bash /root/media.sh; cd /opt/ms-bot/app && { npm ci --omit=dev --fund=false || npm install --omit=dev --fund=false; } >/dev/null && { npm audit --omit=dev --audit-level=high || echo "WARNING: npm audit found vulnerable packages"; } && chown -R msbot:msbot /opt/ms-bot &&
+    # npm ci installs only what is in package-lock.json. The video call and Telegram login libraries are optional and not in it,
+    # so every update removed them: the second npm install puts them back, and the check says if one is missing.
+    $SSH 'bash /root/media.sh; cd /opt/ms-bot/app && { npm ci --omit=dev --fund=false || npm install --omit=dev --fund=false; } >/dev/null &&
+      { npm install --omit=dev --no-save --no-audit --fund=false >/dev/null || true; } &&
+      { for m in baileys-caller teleproto; do node -e "import(process.argv[1]).then(() => { console.log(process.argv[1] + \": ready\"); process.exit(0) }, (e) => { console.log(\"WARNING: \" + process.argv[1] + \" is missing: \" + String(e.message).slice(0, 160)); process.exit(0) })" "$m"; done; } &&
+      { npm audit --omit=dev --audit-level=high || echo "WARNING: npm audit found vulnerable packages"; } && chown -R msbot:msbot /opt/ms-bot &&
       systemctl restart ms-bot && sleep 4 && journalctl -u ms-bot --no-pager -n 8'
     ;;
 

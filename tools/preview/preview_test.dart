@@ -8,6 +8,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 import 'package:http/testing.dart';
+import 'package:videosaver/screens/bots_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:videosaver/core/account_api.dart';
 import 'package:videosaver/core/app_update.dart';
@@ -78,6 +79,9 @@ final _mock = MockClient((r) async {
     ]});
   }
   if (p == '/api/account/me') return _j({'ok': true, 'account': {'email': 'nimal@gmail.com', 'tier': 'pro'}});
+  if (p == '/api/pair/cancel') return _j({'ok': true});
+  if (p == '/api/status') return _j({'status': 'pairing', 'code': 'K7QM-4XRD', 'pairLeft': 161000, 'plan': {'type': 'new', 'until': 0, 'now': now, 'active': true}});
+  if (p == '/api/link/check') return _j({'state': 'ok', 'trial': false});
   if (p == '/api/ios/config') return _j({'ok': true, 'on': true, 'latest': {'build': _latest, 'name': '1.0.1', 'url': 'https://github.com/x/y/Zanebot.ipa'}});
   if (p == '/api/support/list') return _j({'threads': []});
   return _j({'ok': true});
@@ -134,6 +138,18 @@ void main() {
     await _wait(t, 2);
     await t.tap(find.text('Delete account').first);
     await _wait(t, 3);
+  });
+  shot('9_code', () => const Scaffold(body: BotsScreen()), then: (t) async {
+    await BotApi.I.saveLogin('94711234567', 't');
+    await t.pumpWidget(const SizedBox());
+    await t.pumpWidget(_app(const Scaffold(body: BotsScreen(key: ValueKey('b')))));
+    await _wait(t);
+    expect(find.text('K7QM-4XRD'), findsOneWidget);
+  });
+  shot('9_invite_row', () => const Scaffold(body: SettingsScreen()), then: (t) async {
+    await t.ensureVisible(find.byIcon(Icons.card_giftcard_rounded).first);
+    await _wait(t, 3);
+    expect(find.textContaining('Telegram bot reward'), findsNothing);
   });
   shot('8_call', () => const VideoCallPage());
   shot('4_wallet', () => const WalletScreen());

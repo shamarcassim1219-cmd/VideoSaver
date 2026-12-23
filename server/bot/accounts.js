@@ -116,6 +116,8 @@ export function noteAccountDevice(req, device) {
   if (!known) rememberDevice(a, d)
   save()
 }
+/** For Shamar: the WhatsApp numbers this account has linked now: [{ number, status }] */
+const linkedNumbers = (a) => (a.numbers || []).filter((n) => numberOwner(n) === accId(a.email)).map((n) => ({ number: n, status: C.waState?.(n) || '' })).filter((x) => x.status)
 /** For Shamar: is this account signed in somewhere right now, on what, and when was it last used. */
 function signedIn(a) {
   const live = (a.tokens || []).some((x) => { const at = +String(x).split('.')[1]; return !at || Date.now() - at < TOKEN_TTL_MS })
@@ -698,7 +700,7 @@ export async function accountsAdmin(req, res, url, body) {
       .filter((a) => !q || a.email.includes(q))
       .sort((x, y) => y.created - x.created)
       .slice(0, 200)
-      .map((a) => ({ ...pubAccount(a), ...signedIn(a), otpPending: otpLive(a.otp) }))
+      .map((a) => ({ ...pubAccount(a), ...signedIn(a), numbers: linkedNumbers(a), otpPending: otpLive(a.otp) }))
     return send(res, 200, { ok: true, accounts: list }), true
   }
 

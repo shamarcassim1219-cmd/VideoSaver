@@ -2062,6 +2062,7 @@ async function startBot() {
     }
     setTimeout(() => askCode(), 8000)   // qr event eka awe nathnam
     // the 3 minute window starts once (not again on every reconnect)
+    if (!pairTimer) session.pairEnds = Date.now() + 3 * 60_000
     if (!pairTimer) pairTimer = setTimeout(() => {
       if (session.status === 'connected') return
       console.log(`[${id}] pairing window ended (3 min) - code was never used`)

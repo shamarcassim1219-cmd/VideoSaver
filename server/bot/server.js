@@ -319,6 +319,8 @@ async function unlinkNumber(n) {
   return told
 }
 
+/** Milliseconds the pairing code still works. */
+const pairLeft = (s) => Math.max(0, (s?.pairEnds || 0) - Date.now())
 function startSession(n) {
   if (BOTS_OFF) return null
   const s = createBot(n, {
@@ -1353,7 +1355,21 @@ const server = http.createServer(async (req, res) => {
           return send(res, 422, { error: 'no_code', message: "Couldn't get a code from WhatsApp. Check the number and try again." })
         }
         countLink(did, n)   // a code was handed out (only remembered: there is no limit on links)
-        return send(res, 200, { status: 'pairing', code, token, expiresIn: 180 })
+        return send(res, 200, { status: 'pairing', code, token, expiresIn: 180, pairLeft: pairLeft(s) })
+      }
+
+      // "Cancel" under the pairing code: the code stops working and another number can be typed. Never unlinks a bot that is linked.
+      case '/api/pair/cancel': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (isRegistered(n) || s?.status === 'connected') return send(res, 409, { error: 'linked', message: 'This number is already linked.' })
+        s?.stop()
+        sessions.delete(n)
+        wipeKeepingArchive(path.join(SESSIONS_DIR, n), n)
+        console.log(`[${n}] pairing cancelled`)
+        return send(res, 200, { ok: true })
       }
 
       // Bot eka connect da, settings mokakda
@@ -1384,6 +1400,7 @@ const server = http.createServer(async (req, res) => {
           plan,
           status: s.status,
           code: s.code,
+          ...(s.status === 'pairing' ? { pairLeft: pairLeft(s) } : {}),
           uptime: s.uptime(),
           name: s.sock?.user?.name || '',
           number: n,
@@ -2240,6 +2257,8 @@ initRewards({
 initAccounts({
   dataDir: path.resolve(SESSIONS_DIR, '..'),
   send, rateLimited,
+  // for Shamar's account list: the WhatsApp numbers linked with an account and whether each bot is on
+  waState: (n) => (isRegistered(n) ? (readMeta(n)?.disabled ? 'disabled' : runner.active('wa:' + n) ? 'connected' : sessions.get(n)?.status || 'offline') : ''),
 })
 if (!process.env.GOOGLE_CLIENT_ID) console.log('ℹ️  GOOGLE_CLIENT_ID set karala naha – Google sign-in therum ganna ba (password accounts tika wada karanawa).')
 if (!process.env.EMAIL_PROVIDER || !process.env.EMAIL_API_KEY || !process.env.EMAIL_FROM) {

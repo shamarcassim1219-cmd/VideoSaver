@@ -182,7 +182,7 @@ class SettingsScreen extends StatelessWidget {
                 _Row(Icons.notifications_rounded, const Color(0xFFFF9500), tr('notifications'), tr('notificationsSub'),
                     () => NotifPref.I.set(!NotifPref.I.value),
                     toggle: NotifPref.I.value),
-                _Row(Icons.card_giftcard_rounded, const Color(0xFF229ED9), tr('invite'), tr('inviteRow'),
+                _Row(Icons.card_giftcard_rounded, const Color(0xFF229ED9), tr('invite'), '',
                     () => _open(context, const InviteScreen())),
               ]),
               const SizedBox(height: 18),

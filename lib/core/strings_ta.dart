@@ -230,7 +230,7 @@ const Map<String, String> tamilStrings = {
   'darkMode': 'இருள் முறை',
   'invite': 'நண்பர்களை அழை',
   'inviteRow': 'இலவச Telegram பாட் வெகுமதி பெறுங்கள்',
-  'inviteShareText': 'Zanebot மூலம் TikTok, Instagram, Facebook வீடியோக்களைப் பதிவிறக்கி, சொந்த WhatsApp பாட் பெறுங்கள்: {link}',
+  'inviteShareText': 'Zanebot மூலம் உங்கள் சொந்த பாட்டைப் பெறுங்கள்: {link}',
   'inviteOff': 'அழைப்புகள் இப்போது நிறுத்தப்பட்டுள்ளன.',
   'inviteTitle': '{h} மணி நேர Telegram பாட் வெகுமதி பெறுங்கள்',
   'inviteSub': 'உங்கள் இணைப்பிலிருந்து பாட் இணைக்கும் ஒவ்வொரு நண்பருக்கும்',

@@ -545,4 +545,6 @@ const Map<String, List<String>> kUi = {
   'Update with {tool}': ['{tool} වලින් යාවත්කාලීන කරන්න', '{tool} மூலம் புதுப்பி'],
   'Download the new version': ['අලුත් අනුවාදය බාගන්න', 'புதிய பதிப்பைப் பதிவிறக்கு'],
   'How to install it': ['ස්ථාපනය කරන හැටි', 'நிறுவுவது எப்படி'],
+  'Code expires in {t}': ['කේතය ඉවර වෙන්න තව {t}', 'குறியீடு முடிய இன்னும் {t}'],
+  'The code has expired': ['කේතය ඉවරයි', 'குறியீடு காலாவதியானது'],
 };
