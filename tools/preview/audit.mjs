@@ -10,7 +10,7 @@ const src = fs.readFileSync('./server.js', 'utf8') + fs.readFileSync('./ms-extra
 const routes = [...new Set([...src.matchAll(/'(\/(?:api|admin)\/[a-z0-9/-]*[a-z0-9])'/g)].map((m) => m[1]))]
 let bad = 0, n = 0
 const ok = (c, what) => { n++; if (!c) { bad++; console.log('AUDIT-FAIL ' + what) } }
-const p = spawn('node', ['server.js'], { env: { PATH: process.env.PATH, HOME: R, NODE_ENV: 'production', PORT, HOST: '127.0.0.1', SESSIONS_DIR: S, PLANS_FILE: path.join(R, 'plans.json'), ADMIN_KEY: KEY, REQUIRE_SIG: '0', TRUST_PROXY: '1' }, stdio: ['ignore', 'pipe', 'pipe'] })
+const p = spawn('node', ['server.js'], { env: { PATH: process.env.PATH, HOME: R, NODE_ENV: 'production', PORT, HOST: '127.0.0.1', SESSIONS_DIR: S, PLANS_FILE: path.join(R, 'plans.json'), ADMIN_KEY: KEY, DATA_KEY: crypto.randomBytes(32).toString('hex'), REQUIRE_SIG: '0', TRUST_PROXY: '1' }, stdio: ['ignore', 'pipe', 'pipe'] })
 let log = ''; p.stdout.on('data', (d) => { log += d }); p.stderr.on('data', (d) => { log += d })
 let ip = 1
 const call = async (url, { body, token, dev = 'android-audit-phone-0001', head = {}, method, fresh = true } = {}) => {
