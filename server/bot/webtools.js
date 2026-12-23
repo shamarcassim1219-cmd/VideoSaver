@@ -70,7 +70,7 @@ const FIXED = ['info', 'web/tools', 'pair', 'status', 'settings', 'logout', 'lan
   'tg/link', 'tg/status', 'tg/settings', 'tg/texts', 'tg/broadcast', 'tg/logout',
   'account/login/start', 'account/login/verify', 'account/signup/start', 'account/signup/verify', 'account/me', 'account/logout', 'account/google', 'link/check', 'device/plan', 'gift/status', 'gift/claim', 'promo/status', 'promo/claim',
   'account/login/resend', 'account/signup/resend', 'account/change-password', 'account/delete', 'account/forgot/start', 'account/forgot/verify', 'account/forgot/reset',
-  'discord/info', 'discord/code', 'invite/me', 'offers'].map((p) => '/api/' + p)
+  'account/login/wait', 'account/login/cancel', 'account/asks', 'account/answer', 'invite/me', 'offers'].map((p) => '/api/' + p)
 /** The only paths a browser may call. */
 export const WEB_PATHS = new Set([...FIXED, ...Object.values(WEB_TOOLS).flatMap((t) => [...(t.paths || []), ...t.parts.flatMap((p) => [p.form, p.list, p.load, p.remove?.path, ...(p.fields || []).map((f) => f.source)])]).filter(Boolean)])
 

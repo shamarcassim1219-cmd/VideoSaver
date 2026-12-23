@@ -54,6 +54,8 @@ const stickerLib = await tryImport('wa-sticker-formatter')
 const sharpLib = await tryImport('sharp')
 const ytsLib = await tryImport('yt-search')
 const Sticker = stickerLib?.Sticker || stickerLib?.default?.Sticker
+/** A made-up Windows Media file keeps the sticker library busy for ever: WhatsApp never sends that kind. */
+const isAsf = (b) => b?.subarray(0, 4).toString('hex') === '3026b275'
 const StickerTypes = stickerLib?.StickerTypes || stickerLib?.default?.StickerTypes
 const sharp = sharpLib?.default || (ffmpegReady() ? ffmpegSharp : null)   // sharp cannot be installed on Termux: ffmpeg does the same
 const yts = ytsLib?.default
@@ -3312,6 +3314,7 @@ ${WEATHER_CODES[c.weather_code] || '🌡️'}
       if (inner.videoMessage?.seconds > 10) return reply('❌ Video eka seconds 10ta adu wenna one.')
       await react('⏳')
       const buf = await downloadMediaMessage(src, 'buffer', {}, { logger, reuploadRequest: sock.updateMediaMessage })
+      if (isAsf(buf)) return reply('❌ Me file eka sticker karanna ba.')
       const st = new Sticker(buf, {
         pack: config.STICKER_PACK, author: config.STICKER_AUTHOR,
         type: StickerTypes.FULL, quality: 50
@@ -3325,6 +3328,7 @@ ${WEATHER_CODES[c.weather_code] || '🌡️'}
       if (!quoted?.msg.message.stickerMessage) return reply('Sticker ekakata reply karanna.')
       const [pack, author] = q.split('|').map((s) => s?.trim())
       const buf = await downloadMediaMessage(quoted.msg, 'buffer', {}, { logger, reuploadRequest: sock.updateMediaMessage })
+      if (isAsf(buf)) return reply('❌ Me sticker eka ganna ba.')
       const st = new Sticker(buf, { pack: pack || config.STICKER_PACK, author: author || config.STICKER_AUTHOR })
       return sock.sendMessage(from, { sticker: await st.toBuffer() }, { quoted: m })
     }

@@ -10,9 +10,9 @@ import path from 'node:path'
 import config from './config.js'
 import { initExtra, appExtra, adminExtra, accountExtra, logoRoute } from './ms-extra.js'
 import { lockText, unlockText, hideInPhoto, readFromPhoto, SPY_TEXT } from './spytools.js'
-import { initTgUser, tgUserApp, tgUserAdmin } from './tguser.js'
+import { initTgUser, tgUserApp, tgUserAdmin, tguOf } from './tguser.js'
 import { initPlatforms, platformOn, pubPlatforms, setPlatform, sendPlatformLogo, addAdminSession, adminSessionOf, listAdminSessions, removeAdminSessions, adminTopic } from './platforms.js'
-import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, accountEmailOf, emailPro, linkAccountNumber, accountsForNumber, setAccountHook, noteAccountDevice, cutAccountPlan, accountEmail, accountPhones, accountTrialOn, accountOwnPlan } from './accounts.js'
+import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, accountEmailOf, emailPro, linkAccountNumber, accountsForNumber, accountDevices, setAccountHook, setAskHook, accountGone, loginPage, noteAccountDevice, cutAccountPlan, accountEmail, accountPhones, accountTrialOn, accountOwnPlan } from './accounts.js'
 import { sendFcmTopic, fcmReady, fcmProblem, setAccountPhones } from './fcm.js'
 import { listSfx, sfxFile, sfxMime } from './soundsticker.js'
 import { VCALL_TEXT } from './videocall.js'
@@ -23,9 +23,9 @@ import { initIos, iosHello, helloLimited, iosDevice, iosConfig, setIosConfig, fo
 import { dlRoute } from './dl.js'
 import { initRewards, rewardApp, rewardAdmin, inviteLanding, onDeviceLinked, rewardInfo } from './rewards.js'
 import { createBot, SESSIONS_DIR } from './bot.js'
+import { appStopped, stopMessage, initSite, siteState, setSite } from './appstate.js'
 import { requireDataKey, readSecure } from './vault.js'
 import { AUTO, GROUPS, AUTO_KEYS, GROUP_KEYS, TG_AUTO, TG_GROUPS, TG_AUTO_KEYS, TG_GROUP_KEYS, isNewGroup } from './data.js'
-import { startDiscordBot, discordAdmin, discordInfo } from './discord.js'
 import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
 import * as runner from './runner.js'
 import { wipeKeepingArchive, pruneArchives } from './archive.js'
@@ -33,7 +33,7 @@ import { startWatchdog } from './watchdog.js'
 import { openOffline, hasOfflineData } from './chatview-offline.js'
 import { getSpecialNumbers, setSpecialNumbers, getJoinLinks, setJoinLinks } from './supers.js'
 import { parseNumber, scamOf, reportScam, riskOf } from './numinfo.js'
-import { numberOwner, TOOL_LIST, FEATURES, featsFor, deviceFeat, packageOfDevice, promoStatus, promoClaim, promoCheck, promoAdmin, discordCode, TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, giftStatus, giftClaim, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded, trialAvailable, planOfDevice, hasProDevice, proFor, claimNumber, accId, isAcc, ownerOf, holderOf, adoptPhone, linkStateOn } from './plans.js'
+import { numberOwner, TOOL_LIST, FEATURES, featsFor, deviceFeat, packageOfDevice, promoStatus, promoClaim, promoCheck, promoAdmin, TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, giftStatus, giftClaim, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded, trialAvailable, planOfDevice, hasProDevice, proFor, claimNumber, accId, isAcc, ownerOf, holderOf, adoptPhone, linkStateOn } from './plans.js'
 
 const PORT = +process.env.PORT || 3000
 const ADMIN_KEY = process.env.ADMIN_KEY || ''        // Admin panel eke "Bot server key" ekata danna
@@ -103,14 +103,15 @@ const tgAuth = (body, req) => {
   const token = body.token || req?.headers?.['x-token']
   const meta = id && tgMeta(id)
   if (!meta || !safeEqual(meta.appToken, token)) return null
+  // the bot belongs to the account that added it: a phone that was logged out of it has nothing here any more
+  // (apps up to 4.1.11 load pictures without saying which account they use: then the phone must be one of that account)
+  const mail = accountEmailOf(req)
+  if (meta.ownerEmail && mail !== meta.ownerEmail && (mail || !/^\/api\/tg\/(file|photo)(\?|$)/.test(req?.url || '') || !accountDevices(meta.ownerEmail).includes(String(body.phone || '')))) return null
   // the owner's phone: a Telegram package belongs to the phone
   const dev = String(body.device || body.did || '').slice(0, 80)
   if (dev.length >= 8 && meta.ownerDevice !== dev && (!meta.ownerDevice || deviceFeat(dev, 'tg'))) { meta.ownerDevice = dev; try { tgSaveMeta(id, meta) } catch {} }
   // learn which account owns this bot the first time its owner opens the app
-  if (!meta.ownerEmail) {
-    const em = accountEmailOf(req)
-    if (em) { meta.ownerEmail = em; try { tgSaveMeta(id, meta) } catch {} }
-  }
+  if (!meta.ownerEmail && mail) { meta.ownerEmail = mail; try { tgSaveMeta(id, meta) } catch {} }
   return { id, meta }
 }
 const tgSettings = (s) => {
@@ -182,7 +183,8 @@ function readBody(req, max = 10_000) {
     const finish = (v) => { if (!done) { done = true; resolve(v) } }
     // destroy() on a too-big body never fires 'end', so the promise used to hang forever (request + socket leaked)
     req.on('data', (c) => { data += c; if (data.length > max) { finish({}); req.destroy() } })
-    req.on('end', () => { try { finish(JSON.parse(data || '{}')) } catch { finish({}) } })
+    // only an object is a request: null, a number or a list used to stop the answer half way
+    req.on('end', () => { try { const v = JSON.parse(data || '{}'); finish(v && typeof v === 'object' && !Array.isArray(v) ? v : {}) } catch { finish({}) } })
     req.on('close', () => finish({}))
     req.on('error', () => finish({}))
   })
@@ -480,6 +482,7 @@ function tokenOk(n, meta, tok) {
   return !!(meta.prevToken && safeEqual(meta.prevToken, tok) && Date.now() - (meta.rotatedAt || 0) < 7 * 24 * 3600_000)
 }
 const ACC = Symbol('account')   // set by the server on a request; a request body cannot hold a symbol
+const LANG_ONLY = Symbol('language')   // apps up to 4.1.11 change the bot's language without saying which account is logged in
 function auth(body, req) {
   // Accept credentials from JSON/query parameters and Android request headers.
   const n = cleanNumber(body.number || req?.headers?.['x-number'])
@@ -487,8 +490,9 @@ function auth(body, req) {
   const meta = readMeta(n)
   if (!n || !tokenOk(n, meta, token)) return null
   // a linked number belongs to the account it was linked with: another email on the same phone does not get it
+  // and a phone that was logged out of that account (another device took over) does not get it any more either
   const acc = body[ACC]
-  if (acc && meta.acc && meta.acc !== acc) return null
+  if (meta.acc && meta.acc !== acc && !(body[LANG_ONLY] && !acc)) return null
   if (acc && !meta.acc) { meta.acc = acc; try { writeMeta(n, meta) } catch {} }
   return n
 }
@@ -595,6 +599,8 @@ async function adminRoute(req, res, url, clientIp) {
     }
     // the iPhone app: on / off, the message people see, and the oldest build that may still be used
     if (url.pathname === '/admin/ios') return send(res, 200, req.method === 'POST' ? setIosConfig(await readBody(req)) : { ok: true, ...iosConfig() })
+    // zanebot.online on / off, for everybody
+    if (url.pathname === '/admin/site') return send(res, 200, req.method === 'POST' ? setSite(await readBody(req)) : { ok: true, ...siteState() })
     if (url.pathname.startsWith('/admin/rewards')) {
       const b = req.method === 'POST' ? await readBody(req, 10_000) : {}
       if (await rewardAdmin(req, res, url, b)) return
@@ -630,9 +636,6 @@ async function adminRoute(req, res, url, clientIp) {
         if (body.vcallMax !== undefined) { vcallMax = cleanMins(body.vcallMax); saveTools() }
       }
       return send(res, 200, { ok: true, tools: TOOL_LIST.map(([key, title]) => ({ key, title })), off: globalOff, pro: globalPro })
-    }
-    if (url.pathname === '/admin/discord') {
-      return send(res, 200, discordAdmin(req.method === 'POST' ? await readBody(req) : {}))
     }
     if (url.pathname === '/admin/botkeys') {
       if (req.method === 'POST') {
@@ -1019,6 +1022,9 @@ setAccountHook((phones, c) => {   // phones: the ones logged in with that accoun
   notifyDevices(phones, 'Zanebot', msg)
 })
 
+// one line only: who it is and the Accept / Decline buttons are in the app
+setAskHook((phones) => notifyDevices(phones, 'Zanebot', 'Another device is logging in.'))
+
 // ---------- routes ----------
 // ---------- the web app (zanebot.online/app) ----------
 // A browser cannot send the APK signature, so ONLY the site's own origin and ONLY these few paths are let in without it.
@@ -1037,8 +1043,24 @@ function webDid(n) {
   return 'web-' + crypto.createHmac('sha256', webKey).update(n).digest('hex').slice(0, 40)
 }
 
-const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://x')
+const server = http.createServer((req, res) => {
+  // whatever goes wrong before a route has its own answer: the caller gets one, and nothing about the reason
+  handle(req, res).catch((e) => {
+    console.error('Request failed:', e?.name || 'Error')
+    if (res.headersSent) return res.destroy()
+    send(res, 500, { error: 'server', message: 'Something went wrong on the server. Try again.' })
+  })
+})
+server.headersTimeout = 20_000
+server.requestTimeout = 5 * 60_000   // a 30 MB video over a slow phone line still fits
+server.maxHeadersCount = 60
+const SAFE_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer', 'Strict-Transport-Security': 'max-age=31536000' }
+/** Open without an account: logging in, what the login page shows, and what a stopped or blocked phone needs. */
+const NO_LOGIN = /^\/api\/(account\/|ios\/|support\/|platforms(\/|$)|web\/tools$|info$|offers$|language$|tgu?\/(file|photo)$)/
+async function handle(req, res) {
+  let url
+  try { url = new URL(req.url, 'http://x') } catch { return send(res, 400, { error: 'bad_request' }) }
+  for (const [k, v] of Object.entries(SAFE_HEADERS)) res.setHeader(k, v)
   // x-forwarded-for is trusted only behind your own proxy (Caddy/Nginx): TRUST_PROXY=1. Otherwise anyone could fake it to skip the limits.
   // Behind Cloudflare Tunnel every request comes from 127.0.0.1, so the real IP is read from Cloudflare's header (TRUST_PROXY=1).
   // cf-connecting-ip is a single value Cloudflare sets itself (a client cannot forge it through Cloudflare), so it is used as-is.
@@ -1047,12 +1069,19 @@ const server = http.createServer(async (req, res) => {
   // reads back whatever arbitrary value the client itself put at the front of its own request - every rate limit keyed
   // on IP (login/OTP/pairing/admin-auth lockouts) was then bypassable by sending a different fake X-Forwarded-For per request.
   const xff = String(req.headers['x-forwarded-for'] || '').split(',').map((s) => s.trim()).filter(Boolean)
-  const ip = ((process.env.TRUST_PROXY && (req.headers['cf-connecting-ip'] || xff[xff.length - 1])) || req.socket.remoteAddress || '').trim()
+  // Only the tunnel on this machine may say whose address it is: a direct caller could write any address there.
+  const ip = ((process.env.TRUST_PROXY && isLoopback(req.socket.remoteAddress) && (req.headers['cf-connecting-ip'] || xff[xff.length - 1])) || req.socket.remoteAddress || '').trim()
 
   if (url.pathname === '/' || url.pathname === '/health') {
     return send(res, 200, { ok: true, name: config.BOT_NAME, whatsapp: sessions.size, telegram: tgBots.size })
   }
   if (url.pathname.startsWith('/i/') && inviteLanding(req, res, url, ip)) return
+  if (url.pathname.startsWith('/l/')) {   // the link in the "log in?" email
+    if (apiRateLimited(ip, 'link')) return send(res, 429, { error: 'too_many' })
+    if (loginPage(req, res, url)) return
+  }
+  // is zanebot.online paused in Shamar? (asked by the website itself; nothing private)
+  if (url.pathname === '/api/site') return send(res, 200, { ok: true, ...siteState() })
   if (url.pathname.startsWith('/admin/')) {
     if (req.method !== 'OPTIONS' && adminRateLimited(ip)) {
       res.setHeader('Retry-After', '60')
@@ -1070,6 +1099,9 @@ const server = http.createServer(async (req, res) => {
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
     if (req.method === 'OPTIONS') { res.writeHead(204); return res.end() }
   }
+  // Paused in Shamar: this server refuses, so it does not matter what a phone or a browser shows or knows.
+  const paused = web && siteState().off ? siteState().message : appStopped() && !['/api/ios/hello', '/api/ios/config'].includes(url.pathname) ? stopMessage() : ''
+  if (paused) { req.resume(); return send(res, 503, { error: 'paused', message: paused, site: web && siteState().off }) }
   // every profile photo and every chat picture is its own request: they must not use up the per-phone limit ("Too many requests")
   const isImg = url.pathname === '/api/media' || url.pathname === '/api/profile/photo' || url.pathname === '/api/tg/photo' || url.pathname === '/api/tg/file' || url.pathname === '/api/tgu/file' || url.pathname === '/api/tgu/photo'
   if (!isImg && apiRateLimited(ip, String(req.headers['x-number'] || req.headers['x-id'] || '').slice(0, 40))) {
@@ -1083,7 +1115,7 @@ const server = http.createServer(async (req, res) => {
   const limited = !isLoopback(ip) || !!process.env.TRUST_PROXY
   if (limited) {
     if (failCount(ip) >= 30) return send(res, 429, { error: 'too_many', message: 'Too many wrong tries. Wait a few minutes.' })
-    res.on('finish', () => { if (res.statusCode === 401) addFail(ip) })
+    res.on('finish', () => { if (res.statusCode === 401 && !res.loggedOut) addFail(ip) })
   }
   if (/^\/api\/dl\/(file\/[a-f0-9]{24}|img\/[a-f0-9]{24}\/\d{1,2}\.jpg)$/.test(url.pathname)) return dlRoute(req, res, url, {}, ip, send)
   if (url.pathname === '/api/logo' || url.pathname === '/api/logo/info') { if (logoRoute(req, res, url)) return }   // public: only the picture the admin chose
@@ -1109,12 +1141,18 @@ const server = http.createServer(async (req, res) => {
     return send(res, 401, { error: 'bad_signature', message: 'This app build is not on the approved signing list.' })
   }
 
+  // logged out by another device (or by a new password): every request says so, and nothing is done for it
+  if (accountGone(req) && !/^\/api\/account\/(login|signup|forgot|google|logout)(\/|$)/.test(url.pathname)) {
+    res.loggedOut = true
+    req.resume()
+    return send(res, 401, { error: 'bad_token', out: true, message: 'You were logged out: this account is in use on another device.' })
+  }
+
   // Client-reported integrity flags can be spoofed. Keep only a tiny allow-listed telemetry hint;
   // never use x-integrity to authorize, deny, or block pairing or account actions.
   const integrity = String(req.headers['x-integrity'] || '').toLowerCase().split(',')
     .map((v) => v.trim()).filter((v) => ['root', 'frida', 'debugger'].includes(v)).slice(0, 3)
   if (integrity.length) console.log(`[integrity-hint] ${integrity.join(',')} ${req.method} ${url.pathname}`)
-  // TEMP DEBUG (language rollout): remove once confirmed working.
 
   const body = req.method === 'POST' && url.pathname === '/api/videocall/file' ? { file: await readFile(req, 30 * 1024 * 1024), device: url.searchParams.get('device') || '', did: url.searchParams.get('device') || '' }
     : req.method === 'POST' ? await readBody(req, (url.pathname === '/api/meme' || url.pathname === '/api/pay/submit' || url.pathname === '/api/wallet/topup' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : ((url.pathname === '/api/chat/send-media' || url.pathname.startsWith('/api/stego/') || url.pathname === '/api/tg/send-media' || url.pathname === '/api/tgu/send') ? 9_000_000 : url.pathname === '/api/soundsticker' ? 30_000_000 : url.pathname === '/api/videocall' ? 42_000_000 : (url.pathname.startsWith('/api/spy/') || url.pathname === '/api/bulk') ? 60_000 : 10_000)) : Object.fromEntries(url.searchParams)
@@ -1133,6 +1171,10 @@ const server = http.createServer(async (req, res) => {
     delete req.headers['x-id']
     body.device = body.did = ios   // from the ticket: whatever id the request itself names is ignored
   }
+  const mail = accountEmailOf(req), acc = mail ? accId(mail) : ''
+  body[ACC] = acc
+  body[LANG_ONLY] = url.pathname === '/api/language'
+  body[Symbol.for('kind')] = web ? 'web' : ios ? 'ios' : 'android'
   if (web) {
     delete req.headers['x-id']
     // before linking there is no login yet: these only ever act on the number that was typed
@@ -1148,9 +1190,7 @@ const server = http.createServer(async (req, res) => {
   // the plan, wallet and number belong to the account: from here on "device" is the account for everything that asks about them.
   // Things of one real phone (notices, help chat, downloads, a bot running on the phone, invites) keep the phone's own id.
   const phone = String(body.device || body.did || '').slice(0, 80)
-  const mail = accountEmailOf(req), acc = mail ? accId(mail) : ''
   body.phone = phone
-  body[ACC] = acc
   // help chat and notices of a web user with no number linked: an id made from the account
   if (web && acc && !phone) {
     if (/^\/api\/(support|push)\/|^\/api\/account\/logout$/.test(url.pathname)) body.device = body.did = body.phone = webDid(acc)
@@ -1159,6 +1199,10 @@ const server = http.createServer(async (req, res) => {
   if (acc) {
     if (phone) { noteAccountDevice(req, phone); adoptPhone(phone, acc) }
     if (!/^\/api\/(account|support|dl|push|runner|reward|invite)(\/|$)/.test(url.pathname)) body.device = body.did = acc
+  }
+  // Everything else is for people who are logged in. (A bot linked before accounts existed still works with its own key.)
+  if (!acc && !NO_LOGIN.test(url.pathname) && !(cleanNumber(body.number) && auth(body, req))) {
+    return send(res, 401, { error: 'bad_token', message: 'Log in to Zanebot first.' })
   }
   const wantsRot = req.headers['x-rot'] === '1'
 
@@ -1211,7 +1255,7 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname.startsWith('/api/tgu/')) {
     const n = auth(body, req) || '', did = String(body.device || body.did || '').slice(0, 80)
     const can = n ? canUse(n, req, body, 'tg') : (deviceFeat(did, 'tg') || accountPro(req))
-    return tgUserApp(req, res, url, body, { send, sendFile: async (f) => sendBytes(req, res, ios ? await forIphone(f) : f), can, limited: rateLimited })
+    return tgUserApp(req, res, url, body, { acc: body[ACC], mine: (a) => accountPhones(a).includes(body.phone), send, sendFile: async (f) => sendBytes(req, res, ios ? await forIphone(f) : f), can, limited: rateLimited })
   }
 
   // Zanebot: plan payments and in-app support
@@ -1278,10 +1322,6 @@ const server = http.createServer(async (req, res) => {
           }
         })
 
-      // The Zanebot app's Discord page: is the bot on, link to add it to a server, command list (nothing private).
-      case '/api/discord/info':
-        return send(res, 200, discordInfo())
-
       // Phone <-> VPS hand-over. The phone claims its bot, then sends a heartbeat; while it does, the VPS keeps that bot off.
       case '/api/runner/claim':
       case '/api/runner/beat':
@@ -1337,7 +1377,7 @@ const server = http.createServer(async (req, res) => {
 
         const meta = readMeta(n)
         const existing = sessions.get(n)
-        const owns = meta && (body[ACC] && meta.acc ? meta.acc === body[ACC] : tokenOk(n, meta, body.token))
+        const owns = meta && (meta.acc ? meta.acc === body[ACC] : tokenOk(n, meta, body.token))
 
         // Dan link wela thiyena number ekak – token eka thiyena kenata witharai
         if (isRegistered(n)) {
@@ -1449,7 +1489,7 @@ const server = http.createServer(async (req, res) => {
         const own = body[ACC] ? accountOwnPlan(accountEmailOf(req)) : null
         let plan = planOfDevice(did)
         if (own && (!plan.tier || own.until > plan.until)) plan = { ...plan, type: 'paid', active: true, tier: own.tier, until: own.until }
-        return send(res, 200, { ok: true, account: !!body[ACC], ...(req.method === 'POST' && body[ACC] ? { bots: accountBots(body[ACC], accountEmailOf(req)) } : {}), plan: { ...plan, now: Date.now() }, pro: hasProDevice(did) || !!own, feats: Object.keys(packageOfDevice(did)), packages: packageOfDevice(did) })
+        return send(res, 200, { ok: true, account: !!body[ACC], ...(req.method === 'POST' && body[ACC] ? { bots: { ...accountBots(body[ACC], accountEmailOf(req)), ...(+body.tgu === 1 ? { tgu: tguOf(body[ACC]) } : {}) } } : {}), plan: { ...plan, now: Date.now() }, pro: hasProDevice(did) || !!own, feats: Object.keys(packageOfDevice(did)), packages: packageOfDevice(did) })
       }
 
       // The welcome present of a new phone: a random promo code, once.
@@ -1463,12 +1503,6 @@ const server = http.createServer(async (req, res) => {
         if (url.pathname === '/api/promo/check' && rateLimited('promo:' + did)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
         const out = url.pathname === '/api/promo/claim' ? promoClaim(did) : promoCheck(did, body.code)
         return send(res, out.error ? 400 : 200, out)
-      }
-
-      // The code for /redeem on Discord, for a phone whose plan has Discord.
-      case '/api/discord/code': {
-        const c = discordCode(String(body.did || body.device || '').slice(0, 80))
-        return send(res, 200, c ? { ok: true, ...c } : { ok: true, code: '' })
       }
 
       // Free gift: 30 days Pro, once per PHONE. The app shows a Claim card; nothing is given before the person taps it.
@@ -2227,9 +2261,10 @@ const server = http.createServer(async (req, res) => {
     console.error('API request failed:', e?.name || 'Error')
     return send(res, 500, { error: 'server', message: 'Something went wrong on the server. Try again.' })
   }
-})
+}
 
 runner.initRunner(path.resolve(SESSIONS_DIR, '..'))
+initSite(path.resolve(SESSIONS_DIR, '..'))
 
 // Server eka restart unama kalin link wela thibba bots okkoma aye start karanawa
 for (const n of fs.readdirSync(SESSIONS_DIR)) {
@@ -2294,9 +2329,7 @@ if (!process.env.EMAIL_PROVIDER || !process.env.EMAIL_API_KEY || !process.env.EM
   console.warn('⚠️ Email OTP disabled: configure EMAIL_PROVIDER=brevo, EMAIL_API_KEY and EMAIL_FROM. OTP endpoints fail closed; OTP codes are not exposed in admin APIs or logs.')
 }
 
-if (!BOTS_OFF) startDiscordBot().catch((e) => console.log('[discord] could not start: '  + (e?.name || 'Error')))
-
-server.listen(PORT, () => {
+server.listen(PORT, process.env.HOST || undefined, () => {
   console.log(`✅ ${config.BOT_NAME} server running on :${PORT} (${sessions.size} WhatsApp + ${tgBots.size} Telegram bots restored)`)
   if (!ADMIN_KEY) console.log('⚠️  ADMIN_KEY set karala naha – admin panel eken bots balanna ba.')
   if (ADMIN_KEY && !ADMIN_ORIGINS.length) console.log('ℹ️  ADMIN_ORIGINS not set - cross-origin browser access is disabled until an exact origin is configured.')

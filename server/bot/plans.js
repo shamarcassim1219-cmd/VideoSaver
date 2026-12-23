@@ -51,15 +51,15 @@ export const TOOL_LIST = [
   ['password', 'Password toolkit'], ['bulk', 'Bulk message'],
   ['vcall', 'Video call']
 ]
-/** Everything a package can hold: the three bots and the WhatsApp tools. */
-export const FEATURES = [['wa', 'WhatsApp'], ['tg', 'Telegram'], ['discord', 'Discord'], ...TOOL_LIST]
+/** Everything a package can hold: the two bots and the WhatsApp tools. */
+export const FEATURES = [['wa', 'WhatsApp'], ['tg', 'Telegram'], ...TOOL_LIST]
 const FEATURE_KEYS = FEATURES.map((f) => f[0])
 /** null = everything. A tool needs the WhatsApp bot, so that comes along. */
 function cleanFeats(list) {
   if (!Array.isArray(list)) return null
   const want = new Set(list.map(String).filter((k) => FEATURE_KEYS.includes(k)))
-  if (!want.size) return null
-  if ([...want].some((k) => k !== 'tg' && k !== 'discord')) want.add('wa')
+  if (!want.size) return list.length ? [] : null   // only parts that do not exist any more: nothing, never everything
+  if ([...want].some((k) => k !== 'tg')) want.add('wa')
   return want.size === FEATURE_KEYS.length ? null : FEATURE_KEYS.filter((k) => want.has(k))
 }
 const liveFeats = (r) => { const t = Date.now(); return Object.fromEntries(Object.entries(r?.feat || {}).filter(([, end]) => end > t)) }
@@ -405,7 +405,11 @@ const DEFAULT_OFFERS = [
   { name: 'Monthly', days: 30, price: '', tier: 'pro' },
   { name: '3 Months', days: 90, price: '', tier: 'pro' }
 ]
-export function getOffers() { return db.offers?.length ? db.offers : DEFAULT_OFFERS }
+/** Parts that do not exist any more (Discord) are left out. */
+export function getOffers() {
+  if (!db.offers?.length) return DEFAULT_OFFERS
+  return db.offers.map((o) => (o.feats?.some((k) => !FEATURE_KEYS.includes(k)) ? { ...o, feats: o.feats.filter((k) => FEATURE_KEYS.includes(k)) } : o))
+}
 export function setOffers(list) {
   const ids = new Set()
   db.offers = (Array.isArray(list) ? list : []).slice(0, 20).map((o) => {
@@ -810,34 +814,4 @@ export function promoAdmin(body) {
   const all = Object.entries(p.dev).filter(([, e]) => e.code).map(([device, e]) => ({ device, code: e.code, percent: e.percent, claimed: e.claimed, until: e.until, used: e.used || 0, pending: !!e.pending }))
   all.sort((a, b) => b.claimed - a.claimed)
   return { ok: true, ...p.cfg, given: all.length, used: all.filter((x) => x.used).length, codes: all.slice(0, 200) }
-}
-
-// ---------------- Discord from the app: a phone whose plan has Discord gets a code for /redeem. ----------------
-// It is not a bot key: it opens Discord only, for one Discord user, for as long as the phone's plan has Discord.
-const discordEnd = (device) => Math.max(hasProDevice(device) ? planOfDevice(device).until : 0, packageOfDevice(device).discord || 0)
-export function discordCode(device) {
-  if (!goodDevice(device) || !deviceFeat(device, 'discord')) return null
-  db.dcCodes ||= {}
-  let code = Object.keys(db.dcCodes).find((k) => db.dcCodes[k].device === device)
-  if (!code) {
-    do { code = 'DC-' + Array.from(crypto.randomBytes(8), (b) => ALPHA[b % ALPHA.length]).join('') } while (db.dcCodes[code])
-    db.dcCodes[code] = { device, user: '' }
-    save()
-  }
-  return { code, linked: !!db.dcCodes[code].user, until: discordEnd(device) }
-}
-/** null = not one of these codes. The newest Discord user that enters the code has it. */
-export function discordRedeem(userId, raw) {
-  const c = (db.dcCodes || {})['DC-' + String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^DC/, '')]
-  if (!c) return null
-  if (!deviceFeat(c.device, 'discord')) return { error: 'ended', message: 'The plan of this code has ended.' }
-  c.user = String(userId)
-  save()
-  return { ok: true, until: discordEnd(c.device) }
-}
-/** End time of the Discord part a user has through a phone's plan, 0 = none. */
-export function discordUntil(userId) {
-  let end = 0
-  for (const c of Object.values(db.dcCodes || {})) if (c.user === String(userId)) end = Math.max(end, discordEnd(c.device))
-  return end > Date.now() ? end : 0
 }

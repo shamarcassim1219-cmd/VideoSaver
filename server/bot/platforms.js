@@ -1,5 +1,5 @@
 // =====================================================================
-//  The boxes of the app's Bots tab (WhatsApp, Telegram, Discord): the admin switches each one
+//  The boxes of the app's Bots tab (WhatsApp, Telegram): the admin switches each one
 //  on / off and can give it its own logo.
 //  Data: <data dir>/platforms.json, logos in <data dir>/platform-logos/.
 // =====================================================================
@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 
-const KEYS = ['wa', 'tg', 'discord']
+const KEYS = ['wa', 'tg']
 let dataDir = ''
 let db = { off: [], logos: {}, admins: [], topicV: 1 }
 
@@ -24,8 +24,8 @@ export function initPlatforms(dir) {
 }
 
 export const platformOn = (k) => !db.off.includes(k)
-// apps from before Freefire was removed still draw its box: for them it is off
-export const pubPlatforms = () => ({ ...Object.fromEntries(KEYS.map((k) => [k, { on: platformOn(k), logo: db.logos[k]?.v || 0 }])), ff: { on: false, logo: 0 } })
+// apps from before Freefire and Discord were removed still draw their boxes: for them these are off
+export const pubPlatforms = () => ({ ...Object.fromEntries(KEYS.map((k) => [k, { on: platformOn(k), logo: db.logos[k]?.v || 0 }])), ff: { on: false, logo: 0 }, discord: { on: false, logo: 0 } })
 
 export function sendPlatformLogo(res, send, key) {
   const l = db.logos[key]
