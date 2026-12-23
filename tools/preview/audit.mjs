@@ -72,10 +72,10 @@ try {
   let stop = 0; for (let i = 0; i < 20; i++) if ((await call('/api/support/new', { dev: 'android-flood-' + i, body: { type: 'help', text: 'x' }, fresh: false })).c === 429) stop++
   ok(stop >= 4, 'flood of help chats is not stopped')
   makeBot()   // after the start: the server clears folders of bots that were never linked
-  { const x = await call('/api/chats', { token: TA, dev: 'android-audit-phone-000a', body: { number: NA, token: KA } }); ok(x.c === 403 && x.j?.error === 'need_pro', 'the test bot of A is not known: ' + x.c + x.t.slice(0, 80)) }
+  { const x = await call('/api/chats', { token: TA, dev: 'android-audit-phone-000a', body: { number: NA, token: KA } }); ok(x.c === 403 && /need_pro|tool_off/.test(x.j?.error), 'the test bot of A is not known: ' + x.c + x.t.slice(0, 80)) }
   // a changed app: B has A's phone id and A's bot key, and calls every tool directly
   for (const r of routes.filter((x) => /^\/api\/(chat|media|photos|profile|status|settings|bulk|spy|stego|boom|prank|schedule|calls|viewonce|deleted|logout|report|blocked|videocall|presence|meme|hide-online)/.test(x))) {
-    for (const t of [TB, '']) { const x = await call(r, { token: t, dev: 'android-audit-phone-000a', body: { number: NA, token: KA, jid: 'x@s.whatsapp.net', id: 'x', text: 'x', acc: accOf('a@audit.test') } }); ok(x.c >= 400 && !x.t.includes(KA), `${r} works with a stolen bot key: ${x.c}`) }
+    for (const t of [TB, '']) { const x = await call(r, { token: t, dev: 'android-audit-phone-000a', body: { number: NA, token: KA, jid: 'x@s.whatsapp.net', id: 'x', text: 'x', acc: accOf('a@audit.test') } }); ok(x.c >= 400 && !x.t.includes(KA) && !/need_pro|tool_off|not_running/.test(x.j?.error), `${r} works with a stolen bot key: ${x.c} ${x.j?.error}`) }
   }
   // A himself without a plan: a changed app does not open the paid tools
   for (const r of ['/api/bulk', '/api/spy/lock', '/api/stego/hide', '/api/boom', '/api/prank', '/api/schedule', '/api/videocall', '/api/voice/try', '/api/chatvideo', '/api/soundsticker']) { const x = await call(r, { token: TA, dev: 'android-audit-phone-000a', body: { number: NA, token: KA, pro: true, tier: 'pro', plan: 'pro' } }); ok(x.c === 403 && /need_pro|tool_off/.test(x.j?.error), `${r} opens without a plan: ${x.c} ${x.j?.error}`) }
