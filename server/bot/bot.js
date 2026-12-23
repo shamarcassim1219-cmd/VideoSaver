@@ -551,12 +551,13 @@ const spamTrack = new Map()
       const prev = actNow.get(jid)
       const fresh = !prev || prev.k !== raw || now - prev.at > 30_000
       actNow.set(jid, { k: raw, at: now, since: fresh ? now : prev.since })
+      if (fresh) wakeChats()
       clearTimeout(ghostTimers.get(jid)); ghostTimers.delete(jid)
       if (fresh && chatWatched(jid)) fireChatAlert(jid, raw === 'composing' ? 'typing' : 'recording').catch(() => {})
     } else if (raw === 'paused' || raw === 'available' || raw === 'unavailable') {
       const prev = actNow.get(jid)
       if (!prev) return
-      actNow.delete(jid)
+      actNow.delete(jid); wakeChats()
       if (prev.at - prev.since < 2000 && now - prev.since < 4000) return   // a blink, not real typing
       clearTimeout(ghostTimers.get(jid))
       ghostTimers.set(jid, setTimeout(() => {
@@ -752,23 +753,37 @@ const spamTrack = new Map()
     if (!id || statusLog.some((x) => x.id === id)) return
     const jid = normJid(String(poster || posterRaw), posterRaw !== poster ? posterRaw : undefined)
     const inner = unwrap(m.message) || {}
+    // a heart on a status, or only the keys for one, is not a status
+    if (inner.reactionMessage || !Object.keys(inner).some((k) => k !== 'senderKeyDistributionMessage' && k !== 'messageContextInfo')) return
+    const me = !!m.key.fromMe
     const kind = kindOf(inner)
     const text = String(getText(m) || inner.imageMessage?.caption || inner.videoMessage?.caption || '').slice(0, 700)
     if (kind !== 'text') keepMedia(jid, m, inner)
-    if (m.pushName) {
+    if (m.pushName && !me) {
       const ct = contactStore.get(jid) || {}
       if (!ct.notify) { ct.notify = String(m.pushName).slice(0, 80); contactStore.set(jid, ct) }
     }
     const at = (Number(m.messageTimestamp?.low ?? m.messageTimestamp) || Math.floor(Date.now() / 1000)) * 1000
-    statusLog.unshift({ id, jid, at, kind, text })
+    statusLog.unshift({ id, jid, at, kind, text, ...(me ? { me } : {}) })
     pruneStatuses()
     if (statusLog.length > 300) statusLog.length = 300
     saveLogs(); saveChats()
-    if (alertOn(jid) && Date.now() - at < 10 * 60_000) fireAlert(jid, 'status').catch(() => {})   // only fresh statuses, not old ones replayed after a reconnect
+    if (!me && alertOn(jid) && Date.now() - at < 10 * 60_000) fireAlert(jid, 'status').catch(() => {})   // only fresh statuses, not old ones replayed after a reconnect
   }
 
+  const dropMyStatus = (sid) => { const n = statusLog.length; statusLog = statusLog.filter((x) => !(x.me && x.id === sid)); if (statusLog.length !== n) saveLogs() }
+
+  // The app keeps one request open while a chat is on the screen; it is answered the moment something changed
+  // (a tick, a new message, typing), so nothing waits for the next poll.
+  const chatWaiters = new Set()
+  let wakeTimer = null
+  const wakeChats = () => {
+    if (wakeTimer || !chatWaiters.size) return
+    wakeTimer = setTimeout(() => { wakeTimer = null; for (const w of [...chatWaiters]) w() }, 60)
+  }
   let saveTimer = null
   const saveChats = () => {
+    wakeChats()
     if (saveTimer) return
     saveTimer = setTimeout(() => {
       saveTimer = null
@@ -1667,8 +1682,8 @@ const spamTrack = new Map()
       for (const raw of Object.keys(v)) v[raw] = photoVer(v[raw])
       return { v, wait }
     },
-    statuses: () => { pruneStatuses(); return statusLog.map((e) => ({ id: e.id, jid: e.jid, name: chatName(e.jid), at: e.at, kind: e.kind, text: e.text, pic: picOf(e.jid) })) },
-    report: (period) => buildReport(period, { chatStore, callLog, statusLog, chatName, picOf, msgMax: MSG_MAX, msgStats, statsStartedAt }),
+    statuses: () => { pruneStatuses(); return statusLog.map((e) => ({ id: e.id, jid: e.jid, name: chatName(e.jid), at: e.at, kind: e.kind, text: e.text, pic: picOf(e.jid), ...(e.me ? { me: true } : {}) })) },
+    report: (period) => buildReport(period, { chatStore, callLog, statusLog: statusLog.filter((e) => !e.me), chatName, picOf, msgMax: MSG_MAX, msgStats, statsStartedAt }),
     lockedCount: () => [...chatStore.keys()].filter((j) => contactStore.get(j)?.locked).length,
     // blocked contacts of the owner's own WhatsApp
     blocked: async () => {
@@ -1700,10 +1715,29 @@ const spamTrack = new Map()
       jid = normJid(jid)
       const c = chatStore.get(jid)
       const lim = Math.max(20, Math.min(MSG_MAX, Math.floor(+limit) || 200))
-      return { jid, name: chatName(jid), number: numberOf(jid), group: jid.endsWith('@g.us'), pic: contactStore.get(jid)?.pic || '',
+      const r = { jid, name: chatName(jid), number: numberOf(jid), group: jid.endsWith('@g.us'), pic: contactStore.get(jid)?.pic || '',
         msgs: c ? c.msgs.slice(-lim) : [], total: c ? c.msgs.length : 0, oldest: c?.msgs?.[0]?.at || 0,
         watch: chatWatched(jid), act: (() => { const a = actNow.get(jid); return a && Date.now() - a.at < 25_000 ? { k: a.k, at: a.at } : null })(),
         ghosts: Array.isArray(c?.ghosts) ? c.ghosts : [] }
+      r.rev = crypto.createHash('sha1').update(JSON.stringify([r.name, r.msgs, r.total, r.watch, r.act?.k, r.ghosts])).digest('hex').slice(0, 16)
+      return r
+    },
+    // chatMsgs, but answers only when the chat is not at version `rev` any more (or after `ms`). gone(f): f is called when the app hung up.
+    waitChat: async (jid, limit, rev, ms, gone) => {
+      const end = Date.now() + ms
+      let left = false, wake = () => {}
+      gone(() => { left = true; wake() })
+      for (;;) {
+        const r = session.chatMsgs(jid, limit)
+        const rest = end - Date.now()
+        if (r.rev !== rev) return r
+        if (left || rest <= 0 || chatWaiters.size >= 8) return { rev, same: true }
+        await new Promise((ok) => {
+          const t = setTimeout(() => wake(), rest)
+          wake = () => { clearTimeout(t); chatWaiters.delete(wake); ok() }
+          chatWaiters.add(wake)
+        })
+      }
     },
     // asks the owner's phone for 50 older messages of this chat; they arrive a few seconds later (messaging-history.set)
     loadOlder: async (jid) => {
@@ -1840,7 +1874,7 @@ const spamTrack = new Map()
       const sock = session.sock
       if (!sock) throw new Error('not_running')
       pruneStatuses()
-      const st = statusLog.find((x) => x.id === String(statusId) && x.jid === normJid(jid))
+      const st = statusLog.find((x) => x.id === String(statusId) && x.jid === normJid(jid) && !x.me)
       if (!st) throw new Error('gone')
       const t = String(text || '').trim().slice(0, 1000)
       let content
@@ -2597,15 +2631,23 @@ async function startBot() {
     }
   })
 
+  // A status is "seen" only when it could be read. One that arrives unreadable first (no message yet) is sent again by
+  // WhatsApp a moment later with the SAME id: it was skipped then, so that status never showed up.
   const statusSeen = new Set()
+  const firstTime = (m) => {
+    if (!m.message || statusSeen.has(m.key.id)) return false
+    if (statusSeen.size > 500) statusSeen.clear()
+    statusSeen.add(m.key.id)
+    return true
+  }
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     if (type !== 'notify') {
       for (const m of messages) {
         // WhatsApp often delivers statuses (and anything that arrived while the bot was offline) as "append":
         // handle fresh statuses too, otherwise they never show up
-        if (m.key?.remoteJid === 'status@broadcast' && !m.key.fromMe && m.key.id && !statusSeen.has(m.key.id) &&
-            Date.now() - (Number(m.messageTimestamp?.low ?? m.messageTimestamp) || 0) * 1000 < 6 * 3600_000) {
-          statusSeen.add(m.key.id); if (statusSeen.size > 500) statusSeen.clear()
+        if (m.key?.remoteJid === 'status@broadcast' && m.key.id &&
+            Date.now() - (Number(m.messageTimestamp?.low ?? m.messageTimestamp) || 0) * 1000 < (m.key.fromMe ? 24 : 6) * 3600_000) {
+          if (!firstTime(m)) continue
           try { await handle(sock, m) } catch (e) { console.log('Message handler failed:', e?.name || 'Error') }
         } else {
           // History/append messages can still be deleted after a relink. Keep a bounded
@@ -2621,8 +2663,7 @@ async function startBot() {
     }
     for (const m of messages) {
       if (m.key?.remoteJid === 'status@broadcast' && m.key.id) {
-        if (statusSeen.has(m.key.id)) continue
-        statusSeen.add(m.key.id); if (statusSeen.size > 500) statusSeen.clear()
+        if (!firstTime(m)) continue
       }
       try {
         const pm = unwrap(m.message || {})?.protocolMessage
@@ -2715,6 +2756,7 @@ async function handle(sock, m) {
   // ===== Anti delete =====
   const proto = unwrap(m.message).protocolMessage
   if (proto && (proto.type === 0 || proto.type === 'REVOKE') && proto.key?.id) {
+    if (m.key.fromMe && m.key.remoteJid === 'status@broadcast') dropMyStatus(proto.key.id)
     if (settings.antidelete) await onDeleted(sock, proto.key.id)
     return
   }
@@ -2727,7 +2769,8 @@ async function handle(sock, m) {
 
   // ===== Status updates =====
   if (from === 'status@broadcast') {
-    if (m.key.fromMe || m.message.protocolMessage) return
+    if (m.message.protocolMessage) return
+    if (m.key.fromMe) { try { logStatus(m, myJid, myJid) } catch {} ; return }   // my own status: only listed
     // the poster as WhatsApp sent it (can be a @lid), and the phone-number form when WhatsApp gave it
     const posterRaw = m.key.participant || m.key.participantAlt
     const poster = m.key.participantAlt || m.key.participant

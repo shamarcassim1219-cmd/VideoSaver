@@ -314,7 +314,12 @@ class _ListPageState extends State<_ListPage> {
   void initState() {
     super.initState();
     _reload();
-    if (widget.autoRefresh != null) _t = Timer.periodic(widget.autoRefresh!, (_) => _reload(quiet: true));
+    if (widget.autoRefresh != null) {
+      _t = Timer.periodic(widget.autoRefresh!, (_) {
+        final st = WidgetsBinding.instance.lifecycleState;
+        if (st == null || st == AppLifecycleState.resumed) _reload(quiet: true); // nothing to refresh while the app is hidden
+      });
+    }
   }
 
   @override
@@ -882,8 +887,8 @@ class _ChatsPageState extends State<ChatsPage> {
         embedded: widget.embedded,
         title: widget.archived ? tx('Archived') : widget.locked ? tr('tLocked') : tr('tChats'),
         empty: tr('noItems'),
-        autoRefresh: const Duration(seconds: 15),
-        load: () async => (((await BotApi.I.api('/api/chats', query: {'locked': widget.locked ? '1' : '0', 'archived': widget.archived ? '1' : '0'}))['chats'] as List?) ?? []).cast<Map>(),
+        autoRefresh: const Duration(seconds: 5),
+        load: () => _Again.list('/api/chats', 'chats', {'locked': widget.locked ? '1' : '0', 'archived': widget.archived ? '1' : '0'}),
         top: (c, all) => [
           // the Archived folder, shown only on the normal list (like WhatsApp)
           if (!widget.archived && !widget.locked)
@@ -949,7 +954,6 @@ class _ChatPageState extends State<ChatPage> {
   final _text = TextEditingController();
   final _scroll = ScrollController();
   final _showDown = ValueNotifier<bool>(false);
-  Timer? _t;
   // voice recording
   final _rec = AudioRecorder();
   bool _recording = false;
@@ -968,7 +972,7 @@ class _ChatPageState extends State<ChatPage> {
       if (far != _showDown.value) _showDown.value = far;
     });
     _load(first: true);
-    _t = Timer.periodic(const Duration(seconds: 6), (_) => _load());
+    _live();
     _loadSeen();
     _seenT = Timer.periodic(const Duration(seconds: 4), (_) => _loadSeen());
     _Photos.now(widget.jid);
@@ -977,7 +981,6 @@ class _ChatPageState extends State<ChatPage> {
 
   @override
   void dispose() {
-    _t?.cancel();
     _seenT?.cancel();
     _photoT?.cancel();
     _recT?.cancel();
@@ -1008,6 +1011,31 @@ class _ChatPageState extends State<ChatPage> {
 
   void _toBottom() {
     if (_scroll.hasClients) _scroll.animateTo(0, duration: const Duration(milliseconds: 350), curve: Curves.easeOutCubic);
+  }
+
+  String _rev = ''; // the version of the chat on the screen
+
+  /// Keeps one request open: the server answers it the moment a tick, a message or anything else in this chat changes.
+  Future<void> _live() async {
+    while (mounted) {
+      final st = WidgetsBinding.instance.lifecycleState;
+      var pause = 1000;
+      if (st == null || st == AppLifecycleState.resumed) {
+        final took = Stopwatch()..start();
+        try {
+          final r = await BotApi.I.api('/api/chat', query: {'jid': widget.jid, 'read': '1', 'limit': '200', 'rev': _rev, 'wait': '20'});
+          if (!mounted) return;
+          final same = r['same'] == true;
+          if (!same) setState(() => _set(r));
+          pause = r['rev'] == null ? 2500 : (same && took.elapsedMilliseconds < 2000 ? 3000 : 400); // no version: a server that is not updated yet
+          _rev = (r['rev'] ?? '').toString();
+        } catch (_) {
+          pause = 4000;
+        }
+      }
+      if (!mounted) return;
+      await Future<void>.delayed(Duration(milliseconds: pause));
+    }
   }
 
   Future<void> _load({bool first = false}) async {
@@ -3178,6 +3206,8 @@ void _openStatus(BuildContext c, Map st) {
     _showImage(c, st['id'].toString());
   } else if (kind == 'video') {
     _playVideo(c, st['id'].toString());
+  } else if (kind == 'audio') {
+    _playAudio(c, st['id'].toString());
   }
 }
 
@@ -3354,7 +3384,7 @@ void _showContactStatuses(BuildContext c, String name, List<Map> items) => showM
                     lead: IconBubble(_kindIcon[(st['kind'] ?? 'text').toString()] ?? Icons.notes_rounded, size: 40),
                     title: (st['text'] ?? '').toString().isNotEmpty ? st['text'].toString() : tr('k_${(st['kind'] ?? 'text')}'),
                     trail: _ago(c, ((st['at'] as num?) ?? 0).toInt()),
-                    trailing: (st['jid'] ?? '').toString().isNotEmpty && st['id'] != null
+                    trailing: st['me'] != true && (st['jid'] ?? '').toString().isNotEmpty && st['id'] != null
                         ? IconButton(
                             tooltip: tx('Reply'),
                             icon: Icon(Icons.reply_rounded, color: VC.green),
@@ -3373,6 +3403,20 @@ void _showContactStatuses(BuildContext c, String name, List<Map> items) => showM
       ),
     );
 
+/// A list that is asked for every few seconds: the server sends it again only when it changed.
+class _Again {
+  static final Map<String, (String, List<Map>)> _last = {};
+  static Future<List<Map>> list(String path, String field, [Map<String, String> query = const {}]) async {
+    final key = '${BotApi.I.number} $path $query';
+    final old = _last[key];
+    final r = await BotApi.I.api(path, query: {...query, if (old != null) 'rev': old.$1});
+    if (r['same'] == true && old != null) return old.$2;
+    final l = ((r[field] as List?) ?? []).cast<Map>();
+    if (r['rev'] != null) _last[key] = (r['rev'].toString(), l);
+    return l;
+  }
+}
+
 class StatusesPage extends StatelessWidget {
   const StatusesPage({super.key});
 
@@ -3390,27 +3434,31 @@ class StatusesPage extends StatelessWidget {
       g['items'] = l;
       out.add(g);
     }
-    out.sort((a, b) => (((b['at'] as num?) ?? 0).toInt()).compareTo(((a['at'] as num?) ?? 0).toInt()));
+    // my own on top, like WhatsApp, then the newest
+    out.sort((a, b) => a['me'] == b['me'] ? (((b['at'] as num?) ?? 0).toInt()).compareTo(((a['at'] as num?) ?? 0).toInt()) : (a['me'] == true ? -1 : 1));
     return out;
   }
 
+  static String _name(Map m) => m['me'] == true ? tx('My status') : m['name'].toString();
+
   @override
   Widget build(BuildContext context) => _ListPage(
+        autoRefresh: const Duration(seconds: 5), // a new status shows up by itself
         title: tr('tStatuses'),
         empty: tr('noItems'),
-        load: () async => _group((((await BotApi.I.api('/api/statuses'))['statuses'] as List?) ?? []).cast<Map>()),
+        load: () async => _group(await _Again.list('/api/statuses', 'statuses')),
         item: (c, m, _) {
           final items = ((m['items'] as List?) ?? [m]).cast<Map>();
           final kind = (m['kind'] ?? 'text').toString();
           return _row(
             lead: _Avatar(m['name'].toString(), size: 42, jid: m['jid']?.toString()),
-            title: m['name'].toString(),
+            title: _name(m),
             sub: (m['text'] ?? '').toString().isNotEmpty ? m['text'].toString() : tr('k_$kind'),
             trail: _ago(c, ((m['at'] as num?) ?? 0).toInt()),
             badge: items.length > 1 ? items.length : 0,
             trailing: Icon(_kindIcon[kind] ?? Icons.notes_rounded, size: 16, color: VC.sub),
             onLongPress: () => _copyText(c, (m['text'] ?? '').toString()),
-            onTap: items.length > 1 ? () => _showContactStatuses(c, m['name'].toString(), items) : () => _openStatus(c, m),
+            onTap: items.length > 1 || kind == 'text' ? () => _showContactStatuses(c, _name(m), items) : () => _openStatus(c, m),
           );
         },
       );

@@ -222,6 +222,11 @@ function addFail(ip) { const l = failHits.get(ip) || []; l.push(Date.now()); fai
 // Broad safety net across every /api route. Specific sensitive routes keep their stricter limits below.
 // The bucket is bounded and expires automatically so random IPs cannot grow this map forever.
 const apiHits = new Map()
+/** A list that the app asks for again and again: when it already has this version, only "same" goes over the line. */
+function unchanged(rev, data) {
+  const v = crypto.createHash('sha1').update(JSON.stringify(data)).digest('hex').slice(0, 16)
+  return rev === v ? { ok: true, same: true, rev: v } : { ok: true, rev: v, ...data }
+}
 // Rate limits. Many Sri Lankan phones share ONE public IP (carrier NAT), so counting per IP alone blocks innocent users.
 // Each logged-in phone/number gets its own bucket; the whole IP only has a much higher ceiling.
 const API_USER_LIMIT = Number(process.env.API_RATE_LIMIT) || 240      // per phone/number per minute
@@ -1628,7 +1633,7 @@ async function handle(req, res) {
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
         const locked = body.locked === true || body.locked === '1'
         const archived = body.archived === true || body.archived === '1'
-        return send(res, 200, { ok: true, chats: s.chats(locked, archived), lockedCount: s.lockedCount(), archivedCount: s.archivedCount() })
+        return send(res, 200, unchanged(body.rev, { chats: s.chats(locked, archived), lockedCount: s.lockedCount(), archivedCount: s.archivedCount() }))
       }
       case '/api/chat/archive': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
@@ -1725,7 +1730,7 @@ async function handle(req, res) {
         if (!n) return send(res, 401, { error: 'bad_token' })
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
-        return send(res, 200, url.pathname === '/api/calls' ? { ok: true, calls: s.calls() } : { ok: true, statuses: s.statuses() })
+        return send(res, 200, url.pathname === '/api/calls' ? { ok: true, calls: s.calls() } : unchanged(body.rev, { statuses: s.statuses() }))
       }
       case '/api/viewonce/delete': {
         const n = auth(body, req)
@@ -1843,6 +1848,13 @@ async function handle(req, res) {
           if (!s.setChatWatch(jid, body.watch === true || body.watch === 'true' || body.watch === 1 || body.watch === '1')) return send(res, 400, { error: 'bad_jid', message: 'Alerts work for one-to-one chats only.' })
         }
         if (body.read) s.readChat(jid)
+        const hold = Math.min(25, Math.max(0, Number(body.wait) || 0))
+        if (hold && s.waitChat && typeof body.rev === 'string') {
+          const r = await s.waitChat(jid, body.limit, body.rev.slice(0, 40), hold * 1000, (f) => res.once('close', f))
+          if (res.destroyed) return
+          if (sessions.get(n) !== s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+          return send(res, 200, { ok: true, ...r })
+        }
         return send(res, 200, { ok: true, ...s.chatMsgs(jid, body.limit) })
       }
       case '/api/profile/photo': {

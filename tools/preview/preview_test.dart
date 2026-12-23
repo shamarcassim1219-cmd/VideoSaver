@@ -162,6 +162,18 @@ final _mock = MockClient((r) async {
     debugPrint('PHOTO-LOADED ${r.url.queryParameters['v']}');
     return http.Response.bytes(File('assets/google.png').readAsBytesSync(), 200, headers: {'content-type': 'image/png'});
   }
+  if (p == '/api/statuses') {
+    return _j({'ok': true, 'rev': 's1', 'statuses': [
+      {'id': 's1', 'jid': '94771234567@s.whatsapp.net', 'name': 'Nimali', 'at': now - 60000, 'kind': 'text', 'text': 'Good morning'},
+      {'id': 's2', 'jid': '94711234567@s.whatsapp.net', 'name': 'x', 'at': now - 3600000, 'kind': 'text', 'text': 'Mine', 'me': true},
+    ]});
+  }
+  if (p == '/api/chat' && r.url.queryParameters['jid']!.contains('01@')) {
+    final q = r.url.queryParameters, rev = q['rev'];
+    if (rev != null) debugPrint('CHAT-LIVE rev=$rev wait=${q['wait']}');
+    if (rev == 'r2') return _j({'ok': true, 'same': true, 'rev': 'r2'});
+    return _j({'ok': true, 'rev': rev == null ? 'r1' : 'r2', 'msgs': [{'id': 'm', 'kind': 'text', 'text': 'Hi', 'fromMe': true, 'st': rev == null ? 2 : 4, 'at': now - 5000}]});
+  }
   if (p == '/api/chat') {
     return _j({'ok': true, 'msgs': [
       {'id': '1', 'kind': 'text', 'text': 'කෝ මචං උඹ?', 'fromMe': false, 'at': 1}, {'id': '2', 'kind': 'text', 'text': 'එන ගමන්, විනාඩි 5යි', 'fromMe': true, 'at': 2},
@@ -214,6 +226,7 @@ void main() {
           if (then != null) await then(t);
           await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/$name.png'));
           await t.pumpWidget(const SizedBox());
+          await t.pump(const Duration(seconds: 11));
         } finally {
           FlutterError.onError = old;
         }
@@ -344,6 +357,12 @@ void main() {
     debugPrint('PHOTO-SHOWN ${shown()}');
     await t.pump(const Duration(seconds: 11)); // the photo store tidies up after 10 seconds
     expect(shown(), 1); // Kasun has a photo; the two others are blocked / have none: a letter
+  });
+  shot('9_statuses', () => const StatusesPage());
+  shot('9_chat_live', () => const ChatsPage(), then: (t) async {
+    await t.tap(find.text('Nimali'));
+    await _wait(t, 12);
+    debugPrint('CHAT-ICONS ${find.byIcon(Icons.done_all_rounded).evaluate().map((e) => (e.widget as Icon).color).toList()}');
   });
   shot('9_cvpick', () => const ChatVideoPick(jid: 'a@s.whatsapp.net', name: 'Kasun', first: '2'));
   shot('9_cvstudio', () => ChatVideoStudio(lines: [ChatLine(false, 'කෝ මචං උඹ?'), ChatLine(true, 'එන ගමන්, විනාඩි 5යි'), ChatLine(false, 'පැයකට කලිනුත් ඕකම කිව්වා 😒')]));
