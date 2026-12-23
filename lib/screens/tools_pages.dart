@@ -744,7 +744,7 @@ class _ChatsPageState extends State<ChatsPage> {
       context: c,
       builder: (d) => AlertDialog(
         title: Text(tx('Delete all chats')),
-        content: Text(tx('Remove every chat from the list? New messages will start chats again.')),
+        content: Text(tx('Remove every chat from the list? Locked chats stay. New messages will start chats again.')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(d, false), child: Text(tr('cancel'))),
           FilledButton(style: FilledButton.styleFrom(backgroundColor: VC.red), onPressed: () => Navigator.pop(d, true), child: Text(tx('Delete all'))),
@@ -2886,28 +2886,153 @@ void _openStatus(BuildContext c, Map st) {
   }
 }
 
-/// Reply to a status, like WhatsApp: a small box to type, then it goes to that contact.
+/// Reply to a status, like WhatsApp: type a message, or record a voice message.
 Future<void> _replyStatus(BuildContext c, String jid, String id) async {
-  final ctrl = TextEditingController();
-  final text = await showDialog<String>(
+  final sent = await showModalBottomSheet<bool>(
     context: c,
-    builder: (d) => AlertDialog(
-      title: Text(tx('Reply to status')),
-      content: TextField(controller: ctrl, autofocus: true, minLines: 1, maxLines: 4, maxLength: 1000, decoration: InputDecoration(hintText: tx('Type a reply…'))),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(d), child: Text(tr('cancel'))),
-        FilledButton(style: FilledButton.styleFrom(backgroundColor: VC.green), onPressed: () => Navigator.pop(d, ctrl.text.trim()), child: Text(tr('send'))),
-      ],
-    ),
+    backgroundColor: VC.dialog,
+    isScrollControlled: true,
+    builder: (_) => _StatusReplySheet(jid: jid, id: id),
   );
-  ctrl.dispose();
-  if (text == null || text.isEmpty) return;
-  try {
-    await BotApi.I.replyStatus(jid, id, text);
-    if (c.mounted) _toast(c, tx('Reply sent'));
-  } catch (e) {
-    if (c.mounted) _toast(c, _err(e));
+  if (sent == true && c.mounted) _toast(c, tx('Reply sent'));
+}
+
+class _StatusReplySheet extends StatefulWidget {
+  const _StatusReplySheet({required this.jid, required this.id});
+  final String jid, id;
+
+  @override
+  State<_StatusReplySheet> createState() => _StatusReplySheetState();
+}
+
+class _StatusReplySheetState extends State<_StatusReplySheet> {
+  final _ctrl = TextEditingController();
+  final _rec = AudioRecorder();
+  Timer? _t;
+  int _secs = 0;
+  bool _recording = false, _busy = false, _starting = false;
+  String? _path;
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    _ctrl.dispose();
+    _discard();
+    super.dispose();
   }
+
+  Future<void> _discard() async {
+    try {
+      if (_recording) await _rec.stop();
+      final p = _path;
+      if (p != null && await File(p).exists()) await File(p).delete();
+    } catch (_) {
+    } finally {
+      _rec.dispose();
+    }
+  }
+
+  Future<void> _start() async {
+    if (_busy || _recording || _starting) return;
+    _starting = true;
+    try {
+      if (!await _rec.hasPermission()) {
+        if (mounted) _toast(context, tr('micDenied'));
+        return;
+      }
+      final dir = await Downloads.getTempDir();
+      if (!mounted) return;
+      _path = '$dir/status-reply-${DateTime.now().millisecondsSinceEpoch}.m4a';
+      await _rec.start(const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 64000, sampleRate: 44100, numChannels: 1), path: _path!);
+      if (!mounted) return;
+      setState(() {
+        _recording = true;
+        _secs = 0;
+      });
+      _t = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!mounted) return;
+        setState(() => _secs++);
+        if (_secs >= 600) _send();
+      });
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    } finally {
+      _starting = false;
+    }
+  }
+
+  Future<void> _cancel() async {
+    _t?.cancel();
+    setState(() => _recording = false);
+    try {
+      await _rec.stop();
+    } catch (_) {}
+  }
+
+  Future<void> _send() async {
+    if (_busy) return;
+    final voice = _recording;
+    final text = _ctrl.text.trim();
+    if (voice ? _secs < 1 : text.isEmpty) return;
+    _t?.cancel();
+    setState(() => _busy = true);
+    try {
+      if (voice) {
+        final p = await _rec.stop() ?? _path!;
+        _recording = false;
+        await BotApi.I.replyStatusVoice(widget.jid, widget.id, await File(p).readAsBytes(), secs: _secs);
+      } else {
+        await BotApi.I.replyStatus(widget.jid, widget.id, text);
+      }
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      _toast(context, _err(e));
+      setState(() {
+        _busy = false;
+        _recording = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(16, 16, 12, 12 + MediaQuery.of(context).viewInsets.bottom),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(tx('Reply to status'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 10),
+            Row(children: [
+              if (_recording) ...[
+                IconButton(onPressed: _busy ? null : _cancel, icon: Icon(Icons.delete_outline_rounded, color: VC.red)),
+                Icon(Icons.fiber_manual_record_rounded, color: VC.red, size: 14),
+                const SizedBox(width: 8),
+                Expanded(child: Text('${_secs ~/ 60}:${(_secs % 60).toString().padLeft(2, '0')}', style: const TextStyle(fontWeight: FontWeight.w700))),
+              ] else
+                Expanded(
+                  child: TextField(
+                    controller: _ctrl,
+                    autofocus: true,
+                    enabled: !_busy,
+                    minLines: 1,
+                    maxLines: 4,
+                    maxLength: 1000,
+                    onChanged: (_) => setState(() {}),
+                    decoration: InputDecoration(hintText: tx('Type a reply…'), counterText: ''),
+                  ),
+                ),
+              const SizedBox(width: 8),
+              IconButton.filled(
+                style: IconButton.styleFrom(backgroundColor: VC.green, foregroundColor: Colors.white),
+                onPressed: _busy ? null : (_recording || _ctrl.text.trim().isNotEmpty ? _send : _start),
+                icon: _busy
+                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : Icon(_recording || _ctrl.text.trim().isNotEmpty ? Icons.send_rounded : Icons.mic_rounded),
+              ),
+            ]),
+          ]),
+        ),
+      );
 }
 
 /// All of one contact's statuses, newest first. Tap one to open it.

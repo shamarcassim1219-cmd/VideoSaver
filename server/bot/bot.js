@@ -1220,7 +1220,7 @@ const spamTrack = new Map()
     // locked = false: normal list (locked chats hidden, like on the phone); true: only the locked chats
     // groups you are in show up even before a message was seen in them (names come from WhatsApp's group list)
     chats: (locked = false, archived = false) => [...chatStore.values(), ...[...contactStore.entries()]
-      .filter(([j, ct]) => j.endsWith('@g.us') && ct?.name && !chatStore.has(j))
+      .filter(([j, ct]) => j.endsWith('@g.us') && ct?.name && !ct.removed && !chatStore.has(j))
       .map(([j]) => ({ jid: j, name: '', at: 0, unread: 0, last: '', fromMe: false, msgs: [] }))]
       .filter((c) => {
         const ct = contactStore.get(c.jid)
@@ -1710,13 +1710,18 @@ const spamTrack = new Map()
     },
     // Remove one chat from the app's chat list (the bot keeps working; a new message starts the chat again).
     removeChat: (jid) => {
-      chatStore.delete(normJid(jid))
+      const j = normJid(jid)
+      chatStore.delete(j)
+      const ct = contactStore.get(j)
+      if (ct) { delete ct.archived; if (j.endsWith('@g.us')) ct.removed = true }
       saveChats()
       return true
     },
     // Clear every chat from the app's chat list.
     clearChats: () => {
-      chatStore.clear()
+      // locked chats stay: they can only be touched from inside the Locked folder
+      for (const j of [...chatStore.keys()]) if (!contactStore.get(j)?.locked) chatStore.delete(j)
+      for (const [j, ct] of contactStore) if (!ct.locked) { delete ct.archived; if (j.endsWith('@g.us')) ct.removed = true }
       saveChats()
       return true
     },
@@ -1730,22 +1735,33 @@ const spamTrack = new Map()
       return true
     },
     // Reply to a contact's status: a message to them that quotes their status (like WhatsApp). Falls back to a plain message.
-    replyStatus: async (jid, statusId, text) => {
+    replyStatus: async (jid, statusId, text, audio, secs) => {
       const sock = session.sock
       if (!sock) throw new Error('not_running')
-      const poster = normJid(jid)
-      const t = String(text || '').trim()
-      if (!t) throw new Error('empty')
-      const stored = mediaStore.get(String(statusId))
-      const quoted = { key: { remoteJid: 'status@broadcast', id: String(statusId), participant: poster, fromMe: false }, message: stored?.message || { conversation: '' } }
+      pruneStatuses()
+      const st = statusLog.find((x) => x.id === String(statusId) && x.jid === normJid(jid))
+      if (!st) throw new Error('gone')
+      const t = String(text || '').trim().slice(0, 1000)
+      let content
+      if (audio) {
+        const buf = Buffer.from(String(audio), 'base64')
+        if (buf.length < 100 || buf.length > 9_000_000) throw new Error('bad_media')
+        const ogg = ffmpegReady() ? await toVoiceNote(buf) : (buf.slice(0, 4).toString() === 'OggS' ? buf : null)
+        if (!ogg) throw new Error('no_ffmpeg')
+        content = { audio: ogg, mimetype: 'audio/ogg; codecs=opus', ptt: true }
+      } else {
+        if (!t) throw new Error('empty')
+        content = { text: t }
+      }
+      const quoted = { key: { remoteJid: 'status@broadcast', id: st.id, participant: st.jid, fromMe: false }, message: mediaStore.get(st.id)?.message || { conversation: st.text || '' } }
       let sent
       try {
-        sent = await sock.sendMessage(poster, { text: t }, { quoted })
+        sent = await sock.sendMessage(st.jid, content, { quoted })
       } catch {
-        sent = await sock.sendMessage(poster, { text: t })
+        sent = await sock.sendMessage(st.jid, content)
       }
-      recordMsg({ key: { remoteJid: poster, id: sent?.key?.id || ('app' + Date.now()), fromMe: true },
-        message: sent?.message || { conversation: t },
+      recordMsg({ key: { remoteJid: st.jid, id: sent?.key?.id || ('app' + Date.now()), fromMe: true },
+        message: sent?.message || (audio ? { audioMessage: { ptt: true, seconds: Number(secs) || 1 } } : { conversation: t }),
         messageTimestamp: Math.floor(Date.now() / 1000) })
       return true
     },
@@ -1778,7 +1794,7 @@ const spamTrack = new Map()
         content = { document: buf, mimetype: String(mime || 'application/octet-stream').slice(0, 120), fileName: fn }
       } else throw new Error('bad_kind')
       // "send once": the other person can open it one time only (not for stickers)
-      if (once && kind !== 'sticker' && kind !== 'document') content.viewOnce = true
+      if (once && ['image', 'video', 'audio'].includes(kind)) content.viewOnce = true
       const sent = await sock.sendMessage(jid, content)
       recordMsg({ key: { remoteJid: jid, id: sent?.key?.id || ('app' + Date.now()), fromMe: true },
         message: sent?.message || (kind === 'image' ? { imageMessage: { caption: String(caption || '') } } : { audioMessage: { ptt: true, seconds: Number(secs) || 1 } }),

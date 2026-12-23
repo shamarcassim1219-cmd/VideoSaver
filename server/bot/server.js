@@ -1164,7 +1164,7 @@ async function handle(req, res) {
   if (integrity.length) console.log(`[integrity-hint] ${integrity.join(',')} ${req.method} ${url.pathname}`)
 
   const body = req.method === 'POST' && url.pathname === '/api/videocall/file' ? { file: await readFile(req, 30 * 1024 * 1024), device: url.searchParams.get('device') || '', did: url.searchParams.get('device') || '' }
-    : req.method === 'POST' ? await readBody(req, (url.pathname === '/api/meme' || url.pathname === '/api/pay/submit' || url.pathname === '/api/wallet/topup' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : ((url.pathname === '/api/chat/send-media' || url.pathname.startsWith('/api/stego/') || url.pathname === '/api/tg/send-media' || url.pathname === '/api/tgu/send') ? 9_000_000 : url.pathname === '/api/soundsticker' ? 30_000_000 : url.pathname === '/api/videocall' ? 42_000_000 : (url.pathname.startsWith('/api/spy/') || url.pathname === '/api/bulk') ? 60_000 : 10_000)) : Object.fromEntries(url.searchParams)
+    : req.method === 'POST' ? await readBody(req, (url.pathname === '/api/meme' || url.pathname === '/api/pay/submit' || url.pathname === '/api/wallet/topup' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : ((url.pathname === '/api/chat/send-media' || url.pathname === '/api/status/reply' || url.pathname.startsWith('/api/stego/') || url.pathname === '/api/tg/send-media' || url.pathname === '/api/tgu/send') ? 9_000_000 : url.pathname === '/api/soundsticker' ? 30_000_000 : url.pathname === '/api/videocall' ? 42_000_000 : (url.pathname.startsWith('/api/spy/') || url.pathname === '/api/bulk') ? 60_000 : 10_000)) : Object.fromEntries(url.searchParams)
   // the app sends number / token in headers (they stay out of URLs and logs); the old way (body / query) still works
   if (req.headers['x-number'] && body.number == null) body.number = String(req.headers['x-number']).slice(0, 20)
   if (req.headers['x-id'] && body.id == null) body.id = String(req.headers['x-id']).slice(0, 40)
@@ -1172,7 +1172,7 @@ async function handle(req, res) {
   // number checker: "number" there is the number to look up, so the login number comes from the header (or "target" is used)
   if (url.pathname.startsWith('/api/numinfo') && req.headers['x-number'] && body.target == null) { body.target = body.number; body.number = String(req.headers['x-number']).slice(0, 20) }
   // uploads that go to ffmpeg must be real pictures / videos / sounds
-  if (!mediaOk(...({ '/api/soundsticker': [body.media, body.audio], '/api/meme': [body.sticker, body.audio], '/api/stego/hide': [body.photo], '/api/stego/read': [body.photo], '/api/videocall': [body.video],
+  if (!mediaOk(...({ '/api/soundsticker': [body.media, body.audio], '/api/meme': [body.sticker, body.audio], '/api/stego/hide': [body.photo], '/api/stego/read': [body.photo], '/api/videocall': [body.video], '/api/status/reply': [body.audio],
     '/api/chat/send-media': body.kind === 'document' ? [] : [body.data] }[url.pathname] || []))) return send(res, 400, { error: 'bad_file', message: 'That file is not a photo, video or sound this tool can use.' })
   // the phone id of a web user is made on this server; nobody may send one from outside
   if (!web && !ios && [body.device, body.did, req.headers['x-id']].some((d) => /^\s*(web|ios|acc)-/i.test(String(d || '')))) return send(res, 403, { error: 'bad_device', message: 'Device not accepted.' })
@@ -1995,9 +1995,9 @@ async function handle(req, res) {
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
         const jid = String(body.jid || ''); const id = String(body.id || '')
         if (!jid || !id) return send(res, 400, { error: 'no_jid' })
-        try { await s.replyStatus(jid, id, body.text) }
+        try { await s.replyStatus(jid, id, body.text, body.audio, body.secs) }
         catch (e) {
-          const m = e.message === 'empty' ? 'Write a message first.' : 'Could not send this reply. Please try again.'
+          const m = e.message === 'empty' ? 'Write a message first.' : e.message === 'gone' ? 'That status has expired.' : e.message === 'no_ffmpeg' ? 'The server cannot convert voice notes (ffmpeg is missing).' : 'Could not send this reply. Please try again.'
           return send(res, 500, { error: 'send_failed', message: m })
         }
         return send(res, 200, { ok: true })
