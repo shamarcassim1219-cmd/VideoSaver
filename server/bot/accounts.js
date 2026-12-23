@@ -10,7 +10,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { raiseNumber, setPro, setProOwner, tierOf, planOf, TIER_RANK, accId, isAcc, numberOwner, planOfDevice, holderOf, expireNow, endOwner, raiseOwner, leftOver } from './plans.js'
+import { raiseNumber, setPro, setProOwner, tierOf, planOf, TIER_RANK, accId, isAcc, numberOwner, planOfDevice, holderOf, expireNow, endOwner, raiseOwner, leftOver, walletOf, WALLET_CURRENCY } from './plans.js'
 import { createLogins, deviceLabel, linkEmailHtml } from './logins.js'
 
 // server.js sets this so an admin change on an account can push a notice to that account's phones
@@ -818,8 +818,8 @@ export async function accountsAdmin(req, res, url, body) {
       .filter((a) => !q || a.email.includes(q))
       .sort((x, y) => y.created - x.created)
       .slice(0, 200)
-      .map((a) => ({ ...pubAccount(a), ...signedIn(a), numbers: linkedNumbers(a), otpPending: otpLive(a.otp), locked: logins.closed(a) }))
-    return send(res, 200, { ok: true, accounts: list }), true
+      .map((a) => ({ ...pubAccount(a), ...signedIn(a), numbers: linkedNumbers(a), otpPending: otpLive(a.otp), locked: logins.closed(a), balance: walletOf(accId(a.email)).balance }))
+    return send(res, 200, { ok: true, currency: WALLET_CURRENCY, accounts: list }), true
   }
 
   if (p === '/admin/account/reset-password') {

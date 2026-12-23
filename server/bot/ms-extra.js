@@ -102,6 +102,7 @@ export function paidSince(acc, since) {
   for (const x of pay.payments) if (x.type !== 'topup' && x.status === 'approved' && x.created >= since && own(x) === acc) buys.push({ name: `${x.offer} plan (slip)`, amount: priceAmount(x.price), at: x.decided || x.created })
   return { deposited: sum(log.filter((e) => e.type === 'topup')), spent: sum(buys), buys: buys.sort((a, b) => b.at - a.at) }
 }
+const moneyOps = new Map()
 const pubOffers = () => C.getOffers().filter((o) => !o.feats || o.feats.length).map((o) => ({ ...o, amount: priceAmount(o.price) }))
 const pubPay = (p) => p && ({ type: p.type || 'plan', amount: p.amount || 0, id: p.id, status: p.status, reason: p.reason || '', offer: p.offer, days: p.days, price: p.price, method: p.method || '', ref: p.ref, created: p.created, decided: p.decided || 0 })
 
@@ -508,16 +509,24 @@ export async function adminExtra(req, res, url) {
     const s = String(q.q || '').trim()
     let devices = []
     if (s) {
-      devices = s.includes('@') ? [C.accId(s)] : /^\+?[\d\s-]{9,16}$/.test(s) ? (C.devicesForNumber?.(s) || []) : [C.ownerOf(s)]
+      devices = s.includes('@') ? [C.accId(s)].filter((d) => C.accountEmail(d)) : /^\+?[\d\s-]{9,16}$/.test(s) ? (C.devicesForNumber?.(s) || []) : [C.ownerOf(s)]
     }
     const rows = (s ? devices.map((d) => ({ device: d, ...walletOf(d) })) : walletsAll().sort((a, b) => b.balance - a.balance).slice(0, 100).map((r) => ({ ...r, ...walletOf(r.device) })))
       .map((r) => ({ device: r.device, email: C.accountEmail(r.device), number: C.deviceNumber?.(r.device) || '', balance: r.balance, history: r.log.slice(-30).reverse() }))
     return send(res, 200, { wallets: rows, currency: WALLET_CURRENCY }), true
   }
   if (p === '/admin/wallet/adjust' && req.method === 'POST') {
-    const out = walletAdjust(String(body.device || ''), body.amount, String(body.note || '').slice(0, 40))
+    // by email: only an account that exists, so a wrong letter never puts the money nowhere
+    const dev = body.email ? C.accId(String(body.email)) : String(body.device || ''), amount = Number(body.amount)
+    if (body.email && !C.accountEmail(dev)) return send(res, 404, { error: 'not_found', message: 'No account has this email.' }), true
+    if (!Number.isFinite(amount) || Math.abs(amount) > 1_000_000) return send(res, 400, { error: 'bad_amount', message: 'Enter an amount up to 1,000,000.' }), true
+    // the same press sent twice (bad internet, a double tap) counts once
+    const op = String(body.op || '').slice(0, 40)
+    if (op && moneyOps.has(op)) return send(res, 200, moneyOps.get(op)), true
+    const out = walletAdjust(dev, amount, String(body.note || '').slice(0, 40))
     if (out.error) return send(res, 400, out), true
-    if (+body.amount > 0) notify(String(body.device), 'Wallet topped up', `${WALLET_CURRENCY} ${+body.amount} was added to your wallet.`, 'wallet')
+    if (op) { moneyOps.set(op, out); if (moneyOps.size > 500) moneyOps.delete(moneyOps.keys().next().value) }
+    if (amount > 0) notify(dev, 'Wallet topped up', `${WALLET_CURRENCY} ${amount} was added to your wallet.`, 'wallet')
     return send(res, 200, out), true
   }
   if (p === '/admin/payments') {
