@@ -72,6 +72,14 @@ object VideoClip {
 
     fun start(ctx: Context, path: String, startMs: Long, endMs: Long, side: Int, bitrate: Int, done: (String?) -> Unit) {
         cancel()
+        // also what an older Android does not know (NoClassDefFoundError is not an Exception)
+        try { run(ctx, path, startMs, endMs, side, bitrate, done) } catch (e: Throwable) {
+            android.util.Log.w("ZaneClip", "clip did not start", e)
+            if (answer != null) finish(null) else done(null)
+        }
+    }
+
+    private fun run(ctx: Context, path: String, startMs: Long, endMs: Long, side: Int, bitrate: Int, done: (String?) -> Unit) {
         val wh = size(path) ?: return done(null)
         val long = maxOf(wh.first, wh.second)
         val height = if (long <= side) wh.second else Math.round(wh.second.toDouble() * side / long).toInt()
@@ -103,7 +111,7 @@ object VideoClip {
             })
             .build()
         job = t; answer = done; target = out
-        try { t.start(item, out.absolutePath) } catch (e: Exception) { android.util.Log.w("ZaneClip", "clip did not start", e); finish(null) }
+        t.start(item, out.absolutePath)
     }
 
     /** Small pictures from all along the video, for the bar the two ends are moved on. */

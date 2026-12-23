@@ -51,7 +51,7 @@ jobs:
           cache: true
       - name: Make the test app and the videos
         run: |
-          mkdir -p /tmp/phone && sudo apt-get install -y -q ffmpeg > /dev/null
+          mkdir -p /tmp/phone && sudo apt-get install -y -q ffmpeg python3-pil > /dev/null
           python3 tools/phone/steps.py "Add the Android project files" "Add Firebase Messaging to the Android app" "Turn on R8 code shrinking & obfuscation (release build)" "Turn off release lint"
           flutter pub get > /dev/null && bash tools/ci/media3.sh | tee /tmp/phone/media3.txt
           cp tools/phone/phone_main.dart lib/phone_main.dart

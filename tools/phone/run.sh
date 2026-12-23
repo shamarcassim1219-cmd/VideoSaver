@@ -8,7 +8,7 @@ for i in $(seq 1 100); do grep -q '^PAGE' $D/phone.txt 2>/dev/null && break; sle
 sleep 12; adb exec-out screencap -p > $D/shot1.png
 read W H < <(adb shell wm size | tail -1 | grep -oE '[0-9]+x[0-9]+' | tr x ' ')
 python3 tools/phone/bar.py $D/shot1.png > $D/bar.txt; read L R Y < $D/bar.txt
-if [ -n "$Y" ]; then
+if [ -n "$Y" ]; then for i in $(seq 1 25); do grep -q "file" $D/phone.txt && break; sleep 3; done; sleep 2; adb exec-out screencap -p > $D/shot1.png
   M=$(( (L + R) / 2 )); Q=$(( (R - L) / 4 ))
   adb shell input swipe $L $Y $((L + Q)) $Y 700; sleep 2; adb exec-out screencap -p > $D/shot2.png
   adb shell input swipe $R $Y $((R - Q)) $Y 700; sleep 9; adb exec-out screencap -p > $D/shot3.png

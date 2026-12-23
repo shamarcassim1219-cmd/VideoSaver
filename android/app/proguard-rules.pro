@@ -56,3 +56,6 @@
 # Keep annotations and generic signatures (needed by some reflection-based library code, e.g. Gson-style
 # (de)serialization, Firebase).
 -keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod
+
+# Media3 (video cutter): R8 put code for Android 12 into methods that also run on older phones, and the app closed there.
+-keep,allowshrinking,allowobfuscation class androidx.media3.** { *; }
