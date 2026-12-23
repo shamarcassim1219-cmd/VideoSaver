@@ -101,6 +101,8 @@ function mayPay(body) {
 
 // ---------------- support ----------------
 const SUBJECTS = ['Bot not working', 'Payment or plan', 'Video download', 'App problem', 'Other']
+// Auto-reply sent the moment someone opens a help chat, so they are never left waiting with no answer.
+const WELCOME_SUPPORT = '👋 Welcome to support! Thanks for reaching out. Tell us what you need and the team will reply here as soon as possible. 💬'
 const pubThread = (t, withMsgs) => ({
   id: t.id, type: t.type, subject: t.subject, status: t.status, created: t.created, updated: t.updated,
   number: t.number || '', device: t.device, unread: t.unreadUser || 0, unreadAdmin: t.unreadAdmin || 0,
@@ -255,6 +257,7 @@ export async function appExtra(req, res, url, body) {
       info: String(body.info || '').slice(0, 300), status: 'open', created: now(), updated: now(), messages: []
     }
     addMsg(t, 'user', text, img)
+    if (type === 'help') addMsg(t, 'admin', WELCOME_SUPPORT)   // greet them straight away
     sup.threads.push(t)
     if (sup.threads.length > 3000) sup.threads.splice(0, sup.threads.length - 3000)
     saveSup()
