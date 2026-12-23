@@ -125,7 +125,7 @@ const linkedNumbers = (a) => (a.numbers || []).filter((n) => numberOwner(n) === 
 /** For Shamar: is this account signed in somewhere right now, on what, and when was it last used. */
 function signedIn(a) {
   const live = (a.tokens || []).some((x) => { const at = +String(x).split('.')[1]; return !at || Date.now() - at < TOKEN_TTL_MS })
-  const on = live ? accountPhones(accId(a.email)).map((d) => (d.startsWith('ios-') ? 'iPhone' : d.startsWith('web-') ? 'Web' : 'Android')) : []
+  const on = live ? accountPhones(accId(a.email)).filter((d) => process.env.WEB_APP === '1' || !d.startsWith('web-')).map((d) => (d.startsWith('ios-') ? 'iPhone' : d.startsWith('web-') ? 'Web' : 'Android')) : []
   return { signedIn: on.length > 0, signedOn: on, seenAt: a.seenAt || 0 }
 }
 const tokHash = (t) => crypto.createHash('sha256').update(String(t)).digest('hex')
@@ -143,11 +143,11 @@ function tokenEntryMatch(entry, token) {
 // Only ONE device is logged in: a new session ends all others (see logins.js for the question that comes first).
 const goneIdx = new Map()   // hash of an ended token -> email, so that device is told why it was logged out
 const hashOf = (entry) => String(entry).split('.')[0]
-/** Ends the sessions of an account, all but [keep] (a raw token). */
+/** Ends the sessions of an account, all but the one of [keep] (a raw token, or a test of the stored entry). */
 function endSessions(a, keep = '') {
-  const stay = [], now = Date.now()
+  const stay = [], now = Date.now(), stays = typeof keep === 'function' ? keep : (x) => keep && tokenEntryMatch(x, keep)
   for (const x of a.tokens || []) {
-    if (keep && tokenEntryMatch(x, keep)) { stay.push(x); continue }
+    if (stays(x)) { stay.push(x); continue }
     if (!String(x).includes('.')) continue   // very old raw token: never keep it readable in a list
     const h = hashOf(x)
     a.gone = [...(a.gone || []).filter((g) => now - g.at < TOKEN_TTL_MS && g.h !== h), { h, at: now }].slice(-20)
@@ -162,6 +162,27 @@ function endSessions(a, keep = '') {
 export function accountGone(req) {
   const t = req?.headers?.['x-account-token']
   return typeof t === 'string' && t.length > 20 && t.length <= 200 && goneIdx.has(tokHash(t))
+}
+/** The web app is closed: everybody who is logged in there is logged out. Logins from before logins had a kind are web logins when
+ *  the account was never used on a phone; the others end when that browser asks again (see endToken). */
+export function endWebSessions() {
+  let n = 0
+  for (const a of Object.values(db.byEmail)) {
+    if (!a.tokens?.length) continue
+    const phones = accountPhones(accId(a.email)), webOnly = phones.length > 0 && phones.every((d) => d.startsWith('web-')), had = a.tokens.length
+    endSessions(a, (x) => { const kind = a.sess?.[hashOf(x)]?.kind; return kind ? kind !== 'web' : !webOnly })
+    n += had - a.tokens.length
+  }
+  if (n) save()
+  return n
+}
+/** Ends the login of one browser. */
+export function endToken(token) {
+  const email = accountByToken(token)
+  if (!email) return false
+  endSessions(db.byEmail[email], (x) => !tokenEntryMatch(x, token))
+  save()
+  return true
 }
 /** d = who logs in: { who, kind, label, ask, device } */
 function newToken(email, d) {

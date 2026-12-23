@@ -13,6 +13,7 @@ class LoginAsks {
   Timer? _t;
   String _open = '', _done = '';
   NavigatorState? _nav;
+  BuildContext? _box;
   bool _busy = false;
 
   void start(NavigatorState nav) {
@@ -34,16 +35,33 @@ class LoginAsks {
       final a = await AccountApi.I.asks();
       final id = (a?['id'] ?? '').toString(), nav = _nav;
       if (nav == null || !nav.mounted) return;
-      if (_open.isNotEmpty && id != _open) nav.pop(); // answered by the email link, or given up: the window goes away
+      final box = _box;
+      if (_open.isNotEmpty && id != _open && box != null && box.mounted) {
+        // answered by the email link, or given up: the window goes away (and nothing that is open above it)
+        final r = ModalRoute.of(box);
+        if (r?.isCurrent == true) {
+          Navigator.of(box).pop();
+        } else if (r != null) {
+          Navigator.of(box).removeRoute(r);
+        }
+        _open = '';
+      }
       if (id.isEmpty || id == _done || id == _open || _t == null) return;
       _open = id;
-      unawaited(showDialog<bool>(context: nav.context, barrierDismissible: false, builder: (_) => LoginAskBox(device: (a?['label'] ?? '').toString())).then((yes) async {
-        _open = '';
+      unawaited(showDialog<bool>(context: nav.context, barrierDismissible: false, builder: (c) {
+        _box = c;
+        return LoginAskBox(device: (a?['label'] ?? '').toString());
+      }).then((yes) async {
+        if (_open == id) _open = '';
         if (yes == null) return;
         _done = id;
         try {
           await AccountApi.I.answerAsk(id, yes);
-          await look(); // after Accept this phone is logged out at once
+          // the other device takes it within 3 seconds, and then this phone is logged out
+          for (var i = 0; yes && i < 5 && AccountApi.I.loggedIn; i++) {
+            await Future.delayed(const Duration(milliseconds: 1400));
+            await look();
+          }
         } on AccountError catch (e) {
           if (nav.mounted && e.code != 'bad_token') ScaffoldMessenger.of(nav.context).showSnackBar(SnackBar(content: Text(tx(e.message))));
         }
@@ -86,38 +104,12 @@ class _LoginAskBoxState extends State<LoginAskBox> {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 310),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
+            child: Stack(children: [
+              Padding(
+              padding: const EdgeInsets.fromLTRB(18, 22, 18, 16),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Text.rich(
-                  TextSpan(children: [
-                    TextSpan(text: tx('Another device is logging in')),
-                    WidgetSpan(
-                      alignment: PlaceholderAlignment.middle,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => setState(() => _why = !_why),
-                        child: Semantics(
-                          button: true,
-                          label: tx('If you accept, you are logged out here.'),
-                          excludeSemantics: true,
-                          child: Padding(
-                            padding: const EdgeInsets.all(8),
-                            child: Container(
-                              width: 18,
-                              height: 18,
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: VC.sub.withAlpha(140))),
-                              child: Text('?', style: TextStyle(color: VC.sub, fontSize: 11, height: 1.1, fontWeight: FontWeight.w700)),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ]),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-                ),
+                Text(tx('Another device is logging in'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 4),
                 if (widget.device.isNotEmpty) Text(widget.device, textAlign: TextAlign.center, style: TextStyle(color: VC.sub, fontSize: 14)),
                 AnimatedSize(
                   duration: const Duration(milliseconds: 160),
@@ -132,7 +124,32 @@ class _LoginAskBoxState extends State<LoginAskBox> {
                   _button(tx('Accept'), VC.green, VC.dark ? VC.bg : Colors.white, true),
                 ]),
               ]),
-            ),
+              ),
+              // small and quiet in the corner: what Accept does here
+              Positioned(
+                top: 0,
+                right: 0,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => setState(() => _why = !_why),
+                  child: Semantics(
+                    button: true,
+                    label: tx('If you accept, you are logged out here.'),
+                    excludeSemantics: true,
+                    child: Padding(
+                      padding: const EdgeInsets.all(9),
+                      child: Container(
+                        width: 17,
+                        height: 17,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: VC.sub.withAlpha(140))),
+                        child: Text('?', style: TextStyle(color: VC.sub, fontSize: 10.5, height: 1.1, fontWeight: FontWeight.w700)),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ]),
           ),
         ),
       );

@@ -1,49 +1,3 @@
-// Games walata data – kemathi nam aluth ewa add karanna
-
-export const QUIZ = [
-  { q: 'Sri Lankawe parliament eka thiyena aganuwara?', o: ['Colombo', 'Sri Jayawardenepura Kotte', 'Kandy', 'Galle'], a: 'B' },
-  { q: 'Solar system eke loku-ma planet eka?', o: ['Saturn', 'Earth', 'Jupiter', 'Neptune'], a: 'C' },
-  { q: '2 + 2 × 2 = ?', o: ['8', '6', '4', '10'], a: 'B' },
-  { q: 'Telephone eka hoyagaththe kawda?', o: ['Edison', 'Tesla', 'Newton', 'Graham Bell'], a: 'D' },
-  { q: 'Lankawe dige-ma ganga?', o: ['Kelani', 'Mahaweli', 'Kalu', 'Walawe'], a: 'B' },
-  { q: 'Sri Lanka cricket World Cup eka dinuwe kawadada?', o: ['1992', '1996', '2003', '2011'], a: 'B' },
-  { q: 'H₂O kiyanne mokakda?', o: ['Salt', 'Oxygen', 'Water', 'Hydrogen'], a: 'C' },
-  { q: 'Lokaye mahadweepa keeyada?', o: ['5', '6', '7', '8'], a: 'C' },
-  { q: 'Wegawath-ma godabima sathwaya?', o: ['Lion', 'Cheetah', 'Horse', 'Tiger'], a: 'B' },
-  { q: 'Sigiriya hadapu raja?', o: ['Dutugemunu', 'Kashyapa', 'Parakramabahu', 'Vijaya'], a: 'B' },
-  { q: 'Irata langa-ma planet eka?', o: ['Venus', 'Mars', 'Mercury', 'Earth'], a: 'C' },
-  { q: 'Android apps walata Google official kiyana language eka?', o: ['Swift', 'Kotlin', 'Ruby', 'PHP'], a: 'B' },
-  { q: '1 KB = bytes keeyada?', o: ['1000', '1024', '512', '2048'], a: 'B' },
-  { q: 'Lokaye loku-ma samudraya?', o: ['Atlantic', 'Indian', 'Arctic', 'Pacific'], a: 'D' },
-  { q: 'Adam\'s Peak walata Sinhalen kiyanne?', o: ['Sri Pada', 'Pidurutalagala', 'Knuckles', 'Ella Rock'], a: 'A' }
-]
-
-export const TRUTHS = [
-  'Oyage crush kawda? 👀',
-  'Anthima parata andapu welawa kawadada?',
-  'Kawuruth danna nathi secret ekak kiyanna.',
-  'Oya kiyapu loku-ma boruwa mokakda?',
-  'Phone eke search history eke anthima eka mokakda?',
-  'Oyage loku-ma baya mokakda?',
-  'Me group eke kawuda oyata hoda-ma?',
-  'Oya karapu loku-ma lajja wena deya?',
-  'Oya kenekwa block karala thiyenawada? Ai?',
-  'Oyage first crush kawda?'
-]
-
-export const DARES = [
-  'Oyage anthima selfie eka group ekata dapan 🤳',
-  'Next message eka okkoma CAPITAL walin type karanna.',
-  'Oyage crush ta "Hi 👋" kiyala message ekak dapan.',
-  'Voice note ekak dala sindu kallak kiyanna 🎤',
-  'Minithu 10k status eke "I love Mondays" kiyala danna.',
-  'Group eke kenekwa compliment karanna.',
-  'Oyage phone wallpaper eka screenshot karala dapan.',
-  'Emoji 10k witharak use karala oyage dawasa explain karanna.',
-  'Oyage anthima gallery photo eka dapan (safe ekak 😅).',
-  'Minithu 5k oyage nama "Potato 🥔" kiyala wenas karanna.'
-]
-
 export const WEATHER_CODES = {
   0: '☀️ Clear', 1: '🌤️ Mostly clear', 2: '⛅ Partly cloudy', 3: '☁️ Cloudy',
   45: '🌫️ Fog', 48: '🌫️ Fog', 51: '🌦️ Light drizzle', 53: '🌦️ Drizzle', 55: '🌧️ Heavy drizzle',
@@ -92,13 +46,13 @@ export const GROUPS = [
   ['social', 'Social downloads', 'TikTok videos and photos, Instagram and Facebook', [['.dl <link>', 'Download from a link (or reply to the link)']], ['dl', 'tiktok', 'tt', 'ig', 'insta', 'fb']],
   ['download', 'YouTube Music', 'Songs and videos from YouTube', [['.song <name or link>', 'Download a song from YouTube Music'], ['.video <name or link>', 'Download a video'], ['.yts <name>', 'Search YouTube']], ['song', 'play', 'ytm', 'video', 'yts']],
   ['sticker', 'Stickers', 'Make and edit stickers', [['.sticker', 'Photo or video to sticker'], ['.take pack|author', 'Rename a sticker'], ['.toimg', 'Sticker to photo'], ['.getpp @user', 'Get a profile picture']], ['sticker', 's', 'take', 'toimg', 'getpp']],
-  ['image', 'Photo tools', 'HD and effects for photos', [['.enhance', 'Make a photo sharper'], ['.removebg', 'Remove the background'], ['.blur / .grey / .invert', 'Photo effects']], ['enhance', 'hd', 'removebg', 'rmbg', 'blur', 'grey', 'gray', 'invert']],
-  ['hub', 'Menu, editor and extras', 'Category menu, photo editor, logo maker, movie info and web tools', [['.menu', 'Category menu (reply with a number)'], ['.editor', 'Photo editor: pick an effect, send a photo'], ['.logo <style> <text>', 'Make a text logo'], ['.vdl <link>', 'Video from X, Reddit, Pinterest, Vimeo and more'], ['.movie / .tv / .anime / .trailer', 'Movie, series and anime info'], ['.wiki / .define / .country / .github', 'Look things up'], ['.currency / .crypto / .ipinfo / .short / .ss', 'Web tools'], ['.meme / .cat / .dog / .fox / .pokemon / .fancy', 'Fun and media']], ['editor', 'logo', 'vdl', 'thumb', 'short', 'ss', 'meme', 'cat', 'dog', 'fox', 'advice', 'wiki', 'define', 'currency', 'crypto', 'country', 'ipinfo', 'github', 'bmi', 'age', 'fancy', 'movie', 'tv', 'anime', 'trailer', 'pokemon']],
+  ['image', 'Photo tools', 'HD and effects for photos', [['.enhance', 'Make a blurred photo clear'], ['.removebg', 'Remove the background'], ['.blur / .grey / .invert', 'Photo effects']], ['enhance', 'hd', 'removebg', 'rmbg', 'blur', 'grey', 'gray', 'invert']],
+  ['hub', 'Menu, editor and extras', 'Category menu, photo editor, logo maker, movie info and web tools', [['.menu', 'Category menu (reply with a number)'], ['.editor', 'Photo editor: pick an effect, send a photo'], ['.logo <style> <text>', 'Make a text logo'], ['.vdl <link>', 'Video from X, Pinterest, Vimeo, Dailymotion and more'], ['.movie / .tv / .anime / .trailer', 'Movie, series and anime info'], ['.wiki / .define / .country / .github', 'Look things up'], ['.currency / .crypto / .ipinfo / .short / .ss', 'Web tools'], ['.meme / .cat / .dog / .fox / .pokemon / .fancy', 'Fun and media']], ['editor', 'logo', 'vdl', 'thumb', 'short', 'ss', 'meme', 'cat', 'dog', 'fox', 'advice', 'wiki', 'define', 'currency', 'crypto', 'country', 'ipinfo', 'github', 'bmi', 'age', 'fancy', 'movie', 'tv', 'anime', 'trailer', 'pokemon']],
   ['tools', 'Tools', 'Voice, translate, weather and more', [['.tts en <text>', 'Text to voice'], ['.tr en <text>', 'Translate'], ['.weather <city>', 'Weather now'], ['.qr <text>', 'Make a QR code'], ['.calc 5*3', 'Calculator']], ['tts', 'tr', 'translate', 'weather', 'qr', 'calc']],
   ['games', 'Games', 'Tic-tac-toe, quiz, truth or dare', [['.ttt @user', 'Tic-tac-toe'], ['.quiz', 'Quiz'], ['.truth / .dare', 'Truth or dare']], ['ttt', 'tictactoe', 'tttend', 'quiz', 'truth', 'dare']],
   ['fun', 'Fun', 'Dice, 8ball, jokes and more', [['.dice / .coin', 'Roll a dice or flip a coin'], ['.8ball <question>', 'Ask the magic ball'], ['.rps rock|paper|scissors', 'Play against the bot'], ['.slot', 'Slot machine'], ['.ship @user', 'Love meter'], ['.rate <thing>', 'Rate anything out of 10'], ['.choose a | b | c', 'Pick one for you'], ['.roll 2d6', 'Roll dice'], ['.joke / .quote / .fact', 'Random joke, quote or fact']], ['dice', 'coin', 'flip', '8ball', 'rps', 'slot', 'ship', 'rate', 'choose', 'roll', 'joke', 'quote', 'fact']],
-  ['utils', 'Utilities', 'Small handy tools', [['.time Asia/Colombo', 'Time in any place'], ['.date', 'Today'], ['.echo <text>', 'Bot repeats it'], ['.reverse / .upper / .lower', 'Change a text'], ['.count <text>', 'Words and letters'], ['.b64 enc|dec <text>', 'Base64'], ['.pass 16', 'Make a password (private chat)'], ['.rand 1 100', 'Random number'], ['.uuid', 'Make an ID'], ['.morse <text>', 'Text to Morse'], ['.poll Q | A | B', 'Make a poll'], ['.me / .whois @user', 'Info about you or someone']], ['time', 'date', 'echo', 'say', 'reverse', 'upper', 'lower', 'count', 'b64', 'pass', 'rand', 'uuid', 'morse', 'poll', 'me', 'whois']],
-  ['group', 'Group tools', 'Admin tools for groups', [['.antilink on/off', 'Block group links'], ['.antispam on/off', 'Block spam'], ['.antibadword on/off', 'Block bad words'], ['.welcome on/off', 'Welcome and goodbye message'], ['.setwelcome / .setgoodbye <text>', 'Custom texts, use {name} and {group}'], ['.rules / .setrules <text>', 'Show or set the group rules'], ['.warn @user', 'Warn (3 warns = kick)'], ['.tagall / .hidetag', 'Mention everyone'], ['.kick / .promote / .demote', 'Manage members'], ['.mute / .unmute', 'Lock the group'], ['.del', 'Reply to delete a message'], ['.admins', 'List the admins'], ['.report', 'Reply to call the admins'], ['.settitle / .setdesc', 'Change the group name or description'], ['.link / .ginfo', 'Group link and info']], ['antilink', 'welcome', 'antibadword', 'antispam', 'warn', 'unwarn', 'resetwarn', 'warns', 'tagall', 'hidetag', 'kick', 'promote', 'demote', 'mute', 'unmute', 'link', 'revoke', 'ginfo', 'del', 'admins', 'staff', 'report', 'settitle', 'setdesc', 'rules', 'setrules', 'setwelcome', 'setgoodbye']]
+  ['utils', 'Utilities', 'Small handy tools', [['.time Dubai', 'Time in any place'], ['.date', 'Today'], ['.echo <text>', 'Bot repeats it'], ['.reverse / .upper / .lower', 'Change a text'], ['.count <text>', 'Words and letters'], ['.b64 enc|dec <text>', 'Base64'], ['.pass 16', 'Make a password (private chat)'], ['.rand 1 100', 'Random number'], ['.uuid', 'Make an ID'], ['.morse <text>', 'Text to Morse'], ['.poll Q | A | B', 'Make a poll'], ['.me / .whois @user', 'Info about you or someone']], ['time', 'date', 'echo', 'say', 'reverse', 'upper', 'lower', 'count', 'b64', 'pass', 'rand', 'uuid', 'morse', 'poll', 'me', 'whois']],
+  ['group', 'Group tools', 'Admin tools for groups', [['.antilink on/off', 'Block group links'], ['.antispam on/off', 'Block spam'], ['.antibadword on/off', 'Block bad words'], ['.badword add <word>', 'Your own bad words'], ['.welcome on/off', 'Welcome and goodbye message'], ['.setwelcome / .setgoodbye <text>', 'Custom texts, use {name} and {group}'], ['.rules / .setrules <text>', 'Show or set the group rules'], ['.warn @user', 'Warn (3 warns = kick)'], ['.tagall / .hidetag', 'Mention everyone'], ['.kick / .promote / .demote', 'Manage members'], ['.mute / .unmute', 'Lock the group'], ['.del', 'Reply to delete a message'], ['.admins', 'List the admins'], ['.report', 'Reply to call the admins'], ['.settitle / .setdesc', 'Change the group name or description'], ['.link / .ginfo', 'Group link and info']], ['antilink', 'welcome', 'antibadword', 'badword', 'badwords', 'antispam', 'warn', 'unwarn', 'resetwarn', 'warns', 'tagall', 'hidetag', 'kick', 'promote', 'demote', 'mute', 'unmute', 'link', 'revoke', 'ginfo', 'del', 'admins', 'staff', 'report', 'settitle', 'setdesc', 'rules', 'setrules', 'setwelcome', 'setgoodbye']]
 ]
 
 export const AUTO_KEYS = AUTO.map((a) => a[0])
@@ -146,13 +100,13 @@ export const TG_GROUPS = [
   ['social', 'Social downloads', 'TikTok, Instagram and Facebook', [['/dl <link>', 'Download from a link'], ['Send a link', 'Downloads by itself when Auto download links is on']], ['dl', 'tiktok', 'tt', 'ig', 'insta', 'fb']],
   ['download', 'YouTube Music', 'Songs and videos from YouTube', [['/song <name or link>', 'Download a song from YouTube Music'], ['/video <name or link>', 'Download a video'], ['/yts <name>', 'Search YouTube']], ['song', 'play', 'ytm', 'video', 'yts']],
   ['sticker', 'Stickers', 'Make stickers and get profile photos', [['/sticker', 'Reply to a photo to make a sticker'], ['/toimg', 'Reply to a sticker to get a photo'], ['/getpp', 'Get a profile photo']], ['sticker', 's', 'toimg', 'getpp']],
-  ['image', 'Photo tools', 'HD and effects for photos', [['/enhance', 'Make a photo sharper'], ['/removebg', 'Remove the background'], ['/blur /grey /invert', 'Photo effects']], ['enhance', 'hd', 'removebg', 'rmbg', 'blur', 'grey', 'gray', 'invert']],
+  ['image', 'Photo tools', 'HD and effects for photos', [['/enhance', 'Make a blurred photo clear'], ['/removebg', 'Remove the background'], ['/blur /grey /invert', 'Photo effects']], ['enhance', 'hd', 'removebg', 'rmbg', 'blur', 'grey', 'gray', 'invert']],
   ['tools', 'Tools', 'Voice, translate, weather and more', [['/tts en <text>', 'Text to voice'], ['/tr en <text>', 'Translate'], ['/weather <city>', 'Weather now'], ['/qr <text>', 'Make a QR code'], ['/calc 5*3', 'Calculator'], ['/id', 'Show chat and user IDs']], ['tts', 'tr', 'translate', 'weather', 'qr', 'calc', 'id']],
   ['games', 'Games', 'Tic-tac-toe, quiz, truth or dare', [['/ttt', 'Tic-tac-toe with buttons'], ['/quiz', 'Quiz poll'], ['/truth /dare', 'Truth or dare']], ['ttt', 'tictactoe', 'quiz', 'truth', 'dare']],
   ['fun', 'Fun', 'Dice, 8ball, jokes and more', [['/dice /coin', 'Roll a dice or flip a coin'], ['/8ball <question>', 'Ask the magic ball'], ['/rps rock|paper|scissors', 'Play against the bot'], ['/slot', 'Slot machine'], ['/ship', 'Love meter (reply to someone)'], ['/rate <thing>', 'Rate anything out of 10'], ['/choose a | b | c', 'Pick one for you'], ['/roll 2d6', 'Roll dice'], ['/joke /quote /fact', 'Random joke, quote or fact']], ['dice', 'coin', 'flip', '8ball', 'rps', 'slot', 'ship', 'rate', 'choose', 'roll', 'joke', 'quote', 'fact']],
-  ['utils', 'Utilities', 'Small handy tools', [['/time Asia/Colombo', 'Time in any place'], ['/date', 'Today'], ['/echo <text>', 'Bot repeats it'], ['/reverse /upper /lower', 'Change a text'], ['/count <text>', 'Words and letters'], ['/b64 enc|dec <text>', 'Base64'], ['/pass 16', 'Make a password'], ['/rand 1 100', 'Random number'], ['/uuid', 'Make an ID'], ['/morse <text>', 'Text to Morse'], ['/poll Q | A | B', 'Make a poll'], ['/me /whois', 'Info about you or someone']], ['time', 'date', 'echo', 'say', 'reverse', 'upper', 'lower', 'count', 'b64', 'pass', 'rand', 'uuid', 'morse', 'poll', 'me', 'whois']],
+  ['utils', 'Utilities', 'Small handy tools', [['/time Dubai', 'Time in any place'], ['/date', 'Today'], ['/echo <text>', 'Bot repeats it'], ['/reverse /upper /lower', 'Change a text'], ['/count <text>', 'Words and letters'], ['/b64 enc|dec <text>', 'Base64'], ['/pass 16', 'Make a password'], ['/rand 1 100', 'Random number'], ['/uuid', 'Make an ID'], ['/morse <text>', 'Text to Morse'], ['/poll Q | A | B', 'Make a poll'], ['/me /whois', 'Info about you or someone']], ['time', 'date', 'echo', 'say', 'reverse', 'upper', 'lower', 'count', 'b64', 'pass', 'rand', 'uuid', 'morse', 'poll', 'me', 'whois']],
   ['notes', 'Filters and notes', 'Saved auto replies and notes', [['/filter <word> <reply>', 'Auto reply when someone says a word (or reply to a message)'], ['/stop <word>', 'Delete a filter'], ['/filters', 'List filters'], ['/save <name> <text>', 'Save a note (or reply to a message)'], ['#name or /get name', 'Show a note'], ['/notes', 'List notes'], ['/clear <name>', 'Delete a note']], ['filter', 'stop', 'filters', 'save', 'get', 'notes', 'clear']],
-  ['group', 'Group tools', 'Admin tools (make the bot an admin)', [['/captcha on|off', 'New members must tap a button or get removed'], ['/setwelcome <text>', 'Custom welcome, use {name} and {group}'], ['/setrules <text>', 'Set the group rules'], ['/rules', 'Show the rules'], ['/antilink on|off', 'Delete invite links'], ['/antispam on|off', 'Stop flooding'], ['/antibadword on|off', 'Delete bad words'], ['/warn', 'Reply to warn (3 warns = kick)'], ['/kick /ban /unban', 'Remove members'], ['/promote /demote', 'Admin rights'], ['/mute /unmute', 'Lock the group'], ['/pin /unpin', 'Pin a message'], ['/link /ginfo', 'Invite link and info'], ['/del', 'Reply to delete a message'], ['/purge', 'Reply to delete everything after a message'], ['/admins', 'List the admins'], ['/report', 'Reply to call the admins'], ['/settitle /setdesc', 'Change the group name or description'], ['/unpinall', 'Remove every pin']], ['captcha', 'setwelcome', 'setrules', 'rules', 'antilink', 'antispam', 'antibadword', 'warn', 'unwarn', 'resetwarn', 'warns', 'kick', 'ban', 'unban', 'promote', 'demote', 'mute', 'unmute', 'pin', 'unpin', 'link', 'ginfo', 'del', 'purge', 'admins', 'staff', 'report', 'settitle', 'setdesc', 'unpinall']]
+  ['group', 'Group tools', 'Admin tools (make the bot an admin)', [['/captcha on|off', 'New members must tap a button or get removed'], ['/setwelcome <text>', 'Custom welcome, use {name} and {group}'], ['/setrules <text>', 'Set the group rules'], ['/rules', 'Show the rules'], ['/antilink on|off', 'Delete invite links'], ['/antispam on|off', 'Stop flooding'], ['/antibadword on|off', 'Delete bad words'], ['/warn', 'Reply to warn (3 warns = kick)'], ['/kick /ban /unban', 'Remove members'], ['/promote /demote', 'Admin rights'], ['/mute /unmute', 'Lock the group'], ['/pin /unpin', 'Pin a message'], ['/link /ginfo', 'Invite link and info'], ['/del', 'Reply to delete a message'], ['/purge', 'Reply to delete everything after a message'], ['/admins', 'List the admins'], ['/report', 'Reply to call the admins'], ['/settitle /setdesc', 'Change the group name or description'], ['/unpinall', 'Remove every pin']], ['captcha', 'setwelcome', 'setrules', 'rules', 'antilink', 'antispam', 'antibadword', 'badword', 'badwords', 'warn', 'unwarn', 'resetwarn', 'warns', 'kick', 'ban', 'unban', 'promote', 'demote', 'mute', 'unmute', 'pin', 'unpin', 'link', 'ginfo', 'del', 'purge', 'admins', 'staff', 'report', 'settitle', 'setdesc', 'unpinall']]
 ]
 
 export const TG_AUTO_KEYS = TG_AUTO.map((a) => a[0])

@@ -25,6 +25,8 @@ export function initWebPush(dir) {
     save()
   }
 }
+/** The web app is closed: no browser gets notices any more. */
+export function webPushClear() { if (Object.keys(db.subs).length) { db.subs = {}; save() } }
 export const webPushKey = () => db.pub
 
 // only the push services of the browsers: a made-up address must not make this server call somewhere else

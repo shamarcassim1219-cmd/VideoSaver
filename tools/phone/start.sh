@@ -11,5 +11,5 @@ go() {   # $1 = apk, $2 = name
 }
 go build/app/outputs/flutter-apk/app-release.apk x64
 adb shell getprop ro.product.cpu.abilist >> $D/start.txt
-go out/Zanebot-9.9.9-arm64.pkg arm64
+cp out/Zanebot-9.9.9-arm64.pkg /tmp/arm64.apk; go /tmp/arm64.apk arm64
 exit 0

@@ -6,10 +6,14 @@ import fs from 'fs'
 import path from 'path'
 import config from './config.js'
 import { ffmpegReady, ffmpegSharp } from './imgtool.js'
+import { enhance, cutout, canCut } from './enhance.js'
+import { quizItem, truth, dare } from './say.js'
+import { translate } from './helpers.js'
+import { hasBadWord, badWordCommand } from './badwords.js'
 import { ytFetch, findSong, ytReason } from './ytget.js'
 import { getSocial, SOCIAL_RE } from './social.js'
 import { TTS_LANGS, ttsLangList, parseTts, speak, toVoice } from './tts.js'
-import { QUIZ, TRUTHS, DARES, WEATHER_CODES, TG_AUTO_KEYS, TG_CMD_GROUP, TG_GROUPS } from './data.js'
+import { WEATHER_CODES, TG_AUTO_KEYS, TG_CMD_GROUP, TG_GROUPS } from './data.js'
 import { appStopped, pausedText } from './appstate.js'
 import { extraCommand } from './telegram-extra.js'
 
@@ -29,7 +33,7 @@ const WIN = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [
 // Shown in Telegram's "/" menu
 const MENU_COMMANDS = [
   ['menu', 'All commands'], ['dl', 'TikTok, Instagram or Facebook link'], ['song', 'Download a song'], ['video', 'Download a video'],
-  ['sticker', 'Photo to sticker'], ['enhance', 'Make a photo sharper'], ['tts', 'Text to voice'], ['ttslang', 'Voice language'],
+  ['sticker', 'Photo to sticker'], ['enhance', 'Make a blurred photo clear'], ['tts', 'Text to voice'], ['ttslang', 'Voice language'],
   ['tr', 'Translate'], ['weather', 'Weather now'], ['qr', 'Make a QR code'],
   ['ttt', 'Tic-tac-toe'], ['quiz', 'Quiz'], ['truth', 'Truth'], ['dare', 'Dare'],
   ['notes', 'Saved notes'], ['filters', 'Saved auto replies'], ['rules', 'Group rules'],
@@ -757,7 +761,7 @@ export function createTelegramBot(id, token, hooks = {}) {
         spamTrack.set(k, times)
         if (times.length >= 6) { spamTrack.delete(k); return addWarn(from, 'Spam') }
       }
-      if ((settings.antibadwordAll || settings.antibadword.includes(chatId)) && config.BAD_WORDS.some((w) => w && text.toLowerCase().includes(w.toLowerCase()))) {
+      if ((settings.antibadwordAll || settings.antibadword.includes(chatId)) && hasBadWord(text, settings.badWords?.[chatId])) {
         if (botAdmin) await api('deleteMessage', { chat_id: chatId, message_id: msg.message_id }).catch(() => {})
         return addWarn(from, 'Bad word')
       }
@@ -1031,15 +1035,15 @@ export function createTelegramBot(id, token, hooks = {}) {
       // ================= PHOTO TOOLS =================
       case 'removebg':
       case 'rmbg': {
-        if (!config.REMOVEBG_KEY) return reply('⚠️ Background removal is not set up on the server.')
+        if (!canCut()) return reply('⚠️ Background removal is not ready on this server yet.')
         const buf = await getImage()
         if (!buf) return reply('🖼️ Reply to a photo with /removebg')
-        const fd = new FormData()
-        fd.append('size', 'auto')
-        fd.append('image_file', new Blob([buf]), 'image.jpg')
-        const r = await fetch('https://api.remove.bg/v1.0/removebg', { method: 'POST', headers: { 'X-Api-Key': config.REMOVEBG_KEY }, body: fd })
-        if (!r.ok) return reply(`❌ Background removal failed (${r.status}).`)
-        return upload(token, 'sendDocument', { chat_id: chatId, caption: '✅ Background removed' }, 'document', Buffer.from(await r.arrayBuffer()), 'removebg.png', 'image/png')
+        try {
+          return await upload(token, 'sendDocument', { chat_id: chatId, caption: '✅ Background removed' }, 'document', await cutout(buf), 'removebg.png', 'image/png')
+        } catch (e) {
+          console.log(`[removebg] ${e.message}`)
+          return reply(e.message === 'busy' ? '⏳ Many photos are being made right now. Try again in a minute.' : /nothing found/.test(e.message) ? '❌ I could not find a person or thing in this photo.' : '❌ That did not work right now. Try again in a minute.')
+        }
       }
 
       case 'enhance':
@@ -1053,6 +1057,10 @@ export function createTelegramBot(id, token, hooks = {}) {
         if (!buf) return reply(`🖼️ Reply to a photo with /${cmd}`)
         let img = sharp(buf)
         if (cmd === 'enhance' || cmd === 'hd') {
+          api('sendChatAction', { chat_id: chatId, action: 'upload_photo' }).catch(() => {})
+          const clear = await enhance(buf).catch((e) => { console.log(`[enhance] ${e.message}`); return e.message === 'busy' ? 'busy' : null })
+          if (clear === 'busy') return reply('⏳ Many photos are being made right now. Try again in a minute.')
+          if (clear) return upload(token, 'sendPhoto', { chat_id: chatId, caption: `✅ ${cmd}` }, 'photo', clear, 'photo.jpg', 'image/jpeg')
           const { width = 1000 } = await sharp(buf).metadata()
           img = img.resize({ width: Math.min(width * 2, 4096), kernel: 'lanczos3' }).sharpen({ sigma: 1.2 }).modulate({ saturation: 1.1 })
         } else if (cmd === 'blur') img = img.blur(10)
@@ -1094,8 +1102,8 @@ export function createTelegramBot(id, token, hooks = {}) {
         const t = args.slice(1).join(' ') || msg.reply_to_message?.text || ''
         if (!t) return reply('Use: /tr en Bonjour\nOr reply to a message with /tr en')
         try {
-          const data = await getJSON(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${lang}&dt=t&q=${encodeURIComponent(t)}`)
-          return reply(`🌐 ${data[2]} → ${lang}\n\n${data[0].map((x) => x[0]).join('')}`)
+          const d = await translate(t, lang)
+          return reply(`🌐 ${d.from} → ${lang}\n\n${d.text}`)
         } catch { return reply('❌ Translation failed.') }
       }
 
@@ -1134,20 +1142,28 @@ ${WEATHER_CODES[c.weather_code] || '🌡️'}
       }
 
       case 'quiz': {
-        const item = pick(QUIZ)
+        const item = quizItem('en')
         return api('sendPoll', {
           chat_id: chatId, question: item.q, type: 'quiz', is_anonymous: false, open_period: 30,
           options: item.o.map((text) => ({ text })), correct_option_id: 'ABCD'.indexOf(item.a)
         })
       }
 
-      case 'truth': return reply(`🤔 TRUTH\n\n${pick(TRUTHS)}`)
-      case 'dare': return reply(`😈 DARE\n\n${pick(DARES)}`)
+      case 'truth': return reply(`🤔 TRUTH\n\n${truth('en')}`)
+      case 'dare': return reply(`😈 DARE\n\n${dare('en')}`)
 
       // ================= GROUP =================
       case 'antilink': return groupToggle('antilink', '🔗 Antilink')
       case 'antispam': return groupToggle('antispam', '🚫 Antispam')
       case 'antibadword': return groupToggle('antibadword', '🤬 Antibadword')
+      case 'badword':
+      case 'badwords': {
+        if (!needGroup() || !needAdmin()) return
+        const r = badWordCommand(args, settings.badWords?.[chatId], '/')
+        settings.badWords = { ...settings.badWords, [chatId]: r.own }
+        save()
+        return reply(r.text)
+      }
 
       case 'warn': {
         if (!needGroup() || !needAdmin()) return

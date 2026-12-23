@@ -389,7 +389,9 @@ export async function getSocial(url, maxMb = 49) {
     }
   }
   let f = null, err = null
-  const target = at ? ytdlpUrl(at.url || url) : await resolveFacebook(url)
+  // Vimeo's own page wants a login, its player does not
+  const vimeo = /^https?:\/\/(?:www\.)?vimeo\.com\/(?:[\w-]+\/)*(\d{6,12})(?:\/([a-f0-9]{8,12}))?/i.exec(url)
+  const target = at ? ytdlpUrl(at.url || url) : vimeo ? `https://player.vimeo.com/video/${vimeo[1]}${vimeo[2] ? `?h=${vimeo[2]}` : ''}` : await resolveFacebook(url)
   try { f = await viaYtdlp(target, maxMb) } catch (e) { err = e }
   // second try looking like a real browser: Facebook often refuses the plain request ("Cannot parse data")
   if (!f && !/too big/.test(err?.message || '')) {

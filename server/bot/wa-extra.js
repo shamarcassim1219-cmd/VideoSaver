@@ -2,6 +2,7 @@
 // main switch does not know. Everything here works without an outside website.
 // extraCommand(c) returns true when it handled the command.
 import crypto from 'node:crypto'
+import { placeZone } from './helpers.js'
 
 const pick = (a) => a[Math.floor(Math.random() * a.length)]
 const hash = (s) => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h }
@@ -60,7 +61,7 @@ ${p}roll 2d6
 ${p}joke  ${p}quote  ${p}fact
 
 *UTILITIES*
-${p}time Asia/Colombo  ${p}date
+${p}time Dubai  ${p}date
 ${p}echo <text>  ${p}reverse  ${p}upper  ${p}lower
 ${p}count <text>  ${p}b64 enc|dec <text>
 ${p}pass 16  ${p}rand 1 100  ${p}uuid
@@ -152,11 +153,12 @@ export async function extraCommand(c) {
 
     // ================= UTILITIES =================
     case 'time': {
-      const tz = args[0] || 'Asia/Colombo'
+      const where = await placeZone(args.join(' ')), tz = where?.tz
       try {
+        if (!where) throw new Error('unknown')
         const t = new Date().toLocaleString('en-GB', { timeZone: tz, dateStyle: 'full', timeStyle: 'medium' })
-        await reply(`🕐 ${tz}\n${t}`)
-      } catch { await reply(`❌ Unknown place. Example: ${p}time Asia/Dubai`) }
+        await reply(`🕐 ${where.name}\n${t}`)
+      } catch { await reply(`❌ Unknown place. Example: ${p}time Dubai`) }
       return true
     }
     case 'date': await reply(`📅 ${new Date().toLocaleDateString('en-GB', { timeZone: 'Asia/Colombo', dateStyle: 'full' })}`); return true

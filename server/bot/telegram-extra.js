@@ -1,6 +1,7 @@
 // More Telegram commands (fun, utilities, extra group admin tools). Called from telegram.js for any command
 // the main switch does not know. Everything here works without an outside website.
 import crypto from 'node:crypto'
+import { placeZone } from './helpers.js'
 
 const pick = (a) => a[Math.floor(Math.random() * a.length)]
 const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))
@@ -167,13 +168,14 @@ export async function extraCommand(c) {
     // ================= UTILITIES =================
     case 'time':
     case 'date': {
-      const tz = args[0] || 'Asia/Colombo'
+      const where = await placeZone(args.join(' ')), tz = where?.tz
+      if (!where) return reply('❌ Unknown place. Try: /time Dubai, /time London, /time New York')
       try {
         const d = new Date()
         const date = d.toLocaleDateString('en-GB', { timeZone: tz, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
         const time = d.toLocaleTimeString('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', second: '2-digit' })
-        return reply(cmd === 'date' ? `📅 ${date}\n🌍 ${tz}` : `🕒 ${time}\n📅 ${date}\n🌍 ${tz}\n\nOther place: /time Asia/Dubai`)
-      } catch { return reply('❌ Unknown place. Try: /time Asia/Colombo, /time Asia/Dubai, /time Europe/London') }
+        return reply(cmd === 'date' ? `📅 ${date}\n🌍 ${where.name}` : `🕒 ${time}\n📅 ${date}\n🌍 ${where.name}\n\nOther place: /time Dubai`)
+      } catch { return reply('❌ Unknown place. Try: /time Dubai, /time London, /time New York') }
     }
     case 'echo':
     case 'say':

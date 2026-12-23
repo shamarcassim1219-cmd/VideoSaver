@@ -1,6 +1,6 @@
 // =====================================================================
 //  The boxes of the app's Bots tab (WhatsApp, Telegram): the admin switches each one
-//  on / off and can give it its own logo.
+//  on / off, can give it its own logo and can say how many bots may be connected.
 //  Data: <data dir>/platforms.json, logos in <data dir>/platform-logos/.
 // =====================================================================
 import fs from 'node:fs'
@@ -9,7 +9,8 @@ import crypto from 'node:crypto'
 
 const KEYS = ['wa', 'tg']
 let dataDir = ''
-let db = { off: [], logos: {}, admins: [], topicV: 1 }
+let db = { off: [], logos: {}, limit: {}, admins: [], topicV: 1 }
+let countOf = () => 0, most = 100   // bots connected now, and the most this server takes while no limit is set (MAX_SESSIONS)
 
 const file = () => path.join(dataDir, 'platforms.json')
 const logoDir = () => path.join(dataDir, 'platform-logos')
@@ -18,14 +19,23 @@ function save() {
   fs.writeFileSync(file() + '.tmp', JSON.stringify(db), { mode: 0o600 })
   fs.renameSync(file() + '.tmp', file())
 }
-export function initPlatforms(dir) {
+export function initPlatforms(dir, count, max) {
   dataDir = dir
+  if (count) countOf = count
+  if (max) most = max
   try { db = { ...db, ...JSON.parse(fs.readFileSync(file(), 'utf8')) } } catch { /* first run: everything on */ }
 }
 
 export const platformOn = (k) => !db.off.includes(k)
-// apps from before Freefire and Discord were removed still draw their boxes: for them these are off
-export const pubPlatforms = () => ({ ...Object.fromEntries(KEYS.map((k) => [k, { on: platformOn(k), logo: db.logos[k]?.v || 0 }])), ff: { on: false, logo: 0 }, discord: { on: false, logo: 0 } })
+/** No room for one more bot. [mine] = one of the bots counted now is this person's own (a new code for the same number). */
+export const platformFull = (k, mine = 0) => countOf(k) - mine >= (db.limit[k] || most)
+export const FULL_MSG = 'Not available right now. Please try again later.'
+// full: a box nobody new can link a bot in (people who have one keep it: the app and the website decide that).
+// Apps from before Freefire and Discord were removed still draw their boxes: for them these are off.
+export const pubPlatforms = (admin) => ({
+  ...Object.fromEntries(KEYS.map((k) => [k, { on: platformOn(k), logo: db.logos[k]?.v || 0, full: platformFull(k), ...(admin ? { count: countOf(k), limit: db.limit[k] || 0, most } : {}) }])),
+  ff: { on: false, logo: 0 }, discord: { on: false, logo: 0 }
+})
 
 export function sendPlatformLogo(res, send, key) {
   const l = db.logos[key]
@@ -35,13 +45,18 @@ export function sendPlatformLogo(res, send, key) {
   fs.createReadStream(p).pipe(res)
 }
 
-/** body: {key, on?} | {key, logo: base64} | {key, removeLogo: true} */
+/** body: {key, on?} | {key, limit: 0 = the server's own} | {key, logo: base64} | {key, removeLogo: true} */
 export function setPlatform(body) {
   const k = String(body.key || '')
   if (!KEYS.includes(k)) return { error: 'bad_key', message: 'Unknown box.' }
   if (body.on != null) {
     db.off = db.off.filter((x) => x !== k)
     if (!body.on) db.off.push(k)
+  }
+  if (body.limit != null) {
+    const n = Math.floor(Number(body.limit))
+    if (!(n >= 0 && n <= 100_000)) return { error: 'bad_limit', message: 'Type a number.' }
+    db.limit = { ...db.limit, [k]: n }
   }
   if (body.logo) {
     const buf = Buffer.from(String(body.logo).replace(/^data:image\/\w+;base64,/, ''), 'base64')
@@ -54,7 +69,7 @@ export function setPlatform(body) {
     db.logos[k] = { file: name, v: Date.now() }
   } else if (body.removeLogo) delete db.logos[k]
   save()
-  return { ok: true, platforms: pubPlatforms() }
+  return { ok: true, platforms: pubPlatforms(true) }
 }
 
 // ---------------- phones logged in to Shamar ----------------

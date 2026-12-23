@@ -25,14 +25,10 @@ export default {
   STICKER_PACK: 'Zanebot',
   STICKER_AUTHOR: 'Local Team',
 
-  // remove.bg API key (free: https://www.remove.bg/api) – .removebg walata
-  REMOVEBG_KEY: '',
 
   // Warns keeyak awoth kick karanna one da
   MAX_WARNS: 3,
 
-  // Antibadword list – oyata one words add karanna (lowercase)
-  BAD_WORDS: ['badword1', 'badword2'],
 
   // Status reply eke me words thibboth status eka ewanawa
   STATUS_SEND_WORDS: ['send', 'save', 'ewanna', 'evanna', 'dpn', 'ewapn', 'sv']

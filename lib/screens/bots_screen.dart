@@ -77,7 +77,11 @@ class _BotsScreenState extends State<BotsScreen> {
   /// Is this box in the phone's package (Pro has all of them)?
   bool _mine(String k) => _pro || AccountApi.I.isPro || BotApi.I.feats.contains(k);
 
-  bool _on(String k) => (BotApi.platformCache[k] as Map?)?['on'] != false;
+  /// Open for this person: switched on in the admin app and, for somebody without a bot of his own, not full.
+  bool _on(String k) {
+    final b = BotApi.platformCache[k] as Map?;
+    return b?['on'] != false && (b?['full'] != true || (k == 'tg' ? BotApi.I.tgLinked || BotApi.I.tguToken.isNotEmpty : BotApi.I.linked));
+  }
   String? _logo(String k) {
     final v = ((BotApi.platformCache[k] as Map?)?['logo'] as num?) ?? 0;
     return v > 0 ? BotApi.I.platformLogoUrl(k, v) : null;

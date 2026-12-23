@@ -19,6 +19,7 @@ import { wipeKeepingArchive, hasArchive, archiveJson, archiveRaw, restoreFiles, 
 // session/sender-key/app-state-sync-key file encrypted at rest instead of plain JSON (High #2).
 import { useEncryptedMultiFileAuthState } from './wa-authstate.js'
 import { ffmpegReady, ffmpegSharp } from './imgtool.js'
+import { enhance, cutout, canCut } from './enhance.js'
 import { ytFetch, findSong, ytReason } from './ytget.js'
 import { getSocial, SOCIAL_RE, dlReason } from './social.js'
 import { extraCommand, moreMenu } from './wa-extra.js'
@@ -26,7 +27,10 @@ import { createSpy, lockText, unlockText, hideInPhoto, readFromPhoto, SPY_TEXT }
 import { hubPre, hubMenu, hubCommand, hubReshow } from './wa-hub.js'
 import { parseWhen, parseClock, fmtClock, fmtAt, inWindow, digits } from './extras.js'
 import { TTS_LANGS, ttsLangList, parseTts, speak, toVoice } from './tts.js'
-import { QUIZ, TRUTHS, DARES, WEATHER_CODES, CMD_GROUP, AUTO_KEYS } from './data.js'
+import { WEATHER_CODES, CMD_GROUP, AUTO_KEYS } from './data.js'
+import { say, quizItem, truth, dare } from './say.js'
+import { translate } from './helpers.js'
+import { hasBadWord, badWordCommand } from './badwords.js'
 import { isSpecialNumber, autoJoinGroups } from './supers.js'
 import { buildReport } from './report.js'
 import { buildSoundSticker, sendSoundStickerMsg, sfxFile } from './soundsticker.js'
@@ -468,7 +472,7 @@ const spamTrack = new Map()
     if (mode !== 'app') {
       const sk = session.sock
       if (sk && session.status === 'connected') {
-        try { await sk.sendMessage(`${num(sk.user.id)}@s.whatsapp.net`, { text: `${ALERT_TEXT[kind](name, extra)}  •  ${time}` }) } catch {}
+        try { await sk.sendMessage(`${num(sk.user.id)}@s.whatsapp.net`, { text: say(`${ALERT_TEXT[kind](name, extra)}  •  ${time}`, settings.lang) }) } catch {}
       }
     }
   }
@@ -2291,7 +2295,7 @@ async function startBot() {
       try { logCall(c) } catch (e) { console.log(`[call] log failed: ${(e?.name || 'Error')}`) }
       if (!settings.anticall || c.status !== 'offer') continue
       await sock.rejectCall(c.id, c.from).then(() => { try { logCall({ id: c.id, status: 'reject' }) } catch (e) { console.log(`[call] log failed: ${(e?.name || 'Error')}`) } }).catch(() => {})
-      await sock.sendMessage(c.from, { text: '📵 Calls auto reject wenawa. Message ekak dapan.' }).catch(() => {})
+      await sock.sendMessage(c.from, { text: say('📵 Calls auto reject wenawa. Message ekak dapan.', settings.lang) }).catch(() => {})
     }
   })
 
@@ -2615,7 +2619,7 @@ async function handle(sock, m) {
       /chat\.whatsapp\.com\//i.test(body)) {
     if (botAdmin) {
       await sock.sendMessage(from, { delete: m.key })
-      await sock.sendMessage(from, { text: `🚫 @${num(sender)} group links allow naha!`, mentions: [sender] })
+      await sock.sendMessage(from, { text: say(`🚫 @${num(sender)} group links allow naha!`, settings.lang), mentions: [sender] })
     }
     return
   }
@@ -2639,7 +2643,8 @@ async function handle(sock, m) {
     }
   }
 
-  const reply = (text, extra = {}) => sock.sendMessage(from, { text, ...extra }, { quoted: m })
+  const tl = (text) => say(text, settings.lang)   // in the language of the owner (.language)
+  const reply = (text, extra = {}) => sock.sendMessage(from, { text: tl(text), ...extra }, { quoted: m })
   const react = (e) => sock.sendMessage(from, { react: { text: e, key: m.key } }).catch(() => {})
 
   // Used by .blur and .save to leave no trace in the chat they were used in: the owner's own
@@ -2664,8 +2669,8 @@ async function handle(sock, m) {
     if (g[n] >= config.MAX_WARNS) {
       delete g[n]
       save()
-      if (!botAdmin) return sock.sendMessage(from, { text: `⚠️ @${n} max warns! Eth bot admin naha kick karanna.`, mentions: [who] })
-      await sock.sendMessage(from, { text: `🚫 @${n} warns ${config.MAX_WARNS}k nisa kick kala.`, mentions: [who] })
+      if (!botAdmin) return sock.sendMessage(from, { text: tl(`⚠️ @${n} max warns! Eth bot admin naha kick karanna.`), mentions: [who] })
+      await sock.sendMessage(from, { text: tl(`🚫 @${n} warns ${config.MAX_WARNS}k nisa kick kala.`), mentions: [who] })
       return sock.groupParticipantsUpdate(from, [who], 'remove').catch(() => {})
     }
     save()
@@ -2687,8 +2692,8 @@ async function handle(sock, m) {
 
   // Antibadword
   if (isGroup && !settings.off.includes('group') && (settings.antibadword.includes(from) || settings.antibadwordAll) && !isAdmin && !isOwner && body) {
-    const low = body.toLowerCase()
-    if (config.BAD_WORDS.some((w) => w && low.includes(w.toLowerCase()))) {
+    // the commands that change the list hold these words themselves, but only admins get that far
+    if (hasBadWord(body, settings.badWords?.[from])) {
       if (botAdmin) await sock.sendMessage(from, { delete: m.key }).catch(() => {})
       return addWarn(sender, 'Bad word')
     }
@@ -2706,13 +2711,13 @@ async function handle(sock, m) {
       const draw = ttt.board.every(Boolean)
       if (won || draw) {
         tttGames.delete(from)
-        const text = `${renderTTT(ttt.board)}\n\n` + (won ? `🏆 @${num(cur)} dinuwa!` : '🤝 Draw!')
+        const text = `${renderTTT(ttt.board)}\n\n` + (won ? tl(`🏆 @${num(cur)} dinuwa!`) : '🤝 Draw!')
         return sock.sendMessage(from, { text, mentions: ttt.players })
       }
       ttt.turn = 1 - ttt.turn
       const next = ttt.players[ttt.turn]
       return sock.sendMessage(from, {
-        text: `${renderTTT(ttt.board)}\n\n👉 @${num(next)} ge turn (${ttt.turn === 0 ? '❌' : '⭕'})`,
+        text: tl(`${renderTTT(ttt.board)}\n\n👉 @${num(next)} ge turn (${ttt.turn === 0 ? '❌' : '⭕'})`),
         mentions: [next]
       })
     }
@@ -2904,20 +2909,18 @@ async function handle(sock, m) {
     // ================= IMAGE =================
     case 'removebg':
     case 'rmbg': {
-      if (!config.REMOVEBG_KEY) return reply('⚠️ config.js eke REMOVEBG_KEY eka danna (free: remove.bg/api).')
+      if (!canCut()) return reply('⚠️ Background removal is not ready on this server yet.')
       const buf = await getImage()
       if (!buf) return reply('🖼️ Photo ekakata reply karala .removebg gahanna.')
       await react('⏳')
-      const fd = new FormData()
-      fd.append('size', 'auto')
-      fd.append('image_file', new Blob([buf]), 'image.jpg')
-      const r = await fetch('https://api.remove.bg/v1.0/removebg', {
-        method: 'POST', headers: { 'X-Api-Key': config.REMOVEBG_KEY }, body: fd
-      })
-      if (!r.ok) { await react('❌'); return reply(`❌ remove.bg error (${r.status}). Key eka / credits check karanna.`) }
-      const out = Buffer.from(await r.arrayBuffer())
-      await sock.sendMessage(from, { document: out, mimetype: 'image/png', fileName: 'removebg.png', caption: '✅ Background removed' }, { quoted: m })
-      return react('✅')
+      try {
+        await sock.sendMessage(from, { document: await cutout(buf), mimetype: 'image/png', fileName: 'removebg.png', caption: '✅ Background removed' }, { quoted: m })
+        return react('✅')
+      } catch (e) {
+        console.log(`[removebg] ${e.message}`)
+        await react('❌')
+        return reply(e.message === 'busy' ? '⏳ Many photos are being made right now. Try again in a minute.' : /nothing found/.test(e.message) ? '❌ I could not find a person or thing in this photo.' : '❌ That did not work right now (the free service may be busy or nothing was found). Try again in a minute.')
+      }
     }
 
     case 'enhance':
@@ -2932,6 +2935,10 @@ async function handle(sock, m) {
       await react('⏳')
       let img = sharp(buf)
       if (cmd === 'enhance' || cmd === 'hd') {
+        const clear = await enhance(buf).catch((e) => { console.log(`[enhance] ${e.message}`); return e.message === 'busy' ? 'busy' : null })
+        if (clear === 'busy') { await react('❌'); return reply('⏳ Many photos are being made right now. Try again in a minute.') }
+        if (clear) { await sock.sendMessage(from, { image: clear, caption: `✅ ${cmd}` }, { quoted: m }); return react('✅') }
+        // the photo model is not on this server: only sharper
         const { width = 1000 } = await sharp(buf).metadata()
         img = img.resize({ width: Math.min(width * 2, 4096), kernel: 'lanczos3' })
           .sharpen({ sigma: 1.2 }).modulate({ saturation: 1.1 })
@@ -3026,9 +3033,16 @@ async function handle(sock, m) {
 
     case 'remind': {
       if (!isOwner) return reply('⛔ Owner command ekak.')
+      const mine = (settings.schedules || []).filter((x) => String(x.text).startsWith('⏰ Reminder: '))
+      if (arg === 'list') return reply(mine.length ? '⏰ *Reminders*\n' + mine.map((x) => `• ${fmtAt(x.at)}  ${x.text.replace('⏰ Reminder: ', '').slice(0, 80)}  (id ${x.id})`).join('\n') + `\n\nCancel: ${config.PREFIX}remind cancel <id>` : '⏰ Reminders naha.')
+      if (arg === 'cancel') {
+        if (!mine.some((x) => x.id === args[1])) return reply('❌ E id eka hambune naha.')
+        settings.schedules = settings.schedules.filter((x) => x.id !== args[1]); save()
+        return reply('✅ Cancel kala.')
+      }
       const at = parseWhen(args[0])
       const text = args.slice(1).join(' ')
-      if (!at || !text) return reply(`Use: ${config.PREFIX}remind 30m call mama\n${config.PREFIX}remind 21:30 medicine`)
+      if (!at || !text) return reply(`Use: ${config.PREFIX}remind 30m call mama\n${config.PREFIX}remind 21:30 medicine\n${config.PREFIX}remind list`)
       session.addSchedule(num(myJid), `⏰ Reminder: ${text}`, at)
       return reply(`✅ Meka mathak karannam: ${fmtAt(at)}`)
     }
@@ -3058,7 +3072,7 @@ async function handle(sock, m) {
       const t = v.title.replace(/\(.*?\)|\[.*?\]|official|audio|video|lyrics?|\|.*$/gi, ' ').replace(/\s+/g, ' ').trim()
       return sock.sendMessage(from, {
         image: { url: v.thumbnail },
-        caption: `🎵 *${v.title}*\n👤 ${v.author?.name || ''}\n⏱ ${v.timestamp}   👁 ${v.views}\n📅 ${v.ago || ''}\n\n▶️ ${v.url}\n📝 Lyrics: https://genius.com/search?q=${encodeURIComponent(t)}\n\n${config.PREFIX}song ${t}  (download karanna)`
+        caption: tl(`🎵 *${v.title}*\n👤 ${v.author?.name || ''}\n⏱ ${v.timestamp}   👁 ${v.views}\n📅 ${v.ago || ''}\n\n▶️ ${v.url}\n📝 Lyrics: https://genius.com/search?q=${encodeURIComponent(t)}\n\n${config.PREFIX}song ${t}  (download karanna)`)
       }, { quoted: m })
     }
 
@@ -3131,8 +3145,8 @@ async function handle(sock, m) {
       if (!text && quoted) text = unwrap(quoted.ctx.quotedMessage).conversation || unwrap(quoted.ctx.quotedMessage).extendedTextMessage?.text || ''
       if (!text) return reply(`Use: ${config.PREFIX}tr si Hello friend\n(or message ekakata reply karala ${config.PREFIX}tr en)`)
       try {
-        const data = await getJSON(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${lang}&dt=t&q=${encodeURIComponent(text)}`)
-        return reply(`🌐 *Translate (${data[2]} → ${lang})*\n\n${data[0].map((x) => x[0]).join('')}`)
+        const d = await translate(text, lang)
+        return reply(`🌐 *Translate (${d.from} → ${lang})*\n\n${d.text}`)
       } catch { return reply('❌ Translate fail una.') }
     }
 
@@ -3174,7 +3188,7 @@ ${WEATHER_CODES[c.weather_code] || '🌡️'}
       const players = [sender, opp]
       tttGames.set(from, { board: Array(9).fill(null), players, turn: 0 })
       return sock.sendMessage(from, {
-        text: `🎮 *Tic-Tac-Toe*\n❌ @${num(players[0])}\n⭕ @${num(players[1])}\n\n${renderTTT(Array(9).fill(null))}\n\n👉 @${num(players[0])} ge turn. 1-9 number ekak type karanna.`,
+        text: tl(`🎮 *Tic-Tac-Toe*\n❌ @${num(players[0])}\n⭕ @${num(players[1])}\n\n${renderTTT(Array(9).fill(null))}\n\n👉 @${num(players[0])} ge turn. 1-9 number ekak type karanna.`),
         mentions: players
       })
     }
@@ -3189,11 +3203,11 @@ ${WEATHER_CODES[c.weather_code] || '🌡️'}
 
     case 'quiz': {
       if (quizGames.has(from)) return reply('❓ Quiz ekak dan yanawa! Answer karanna.')
-      const item = pick(QUIZ)
+      const item = quizItem(settings.lang)
       const timer = setTimeout(() => {
         if (quizGames.get(from)?.item !== item) return
         quizGames.delete(from)
-        sock.sendMessage(from, { text: `⏰ Time up! Answer eka: *${item.a}*` }).catch(() => {})
+        sock.sendMessage(from, { text: tl(`⏰ Time up! Answer eka: *${item.a}*`) }).catch(() => {})
       }, 30_000)
       quizGames.set(from, { item, a: item.a, tried: new Set(), timer })
       return reply(`❓ *QUIZ* (seconds 30)\n\n${item.q}\n\n` +
@@ -3201,10 +3215,10 @@ ${WEATHER_CODES[c.weather_code] || '🌡️'}
     }
 
     case 'truth':
-      return reply(`🤔 *TRUTH*\n\n${pick(TRUTHS)}`)
+      return reply(`🤔 *TRUTH*\n\n${truth(settings.lang)}`)
 
     case 'dare':
-      return reply(`😈 *DARE*\n\n${pick(DARES)}`)
+      return reply(`😈 *DARE*\n\n${dare(settings.lang)}`)
 
     // ================= WARN =================
     case 'warn': {
@@ -3236,6 +3250,15 @@ ${WEATHER_CODES[c.weather_code] || '🌡️'}
 
     case 'antibadword': return groupToggle('antibadword', '🤬 Antibadword')
     case 'antispam': return groupToggle('antispam', '🚫 Antispam')
+    case 'badword':
+    case 'badwords': {
+      if (!isGroup) return reply('👥 Group ekaka witharai.')
+      if (!isAdmin && !isOwner) return reply('⛔ Admin la witharai.')
+      const r = badWordCommand(args, settings.badWords?.[from], config.PREFIX)
+      settings.badWords = { ...settings.badWords, [from]: r.own }
+      save()
+      return reply(r.text)
+    }
 
     case 'autosavestatus': return toggle('autosavestatus', '📥 Auto save status')
     case 'statussend': return toggle('statussend', '📤 Status send on reply')
@@ -3444,7 +3467,7 @@ ${WEATHER_CODES[c.weather_code] || '🌡️'}
 🆔 ${meta.id}
 👤 Members: ${meta.participants.length}
 👑 Admins: ${admins}
-📅 Created: ${meta.creation ? new Date(meta.creation * 1000).toLocaleDateString() : '-'}
+📅 Created: ${meta.creation ? new Date(meta.creation * 1000).toLocaleDateString('en-GB', { timeZone: 'Asia/Colombo', day: 'numeric', month: 'long', year: 'numeric' }) : '-'}
 
 📝 ${meta.desc || 'No description'}`)
     }

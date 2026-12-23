@@ -3,7 +3,9 @@
 // hubMenu() shows the menu, hubCommand() handles the new commands and returns true when it did.
 // All the web commands use free APIs that need no key.
 import { ffImage, ffRun } from './imgtool.js'
+import { enhance } from './enhance.js'
 import { getSocial } from './social.js'
+import { meaning, wikiPage, country, anime, ipOf } from './helpers.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -49,14 +51,14 @@ const L = (c, d, k, o = {}) => ({ c, d, k, ...o })
 const CATS = [
   ['download', '📥', 'DOWNLOAD', [
     L('dl', 'TikTok / Instagram / Facebook', 'arg', { ask: '🔗 Send the TikTok / Instagram / Facebook link.' }),
-    L('vdl', 'X, Reddit, Pinterest, Vimeo, Twitch ...', 'arg', { ask: '🔗 Send the video link.' }),
+    L('vdl', 'X, Pinterest, Vimeo, Twitch ...', 'arg', { ask: '🔗 Send the video link.' }),
     L('song', 'Song from YouTube Music', 'arg', { ask: '🎵 Type the song name.' }),
     L('video', 'YouTube video', 'arg', { ask: '🎬 Type the video name or send the link.' }),
     L('yts', 'Search YouTube', 'arg', { ask: '🔎 Type what to search.' }),
     L('thumb', 'YouTube thumbnail', 'arg', { ask: '🔗 Send the YouTube link.' }),
     L('short', 'Shorten a link', 'arg', { ask: '🔗 Send the long link.' })]],
   ['editor', '🖌️', 'EDITOR', [
-    L('enhance', 'HD / make it sharper', 'fx', { fx: 1 }),
+    L('enhance', 'HD / make it clear', 'fx', { fx: 1 }),
     L('sharpen', 'Extra sharp', 'fx', { fx: 2 }),
     L('blur', 'Blur', 'fx', { fx: 3 }),
     L('bw', 'Black and white', 'fx', { fx: 4 }),
@@ -271,9 +273,11 @@ async function applyFx(c, buf, n) {
   const target = c.from
   await c.react('⏳')
   try {
-    const out = await ffImage(buf, vf, fmt || 'jpg')
+    // 1 = HD: the photo model (enhance.js); without it on this server, only sharper as before
+    const clear = n === 1 ? await enhance(buf).catch(() => null) : null
+    const out = clear || await ffImage(buf, vf, fmt || 'jpg')
     note(await c.sock.sendMessage(target, { image: out, caption: `✅ ${name}` }, target === c.from ? { quoted: c.m } : {}))
-    if (fmt === 'png') note(await c.sock.sendMessage(target, { document: out, mimetype: 'image/png', fileName: 'edited-hd.png' }))
+    if (fmt === 'png') note(await c.sock.sendMessage(target, { document: out, mimetype: clear ? 'image/jpeg' : 'image/png', fileName: clear ? 'edited-hd.jpg' : 'edited-hd.png' }))
     await c.react('✅')
     await hubReshow(c)
   } catch (e) {
@@ -316,16 +320,24 @@ const fancy = (t, [up, lo]) => [...t].map((ch) => {
 }).join('')
 
 // ===================== helpers for the web commands =====================
-const VIDEO_RE = /https?:\/\/(?:[a-z0-9-]+\.)*(?:twitter\.com|x\.com|reddit\.com|redd\.it|pinterest\.[a-z.]{2,6}|pin\.it|vimeo\.com|dailymotion\.com|dai\.ly|twitch\.tv|snapchat\.com|threads\.(?:net|com)|streamable\.com|tiktok\.com|instagram\.com|facebook\.com|fb\.watch)\/[^\s]*/i
+const VIDEO_RE = /https?:\/\/(?:[a-z0-9-]+\.)*(?:twitter\.com|x\.com|pinterest\.[a-z.]{2,6}|pin\.it|vimeo\.com|dailymotion\.com|dai\.ly|twitch\.tv|snapchat\.com|streamable\.com|tiktok\.com|instagram\.com|facebook\.com|fb\.watch)\/[^\s]*/i
 const needArg = (c, what) => c.reply(`Use: ${c.p}${c.cmd} ${what}`)
 const ytId = (s) => String(s).match(/(?:youtu\.be\/|v=|shorts\/|embed\/)([\w-]{11})/)?.[1]
+
+/** The answer with its picture, or only the words when the picture cannot be had. */
+async function card(c, picture, hosts, text) {
+  const image = picture ? await getBuf(picture, hosts).catch(() => null) : null
+  return image ? c.sock.sendMessage(c.from, { image, caption: text }, { quoted: c.m }) : c.reply(text)
+}
 
 const SIMPLE = {
   async meme(c) {
     for (let i = 0; i < 4; i++) {
       const j = await jget('https://meme-api.com/gimme')
-      if (j.nsfw || j.spoiler || !j.url) continue
-      const buf = await getBuf(j.url, ['redd.it', 'imgur.com', 'redditmedia.com'])
+      if (j.nsfw || j.spoiler || !/\.(jpe?g|png|webp)(\?|$)/i.test(j.url || '')) continue
+      const small = (j.preview || []).filter((u) => /width=(640|960|1080)\b/.test(u)).pop()   // 6 MB for a joke is too much
+      const buf = await getBuf(small || j.url, ['redd.it', 'imgur.com', 'redditmedia.com']).catch(() => (small ? getBuf(j.url, ['redd.it', 'imgur.com']) : null))
+      if (!buf) continue
       return c.sock.sendMessage(c.from, { image: buf, caption: clip(j.title, 200) }, { quoted: c.m })
     }
     throw new Error('no meme')
@@ -336,20 +348,15 @@ const SIMPLE = {
   async advice(c) { const j = await jget('https://api.adviceslip.com/advice'); return c.reply(`💡 ${j.slip.advice}`) },
   async wiki(c) {
     if (!c.q) return needArg(c, '<topic>')
-    const s = await jget(`https://en.wikipedia.org/w/api.php?action=opensearch&limit=1&format=json&search=${encodeURIComponent(c.q)}`)
-    const title = s[1]?.[0]
-    if (!title) return c.reply('❌ Nothing found.')
-    const j = await jget(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replace(/ /g, '_'))}`)
-    const text = `📖 *${j.title}*\n\n${clip(j.extract, 900)}\n\n🔗 ${j.content_urls?.desktop?.page || ''}`
-    if (j.thumbnail?.source) { try { return c.sock.sendMessage(c.from, { image: await getBuf(j.thumbnail.source, ['wikimedia.org']), caption: text }, { quoted: c.m }) } catch {} }
-    return c.reply(text)
+    const x = await wikiPage(c.q)
+    if (!x) return c.reply('❌ Nothing found.')
+    return card(c, x.picture, ['wikimedia.org'], `📖 *${x.title}*\n\n${clip(x.text, 900)}\n\n🔗 ${x.url}`)
   },
   async define(c) {
     if (!c.arg) return needArg(c, '<word>')
-    const j = await jget(`https://api.dictionaryapi.dev/v2/entries/en/${encodeURIComponent(c.arg)}`)
-    const e = j[0]
-    const lines = e.meanings.slice(0, 3).map((mm) => `_${mm.partOfSpeech}_: ${mm.definitions[0].definition}${mm.definitions[0].example ? `\n   e.g. ${mm.definitions[0].example}` : ''}`)
-    return c.reply(`📚 *${e.word}* ${e.phonetic || ''}\n\n${lines.join('\n\n')}`)
+    const all = await meaning(c.arg).catch((e) => { if (/404/.test(e.message)) return []; throw e })
+    if (!all.length) return c.reply('❌ I do not know this word. Only English words work.')
+    return c.reply(`📚 *${c.arg}*\n\n${all.map((x) => `_${x.part}_: ${clip(x.text, 400)}${x.example ? `\n   e.g. ${clip(x.example, 200)}` : ''}`).join('\n\n')}`)
   },
   async currency(c) {
     const m = c.q.match(/^([\d.,]+)\s*([a-z]{3})\s*(?:to|in)?\s*([a-z]{3})$/i)
@@ -371,16 +378,17 @@ const SIMPLE = {
   },
   async country(c) {
     if (!c.q) return needArg(c, '<name>')
-    const j = await jget(`https://restcountries.com/v3.1/name/${encodeURIComponent(c.q)}?fields=name,capital,population,region,languages,currencies,flags,area`)
-    const x = j[0]
-    const text = `🌍 *${x.name.common}*\n\n🏛️ Capital: ${(x.capital || ['-']).join(', ')}\n🗺️ Region: ${x.region}\n👥 Population: ${x.population.toLocaleString()}\n📐 Area: ${x.area.toLocaleString()} km²\n🗣️ ${Object.values(x.languages || {}).join(', ')}\n💰 ${Object.values(x.currencies || {}).map((v) => `${v.name} (${v.symbol || ''})`).join(', ')}`
-    try { return c.sock.sendMessage(c.from, { image: await getBuf(x.flags.png, ['flagcdn.com']), caption: text }, { quoted: c.m }) } catch { return c.reply(text) }
+    const x = await country(c.q)
+    if (!x) return c.reply('❌ Country not found.')
+    return card(c, `https://flagcdn.com/w640/${x.code}.png`, ['flagcdn.com'], `🌍 *${x.name}* ${x.flag}\n\n🏛️ Capital: ${x.capital}\n🗺️ Region: ${x.region}${x.people ? `\n👥 Population: ${x.people.toLocaleString()}` : ''}\n📐 Area: ${Math.round(x.area).toLocaleString()} km²\n🗣️ ${x.languages}\n💰 ${x.money}${x.call ? `\n📞 ${x.call}` : ''}`)
   },
   async ipinfo(c) {
     if (!/^[\w.:-]{1,80}$/.test(c.arg || '')) return needArg(c, '<ip or domain>')
-    const j = await jget(`https://ipwho.is/${encodeURIComponent(c.arg)}`)
+    const ip = await ipOf(c.arg)
+    if (!ip) return c.reply('❌ Not found.')
+    const j = await jget(`https://ipwho.is/${encodeURIComponent(ip)}`)
     if (!j.success) return c.reply('❌ ' + (j.message || 'Not found'))
-    return c.reply(`🌐 *${j.ip}*\n\n📍 ${[j.city, j.region, j.country].filter(Boolean).join(', ')} ${j.flag?.emoji || ''}\n🏢 ${j.connection?.isp || '-'}\n🕐 ${j.timezone?.id || '-'}\n🗺️ ${j.latitude}, ${j.longitude}`)
+    return c.reply(`🌐 *${j.ip}*${ip === c.arg ? '' : ` (${c.arg})`}\n\n📍 ${[j.city, j.region, j.country].filter(Boolean).join(', ')} ${j.flag?.emoji || ''}\n🏢 ${j.connection?.isp || '-'}\n🕐 ${j.timezone?.id || '-'}\n🗺️ ${j.latitude}, ${j.longitude}`)
   },
   async short(c) {
     const u = (c.q || '').trim()
@@ -424,11 +432,10 @@ const SIMPLE = {
   },
   async movie(c) {
     if (!c.q) return needArg(c, '<name>')
-    const j = await jget(`https://itunes.apple.com/search?media=movie&entity=movie&limit=1&term=${encodeURIComponent(c.q)}`)
-    const x = j.results?.[0]
+    const film = (p) => /\bfilm\b|movie/i.test(p.description || '') && !/actor|actress|director|company|studio|series of|character|soundtrack|award/i.test(p.description || '')
+    const x = await wikiPage(`${c.q} film`, film)
     if (!x) return c.reply('❌ Movie not found.')
-    const text = `🎬 *${x.trackName}* (${(x.releaseDate || '').slice(0, 4)})\n\n🎭 ${x.primaryGenreName}${x.contentAdvisoryRating ? `  ·  ${x.contentAdvisoryRating}` : ''}${x.trackTimeMillis ? `\n⏱️ ${Math.round(x.trackTimeMillis / 60000)} min` : ''}\n\n${clip(x.longDescription, 700)}`
-    try { return c.sock.sendMessage(c.from, { image: await getBuf(x.artworkUrl100.replace('100x100', '600x600'), ['mzstatic.com']), caption: text }, { quoted: c.m }) } catch { return c.reply(text) }
+    return card(c, x.picture, ['wikimedia.org'], `🎬 *${x.title}*\n${x.about ? `🎭 ${x.about}\n` : ''}\n${clip(x.text, 800)}\n\n🔗 ${x.url}`)
   },
   async tv(c) {
     if (!c.q) return needArg(c, '<name>')
@@ -440,11 +447,9 @@ const SIMPLE = {
   },
   async anime(c) {
     if (!c.q) return needArg(c, '<name>')
-    const j = await jget(`https://api.jikan.moe/v4/anime?limit=1&sfw=true&q=${encodeURIComponent(c.q)}`)
-    const x = j.data?.[0]
+    const x = await anime(c.q)
     if (!x) return c.reply('❌ Anime not found.')
-    const text = `🎌 *${x.title}* (${x.year || '-'})\n\n⭐ ${x.score ?? '-'}  ·  📺 ${x.episodes ?? '?'} eps  ·  ${x.status}\n🎭 ${(x.genres || []).map((g) => g.name).join(', ')}\n\n${clip(x.synopsis, 650)}`
-    try { return c.sock.sendMessage(c.from, { image: await getBuf(x.images.jpg.image_url, ['myanimelist.net']), caption: text }, { quoted: c.m }) } catch { return c.reply(text) }
+    return card(c, x.picture, ['anilist.co'], `🎌 *${x.title}* (${x.year || '-'})\n\n⭐ ${x.score ?? '-'}  ·  📺 ${x.episodes ?? '?'} eps  ·  ${x.status}\n🎭 ${x.genres.join(', ')}\n\n${clip(x.text, 650)}`)
   },
   async trailer(c) {
     if (!c.q) return needArg(c, '<movie or series>')
@@ -471,7 +476,7 @@ const SIMPLE = {
   },
   async vdl(c) {
     const link = (c.q || (c.quoted?.msg ? c.getText(c.quoted.msg) : '')).match(VIDEO_RE)?.[0]
-    if (!link) return c.reply(`Use: ${c.p}vdl <link>\n\nWorks with X (Twitter), Reddit, Pinterest, Vimeo, Dailymotion, Twitch clips, Snapchat, Threads, Streamable, TikTok, Instagram, Facebook.`)
+    if (!link) return c.reply(`Use: ${c.p}vdl <link>\n\nWorks with X (Twitter), Pinterest, Vimeo, Dailymotion, Twitch clips, Snapchat, Streamable, TikTok, Instagram, Facebook.`)
     await c.react('⏳')
     try {
       const r = await getSocial(link)

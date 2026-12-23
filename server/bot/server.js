@@ -11,14 +11,14 @@ import config from './config.js'
 import { initExtra, appExtra, adminExtra, accountExtra, logoRoute } from './ms-extra.js'
 import { lockText, unlockText, hideInPhoto, readFromPhoto, SPY_TEXT } from './spytools.js'
 import { initTgUser, tgUserApp, tgUserAdmin, tguOf } from './tguser.js'
-import { initPlatforms, platformOn, pubPlatforms, setPlatform, sendPlatformLogo, addAdminSession, adminSessionOf, listAdminSessions, removeAdminSessions, adminTopic } from './platforms.js'
-import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, accountEmailOf, emailPro, linkAccountNumber, accountsForNumber, accountDevices, setAccountHook, setAskHook, accountGone, loginPage, noteAccountDevice, cutAccountPlan, accountEmail, accountPhones, accountTrialOn, accountOwnPlan } from './accounts.js'
+import { initPlatforms, platformOn, platformFull, FULL_MSG, pubPlatforms, setPlatform, sendPlatformLogo, addAdminSession, adminSessionOf, listAdminSessions, removeAdminSessions, adminTopic } from './platforms.js'
+import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, accountEmailOf, emailPro, linkAccountNumber, accountsForNumber, accountDevices, setAccountHook, setAskHook, accountGone, loginPage, noteAccountDevice, cutAccountPlan, accountEmail, accountPhones, accountTrialOn, accountOwnPlan, endWebSessions, endToken } from './accounts.js'
 import { sendFcmTopic, fcmReady, fcmProblem, setAccountPhones } from './fcm.js'
 import { listSfx, sfxFile, sfxMime } from './soundsticker.js'
 import { VCALL_TEXT } from './videocall.js'
 import { mediaOk } from './safemedia.js'
 import { WEB_PATHS, webTools, toWebp } from './webtools.js'
-import { initWebPush, webPushKey, webPushAdd, webPushRemove } from './webpush.js'
+import { initWebPush, webPushKey, webPushAdd, webPushRemove, webPushClear } from './webpush.js'
 import { initIos, iosHello, helloLimited, iosDevice, iosConfig, setIosConfig, forIphone, iosNotices, iosLatest } from './ios.js'
 import { dlRoute } from './dl.js'
 import { initRewards, rewardApp, rewardAdmin, inviteLanding, onDeviceLinked, rewardInfo } from './rewards.js'
@@ -595,7 +595,7 @@ async function adminRoute(req, res, url, clientIp) {
     }
     if (url.pathname === '/admin/platforms') {
       if (req.method === 'POST') { const out = setPlatform(await readBody(req, 1_500_000)); return send(res, out.error ? 400 : 200, out) }
-      return send(res, 200, { ok: true, platforms: pubPlatforms() })
+      return send(res, 200, { ok: true, platforms: pubPlatforms(true) })
     }
     // the iPhone app: on / off, the message people see, and the oldest build that may still be used
     if (url.pathname === '/admin/ios') return send(res, 200, req.method === 'POST' ? setIosConfig(await readBody(req)) : { ok: true, ...iosConfig() })
@@ -1028,8 +1028,11 @@ setAskHook((phones) => notifyDevices(phones, 'Zanebot', 'Another device is loggi
 // ---------- routes ----------
 // ---------- the web app (zanebot.online/app) ----------
 // A browser cannot send the APK signature, so ONLY the site's own origin and ONLY these few paths are let in without it.
-// WEB_ORIGINS= (empty) on the server closes it.
-const WEB_ORIGINS = (process.env.WEB_ORIGINS ?? 'https://zanebot.online').split(',').map((s) => s.trim()).filter(Boolean)
+// It is CLOSED for now (it comes back for Windows later): nobody can log in or do anything there, and whoever was logged in is
+// logged out. WEB_APP=1 on the server opens it again.
+const WEB_OPEN = process.env.WEB_APP === '1'
+const WEB_ORIGINS = (process.env.WEB_ORIGINS || 'https://zanebot.online').split(',').map((s) => s.trim()).filter(Boolean)
+const WEB_CLOSED_MSG = 'The Web App is closed. Install the Zanebot app for Android or iPhone and log in with the same email.'
 // A browser forgets its own ids, and money and plans hang on the "phone id". So a web user's phone id is made here from
 // the linked number (secret, never sent out); whatever id the browser sends is ignored.
 const WEB_KEY_FILE = path.join(path.dirname(TOOLS_FILE), 'web-device-key')
@@ -1098,6 +1101,12 @@ async function handle(req, res) {
     res.setHeader('Access-Control-Max-Age', '7200')
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
     if (req.method === 'OPTIONS') { res.writeHead(204); return res.end() }
+  }
+  if (web && !WEB_OPEN) {   // an open tab or an installed web app: its login ends here
+    req.resume()
+    const t = req.headers['x-account-token']
+    if (typeof t === 'string' && t.length > 20 && t.length <= 200 && !apiRateLimited(ip, 'webclosed')) endToken(t)
+    return send(res, 401, { error: 'bad_token', out: true, closed: true, message: WEB_CLOSED_MSG })
   }
   // Paused in Shamar: this server refuses, so it does not matter what a phone or a browser shows or knows.
   const paused = web && siteState().off ? siteState().message : appStopped() && !['/api/ios/hello', '/api/ios/config'].includes(url.pathname) ? stopMessage() : ''
@@ -1385,6 +1394,9 @@ async function handle(req, res) {
           return send(res, 409, { error: 'already_linked', message: 'A bot is already linked to this number. Unlink it from the phone that linked it first.' })
         }
 
+        // switched off in Shamar, or as many bots as Shamar allows are connected (a new code for the same number is not one more)
+        if (!platformOn('wa') || platformFull('wa', existing ? 1 : 0)) return send(res, 503, { error: 'full', message: FULL_MSG })
+
         // 1 day free, then a bot key. did is required for a brand-new number: linkState()'s device-limit
         // and device_used checks are both silently skipped when did is empty, so a client that simply
         // omits it would get a free trial with no device-limit enforcement at all.
@@ -1397,7 +1409,6 @@ async function handle(req, res) {
 
         if (existing) existing.stop()
         wipeKeepingArchive(path.join(SESSIONS_DIR, n), n)
-        if (sessions.size >= MAX_SESSIONS) return send(res, 503, { error: 'full', message: 'The bot server is full right now. Try again later.' })
 
         const token = crypto.randomBytes(24).toString('hex')
         // record that the user accepted the linking terms, with the time
@@ -2114,8 +2125,8 @@ async function handle(req, res) {
         const id = String(me.id)
         if (tgMeta(id)?.disabled) return send(res, 403, { error: 'disabled', message: 'This bot was turned off by the Local Team.' })
         const old = tgBots.get(id)
+        if (!platformOn('tg') || (!old && platformFull('tg'))) return send(res, 503, { error: 'full', message: FULL_MSG })
         if (old) old.stop()
-        if (!old && tgBots.size >= MAX_SESSIONS) return send(res, 503, { error: 'full', message: 'The bot server is full right now. Try again later.' })
         // whoever has the token controls the bot: new app token + new owner claim
         const appToken = crypto.randomBytes(24).toString('hex')
         const claimCode = crypto.randomBytes(6).toString('hex')
@@ -2306,7 +2317,7 @@ initExtra({
 })
 
 setAccountPhones(accountPhones)
-initPlatforms(path.resolve(SESSIONS_DIR, '..'))
+initPlatforms(path.resolve(SESSIONS_DIR, '..'), (k) => (k === 'wa' ? sessions : tgBots).size, MAX_SESSIONS)
 initIos(path.resolve(SESSIONS_DIR, '..'))
 startWatchdog(path.resolve(SESSIONS_DIR, '..'))
 initWebPush(path.resolve(SESSIONS_DIR, '..'))
@@ -2324,6 +2335,7 @@ initAccounts({
   // for Shamar's account list: the WhatsApp numbers linked with an account and whether each bot is on
   waState: (n) => (isRegistered(n) ? (readMeta(n)?.disabled ? 'disabled' : runner.active('wa:' + n) ? 'connected' : sessions.get(n)?.status || 'offline') : ''),
 })
+if (!WEB_OPEN) { webPushClear(); const n = endWebSessions(); if (n) console.log(`[web] closed: ${n} logged out`) }
 if (!process.env.GOOGLE_CLIENT_ID) console.log('ℹ️  GOOGLE_CLIENT_ID set karala naha – Google sign-in therum ganna ba (password accounts tika wada karanawa).')
 if (!process.env.EMAIL_PROVIDER || !process.env.EMAIL_API_KEY || !process.env.EMAIL_FROM) {
   console.warn('⚠️ Email OTP disabled: configure EMAIL_PROVIDER=brevo, EMAIL_API_KEY and EMAIL_FROM. OTP endpoints fail closed; OTP codes are not exposed in admin APIs or logs.')

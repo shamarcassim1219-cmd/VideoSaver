@@ -34,6 +34,13 @@ if { [ -x "$T/py/bin/python" ] || python3 -m venv "$T/py"; } && "$T/py/bin/pytho
 else
   echo "!! gallery-dl was not installed (the other TikTok ways still work)"
 fi
+
+echo "==> Photo model (.hd / .enhance makes blurred photos clear)"
+if [ -x "$T/py/bin/python" ] && "$T/py/bin/python" -m pip install -q -U numpy onnxruntime && "$T/py/bin/python" /opt/ms-bot/app/enhance.py check >/dev/null; then
+  "$T/py/bin/python" /opt/ms-bot/app/enhance.py setup "$T/models" | sed 's/^/   /' || echo "!! The big photo model was not downloaded: the small one is used"
+else
+  echo "!! onnxruntime was not installed: .hd only sharpens, as before"
+fi
 chown -R msbot:msbot "$T"
 chmod 600 "$ENV_FILE"
 exit 0
