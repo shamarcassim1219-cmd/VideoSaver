@@ -1833,6 +1833,7 @@ async function handle(req, res) {
         if (!n) return send(res, 401, { error: 'bad_token' })
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        if (body.on === true) s.allowChatOnline()
         try { return send(res, 200, { ok: true, ...(await s.seen(String(body.jid || '').slice(0, 100))) }) }
         catch { return send(res, 400, { error: 'bad_jid' }) }
       }

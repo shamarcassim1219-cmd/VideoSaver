@@ -420,6 +420,28 @@ const spamTrack = new Map()
   // It feeds the line under the name in a chat, also while Track online / offline is off (then nothing is recorded).
   const liveSeen = new Map()
   const seenAsked = new Map()
+  // Like WhatsApp itself: while a chat is open in the app the account is online, so the other side's online / last seen can be seen;
+  // a few seconds after the chat is closed it is offline again. Not for people on the "hide online" list, and not for
+  // someone who switched tracking off on purpose (until they tap the line in a chat).
+  let view = null, viewTimer = null   // { jid, since }
+  const viewAllowed = (jid) => !isHiddenOnline(jid) && (settings.chatOnline ?? settings.trackOnline !== false)
+  const staysOnline = () => presenceOnline() || !!view
+  const openView = async (jid, sock) => {
+    clearTimeout(viewTimer)
+    viewTimer = setTimeout(() => {
+      view = null
+      if (!presenceOnline() && session.sock && session.status === 'connected') session.sock.sendPresenceUpdate('unavailable').catch(() => {})
+    }, 12_000)
+    viewTimer.unref?.()
+    if (view?.jid === jid && view.sock === sock) {
+      if (!presenceOnline() && Date.now() - view.told > 60_000) { view.told = Date.now(); sock.sendPresenceUpdate('available').catch(() => {}); reassertHiddenOnline(sock) }
+      return
+    }
+    const was = view?.sock === sock
+    view = { jid, since: Date.now(), told: Date.now(), sock }
+    seenAsked.delete(jid)
+    if (!presenceOnline() && !was) { await sock.sendPresenceUpdate('available').catch(() => {}); reassertHiddenOnline(sock) }
+  }
   // ---- "X online ආවා" alerts: only for contacts the owner picked, only on a real offline -> online change ----
   const ALERT_COOLDOWN = 3 * 60_000   // a contact flipping on/off quickly must not spam
   const alertLast = new Map()
@@ -1465,8 +1487,9 @@ const spamTrack = new Map()
     seen: async (jid0) => {
       const j = normJid(String(jid0 || ''))
       if (!privatePresenceJid(j)) throw new Error('bad_jid')
-      return seenOf(j)
+      return seenOf(j, true)
     },
+    allowChatOnline: () => { settings.chatOnline = true; save() },
     // One contact's profile details. Return saved history even while the linked
     // device is reconnecting; only live fields are omitted during a disconnect.
     profile: async (jid0) => {
@@ -1511,7 +1534,7 @@ const spamTrack = new Map()
       const lastEvent = history[0]
       const lastPresence = lastEvent?.state || null
       const lastPresenceAt = Number(lastEvent?.at) || 0
-      if (sock && !presenceOnline()) sock.sendPresenceUpdate('unavailable').catch(() => {})
+      if (sock && !staysOnline()) sock.sendPresenceUpdate('unavailable').catch(() => {})
       return { jid: j, name: chatName(j), pic: ct.pic || '', about, presence, lastSeen,
         lastPresence, lastPresenceAt, connected: !!sock, trackOnline: tracking,
         hidden: tracking && !presence && !lastSeen && !lastPresence, presenceHistory: history }
@@ -1986,9 +2009,11 @@ const spamTrack = new Map()
    * Online / typing / last seen of one contact, as WhatsApp gives it. Asking again (at most every 20 s) brings a fresh answer.
    * {presence: 'available' | 'composing' | 'recording' | 'unavailable' | null, lastSeen, tracking, connected}
    */
-  const seenOf = async (j) => {
+  const seenOf = async (j, open = false) => {
     const sock = session.sock && session.status === 'connected' ? session.sock : null
-    const tracking = presenceOnline()
+    if (open && sock && !botOff() && viewAllowed(j)) await openView(j, sock)
+    const viewing = view?.jid === j && view.sock === sock
+    const tracking = presenceOnline() || viewing
     if (sock && Date.now() - (seenAsked.get(j) || 0) > 20_000) {
       const asked = Date.now()
       seenAsked.set(j, asked)
@@ -1996,9 +2021,11 @@ const spamTrack = new Map()
       const lid = lidOf(j)
       for (const x of [j, lid]) if (x) sock.presenceSubscribe(x).then(() => presenceSubscribed.add(x)).catch(() => {})
       // the first time, wait a moment for the answer
-      if (!liveSeen.get(j)?.raw) for (let i = 0; i < 25 && !((liveSeen.get(j)?.at || 0) >= asked); i++) await new Promise((r) => setTimeout(r, 120))
+      if (!liveSeen.get(j)?.raw || (viewing && liveSeen.get(j).at < view.since)) for (let i = 0; i < 25 && !((liveSeen.get(j)?.at || 0) >= asked); i++) await new Promise((r) => setTimeout(r, 120))
     }
-    const live = liveSeen.get(j) || {}, age = Date.now() - (live.at || 0)
+    let live = liveSeen.get(j) || {}
+    if (viewing && !presenceOnline() && (live.at || 0) < view.since) live = { ...live, raw: '', last: 0 }   // from before this chat was opened
+    const age = Date.now() - (live.at || 0)
     const p = [presenceStore.get(j), presenceStore.get(lidOf(j))].filter(Boolean).sort((x, y) => (y.updatedAt || 0) - (x.updatedAt || 0))[0] || {}
     let presence = null
     if (sock && live.raw) {
@@ -2009,7 +2036,7 @@ const spamTrack = new Map()
     // a time that only says "this is when the bot first looked" is not a last-seen time
     const guessed = (Array.isArray(p.events) ? p.events : []).some((e) => e.state === 'offline' && e.initial && e.at === p.offlineAt)
     // not tracking: only what WhatsApp answered just now counts, they may have been online many times since an older time
-    const lastSeen = (tracking ? Math.max(live.last || 0, p.offlineAt && !guessed ? p.offlineAt : 0)
+    const lastSeen = (presenceOnline() ? Math.max(live.last || 0, p.offlineAt && !guessed ? p.offlineAt : 0) : viewing ? live.last
       : live.raw === 'unavailable' && age < 60_000 ? live.last : 0) || null
     return { presence, lastSeen, tracking, connected: !!sock }
   }
@@ -2159,10 +2186,10 @@ async function startBot() {
   // bot tells WhatsApp it is "unavailable" again (offline) a moment later.
   let offTimer
   const goOffline = () => {
-    if (presenceOnline()) return
+    if (staysOnline()) return
     // say "unavailable" at once and again a little later, so WhatsApp shows "last seen" instead of "online"
     // (the old single 1.5 s delay left the account looking online for a moment after every app action)
-    const off = () => { if (!presenceOnline() && session.status === 'connected') sock.sendPresenceUpdate('unavailable').catch(() => {}) }
+    const off = () => { if (!staysOnline() && session.status === 'connected') sock.sendPresenceUpdate('unavailable').catch(() => {}) }
     off()
     clearTimeout(offTimer)
     offTimer = setTimeout(() => { off(); setTimeout(off, 2500) }, 600)
@@ -2185,7 +2212,7 @@ async function startBot() {
   const offGuard = setInterval(() => {
     if (session.sock && sock !== session.sock) { clearInterval(offGuard); return }
     inactiveReceipts()
-    if (!presenceOnline() && session.status === 'connected') sock.sendPresenceUpdate('unavailable').catch(() => {})
+    if (!staysOnline() && session.status === 'connected') sock.sendPresenceUpdate('unavailable').catch(() => {})
   }, 2_000)
   sock.cacheMsg = cacheMsg
   sock.cachedMsg = (mid) => msgCache.get(mid)

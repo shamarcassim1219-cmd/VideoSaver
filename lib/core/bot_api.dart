@@ -149,6 +149,8 @@ class BotApi {
   String photoUrl(String jid) =>
       '${Config.botServer}/api/profile/photo?jid=${Uri.encodeQueryComponent(jid)}&device=${Uri.encodeQueryComponent(_device)}';
   Future<Map<String, dynamic>> profile(String jid) => api('/api/profile', query: {'jid': jid});
+  /// Be online while a chat is open (for someone who had switched tracking off).
+  Future<void> allowChatOnline(String jid) => api('/api/chat/seen', body: {'jid': jid, 'on': true});
   /// Online / typing / last seen of one contact: {presence, lastSeen, tracking, connected}.
   Future<Map<String, dynamic>> chatSeen(String jid) => api('/api/chat/seen', query: {'jid': jid});
   Future<void> setBlock(String jid, bool block) => api('/api/blocked', body: {if (block) 'block': jid else 'unblock': jid});

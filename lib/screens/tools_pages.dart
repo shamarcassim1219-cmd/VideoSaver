@@ -1560,7 +1560,7 @@ class _ChatPageState extends State<ChatPage> {
       context: context,
       builder: (d) => AlertDialog(
         title: Text(tx('Turn on last seen?')),
-        content: Text(tx('WhatsApp only shows the last seen of others while your account is online. So while this is on, your contacts can see you online too. You can turn it off again in Tools > Last seen.')),
+        content: Text(tx('Like in WhatsApp: while a chat is open you are online, so you can see the other person online too. When you close the chat you are offline again.')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(d, false), child: Text(tr('cancel'))),
           FilledButton(style: FilledButton.styleFrom(backgroundColor: VC.green), onPressed: () => Navigator.pop(d, true), child: Text(tx('Turn on'))),
@@ -1569,14 +1569,13 @@ class _ChatPageState extends State<ChatPage> {
     );
     if (ok != true || !mounted) return;
     try {
-      await BotApi.I.presenceTrack(true);
+      await BotApi.I.allowChatOnline(widget.jid);
       if (mounted) {
         setState(() {
           _seen = '';
           _seenOff = false;
         });
       }
-      await Future<void>.delayed(const Duration(seconds: 2));
       await _loadSeen();
     } catch (e) {
       if (mounted) _toast(context, _err(e));
@@ -1597,6 +1596,9 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _loadSeen() async {
     if (widget.jid.endsWith('@g.us') || _seenBusy || !mounted) return;
+    // the app is in the background: the account must not look online
+    final st = WidgetsBinding.instance.lifecycleState;
+    if (st != null && st != AppLifecycleState.resumed) return;
     _seenBusy = true;
     String out;
     var off = false;

@@ -3,7 +3,7 @@ const Map<String, List<String>> kUi = {
   'checking…': ['බලනවා…', 'பார்க்கிறது…'],
   'tap to see last seen': ['last seen බලන්න ඔබන්න', 'last seen பார்க்க தட்டவும்'],
   'Turn on last seen?': ['last seen සක්‍රිය කරන්නද?', 'last seen-ஐ இயக்கவா?'],
-  'WhatsApp only shows the last seen of others while your account is online. So while this is on, your contacts can see you online too. You can turn it off again in Tools > Last seen.': ['අනිත් අයගේ last seen එක WhatsApp පෙන්නන්නේ ඔයාගේ ගිණුම online තියෙද්දි විතරයි. ඒ නිසා මේක සක්‍රිය කළාම අනිත් අයටත් ඔයාව online පේනවා. Tools > Last seen එකෙන් ආයෙත් වහන්න පුළුවන්.', 'உங்கள் கணக்கு online ஆக இருக்கும்போது மட்டுமே WhatsApp மற்றவர்களின் last seen-ஐக் காட்டும். எனவே இது இயங்கும்போது உங்கள் தொடர்புகளும் உங்களை online ஆகக் காண்பார்கள். Tools > Last seen-இல் மீண்டும் அணைக்கலாம்.'],
+  'Like in WhatsApp: while a chat is open you are online, so you can see the other person online too. When you close the chat you are offline again.': ['WhatsApp එකේ වගේම: කතාබහක් ඇරලා තියෙද්දි ඔයා online, ඒ නිසා එයා online ද කියලත් පේනවා. කතාබහ වැහුවම ඔයා ආයෙත් offline.', 'WhatsApp போலவே: அரட்டை திறந்திருக்கும்போது நீங்கள் online, எனவே மற்றவர் online ஆக உள்ளாரா என்றும் தெரியும். அரட்டையை மூடினால் மீண்டும் offline.'],
   'typing…': ['ලියනවා…', 'எழுதுகிறார்…'],
   'AI assistant': ['AI සහායක', 'AI உதவியாளர்'],
   'Talk to the team': ['කණ්ඩායමට කියන්න', 'குழுவுடன் பேசு'],
