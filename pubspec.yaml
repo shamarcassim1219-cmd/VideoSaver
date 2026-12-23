@@ -3,7 +3,7 @@ description: Zanebot - video downloader and WhatsApp/Telegram bots. Made by Loca
 publish_to: 'none'
 
 # versionName+versionCode. Old Kotlin app ended at 1.4.3 / 265, so the Flutter app starts above it.
-version: 1.1.2+616
+version: 1.1.3+617
 environment:
   sdk: '>=3.4.0 <4.0.0'
 

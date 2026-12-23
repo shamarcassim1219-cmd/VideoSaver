@@ -1702,6 +1702,38 @@ const spamTrack = new Map()
       saveChats()
       return true
     },
+    // Remove one chat from the app's chat list (the bot keeps working; a new message starts the chat again).
+    removeChat: (jid) => {
+      chatStore.delete(normJid(jid))
+      saveChats()
+      return true
+    },
+    // Clear every chat from the app's chat list.
+    clearChats: () => {
+      chatStore.clear()
+      saveChats()
+      return true
+    },
+    // Reply to a contact's status: a message to them that quotes their status (like WhatsApp). Falls back to a plain message.
+    replyStatus: async (jid, statusId, text) => {
+      const sock = session.sock
+      if (!sock) throw new Error('not_running')
+      const poster = normJid(jid)
+      const t = String(text || '').trim()
+      if (!t) throw new Error('empty')
+      const stored = mediaStore.get(String(statusId))
+      const quoted = { key: { remoteJid: 'status@broadcast', id: String(statusId), participant: poster, fromMe: false }, message: stored?.message || { conversation: '' } }
+      let sent
+      try {
+        sent = await sock.sendMessage(poster, { text: t }, { quoted })
+      } catch {
+        sent = await sock.sendMessage(poster, { text: t })
+      }
+      recordMsg({ key: { remoteJid: poster, id: sent?.key?.id || ('app' + Date.now()), fromMe: true },
+        message: sent?.message || { conversation: t },
+        messageTimestamp: Math.floor(Date.now() / 1000) })
+      return true
+    },
     // Photo or voice note sent from the Zanebot app's chat screen.
     sendMedia: async (jid, { kind, data, caption, secs, once, name, mime }) => {
       const sock = session.sock

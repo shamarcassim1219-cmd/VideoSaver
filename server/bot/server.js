@@ -1282,9 +1282,9 @@ async function handle(req, res) {
   {
     const p = url.pathname
     const toolOf = p === '/api/chats' ? (body.locked === true || body.locked === '1' ? 'locked' : 'chats')
-      : (p === '/api/viewonce' || p === '/api/viewonce/delete' || p === '/api/chat' || p === '/api/chat/send' || p === '/api/chat/send-media' || p === '/api/chat/send-sticker' || p === '/api/chat/send-location' || p === '/api/chat/send-contact' || p === '/api/chat/send-poll' || p === '/api/chat/stickers' || p === '/api/chat/disappear' || p === '/api/chat/edit' || p === '/api/chat/delete' || p === '/api/chat/older' || p === '/api/profile' || p === '/api/profile/photo' || p === '/api/deleted') ? 'chats'
+      : (p === '/api/viewonce' || p === '/api/viewonce/delete' || p === '/api/chat' || p === '/api/chat/send' || p === '/api/chat/send-media' || p === '/api/chat/send-sticker' || p === '/api/chat/send-location' || p === '/api/chat/send-contact' || p === '/api/chat/send-poll' || p === '/api/chat/stickers' || p === '/api/chat/remove' || p === '/api/chats/clear' || p === '/api/chat/disappear' || p === '/api/chat/edit' || p === '/api/chat/delete' || p === '/api/chat/older' || p === '/api/profile' || p === '/api/profile/photo' || p === '/api/deleted') ? 'chats'
       : p === '/api/blocked' ? (body.block || body.unblock ? 'chats' : 'blocked') : p === '/api/meme' ? 'meme' : p.startsWith('/api/soundsticker') ? 'soundsticker' : p === '/api/schedule' ? 'schedule'
-      : p === '/api/calls' ? 'calls' : p === '/api/statuses' ? 'statuses' : p === '/api/report' ? 'report'
+      : p === '/api/calls' ? 'calls' : (p === '/api/statuses' || p === '/api/status/reply') ? 'statuses' : p === '/api/report' ? 'report'
       : (p === '/api/presence' || p === '/api/presence/mode') ? 'lastseen'
       : p === '/api/numinfo' ? 'numcheck'
       : p.startsWith('/api/spy/') ? 'spy' : p.startsWith('/api/stego/') ? 'stego' : p === '/api/boom' ? 'boom' : p === '/api/prank' ? 'prank' : p === '/api/bulk' ? 'bulk' : p.startsWith('/api/videocall') ? 'vcall'
@@ -1954,6 +1954,41 @@ async function handle(req, res) {
           return send(res, 500, { error: 'send_failed', message: m })
         }
         return send(res, 200, { ok: true, ...s.chatMsgs(jid) })
+      }
+      case '/api/chat/remove': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        const jid = String(body.jid || '')
+        if (!jid) return send(res, 400, { error: 'no_jid' })
+        try { s.removeChat(jid) } catch { return send(res, 500, { error: 'failed', message: 'Could not delete this chat.' }) }
+        return send(res, 200, { ok: true })
+      }
+      case '/api/chats/clear': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        try { s.clearChats() } catch { return send(res, 500, { error: 'failed', message: 'Could not clear the chats.' }) }
+        return send(res, 200, { ok: true })
+      }
+      case '/api/status/reply': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        const jid = String(body.jid || ''); const id = String(body.id || '')
+        if (!jid || !id) return send(res, 400, { error: 'no_jid' })
+        try { await s.replyStatus(jid, id, body.text) }
+        catch (e) {
+          const m = e.message === 'empty' ? 'Write a message first.' : 'Could not send this reply. Please try again.'
+          return send(res, 500, { error: 'send_failed', message: m })
+        }
+        return send(res, 200, { ok: true })
       }
       case '/api/chat/disappear': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
