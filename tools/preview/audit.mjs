@@ -13,7 +13,7 @@ const NA = '94722222222', KA = crypto.randomBytes(24).toString('hex'), accOf = (
 fs.mkdirSync(path.join(S, NA)); fs.writeFileSync(path.join(S, NA, 'meta.json'), JSON.stringify({ token: KA, created: now, acc: accOf('a@audit.test'), device: 'android-audit-phone-000a' }))
 let bad = 0, n = 0
 const ok = (c, what) => { n++; if (!c) { bad++; console.log('AUDIT-FAIL ' + what) } }
-const p = spawn('node', ['server.js'], { env: { PATH: process.env.PATH, HOME: R, NODE_ENV: 'production', PORT, HOST: '127.0.0.1', SESSIONS_DIR: S, PLANS_FILE: path.join(R, 'plans.json'), ADMIN_KEY: KEY, DATA_KEY: crypto.randomBytes(32).toString('hex'), REQUIRE_SIG: '0', TRUST_PROXY: '1' }, stdio: ['ignore', 'pipe', 'pipe'] })
+const p = spawn('node', ['server.js'], { env: { PATH: process.env.PATH, HOME: R, NODE_ENV: 'production', PORT, HOST: '127.0.0.1', SESSIONS_DIR: S, PLANS_FILE: path.join(R, 'plans.json'), ADMIN_KEY: KEY, DATA_KEY: crypto.randomBytes(32).toString('hex'), REQUIRE_SIG: '0', TRUST_PROXY: '1', EMAIL_PROVIDER: 'brevo', EMAIL_API_KEY: 'x', EMAIL_FROM: 'a@audit.test', EMAIL_TEST_URL: 'http://127.0.0.1:9/' }, stdio: ['ignore', 'pipe', 'pipe'] })
 let log = ''; p.stdout.on('data', (d) => { log += d }); p.stderr.on('data', (d) => { log += d })
 let ip = 1
 const call = async (url, { body, token, dev = 'android-audit-phone-0001', head = {}, method, fresh = true } = {}) => {
@@ -76,7 +76,7 @@ try {
     for (const t of [TB, '']) { const x = await call(r, { token: t, dev: 'android-audit-phone-000a', body: { number: NA, token: KA, jid: 'x@s.whatsapp.net', id: 'x', text: 'x', acc: accOf('a@audit.test') } }); ok(x.c >= 400 && !x.t.includes(KA), `${r} works with a stolen bot key: ${x.c}`) }
   }
   // A himself without a plan: a changed app does not open the paid tools
-  for (const r of ['/api/bulk', '/api/spy/lock', '/api/stego/hide', '/api/boom', '/api/prank', '/api/schedule', '/api/videocall', '/api/voice/try', '/api/chatvideo', '/api/soundsticker']) { const x = await call(r, { token: TO, dev: 'android-audit-phone-000o', body: { number: NA, token: KA, pro: true, tier: 'pro', plan: 'pro' } }); ok(x.c >= 400, `${r} opens without a plan: ${x.c}`) }
+  for (const r of ['/api/bulk', '/api/spy/lock', '/api/stego/hide', '/api/boom', '/api/prank', '/api/schedule', '/api/videocall', '/api/voice/try', '/api/chatvideo', '/api/soundsticker']) { const x = await call(r, { token: TA, dev: 'android-audit-phone-000a', body: { number: NA, token: KA, pro: true, tier: 'pro', plan: 'pro' } }); ok(x.c === 403 && /need_pro|tool_off/.test(x.j?.error), `${r} opens without a plan: ${x.c} ${x.j?.error}`) }
   // money: many buys in the same moment, own prices, minus days
   const W = (body) => call('/api/wallet/buy', { token: TA, dev: 'android-audit-phone-000a', body })
   const dp = await adm('/admin/offers', { offers: [{ name: 'Audit', days: 30, price: 'Rs. 300', tier: 'pro' }] }); ok(dp.c === 200, 'offers ' + dp.c)
