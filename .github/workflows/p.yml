@@ -1,0 +1,24 @@
+name: probe
+on: { push: { branches: [pk] } }
+permissions: { contents: write }
+jobs:
+  a:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: |
+          set +e; mkdir -p /tmp/o; node probe.mjs > /tmp/o/api.txt 2>&1
+          (sudo apt-get update -q; sudo apt-get install -yq ffmpeg) >/dev/null 2>&1
+          sudo curl -fsSLo /usr/local/bin/yt-dlp https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/latest/download/yt-dlp_linux && sudo chmod +x /usr/local/bin/yt-dlp
+          python3 -m venv /tmp/py && /tmp/py/bin/pip install -q gallery-dl "yt-dlp[default,curl-cffi]" onnxruntime numpy pillow
+          for u in "https://x.com/NASA/status/1590543017049346048" "https://twitter.com/freethenipple/status/643211948184596480" "https://www.pinterest.com/pin/664281013778109217/" "https://www.dailymotion.com/video/x5kesuj" "https://www.dailymotion.com/video/x89eyek" "https://streamable.com/dnd1" "https://clips.twitch.tv/FaintLightGullWholeWheat" "https://www.threads.net/@zuck/post/C8q0gYVvZyF" "https://vimeo.com/76979871" "https://vimeo.com/22439234" "https://www.reddit.com/r/videos/comments/6rrwyj/that_small_heart_attack/" "https://www.instagram.com/reel/Chunk8-jurw/" "https://www.instagram.com/p/aye83DjauH/" "https://www.snapchat.com/spotlight/W7_EDlXWTBiXAEEniNoMPwAAYYWtidGhudGZpAX1TKn0JAX1TKnXJAAAAAA" "scsearch3:manike mage hithe yohani" "scsearch3:shape of you ed sheeran"; do
+            echo "== $u"; timeout 60 yt-dlp --force-ipv4 --no-warnings --print "%(extractor)s | %(title).60s | %(ext)s | %(duration)s" -- "$u" 2>&1 | tail -3 | cut -c1-260
+          done > /tmp/o/dl.txt 2>&1
+          for u in "https://vimeo.com/76979871" "https://www.reddit.com/r/videos/comments/6rrwyj/that_small_heart_attack/" "https://www.instagram.com/reel/Chunk8-jurw/"; do echo "== imp $u"; timeout 60 /tmp/py/bin/yt-dlp --impersonate chrome --force-ipv4 --no-warnings --print "%(extractor)s | %(title).60s" -- "$u" 2>&1 | tail -2 | cut -c1-260; done >> /tmp/o/dl.txt 2>&1
+          for c in macos android ios web; do echo "== vimeo $c"; timeout 60 yt-dlp --extractor-args "vimeo:client=$c" --no-warnings --print "%(title)s" https://vimeo.com/76979871 2>&1 | tail -1 | cut -c1-200; done >> /tmp/o/dl.txt
+          for u in "https://www.pinterest.com/pin/664281013778109217/" "https://www.reddit.com/r/videos/comments/6rrwyj/that_small_heart_attack/" "https://www.instagram.com/p/aye83DjauH/" "https://www.threads.net/@zuck/post/C8q0gYVvZyF"; do echo "== gdl $u"; timeout 60 /tmp/py/bin/gallery-dl -g "$u" 2>&1 | tail -2 | cut -c1-260; done >> /tmp/o/dl.txt
+          cd /tmp/o; for m in u2netp silueta u2net_human_seg isnet-general-use; do curl -fsSL -o $m.onnx https://github.com/danielgatis/rembg/releases/download/v0.0.0/$m.onnx && ls -l $m.onnx && sha256sum $m.onnx; done > models.txt 2>&1; rm -f u2net_human_seg.onnx isnet-general-use.onnx
+          git init -q -b pk-out && git add -A && git -c user.name=ci -c user.email=ci@x commit -qm "${{ github.sha }}" && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" pk-out

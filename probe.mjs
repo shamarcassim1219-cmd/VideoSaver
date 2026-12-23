@@ -1,0 +1,20 @@
+const B='ZanebotServer/1.0 (https://zanebot.online; zanebot.online@gmail.com)', C='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+const p=async(n,u,o={},ua=B)=>{const t=Date.now();try{const r=await fetch(u,{...o,signal:AbortSignal.timeout(20000),headers:{'user-agent':ua,accept:'application/json',...o.headers}});const x=await r.text();console.log(`## ${n} ${r.status} ${Date.now()-t}ms ${r.headers.get('content-type')} len=${x.length}\n   ${x.replace(/\s+/g,' ').slice(0,700)}`);return x}catch(e){console.log(`## ${n} ERR ${e.message} ${e.cause?.code||''}`)}}
+for(const [k,ua] of [['bot',B],['chrome',C]]){await p('wiki '+k,'https://en.wikipedia.org/w/api.php?action=opensearch&limit=1&format=json&search=Sri%20Lanka',{},ua);await p('wikisum '+k,'https://en.wikipedia.org/api/rest_v1/page/summary/Sri_Lanka',{},ua);await p('dict '+k,'https://api.dictionaryapi.dev/v2/entries/en/happy',{},ua);await p('anime '+k,'https://api.jikan.moe/v4/anime?limit=1&sfw=true&q=Naruto',{},ua)}
+await p('wiktionary','https://en.wiktionary.org/api/rest_v1/page/definition/happy')
+await p('country v3.1','https://restcountries.com/v3.1/name/Sri%20Lanka?fields=name,capital,population,region,languages,currencies,flags,area')
+await p('country v3.1 b','https://restcountries.com/v3.1/name/Sri%20Lanka');await p('country v5','https://restcountries.com/v5/name/Sri%20Lanka')
+await p('countriesnow','https://countriesnow.space/api/v0.1/countries/population/q?country=Sri%20Lanka')
+await p('worldbank','https://api.worldbank.org/v2/country/LK/indicator/SP.POP.TOTL?format=json&mrnev=1')
+await p('mledoze','https://raw.githubusercontent.com/mledoze/countries/master/dist/countries.json')
+await p('itunes','https://itunes.apple.com/search?media=movie&entity=movie&limit=1&term=Inception');await p('itunes us','https://itunes.apple.com/search?country=US&media=movie&limit=2&term=Inception');await p('itunes gb','https://itunes.apple.com/search?country=GB&entity=movie&limit=2&term=Inception')
+await p('imdb','https://v3.sg.media-imdb.com/suggestion/x/inception.json',{},C)
+await p('wikidata film','https://www.wikidata.org/w/api.php?action=wbsearchentities&search=Inception&language=en&format=json&limit=5')
+await p('wikisearch film','https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=Inception%20film&srlimit=3&format=json')
+await p('anilist','https://graphql.anilist.co',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({query:'query($s:String){Media(search:$s,type:ANIME,isAdult:false){title{romaji english} seasonYear averageScore episodes status genres description(asHtml:false) coverImage{extraLarge} siteUrl}}',variables:{s:'Naruto'}})})
+await p('ipwho dom','https://ipwho.is/google.com');await p('ipwho','https://ipwho.is/142.250.72.14')
+await p('kitsu','https://kitsu.io/api/edge/anime?filter[text]=naruto&page[limit]=1')
+await p('mymemory','https://api.mymemory.translated.net/get?q=I%20love%20music&langpair=en|si')
+for(let i=0;i<4;i++)await p('gtx'+i,'https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=si&dt=t&q=I%20love%20music');await p('gtx2','https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=si&q=I%20love%20music')
+await p('rxddit','https://www.rxddit.com/r/videos/comments/6rrwyj/that_small_heart_attack/',{headers:{accept:'text/html'}},'TelegramBot (like TwitterBot)');await p('reddit json','https://www.reddit.com/r/videos/comments/6rrwyj/.json')
+await p('vimeo cfg','https://player.vimeo.com/video/76979871/config',{},C);await p('fxtwitter','https://api.fxtwitter.com/NASA/status/1590543017049346048')
