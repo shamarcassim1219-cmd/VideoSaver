@@ -1,5 +1,9 @@
 // English text -> [Sinhala, Tamil]. Used through tx() in lang.dart.
 const Map<String, List<String>> kUi = {
+  'Do you want to log out? Pro and the wallet stay with {email}. To log in again you confirm it with a link in your email.': ['ඉවත් වෙන්න අවශ්‍යද? Pro සහ පසුම්බිය {email} එක්ක තියෙනවා. ආයෙත් ඇතුළු වෙද්දි ඊමේල් එකට එන ලින්ක් එකකින් තහවුරු කරන්න ඕන.', 'வெளியேற வேண்டுமா? Pro மற்றும் வாலட் {email} உடன் இருக்கும். மீண்டும் உள்நுழைய உங்கள் மின்னஞ்சலில் வரும் இணைப்பால் உறுதிசெய்ய வேண்டும்.'],
+  'Unlink your bot first': ['මුලින්ම බොට් එක විසන්ධි කරන්න', 'முதலில் பாட்டின் இணைப்பை நீக்கவும்'],
+  'Your bot is still linked to this account. For your safety, unlink it in the Bots tab first. Then you can log out.': ['ඔයාගේ බොට් එක තවම මේ ගිණුමට සම්බන්ධයි. ආරක්ෂාවට, මුලින්ම බොට්ස් ටැබ් එකෙන් ඒක විසන්ධි කරන්න. ඊට පස්සේ ලොග් අවුට් වෙන්න පුළුවන්.', 'உங்கள் பாட் இன்னும் இந்தக் கணக்குடன் இணைந்துள்ளது. பாதுகாப்புக்காக, முதலில் Bots தாவலில் அதை நீக்கவும். பிறகு வெளியேறலாம்.'],
+  'Go to Bots': ['බොට්ස් එකට යන්න', 'Bots-க்குச் செல்'],
   'Do you have a promo code?': ['ඔයාට ප්‍රොමෝ කේතයක් තියෙනවද?', 'உங்களிடம் promo code உள்ளதா?'],
   'Type it here if somebody gave you one. If not, just skip.': ['කවුරුහරි දුන්න එකක් තියෙනවා නම් මෙතන ගහන්න. නැත්නම් මඟ හරින්න.', 'யாராவது கொடுத்திருந்தால் இங்கே உள்ளிடவும். இல்லையென்றால் தவிர்க்கவும்.'],
   'Type your promo code.': ['ප්‍රොමෝ කේතය ගහන්න.', 'உங்கள் promo code-ஐ உள்ளிடவும்.'],
@@ -179,7 +183,6 @@ const Map<String, List<String>> kUi = {
   'Account': ['ගිණුම', 'கணக்கு'],
   'Unlink your bot first': ['මුලින් බොට් එක විසන්ධි කරන්න', 'முதலில் பாட்டைத் துண்டிக்கவும்'],
   'Log out?': ['ඉවත් වෙනවද?', 'வெளியேறவா?'],
-  'A WhatsApp / Telegram bot is still linked. Unlink it in the Bots tab, then log out.': ['WhatsApp / Telegram බොට් එකක් තවම සම්බන්ධයි. Bots ටැබ් එකෙන් විසන්ධි කර ඉවත් වන්න.', 'WhatsApp / Telegram பாட் இன்னும் இணைந்துள்ளது. Bots தாவலில் துண்டித்து வெளியேறவும்.'],
   'Do you want to log out of this account?': ['මේ ගිණුමෙන් ඉවත් වෙනවද?', 'இந்தக் கணக்கிலிருந்து வெளியேற வேண்டுமா?'],
   'Log out': ['ඉවත් වන්න', 'வெளியேறு'],
   'Logging out…': ['ඉවත් වෙමින්…', 'வெளியேறுகிறது…'],
@@ -615,7 +618,6 @@ const Map<String, List<String>> kUi = {
   'Free trial: {t} remaining': ['නොමිලේ කාලය: {t} ඉතිරියි', 'இலவச காலம்: {t} மீதம்'],
   'Your plan has ended': ['ඔබේ පැකේජය ඉවරයි', 'உங்கள் திட்டம் முடிந்தது'],
   '30 days of Pro': ['Pro දින 30ක්', '30 நாள் Pro'],
-  'Do you want to log out? Pro, the wallet and your linked number stay with {email}. Log in with it again to get them back.': ['ඉවත් වෙන්න අවශ්‍යද? Pro, wallet එක සහ සම්බන්ධ කළ අංකය {email} එක්ක තියෙනවා. ආයෙත් ඒකෙන්ම ඇතුළු වුණාම ඒ ඔක්කොම ලැබෙනවා.', 'வெளியேறவா? Pro, wallet, இணைத்த எண் ஆகியவை {email} உடன் இருக்கும். மீண்டும் அதில் உள்நுழைந்தால் அனைத்தும் கிடைக்கும்.'],
   'You have the newest version': ['ඔබ ළඟ තියෙන්නේ අලුත්ම අනුවාදය', 'உங்களிடம் புதிய பதிப்பு உள்ளது'],
   'A new version is ready': ['අලුත් අනුවාදයක් ඇවිත්', 'புதிய பதிப்பு தயார்'],
   'Your version': ['ඔබේ අනුවාදය', 'உங்கள் பதிப்பு'],

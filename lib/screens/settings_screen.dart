@@ -389,15 +389,33 @@ class _AccountCardState extends State<_AccountCard> {
         (_) => false,
       );
 
+  /// No log out while a bot is linked: it would go on running for an account that nobody is logged in with.
+  Future<void> _unlinkFirst() async {
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        backgroundColor: VC.dialog,
+        icon: Icon(Icons.link_off_rounded, color: VC.red, size: 34),
+        title: Text(tx('Unlink your bot first'), textAlign: TextAlign.center),
+        content: Text(tx('Your bot is still linked to this account. For your safety, unlink it in the Bots tab first. Then you can log out.')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: Text(tx('Cancel'))),
+          TextButton(onPressed: () => Navigator.pop(d, true), child: Text(tx('Go to Bots'))),
+        ],
+      ),
+    );
+    if (go == true) tabRequest.value = 'bots';
+  }
+
   Future<void> _logout() async {
     if (_busy) return;
-    if (BotApi.I.linked && !BotApi.I.planByAccount) return _toast(context, tx('A WhatsApp / Telegram bot is still linked. Unlink it in the Bots tab, then log out.'));
+    if (BotApi.I.linked) return _unlinkFirst();
     final ok = await showDialog<bool>(
       context: context,
       builder: (d) => AlertDialog(
         backgroundColor: VC.dialog,
         title: Text(tx('Log out?')),
-        content: Text(tx('Do you want to log out? Pro, the wallet and your linked number stay with {email}. Log in with it again to get them back.', {'email': AccountApi.I.email})),
+        content: Text(tx('Do you want to log out? Pro and the wallet stay with {email}. To log in again you confirm it with a link in your email.', {'email': AccountApi.I.email})),
         actions: [
           TextButton(onPressed: () => Navigator.pop(d, false), child: Text(tx('Cancel'))),
           TextButton(onPressed: () => Navigator.pop(d, true), child: Text(tx('Log out'))),
@@ -435,6 +453,7 @@ class _AccountCardState extends State<_AccountCard> {
     } on AccountError catch (e) {
       if (mounted) {
         Navigator.of(context, rootNavigator: true).pop();
+        if (e.code == 'bot_linked') return unawaited(_unlinkFirst());
         _toast(context, tx("Couldn't log out: {why} You are still logged in.", {'why': e.message}));
       }
     } catch (_) {

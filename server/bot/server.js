@@ -2581,6 +2581,7 @@ initRewards({
 initAccounts({
   dataDir: path.resolve(SESSIONS_DIR, '..'),
   send, rateLimited, sharedLimited,
+  botsOf: (email) => { const b = accountBots(accId(email), email); return [b.wa && 'WhatsApp', b.tg && 'Telegram'].filter(Boolean) },
   // for Shamar's account list: the WhatsApp numbers linked with an account and whether each bot is on
   waState: (n) => (isRegistered(n) ? (readMeta(n)?.disabled ? 'disabled' : runner.active('wa:' + n) ? 'connected' : sessions.get(n)?.status || 'offline') : ''),
 })

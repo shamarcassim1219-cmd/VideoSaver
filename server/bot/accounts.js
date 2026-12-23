@@ -281,7 +281,6 @@ export function linkAccountNumber(req, n) {
 // ---------------- log in on one device at a time ----------------
 const logins = createLogins({
   db: () => db, save, live: liveSessions,
-  linked: (a) => linkedNumbers(a).length > 0,
   grant: (email, d) => { const accountToken = newToken(email, d); return { ok: true, accountToken, account: pubAccount(db.byEmail[email]) } },
   notify: (a) => { try { askHook?.(accountPhones(accId(a.email))) } catch {} },
   mail: (email, label, link) => sendMail(email, 'Log in to Zanebot?', linkEmailHtml(label, link)),
@@ -682,10 +681,13 @@ export async function accountsApp(req, res, url, body, ip) {
     if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
     const t = body.accountToken || req?.headers?.['x-account-token']
     const email = accountByToken(t)
+    // a bot must not go on running for an account that nobody is logged in with
+    const bots = email ? C.botsOf?.(email) || [] : []
+    if (bots.length) return send(res, 409, { error: 'bot_linked', message: `A ${bots.join(' and ')} bot is still linked. Unlink it in the Bots tab first, then log out.` }), true
     if (email) {
       const a = db.byEmail[email]
       const h = tokHash(t)
-      a.last = a.sess?.[h]?.who || deviceOf(req, body).who   // the same device may come back without the link in the email
+      a.last = a.sess?.[h]?.who || deviceOf(req, body).who   // see logins.js: 'back'
       a.tokens = (a.tokens || []).filter((x) => !tokenEntryMatch(x, t))
       if (a.sess) delete a.sess[h]
       a.devs = (a.devs || []).filter((x) => x !== cleanDevId(body.device))   // no more notices of this account on this phone

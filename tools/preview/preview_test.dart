@@ -522,6 +522,26 @@ void main() {
         }
         Lang.I.code = 'en';
       }, () => _mock));
+  testWidgets('log out with a bot', (t) => http.runWithClient(() async {
+        for (final l in const ['si', 'en']) {
+          await _start(t);
+          Lang.I.code = l;
+          await t.runAsync(() => BotApi.I.refreshDevicePro());
+          await t.pumpWidget(_app(const Scaffold(body: SettingsScreen())));
+          await _wait(t, 4);
+          await t.scrollUntilVisible(find.byIcon(Icons.logout_rounded), 300, scrollable: find.byType(Scrollable).first);
+          await _wait(t, 1);
+          await t.ensureVisible(find.byIcon(Icons.logout_rounded));
+          await _wait(t, 1);
+          await t.tap(find.byIcon(Icons.logout_rounded));
+          await _wait(t, 3);
+          expect(find.byIcon(Icons.link_off_rounded), findsOneWidget);
+          await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/lo_$l.png'));
+          await t.pumpWidget(const SizedBox());
+          await _wait(t, 1);
+        }
+        Lang.I.code = 'en';
+      }, () => _mock));
   testWidgets('buy with a code', (t) => http.runWithClient(() async {
         _code = true;
         for (final l in const ['si', 'en']) {

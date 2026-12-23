@@ -132,6 +132,7 @@ class AccountApi {
   /// Log out on the SERVER first. Only when the server answers OK is the phone's own session cleared,
   /// so "logged out" always means logged out everywhere. Throws [AccountError] (and keeps the session)
   /// when the server can't be reached.
+  /// A linked bot has to be unlinked first: the server refuses with the code 'bot_linked'.
   Future<void> logoutServer() async {
     if (token.isNotEmpty) {
       await _call('/api/account/logout', body: {});

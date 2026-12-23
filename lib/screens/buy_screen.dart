@@ -495,17 +495,15 @@ class _BuyScreenState extends State<BuyScreen> {
     final o = _offers[_offer];
     return ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 24), children: [
       VCard(
-        child: Row(children: [
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Row(children: [
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(o['name'].toString(), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
               Text(tr('nDays', {'n': '${o['days']}'}), style: TextStyle(color: VC.sub)),
-              const SizedBox(height: 4),
-              _tag(_offer),
             ]),
           ),
           TextButton(onPressed: () => setState(() => _step = _Step.plans), child: Text(tr('choosePlan'))),
-        ]),
+        ]), const SizedBox(height: 4), _tag(_offer)]),
       ),
       if (_promo != null && _amountOf(_offer) > 0) ...[const SizedBox(height: 12), _promoCard()],
       if (_amountOf(_offer) > 0) ...[
