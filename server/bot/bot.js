@@ -970,7 +970,7 @@ const spamTrack = new Map()
         who = (pj && (contactStore.get(pj)?.name || m.pushName || contactStore.get(pj)?.notify)) || ''
       }
       if (vo && !history) saveViewOnce(m, inner)
-      const msg = { id: m.key.id, text: String(text).slice(0, 2000), at, fromMe, kind, who, rj: raw, ...(vo ? { vo: true } : {}), ...(m.key.participant ? { part: m.key.participant } : {}) }
+      const msg = { id: m.key.id, text: String(text).slice(0, 5000), at, fromMe, kind, who, rj: raw, ...(vo ? { vo: true } : {}), ...(m.key.participant ? { part: m.key.participant } : {}) }
       // delivery state of our own messages: 2 sent, 3 delivered, 4 read (later raised by messages.update / receipts)
       if (fromMe) {
         let st0 = Number(m.status) > 0 ? Number(m.status) : (history ? 0 : 2)
@@ -1085,6 +1085,27 @@ const spamTrack = new Map()
       if (deletedLog.length > 400) deletedLog.length = 400
       writeSecure(DELETED_FILE, deletedLog)
     } catch {}
+  }
+
+  // ---- "Delete for me": the owner's own deletes on the phone reach this linked device as messages.delete (only the id).
+  // What the message said is taken from the kept chat. A message the bot never got cannot be shown. ----
+  const FORME_FILE = path.join(dir, 'deletedme.json')
+  let forMeLog = (() => { const x = readJson(FORME_FILE, []); return Array.isArray(x) ? x.filter((e) => e && typeof e === 'object' && e.id) : [] })()
+  const logForMe = (keys) => {
+    let added = 0
+    for (const k of Array.isArray(keys) ? keys : []) {
+      if (!k?.id || !k.remoteJid || k.remoteJid === 'status@broadcast' || forMeLog.some((e) => e.id === k.id)) continue
+      const jid = normJid(k.remoteJid)
+      const kept = chatStore.get(jid)?.msgs?.find((x) => x.id === k.id), old = kept ? null : msgCache.get(k.id)
+      if (!kept && !old) continue
+      const kind = kept?.kind || old?.kind || 'text'
+      const text = kept ? (kind === 'text' || !('caption' in kept) ? kept.text : kept.caption || (['location', 'contact', 'poll'].includes(kind) ? kept.text : '')) : old.text
+      forMeLog.unshift({ id: k.id, jid, me: kept ? !!kept.fromMe : !!k.fromMe, from: String(kept?.who || old?.name || '').slice(0, 80), kind, text: String(text || '').slice(0, 5000), sentAt: kept?.at || old?.at || 0, at: Date.now() })
+      added++
+    }
+    if (!added) return
+    if (forMeLog.length > 400) forMeLog.length = 400
+    try { writeSecure(FORME_FILE, forMeLog) } catch {}
   }
 
   const chatName = (jid) => {
@@ -1355,6 +1376,12 @@ const spamTrack = new Map()
       return { ...e, who, jid, name: (who ? chatName(who) : '') || e.name || 'Unknown',
         chat: jid ? chatName(jid) : '', pic: who ? picOf(who) : '' }
     }),
+    // Messages the owner deleted "for me" on the phone. Chats that are locked stay out of the list.
+    deletedForMe: () => forMeLog.filter((e) => !contactStore.get(e.jid)?.locked).map((e) => {
+      const group = String(e.jid).endsWith('@g.us')
+      return { ...e, group, name: chatName(e.jid), pic: picOf(e.jid) }
+    }),
+    clearDeletedForMe: () => { forMeLog = []; writeSecure(FORME_FILE, forMeLog) },
     // Current and recent presence visible to this linked WhatsApp account.
     presence: () => {
       const contacts = presenceContacts().map((jid) => {
@@ -2301,6 +2328,7 @@ async function startBot() {
     saveChats()
     schedulePresenceSubscriptions(sock)
   })
+  sock.ev.on('messages.delete', (d) => { try { logForMe(d?.keys) } catch {} })
   // Chat lock (set on the phone) – those chats go to the app's "Locked chats" screen
   const setLocked = (rawId, locked) => {
     if (!rawId) return

@@ -37,6 +37,7 @@ MANAGE THE WHATSAPP BOT (Bots tab > WhatsApp): Settings (automatic switches, com
 CHATS: send text, photos, videos, voice messages, documents, stickers kept from the chats, location, contacts, polls and "send once" photos. Long-press a chat to add it to favourites, archive it or delete it. Deleting only removes it from the app's list.
 TOOLS:
 - Chats, Locked chats, Deleted messages, View once: messages that arrive while the bot is connected are kept there. Older ones cannot be brought back.
+- Deleted for me: messages the owner deleted with "Delete for me" on the own phone, when the bot had received them before. What another person deletes only for themselves can never be seen.
 - Statuses: contacts' statuses of the last 24 hours; answer one with text or voice.
 - Calls, Reports (a day or a week), Blocked contacts.
 - Under the name in a chat: online, typing or last seen. While a chat is open in the app the account is online, like in WhatsApp, and offline again after closing it. "tap to see last seen" shows only when the person had switched tracking off: one tap is enough; "last seen hidden" means that the contact (or your own WhatsApp privacy setting) hides it.

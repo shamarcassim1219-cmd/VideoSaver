@@ -447,6 +447,7 @@ class _ToolsPageState extends State<ToolsPage> {
         ('replies', Icons.do_not_disturb_on_rounded, const Color(0xFF34C759), tr('busyReplies'), const RepliesPage()),
         ('locked', Icons.lock_rounded, const Color(0xFF5E5CE6), tr('tLocked'), const ChatsPage(locked: true)),
         ('chats', Icons.delete_sweep_rounded, const Color(0xFFFF375F), tr('tDeleted'), const DeletedPage()),
+        ('chats', Icons.auto_delete_rounded, const Color(0xFFBF5AF2), tx('Deleted for me'), const DeletedForMePage()),
         ('chats', Icons.visibility_rounded, const Color(0xFFE08A00), tr('tViewOnce'), const ViewOncePage()),
       ]),
       (tx('Activity'), [
@@ -2397,6 +2398,113 @@ class DeletedPage extends StatelessWidget {
                             : kind == 'document'
                                 ? () => _saveMedia(c, m['id'].toString(), kind: 'document')
                                 : null,
+          );
+        },
+      );
+}
+
+/// Messages I deleted "for me" on the phone. The bot had kept them, so they can still be read here.
+class DeletedForMePage extends StatelessWidget {
+  const DeletedForMePage({super.key});
+
+  Future<void> _clear(BuildContext c, VoidCallback reload) async {
+    final ok = await showDialog<bool>(
+      context: c,
+      builder: (d) => AlertDialog(
+        title: Text(tx('Clear this list?')),
+        content: Text(tx('These messages are removed from this list for good.')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: Text(tr('cancel'))),
+          FilledButton(style: FilledButton.styleFrom(backgroundColor: VC.red), onPressed: () => Navigator.pop(d, true), child: Text(tx('Delete all'))),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await BotApi.I.api('/api/deleted', body: {'me': true, 'clear': true});
+      reload();
+    } catch (e) {
+      if (c.mounted) _toast(c, _err(e));
+    }
+  }
+
+  void _full(BuildContext c, Map m) {
+    final text = (m['text'] ?? '').toString();
+    final kind = (m['kind'] ?? 'text').toString();
+    final id = m['id'].toString();
+    final open = switch (kind) {
+      'image' || 'sticker' => () => _showImage(c, id),
+      'video' => () => _playVideo(c, id),
+      'audio' => () => _playAudio(c, id),
+      'document' => () => _saveMedia(c, id, kind: 'document'),
+      _ => null,
+    };
+    if (text.isEmpty) {
+      open?.call();
+      return;
+    }
+    final sent = ((m['sentAt'] as num?) ?? 0).toInt();
+    showDialog<void>(
+      context: c,
+      builder: (d) => AlertDialog(
+        title: Text(m['name'].toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
+        content: SingleChildScrollView(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            if (sent > 0)
+              Text(
+                '${m['me'] == true ? tr('you') : (m['from'] ?? '').toString().isNotEmpty ? m['from'] : m['name']} · ${MaterialLocalizations.of(c).formatShortDate(DateTime.fromMillisecondsSinceEpoch(sent))} ${TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch(sent)).format(c)}',
+                style: TextStyle(color: VC.sub, fontSize: 12.5),
+              ),
+            const SizedBox(height: 8),
+            SelectableText(text, style: const TextStyle(fontSize: 15, height: 1.4)),
+          ]),
+        ),
+        actions: [
+          if (open != null)
+            TextButton(
+              onPressed: () {
+                Navigator.pop(d);
+                open();
+              },
+              child: Text(tx('Open')),
+            ),
+          TextButton(onPressed: () => _copyText(d, text), child: Text(tr('copy'))),
+          TextButton(onPressed: () => Navigator.pop(d), child: Text(tr('done'))),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => _ListPage(
+        title: tx('Deleted for me'),
+        empty: tx('Nothing here yet. When you delete a message "for me" on your phone, it shows up here.'),
+        autoRefresh: const Duration(seconds: 15),
+        load: () async => (((await BotApi.I.api('/api/deleted', query: {'me': '1'}))['deleted'] as List?) ?? []).cast<Map>().where((m) => m.containsKey('me')).toList(),
+        header: (c, reload) => [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 4, 0, 8),
+            child: Row(children: [
+              Expanded(
+                child: Text(tx('Only messages that the bot had received before you deleted them.'), style: TextStyle(color: VC.sub, fontSize: 12.5)),
+              ),
+              IconButton(tooltip: tx('Delete all'), onPressed: () => _clear(c, reload), icon: Icon(Icons.delete_sweep_outlined, color: VC.red)),
+            ]),
+          ),
+        ],
+        item: (c, m, _) {
+          final kind = (m['kind'] ?? 'text').toString();
+          final text = (m['text'] ?? '').toString();
+          final from = m['me'] == true ? tr('you') : (m['group'] == true ? (m['from'] ?? '').toString() : '');
+          final body = text.isNotEmpty ? text : tr('k_$kind');
+          return _row(
+            lead: _Avatar(m['name'].toString(), size: 40, group: m['group'] == true, jid: m['jid']?.toString()),
+            title: m['name'].toString(),
+            sub: from.isEmpty ? body : '$from: $body',
+            trail: _ago(c, ((m['at'] as num?) ?? 0).toInt()),
+            trailing: kind != 'text' ? Icon(_kindIcon[kind] ?? Icons.attach_file_rounded, size: 16, color: VC.sub) : null,
+            onLongPress: text.isEmpty ? null : () => _copyText(c, text),
+            onTap: () => _full(c, m),
           );
         },
       );

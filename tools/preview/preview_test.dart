@@ -129,6 +129,12 @@ final _mock = MockClient((r) async {
   if (p == '/api/status') return _j({'status': 'pairing', 'code': 'K7QM-4XRD', 'pairLeft': 161000, 'plan': {'type': 'new', 'until': 0, 'now': now, 'active': true}});
   if (p == '/api/link/check') return _j({'state': 'ok', 'trial': false});
   if (p == '/api/ios/config') return _j({'ok': true, 'on': true, 'latest': {'build': _latest, 'name': '1.0.1', 'url': 'https://github.com/x/y/Zanebot.ipa'}});
+  if (p == '/api/deleted') {
+    return _j({'ok': true, 'deleted': [
+      {'id': '1', 'jid': 'a@s.whatsapp.net', 'name': 'Nimal', 'me': true, 'kind': 'text', 'text': 'හෙට උදේ 9ට හම්බවෙමු', 'sentAt': now - 9000000, 'at': now - 60000, 'group': false},
+      {'id': '2', 'jid': 'b@g.us', 'name': 'Family', 'me': false, 'from': 'Kamal', 'kind': 'image', 'text': '', 'sentAt': now - 9900000, 'at': now - 600000, 'group': true},
+    ]});
+  }
   if (p == '/api/support/list') return _j({'threads': []});
   if (p == '/api/support/thread') {
     return _j({'thread': {'id': 'x', 'type': 'help', 'subject': 'Help', 'status': 'open', 'ai': true, 'messages': [
@@ -292,6 +298,7 @@ void main() {
     expect(find.textContaining('Telegram bot reward'), findsNothing);
   });
   shot('8_call', () => const VideoCallPage());
+  shot('8_forme', () => const DeletedForMePage());
   shot('8_support', () => const ThreadScreen(threadId: 'x', helpMode: true));
   shot('4_wallet', () => const WalletScreen());
   shot('5_update_new', () => IphoneUpdatePage(updater: appUpdater));

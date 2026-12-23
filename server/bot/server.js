@@ -1850,6 +1850,10 @@ async function handle(req, res) {
         if (!n) return send(res, 401, { error: 'bad_token' })
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        if (body.me === true || body.me === '1') {
+          if (req.method === 'POST' && body.clear === true) s.clearDeletedForMe()
+          return send(res, 200, { ok: true, deleted: s.deletedForMe() })
+        }
         return send(res, 200, { ok: true, deleted: s.deleted() })
       }
       case '/api/chat/older': {
