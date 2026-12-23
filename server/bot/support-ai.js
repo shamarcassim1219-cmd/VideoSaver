@@ -1,4 +1,4 @@
-// The AI helper of the in-app Help chat (Gemini). It knows the app, reads the photos people send, and hands the chat to
+// The AI helper of the in-app Help chat (Cloudflare Workers AI or Gemini). It knows the app, reads the photos people send, and hands the chat to
 // the Local Team when it is not sure or when the person asks for a human. It cannot change anything: it only writes text.
 // The key stays on this server (GEMINI_API_KEY in /etc/ms-bot.env). Without it every message goes to the team, as before.
 import { AUTO, GROUPS, TG_AUTO, TG_GROUPS } from './data.js'
@@ -9,7 +9,10 @@ const MODEL = () => (process.env.GEMINI_MODEL || 'gemini-3.8-flash').replace(/[^
 const PER_DAY = () => Number(process.env.SUPPORT_AI_DAY) || 40          // answers for one phone / account a day
 const ALL_DAY = () => Number(process.env.SUPPORT_AI_TOTAL) || 1000      // answers of the whole server a day
 let restUntil = 0
-export const aiReady = () => !!KEY() && Date.now() > restUntil
+// Cloudflare Workers AI (free: 10,000 neurons a day, about 150 answers). With CF_AI_TOKEN set it is used instead of Gemini.
+const CF_TOKEN = () => process.env.CF_AI_TOKEN || ''
+const CF_URL = () => `https://api.cloudflare.com/client/v4/accounts/${(process.env.CF_ACCOUNT_ID || 'e4ea771a8aa4a41ccfe087adb81e1c5e').replace(/\W/g, '')}/ai/run/${(process.env.CF_AI_MODEL || '@cf/google/gemma-4-26b-a4b-it').replace(/[^\w@/.-]/g, '')}`
+export const aiReady = () => !!(CF_TOKEN() || KEY()) && Date.now() > restUntil
 
 let use = { day: '', all: 0, n: new Map() }
 const today = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10)
@@ -87,6 +90,32 @@ const mimeOf = (b) => b[0] === 0xff && b[1] === 0xd8 ? 'image/jpeg' : b.slice(0,
  * The next answer. messages = the thread ({from, text, img}), readImg(name) = Buffer or null.
  * Returns {reply, forward}; throws when there is no usable answer (the caller hands over to the team).
  */
+/** Asks Cloudflare; gives the same shape as Gemini's answer. */
+async function askCf(body) {
+  const messages = [{ role: 'system', content: body.system_instruction.parts[0].text }, ...body.contents.map((c) => ({
+    role: c.role === 'model' ? 'assistant' : 'user',
+    content: c.parts.some((p) => p.inline_data)
+      ? c.parts.map((p) => p.inline_data ? { type: 'image_url', image_url: { url: `data:${p.inline_data.mime_type};base64,${p.inline_data.data}` } } : { type: 'text', text: p.text })
+      : c.parts.map((p) => p.text).join('\n')
+  }))]
+  let why = ''
+  for (let i = 0; i < 2; i++) {
+    let r
+    try {
+      r = await fetch(CF_URL(), {
+        method: 'POST', signal: AbortSignal.timeout(45_000), headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${CF_TOKEN()}` },
+        body: JSON.stringify({ messages, max_tokens: 1500, response_format: { type: 'json_object' }, chat_template_kwargs: { enable_thinking: false } })
+      })
+    } catch (e) { why = `cloudflare no answer (${e?.name || 'Error'})`; continue }
+    const j = await r.json().catch(() => null)
+    if (r.ok) return { candidates: [{ content: { parts: [{ text: String(j?.result?.choices?.[0]?.message?.content ?? j?.result?.response ?? '') }] } }] }
+    why = `cloudflare http_${r.status} ${j?.errors?.[0]?.code || ''}`.trim()
+    // a wrong token, or today's free part is used up: the team answers for a while
+    if ([401, 403].includes(r.status) || r.status === 429 || j?.errors?.[0]?.code === 4006) { restUntil = Date.now() + 10 * 60_000; break }
+    if (r.status < 500) break
+  }
+  throw new Error(why)
+}
 /** Asks Gemini. A busy, limited or missing model: the next one. A refused key: the helper rests for 10 minutes and the team answers. */
 async function ask(body) {
   let why = ''
@@ -130,7 +159,7 @@ export async function supportAnswer({ who, messages, offers, methods, mine, read
     if (prev?.role === role) prev.parts.push(...parts); else contents.push({ role, parts })
   })
   if (contents[contents.length - 1]?.role !== 'user') throw new Error('nothing')
-  const j = await ask({ system_instruction: { parts: [{ text: knowledge(offers, methods, mine) }] }, contents, store: false,
+  const j = await (CF_TOKEN() ? askCf : ask)({ system_instruction: { parts: [{ text: knowledge(offers, methods, mine) }] }, contents, store: false,
     generationConfig: { maxOutputTokens: 4096, responseMimeType: 'application/json' } })
   const raw = (j?.candidates?.[0]?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || '').join('')
   const o = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1))
@@ -160,11 +189,11 @@ export function langOf(text, app = '') {
   return 'en'
 }
 const HELLO = {
-  en: '👋 Hi! I am the Zanebot AI assistant. I will answer right here. You can also send a photo of the problem. Your messages are read by Google Gemini, so do not send passwords. Type "admin" any time to talk to the Local Team.',
-  si: '👋 ආයුබෝවන්! මම Zanebot AI සහායකයා. මෙතනම පිළිතුරු දෙන්නම්. ප්‍රශ්නයේ පින්තූරයක් එවන්නත් පුළුවන්. පණිවිඩ Google Gemini මගින් කියවන නිසා මුරපද එවන්න එපා. Local Team එක්ක කතා කරන්න ඕන නම් "admin" කියලා ලියන්න.',
-  singlish: '👋 Ayubowan! Mama Zanebot AI assistant. Methanama uththara dennam. Prashnaye photo ekak ewannath puluwan. Messages Google Gemini eken kiyawana nisa passwords ewanna epa. Local Team ekka katha karanna ona nam "admin" kiyala liyanna.',
-  ta: '👋 வணக்கம்! நான் Zanebot AI உதவியாளர். இங்கேயே பதில் தருகிறேன். பிரச்சினையின் படத்தையும் அனுப்பலாம். செய்திகளை Google Gemini படிப்பதால் கடவுச்சொற்களை அனுப்ப வேண்டாம். Local Team உடன் பேச "admin" என்று எழுதுங்கள்.',
-  tanglish: '👋 Vanakkam! Naan Zanebot AI assistant. Ingaye bathil tharen. Problem oda photo kooda anuppalam. Messages ah Google Gemini padikkum, athanala passwords anuppa vendam. Local Team kooda pesa "admin" nu type pannunga.'
+  en: '👋 Hi! I am the Zanebot AI assistant. I will answer right here. You can also send a photo of the problem. Your messages are read by {ai}, so do not send passwords. Type "admin" any time to talk to the Local Team.',
+  si: '👋 ආයුබෝවන්! මම Zanebot AI සහායකයා. මෙතනම පිළිතුරු දෙන්නම්. ප්‍රශ්නයේ පින්තූරයක් එවන්නත් පුළුවන්. පණිවිඩ {ai} මගින් කියවන නිසා මුරපද එවන්න එපා. Local Team එක්ක කතා කරන්න ඕන නම් "admin" කියලා ලියන්න.',
+  singlish: '👋 Ayubowan! Mama Zanebot AI assistant. Methanama uththara dennam. Prashnaye photo ekak ewannath puluwan. Messages {ai} eken kiyawana nisa passwords ewanna epa. Local Team ekka katha karanna ona nam "admin" kiyala liyanna.',
+  ta: '👋 வணக்கம்! நான் Zanebot AI உதவியாளர். இங்கேயே பதில் தருகிறேன். பிரச்சினையின் படத்தையும் அனுப்பலாம். செய்திகளை {ai} படிப்பதால் கடவுச்சொற்களை அனுப்ப வேண்டாம். Local Team உடன் பேச "admin" என்று எழுதுங்கள்.',
+  tanglish: '👋 Vanakkam! Naan Zanebot AI assistant. Ingaye bathil tharen. Problem oda photo kooda anuppalam. Messages ah {ai} padikkum, athanala passwords anuppa vendam. Local Team kooda pesa "admin" nu type pannunga.'
 }
 const HAND = {
   en: '👤 I have passed this chat to the Local Team. They will reply here.',
@@ -173,5 +202,5 @@ const HAND = {
   ta: '👤 இந்த உரையாடலை Local Team-க்கு அனுப்பிவிட்டேன். அவர்கள் இங்கே பதிலளிப்பார்கள்.',
   tanglish: '👤 Intha chat ah Local Team ku anuppitten. Avanga ingaye reply pannuvanga.'
 }
-export const helloText = (text, app) => HELLO[langOf(text, app)]
+export const helloText = (text, app) => HELLO[langOf(text, app)].replace('{ai}', CF_TOKEN() ? 'Cloudflare AI' : 'Google Gemini')
 export const handText = (text, app) => HAND[langOf(text, app)]
