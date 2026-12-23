@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'lang.dart';
 import 'theme.dart';
 
-/// The pieces every tool page is built from, so WhatsApp, Telegram and Discord look and work the same way:
+/// The pieces every tool page is built from, so WhatsApp and Telegram look and work the same way:
 /// a coloured header, the steps of the job, and cards that open when they are tapped.
 
 /// The coloured card at the top of a page.

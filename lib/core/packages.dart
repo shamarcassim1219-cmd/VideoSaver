@@ -6,18 +6,16 @@ import 'bot_api.dart';
 import 'lang.dart';
 import 'theme.dart';
 
-/// The three bots a package can hold: key, name, icon, colour.
+/// The two bots a package can hold: key, name, icon, colour.
 const packageBots = <(String, String, IconData, Color)>[
   ('wa', 'WhatsApp', Icons.chat_rounded, Color(0xFF1FA67A)),
   ('tg', 'Telegram', Icons.send_rounded, Color(0xFF229ED9)),
-  ('discord', 'Discord', Icons.sports_esports_rounded, Color(0xFF5865F2)),
 ];
 
 /// The name of a package part in the app's language.
 String featureName(String key) => switch (key) {
       'wa' => 'WhatsApp',
       'tg' => 'Telegram',
-      'discord' => 'Discord',
       'chats' => tr('tChats'),
       'locked' => tr('tLocked'),
       'blocked' => tr('tBlocked'),
@@ -42,7 +40,7 @@ String featureName(String key) => switch (key) {
       _ => key,
     };
 
-/// The round logo of WhatsApp / Telegram / Discord: the admin's own picture when there is one, otherwise the icon.
+/// The round logo of WhatsApp / Telegram: the admin's own picture when there is one, otherwise the icon.
 class PlatformLogo extends StatelessWidget {
   final String platform;
   final double size;

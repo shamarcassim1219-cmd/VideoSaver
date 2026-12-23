@@ -65,12 +65,25 @@ class Updater {
     });
   }
 
-  /// The file comes straight from GitHub's own file servers (fast, and able to go on after a break). The Worker's address
-  /// stays as the second way.
-  static Map<String, dynamic> _straight(Map<String, dynamic> j) {
+  /// The file comes from Cloudflare's data centre nearest to the phone (zanebot.online/get), and only with the part for this
+  /// phone's processor: about 13 MB, not 68. GitHub and the Worker's address stay as the second and third way (all phones, 22 MB).
+  static String _abi = '';
+  static Future<Map<String, dynamic>> _straight(Map<String, dynamic> j) async {
     final code = (j['code'] as num?)?.toInt() ?? 0, name = (j['name'] ?? '').toString();
     if (code <= 0 || !RegExp(r'^[\d.]+$').hasMatch(name)) return j;
-    return {...j, 'url2': j['url'], 'url': 'https://github.com/shamarcassim1219-cmd/VideoSaver/releases/download/msbot-v$name-$code/Zanebot-$name.apk'};
+    try {
+      if (_abi.isEmpty) _abi = await _ch.invokeMethod<String>('abi') ?? '-';
+    } catch (_) {
+      _abi = '-';
+    }
+    final part = _abi == 'arm64-v8a' ? '-arm64' : _abi == 'armeabi-v7a' ? '-arm32' : '';
+    return {
+      ...j,
+      'url': 'https://zanebot.online/get/Zanebot-$name-$code$part.apk',
+      'url2': 'https://github.com/shamarcassim1219-cmd/VideoSaver/releases/download/msbot-v$name-$code/Zanebot-$name.apk',
+      'url3': j['url'],
+      if (part.isNotEmpty) 'size': 0, // the server's size is the one of the file for all phones
+    };
   }
 
   /// Hands the APK to Android's DownloadManager. false = this phone cannot (the sheet then downloads it itself).
@@ -78,6 +91,7 @@ class Updater {
     try {
       final ok = await _ch.invokeMethod<bool>('dlStart', {
             'url': info['url'].toString(),
+            'url2': (info['url2'] ?? '').toString(),
             'code': (info['code'] as num).toInt(),
             'name': (info['name'] ?? '').toString(),
             'metered': metered,
@@ -118,7 +132,7 @@ class Updater {
     } catch (_) {}
     try {
       final r = await http.get(Uri.parse('$worker/api/app-update?app=$app')).timeout(const Duration(seconds: 15));
-      final j = _straight(jsonDecode(r.body) as Map<String, dynamic>);
+      final j = await _straight(jsonDecode(r.body) as Map<String, dynamic>);
       final code = (j['code'] as num?)?.toInt() ?? 0;
       final mine = await _ch.invokeMethod<int>('versionCode') ?? 0;
       await _found(j, code > mine && (j['url'] ?? '').toString().startsWith('https://'));
@@ -192,7 +206,7 @@ class Updater {
     _lastCheck = DateTime.now();
     try {
       final r = await http.get(Uri.parse('$worker/api/app-update?app=$app')).timeout(const Duration(seconds: 15));
-      final j = _straight(jsonDecode(r.body) as Map<String, dynamic>);
+      final j = await _straight(jsonDecode(r.body) as Map<String, dynamic>);
       final code = (j['code'] as num?)?.toInt() ?? 0;
       final mine = await _ch.invokeMethod<int>('versionCode') ?? 0;
       await _found(j, code > mine && (j['url'] ?? '').toString().startsWith('https://'));
@@ -517,19 +531,21 @@ class _UpdateSheetState extends State<_UpdateSheet> {
         if (!url.startsWith('https://')) throw Exception('bad url');
         final dir = await ch.invokeMethod<String>('cacheDir') ?? '';
         final file = File('$dir/update-${widget.info['code']}.apk');
-        // A dropped connection is common for a ~60 MB file on mobile data: it goes on where it stopped, up to 8 times.
-        final urls = [url, if ((widget.info['url2'] ?? '').toString().startsWith('https://')) widget.info['url2'].toString()];
-        final size = (widget.info['size'] as num?)?.toInt() ?? 0;
+        // A dropped connection is common on mobile data: it goes on where it stopped. Three tries at each address.
+        final urls = [url, for (final k in const ['url2', 'url3']) if ((widget.info[k] ?? '').toString().startsWith('https://')) widget.info[k].toString()];
         if (await file.exists()) await file.delete();
         Object? lastError;
         var ok = false;
-        for (var attempt = 0; attempt < 8 && !ok && mounted; attempt++) {
-          if (attempt > 0) await Future.delayed(Duration(seconds: attempt < 3 ? 2 : 5));
+        for (var attempt = 0; attempt < urls.length * 3 && !ok && mounted; attempt++) {
+          if (attempt > 0) await Future.delayed(const Duration(seconds: 2));
+          // another address can be another file: what came from the one before cannot be continued
+          if (attempt > 0 && attempt % 3 == 0 && await file.exists()) await file.delete();
+          final size = attempt < 3 ? (widget.info['size'] as num?)?.toInt() ?? 0 : 0;
           final client = http.Client();
           IOSink? sink;
           try {
             var got = await file.exists() ? await file.length() : 0;
-            final req = http.Request('GET', Uri.parse(urls[attempt % urls.length]));
+            final req = http.Request('GET', Uri.parse(urls[attempt ~/ 3]));
             if (got > 0) req.headers['Range'] = 'bytes=$got-';
             final res = await client.send(req).timeout(const Duration(seconds: 30));
             if (res.statusCode != 200 && res.statusCode != 206) throw Exception('HTTP ${res.statusCode}');

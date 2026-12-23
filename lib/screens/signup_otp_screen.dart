@@ -21,7 +21,9 @@ class SignupOtpScreen extends StatefulWidget {
   final VoidCallback onDone;
   /// true = this is the second step of Log in (not Create account)
   final bool forLogin;
-  const SignupOtpScreen({super.key, required this.email, required this.onDone, this.forLogin = false});
+  /// The code was right, but another device is logged in: the log in page opens the waiting page.
+  final void Function(LoginWait w)? onWait;
+  const SignupOtpScreen({super.key, required this.email, required this.onDone, this.forLogin = false, this.onWait});
   @override
   State<SignupOtpScreen> createState() => _SignupOtpScreenState();
 }
@@ -30,7 +32,13 @@ class _SignupOtpScreenState extends State<SignupOtpScreen> {
   /// Throws [AccountError] when the code is wrong: OtpPanel shows it.
   Future<void> _verify(String code) async {
     if (widget.forLogin) {
-      await AccountApi.I.loginVerify(widget.email, code);
+      try {
+        await AccountApi.I.loginVerify(widget.email, code);
+      } on LoginWait catch (w) {
+        if (mounted) Navigator.of(context).pop();
+        widget.onWait?.call(w);
+        return;
+      }
       if (mounted) {
         // back to the root, then into the app
         Navigator.of(context).popUntil((r) => r.isFirst);

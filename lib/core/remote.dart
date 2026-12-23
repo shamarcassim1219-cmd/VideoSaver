@@ -7,6 +7,8 @@ import 'package:http/http.dart' as http;
 import 'config.dart';
 import 'ios_gate.dart';
 import 'native.dart';
+import 'nav.dart';
+import '../screens/blocked_screen.dart';
 
 /// Settings the admin sets in Shamar: app stop, parts turned off, ads, banned phone, oldest allowed version.
 class Remote extends ChangeNotifier {
@@ -49,16 +51,17 @@ class Remote extends ChangeNotifier {
       }
       ads = (j['ads'] as Map?)?.cast<String, dynamic>() ?? {};
       loaded = true;
+      if (stop && !appBlocked && _timer != null) blockApp(BlockKind.stopped, message: stopMsg);
       notifyListeners();
     } catch (_) {
       // offline or server error: keep what we had
     }
   }
 
-  /// Checks again every 2 minutes while the app is open.
+  /// Checks again every minute while the app is open.
   void startPolling() {
     _timer?.cancel();
-    _timer = Timer.periodic(const Duration(minutes: 2), (_) => refresh());
+    _timer = Timer.periodic(const Duration(minutes: 1), (_) => refresh());
   }
 
   void stopPolling() {

@@ -17,9 +17,13 @@ import 'package:videosaver/core/app_update.dart';
 import 'package:videosaver/core/bot_api.dart';
 import 'package:videosaver/core/christmas.dart';
 import 'package:videosaver/core/lang.dart';
+import 'package:videosaver/core/session.dart';
 import 'package:videosaver/core/theme.dart';
 import 'package:videosaver/core/updater.dart';
 import 'package:videosaver/screens/auth_screen.dart';
+import 'package:videosaver/screens/blocked_screen.dart';
+import 'package:videosaver/screens/login_ask.dart';
+import 'package:videosaver/screens/login_wait_screen.dart';
 import 'package:videosaver/screens/photo_editor.dart';
 import 'package:videosaver/screens/settings_screen.dart';
 import 'package:videosaver/screens/video_call_page.dart';
@@ -67,6 +71,9 @@ void _size(WidgetTester t) {
 int _latest = 15;
 bool _loggedOut = false;
 final _seen = <String>[];
+Map<String, Object?>? _ask; // the device that wants to log in
+String _answered = '';
+int _waits = 0;
 http.Response _j(Object o) => http.Response(jsonEncode(o), 200, headers: {'content-type': 'application/json; charset=utf-8'});
 final _mock = MockClient((r) async {
   if (r.url.host.contains('gstatic')) return _font(r);
@@ -82,6 +89,21 @@ final _mock = MockClient((r) async {
       {'id': 'a', 'at': now - 3600000, 'type': 'topup', 'title': 'Wallet top-up', 'amount': 1500, 'days': 0, 'balance': 1300, 'status': 'done', 'ref': 'FT2239981'},
     ]});
   }
+  if (p == '/api/account/asks') {
+    if (_answered == 'true') return http.Response(jsonEncode({'error': 'bad_token', 'out': true, 'message': 'You were logged out: this account is in use on another device.'}), 401);
+    return _j({'ok': true, 'ask': _ask});
+  }
+  if (p == '/api/account/answer') {
+    _answered = '${(jsonDecode(r.body) as Map)['yes']}';
+    _ask = null;
+    return _j({'ok': true});
+  }
+  if (p == '/api/account/login/wait') {
+    _waits++;
+    if (_waits == 1) return _j({'ok': true, 'wait': 'email', 'left': 880, 'againIn': 41, 'email': 'ni••••@gmail.com'});
+    return _j({'ok': true, 'accountToken': 'new', 'account': {'email': 'nimal@gmail.com', 'tier': 'pro', 'provider': 'google'}});
+  }
+  if (p == '/api/account/google') return _j({'ok': true, 'wait': 'device', 'left': 180, 'email': 'ni••••@gmail.com', 'poll': 'p' * 64});
   if (p == '/api/account/me') return _j({'ok': true, 'account': {'email': 'nimal@gmail.com', 'tier': 'pro'}});
   if (p == '/api/pair/cancel') return _j({'ok': true});
   if (p == '/api/status') return _j({'status': 'pairing', 'code': 'K7QM-4XRD', 'pairLeft': 161000, 'plan': {'type': 'new', 'until': 0, 'now': now, 'active': true}});
@@ -127,6 +149,74 @@ void main() {
       }, () => _mock));
 
   shot('1_login', () => AuthScreen(onDone: () {}), login: false);
+  const w1 = LoginWait(poll: 'x', byEmail: false, left: 172, email: 'ni••••@gmail.com'), w2 = LoginWait(poll: 'x', byEmail: true, left: 871, againIn: 34, email: 'ni••••@gmail.com');
+  shot('L1_wait', () => LoginWaitScreen(wait: w1, onDone: () {}), login: false);
+  shot('L2_email', () => LoginWaitScreen(wait: w2, onDone: () {}), login: false);
+  shot('L3_paused', () => BlockedScreen(kind: BlockKind.stopped, message: 'Zanebot is being updated. Back in 20 minutes.', onRetry: () {}));
+  shot('L4_note', () {
+    loginNote = 'You were logged out: this account is in use on another device.';
+    return AuthScreen(onDone: () {});
+  }, login: false);
+  shot('L5_ask', () => const Scaffold(body: BotsScreen()), then: (t) async {
+    _answered = '';
+    _ask = {'id': 'q1', 'label': 'Galaxy A54'};
+    LoginAsks.I.start(t.state<NavigatorState>(find.byType(Navigator).first));
+    await _wait(t, 4);
+    expect(find.text('Accept'), findsOneWidget);
+    expect(find.text('Galaxy A54'), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/L5_ask_first.png'));
+    await t.tap(find.text('?'));
+    await _wait(t, 3);
+    expect(find.text('If you accept, you are logged out here.'), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/L6_ask_why.png'));
+    // the other device gave up: the window goes away by itself
+    _ask = null;
+    await LoginAsks.I.look();
+    await _wait(t, 3);
+    expect(find.text('Accept'), findsNothing);
+    // decline: nothing changes here
+    _ask = {'id': 'q2', 'label': 'Chrome · Windows'};
+    await LoginAsks.I.look();
+    await _wait(t, 3);
+    await t.tap(find.text('Decline'));
+    await _wait(t, 3);
+    expect(_answered, 'false');
+    expect(AccountApi.I.loggedIn, true);
+    // accept: this phone is logged out and says why
+    _ask = {'id': 'q3', 'label': 'iPhone'};
+    await LoginAsks.I.look();
+    await _wait(t, 3);
+    await t.tap(find.text('Accept'));
+    await _wait(t, 5);
+    expect(_answered, 'true');
+    expect(AccountApi.I.loggedIn, false);
+    expect(loginNote.isNotEmpty, true);
+    LoginAsks.I.stop();
+    loginNote = '';
+    debugPrint('ASK-FLOW ok');
+  });
+  shot('L7_in', () => const Scaffold(body: Text('start')), login: false, then: (t) async {
+    _answered = '';
+    _waits = 0;
+    LoginWait? w;
+    try {
+      await AccountApi.I.loginWithGoogle('t');
+    } on LoginWait catch (e) {
+      w = e;
+    }
+    expect(w?.byEmail, false);
+    expect(AccountApi.I.loggedIn, false);
+    expect(AccountApi.I.openWait?.poll, 'p' * 64);
+    var done = false;
+    t.state<NavigatorState>(find.byType(Navigator).first).push(MaterialPageRoute(builder: (_) => LoginWaitScreen(wait: w!, onDone: () => done = true)));
+    await _wait(t, 16);
+    expect(find.text('Check your email'), findsOneWidget);
+    await _wait(t, 16);
+    expect(done, true);
+    expect(AccountApi.I.loggedIn, true);
+    expect(AccountApi.I.openWait, isNull);
+    debugPrint('WAIT-FLOW ok');
+  });
   shot('2_settings', () => const Scaffold(body: SettingsScreen()), then: (t) async {
     expect(BotApi.I.number, '94711234567');
     expect(ThemeCtl.I.dark, true);

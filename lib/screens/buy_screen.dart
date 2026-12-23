@@ -404,7 +404,7 @@ class _BuyScreenState extends State<BuyScreen> {
               ]),
               const SizedBox(height: 6),
               if (all)
-                line(true, tx('Everything: WhatsApp, Telegram, Discord and all tools'))
+                line(true, tx('Everything: WhatsApp, Telegram and all tools'))
               else ...[
                 for (final b in packageBots) line(_has(i, b.$1), b.$2),
                 if (tools.isNotEmpty) line(true, tools.map(featureName).join(', ')) else if (_has(i, 'wa')) line(false, tx('WhatsApp Pro tools')),

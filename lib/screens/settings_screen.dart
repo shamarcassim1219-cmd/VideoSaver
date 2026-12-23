@@ -171,7 +171,7 @@ class SettingsScreen extends StatelessWidget {
                 _Row(Icons.account_balance_wallet_rounded, VC.green, tr('wallet'),
                     WalletInfo.I.value.isEmpty ? tr('walletSub') : '${tr('walletBalance')}: ${WalletInfo.I.value}',
                     () => _open(context, const WalletScreen())),
-                _Row(Icons.workspace_premium_rounded, const Color(0xFFE08A00), tx('Buy package'), tx('WhatsApp, Telegram, Discord and tools'),
+                _Row(Icons.workspace_premium_rounded, const Color(0xFFE08A00), tx('Buy package'), tx('WhatsApp, Telegram and tools'),
                     () => _open(context, const BuyScreen())),
               ]),
               const SizedBox(height: 18),

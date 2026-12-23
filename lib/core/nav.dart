@@ -13,7 +13,11 @@ final ValueNotifier<String> activeTab = ValueNotifier<String>('home');
 /// Builds the start screen (set by main.dart), used to start over after a block screen.
 Widget Function()? gateBuilder;
 
+/// true while the "stopped", "blocked" or "update" page covers the app.
+bool appBlocked = false;
+
 void restartApp() {
+  appBlocked = false;
   final g = gateBuilder;
   if (g == null) return;
   navKey.currentState?.pushAndRemoveUntil(MaterialPageRoute(builder: (_) => g()), (_) => false);
@@ -21,6 +25,7 @@ void restartApp() {
 
 /// Shows the full-screen block: app stopped by the admin, phone banned, or too old.
 void blockApp(BlockKind kind, {String message = ''}) {
+  appBlocked = true;
   Remote.I.stopPolling();
   navKey.currentState?.pushAndRemoveUntil(
     MaterialPageRoute(builder: (_) => BlockedScreen(kind: kind, message: message, onRetry: restartApp)),

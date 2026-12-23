@@ -1,18 +1,50 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../core/app_update.dart';
+import '../core/bot_api.dart';
 import '../core/lang.dart';
+import '../core/remote.dart';
 import 'support_screen.dart';
 import '../core/theme.dart';
 
 enum BlockKind { stopped, banned, update }
 
 /// Full screen shown when the admin stopped the app, banned this phone, or the app is too old.
-class BlockedScreen extends StatelessWidget {
+class BlockedScreen extends StatefulWidget {
   final BlockKind kind;
   final String message;
   final VoidCallback onRetry;
   const BlockedScreen({super.key, required this.kind, this.message = '', required this.onRetry});
+  @override
+  State<BlockedScreen> createState() => _BlockedScreenState();
+}
+
+class _BlockedScreenState extends State<BlockedScreen> {
+  BlockKind get kind => widget.kind;
+  String get message => widget.message;
+  VoidCallback get onRetry => widget.onRetry;
+  Timer? _t;
+
+  @override
+  void initState() {
+    super.initState();
+    // the stop was taken away in Shamar: the app goes on by itself
+    if (kind == BlockKind.stopped) {
+      _t = Timer.periodic(const Duration(seconds: 12), (_) async {
+        await Remote.I.refresh();
+        if (Remote.I.stop || await BotApi.I.stopped()) return;
+        if (mounted) onRetry();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => LangBuilder(builder: (context) {

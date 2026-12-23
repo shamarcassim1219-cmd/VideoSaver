@@ -25,7 +25,7 @@ const dayKey = (t = Date.now()) => new Date(t + OFFSET).toISOString().slice(0, 1
 const prevDay = (k) => dayKey(Date.parse(k + 'T12:00:00Z') - OFFSET - 86400_000)
 const cleanDev = (d) => String(d || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80)
 const mask = (n) => (n && n.length > 6 ? '+' + n.slice(0, 4) + '•••' + n.slice(-3) : '')
-const WORKER = (process.env.LICENSE_SERVER || 'https://vidro-license.shamarcassim05.workers.dev').replace(/\/+$/, '')
+const SITE = 'https://zanebot.online'
 const PUBLIC = (process.env.PUBLIC_URL || 'https://bot.zanebot.online').replace(/\/+$/, '')
 
 export function initRewards(ctx) {
@@ -103,8 +103,7 @@ export function onDeviceLinked(dev, number) {
   save()
 }
 
-const IPA = 'https://github.com/shamarcassim1219-cmd/zanbotipa/releases/latest/download/Zanebot.ipa'
-const SITE = 'https://zanebot.online'
+const IPA = SITE + '/get/Zanebot.ipa'
 /** Which app the visitor's phone takes: 'ios', 'android', or 'both' for a computer. */
 export const phoneOf = (ua) => (/iPhone|iPad|iPod/i.test(ua || '') ? 'ios' : /Android/i.test(ua || '') ? 'android' : 'both')
 
@@ -136,11 +135,8 @@ document.getElementById('d').addEventListener('click', function (e) {
   mark()
   var btn = e.currentTarget, text = 'Download for Android (APK)'
   btn.classList.add('loading'); btn.textContent = 'Starting download…'
-  fetch('${WORKER}/api/app-update?app=msbot').then(function (r) { return r.json() }).then(function (d) {
-    if (d && d.url) { location.href = d.url; btn.textContent = text }
-    else { btn.textContent = 'Not available right now - try again shortly' }
-    btn.classList.remove('loading')
-  }).catch(function () { btn.classList.remove('loading'); btn.textContent = 'Could not reach the server - try again' })
+  location.href = '${SITE}/get/Zanebot.apk'
+  setTimeout(function () { btn.classList.remove('loading'); btn.textContent = text }, 5000)
 })
 </script></body></html>`
 }

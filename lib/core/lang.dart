@@ -88,6 +88,7 @@ class Lang extends ChangeNotifier {
               headers: {
                 'Content-Type': 'application/json',
                 if (sig.isNotEmpty) 'x-sig': sig,
+                if ((_p.getString('accountToken') ?? '').isNotEmpty) 'x-account-token': _p.getString('accountToken')!,
                 ...IosGate.headers,
               },
               body: jsonEncode({'number': creds.$1, 'token': creds.$2, 'lang': code}))

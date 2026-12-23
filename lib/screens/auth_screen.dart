@@ -8,8 +8,10 @@ import '../core/config.dart';
 import '../core/ios_gate.dart';
 import '../core/native.dart';
 import '../core/nav.dart';
+import '../core/session.dart';
 import '../core/theme.dart';
 import 'forgot_password_screen.dart';
+import 'login_wait_screen.dart';
 import 'signup_otp_screen.dart';
 import '../core/lang.dart';
 
@@ -38,6 +40,24 @@ class _AuthScreenState extends State<AuthScreen> {
   String? _err;
 
   @override
+  void initState() {
+    super.initState();
+    if (loginNote.isNotEmpty) {
+      _err = tx(loginNote); // why this phone was logged out
+      loginNote = '';
+    }
+    final w = AccountApi.I.openWait;
+    if (w != null) WidgetsBinding.instance.addPostFrameCallback((_) => _waitFor(w));
+  }
+
+  /// Another device has to accept (or the link in the email): a page of its own, which comes back with the reason when it did not work.
+  Future<void> _waitFor(LoginWait w) async {
+    if (!mounted) return;
+    final why = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => LoginWaitScreen(wait: w, onDone: widget.onDone)));
+    if (mounted) setState(() => _err = why == null ? null : tx(why));
+  }
+
+  @override
   void dispose() {
     _email.dispose();
     _password.dispose();
@@ -64,12 +84,12 @@ class _AuthScreenState extends State<AuthScreen> {
         await AccountApi.I.loginStart(email, pw);
         if (mounted) {
           Navigator.of(context).push(MaterialPageRoute(
-            builder: (_) => SignupOtpScreen(email: email, onDone: widget.onDone, forLogin: true),
+            builder: (_) => SignupOtpScreen(email: email, onDone: widget.onDone, forLogin: true, onWait: _waitFor),
           ));
         }
       }
     } on AccountError catch (e) {
-      if (mounted) setState(() => _err = e.message);
+      if (mounted) setState(() => _err = tx(e.message));
     } catch (_) {
       if (mounted) setState(() => _err = tx('Something went wrong. Try again.'));
     } finally {
@@ -104,8 +124,10 @@ class _AuthScreenState extends State<AuthScreen> {
       if (trial && mounted) _toast(context, tx('🎉 1 day of Pro activated on this account — enjoy!'));
       // onDone swaps the route through the global navKey, so it is safe even if this screen is already gone
       widget.onDone();
+    } on LoginWait catch (w) {
+      _waitFor(w);
     } on AccountError catch (e) {
-      if (mounted) setState(() => _err = e.message);
+      if (mounted) setState(() => _err = tx(e.message));
     } catch (e) {
       // Show the real error code so the cause is visible (ApiException: 10 = SHA-1 / package not registered
       // in Google Cloud, 12500 = consent screen / support email, 7 = network, 12501 = cancelled).

@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'config.dart';
 import 'ios_gate.dart';
 import 'native.dart';
+import 'session.dart';
 import 'lang.dart';
 
 class BotError implements Exception {
@@ -85,13 +86,14 @@ class BotApi {
   Future<void> refreshDevicePro() async {
     try {
       final mail = _p.getString('accountEmail') ?? '';
-      final r = await _call('/api/device/plan', body: const {});
+      final r = await _call('/api/device/plan', body: {if (tguToken.isEmpty) 'tgu': 1});
       if ((_p.getString('accountEmail') ?? '') != mail) return; // logged out meanwhile
       await _p.setBool('planByAccount', r['account'] == true);
       final bots = r['bots'];
       if (bots is Map) {
         final wa = bots['wa'], tg = bots['tg'];
         if (wa is Map && !linked) await saveLogin(wa['number'].toString(), wa['token'].toString());
+        if ((bots['tgu'] ?? '').toString().isNotEmpty && tguToken.isEmpty) await saveTgu(bots['tgu'].toString());
         if (tg is Map && !tgLinked) await saveTg(tg['id'].toString(), tg['token'].toString());
       }
       if (r['pro'] is bool) await setProCached(r['pro'] as bool);
@@ -126,7 +128,7 @@ class BotApi {
   bool get giftAsked => _p.getBool('giftAsked') ?? false;
   Future<void> setGiftAsked() => _p.setBool('giftAsked', true);
 
-  /// The parts this phone has from packages ('wa', 'tg', 'discord' and WhatsApp tool keys). Pro opens everything.
+  /// The parts this phone has from packages ('wa', 'tg' and WhatsApp tool keys). Pro opens everything.
   List<String> get feats => _p.getStringList('botFeats') ?? const [];
   Future<void> setFeats(List f) => _p.setStringList('botFeats', f.map((e) => e.toString()).toList());
   /// Is this part open on this phone? The server checks it again on every request.
@@ -137,8 +139,6 @@ class BotApi {
   Future<Map<String, dynamic>> promoStatus() => _call('/api/promo/status');
   Future<Map<String, dynamic>> promoClaim() => _call('/api/promo/claim', body: const {});
   Future<Map<String, dynamic>> promoCheck(String code) => _call('/api/promo/check', body: {'code': code});
-  /// {code, linked, until}: the /redeem code for Discord, code '' when the plan has no Discord.
-  Future<Map<String, dynamic>> discordCode() => _call('/api/discord/code');
 
   /// Headers for loading the bot's pictures (Image.network).
   Map<String, String> get headers => _headers;
@@ -147,7 +147,7 @@ class BotApi {
   String sfxUrl(String id) => '${Config.botServer}/api/soundsticker/sfxfile?id=${Uri.encodeQueryComponent(id)}&device=${Uri.encodeQueryComponent(_device)}';
   /// Profile photo of a chat/contact (WhatsApp Web style). Loads with [headers].
   String photoUrl(String jid) =>
-      '${Config.botServer}/api/profile/photo?jid=${Uri.encodeQueryComponent(jid)}&number=${Uri.encodeQueryComponent(number)}&token=${Uri.encodeQueryComponent(token)}&device=${Uri.encodeQueryComponent(_device)}';
+      '${Config.botServer}/api/profile/photo?jid=${Uri.encodeQueryComponent(jid)}&device=${Uri.encodeQueryComponent(_device)}';
   Future<Map<String, dynamic>> profile(String jid) => api('/api/profile', query: {'jid': jid});
   Future<void> setBlock(String jid, bool block) => api('/api/blocked', body: {if (block) 'block': jid else 'unblock': jid});
   // ---- last seen (contact online / offline history) ----
@@ -166,6 +166,16 @@ class BotApi {
   /// Notify me when this contact comes online.
   Future<Map<String, dynamic>> presenceAlert(String jid, bool on) =>
       api('/api/presence/mode', body: on ? {'alertAdd': jid} : {'alertRemove': jid});
+  /// Is the app stopped in Shamar right now? Asked where it cannot be faked: the server that does the work.
+  Future<bool> stopped() async {
+    try {
+      await _call('/api/platforms').timeout(const Duration(seconds: 7));
+    } on BotError catch (e) {
+      return e.code == 'paused';
+    } catch (_) {}
+    return false;
+  }
+
   // ---- the Bots tab boxes: on / off and logos, set by the admin ----
   static Map<String, dynamic> platformCache = const {};
   Future<Map<String, dynamic>> platforms() async =>
@@ -212,6 +222,7 @@ class BotApi {
       await IosGate.ensure(force: true);
       return _call(path, body: body, query: query, again: true);
     }
+    serverSaid(j);
     if (j['error'] != null) throw BotError(j['error'].toString(), (j['message'] ?? tx('Something went wrong. Try again.')).toString(), j);
     return j;
   }
@@ -227,7 +238,8 @@ class BotApi {
     try {
       final res = await client.send(r).then(http.Response.fromStream).timeout(const Duration(minutes: 4));
       final j = jsonDecode(res.body) as Map<String, dynamic>;
-      if (j['error'] != null) throw BotError(j['error'].toString(), (j['message'] ?? tx('Something went wrong. Try again.')).toString(), j);
+      serverSaid(j);
+    if (j['error'] != null) throw BotError(j['error'].toString(), (j['message'] ?? tx('Something went wrong. Try again.')).toString(), j);
       return j['id'].toString();
     } on BotError {
       rethrow;
@@ -314,7 +326,7 @@ class BotApi {
   /// {id, title, type, msgs: [{o: 0|1, n, t, at}]}
   Future<Map<String, dynamic>> tgChat(String id) => _tg('/api/tg/chat', {'chat': id});
   /// Headers + addresses of the pictures, videos and voice messages in the Telegram chats.
-  Map<String, String> get tgHeaders => {'x-id': tgId, 'x-token': tgAppToken, if (tguToken.isNotEmpty) 'x-tgu': tguToken, if (_sig.isNotEmpty) 'x-sig': _sig, ...IosGate.headers};
+  Map<String, String> get tgHeaders => {'x-id': tgId, 'x-token': tgAppToken, if ((_p.getString('accountToken') ?? '').isNotEmpty) 'x-account-token': _p.getString('accountToken')!, if (tguToken.isNotEmpty) 'x-tgu': tguToken, if (_sig.isNotEmpty) 'x-sig': _sig, ...IosGate.headers};
   /// Files of the person's own account start with "u:" / "t:", the others belong to the bot.
   String tgFileUrl(String fileId) =>
       '${Config.botServer}/api/${fileId.startsWith('u:') || fileId.startsWith('t:') ? 'tgu' : 'tg'}/file?f=${Uri.encodeQueryComponent(fileId)}&device=${Uri.encodeQueryComponent(_device)}';
@@ -381,8 +393,6 @@ class BotApi {
   /// The server gets the chosen quality; returns {id, ext, mime, size} for [dlFileUrl].
   Future<Map<String, dynamic>> dlInfo(String url, {String? format}) =>
       _call('/api/dl', body: {'url': url, if (format != null) 'format': format});
-  /// {ok, on, invite, commands:[{name, description}]} for the Discord page.
-  Future<Map<String, dynamic>> dcInfo() => _call('/api/discord/info');
   /// {ok:true, url, ext, mime, size} when the phone can fetch the file from the CDN itself, otherwise {ok:false}.
   Future<Map<String, dynamic>> dlLink(String url, String format) => _call('/api/dl/link', body: {'url': url, 'format': format});
   /// Chat: send (optionally as a reply to message [reply]), edit one of our messages, delete one for everyone.

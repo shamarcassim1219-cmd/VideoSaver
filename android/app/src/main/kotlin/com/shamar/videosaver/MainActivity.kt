@@ -114,7 +114,8 @@ class MainActivity : FlutterActivity() {
                     // background download by Android itself (goes on while the app is closed)
                     "dlSchedule" -> { UpdateDownloader.schedule(this, call.argument<String>("api") ?: ""); result.success(true) }
                     "dlStart" -> result.success(UpdateDownloader.start(this, call.argument<String>("url") ?: "", call.argument<Int>("code") ?: 0,
-                        call.argument<String>("name") ?: "", call.argument<Boolean>("metered") ?: false))
+                        call.argument<String>("name") ?: "", call.argument<Boolean>("metered") ?: false, call.argument<String>("url2") ?: ""))
+                    "abi" -> result.success(android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: "")
                     "dlStatus" -> result.success(UpdateDownloader.status(this))
                     "dlClear" -> { UpdateDownloader.clear(this); result.success(true) }
                     "canInstall" -> result.success(ApkInstaller.canInstall(this))

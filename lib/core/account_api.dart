@@ -7,6 +7,7 @@ import 'bot_api.dart';
 import 'config.dart';
 import 'ios_gate.dart';
 import 'native.dart';
+import 'session.dart';
 
 class AccountError implements Exception {
   final String code;
@@ -17,6 +18,25 @@ class AccountError implements Exception {
   AccountError(this.code, this.message, {this.wait = 0});
   @override
   String toString() => message;
+}
+
+/// The password (or Google) was right, but another device is logged in: it has to accept first, or the link in the email.
+class LoginWait implements Exception {
+  final String poll; // the secret this phone asks with
+  final bool byEmail; // false = waiting for the other device
+  final int left; // seconds until this step ends
+  final int againIn; // seconds until the email may be sent again
+  final String email; // hidden letters: ni••••@gmail.com
+  final bool failed; // the email could not be sent
+  const LoginWait({required this.poll, required this.byEmail, required this.left, this.againIn = 0, this.email = '', this.failed = false});
+  static LoginWait of(Map<String, dynamic> j, String poll) => LoginWait(
+        poll: poll,
+        byEmail: j['wait'] == 'email',
+        left: ((j['left'] as num?) ?? 0).toInt(),
+        againIn: ((j['againIn'] as num?) ?? 0).toInt(),
+        email: (j['email'] ?? '').toString(),
+        failed: j['emailFailed'] == true,
+      );
 }
 
 /// Email/password + Google account: separate from the WhatsApp bot number in bot_api.dart.
@@ -39,7 +59,57 @@ class AccountApi {
   bool get loggedIn => token.isNotEmpty && email.isNotEmpty;
   bool get isPro => tier.isNotEmpty; // 'pro' or 'premium' (includes an active signup trial)
 
+  /// Which device this is, for the window on the other one. "ask" = this app has the waiting page and that window.
+  Future<Map<String, dynamic>> _me() async {
+    var name = '';
+    try {
+      name = await Native.deviceName();
+    } catch (_) {}
+    return {'ask': 1, 'name': name};
+  }
+
+  // ---- log in on one device at a time ----
+  static const _waitKey = 'loginWait';
+
+  /// How the log in stands now. null = this phone is in. Throws [AccountError] 'declined', 'denied_today' or 'gone'.
+  Future<LoginWait?> waitLogin(LoginWait w, {bool again = false}) async {
+    final d = await _call('/api/account/login/wait', body: {'poll': w.poll, if (again) 'again': true}, mailOk: true).onError<AccountError>((e, st) async {
+      if (const ['declined', 'denied_today', 'gone'].contains(e.code)) await _p.remove(_waitKey);
+      throw e;
+    });
+    if ((d['accountToken'] ?? '').toString().isNotEmpty) {
+      await _saveSession(d);
+      return null;
+    }
+    return LoginWait.of(d, w.poll);
+  }
+
+  Future<void> cancelLogin(LoginWait w) async {
+    await _p.remove(_waitKey);
+    try {
+      await _call('/api/account/login/cancel', body: {'poll': w.poll});
+    } catch (_) {}
+  }
+
+  /// The phone closed the app while the person was in the email app: the log in goes on where it was.
+  LoginWait? get openWait {
+    final v = (_p.getString(_waitKey) ?? '').split('|');
+    final at = v.length == 2 ? int.tryParse(v[1]) ?? 0 : 0;
+    if (loggedIn || DateTime.now().millisecondsSinceEpoch - at > 18 * 60000) return null;
+    return LoginWait(poll: v[0], byEmail: true, left: 900, againIn: 60, email: '…');
+  }
+
+  /// {id, label} of a device that wants to log in with this account now, null = nobody.
+  Future<Map<String, dynamic>?> asks() async => ((await _call('/api/account/asks', body: await _me()))['ask'] as Map?)?.cast<String, dynamic>();
+  Future<void> answerAsk(String id, bool yes) => _call('/api/account/answer', body: {'id': id, 'yes': yes});
+
   Future<void> _saveSession(Map<String, dynamic> d) async {
+    if (d['wait'] is String) {
+      final w = LoginWait.of(d, (d['poll'] ?? '').toString());
+      await _p.setString(_waitKey, '${w.poll}|${DateTime.now().millisecondsSinceEpoch}');
+      throw w;
+    }
+    await _p.remove(_waitKey);
     final acc = (d['account'] as Map?) ?? {};
     final mail = (acc['email'] ?? '').toString();
     if (email.isNotEmpty && email != mail) await BotApi.I.forgetAccount();
@@ -81,7 +151,7 @@ class AccountApi {
         if (token.isNotEmpty) 'x-account-token': token,
       };
 
-  Future<Map<String, dynamic>> _call(String path, {Map<String, dynamic>? body, bool again = false}) async {
+  Future<Map<String, dynamic>> _call(String path, {Map<String, dynamic>? body, bool again = false, bool mailOk = false}) async {
     await IosGate.ensure();
     final http.Response r;
     // every account call carries this phone's id, so a Pro notice can reach this phone even with no WhatsApp number linked
@@ -105,12 +175,13 @@ class AccountApi {
     }
     if (j['error'] == 'ios_ticket' && !again) {
       await IosGate.ensure(force: true);
-      return _call(path, body: body, again: true);
+      return _call(path, body: body, again: true, mailOk: mailOk);
     }
+    serverSaid(j);
     if (j['error'] != null) throw AccountError(j['error'].toString(), (j['message'] ?? 'Something went wrong. Try again.').toString(), wait: ((j['wait'] as num?) ?? 0).toInt());
     // The server answers ok:true here even when it could not actually email the code (so a working
     // email, once configured, degrading doesn't just silently strand the user on "check your email").
-    if (j['emailFailed'] == true) {
+    if (j['emailFailed'] == true && !mailOk && j['wait'] == null) {
       throw AccountError('email_failed', (j['message'] ?? 'Could not send the email right now. Try again in a moment.').toString());
     }
     return j;
@@ -145,20 +216,20 @@ class AccountApi {
   /// Verifies the code and actually creates the account. Returns true if the one-time free
   /// 1-day Pro trial was granted.
   Future<bool> signupVerify(String email, String code) async {
-    final d = await _call('/api/account/signup/verify', body: {'email': email, 'code': code});
+    final d = await _call('/api/account/signup/verify', body: {'email': email, 'code': code, ...await _me()});
     await _saveSession(d);
     return d['trial'] == true;
   }
 
   /// Step 1 of log in: checks the password and emails a 6-digit code. No session is saved yet.
   Future<void> loginStart(String email, String password) =>
-      _call('/api/account/login/start', body: {'email': email, 'password': password});
+      _me().then((me) => _call('/api/account/login/start', body: {'email': email, 'password': password, ...me}));
 
   Future<void> loginResend(String email) => _call('/api/account/login/resend', body: {'email': email});
 
   /// Step 2 of log in: the emailed code gives the session.
   Future<void> loginVerify(String email, String code) async {
-    final d = await _call('/api/account/login/verify', body: {'email': email, 'code': code});
+    final d = await _call('/api/account/login/verify', body: {'email': email, 'code': code, ...await _me()});
     await _saveSession(d);
   }
 
@@ -167,6 +238,7 @@ class AccountApi {
   Future<bool> loginWithGoogle(String idToken) async {
     final d = await _call('/api/account/google', body: {
       'idToken': idToken,
+      ...await _me(),
       'device': await Native.deviceId(),
       'number': BotApi.I.number,
     });
@@ -206,7 +278,7 @@ class AccountApi {
   }
 
   Future<void> forgotReset(String email, String resetToken, String newPassword) async {
-    final d = await _call('/api/account/forgot/reset', body: {'email': email, 'resetToken': resetToken, 'newPassword': newPassword});
+    final d = await _call('/api/account/forgot/reset', body: {'email': email, 'resetToken': resetToken, 'newPassword': newPassword, ...await _me()});
     await _saveSession(d);
   }
 }

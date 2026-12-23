@@ -42,7 +42,7 @@ object UpdateDownloader {
 
     /** Starts the download, or keeps the one that is already running / finished. false = this phone cannot do it. */
     @Synchronized
-    fun start(c: Context, url: String, code: Int, name: String, metered: Boolean): Boolean {
+    fun start(c: Context, url: String, code: Int, name: String, metered: Boolean, url2: String = ""): Boolean {
         if (!url.startsWith("https://") || code <= versionCode(c)) return false
         val p = prefs(c)
         if (p.getInt("code", 0) == code) {
@@ -65,7 +65,7 @@ object UpdateDownloader {
                 .setAllowedOverMetered(metered)
                 .setAllowedOverRoaming(metered)
             val id = dm(c).enqueue(req)
-            p.edit().putLong("id", id).putInt("code", code).putString("name", name).putString("url", url).putBoolean("metered", metered).putLong("at", System.currentTimeMillis()).apply()
+            p.edit().putLong("id", id).putInt("code", code).putString("name", name).putString("url", url).putString("url2", url2).putBoolean("metered", metered).putLong("at", System.currentTimeMillis()).apply()
             true
         } catch (e: Exception) { false }
     }
@@ -121,6 +121,7 @@ object UpdateDownloader {
         val code = p.getInt("code", 0)
         val name = p.getString("name", "").orEmpty()
         val url = p.getString("url", "").orEmpty()
+        val url2 = p.getString("url2", "").orEmpty()
         val metered = p.getBoolean("metered", false)
         when (status(c)["state"]) {
             "ready" -> {
@@ -134,10 +135,18 @@ object UpdateDownloader {
                 val tries = if (p.getInt("triesCode", 0) == code) p.getInt("tries", 0) else 0
                 if (tries < 2) {
                     p.edit().putInt("tries", tries + 1).putInt("triesCode", code).apply()
-                    start(c, url, code, name, metered)
+                    // the second time from the other place
+                    if (tries == 1 && url2.startsWith("https://")) start(c, url2, code, name, metered) else start(c, url, code, name, metered, url2)
                 }
             }
         }
+    }
+
+    /** The file for this phone's processor, from Cloudflare's data centre near it (see lib/core/updater.dart). "" = not a normal version name. */
+    private fun near(name: String, code: Int): String {
+        if (code <= 0 || !Regex("[0-9.]+").matches(name)) return ""
+        val part = when (Build.SUPPORTED_ABIS.firstOrNull()) { "arm64-v8a" -> "-arm64"; "armeabi-v7a" -> "-arm32"; else -> "" }
+        return "https://zanebot.online/get/Zanebot-$name-$code$part.apk"
     }
 
     fun cancelNotification(c: Context) = (c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIF_ID)
@@ -151,7 +160,8 @@ object UpdateDownloader {
             con.connectTimeout = 10_000
             con.readTimeout = 10_000
             val j = try { org.json.JSONObject(con.inputStream.bufferedReader().readText()) } finally { con.disconnect() }
-            start(c, j.optString("url"), j.optInt("code"), j.optString("name"), false)
+            val name = j.optString("name"); val code = j.optInt("code")
+            start(c, near(name, code).ifEmpty { j.optString("url") }, code, name, false, j.optString("url"))
         } catch (e: Exception) { }
     }
 

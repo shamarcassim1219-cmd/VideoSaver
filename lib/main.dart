@@ -98,8 +98,11 @@ class _GateState extends State<Gate> {
       _replaceRoute(OfflineScreen(onRetry: () => _replaceRoute(const Gate())));
       return;
     }
-    await Remote.I.refresh();
+    // the switch in Shamar is asked in two places: some networks do not reach the first one
+    final both = await Future.wait([Remote.I.refresh().then((_) => false), BotApi.I.stopped()]);
     final rem = Remote.I;
+    if (appBlocked) return; // the server said "stopped" and that page is open already
+    if (both[1]) return blockApp(BlockKind.stopped, message: rem.stopMsg);
     if (rem.banned) return blockApp(BlockKind.banned);
     if (rem.stop) return blockApp(BlockKind.stopped, message: rem.stopMsg);
     if (rem.minVersion > 0 && await Native.versionCode() < rem.minVersion) return blockApp(BlockKind.update);
@@ -107,6 +110,7 @@ class _GateState extends State<Gate> {
     // when the WhatsApp session successfully connects.
     await _hold();
     if (!AccountApi.I.loggedIn) {
+      Remote.I.startPolling();
       _replaceRoute(AuthScreen(onDone: () => _replaceRoute(const Shell())));
       return;
     }

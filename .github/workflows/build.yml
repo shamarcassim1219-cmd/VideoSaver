@@ -224,6 +224,9 @@ jobs:
       - name: Add the video cutter library
         run: bash tools/ci/media3.sh
 
+      - name: Pack the libraries inside the APK
+        run: bash tools/ci/small_apk.sh gradle
+
       # Keep what Gradle downloaded for the next build, also after a failed one: fewer requests to Maven Central,
       # which answers "429 Too Many Requests" when GitHub's shared servers ask too often.
       - name: Restore the Gradle downloads
@@ -240,7 +243,7 @@ jobs:
         shell: bash
         run: |
           for wait in 60 120 240 300 0; do
-            if flutter build apk --release 2>&1 | tee build.log; then exit 0; fi
+            if flutter build apk --release --target-platform android-arm,android-arm64 --obfuscate --split-debug-info=build/symbols 2>&1 | tee build.log; then exit 0; fi
             grep -qiE "status code (429|5[0-9][0-9])|Too Many Requests|Could not (GET|HEAD|resolve all)|timed out|Connection reset|UnknownHost" build.log || exit 1
             [ "$wait" = 0 ] && break
             echo "::warning::A download failed (Maven Central is busy). Trying again in $wait seconds."
@@ -281,19 +284,24 @@ jobs:
           fi
           echo "APK release signature verified against the private CI allow-list."
 
-      - name: Name the APK
+      - name: Name the APK, and one small file for each kind of phone
         id: ver
+        env:
+          SIGNING_CERT_SHA256: ${{ secrets.SIGNING_CERT_SHA256 }}
         run: |
           V=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
           CODE=$(grep '^version:' pubspec.yaml | sed 's/.*+//')
           echo "v=$V" >> "$GITHUB_OUTPUT"
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
-          mkdir -p out && cp build/app/outputs/flutter-apk/app-release.apk "out/Zanebot-$V.apk"
+          bash tools/ci/small_apk.sh split "$V" out
+          SHA=$(printf '%s' "$SIGNING_CERT_SHA256" | tr -cd '0-9A-Fa-f' | tr '[:upper:]' '[:lower:]')
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          for f in out/*; do "$BT/apksigner" verify --print-certs "$f" | grep -qi "$SHA" || { echo "::error::$f is not signed with the expected key"; exit 1; }; done
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: zanebot-apk
-          path: out/*.apk
+          path: out/*
 
       - name: Publish as a pre-release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
@@ -304,7 +312,9 @@ jobs:
           body: ${{ github.event.head_commit.message }}
           prerelease: true
           make_latest: 'false'
-          files: out/*.apk
+          files: |
+            out/*.apk
+            out/*.pkg
 
       # Tell Zanebot users (topic "msbot") that a new version is ready. "[force]" in the commit message = must update.
       - name: Send the update notification

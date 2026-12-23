@@ -18,6 +18,7 @@ import '../core/remote.dart';
 import '../core/theme.dart';
 import 'blocked_screen.dart';
 import 'gift_claim.dart';
+import 'login_ask.dart';
 import 'present_screen.dart';
 import 'bots_screen.dart';
 import 'settings_screen.dart';
@@ -66,6 +67,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
     // Settings > "Check for updates" button. A forced (admin "must update now") block still
     // shows on its own in Gate/_onRemote via BlockedScreen, regardless of this.
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      LoginAsks.I.start(Navigator.of(context));
       appUpdater.probe(force: true);
       await _handleRoute();
       await _handleShare();
@@ -152,7 +154,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
   Future<void> _onRemote() async {
     final r = Remote.I;
     if (r.banned) return blockApp(BlockKind.banned);
-    if (r.stop) return blockApp(BlockKind.stopped, message: r.stopMsg);
+    if (r.stop) return appBlocked ? null : blockApp(BlockKind.stopped, message: r.stopMsg);
     if (r.minVersion > 0 && await Native.versionCode() < r.minVersion) return blockApp(BlockKind.update);
     Ads.I.sync();
     if (mounted) setState(() {});
@@ -163,9 +165,11 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
     if (s == AppLifecycleState.resumed) {
       Remote.I.refresh();
       Remote.I.startPolling();
+      LoginAsks.I.start(Navigator.of(context));
       appUpdater.probe();
       _handleRoute().then((_) => _handleShare());
     } else if (s == AppLifecycleState.paused) {
+      LoginAsks.I.stop();
       Remote.I.stopPolling();
     }
   }
@@ -175,6 +179,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
     WidgetsBinding.instance.removeObserver(this);
     Remote.I.removeListener(_onRemote);
     tabRequest.removeListener(_onTab);
+    LoginAsks.I.stop();
     Remote.I.stopPolling();
     _anim.dispose();
     super.dispose();
