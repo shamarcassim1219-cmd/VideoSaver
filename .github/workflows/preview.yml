@@ -31,3 +31,53 @@ jobs:
           cd /tmp/log && git init -q -b preview-shots && git add -A
           git -c user.name=build -c user.email=build@users.noreply.github.com commit -qm "${{ github.sha }}"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" preview-shots
+
+  # The video cutter runs on a real (emulated) phone, in an app made like the released one.
+  phone:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [29, 34]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: stable
+          cache: true
+      - name: Make the test app and the videos
+        run: |
+          mkdir -p /tmp/phone && sudo apt-get install -y -q ffmpeg > /dev/null
+          python3 tools/phone/steps.py "Add the Android project files" "Add Firebase Messaging to the Android app" "Turn on R8 code shrinking & obfuscation (release build)" "Turn off release lint"
+          flutter pub get > /dev/null && bash tools/ci/media3.sh | tee /tmp/phone/media3.txt
+          cp tools/phone/phone_main.dart lib/phone_main.dart
+          (flutter build apk --release -t lib/phone_main.dart --target-platform android-x64 2>&1 | tail -60 > /tmp/phone/build.txt) || true
+          ls -la build/app/outputs/flutter-apk/ >> /tmp/phone/build.txt || true
+          cd /tmp/phone; S="-f lavfi -i sine=440:d=20"; X="-pix_fmt yuv420p -c:v libx264 -preset veryfast"
+          ffmpeg -v error -f lavfi -i testsrc2=s=1080x1920:r=30:d=20 $S -t 20 $X -b:v 12M -c:a aac up.mp4
+          ffmpeg -v error -f lavfi -i testsrc2=s=1280x720:r=30:d=10 $S -t 10 $X -b:v 6M -c:a aac wide.mp4
+          ffmpeg -v error -f lavfi -i testsrc2=s=720x720:r=30:d=6 $X silent.mp4
+          ffmpeg -v error -f lavfi -i testsrc2=s=320x568:r=30:d=6 $S -t 6 $X -c:a aac small.mp4
+          ffmpeg -v error -i wide.mp4 -c copy -f mp4 tmp.mp4 && ffmpeg -v error -display_rotation 90 -i tmp.mp4 -c copy turned.mp4 && rm tmp.mp4
+          nohup python3 "$GITHUB_WORKSPACE/tools/phone/server.py" /tmp/phone > /dev/null 2>&1 &
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          disable-animations: true
+          script: bash tools/phone/run.sh
+      - name: Hand over the results
+        if: always()
+        run: |
+          cd /tmp/phone && for f in out_*.mp4; do [ -f "$f" ] && { echo "$f"; ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate,duration,bit_rate:stream_side_data=rotation -of compact "$f"; ffmpeg -v error -y -ss 1 -i "$f" -frames:v 1 "${f%.mp4}.png"; }; done > probe.txt 2>&1
+          rm -f up.mp4 wide.mp4 silent.mp4 small.mp4 turned.mp4
+          git init -q -b "preview-phone-${{ matrix.api }}" && git add -A
+          git -c user.name=build -c user.email=build@users.noreply.github.com commit -qm "${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" "preview-phone-${{ matrix.api }}"

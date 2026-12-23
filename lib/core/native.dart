@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:flutter/services.dart';
@@ -40,6 +41,46 @@ class Native {
     try {
       await _ch.invokeMethod('speaker');
     } catch (_) {}
+  }
+
+  /// Cuts [startMs]..[endMs] out of a video and makes it small on the phone, so that only this part is sent, and fast.
+  /// Null = it could not be done (send the video itself). A new one stops the one before it.
+  static Future<String?> clipVideo(String path, {required int startMs, required int endMs, int side = 640, int bitrate = 650000}) async {
+    try {
+      return await _ch
+          .invokeMethod<String>('clipVideo', {'path': path, 'start': startMs, 'end': endMs, 'side': side, 'bitrate': bitrate})
+          .timeout(const Duration(seconds: 90));
+    } on TimeoutException {
+      unawaited(clipCancel());
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// How far the running cut is, 0..100.
+  static Future<int> clipProgress() async {
+    try {
+      return (await _ch.invokeMethod<int>('clipProgress')) ?? 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  static Future<void> clipCancel() async {
+    try {
+      await _ch.invokeMethod('clipCancel');
+    } catch (_) {}
+  }
+
+  /// [count] small pictures from all along a video (empty when the phone cannot read it).
+  static Future<List<Uint8List>> videoFrames(String path, int count) async {
+    try {
+      final l = await _ch.invokeListMethod<Uint8List>('videoFrames', {'path': path, 'count': count}).timeout(const Duration(seconds: 20));
+      return l ?? const [];
+    } catch (_) {
+      return const [];
+    }
   }
 
   static Future<bool> isOnline() async => (await _ch.invokeMethod<bool>('isOnline')) ?? true;

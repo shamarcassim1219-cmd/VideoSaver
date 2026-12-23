@@ -221,6 +221,9 @@ jobs:
 
       - run: flutter pub get
 
+      - name: Add the video cutter library
+        run: bash tools/ci/media3.sh
+
       # Keep what Gradle downloaded for the next build, also after a failed one: fewer requests to Maven Central,
       # which answers "429 Too Many Requests" when GitHub's shared servers ask too often.
       - name: Restore the Gradle downloads

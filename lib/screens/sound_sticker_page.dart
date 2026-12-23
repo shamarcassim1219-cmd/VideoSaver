@@ -33,6 +33,10 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
   Uint8List? _media;
   String _kind = 'image'; // image | video
   String _mediaName = '';
+  // a picked video is cut to the chosen part and made small on the phone, already while the rest is filled in
+  String _videoPath = '';
+  Future<String?>? _clip;
+  String _clipOf = ''; // which video and part [_clip] is
   String? _mid; // a sticker kept from the chats
   Uint8List? _audio;
   String _audioName = '';
@@ -152,6 +156,8 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
 
   @override
   void dispose() {
+    Native.clipCancel();
+    _dropClip();
     _vc?.dispose();
     _pc?.dispose();
     _link.dispose();
@@ -271,7 +277,8 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
   }
 
   Future<void> _pickPhoto() async {
-    final x = await ImagePicker().pickImage(source: ImageSource.gallery);
+    // a sticker is 512 points wide: a big photo is only slow to send
+    final x = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1024, maxHeight: 1024);
     if (x == null) return;
     final b = await x.readAsBytes();
     if (b.length > _maxMedia) {
@@ -291,19 +298,45 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
   Future<void> _pickVideo() async {
     final x = await ImagePicker().pickVideo(source: ImageSource.gallery);
     if (x == null) return;
-    final b = await x.readAsBytes();
-    if (b.length > _maxMedia) {
-      _say(tx('That video is too big (max 10 MB). Pick a shorter one.'));
-      return;
-    }
     setState(() {
-      _media = b;
+      _media = Uint8List(0); // the file itself is read when it is sent
+      _videoPath = x.path;
       _kind = 'video';
       _mediaName = x.name;
       _mid = null;
       _msg = '';
     });
     await _initVideo(x.path);
+    _makeClip();
+  }
+
+  /// Starts cutting the chosen part (or gives the cut that is already running for it).
+  Future<String?> _makeClip() {
+    final of = '$_videoPath ${_range.start.toStringAsFixed(1)} ${_range.end.toStringAsFixed(1)}';
+    if (_clip == null || _clipOf != of) {
+      _dropClip();
+      _clipOf = of;
+      _clip = Native.clipVideo(_videoPath, startMs: (_range.start * 1000).round(), endMs: (_range.end * 1000).round(), side: 512, bitrate: 900000);
+    }
+    return _clip!;
+  }
+
+  void _dropClip() {
+    _clip?.then((p) => p == null ? null : File(p).delete()).then((_) {}, onError: (_) {});
+    _clip = null;
+    _clipOf = '';
+  }
+
+  /// The video part to send: (bytes, is it cut already). Null = too big.
+  Future<(Uint8List, bool)?> _videoBytes() async {
+    final p = await _makeClip();
+    if (p != null) {
+      try {
+        return (await File(p).readAsBytes(), true);
+      } catch (_) {}
+    }
+    final whole = File(_videoPath);
+    return await whole.length() > _maxMedia ? null : (await whole.readAsBytes(), false);
   }
 
   Future<void> _pickKept() async {
@@ -421,8 +454,14 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
       _msg = '';
     });
     try {
+      final isVideo = _media != null && _kind == 'video';
+      final v = isVideo ? await _videoBytes() : null;
+      if (isVideo && v == null) {
+        _say(tx('That video is too big (max 10 MB). Pick a shorter one.'));
+        return;
+      }
       final r = await BotApi.I.api('/api/soundsticker', body: {
-        if (_media != null) 'media': base64Encode(_media!),
+        if (_media != null) 'media': base64Encode(v?.$1 ?? _media!),
         if (_mid != null) 'mid': _mid,
         'kind': _kind,
         if (_snd == _Snd.phone && _audio != null) 'audio': base64Encode(_audio!),
@@ -430,8 +469,8 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
         if (_snd == _Snd.library) 'sfx': _sfxId,
         if (_snd != _Snd.video) 'start': double.parse(_sRange.start.toStringAsFixed(1)),
         if (_snd != _Snd.video) 'soundLen': double.parse((_sRange.end - _sRange.start).toStringAsFixed(1)),
-        if (_media != null && _kind == 'video') 'clipStart': double.parse(_range.start.toStringAsFixed(1)),
-        if (_media != null && _kind == 'video') 'clipLen': double.parse((_range.end - _range.start).toStringAsFixed(1)),
+        if (isVideo) 'clipStart': v!.$2 ? 0 : double.parse(_range.start.toStringAsFixed(1)),
+        if (isVideo) 'clipLen': double.parse((_range.end - _range.start).toStringAsFixed(1)),
         if (to.isNotEmpty) 'to': to,
       });
       _remember(to);
@@ -520,6 +559,7 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
                 divisions: ((_dur > 0 ? _dur : 60.0) * 10).round().clamp(1, 3000),
                 labels: RangeLabels('${_range.start.toStringAsFixed(1)} s', '${_range.end.toStringAsFixed(1)} s'),
                 onChanged: _busy ? null : _onRange,
+                onChangeEnd: _busy ? null : (_) => _makeClip(),
               ),
               Text(tx('The sticker is always silent. Its sound is chosen in step 2. The longest clip is 8 seconds.'), style: TextStyle(fontSize: 11.5, color: VC.sub)),
             ],

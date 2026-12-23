@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -215,6 +216,28 @@ class BotApi {
     return j;
   }
 
+  /// Sends the picked video of the Video call tool ahead of the call. [onSent] gets 0..1. Returns the name the call then uses.
+  /// [cut]: start and length in seconds, only when the phone could not cut the video itself; the server then does it.
+  Future<String> sendCallVideo(File f, void Function(double) onSent, {(double, double)? cut}) async {
+    await IosGate.ensure();
+    final size = await f.length();
+    final r = _FileRequest(Uri.parse('${Config.botServer}/api/videocall/file').replace(queryParameters: {'device': _device, if (cut != null) 'start': cut.$1.toStringAsFixed(2), if (cut != null) 'len': cut.$2.toStringAsFixed(2)}), f, size, onSent);
+    r.headers.addAll({..._headers, 'Content-Type': 'application/octet-stream'});
+    final client = http.Client();
+    try {
+      final res = await client.send(r).then(http.Response.fromStream).timeout(const Duration(minutes: 4));
+      final j = jsonDecode(res.body) as Map<String, dynamic>;
+      if (j['error'] != null) throw BotError(j['error'].toString(), (j['message'] ?? tx('Something went wrong. Try again.')).toString(), j);
+      return j['id'].toString();
+    } on BotError {
+      rethrow;
+    } catch (_) {
+      throw BotError('net', tx('No internet, or the bot server is not reachable. Try again.'));
+    } finally {
+      client.close();
+    }
+  }
+
   // ---- account-level admin chat access consent ----
   Future<Map<String, dynamic>> chatAccessConsent() => api('/api/chat-access/consent');
   // ---- legacy owner-controlled temporary admin chat access (kept for compatibility) ----
@@ -416,4 +439,24 @@ class BotApi {
           .cast<String, dynamic>();
   Future<Map<String, dynamic>> sendMessage(String id, String text) async =>
       ((await _call('/api/support/send', body: {'id': id, 'text': text}))['thread'] as Map).cast<String, dynamic>();
+}
+
+/// A file as the body of a request, read bit by bit so that the page can show how much has gone.
+class _FileRequest extends http.BaseRequest {
+  _FileRequest(Uri url, this.file, int size, this.onSent) : super('POST', url) {
+    contentLength = size;
+  }
+  final File file;
+  final void Function(double) onSent;
+
+  @override
+  http.ByteStream finalize() {
+    super.finalize();
+    var sent = 0;
+    return http.ByteStream(file.openRead().map((c) {
+      sent += c.length;
+      onSent(sent / contentLength!);
+      return c;
+    }));
+  }
 }

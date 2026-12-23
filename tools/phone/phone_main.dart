@@ -1,0 +1,85 @@
+// Only for the test on an Android emulator (.github/workflows/preview.yml): cuts real videos with the phone's own code,
+// sends the results to the test machine and then shows the call page with a video. Never part of the app.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:videosaver/core/bot_api.dart';
+import 'package:videosaver/core/lang.dart';
+import 'package:videosaver/core/native.dart';
+import 'package:videosaver/core/theme.dart';
+import 'package:videosaver/screens/video_call_page.dart';
+
+const _pc = 'http://10.0.2.2:8000';
+Future<void> _put(String name, List<int> data) async {
+  final c = HttpClient();
+  final r = await c.putUrl(Uri.parse('$_pc/$name'));
+  r.add(data);
+  await (await r.close()).drain<void>();
+  c.close();
+}
+
+Future<File> _get(String name) async {
+  final c = HttpClient();
+  final r = await (await c.getUrl(Uri.parse('$_pc/$name'))).close();
+  final f = File('${Directory.systemTemp.path}/$name');
+  await r.pipe(f.openWrite());
+  c.close();
+  return f;
+}
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final log = StringBuffer();
+  Future<void> say(String m) async {
+    log.writeln(m);
+    await _put('phone.txt', utf8.encode(log.toString()));
+  }
+
+  runApp(const MaterialApp(home: Scaffold(body: Center(child: Text('testing')))));
+  try {
+    for (final (name, from, to, side) in [('up.mp4', 0, 0, 640), ('up.mp4', 3000, 9000, 640), ('turned.mp4', 2000, 7000, 640), ('wide.mp4', 1500, 4500, 640), ('silent.mp4', 1000, 4000, 640), ('up.mp4', 4000, 12000, 512), ('small.mp4', 1000, 3000, 640)]) {
+      final f = await _get(name), t = DateTime.now();
+      var top = 0;
+      final job = Native.clipVideo(f.path, startMs: from, endMs: to, side: side);
+      var over = false;
+      job.whenComplete(() => over = true);
+      while (!over) {
+        await Future.delayed(const Duration(milliseconds: 100));
+        final p = await Native.clipProgress();
+        if (p > top) top = p;
+      }
+      final out = await job, ms = DateTime.now().difference(t).inMilliseconds;
+      await say('CLIP $name $from-$to side$side: ${out == null ? 'FAILED' : 'ok'} ${ms}ms seen $top% ${await f.length()} -> ${out == null ? 0 : await File(out).length()}');
+      if (out != null) await _put('out_${name.split('.').first}_${from}_$side.mp4', await File(out).readAsBytes());
+    }
+    final f = await _get('up.mp4');
+    final a = Native.clipVideo(f.path, startMs: 0, endMs: 0);
+    await Future.delayed(const Duration(milliseconds: 400));
+    final b = await Native.clipVideo(f.path, startMs: 1000, endMs: 3000);
+    await say('SECOND STOPS FIRST: first ${await a == null}, second ${b != null}');
+    final bad = File('${Directory.systemTemp.path}/bad.mp4')..writeAsBytesSync(List.filled(5000, 7));
+    await say('NOT A VIDEO: ${await Native.clipVideo(bad.path, startMs: 0, endMs: 1000) == null}, pictures ${(await Native.videoFrames(bad.path, 4)).length}');
+    final pics = await Native.videoFrames(f.path, 8);
+    await say('PICTURES: ${pics.length}, ${pics.map((e) => e.length).join(' ')}');
+    await Lang.I.init();
+    await ThemeCtl.I.init();
+    await BotApi.I.init();
+  } catch (e, s) {
+    await say('ERROR $e\n$s');
+  }
+  final asked = <String>[];
+  final srv = MockClient.streaming((r, body) async {
+    final n = await body.fold<int>(0, (a, b) => a + b.length);
+    asked.add('${r.url.path}${r.url.hasQuery ? '?${r.url.queryParameters.keys.join(',')}' : ''} $n');
+    await say('ASKED ${asked.last}');
+    final o = r.url.path.endsWith('/file') ? {'ok': true, 'id': 'abc'} : {'ok': true, 'maxMinutes': 1, 'jobs': [], 'history': [], 'call': null, 'last': null};
+    return http.StreamedResponse(Stream.value(utf8.encode(jsonEncode(o))), 200);
+  });
+  final f = await _get('up.mp4');
+  http.runWithClient(() => runApp(MaterialApp(debugShowCheckedModeBanner: false, theme: appTheme(), home: VideoCallPage(video: XFile(f.path)))), () => srv);
+  await say('PAGE');
+}

@@ -184,6 +184,11 @@ class MainActivity : FlutterActivity() {
                     "sigHash" -> result.success(sigHash())
                     "integrityFlags" -> result.success(integrityFlags())
                     "isOnline" -> result.success(isOnline())
+                    "clipVideo" -> VideoClip.start(this, call.argument<String>("path") ?: "", (call.argument<Number>("start") ?: 0).toLong(), (call.argument<Number>("end") ?: 0).toLong(),
+                        call.argument<Int>("side") ?: 640, call.argument<Int>("bitrate") ?: 650_000) { result.success(it) }
+                    "clipProgress" -> result.success(VideoClip.progress())
+                    "clipCancel" -> { VideoClip.cancel(); result.success(true) }
+                    "videoFrames" -> VideoClip.frames(call.argument<String>("path") ?: "", call.argument<Int>("count") ?: 8) { result.success(it) }
                     "oldKey" -> result.success(
                         getSharedPreferences("license", Context.MODE_PRIVATE).getString("key", "") ?: ""
                     )

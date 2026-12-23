@@ -21,6 +21,7 @@ import 'package:videosaver/screens/auth_screen.dart';
 import 'package:videosaver/screens/settings_screen.dart';
 import 'package:videosaver/screens/video_call_page.dart';
 import 'package:videosaver/screens/wallet_screen.dart';
+import 'package:videosaver/widgets/trim_bar.dart';
 
 Future<void> _fonts() async {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -208,4 +209,34 @@ void main() {
         await t.runAsync(() => AccountApi.I.logout());
         expect(BotApi.I.linked || BotApi.I.proCached || BotApi.I.planUntil != null, false);
       }, () => _mock));
+  test('the two ends', () {
+    (double, double) p(bool left, double to, double a, double b, {double len = 100, double max = 60}) => TrimBar.pull(left: left, to: to, start: a, end: b, length: len, max: max);
+    expect(p(true, 10, 0, 60), (10, 60));
+    expect(p(true, 80, 0, 60), (80, 81)); // pushes the other end on
+    expect(p(true, 0, 30, 80), (0, 60)); // never longer than allowed
+    expect(p(false, 90, 0, 60), (30, 90));
+    expect(p(false, 5, 20, 60), (4, 5));
+    expect(p(false, 500, 50, 60), (50, 100));
+    expect(p(true, -5, 3, 9), (0, 9));
+    expect(p(true, .4, 0, .6, len: .6), (0, .6)); // shorter than a second
+  });
+  testWidgets('the bar is pulled', (t) async {
+    _size(t);
+    var a = 0.0, b = 20.0, done = 0;
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: Center(child: StatefulBuilder(builder: (_, set) => Padding(padding: const EdgeInsets.all(20), child: TrimBar(length: 20, start: a, end: b, max: 60, onChanged: (x, y, _) => set(() { a = x; b = y; }), onDone: () => done++)))))));
+    final r = t.getRect(find.byType(TrimBar));
+    await t.dragFrom(r.centerLeft + const Offset(9, 0), Offset(r.width / 4, 0));
+    await t.pump();
+    await t.dragFrom(r.centerRight - const Offset(9, 0), Offset(-r.width / 4, 0));
+    await t.pump();
+    debugPrint('BAR $a $b $done');
+    expect(a, closeTo(5, 1.6));
+    expect(b, closeTo(15, 1.6));
+    final n = b - a;
+    await t.dragFrom(r.center, Offset(-r.width / 2, 0));
+    await t.pump();
+    expect(a, closeTo(0, .01));
+    expect(b - a, closeTo(n, .01));
+    expect(done, 3);
+  });
 }
