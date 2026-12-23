@@ -49,7 +49,7 @@ export const TOOL_LIST = [
   ['callrec', 'Voice Call Recorder'], ['soundsticker', 'Sound sticker'], ['numcheck', 'Number checker'],
   ['spy', 'Secret message'], ['stego', 'Hidden message in photo'], ['boom', 'Self-destruct message'], ['prank', 'Hacker prank'],
   ['password', 'Password toolkit'], ['bulk', 'Bulk message'],
-  ['vcall', 'Video call']
+  ['vcall', 'Video call'], ['ai', 'Ask AI']
 ]
 /** Everything a package can hold: the two bots and the WhatsApp tools. */
 export const FEATURES = [['wa', 'WhatsApp'], ['tg', 'Telegram'], ...TOOL_LIST]

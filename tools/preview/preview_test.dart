@@ -36,6 +36,7 @@ import 'package:videosaver/screens/login_ask.dart';
 import 'package:videosaver/screens/login_wait_screen.dart';
 import 'package:videosaver/screens/photo_editor.dart';
 import 'package:videosaver/screens/settings_screen.dart';
+import 'package:videosaver/screens/ai_page.dart';
 import 'package:videosaver/screens/video_call_page.dart';
 import 'package:videosaver/screens/wallet_screen.dart';
 import 'package:videosaver/widgets/trim_bar.dart';
@@ -284,6 +285,7 @@ void main() {
     expect(find.textContaining('Telegram bot reward'), findsNothing);
   });
   shot('8_call', () => const VideoCallPage());
+  shot('8_ai', () => const AiPage());
   shot('4_wallet', () => const WalletScreen());
   shot('5_update_new', () => IphoneUpdatePage(updater: appUpdater));
   shot('6_update_none', () {

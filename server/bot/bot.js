@@ -23,6 +23,7 @@ import { enhance, cutout, canCut } from './enhance.js'
 import { ytFetch, findSong, ytReason } from './ytget.js'
 import { getSocial, SOCIAL_RE, dlReason } from './social.js'
 import { extraCommand, moreMenu } from './wa-extra.js'
+import { AI_ERRORS } from './ai.js'
 import { createSpy, lockText, unlockText, hideInPhoto, readFromPhoto, SPY_TEXT } from './spytools.js'
 import { hubPre, hubMenu, hubCommand, hubReshow } from './wa-hub.js'
 import { parseWhen, parseClock, fmtClock, fmtAt, inWindow, digits } from './extras.js'
@@ -3257,6 +3258,27 @@ async function handle(sock, m) {
         const ogg = await toVoice(mp3)
         return sock.sendMessage(from, ogg ? { audio: ogg, mimetype: 'audio/ogg; codecs=opus', ptt: true } : { audio: mp3, mimetype: 'audio/mpeg' }, { quoted: m })
       } catch { return reply('❌ TTS fail una. Internet ekath language code ekath balanna.') }
+    }
+
+    case 'ai':
+    case 'gpt':
+    case 'ask': {
+      const shut = hooks.toolOff?.('ai')
+      if (!hooks.ai || shut) return reply(shut === 'pro' ? '🔒 Ask AI is not in your package.' : '⚠️ ' + AI_ERRORS.off)
+      // a photo with ".ai what is this" under it, or a reply to a photo
+      const own = unwrap(m.message)?.imageMessage ? m : null
+      const old = quoted?.msg && unwrap(quoted.msg.message)?.imageMessage ? quoted.msg : null
+      const src = own || old
+      const said = quoted && !old ? unwrap(quoted.ctx.quotedMessage)?.conversation || unwrap(quoted.ctx.quotedMessage)?.extendedTextMessage?.text || '' : ''
+      const text = [said, q].filter(Boolean).join('\n\n')
+      if (!text && !src) return reply(`Use: ${config.PREFIX}ai <question>\n(or reply to a photo with ${config.PREFIX}ai what is this)`)
+      await react('⏳')
+      try {
+        const image = src ? await downloadMediaMessage(src, 'buffer', {}, { logger, reuploadRequest: sock.updateMediaMessage }) : null
+        const r = await hooks.ai({ text, image })
+        await react('✅')
+        return reply('🤖 ' + r.text)   // never starts with the prefix, so an answer cannot run a command
+      } catch (e) { await react('❌'); return reply('❌ ' + (AI_ERRORS[e?.ai] || AI_ERRORS.busy)) }
     }
 
     case 'tr':
