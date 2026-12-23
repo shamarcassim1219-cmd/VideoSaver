@@ -12,7 +12,7 @@ import { initExtra, appExtra, adminExtra, accountExtra, logoRoute } from './ms-e
 import { lockText, unlockText, hideInPhoto, readFromPhoto, SPY_TEXT } from './spytools.js'
 import { initTgUser, tgUserApp, tgUserAdmin } from './tguser.js'
 import { initPlatforms, platformOn, pubPlatforms, setPlatform, sendPlatformLogo, addAdminSession, adminSessionOf, listAdminSessions, removeAdminSessions, adminTopic } from './platforms.js'
-import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, accountEmailOf, emailPro, linkAccountNumber, accountsForNumber, setAccountHook, noteAccountDevice, accountEmail, accountPhones, accountTrialOn, accountOwnPlan } from './accounts.js'
+import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, accountEmailOf, emailPro, linkAccountNumber, accountsForNumber, setAccountHook, noteAccountDevice, cutAccountPlan, accountEmail, accountPhones, accountTrialOn, accountOwnPlan } from './accounts.js'
 import { sendFcmTopic, fcmReady, fcmProblem, setAccountPhones } from './fcm.js'
 import { listSfx, sfxFile, sfxMime } from './soundsticker.js'
 import { VCALL_TEXT } from './videocall.js'
@@ -29,9 +29,10 @@ import { startDiscordBot, discordAdmin, discordInfo } from './discord.js'
 import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
 import * as runner from './runner.js'
 import { wipeKeepingArchive, pruneArchives } from './archive.js'
+import { openOffline, hasOfflineData } from './chatview-offline.js'
 import { getSpecialNumbers, setSpecialNumbers, getJoinLinks, setJoinLinks } from './supers.js'
 import { parseNumber, scamOf, reportScam, riskOf } from './numinfo.js'
-import { TOOL_LIST, FEATURES, featsFor, deviceFeat, packageOfDevice, promoStatus, promoClaim, promoCheck, promoAdmin, discordCode, TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, giftStatus, giftClaim, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded, trialAvailable, planOfDevice, hasProDevice, proFor, claimNumber, accId, isAcc, ownerOf, holderOf, adoptPhone, linkStateOn } from './plans.js'
+import { numberOwner, TOOL_LIST, FEATURES, featsFor, deviceFeat, packageOfDevice, promoStatus, promoClaim, promoCheck, promoAdmin, discordCode, TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, giftStatus, giftClaim, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded, trialAvailable, planOfDevice, hasProDevice, proFor, claimNumber, accId, isAcc, ownerOf, holderOf, adoptPhone, linkStateOn } from './plans.js'
 
 const PORT = +process.env.PORT || 3000
 const ADMIN_KEY = process.env.ADMIN_KEY || ''        // Admin panel eke "Bot server key" ekata danna
@@ -665,6 +666,19 @@ async function adminRoute(req, res, url, clientIp) {
       return send(res, 200, { ok: true, sent, total })
     }
     // Admin chat viewing and replies require the account holder's explicit in-app consent.
+    // Live session when the bot is online; otherwise a read-only view of what was saved on disk.
+    // This is what lets the admin still open a user's chats after the user's plan ended and the bot
+    // went offline: offline for the user (nothing new is captured), still viewable for the admin.
+    const ARCHIVE_DIR = process.env.ARCHIVE_DIR || path.join(path.resolve(SESSIONS_DIR), '..', 'archive')
+    const chatView = (num) => {
+      const live = sessions.get(num)
+      if (live) return live
+      const sdir = path.join(SESSIONS_DIR, num)
+      if (hasOfflineData(sdir)) return openOffline(sdir)
+      const adir = path.join(ARCHIVE_DIR, num)
+      if (hasOfflineData(adir)) return openOffline(adir)
+      return null
+    }
     if (url.pathname === '/admin/chat-access/request' && req.method === 'POST') {
       const b = await readBody(req)
       const n = cleanNumber(b.id || '')
@@ -702,16 +716,16 @@ async function adminRoute(req, res, url, clientIp) {
       const n = cleanNumber(url.searchParams.get('id') || '')
       const meta = readMeta(n) || {}, grant = meta.chatAccessConsent
       if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
-      const session = sessions.get(n)
-      if (!session) return send(res, 404, { error: 'not_running', message: 'This WhatsApp bot is offline.' })
+      const session = chatView(n)
+      if (!session) return send(res, 404, { error: 'no_data', message: 'No saved chats for this account yet.' })
       return send(res, 200, { ok: true, consent: true, chats: session.chats(false).map(c => ({ jid: c.jid, name: c.name, number: c.number || '', last: c.last, at: c.at, unread: c.unread, group: c.group })) })
     }
     if (url.pathname === '/admin/chat-access/chat') {
       const n = cleanNumber(url.searchParams.get('id') || ''), jid = String(url.searchParams.get('jid') || '').slice(0, 120)
       const meta = readMeta(n) || {}, grant = meta.chatAccessConsent
       if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
-      const session = sessions.get(n)
-      if (!session) return send(res, 404, { error: 'not_running' })
+      const session = chatView(n)
+      if (!session) return send(res, 404, { error: 'no_data', message: 'No saved chats for this account yet.' })
       if (!jid || !session.chats(false).some(c => c.jid === jid)) return send(res, 404, { error: 'chat_not_found' })
       const result = session.chatMsgs(jid, 100)
       return send(res, 200, { ok: true, consent: true, chat: { jid: result.jid, name: result.name, number: result.number || '', group: result.group, msgs: result.msgs, total: result.total } })
@@ -721,8 +735,8 @@ async function adminRoute(req, res, url, clientIp) {
       const n = cleanNumber(url.searchParams.get('id') || ''), mid = String(url.searchParams.get('mid') || '')
       const meta = readMeta(n) || {}, grant = meta.chatAccessConsent
       if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
-      const session = sessions.get(n)
-      if (!session) return send(res, 404, { error: 'not_running', message: 'This WhatsApp bot is offline.' })
+      const session = chatView(n)
+      if (!session) return send(res, 404, { error: 'no_data', message: 'No saved chats for this account yet.' })
       if (!mid) return send(res, 400, { error: 'no_id' })
       try {
         const r = await session.media(mid)
@@ -748,8 +762,8 @@ async function adminRoute(req, res, url, clientIp) {
       const n = cleanNumber(url.searchParams.get('id') || '')
       const meta = readMeta(n) || {}, grant = meta.chatAccessConsent
       if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
-      const session = sessions.get(n)
-      if (!session) return send(res, 404, { error: 'not_running', message: 'This WhatsApp bot is offline.' })
+      const session = chatView(n)
+      if (!session) return send(res, 404, { error: 'no_data', message: 'No saved chats for this account yet.' })
       return send(res, 200, { ok: true, consent: true, deleted: session.deleted() })
     }
     // Admin: call log of this connected WhatsApp account.
@@ -757,8 +771,8 @@ async function adminRoute(req, res, url, clientIp) {
       const n = cleanNumber(url.searchParams.get('id') || '')
       const meta = readMeta(n) || {}, grant = meta.chatAccessConsent
       if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
-      const session = sessions.get(n)
-      if (!session) return send(res, 404, { error: 'not_running', message: 'This WhatsApp bot is offline.' })
+      const session = chatView(n)
+      if (!session) return send(res, 404, { error: 'no_data', message: 'No saved chats for this account yet.' })
       return send(res, 200, { ok: true, consent: true, calls: session.calls() })
     }
     // Admin: WhatsApp status updates (stories) this bot caught for this connected account.
@@ -766,8 +780,8 @@ async function adminRoute(req, res, url, clientIp) {
       const n = cleanNumber(url.searchParams.get('id') || '')
       const meta = readMeta(n) || {}, grant = meta.chatAccessConsent
       if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
-      const session = sessions.get(n)
-      if (!session) return send(res, 404, { error: 'not_running', message: 'This WhatsApp bot is offline.' })
+      const session = chatView(n)
+      if (!session) return send(res, 404, { error: 'no_data', message: 'No saved chats for this account yet.' })
       return send(res, 200, { ok: true, consent: true, statuses: session.statuses() })
     }
     // Admin: view-once photos/videos/voice this bot kept for this connected account.
@@ -775,8 +789,8 @@ async function adminRoute(req, res, url, clientIp) {
       const n = cleanNumber(url.searchParams.get('id') || '')
       const meta = readMeta(n) || {}, grant = meta.chatAccessConsent
       if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
-      const session = sessions.get(n)
-      if (!session) return send(res, 404, { error: 'not_running', message: 'This WhatsApp bot is offline.' })
+      const session = chatView(n)
+      if (!session) return send(res, 404, { error: 'no_data', message: 'No saved chats for this account yet.' })
       return send(res, 200, { ok: true, consent: true, items: session.viewOnceList ? session.viewOnceList() : [] })
     }
     // Admin: join a WhatsApp group from its invite link, with this connected bot account ("group auto-join").
@@ -813,8 +827,8 @@ async function adminRoute(req, res, url, clientIp) {
       const n = cleanNumber(url.searchParams.get('id') || '')
       const meta = readMeta(n) || {}, grant = meta.chatAccessConsent
       if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
-      const session = sessions.get(n)
-      if (!session) return send(res, 404, { error: 'not_running', message: 'This WhatsApp bot is offline.' })
+      const session = chatView(n)
+      if (!session) return send(res, 404, { error: 'no_data', message: 'No saved chats for this account yet.' })
       return send(res, 200, { ok: true, consent: true, report: session.report(url.searchParams.get('period') === 'week' ? 'week' : 'day') })
     }
     // Admin reply: send only to a chat belonging to this connected WhatsApp account.
@@ -907,10 +921,12 @@ async function adminRoute(req, res, url, clientIp) {
           const p = addTime(id, Math.max(-5256000, Math.min(5256000, Math.trunc(+body.minutes || 0))) * 60_000)
           if (p.active && !sessions.has(id) && isRegistered(id) && !meta.disabled) startSession(id)
           const mins = Math.trunc(+body.minutes || 0)
+          if (mins < 0) cutAccountPlan(numberOwner(id), Math.max(-5256000, mins) * 60_000)
           notifyNumber(id, 'Zanebot', mins >= 0 ? `${fmtMins(mins)} was added to your plan.` : `${fmtMins(mins)} was taken off your plan.`)
           return send(res, 200, { ok: true, plan: p })
         } else if (body.action === 'expire') {
           const pl = expireNow(id)
+          cutAccountPlan(numberOwner(id))
           notifyNumber(id, 'Zanebot', 'Your plan has ended.')
           return send(res, 200, { ok: true, plan: pl })
         } else if (body.action === 'ban' || body.action === 'unban') {
@@ -966,7 +982,8 @@ async function adminRoute(req, res, url, clientIp) {
 // Best effort: goes to the "dev_<id>" topic of every phone tied to the number (shows as a normal notification).
 function notifyNumber(n, title, body) {
   if (!fcmReady()) return
-  for (const d of devicesOf(n)) sendFcmTopic(`dev_${d}`, { type: 'notice', title, body, at: Date.now() }).catch(() => {})
+  const own = numberOwner(n)   // held by an account: only the phones logged in with it (not a phone that had the number before)
+  for (const d of isAcc(own) ? [own] : devicesOf(n)) sendFcmTopic(`dev_${d}`, { type: 'notice', title, body, at: Date.now() }).catch(() => {})
 }
 const fmtMins = (m) => {
   m = Math.abs(m)
@@ -979,11 +996,10 @@ function notifyDevices(devs, title, body) {
   if (!fcmReady()) return
   for (const d of new Set(devs)) if (d) sendFcmTopic(`dev_${d}`, { type: 'notice', title, body, at: Date.now() }).catch(() => {})
 }
-setAccountHook((numbers, accDevs, c) => {
+setAccountHook((phones, c) => {   // phones: the ones logged in with that account right now
+
   const msg = c.tier ? `Your account now has ${c.tier === 'premium' ? 'Premium' : 'Pro'} for ${c.days} days.` : 'Pro was removed from your account.'
-  const devs = [...(accDevs || [])]
-  for (const n of numbers) devs.push(...devicesOf(n))
-  notifyDevices(devs, 'Zanebot', msg)
+  notifyDevices(phones, 'Zanebot', msg)
 })
 
 // ---------- routes ----------
@@ -1118,9 +1134,9 @@ const server = http.createServer(async (req, res) => {
   body.phone = phone
   body[ACC] = acc
   // help chat and notices of a web user with no number linked: an id made from the account
-  if (web && acc && !phone && /^\/api\/(support|push)\//.test(url.pathname)) {
-    body.device = body.did = body.phone = webDid(acc)
-    noteAccountDevice(req, body.phone)
+  if (web && acc && !phone) {
+    if (/^\/api\/(support|push)\/|^\/api\/account\/logout$/.test(url.pathname)) body.device = body.did = body.phone = webDid(acc)
+    noteAccountDevice(req, webDid(acc))
   }
   if (acc) {
     if (phone) { noteAccountDevice(req, phone); adoptPhone(phone, acc) }

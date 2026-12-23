@@ -10,7 +10,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { addDays as addPlanDays, setPro, setProOwner, tierOf, planOf, TIER_RANK, accId, isAcc, numberOwner, planOfDevice } from './plans.js'
+import { addDays as addPlanDays, setPro, setProOwner, tierOf, planOf, TIER_RANK, accId, isAcc, numberOwner, planOfDevice, holderOf, expireNow, endOwner, raiseOwner, leftOver } from './plans.js'
 
 // server.js sets this so an admin change on an account can push a notice to that account's phones
 let changeHook = null
@@ -35,6 +35,8 @@ function save() {
 export function initAccounts(ctx) {
   C = ctx
   load()
+  // Pro taken away by an older server left the days on the email: end them once
+  for (const a of Object.values(db.byEmail)) if (a.proRemoved && !proNow(a) && leftOver(accId(a.email))) endOwner(accId(a.email))
 }
 
 const cleanEmail = (e) => String(e || '').trim().toLowerCase().slice(0, 120)
@@ -67,6 +69,14 @@ function rememberDevice(a, device) {
   if (!a || !d) return
   const list = (a.devs || []).filter((x) => x !== d)
   a.devs = [...list, d].slice(-5)
+  // a phone is logged in with ONE account: the one before it sends no more notices here, also when its log out never reached us
+  for (const o of Object.values(db.byEmail)) if (o !== a && o.devs?.includes(d)) o.devs = o.devs.filter((x) => x !== d)
+  // a notice that came while this account was logged in nowhere is shown now
+  const p = a.waiting
+  if (p) {
+    delete a.waiting
+    if (Date.now() - p.at < 30 * 86400000) try { changeHook?.([d], p) } catch {}
+  }
 }
 const byAcc = new Map()
 /** The email behind an account id of plans.js ('' = not known). */
@@ -77,7 +87,7 @@ export function accountEmail(acc) {
   return e && db.byEmail[e] ? e : ''
 }
 /** The phones that are logged in with this account. */
-export const accountPhones = (acc) => accountDevices(accountEmail(acc))
+export const accountPhones = (acc) => accountDevices(accountEmail(acc)).filter((d) => holderOf(d) === acc || !isAcc(holderOf(d)))
 /** The one free day of a new account counts for its number only on the phone it was given on. */
 export const accountTrialOn = (email, phone) => db.byEmail[email]?.trialDevice === phone
 /** The Pro an account got by itself (sign-up day, or given in Shamar): { tier, until } */
@@ -85,15 +95,32 @@ export function accountOwnPlan(email) {
   const a = db.byEmail[email]
   return a && a.tier && (a.tierUntil || 0) > Date.now() ? { tier: a.tier, until: a.tierUntil } : null
 }
+/** Shamar changed the time of a number: ms < 0 takes the same time off what the account itself was given, no ms = all of it. */
+export function cutAccountPlan(acc, ms) {
+  const a = db.byEmail[accountEmail(acc)]
+  if (!a?.tier) return
+  a.tierUntil = ms ? (a.tierUntil || 0) + ms : 0
+  if (a.tierUntil <= Date.now()) { a.tier = null; a.tierUntil = 0 }
+  save()
+}
 export function accountDevices(email) { return [...(db.byEmail[cleanEmail(email)]?.devs || [])] }
 /** Call with a request that carries the account token and the phone id, so the phone is known for notices. */
 export function noteAccountDevice(req, device) {
   const email = accountByToken(req?.headers?.['x-account-token'])
   const a = email && db.byEmail[email]
   const d = cleanDevId(device)
-  if (!a || !d || (a.devs || []).includes(d)) return
-  rememberDevice(a, d)
+  if (!a || !d) return
+  const known = (a.devs || []).includes(d)
+  if (known && Date.now() - (a.seenAt || 0) < 10 * 60_000) return
+  a.seenAt = Date.now()
+  if (!known) rememberDevice(a, d)
   save()
+}
+/** For Shamar: is this account signed in somewhere right now, on what, and when was it last used. */
+function signedIn(a) {
+  const live = (a.tokens || []).some((x) => { const at = +String(x).split('.')[1]; return !at || Date.now() - at < TOKEN_TTL_MS })
+  const on = live ? accountPhones(accId(a.email)).map((d) => (d.startsWith('ios-') ? 'iPhone' : d.startsWith('web-') ? 'Web' : 'Android')) : []
+  return { signedIn: on.length > 0, signedOn: on, seenAt: a.seenAt || 0 }
 }
 const tokHash = (t) => crypto.createHash('sha256').update(String(t)).digest('hex')
 function eqHex(a, b) {
@@ -169,7 +196,7 @@ export function accountsForNumber(n) {
   if (!n) return []
   return Object.values(db.byEmail)
     .filter((a) => (a.numbers || []).includes(n))
-    .map((a) => ({ email: a.email, tier: proNow(a) ? a.tier : null, pro: proNow(a), tierUntil: a.tierUntil || 0 }))
+    .map((a) => ({ email: a.email, tier: proNow(a) ? a.tier : null, pro: proNow(a), tierUntil: a.tierUntil || 0, ...signedIn(a) }))
 }
 /** Remembers which WhatsApp numbers belong to the account (n was already checked with the bot's own token). */
 export function linkAccountNumber(req, n) {
@@ -178,7 +205,6 @@ export function linkAccountNumber(req, n) {
   if (!a || !n || (a.numbers || []).includes(n)) return
   a.numbers = [...(a.numbers || []).slice(-4), n]
   save()
-  if (a.proRemoved && !proNow(a) && numberOwner(n) === accId(a.email)) setPro(n, false)   // removed before this number was known
 }
 
 const MAX_RESETS = 3
@@ -672,7 +698,7 @@ export async function accountsAdmin(req, res, url, body) {
       .filter((a) => !q || a.email.includes(q))
       .sort((x, y) => y.created - x.created)
       .slice(0, 200)
-      .map((a) => ({ ...pubAccount(a), otpPending: otpLive(a.otp) }))
+      .map((a) => ({ ...pubAccount(a), ...signedIn(a), otpPending: otpLive(a.otp) }))
     return send(res, 200, { ok: true, accounts: list }), true
   }
 
@@ -701,8 +727,9 @@ export async function accountsAdmin(req, res, url, body) {
     if (!tier) {
       // the sign-up day and paid plans are also written on the WhatsApp number: take Pro away there too
       a.tier = null; a.tierUntil = 0; a.proRemoved = Date.now()
-      setProOwner(accId(email), false)
-      for (const n of a.numbers || []) if (!isAcc(numberOwner(n)) || numberOwner(n) === accId(email)) setPro(n, false)
+      // the days go too: nothing stays "remaining" on this email
+      for (const n of a.numbers || []) if (!isAcc(numberOwner(n)) || numberOwner(n) === accId(email)) { setPro(n, false); expireNow(n) }
+      endOwner(accId(email))
       if (a.trialDevice && db.deviceTrials) delete db.deviceTrials[a.trialDevice]
     } else {
       delete a.proRemoved
@@ -711,9 +738,12 @@ export async function accountsAdmin(req, res, url, body) {
       const days = Math.max(1, Math.min(3650, Math.floor(+body.days || 30)))
       a.tier = tier
       a.tierUntil = Math.max(Date.now(), a.tierUntil || 0) + days * 24 * 3600_000
+      raiseOwner(accId(email), a.tierUntil, tier)
     }
+    const note = { tier, days: Math.max(1, Math.min(3650, Math.floor(+body.days || 30))), at: Date.now() }, to = accountPhones(accId(email))
+    delete a.waiting
+    if (to.length) { try { changeHook?.(to, note) } catch {} } else a.waiting = note   // logged in nowhere: told at the next log in
     save()
-    try { changeHook?.(a.numbers || [], a.devs || [], tier ? { tier, days: Math.max(1, Math.min(3650, Math.floor(+body.days || 30))) } : { tier: null }) } catch {}
     return send(res, 200, { ok: true, account: pubAccount(a) }), true
   }
 

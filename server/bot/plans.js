@@ -164,6 +164,28 @@ export function setProOwner(owner, on) {
   save()
 }
 
+/** Admin took Pro away from an account: the paid days, the packages and the free day end too, so nothing is "remaining". */
+export function endOwner(owner) {
+  const now = Date.now(), r = R(devKey(owner))
+  if ((r.paidUntil || 0) > now) r.paidUntil = now - 1000
+  delete r.feat
+  delete r.featHeld
+  r.trialStart = Math.min(r.trialStart || now, now - TRIAL_MS - 1000)
+  r.adsOk = 0
+  r.noPro = true
+  save()
+}
+/** Admin gave an account Pro until `until`: its bots run on the plan record, so that lasts at least as long. */
+export function raiseOwner(owner, until, tier) {
+  const r = R(devKey(owner)), live = (r.paidUntil || 0) > Date.now()
+  if (!live || (RANK[tier] || 0) > (RANK[r.tier || 'pro'] || 0)) r.tier = tier
+  r.paidUntil = Math.max(r.paidUntil || 0, until)
+  if (!r.trialStart) r.trialStart = Date.now()
+  save()
+}
+/** Was Pro taken away from this account while days were still left on it? (done by an older server) */
+export const leftOver = (owner) => { const r = db.numbers[devKey(owner)]; return !!r?.noPro && (r.paidUntil || 0) > Date.now() }
+
 // Two paid tiers, Pro and Premium (Premium is the higher one). Both unlock the same "Pro+"
 // features today (view-once, deleted messages, call log, Telegram bots); Premium exists so a
 // Premium-only feature can be added later without another migration. A paid number with no
