@@ -1124,7 +1124,8 @@ class _ChatPageState extends State<ChatPage> {
         final e = await PhotoEditor.open(context, bytes, caption: _text.text, once: once);
         if (e == null || !mounted) return;
         _text.clear();
-        return _sendPhoto(e);
+        await _sendPhoto(e);
+        return;
       }
       if (bytes.length > 6000000) {
         _toast(context, tr('mediaTooBig'));
