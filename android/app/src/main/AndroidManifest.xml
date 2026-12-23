@@ -13,6 +13,12 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 
+    <!-- Chat "Location" attach: share your current location -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Chat "Contact" attach: pick a contact to share -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+
     <application
         android:label="Zanebot"
         android:name="${applicationName}"

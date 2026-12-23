@@ -417,6 +417,25 @@ class BotApi {
         if (once) 'once': true,
         if (secs > 0) 'secs': secs,
       });
+  /// Sends one of the kept "My WhatsApp stickers" by its id: the server has the picture, so nothing is uploaded.
+  Future<Map<String, dynamic>> sendKeptSticker(String jid, String id) => api('/api/chat/send-sticker', body: {'jid': jid, 'id': id});
+  /// Sends any file as a document (keeps its name and type), like WhatsApp's Document attach.
+  Future<Map<String, dynamic>> sendDocument(String jid, List<int> bytes, {required String name, required String mime}) =>
+      api('/api/chat/send-media', body: {'jid': jid, 'kind': 'file', 'data': base64Encode(bytes), 'name': name, 'mime': mime});
+  /// Shares a location (your current one), like WhatsApp's Location attach.
+  Future<Map<String, dynamic>> sendLocation(String jid, double lat, double lng) =>
+      api('/api/chat/send-location', body: {'jid': jid, 'lat': lat, 'lng': lng});
+  /// Shares a contact as a vCard, like WhatsApp's Contact attach.
+  Future<Map<String, dynamic>> sendContact(String jid, String name, String vcard) =>
+      api('/api/chat/send-contact', body: {'jid': jid, 'name': name, 'vcard': vcard});
+  /// Makes a poll (question + options), like WhatsApp's Poll attach.
+  Future<Map<String, dynamic>> sendPoll(String jid, String name, List<String> options) =>
+      api('/api/chat/send-poll', body: {'jid': jid, 'name': name, 'options': options});
+  /// The ids of the stickers kept from your chats (newest first, up to 60), for the chat sticker tray.
+  Future<List<String>> myStickers() async {
+    final r = await api('/api/chat/stickers');
+    return <String>{...((r['stickers'] as List?) ?? const []).map((e) => e.toString())}.toList();
+  }
   /// Disappearing messages for one chat: 0 = off, 86400 = 24 hours, 604800 = 7 days, 7776000 = 90 days.
   Future<Map<String, dynamic>> chatDisappear(String jid, int secs) => api('/api/chat/disappear', body: {'jid': jid, 'secs': secs});
   String dlFileUrl(String id) => '${Config.botServer}/api/dl/file/$id';

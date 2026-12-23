@@ -1282,7 +1282,7 @@ async function handle(req, res) {
   {
     const p = url.pathname
     const toolOf = p === '/api/chats' ? (body.locked === true || body.locked === '1' ? 'locked' : 'chats')
-      : (p === '/api/viewonce' || p === '/api/viewonce/delete' || p === '/api/chat' || p === '/api/chat/send' || p === '/api/chat/send-media' || p === '/api/chat/disappear' || p === '/api/chat/edit' || p === '/api/chat/delete' || p === '/api/chat/older' || p === '/api/profile' || p === '/api/profile/photo' || p === '/api/deleted') ? 'chats'
+      : (p === '/api/viewonce' || p === '/api/viewonce/delete' || p === '/api/chat' || p === '/api/chat/send' || p === '/api/chat/send-media' || p === '/api/chat/send-sticker' || p === '/api/chat/send-location' || p === '/api/chat/send-contact' || p === '/api/chat/send-poll' || p === '/api/chat/stickers' || p === '/api/chat/disappear' || p === '/api/chat/edit' || p === '/api/chat/delete' || p === '/api/chat/older' || p === '/api/profile' || p === '/api/profile/photo' || p === '/api/deleted') ? 'chats'
       : p === '/api/blocked' ? (body.block || body.unblock ? 'chats' : 'blocked') : p === '/api/meme' ? 'meme' : p.startsWith('/api/soundsticker') ? 'soundsticker' : p === '/api/schedule' ? 'schedule'
       : p === '/api/calls' ? 'calls' : p === '/api/statuses' ? 'statuses' : p === '/api/report' ? 'report'
       : (p === '/api/presence' || p === '/api/presence/mode') ? 'lastseen'
@@ -1881,9 +1881,76 @@ async function handle(req, res) {
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
         const jid = String(body.jid || '')
         if (!jid) return send(res, 400, { error: 'no_jid' })
-        try { await s.sendMedia(jid, { kind: String(body.kind || ''), data: body.data, caption: body.caption, secs: body.secs, once: body.once === true, name: body.name }) }
+        try { await s.sendMedia(jid, { kind: String(body.kind || ''), data: body.data, caption: body.caption, secs: body.secs, once: body.once === true, name: body.name, mime: body.mime }) }
         catch (e) {
           const m = e.message === 'no_ffmpeg' ? 'The server cannot convert voice notes (ffmpeg is missing).' : e.message === 'bad_media' ? 'That file is empty or too big.' : e.message === 'bad_sticker' ? 'That is not a sticker file (.webp).' : 'Could not send this media. Please try again.'
+          return send(res, 500, { error: 'send_failed', message: m })
+        }
+        return send(res, 200, { ok: true, ...s.chatMsgs(jid) })
+      }
+      case '/api/chat/stickers': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        return send(res, 200, { ok: true, stickers: s.stickerList() })
+      }
+      case '/api/chat/send-sticker': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        const jid = String(body.jid || ''); const mid = String(body.id || '').slice(0, 120)
+        if (!jid || !mid) return send(res, 400, { error: 'no_jid' })
+        try { await s.sendKeptSticker(jid, mid) }
+        catch (e) {
+          const m = e.message === 'bad_sticker' ? 'That sticker is no longer kept. Open the chat it came from and try again.' : 'Could not send this sticker. Please try again.'
+          return send(res, 500, { error: 'send_failed', message: m })
+        }
+        return send(res, 200, { ok: true, ...s.chatMsgs(jid) })
+      }
+      case '/api/chat/send-location': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        const jid = String(body.jid || '')
+        if (!jid) return send(res, 400, { error: 'no_jid' })
+        try { await s.sendLocation(jid, body.lat, body.lng) }
+        catch (e) {
+          const m = e.message === 'bad_location' ? 'That location is not valid.' : 'Could not send this location. Please try again.'
+          return send(res, 500, { error: 'send_failed', message: m })
+        }
+        return send(res, 200, { ok: true, ...s.chatMsgs(jid) })
+      }
+      case '/api/chat/send-contact': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        const jid = String(body.jid || '')
+        if (!jid) return send(res, 400, { error: 'no_jid' })
+        try { await s.sendContact(jid, body.name, body.vcard) }
+        catch (e) {
+          const m = e.message === 'bad_contact' ? 'That contact could not be read.' : 'Could not send this contact. Please try again.'
+          return send(res, 500, { error: 'send_failed', message: m })
+        }
+        return send(res, 200, { ok: true, ...s.chatMsgs(jid) })
+      }
+      case '/api/chat/send-poll': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        const jid = String(body.jid || '')
+        if (!jid) return send(res, 400, { error: 'no_jid' })
+        try { await s.sendPoll(jid, body.name, body.options) }
+        catch (e) {
+          const m = e.message === 'bad_poll' ? 'A poll needs a question and at least two options.' : 'Could not make this poll. Please try again.'
           return send(res, 500, { error: 'send_failed', message: m })
         }
         return send(res, 200, { ok: true, ...s.chatMsgs(jid) })

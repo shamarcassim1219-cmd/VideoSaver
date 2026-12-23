@@ -878,7 +878,10 @@ const spamTrack = new Map()
     saveChats()
   }
 
-  const kindOf = (inner) => inner.imageMessage ? 'image' : inner.videoMessage ? 'video' : inner.audioMessage ? 'audio' : (inner.stickerMessage ? 'sticker' : (inner.documentMessage ? 'document' : 'text'))
+  const kindOf = (inner) => inner.imageMessage ? 'image' : inner.videoMessage ? 'video' : inner.audioMessage ? 'audio' : (inner.stickerMessage ? 'sticker' : (inner.documentMessage ? 'document'
+    : inner.locationMessage || inner.liveLocationMessage ? 'location'
+    : inner.contactMessage || inner.contactsArrayMessage ? 'contact'
+    : inner.pollCreationMessage || inner.pollCreationMessageV2 || inner.pollCreationMessageV3 ? 'poll' : 'text'))
   /** history = true for old messages from the phone (no unread count). */
   let emptyLogs = 0
   // Raises the delivery state of one of our own messages (never lowers it). 2 sent, 3 delivered, 4 read (5 played = read).
@@ -914,7 +917,7 @@ const spamTrack = new Map()
       const kind = kindOf(inner)
       const vo = kind !== 'text' && isViewOnce(m.message, inner)
       let text = getText(m)
-      if (!text && kind !== 'text') text = ({ image: '📷 Photo', video: '🎥 Video', audio: '🎤 Voice', sticker: '🖼️ Sticker', document: '📄 File' })[kind] || ''
+      if (!text && kind !== 'text') text = ({ image: '📷 Photo', video: '🎥 Video', audio: '🎤 Voice', sticker: '🖼️ Sticker', document: '📄 File', location: '📍 Location', contact: '👤 Contact', poll: '📊 Poll' })[kind] || ''
       if (!text) {
         // diagnostics: a message that arrives but shows nothing (for example a view-once photo WhatsApp did not send to this linked device)
         if (emptyLogs++ < 60) console.log(`[empty-msg] wrapper=${Object.keys(m.message || {}).join(',')} inner=${Object.keys(inner).join(',')} stub=${m.messageStubType || ''}`)
@@ -953,7 +956,7 @@ const spamTrack = new Map()
         if (ci?.stanzaId && ci.quotedMessage) {
           const qi = unwrap(ci.quotedMessage) || {}
           const qk = kindOf(qi)
-          const qt = String(getText({ message: ci.quotedMessage }) || ({ image: '📷 Photo', video: '🎥 Video', audio: '🎤 Voice', sticker: '🖼️ Sticker', document: '📄 File' })[qk] || '').slice(0, 160)
+          const qt = String(getText({ message: ci.quotedMessage }) || ({ image: '📷 Photo', video: '🎥 Video', audio: '🎤 Voice', sticker: '🖼️ Sticker', document: '📄 File', location: '📍 Location', contact: '👤 Contact', poll: '📊 Poll' })[qk] || '').slice(0, 160)
           if (qt) msg.q = { id: ci.stanzaId, text: qt, mine: ci.participant ? myIds().includes(jidNormalizedUser(ci.participant)) : false }
         }
       }
@@ -1700,11 +1703,11 @@ const spamTrack = new Map()
       return true
     },
     // Photo or voice note sent from the Zanebot app's chat screen.
-    sendMedia: async (jid, { kind, data, caption, secs, once, name }) => {
+    sendMedia: async (jid, { kind, data, caption, secs, once, name, mime }) => {
       const sock = session.sock
       if (!sock) throw new Error('not_running')
       const buf = Buffer.from(String(data || ''), 'base64')
-      if (buf.length < 100 || buf.length > 6_000_000) throw new Error('bad_media')
+      if (buf.length < 100 || buf.length > 9_000_000) throw new Error('bad_media')
       let content
       if (kind === 'image') {
         const cap = String(caption || '').slice(0, 1000)
@@ -1722,12 +1725,67 @@ const spamTrack = new Map()
       } else if (kind === 'document') {
         // a photo with a hidden message: only as a file does it arrive unchanged
         content = { document: buf, mimetype: 'image/png', fileName: String(name || 'photo.png').replace(/[^\w .-]/g, '').slice(0, 60) || 'photo.png' }
+      } else if (kind === 'file') {
+        // any file from the app's Document attach: keep its name and type
+        const fn = String(name || 'file').replace(/[^\w .()+-]/g, '_').slice(0, 90) || 'file'
+        content = { document: buf, mimetype: String(mime || 'application/octet-stream').slice(0, 120), fileName: fn }
       } else throw new Error('bad_kind')
       // "send once": the other person can open it one time only (not for stickers)
       if (once && kind !== 'sticker' && kind !== 'document') content.viewOnce = true
       const sent = await sock.sendMessage(jid, content)
       recordMsg({ key: { remoteJid: jid, id: sent?.key?.id || ('app' + Date.now()), fromMe: true },
         message: sent?.message || (kind === 'image' ? { imageMessage: { caption: String(caption || '') } } : { audioMessage: { ptt: true, seconds: Number(secs) || 1 } }),
+        messageTimestamp: Math.floor(Date.now() / 1000) })
+      return true
+    },
+    // Send one of the kept "My WhatsApp stickers" straight from this server's cache (the app does not re-upload it).
+    sendKeptSticker: async (jid, mid) => {
+      const sock = session.sock
+      if (!sock) throw new Error('not_running')
+      const r = await session.media(String(mid))
+      const buf = r?.buf
+      if (!buf || !isWebp(buf)) throw new Error('bad_sticker')
+      const sent = await sock.sendMessage(jid, { sticker: buf })
+      recordMsg({ key: { remoteJid: jid, id: sent?.key?.id || ('app' + Date.now()), fromMe: true },
+        message: sent?.message || { stickerMessage: {} },
+        messageTimestamp: Math.floor(Date.now() / 1000) })
+      return true
+    },
+    // Share a location from the app's chat screen (the app sends the phone's own latitude/longitude).
+    sendLocation: async (jid, lat, lng) => {
+      const sock = session.sock
+      if (!sock) throw new Error('not_running')
+      const la = Number(lat), lo = Number(lng)
+      if (!Number.isFinite(la) || !Number.isFinite(lo) || la < -90 || la > 90 || lo < -180 || lo > 180) throw new Error('bad_location')
+      const sent = await sock.sendMessage(jid, { location: { degreesLatitude: la, degreesLongitude: lo } })
+      recordMsg({ key: { remoteJid: jid, id: sent?.key?.id || ('app' + Date.now()), fromMe: true },
+        message: sent?.message || { locationMessage: { degreesLatitude: la, degreesLongitude: lo } },
+        messageTimestamp: Math.floor(Date.now() / 1000) })
+      return true
+    },
+    // Share a contact (the app sends a ready vCard chosen from the phone's contacts).
+    sendContact: async (jid, displayName, vcard) => {
+      const sock = session.sock
+      if (!sock) throw new Error('not_running')
+      const v = String(vcard || '')
+      if (!v.includes('BEGIN:VCARD') || v.length > 20_000) throw new Error('bad_contact')
+      const dn = String(displayName || 'Contact').slice(0, 100)
+      const sent = await sock.sendMessage(jid, { contacts: { displayName: dn, contacts: [{ vcard: v }] } })
+      recordMsg({ key: { remoteJid: jid, id: sent?.key?.id || ('app' + Date.now()), fromMe: true },
+        message: sent?.message || { contactMessage: { displayName: dn } },
+        messageTimestamp: Math.floor(Date.now() / 1000) })
+      return true
+    },
+    // Make a poll from the app's chat screen (question + 2..12 options).
+    sendPoll: async (jid, name, options) => {
+      const sock = session.sock
+      if (!sock) throw new Error('not_running')
+      const q = String(name || '').trim().slice(0, 300)
+      const values = (Array.isArray(options) ? options : []).map((o) => String(o || '').trim().slice(0, 100)).filter(Boolean).slice(0, 12)
+      if (!q || values.length < 2) throw new Error('bad_poll')
+      const sent = await sock.sendMessage(jid, { poll: { name: q, values, selectableCount: 1 } })
+      recordMsg({ key: { remoteJid: jid, id: sent?.key?.id || ('app' + Date.now()), fromMe: true },
+        message: sent?.message || { pollCreationMessage: { name: q } },
         messageTimestamp: Math.floor(Date.now() / 1000) })
       return true
     },

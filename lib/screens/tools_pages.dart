@@ -4,6 +4,9 @@ import 'dart:typed_data';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:chewie/chewie.dart';
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter_contacts/flutter_contacts.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -1067,20 +1070,53 @@ class _ChatPageState extends State<ChatPage> {
     if (mounted) setState(() => _sending = false);
   }
 
-  /// kind: image | video | sticker. once = view-once.
-  Future<void> _pickMedia(String kind, bool once) async {
+  /// Take a photo with the camera and send it, like WhatsApp's camera button in the bar.
+  Future<void> _camera() async {
+    if (_sending || _recording) return;
+    await _pickMedia('image', false, source: ImageSource.camera);
+  }
+
+  static bool _looksVideo(XFile x) {
+    final n = x.name.toLowerCase();
+    return (x.mimeType?.startsWith('video') ?? false) ||
+        n.endsWith('.mp4') || n.endsWith('.mov') || n.endsWith('.mkv') || n.endsWith('.3gp') || n.endsWith('.avi') || n.endsWith('.webm') || n.endsWith('.m4v');
+  }
+
+  /// Gallery, like WhatsApp: one picker for a photo or a video.
+  Future<void> _gallery(bool once) async {
+    if (_sending) return;
+    try {
+      final x = await ImagePicker().pickMedia();
+      if (x == null || !mounted) return;
+      await _handlePicked(x, _looksVideo(x) ? 'video' : 'image', once);
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
+  }
+
+  /// kind: image | video | sticker. once = view-once. source = gallery (default) or camera.
+  Future<void> _pickMedia(String kind, bool once, {ImageSource source = ImageSource.gallery}) async {
     if (_sending) return;
     try {
       final picker = ImagePicker();
       XFile? x;
       if (kind == 'video') {
-        x = await picker.pickVideo(source: ImageSource.gallery, maxDuration: const Duration(minutes: 3));
+        x = await picker.pickVideo(source: source, maxDuration: const Duration(minutes: 3));
       } else if (kind == 'sticker') {
-        x = await picker.pickImage(source: ImageSource.gallery);
+        x = await picker.pickImage(source: source);
       } else {
-        x = await picker.pickImage(source: ImageSource.gallery, maxWidth: 1600, imageQuality: 82);
+        x = await picker.pickImage(source: source, maxWidth: 1600, imageQuality: 82);
       }
-      if (x == null) return;
+      if (x == null || !mounted) return;
+      await _handlePicked(x, kind, once);
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
+  }
+
+  /// Sends a photo / video / sticker that has already been picked (from the gallery, the camera, or the clip sheet).
+  Future<void> _handlePicked(XFile x, String kind, bool once) async {
+    try {
       final bytes = await x.readAsBytes();
       if (!mounted) return;
       if (kind == 'image') {
@@ -1098,7 +1134,7 @@ class _ChatPageState extends State<ChatPage> {
       final cap = await showDialog<String>(
         context: context,
         barrierDismissible: false,
-        builder: (_) => _MediaPreview(kind: kind, bytes: bytes, name: x!.name, once: once, caption: kind == 'sticker' ? '' : _text.text),
+        builder: (_) => _MediaPreview(kind: kind, bytes: bytes, name: x.name, once: once, caption: kind == 'sticker' ? '' : _text.text),
       );
       if (cap == null || !mounted) return;
       setState(() => _sending = true);
@@ -1112,29 +1148,167 @@ class _ChatPageState extends State<ChatPage> {
     if (mounted) setState(() => _sending = false);
   }
 
-  /// The paper-clip sheet: photo / video / sticker, with a "send once" switch (long-press the clip to open it already on).
+  /// The sticker tray: your WhatsApp stickers (kept from your chats). Tap one and it goes straight away.
+  Future<void> _openStickers() async {
+    if (_sending || _recording) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: VC.dark ? const Color(0xFF111B21) : Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      builder: (_) => _ChatStickerSheet(
+        jid: widget.jid,
+        onSent: (r) {
+          if (mounted) setState(() => _set(r));
+          _toBottom();
+        },
+      ),
+    );
+  }
+
+  /// The clip sheet, like WhatsApp: a grid of Gallery / Camera / Document / Location / Contact / Poll,
+  /// with a "send once" switch for photos and videos (long-press the clip to open it already on).
   Future<void> _attach({bool once = false}) async {
     if (_sending || _recording) return;
     var o = once;
     await showModalBottomSheet<void>(
       context: context,
+      backgroundColor: VC.dark ? const Color(0xFF1B262C) : Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
       builder: (sheet) => StatefulBuilder(
         builder: (ctx, setS) => SafeArea(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            SwitchListTile(
-              value: o,
-              onChanged: (v) => setS(() => o = v),
-              title: Text(tr('sendOnce')),
-              subtitle: Text(tr('sendOnceSub')),
-              secondary: const Icon(Icons.filter_1_rounded),
-            ),
-            ListTile(leading: const Icon(Icons.photo_rounded), title: Text(tr('attachPhoto')), onTap: () { Navigator.pop(sheet); _pickMedia('image', o); }),
-            ListTile(leading: const Icon(Icons.videocam_rounded), title: Text(tr('attachVideo')), onTap: () { Navigator.pop(sheet); _pickMedia('video', o); }),
-            ListTile(leading: const Icon(Icons.emoji_emotions_rounded), title: Text(tr('attachSticker')), onTap: () { Navigator.pop(sheet); _pickMedia('sticker', false); }),
-          ]),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 20),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              InkWell(
+                onTap: () => setS(() => o = !o),
+                borderRadius: BorderRadius.circular(12),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
+                  child: Row(children: [
+                    Icon(Icons.timer_outlined, size: 20, color: o ? VC.green : VC.sub),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(tr('sendOnce'), style: const TextStyle(fontWeight: FontWeight.w600))),
+                    Switch(value: o, activeColor: VC.green, onChanged: (v) => setS(() => o = v)),
+                  ]),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Wrap(spacing: 10, runSpacing: 16, children: [
+                _attachItem(Icons.photo_library_rounded, const Color(0xFF7C4DFF), tr('attachGallery'), () { Navigator.pop(sheet); _gallery(o); }),
+                _attachItem(Icons.photo_camera_rounded, const Color(0xFFE91E63), tr('attachCamera'), () { Navigator.pop(sheet); _pickMedia('image', o, source: ImageSource.camera); }),
+                _attachItem(Icons.insert_drive_file_rounded, const Color(0xFF5E5CE6), tr('attachDocument'), () { Navigator.pop(sheet); _document(); }),
+                _attachItem(Icons.location_on_rounded, const Color(0xFF34C759), tr('attachLocation'), () { Navigator.pop(sheet); _location(); }),
+                _attachItem(Icons.person_rounded, const Color(0xFF0A84FF), tr('attachContact'), () { Navigator.pop(sheet); _contact(); }),
+                _attachItem(Icons.poll_rounded, const Color(0xFFFF9500), tr('attachPoll'), () { Navigator.pop(sheet); _poll(); }),
+              ]),
+            ]),
+          ),
         ),
       ),
     );
+  }
+
+  Widget _attachItem(IconData icon, Color color, String label, VoidCallback onTap) => SizedBox(
+        width: 76,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(14),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Container(
+              width: 54, height: 54,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+              child: Icon(icon, color: Colors.white, size: 25),
+            ),
+            const SizedBox(height: 6),
+            Text(label, style: const TextStyle(fontSize: 12), textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ]),
+        ),
+      );
+
+  static const _mimes = {
+    'pdf': 'application/pdf', 'doc': 'application/msword', 'docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'xls': 'application/vnd.ms-excel', 'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'ppt': 'application/vnd.ms-powerpoint', 'pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    'txt': 'text/plain', 'zip': 'application/zip', 'rar': 'application/vnd.rar', 'mp3': 'audio/mpeg', 'apk': 'application/vnd.android.package-archive',
+  };
+  String _mimeOf(String name) {
+    final i = name.lastIndexOf('.');
+    return i < 0 ? 'application/octet-stream' : (_mimes[name.substring(i + 1).toLowerCase()] ?? 'application/octet-stream');
+  }
+
+  /// Send any file as a document, like WhatsApp's Document attach.
+  Future<void> _document() async {
+    if (_sending) return;
+    try {
+      final x = await openFile();
+      if (x == null || !mounted) return;
+      final bytes = await x.readAsBytes();
+      if (bytes.length > 9000000) { _toast(context, tr('mediaTooBig')); return; }
+      setState(() => _sending = true);
+      final r = await BotApi.I.sendDocument(widget.jid, bytes, name: x.name, mime: x.mimeType ?? _mimeOf(x.name));
+      if (mounted) setState(() => _set(r));
+      _toBottom();
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
+    if (mounted) setState(() => _sending = false);
+  }
+
+  /// Share your current location, like WhatsApp's Location attach.
+  Future<void> _location() async {
+    if (_sending) return;
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) { if (mounted) _toast(context, tr('locationOff')); return; }
+      var perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) perm = await Geolocator.requestPermission();
+      if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) {
+        if (mounted) _toast(context, tr('locationDenied'));
+        return;
+      }
+      setState(() => _sending = true);
+      final pos = await Geolocator.getCurrentPosition().timeout(const Duration(seconds: 25));
+      final r = await BotApi.I.sendLocation(widget.jid, pos.latitude, pos.longitude);
+      if (mounted) setState(() => _set(r));
+      _toBottom();
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
+    if (mounted) setState(() => _sending = false);
+  }
+
+  /// Pick a contact and share it, like WhatsApp's Contact attach.
+  Future<void> _contact() async {
+    if (_sending) return;
+    try {
+      if (!await FlutterContacts.requestPermission(readonly: true)) { if (mounted) _toast(context, tr('contactDenied')); return; }
+      final picked = await FlutterContacts.openExternalPick();
+      if (picked == null || !mounted) return;
+      final full = await FlutterContacts.getContact(picked.id, withProperties: true, withPhoto: false);
+      if (full == null || !mounted) return;
+      setState(() => _sending = true);
+      final r = await BotApi.I.sendContact(widget.jid, full.displayName, full.toVCard());
+      if (mounted) setState(() => _set(r));
+      _toBottom();
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
+    if (mounted) setState(() => _sending = false);
+  }
+
+  /// Make a poll (question + options), like WhatsApp's Poll attach.
+  Future<void> _poll() async {
+    if (_sending) return;
+    final res = await showDialog<Map<String, Object>>(context: context, builder: (_) => const _PollDialog());
+    if (res == null || !mounted) return;
+    setState(() => _sending = true);
+    try {
+      final r = await BotApi.I.sendPoll(widget.jid, res['name'] as String, (res['options'] as List).cast<String>());
+      if (mounted) setState(() => _set(r));
+      _toBottom();
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
+    if (mounted) setState(() => _sending = false);
   }
 
   Future<void> _startRec({bool once = false}) async {
@@ -1434,6 +1608,11 @@ class _ChatPageState extends State<ChatPage> {
               ),
             ),
           )
+        else if (!deleted && kind == 'audio' && m['id'] != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 3),
+            child: _VoiceBubble(id: m['id'].toString(), secs: ((m['secs'] as num?) ?? 0).toInt(), me: me),
+          )
         else if (!deleted && kind != 'text')
           InkWell(
             onTap: m['id'] == null ? null : (kind == 'video' ? () => _playVideo(context, m['id'].toString()) : () => _saveMedia(context, m['id'].toString(), kind: kind)),
@@ -1621,14 +1800,6 @@ class _ChatPageState extends State<ChatPage> {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
               child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                SizedBox(
-                  width: 44,
-                  height: 48,
-                  child: GestureDetector(
-                    onLongPress: _sending ? null : () => _attach(once: true),
-                    child: IconButton(onPressed: _sending || _recording ? null : () => _attach(), icon: Icon(Icons.attach_file_rounded, color: VC.sub, size: 24)),
-                  ),
-                ),
                 Expanded(
                   child: _recording
                       ? Container(
@@ -1646,26 +1817,53 @@ class _ChatPageState extends State<ChatPage> {
                           ]),
                         )
                       : Container(
+                    // WhatsApp-style pill: sticker/emoji on the left, then the text, then the clip and the camera on the right
                     decoration: BoxDecoration(
                       color: VC.dark ? const Color(0xFF202C33) : Colors.white,
                       borderRadius: BorderRadius.circular(26),
                       boxShadow: [BoxShadow(color: Colors.black.withAlpha(22), blurRadius: 3, offset: const Offset(0, 1))],
                     ),
-                    child: TextField(
-                      controller: _text,
-                      minLines: 1,
-                      maxLines: 5,
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration: InputDecoration(
-                        hintText: tr('typeMessage'),
-                        isDense: true,
-                        filled: false,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                      SizedBox(
+                        width: 42,
+                        height: 48,
+                        child: IconButton(
+                          padding: EdgeInsets.zero,
+                          onPressed: _sending ? null : _openStickers,
+                          icon: Icon(Icons.emoji_emotions_outlined, color: VC.sub, size: 24),
+                        ),
                       ),
-                    ),
+                      Expanded(
+                        child: TextField(
+                          controller: _text,
+                          minLines: 1,
+                          maxLines: 5,
+                          textCapitalization: TextCapitalization.sentences,
+                          decoration: InputDecoration(
+                            hintText: tr('typeMessage'),
+                            isDense: true,
+                            filled: false,
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 2, vertical: 13),
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                          ),
+                        ),
+                      ),
+                      SizedBox(
+                        width: 40,
+                        height: 48,
+                        child: GestureDetector(
+                          onLongPress: _sending ? null : () => _attach(once: true),
+                          child: IconButton(padding: EdgeInsets.zero, onPressed: _sending ? null : () => _attach(), icon: Icon(Icons.attach_file_rounded, color: VC.sub, size: 23)),
+                        ),
+                      ),
+                      SizedBox(
+                        width: 44,
+                        height: 48,
+                        child: IconButton(padding: EdgeInsets.zero, onPressed: _sending ? null : _camera, icon: Icon(Icons.photo_camera_rounded, color: VC.sub, size: 23)),
+                      ),
+                    ]),
                   ),
                 ),
                 const SizedBox(width: 6),
@@ -1709,6 +1907,192 @@ class _ChatPageState extends State<ChatPage> {
               ]),
             ),
           ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Make a poll, like WhatsApp: a question and 2 to 12 options. Returns {name, options}.
+class _PollDialog extends StatefulWidget {
+  const _PollDialog();
+  @override
+  State<_PollDialog> createState() => _PollDialogState();
+}
+
+class _PollDialogState extends State<_PollDialog> {
+  final _q = TextEditingController();
+  final _opts = [TextEditingController(), TextEditingController()];
+
+  @override
+  void dispose() {
+    _q.dispose();
+    for (final c in _opts) c.dispose();
+    super.dispose();
+  }
+
+  void _ok() {
+    final name = _q.text.trim();
+    final options = _opts.map((c) => c.text.trim()).where((s) => s.isNotEmpty).toList();
+    if (name.isEmpty || options.length < 2) {
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(SnackBar(content: Text(tr('pollNeed'))));
+      return;
+    }
+    Navigator.pop(context, {'name': name, 'options': options});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(tr('attachPoll')),
+      content: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: _q, maxLength: 300, decoration: InputDecoration(labelText: tr('pollQuestion'))),
+          for (var i = 0; i < _opts.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Row(children: [
+                Expanded(child: TextField(controller: _opts[i], maxLength: 100, decoration: InputDecoration(labelText: '${tr('pollOption')} ${i + 1}', counterText: ''))),
+                if (_opts.length > 2)
+                  IconButton(icon: const Icon(Icons.close_rounded, size: 20), onPressed: () => setState(() => _opts.removeAt(i).dispose())),
+              ]),
+            ),
+          if (_opts.length < 12)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                icon: const Icon(Icons.add_rounded, size: 20),
+                label: Text(tr('pollAddOption')),
+                onPressed: () => setState(() => _opts.add(TextEditingController())),
+              ),
+            ),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('cancel'))),
+        FilledButton(style: FilledButton.styleFrom(backgroundColor: VC.green), onPressed: _ok, child: Text(tr('send'))),
+      ],
+    );
+  }
+}
+
+/// The chat sticker tray: your WhatsApp stickers (kept from your chats). Tap one and it is sent straight away,
+/// and the tray stays open so you can send a few, like WhatsApp.
+class _ChatStickerSheet extends StatefulWidget {
+  const _ChatStickerSheet({required this.jid, required this.onSent});
+  final String jid;
+  final void Function(Map<String, dynamic>) onSent;
+  @override
+  State<_ChatStickerSheet> createState() => _ChatStickerSheetState();
+}
+
+class _ChatStickerSheetState extends State<_ChatStickerSheet> {
+  // kept while the app is open so the tray opens at once next time, then refreshes in the background
+  static List<String>? _lastIds;
+  static String _lastFor = '';
+  List<String>? _ids = _lastFor == BotApi.I.number ? _lastIds : null;
+  String _err = '';
+  String? _sendingId; // the sticker being sent right now (stops a double tap)
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final l = await BotApi.I.myStickers();
+      _lastIds = l;
+      _lastFor = BotApi.I.number;
+      if (mounted) setState(() {
+        _ids = l;
+        _err = '';
+      });
+    } on BotError catch (e) {
+      if (mounted && _ids == null) setState(() => _err = e.message);
+    } catch (_) {
+      if (mounted && _ids == null) setState(() => _err = tx('Could not load your stickers.'));
+    }
+  }
+
+  Future<void> _send(String id) async {
+    if (_sendingId != null) return;
+    setState(() => _sendingId = id);
+    try {
+      final r = await BotApi.I.sendKeptSticker(widget.jid, id);
+      widget.onSent(r);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(SnackBar(content: Text(_err_(e))));
+    }
+    if (mounted) setState(() => _sendingId = null);
+  }
+
+  // local copy of the file-level error text, so this widget stays self-contained
+  String _err_(Object e) => e is BotError ? e.message : tx('Could not send this sticker. Please try again.');
+
+  @override
+  Widget build(BuildContext context) {
+    final h = MediaQuery.of(context).size.height * 0.45;
+    Widget body;
+    if (_err.isNotEmpty) {
+      body = Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_err, textAlign: TextAlign.center, style: TextStyle(color: VC.sub))));
+    } else if (_ids == null) {
+      body = Center(child: CircularProgressIndicator(color: VC.green));
+    } else if (_ids!.isEmpty) {
+      body = Center(
+          child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(tx('No stickers kept yet. Stickers that arrive in your chats while the bot is running show up here.'),
+                  textAlign: TextAlign.center, style: TextStyle(color: VC.sub))));
+    } else {
+      final ids = _ids!;
+      body = GridView.builder(
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, mainAxisSpacing: 8, crossAxisSpacing: 8),
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+        itemCount: ids.length,
+        itemBuilder: (_, i) {
+          final id = ids[i];
+          final busy = _sendingId == id;
+          return InkWell(
+            onTap: _sendingId == null ? () => _send(id) : null,
+            borderRadius: BorderRadius.circular(12),
+            child: Opacity(
+              opacity: _sendingId != null && !busy ? 0.4 : 1,
+              child: Container(
+                decoration: BoxDecoration(color: VC.soft, borderRadius: BorderRadius.circular(12)),
+                padding: const EdgeInsets.all(6),
+                child: busy
+                    ? const Center(child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)))
+                    : CachedNetworkImage(
+                        imageUrl: BotApi.I.mediaUrl(id),
+                        cacheKey: 'stk-${BotApi.I.number}-$id',
+                        httpHeaders: BotApi.I.headers,
+                        memCacheWidth: 200,
+                        fit: BoxFit.contain,
+                        fadeInDuration: const Duration(milliseconds: 120),
+                        placeholder: (_, __) => const Center(child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))),
+                        errorWidget: (_, __, ___) => const Icon(Icons.broken_image_rounded),
+                      ),
+              ),
+            ),
+          );
+        },
+      );
+    }
+    return SafeArea(
+      top: false,
+      child: SizedBox(
+        height: h,
+        child: Column(children: [
+          const SizedBox(height: 10),
+          Text(tx('My WhatsApp stickers'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          Expanded(child: body),
         ]),
       ),
     );
@@ -1948,6 +2332,152 @@ class _MediaPreviewState extends State<_MediaPreview> {
       ),
     );
   }
+}
+
+/// A WhatsApp-style voice message inside the chat: a play/pause button, a waveform that fills as it plays, and the time.
+/// It fetches the voice once with the app's login and plays it from a temp file; nothing is sent to WhatsApp.
+class _VoiceBubble extends StatefulWidget {
+  final String id;
+  final int secs;
+  final bool me;
+  const _VoiceBubble({required this.id, required this.secs, required this.me});
+  @override
+  State<_VoiceBubble> createState() => _VoiceBubbleState();
+}
+
+class _VoiceBubbleState extends State<_VoiceBubble> {
+  VideoPlayerController? _vc;
+  File? _file;
+  bool _loading = false;
+  bool _gone = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _gone = true;
+    _vc?.dispose();
+    final f = _file;
+    if (f != null) f.delete().catchError((_) => f);
+    super.dispose();
+  }
+
+  Future<void> _toggle() async {
+    final vc = _vc;
+    if (vc != null) {
+      if (vc.value.isPlaying) {
+        await vc.pause();
+      } else {
+        if (vc.value.duration > Duration.zero && vc.value.position >= vc.value.duration) await vc.seekTo(Duration.zero);
+        await Native.speaker();
+        await vc.play();
+      }
+      if (mounted) setState(() {});
+      return;
+    }
+    if (_loading) return;
+    setState(() => _loading = true);
+    try {
+      final res = await http.get(Uri.parse(BotApi.I.mediaUrl(widget.id)), headers: BotApi.I.headers).timeout(const Duration(minutes: 2));
+      if (_gone) return;
+      if (res.statusCode != 200 || res.bodyBytes.isEmpty) throw Exception(res.statusCode == 404 ? tr('mediaGone') : 'HTTP ${res.statusCode}');
+      final mime = (res.headers['content-type'] ?? 'audio/ogg').toLowerCase();
+      final ext = mime.contains('mpeg') ? 'mp3' : (mime.contains('mp4') || mime.contains('aac')) ? 'm4a' : 'ogg';
+      final dir = await Downloads.getTempDir();
+      final f = File('$dir/voice-${DateTime.now().millisecondsSinceEpoch}.$ext');
+      await f.writeAsBytes(res.bodyBytes);
+      _file = f;
+      if (_gone) {
+        f.delete().catchError((_) => f);
+        return;
+      }
+      final vc2 = VideoPlayerController.file(f);
+      await vc2.initialize();
+      if (_gone) {
+        await vc2.dispose();
+        return;
+      }
+      vc2.addListener(() {
+        if (mounted) setState(() {});
+      });
+      _vc = vc2;
+      await Native.speaker();
+      await vc2.play();
+      if (mounted) setState(() => _loading = false);
+    } catch (e) {
+      if (mounted) setState(() {
+        _loading = false;
+        _error = _err(e);
+      });
+    }
+  }
+
+  String _mmss(int s) => '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
+
+  @override
+  Widget build(BuildContext context) {
+    final vc = _vc;
+    final total = vc?.value.duration ?? Duration(seconds: widget.secs);
+    final pos = vc?.value.position ?? Duration.zero;
+    final playing = vc?.value.isPlaying ?? false;
+    final frac = total.inMilliseconds == 0 ? 0.0 : (pos.inMilliseconds / total.inMilliseconds).clamp(0.0, 1.0);
+    final showSecs = playing || pos > Duration.zero ? pos.inSeconds : (total.inSeconds > 0 ? total.inSeconds : widget.secs);
+    final wave = widget.me ? (VC.dark ? Colors.white60 : const Color(0xFF7FB89E)) : VC.sub;
+    return SizedBox(
+      width: 218,
+      child: Row(children: [
+        SizedBox(
+          width: 40,
+          height: 40,
+          child: _error != null
+              ? Icon(Icons.error_outline_rounded, color: VC.red, size: 24)
+              : _loading
+                  ? const Padding(padding: EdgeInsets.all(9), child: CircularProgressIndicator(strokeWidth: 2.4))
+                  : IconButton(
+                      padding: EdgeInsets.zero,
+                      iconSize: 36,
+                      color: VC.green,
+                      icon: Icon(playing ? Icons.pause_circle_filled_rounded : Icons.play_circle_fill_rounded),
+                      onPressed: _toggle,
+                    ),
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            SizedBox(height: 26, child: CustomPaint(size: Size.infinite, painter: _WaveBars(seed: widget.id.hashCode, progress: frac, base: wave, played: VC.green))),
+            const SizedBox(height: 3),
+            Text(_error ?? _mmss(showSecs), style: TextStyle(fontSize: 11.5, color: _error != null ? VC.red : VC.sub)),
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+/// A pretend voice waveform: fixed bars from the message id, split into a played part and the rest.
+class _WaveBars extends CustomPainter {
+  final int seed;
+  final double progress;
+  final Color base, played;
+  _WaveBars({required this.seed, required this.progress, required this.base, required this.played});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const n = 34;
+    final gap = size.width / n;
+    var s = seed & 0x7fffffff;
+    final p = Paint()..strokeCap = StrokeCap.round..strokeWidth = (gap * 0.5).clamp(1.5, 3.0);
+    for (var i = 0; i < n; i++) {
+      s = (s * 1103515245 + 12345) & 0x7fffffff;
+      final h = 4 + (s % 100) / 100 * (size.height - 6);
+      final x = gap * (i + 0.5);
+      final y0 = (size.height - h) / 2;
+      p.color = (i / n) <= progress ? played : base;
+      canvas.drawLine(Offset(x, y0), Offset(x, y0 + h), p);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _WaveBars old) => old.progress != progress || old.base != base || old.played != played;
 }
 
 /// Plays a voice message the bot kept: fetched once with the app's login, played from a temp file. Nothing is sent to WhatsApp.
