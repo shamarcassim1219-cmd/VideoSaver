@@ -142,6 +142,49 @@ void main() {
     _latest = 14;
     return IphoneUpdatePage(updater: appUpdater);
   });
+  testWidgets('update goes on after breaks', (t) async {
+    final data = List<int>.generate(600000, (i) => i % 251), asked = <String>[];
+    var n = 0;
+    String? done;
+    final srv = MockClient.streaming((r, body) async {
+      if (r.url.host.contains('gstatic')) return http.StreamedResponse(const Stream.empty(), 404);
+      if (r.url.path.contains('app-update')) {
+        return http.StreamedResponse(Stream.value(utf8.encode(jsonEncode({'code': 999, 'name': '9.9.9', 'notes': '', 'size': data.length, 'url': 'https://worker.test/apk'}))), 200);
+      }
+      asked.add('${r.url.host} ${r.headers['Range'] ?? r.headers['range'] ?? 'all'}');
+      final m = RegExp(r'bytes=(\d+)-').firstMatch(r.headers['Range'] ?? r.headers['range'] ?? '');
+      final from = m == null ? 0 : int.parse(m[1]!);
+      n++;
+      final to = n < 3 ? from + 200000 : data.length; // two breaks
+      return http.StreamedResponse(Stream.value(data.sublist(from, to)), m == null ? 200 : 206);
+    });
+    await http.runWithClient(() async {
+      await _start(t);
+      final dir = Directory.systemTemp.createTempSync('upd');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ms/update'), (c) async {
+        switch (c.method) {
+          case 'dlStatus': return {'state': 'running', 'code': 999, 'got': 0, 'total': -1}; // Android's downloader never begins
+          case 'dlStart': return true;
+          case 'versionCode': return 1;
+          case 'cacheDir': return dir.path;
+          case 'verifyApk': done = (c.arguments as Map)['path'].toString(); return true;
+          case 'canInstall': return true;
+        }
+        return null;
+      });
+      await t.pumpWidget(_app(Scaffold(body: Builder(builder: (c) => TextButton(onPressed: () => appUpdater.check(c, force: true), child: const Text('go'))))));
+      await t.tap(find.text('go'));
+      await _wait(t, 60);
+      expect(find.textContaining('0%'), findsNothing);
+      await t.tap(find.byType(FilledButton));
+      await _wait(t, 90);
+      debugPrint('UPDATE asked: $asked');
+      expect(done, isNotNull);
+      expect(File(done!).readAsBytesSync(), data);
+      await t.pumpWidget(const SizedBox());
+      await _wait(t, 5);
+    }, () => srv);
+  });
   testWidgets('forget', (t) => http.runWithClient(() async {
         await _start(t);
         await t.runAsync(() => BotApi.I.refreshDevicePro());

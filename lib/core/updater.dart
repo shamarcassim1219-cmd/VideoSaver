@@ -65,6 +65,14 @@ class Updater {
     });
   }
 
+  /// The file comes straight from GitHub's own file servers (fast, and able to go on after a break). The Worker's address
+  /// stays as the second way.
+  static Map<String, dynamic> _straight(Map<String, dynamic> j) {
+    final code = (j['code'] as num?)?.toInt() ?? 0, name = (j['name'] ?? '').toString();
+    if (code <= 0 || !RegExp(r'^[\d.]+$').hasMatch(name)) return j;
+    return {...j, 'url2': j['url'], 'url': 'https://github.com/shamarcassim1219-cmd/VideoSaver/releases/download/msbot-v$name-$code/Zanebot-$name.apk'};
+  }
+
   /// Hands the APK to Android's DownloadManager. false = this phone cannot (the sheet then downloads it itself).
   Future<bool> startBackground(Map<String, dynamic> info, {required bool metered}) async {
     try {
@@ -110,7 +118,7 @@ class Updater {
     } catch (_) {}
     try {
       final r = await http.get(Uri.parse('$worker/api/app-update?app=$app')).timeout(const Duration(seconds: 15));
-      final j = jsonDecode(r.body) as Map<String, dynamic>;
+      final j = _straight(jsonDecode(r.body) as Map<String, dynamic>);
       final code = (j['code'] as num?)?.toInt() ?? 0;
       final mine = await _ch.invokeMethod<int>('versionCode') ?? 0;
       await _found(j, code > mine && (j['url'] ?? '').toString().startsWith('https://'));
@@ -184,7 +192,7 @@ class Updater {
     _lastCheck = DateTime.now();
     try {
       final r = await http.get(Uri.parse('$worker/api/app-update?app=$app')).timeout(const Duration(seconds: 15));
-      final j = jsonDecode(r.body) as Map<String, dynamic>;
+      final j = _straight(jsonDecode(r.body) as Map<String, dynamic>);
       final code = (j['code'] as num?)?.toInt() ?? 0;
       final mine = await _ch.invokeMethod<int>('versionCode') ?? 0;
       await _found(j, code > mine && (j['url'] ?? '').toString().startsWith('https://'));
@@ -424,15 +432,21 @@ class _UpdateSheetState extends State<_UpdateSheet> {
   bool get _working => _progress != null; // downloading / verifying / installing
   bool _bg = false; // Android is downloading: the sheet may be closed, the download goes on
   String _wait = '';
+  bool _stuck = false; // Android's downloader did not get anything
 
   /// Through Android's DownloadManager. Returns the APK's path, '' = closed meanwhile, null = download it here instead.
   /// [join] = only follow the download that is already going: it never starts one that the person did not ask for.
   Future<String?> _background({bool join = false}) async {
     var restarts = 0, still = 0;
+
     num last = -1;
     // starting a running download again would throw away what it has got so far
     final now = await u.readDownload();
     final going = now['state'] == 'running' && now['wait'] != 'wifi' && (now['code'] as num?)?.toInt() == _code;
+    if (_stuck) {
+      await u.clearDownload();
+      return null; // Android's downloader did nothing before: straight to the app's own download
+    }
     if (!going && !await u.startBackground(widget.info, metered: true)) return null;
     if (mounted) setState(() => _bg = true);
     while (mounted) {
@@ -464,7 +478,16 @@ class _UpdateSheetState extends State<_UpdateSheet> {
       still = got == last ? still + 1 : 0;
       last = got;
       // some phones never let the DownloadManager begin: get it inside the app instead
-      if (!join && got <= 0 && still > 25 && d['wait'] != 'net') break;
+      // (or it keeps "waiting for the internet" although there is one): nothing came for 10 seconds
+      if (still >= 11 && (got <= 0 || d['wait'] == 'net')) {
+        if (!join) break;
+        setState(() { // never sit at 0%: the person gets the "Update now" button back
+          _bg = false;
+          _progress = null;
+          _stuck = true;
+        });
+        return '';
+      }
       setState(() {
         _progress = (u.fraction ?? 0).clamp(0.0, 0.99).toDouble();
         _wait = (d['wait'] ?? '').toString();
@@ -494,37 +517,47 @@ class _UpdateSheetState extends State<_UpdateSheet> {
         if (!url.startsWith('https://')) throw Exception('bad url');
         final dir = await ch.invokeMethod<String>('cacheDir') ?? '';
         final file = File('$dir/update-${widget.info['code']}.apk');
-        // The APK goes through two hops (phone -> license Worker -> GitHub), so on mobile data a
-        // slow or dropped connection is common for a ~60MB file. Retry a couple of times before
-        // giving up, instead of a single attempt showing "Download failed" on the first hiccup.
+        // A dropped connection is common for a ~60 MB file on mobile data: it goes on where it stopped, up to 8 times.
+        final urls = [url, if ((widget.info['url2'] ?? '').toString().startsWith('https://')) widget.info['url2'].toString()];
+        final size = (widget.info['size'] as num?)?.toInt() ?? 0;
+        if (await file.exists()) await file.delete();
         Object? lastError;
         var ok = false;
-        for (var attempt = 0; attempt < 3 && !ok; attempt++) {
-          if (attempt > 0) {
-            if (mounted) setState(() => _progress = 0);
-            await Future.delayed(const Duration(seconds: 2));
-          }
+        for (var attempt = 0; attempt < 8 && !ok && mounted; attempt++) {
+          if (attempt > 0) await Future.delayed(Duration(seconds: attempt < 3 ? 2 : 5));
+          final client = http.Client();
+          IOSink? sink;
           try {
-            final req = http.Request('GET', Uri.parse(url));
-            final res = await http.Client().send(req).timeout(const Duration(seconds: 45));
-            if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
-            final total = res.contentLength ?? ((widget.info['size'] as num?)?.toInt() ?? 0);
-            final sink = file.openWrite();
-            var got = 0;
-            await for (final chunk in res.stream) {
+            var got = await file.exists() ? await file.length() : 0;
+            final req = http.Request('GET', Uri.parse(urls[attempt % urls.length]));
+            if (got > 0) req.headers['Range'] = 'bytes=$got-';
+            final res = await client.send(req).timeout(const Duration(seconds: 30));
+            if (res.statusCode != 200 && res.statusCode != 206) throw Exception('HTTP ${res.statusCode}');
+            if (res.statusCode == 200) got = 0; // this server cannot go on in the middle
+            final total = size > 0 ? size : got + (res.contentLength ?? 0);
+            sink = file.openWrite(mode: got > 0 ? FileMode.append : FileMode.write);
+            await for (final chunk in res.stream.timeout(const Duration(seconds: 30))) {
               sink.add(chunk);
               got += chunk.length;
-              if (total > 0 && mounted) setState(() => _progress = got / total);
+              if (total > 0 && mounted) setState(() => _progress = (got / total).clamp(0.0, 0.99).toDouble());
             }
             await sink.close();
-            // a dropped connection can end the stream early without throwing: catch that here,
-            // or Android's installer rejects the half-downloaded file as "invalid package".
-            if (total > 0 && got != total) throw Exception('incomplete download ($got/$total)');
+            sink = null;
+            // a dropped connection can end the stream early without an error
+            if (total > 0 && got < total) throw Exception('incomplete download ($got/$total)');
+            if (total > 0 && got > total) {
+              await file.delete();
+              throw Exception('wrong size');
+            }
             if (await file.length() < 1024 * 100) throw Exception('file too small');
             ok = true;
           } catch (e) {
             lastError = e;
-            try { if (await file.exists()) await file.delete(); } catch (_) {}
+            try {
+              await sink?.close();
+            } catch (_) {}
+          } finally {
+            client.close();
           }
         }
         if (!ok) throw lastError ?? Exception('download failed');

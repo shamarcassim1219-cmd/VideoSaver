@@ -46,10 +46,13 @@ object UpdateDownloader {
         if (!url.startsWith("https://") || code <= versionCode(c)) return false
         val p = prefs(c)
         if (p.getInt("code", 0) == code) {
-            val state = status(c)["state"]
+            val now = status(c)
+            val state = now["state"]
             if (state == "ready") return true
+            // nothing came for two minutes: Android's downloader is stuck, start it again
+            val stuck = (now["got"] as? Long ?: 0L) <= 0L && now["wait"] != "wifi" && System.currentTimeMillis() - p.getLong("at", 0L) > 120_000L
             // a Wi-Fi only download becomes a normal one when the person asks for it
-            if (state == "running" && (!metered || p.getBoolean("metered", false))) return true
+            if (state == "running" && !stuck && (!metered || p.getBoolean("metered", false))) return true
         }
         clear(c)
         return try {
@@ -62,7 +65,7 @@ object UpdateDownloader {
                 .setAllowedOverMetered(metered)
                 .setAllowedOverRoaming(metered)
             val id = dm(c).enqueue(req)
-            p.edit().putLong("id", id).putInt("code", code).putString("name", name).putString("url", url).putBoolean("metered", metered).apply()
+            p.edit().putLong("id", id).putInt("code", code).putString("name", name).putString("url", url).putBoolean("metered", metered).putLong("at", System.currentTimeMillis()).apply()
             true
         } catch (e: Exception) { false }
     }
