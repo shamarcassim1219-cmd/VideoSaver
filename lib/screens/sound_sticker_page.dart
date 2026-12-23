@@ -322,7 +322,9 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
   }
 
   void _dropClip() {
-    _clip?.then((p) => p == null ? null : File(p).delete()).then((_) {}, onError: (_) {});
+    _clip?.then((p) async {
+      if (p != null) await File(p).delete();
+    }).then((_) {}, onError: (_) {});
     _clip = null;
     _clipOf = '';
   }
