@@ -11,10 +11,15 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { addDays as addPlanDays, setPro, setProOwner, tierOf, planOf, TIER_RANK, accId, isAcc, numberOwner, planOfDevice, holderOf, expireNow, endOwner, raiseOwner, leftOver } from './plans.js'
+import { createLogins, deviceLabel, linkEmailHtml } from './logins.js'
 
 // server.js sets this so an admin change on an account can push a notice to that account's phones
 let changeHook = null
 export function setAccountHook(f) { changeHook = f }
+
+/** server.js sets this: "another device is logging in" for the phones that are logged in with the account */
+let askHook = null
+export function setAskHook(f) { askHook = f }
 
 let C = null   // helpers from server.js (see initAccounts)
 let db = { byEmail: {}, trialDevices: {}, trialIps: {}, deviceTrials: {}, pendingSignups: {} }
@@ -35,14 +40,13 @@ function save() {
 export function initAccounts(ctx) {
   C = ctx
   load()
+  for (const a of Object.values(db.byEmail)) for (const g of a.gone || []) goneIdx.set(g.h, a.email)
   // Pro taken away by an older server left the days on the email: end them once
   for (const a of Object.values(db.byEmail)) if (a.proRemoved && !proNow(a) && leftOver(accId(a.email))) endOwner(accId(a.email))
 }
 
 const cleanEmail = (e) => String(e || '').trim().toLowerCase().slice(0, 120)
 const isEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)
-const id8 = () => crypto.randomBytes(8).toString('hex')
-
 // ---------------- passwords (scrypt, built into Node — no extra package needed) ----------------
 function hashPassword(pw) {
   const salt = crypto.randomBytes(16).toString('hex')
@@ -136,13 +140,57 @@ function tokenEntryMatch(entry, token) {
   if (dot < 0) return eqHex(e, token) ? 'legacy' : ''
   return eqHex(e.slice(0, dot), tokHash(token)) ? 'ok' : ''
 }
-function newToken(email, device) {
+// Only ONE device is logged in: a new session ends all others (see logins.js for the question that comes first).
+const goneIdx = new Map()   // hash of an ended token -> email, so that device is told why it was logged out
+const hashOf = (entry) => String(entry).split('.')[0]
+/** Ends the sessions of an account, all but [keep] (a raw token). */
+function endSessions(a, keep = '') {
+  const stay = [], now = Date.now()
+  for (const x of a.tokens || []) {
+    if (keep && tokenEntryMatch(x, keep)) { stay.push(x); continue }
+    if (!String(x).includes('.')) continue   // very old raw token: never keep it readable in a list
+    const h = hashOf(x)
+    a.gone = [...(a.gone || []).filter((g) => now - g.at < TOKEN_TTL_MS && g.h !== h), { h, at: now }].slice(-20)
+    goneIdx.set(h, a.email)
+    tokIdx.delete(h)
+  }
+  a.tokens = stay
+  const left = new Set(stay.map(hashOf))
+  for (const h of Object.keys(a.sess || {})) if (!left.has(h)) delete a.sess[h]
+}
+/** Was the token of this request ended because another device logged in (or the password was changed)? */
+export function accountGone(req) {
+  const t = req?.headers?.['x-account-token']
+  return typeof t === 'string' && t.length > 20 && t.length <= 200 && goneIdx.has(tokHash(t))
+}
+/** d = who logs in: { who, kind, label, ask, device } */
+function newToken(email, d) {
   const t = crypto.randomBytes(32).toString('hex')
-  const a = db.byEmail[email]
-  rememberDevice(a, device)
-  a.tokens = [...(a.tokens || []).slice(-4), `${tokHash(t)}.${Date.now()}`]   // keep the last 5 devices logged in
+  const a = db.byEmail[email], h = tokHash(t)
+  endSessions(a)
+  a.devs = []                      // notices go to the new device only
+  rememberDevice(a, d.device)
+  a.tokens = [`${h}.${Date.now()}`]
+  a.sess = { [h]: { who: d.who, kind: d.kind, ask: d.ask ? 1 : 0, seen: Date.now() } }
+  delete a.last
   save()
   return t
+}
+/** The sessions that work now: [{ hash, who, ask, seen }] */
+function liveSessions(a) {
+  const now = Date.now()
+  return (a?.tokens || []).flatMap((x) => {
+    const at = +String(x).split('.')[1] || 0
+    if (at && now - at > TOKEN_TTL_MS) return []
+    const m = a.sess?.[hashOf(x)] || {}
+    return [{ hash: hashOf(x), who: m.who || '', ask: !!m.ask, seen: m.seen || at }]
+  })
+}
+/** Which device a request comes from. A browser sends an id it made itself, an app its phone id. */
+function deviceOf(req, body) {
+  const kind = body[Symbol.for('kind')] || 'android'
+  const id = kind === 'web' ? (/^[a-f0-9]{32}$/.test(String(body.browser || '')) ? 'web:' + body.browser : '') : cleanDevId(body.phone || body.device)
+  return { who: id, kind, label: deviceLabel(req, body, kind), ask: +body.ask === 1, device: kind === 'web' ? '' : id }
 }
 // token hash -> email, so a request does not have to scan every account (rebuilt on a miss, never trusted without re-checking the account)
 const tokIdx = new Map()
@@ -207,6 +255,26 @@ export function linkAccountNumber(req, n) {
   if (!a || !n || (a.numbers || []).includes(n)) return
   a.numbers = [...(a.numbers || []).slice(-4), n]
   save()
+}
+
+// ---------------- log in on one device at a time ----------------
+const logins = createLogins({
+  db: () => db, save, live: liveSessions,
+  linked: (a) => linkedNumbers(a).length > 0,
+  grant: (email, d) => { const accountToken = newToken(email, d); return { ok: true, accountToken, account: pubAccount(db.byEmail[email]) } },
+  notify: (a) => { try { askHook?.(accountPhones(accId(a.email))) } catch {} },
+  mail: (email, label, link) => sendMail(email, 'Log in to Zanebot?', linkEmailHtml(label, link)),
+})
+export const loginPage = (req, res, url) => logins.page(req, res, url)
+/** The password, the code or Google was right: let the device in, or answer that it has to wait. */
+async function enter(req, res, body, email, more = {}, how = {}) {
+  const a = db.byEmail[email], d = deviceOf(req, body)
+  const stop = await logins.start(email, d, how)
+  if (!stop) return C.send(res, 200, { ok: true, ...more, accountToken: newToken(email, d), account: pubAccount(a) })
+  const [code, j] = stop
+  if (code !== 200 || d.ask) return C.send(res, code, j)
+  // an app that does not know the waiting page yet: it says what to do, and the next try goes through
+  return C.send(res, 403, { error: 'verify', message: j.wait === 'device' ? 'Accept this log in on your other device, then log in again here.' : j.emailFailed ? EMAIL_FAIL_MSG : 'We sent a link to your email. Open it, then log in again here.' })
 }
 
 const MAX_RESETS = 3
@@ -291,25 +359,21 @@ const otpEmailHtml = (code) => `
 
 // Returns true only when the provider accepted the message. OTPs are never exposed through admin APIs
 // or server logs. A timeout prevents a slow provider from tying up an API request indefinitely.
-async function sendOtpEmail(email, code) {
+const sendOtpEmail = (email, code) => sendMail(email, 'Your Zanebot verification code', otpEmailHtml(code))
+async function sendMail(email, subject, htmlContent) {
   if (!EMAIL_CONFIGURED) return 'failed'
   try {
-    const r = await fetch('https://api.brevo.com/v3/smtp/email', {
+    const r = await fetch(process.env.EMAIL_TEST_URL || 'https://api.brevo.com/v3/smtp/email', {
       method: 'POST',
       headers: { 'api-key': EMAIL_API_KEY, 'Content-Type': 'application/json', accept: 'application/json' },
       signal: AbortSignal.timeout(10000),
-      body: JSON.stringify({
-        sender: { email: EMAIL_FROM, name: EMAIL_FROM_NAME },
-        to: [{ email }],
-        subject: 'Your Zanebot verification code',
-        htmlContent: otpEmailHtml(code),
-      }),
+      body: JSON.stringify({ sender: { email: EMAIL_FROM, name: EMAIL_FROM_NAME }, to: [{ email }], subject, htmlContent }),
     })
     if (r.ok) return 'sent'
-    console.warn(`[account OTP] Email provider rejected the send (HTTP ${r.status}).`)
+    console.warn(`[account email] Email provider rejected the send (HTTP ${r.status}).`)
     return 'failed'
   } catch (e) {
-    console.warn(`[account OTP] Email provider request failed (${e?.name || 'Error'}).`)
+    console.warn(`[account email] Email provider request failed (${e?.name || 'Error'}).`)
     return 'failed'
   }
 }
@@ -474,7 +538,7 @@ export async function accountsApp(req, res, url, body, ip) {
     const trial = grantSignupTrial(db.byEmail[email], pend.device, ip)
     delete db.pendingSignups[email]
     save()
-    return send(res, 200, { ok: true, trial, accountToken: newToken(email, pend.device), account: pubAccount(db.byEmail[email]) }), true
+    return send(res, 200, { ok: true, trial, accountToken: newToken(email, deviceOf(req, body)), account: pubAccount(db.byEmail[email]) }), true
   }
 
   // ---- log in with email + password, then a 6-digit email code (2 steps) ----
@@ -491,6 +555,7 @@ export async function accountsApp(req, res, url, body, ip) {
     if (!a || a.provider !== 'password' || !checkPassword(String(body.password || ''), a.passHash)) {
       return send(res, 401, { error: 'bad_credentials', message: 'Wrong email or password.' }), true
     }
+    { const w = deviceOf(req, body).who; if (logins.closed(a) && !(w && (a.last === w || liveSessions(a).some((s) => s.who === w)))) return send(res, ...logins.CLOSED), true }
     if (lockLeft(a.loginOtp)) { const [c, j] = lockedAnswer(a.loginOtp); return send(res, c, j), true }
     // logged in again within a minute: the code just sent still counts (and so do its wrong tries)
     if (otpLive(a.loginOtp) && resendLeft(a.loginOtp)) return send(res, 200, { ok: true, resendIn: secs(resendLeft(a.loginOtp)) }), true
@@ -526,7 +591,28 @@ export async function accountsApp(req, res, url, body, ip) {
     if (no) { save(); return send(res, ...no), true }
     delete a.loginOtp
     save()
-    return send(res, 200, { ok: true, accountToken: newToken(email, body.device), account: pubAccount(a) }), true
+    await enter(req, res, body, email, {}, { proven: true })
+    return true
+  }
+
+  // ---- the new device waits, the device that is logged in answers (see logins.js) ----
+  if (p === '/api/account/login/wait' || p === '/api/account/login/cancel') {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
+    if (p.endsWith('cancel')) { logins.cancel(body.poll); return send(res, 200, { ok: true }), true }
+    return send(res, ...await logins.wait(body.poll, body.again === true)), true
+  }
+  if (p === '/api/account/asks' || p === '/api/account/answer') {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
+    const au = auth(body, req)
+    if (!au) return send(res, 401, { error: 'bad_token' }), true
+    if (p.endsWith('answer')) {
+      if (!logins.answer(au.email, body.id, body.yes === true)) return send(res, 410, { error: 'gone', message: 'This log in request has ended.' }), true
+      return send(res, 200, { ok: true }), true
+    }
+    const h = tokHash(body.accountToken || req.headers['x-account-token']), m = (au.a.sess ||= {})[h] ||= {}
+    // now known: this session has the Accept / Decline window. Written once an hour, not on every question.
+    if (!m.ask || !m.who || Date.now() - (m.seen || 0) > 3600_000) { const d = deviceOf(req, body); Object.assign(m, { who: d.who || m.who || '', kind: d.kind, ask: 1, seen: Date.now() }); save() }
+    return send(res, 200, { ok: true, ask: logins.pending(au.email) }), true
   }
 
   if (p === '/api/account/google') {
@@ -535,13 +621,13 @@ export async function accountsApp(req, res, url, body, ip) {
     if (!clientId) return send(res, 503, { error: 'not_configured', message: 'Google sign-in is not set up on the server yet.' }), true
     let info
     try {
-      const r = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(String(body.idToken || ''))}`)
+      const r = await fetch(`${process.env.GOOGLE_TEST_URL || 'https://oauth2.googleapis.com/tokeninfo'}?id_token=${encodeURIComponent(String(body.idToken || '').slice(0, 4000))}`, { signal: AbortSignal.timeout(10_000) })
       info = await r.json()
     } catch {
       return send(res, 502, { error: 'google', message: "Couldn't reach Google. Try again." }), true
     }
     // tokeninfo returns email_verified as the STRING "true"/"false": a plain truthiness check accepts "false" too.
-    if (!info?.email || String(info.email_verified) !== 'true' || info.aud !== clientId) {
+    if (!info?.email || String(info.email_verified) !== 'true' || info.aud !== clientId || !/^(https:\/\/)?accounts\.google\.com$/.test(String(info.iss || ''))) {
       return send(res, 400, { error: 'bad_token', message: 'Google sign-in failed. Try again.' }), true
     }
     const email = cleanEmail(info.email)
@@ -557,7 +643,9 @@ export async function accountsApp(req, res, url, body, ip) {
       trial = grantSignupTrial(db.byEmail[email], body.device, ip)
     }
     save()
-    return send(res, 200, { ok: true, trial, accountToken: newToken(email, body.device), account: pubAccount(db.byEmail[email]) }), true
+    if (isNew) return send(res, 200, { ok: true, trial, accountToken: newToken(email, deviceOf(req, body)), account: pubAccount(db.byEmail[email]) }), true
+    await enter(req, res, body, email, { trial: false })
+    return true
   }
 
   if (p === '/api/account/me') {
@@ -574,7 +662,10 @@ export async function accountsApp(req, res, url, body, ip) {
     const email = accountByToken(t)
     if (email) {
       const a = db.byEmail[email]
+      const h = tokHash(t)
+      a.last = a.sess?.[h]?.who || deviceOf(req, body).who   // the same device may come back without the link in the email
       a.tokens = (a.tokens || []).filter((x) => !tokenEntryMatch(x, t))
+      if (a.sess) delete a.sess[h]
       a.devs = (a.devs || []).filter((x) => x !== cleanDevId(body.device))   // no more notices of this account on this phone
       save()
     }
@@ -593,7 +684,7 @@ export async function accountsApp(req, res, url, body, ip) {
     au.a.passHash = hashPassword(pw)
     // a password change logs every OTHER device out (same as a reset); this phone keeps its session
     const keep = body.accountToken || req?.headers?.['x-account-token']
-    au.a.tokens = (au.a.tokens || []).filter((x) => tokenEntryMatch(x, keep))
+    endSessions(au.a, keep)
     save()
     return send(res, 200, { ok: true }), true
   }
@@ -668,7 +759,7 @@ export async function accountsApp(req, res, url, body, ip) {
     if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
     const email = cleanEmail(body.email)
     const a = db.byEmail[email]
-    if (!a?.otp?.verified || a.otp.verified !== body.resetToken || Date.now() > (a.otp.verifiedExpires || 0)) {
+    if (!a?.otp?.verified || !eqHex(a.otp.verified, String(body.resetToken || '')) || Date.now() > (a.otp.verifiedExpires || 0)) {
       return send(res, 400, { error: 'bad_reset_token', message: 'Verify the code again.' }), true
     }
     if ((a.resetsUsed || 0) >= MAX_RESETS) {
@@ -680,9 +771,9 @@ export async function accountsApp(req, res, url, body, ip) {
     a.provider = 'password'
     a.resetsUsed = (a.resetsUsed || 0) + 1
     delete a.otp
-    a.tokens = []   // a password reset logs out every other device, for safety
-    save()
-    return send(res, 200, { ok: true, accountToken: newToken(email, body.device), account: pubAccount(a) }), true
+    // The code proved that the email is theirs: straight in, and every other device is logged out (also a stolen phone that keeps declining).
+    delete a.denied
+    return send(res, 200, { ok: true, accountToken: newToken(email, deviceOf(req, body)), account: pubAccount(a) }), true
   }
 
   return false
@@ -700,7 +791,7 @@ export async function accountsAdmin(req, res, url, body) {
       .filter((a) => !q || a.email.includes(q))
       .sort((x, y) => y.created - x.created)
       .slice(0, 200)
-      .map((a) => ({ ...pubAccount(a), ...signedIn(a), numbers: linkedNumbers(a), otpPending: otpLive(a.otp) }))
+      .map((a) => ({ ...pubAccount(a), ...signedIn(a), numbers: linkedNumbers(a), otpPending: otpLive(a.otp), locked: logins.closed(a) }))
     return send(res, 200, { ok: true, accounts: list }), true
   }
 
@@ -715,7 +806,18 @@ export async function accountsAdmin(req, res, url, body) {
     a.provider = 'password'
     a.resetsUsed = 0   // the admin resetting it gives the user a fresh set of self-service resets too
     delete a.otp
-    a.tokens = []
+    endSessions(a); a.devs = []; delete a.last
+    save()
+    return send(res, 200, { ok: true }), true
+  }
+
+  // Lost or stolen phone: ends every session, and takes a "declined 3 times" lock of today away
+  if (p === '/admin/account/logout-all') {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
+    const a = db.byEmail[cleanEmail(body.email)]
+    if (!a) return send(res, 404, { error: 'not_found' }), true
+    logins.reopen(a)
+    if (body.only !== 'lock') { endSessions(a); a.devs = []; delete a.last }
     save()
     return send(res, 200, { ok: true }), true
   }

@@ -13,6 +13,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { createRequire } from 'node:module'
 import { readSecure, writeSecure } from './vault.js'
+import { isAcc } from './plans.js'
 
 const require = createRequire(import.meta.url)
 let lib = null
@@ -122,7 +123,8 @@ async function startLogin(phone, device) {
       if (!logins.has(id)) return
       const me = await l.client.getMe()
       const name = [me.firstName, me.lastName].filter(Boolean).join(' ') || me.username || ''
-      writeSecure(fileOf(id), { hash: l.hash, session: l.client.session.save(), name, username: me.username || '', created: Date.now() })
+      writeSecure(fileOf(id), { hash: l.hash, session: l.client.session.save(), name, username: me.username || '', created: Date.now(), ...(isAcc(device) ? { acc: device } : {}) })
+      if (isAcc(device)) ownIdx?.set(device, id)
       live.set(id, { client: l.client, at: Date.now(), peers: new Map(), ready: Promise.resolve() })
       l.name = name
       setStep(l, 'done')
@@ -156,13 +158,33 @@ const live = new Map()   // id -> { client, at, peers: chat id -> input peer, re
 setInterval(() => { for (const [id, s] of live) if (Date.now() - s.at > 10 * 60_000) { live.delete(id); quit(s.client) } }, 60_000).unref()
 
 /** Who is asking: the header x-tgu holds "<id>.<secret>". */
-function whoIs(req) {
+function findLogin(req) {
   const m = /^([a-f0-9]{16})\.([a-f0-9]{64})$/.exec(String(req.headers['x-tgu'] || ''))
   if (!m) return null
   const l = logins.get(m[1])
   if (l) return same(l.hash, sha(m[2])) ? { id: m[1], login: l } : null
   const u = readSecure(fileOf(m[1]), null)
   return u && same(u.hash, sha(m[2])) ? { id: m[1], user: u } : null
+}
+let ownIdx = null   // account -> id of its Telegram login (read from disk once)
+function ownerIndex() {
+  if (!ownIdx) {
+    ownIdx = new Map()
+    for (const f of fs.readdirSync(dir)) {
+      const m = /^u-([a-f0-9]{16})\.json$/.exec(f), u = m && readSecure(path.join(dir, f), null)
+      if (u?.acc) ownIdx.set(u.acc, m[1])
+    }
+  }
+  return ownIdx
+}
+/** A new device logged in with this account and has no Telegram login yet: it gets the account's one. The old device's key ends. */
+export function tguOf(acc) {
+  const id = isAcc(acc) && ownerIndex().get(acc), u = id && readSecure(fileOf(id), null)
+  if (!u || u.acc !== acc) return ''
+  const secret = crypto.randomBytes(32).toString('hex')
+  u.hash = sha(secret)
+  writeSecure(fileOf(id), u)
+  return `${id}.${secret}`
 }
 async function open(id, u) {
   let s = live.get(id)
@@ -262,8 +284,17 @@ async function loadFile(uid, s, ref) {
 }
 
 /** App routes /api/tgu/... `can` = Telegram is in this phone's package. sendFile answers with bytes (parts allowed). */
-export async function tgUserApp(req, res, url, body, { send, sendFile, can, limited }) {
+export async function tgUserApp(req, res, url, body, { send, sendFile, can, limited, acc = '', mine = () => false }) {
   const p = url.pathname.slice('/api/tgu/'.length)
+  // the login belongs to the Zanebot account it was made with: a device that was logged out of that account cannot open it
+  const whoIs = (r) => {
+    const w = findLogin(r)
+    if (!w) return null
+    const owner = w.user ? w.user.acc : isAcc(w.login?.device) ? w.login.device : ''
+    if (owner) return owner === acc || (!acc && (p === 'file' || p === 'photo') && mine(owner)) ? w : null
+    if (w.user && acc) { w.user.acc = acc; writeSecure(fileOf(w.id), w.user); ownIdx?.set(acc, w.id) }   // made before this was kept
+    return w
+  }
   const bad = (code, error, message) => send(res, code, { error, message })
   if (p === 'status') {
     const w = whoIs(req)

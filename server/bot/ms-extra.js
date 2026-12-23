@@ -81,7 +81,7 @@ const lastOf = (n) => pay.payments.filter((p) => p.number === n).sort((a, b) => 
 const lastFor = (n, dev) => (n ? lastOf(n) : pay.payments.filter((p) => !p.number && own(p) === dev && p.type !== 'topup').sort((a, b) => b.created - a.created)[0] || null)
 /** The account (or phone) a payment belongs to: what was sent before the account update moved along. */
 const own = (p) => C.ownerOf(p.device)
-const pubOffers = () => C.getOffers().map((o) => ({ ...o, amount: priceAmount(o.price) }))
+const pubOffers = () => C.getOffers().filter((o) => !o.feats || o.feats.length).map((o) => ({ ...o, amount: priceAmount(o.price) }))
 const pubPay = (p) => p && ({ type: p.type || 'plan', amount: p.amount || 0, id: p.id, status: p.status, reason: p.reason || '', offer: p.offer, days: p.days, price: p.price, method: p.method || '', ref: p.ref, created: p.created, decided: p.decided || 0 })
 
 /** The app may pay for a number when it owns the bot (token), or when this phone is tied to that number. */
@@ -90,7 +90,7 @@ function mayPay(body) {
   if (!/^\d{9,15}$/.test(n)) return ''
   const meta = C.readMeta(n)
   const d0 = String(body.device || '')
-  if (d0.startsWith('acc-') && meta?.acc && meta.acc !== d0) return ''   // linked with another account
+  if (meta?.acc && meta.acc !== d0 && !body[Symbol.for('webPay')]) return ''   // linked with another account, or logged out of it
   if (meta && C.tokenOk(n, meta, body.token)) return n
   // web app, number not linked yet: anyone may SEND a payment for a number (set in server.js; a request body cannot hold a symbol)
   if (body[Symbol.for('webPay')]) return n
