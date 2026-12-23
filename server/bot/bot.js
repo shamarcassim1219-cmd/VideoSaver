@@ -696,6 +696,15 @@ const spamTrack = new Map()
     try { mcOnArrival(m, type, inner[type]) } catch {}
   }
 
+  /** The sound of a sound sticker, kept beside the sticker as "<id>.snd". */
+  const keepSound = (m, au) => {
+    const sid = m.key.id + '.snd'
+    if (mediaStore.has(sid) || !au?.mediaKey) return
+    mediaStore.set(sid, { jid: m.key.remoteJid, key: m.key, message: { audioMessage: { ...au, contextInfo: undefined } } })
+    try { mcOnArrival({ ...m, key: { ...m.key, id: sid } }, 'audioMessage', au) } catch {}
+  }
+  const unwrapsToPtv = (message) => { let x = message; for (let i = 0; i < 6 && x; i++) { if (x.ptvMessage) return true; x = Object.values(x).find((v) => v?.message)?.message } return false }
+
   // View-once media: WhatsApp removes the file from its servers soon after it is opened, so the bytes are downloaded the
   // moment the message arrives and kept on this server (last 150 files). The app opens them like any other photo / video.
   const VO_DIR = path.join(dir, 'viewonce')
@@ -852,6 +861,36 @@ const spamTrack = new Map()
       while (total > MC_MAX && files.length > 1) { const o = files.shift(); total -= o.st.size; for (const e of ['', '.mime']) try { fs.unlinkSync(path.join(MC_DIR, o.n + e)) } catch {} }
     } catch {}
   }
+  // Small pictures shown in the chat before anything is opened: a video's first picture, a document's first page, a map.
+  const TH_DIR = path.join(dir, 'thumbs')
+  const thPath = (mid) => path.join(TH_DIR, String(mid).replace(/[^A-Za-z0-9_-]/g, '_') + '.jpg')
+  let thSaves = 0
+  const thSave = (mid, raw) => {
+    try {
+      const buf = typeof raw === 'string' ? Buffer.from(raw, 'base64') : raw && raw.length ? Buffer.from(raw) : null
+      if (!buf || buf.length < 100 || buf.length > 300_000 || buf[0] !== 0xff || buf[1] !== 0xd8) return false
+      fs.mkdirSync(TH_DIR, { recursive: true })
+      fs.writeFileSync(thPath(mid), buf)
+      if (++thSaves % 200 === 0) {
+        const all = fs.readdirSync(TH_DIR).map((n) => ({ n, t: fs.statSync(path.join(TH_DIR, n)).mtimeMs })).sort((a, b) => b.t - a.t)
+        for (const x of all.slice(1500)) fs.unlinkSync(path.join(TH_DIR, x.n))
+      }
+      return true
+    } catch { return false }
+  }
+  let postersBusy = 0
+  const posters = new Map()
+  const makePoster = (mid) => new Promise((resolve) => {
+    if (postersBusy >= 3) return resolve(null)
+    postersBusy++
+    const p = spawn(process.env.FFMPEG_PATH || 'ffmpeg', ['-hide_banner', '-v', 'error', '-nostdin', '-i', mcPath(mid), '-frames:v', '1', '-vf', "scale='min(480,iw)':-2", '-q:v', '4', '-f', 'mjpeg', 'pipe:1'], { stdio: ['ignore', 'pipe', 'ignore'] })
+    const out = [], stop = setTimeout(() => p.kill('SIGKILL'), 15_000)
+    p.stdout.on('data', (d) => out.push(d))
+    const end = (ok) => { clearTimeout(stop); if (!resolve) return; postersBusy--; const r = resolve; resolve = null; const b = ok ? Buffer.concat(out) : null; if (b?.length) thSave(mid, b); r(b?.length ? b : null) }
+    p.on('error', () => end(false)); p.on('close', (c) => end(c === 0))
+  })
+  /** Length of an Ogg sound in seconds (its last page says how many samples were played). */
+  const oggSecs = (b) => { const i = b.lastIndexOf('OggS'); return i >= 0 && i + 14 <= b.length ? Math.max(1, Math.round(Number(b.readBigInt64LE(i + 6)) / 48000)) : 1 }
   // New photos / voice / stickers / small videos are downloaded right away (a few at a time), not only when the app asks.
   let mcBusy = 0
   const mcQueue = []
@@ -1094,6 +1133,27 @@ const spamTrack = new Map()
         if (md?.seconds) msg.secs = md.seconds
         if (md?.ptt) msg.ptt = true
         if (md?.fileName) msg.file = String(md.fileName).slice(0, 80)
+        if (Number(md?.fileLength) > 0) msg.size = Number(md.fileLength)
+        if (Number(md?.width) > 0 && Number(md?.height) > 0) { msg.w = Number(md.width); msg.h = Number(md.height) }
+        if (md?.pageCount) msg.pages = Number(md.pageCount)
+        if (md?.gifPlayback) msg.gif = true
+        if (kind === 'document') { if (!msg.file && md?.title) msg.file = String(md.title).slice(0, 80); msg.mime = String(md?.mimetype || '').slice(0, 80) }
+        if (kind === 'video' && unwrapsToPtv(m.message)) msg.ptv = true
+        if (['video', 'document', 'location'].includes(kind) && thSave(m.key.id, md?.jpegThumbnail || inner.liveLocationMessage?.jpegThumbnail)) msg.th = true
+        // a sound sticker: the sound lives inside the sticker
+        if (kind === 'sticker' && md?.audioMessage) {
+          msg.snd = Number(md.audioMessage.seconds) || 1
+          keepSound(m, md.audioMessage)
+        }
+        const lo = inner.locationMessage || inner.liveLocationMessage
+        if (lo) msg.loc = { la: Number(lo.degreesLatitude) || 0, lo: Number(lo.degreesLongitude) || 0, ...(lo.name ? { n: String(lo.name).slice(0, 120) } : {}), ...(lo.address ? { a: String(lo.address).slice(0, 200) } : {}), ...(inner.liveLocationMessage ? { live: true } : {}) }
+        if (kind === 'contact') {
+          const cs = inner.contactMessage ? [inner.contactMessage] : inner.contactsArrayMessage?.contacts || []
+          msg.ct = cs.slice(0, 5).map((x) => ({ n: String(x?.displayName || '').slice(0, 80), p: (/waid=(\d{6,15})/.exec(x?.vcard || '')?.[1] || (/TEL[^:\n]*:([^\r\n]+)/.exec(x?.vcard || '')?.[1] || '').replace(/[^\d+]/g, '')).slice(0, 20) }))
+          if (cs.length > 5) msg.ctMore = cs.length - 5
+        }
+        const po = inner.pollCreationMessage || inner.pollCreationMessageV2 || inner.pollCreationMessageV3
+        if (po) msg.poll = { q: String(po.name || '').slice(0, 300), o: (po.options || []).slice(0, 12).map((x) => String(x?.optionName || '').slice(0, 100)) }
         // the caption is the text; "📷 Photo" style labels are not shown under a photo
         msg.caption = (md?.caption || '').slice(0, 2000)
       }
@@ -1373,6 +1433,11 @@ const spamTrack = new Map()
     throw new Error(session.sock && session.status === 'connected' ? 'photo_timeout' : 'not_connected')
   }
 
+  /** A sound sticker this server sent: into the chat, with its picture and sound. */
+  const noteSoundSticker = (jid, mid, webp, ogg, seconds) => {
+    mcSave(mid, webp, 'image/webp'); mcSave(mid + '.snd', ogg, 'audio/ogg; codecs=opus')
+    recordMsg({ key: { remoteJid: jid, id: mid, fromMe: true }, message: { audioStickerMessage: { message: { stickerMessage: { mimetype: 'image/webp', audioMessage: { seconds } } } } }, messageTimestamp: Math.floor(Date.now() / 1000) })
+  }
   const session = {
     id, status: 'starting', code: null, sock: null, settings, uptime,
     markThanks: () => { settings.thanksPending = true; save() },
@@ -1464,6 +1529,20 @@ const spamTrack = new Map()
       const mime = md.mimetype || ({ imageMessage: 'image/jpeg', videoMessage: 'video/mp4', audioMessage: 'audio/ogg', stickerMessage: 'image/webp' })[type] || 'application/octet-stream'
       mcSave(String(mid), buf, mime)
       return { buf, mime }
+    },
+    // the small picture of a video / document / place, or null
+    thumb: async (mid) => {
+      mid = String(mid)
+      try { return { buf: fs.readFileSync(thPath(mid)), mime: 'image/jpeg' } } catch {}
+      const x = mediaStore.get(mid)
+      if (x && !x.message.videoMessage) return null
+      if (!fs.existsSync(mcPath(mid))) {
+        if (!x || !(Number(x.message.videoMessage.fileLength) <= 16 * 1048576)) return null
+        if (!(await session.media(mid).catch(() => null))) return null
+      }
+      if (!posters.has(mid)) { const p = makePoster(mid); posters.set(mid, p); p.finally(() => posters.delete(mid)) }
+      const buf = await posters.get(mid)
+      return buf ? { buf, mime: 'image/jpeg' } : null
     },
     // every view-once photo / video / voice kept on this server (newest first), for the app's "View once" screen
     viewOnceList: () => {
@@ -2035,6 +2114,12 @@ const spamTrack = new Map()
       const r = await session.media(String(mid))
       const buf = r?.buf
       if (!buf || !isWebp(buf)) throw new Error('bad_sticker')
+      const snd = await session.media(String(mid) + '.snd').catch(() => null)
+      if (snd?.buf && snd.buf.toString('latin1', 0, 4) === 'OggS') {     // it had a sound: send it with the sound
+        const seconds = oggSecs(snd.buf)
+        const ok = await sendSoundStickerMsg(sock, jid, { webp: buf, ogg: snd.buf, seconds, animated: buf.includes('ANIM') }).catch(() => null)
+        if (ok) { noteSoundSticker(jid, ok, buf, snd.buf, seconds); return true }
+      }
       const sent = await sock.sendMessage(jid, { sticker: buf })
       recordMsg({ key: { remoteJid: jid, id: sent?.key?.id || ('app' + Date.now()), fromMe: true },
         message: sent?.message || { stickerMessage: {} },
@@ -2127,13 +2212,13 @@ const spamTrack = new Map()
           stkIdx.set(k, e)
         }
         for (const k of [...stkIdx.keys()]) if (!live.has(k)) stkIdx.delete(k) // cleaned away by the cache limit
-        const seen = new Set()
+        const seen = new Map()
         const out = []
         for (const [k, e] of [...stkIdx.entries()].filter(([, e]) => e && e.at).sort((a, b) => b[1].at - a[1].at)) {
-          if (seen.has(e.hash)) continue
-          seen.add(e.hash)
+          if (seen.has(e.hash)) { const i = seen.get(e.hash); if (!live.has(out[i] + '_snd') && live.has(k + '_snd')) out[i] = k; continue }   // the copy with the sound
+          if (out.length >= 60) continue
+          seen.set(e.hash, out.length)
           out.push(k)
-          if (out.length >= 60) break
         }
         return out
       } catch { return [] }
@@ -2150,7 +2235,8 @@ const spamTrack = new Map()
       const parts = await buildSoundSticker({ media: buf, kind, audio: raw, tiktok, start, soundLen, clipStart, clipLen })
       const jid = `${to || id}@s.whatsapp.net`
       try {
-        await sendSoundStickerMsg(sock, jid, parts)
+        const mid2 = await sendSoundStickerMsg(sock, jid, parts)
+        noteSoundSticker(jid, mid2, parts.webp, parts.ogg, parts.seconds)
         return { to: num(jid), mode: 'sound' }
       } catch {
         // WhatsApp did not take the one-message form: send the sticker and its voice as two messages

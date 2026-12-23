@@ -173,6 +173,19 @@ final _mock = MockClient((r) async {
     debugPrint('REACT ${b['id']} "${b['emoji']}"');
     return _j({'ok': true, 'rev': 'r2', 'msgs': [{'id': 'm', 'kind': 'text', 'text': 'Hi', 'fromMe': true, 'st': 4, 'at': now - 5000, 're': {'me': {'e': b['emoji']}, 'x@s.whatsapp.net': {'e': '😂'}}}]});
   }
+  if (p == '/api/media') {
+    if (r.url.queryParameters['id'] == 'stk' || r.url.queryParameters['thumb'] == '1') return http.Response.bytes(File('assets/google.png').readAsBytesSync(), 200, headers: {'content-type': 'image/png'});
+    return http.Response('', 404);
+  }
+  if (p == '/api/chat' && r.url.queryParameters['jid']!.contains('00@')) {
+    return _j({'ok': true, 'rev': 'c1', 'same': r.url.queryParameters['rev'] == 'c1', 'msgs': [
+      {'id': 'v', 'kind': 'video', 'text': 'x', 'caption': 'Beach', 'fromMe': false, 'at': now - 60000, 'secs': 34, 'w': 1280, 'h': 720, 'th': true},
+      {'id': 'd', 'kind': 'document', 'text': 'x', 'caption': '', 'fromMe': true, 'st': 4, 'at': now - 50000, 'file': 'Invoice December 2026.pdf', 'size': 1258291, 'pages': 4, 'mime': 'application/pdf'},
+      {'id': 'l', 'kind': 'location', 'text': 'x', 'caption': '', 'fromMe': false, 'at': now - 40000, 'loc': {'la': 6.92712, 'lo': 79.84431, 'n': 'Galle Face Green', 'a': 'Colombo 03'}},
+      {'id': 'c', 'kind': 'contact', 'text': 'x', 'caption': '', 'fromMe': true, 'st': 3, 'at': now - 30000, 'ct': [{'n': 'Amal Perera', 'p': '94771234567'}]},
+      {'id': 'stk', 'kind': 'sticker', 'text': 'x', 'caption': '', 'fromMe': true, 'st': 3, 'at': now - 20000, 'snd': 3},
+    ]});
+  }
   if (p == '/api/chat' && r.url.queryParameters['jid']!.contains('01@')) {
     final q = r.url.queryParameters, rev = q['rev'];
     if (rev != null) debugPrint('CHAT-LIVE rev=$rev wait=${q['wait']}');
@@ -364,6 +377,11 @@ void main() {
     expect(shown(), 1); // Kasun has a photo; the two others are blocked / have none: a letter
   });
   shot('9_statuses', () => const StatusesPage());
+  shot('9_cards', () => const ChatsPage(), then: (t) async {
+    await t.tap(find.text('Kasun'));
+    await _wait(t, 12);
+    debugPrint('CARDS ${find.text('Galle Face Green').evaluate().length} ${find.text('Invoice December 2026.pdf').evaluate().length} ${find.text('+94771234567').evaluate().length} ${find.byIcon(Icons.volume_down_rounded).evaluate().length}');
+  });
   shot('9_chat_live', () => const ChatsPage(), then: (t) async {
     await t.tap(find.text('Nimali'));
     await _wait(t, 12);

@@ -30,6 +30,7 @@ import '../core/theme.dart';
 import 'number_checker_screen.dart';
 import 'photo_editor.dart';
 import 'bot_pages.dart';
+import 'chat_cards.dart';
 import 'chat_video_page.dart';
 import 'voice_page.dart';
 import 'buy_screen.dart';
@@ -1289,13 +1290,13 @@ class _ChatPageState extends State<ChatPage> {
                 _selectText(text);
               },
             ),
-          if (kind != 'text' && m['id'] != null)
+          if (const {'image', 'video', 'audio', 'document', 'sticker'}.contains(kind) && m['id'] != null)
             ListTile(
               leading: const Icon(Icons.download_rounded),
               title: Text(tx('Save to the phone')),
               onTap: () {
                 Navigator.pop(c);
-                _saveMedia(context, m['id'].toString(), kind: kind);
+                _saveMedia(context, m['id'].toString(), kind: kind, name: (m['file'] ?? '').toString());
               },
             ),
           if (text.isNotEmpty)
@@ -1994,7 +1995,7 @@ class _ChatPageState extends State<ChatPage> {
     const r = Radius.circular(12);
     final bubble = Container(
       constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.76),
-      padding: kind == 'image' || kind == 'sticker' ? const EdgeInsets.fromLTRB(4, 4, 4, 5) : const EdgeInsets.fromLTRB(9, 6, 9, 5),
+      padding: kind == 'image' || kind == 'sticker' || kind == 'video' ? const EdgeInsets.fromLTRB(4, 4, 4, 5) : const EdgeInsets.fromLTRB(9, 6, 9, 5),
       decoration: BoxDecoration(
         color: kind == 'sticker' ? Colors.transparent : bg,
         borderRadius: BorderRadius.only(
@@ -2026,7 +2027,21 @@ class _ChatPageState extends State<ChatPage> {
               Text((q['text'] ?? '').toString(), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: sub)),
             ]),
           ),
-        if (!deleted && (kind == 'image' || kind == 'sticker'))
+        if (!deleted && kind == 'sticker' && m['id'] != null)
+          Padding(padding: const EdgeInsets.only(bottom: 3), child: StickerBubble(key: ValueKey('stk-${m['id']}'), id: m['id'].toString(), sound: ((m['snd'] as num?) ?? 0).toInt()))
+        else if (!deleted && kind == 'video' && m['id'] != null)
+          Padding(padding: const EdgeInsets.only(bottom: 3), child: VideoBubble(m: m, onPlay: () => _playVideo(context, m['id'].toString())))
+        else if (!deleted && kind == 'document' && m['id'] != null)
+          Padding(
+              padding: const EdgeInsets.only(bottom: 3),
+              child: DocBubble(m: m, ink: ink, sub: sub, onOpen: () => _saveMedia(context, m['id'].toString(), kind: kind, name: (m['file'] ?? '').toString(), open: true)))
+        else if (!deleted && kind == 'location' && m['loc'] is Map)
+          PlaceBubble(m: m, ink: ink, sub: sub)
+        else if (!deleted && kind == 'contact' && m['ct'] is List && (m['ct'] as List).isNotEmpty)
+          ContactBubble(m: m, ink: ink, sub: sub, onCopy: (n) => _copyText(context, n))
+        else if (!deleted && kind == 'poll' && m['poll'] is Map)
+          PollBubble(m: m, ink: ink, sub: sub)
+        else if (!deleted && kind == 'image')
           Padding(
             padding: const EdgeInsets.only(bottom: 3),
             child: GestureDetector(
@@ -2065,7 +2080,7 @@ class _ChatPageState extends State<ChatPage> {
           ),
         if (text.isNotEmpty)
           Padding(
-            padding: kind == 'image' ? const EdgeInsets.fromLTRB(5, 0, 5, 0) : EdgeInsets.zero,
+            padding: kind == 'image' || kind == 'video' ? const EdgeInsets.fromLTRB(5, 0, 5, 0) : EdgeInsets.zero,
             child: deleted
                 ? Text(text, style: TextStyle(fontSize: 15, color: sub, height: 1.25, fontStyle: FontStyle.italic))
                 : _LinkText(
@@ -3161,7 +3176,8 @@ class _AudioViewerState extends State<_AudioViewer> {
 
 /// Downloads one media file from the bot server and saves it to the phone (Pictures / Movies / Music → Zanebot).
 /// Nothing is sent to WhatsApp, so the sender is never told that it was opened.
-Future<void> _saveMedia(BuildContext c, String id, {String kind = 'image'}) async {
+/// [name] keeps a document's own file name; [open] shows it in the phone's app for it after saving.
+Future<void> _saveMedia(BuildContext c, String id, {String kind = 'image', String name = '', bool open = false}) async {
   const ext = {
     'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif',
     'video/mp4': 'mp4', 'video/3gpp': '3gp', 'video/webm': 'webm',
@@ -3175,11 +3191,13 @@ Future<void> _saveMedia(BuildContext c, String id, {String kind = 'image'}) asyn
     final mime = (res.headers['content-type'] ?? 'image/jpeg').split(';').first.trim();
     final dir = await const MethodChannel('ms/update').invokeMethod<String>('cacheDir') ?? '';
     final e = ext[mime] ?? (mime.contains('/') ? mime.split('/').last.replaceAll(RegExp(r'[^a-z0-9]'), '') : 'bin');
-    final name = 'Zanebot-${DateTime.now().millisecondsSinceEpoch ~/ 1000}.$e';
-    tmp = File('$dir/$name');
+    final own = name.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), '_').trim();
+    final fileName = own.isNotEmpty && !own.startsWith('.') ? own : 'Zanebot-${DateTime.now().millisecondsSinceEpoch ~/ 1000}.$e';
+    tmp = File('$dir/$fileName');
     await tmp.writeAsBytes(res.bodyBytes);
-    await const MethodChannel('zane/media').invokeMethod<String>('save', {'path': tmp.path, 'name': name, 'mime': mime});
+    final uri = await const MethodChannel('zane/media').invokeMethod<String>('save', {'path': tmp.path, 'name': fileName, 'mime': mime});
     if (c.mounted) _toast(c, tr('saved'));
+    if (open && c.mounted && (uri ?? '').isNotEmpty) await Downloads.openFile(uri!, mime).catchError((_) {}); // no app for this type: it is saved anyway
   } catch (e) {
     try {
       if (tmp != null && await tmp.exists()) await tmp.delete();

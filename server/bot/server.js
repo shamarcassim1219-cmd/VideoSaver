@@ -1652,7 +1652,7 @@ async function handle(req, res) {
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
         try {
-          const r = await s.media(body.id)
+          const r = body.thumb ? await s.thumb?.(body.id) : await s.media(body.id)
           if (!r) return send(res, 404, { error: 'gone', message: 'This file is no longer available.' })
           return sendBytes(req, res, ios ? await forIphone({ data: r.buf, mime: r.mime }) : { data: r.buf, mime: r.mime })
         } catch (e) {
