@@ -523,7 +523,7 @@ void main() {
         for (final l in const ['si', 'ta', 'en']) {
           await _start(t);
           Lang.I.code = l;
-          t.view.physicalSize = const Size(780, 3700);
+          t.view.physicalSize = const Size(780, 5000);
           t.view.devicePixelRatio = 2;
           await t.pumpWidget(_app(const AboutScreen()));
           await _wait(t, 5);
