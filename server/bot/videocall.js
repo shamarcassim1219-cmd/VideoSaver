@@ -21,7 +21,7 @@ const GAP_MS = 60_000, DAILY = 10
 const MAX_AT_ONCE = 1
 let preparing = Promise.resolve()
 const RING_MS = 60_000
-let running = 0
+let running = 0, warm = 0
 
 const FFMPEG = process.env.FFMPEG_PATH || 'ffmpeg'
 const ffmpeg = (args, ms = 180_000) => new Promise((resolve, reject) => {
@@ -34,14 +34,15 @@ const ffmpeg = (args, ms = 180_000) => new Promise((resolve, reject) => {
 })
 /** Makes the picked video light and even: same speed all through, clear and loud sound, and a silent sound track when it has none
  *  (the call ends when the sound ends, so a video without one was cut off at once). Also its first picture, shown until it starts. */
-export async function prepareVideo (src, out, poster, seconds) {
-  const video = ['-vf', "scale=640:640:force_original_aspect_ratio=decrease:force_divisible_by=2,fps=24,format=yuv420p", '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23', '-g', '48']
+export async function prepareVideo (src, out, poster, seconds, start = 0) {
+  const from = start > 0 ? ['-ss', String(start)] : []
+  const video = ['-vf', "scale=640:640:force_original_aspect_ratio=decrease:force_divisible_by=2,fps=15,format=yuv420p", '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23', '-g', '30']
   const tail = ['-c:a', 'aac', '-b:a', '96k', '-ar', '48000', '-ac', '1', '-shortest', '-t', String(seconds), '-movflags', '+faststart', out]
   try {
-    await ffmpeg(['-i', src, '-map', '0:v:0', '-map', '0:a:0', ...video, '-af', 'aresample=async=1:first_pts=0,loudnorm=I=-14:TP=-1.5:LRA=11,apad', ...tail])
+    await ffmpeg([...from, '-i', src, '-map', '0:v:0', '-map', '0:a:0', ...video, '-af', 'aresample=async=1:first_pts=0,loudnorm=I=-14:TP=-1.5:LRA=11,apad', ...tail])
   } catch (e) {
     if (!/matches no streams/i.test(e.message)) throw e
-    await ffmpeg(['-i', src, '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-map', '0:v:0', '-map', '1:a:0', ...video, ...tail])
+    await ffmpeg([...from, '-i', src, '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-map', '0:v:0', '-map', '1:a:0', ...video, ...tail])
   }
   await ffmpeg(['-i', out, '-frames:v', '1', '-q:v', '3', poster])
   return lengthOf(out)
@@ -104,20 +105,45 @@ export function createVideoCall ({ web = async () => true, sock, online, off, se
   let kept = null   // { id, src, file, ready, at }
   const KEEP_MS = 30 * 60_000
   const forget = (k) => { if (k) k.ready.finally(() => Promise.all([k.src, k.file, k.poster].map((f) => fs.unlink(f).catch(() => {})))) }
-  const keep = async (video, mins = 1) => {
+  /** cut: { start, len } in seconds, the part to play when the app could not cut it out itself. */
+  const keep = async (video, mins = 1, cut = {}) => {
     const buf = decode(video)
-    web().catch(() => {})   // a call will follow: the line is made ready meanwhile
+    web().then((ok) => ok && warmUp()).catch(() => {})   // a call will follow: the line and the engine are made ready meanwhile
+    const start = Math.max(0, Math.min(3600, Number(cut.start) || 0)), max = Math.min(5, Math.max(1, mins)) * 60
+    const len = Number(cut.len) > 0 ? Math.max(1, Math.min(max, Number(cut.len))) : max
     const id = crypto.randomBytes(9).toString('hex'), base = path.join(os.tmpdir(), `vkeep-${id}`)
     const k = { id, src: base + '.src', file: base + '.mp4', poster: base + '.jpg', at: Date.now() }
     await fs.writeFile(k.src, buf, { mode: 0o600 })
     if (!await lengthOf(k.src)) { await fs.unlink(k.src).catch(() => {}); fail('bad_file') }
     // one at a time on the whole server; null = it can not be played
-    k.ready = preparing = preparing.then(() => prepareVideo(k.src, k.file, k.poster, Math.min(5, Math.max(1, mins)) * 60)).catch((e) => { console.log(`[video-call] ${e.message}`); return null })
+    k.ready = preparing = preparing.then(() => prepareVideo(k.src, k.file, k.poster, len, start)).catch((e) => { console.log(`[video-call] ${e.message}`); return null })
     const old = kept
     kept = k
     if (old && old !== current?.kept) forget(old)
     setTimeout(() => { if (kept === k) { kept = null; if (current?.kept !== k) forget(k) } }, KEEP_MS).unref?.()
     return { id }
+  }
+  // One engine on the whole server may stand ready for the call that follows a picked video, for two and a half minutes.
+  let ready = null   // { sock, wait, client, sink, over, timer }
+  const release = (r) => { if (r.over) return false; r.over = true; warm--; clearTimeout(r.timer); if (ready === r) ready = null; return true }
+  const letGo = (r) => { if (release(r)) r.wait.then((c) => c.disconnect(), () => {}) }
+  const warmUp = async () => {
+    if (ready || current || running || warm || callsRest() || off() || shut()) return
+    const s = sock()
+    if (!s || !online()) return
+    warm++
+    const r = ready = { sock: s, over: false, sink: null }
+    r.wait = library().then((lib) => lib.makeVoipClient(s, { logger: (...a) => r.sink?.(...a) })).then((c) => { r.client = c; return c })
+    r.wait.catch(() => letGo(r))
+    r.timer = setTimeout(() => letGo(r), 150_000); r.timer.unref?.()
+  }
+  /** The waiting engine, when it still belongs to the connection the bot has now. */
+  const takeReady = () => {
+    const r = ready
+    if (!r) return null
+    if (r.sock !== sock() || (r.client && r.client.alive?.() === false)) { letGo(r); return null }
+    release(r)
+    return r
   }
   const keptOf = (id) => (kept && kept.id === String(id) ? kept : fail('gone'))
 
@@ -185,8 +211,13 @@ export function createVideoCall ({ web = async () => true, sock, online, off, se
       if (job.stopped) return note(number, false, 'stopped')
       // the engine starts while the bot changes its connection
       const later = web().then((ok) => { step('connected'); bot = sock(); keys = bot?.authState?.keys; keysSet = keys?.set; return ok && online() && bot ? bot : fail('not_running') })
-      const first = sock()
-      client = await (first ? lib.makeVoipClient(first, { logger, later }) : later.then((x) => lib.makeVoipClient(x, { logger })))
+      const first = sock(), waiting = takeReady()
+      if (waiting) {
+        waiting.sink = logger
+        client = await waiting.wait.catch(() => null)
+        if (await later !== waiting.sock || !client || client.alive?.() === false) { try { client?.disconnect() } catch {} client = null }
+      }
+      client ||= await (first && !waiting ? lib.makeVoipClient(first, { logger, later }) : later.then((x) => lib.makeVoipClient(x, { logger })))
       await later
       step('engine')
       if (job.stopped) return note(number, false, 'stopped')
@@ -269,7 +300,10 @@ export function createVideoCall ({ web = async () => true, sock, online, off, se
     if (!/^\d{9,15}$/.test(number)) fail('bad_number')
     if (!allowed(`${number}@s.whatsapp.net`)) fail('not_known')
     if (!Number.isFinite(at) || at < Date.now() + 30_000 || at > Date.now() + 30 * 24 * 60 * 60_000) fail('bad_time')
-    const buf = video?.id ? await fs.readFile(keptOf(video.id).src) : decode(video)
+    // the made-ready one: it is small and already cut
+    const k = video?.id ? keptOf(video.id) : null
+    if (k && await k.ready == null) fail('bad_file')
+    const buf = k ? await fs.readFile(k.file) : decode(video)
     if (jobs().length >= MAX_JOBS) fail('too_many')
     const id = crypto.randomBytes(6).toString('hex')
     await fs.writeFile(fileOf(id), buf, { mode: 0o600 })
@@ -281,7 +315,7 @@ export function createVideoCall ({ web = async () => true, sock, online, off, se
     if (jobs().some((x) => x.id === id)) await drop(id)
     return list()
   }
-  const list = () => ({ jobs: jobs(), history: settings.vcallHistory || [], call: current ? { to: current.to, state: current.state } : null, last: last && { ...last, message: last.why ? (VCALL_TEXT[last.why] || '') : '' } })
+  const list = (maxMinutes) => ({ maxMinutes, jobs: jobs(), history: settings.vcallHistory || [], call: current ? { to: current.to, state: current.state } : null, last: last && { ...last, message: last.why ? (VCALL_TEXT[last.why] || '') : '' } })
 
   let ticking = false
   const tick = async (maxMins) => {
@@ -308,7 +342,7 @@ export function createVideoCall ({ web = async () => true, sock, online, off, se
   }
   let timer = null
   const watch = (maxMins) => { clearInterval(timer); timer = setInterval(() => tick(maxMins).catch(() => {}), 20_000) }
-  const dispose = () => { clearInterval(timer); stop(); if (kept) { const k = kept; kept = null; if (current?.kept !== k) forget(k) } }
+  const dispose = () => { clearInterval(timer); stop(); if (ready) letGo(ready); if (kept) { const k = kept; kept = null; if (current?.kept !== k) forget(k) } }
 
   return { start, keep, stop, schedule, cancel, list, tick, watch, dispose }
 }

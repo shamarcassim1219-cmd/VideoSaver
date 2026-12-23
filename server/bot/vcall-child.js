@@ -56,7 +56,12 @@ const born = Date.now()
 const note = (x) => { if (notes.length < 2000) notes.push(`${((Date.now() - born) / 1000).toFixed(1)} ${String(x).replace(/\s+/g, ' ').replace(/\d{7,}/g, '#').replace(/[A-Fa-f0-9]{20,}/g, '#').slice(0, 260)}`) }
 const flush = () => { if (notes.length) { say({ t: 'notes', notes }); notes = [] } }
 setInterval(flush, 400).unref()
-globalThis.zaneLog = (level, text) => note(`${String(level)[0]} ${text}`)
+let screen = 9 / 20   // width by height of the phone that is called; the engine learns the real one with the answer
+globalThis.zaneLog = (level, text) => {
+  const m = /peer screen: (\d+)w x (\d+)h/.exec(text)
+  if (m && +m[1] > 200 && +m[2] > 200) screen = Math.min(+m[1], +m[2]) / Math.max(+m[1], +m[2])
+  note(`${String(level)[0]} ${text}`)
+}
 const errWrite = process.stderr.write.bind(process.stderr)
 process.stderr.write = (x, ...r) => { note('ffmpeg ' + x); return errWrite(x, ...r) }
 /** Once a second of a call: is picture and sound going in, and is anything going out and coming back? */
@@ -128,10 +133,12 @@ const sizeOf = (file) => new Promise((resolve) => {
   p.on('error', () => resolve(null))
   p.on('close', () => { const m = /Video:.*?[ ,](\d{2,4})x(\d{2,4})[ ,]/.exec(t); resolve(m ? [+m[1], +m[2]] : null) })
 })
+/** The phone fills its screen with the 360x640 picture and cuts off what does not fit: this is the part of it that stays. */
+const roomOn = (ratio) => { const even = (x) => Math.floor(x / 2) * 2; return ratio < 360 / 640 ? { w: even(640 * ratio), h: 640 } : { w: 360, h: even(360 / ratio) } }
 async function play (file) {
   const size = await sizeOf(file)
   call._audioSource = call._videoSource = file   // if the line drops and comes back, it is this video again
   const v = call._videoFeeder
-  if (v?.turnTo) v.turnTo(file, !!size && size[1] > size[0]); else call.playVideo(file)
+  if (v?.turnTo) v.turnTo(file, size && size[0] < size[1] * 1.2 ? roomOn(screen) : null); else call.playVideo(file)
   call.play(file)
 }

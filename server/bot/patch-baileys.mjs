@@ -73,8 +73,10 @@ const iceKeyOf = info => iceUser(info) + "|" + iceClean(info.key);
  *    WhatsApp Web starts one thread for them, so does this now;
  *  - the picture format was named wrong (NV12 is 0 here);
  *  - the engine cuts every picture to a wide one. An upright video is sent lying down with the mark "turn me", as phone cameras do. */
+const ROOM = 'scale=${this.lying.w}:${this.lying.h}:force_original_aspect_ratio=decrease:force_divisible_by=2,'
 export function patchPictures ({ engine, index, feeder }) {
-  if ([engine, index, feeder].every((x) => x.includes('ZANE_VIDEO'))) return { engine, index, feeder }
+  // the first version of this patch filled the whole picture; a tall phone cut off its sides
+  if ([engine, index, feeder].every((x) => x.includes('ZANE_VIDEO'))) return { engine, index, feeder: feeder.replace('? `scale=${this.height}:${this.width}:force_original_aspect_ratio=decrease,', '? `' + ROOM) }
   const a = engine.indexOf('    sendVideoFrame = (frame'), b = engine.indexOf('    sendAudioData = (data, ptr)')
   const me = 'this._engine.initVoipStack(selfDeviceJid, selfPnJid, selfBareLid);'
   const send = 'this._engine.sendVideoFrame(frame, w, h, rate, VIDEO_FORMAT_I420, 0, useDesktopCapture);'
@@ -115,7 +117,7 @@ export function patchPictures ({ engine, index, feeder }) {
       .replace(size[1], 'const height = 360;   // the engine makes it smaller by itself when the line is slow')
       .replace(size[2], 'const fps = 15;   // the engine takes no more than this'),
     feeder: feeder.replace(pix, "'-pix_fmt', 'nv12'")
-      .replace(vf, "'-vf', this.lying // ZANE_VIDEO: an upright video, laid on its left side\n                ? `scale=${this.height}:${this.width}:force_original_aspect_ratio=decrease,pad=${this.height}:${this.width}:(ow-iw)/2:(oh-ih)/2,fps=${this.fps},transpose=2`\n                : " + vf.slice("'-vf', ".length))
+      .replace(vf, "'-vf', this.lying // ZANE_VIDEO: an upright video, laid on its left side\n                ? `" + ROOM + "pad=${this.height}:${this.width}:(ow-iw)/2:(oh-ih)/2,fps=${this.fps},transpose=2`\n                : " + vf.slice("'-vf', ".length))
       .replace(idle, `    /** Plays this next, at once; what waits of the old source is dropped. */
     turnTo(source, lying) {
         this._stopSource();

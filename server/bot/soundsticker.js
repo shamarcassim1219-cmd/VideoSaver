@@ -12,6 +12,7 @@ import { isTikTok, ytdlpUrl } from './social.js'
 const logger = pino({ level: 'silent' })
 const YTDLP = process.env.YTDLP_PATH || 'yt-dlp'
 export const SOUND_STICKER_MAX_SEC = 8
+const STICKER_MAX = 500 * 1024
 
 // ---- the sound-effect library: audio files in a folder on the server (SFX_DIR, default ./sounds). Sub-folders = categories. ----
 const SFX_DIR = path.resolve(process.env.SFX_DIR || './sounds')
@@ -49,12 +50,13 @@ export const sfxMime = (file) => SFX_MIME[path.extname(file).slice(1).toLowerCas
 const isWebp = (b) => b.length > 12 && b.subarray(0, 4).toString() === 'RIFF' && b.subarray(8, 12).toString() === 'WEBP'
 const isAnimWebp = (b) => isWebp(b) && b.subarray(0, 128).includes('ANIM')
 
-function run(cmd, args, { stdout = false, timeout = 120_000 } = {}) {
+function run(cmd, args, { stdout = false, timeout = 120_000, signal } = {}) {
   return new Promise((resolve, reject) => {
     const p = spawn(cmd, args, { stdio: ['ignore', stdout ? 'pipe' : 'ignore', 'pipe'] })
     const out = []
     let err = ''
     const kill = setTimeout(() => p.kill('SIGKILL'), timeout)
+    signal?.addEventListener('abort', () => p.kill('SIGKILL'), { once: true })
     if (stdout) p.stdout.on('data', (d) => out.push(d))
     p.stderr.on('data', (d) => { err = (err + d).slice(-400) })
     p.on('error', (e) => { clearTimeout(kill); reject(e) })
@@ -109,7 +111,7 @@ async function tiktokSound(link, dir) {
  */
 export async function buildSoundSticker({ media, kind = 'image', audio = null, tiktok = '', start = 0, soundLen = 0, clipStart = 0, clipLen = 0, maxSec = SOUND_STICKER_MAX_SEC }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ss-'))
-  const inFile = path.join(dir, 'in'), webpFile = path.join(dir, 's.webp'), oggFile = path.join(dir, 'a.ogg')
+  const inFile = path.join(dir, 'in'), oggFile = path.join(dir, 'a.ogg')
   try {
     fs.writeFileSync(inFile, media)
     // the part of the video that becomes the sticker (and, with the video's own sound, the sound too)
@@ -133,39 +135,54 @@ export async function buildSoundSticker({ media, kind = 'image', audio = null, t
       if (sd > 0 && ss >= sd - 0.3) ss = 0
     }
     const sndSec = soundIsVideo && kind === 'video' ? clipSec : Math.max(1, Math.min(maxSec, Number(soundLen) || maxSec))
-    try {
-      await ffmpeg([...(ss ? ['-ss', String(ss)] : []), '-i', soundFile, '-t', String(sndSec), '-vn', '-c:a', 'libopus', '-b:a', '32k', '-ar', '48000', '-ac', '1', oggFile])
-    } catch { throw new Error(soundIsVideo ? 'no_audio' : 'bad_audio') }
-    if (!fs.existsSync(oggFile) || fs.statSync(oggFile).size < 200) throw new Error(soundIsVideo ? 'no_audio' : 'bad_audio')
-    const ogg = fs.readFileSync(oggFile)
-    const waveform = waveFromPcm(await ffmpeg([...(ss ? ['-ss', String(ss)] : []), '-i', soundFile, '-t', String(sndSec), '-vn', '-f', 's16le', '-ac', '1', '-ar', '8000', 'pipe:1'], { stdout: true }))
-    const seconds = await durationSec(oggFile)
+    // the voice, the wave drawn for it and its length come from one reading of the file
+    const len = String(sndSec)
+    const soundWork = ffmpeg([...(ss ? ['-ss', String(ss)] : []), '-i', soundFile,
+      '-map', '0:a:0', '-t', len, '-c:a', 'libopus', '-b:a', '32k', '-ar', '48000', '-ac', '1', oggFile,
+      '-map', '0:a:0', '-t', len, '-f', 's16le', '-ac', '1', '-ar', '8000', 'pipe:1'], { stdout: true })
+      .then((pcm) => {
+        if (!fs.existsSync(oggFile) || fs.statSync(oggFile).size < 200) throw new Error('empty')
+        return { ogg: fs.readFileSync(oggFile), waveform: waveFromPcm(pcm), seconds: Math.max(1, Math.round(pcm.length / 16000)) }
+      }).catch(() => { throw new Error(soundIsVideo ? 'no_audio' : 'bad_audio') })
 
-    // ---- the sticker ----
+    // ---- the sticker, at the same time ----
     // a sticker that is already a valid webp (e.g. one kept from a chat) is used as it is
-    if (isWebp(media) && media.length <= 500 * 1024) return { webp: media, ogg, seconds, waveform, animated: isAnimWebp(media) }
-    const pad = 'scale=512:512:force_original_aspect_ratio=decrease,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=black@0'
+    if (isWebp(media) && media.length <= STICKER_MAX) return { webp: media, ...await soundWork, animated: isAnimWebp(media) }
     const animated = kind === 'video'
-    let ok = false
-    const tries = animated ? [[12, 40], [10, 30], [8, 20], [8, 10], [6, 5]] : [[0, 80], [0, 60], [0, 40], [0, 20]]
-    for (const [fps, q] of tries) {
+    const pad = 'scale=512:512:force_original_aspect_ratio=decrease,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=black@0'
+    let n = 0
+    const make = async ([fps, q], signal) => {
+      const out = path.join(dir, `s${++n}.webp`)
       await ffmpeg(animated
-        ? [...(cs ? ['-ss', String(cs)] : []), '-i', inFile, '-t', String(clipSec), '-an', '-vf', `fps=${fps},${pad}`, '-c:v', 'libwebp', '-lossless', '0', '-q:v', String(q), '-compression_level', '2', '-loop', '0', webpFile]
-        : ['-i', inFile, '-an', '-frames:v', '1', '-vf', pad, '-c:v', 'libwebp', '-lossless', '0', '-q:v', String(q), '-compression_level', '4', webpFile])
-      if (fs.statSync(webpFile).size <= 500 * 1024) { ok = true; break }
+        ? [...(cs ? ['-ss', String(cs)] : []), '-i', inFile, '-t', String(clipSec), '-an', '-vf', `fps=${fps},${pad}`, '-c:v', 'libwebp', '-lossless', '0', '-q:v', String(q), '-compression_level', '1', '-loop', '0', out]
+        : ['-i', inFile, '-an', '-frames:v', '1', '-vf', pad, '-c:v', 'libwebp', '-lossless', '0', '-q:v', String(q), '-compression_level', '4', out], { signal })
+      return fs.statSync(out).size <= STICKER_MAX ? fs.readFileSync(out) : null
     }
-    if (!ok) throw new Error('too_big')
-    return { webp: fs.readFileSync(webpFile), ogg, seconds, waveform, animated }
+    // Best first. A few sizes are made side by side; the better one that WhatsApp takes (500 KB) wins and the others are stopped.
+    const tries = animated ? [[[12, 40], [10, 25], [8, 15]], [[8, 5], [6, 5]]] : [[[0, 80]], [[0, 50], [0, 20]]]
+    const stickerWork = (async () => {
+      for (const pair of tries) {
+        const stop = new AbortController()
+        const jobs = pair.map((t) => make(t, stop.signal))
+        for (const j of jobs) j.catch(() => {})
+        try { for (const j of jobs) { const b = await j; if (b) return b } } finally { stop.abort(); await Promise.allSettled(jobs) }
+      }
+      throw new Error('too_big')
+    })()
+    stickerWork.catch(() => {})
+    // a bad link or a silent video is the answer to give, also when the picture failed too
+    const sound = await soundWork.catch(async (e) => { await stickerWork.catch(() => {}); throw e })
+    return { webp: await stickerWork, ...sound, animated }
   } finally { try { fs.rmSync(dir, { recursive: true, force: true }) } catch {} }
 }
 
 // Upload both files and send them as ONE sound sticker message (the sound lives inside the sticker message).
 export async function sendSoundStickerMsg(sock, jid, { webp, ogg, seconds, waveform, animated = true }) {
   const upload = sock.waUploadToServer
-  const st = (await prepareWAMessageMedia(
-    { sticker: webp, isAnimated: !!animated, mimetype: 'image/webp', width: 512, height: 512 }, { upload, logger })).stickerMessage
-  const au = (await prepareWAMessageMedia(
-    { audio: ogg, mimetype: 'audio/ogg; codecs=opus', ptt: false, seconds }, { upload, logger })).audioMessage
+  // both files go to WhatsApp at the same time
+  const [{ stickerMessage: st }, { audioMessage: au }] = await Promise.all([
+    prepareWAMessageMedia({ sticker: webp, isAnimated: !!animated, mimetype: 'image/webp', width: 512, height: 512 }, { upload, logger }),
+    prepareWAMessageMedia({ audio: ogg, mimetype: 'audio/ogg; codecs=opus', ptt: false, seconds }, { upload, logger })])
   au.seconds = seconds
   au.waveform = Buffer.from(waveform || new Uint8Array(64))
   for (const m of [st, au]) m.contextInfo = { mediaDomainInfo: { mediaKeyDomain: 'MEDIA_KEY_DOMAIN_E2EE', e2EeMediaKey: m.mediaKey } }

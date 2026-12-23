@@ -74,7 +74,9 @@ export function callLibrary ({ caller = 'baileys-caller', baileys = '@whiskeysoc
     let net = null
     const client = {
       _relay: { getStats: () => net },
+      alive: () => !over,
       async call (number, opts) {
+        if (over) throw new Error('engine_exit')
         let done
         const end = new Promise((r) => { done = r })
         call = { state: 1, _done: done, waitForEnd: () => end, startVideo: (file) => send({ t: 'play', file }),

@@ -1931,7 +1931,7 @@ const server = http.createServer(async (req, res) => {
         if (!n) return send(res, 401, { error: 'bad_token' })
         const s = sessions.get(n)
         if (!s?.vcall) return send(res, 404, { error: 'not_running', message: VCALL_TEXT.not_running })
-        try { return send(res, 200, { ok: true, ...await s.vcall.keep(body.file, vcallMax) }) } catch (e) {
+        try { return send(res, 200, { ok: true, ...await s.vcall.keep(body.file, vcallMax, { start: url.searchParams.get('start'), len: url.searchParams.get('len') }) }) } catch (e) {
           const known = VCALL_TEXT[e?.message]
           return send(res, known ? 400 : 502, { error: known ? e.message : 'failed', message: known || VCALL_TEXT.failed })
         }
@@ -1944,7 +1944,7 @@ const server = http.createServer(async (req, res) => {
         if (!s?.vcall) return send(res, 404, { error: 'not_running', message: VCALL_TEXT.not_running })
         try {
           const out = body.stop ? s.vcall.stop()
-            : body.list ? s.vcall.list()
+            : body.list ? s.vcall.list(vcallMax)
             : body.cancel ? await s.vcall.cancel(String(body.cancel))
             : body.at ? await s.vcall.schedule(cleanNumber(body.to), body.videoId ? { id: String(body.videoId) } : body.video, Number(body.at), vcallMax)
             : await s.vcall.start(cleanNumber(body.to), body.videoId ? { id: String(body.videoId) } : body.video, vcallMax)
