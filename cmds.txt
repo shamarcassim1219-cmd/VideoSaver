@@ -1,0 +1,262 @@
+### tg /start  (0.2s)
+   sendMessage: 👋 Hi Tester! I'm Bot. /  / Pick a category to see what I can do 👇
+### tg /menu  (0.2s)
+   sendMessage: ╭━━〔 Bot 〕━━ / ┃ ⏱ Uptime: 0h 0m 4s / ┃ 👑 Made by Local Team / ╰━━━━━━━━━━━━━ /  / Pick a category 👇
+### tg /help  (0.2s)
+   sendMessage: ╭━━〔 Bot 〕━━ / ┃ ⏱ Uptime: 0h 0m 6s / ┃ 👑 Made by Local Team / ╰━━━━━━━━━━━━━ /  / Pick a category 👇
+### tg /alive  (0.2s)
+   sendMessage: 🤖 Bot is alive! / ⏱ Uptime: 0h 0m 8s
+### tg /ping  (0.2s)
+   sendMessage: 🏓 Pinging...
+   editMessageText: 🏓 Pong! 0ms
+### tg /founder  (0.2s)
+   sendMessage: 👑 Bot /  / Made by Local Team / Made by Local Team 👑
+   sendContact: {"chat_id":1,"phone_number":"+94703327225","first_name":"Local Team"}
+### tg /id  (0.2s)
+   sendMessage: Chat ID: 1 / Your ID: 1
+### tg /calc 5*(3+2)  (0.2s)
+   sendMessage: 🧮 5*(3+2) = 25
+### tg /yts manike mage hithe  (1.4s)
+   sendMessage: 1. Manike Mage Hithe  මැණිකේ මගේ හිතේ  - Official Cover - Yohani & Satheeshan / ⏱ 2:48 | 👁 260761861 / https://youtube.com/watch?v=PgCliOxl41o /  / 2. Manike (Full Video): Thank God | Nora,Sidharth| Tanishk,Yohani,Jubin,Surya R |Rashmi Virag|Bhushan K / ⏱ 3:59 | 👁 171719321 / https://youtube.com/watch?v=zqHUMF9syFA /  / 3. Man
+### tg /song manike mage hithe  (6.2s)
+   sendPhoto: 🎵 Manike Mage Hithe / 👤 Chamath Sangeeth /  / 📥 Downloading...
+   LOG [yt] Error
+### tg /video manike mage hithe  (1.2s)
+   sendPhoto: 🎵 Manike Mage Hithe  මැණිකේ මගේ හිතේ  - Official Cover - Yohani & Satheeshan / 👤 Yohani / ⏱ 2:48 /  / 📥 Downloading...
+   LOG [yt] Error | [yt] Error
+### tg /dl https://www.tiktok.com/@scout2015/video/6718335390845095173  (5.2s)
+   sendMessage: ❌ The download failed. YouTube is not letting the server in right now.
+   sendVideo <1928600>: Scramble up ur name & I’ll try to guess it😍❤️ #foryoupage #PetsOfTikTok #aesthetic /  / ✅ Downloaded by @testbot
+   sendMessage: ❌ The download failed. YouTube is not letting the server in right now.
+   LOG [yt] Error | [tg] song: Error | [soundcloud] Error | [tg] song: Error
+### tg /ig https://www.instagram.com/reel/C0Vj7GZL7oP/  (5.5s)
+   sendMessage: ❌ Couldn't download that link. It may be private or deleted. If not, try again in a minute.
+   LOG [dl] second try: ERROR: [Instagram] C0Vj7GZL7oP: Instagram sent an empty media response. Check if this post is accessible in your browser without being logged-in. If it is not, then use --cookies-from-browser or --coo | [tg] dl: Error
+### tg /sticker  [reply to photo]  (0.2s)
+   sendSticker <4854>: {"chat_id":"1"}
+### tg /enhance  [reply to photo]  (6.7s)
+   sendPhoto <45089>: ✅ enhance
+### tg /blur  [reply to photo]  (0.2s)
+   sendPhoto <12859>: ✅ blur
+### tg /grey  [reply to photo]  (0.2s)
+   sendPhoto <9587>: ✅ grey
+### tg /invert  [reply to photo]  (0.2s)
+   sendPhoto <11307>: ✅ invert
+### tg /removebg  [reply to photo]  (0.2s)
+   sendMessage: ⚠️ Background removal is not set up on the server.
+### tg /sticker  [photo]  (0.2s)
+   sendSticker <4854>: {"chat_id":"1"}
+### tg /toimg  [reply to sticker]  (0.2s)
+   sendPhoto <90294>: {"chat_id":"1"}
+### tg /getpp  (0.2s)
+   sendPhoto: 📸 Tester
+### tg /sticker  [reply to video]  (0.2s)
+   sendMessage: 🖼️ Reply to a photo with /sticker
+### tg /ttslang  (0.2s)
+   sendMessage: 🗣️ TTS language: English (en) /  / si - Sinhala / en - English / ta - Tamil / hi - Hindi / ar - Arabic / ur - Urdu / bn - Bengali / ml - Malayalam / te - Telugu / ja - Japanese / ko - Korean / zh - Chinese / fr - French / es - Spanish / de - German / it - Italian / pt - Portuguese / ru - Russian / id - Indonesian / th - Thai / 
+### tg /ttslang si  (0.2s)
+   sendMessage: ✅ TTS language: Sinhala
+### tg /ttslang en  (0.2s)
+   sendMessage: ✅ TTS language: English
+### tg /tts hello  (0.5s)
+   sendVoice <3193>: {"chat_id":"1"}
+### tg /tts si ආයුබෝවන්  (0.2s)
+   sendVoice <4819>: {"chat_id":"1"}
+### tg /tr si good morning  (0.2s)
+   sendMessage: 🌐 en → si /  / සුභ උදෑසනක්
+### tg /weather Colombo  (1s)
+   sendMessage: 🌍 Colombo, Sri Lanka /  / ☁️ Cloudy / 🌡️ 32.5°C (feels 36.2°C) / 📈 High/low: 32.6° / 24.6° / 💧 Humidity: 50% / 🌬️ Wind: 11.9 km/h / ☔ Rain chance: 55%
+### tg /qr hello  (0.2s)
+   sendPhoto: ✅ QR code
+### tg /truth  (0.2s)
+   sendMessage: 🤔 TRUTH /  / Oyage loku-ma baya mokakda?
+### tg /dare  (0.2s)
+   sendMessage: 😈 DARE /  / Minithu 5k oyage nama "Potato 🥔" kiyala wenas karanna.
+### tg /quiz  (0.2s)
+   sendPoll: Lokaye loku-ma samudraya?
+### tg /ttt  (0.2s)
+   sendMessage: 🎮 Tic-tac-toe / ❌ Tester  vs  ⭕ anyone (tap to join) /  / 👉 Tester (❌) to play
+### tg /age 2000-05-14  (0.5s)
+   sendMessage: 🎂 26 years old / 📅 9,719 days since birth / 🎁 Next birthday in 142 days
+### tg /countdown 2027-01-01  (0.2s)
+   sendMessage: ⏳ 9 days left
+### tg /split 5000 4  (0.2s)
+   sendMessage: 💵 Total: 5,000 / 👥 4 people / ➡️ Each: 1,250
+### tg /convert 10 km mi  (0.2s)
+   sendMessage: 📏 10 km = 6.213712 mi
+### tg /convert 100 c f  (0.2s)
+   sendMessage: 🌡 100 C = 212 F
+### tg /fancy Shamar  (0.2s)
+   sendMessage: 𝗦𝗵𝗮𝗺𝗮𝗿 /  / 𝙎𝙝𝙖𝙢𝙖𝙧 /  / 𝚂𝚑𝚊𝚖𝚊𝚛 /  / 𝓢𝓱𝓪𝓶𝓪𝓻 /  / Ⓢⓗⓐⓜⓐⓡ
+### tg /dice  (0.2s)
+   sendDice: {"chat_id":1,"emoji":"🎲","reply_parameters":{"message_id":183,"allow_sending_without_reply":true}}
+### tg /slot  (0.2s)
+   sendDice: {"chat_id":1,"emoji":"🎰","reply_parameters":{"message_id":187,"allow_sending_without_reply":true}}
+### tg /dart  (0.2s)
+   sendDice: {"chat_id":1,"emoji":"🎯","reply_parameters":{"message_id":191,"allow_sending_without_reply":true}}
+### tg /coin  (0.2s)
+   sendMessage: 🪙 Tails
+### tg /8ball ok?  (0.2s)
+   sendMessage: 🎱 It is certain.
+### tg /rps rock  (0.2s)
+   sendMessage: 🪨 vs 📄 /  / 😎 I win!
+### tg /rate my car  (0.2s)
+   sendMessage: ⭐ my car: 4/10
+### tg /choose a | b  (0.2s)
+   sendMessage: 🤔 I pick: b
+### tg /roll 2d6  (0.2s)
+   sendMessage: 🎲 2d6: 3 + 2 = 5
+### tg /joke  (0.2s)
+   sendMessage: 😂 I told my phone I needed a break. Now it is on 1% and ignoring me.
+### tg /quote  (0.2s)
+   sendMessage: 💬 Actions speak louder than words.
+### tg /fact  (0.2s)
+   sendMessage: 🧠 A day on Venus is longer than a year on Venus.
+### tg /time Asia/Dubai  (0.2s)
+   sendMessage: 🕒 11:53:16 / 📅 Wednesday, 23 December 2026 / 🌍 Asia/Dubai /  / Other place: /time Asia/Dubai
+### tg /date  (0.2s)
+   sendMessage: 📅 Wednesday, 23 December 2026 / 🌍 Asia/Colombo
+### tg /echo hi  (0.2s)
+   sendMessage: hi
+### tg /reverse abc  (0.2s)
+   sendMessage: cba
+### tg /upper abc  (0.2s)
+   sendMessage: ABC
+### tg /lower ABC  (0.2s)
+   sendMessage: abc
+### tg /count a b  (0.2s)
+   sendMessage: 🔢 Words: 2 / Letters (with spaces): 3 / Letters (no spaces): 2
+### tg /b64 enc hello  (0.2s)
+   sendMessage: aGVsbG8=
+### tg /pass 12  (0.2s)
+   sendMessage: 🔑 rd7XtLuZSd34
+### tg /rand 1 5  (0.2s)
+   sendMessage: 🎯 3  (1 to 5)
+### tg /uuid  (0.2s)
+   sendMessage: 🆔 45f683e1-b648-41f7-a982-2305a0721e85
+### tg /morse sos  (0.2s)
+   sendMessage: ... --- ...
+### tg /poll A? | b | c  (0.2s)
+   sendPoll: A?
+### tg /me  (0.2s)
+   sendMessage: 👤 Tester / 🆔 1 / 🔗 @tester
+### tg /rules  (0.2s)
+   sendMessage: No rules have been set yet.
+### tg /notes  (0.2s)
+   sendMessage: No notes in this chat yet. Add one with /save
+### tg /filters  (0.2s)
+   sendMessage: No filters in this chat yet. Add one with /filter
+### tg /stats  (0.2s)
+   sendMessage: ⛔ Only the bot owner can do this.
+### tg /broadcast hello  (0.2s)
+   sendMessage: ⛔ Only the bot owner can do this, in a private chat.
+### tg /unknown  (38.3s)
+   !!! NOTHING
+### tg /filter hi Hello there  [group]  (0.2s)
+   sendMessage: ✅ Filter saved. I'll reply when someone says "hi".
+### tg hi  [group]  (0.2s)
+   sendMessage: Hello there
+### tg /filters  [group]  (0.2s)
+   sendMessage: 📝 Filters /  / • hi
+### tg /stop hi  [group]  (0.2s)
+   sendMessage: 🗑️ Deleted "hi"
+### tg /save wifi 12345678  [group]  (0.2s)
+   sendMessage: ✅ Note saved. Get it with #wifi
+### tg /get wifi  [group]  (0.2s)
+   sendMessage: 12345678
+### tg #wifi  [group]  (0.2s)
+   sendMessage: 12345678
+### tg /notes  [group]  (0.2s)
+   sendMessage: 📒 Notes /  / #wifi
+### tg /clear wifi  [group]  (0.2s)
+   sendMessage: 🗑️ Deleted "wifi"
+### tg /captcha on  [group]  (0.2s)
+   sendMessage: 🤖 Captcha ✅ ON
+### tg /captcha off  [group]  (0.2s)
+   sendMessage: 🤖 Captcha ❌ OFF
+### tg /setwelcome Hi {name}  [group]  (0.2s)
+   sendMessage: ✅ Welcome message saved. /  / Preview: / Hi Tester
+### tg /setrules Be nice  [group]  (0.2s)
+   sendMessage: ✅ Rules saved. Members can read them with /rules
+### tg /rules  [group]  (0.2s)
+   sendMessage: 📜 Rules /  / Be nice
+### tg /antilink on  [group]  (0.2s)
+   sendMessage: 🔗 Antilink ✅ ON
+### tg /antilink off  [group]  (0.2s)
+   sendMessage: 🔗 Antilink ❌ OFF
+### tg /antispam on  [group]  (0.2s)
+   sendMessage: 🚫 Antispam ✅ ON
+### tg /antispam off  [group]  (0.2s)
+   sendMessage: 🚫 Antispam ❌ OFF
+### tg /antibadword on  [group]  (0.2s)
+   sendMessage: 🤬 Antibadword ✅ ON
+### tg /antibadword off  [group]  (0.2s)
+   sendMessage: 🤬 Antibadword ❌ OFF
+### tg /mute  [group]  (0.2s)
+   setChatPermissions: {"chat_id":-100123,"permissions":{"can_send_messages":false,"can_send_audios":false,"can_send_documents":false,"can_send_photos":false,"can_send_videos":false,"can_send_video_notes":false,"can_send_voice_notes":false,"can_send_polls":false,"can_send_other_messages":false,"can_add_web_page_previews":false}}
+   sendMessage: 🔇 Only admins can send messages now.
+### tg /unmute  [group]  (0.2s)
+   setChatPermissions: {"chat_id":-100123,"permissions":{"can_send_messages":true,"can_send_audios":true,"can_send_documents":true,"can_send_photos":true,"can_send_videos":true,"can_send_video_notes":true,"can_send_voice_notes":true,"can_send_polls":true,"can_send_other_messages":true,"can_add_web_page_previews":true}}
+   sendMessage: 🔊 Everyone can send messages again.
+### tg /link  [group]  (0.2s)
+   exportChatInviteLink: {"chat_id":-100123}
+   sendMessage: 🔗 https://t.me/+abc
+### tg /ginfo  [group]  (0.2s)
+   sendMessage: 👥 Test group / 🆔 -100123 / 👤 Members: 4 /  / 📝 No description
+### tg /admins  [group]  (0.2s)
+   sendMessage: 👮 Admins /  / 👑 Tester
+### tg /staff  [group]  (0.2s)
+   sendMessage: 👮 Admins /  / 👑 Tester
+### tg /settitle New  [group]  (0.2s)
+   setChatTitle: {"chat_id":-100123,"title":"New"}
+   sendMessage: ✅ Group name changed.
+### tg /setdesc Text  [group]  (0.2s)
+   setChatDescription: {"chat_id":-100123,"description":"Text"}
+   sendMessage: ✅ Description changed.
+### tg /unpinall  [group]  (0.2s)
+   unpinAllChatMessages: {"chat_id":-100123}
+   sendMessage: 📌 All pins removed.
+### tg /warns  [group]  (0.2s)
+   sendMessage: ⚠️ Tester warns: 0/3
+### tg /warn rude  [group]  [reply to some message]  (0.2s)
+   sendMessage: ⚠️ Bee warned (1/3) / Reason: rude
+### tg /warns  [group]  [reply to some message]  (0.2s)
+   sendMessage: ⚠️ Bee warns: 1/3
+### tg /unwarn  [group]  [reply to some message]  (0.2s)
+   sendMessage: ✅ Bee warns: 0/3
+### tg /resetwarn  [group]  [reply to some message]  (0.2s)
+   sendMessage: ✅ Bee warns: 0/3
+### tg /kick  [group]  [reply to some message]  (0.2s)
+   banChatMember: {"chat_id":-100123,"user_id":2}
+   unbanChatMember: {"chat_id":-100123,"user_id":2,"only_if_banned":true}
+   sendMessage: ✅ Removed Bee
+### tg /ban  [group]  [reply to some message]  (0.2s)
+   banChatMember: {"chat_id":-100123,"user_id":2}
+   sendMessage: ✅ Banned Bee
+### tg /unban  [group]  [reply to some message]  (0.2s)
+   unbanChatMember: {"chat_id":-100123,"user_id":2,"only_if_banned":true}
+   sendMessage: ✅ Unbanned Bee
+### tg /promote  [group]  [reply to some message]  (0.2s)
+   promoteChatMember: {"chat_id":-100123,"user_id":2,"can_delete_messages":true,"can_restrict_members":true,"can_pin_messages":true,"can_invite_users":true,"can_manage_chat":true}
+   sendMessage: ✅ Promoted Bee
+### tg /demote  [group]  [reply to some message]  (0.2s)
+   promoteChatMember: {"chat_id":-100123,"user_id":2,"can_delete_messages":false,"can_restrict_members":false,"can_pin_messages":false,"can_invite_users":false,"can_manage_chat":false}
+   sendMessage: ✅ Demoted Bee
+### tg /pin  [group]  [reply to some message]  (0.2s)
+   pinChatMessage: {"chat_id":-100123,"message_id":474}
+   sendMessage: 📌 Pinned
+### tg /unpin  [group]  [reply to some message]  (0.2s)
+   unpinChatMessage: {"chat_id":-100123,"message_id":479}
+   sendMessage: 📌 Unpinned
+### tg /del  [group]  [reply to some message]  (0.2s)
+   deleteMessage: {"chat_id":-100123,"message_id":484}
+   deleteMessage: {"chat_id":-100123,"message_id":483}
+### tg /whois  [group]  [reply to some message]  (0.2s)
+   sendMessage: 👤 Bee / 🆔 2 / 🎖 Member
+### tg /ship  [group]  [reply to some message]  (0.2s)
+   sendMessage: 💘 Bee + Tester /  / 🤍🤍🤍🤍🤍🤍🤍🤍🤍🤍 / 0% match
+### tg /report bad  [group]  [reply to some message]  (0.2s)
+   sendMessage: 🚨 Reported to the admins / <a href="tg://user?id=1">Tester</a>
+### tg /purge  [group]  [reply to some message]  (0.2s)
+   deleteMessages: {"chat_id":-100123,"message_ids":[]}
+   sendMessage: 🧹 Cleared 0 messages.
