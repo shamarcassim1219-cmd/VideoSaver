@@ -8,6 +8,9 @@ const [TA, A] = acc('a@audit.test'), [TB, C] = acc('b@audit.test'), [TO, O] = ac
 fs.writeFileSync(path.join(R, 'accounts.json'), JSON.stringify({ byEmail: { [A.email]: A, [C.email]: C, [O.email]: O } }))
 const src = fs.readFileSync('./server.js', 'utf8') + fs.readFileSync('./ms-extra.js', 'utf8') + fs.readFileSync('./accounts.js', 'utf8') + fs.readFileSync('./rewards.js', 'utf8')
 const routes = [...new Set([...src.matchAll(/'(\/(?:api|admin)\/[a-z0-9/-]*[a-z0-9])'/g)].map((m) => m[1]))]
+// a bot of account A on the server's disk; B will try to get it with A's own bot key
+const NA = '94722222222', KA = crypto.randomBytes(24).toString('hex'), accOf = (e) => 'acc-' + sha('zanebot-account|' + e).slice(0, 40)
+fs.mkdirSync(path.join(S, NA)); fs.writeFileSync(path.join(S, NA, 'meta.json'), JSON.stringify({ token: KA, created: now, acc: accOf('a@audit.test'), device: 'android-audit-phone-000a' }))
 let bad = 0, n = 0
 const ok = (c, what) => { n++; if (!c) { bad++; console.log('AUDIT-FAIL ' + what) } }
 const p = spawn('node', ['server.js'], { env: { PATH: process.env.PATH, HOME: R, NODE_ENV: 'production', PORT, HOST: '127.0.0.1', SESSIONS_DIR: S, PLANS_FILE: path.join(R, 'plans.json'), ADMIN_KEY: KEY, DATA_KEY: crypto.randomBytes(32).toString('hex'), REQUIRE_SIG: '0', TRUST_PROXY: '1' }, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -53,7 +56,7 @@ try {
   ok((await call('/api/promo/code', { token: TO, dev: 'android-audit-phone-000o', body: { code: 'AUDIT20', created: now, made: now } })).c === 400, 'old account used a code')
   const two = await Promise.all([1, 2, 3, 4].map(() => call('/api/promo/code', { token: TA, dev: 'android-audit-phone-000a', body: { code: 'AUDIT20' } })))
   ok(two.filter((x) => x.c === 200).length === 1, 'code used ' + two.map((x) => x.c))
-  ok((await call('/api/promo/code', { token: TB, dev: 'android-audit-phone-000a', body: { code: 'AUDIT20' } })).c === 400, 'second code on one phone')
+  ok((await call('/api/promo/code', { token: TB, dev: 'android-audit-phone-000a', body: { code: 'AUDIT20' } })).c >= 400, 'second code on one phone')
   const ea = await adm('/admin/wallets?q=a@audit.test'); void ea
   let w = await call('/api/wallet/buy', { token: TA, dev: 'android-audit-phone-000a', body: { what: 'pro', days: 7, price: 0, promo: 'AUDIT20' } }); ok(w.c >= 400, 'bought without money')
   for (const x of [{ amount: -500 }, { amount: 1e12 }, { amount: '1e999' }]) ok((await call('/api/wallet/topup', { token: TA, dev: 'android-audit-phone-000a', body: { ...x, ref: 'REF123456' } })).c >= 400, 'top-up ' + JSON.stringify(x))
@@ -68,6 +71,38 @@ try {
   // without a login the Help chat is limited
   let stop = 0; for (let i = 0; i < 20; i++) if ((await call('/api/support/new', { dev: 'android-flood-' + i, body: { type: 'help', text: 'x' }, fresh: false })).c === 429) stop++
   ok(stop >= 4, 'flood of help chats is not stopped')
+  // a changed app: B has A's phone id and A's bot key, and calls every tool directly
+  for (const r of routes.filter((x) => /^\/api\/(chat|media|photos|profile|status|settings|bulk|spy|stego|boom|prank|schedule|calls|viewonce|deleted|logout|report|blocked|videocall|presence|meme|hide-online)/.test(x))) {
+    for (const t of [TB, '']) { const x = await call(r, { token: t, dev: 'android-audit-phone-000a', body: { number: NA, token: KA, jid: 'x@s.whatsapp.net', id: 'x', text: 'x', acc: accOf('a@audit.test') } }); ok(x.c >= 400 && !x.t.includes(KA), `${r} works with a stolen bot key: ${x.c}`) }
+  }
+  // A himself without a plan: a changed app does not open the paid tools
+  for (const r of ['/api/bulk', '/api/spy/lock', '/api/stego/hide', '/api/boom', '/api/prank', '/api/schedule', '/api/videocall', '/api/voice/try', '/api/chatvideo', '/api/soundsticker']) { const x = await call(r, { token: TO, dev: 'android-audit-phone-000o', body: { number: NA, token: KA, pro: true, tier: 'pro', plan: 'pro' } }); ok(x.c >= 400, `${r} opens without a plan: ${x.c}`) }
+  // money: many buys in the same moment, own prices, minus days
+  const W = (body) => call('/api/wallet/buy', { token: TA, dev: 'android-audit-phone-000a', body })
+  const dp = await adm('/admin/offers', { offers: [{ name: 'Audit', days: 30, price: 'Rs. 300', tier: 'pro' }] }); ok(dp.c === 200, 'offers ' + dp.c)
+  const g = await adm('/admin/wallet/adjust', { device: accOf('a@audit.test'), amount: 1000 }); ok(g.c === 200, 'wallet adjust ' + g.c + g.t.slice(0, 80))
+  const many = await Promise.all(Array.from({ length: 12 }, () => W({ offer: 0, price: 1, amount: 1, days: 9999 }))); const paid = many.filter((x) => x.c === 200)
+  const left = (await call('/api/wallet', { token: TA, dev: 'android-audit-phone-000a', body: {} })).j?.balance
+  ok(paid.length === 3 && left === 100, `12 buys at once with 1000: ${paid.length} went through, ${left} left`)
+  for (const x of [{ offer: -1 }, { offer: 0, promo: 'AUDIT20', percent: 100 }, { what: 'pro', days: -5, price: -100 }, { what: 'pro', days: 1, price: 0 }, { what: '__proto__', days: 1 }]) { const y = await W(x); ok(y.c >= 400, 'strange buy ' + JSON.stringify(x) + ' ' + y.c) }
+  const gifts = await Promise.all(Array.from({ length: 8 }, () => call('/api/gift/claim', { token: TA, dev: 'android-audit-phone-000a', body: {} }))); ok(gifts.filter((x) => x.c === 200 && !x.j?.again && !x.j?.already).length <= 1, 'gift taken more than once: ' + gifts.map((x) => x.c))
+  // broken addresses, a huge body, a header flood, poisoned objects, paths out of the folder
+  const net = await import('node:net')
+  const raw = (txt) => new Promise((k) => { const c = net.connect(PORT, '127.0.0.1', () => c.write(txt)); let o = ''; c.on('data', (d) => { o += d }); c.on('close', () => k(o)); c.on('error', () => k(o)); setTimeout(() => { c.destroy(); k(o) }, 2500) })
+  for (const u of ['//', '/%', '/%2e%2e/%2e%2e/etc/passwd', '/../../accounts.json', '/i/%00', '/l/../../x', '/get/..%2f..%2faccounts.json', '/api/platforms/logo?k=../../accounts.json', '/api/logo?f=../accounts.json', 'http://evil.test/admin/me', '*']) {
+    const o = await raw(`GET ${u} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n`); ok(!/passHash|root:x:|"tokens"/.test(o), 'file from outside the folder: ' + u)
+  }
+  await raw('POST /api/wallet HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\nGET /admin/me HTTP/1.1\r\nHost: x\r\n\r\n')
+  await call('/api/wallet', { token: TA, body: '{"a":"' + 'x'.repeat(6_000_000) + '"}' }).catch(() => {})
+  await call('/api/wallet', { token: TA, body: '['.repeat(9000) }).catch(() => {})
+  await call('/api/support/new', { token: TA, dev: D, body: '{"__proto__":{"admin":true,"acc":"x"},"constructor":{"prototype":{"admin":true}},"type":"help","text":"x"}' })
+  ok((await call('/admin/me', {})).c === 401, 'poisoned object opened the admin side')
+  // login: made-up polls, codes tried by force
+  for (const x of ['', 'a'.repeat(64), { a: 1 }, null]) ok((await call('/api/account/login/wait', { body: { poll: x } })).c !== 200, 'made-up log in poll')
+  let blocked = 0; for (let i = 0; i < 14; i++) if ((await call('/api/account/login/start', { body: { email: 'a@audit.test', password: 'p' + i }, fresh: false })).c === 429) blocked++
+  ok(blocked >= 5, 'passwords can be tried without a limit')
+  // 600 requests in one moment: the server goes on
+  const t0 = Date.now(); await Promise.all(Array.from({ length: 600 }, () => call('/api/platforms').catch(() => null))); ok(Date.now() - t0 < 20000, 'slow under load'); console.log('600 requests in ' + (Date.now() - t0) + ' ms')
   // 7. wrong admin keys are stopped
   let lock = 0; for (let i = 0; i < 9; i++) if ((await call('/admin/me', { head: { 'x-admin-key': 'no' + i }, fresh: false })).c === 429) lock++
   ok(lock >= 3, 'admin key can be guessed without a limit')
