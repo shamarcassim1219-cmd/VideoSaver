@@ -1,0 +1,82 @@
+// Security check of the real server (runs in the preview build, copied into server/bot): starts it with two accounts and attacks it.
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import crypto from 'node:crypto'; import { spawn } from 'node:child_process'
+const R = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-')), S = path.join(R, 'sessions'), PORT = 3977, KEY = crypto.randomBytes(24).toString('hex'), B = `http://127.0.0.1:${PORT}`
+fs.mkdirSync(S)
+const sha = (t) => crypto.createHash('sha256').update(t).digest('hex'), now = Date.now()
+const acc = (email, created = now) => { const t = crypto.randomBytes(32).toString('hex'); return [t, { email, provider: 'google', googleId: '1', tier: null, tierUntil: 0, resetsUsed: 0, created, tokens: [`${sha(t)}.${now}`], sess: { [sha(t)]: { who: '', kind: 'android', ask: 1, seen: now } } }] }
+const [TA, A] = acc('a@audit.test'), [TB, C] = acc('b@audit.test'), [TO, O] = acc('old@audit.test', now - 90 * 864e5)
+fs.writeFileSync(path.join(R, 'accounts.json'), JSON.stringify({ byEmail: { [A.email]: A, [C.email]: C, [O.email]: O } }))
+const src = fs.readFileSync('./server.js', 'utf8') + fs.readFileSync('./ms-extra.js', 'utf8') + fs.readFileSync('./accounts.js', 'utf8') + fs.readFileSync('./rewards.js', 'utf8')
+const routes = [...new Set([...src.matchAll(/'(\/(?:api|admin)\/[a-z0-9/-]*[a-z0-9])'/g)].map((m) => m[1]))]
+let bad = 0, n = 0
+const ok = (c, what) => { n++; if (!c) { bad++; console.log('AUDIT-FAIL ' + what) } }
+const p = spawn('node', ['server.js'], { env: { PATH: process.env.PATH, HOME: R, NODE_ENV: 'production', PORT, HOST: '127.0.0.1', SESSIONS_DIR: S, PLANS_FILE: path.join(R, 'plans.json'), ADMIN_KEY: KEY, REQUIRE_SIG: '0', TRUST_PROXY: '1' }, stdio: ['ignore', 'pipe', 'pipe'] })
+let log = ''; p.stdout.on('data', (d) => { log += d }); p.stderr.on('data', (d) => { log += d })
+let ip = 1
+const call = async (url, { body, token, dev = 'android-audit-phone-0001', head = {}, method, fresh = true } = {}) => {
+  if (fresh) ip++
+  const h = { 'x-id': dev, 'cf-connecting-ip': `10.${ip >> 16 & 255}.${ip >> 8 & 255}.${ip & 255}`, 'x-forwarded-for': `10.${ip >> 16 & 255}.${ip >> 8 & 255}.${ip & 255}`, ...(token ? { 'x-account-token': token } : {}), ...head }
+  method ||= body === undefined ? 'GET' : 'POST'
+  const u = method === 'GET' ? B + url + (url.includes('?') ? '&' : '?') + 'device=' + dev : B + url
+  const r = await fetch(u, { method, headers: { ...h, 'content-type': 'application/json' }, ...(method === 'POST' ? { body: typeof body === 'string' ? body : JSON.stringify({ device: dev, ...body }) } : {}), signal: AbortSignal.timeout(15000) })
+  const t = await r.text(); let j = null; try { j = JSON.parse(t) } catch {}
+  return { c: r.status, j, t }
+}
+try {
+  for (let i = 0; i < 60; i++) { try { await fetch(B + '/api/platforms'); break } catch { await new Promise((k) => setTimeout(k, 500)) } }
+  // 1. every admin route without the key, with a wrong key and with a customer's token
+  for (const r of routes.filter((x) => x.startsWith('/admin/'))) for (const m of ['GET', 'POST']) {
+    const a = await call(r, { method: m, body: m === 'POST' ? {} : undefined }), b = await call(r, { method: m, body: m === 'POST' ? {} : undefined, token: TA, head: { 'x-admin-key': 'wrong' } })
+    ok([401, 429].includes(a.c) && [401, 429].includes(b.c), `${m} ${r} open without the admin key: ${a.c} ${b.c}`)
+  }
+  // 2. every app route with nobody logged in
+  const open = /^\/api\/(account\/|ios\/|support\/|platforms|logo|site$|web\/tools$|info$|offers$|language$|tgu?\/(file|photo)$|dl\/)/
+  for (const r of routes.filter((x) => x.startsWith('/api/') && !open.test(x))) for (const m of ['GET', 'POST']) {
+    const a = await call(r, { method: m, body: m === 'POST' ? { number: '94711111111', token: 'x' } : undefined })
+    ok([401, 403, 404, 405, 429].includes(a.c), `${m} ${r} answers without a login: ${a.c} ${a.t.slice(0, 80)}`)
+  }
+  // 3. a logged-in person with somebody else's number and a made-up key; strange values must never break the server
+  const odd = [{ number: '94711111111', token: 'x' }, { number: { $gt: '' }, token: [] }, { number: '../../etc', jid: '../../../etc/passwd', id: '../../../etc/passwd', name: '../../accounts.json' }, { id: null, what: '__proto__', code: '__proto__', offerId: 'constructor', days: 'NaN', amount: -1e9 }]
+  for (const r of routes.filter((x) => x.startsWith('/api/') && !/logout|account\/delete/.test(x))) for (const o of odd) {
+    const a = await call(r, { body: o, token: TB, dev: 'android-audit-phone-000b' })
+    ok(a.c !== 500, `POST ${r} breaks with ${JSON.stringify(o).slice(0, 60)}: ${a.t.slice(0, 80)}`)
+    ok(!/root:x:|passHash|"tokens"/.test(a.t), `${r} tells a secret`)
+  }
+  for (const raw of ['null', '[]', '1', '{', '"x"']) ok((await call('/api/wallet', { body: raw, token: TA })).c < 500, 'odd body ' + raw)
+  // 4. ids made on the server may not come from outside
+  for (const d of ['acc-' + 'a'.repeat(40), 'web-abcdefgh', 'ios-abcdefgh', ' ACC-12345678']) ok((await call('/api/wallet', { body: {}, token: TA, dev: d.trim(), head: { 'x-id': d.trim() } })).c === 403, 'made-up id ' + d)
+  // 5. codes and money
+  const adm = (u, body) => call(u, { body, head: { 'x-admin-key': KEY } })
+  ok((await adm('/admin/codes', { isNew: true, code: 'AUDIT20', percent: 20, days: 7 })).c === 200, 'code cannot be made')
+  ok((await call('/api/promo/status', { token: TA, dev: 'android-audit-phone-000a' })).j?.ask === true, 'new account is not asked')
+  ok((await call('/api/promo/status', { token: TO, dev: 'android-audit-phone-000o' })).j?.ask === false, 'old account is asked')
+  ok((await call('/api/promo/code', { token: TO, dev: 'android-audit-phone-000o', body: { code: 'AUDIT20', created: now, made: now } })).c === 400, 'old account used a code')
+  const two = await Promise.all([1, 2, 3, 4].map(() => call('/api/promo/code', { token: TA, dev: 'android-audit-phone-000a', body: { code: 'AUDIT20' } })))
+  ok(two.filter((x) => x.c === 200).length === 1, 'code used ' + two.map((x) => x.c))
+  ok((await call('/api/promo/code', { token: TB, dev: 'android-audit-phone-000a', body: { code: 'AUDIT20' } })).c === 400, 'second code on one phone')
+  const ea = await adm('/admin/wallets?q=a@audit.test'); void ea
+  let w = await call('/api/wallet/buy', { token: TA, dev: 'android-audit-phone-000a', body: { what: 'pro', days: 7, price: 0, promo: 'AUDIT20' } }); ok(w.c >= 400, 'bought without money')
+  for (const x of [{ amount: -500 }, { amount: 1e12 }, { amount: '1e999' }]) ok((await call('/api/wallet/topup', { token: TA, dev: 'android-audit-phone-000a', body: { ...x, ref: 'REF123456' } })).c >= 400, 'top-up ' + JSON.stringify(x))
+  ok((await call('/api/wallet', { token: TA, dev: 'android-audit-phone-000a', body: { balance: 9999 } })).j?.balance === 0, 'wallet is not 0')
+  // 6. help chats: another email on the same phone, and nobody
+  const D = 'android-audit-phone-000a', h = await call('/api/support/new', { token: TA, dev: D, body: { type: 'help', text: 'secret of A' } }), id = h.j?.thread?.id
+  ok(!!id, 'help chat cannot be made')
+  for (const [t, who] of [[TB, 'B'], ['', 'nobody']]) {
+    ok(!(await call('/api/support/list', { token: t, dev: D })).t.includes('secret of A'), who + ' sees the chat of A')
+    for (const r of ['thread', 'send', 'human', 'img', 'typing']) { const a = await call('/api/support/' + r, { token: t, dev: D, body: { id, text: 'x', name: 'x', acc: 'a', account: 'a@audit.test' } }); ok(a.c === 404 || r === 'typing', `${who} reaches ${r} of A: ${a.c}`); ok(!a.t.includes('secret of A'), who + ' reads A') }
+  }
+  // without a login the Help chat is limited
+  let stop = 0; for (let i = 0; i < 20; i++) if ((await call('/api/support/new', { dev: 'android-flood-' + i, body: { type: 'help', text: 'x' }, fresh: false })).c === 429) stop++
+  ok(stop >= 4, 'flood of help chats is not stopped')
+  // 7. wrong admin keys are stopped
+  let lock = 0; for (let i = 0; i < 9; i++) if ((await call('/admin/me', { head: { 'x-admin-key': 'no' + i }, fresh: false })).c === 429) lock++
+  ok(lock >= 3, 'admin key can be guessed without a limit')
+  // 8. log out and an ended token
+  ok((await call('/api/account/logout', { token: TB, dev: D, body: {} })).c === 200 && (await call('/api/wallet', { token: TB, dev: D, body: {} })).c === 401, 'token works after the log out')
+  ok((await call('/api/platforms')).c === 200, 'the server died')
+  ok(!log.includes(TA) && !log.includes(KEY), 'a secret is in the log')
+} catch (e) { bad++; console.log('AUDIT-ERROR ' + (e?.stack || e)) }
+p.kill('SIGKILL')
+console.log(`AUDIT ${bad ? 'FAILED' : 'PASSED'}: ${n} checks, ${bad} bad, ${routes.length} routes`)
+if (bad) console.log('LOG ' + log.slice(-2500))
+process.exit(bad ? 1 : 0)

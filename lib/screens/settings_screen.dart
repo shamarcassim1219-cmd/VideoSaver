@@ -390,14 +390,14 @@ class _AccountCardState extends State<_AccountCard> {
       );
 
   /// No log out while a bot is linked: it would go on running for an account that nobody is logged in with.
-  Future<void> _unlinkFirst() async {
+  Future<void> _unlinkFirst({bool delete = false}) async {
     final go = await showDialog<bool>(
       context: context,
       builder: (d) => AlertDialog(
         backgroundColor: VC.dialog,
         icon: Icon(Icons.link_off_rounded, color: VC.red, size: 34),
         title: Text(tx('Unlink your bot first'), textAlign: TextAlign.center),
-        content: Text(tx('Your bot is still linked to this account. For your safety, unlink it in the Bots tab first. Then you can log out.')),
+        content: Text(tx(delete ? 'Your bot is still linked to this account. Unlink it in the Bots tab first. Then you can delete the account.' : 'Your bot is still linked to this account. For your safety, unlink it in the Bots tab first. Then you can log out.')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(d, false), child: Text(tx('Cancel'))),
           TextButton(onPressed: () => Navigator.pop(d, true), child: Text(tx('Go to Bots'))),
@@ -497,6 +497,7 @@ class _AccountCardState extends State<_AccountCard> {
   }
 
   Future<void> _deleteAccount() async {
+    if (BotApi.I.linked) return _unlinkFirst(delete: true);
     final byPassword = AccountApi.I.provider == 'password';
     final ctl = TextEditingController();
     final sure = await showDialog<bool>(

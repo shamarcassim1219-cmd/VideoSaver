@@ -1,0 +1,3 @@
+# data of a test run, never part of the app
+plans.json
+node_modules/

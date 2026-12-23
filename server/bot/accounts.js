@@ -724,6 +724,8 @@ export async function accountsApp(req, res, url, body, ip) {
     } else if (String(body.confirm || '').trim().toUpperCase() !== 'DELETE') {
       return send(res, 400, { error: 'confirm', message: 'Type DELETE to confirm. Your account was NOT deleted.' }), true
     }
+    const bots = C.botsOf?.(au.email) || []
+    if (bots.length) return send(res, 409, { error: 'bot_linked', message: `A ${bots.join(' and ')} bot is still linked. Unlink it in the Bots tab first, then delete the account.` }), true
     delete db.byEmail[au.email]
     save()
     return send(res, 200, { ok: true, deleted: true }), true
