@@ -2537,7 +2537,7 @@ initExtra({
   botOfDevice: (d) => {
     const n = deviceNumber(holderOf(d))
     if (!n) return { linked: false }
-    return { linked: true, end: String(n).slice(-4), off: !!readMeta(n)?.disabled, status: sessions.get(n)?.status || (isRegistered(n) ? 'stopped' : 'unlinked') }
+    return { linked: true, end: String(n).slice(-4), off: !!readMeta(n)?.disabled, status: sessions.get(n)?.status || (isRegistered(n) ? 'stopped' : 'unlinked'), plan: planOf(n) }
   },
   toolsOff: () => TOOL_LIST.filter(([k]) => globalOff.includes(k)).map(([, t]) => t),
   // the voice changer is not sold while it is switched off

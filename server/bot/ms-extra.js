@@ -6,7 +6,7 @@ import { aiReady, supportAnswer, wantsHuman, helloText, handText } from './suppo
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { walletOf, walletCredit, walletAdjust, walletsAll, walletBuy, walletBuyDays, PICK_MAX, claimNumber, giftStatus, planOfDevice, priceAmount, findOffer, promoStatus, promoCheck, promoPrice, promoHold, promoUse, WALLET_CURRENCY, WALLET_MIN_TOPUP, WALLET_MAX_TOPUP } from './plans.js'
+import { walletOf, walletCredit, walletAdjust, walletsAll, walletBuy, walletBuyDays, PICK_MAX, claimNumber, giftStatus, planOfDevice, packageOfDevice, FEATURES, priceAmount, findOffer, promoStatus, promoCheck, promoPrice, promoHold, promoUse, WALLET_CURRENCY, WALLET_MIN_TOPUP, WALLET_MAX_TOPUP } from './plans.js'
 
 let C = null            // helpers from server.js (see initExtra)
 let pay = { payments: [], bank: { holder: '', account: '', bank: '', branch: '', note: '' }, bankOn: true, methods: [], logo: { file: '', v: 0 } }
@@ -139,18 +139,31 @@ const typingAt = new Map()
 const setTyping = (id, who) => { typingAt.set(`${id}:${who}`, now()); if (typingAt.size > 500) for (const [k, v] of typingAt) if (now() - v > 6000) typingAt.delete(k) }
 const isTyping = (id, who) => now() - (typingAt.get(`${id}:${who}`) || 0) < 6000
 /** What the server itself knows about the customer of this chat, for the AI: nothing here comes from what they typed. */
-function customerFacts(t) {
+export function customerFacts(t) {
+  let bot = null
+  try { bot = C.botOfDevice?.(t.device) || null } catch {}
   const me = own(t), plan = planOfDevice(me), left = (plan?.until || 0) - now(), out = []
   const long = (ms) => ms > 48 * 3600_000 ? `${Math.floor(ms / 86400_000)} days` : `${Math.max(1, Math.ceil(ms / 3600_000))} hours`
-  out.push(`Plan: ${left > 0 ? `${plan.type === 'paid' ? 'paid' : 'free'} plan active, about ${long(left)} left` : 'no active plan'}`)
+  const exact = (ms) => { const m = Math.max(1, Math.floor(ms / 60_000)), d = Math.floor(m / 1440), h = Math.floor(m / 60) % 24; return d ? `${d} days and ${h} hours` : h ? `${h} hours and ${m % 60} minutes` : `${m} minutes` }
+  const at = (ms) => new Date(ms).toLocaleString('en-GB', { timeZone: 'Asia/Colombo', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true })
+  const cash = (v) => `${WALLET_CURRENCY} ${Number(v || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })}`
+  out.push(`Now: ${at(now())} (Sri Lanka)`)
+  const parts = Object.entries(packageOfDevice(me)).filter(([, end]) => end > now())
+  if (bot?.plan?.type === 'free') out.push('Plan: free for ever for their number, it does not end')
+  else if (left > 0 && !plan.pkg) out.push(`Plan: ${plan.type === 'trial' ? 'free trial' : plan.tier ? 'Pro (everything)' : 'WhatsApp bot time (not Pro)'}, exactly ${exact(left)} left, ends ${at(plan.until)}`)
+  for (const [k, end] of parts) out.push(`Package part "${FEATURES.find((f) => f[0] === k)?.[1] || k}": ${exact(end - now())} left, ends ${at(end)}`)
+  if (bot?.plan?.type !== 'free' && !(left > 0) && !parts.length) out.push(plan?.until ? `Plan: ended on ${at(plan.until)}, nothing active now` : 'Plan: none, nothing active now')
   try {
-    const b = C.botOfDevice?.(t.device)
+    const b = bot
     if (b) out.push('WhatsApp bot: ' + (!b.linked ? 'no number linked in this account' : `number ending in ${b.end}, ` + (b.off ? 'turned off by the Local Team (forward)' : { connected: 'connected and running now', stopped: 'linked, but not running now', unlinked: 'not linked any more: it has to be linked again', pairing: 'waiting for the pairing code to be typed in WhatsApp' }[b.status] || 'connecting again right now')))
     const off = C.toolsOff?.() || []
     if (off.length) out.push('Tools the team has turned off for everyone now: ' + off.join(', '))
-    out.push(`Wallet: ${walletOf(me).balance}`)
+    const w = walletOf(me)
+    out.push(`Wallet balance: ${cash(w.balance)}`)
+    const logs = (w.log || []).slice().sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 3)
+    if (logs.length) out.push('Last wallet entries: ' + logs.map((x) => `${String(x.title || x.type || 'entry').replace(/\s+/g, ' ').slice(0, 50)} ${cash(x.amount)} (${at(x.at)})`).join('; '))
     const p = pay.payments.filter((x) => own(x) === me).sort((a, b) => b.created - a.created)[0]
-    if (p && now() - p.created < 30 * 86400_000) out.push(`Last ${p.type === 'topup' ? 'wallet top-up' : 'payment'}: ${({ pending: 'waiting for the check of the Local Team', approved: 'approved', rejected: 'rejected' }[p.status] || p.status)}, sent ${long(now() - p.created)} ago${p.status === 'rejected' && p.reason ? `, reason: ${String(p.reason).replace(/\s+/g, ' ').slice(0, 120)}` : ''}`)
+    if (p && now() - p.created < 30 * 86400_000) out.push(`Last ${p.type === 'topup' ? 'wallet top-up' : 'payment'}: ${p.amount ? cash(p.amount) + ', ' : ''}${({ pending: 'waiting for the check of the Local Team', approved: 'approved', rejected: 'rejected' }[p.status] || p.status)}, sent ${long(now() - p.created)} ago${p.status === 'rejected' && p.reason ? `, reason: ${String(p.reason).replace(/\s+/g, ' ').slice(0, 120)}` : ''}`)
   } catch {}
   return out.join('\n')
 }
