@@ -2,6 +2,7 @@
 // sends the results to the test machine and then shows the call page with a video. Never part of the app.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -11,6 +12,7 @@ import 'package:videosaver/core/bot_api.dart';
 import 'package:videosaver/core/lang.dart';
 import 'package:videosaver/core/native.dart';
 import 'package:videosaver/core/theme.dart';
+import 'package:videosaver/screens/photo_editor.dart';
 import 'package:videosaver/screens/video_call_page.dart';
 
 const _pc = 'http://10.0.2.2:8000';
@@ -40,6 +42,32 @@ Future<void> main() async {
   }
 
   runApp(const MaterialApp(home: Scaffold(body: Center(child: Text('testing')))));
+  if (const bool.fromEnvironment('PHOTO')) {
+    // packing a photo: four fields of colour must come back as they were
+    const w = 640, h = 480;
+    final px = Uint8List(w * h * 4);
+    const cols = [[230, 40, 30], [30, 200, 60], [20, 60, 220], [250, 240, 230]];
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        final c = cols[(y < h ~/ 2 ? 0 : 2) + (x < w ~/ 2 ? 0 : 1)], o = (y * w + x) * 4;
+        px[o] = c[0]; px[o + 1] = c[1]; px[o + 2] = c[2]; px[o + 3] = 255;
+      }
+    }
+    final j = await Native.jpeg(px, w, h);
+    await say('JPEG ${j?.length}');
+    if (j != null) await _put('fields.jpg', j);
+    await Lang.I.init();
+    await ThemeCtl.I.init();
+    final f = await _get('photo.jpg');
+    final nav = GlobalKey<NavigatorState>();
+    runApp(MaterialApp(navigatorKey: nav, debugShowCheckedModeBanner: false, theme: appTheme(), home: const Scaffold()));
+    await say('PAGE');
+    await Future.delayed(const Duration(seconds: 1));
+    final e = await PhotoEditor.open(nav.currentContext!, await f.readAsBytes(), caption: 'hello');
+    await say('SENT ${e?.bytes.length} ${e?.caption}');
+    if (e != null) await _put('sent.jpg', e.bytes);
+    return;
+  }
   try {
     for (final (name, from, to, side) in [('up.mp4', 0, 0, 640), ('up.mp4', 3000, 9000, 640), ('turned.mp4', 2000, 7000, 640), ('wide.mp4', 1500, 4500, 640), ('silent.mp4', 1000, 4000, 640), ('up.mp4', 4000, 12000, 512), ('small.mp4', 1000, 3000, 640)]) {
       final f = await _get(name), t = DateTime.now();

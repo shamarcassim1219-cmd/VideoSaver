@@ -108,14 +108,15 @@ class _Stroke extends _Item {
 }
 
 class _Label extends _Item {
-  const _Label(this.text, this.color, this.center, this.size, {this.angle = 0, required this.wide});
+  const _Label(this.text, this.color, this.center, this.size, {this.angle = 0, required this.wide, this.font});
   final String text;
+  final String? font;
   final Color color;
   final Offset center;
   final double size, angle, wide; // letters, turn, the longest line
 
   TextPainter _lay() => TextPainter(
-        text: TextSpan(text: text, style: TextStyle(color: color, fontSize: size, height: 1.2, fontWeight: FontWeight.w700, shadows: [Shadow(color: Colors.black45, blurRadius: size * .12)])),
+        text: TextSpan(text: text, style: TextStyle(fontFamily: font, color: color, fontSize: size, height: 1.2, fontWeight: FontWeight.w700, shadows: [Shadow(color: Colors.black45, blurRadius: size * .12)])),
         textAlign: TextAlign.center,
         textDirection: TextDirection.ltr,
       )..layout(maxWidth: wide);
@@ -140,7 +141,7 @@ class _Label extends _Item {
   }
 
   _Label at({String? text, Color? color, Offset? center, double? size, double? angle, double? wide}) =>
-      _Label(text ?? this.text, color ?? this.color, center ?? this.center, size ?? this.size, angle: angle ?? this.angle, wide: wide ?? this.wide);
+      _Label(text ?? this.text, color ?? this.color, center ?? this.center, size ?? this.size, angle: angle ?? this.angle, wide: wide ?? this.wide, font: font);
 
   // letters are never mirrored, only their place
   @override
@@ -288,7 +289,7 @@ class _PhotoEditorState extends State<PhotoEditor> {
     final s = _look!.size, items = [..._look!.items];
     if (old == null) {
       if (t.isEmpty) return;
-      items.add(_Label(t, c, s.center(Offset.zero), math.min(s.width, s.height) * .085, wide: s.width * .9));
+      items.add(_Label(t, c, s.center(Offset.zero), math.min(s.width, s.height) * .085, wide: s.width * .9, font: Theme.of(context).textTheme.bodyLarge?.fontFamily));
     } else if (t.isEmpty) {
       items.removeAt(at);
     } else {
