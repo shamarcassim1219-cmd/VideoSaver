@@ -1,0 +1,625 @@
+### wa .menu  (2.2s)
+   menu {10 buttons}: ╭───「 *ZANEBOT* 」 / │ ◦ 🚀 Latency : 45ms / │ ◦ 💻 Platform : Linux / │ ◦ ⏱️ Uptime : 0h 0m 7s / │ ◦ 🔤 Prefix : . / ╰───➤ /  / 🔽 *SELECT CATEGORY BELOW*
+   CALL resyncAppState: [["critical_block","critical_unblock_low","regular_high","regular_low","regular"],true]
+   LOG [94711111111] pairing code ready
+### wa .menu old  (0.2s)
+   text: ╭━━━━━━━━━━━━━━━━━━╮ /    ✨ *ZANEBOT* ✨ / ╰━━━━━━━━━━━━━━━━━━╯ / ⏱️ 0h 0m 11s   •   🔑 Prefix: *.* /  / _Type a command starting with '.'._ / _Example: .song adariye_ /  / ┏━ 📥 *DOWNLOAD* / ┃ / ┃ ▸ *.song <name>* / ┃    download a song (audio) / ┃ ▸ *.video <name>* / ┃    download a video / ┃ ▸ *.yts <name>* / ┃    search YouTu
+### wa .menu more  (0.2s)
+   text: *More commands* /  / *FUN* / .dice  .coin  .slot / .8ball <question> / .rps rock|paper|scissors / .ship @user  .rate <thing> / .choose a | b | c / .roll 2d6 / .joke  .quote  .fact /  / *UTILITIES* / .time Asia/Colombo  .date / .echo <text>  .reverse  .upper  .lower / .count <text>  .b64 enc|dec <text> / .pass 16  .rand 1 100  .u
+### wa .help  (0.2s)
+   menu {10 buttons}: ╭───「 *ZANEBOT* 」 / │ ◦ 🚀 Latency : 92ms / │ ◦ 💻 Platform : Linux / │ ◦ ⏱️ Uptime : 0h 0m 15s / │ ◦ 🔤 Prefix : . / ╰───➤ /  / 🔽 *SELECT CATEGORY BELOW*
+### wa .alive  (0.2s)
+   text: ZANEBOT is alive! / Uptime: 0h 0m 17s
+### wa .ping  (0.2s)
+   text: Pinging...
+   edit: Pong! 0ms
+### wa .founder  (0.2s)
+   text: 👑 *ZANEBOT FOUNDER* /  / 👤 Name: Local Team / 📞 Number: wa.me/94703327225 / 💬 Made by Local Team 👑
+   contacts: CONTACT
+### wa .owner  (0.2s)
+   text: 👑 Owner: wa.me/94711111111
+### wa .jid  (0.2s)
+   text: Chat: 94711111111@s.whatsapp.net / You: 94711111111@s.whatsapp.net
+### wa .calc 5*(3+2)  (0.2s)
+   text: 🧮 5*(3+2) = *25*
+### wa .language  (0.2s)
+   text: *ZANEBOT* /  / Choose your language / භාෂාව තෝරන්න / Language eka thoranna / மொழியைத் தேர்வு செய்யவும் / Language-a select pannunga /  / Reply with a number: / 1. English / 2. සිංහල (Sinhala) / 3. Singlish / 4. தமிழ் (Tamil) / 5. Tanglish /  / Type the number (1-5) and send. / You can change this anytime with .language
+### wa 1  (0.2s)
+   text: Language set to English. Change it anytime with .language
+### wa .save  [reply to photo]  (0.2s)
+   image <7305>: 
+   delete: 
+### wa save  [reply to photo]  (0.2s)
+   image <7305>:  /  / 📥 Saved status
+### wa .save  [reply to hello text]  (0.2s)
+   text: hello text
+   delete: 
+### wa .enhance  [reply to photo]  (6.2s)
+   image <45089>: ✅ enhance
+   react: ✅
+### wa .hd  [reply to photo]  (6.2s)
+   image <45089>: ✅ hd
+   react: ✅
+### wa .blur  [reply to photo]  (0.2s)
+   image <12859>: ✅ blur
+   delete: 
+### wa .grey  [reply to photo]  (0.2s)
+   image <9587>: ✅ grey
+   react: ✅
+### wa .invert  [reply to photo]  (0.2s)
+   image <11307>: ✅ invert
+   react: ✅
+### wa .removebg  [reply to photo]  (0.2s)
+   text: ⚠️ config.js eke REMOVEBG_KEY eka danna (free: remove.bg/api).
+### wa .enhance  [photo]  (6.2s)
+   image <45089>: ✅ enhance
+   react: ✅
+### wa .enhance  (0.2s)
+   text: 🖼️ Photo ekakata reply karala .enhance gahanna.
+### wa .ttslang  (0.2s)
+   text: 🗣️ TTS language: *English* (en) /  / si - Sinhala / en - English / ta - Tamil / hi - Hindi / ar - Arabic / ur - Urdu / bn - Bengali / ml - Malayalam / te - Telugu / ja - Japanese / ko - Korean / zh - Chinese / fr - French / es - Spanish / de - German / it - Italian / pt - Portuguese / ru - Russian / id - Indonesian / th - Thai 
+### wa .ttslang si  (0.2s)
+   text: ✅ TTS language: *Sinhala* / Dan .tts <text> kiyala gahuwama e language ekata katha karanawa.
+### wa .ttslang en  (0.2s)
+   text: ✅ TTS language: *English* / Dan .tts <text> kiyala gahuwama e language ekata katha karanawa.
+### wa .tts hello there  (0.5s)
+   audio <4473>: 
+### wa .tts si ආයුබෝවන්  (0.2s)
+   audio <4819>: 
+### wa .tts ta வணக்கம்  (0.5s)
+   audio <4521>: 
+### wa .tr si good morning  (0.2s)
+   text: 🌐 *Translate (en → si)* /  / සුභ උදෑසනක්
+### wa .translate ta how are you  (0.2s)
+   text: 🌐 *Translate (en → ta)* /  / எப்படி இருக்கிறீர்கள்
+### wa .weather Colombo  (1s)
+   text: 🌍 *Colombo, Sri Lanka* /  / ☁️ Cloudy / 🌡️ Temp: 32.5°C (feels 36.2°C) / 📈 Max/Min: 32.6° / 24.6° / 💧 Humidity: 50% / 🌬️ Wind: 11.9 km/h / ☔ Rain chance: 55%
+### wa .weather Kandy  (0.2s)
+   text: 🌍 *Kandy, Sri Lanka* /  / ⛅ Partly cloudy / 🌡️ Temp: 28.9°C (feels 30.8°C) / 📈 Max/Min: 29.2° / 20.4° / 💧 Humidity: 57% / 🌬️ Wind: 12.9 km/h / ☔ Rain chance: 24%
+### wa .qr https://zanebot.online  (0.7s)
+   image <693>: ✅ QR code
+### wa .tts  [reply to read this please]  (0.5s)
+   audio <5692>: 
+### wa .tr si  [reply to I love music]  (0.7s)
+   text: ❌ Translate fail una.
+### wa .busy  (0.2s)
+   text: 🔕 *Busy mode* (now: OFF) / .busy on / off / .busy on 22:00  (thorapu welawata on) / .busy off 06:30  (thorapu welawata off) / .busy daily 22:00 06:00  (dawal ekama welawata on/off) / .busy daily off / .busy text <message eka> / .busy list
+### wa .busy on  (0.2s)
+   text: 🔕 Busy mode: *ON*
+### wa .busy off  (0.2s)
+   text: 🔕 Busy mode: *OFF*
+### wa .busy list  (0.2s)
+   text: 🔕 Busy: *OFF* / Daily window: nathi / Scheduled: nathi / Message: (nathi) /  / Cancel: .busy cancel <id>
+### wa .busy daily 22:00 06:30  (0.2s)
+   text: ✅ Dawal 22:00 idan 06:30 wenakan busy mode ON.
+### wa .busy daily off  (0.2s)
+   text: ✅ Daily busy window eka ain kala.
+### wa .busy on 23:50  (0.2s)
+   text: ✅ Busy mode *ON* wenawa: 12-23 23:50
+### wa .busy list  (0.2s)
+   text: 🔕 Busy: *OFF* / Daily window: nathi / • ON at 12-23 23:50  (id mxzu5bbj) / Message: (nathi) /  / Cancel: .busy cancel <id>
+### wa .autoreply  (0.2s)
+   text: 💬 *Contact auto replies* / (nathi) /  / .autoreply 9477xxxxxxx <message> / .autoreply here <message>  (me chat ekata) / .autoreply off 9477xxxxxxx / .autoreply off here
+### wa .autoreply 94722222222 I will call you  (0.2s)
+   text: ✅ +94722222222 message karama auto reply yanawa (30 min ekakata eka parak).
+### wa .autoreply list  (0.2s)
+   text: 💬 *Contact auto replies* / • +94722222222: I will call you /  / .autoreply 9477xxxxxxx <message> / .autoreply here <message>  (me chat ekata) / .autoreply off 9477xxxxxxx / .autoreply off here
+### wa .autoreply off 94722222222  (0.2s)
+   text: ✅ +94722222222 ta auto reply ain kala.
+### wa .remind  (0.2s)
+   text: Use: .remind 30m call mama / .remind 21:30 medicine
+### wa .remind 10m Drink water  (0.2s)
+   text: ✅ Meka mathak karannam: 12-23 13:33
+### wa .remind list  (0.2s)
+   text: Use: .remind 30m call mama / .remind 21:30 medicine
+### wa .statuslist  (0.2s)
+   text: 📤 Schedule karapu status naha.
+### wa .statuscancel x  (0.2s)
+   text: ❌ E id eka hambune naha.
+### wa .lyrics Shape of You  (1.3s)
+   image <url:https://i.ytimg.com/vi/JGwWNGJdvx8/hqdefault.jpg>: 🎵 *Ed Sheeran - Shape of You (Official Music Video)* / 👤 Ed Sheeran / ⏱ 4:24   👁 6868922658 / 📅 9y ago /  / ▶️ https://youtube.com/watch?v=JGwWNGJdvx8 / 📝 Lyrics: https://genius.com/search?q=Ed%20Sheeran%20-%20Shape%20of%20You /  / .song Ed Sheeran - Shape of You  (download karanna)
+### wa .songinfo Shape of You  (1.3s)
+   image <url:https://i.ytimg.com/vi/JGwWNGJdvx8/hqdefault.jpg>: 🎵 *Ed Sheeran - Shape of You (Official Music Video)* / 👤 Ed Sheeran / ⏱ 4:24   👁 6868922658 / 📅 9y ago /  / ▶️ https://youtube.com/watch?v=JGwWNGJdvx8 / 📝 Lyrics: https://genius.com/search?q=Ed%20Sheeran%20-%20Shape%20of%20You /  / .song Ed Sheeran - Shape of You  (download karanna)
+### wa .setstatus Hello from the bot  (0.2s)
+   text: Hello from the bot
+   react: ✅
+   text: ✅ Status ekata dammā (0 kenekta pennanawa).
+### wa .poststatus Hi friends  (0.2s)
+   text: Hi friends
+   react: ✅
+   text: ✅ Status ekata dammā (0 kenekta pennanawa).
+### wa .poststatus nice  [reply to photo]  (0.2s)
+   image <7305>: nice
+   react: ✅
+   text: ✅ Status ekata dammā (0 kenekta pennanawa).
+### wa .yts manike mage hithe  (1.2s)
+   text: *1.* Manike Mage Hithe  මැණිකේ මගේ හිතේ  - Official Cover - Yohani & Satheeshan / ⏱ 2:48 | 👁 260761861 / 🔗 https://youtube.com/watch?v=PgCliOxl41o /  / *2.* Manike (Full Video): Thank God | Nora,Sidharth| Tanishk,Yohani,Jubin,Surya R |Rashmi Virag|Bhushan K / ⏱ 3:59 | 👁 171719550 / 🔗 https://youtube.com/watch?v=zqHUMF9syFA /
+### wa .song manike mage hithe  (6.4s)
+   image <url:https://i.ytimg.com/vi/k0NzOb6CMBs/hqdefault.jpg>: 🎵 *Manike Mage Hithe* / 👤 Chamath Sangeeth /  / 📥 Downloading...
+### wa .play shape of you  (5.4s)
+   image <url:https://i.ytimg.com/vi/xTvyyoF_LZY/hqdefault.jpg>: 🎵 *Shape of You* / 👤 Ed Sheeran /  / 📥 Downloading...
+   LOG [yt] Error | [yt] Error
+### wa .video manike mage hithe  (1.4s)
+   image <url:https://i.ytimg.com/vi/PgCliOxl41o/hq720.jpg>: 🎵 *Manike Mage Hithe  මැණිකේ මගේ හිතේ  - Official Cover - Yohani & Satheeshan* / 👤 Yohani / ⏱ 2:48 /  / 📥 Downloading...
+   react: ❌
+   text: ❌ Download wune naha. YouTube is not letting the server in right now.
+   LOG [yt] Error | [soundcloud] Error | [yt] Error | [yt] Error
+### wa .dl https://www.tiktok.com/@tiktok/video/7106594312292453675  (4.5s)
+   react: ❌
+   text: ❌ Download wune naha. YouTube is not letting the server in right now.
+   video <3360445>: how many frogs did you find? 🐸 check out tiktok’s #Minecraft community today! @Gorillo
+   react: ✅
+   react: ❌
+   text: ❌ Download wune naha. YouTube is not letting the server in right now.
+   LOG [yt] Error | [soundcloud] Error
+### wa .tiktok https://www.tiktok.com/@scout2015/video/6718335390845095173  (3.2s)
+   video <1928600>: Scramble up ur name & I’ll try to guess it😍❤️ #foryoupage #PetsOfTikTok #aesthetic
+   react: ✅
+### wa .ig https://www.instagram.com/reel/C0Vj7GZL7oP/  (4s)
+   react: ❌
+   text: 🔒 Me video eka balanna login wenna one. Private / age limit videos ganna ba.
+   LOG [dl] second try: ERROR: [Instagram] C0Vj7GZL7oP: Instagram sent an empty media response. Check if this post is accessible in your browser without being logged-in. If it is not, then use --cookies-from-browser or --coo | [dl] bot: ERROR: [Instagram] C0Vj7GZL7oP: Instagram sent an empty media response. Check if this post is accessible in your browser without being logged-in. If it is not, then use --cookies-from-browser or --cookies for the authentication. See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-
+### wa .fb https://www.facebook.com/watch/?v=10153231379946729  (2.5s)
+   video <5388007>: 
+   react: ✅
+### wa .vdl https://vimeo.com/76979871  (3s)
+   react: ❌
+   text: ❌ Could not download that link. It may be private or removed. Try again later.
+   LOG [dl] second try: ERROR: [vimeo] 76979871: The web client only works when logged-in. Use --cookies, --cookies-from-browser, --username and --password, --netrc-cmd, or --netrc (vimeo) to provide account credentials. See
+### wa .vdl https://www.reddit.com/r/videos/comments/6rrwyj/that_small_heart_attack/  (3s)
+   react: ❌
+   text: ❌ Could not download that link. It may be private or removed. Try again later.
+   LOG [dl] second try: ERROR: [Reddit] 6rrwyj: Account authentication is required. Use --cookies-from-browser or --cookies for the authentication. See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-d
+### wa .dl hello  (0.2s)
+   text: Use: .dl <TikTok / Instagram / Facebook link>
+### wa .sticker  [reply to photo]  (0.2s)
+   sticker <3794>: 
+   react: ✅
+### wa .s  [reply to video]  (1.7s)
+   sticker <308194>: 
+   react: ✅
+### wa .sticker  [photo]  (0.2s)
+   sticker <3794>: 
+   react: ✅
+### wa .take My pack|Me  [reply to sticker]  (0.2s)
+   sticker <20746>: 
+### wa .toimg  [reply to sticker]  (0.2s)
+   image <90294>: ✅ Done
+### wa .getpp  (0.2s)
+   image <url:https://avatars.githubusercontent.com/u/9919?v=4>: 📸 @94711111111
+### wa .getpp  [group]  (0.2s)
+   image <url:https://avatars.githubusercontent.com/u/9919?v=4>: 📸 @94722222222
+### wa .autobio  (0.2s)
+   text: Use: .autobio on / off / Now: ❌ OFF
+### wa .autobio on  (0.2s)
+   CALL updateProfileStatus: ["🤖 ZANEBOT | ⏱ 0h 3m 39s | 👑 Local Team"]
+   text: 📝 Auto bio ✅ ON
+### wa .autobio off  (0.2s)
+   text: 📝 Auto bio ❌ OFF
+### wa .antidelete  (0.2s)
+   text: Use: .antidelete on / off / Now: ✅ ON
+### wa .antidelete on  (0.2s)
+   text: 🗑️ Anti delete ✅ ON
+### wa .antidelete off  (0.2s)
+   text: 🗑️ Anti delete ❌ OFF
+### wa .autosavestatus  (0.2s)
+   text: Use: .autosavestatus on / off / Now: ❌ OFF
+### wa .autosavestatus on  (0.2s)
+   text: 📥 Auto save status ✅ ON
+### wa .autosavestatus off  (0.2s)
+   text: 📥 Auto save status ❌ OFF
+### wa .statussend  (0.2s)
+   text: Use: .statussend on / off / Now: ✅ ON
+### wa .statussend on  (0.2s)
+   text: 📤 Status send on reply ✅ ON
+### wa .statussend off  (0.2s)
+   text: 📤 Status send on reply ❌ OFF
+### wa .autostatus  (0.2s)
+   text: Use: .autostatus on / off / Now: ❌ OFF
+### wa .autostatus on  (0.2s)
+   text: 📸 Auto status view ✅ ON
+### wa .autostatus off  (0.2s)
+   text: 📸 Auto status view ❌ OFF
+### wa .statusreact  (0.2s)
+   text: Use: .statusreact on / off / Now: ❌ OFF
+### wa .statusreact on  (0.2s)
+   text: 💚 Status react ✅ ON
+### wa .statusreact off  (0.2s)
+   text: 💚 Status react ❌ OFF
+### wa .autoread  (0.2s)
+   text: Use: .autoread on / off / Now: ❌ OFF
+### wa .autoread on  (0.2s)
+   text: 👀 Auto read ✅ ON
+### wa .autoread off  (0.2s)
+   text: 👀 Auto read ❌ OFF
+### wa .autotyping  (0.2s)
+   text: Use: .autotyping on / off / Now: ❌ OFF
+### wa .autotyping on  (0.2s)
+   text: ⌨️ Auto typing ✅ ON
+### wa .autotyping off  (0.2s)
+   text: ⌨️ Auto typing ❌ OFF
+### wa .autorecording  (0.2s)
+   text: Use: .autorecording on / off / Now: ❌ OFF
+### wa .autorecording on  (0.2s)
+   text: 🎙️ Auto recording ✅ ON
+### wa .autorecording off  (0.2s)
+   text: 🎙️ Auto recording ❌ OFF
+### wa .autoreact  (0.2s)
+   text: Use: .autoreact on / off / Now: ❌ OFF
+### wa .autoreact on  (0.2s)
+   text: 😍 Auto react ✅ ON
+### wa .autoreact off  (0.2s)
+   text: 😍 Auto react ❌ OFF
+### wa .anticall  (0.2s)
+   text: Use: .anticall on / off / Now: ❌ OFF
+### wa .anticall on  (0.2s)
+   text: 📵 Anti call ✅ ON
+### wa .anticall off  (0.2s)
+   text: 📵 Anti call ❌ OFF
+### wa .mode  (0.2s)
+   text: Use: .mode public / private / Now: private
+### wa .mode public  (0.2s)
+   text: 🔒 Mode: *public*
+### wa .mode private  (0.2s)
+   text: 🔒 Mode: *private*
+### wa .block 94722222222  (0.2s)
+   CALL updateBlockStatus: ["94722222222@s.whatsapp.net","block"]
+   text: ✅ blocked @94722222222
+### wa .unblock 94722222222  (0.2s)
+   CALL updateBlockStatus: ["94722222222@s.whatsapp.net","unblock"]
+   text: ✅ unblocked @94722222222
+### wa .settings  (0.2s)
+   text: *⚙️ Bot Settings* / 🔒 Mode: private / 👀 Auto read: ❌ OFF / 📸 Auto status view: ❌ OFF / 💚 Status react: ❌ OFF / 📥 Auto save status: ❌ OFF / 📤 Status send: ❌ OFF / 📝 Auto bio: ❌ OFF / ⌨️ Auto typing: ❌ OFF / 🎙️ Auto recording: ❌ OFF / 😍 Auto react: ❌ OFF / 📵 Anti call: ❌ OFF
+### wa .antilink  [group]  (0.2s)
+   text: Use: .antilink on / off / Now: ❌ OFF
+### wa .antilink on  [group]  (0.2s)
+   text: 🔗 Antilink ✅ ON
+### wa .antilink off  [group]  (0.2s)
+   text: 🔗 Antilink ❌ OFF
+### wa .welcome on  [group]  (0.2s)
+   text: 👋 Welcome ✅ ON
+### wa .welcome off  [group]  (0.2s)
+   text: 👋 Welcome ❌ OFF
+### wa .antispam on  [group]  (0.2s)
+   text: 🚫 Antispam ✅ ON
+### wa .antispam off  [group]  (0.2s)
+   text: 🚫 Antispam ❌ OFF
+### wa .antibadword on  [group]  (0.2s)
+   text: 🤬 Antibadword ✅ ON
+### wa .antibadword off  [group]  (0.2s)
+   text: 🤬 Antibadword ❌ OFF
+### wa .tagall  [group]  (0.2s)
+   text: 📢 Attention! /  / @94711111111 / @94722222222 / @94733333333 / @94744444444
+### wa .tagall Meeting now  [group]  (0.2s)
+   text: 📢 Meeting now /  / @94711111111 / @94722222222 / @94733333333 / @94744444444
+### wa .hidetag Hello all  [group]  (0.2s)
+   text: Hello all
+### wa .mute  [group]  (0.2s)
+   CALL groupSettingUpdate: ["120363000000000001@g.us","announcement"]
+   text: 🔇 Group muted
+### wa .unmute  [group]  (0.2s)
+   CALL groupSettingUpdate: ["120363000000000001@g.us","not_announcement"]
+   text: 🔊 Group unmuted
+### wa .link  [group]  (0.2s)
+   text: 🔗 https://chat.whatsapp.com/ABCDEFGH12345
+### wa .revoke  [group]  (0.2s)
+   text: ✅ Link reset kala.
+### wa .ginfo  [group]  (0.2s)
+   text: 👥 *Test group* / 🆔 120363000000000001@g.us / 👤 Members: 4 / 👑 Admins: 2 / 📅 Created: 11/14/2023 /  / 📝 about us
+### wa .admins  [group]  (0.2s)
+   text: 👑 *Admins (2)* / ⭐ @94711111111 / • @94744444444
+### wa .staff  [group]  (0.2s)
+   text: 👑 *Admins (2)* / ⭐ @94711111111 / • @94744444444
+### wa .rules  [group]  (0.2s)
+   text: 📜 No rules yet. Admins can set them with .setrules <text>.
+### wa .setrules Be nice  [group]  (0.2s)
+   text: ✅ Rules saved.
+### wa .rules  [group]  (0.2s)
+   text: 📜 *Group rules* /  / Be nice
+### wa .setwelcome Hi {name} in {group}  [group]  (0.2s)
+   text: ✅ Welcome message saved.
+### wa .setgoodbye Bye {name}  [group]  (0.2s)
+   text: ✅ Goodbye message saved.
+### wa .settitle New name  [group]  (0.2s)
+   CALL groupUpdateSubject: ["120363000000000001@g.us","New name"]
+### wa .setdesc New text  [group]  (0.2s)
+   CALL groupUpdateDescription: ["120363000000000001@g.us","New text"]
+### wa .quiz  [group]  (0.2s)
+   text: ❓ *QUIZ* (seconds 30) /  / 1 KB = bytes keeyada? /  / *A.* 1000 / *B.* 1024 / *C.* 512 / *D.* 2048 /  / A / B / C / D type karanna!
+### wa .ttt  [group]  (0.2s)
+   text: Use: .ttt @user
+### wa .tttend  [group]  (0.2s)
+   text: 🎮 Game ekak yanne naha.
+### wa .warns  [group]  (0.2s)
+   text: ⚠️ @94711111111 warns: 0/3
+### wa .report spam  [group]  [reply to bad message]  (0.2s)
+   text: 🚨 *Report* from @94711111111 / 👤 About: @94722222222 / 📝 spam /  / @94711111111 @94744444444
+### wa .del  [group]  [reply to bad message]  (0.2s)
+   delete: 
+   delete: 
+### wa .kick  [group]  (0.2s)
+   CALL groupParticipantsUpdate: ["120363000000000001@g.us",["94722222222@s.whatsapp.net"],"remove"]
+   text: ✅ kick @94722222222
+### wa .promote  [group]  (0.2s)
+   CALL groupParticipantsUpdate: ["120363000000000001@g.us",["94722222222@s.whatsapp.net"],"promote"]
+   text: ✅ promote @94722222222
+### wa .demote  [group]  (0.2s)
+   CALL groupParticipantsUpdate: ["120363000000000001@g.us",["94722222222@s.whatsapp.net"],"demote"]
+   text: ✅ demote @94722222222
+### wa .warn being rude  [group]  (0.2s)
+   text: ⚠️ @94722222222 warned (1/3) / 📝 Reason: being rude
+### wa .unwarn  [group]  (0.2s)
+   text: ✅ @94722222222 warns: 0/3
+### wa .resetwarn  [group]  (0.2s)
+   text: ✅ @94722222222 warns: 0/3
+### wa .warns  [group]  (0.2s)
+   text: ⚠️ @94722222222 warns: 0/3
+### wa .whois  [group]  (0.2s)
+   text: 👤 @94722222222 / Role: Member
+### wa .ship  [group]  (2.2s)
+   text: 💘 @94711111111 + @94722222222 / ████████░░ *79%* / 🙂 Not bad
+   text: ⏰ Time up! Answer eka: *B*
+### wa .ttt  [group]  (0.2s)
+   text: 🎮 *Tic-Tac-Toe* / ❌ @94711111111 / ⭕ @94722222222 /  / 1️⃣2️⃣3️⃣ / 4️⃣5️⃣6️⃣ / 7️⃣8️⃣9️⃣ /  / 👉 @94711111111 ge turn. 1-9 number ekak type karanna.
+### wa 5  [group]  (0.2s)
+   text: 1️⃣2️⃣3️⃣ / 4️⃣❌6️⃣ / 7️⃣8️⃣9️⃣ /  / 👉 @94722222222 ge turn (⭕)
+### wa .tttend  [group]  (0.2s)
+   text: 🛑 Game eka nawathuwa.
+### wa .truth  (0.2s)
+   text: 🤔 *TRUTH* /  / Oyage first crush kawda?
+### wa .dare  (0.2s)
+   text: 😈 *DARE* /  / Minithu 10k status eke "I love Mondays" kiyala danna.
+### wa .quiz  (0.2s)
+   text: ❓ *QUIZ* (seconds 30) /  / Sri Lankawe parliament eka thiyena aganuwara? /  / *A.* Colombo / *B.* Sri Jayawardenepura Kotte / *C.* Kandy / *D.* Galle /  / A / B / C / D type karanna!
+### wa A  (0.2s)
+   react: ❌
+### wa .dice  (0.2s)
+   text: 🎲 You rolled *5*
+### wa .coin  (0.2s)
+   text: 🪙 Heads
+### wa .flip  (0.2s)
+   text: 🪙 Tails
+### wa .slot  (0.2s)
+   text: 🎰 | 🍉 | 🍋 | 7️⃣ | / 😅 Try again
+### wa .8ball will it rain  (0.2s)
+   text: 🎱 Yes, for sure.
+### wa .rps rock  (0.2s)
+   text: You: 🪨  vs  Me: ✂️ / 🏆 You win!
+### wa .rate my car  (0.2s)
+   text: ⭐ *my car* / ⭐⭐⭐⭐▫️▫️▫️▫️▫️▫️  *4/10*
+### wa .choose tea | coffee  (0.2s)
+   text: 🤔 I choose: *tea*
+### wa .roll 2d6  (0.2s)
+   text: 🎲 2d6: 2, 5 / Total: *7*
+### wa .joke  (0.2s)
+   text: 😄 Why was the computer cold? It left its Windows open.
+### wa .quote  (0.2s)
+   text: 💬 Fall seven times, stand up eight.
+### wa .fact  (0.2s)
+   text: 🧠 Lightning is hotter than the surface of the sun.
+### wa .time  (2s)
+   text: 🕐 Asia/Colombo / Wednesday, 23 December 2026 at 13:28:04
+   text: ⏰ Time up! Answer eka: *B*
+### wa .time Asia/Dubai  (0.2s)
+   text: 🕐 Asia/Dubai / Wednesday, 23 December 2026 at 11:58:07
+### wa .time Dubai  (0.2s)
+   text: ❌ Unknown place. Example: .time Asia/Dubai
+### wa .date  (0.2s)
+   text: 📅 Wednesday, 23 December 2026
+### wa .echo hello  (0.2s)
+   text: hello
+### wa .say hello  (0.2s)
+   text: hello
+### wa .reverse hello  (0.2s)
+   text: olleh
+### wa .upper hello  (0.2s)
+   text: HELLO
+### wa .lower HELLO  (0.2s)
+   text: hello
+### wa .count one two three  (0.2s)
+   text: 🔢 Words: *3* / Letters: *11* / Characters: *13*
+### wa .b64 enc hello  (0.2s)
+   text: aGVsbG8=
+### wa .b64 dec aGVsbG8=  (0.2s)
+   text: hello
+### wa .pass 20  (0.2s)
+   text: 🔑 jpi7RggsJMLjEFd9eC2L
+### wa .rand 1 10  (0.2s)
+   text: 🎯 4
+### wa .uuid  (0.2s)
+   text: ce84deb5-6042-4a6b-86bc-4ea9532d5cb3
+### wa .morse sos  (0.2s)
+   text: ... --- ...
+### wa .poll Lunch? | Rice | Bread  (0.2s)
+   poll: POLL {"name":"Lunch?","values":["Rice","Bread"],"selectableCount":1}
+### wa .me  (0.2s)
+   text: 👤 @94711111111 / Name: Tester
+### wa .whois 94722222222  (0.2s)
+   text: 👤 @94722222222
+### wa .meme  (1.2s)
+   image <6092255>: Starring Peter Fonda, Katherine Hepburn, and Raymond Burr as special reporter Steve Martin...
+### wa .cat  (0.7s)
+   image <81925>: 🐱
+### wa .dog  (1s)
+   image <24264>: 🐶
+### wa .fox  (0.5s)
+   image <92607>: 🦊
+### wa .advice  (0.7s)
+   text: 💡 Don't eat non-snow-coloured snow.
+### wa .wiki Sri Lanka  (0.2s)
+   react: ❌
+   text: ❌ That did not work right now (the free service may be busy or nothing was found). Try again in a minute.
+   LOG [hub] wiki: http 429
+### wa .define happy  (0.2s)
+   react: ❌
+   text: ❌ That did not work right now (the free service may be busy or nothing was found). Try again in a minute.
+   LOG [hub] define: http 403
+### wa .currency 100 usd lkr  (0.5s)
+   text: 💱 100 USD = *33,321.24 LKR* / _Rate 333.212405 (Wed, 23 Dec 2026)_
+### wa .crypto btc  (0.5s)
+   text: 🪙 *Bitcoin* (BTC) /  / 💵 $47,348 / 🇱🇰 Rs 15,794,028 / 📈 24h: 5.40%
+### wa .country Sri Lanka  (0.5s)
+   react: ❌
+   text: ❌ That did not work right now (the free service may be busy or nothing was found). Try again in a minute.
+   LOG [hub] country: Cannot read properties of undefined (reading 'name')
+### wa .ipinfo 8.8.8.8  (0.2s)
+   text: 🌐 *8.8.8.8* /  / 📍 San Jose, California, United States 🇺🇸 / 🏢 Google LLC / 🕐 America/Los_Angeles / 🗺️ 37.3393939, -121.8949553
+### wa .ipinfo google.com  (0.2s)
+   react: ❌
+   text: ❌ That did not work right now (the free service may be busy or nothing was found). Try again in a minute.
+   LOG [hub] ipinfo: http 404
+### wa .short https://zanebot.online/how-to-install  (0.5s)
+   text: 🔗 https://is.gd/jLaFto
+### wa .ss https://zanebot.online  (1.7s)
+   image <295451>: 🖥️ https://zanebot.online
+### wa .github torvalds  (0.7s)
+   image <28573>: 💻 *Linus Torvalds* (@torvalds) /  /  /  / 📦 Repos: 13 / 👥 Followers: 335226  ·  Following: 0 / 📍 Portland, OR / 🔗 https://github.com/torvalds
+### wa .bmi 70 175  (0.2s)
+   text: ⚖️ BMI: *22.9* (Normal)
+### wa .age 2000-05-14  (0.2s)
+   text: 🎂 *26* years, 7 months, 9 days / 🎉 Next birthday in 142 days
+### wa .fancy Shamar  (0.2s)
+   text: 𝐒𝐡𝐚𝐦𝐚𝐫 /  / 𝑺𝒉𝒂𝒎𝒂𝒓 /  / 𝓢𝓱𝓪𝓶𝓪𝓻 /  / 𝚂𝚑𝚊𝚖𝚊𝚛 /  / 𝕾𝖍𝖆𝖒𝖆𝖗 /  / Ⓢⓗⓐⓜⓐⓡ
+### wa .movie Inception  (0.2s)
+   text: ❌ Movie not found.
+### wa .tv Breaking Bad  (0.7s)
+   image <400034>: 📺 *Breaking Bad* (2008) /  / 🎭 Drama, Crime, Thriller / ⭐ 9.2 / 📡 AMC  ·  Ended /  / Breaking Bad follows protagonist Walter White, a chemistry teacher who lives in New Mexico with his wife and teenage son who has cerebral palsy. White is diagnosed with Stage III cancer and given a prognosis of two years left to live. With a 
+### wa .anime Naruto  (0.7s)
+   react: ❌
+   text: ❌ That did not work right now (the free service may be busy or nothing was found). Try again in a minute.
+   LOG [hub] anime: fetch failed
+### wa .trailer Inception  (1.3s)
+   text: 🎞️ *Inception (2010) Official Trailer #1 - Christopher Nolan Movie HD* / ⏱️ 2:24  ·  👁️ 21,256,322 /  / https://youtube.com/watch?v=YoHD9XEInc0
+### wa .pokemon pikachu  (0.2s)
+   image <118057>: ⚡ *PIKACHU* #25 /  / 🔥 Type: electric / 📏 0.4 m  ·  ⚖️ 6 kg / ❤️ HP 35  ⚔️ ATK 55  🛡️ DEF 40 / 💨 SPD 90
+### wa .thumb https://youtu.be/dQw4w9WgXcQ  (0.2s)
+   image <65324>: 🖼️ Thumbnail
+### wa .editor  (0.2s)
+   text: 🖌️ *PHOTO EDITOR* /  / *1* ✨ HD / Enhance / *2* 🔍 Sharpen / *3* 🌫️ Blur / *4* ⚫ Black & white / *5* 🟤 Sepia / *6* 🔄 Invert colors / *7* 📼 Vintage / *8* 🌈 Vivid colors / *9* ☀️ Brighten / *10* 🌙 Dark & moody / *11* ↔️ Mirror / *12* ↕️ Flip upside down / *13* ↻ Rotate 90° / *14* 🧩 Pixelate / *15* ✏️ Pencil sketch / *0* ⬅️
+### wa .logo  (0.2s)
+   text: 🎨 *LOGO STYLES* /  / ◦ *neon* - Neon glow / ◦ *fire* - Fire / ◦ *gold* - Gold / ◦ *pink* - Pink pop / ◦ *matrix* - Matrix / ◦ *ice* - Ice / ◦ *purple* - Royal purple / ◦ *clean* - Clean white /  / Use: *.logo <style> <text>* / Example: .logo neon ZANEBOT
+### wa .unknowncommand  (38.3s)
+   !!! NOTHING
+### wa .logo neon Shamar  (0.2s)
+   image <30499>: 🎨 Neon glow
+   react: ✅
+### wa .logo fire Shamar  (0.2s)
+   image <23670>: 🎨 Fire
+   react: ✅
+### wa .logo gold Shamar  (0.2s)
+   image <24279>: 🎨 Gold
+   react: ✅
+### wa .logo pink Shamar  (0.2s)
+   image <28827>: 🎨 Pink pop
+   react: ✅
+### wa .logo matrix Shamar  (0.2s)
+   image <19323>: 🎨 Matrix
+   react: ✅
+### wa .logo ice Shamar  (0.2s)
+   image <25503>: 🎨 Ice
+   react: ✅
+### wa .logo purple Shamar  (0.2s)
+   image <23695>: 🎨 Royal purple
+   react: ✅
+### wa .logo clean Shamar  (0.2s)
+   image <21538>: 🎨 Clean white
+   react: ✅
+### wa .editor 1  [reply to photo]  (5.7s)
+   image <45089>: ✅ ✨ HD / Enhance
+   document <45089>: 
+   react: ✅
+### wa .editor 2  [reply to photo]  (0.2s)
+   image <9601>: ✅ 🔍 Sharpen
+   react: ✅
+### wa .editor 3  [reply to photo]  (0.2s)
+   image <7630>: ✅ 🌫️ Blur
+   react: ✅
+### wa .editor 4  [reply to photo]  (0.2s)
+   image <4529>: ✅ ⚫ Black & white
+   react: ✅
+### wa .editor 5  [reply to photo]  (0.2s)
+   image <6873>: ✅ 🟤 Sepia
+   react: ✅
+### wa .editor 6  [reply to photo]  (0.2s)
+   image <8028>: ✅ 🔄 Invert colors
+   react: ✅
+### wa .editor 7  [reply to photo]  (0.2s)
+   image <9242>: ✅ 📼 Vintage
+   react: ✅
+### wa .editor 8  [reply to photo]  (0.2s)
+   image <8415>: ✅ 🌈 Vivid colors
+   react: ✅
+### wa .editor 9  [reply to photo]  (0.2s)
+   image <8013>: ✅ ☀️ Brighten
+   react: ✅
+### wa .editor 10  [reply to photo]  (0.2s)
+   image <8495>: ✅ 🌙 Dark & moody
+   react: ✅
+### wa .editor 11  [reply to photo]  (0.2s)
+   image <8021>: ✅ ↔️ Mirror
+   react: ✅
+### wa .editor 12  [reply to photo]  (0.2s)
+   image <10206>: ✅ ↕️ Flip upside down
+   react: ✅
+### wa .editor 13  [reply to photo]  (0.2s)
+   image <9606>: ✅ ↻ Rotate 90°
+   react: ✅
+### wa .editor 14  [reply to photo]  (0.2s)
+   image <5042>: ✅ 🧩 Pixelate
+   react: ✅
+### wa .editor 15  [reply to photo]  (0.2s)
+   image <8741>: ✅ ✏️ Pencil sketch
+   react: ✅
+### wa .lock 1234 my secret  (0.2s)
+   text: ZS1.pQcqOGvHluK55zaGH57IKtfLkTjyoGqI50mre0I1e30rpZpg_3yHg8vuoWi1sJW_BDJ3PGQ
+### wa .unlock 1234 ZS1.pQcqOGvHluK55zaGH57IKtfLkTjyoGqI50mre0I1e30rpZpg_3yHg8vuoWi1sJW_BDJ3PGQ  (0.2s)
+   text: 🔓 my secret
+### wa .unlock 9999 ZS1.pQcqOGvHluK55zaGH57IKtfLkTjyoGqI50mre0I1e30rpZpg_3yHg8vuoWi1sJW_BDJ3PGQ  (0.2s)
+   text: ❌ The password is wrong, or the text was changed.
+### wa .hide meet me at 5  [photo]  (0.2s)
+   document <57250>: 🖼️ Send this on as a *document*. .reveal shows the message.
+### wa .reveal  [reply to photo]  (0.2s)
+   text: 🖼️ meet me at 5
+### wa .boom 5 bye  (0.2s)
+   text: 💣 bye /  / ⏳ 5 s
+### wa .prank  (0.2s)
+   text: ❌ The prank only works with people you already chat with.
+### wa tap download  (1.7s)
+   menu {8 buttons}: 📥 *DOWNLOAD* /  / • *.dl* - TikTok / Instagram / Facebook / • *.vdl* - X, Reddit, Pinterest, Vimeo, Twitch ... / • *.song* - Song from YouTube Music / • *.video* - YouTube video / • *.yts* - Search YouTube / • *.t
+   delete: 
+   LOG [empty-msg] wrapper=interactiveResponseMessage inner=interactiveResponseMessage stub=
+### wa tap editor  (0.2s)
+   menu {9 buttons}: 🖌️ *EDITOR*  (1/2) /  / • *.enhance* - HD / make it clear / • *.sharpen* - Extra sharp / • *.blur* - Blur / • *.bw* - Black and white / • *.sepia* - Sepia / • *.invert* - Invert colors / • *.vintage* - Vintage look / 
+   LOG [empty-msg] wrapper=interactiveResponseMessage inner=interactiveResponseMessage stub=
+### wa tap logo  (0.2s)
+   menu {9 buttons}: 🎨 *LOGO*  (1/2) /  / • *.logo neon* - Neon glow / • *.logo fire* - Fire / • *.logo gold* - Gold / • *.logo pink* - Pink pop / • *.logo matrix* - Matrix / • *.logo ice* - Ice / • *.logo purple* - Royal purple /  / _Tap a
+   LOG [empty-msg] wrapper=interactiveResponseMessage inner=interactiveResponseMessage stub=
+### wa tap main  (0.2s)
+   menu {7 buttons}: 🎯 *MAIN* /  / • *.alive* - Is the bot running / • *.ping* - Speed / • *.founder* - Who made the bot / • *.owner* - Owner number / • *.language* - Change language / • *.menu more* - More commands (old list) /  / _Tap a
+   LOG [empty-msg] wrapper=interactiveResponseMessage inner=interactiveResponseMessage stub=
+### wa tap media  (0.2s)
+   menu {9 buttons}: 🧿 *MEDIA*  (1/2) /  / • *.meme* - Random meme / • *.cat* - Cat photo / • *.dog* - Dog photo / • *.fox* - Fox photo / • *.pokemon* - Pokémon card / • *.fancy* - Fancy letter styles / • *.tts* - Text to voice /  / _Tap a 
+   LOG [empty-msg] wrapper=interactiveResponseMessage inner=interactiveResponseMessage stub=
+### wa tap movie  (0.2s)
+   menu {5 buttons}: 🎥 *MOVIE* /  / • *.movie* - Movie info + poster / • *.tv* - TV series info / • *.anime* - Anime info / • *.trailer* - Trailer link /  / _Tap a button below._
+   LOG [empty-msg] wrapper=interactiveResponseMessage inner=interactiveResponseMessage stub=
+### wa tap tools  (0.2s)
+   menu {9 buttons}: 🛠️ *TOOLS*  (1/2) /  / • *.wiki* - Wikipedia summary / • *.define* - Dictionary / • *.currency* - Currency converter / • *.crypto* - Crypto price / • *.country* - Country info + flag / • *.ipinfo* - Where an IP is
+   LOG [empty-msg] wrapper=interactiveResponseMessage inner=interactiveResponseMessage stub=
+### wa tap utility  (0.2s)
+   menu {9 buttons}: 🧰 *UTILITY*  (1/2) /  / • *.bmi* - Body mass index / • *.age* - Age calculator / • *.calc* - Calculator / • *.weather* - Weather now / • *.time* - Time in a place / • *.morse* - Text to Morse / • *.pass* - Make a pa
+   LOG [empty-msg] wrapper=interactiveResponseMessage inner=interactiveResponseMessage stub=
+### wa tap fun  (0.2s)
+   menu {9 buttons}: 🎮 *FUN*  (1/2) /  / • *.dice* - Roll a dice / • *.coin* - Flip a coin / • *.slot* - Slot machine / • *.joke* - Random joke / • *.quote* - Random quote / • *.fact* - Random fact / • *.truth* - Truth question /  / _Tap a 
+   LOG [empty-msg] wrapper=interactiveResponseMessage inner=interactiveResponseMessage stub=
+### wa tap group  (0.2s)
+   menu {9 buttons}: 👥 *GROUP*  (1/2) /  / • *.tagall* - Mention everyone / • *.admins* - List the admins / • *.rules* - Group rules / • *.link* - Group link / • *.ginfo* - Group info / • *.antilink on/off* - Block group links (admins
+   LOG [empty-msg] wrapper=interactiveResponseMessage inner=interactiveResponseMessage stub=
+### wa tap wiki  (0.2s)
+   text: 📖 Type the topic.
+   LOG [empty-msg] wrapper=interactiveResponseMessage inner=interactiveResponseMessage stub=
+### wa Colombo  (1.2s)
+   react: ❌
+   text: ❌ That did not work right now (the free service may be busy or nothing was found). Try again in a minute.
+   menu {9 buttons}: 🛠️ *TOOLS*  (1/2) /  / • *.wiki* - Wikipedia summary / • *.define* - Dictionary / • *.currency* - Currency converter / • *.crypto* - Crypto price / • *.country* - Country info + flag / • *.ipinfo* - Where an IP is
+   LOG [hub] wiki: http 429
