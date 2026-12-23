@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -221,8 +222,17 @@ class BotApi {
               ? http.get(u, headers: _headers)
               : http.post(u, headers: _headers, body: jsonEncode({'device': _device, 'did': _device, ...body})))
           .timeout(Duration(seconds: path == '/api/pair' || path.startsWith('/api/tgu/') ? 70 : path == '/api/logout' ? 60 : path == '/api/dl' ? 200 : path == '/api/dl/info' ? 90 : path == '/api/dl/stream' ? 110 : path == '/api/dl/link' ? 45 : path == '/api/soundsticker' ? 150 : path == '/api/videocall' ? 240 : path == '/api/chatvideo' ? 240 : path == '/api/voice/try' ? 60 : 30));
-    } catch (_) {
+    } catch (e) {
+      // A VPN that switches on, off or to another server cuts open lines: asking (not sending) once more is safe.
+      if (body == null && !again && e is! TimeoutException) {
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        return _call(path, query: query, again: true);
+      }
       throw BotError('net', tx('No internet, or the bot server is not reachable. Try again.'));
+    }
+    // Cloudflare stopped this address before it reached the server: usual for VPN servers with a bad name
+    if (r.headers['cf-mitigated'] == 'challenge' || (r.statusCode == 403 && !(r.headers['content-type'] ?? '').contains('json') && r.headers.containsKey('cf-ray'))) {
+      throw BotError('vpn_blocked', tx('Your VPN server\'s address is blocked. Choose another VPN server, or turn the VPN off.'));
     }
     Map<String, dynamic> j;
     try {

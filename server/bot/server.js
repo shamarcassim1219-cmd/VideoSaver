@@ -311,14 +311,21 @@ function linkCheckLimited(device, ip) {
 
 // Pairing walata IP ekakin minithu 10ta 5 parak witharai
 const pairHits = new Map()
-function rateLimited(ip) {
+/** Mobile networks and VPNs (V2Ray and the like) put hundreds of people behind ONE address, so an address alone must not be
+ *  blocked after 5 tries of all of them together: each person has the 5, and the address a much higher ceiling. */
+const SHARED_IP_LIMIT = Number(process.env.SHARED_IP_LIMIT) || 80
+const sharedLimited = (kind, ip, who) => {
+  const mine = !!who && rateLimited(`${kind}:${ip}|${String(who).slice(0, 100)}`)
+  return rateLimited(`${kind}-all:${ip}`, who ? SHARED_IP_LIMIT : 5) || mine
+}
+function rateLimited(ip, max = 5) {
   const now = Date.now()
   const list = (pairHits.get(ip) || []).filter((t) => now - t < 10 * 60_000)
   list.push(now)
-  pairHits.set(ip, list)
+  pairHits.set(ip, list.slice(-200))
   // never cleaned before: every ip / ip+email key stayed in memory for the life of the process
   if (pairHits.size > 5000) for (const [k, v] of pairHits) if (!v.length || now - v[v.length - 1] > 10 * 60_000) pairHits.delete(k)
-  return list.length > 5
+  return list.length > max
 }
 
 // A WhatsApp number's bot was unlinked (phone's Linked devices > Log out, or WhatsApp force-logged it out).
@@ -1144,8 +1151,10 @@ async function handle(req, res) {
   res.setHeader('Expires', '0')
   const limited = !isLoopback(ip) || !!process.env.TRUST_PROXY
   if (limited) {
-    if (failCount(ip) >= 30) return send(res, 429, { error: 'too_many', message: 'Too many wrong tries. Wait a few minutes.' })
-    res.on('finish', () => { if (res.statusCode === 401 && !res.loggedOut) addFail(ip) })
+    // 30 wrong logins of one phone / number, or 400 of a whole address (a VPN or mobile network is one address for many people)
+    const who = ip + '|' + String(req.headers['x-id'] || req.headers['x-number'] || url.searchParams.get('device') || '').slice(0, 80)
+    if (failCount(who) >= 30 || failCount(ip) >= 400) return send(res, 429, { error: 'too_many', message: 'Too many wrong tries. Wait a few minutes.' })
+    res.on('finish', () => { if (res.statusCode === 401 && !res.loggedOut) { addFail(who); addFail(ip) } })
   }
   if (/^\/api\/dl\/(file\/[a-f0-9]{24}|img\/[a-f0-9]{24}\/\d{1,2}\.jpg)$/.test(url.pathname)) return dlRoute(req, res, url, {}, ip, send)
   if (url.pathname === '/api/logo' || url.pathname === '/api/logo/info') { if (logoRoute(req, res, url)) return }   // public: only the picture the admin chose
@@ -1402,7 +1411,7 @@ async function handle(req, res) {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
         const n = cleanNumber(body.number)
         if (!/^\d{9,15}$/.test(n)) return send(res, 400, { error: 'bad_number', message: 'Enter the number with its country code, like 94711234567.' })
-        if (rateLimited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
+        if (sharedLimited('pair', ip, body.did || n)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
         if (deviceRateLimited(String(body.did || '').slice(0, 80))) return send(res, 429, { error: 'too_many', message: 'Too many linking attempts from this phone. Wait a while and try again.' })
 
         const meta = readMeta(n)
@@ -2291,7 +2300,7 @@ async function handle(req, res) {
       // typo the first time, etc). Capped (see plans.js); past the cap, Help Chat / the admin panel.
       case '/api/device/reset': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
-        if (rateLimited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
+        if (sharedLimited('dev', ip, body.did || body.device || req.headers['x-id'])) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
         const did = String(body.did || body.device || '').slice(0, 80)
         if (!did) return send(res, 400, { error: 'no_device' })
         const r = resetDevice(did)
@@ -2313,7 +2322,7 @@ async function handle(req, res) {
         if (!(owner ? canUse(owner, req, body, 'tg') : (deviceFeat(did, 'tg') || accountPro(req)))) return send(res, 403, { error: 'need_pro', message: 'Telegram is not in your package. Buy a package that has it.' })
         const botToken = String(body.botToken || '').trim()
         if (!/^\d{5,}:[A-Za-z0-9_-]{30,}$/.test(botToken)) return send(res, 400, { error: 'bad_token', message: "That doesn't look like a bot token. Copy the whole token from @BotFather." })
-        if (rateLimited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
+        if (sharedLimited('dev', ip, body.did || body.device || req.headers['x-id'])) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
         let me
         try { me = await getMe(botToken) } catch (e) {
           return send(res, e.code === 401 ? 400 : 502, { error: 'telegram', message: e.code === 401 ? 'Telegram says this token is not valid. Copy it again from @BotFather.' : "Couldn't reach Telegram. Try again." })
@@ -2530,7 +2539,7 @@ initRewards({
 
 initAccounts({
   dataDir: path.resolve(SESSIONS_DIR, '..'),
-  send, rateLimited,
+  send, rateLimited, sharedLimited,
   // for Shamar's account list: the WhatsApp numbers linked with an account and whether each bot is on
   waState: (n) => (isRegistered(n) ? (readMeta(n)?.disabled ? 'disabled' : runner.active('wa:' + n) ? 'connected' : sessions.get(n)?.status || 'offline') : ''),
 })

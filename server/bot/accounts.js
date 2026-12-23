@@ -516,7 +516,7 @@ export async function accountsApp(req, res, url, body, ip) {
     if (old && otpLive(old.otp) && resendLeft(old.otp) && checkPassword(pw, old.passHash)) return send(res, 200, { ok: true, resendIn: secs(resendLeft(old.otp)) }), true
     // same email again with a different password inside the resend window: do not send another mail (email-bombing a victim)
     if (old && resendLeft(old.otp)) return send(res, ...otpBlocked(old.otp)), true
-    if (C.rateLimited('otp:' + ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
+    if (C.sharedLimited('otp', ip, email)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
     db.pendingSignups[email] = {
       passHash: hashPassword(pw),
       device: String(body.device || '').slice(0, 128),
@@ -536,7 +536,7 @@ export async function accountsApp(req, res, url, body, ip) {
     if (!pend) return send(res, 400, { error: 'no_pending', message: 'Start creating your account again.' }), true
     const no = otpBlocked(pend.otp)
     if (no) return send(res, ...no), true
-    if (C.rateLimited('otp:' + ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
+    if (C.sharedLimited('otp', ip, email)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
     pend.otp = newOtp(pend.otp)
     save()
     const sent2 = await sendOtpEmail(email, pend.otp.deliveryCode)
@@ -579,7 +579,7 @@ export async function accountsApp(req, res, url, body, ip) {
     if (lockLeft(a.loginOtp)) { const [c, j] = lockedAnswer(a.loginOtp); return send(res, c, j), true }
     // logged in again within a minute: the code just sent still counts (and so do its wrong tries)
     if (otpLive(a.loginOtp) && resendLeft(a.loginOtp)) return send(res, 200, { ok: true, resendIn: secs(resendLeft(a.loginOtp)) }), true
-    if (C.rateLimited('otp:' + ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
+    if (C.sharedLimited('otp', ip, email)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
     a.loginOtp = newOtp(a.loginOtp)
     save()
     const sent3 = await sendOtpEmail(email, a.loginOtp.deliveryCode)
@@ -594,7 +594,7 @@ export async function accountsApp(req, res, url, body, ip) {
     if (!a?.loginOtp) return send(res, 400, { error: 'no_pending', message: 'Log in again to get a new code.' }), true
     const no = otpBlocked(a.loginOtp)
     if (no) return send(res, ...no), true
-    if (C.rateLimited('otp:' + ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
+    if (C.sharedLimited('otp', ip, email)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
     a.loginOtp = newOtp(a.loginOtp)
     save()
     const sent4 = await sendOtpEmail(email, a.loginOtp.deliveryCode)
@@ -740,14 +740,14 @@ export async function accountsApp(req, res, url, body, ip) {
       const g = ghostOtp(email)
       const gno = otpBlocked(g)
       if (gno) return send(res, ...gno), true
-      if (C.rateLimited('otp:' + ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
+      if (C.sharedLimited('otp', ip, email)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
       const ng = { ...newOtp(g), codeHash: otpHash('ghost') }   // never a real code
       ghostOtps.set(email, ng)
       return send(res, 200, { ok: true, resendIn: secs(OTP_RESEND), message: 'A code was sent to your email.' }), true
     }
     const no = otpBlocked(a.otp)
     if (no) return send(res, ...no), true
-    if (C.rateLimited('otp:' + ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
+    if (C.sharedLimited('otp', ip, email)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
     a.otp = newOtp(a.otp?.verified ? null : a.otp)
     save()
     const sent5 = await sendOtpEmail(email, a.otp.deliveryCode)

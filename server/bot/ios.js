@@ -103,7 +103,7 @@ export function helloLimited(ip) {
   const now = Date.now(), h = hits.get(ip)
   if (hits.size > 5000) for (const [k, v] of hits) if (now - v.at > 600_000) hits.delete(k)
   if (!h || now - h.at > 600_000) { hits.set(ip, { at: now, n: 1 }); return false }
-  return ++h.n > 150
+  return ++h.n > 1500   // one VPN or mobile network address can be hundreds of phones
 }
 const seen = new Map()   // nonce -> time: a hello that was overheard cannot be sent a second time
 /** body: { pub: base64 of the 65-byte P-256 point, at: ms, nonce, sig: base64 DER } -> { ok, device, ticket, until, ...config } */
