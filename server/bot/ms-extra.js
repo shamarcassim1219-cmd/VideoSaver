@@ -6,7 +6,7 @@ import { aiReady, supportAnswer, wantsHuman, helloText, handText } from './suppo
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { walletOf, walletCredit, walletAdjust, walletsAll, walletBuy, claimNumber, giftStatus, planOfDevice, priceAmount, findOffer, promoStatus, promoCheck, promoPrice, promoHold, promoUse, WALLET_CURRENCY, WALLET_MIN_TOPUP, WALLET_MAX_TOPUP } from './plans.js'
+import { walletOf, walletCredit, walletAdjust, walletsAll, walletBuy, walletBuyDays, PICK_MAX, claimNumber, giftStatus, planOfDevice, priceAmount, findOffer, promoStatus, promoCheck, promoPrice, promoHold, promoUse, WALLET_CURRENCY, WALLET_MIN_TOPUP, WALLET_MAX_TOPUP } from './plans.js'
 
 let C = null            // helpers from server.js (see initExtra)
 let pay = { payments: [], bank: { holder: '', account: '', bank: '', branch: '', note: '' }, bankOn: true, methods: [], logo: { file: '', v: 0 } }
@@ -177,7 +177,7 @@ export async function appExtra(req, res, url, body) {
   if (p === '/api/pay/info') {
     const n = C.cleanNumber(body.number)
     return send(res, 200, {
-      offers: pubOffers(), bank: pay.bank, methods: pubMethods(),
+      offers: pubOffers(), dayPrice: C.dayPrice?.() || {}, dayMax: PICK_MAX, bank: pay.bank, methods: pubMethods(),
       plan: n && mayPay(body) ? C.planOf(n) : null, promo: promoStatus(dev).promo,
       last: (n ? mayPay(body) : dev.length >= 8) ? pubPay(lastFor(n, dev)) : null
     }), true
@@ -248,7 +248,8 @@ export async function appExtra(req, res, url, body) {
     if (p === '/api/wallet') return send(res, 200, wInfo()), true
     if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
     if (p === '/api/wallet/buy') {
-      const out = walletBuy(dev, body.offer, body.offerId, body.promo)
+      const out = body.what ? walletBuyDays(dev, String(body.what), body.days, Number(C.dayPrice?.()[String(body.what)]) || 0, body.price)
+        : walletBuy(dev, body.offer, body.offerId, body.promo)
       if (out.error) return send(res, out.error === 'low_balance' ? 402 : 400, out), true
       const n = C.deviceNumber(dev)
       if (n) {

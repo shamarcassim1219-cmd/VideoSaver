@@ -59,7 +59,7 @@ export const WEB_TOOLS = {
     { name: 'sticker', type: 'photo', label: 'Photo', need: true }, { name: 'audio', type: 'file', accept: 'audio/*', max: 2, label: 'Voice (optional)' }, { name: 'to', type: 'tel', label: 'Send to (empty = your own chat)' }] }] }
 }
 // listed by the packages, but not a page of its own in the app either
-const HIDDEN = new Set(['callrem'])
+const HIDDEN = new Set(['callrem', 'chatvideo', 'voice'])
 
 const FIXED = ['info', 'web/tools', 'pair', 'status', 'settings', 'logout', 'language', 'wa/texts', 'tools', 'platforms', 'pay/status',
   'chat/disappear', 'stego/send', 'push/web', 'soundsticker/sfxfile',

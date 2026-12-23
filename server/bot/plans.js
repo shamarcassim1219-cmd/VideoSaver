@@ -49,7 +49,7 @@ export const TOOL_LIST = [
   ['callrec', 'Voice Call Recorder'], ['soundsticker', 'Sound sticker'], ['numcheck', 'Number checker'],
   ['spy', 'Secret message'], ['stego', 'Hidden message in photo'], ['boom', 'Self-destruct message'], ['prank', 'Hacker prank'],
   ['password', 'Password toolkit'], ['bulk', 'Bulk message'],
-  ['vcall', 'Video call']
+  ['vcall', 'Video call'], ['chatvideo', 'Chat to video'], ['voice', 'Voice changer']
 ]
 /** Everything a package can hold: the two bots and the WhatsApp tools. */
 export const FEATURES = [['wa', 'WhatsApp'], ['tg', 'Telegram'], ...TOOL_LIST]
@@ -746,6 +746,25 @@ export function walletBuy(device, index, id = '', promo = '') {
   walletLog(w, { type: 'purchase', title: `${o.name} plan` + (off ? ` (-${off.percent}%)` : ''), amount: -price, days: o.days })
   save()
   return { ok: true, balance: w.bal, days: o.days, price, offer: o.name, plan: { ...planOfDevice(device), now: Date.now() } }
+}
+/** Days the person picks (1 to 30), paid from the wallet: what = 'pro' or one part ('voice'). perDay is the price the admin set. */
+export const PICK_MAX = 30
+export function walletBuyDays(device, what, days, perDay, shown) {
+  if (!goodDevice(device)) return { error: 'no_device', message: 'Device missing.' }
+  days = Number(days)
+  if (!Number.isInteger(days) || days < 1 || days > PICK_MAX) return { error: 'bad_days', message: `Choose 1 to ${PICK_MAX} days.` }
+  if (!['pro', 'voice'].includes(what) || !(perDay > 0)) return { error: 'not_sold', message: 'This cannot be bought right now.' }
+  const price = money(perDay * days)
+  if (shown != null && Math.abs(Number(shown) - price) > 0.001) return { error: 'price_changed', message: 'The price has changed. Check it and try again.', price }
+  const w = WL(device)
+  if (w.bal + 0.0001 < price) return { error: 'low_balance', message: 'Not enough money in your wallet.', balance: money(w.bal), price, need: money(price - w.bal) }
+  w.bal = money(w.bal - price)
+  const key = devKey(device)
+  if (what === 'pro') addPlanKey(key, days, 'pro', null)
+  else { const r = R(key); r.feat ||= {}; r.feat[what] = Math.max(Date.now(), r.feat[what] || 0) + days * DAY }   // its own days: Pro does not have it
+  walletLog(w, { type: 'purchase', title: `${what === 'pro' ? 'Pro' : 'Voice changer'} (${days} days)`, amount: -price, days })
+  save()
+  return { ok: true, balance: w.bal, days, price, offer: what === 'pro' ? 'Pro' : 'Voice changer', plan: { ...planOfDevice(device), now: Date.now() } }
 }
 /** Admin: adds (amount > 0) or takes (amount < 0) money from a phone's wallet. The balance never goes below 0. */
 export function walletAdjust(device, amount, note = '') {

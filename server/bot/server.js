@@ -17,6 +17,8 @@ import { sendFcmTopic, fcmReady, fcmProblem, setAccountPhones } from './fcm.js'
 import { listSfx, sfxFile, sfxMime } from './soundsticker.js'
 import { VCALL_TEXT } from './videocall.js'
 import { mediaOk } from './safemedia.js'
+import { makeChatVideo, CV_TEXT } from './chatvideo.js'
+import { changeVoice, VOICES } from './voicefx.js'
 import { WEB_PATHS, webTools, toWebp } from './webtools.js'
 import { initWebPush, webPushKey, webPushAdd, webPushRemove, webPushClear } from './webpush.js'
 import { initIos, iosHello, helloLimited, iosDevice, iosConfig, setIosConfig, forIphone, iosNotices, iosLatest } from './ios.js'
@@ -344,7 +346,7 @@ function startSession(n) {
     vcallMax: () => vcallMax,
     // for commands typed in WhatsApp: 'off' = switched off in Shamar, 'pro' = not in this number's package, '' = open
     toolOff: (key) => toolsOffFor(n).includes(key) ? 'off'
-      : globalPro.includes(key) && !freeToolsFor(n).includes(key) && !proFor(n, '') && !featsFor(n, '').includes(key) ? 'pro' : '',
+      : globalPro.includes(key) && !freeToolsFor(n).includes(key) && (key === 'voice' || !proFor(n, '')) && !featsFor(n, '').includes(key) ? 'pro' : '',
     onStatus: (status) => {
       console.log(`[${n}] ${status}`)
       if (status === 'connected') {
@@ -400,11 +402,16 @@ const cleanTools = (arr) => [...new Set((Array.isArray(arr) ? arr : []).map(Stri
 // Pro also follows the PHONE that makes the request (a plan bought from the wallet goes to the phone).
 const isPro = (n, req, body) => proFor(n, String(body?.device || body?.did || '').slice(0, 80)) || accountPro(req)
 /** Is this part open: Pro (everything), or a package of the number / phone that has it. */
-const canUse = (n, req, body, key) => isPro(n, req, body) || featsFor(n, String(body?.device || body?.did || '').slice(0, 80)).includes(key)
+// the voice changer is sold by itself: Pro does not open it
+const canUse = (n, req, body, key) => (key !== 'voice' && isPro(n, req, body)) || featsFor(n, String(body?.device || body?.did || '').slice(0, 80)).includes(key)
 // longest video call in minutes (1 to 5), set by the admin
 const cleanMins = (v) => Math.min(5, Math.max(1, Math.round(Number(v)) || 1))
 let vcallMax = 1
 try { vcallMax = cleanMins(JSON.parse(fs.readFileSync(TOOLS_FILE, 'utf8')).vcallMax) } catch {}
+// price of ONE day, for "choose your days" (0 = not sold that way); set in Shamar > Tools
+const cleanPrice = (v) => Math.min(100_000, Math.max(0, Math.round((Number(v) || 0) * 100) / 100))
+let dayPrice = { pro: 0, voice: 0 }
+try { const x = JSON.parse(fs.readFileSync(TOOLS_FILE, 'utf8')).dayPrice; if (x) dayPrice = { pro: cleanPrice(x.pro), voice: cleanPrice(x.voice) } } catch {}
 let globalOff = []
 let globalPro = []
 try {
@@ -418,7 +425,8 @@ try {
   globalPro = [...TOOL_KEYS].filter((k) => k !== 'report')
   try { fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff, pro: globalPro, vcallMax })) } catch {}
 }
-const saveTools = () => { try { fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff, pro: globalPro, callrecPro: true, soundstickerPro: true, spyPro: true, vcallPro: true, vcallMax })) } catch (e) { console.log('Could not save ' + TOOLS_FILE + ': '  + (e?.name || 'Error')) } }
+const saveTools = () => { try { fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff, pro: globalPro, callrecPro: true, soundstickerPro: true, spyPro: true, vcallPro: true, voiceAdded: true, vcallMax, dayPrice })) } catch (e) { console.log('Could not save ' + TOOLS_FILE + ': '  + (e?.name || 'Error')) } }
+const needVoice = (() => { try { return !JSON.parse(fs.readFileSync(TOOLS_FILE, 'utf8')).voiceAdded } catch { return true } })()
 const needVcallPro = (() => { try { return !JSON.parse(fs.readFileSync(TOOLS_FILE, 'utf8')).vcallPro } catch { return true } })()
 // One time only: switch the Voice Call Recorder on as a Pro tool. The admin can still change it afterwards.
 try {
@@ -450,14 +458,21 @@ try {
 }
 // One time only: the Video call tool starts as a Pro tool.
 if (needVcallPro) { globalPro = cleanTools([...globalPro, 'vcall']); saveTools() }
+// One time only: the voice changer starts switched OFF; it is turned on in Shamar when it has been tested.
+if (needVoice) { globalOff = cleanTools([...globalOff, 'voice']); globalPro = cleanTools([...globalPro, 'voice']); saveTools() }
 const setGlobalOff = (arr) => { globalOff = cleanTools(arr); saveTools() }
 /** Which tools need the Pro plan right now, for everybody — admin-set from the Bot tools page. */
-const setGlobalPro = (arr) => { globalPro = cleanTools([...(Array.isArray(arr) ? arr : []), 'vcall']); saveTools() }
+const setGlobalPro = (arr) => { globalPro = cleanTools([...(Array.isArray(arr) ? arr : []), 'vcall', 'voice']); saveTools() }
 // Video call is always Pro: it cannot be freed for everybody or for one number
-if (!globalPro.includes('vcall')) setGlobalPro(globalPro)
+if (!globalPro.includes('vcall') || !globalPro.includes('voice')) setGlobalPro(globalPro)
 
 /** Tools that are off for this number: the ones off for everybody + the ones off for this number only. */
-const toolsOffFor = (n) => [...new Set([...globalOff, ...cleanTools(readMeta(n)?.toolsOff)])]
+const toolsOffFor = (n) => {
+  const meta = readMeta(n)
+  // a number that was given the voice changer in Shamar can test it while it is still off for everybody
+  const test = cleanTools(meta?.freeTools).includes('voice')
+  return [...new Set([...globalOff.filter((k) => !(test && k === 'voice')), ...cleanTools(meta?.toolsOff)])]
+}
 /** Admin override, per number: Pro-only tools this one user gets free (see server.js's two Pro gates below). */
 const freeToolsFor = (n) => cleanTools(readMeta(n)?.freeTools).filter((k) => k !== 'vcall')
 /** Pro gate refused a request: log it (at most one line per number+tool per 10 minutes). */
@@ -634,8 +649,9 @@ async function adminRoute(req, res, url, clientIp) {
         if (body.off !== undefined) setGlobalOff(body.off)
         if (body.pro !== undefined) setGlobalPro(body.pro)
         if (body.vcallMax !== undefined) { vcallMax = cleanMins(body.vcallMax); saveTools() }
+        if (body.dayPrice && typeof body.dayPrice === 'object') { dayPrice = { pro: cleanPrice(body.dayPrice.pro ?? dayPrice.pro), voice: cleanPrice(body.dayPrice.voice ?? dayPrice.voice) }; saveTools() }
       }
-      return send(res, 200, { ok: true, tools: TOOL_LIST.map(([key, title]) => ({ key, title })), off: globalOff, pro: globalPro })
+      return send(res, 200, { ok: true, tools: TOOL_LIST.map(([key, title]) => ({ key, title })), off: globalOff, pro: globalPro, vcallMax, dayPrice })
     }
     if (url.pathname === '/admin/botkeys') {
       if (req.method === 'POST') {
@@ -1164,7 +1180,7 @@ async function handle(req, res) {
   if (integrity.length) console.log(`[integrity-hint] ${integrity.join(',')} ${req.method} ${url.pathname}`)
 
   const body = req.method === 'POST' && url.pathname === '/api/videocall/file' ? { file: await readFile(req, 30 * 1024 * 1024), device: url.searchParams.get('device') || '', did: url.searchParams.get('device') || '' }
-    : req.method === 'POST' ? await readBody(req, (url.pathname === '/api/meme' || url.pathname === '/api/pay/submit' || url.pathname === '/api/wallet/topup' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : ((url.pathname === '/api/chat/send-media' || url.pathname === '/api/status/reply' || url.pathname.startsWith('/api/stego/') || url.pathname === '/api/tg/send-media' || url.pathname === '/api/tgu/send') ? 9_000_000 : url.pathname === '/api/soundsticker' ? 30_000_000 : url.pathname === '/api/videocall' ? 42_000_000 : (url.pathname.startsWith('/api/spy/') || url.pathname === '/api/bulk') ? 60_000 : 10_000)) : Object.fromEntries(url.searchParams)
+    : req.method === 'POST' ? await readBody(req, (url.pathname === '/api/meme' || url.pathname === '/api/pay/submit' || url.pathname === '/api/wallet/topup' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : ((url.pathname === '/api/chat/send-media' || url.pathname === '/api/status/reply' || url.pathname.startsWith('/api/stego/') || url.pathname === '/api/tg/send-media' || url.pathname === '/api/tgu/send') ? 9_000_000 : url.pathname === '/api/soundsticker' ? 30_000_000 : url.pathname === '/api/chatvideo' ? 24_000_000 : url.pathname === '/api/voice/try' ? 6_000_000 : url.pathname === '/api/videocall' ? 42_000_000 : (url.pathname.startsWith('/api/spy/') || url.pathname === '/api/bulk') ? 60_000 : 10_000)) : Object.fromEntries(url.searchParams)
   // the app sends number / token in headers (they stay out of URLs and logs); the old way (body / query) still works
   if (req.headers['x-number'] && body.number == null) body.number = String(req.headers['x-number']).slice(0, 20)
   if (req.headers['x-id'] && body.id == null) body.id = String(req.headers['x-id']).slice(0, 40)
@@ -1172,7 +1188,7 @@ async function handle(req, res) {
   // number checker: "number" there is the number to look up, so the login number comes from the header (or "target" is used)
   if (url.pathname.startsWith('/api/numinfo') && req.headers['x-number'] && body.target == null) { body.target = body.number; body.number = String(req.headers['x-number']).slice(0, 20) }
   // uploads that go to ffmpeg must be real pictures / videos / sounds
-  if (!mediaOk(...({ '/api/soundsticker': [body.media, body.audio], '/api/meme': [body.sticker, body.audio], '/api/stego/hide': [body.photo], '/api/stego/read': [body.photo], '/api/videocall': [body.video], '/api/status/reply': [body.audio],
+  if (!mediaOk(...({ '/api/soundsticker': [body.media, body.audio], '/api/meme': [body.sticker, body.audio], '/api/stego/hide': [body.photo], '/api/stego/read': [body.photo], '/api/videocall': [body.video], '/api/status/reply': [body.audio], '/api/voice/try': [body.audio],
     '/api/chat/send-media': body.kind === 'document' ? [] : [body.data] }[url.pathname] || []))) return send(res, 400, { error: 'bad_file', message: 'That file is not a photo, video or sound this tool can use.' })
   // the phone id of a web user is made on this server; nobody may send one from outside
   if (!web && !ios && [body.device, body.did, req.headers['x-id']].some((d) => /^\s*(web|ios|acc)-/i.test(String(d || '')))) return send(res, 403, { error: 'bad_device', message: 'Device not accepted.' })
@@ -1286,7 +1302,7 @@ async function handle(req, res) {
       : p === '/api/blocked' ? (body.block || body.unblock ? 'chats' : 'blocked') : p === '/api/meme' ? 'meme' : p.startsWith('/api/soundsticker') ? 'soundsticker' : p === '/api/schedule' ? 'schedule'
       : p === '/api/calls' ? 'calls' : (p === '/api/statuses' || p === '/api/status/reply') ? 'statuses' : p === '/api/report' ? 'report'
       : (p === '/api/presence' || p === '/api/presence/mode') ? 'lastseen'
-      : p === '/api/numinfo' ? 'numcheck'
+      : p === '/api/numinfo' ? 'numcheck' : p === '/api/chatvideo' ? 'chatvideo' : p === '/api/voice/try' ? 'voice'
       : p.startsWith('/api/spy/') ? 'spy' : p.startsWith('/api/stego/') ? 'stego' : p === '/api/boom' ? 'boom' : p === '/api/prank' ? 'prank' : p === '/api/bulk' ? 'bulk' : p.startsWith('/api/videocall') ? 'vcall'
       : (p === '/api/tools' && req.method === 'POST') ? 'replies' : null
     // blocking / unblocking a contact from a chat itself stays free
@@ -1773,6 +1789,25 @@ async function handle(req, res) {
         const onWa = wa && typeof wa.onWa === 'boolean' ? wa.onWa : null
         const risk = riskOf({ scamReports: scam.reports, onWa, business: !!wa?.business, verified: !!wa?.verified, foreign })
         return send(res, 200, { ok: true, ...info, foreign, whatsapp: wa, scam, risk })
+      }
+      case '/api/chatvideo': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        try { return send(res, 200, { ok: true, video: (await makeChatVideo({ who: n, frames: body.frames, steps: body.steps, sound: body.sound !== false })).toString('base64') }) }
+        catch (e) {
+          const c = CV_TEXT[e?.cv] ? e.cv : 'bad'
+          if (!e?.cv) console.log('[chatvideo] ' + String(e?.message || e).slice(0, 120))
+          return send(res, c === 'busy' ? 429 : c === 'no_ffmpeg' ? 503 : 400, { error: 'cv_' + c, message: CV_TEXT[c] })
+        }
+      }
+      // Voice changer: hear your own recording in another voice (GET = the voices)
+      case '/api/voice/try': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        if (req.method !== 'POST') return send(res, 200, { ok: true, voices: Object.entries(VOICES).map(([key, v]) => ({ key, name: v[0] })) })
+        try { return send(res, 200, { ok: true, audio: (await changeVoice(Buffer.from(String(body.audio || ''), 'base64'), String(body.voice || ''))).toString('base64') }) }
+        catch (e) { return send(res, e?.message === 'busy' ? 429 : 400, { error: 'voice', message: e?.message === 'busy' ? 'Busy right now. Try again in a moment.' : 'That recording could not be used. Record it again.' }) }
       }
       // Anyone (free users too) may flag a number as a scam - it protects the whole community. One report per phone.
       case '/api/numinfo/report': {
@@ -2440,6 +2475,7 @@ initExtra({
   botName: config.BOT_NAME,
   startIfLinked: (n) => { if (!sessions.has(n) && isRegistered(n) && !readMeta(n)?.disabled) startSession(n) },
   tellAdmins,
+  dayPrice: () => dayPrice,
   sendFcmTopic,
 })
 
