@@ -73,6 +73,16 @@ export const VCALL_TEXT = {
   bad_file: 'This video cannot be played. Pick another one.',
   failed: 'The call did not go through. Try again.'
 }
+/** The engine's notes of one call, short enough to read: lines that say the same (but for the numbers) once, with how often. */
+export function digest (lines) {
+  const seen = new Map()
+  for (const l of lines) {
+    const key = l.replace(/^[\d.]+ /, '').replace(/\[\d+\]/, '').replace(/PULSE .*/, 'P' + Math.floor(parseFloat(l) / 3)).replace(/[\d.]+/g, '0')
+    const e = seen.get(key)
+    if (e) e.n++; else seen.set(key, { l: l.replace(/\[\d+\] */, ''), n: 1 })
+  }
+  return [...seen.values()].map((e) => e.l + (e.n > 1 ? ` (x${e.n})` : '')).join('\n') + '\n'
+}
 const fail = (code) => { throw new Error(code) }
 
 export function createVideoCall ({ web = async () => true, sock, online, off, settings, save, allowed, dir, shut, library = ownProcess, playDelay = 1200 }) {
@@ -153,9 +163,12 @@ export function createVideoCall ({ web = async () => true, sock, online, off, se
     // times of the main steps, one line in the log for every call: it shows where a slow or silent call stopped
     const steps = [], step = (x) => steps.push(`${x} ${((Date.now() - t0) / 1000).toFixed(1)}s`)
     // what WhatsApp and the media line said, each change once: call states, answers, relay connections, errors (no names or numbers)
-    const media = []
+    const media = [], book = []
+    let pulse = ''
     const remark = (x) => { if (!media.includes(x) && media.length < 40) media.push(x) }
     const logger = (...a) => {
+      if (a[0] === '[ENGINE NOTES]') { if (book.length < 6000) book.push(...a[1]); return }
+      if (a[0] === '[PULSE]') { pulse = `sound ${a[1]}, picture ${a[2]}`; return }
       const tag = String(a[0]).replace(/[[\]]/g, ''), o = a.find((x) => x && typeof x === 'object')
       if (tag === 'RTC CALL STATE') remark(`state${a[1]}@${((Date.now() - t0) / 1000).toFixed(1)}`)
       else if (tag === 'RTC INCOMING CALL STANZA') remark(`got-${o?.tag}`)
@@ -225,7 +238,14 @@ export function createVideoCall ({ web = async () => true, sock, online, off, se
       note(number, false, VCALL_TEXT[e?.message] ? e.message : 'failed')
       if (!VCALL_TEXT[e?.message]) console.log(`[video-call] ${e?.message || e}`)
     } finally {
-      console.log(`[video-call] steps: ${steps.join(', ')} | ${media.join(' ; ')}`)
+      console.log(`[video-call] steps: ${steps.join(', ')} | ${media.join(' ; ')}${pulse ? ' | ' + pulse : ''}`)
+      if (book.length && dir) {
+        const put = (name, lines) => fs.writeFile(path.join(dir, '..', '..', name), digest(lines), { mode: 0o600 }).catch(() => {})
+        put('vcall-last.log', book)
+        // the part that matters when picture or sound is missing: from just before the answer
+        const at = parseFloat(book.find((l) => /PULSE .*"state":[56]/.test(l)) || '0')
+        put('vcall-short.log', book.filter((l) => parseFloat(l) >= at - 3))
+      }
       for (const t of timers) { clearTimeout(t); clearInterval(t) }
       try { client?.disconnect() } catch {}   // leaves the bot's own connection open
       if (keys && keysSet) keys.set = keysSet  // the library wraps this for each call

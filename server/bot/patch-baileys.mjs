@@ -20,17 +20,20 @@ export function patch(src) {
   return { src: out, state: 'patched' }
 }
 export function patchCaller(src) {
-  if (src.includes('ZANE_NEWEST_CALL')) return src
-  const old = /if \(!WasmEngine\.#globalCallbacksRegistered\)\s*this\.#registerGlobalCallbacks\(\);/
-  const wait = 'const VOIP_READY_TIMEOUT_MS = 15_000;'
-  if (!old.test(src)) return ''
-  return src
-    .replace(old, 'WasmEngine.#globalCallbackListeners.clear(); /* ZANE_NEWEST_CALL */\n        this.#registerGlobalCallbacks();\n' +
+  // every step by itself: a server that has an older version of this patch gets only what is new
+  if (!src.includes('ZANE_NEWEST_CALL')) {
+    const old = /if \(!WasmEngine\.#globalCallbacksRegistered\)\s*this\.#registerGlobalCallbacks\(\);/
+    if (!old.test(src)) return ''
+    src = src.replace(old, 'WasmEngine.#globalCallbackListeners.clear(); /* ZANE_NEWEST_CALL */\n        this.#registerGlobalCallbacks();\n' +
       '        WasmEngine.registerGlobalCallbackListener("onVoipReady", () => this.#voipReadyResolver?.());')
+  }
+  return src
     // it waited 15 s before every call for a sign that never came; the engine is ready long before
-    .replace(wait, 'const VOIP_READY_TIMEOUT_MS = 2_500;')
+    .replace('const VOIP_READY_TIMEOUT_MS = 15_000;', 'const VOIP_READY_TIMEOUT_MS = 2_500;')
     // an answered video call starts many threads at once; with none left the engine waits for one for ever
     .replace('const PTHREAD_POOL_SIZE = 20;', 'const PTHREAD_POOL_SIZE = 32;')
+    // the engine's own notes, for the log of the last call
+    .replace(/(?<!ZANE_LOG \*\/ )callbacks\.onLog\?\.\(mapped, msg\);/g, '/* ZANE_LOG */ (globalThis.zaneLog ?? callbacks.onLog)?.(mapped, msg);')
 }
 /** The line for picture and sound of a call goes over WhatsApp's relays. Two mistakes in the library left it at "connecting" for ever:
  *  - it took the first login it was given even when WebRTC refuses it (too long, empty, a line break in it);

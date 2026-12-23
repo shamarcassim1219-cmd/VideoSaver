@@ -185,6 +185,7 @@ case "${1:-}" in
     ;;
 
   logs)    $SSH 'journalctl -u ms-bot -f -n 50' ;;
+  vcall)   $SSH 'journalctl -u ms-bot --no-pager -n 3000 | grep "steps:" | tail -1; cut -c1-230 /opt/ms-bot/data/vcall-short.log 2>/dev/null' ;;
   status)  $SSH 'systemctl --no-pager status ms-bot cloudflared | head -20; free -h; df -h / | tail -1' ;;
   restart) $SSH 'systemctl restart ms-bot && echo restarted' ;;
 

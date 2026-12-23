@@ -60,6 +60,8 @@ export function callLibrary ({ caller = 'baileys-caller', baileys = '@whiskeysoc
       else if (m.t === 'ready') { ready = true; resolve(client) }
       else if (m.t === 'fail') { if (ready && onStart) { onStart.no(new Error(m.error)); onStart = null } else if (!ready) finish(m.error); else logger('[ENGINE ERROR]', m.error); if (!call) p.kill('SIGKILL') }
       else if (m.t === 'started') { onStart?.yes(); onStart = null }
+      else if (m.t === 'notes') logger('[ENGINE NOTES]', m.notes)
+      else if (m.t === 'pulse') { net = m.net; logger('[PULSE]', m.sound, m.picture) }
       else if (m.t === 'state') { if (call) call.state = m.state }
       else if (m.t === 'ended') { net = m.net; if (call) { call.state = 0; call._done(m.reason) } }
     })

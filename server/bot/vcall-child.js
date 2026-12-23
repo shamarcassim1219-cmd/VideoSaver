@@ -49,6 +49,22 @@ const rpc = (path, args) => new Promise((resolve, reject) => { const id = ++seq;
 const far = (path) => (...args) => rpc(path, args)
 const events = new EventEmitter()
 let client = null, call = null
+// what the engine writes about itself: sent on in small bundles, without numbers and keys
+let notes = []
+const born = Date.now()
+const note = (x) => { if (notes.length < 2000) notes.push(`${((Date.now() - born) / 1000).toFixed(1)} ${String(x).replace(/\s+/g, ' ').replace(/\d{7,}/g, '#').replace(/[A-Fa-f0-9]{20,}/g, '#').slice(0, 260)}`) }
+const flush = () => { if (notes.length) { say({ t: 'notes', notes }); notes = [] } }
+setInterval(flush, 400).unref()
+globalThis.zaneLog = (level, text) => note(`${String(level)[0]} ${text}`)
+const errWrite = process.stderr.write.bind(process.stderr)
+process.stderr.write = (x, ...r) => { note('ffmpeg ' + x); return errWrite(x, ...r) }
+/** Once a second of a call: is picture and sound going in, and is anything going out and coming back? */
+function pulse () {
+  const a = client?._feeder, v = client?._videoFeeder, n = client?._relay?.getStats?.()
+  const p = { state: call?.state, sound: a ? `${a.chunksEmitted}/${a.underflowChunks} ${a.currentTrack ? (/mp4$/.test(a.currentTrack) ? 'video' : a.currentTrack) : 'nothing'}` : 'off', picture: v ? `${v.framesEmitted}/${v.underflowFrames} ${v.width}x${v.height}@${v.fps} ${v.currentTrack ? (/mp4$/.test(v.currentTrack) ? 'video' : v.currentTrack) : 'nothing'}` : 'off', out: n?.sentPackets, in: n?.receivedPackets, lines: n?.openConnections }
+  note('PULSE ' + JSON.stringify(p))
+  say({ t: 'pulse', net: n && { sentPackets: n.sentPackets, receivedPackets: n.receivedPackets }, sound: p.sound, picture: p.picture })
+}
 
 process.on('message', async (m) => {
   if (m.t === 'ping') return say({ t: 'pong' })
@@ -82,7 +98,7 @@ async function init ({ creds, user, lib, address }) {
     }
   }
   for (const k of ['query', 'sendNode', 'waitForMessage', 'getUSyncDevices', 'assertSessions', 'presenceSubscribe']) sock[k] = far(k)
-  client = new VoipClient({ socket: sock, baileys, logger: (...a) => say({ t: 'log', a: a.map((x) => (x && typeof x === 'object' ? { tag: x.tag, error: x.error, message: x.message } : x)) }) })
+  client = new VoipClient({ socket: sock, baileys, logger: (...a) => { if (/AUDIO|VIDEO|STATE|START CALL|ERROR|STANZA\]/.test(String(a[0]))) note('L ' + a.map((x) => (x && typeof x === 'object' ? JSON.stringify(x, (k, y) => (y instanceof Uint8Array ? `<${y.length}>` : y)) : x)).join(' ')); say({ t: 'log', a: a.map((x) => (x && typeof x === 'object' ? { tag: x.tag, error: x.error, message: x.message } : x)) }) } })
   await client.connect()
   watched(client._engine, 'engine')
   watched(client._signaling, 'signaling')
@@ -94,8 +110,9 @@ async function start ({ number, opts }) {
   say({ t: 'started' })
   let state = -1
   const look = setInterval(() => { if (call.state !== state) say({ t: 'state', state: state = call.state }) }, 60)
+  const beat = setInterval(pulse, 1000)
   const reason = await call.waitForEnd()
-  clearInterval(look)
+  clearInterval(look); clearInterval(beat); pulse(); flush()
   const net = client._relay?.getStats?.()
   say({ t: 'ended', reason, net: net && { sentPackets: net.sentPackets, receivedPackets: net.receivedPackets } })
   // a moment for the goodbye to reach WhatsApp through the server
