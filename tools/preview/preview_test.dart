@@ -280,6 +280,7 @@ void main() {
         await _start(t);
         final old = FlutterError.onError;
         FlutterError.onError = (d) => debugPrint('PAGE-ERROR editor ${d.exceptionAsString().split('\n').first}');
+        try {
         final bytes = await photo(t);
         EditedPhoto? got;
         await t.pumpWidget(_app(Builder(builder: (c) => Scaffold(body: Center(child: TextButton(onPressed: () async => got = await PhotoEditor.open(c, bytes, caption: 'hello'), child: const Text('go')))))));
@@ -395,7 +396,12 @@ void main() {
         await _wait(t, 5);
         expect(got, isNull);
         expect(find.text('go'), findsOneWidget);
-        FlutterError.onError = old;
         await t.pumpWidget(const SizedBox());
+        } catch (e, s) {
+          debugPrint('EDITOR-FAILED $e\n${s.toString().split('\n').where((l) => l.contains('preview_test')).join('\n')}');
+          rethrow;
+        } finally {
+          FlutterError.onError = old;
+        }
       }, () => _mock));
 }
