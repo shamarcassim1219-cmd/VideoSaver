@@ -478,6 +478,8 @@ class BotApi {
           .cast<String, dynamic>();
   Future<Map<String, dynamic>> sendMessage(String id, String text, {List<int>? photo}) async =>
       ((await _call('/api/support/send', body: {'id': id, 'text': text, if (photo != null) 'image': base64Encode(photo)}))['thread'] as Map).cast<String, dynamic>();
+  /// Tells the team that I am typing in this chat.
+  Future<void> supportTyping(String id) => _call('/api/support/typing', body: {'id': id});
   /// Leaves the AI helper: from now on the Local Team answers this chat.
   Future<Map<String, dynamic>> supportHuman(String id) async =>
       ((await _call('/api/support/human', body: {'id': id}))['thread'] as Map).cast<String, dynamic>();

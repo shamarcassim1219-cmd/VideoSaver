@@ -221,6 +221,18 @@ class _ThreadScreenState extends State<ThreadScreen> {
   Timer? _poll;
   bool _sending = false;
   Uint8List? _photo;
+  bool _loading = false;
+  int _askNo = 0; // goes up with every send: an answer that was asked for before it is old
+  DateTime _toldTyping = DateTime(2000);
+  final _shown = <int>{}; // answers that have been written out already
+  Set<int>? _old; // the messages that were there when the page was opened
+
+  void _typing(String v) {
+    final id = _id;
+    if (id == null || v.trim().isEmpty || DateTime.now().difference(_toldTyping).inMilliseconds < 2500) return;
+    _toldTyping = DateTime.now();
+    BotApi.I.supportTyping(id).catchError((_) {});
+  }
 
   Future<void> _pick() async {
     try {
@@ -240,6 +252,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
   Future<void> _human() async {
     final id = _id;
     if (id == null || _sending) return;
+    _askNo++;
     setState(() => _sending = true);
     try {
       final t = await BotApi.I.supportHuman(id);
@@ -257,7 +270,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
     super.initState();
     _id = widget.threadId;
     _load();
-    _poll = Timer.periodic(const Duration(seconds: 4), (_) => _load());
+    _poll = Timer.periodic(const Duration(milliseconds: 1500), (_) => _load());
   }
 
   @override
@@ -270,15 +283,24 @@ class _ThreadScreenState extends State<ThreadScreen> {
 
   Future<void> _load() async {
     final id = _id;
-    if (id == null) return;
+    if (id == null || _loading || _sending) return;
+    _loading = true;
+    final no = _askNo;
     try {
       final t = await BotApi.I.thread(id);
+      if (!mounted || no != _askNo || id != _id) return;
       final grew = ((t['messages'] as List?)?.length ?? 0) != ((_t?['messages'] as List?)?.length ?? 0);
-      if (!mounted) return;
-      setState(() => _t = t);
-      if (grew) _toBottom();
-      SupportUnread.I.refresh(); // the server marked it read: the red number goes away now
-    } catch (_) {}
+      final typing = t['typing'] == true && _t?['typing'] != true;
+      setState(() {
+        _t = t;
+        _old ??= {for (final m in (t['messages'] as List? ?? const [])) ((m as Map)['at'] as num? ?? 0).toInt()};
+      });
+      if (grew || typing) _toBottom();
+      if (grew) SupportUnread.I.refresh(); // the server marked it read: the red number goes away now
+    } catch (_) {
+    } finally {
+      _loading = false;
+    }
   }
 
   void _toBottom() => WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -289,8 +311,10 @@ class _ThreadScreenState extends State<ThreadScreen> {
     final text = _input.text.trim();
     final photo = _photo;
     if ((text.isEmpty && photo == null) || _sending) return;
+    _askNo++;
     setState(() => _sending = true);
     try {
+      _old ??= {};
       final t = _id == null
           ? await BotApi.I.newThread('help', 'Help', text, info: 'v${Config.appVersion}', photo: photo)
           : await BotApi.I.sendMessage(_id!, text, photo: photo);
@@ -312,7 +336,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
         final title = _t == null ? (widget.helpMode ? tr('helpChat') : '') : (_t!['type'] == 'help' ? tr('helpChat') : tr('subj_${_t!['subject']}'));
         // the AI helper answers: its reply to the last message is on the way
         final ai = _t?['ai'] == true && _t?['status'] != 'closed';
-        final waiting = ai && msgs.isNotEmpty && msgs.last['from'] == 'user';
+        final waiting = _t?['status'] != 'closed' && (_t?['typing'] == true || (ai && msgs.isNotEmpty && msgs.last['from'] == 'user'));
         return Scaffold(
           appBar: AppBar(title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)), actions: [
             if (ai)
@@ -335,15 +359,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                     ]),
                   ),
                 for (final m in msgs) _bubble(m),
-                if (waiting)
-                  Padding(
-                    padding: const EdgeInsets.all(10),
-                    child: Row(children: [
-                      SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: VC.green)),
-                      const SizedBox(width: 10),
-                      Text(tx('AI assistant is writing…'), style: TextStyle(color: VC.sub, fontSize: 13)),
-                    ]),
-                  ),
+                if (waiting) _TypingBubble(name: ai ? tx('AI assistant') : 'Local Team'),
                 if (_t?['status'] == 'closed')
                   Padding(padding: const EdgeInsets.all(12), child: Text(tr('closed'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub, fontSize: 12))),
               ]),
@@ -400,6 +416,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                   Expanded(
                     child: TextField(
                       controller: _input,
+                      onChanged: _typing,
                       minLines: 1,
                       maxLines: 4,
                       textCapitalization: TextCapitalization.sentences,
@@ -441,6 +458,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
 
   Widget _bubble(Map m) {
     final me = m['from'] == 'user';
+    final key = ((m['at'] as num?) ?? 0).toInt();
     final at = DateTime.fromMillisecondsSinceEpoch(((m['at'] as num?) ?? 0).toInt());
     String two(int x) => x.toString().padLeft(2, '0');
     return Align(
@@ -468,11 +486,105 @@ class _ThreadScreenState extends State<ThreadScreen> {
                 child: ClipRRect(borderRadius: BorderRadius.circular(10), child: _img(m['img'].toString(), 200)),
               ),
             ),
-          if ((m['text'] ?? '').toString().isNotEmpty) SelectableText(m['text'].toString(), style: const TextStyle(fontSize: 14.5)),
+          if ((m['text'] ?? '').toString().isNotEmpty)
+            // an answer that comes in while the page is open is written out letter by letter
+            if (!me && _old != null && !_old!.contains(key) && !_shown.contains(key))
+              _WriteOut(m['text'].toString(), key: ValueKey(key), onDone: () => _shown.add(key))
+            else
+              SelectableText(m['text'].toString(), style: const TextStyle(fontSize: 14.5)),
           const SizedBox(height: 2),
           Text('${two(at.hour)}:${two(at.minute)}', style: TextStyle(fontSize: 10.5, color: VC.sub)),
         ]),
       ),
+    );
+  }
+}
+
+/// Three moving dots, like WhatsApp shows while the other side is typing.
+class _TypingBubble extends StatefulWidget {
+  const _TypingBubble({required this.name});
+  final String name;
+  @override
+  State<_TypingBubble> createState() => _TypingBubbleState();
+}
+
+class _TypingBubbleState extends State<_TypingBubble> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Align(
+        alignment: Alignment.centerLeft,
+        child: Semantics(
+          label: tx('typing…'),
+          child: Container(
+            margin: const EdgeInsets.symmetric(vertical: 4),
+            padding: const EdgeInsets.fromLTRB(12, 9, 14, 11),
+            decoration: BoxDecoration(
+              color: VC.card,
+              borderRadius: const BorderRadius.only(topLeft: Radius.circular(16), topRight: Radius.circular(16), bottomRight: Radius.circular(16), bottomLeft: Radius.circular(4)),
+            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(widget.name, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: VC.green)),
+              const SizedBox(height: 9),
+              RepaintBoundary(
+                child: AnimatedBuilder(
+                  animation: _c,
+                  builder: (_, __) => Row(mainAxisSize: MainAxisSize.min, children: [
+                    for (var i = 0; i < 3; i++) _dot(i),
+                  ]),
+                ),
+              ),
+            ]),
+          ),
+        ),
+      );
+
+  Widget _dot(int i) {
+    // each dot jumps in turn, then all of them rest a moment
+    final x = (_c.value - i * 0.16) % 1.0;
+    final up = x < 0.4 ? Curves.easeInOut.transform(x < 0.2 ? x / 0.2 : (0.4 - x) / 0.2) : 0.0;
+    return Transform.translate(
+      offset: Offset(0, -5 * up),
+      child: Container(
+        width: 8,
+        height: 8,
+        margin: const EdgeInsets.only(right: 5),
+        decoration: BoxDecoration(shape: BoxShape.circle, color: Color.lerp(VC.sub, VC.green, up)),
+      ),
+    );
+  }
+}
+
+/// Writes a text out letter by letter. The rest is there but not visible yet, so nothing on the page moves.
+class _WriteOut extends StatelessWidget {
+  const _WriteOut(this.text, {super.key, required this.onDone});
+  final String text;
+  final VoidCallback onDone;
+
+  @override
+  Widget build(BuildContext context) {
+    final all = text.characters;
+    final n = all.length;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: n.toDouble()),
+      duration: Duration(milliseconds: (n * 16).clamp(200, 3000).toInt()),
+      onEnd: onDone,
+      builder: (_, v, __) {
+        final k = v.floor();
+        return Text.rich(
+          TextSpan(children: [
+            TextSpan(text: all.take(k).toString()),
+            TextSpan(text: all.skip(k).toString(), style: const TextStyle(color: Colors.transparent)),
+          ]),
+          style: const TextStyle(fontSize: 14.5),
+        );
+      },
     );
   }
 }

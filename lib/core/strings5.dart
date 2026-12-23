@@ -1,7 +1,7 @@
 // English text -> [Sinhala, Tamil]. Used through tx() in lang.dart.
 const Map<String, List<String>> kUi = {
+  'typing…': ['ලියනවා…', 'எழுதுகிறார்…'],
   'AI assistant': ['AI සහායක', 'AI உதவியாளர்'],
-  'AI assistant is writing…': ['AI සහායක ලියනවා…', 'AI உதவியாளர் எழுதுகிறார்…'],
   'Talk to the team': ['කණ්ඩායමට කියන්න', 'குழுவுடன் பேசு'],
   'Add a photo': ['පින්තූරයක් දාන්න', 'படம் சேர்'],
   'That photo cannot be used. Send a JPG, PNG or WebP picture.': ['ඒ පින්තූරය ගන්න බැහැ. JPG, PNG හෝ WebP එකක් එවන්න.', 'அந்தப் படத்தைப் பயன்படுத்த முடியாது. JPG, PNG அல்லது WebP அனுப்பவும்.'],

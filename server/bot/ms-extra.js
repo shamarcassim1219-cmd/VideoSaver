@@ -133,6 +133,10 @@ function handOver(t, say) {
   C.tellAdmins?.(`👤 Needs you: ${(asked || 'Photo').slice(0, 120)}`, 'Shamar', 'inbox:' + t.id)
 }
 const answering = new Set()
+// who is typing right now, for a few seconds after each key ('<thread>:user' / '<thread>:admin'); only in memory
+const typingAt = new Map()
+const setTyping = (id, who) => { typingAt.set(`${id}:${who}`, now()); if (typingAt.size > 500) for (const [k, v] of typingAt) if (now() - v > 6000) typingAt.delete(k) }
+const isTyping = (id, who) => now() - (typingAt.get(`${id}:${who}`) || 0) < 6000
 /** A new message of the customer: the AI answers it in the background, or the team is told. */
 async function answer(t) {
   const lastUser = () => t.messages.at(-1)?.from === 'user' ? t.messages.at(-1) : null
@@ -319,7 +323,12 @@ export async function appExtra(req, res, url, body) {
     const t = mine(body.id)
     if (!t) return send(res, 404, { error: 'not_found' }), true
     if (t.unreadUser) { t.unreadUser = 0; saveSup() }
-    return send(res, 200, { thread: userThread(t, true) }), true
+    return send(res, 200, { thread: { ...userThread(t, true), typing: answering.has(t.id) || isTyping(t.id, 'admin') } }), true
+  }
+  if (p === '/api/support/typing' && req.method === 'POST') {
+    const t = mine(body.id)
+    if (t && t.status !== 'closed') setTyping(t.id, 'user')
+    return send(res, 200, { ok: true }), true
   }
   if (p === '/api/support/send' && req.method === 'POST') {
     const t = mine(body.id)
@@ -330,6 +339,7 @@ export async function appExtra(req, res, url, body) {
     if (!text && !img) return send(res, 400, { error: 'empty' }), true
     if (t.status === 'closed') return send(res, 403, { error: 'closed', message: 'The Local Team closed this chat. Start a new message if you need more help.' }), true
     addMsg(t, 'user', text, img)
+    typingAt.delete(t.id + ':user')
     saveSup()
     answerSoon(t)
     return send(res, 200, { ok: true, thread: userThread(t, true) }), true
@@ -516,7 +526,12 @@ export async function adminExtra(req, res, url) {
     const t = sup.threads.find((x) => x.id === q.id)
     if (!t) return send(res, 404, { error: 'not_found' }), true
     if (t.unreadAdmin) { t.unreadAdmin = 0; saveSup() }
-    return send(res, 200, { thread: { ...pubThread(t, true), info: t.info || '' } }), true
+    return send(res, 200, { thread: { ...pubThread(t, true), info: t.info || '', typing: isTyping(t.id, 'user') } }), true
+  }
+  if (p === '/admin/support/typing' && req.method === 'POST') {
+    const t = sup.threads.find((x) => x.id === String(body.id || ''))
+    if (t && t.status !== 'closed') setTyping(t.id, 'admin')
+    return send(res, 200, { ok: true }), true
   }
   if (p === '/admin/support/img') {
     const t = sup.threads.find((x) => x.id === q.id)
@@ -531,6 +546,7 @@ export async function adminExtra(req, res, url) {
       const text = String(body.text || '').trim()
       if (!text) return send(res, 400, { error: 'empty', message: 'Write a reply.' }), true
       addMsg(t, 'admin', text)
+      typingAt.delete(t.id + ':admin')
       if (t.bot) t.human = true   // a person took over
       if (body.close) t.status = 'closed'
       // push a background notification to this phone, even if the app is closed
