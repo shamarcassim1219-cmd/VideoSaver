@@ -508,7 +508,7 @@ function tokenOk(n, meta, tok) {
   }
   return !!(meta.prevToken && safeEqual(meta.prevToken, tok) && Date.now() - (meta.rotatedAt || 0) < 7 * 24 * 3600_000)
 }
-const ACC = Symbol('account')   // set by the server on a request; a request body cannot hold a symbol
+const ACC = Symbol.for('account')   // set by the server on a request; a request body cannot hold a symbol
 const LANG_ONLY = Symbol('language')   // apps up to 4.1.11 change the bot's language without saying which account is logged in
 function auth(body, req) {
   // Accept credentials from JSON/query parameters and Android request headers.
@@ -2529,7 +2529,7 @@ setInterval(() => {
 
 initExtra({
   dataDir: path.resolve(SESSIONS_DIR, '..'),
-  send, readBody, cleanNumber, readMeta, tokenOk, deviceNumber, clearDeviceResets, deviceResetsLeft, devicesOf, devicesForNumber, getOffers, planOf, addDays, freeDevice: (d) => freeDevice(holderOf(d)), ownerOf, accountEmail, accId,
+  send, readBody, cleanNumber, readMeta, tokenOk, deviceNumber, clearDeviceResets, deviceResetsLeft, devicesOf, devicesForNumber, getOffers, planOf, addDays, freeDevice: (d) => freeDevice(holderOf(d)), ownerOf, holderOf, accountEmail, accId,
   botName: config.BOT_NAME,
   startIfLinked: (n) => { if (!sessions.has(n) && isRegistered(n) && !readMeta(n)?.disabled) startSession(n) },
   tellAdmins,

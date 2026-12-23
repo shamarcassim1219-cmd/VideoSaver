@@ -6,8 +6,9 @@ import { aiReady, supportAnswer, wantsHuman, helloText, handText } from './suppo
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { walletOf, walletCredit, walletAdjust, walletsAll, walletBuy, walletBuyDays, PICK_MAX, claimNumber, giftStatus, planOfDevice, packageOfDevice, FEATURES, priceAmount, findOffer, promoStatus, promoCheck, promoPrice, promoHold, promoUse, WALLET_CURRENCY, WALLET_MIN_TOPUP, WALLET_MAX_TOPUP } from './plans.js'
+import { walletOf, walletCredit, walletAdjust, walletsAll, walletBuy, walletBuyDays, PICK_MAX, claimNumber, giftStatus, planOfDevice, packageOfDevice, FEATURES, priceAmount, findOffer, promoStatus, promoCheck, promoPrice, promoHold, promoUse, numberOwner, isAcc, WALLET_CURRENCY, WALLET_MIN_TOPUP, WALLET_MAX_TOPUP } from './plans.js'
 
+const ACC = Symbol.for('account')   // set by server.js on a request: the account it is logged in with
 let C = null            // helpers from server.js (see initExtra)
 let pay = { payments: [], bank: { holder: '', account: '', bank: '', branch: '', note: '' }, bankOn: true, methods: [], logo: { file: '', v: 0 } }
 let sup = { threads: [] }
@@ -29,7 +30,19 @@ export function initExtra(ctx) {
   C = ctx
   pay = load('payments.json', pay)
   sup = load('support.json', sup)
+  // help chats belong to the email account. The ones from before: to the account that holds their number, else to the first
+  // account of that phone (never to whoever logs in there next).
+  if (!sup.byAcc) {
+    for (const t of sup.threads) {
+      const a = [numberOwner(t.number || ''), C.ownerOf?.(t.device)].find(isAcc)
+      if (a && !t.acc) t.acc = a
+    }
+    sup.byAcc = true
+    if (sup.threads.length) saveSup()
+  }
 }
+/** Who the chat belongs to: the account it was written from, or the phone when nobody was logged in. */
+const whose = (t) => t.acc || t.device
 
 /** base64 picture -> saved jpg/png file name, or an error text */
 function savePicture(b64, prefix) {
@@ -81,7 +94,7 @@ const lastOf = (n) => pay.payments.filter((p) => p.number === n).sort((a, b) => 
 /** The last plan payment: of the number, or of this phone when no number is linked. */
 const lastFor = (n, dev) => (n ? lastOf(n) : pay.payments.filter((p) => !p.number && own(p) === dev && p.type !== 'topup').sort((a, b) => b.created - a.created)[0] || null)
 /** The account (or phone) a payment belongs to: what was sent before the account update moved along. */
-const own = (p) => C.ownerOf(p.device)
+const own = (p) => p.acc || C.ownerOf(p.device)
 const pubOffers = () => C.getOffers().filter((o) => !o.feats || o.feats.length).map((o) => ({ ...o, amount: priceAmount(o.price) }))
 const pubPay = (p) => p && ({ type: p.type || 'plan', amount: p.amount || 0, id: p.id, status: p.status, reason: p.reason || '', offer: p.offer, days: p.days, price: p.price, method: p.method || '', ref: p.ref, created: p.created, decided: p.decided || 0 })
 
@@ -141,7 +154,7 @@ const isTyping = (id, who) => now() - (typingAt.get(`${id}:${who}`) || 0) < 6000
 /** What the server itself knows about the customer of this chat, for the AI: nothing here comes from what they typed. */
 export function customerFacts(t) {
   let bot = null
-  try { bot = C.botOfDevice?.(t.device) || null } catch {}
+  try { bot = C.botOfDevice?.(whose(t)) || null } catch {}
   const me = own(t), plan = planOfDevice(me), left = (plan?.until || 0) - now(), out = []
   const long = (ms) => ms > 48 * 3600_000 ? `${Math.floor(ms / 86400_000)} days` : `${Math.max(1, Math.ceil(ms / 3600_000))} hours`
   const exact = (ms) => { const m = Math.max(1, Math.floor(ms / 60_000)), d = Math.floor(m / 1440), h = Math.floor(m / 60) % 24; return d ? `${d} days and ${h} hours` : h ? `${h} hours and ${m % 60} minutes` : `${m} minutes` }
@@ -321,16 +334,24 @@ export async function appExtra(req, res, url, body) {
   // ---- support ----
   if (!p.startsWith('/api/support/')) return false
   if (!dev) return send(res, 400, { error: 'no_device' }), true
-  const mine = (id) => sup.threads.find((t) => t.id === String(id || '') && t.device === dev)
+  // another email on the same phone starts with an empty Help page; the same email finds its chats on every phone
+  const acc = body[ACC] || ''
+  if (acc) {   // written on this phone before logging in (for example "I cannot log in"): goes along with the login
+    let moved = false
+    for (const t of sup.threads) if (!t.acc && t.device === dev) { t.acc = acc; moved = true }
+    if (moved) saveSup()
+  }
+  const isMine = (t) => acc ? t.acc === acc : !t.acc && t.device === dev
+  const mine = (id) => sup.threads.find((t) => t.id === String(id || '') && isMine(t))
   if (p === '/api/support/subjects') return send(res, 200, { subjects: SUBJECTS }), true
   if (p === '/api/support/list') {
-    return send(res, 200, { threads: sup.threads.filter((t) => t.device === dev).sort((a, b) => b.updated - a.updated).map((t) => userThread(t)) }), true
+    return send(res, 200, { threads: sup.threads.filter(isMine).sort((a, b) => b.updated - a.updated).map((t) => userThread(t)) }), true
   }
   if (p === '/api/support/new' && req.method === 'POST') {
     const type = body.type === 'help' ? 'help' : 'report'
     const text = String(body.text || '').trim()
     if (!text && !body.image) return send(res, 400, { error: 'empty', message: 'Write your message.' }), true
-    const open = sup.threads.filter((t) => t.device === dev && t.status === 'open')
+    const open = sup.threads.filter((t) => isMine(t) && t.status === 'open')
     if (open.length >= 5) return send(res, 429, { error: 'too_many', message: 'You already have 5 open messages. Wait for a reply first.' }), true
     if (type === 'help') {
       const h = open.find((t) => t.type === 'help')
@@ -343,7 +364,7 @@ export async function appExtra(req, res, url, body) {
     let img = ''
     if (body.image) { const r = savePicture(body.image, 'sup'); if (r.error) return send(res, 400, BAD_PIC), true; img = r.name }
     const t = {
-      id: id8(), type, device: dev, number: C.cleanNumber(body.number || ''),
+      id: id8(), type, device: dev, ...(acc ? { acc } : {}), number: C.cleanNumber(body.number || ''),
       subject: type === 'help' ? 'Help' : (SUBJECTS.includes(body.subject) ? body.subject : 'Other'),
       info: String(body.info || '').slice(0, 300), lang: ['en', 'si', 'singlish', 'ta', 'tanglish'].includes(body.lang) ? body.lang : '', status: 'open', created: now(), updated: now(), messages: []
     }
@@ -604,7 +625,7 @@ export async function adminExtra(req, res, url) {
       if (t.bot) t.human = true   // a person took over
       if (body.close) { t.status = 'closed'; t.bye = false }
       // push a background notification to this phone, even if the app is closed
-      notify(t.device, 'Local Team replied', text, 'support')
+      notify(whose(t), 'Local Team replied', text, 'support')
     } else if (p.endsWith('/close')) { t.status = 'closed'; t.bye = false }
     else sup.threads.splice(i, 1)
     saveSup()
@@ -617,7 +638,7 @@ export async function adminExtra(req, res, url) {
     C.clearDeviceResets(dev)
     // the answer also lands in the phone's Help chat (latest help thread, reopened), plus a notification that opens it
     const msg = '✅ The Local Team gave you one more number change. You can change your number now.'
-    const th = sup.threads.filter((t) => t.device === dev && t.type === 'help').sort((a, b) => b.updated - a.updated)[0]
+    const th = sup.threads.filter((t) => (t.acc ? t.acc === C.holderOf(dev) : t.device === dev) && t.type === 'help').sort((a, b) => b.updated - a.updated)[0]
     if (th) { addMsg(th, 'admin', msg); th.status = 'open'; saveSup() }
     notify(dev, 'Local Team replied', msg, 'support')
     return send(res, 200, { ok: true, resetsLeft: C.deviceResetsLeft(dev) }), true
@@ -637,7 +658,7 @@ export async function adminExtra(req, res, url) {
       freed++
       freedDevices.push(dev.slice(0, 10))
       const msg = '✅ The Local Team reset your phone. You can now link a different WhatsApp number.'
-      const th = sup.threads.filter((t) => t.device === dev && t.type === 'help').sort((a, b) => b.updated - a.updated)[0]
+      const th = sup.threads.filter((t) => (t.acc ? t.acc === C.holderOf(dev) : t.device === dev) && t.type === 'help').sort((a, b) => b.updated - a.updated)[0]
       if (th) { addMsg(th, 'admin', msg); th.status = 'open'; saveSup() }
       notify(dev, 'Local Team', msg, 'support')
     }
@@ -650,7 +671,7 @@ export async function adminExtra(req, res, url) {
 // ---------------- admin: one bot's account details (no WhatsApp message content) ----------------
 export function accountExtra(n, devices) {
   const pays = pay.payments.filter((p) => p.number === n).sort((a, b) => b.created - a.created).slice(0, 20).map(pubPay)
-  const ts = sup.threads.filter((t) => devices.includes(t.device) || (t.number && t.number === n))
+  const ts = sup.threads.filter((t) => devices.includes(whose(t)) || (t.number && t.number === n))
   return {
     payments: pays,
     support: {
