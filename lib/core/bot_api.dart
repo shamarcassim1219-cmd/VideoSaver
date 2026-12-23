@@ -473,11 +473,17 @@ class BotApi {
       (((await _call('/api/support/list'))['threads'] as List?) ?? []).cast<Map<String, dynamic>>();
   Future<Map<String, dynamic>> thread(String id) async =>
       ((await _call('/api/support/thread', query: {'id': id}))['thread'] as Map).cast<String, dynamic>();
-  Future<Map<String, dynamic>> newThread(String type, String subject, String text, {String info = '', String? number}) async =>
-      ((await _call('/api/support/new', body: {'type': type, 'subject': subject, 'text': text, 'number': number ?? this.number, 'info': info}))['thread'] as Map)
+  Future<Map<String, dynamic>> newThread(String type, String subject, String text, {String info = '', String? number, List<int>? photo}) async =>
+      ((await _call('/api/support/new', body: {'type': type, 'subject': subject, 'text': text, 'number': number ?? this.number, 'info': info, if (photo != null) 'image': base64Encode(photo)}))['thread'] as Map)
           .cast<String, dynamic>();
-  Future<Map<String, dynamic>> sendMessage(String id, String text) async =>
-      ((await _call('/api/support/send', body: {'id': id, 'text': text}))['thread'] as Map).cast<String, dynamic>();
+  Future<Map<String, dynamic>> sendMessage(String id, String text, {List<int>? photo}) async =>
+      ((await _call('/api/support/send', body: {'id': id, 'text': text, if (photo != null) 'image': base64Encode(photo)}))['thread'] as Map).cast<String, dynamic>();
+  /// Leaves the AI helper: from now on the Local Team answers this chat.
+  Future<Map<String, dynamic>> supportHuman(String id) async =>
+      ((await _call('/api/support/human', body: {'id': id}))['thread'] as Map).cast<String, dynamic>();
+  /// A photo sent in a help chat (load it with [headers]).
+  String supportImgUrl(String id, String name) =>
+      '${Config.botServer}/api/support/img?id=${Uri.encodeQueryComponent(id)}&name=${Uri.encodeQueryComponent(name)}&device=${Uri.encodeQueryComponent(_device)}';
 }
 
 /// A file as the body of a request, read bit by bit so that the page can show how much has gone.

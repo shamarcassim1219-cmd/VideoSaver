@@ -2,6 +2,7 @@
 //  Zanebot: plan payments (bank slip + reference number) and in-app support (Report a problem + Help chat).
 //  Data: <data dir>/payments.json, <data dir>/support.json, pictures in <data dir>/uploads/.
 // =====================================================================
+import { aiReady, supportAnswer, wantsHuman, helloText, handText } from './support-ai.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
@@ -100,24 +101,67 @@ function mayPay(body) {
 }
 
 // ---------------- support ----------------
+const BAD_PIC = { error: 'bad_picture', message: 'That photo cannot be used. Send a JPG, PNG or WebP picture.' }
 const SUBJECTS = ['Bot not working', 'Payment or plan', 'Video download', 'App problem', 'Other']
 // Auto-reply sent the moment someone opens a help chat, so they are never left waiting with no answer.
 const WELCOME_SUPPORT = '👋 Welcome to support! Thanks for reaching out. Tell us what you need and the team will reply here as soon as possible. 💬'
 const pubThread = (t, withMsgs) => ({
   id: t.id, type: t.type, subject: t.subject, status: t.status, created: t.created, updated: t.updated,
-  number: t.number || '', device: t.device, unread: t.unreadUser || 0, unreadAdmin: t.unreadAdmin || 0,
+  ai: !!t.bot && !t.human, number: t.number || '', device: t.device, unread: t.unreadUser || 0, unreadAdmin: t.unreadAdmin || 0,
   last: t.messages.length ? { from: t.messages.at(-1).from, text: t.messages.at(-1).text, at: t.messages.at(-1).at } : null,
   ...(withMsgs ? { messages: t.messages } : {})
 })
 /** For the user's own app: without the phone id. */
 const userThread = (t, withMsgs) => { const { device, ...out } = pubThread(t, withMsgs); return out }
-function addMsg(t, from, text, img) {
-  t.messages.push({ from, text: String(text || '').slice(0, 2000), img: img || '', at: now() })
+function addMsg(t, from, text, img, ai = false) {
+  t.messages.push({ from, text: String(text || '').slice(0, 2000), img: img || '', at: now(), ...(ai ? { ai: true } : {}) })
   if (t.messages.length > 300) t.messages.splice(0, t.messages.length - 300)
   t.updated = now()
   if (from === 'user') t.unreadAdmin = (t.unreadAdmin || 0) + 1
   else t.unreadUser = (t.unreadUser || 0) + 1
 }
+
+const tellTeam = (t, text) => C.tellAdmins?.(`${t.type === 'help' ? '💬 Help chat' : '💬 ' + t.subject}: ${(text || 'Photo').slice(0, 120)}`, 'Shamar', 'inbox:' + t.id)
+/** From here on people answer this chat, the AI stays quiet. */
+function handOver(t, say) {
+  if (t.human) return
+  t.human = true
+  const asked = t.messages.filter((m) => m.from === 'user').at(-1)?.text || ''
+  addMsg(t, 'admin', say || handText(asked), '', true)
+  t.unreadAdmin = Math.max(1, t.unreadAdmin || 0)
+  saveSup()
+  C.tellAdmins?.(`👤 Needs you: ${(asked || 'Photo').slice(0, 120)}`, 'Shamar', 'inbox:' + t.id)
+}
+const answering = new Set()
+/** A new message of the customer: the AI answers it in the background, or the team is told. */
+async function answer(t) {
+  const lastUser = () => t.messages.at(-1)?.from === 'user' ? t.messages.at(-1) : null
+  if (!t.bot || t.human || t.status === 'closed') return tellTeam(t, lastUser()?.text)
+  if (!aiReady() || wantsHuman(lastUser()?.text)) return handOver(t)
+  if (answering.has(t.id)) return   // the running one looks again when it is done
+  answering.add(t.id)
+  try {
+    while (!t.human && t.status !== 'closed' && lastUser()) {
+      const seen = t.messages.at(-1)
+      let r = null
+      try {
+        const plan = planOfDevice(own(t)), left = (plan?.until || 0) - now()
+        r = await supportAnswer({
+          who: t.device, messages: t.messages, offers: pubOffers(), methods: pubMethods().map((m) => m.name),
+          mine: `App: ${/^ios-/.test(t.device) ? 'iPhone' : 'Android'} ${/v[\d.]{1,12}/.exec(t.info || '')?.[0] || ''}\nPlan: ${left > 0 ? `active, about ${Math.ceil(left / 3600_000)} hours left` : 'no active plan'}`,
+          readImg: (name) => { try { return fs.readFileSync(path.join(upDir(), path.basename(name))) } catch { return null } }
+        })
+      } catch (e) { console.log('[support ai] ' + String(e?.message || 'error').slice(0, 40)) }
+      if (t.human || t.status === 'closed' || !sup.threads.includes(t)) return   // the team was faster
+      if (t.messages.at(-1) !== seen) continue       // more was written meanwhile: answer all of it together
+      if (!r || r.forward) return handOver(t, r?.reply)
+      addMsg(t, 'admin', r.reply, '', true)
+      t.unreadAdmin = 0
+      saveSup()
+    }
+  } finally { answering.delete(t.id) }
+}
+const answerSoon = (t) => { answer(t).catch((e) => console.log('[support ai] ' + (e?.name || 'Error'))) }
 
 /** App routes. Returns true when handled. */
 export async function appExtra(req, res, url, body) {
@@ -242,26 +286,33 @@ export async function appExtra(req, res, url, body) {
   if (p === '/api/support/new' && req.method === 'POST') {
     const type = body.type === 'help' ? 'help' : 'report'
     const text = String(body.text || '').trim()
-    if (!text) return send(res, 400, { error: 'empty', message: 'Write your message.' }), true
+    if (!text && !body.image) return send(res, 400, { error: 'empty', message: 'Write your message.' }), true
     const open = sup.threads.filter((t) => t.device === dev && t.status === 'open')
     if (open.length >= 5) return send(res, 429, { error: 'too_many', message: 'You already have 5 open messages. Wait for a reply first.' }), true
     if (type === 'help') {
       const h = open.find((t) => t.type === 'help')
-      if (h) { addMsg(h, 'user', text); saveSup(); C.tellAdmins?.(`💬 Help chat: ${text.slice(0, 120)}`, 'Shamar', 'inbox:' + h.id); return send(res, 200, { ok: true, thread: userThread(h, true) }), true }
+      if (h) {
+        let img = ''
+        if (body.image) { const r = savePicture(body.image, 'sup'); if (r.error) return send(res, 400, BAD_PIC), true; img = r.name }
+        addMsg(h, 'user', text, img); saveSup(); answerSoon(h); return send(res, 200, { ok: true, thread: userThread(h, true) }), true
+      }
     }
     let img = ''
-    if (body.image) { const r = savePicture(body.image, 'sup'); if (!r.error) img = r.name }
+    if (body.image) { const r = savePicture(body.image, 'sup'); if (r.error) return send(res, 400, BAD_PIC), true; img = r.name }
     const t = {
       id: id8(), type, device: dev, number: C.cleanNumber(body.number || ''),
       subject: type === 'help' ? 'Help' : (SUBJECTS.includes(body.subject) ? body.subject : 'Other'),
       info: String(body.info || '').slice(0, 300), status: 'open', created: now(), updated: now(), messages: []
     }
+    // greet them straight away; with the AI on, it says that it is one, and its answer follows
+    if (type === 'help' && aiReady()) { t.bot = true; addMsg(t, 'admin', helloText(text), '', true) }
     addMsg(t, 'user', text, img)
-    if (type === 'help') addMsg(t, 'admin', WELCOME_SUPPORT)   // greet them straight away
+    if (type === 'help' && !t.bot) addMsg(t, 'admin', WELCOME_SUPPORT)
     sup.threads.push(t)
     if (sup.threads.length > 3000) sup.threads.splice(0, sup.threads.length - 3000)
     saveSup()
-    C.tellAdmins?.(`📩 New ${type === 'help' ? 'help message' : 'report (' + t.subject + ')'}: ${text.slice(0, 120)}`, 'Shamar', 'inbox:' + t.id)
+    if (t.bot) answerSoon(t)
+    else C.tellAdmins?.(`📩 New ${type === 'help' ? 'help message' : 'report (' + t.subject + ')'}: ${text.slice(0, 120)}`, 'Shamar', 'inbox:' + t.id)
     return send(res, 200, { ok: true, thread: userThread(t, true) }), true
   }
   if (p === '/api/support/thread') {
@@ -275,12 +326,19 @@ export async function appExtra(req, res, url, body) {
     if (!t) return send(res, 404, { error: 'not_found' }), true
     const text = String(body.text || '').trim()
     let img = ''
-    if (body.image) { const r = savePicture(body.image, 'sup'); if (!r.error) img = r.name }
+    if (body.image) { const r = savePicture(body.image, 'sup'); if (r.error) return send(res, 400, BAD_PIC), true; img = r.name }
     if (!text && !img) return send(res, 400, { error: 'empty' }), true
     if (t.status === 'closed') return send(res, 403, { error: 'closed', message: 'The Local Team closed this chat. Start a new message if you need more help.' }), true
     addMsg(t, 'user', text, img)
     saveSup()
-    C.tellAdmins?.(`💬 ${t.type === 'help' ? 'Help chat' : t.subject}: ${(text || 'Photo').slice(0, 120)}`, 'Shamar', 'inbox:' + t.id)
+    answerSoon(t)
+    return send(res, 200, { ok: true, thread: userThread(t, true) }), true
+  }
+  // the "talk to the team" button
+  if (p === '/api/support/human' && req.method === 'POST') {
+    const t = mine(body.id)
+    if (!t) return send(res, 404, { error: 'not_found' }), true
+    if (t.bot && t.status !== 'closed') handOver(t)
     return send(res, 200, { ok: true, thread: userThread(t, true) }), true
   }
   if (p === '/api/support/img') {
@@ -473,6 +531,7 @@ export async function adminExtra(req, res, url) {
       const text = String(body.text || '').trim()
       if (!text) return send(res, 400, { error: 'empty', message: 'Write a reply.' }), true
       addMsg(t, 'admin', text)
+      if (t.bot) t.human = true   // a person took over
       if (body.close) t.status = 'closed'
       // push a background notification to this phone, even if the app is closed
       notify(t.device, 'Local Team replied', text, 'support')

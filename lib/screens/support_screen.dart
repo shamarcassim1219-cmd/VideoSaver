@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:typed_data';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../core/bot_api.dart';
 import '../core/config.dart';
@@ -217,13 +220,44 @@ class _ThreadScreenState extends State<ThreadScreen> {
   final _scroll = ScrollController();
   Timer? _poll;
   bool _sending = false;
+  Uint8List? _photo;
+
+  Future<void> _pick() async {
+    try {
+      final x = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1600, maxHeight: 1600, imageQuality: 82);
+      if (x == null) return;
+      final b = await x.readAsBytes();
+      if (b.length > 2900000) {
+        if (mounted) _toast(context, tr('mediaTooBig'));
+        return;
+      }
+      if (mounted) setState(() => _photo = b);
+    } catch (_) {
+      if (mounted) _toast(context, tx('That photo cannot be used. Send a JPG, PNG or WebP picture.'));
+    }
+  }
+
+  Future<void> _human() async {
+    final id = _id;
+    if (id == null || _sending) return;
+    setState(() => _sending = true);
+    try {
+      final t = await BotApi.I.supportHuman(id);
+      if (mounted) setState(() => _t = t);
+      _toBottom();
+    } on BotError catch (e) {
+      if (mounted) _toast(context, e.message);
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     _id = widget.threadId;
     _load();
-    _poll = Timer.periodic(const Duration(seconds: 6), (_) => _load());
+    _poll = Timer.periodic(const Duration(seconds: 4), (_) => _load());
   }
 
   @override
@@ -253,12 +287,16 @@ class _ThreadScreenState extends State<ThreadScreen> {
 
   Future<void> _send() async {
     final text = _input.text.trim();
-    if (text.isEmpty || _sending) return;
+    final photo = _photo;
+    if ((text.isEmpty && photo == null) || _sending) return;
     setState(() => _sending = true);
     try {
-      final t = _id == null ? await BotApi.I.newThread('help', 'Help', text) : await BotApi.I.sendMessage(_id!, text);
+      final t = _id == null
+          ? await BotApi.I.newThread('help', 'Help', text, info: 'v${Config.appVersion}', photo: photo)
+          : await BotApi.I.sendMessage(_id!, text, photo: photo);
       _id = t['id'] as String;
       _input.clear();
+      _photo = null;
       if (mounted) setState(() => _t = t);
       _toBottom();
     } on BotError catch (e) {
@@ -272,8 +310,18 @@ class _ThreadScreenState extends State<ThreadScreen> {
   Widget build(BuildContext context) => LangBuilder(builder: (context) {
         final msgs = ((_t?['messages'] as List?) ?? []).cast<Map>();
         final title = _t == null ? (widget.helpMode ? tr('helpChat') : '') : (_t!['type'] == 'help' ? tr('helpChat') : tr('subj_${_t!['subject']}'));
+        // the AI helper answers: its reply to the last message is on the way
+        final ai = _t?['ai'] == true && _t?['status'] != 'closed';
+        final waiting = ai && msgs.isNotEmpty && msgs.last['from'] == 'user';
         return Scaffold(
-          appBar: AppBar(title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700))),
+          appBar: AppBar(title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)), actions: [
+            if (ai)
+              TextButton.icon(
+                onPressed: _sending ? null : _human,
+                icon: Icon(Icons.support_agent_rounded, size: 18, color: VC.green),
+                label: Text(tx('Talk to the team'), style: TextStyle(color: VC.green, fontWeight: FontWeight.w700)),
+              ),
+          ]),
           body: Column(children: [
             Expanded(
               child: ListView(controller: _scroll, padding: const EdgeInsets.fromLTRB(16, 8, 16, 8), children: [
@@ -287,6 +335,15 @@ class _ThreadScreenState extends State<ThreadScreen> {
                     ]),
                   ),
                 for (final m in msgs) _bubble(m),
+                if (waiting)
+                  Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: Row(children: [
+                      SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: VC.green)),
+                      const SizedBox(width: 10),
+                      Text(tx('AI assistant is writing…'), style: TextStyle(color: VC.sub, fontSize: 13)),
+                    ]),
+                  ),
                 if (_t?['status'] == 'closed')
                   Padding(padding: const EdgeInsets.all(12), child: Text(tr('closed'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub, fontSize: 12))),
               ]),
@@ -323,9 +380,23 @@ class _ThreadScreenState extends State<ThreadScreen> {
             SafeArea(
               top: false,
               child: Container(
-                padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+                padding: const EdgeInsets.fromLTRB(4, 8, 8, 8),
                 decoration: BoxDecoration(color: VC.card, border: Border(top: BorderSide(color: VC.line))),
-                child: Row(children: [
+                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                if (_photo != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 2, 0, 8),
+                    child: Row(children: [
+                      ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.memory(_photo!, width: 64, height: 64, fit: BoxFit.cover)),
+                      IconButton(onPressed: _sending ? null : () => setState(() => _photo = null), icon: Icon(Icons.close_rounded, color: VC.sub)),
+                    ]),
+                  ),
+                Row(children: [
+                  IconButton(
+                    tooltip: tx('Add a photo'),
+                    onPressed: _sending ? null : _pick,
+                    icon: Icon(Icons.add_photo_alternate_outlined, color: VC.green),
+                  ),
                   Expanded(
                     child: TextField(
                       controller: _input,
@@ -343,11 +414,30 @@ class _ThreadScreenState extends State<ThreadScreen> {
                         : Icon(Icons.send_rounded, color: VC.green),
                   ),
                 ]),
+                ]),
               ),
             ),
           ]),
         );
       });
+
+  Widget _img(String name, double? width) => CachedNetworkImage(
+        imageUrl: BotApi.I.supportImgUrl(_id!, name),
+        cacheKey: 'support-$name',
+        httpHeaders: BotApi.I.headers,
+        width: width,
+        fit: BoxFit.contain,
+        placeholder: (_, __) => SizedBox(width: width, height: 120, child: Center(child: CircularProgressIndicator(strokeWidth: 2, color: VC.green))),
+        errorWidget: (_, __, ___) => SizedBox(width: width, height: 80, child: Icon(Icons.broken_image_outlined, color: VC.sub)),
+      );
+
+  void _open(String name) => Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          backgroundColor: Colors.black,
+          appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white),
+          body: Center(child: InteractiveViewer(maxScale: 5, child: _img(name, null))),
+        ),
+      ));
 
   Widget _bubble(Map m) {
     final me = m['from'] == 'user';
@@ -369,8 +459,16 @@ class _ThreadScreenState extends State<ThreadScreen> {
           ),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          if (!me) Text('Local Team', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: VC.green)),
-          Text((m['text'] ?? '').toString(), style: const TextStyle(fontSize: 14.5)),
+          if (!me) Text(m['ai'] == true ? tx('AI assistant') : 'Local Team', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: VC.green)),
+          if ((m['img'] ?? '').toString().isNotEmpty && _id != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 2, bottom: 4),
+              child: GestureDetector(
+                onTap: () => _open(m['img'].toString()),
+                child: ClipRRect(borderRadius: BorderRadius.circular(10), child: _img(m['img'].toString(), 200)),
+              ),
+            ),
+          if ((m['text'] ?? '').toString().isNotEmpty) SelectableText(m['text'].toString(), style: const TextStyle(fontSize: 14.5)),
           const SizedBox(height: 2),
           Text('${two(at.hour)}:${two(at.minute)}', style: TextStyle(fontSize: 10.5, color: VC.sub)),
         ]),

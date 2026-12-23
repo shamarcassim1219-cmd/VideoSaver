@@ -130,6 +130,14 @@ final _mock = MockClient((r) async {
   if (p == '/api/link/check') return _j({'state': 'ok', 'trial': false});
   if (p == '/api/ios/config') return _j({'ok': true, 'on': true, 'latest': {'build': _latest, 'name': '1.0.1', 'url': 'https://github.com/x/y/Zanebot.ipa'}});
   if (p == '/api/support/list') return _j({'threads': []});
+  if (p == '/api/support/thread') {
+    return _j({'thread': {'id': 'x', 'type': 'help', 'subject': 'Help', 'status': 'open', 'ai': true, 'messages': [
+      {'from': 'admin', 'ai': true, 'at': now - 90000, 'text': 'ආයුබෝවන්! මම Zanebot AI සහායකයා. මෙතනම පිළිතුරු දෙන්නම්.'},
+      {'from': 'user', 'at': now - 80000, 'text': 'මගේ බොට් එක සම්බන්ධ වෙන්නේ නැහැ'},
+      {'from': 'admin', 'ai': true, 'at': now - 70000, 'text': '1. Bots ටැබ් එකට ගිහින් අංකය දාන්න.\n2. WhatsApp එකේ Linked devices අරින්න.\n3. කේතය ගහන්න.'},
+      {'from': 'user', 'at': now - 5000, 'text': 'හරි, තව එකක් අහන්න තියෙනවා'},
+    ]}});
+  }
   return _j({'ok': true});
 });
 
@@ -284,6 +292,7 @@ void main() {
     expect(find.textContaining('Telegram bot reward'), findsNothing);
   });
   shot('8_call', () => const VideoCallPage());
+  shot('8_support', () => const ThreadScreen(threadId: 'x', helpMode: true));
   shot('4_wallet', () => const WalletScreen());
   shot('5_update_new', () => IphoneUpdatePage(updater: appUpdater));
   shot('6_update_none', () {
