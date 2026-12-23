@@ -891,6 +891,15 @@ const spamTrack = new Map()
   })
   /** Length of an Ogg sound in seconds (its last page says how many samples were played). */
   const oggSecs = (b) => { const i = b.lastIndexOf('OggS'); return i >= 0 && i + 14 <= b.length ? Math.max(1, Math.round(Number(b.readBigInt64LE(i + 6)) / 48000)) : 1 }
+  // Stickers the owner saved: never cleaned away, first in the sticker tray, sent as real stickers (with their sound).
+  const SV_DIR = path.join(dir, 'mystickers')
+  const svRead = (mid) => {
+    if (!/^sv-[a-f0-9]{32}(\.snd)?$/.test(String(mid))) return null
+    try { const f = path.join(SV_DIR, String(mid).replace('.', '_')); return { buf: fs.readFileSync(f), mime: fs.readFileSync(f + '.mime', 'utf8') } } catch { return null }
+  }
+  const svList = () => {
+    try { return fs.readdirSync(SV_DIR).filter((n) => /^sv-[a-f0-9]{32}$/.test(n)).map((n) => ({ n, t: fs.statSync(path.join(SV_DIR, n)).mtimeMs })).sort((a, b) => b.t - a.t).map((x) => x.n) } catch { return [] }
+  }
   // New photos / voice / stickers / small videos are downloaded right away (a few at a time), not only when the app asks.
   let mcBusy = 0
   const mcQueue = []
@@ -1518,6 +1527,7 @@ const spamTrack = new Map()
         const f = voPath(mid)
         if (fs.existsSync(f)) return { buf: fs.readFileSync(f), mime: fs.readFileSync(f + '.mime', 'utf8') }
       } catch {}
+      if (String(mid).startsWith('sv-')) return svRead(mid)
       const cached = mcRead(mid)
       if (cached) return cached
       const x = mediaStore.get(String(mid))
@@ -2193,8 +2203,9 @@ const spamTrack = new Map()
     // chats / messages is stored once per message, so they are matched by their content), newest first, at most 60.
     // What was learnt about a file never changes, so it is remembered and a repeat call only looks at new files.
     stickerList: () => {
+      const mine = svList()
       try {
-        if (!fs.existsSync(MC_DIR)) return []
+        if (!fs.existsSync(MC_DIR)) return mine
         const names = fs.readdirSync(MC_DIR).filter((n) => n.endsWith('.mime'))
         const live = new Set()
         for (const n of names) {
@@ -2213,15 +2224,36 @@ const spamTrack = new Map()
         }
         for (const k of [...stkIdx.keys()]) if (!live.has(k)) stkIdx.delete(k) // cleaned away by the cache limit
         const seen = new Map()
-        const out = []
+        const out = [], own = new Set(mine.map((x) => x.slice(3)))
         for (const [k, e] of [...stkIdx.entries()].filter(([, e]) => e && e.at).sort((a, b) => b[1].at - a[1].at)) {
+          if (own.has(e.hash)) continue
           if (seen.has(e.hash)) { const i = seen.get(e.hash); if (!live.has(out[i] + '_snd') && live.has(k + '_snd')) out[i] = k; continue }   // the copy with the sound
           if (out.length >= 60) continue
           seen.set(e.hash, out.length)
           out.push(k)
         }
-        return out
-      } catch { return [] }
+        return [...mine, ...out]
+      } catch { return mine }
+    },
+    // which of these stickers have a sound
+    stickerSounds: (list) => list.filter((k) => fs.existsSync(k.startsWith('sv-') ? path.join(SV_DIR, k + '_snd') : mcPath(k + '.snd'))),
+    /** Keep a sticker of a chat for good. -> its id in the tray */
+    saveSticker: async (mid) => {
+      const r = await session.media(String(mid))
+      if (!r?.buf || !isWebp(r.buf)) throw new Error('bad_sticker')
+      const name = 'sv-' + crypto.createHash('md5').update(r.buf).digest('hex')
+      const f = path.join(SV_DIR, name)
+      if (!fs.existsSync(f) && svList().length >= 200) throw new Error('full')
+      fs.mkdirSync(SV_DIR, { recursive: true, mode: 0o700 })
+      fs.writeFileSync(f + '.mime', 'image/webp'); fs.writeFileSync(f, r.buf)
+      const snd = await session.media(String(mid) + '.snd').catch(() => null)
+      if (snd?.buf) { fs.writeFileSync(f + '_snd.mime', snd.mime); fs.writeFileSync(f + '_snd', snd.buf) }
+      return name
+    },
+    unsaveSticker: (name) => {
+      if (!/^sv-[a-f0-9]{32}$/.test(String(name))) return false
+      for (const e of ['', '.mime', '_snd', '_snd.mime']) { try { fs.unlinkSync(path.join(SV_DIR, name + e)) } catch {} }
+      return true
     },
     sendSoundSticker: async ({ media, mid, kind, audio, sfx, tiktok, start, soundLen, clipStart, clipLen, to }) => {
       const sock = session.sock

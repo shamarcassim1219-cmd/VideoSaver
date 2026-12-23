@@ -1105,6 +1105,24 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  Future<void> _keepSticker(String id) async {
+    try {
+      await BotApi.I.saveSticker(id);
+      if (mounted) _toast(context, tx('Saved to your stickers'));
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
+  }
+
+  Future<void> _stickerToMe(String id) async {
+    try {
+      await BotApi.I.sendKeptSticker('${BotApi.I.number}@s.whatsapp.net', id);
+      if (mounted) _toast(context, tx('Sent to your own WhatsApp chat'));
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
+  }
+
   // ---------- reactions ----------
   static const _quick = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
   static const _more = [
@@ -1290,7 +1308,27 @@ class _ChatPageState extends State<ChatPage> {
                 _selectText(text);
               },
             ),
-          if (const {'image', 'video', 'audio', 'document', 'sticker'}.contains(kind) && m['id'] != null)
+          if (kind == 'sticker' && m['id'] != null) ...[
+            ListTile(
+              leading: const Icon(Icons.star_border_rounded),
+              title: Text(tx('Save to my stickers')),
+              subtitle: Text(tx('It stays in the sticker tray of your chats'), style: TextStyle(fontSize: 12, color: VC.sub)),
+              onTap: () {
+                Navigator.pop(c);
+                _keepSticker(m['id'].toString());
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.send_to_mobile_rounded),
+              title: Text(tx('Save in WhatsApp')),
+              subtitle: Text(tx('Sent to your own chat: tap it there, then "Add to favourites"'), style: TextStyle(fontSize: 12, color: VC.sub)),
+              onTap: () {
+                Navigator.pop(c);
+                _stickerToMe(m['id'].toString());
+              },
+            ),
+          ],
+          if (const {'image', 'video', 'audio', 'document'}.contains(kind) && m['id'] != null)
             ListTile(
               leading: const Icon(Icons.download_rounded),
               title: Text(tx('Save to the phone')),
@@ -2497,6 +2535,32 @@ class _ChatStickerSheetState extends State<_ChatStickerSheet> {
     if (mounted) setState(() => _sendingId = null);
   }
 
+  /// Hold a sticker: keep it for good, or take a kept one out again.
+  Future<void> _keepOrRemove(String id) async {
+    final mine = id.startsWith('sv-');
+    HapticFeedback.selectionClick();
+    if (mine) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: Text(tx('Remove from my stickers?')),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d, false), child: Text(tr('cancel'))),
+            FilledButton(style: FilledButton.styleFrom(backgroundColor: VC.red), onPressed: () => Navigator.pop(d, true), child: Text(tx('Remove'))),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    try {
+      mine ? await BotApi.I.unsaveSticker(id) : await BotApi.I.saveSticker(id);
+      if (mounted && !mine) _toast(context, tx('Saved to your stickers'));
+      await _load();
+    } catch (e) {
+      if (mounted) _toast(context, _err_(e));
+    }
+  }
+
   // local copy of the file-level error text, so this widget stays self-contained
   String _err_(Object e) => e is BotError ? e.message : tx('Could not send this sticker. Please try again.');
 
@@ -2525,13 +2589,14 @@ class _ChatStickerSheetState extends State<_ChatStickerSheet> {
           final busy = _sendingId == id;
           return InkWell(
             onTap: _sendingId == null ? () => _send(id) : null,
+            onLongPress: () => _keepOrRemove(id),
             borderRadius: BorderRadius.circular(12),
             child: Opacity(
               opacity: _sendingId != null && !busy ? 0.4 : 1,
               child: Container(
                 decoration: BoxDecoration(color: VC.soft, borderRadius: BorderRadius.circular(12)),
                 padding: const EdgeInsets.all(6),
-                child: busy
+                child: Stack(fit: StackFit.expand, children: [busy
                     ? const Center(child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)))
                     : CachedNetworkImage(
                         imageUrl: BotApi.I.mediaUrl(id),
@@ -2543,6 +2608,9 @@ class _ChatStickerSheetState extends State<_ChatStickerSheet> {
                         placeholder: (_, __) => const Center(child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))),
                         errorWidget: (_, __, ___) => const Icon(Icons.broken_image_rounded),
                       ),
+                  if (id.startsWith('sv-')) const Align(alignment: Alignment.topLeft, child: Icon(Icons.star_rounded, size: 15, color: Color(0xFFF5B301))),
+                  if (BotApi.I.stickerSounds.contains(id)) Align(alignment: Alignment.topRight, child: Icon(Icons.volume_up_rounded, size: 15, color: VC.green)),
+                ]),
               ),
             ),
           );

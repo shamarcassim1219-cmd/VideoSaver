@@ -19,7 +19,7 @@ const MEDIA_MB = +(process.env.ARCHIVE_MEDIA_MB || 150)
 
 // plain data files (same names as in the session folder); chats.json is trimmed, the others are copied as they are
 const FILES = ['chats.json', 'contacts.json', 'media.json', 'calls.json', 'statuses.json', 'blocklog.json']
-const DIRS = ['viewonce', 'mcache']     // view-once files, and photos / voice / stickers saved from the chats
+const DIRS = ['viewonce', 'mystickers', 'mcache']     // view-once files, and photos / voice / stickers saved from the chats
 const safe = (n) => String(n).replace(/[^0-9A-Za-z_-]/g, '')
 const adir = (n) => path.join(ROOT, safe(n))
 

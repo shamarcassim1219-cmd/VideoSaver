@@ -456,8 +456,13 @@ class BotApi {
   Future<Map<String, dynamic>> sendPoll(String jid, String name, List<String> options) =>
       api('/api/chat/send-poll', body: {'jid': jid, 'name': name, 'options': options});
   /// The ids of the stickers kept from your chats (newest first, up to 60), for the chat sticker tray.
+  /// Keeps a sticker of a chat in your stickers for good (with its sound).
+  Future<void> saveSticker(String id) => api('/api/chat/save-sticker', body: {'id': id});
+  Future<void> unsaveSticker(String id) => api('/api/chat/save-sticker', body: {'remove': id});
+  Set<String> stickerSounds = {}; // which of [myStickers] have a sound
   Future<List<String>> myStickers() async {
     final r = await api('/api/chat/stickers');
+    stickerSounds = {...((r['sounds'] as List?) ?? const []).map((e) => e.toString())};
     return <String>{...((r['stickers'] as List?) ?? const []).map((e) => e.toString())}.toList();
   }
   /// Removes one chat from the chat list (the bot keeps working; a new message starts the chat again).
