@@ -103,7 +103,12 @@ export function onDeviceLinked(dev, number) {
   save()
 }
 
-function landing(code) {
+const IPA = 'https://github.com/shamarcassim1219-cmd/zanbotipa/releases/latest/download/Zanebot.ipa'
+const SITE = 'https://zanebot.online'
+/** Which app the visitor's phone takes: 'ios', 'android', or 'both' for a computer. */
+export const phoneOf = (ua) => (/iPhone|iPad|iPod/i.test(ua || '') ? 'ios' : /Android/i.test(ua || '') ? 'android' : 'both')
+
+function landing(code, phone) {
   const safe = /^[A-Z0-9]{6}$/.test(code) ? code : ''
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Zanebot invite</title><style>body{margin:0;font-family:system-ui,sans-serif;background:#F4F1EA;color:#18231F;display:flex;min-height:100vh;align-items:center;justify-content:center}
@@ -111,19 +116,28 @@ function landing(code) {
 .l{width:72px;height:72px;border-radius:36px;background:#203429;color:#fff;font-weight:800;font-size:32px;display:flex;align-items:center;justify-content:center;margin:0 auto 14px}
 a.b{display:block;background:#1B7F5A;color:#fff;text-decoration:none;font-weight:800;border-radius:14px;padding:15px;margin-top:18px;font-size:17px}
 a.b.loading{opacity:.6;pointer-events:none}
-p{color:#6D736F;line-height:1.5}</style></head><body><div class="c"><div class="l">Z</div>
+p{color:#6D736F;line-height:1.5}.s{font-size:13.5px;margin:12px 0 0}.s a{color:#1B7F5A;font-weight:700}
+/* an iPhone sees only the IPA, an Android phone only the APK, a computer both */
+.ios .apk,.android .ipa{display:none}</style></head><body class="${phone}"><div class="c"><div class="l">Z</div>
 <h2 style="margin:0">You're invited to Zanebot</h2><p>Get your own bot, with a free trial.</p>
-<a class="b" id="d" href="#">Download Zanebot</a><p style="font-size:12px;margin-top:14px">Made by Local Team</p></div>
+<a class="b apk" id="d" href="#">Download for Android (APK)</a>
+<a class="b ipa" id="i" href="${IPA}">Download for iPhone (IPA)</a>
+<p class="s ipa">For iOS 15 or newer. <a href="${SITE}/iphone">How to install it</a></p>
+<p style="font-size:12px;margin-top:14px">Made by Local Team</p></div>
 <script>
+// an iPad says it is a Mac, but a Mac has no touch screen
+if (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) document.body.className = 'ios'
+function mark() { try { navigator.clipboard.writeText('ZANEBOT-INVITE:${safe}').catch(function () {}) } catch (e) {} }
+document.getElementById('i').addEventListener('click', mark)
 // The Worker needs a specific release-asset id to stream the APK (plain app=msbot alone 404s), so the real
 // download URL is resolved here first, same as the in-app updater does.
 document.getElementById('d').addEventListener('click', function (e) {
   e.preventDefault()
-  try { navigator.clipboard.writeText('ZANEBOT-INVITE:${safe}') } catch (e) {}
-  var btn = e.currentTarget
+  mark()
+  var btn = e.currentTarget, text = 'Download for Android (APK)'
   btn.classList.add('loading'); btn.textContent = 'Starting download…'
   fetch('${WORKER}/api/app-update?app=msbot').then(function (r) { return r.json() }).then(function (d) {
-    if (d && d.url) { location.href = d.url; btn.textContent = 'Download Zanebot' }
+    if (d && d.url) { location.href = d.url; btn.textContent = text }
     else { btn.textContent = 'Not available right now - try again shortly' }
     btn.classList.remove('loading')
   }).catch(function () { btn.classList.remove('loading'); btn.textContent = 'Could not reach the server - try again' })
@@ -142,7 +156,7 @@ export function inviteLanding(req, res, url, ip) {
     save()
   }
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
-  res.end(landing(code))
+  res.end(landing(code, phoneOf(req.headers['user-agent'])))
   return true
 }
 
