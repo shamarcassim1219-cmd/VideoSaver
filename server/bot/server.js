@@ -2475,7 +2475,8 @@ initExtra({
   botName: config.BOT_NAME,
   startIfLinked: (n) => { if (!sessions.has(n) && isRegistered(n) && !readMeta(n)?.disabled) startSession(n) },
   tellAdmins,
-  dayPrice: () => dayPrice,
+  // the voice changer is not sold while it is switched off
+  dayPrice: () => ({ pro: dayPrice.pro, voice: globalOff.includes('voice') ? 0 : dayPrice.voice }),
   sendFcmTopic,
 })
 

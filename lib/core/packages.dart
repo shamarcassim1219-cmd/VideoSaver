@@ -37,6 +37,8 @@ String featureName(String key) => switch (key) {
       'password' => tx('Password toolkit'),
       'bulk' => tx('Bulk message'),
       'vcall' => tx('Video call'),
+      'chatvideo' => tx('Chat to video'),
+      'voice' => tx('Voice changer'),
       _ => key,
     };
 

@@ -10,6 +10,7 @@ import '../core/bot_api.dart';
 import '../core/lang.dart';
 import '../core/packages.dart';
 import '../core/theme.dart';
+import 'days_card.dart';
 import 'wallet_screen.dart';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
@@ -35,6 +36,8 @@ class _BuyScreenState extends State<BuyScreen> {
   int _method = 0;
   Map<String, dynamic>? _last;
   int _offer = 0;
+  Map<String, dynamic> _perDay = {}; // price of one day for "choose your days" (0 = not sold that way)
+  int _dayMax = 30;
   final _ref = TextEditingController();
   Uint8List? _slip;
   bool _sending = false;
@@ -163,6 +166,8 @@ class _BuyScreenState extends State<BuyScreen> {
     try {
       final d = await BotApi.I.payInfo();
       _offers = ((d['offers'] as List?) ?? []).cast<Map<String, dynamic>>();
+      _perDay = ((d['dayPrice'] as Map?) ?? {}).cast<String, dynamic>();
+      _dayMax = ((d['dayMax'] as num?) ?? 30).toInt().clamp(1, 30);
       _bank = (d['bank'] as Map?)?.cast<String, dynamic>() ?? {};
       _methods = ((d['methods'] as List?) ?? []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
       if (_method >= _methods.length) _method = 0;
@@ -284,10 +289,12 @@ class _BuyScreenState extends State<BuyScreen> {
             decoration: BoxDecoration(color: const Color(0xFFF8E3E1), borderRadius: BorderRadius.circular(14)),
             child: Text(tr('lastRejected', {'reason': (_last!['reason'] ?? '').toString()}), style: TextStyle(color: VC.red)),
           ),
+        if (widget.feature != 'voice') _daysCard('pro', 'Pro', tx('Everything: WhatsApp, Telegram and all tools')),
+        if (widget.feature == null || widget.feature == 'voice') _daysCard('voice', tx('Voice changer'), tx('Sold on its own, Pro does not include it.')),
         _promoCard(),
         const SizedBox(height: 16),
         SectionLabel(widget.feature == null ? tr('choosePlan') : tx('Packages with {name}', {'name': featureName(widget.feature!)})),
-        if (_err == null && !_offers.asMap().keys.any((i) => widget.feature == null || _has(i, widget.feature!)))
+        if (_err == null && ((_perDay[widget.feature] as num?) ?? 0) <= 0 && !_offers.asMap().keys.any((i) => widget.feature == null || _has(i, widget.feature!)))
           Padding(padding: const EdgeInsets.symmetric(vertical: 20), child: Text(tx('No package has this right now.'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub))),
         for (var i = 0; i < _offers.length; i++)
           if (widget.feature == null || _has(i, widget.feature!)) _package(i),
@@ -298,6 +305,30 @@ class _BuyScreenState extends State<BuyScreen> {
             if (!_has(i, widget.feature!)) _package(i),
         ],
       ]);
+
+  /// "Choose your days", when the Local Team has set a price for one day.
+  Widget _daysCard(String what, String title, String sub) {
+    final v = ((_perDay[what] as num?) ?? 0).toDouble();
+    if (v <= 0) return const SizedBox.shrink();
+    return DaysCard(
+      key: ValueKey('days-$what'),
+      what: what,
+      title: title,
+      sub: sub,
+      perDay: v,
+      max: _dayMax,
+      balance: _bal,
+      currency: _cur,
+      onTopUp: _topUpFirst,
+      onBought: (r) async {
+        _bal = ((r['balance'] as num?) ?? _bal).toDouble();
+        _last = {'days': r['days'], 'wallet': true, 'all': what == 'pro'};
+        await BotApi.I.refreshDevicePro();
+        WalletInfo.I.refresh();
+        if (mounted) setState(() => _step = _Step.approved);
+      },
+    );
+  }
 
   /// This phone's promo code with a switch, or a box to type one.
   Widget _promoCard() {

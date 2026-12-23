@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -164,6 +165,9 @@ class BotApi {
   // ---- Number checker ----
   /// Facts about a number: {valid, e164, country, line, carrier, foreign, whatsapp, scam:{reports,lastReason}, risk:{level,reasons}}.
   Future<Map<String, dynamic>> numInfo(String number) => api('/api/numinfo', body: {'number': number});
+  /// Chat to video: the pictures (PNG, base64) and the steps [[picture, ms, sound]]; returns the MP4.
+  Future<Uint8List> chatVideo(List<String> frames, List<List<int>> steps, {bool sound = true}) async =>
+      base64Decode((await api('/api/chatvideo', body: {'frames': frames, 'steps': steps, 'sound': sound}))['video'].toString());
   /// Flag a number as a scam (one report per phone). Returns the new report count.
   Future<Map<String, dynamic>> reportScamNumber(String number, String reason) =>
       api('/api/numinfo/report', body: {'number': number, 'reason': reason});
@@ -212,7 +216,7 @@ class BotApi {
       r = await (body == null
               ? http.get(u, headers: _headers)
               : http.post(u, headers: _headers, body: jsonEncode({'device': _device, 'did': _device, ...body})))
-          .timeout(Duration(seconds: path == '/api/pair' || path.startsWith('/api/tgu/') ? 70 : path == '/api/logout' ? 60 : path == '/api/dl' ? 200 : path == '/api/dl/info' ? 90 : path == '/api/dl/stream' ? 110 : path == '/api/dl/link' ? 45 : path == '/api/soundsticker' ? 150 : path == '/api/videocall' ? 240 : 30));
+          .timeout(Duration(seconds: path == '/api/pair' || path.startsWith('/api/tgu/') ? 70 : path == '/api/logout' ? 60 : path == '/api/dl' ? 200 : path == '/api/dl/info' ? 90 : path == '/api/dl/stream' ? 110 : path == '/api/dl/link' ? 45 : path == '/api/soundsticker' ? 150 : path == '/api/videocall' ? 240 : path == '/api/chatvideo' ? 240 : path == '/api/voice/try' ? 60 : 30));
     } catch (_) {
       throw BotError('net', tx('No internet, or the bot server is not reachable. Try again.'));
     }
@@ -462,6 +466,8 @@ class BotApi {
   Future<Map<String, dynamic>> walletTopup(double amount, String ref, String slipBase64, {String method = ''}) =>
       _call('/api/wallet/topup', body: {'amount': amount, 'ref': ref, 'slip': slipBase64, 'method': method});
   /// Pays plan #[offer] from the wallet: the days are added at once.
+  /// Buys the days the person chose: what = 'pro' | 'voice'. [price] is the one that was shown.
+  Future<Map<String, dynamic>> walletBuyDays(String what, int days, double price) => _call('/api/wallet/buy', body: {'what': what, 'days': days, 'price': price});
   Future<Map<String, dynamic>> walletBuy(int offer, {String offerId = '', String promo = ''}) =>
       _call('/api/wallet/buy', body: {'offer': offer, 'offerId': offerId, 'promo': promo});
 

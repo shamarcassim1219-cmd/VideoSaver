@@ -36,6 +36,8 @@ import 'package:videosaver/screens/login_ask.dart';
 import 'package:videosaver/screens/login_wait_screen.dart';
 import 'package:videosaver/screens/photo_editor.dart';
 import 'package:videosaver/screens/settings_screen.dart';
+import 'package:videosaver/screens/chat_video_page.dart';
+import 'package:videosaver/screens/voice_page.dart';
 import 'package:videosaver/screens/video_call_page.dart';
 import 'package:videosaver/screens/wallet_screen.dart';
 import 'package:videosaver/widgets/trim_bar.dart';
@@ -134,6 +136,15 @@ final _mock = MockClient((r) async {
       {'id': '1', 'jid': 'a@s.whatsapp.net', 'name': 'Nimal', 'me': true, 'kind': 'text', 'text': 'හෙට උදේ 9ට හම්බවෙමු', 'sentAt': now - 9000000, 'at': now - 60000, 'group': false},
       {'id': '2', 'jid': 'b@g.us', 'name': 'Family', 'me': false, 'from': 'Kamal', 'kind': 'image', 'text': '', 'sentAt': now - 9900000, 'at': now - 600000, 'group': true},
     ]});
+  }
+  if (p == '/api/chat') {
+    return _j({'ok': true, 'msgs': [
+      {'id': '1', 'kind': 'text', 'text': 'කෝ මචං උඹ?', 'fromMe': false, 'at': 1}, {'id': '2', 'kind': 'text', 'text': 'එන ගමන්, විනාඩි 5යි', 'fromMe': true, 'at': 2},
+      {'id': '3', 'kind': 'text', 'text': 'පැයකට කලිනුත් ඕකම කිව්වා 😒', 'fromMe': false, 'at': 3}, {'id': '4', 'kind': 'image', 'caption': '', 'fromMe': true, 'at': 4},
+    ]});
+  }
+  if (p == '/api/pay/info') {
+    return _j({'offers': [{'id': 'o1', 'name': 'Monthly', 'days': 30, 'price': 'Rs. 500', 'amount': 500, 'tier': 'pro'}], 'dayPrice': {'pro': 20, 'voice': 50}, 'dayMax': 30, 'bank': {}, 'methods': []});
   }
   if (p == '/api/support/list') return _j({'threads': []});
   if (p == '/api/support/thread') {
@@ -298,6 +309,9 @@ void main() {
     expect(find.textContaining('Telegram bot reward'), findsNothing);
   });
   shot('8_call', () => const VideoCallPage());
+  shot('9_cvpick', () => const ChatVideoPick(jid: 'a@s.whatsapp.net', name: 'Kasun', first: '2'));
+  shot('9_cvstudio', () => ChatVideoStudio(lines: [ChatLine(false, 'කෝ මචං උඹ?'), ChatLine(true, 'එන ගමන්, විනාඩි 5යි'), ChatLine(false, 'පැයකට කලිනුත් ඕකම කිව්වා 😒')]));
+  shot('9_voice', () => const VoicePage());
   shot('8_support', () => const ThreadScreen(threadId: 'x', helpMode: true));
   shot('4_wallet', () => const WalletScreen());
   shot('5_update_new', () => IphoneUpdatePage(updater: appUpdater));

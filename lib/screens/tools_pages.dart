@@ -29,6 +29,8 @@ import '../core/theme.dart';
 import 'number_checker_screen.dart';
 import 'photo_editor.dart';
 import 'bot_pages.dart';
+import 'chat_video_page.dart';
+import 'voice_page.dart';
 import 'buy_screen.dart';
 import 'call_recorder_screen.dart';
 import 'download_sheet.dart';
@@ -361,17 +363,17 @@ class ToolsPage extends StatefulWidget {
 }
 
 class _ToolsPageState extends State<ToolsPage> {
-  Set<String> _off = {};
+  Set<String> _off = {'voice'}; // not shown until the server says it is on
   Set<String> _free = {}; // tools the Local Team freed for this number specifically, Pro or not
   // Which tool keys need Pro right now, for every user — set by the Local Team admin (Bot tools page),
   // not hardcoded here. Starts at "everything except Reports" (the old default) until the real,
   // server-set list loads, so a slow/failed network call never silently unlocks everything.
-  Set<String> _proTools = {'chats', 'locked', 'blocked', 'meme', 'soundsticker', 'replies', 'schedule', 'callrem', 'calls', 'statuses', 'lastseen', 'callrec', 'numcheck', 'spy', 'stego', 'boom', 'prank', 'password', 'bulk', 'vcall'};
+  Set<String> _proTools = {'chats', 'locked', 'blocked', 'meme', 'soundsticker', 'replies', 'schedule', 'callrem', 'calls', 'statuses', 'lastseen', 'callrec', 'numcheck', 'spy', 'stego', 'boom', 'prank', 'password', 'bulk', 'vcall', 'voice'};
   // Pro belongs to the WhatsApp number only (not the email account). Starts from the last known answer so a
   // slow/failed network call never flashes the wrong state.
   bool _isPro = BotApi.I.proCached;
 
-  bool _locked(String key, bool pro) => pro && !_isPro && !_free.contains(key) && !BotApi.I.feats.contains(key);
+  bool _locked(String key, bool pro) => pro && (key == 'voice' || !_isPro) && !_free.contains(key) && !BotApi.I.feats.contains(key);
 
   @override
   void initState() {
@@ -441,6 +443,7 @@ class _ToolsPageState extends State<ToolsPage> {
         ('password', Icons.key_rounded, const Color(0xFF2D7DD2), tx('Password toolkit'), const PasswordPage()),
       ]),
       (tx('Chats and messages'), [
+        ('chatvideo', Icons.movie_filter_rounded, const Color(0xFFFF2D55), tx('Chat to video'), const ChatVideoPage()),
         ('chats', Icons.chat_rounded, const Color(0xFF1B7F5A), tr('tChats'), const ChatsPage()),
         ('bulk', Icons.campaign_rounded, const Color(0xFF0E8A66), tx('Bulk message'), const BulkPage()),
         ('schedule', Icons.schedule_send_rounded, const Color(0xFFFF9500), tr('schedules'), const RepliesPage(part: 'schedule')),
@@ -459,13 +462,14 @@ class _ToolsPageState extends State<ToolsPage> {
         ('numcheck', Icons.travel_explore_rounded, const Color(0xFF007AFF), tr('tNumCheck'), const NumberCheckerScreen()),
       ]),
       (tx('Sound'), [
+        if (!_off.contains('voice')) ('voice', Icons.record_voice_over_rounded, const Color(0xFF5E5CE6), tx('Voice changer'), const VoicePage()),
         // iOS gives no app the sound of a call, so this tool cannot exist on an iPhone
         if (!isIos) ('callrec', Icons.mic_rounded, const Color(0xFFFF453A), tr('tCallRec'), const CallRecorderScreen()),
         ('vcall', Icons.video_call_rounded, const Color(0xFF00A884), tx('Video call'), const VideoCallPage()),
         ('soundsticker', Icons.volume_up_rounded, const Color(0xFFFF2D55), tx('Sound sticker'), const SoundStickerPage()),
       ]),
     ];
-    const fresh = {'vcall', 'spy', 'stego', 'boom', 'prank', 'password', 'bulk'};
+    const fresh = {'chatvideo', 'voice', 'vcall', 'spy', 'stego', 'boom', 'prank', 'password', 'bulk'};
     final showNew = DateTime.now().isBefore(DateTime(2027, 1, 1));
     return LangBuilder(
       builder: (context) => Scaffold(
@@ -566,7 +570,7 @@ class _ProGateState extends State<_ProGate> {
       if (s['proTools'] != null) needsPro = ((s['proTools'] as List?) ?? []).map((e) => e.toString()).contains(widget.toolKey);
       free = ((s['freeTools'] as List?) ?? []).map((e) => e.toString()).contains(widget.toolKey);
     } catch (_) {}
-    if (mounted) setState(() => _ok = pro || free || !needsPro || BotApi.I.feats.contains(widget.toolKey));
+    if (mounted) setState(() => _ok = (pro && widget.toolKey != 'voice') || free || !needsPro || BotApi.I.feats.contains(widget.toolKey));
   }
 
   @override
@@ -982,6 +986,15 @@ class _ChatPageState extends State<ChatPage> {
               _startReply(m);
             },
           ),
+          if (chatLineText(m).isNotEmpty)
+            ListTile(
+              leading: const Icon(Icons.movie_filter_rounded),
+              title: Text(tx('Chat to video')),
+              onTap: () {
+                Navigator.pop(c);
+                Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ChatVideoPick(jid: widget.jid, name: widget.name, first: m['id']?.toString())));
+              },
+            ),
           if (text.isNotEmpty)
             ListTile(
               leading: const Icon(Icons.copy_rounded),
