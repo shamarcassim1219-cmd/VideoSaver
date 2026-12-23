@@ -147,6 +147,17 @@ final _mock = MockClient((r) async {
     _cvDone = true;
     return http.Response(jsonEncode({'error': 'cv_busy', 'message': 'Another video is being made. Try again in a moment.'}), 429);
   }
+  if (p == '/api/chats') {
+    return _j({'ok': true, 'chats': [
+      for (final (i, n) in ['Kasun', 'Nimali', 'Blocked one'].indexed)
+        {'jid': '9477000000$i@s.whatsapp.net', 'name': n, 'last': {'text': 'Hello', 'at': now - 60000 * (i + 1), 'kind': 'text'}, 'text': 'Hello', 'at': now - 60000 * (i + 1), 'unread': i},
+    ]});
+  }
+  if (p == '/api/photos') {
+    final b = jsonDecode(r.body) as Map;
+    debugPrint('PHOTOS-ASKED ${b['jids']} open=${b['open']}');
+    return _j({'ok': true, 'v': {for (final j in b['jids'] as List) j: ''}, 'wait': false});
+  }
   if (p == '/api/chat') {
     return _j({'ok': true, 'msgs': [
       {'id': '1', 'kind': 'text', 'text': 'කෝ මචං උඹ?', 'fromMe': false, 'at': 1}, {'id': '2', 'kind': 'text', 'text': 'එන ගමන්, විනාඩි 5යි', 'fromMe': true, 'at': 2},
@@ -173,6 +184,7 @@ Future<void> _start(WidgetTester t, {bool login = true}) async {
   GoogleFonts.config.allowRuntimeFetching = true;
   SharedPreferences.setMockInitialValues(login ? {'accountToken': 'x', 'accountEmail': 'nimal@gmail.com', 'accountProvider': 'google'} : {});
   final m = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  m.setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/path_provider'), (c) async => Directory.systemTemp.path);
   m.setMockMethodCallHandler(const MethodChannel('vidro/native'), (c) async => switch (c.method) { 'versionCode' => 14, 'verify' => true, 'isOnline' => true, 'iosSign' => <String, String>{}, _ => 'phone-123456' });
   for (final n in ['zane/media', 'ms/update', 'zane/running', 'plugins.flutter.io/google_sign_in']) {
     m.setMockMethodCallHandler(MethodChannel(n), (c) async => null);
@@ -319,6 +331,7 @@ void main() {
     expect(find.textContaining('Telegram bot reward'), findsNothing);
   });
   shot('8_call', () => const VideoCallPage());
+  shot('9_chats', () => const ChatsPage());
   shot('9_cvpick', () => const ChatVideoPick(jid: 'a@s.whatsapp.net', name: 'Kasun', first: '2'));
   shot('9_cvstudio', () => ChatVideoStudio(lines: [ChatLine(false, 'කෝ මචං උඹ?'), ChatLine(true, 'එන ගමන්, විනාඩි 5යි'), ChatLine(false, 'පැයකට කලිනුත් ඕකම කිව්වා 😒')]));
   shot('9_cvmade', () => ChatVideoStudio(lines: [ChatLine(false, 'කෝ මචං උඹ?'), ChatLine(true, 'එන ගමන්, විනාඩි 5යි'), ChatLine(false, 'පැයකට කලිනුත් ඕකම කිව්වා 😒')]), then: (t) async {

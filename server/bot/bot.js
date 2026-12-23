@@ -708,6 +708,19 @@ const spamTrack = new Map()
     for (const [j, e] of Object.entries(blockLog)) if (!cur.has(j) && !e.unblockedAt) e.unblockedAt = now
     saveBlockLog()
   }
+  const markBlocked = (jids, on) => {
+    const now = Date.now()
+    for (const j of jids) {
+      const e = blockLog[j]
+      if (on) { if (!e || e.unblockedAt || !e.since) blockLog[j] = { since: now } }
+      else {
+        if (e && !e.unblockedAt) e.unblockedAt = now; else if (!e) blockLog[j] = { since: 0, unblockedAt: now }
+        photoStale(j)                                              // their photo may have changed meanwhile
+      }
+      profilePhotoCache.delete(j)
+    }
+    saveBlockLog()
+  }
   const saveLogs = () => {
     try { writeSecure(CALLS_FILE, callLog) } catch {}
     try { writeSecure(STATUS_FILE, statusLog) } catch {}
@@ -1161,69 +1174,109 @@ const spamTrack = new Map()
   const PIC_TTL = 12 * 3600_000
   const picOf = (jid) => {
     const ct = contactStore.get(jid)
+    if (blockLog[jid] && !blockLog[jid].unblockedAt) return ''
     return ct?.pic && ct.picAt && Date.now() - ct.picAt < PIC_TTL ? ct.pic : ''
   }
-  const profilePhotoCache = new Map()
+  const profilePhotoCache = new Map()            // jid -> { buf, mime, at, key }
   // WhatsApp silently stops answering when too many picture lookups arrive at once, so: 2 at a time,
-  // one lookup per contact in flight, and remember misses (30 min) and timeouts (2 min) instead of re-asking.
+  // one lookup per contact in flight, and a failed lookup is not repeated for 2 minutes.
+  // What is known about a photo lives in contactStore: pic (address), picAt (when WhatsApp last confirmed it),
+  // picGone (WhatsApp said there is none we may see: removed, hidden, or they blocked us).
   const photoNeg = new Map()
   const photoInflight = new Map()
+  const photoAsking = new Map()
   const photoWaiters = []
   let photoActive = 0
-  const photoSlot = async () => { if (photoActive >= 2) await new Promise((r) => photoWaiters.push(r)); photoActive++ }
-  const photoRelease = () => { photoActive--; const w = photoWaiters.shift(); if (w) w() }
-  // Fetches one profile photo. Throws 'photo_timeout' when WhatsApp did not answer (retry later), returns null when there is none.
-  const fetchProfilePhoto = async (j) => {
-    // Right after a restart the app asks for photos before WhatsApp has reconnected: wait a little for the socket.
-    for (let i = 0; i < 16 && !(session.sock && session.status === 'connected'); i++) await new Promise((r) => setTimeout(r, 500))
-    const sock = session.sock && session.status === 'connected' ? session.sock : null
+  const PHOTO_AGE = 60 * 60_000                  // lists: ask WhatsApp again after an hour (changes of contacts also arrive live)
+  const PHOTO_AGE_OPEN = 60_000                  // the chat / profile on the screen: after a minute
+  const photoSlot = async () => { if (photoActive >= 2) await new Promise((r) => photoWaiters.push(r)); else photoActive++ }
+  const photoRelease = () => { const w = photoWaiters.shift(); if (w) w(); else photoActive-- }
+  const isBlocked = (j) => !!blockLog[j] && !blockLog[j].unblockedAt
+  const photoKey = (u) => { try { return new URL(u).pathname } catch { return String(u || '').split('?')[0] } }
+  /** The version of a contact's photo: '' = show no photo, null = not known yet. */
+  const photoVer = (j) => {
+    if (isBlocked(j)) return ''
+    const ct = contactStore.get(j)
+    if (ct?.picGone) return ''
+    return ct?.pic ? crypto.createHash('sha1').update(photoKey(ct.pic)).digest('hex').slice(0, 12) : null
+  }
+  const setPhoto = (j, url) => {
     const ct = contactStore.get(j) || {}
-    if (!sock) console.log(`[${id}] [photo] no live socket (status=${session.status}) for ${j.split('@')[0]}`)
-    const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))])
-    console.log(`[${id}] [photo] start ${j.split('@')[0]} cachedUrl=${ct.pic ? 'yes' : 'no'} socket=${sock ? 'yes' : 'no'}`)
-    const download = async (u) => {
-      if (!u) return null
+    if (!url || photoKey(url) !== photoKey(ct.pic)) profilePhotoCache.delete(j)
+    if (url) { ct.pic = url; delete ct.picGone } else { delete ct.pic; ct.picGone = true }
+    ct.picAt = Date.now()
+    contactStore.set(j, ct); photoNeg.delete(j); saveChats()
+  }
+  /** Something changed: what is known must be asked again. */
+  const photoStale = (j) => { const ct = contactStore.get(j); if (ct) ct.picAt = 0; photoNeg.delete(j) }
+  const photoOld = (j, age) => { const ct = contactStore.get(j) || {}; return !(ct.pic || ct.picGone) || Date.now() - (ct.picAt || 0) > age }
+  // Asks WhatsApp for the photo address now. true = answered (stored), false = no clear answer (nothing is changed).
+  const askPhoto = (j) => {
+    if (photoAsking.has(j)) return photoAsking.get(j)
+    if (Date.now() < (photoNeg.get(j) || 0)) return Promise.resolve(false)
+    const p = (async () => {
+      await photoSlot()
+      try {
+        const sock = session.sock && session.status === 'connected' ? session.sock : null
+        if (!sock) return false
+        // -> address | '' (WhatsApp clearly said no photo) | null (no answer / a passing error)
+        const ask = async (jid, type) => {
+          let t
+          try {
+            return await Promise.race([sock.profilePictureUrl(jid, type), new Promise((_, rej) => { t = setTimeout(() => rej(new Error('timeout')), 8000) })]) || ''
+          } catch (e) {
+            // WhatsApp's own answer carries the number in e.data. A lost connection also has a status (401 = logged out): not that one.
+            return [401, 403, 404].includes(Number(e?.data)) || /^(item-not-found|not-authorized|forbidden)$/.test(String(e?.message)) ? '' : null
+          } finally { clearTimeout(t) }
+        }
+        let r = await ask(j, 'image')
+        if (!r) {
+          // some accounts only answer for the @lid id
+          let lid = null
+          for (const [l, pn] of lidToPn) if (pn === j) { lid = l; break }
+          if (!lid) { try { lid = await sock.signalRepository?.lidMapping?.getLIDForPN?.(j) } catch {} }
+          if (lid) { const x = await ask(lid, 'image'); if (x || r === null) r = x }
+        }
+        if (r === '') r = await ask(j, 'preview')
+        if (r === null) { photoNeg.set(j, Date.now() + 2 * 60_000); return false }
+        setPhoto(j, r)
+        return true
+      } finally { photoRelease() }
+    })()
+    photoAsking.set(j, p)
+    return p.finally(() => photoAsking.delete(j))
+  }
+  const downloadPhoto = async (u) => {
+    if (!u) return null
+    try {
       const response = await fetch(u, { signal: AbortSignal.timeout(8_000), headers: { Accept: 'image/*' } })
       if (!response.ok) return null
       const mime = (response.headers.get('content-type') || 'image/jpeg').split(';')[0]
       if (!mime.startsWith('image/')) return null
       const buf = Buffer.from(await response.arrayBuffer())
-      if (!buf.length || buf.length > 8 * 1024 * 1024) return null
-      return { buf, mime }
+      return buf.length && buf.length <= 8 * 1024 * 1024 ? { buf, mime } : null
+    } catch { return null }
+  }
+  // One profile photo. null = there is none to show; throws when it could not be loaded right now.
+  const fetchProfilePhoto = async (j) => {
+    // Right after a restart the app asks for photos before WhatsApp has reconnected: wait a little for the socket.
+    for (let i = 0; i < 16 && !(session.sock && session.status === 'connected'); i++) await new Promise((r) => setTimeout(r, 500))
+    let asked = false
+    if (photoOld(j, PHOTO_AGE)) asked = await askPhoto(j)
+    for (let i = 0; i < 2; i++) {
+      if (photoVer(j) === '') return null
+      const url = contactStore.get(j)?.pic
+      const photo = await downloadPhoto(url)
+      if (photoVer(j) === '') return null                          // blocked / removed while it was loading
+      if (photo) {
+        profilePhotoCache.set(j, { ...photo, key: photoKey(url), at: Date.now() })
+        if (profilePhotoCache.size > 200) profilePhotoCache.delete(profilePhotoCache.keys().next().value)
+        return photo
+      }
+      if (asked || !(await askPhoto(j))) break                     // the address had expired: one new address, one more try
+      asked = true
     }
-    // Try the last known URL even while WhatsApp is reconnecting. Refresh it only
-    // when the socket is live; expired CDN URLs are never returned to Android.
-    let url = ct.pic || ''
-    let photo = null
-    let timedOut = false
-    try { photo = await download(url) } catch {}
-    if (!photo && sock) {
-      url = ''
-      const ask = async (jid, type) => withTimeout(sock.profilePictureUrl(jid, type), 8000)
-      const lidFor = async (pn) => {
-        for (const [l, p] of lidToPn) if (p === pn) return l
-        try { return await sock.signalRepository?.lidMapping?.getLIDForPN?.(pn) } catch { return null }
-      }
-      try { url = await ask(j, 'image') || '' } catch (e) {
-        if (e?.message === 'timeout') timedOut = true
-        console.log(`[${id}] [photo] image URL failed (${e?.name || 'Error'})`)
-      }
-      if (!url && timedOut) {
-        // WhatsApp ignored the number: some accounts only answer for the @lid id.
-        const lid = await lidFor(j)
-        console.log(`[${id}] [photo] lid for ${j.split('@')[0]}: ${lid || 'unknown'}`)
-        if (lid) {
-          try { url = await ask(lid, 'image') || ''; if (url) timedOut = false } catch (e) { console.log(`[${id}] [photo] lid image err ${j.split('@')[0]}: ${(e?.name || 'Error')}`) }
-        }
-      }
-      if (!url && !timedOut) { try { url = await ask(j, 'preview') || '' } catch (e) { if (e?.message === 'timeout') timedOut = true; console.log(`[${id}] [photo] preview URL failed (${e?.name || 'Error'})`) } }
-      try { photo = await download(url) } catch (e) { console.log(`[${id}] [photo] download err ${j.split('@')[0]}: ${(e?.name || 'Error')}`) }
-    }
-    if (!photo) { if (!sock) throw new Error('not_connected'); if (timedOut) throw new Error('photo_timeout'); return null }
-    ct.pic = url; ct.picAt = Date.now(); contactStore.set(j, ct); saveChats()
-    profilePhotoCache.set(j, { ...photo, at: Date.now() })
-    if (profilePhotoCache.size > 200) profilePhotoCache.delete(profilePhotoCache.keys().next().value)
-    return photo
+    throw new Error(session.sock && session.status === 'connected' ? 'photo_timeout' : 'not_connected')
   }
 
   const session = {
@@ -1582,7 +1635,7 @@ const spamTrack = new Map()
       const lastPresence = lastEvent?.state || null
       const lastPresenceAt = Number(lastEvent?.at) || 0
       if (sock && !staysOnline()) sock.sendPresenceUpdate('unavailable').catch(() => {})
-      return { jid: j, name: chatName(j), pic: ct.pic || '', about, presence, lastSeen,
+      return { jid: j, name: chatName(j), pic: picOf(j), blocked: isBlocked(j), about, presence, lastSeen,
         lastPresence, lastPresenceAt, connected: !!sock, trackOnline: tracking,
         hidden: tracking && !presence && !lastSeen && !lastPresence, presenceHistory: history }
     },
@@ -1591,24 +1644,28 @@ const spamTrack = new Map()
     profilePhoto: async (jid0) => {
       const j = normJid(String(jid0 || ''))
       if (!(j.endsWith('@s.whatsapp.net') || j.endsWith('@lid'))) throw new Error('bad_jid')
+      if (photoVer(j) === '' && (isBlocked(j) || !photoOld(j, PHOTO_AGE))) return null
       const cached = profilePhotoCache.get(j)
-      if (cached && Date.now() - cached.at < 10 * 60_000) return { buf: cached.buf, mime: cached.mime }
-      const neg = photoNeg.get(j)
-      if (neg && Date.now() < neg) return null
+      if (cached && !photoOld(j, PHOTO_AGE) && cached.key === photoKey(contactStore.get(j)?.pic)) return { buf: cached.buf, mime: cached.mime }
       if (photoInflight.has(j)) return photoInflight.get(j)
-      const p = (async () => {
-        await photoSlot()
-        try {
-          const r = await fetchProfilePhoto(j)
-          if (!r) photoNeg.set(j, Date.now() + 30 * 60_000)
-          return r
-        } catch (e) {
-          if (e?.message === 'photo_timeout') photoNeg.set(j, Date.now() + 2 * 60_000)
-          throw e
-        } finally { photoRelease() }
-      })()
+      const p = fetchProfilePhoto(j)
       photoInflight.set(j, p)
       try { return await p } finally { photoInflight.delete(j) }
+    },
+    // The photo versions of some contacts, so the app reloads a photo exactly when it changed. { v: {jid: version}, wait }
+    photoVersions: async (list, open) => {
+      const v = {}; const asks = []
+      for (const raw of (Array.isArray(list) ? list : []).slice(0, 60)) {
+        const j = normJid(String(raw || '').slice(0, 100))
+        if (!(j.endsWith('@s.whatsapp.net') || j.endsWith('@lid')) || !contactStore.has(j) && !chatStore.has(j)) continue
+        v[raw] = j
+        if (isBlocked(j) || !session.sock || session.status !== 'connected' || Date.now() < (photoNeg.get(j) || 0)) continue
+        if (photoOld(j, open ? PHOTO_AGE_OPEN : PHOTO_AGE) && (open || photoWaiters.length < 100)) asks.push(askPhoto(j).catch(() => false))
+      }
+      let wait = asks.length > 0
+      if (open && wait) await Promise.race([Promise.all(asks).then(() => { wait = false }), new Promise((r) => setTimeout(r, 6000))])
+      for (const raw of Object.keys(v)) v[raw] = photoVer(v[raw])
+      return { v, wait }
     },
     statuses: () => { pruneStatuses(); return statusLog.map((e) => ({ id: e.id, jid: e.jid, name: chatName(e.jid), at: e.at, kind: e.kind, text: e.text, pic: picOf(e.jid) })) },
     report: (period) => buildReport(period, { chatStore, callLog, statusLog, chatName, picOf, msgMax: MSG_MAX, msgStats, statsStartedAt }),
@@ -1625,7 +1682,9 @@ const spamTrack = new Map()
     unblock: async (jid) => {
       const sock = session.sock
       if (!sock) throw new Error('not_running')
-      await sock.updateBlockStatus(normJid(jid), 'unblock')
+      const j = normJid(jid)
+      await sock.updateBlockStatus(j, 'unblock')
+      markBlocked([j], false)
       return true
     },
     // block / unblock one contact of the owner's own WhatsApp (same as tapping Block in WhatsApp)
@@ -1634,6 +1693,7 @@ const spamTrack = new Map()
       if (!sock) throw new Error('not_running')
       const j = normJid(jid)
       await sock.updateBlockStatus(j, on ? 'block' : 'unblock')
+      markBlocked([j], !!on)
       return true
     },
     chatMsgs: (jid, limit = 200) => {
@@ -2320,6 +2380,7 @@ async function startBot() {
     for (const c of cs || []) {
       if (c?.imgUrl !== 'changed' && c?.imgUrl !== 'removed') continue
       const j = normJid(String(c.id || ''))
+      if (contactStore.has(j)) { if (c.imgUrl === 'removed') setPhoto(j, ''); else photoStale(j) }
       if (!alertOn(j)) continue
       if (settings.favSnap?.[j]) settings.favSnap[j].pic = '__alerted__'   // the 10 minute check must not alert a second time
       fireAlert(j, 'photo').catch(() => {})
@@ -2364,14 +2425,16 @@ async function startBot() {
   sock.ev.on('blocklist.set', ({ blocklist } = {}) => { try { syncBlockLog((blocklist || []).map((j) => normJid(String(j)))) } catch {} })
   sock.ev.on('blocklist.update', ({ blocklist, type } = {}) => {
     try {
-      const now = Date.now()
-      for (const j0 of blocklist || []) {
-        const j = normJid(String(j0))
-        if (type === 'add') blockLog[j] = { since: now }
-        else if (blockLog[j]) blockLog[j].unblockedAt = now; else blockLog[j] = { since: 0, unblockedAt: now }
-      }
-      saveBlockLog()
+      markBlocked((blocklist || []).map((j) => normJid(String(j))), type === 'add')
     } catch {}
+  })
+  // who is blocked is also needed for the photos: read the list once WhatsApp is connected
+  sock.ev.on('connection.update', ({ connection }) => {
+    if (connection !== 'open') return
+    setTimeout(async () => {
+      if (session.sock !== sock) return
+      try { const l = await sock.fetchBlocklist(); if (Array.isArray(l)) syncBlockLog(l.filter(Boolean).map((j) => normJid(String(j)))) } catch {}
+    }, 6000).unref?.()
   })
   sock.ev.on('chats.lock', (x) => { for (const u of [].concat(x || [])) setLocked(u?.id, u?.locked) })
   sock.ev.on('chats.upsert', (cs) => { for (const c of cs || []) if (typeof c?.locked === 'boolean') setLocked(c.id, c.locked) })

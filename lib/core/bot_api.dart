@@ -147,8 +147,12 @@ class BotApi {
   /// A sound-effect file of the server's library (plays with [headers]).
   String sfxUrl(String id) => '${Config.botServer}/api/soundsticker/sfxfile?id=${Uri.encodeQueryComponent(id)}&device=${Uri.encodeQueryComponent(_device)}';
   /// Profile photo of a chat/contact (WhatsApp Web style). Loads with [headers].
-  String photoUrl(String jid) =>
-      '${Config.botServer}/api/profile/photo?jid=${Uri.encodeQueryComponent(jid)}&device=${Uri.encodeQueryComponent(_device)}';
+  /// [ver] is the photo's version: a changed photo has another address, so an old copy is never shown for it.
+  String photoUrl(String jid, [String? ver]) =>
+      '${Config.botServer}/api/profile/photo?jid=${Uri.encodeQueryComponent(jid)}&device=${Uri.encodeQueryComponent(_device)}${ver == null || ver.isEmpty ? '' : '&v=$ver'}';
+  /// The photo versions of these contacts: {v: {jid: version, '' = no photo, null = not known yet}, wait}.
+  /// [open]: this contact is on the screen now, so WhatsApp is asked right away.
+  Future<Map<String, dynamic>> photoVersions(List<String> jids, {bool open = false}) => api('/api/photos', body: {'jids': jids, if (open) 'open': true});
   Future<Map<String, dynamic>> profile(String jid) => api('/api/profile', query: {'jid': jid});
   /// Be online while a chat is open (for someone who had switched tracking off).
   Future<void> allowChatOnline(String jid) => api('/api/chat/seen', body: {'jid': jid, 'on': true});

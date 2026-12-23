@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -124,7 +125,106 @@ class _LinkTextState extends State<_LinkText> {
   }
 }
 
-/// Round letter avatar (WhatsApp photos are not sent to the app).
+/// Which profile photo every contact has now. The app keeps photos on the phone, so it must be told when one changed,
+/// was removed, or may not be seen any more (blocked): then the letter is shown, like in WhatsApp.
+class _Photos {
+  static final ValueNotifier<int> tick = ValueNotifier(0);
+  static final Map<String, String> _ver = {};
+  static final Map<String, DateTime> _asked = {};
+  static final Set<String> _want = {};
+  static String _for = '';
+  static bool _planned = false, _oldServer = false;
+
+  static String get _key => 'photo_versions_$_for';
+
+  static void _account() {
+    final n = BotApi.I.number;
+    if (n == _for) return;
+    _for = n;
+    _ver.clear();
+    _asked.clear();
+    _want.clear();
+    _oldServer = false;
+    SharedPreferences.getInstance().then((p) {
+      if (_for != n) return;
+      final m = jsonDecode(p.getString(_key) ?? '{}');
+      if (m is! Map) return;
+      m.forEach((k, v) => _ver.putIfAbsent('$k', () => '$v'));
+      tick.value++;
+    }).catchError((_) {});
+  }
+
+  /// '' = no photo to show, null = not known yet.
+  static String? of(String jid) {
+    _account();
+    return _ver[jid];
+  }
+
+  /// A photo is on the screen: ask (all of one frame together, at most once a minute per contact) if it is still the same.
+  static void want(String jid) {
+    _account();
+    final last = _asked[jid];
+    if (_oldServer || (last != null && DateTime.now().difference(last).inSeconds < 60)) return;
+    _asked[jid] = DateTime.now();
+    _want.add(jid);
+    if (_planned) return;
+    _planned = true;
+    scheduleMicrotask(() {
+      _planned = false;
+      final all = _want.toList();
+      _want.clear();
+      for (var i = 0; i < all.length; i += 60) {
+        _ask(all.sublist(i, i + 60 > all.length ? all.length : i + 60));
+      }
+    });
+  }
+
+  /// The chat or profile of this contact is open: check now.
+  static Future<void> now(String jid) async {
+    _account();
+    if (jid.isEmpty || jid.endsWith('@g.us') || _oldServer) return;
+    _asked[jid] = DateTime.now();
+    await _ask([jid], open: true);
+  }
+
+  /// Blocked just now: the photo goes away at once.
+  static void hide(String jid) => _put({jid: ''});
+
+  static void _put(Map m) {
+    var changed = false;
+    m.forEach((k, v) {
+      if (v is! String || _ver[k] == v) return;
+      _ver.remove(k);
+      _ver['$k'] = v;
+      changed = true;
+    });
+    if (!changed) return;
+    while (_ver.length > 800) {
+      _ver.remove(_ver.keys.first);
+    }
+    tick.value++;
+    final key = _key, text = jsonEncode(_ver);
+    SharedPreferences.getInstance().then((p) => p.setString(key, text)).catchError((_) => false);
+  }
+
+  static Future<void> _ask(List<String> jids, {bool open = false, int again = 0}) async {
+    final n = _for;
+    try {
+      final r = await BotApi.I.photoVersions(jids, open: open);
+      if (_for != n) return;
+      if (r['v'] is Map) _put(r['v'] as Map);
+      if (r['wait'] == true && again < 4) {
+        Timer(Duration(seconds: 4 + again * 4), () {
+          if (_for == n) _ask(jids, again: again + 1);
+        });
+      }
+    } on BotError catch (e) {
+      if (e.code == 'not_found') _oldServer = true; // a server that is not updated yet
+    } catch (_) {}
+  }
+}
+
+/// Round contact photo, or a letter when there is none.
 class _Avatar extends StatelessWidget {
   final String name;
   final bool group;
@@ -149,29 +249,41 @@ class _Avatar extends StatelessWidget {
 
   // Profile photos are kept on the phone (7 days), so lists and chats do not reload them every time.
   static final CacheManager _cache = CacheManager(Config('zaneAvatars', stalePeriod: const Duration(days: 7), maxNrOfCacheObjects: 600));
-  static final Set<String> _noPhoto = <String>{};
+  static final Map<String, DateTime> _failed = {}; // could not be loaded: the letter for 2 minutes, then try again
 
   @override
   Widget build(BuildContext context) {
     final j = jid ?? '';
-    if (j.isEmpty || j.endsWith('@g.us') || _noPhoto.contains(j)) return _letter();
-    return ClipOval(
-      child: CachedNetworkImage(
-        imageUrl: BotApi.I.photoUrl(j),
-        cacheKey: 'avatar-${BotApi.I.number}-$j',
-        cacheManager: _cache,
-        httpHeaders: BotApi.I.headers,
-        width: size,
-        height: size,
-        fit: BoxFit.cover,
-        fadeInDuration: Duration.zero,
-        fadeOutDuration: Duration.zero,
-        placeholder: (_, __) => _letter(),
-        errorWidget: (_, __, ___) {
-          _noPhoto.add(j); // no photo / not reachable: do not ask the server again until the app restarts
-          return _letter();
-        },
-      ),
+    if (j.isEmpty || j.endsWith('@g.us')) return _letter();
+    _Photos.want(j);
+    return ValueListenableBuilder<int>(
+      valueListenable: _Photos.tick,
+      builder: (_, __, ___) {
+        final ver = _Photos.of(j);
+        if (ver == '') return _letter();
+        final key = 'avatar-${BotApi.I.number}-$j${ver == null ? '' : '-$ver'}';
+        final bad = _failed[key];
+        if (bad != null && DateTime.now().difference(bad).inMinutes < 2) return _letter();
+        return ClipOval(
+          child: CachedNetworkImage(
+            key: ValueKey(key),
+            imageUrl: BotApi.I.photoUrl(j, ver),
+            cacheKey: key,
+            cacheManager: _cache,
+            httpHeaders: BotApi.I.headers,
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            fadeInDuration: Duration.zero,
+            fadeOutDuration: Duration.zero,
+            placeholder: (_, __) => _letter(),
+            errorWidget: (_, __, ___) {
+              _failed[key] = DateTime.now();
+              return _letter();
+            },
+          ),
+        );
+      },
     );
   }
 }
@@ -859,12 +971,15 @@ class _ChatPageState extends State<ChatPage> {
     _t = Timer.periodic(const Duration(seconds: 6), (_) => _load());
     _loadSeen();
     _seenT = Timer.periodic(const Duration(seconds: 4), (_) => _loadSeen());
+    _Photos.now(widget.jid);
+    _photoT = Timer.periodic(const Duration(seconds: 65), (_) => _Photos.now(widget.jid));
   }
 
   @override
   void dispose() {
     _t?.cancel();
     _seenT?.cancel();
+    _photoT?.cancel();
     _recT?.cancel();
     _ampT?.cancel();
     _levels.dispose();
@@ -1557,6 +1672,7 @@ class _ChatPageState extends State<ChatPage> {
     if (ok != true) return;
     try {
       await BotApi.I.setBlock(widget.jid, true);
+      _Photos.hide(widget.jid);
       if (mounted) _toast(context, tr('blocked'));
     } catch (e) {
       if (mounted) _toast(context, _err(e));
@@ -1565,7 +1681,7 @@ class _ChatPageState extends State<ChatPage> {
 
   // ---------- last seen under the name (only what WhatsApp really tells us, never a made-up time) ----------
   String _seen = '';
-  Timer? _seenT;
+  Timer? _seenT, _photoT;
   bool _seenBusy = false;
   bool _seenOff = false; // "Track online / offline" is off and WhatsApp told nothing: a tap on the line turns it on
 
@@ -3481,7 +3597,30 @@ class _ProfileSheetState extends State<_ProfileSheet> {
       if (mounted) setState(() => _p = p);
     }).catchError((_) {});
     _loadStatuses();
+    _Photos.tick.addListener(_photoChanged);
+    _Photos.now(widget.jid);
   }
+
+  void _photoChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _Photos.tick.removeListener(_photoChanged);
+    super.dispose();
+  }
+
+  bool get _noPhoto => _Photos.of(widget.jid) == '';
+  String get _photoAt => BotApi.I.photoUrl(widget.jid, _Photos.of(widget.jid));
+
+  Widget _letterBig() => Container(
+        width: 110,
+        height: 110,
+        decoration: BoxDecoration(color: VC.green, shape: BoxShape.circle),
+        alignment: Alignment.center,
+        child: Text(widget.name.trim().isEmpty ? '?' : widget.name.trim().characters.first.toUpperCase(), style: const TextStyle(color: Colors.white, fontSize: 44, fontWeight: FontWeight.w700)),
+      );
 
   Future<void> _loadStatuses() async {
     try {
@@ -3501,6 +3640,7 @@ class _ProfileSheetState extends State<_ProfileSheet> {
     setState(() => _busy = true);
     try {
       await BotApi.I.setBlock(widget.jid, on);
+      if (on) _Photos.hide(widget.jid); else unawaited(_Photos.now(widget.jid));
       if (mounted) {
         setState(() => _p = {...?_p, 'blocked': on});
         _toast(context, on ? tr('blocked') : tr('unblocked'));
@@ -3517,7 +3657,7 @@ class _ProfileSheetState extends State<_ProfileSheet> {
     setState(() => _busy = true);
     File? tmp;
     try {
-      final res = await http.get(Uri.parse(BotApi.I.photoUrl(widget.jid)), headers: BotApi.I.headers).timeout(const Duration(seconds: 30));
+      final res = await http.get(Uri.parse(_photoAt), headers: BotApi.I.headers).timeout(const Duration(seconds: 30));
       if (res.statusCode != 200 || res.bodyBytes.isEmpty) throw Exception('empty');
       final type = (res.headers['content-type'] ?? 'image/jpeg').split(';').first.trim();
       final ext = type == 'image/png' ? 'png' : (type == 'image/webp' ? 'webp' : 'jpg');
@@ -3562,6 +3702,8 @@ class _ProfileSheetState extends State<_ProfileSheet> {
             // tap the ring to watch the status (like WhatsApp); with no status, tap opens the full photo
             onTap: _statuses.isNotEmpty
                 ? _viewStatus
+                : _noPhoto
+                ? null
                 : () => showDialog(
               context: context,
               builder: (d) => Dialog(
@@ -3569,7 +3711,7 @@ class _ProfileSheetState extends State<_ProfileSheet> {
                 insetPadding: const EdgeInsets.all(12),
                 child: Stack(children: [
                   InteractiveViewer(
-                    child: Image.network(BotApi.I.photoUrl(widget.jid), headers: BotApi.I.headers, fit: BoxFit.contain,
+                    child: Image.network(_photoAt, headers: BotApi.I.headers, fit: BoxFit.contain,
                         errorBuilder: (_, __, ___) => Padding(padding: const EdgeInsets.all(40), child: Text(tr('mediaGone'), style: const TextStyle(color: Colors.white)))),
                   ),
                   Positioned(
@@ -3591,23 +3733,17 @@ class _ProfileSheetState extends State<_ProfileSheet> {
                 padding: const EdgeInsets.all(3),
                 decoration: _statuses.isNotEmpty ? BoxDecoration(shape: BoxShape.circle, border: Border.all(color: VC.green, width: 3)) : null,
                 child: ClipOval(
-                child: Image.network(
-                  BotApi.I.photoUrl(widget.jid),
+                child: _noPhoto ? _letterBig() : Image.network(
+                  _photoAt,
                   headers: BotApi.I.headers,
                   width: 110,
                   height: 110,
                   fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => Container(
-                    width: 110,
-                    height: 110,
-                    decoration: BoxDecoration(color: VC.green, shape: BoxShape.circle),
-                    alignment: Alignment.center,
-                    child: Text(widget.name.characters.first.toUpperCase(), style: const TextStyle(color: Colors.white, fontSize: 44, fontWeight: FontWeight.w700)),
-                  ),
+                  errorBuilder: (_, __, ___) => _letterBig(),
                 ),
                 ),
               ),
-              Positioned(
+              if (!_noPhoto) Positioned(
                 right: -2,
                 bottom: -2,
                 child: GestureDetector(
