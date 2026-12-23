@@ -198,7 +198,7 @@ class GreenButton extends StatelessWidget {
           onPressed: busy ? null : onPressed,
           child: busy
               ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
-              : Text(label),
+              : FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1)), // long words get smaller, they never break the button
         ),
       );
 }
