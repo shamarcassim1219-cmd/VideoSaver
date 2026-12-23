@@ -1,0 +1,59 @@
+== https://x.com/NASA/status/1590543017049346048
+ERROR: [twitter] 1590543017049346048: No video could be found in this tweet
+== https://twitter.com/freethenipple/status/643211948184596480
+ERROR: [twitter] 643211948184596480: No video could be found in this tweet
+== https://www.pinterest.com/pin/664281013778109217/
+Pinterest | Origami | mp4 | 57.7
+== https://www.dailymotion.com/video/x5kesuj
+dailymotion | Office Christmas Party Review –  Jason Bateman, Olivia Munn, | mp4 | 187
+== https://www.dailymotion.com/video/x89eyek
+dailymotion | En quête d'esprit du 27/03/2022 | mp4 | 2756
+== https://streamable.com/dnd1
+Streamable | Mikel Oiarzabal scores to make it 0-3 for La Real against Es | mp4 | 61.516
+== https://clips.twitch.tv/FaintLightGullWholeWheat
+twitch:clips | EA Play 2016 Live from the Novo Theatre | mp4 | 32
+== https://www.threads.net/@zuck/post/C8q0gYVvZyF
+ERROR: Unsupported URL: https://www.threads.com/?error=invalid_post
+== https://vimeo.com/76979871
+ERROR: [vimeo] 76979871: The web client only works when logged-in. Use --cookies, --cookies-from-browser, --username and --password, --netrc-cmd, or --netrc (vimeo) to provide account credentials. See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-co
+== https://vimeo.com/22439234
+ERROR: [vimeo] 22439234: The web client only works when logged-in. Use --cookies, --cookies-from-browser, --username and --password, --netrc-cmd, or --netrc (vimeo) to provide account credentials. See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-co
+== https://www.reddit.com/r/videos/comments/6rrwyj/that_small_heart_attack/
+ERROR: [Reddit] 6rrwyj: Account authentication is required. Use --cookies-from-browser or --cookies for the authentication. See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp  for how to manually pass cookies
+== https://www.instagram.com/reel/Chunk8-jurw/
+Instagram | Video by instagram | mp4 | NA
+== https://www.instagram.com/p/aye83DjauH/
+Instagram | Video by naomipq | mp4 | NA
+== https://www.snapchat.com/spotlight/W7_EDlXWTBiXAEEniNoMPwAAYYWtidGhudGZpAX1TKn0JAX1TKnXJAAAAAA
+ERROR: [SnapchatSpotlight] W7_EDlXWTBiXAEEniNoMPwAAYYWtidGhudGZpAX1TKn0JAX1TKnXJAAAAAA: Unable to extract next.js data; please report this issue on  https://github.com/yt-dlp/yt-dlp/issues?q= , filling out the appropriate issue template. Confirm you are on the
+== scsearch3:manike mage hithe yohani
+soundcloud | Manike Mage Hithe remake - Yohani ft Satheeshan | m4a | 161.548
+soundcloud | Manike Mage Hithe මැණිකේ මගේ හිතේ - Tamil Version | m4a | 161.63
+soundcloud | Manike Mage Hithe, Yohani, See You Baby Song, Mage Hithe Hin | m4a | 193.471
+== scsearch3:shape of you ed sheeran
+ERROR: [soundcloud] 301161123: This video is DRM protected
+soundcloud | Ed Sheeran - Shape Of You (James Carter x Levi Remix) | m4a | 208.546
+soundcloud | Ed Sheeran - Shape of You (it's different Flip) | m4a | 191.921
+== imp https://vimeo.com/76979871
+ERROR: [vimeo] 76979871: The web client only works when logged-in. Use --cookies, --cookies-from-browser, --username and --password, --netrc-cmd, or --netrc (vimeo) to provide account credentials. See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-co
+== imp https://www.reddit.com/r/videos/comments/6rrwyj/that_small_heart_attack/
+ERROR: [Reddit] 6rrwyj: Account authentication is required. Use --cookies-from-browser or --cookies for the authentication. See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp  for how to manually pass cookies
+== imp https://www.instagram.com/reel/Chunk8-jurw/
+Instagram | Video by instagram
+== vimeo macos
+ERROR: [vimeo] 76979871: Unsupported API client "macos" requested. Supported clients are: android, web
+== vimeo android
+ERROR: [vimeo] 76979871: The android client is unable to fetch new OAuth tokens and is only intended for use with previously cached tokens
+== vimeo ios
+ERROR: [vimeo] 76979871: Unsupported API client "ios" requested. Supported clients are: android, web
+== vimeo web
+ERROR: [vimeo] 76979871: The web client only works when logged-in. Use --cookies, --cookies-from-browser, --username and --password, --netrc-cmd, or --netrc (vimeo) to provide account credentials. See
+== gdl https://www.pinterest.com/pin/664281013778109217/
+ytdl:https://v1.pinimg.com/videos/mc/hls/12/83/f0/1283f06c1c8fa040011cd7231f33f069.m3u8
+| https://v1.pinimg.com/videos/mc/720p/12/83/f0/1283f06c1c8fa040011cd7231f33f069.mp4
+== gdl https://www.reddit.com/r/videos/comments/6rrwyj/that_small_heart_attack/
+[reddit][error] "You've been blocked by network security."
+== gdl https://www.instagram.com/p/aye83DjauH/
+[instagram][error] HttpError: '401 Unauthorized' for 'https://www.instagram.com/api/v1/media/482584233761418119/info/'
+== gdl https://www.threads.net/@zuck/post/C8q0gYVvZyF
+[gallery-dl][error] Unsupported URL 'https://www.threads.net/@zuck/post/C8q0gYVvZyF'
