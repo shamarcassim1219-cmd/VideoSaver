@@ -89,7 +89,7 @@ void _size(WidgetTester t) {
   addTearDown(t.view.reset);
 }
 int _latest = 15;
-bool _loggedOut = false, _cvDone = false;
+bool _loggedOut = false, _cvDone = false, _photoGone = false;
 bool _full = false; // as many bots as Shamar allows are connected
 final _seen = <String>[];
 Map<String, Object?>? _ask; // the device that wants to log in
@@ -150,13 +150,17 @@ final _mock = MockClient((r) async {
   if (p == '/api/chats') {
     return _j({'ok': true, 'chats': [
       for (final (i, n) in ['Kasun', 'Nimali', 'Blocked one'].indexed)
-        {'jid': '9477000000$i@s.whatsapp.net', 'name': n, 'last': {'text': 'Hello', 'at': now - 60000 * (i + 1), 'kind': 'text'}, 'text': 'Hello', 'at': now - 60000 * (i + 1), 'unread': i},
+        {'jid': '9477000000$i@s.whatsapp.net', 'name': n, 'last': 'Hello', 'text': 'Hello', 'at': now - 60000 * (i + 1), 'unread': i},
     ]});
   }
   if (p == '/api/photos') {
     final b = jsonDecode(r.body) as Map;
     debugPrint('PHOTOS-ASKED ${b['jids']} open=${b['open']}');
-    return _j({'ok': true, 'v': {for (final j in b['jids'] as List) j: ''}, 'wait': false});
+    return _j({'ok': true, 'v': {for (final j in b['jids'] as List) j: '$j'.contains('00@') && !_photoGone ? 'v1' : ''}, 'wait': false});
+  }
+  if (p == '/api/profile/photo') {
+    debugPrint('PHOTO-LOADED ${r.url.queryParameters['v']}');
+    return http.Response.bytes(File('assets/google.png').readAsBytesSync(), 200, headers: {'content-type': 'image/png'});
   }
   if (p == '/api/chat') {
     return _j({'ok': true, 'msgs': [
@@ -331,7 +335,19 @@ void main() {
     expect(find.textContaining('Telegram bot reward'), findsNothing);
   });
   shot('8_call', () => const VideoCallPage());
-  shot('9_chats', () => const ChatsPage());
+  shot('9_chats', () => const ChatsPage(), then: (t) async {
+    await _wait(t, 10);
+    debugPrint('PHOTO-SHOWN ${find.byType(RawImage).evaluate().where((e) => (e.widget as RawImage).image != null).length}');
+    await t.pump(const Duration(seconds: 11)); // the photo store tidies up after 10 seconds
+  });
+  shot('9_chats_blocked', () {
+    _photoGone = true;
+    return const ChatsPage();
+  }, then: (t) async {
+    await _wait(t, 10);
+    debugPrint('PHOTO-AFTER-BLOCK ${find.byType(RawImage).evaluate().where((e) => (e.widget as RawImage).image != null).length}');
+    await t.pump(const Duration(seconds: 11));
+  });
   shot('9_cvpick', () => const ChatVideoPick(jid: 'a@s.whatsapp.net', name: 'Kasun', first: '2'));
   shot('9_cvstudio', () => ChatVideoStudio(lines: [ChatLine(false, 'කෝ මචං උඹ?'), ChatLine(true, 'එන ගමන්, විනාඩි 5යි'), ChatLine(false, 'පැයකට කලිනුත් ඕකම කිව්වා 😒')]));
   shot('9_cvmade', () => ChatVideoStudio(lines: [ChatLine(false, 'කෝ මචං උඹ?'), ChatLine(true, 'එන ගමන්, විනාඩි 5යි'), ChatLine(false, 'පැයකට කලිනුත් ඕකම කිව්වා 😒')]), then: (t) async {
