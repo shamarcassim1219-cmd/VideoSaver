@@ -138,6 +138,22 @@ const answering = new Set()
 const typingAt = new Map()
 const setTyping = (id, who) => { typingAt.set(`${id}:${who}`, now()); if (typingAt.size > 500) for (const [k, v] of typingAt) if (now() - v > 6000) typingAt.delete(k) }
 const isTyping = (id, who) => now() - (typingAt.get(`${id}:${who}`) || 0) < 6000
+/** What the server itself knows about the customer of this chat, for the AI: nothing here comes from what they typed. */
+function customerFacts(t) {
+  const me = own(t), plan = planOfDevice(me), left = (plan?.until || 0) - now(), out = []
+  const long = (ms) => ms > 48 * 3600_000 ? `${Math.floor(ms / 86400_000)} days` : `${Math.max(1, Math.ceil(ms / 3600_000))} hours`
+  out.push(`Plan: ${left > 0 ? `${plan.type === 'paid' ? 'paid' : 'free'} plan active, about ${long(left)} left` : 'no active plan'}`)
+  try {
+    const b = C.botOfDevice?.(t.device)
+    if (b) out.push('WhatsApp bot: ' + (!b.linked ? 'no number linked in this account' : `number ending in ${b.end}, ` + (b.off ? 'turned off by the Local Team (forward)' : { connected: 'connected and running now', stopped: 'linked, but not running now', unlinked: 'not linked any more: it has to be linked again', pairing: 'waiting for the pairing code to be typed in WhatsApp' }[b.status] || 'connecting again right now')))
+    const off = C.toolsOff?.() || []
+    if (off.length) out.push('Tools the team has turned off for everyone now: ' + off.join(', '))
+    out.push(`Wallet: ${walletOf(me).balance}`)
+    const p = pay.payments.filter((x) => own(x) === me).sort((a, b) => b.created - a.created)[0]
+    if (p && now() - p.created < 30 * 86400_000) out.push(`Last ${p.type === 'topup' ? 'wallet top-up' : 'payment'}: ${({ pending: 'waiting for the check of the Local Team', approved: 'approved', rejected: 'rejected' }[p.status] || p.status)}, sent ${long(now() - p.created)} ago${p.status === 'rejected' && p.reason ? `, reason: ${String(p.reason).replace(/\s+/g, ' ').slice(0, 120)}` : ''}`)
+  } catch {}
+  return out.join('\n')
+}
 /** The AI gave up only for a technical reason, nobody of the team has written since, and it works again. */
 const isHand = (m) => !!m?.ai && m.text.startsWith('👤')
 const canRetry = (t) => t.bot && t.human && t.status !== 'closed' && aiReady() && !t.messages.some((m) => m.from === 'admin' && !m.ai) &&
@@ -156,10 +172,9 @@ async function answer(t) {
       const seen = t.messages.at(-1)
       let r = null
       try {
-        const plan = planOfDevice(own(t)), left = (plan?.until || 0) - now()
         r = await supportAnswer({
           who: t.device, messages: t.messages, offers: pubOffers(), methods: pubMethods().map((m) => m.name),
-          mine: `App: ${/^ios-/.test(t.device) ? 'iPhone' : 'Android'} ${/v[\d.]{1,12}/.exec(t.info || '')?.[0] || ''}\nPlan: ${left > 0 ? `active, about ${Math.ceil(left / 3600_000)} hours left` : 'no active plan'}\nLanguage of their app: ${{ si: 'Sinhala', singlish: 'Singlish', ta: 'Tamil', tanglish: 'Tanglish' }[t.lang] || 'English'} (use it only when the message itself does not show a language)`,
+          mine: `App: ${/^ios-/.test(t.device) ? 'iPhone' : 'Android'} ${/v[\d.]{1,12}/.exec(t.info || '')?.[0] || ''}\n${customerFacts(t)}`, lang: t.lang, notes: sup.notes || '',
           readImg: (name) => { try { return fs.readFileSync(path.join(upDir(), path.basename(name))) } catch { return null } }
         })
       } catch (e) { console.log('[support ai] ' + String(e?.message || 'error').slice(0, 140)) }
@@ -533,6 +548,20 @@ export async function adminExtra(req, res, url) {
     const list = sup.threads.filter((t) => !st || t.status === st).sort((a, b) => b.updated - a.updated).slice(0, 500).map((t) => pubThread(t))
     const unread = sup.threads.reduce((a, t) => a + (t.unreadAdmin ? 1 : 0), 0)
     return send(res, 200, { threads: list, unread, subjects: SUBJECTS }), true
+  }
+  // what the team teaches the AI helper, and a question to try it with
+  if (p === '/admin/support/notes') {
+    if (req.method === 'POST') { sup.notes = String(body.notes || '').replace(/\r/g, '').trim().slice(0, 6000); saveSup() }
+    return send(res, 200, { ok: true, notes: sup.notes || '', max: 6000, ai: aiReady() }), true
+  }
+  if (p === '/admin/support/try' && req.method === 'POST') {
+    const text = String(body.text || '').trim().slice(0, 1000)
+    if (!text) return send(res, 400, { error: 'empty', message: 'Write a question.' }), true
+    if (!aiReady()) return send(res, 409, { error: 'off', message: 'The AI helper has no working key on the server.' }), true
+    try {
+      const r = await supportAnswer({ who: 'team-try', messages: [{ from: 'user', text }], offers: pubOffers(), methods: pubMethods().map((m) => m.name), mine: 'App: Android\nPlan: paid plan active, about 12 days left\nWhatsApp bot: connected and running now', notes: String(body.notes ?? sup.notes ?? '').slice(0, 6000), lang: '', readImg: () => null })
+      return send(res, 200, { ok: true, ...r }), true
+    } catch (e) { return send(res, 502, { error: 'failed', message: e?.message === 'limit' ? 'No more answers today (daily limit).' : 'The AI did not answer. Try again.' }), true }
   }
   if (p === '/admin/support/thread') {
     const t = sup.threads.find((x) => x.id === q.id)

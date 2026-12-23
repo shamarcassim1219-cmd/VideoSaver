@@ -2533,6 +2533,13 @@ initExtra({
   botName: config.BOT_NAME,
   startIfLinked: (n) => { if (!sessions.has(n) && isRegistered(n) && !readMeta(n)?.disabled) startSession(n) },
   tellAdmins,
+  /** For the AI helper of the Help chat: how this customer's own bot is doing (looked up here, never taken from the app). */
+  botOfDevice: (d) => {
+    const n = deviceNumber(holderOf(d))
+    if (!n) return { linked: false }
+    return { linked: true, end: String(n).slice(-4), off: !!readMeta(n)?.disabled, status: sessions.get(n)?.status || (isRegistered(n) ? 'stopped' : 'unlinked') }
+  },
+  toolsOff: () => TOOL_LIST.filter(([k]) => globalOff.includes(k)).map(([, t]) => t),
   // the voice changer is not sold while it is switched off
   dayPrice: () => ({ pro: dayPrice.pro, voice: globalOff.includes('voice') ? 0 : dayPrice.voice }),
   sendFcmTopic,
