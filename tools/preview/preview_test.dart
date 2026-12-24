@@ -79,6 +79,7 @@ ThemeData _roboto(ThemeData t) => t.copyWith(textTheme: t.textTheme.apply(fontFa
 final _net = IOClient(HttpClient());
 
 bool _savedNow = false;
+var _gate = Completer<http.Response>();
 bool _stuck = false; // the server does not answer about chats
 int _fail = 0; // the next chats answer 502
 final _t0 = DateTime.now().millisecondsSinceEpoch; // statuses keep their time between two requests
@@ -169,7 +170,7 @@ final _mock = MockClient((r) async {
     debugPrint('CHAT-POST $p ${r.body}');
     return _j({'ok': true, 'synced': true});
   }
-  if (_stuck && (p == '/api/chats' || p == '/api/chat')) return Completer<http.Response>().future;
+  if (_stuck && (p == '/api/chats' || p == '/api/chat')) return _gate.future;
   if (_fail > 0 && p == '/api/chat') {
     _fail--;
     return http.Response('<html>502</html>', 502);
@@ -488,6 +489,9 @@ void main() {
     await _wait(t, 12);
     expect(find.text('Info please'), findsOneWidget);
     _stuck = false;
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/rt_back_stuck.png'));
+    _gate.complete(http.Response('{"error":"x"}', 500, headers: {'content-type': 'application/json'}));
+    await _wait(t, 6);
   });
   shot('rt_502', () { _rt = true; _fail = 2; return const ChatsPage(); }, then: (t) async {
     addTearDown(() { _rt = false; _fail = 0; });
