@@ -299,6 +299,7 @@ jobs:
           for f in out/*; do "$BT/apksigner" verify --print-certs "$f" | grep -qi "$SHA" || { echo "::error::$f is not signed with the expected key"; exit 1; }; done
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        continue-on-error: true   # only a spare copy: a full artifact storage must not stop the release
         with:
           name: zanebot-apk
           path: out/*
