@@ -112,8 +112,8 @@ function clean() {
 
 // ---------------- people ----------------
 // Names that would make somebody look like the team or the owner. Only the owner's own accounts (the testers) can take them.
-const RESERVED = /admin|administrator|zanebot|zenbot|zanbot|zenteam|zaneteam|zenchat|zanechat|localteam|botteam|support|off?i[csh]+i?al|operator|moderator|customercare|customerservice|helpdesk|helpcent(er|re)|everybody|everyone|system|developer|verified|security|whatsapp|telegram/
-const RESERVED_ALONE = /^(the|real|zen|zane|bot|app|chat)*(mod|mods|owner|staff|team|help|helper|manager|boss|ceo|founder|dev|root|agent|bot|zen|zane|info|service)(\d*|zen|zane|bot|app|chat|lk)*$/
+const RESERVED = /admin|administrator|zanebot|zenbot|zanbot|zenteam|zaneteam|zenchat|zanechat|localteam|botteam|support|off?i[csh]+i?al|operator|moderator|customercare|customerservice|helpdesk|helpcent(er|re)|everybody|everyone|system|developer|verified|security|whatsapp|telegram|facebook|instagram|youtube|google|assistant|supervisor|superuser|sysop|coordinator|president|announce|notification|broadcast|payment|refund|cashier|billing|wallet|recharge|topup|giveaway|freepro|propackage|premium|ezcash|mcash|police|govern?ment|cybercrime|deleteduser|unknownuser|zenadm|zaneadm|zanemod|zenmod|shamarteam|teamshamar/
+const RESERVED_ALONE = /^(the|real|zen|zane|bot|app|chat)*(mod|mods|adm|adms|op|ops|owner|leader|head|chief|director|creator|maker|master|host|sup|care|contact|report|reports|rules|news|update|updates|notice|alert|bank|pay|cash|money|prize|winner|gift|reward|promo|offer|pro|vip|ai|user|guest|member|null|undefined|deleted|unknown|nobody|test|tester|login|account|password|code|otp|owner|staff|team|help|helper|manager|boss|ceo|founder|dev|root|agent|bot|zen|zane|info|service)(\d*|zen|zane|bot|app|chat|lk)*$/
 const OWNER = /shamar(?!a)|shamara?[ckq]+ass?im/
 /** The ways a name can be read: "adm1n", "0perator" and "sh4mar" are the same as the real words. */
 const readings = (n) => {
