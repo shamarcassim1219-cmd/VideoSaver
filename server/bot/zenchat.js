@@ -111,11 +111,13 @@ function clean() {
 }
 
 // ---------------- people ----------------
-const RESERVED = /admin|zanebot|zenteam|zenchat|localteam|support|official|moderator|shamar|everybody|system/
-const goodName = (v) => {
+const RESERVED = /admin|zanebot|zenteam|zenchat|localteam|support|official|moderator|everybody|system/
+const OWNER = /shamar/   // the owner's own name: only the testers (the owner's emails) can take it, so that nobody plays him
+const goodName = (v, owner = false) => {
   const n = String(v ?? '').trim().toLowerCase().replace(/^@/, '')
   if (!/^[a-z0-9][a-z0-9_.]{2,18}[a-z0-9_]$/.test(n)) return { error: 'bad_name', message: 'Use 4 to 20 letters, numbers, _ or a dot.' }
-  if (RESERVED.test(n.replace(/[_.]/g, '')) || hasBadWord(n.replace(/[_.\d]+/g, ' '))) return { error: 'name_no', message: 'This name cannot be used. Choose another one.' }
+  const flat = n.replace(/[_.]/g, '')
+  if (RESERVED.test(flat) || (!owner && OWNER.test(flat)) || hasBadWord(n.replace(/[_.\d]+/g, ' '))) return { error: 'name_no', message: 'This name cannot be used. Choose another one.' }
   return { name: n }
 }
 const nameTaken = (n, acc) => Object.entries(db.users).some(([a, u]) => a !== acc && u.name === n)
@@ -125,7 +127,8 @@ const face = (u) => ({ id: u.id, name: u.name, pv: u.pv || 0, online: online(u.i
 const pairKey = (a, b) => [a, b].sort().join('_')
 // ZEN_TESTERS in the server's settings (emails with commas): somebody can try it before Shamar has its page
 const envTesters = () => String(process.env.ZEN_TESTERS || '').toLowerCase().split(/[\s,]+/).filter(Boolean)
-const allowed = (acc) => { if (db.on) return true; const m = String(C.accountEmail(acc) || '').toLowerCase(); return !!m && (db.testers.includes(m) || envTesters().includes(m)) }
+const isTester = (acc) => { const m = String(C.accountEmail(acc) || '').toLowerCase(); return !!m && (db.testers.includes(m) || envTesters().includes(m)) }
+const allowed = (acc) => db.on || isTester(acc)
 /** For the app's Bots tab: is the Zen Chat box shown to this account? */
 export const zenFor = (acc) => !!acc && allowed(acc)
 const blockedPair = (a, b) => a.blocked?.includes(b.id) || b.blocked?.includes(a.id)
@@ -298,7 +301,7 @@ export async function zenApp(req, res, url, body, { acc, sendFile }) {
     if (me?.banned || (phone && db.banPhones[phone])) return send(res, 403, shut({ banned: true }))
     if (!me && body.adult !== true) return send(res, 400, { error: 'adult', message: 'Zen Chat is only for people who are 18 or older.' })
     if (limit('n|' + acc, 20, 60 * MIN)) return send(res, 429, { error: 'slow', message: 'Too many tries. Wait a little.' })
-    const n = goodName(body.name)
+    const n = goodName(body.name, isTester(acc))
     if (n.error) return send(res, 400, n)
     if (nameTaken(n.name, acc)) return send(res, 409, { error: 'taken', message: 'Somebody already has this name.' })
     if (body.check) return send(res, 200, { ok: true, free: true })
