@@ -172,6 +172,14 @@ final _mock = MockClient((r) async {
       {'jid': '12036300000@g.us', 'name': 'Office', 'last': 'Hello', 'at': now - 120000, 'unread': 0, 'group': true, 'story': false},
     ]});
   }
+  if (_rt && p == '/api/statuses') {
+    return _j({'ok': true, 'statuses': [
+      {'id': 'stk', 'jid': '94770000009@s.whatsapp.net', 'name': 'Sahan', 'at': now - 600000, 'kind': 'image', 'text': 'Second one'},
+      {'id': 's1', 'jid': '94770000009@s.whatsapp.net', 'name': 'Sahan', 'at': now - 3600000, 'kind': 'text', 'text': 'හෙට උදේ කොහෙද යන්නේ? 😄'},
+      {'id': 's0', 'jid': '94770000009@s.whatsapp.net', 'name': 'Sahan', 'at': now - 90000000, 'kind': 'text', 'text': 'too old'},
+      {'id': 's9', 'jid': '94770000008@s.whatsapp.net', 'name': 'Dilini', 'at': now - 600000, 'kind': 'text', 'text': 'other person'},
+    ]});
+  }
   if (_rt && p == '/api/chat') {
     return _j({'ok': true, 'rev': 'x', 'same': r.url.queryParameters['rev'] == 'x', 'act': {'k': 'composing', 'at': now}, 'seen': 'composing', 'story': true, 'msgs': [
       {'id': 'mi', 'kind': 'text', 'text': 'Info please', 'fromMe': true, 'st': 4, 'at': now - 500000, 'dt': now - 400000, 'rt': now - 300000},
@@ -411,6 +419,33 @@ void main() {
     addTearDown(() => _rt = false);
     expect(find.text('typing…'), findsOneWidget);
     expect(find.text('recording audio…'), findsOneWidget);
+  });
+  shot('rt_story2', () { _rt = true; return const ChatsPage(); }, then: (t) async {
+    addTearDown(() => _rt = false);
+    await t.tapAt(t.getTopLeft(find.text('Sahan')) + const Offset(-40, 14)); // the ring
+    await _wait(t, 8);
+    expect(find.text('හෙට උදේ කොහෙද යන්නේ? 😄'), findsOneWidget); // plays at once, the oldest first
+    expect(find.text('too old'), findsNothing);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/rt_story1.png'));
+    await t.pump(const Duration(seconds: 6)); // the next one comes by itself
+    await _wait(t, 8);
+    expect(find.text('Second one'), findsOneWidget);
+  });
+  shot('rt_story_end', () { _rt = true; return const ChatsPage(); }, then: (t) async {
+    addTearDown(() => _rt = false);
+    await t.tapAt(t.getTopLeft(find.text('Sahan')) + const Offset(-40, 14));
+    await _wait(t, 8);
+    await t.tapAt(const Offset(350, 400)); // next
+    await _wait(t, 8);
+    expect(find.text('Second one'), findsOneWidget);
+    await t.tapAt(const Offset(30, 400)); // back
+    await _wait(t, 8);
+    expect(find.text('Second one'), findsNothing);
+    await t.tapAt(const Offset(350, 400));
+    await _wait(t, 8);
+    await t.tapAt(const Offset(350, 400)); // after the last one it closes
+    await _wait(t, 12);
+    expect(find.text('Archived'), findsOneWidget);
   });
   shot('rt_info', () { _rt = true; return const ChatsPage(); }, then: (t) async {
     addTearDown(() => _rt = false);
