@@ -1042,7 +1042,16 @@ const spamTrack = new Map()
   // A delivered / read receipt can arrive BEFORE the message itself is recorded (the app's own send is recorded only after
   // WhatsApp answered). It was dropped then, so the message stayed on one tick for ever. Remember it and apply it on record.
   const pendingSt = new Map()
-  const setMsgStatus = (jid, id, st, alt) => {
+  // when it was delivered / seen / played, for "Message info". Only times learnt from a receipt: nothing is guessed for old messages.
+  const pendingAt = new Map()
+  const stamp = (o, n, at) => {
+    let set = false
+    if (n >= 3 && !o.dt) { o.dt = at; set = true }
+    if (n >= 4 && !o.rt) { o.rt = at; set = true }
+    return set
+  }
+  // one receipt of one message; `more` = { at, played, who (the group member) }
+  const setMsgStatus = (jid, id, st, alt, more = {}) => {
     try {
       const n = Number(st) >= 5 ? 4 : Number(st)
       if (!(n >= 2) || !jid || !id) return
@@ -1051,8 +1060,25 @@ const spamTrack = new Map()
       let x = c?.msgs?.find((y) => y.id === id)
       // the receipt can name the chat by another id (@lid) than the one the message is kept under
       if (!x) for (const o of chatStore.values()) { x = o.msgs?.slice(-60).find((y) => y.id === id && y.fromMe); if (x) break }
-      if (x && x.fromMe) { if (n > (x.st || 0)) { x.st = n; saveChats() }; return }
+      const at = more.at || Date.now()
+      if (x && x.fromMe) {
+        let changed = stamp(x, n, at)
+        if (more.played && !x.pt) { x.pt = at; changed = true }
+        if (more.who && nj.endsWith('@g.us')) {
+          const who = normJid(more.who)
+          x.by = x.by || {}
+          if (x.by[who] || Object.keys(x.by).length < 300) {
+            const b = x.by[who] || (x.by[who] = { n: chatName(who) })
+            if (stamp(b, n, at)) changed = true
+          }
+        }
+        if (n > (x.st || 0)) { x.st = n; changed = true }
+        if (changed) saveChats()
+        return
+      }
       const k = nj + '|' + id
+      const p = pendingAt.get(k) || {}
+      if (stamp(p, n, at)) { pendingAt.set(k, p); if (pendingAt.size > 500) pendingAt.delete(pendingAt.keys().next().value) }
       if (n > (pendingSt.get(k) || 0)) {
         pendingSt.set(k, n)
         if (pendingSt.size > 500) pendingSt.delete(pendingSt.keys().next().value)
@@ -1128,7 +1154,7 @@ const spamTrack = new Map()
       // the copy recorded when the app sent it (id "app...") and WhatsApp's echo of the same message are ONE message
       if (fromMe && !String(m.key.id).startsWith('app')) {
         const dup = c.msgs.find((x) => x.fromMe && String(x.id).startsWith('app') && x.text === String(text).slice(0, 2000) && Math.abs(x.at - at) < 60_000)
-        if (dup) { dup.id = m.key.id; const pd = pendingSt.get(jid + '|' + m.key.id) || 0; if (pd > (dup.st || 0)) dup.st = pd; return }
+        if (dup) { dup.id = m.key.id; const pd = pendingSt.get(jid + '|' + m.key.id) || 0; if (pd > (dup.st || 0)) dup.st = pd; Object.assign(dup, pendingAt.get(jid + '|' + m.key.id)); return }
       }
       if (!fromMe && !history) { lastIn.set(jid, Date.now()); actNow.delete(jid) }
       countMsg(m.key.id, jid, at, fromMe, kind)
@@ -1144,6 +1170,7 @@ const spamTrack = new Map()
         let st0 = Number(m.status) > 0 ? Number(m.status) : (history ? 0 : 2)
         st0 = Math.max(st0 >= 5 ? 4 : st0, pendingSt.get(jid + '|' + m.key.id) || 0)
         if (st0 > 0) msg.st = st0
+        Object.assign(msg, pendingAt.get(jid + '|' + m.key.id))
       }
       {
         const ci = (inner.extendedTextMessage || inner[kind + 'Message'] || {}).contextInfo
@@ -2750,7 +2777,10 @@ async function startBot() {
   sock.ev.on('message-receipt.update', (updates) => {
     for (const { key, receipt } of updates || []) {
       if (!key?.fromMe || !receipt) continue
-      setMsgStatus(key.remoteJid, key.id, receipt.readTimestamp ? 4 : receipt.receiptTimestamp ? 3 : 0, key.remoteJidAlt)
+      const played = receipt.playedTimestamp, seen = receipt.readTimestamp || played
+      const t = seen || receipt.receiptTimestamp
+      setMsgStatus(key.remoteJid, key.id, seen ? 4 : receipt.receiptTimestamp ? 3 : 0, key.remoteJidAlt,
+        { at: (Number(t?.low ?? t) || 0) * 1000 || Date.now(), played: !!played, who: receipt.userJid })
     }
   })
 

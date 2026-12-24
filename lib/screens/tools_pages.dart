@@ -994,6 +994,7 @@ class ChatPage extends StatefulWidget {
 
 class _ChatPageState extends State<ChatPage> {
   List<Map> _msgs = [];
+  final ValueNotifier<int> _msgsTick = ValueNotifier<int>(0); // an open "Message info" follows it
   bool _loading = true, _sending = false;
   String? _error;
   final _text = TextEditingController();
@@ -1035,6 +1036,7 @@ class _ChatPageState extends State<ChatPage> {
     _recT?.cancel();
     _ampT?.cancel();
     _levels.dispose();
+    _msgsTick.dispose();
     _rec.dispose();
     _text.dispose();
     _scroll.dispose();
@@ -1051,6 +1053,7 @@ class _ChatPageState extends State<ChatPage> {
       if (m['fromMe'] == true && (seen[m['id']] ?? 0) > ((m['st'] as num?) ?? 0)) m['st'] = seen[m['id']];
     }
     _msgs = next;
+    _msgsTick.value++;
     _setLive(r);
     if (atEnd) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1348,6 +1351,15 @@ class _ChatPageState extends State<ChatPage> {
                 _copyText(context, text);
               },
             ),
+          if (m['id'] != null)
+            ListTile(
+              leading: const Icon(Icons.info_outline_rounded),
+              title: Text(tx('Message info')),
+              onTap: () {
+                Navigator.pop(c);
+                _showInfo(m);
+              },
+            ),
           if (text.isNotEmpty)
             ListTile(
               leading: const Icon(Icons.text_fields_rounded),
@@ -1463,6 +1475,67 @@ class _ChatPageState extends State<ChatPage> {
           ],
         ),
       );
+
+  /// When it was sent, delivered and seen (each person in a group), like WhatsApp's "Message info". Follows new receipts.
+  void _showInfo(Map first) {
+    String when(Object? v) {
+      final ms = (v as num?)?.toInt() ?? 0;
+      return ms > 0 ? _dayAt(ms) : '—';
+    }
+
+    Widget line(IconData icon, Color color, String label, String value) => ListTile(
+          dense: true,
+          leading: Icon(icon, color: color, size: 22),
+          title: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(value, style: TextStyle(color: VC.sub)),
+        );
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: VC.bg,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (c) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.7),
+          child: ValueListenableBuilder<int>(
+            valueListenable: _msgsTick,
+            builder: (_, __, ___) {
+              final m = _msgs.firstWhere((x) => x['id'] == first['id'], orElse: () => first);
+              final me = m['fromMe'] == true;
+              final st = (m['st'] as num?)?.toInt() ?? 0;
+              final text = _msgText(m);
+              final by = ((m['by'] as Map?) ?? {}).values.cast<Map>().toList()..sort((a, b) => ((b['rt'] as num?) ?? 0).compareTo((a['rt'] as num?) ?? 0));
+              return ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(4, 16, 4, 16), children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+                  child: Text(tx('Message info'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+                ),
+                if (text.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+                    child: Text(text, maxLines: 4, overflow: TextOverflow.ellipsis, style: TextStyle(color: VC.sub)),
+                  ),
+                line(me ? Icons.check_rounded : Icons.south_west_rounded, VC.sub, me ? tx('Sent') : tr('rReceived'), when(m['at'])),
+                if (me) line(Icons.done_all_rounded, VC.sub, tx('Delivered'), when(m['dt'])),
+                if (me) line(Icons.done_all_rounded, const Color(0xFF34B7F1), tx('Seen'), when(m['rt'])),
+                if (me && m['pt'] != null) line(Icons.play_circle_outline_rounded, const Color(0xFF34B7F1), tx('Played'), when(m['pt'])),
+                if (((m['edited'] as num?) ?? 0) > 0) line(Icons.edit_rounded, VC.sub, tx('Now (edited)'), when(m['edited'])),
+                if (me && by.isNotEmpty) const Divider(),
+                for (final p in by)
+                  line(Icons.person_rounded, p['rt'] != null ? const Color(0xFF34B7F1) : VC.sub, (p['n'] ?? '').toString(),
+                      '${tx('Delivered')}: ${when(p['dt'])}\n${tx('Seen')}: ${when(p['rt'])}'),
+                if (me && st < 4)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
+                    child: Text(tx('If they turned read receipts off, no seen time is shown.'), style: TextStyle(fontSize: 12, color: VC.sub)),
+                  ),
+              ]);
+            },
+          ),
+        ),
+      ),
+    );
+  }
 
   /// What the message said before it was edited (oldest first), then what it says now.
   void _showEdits(Map m) {
