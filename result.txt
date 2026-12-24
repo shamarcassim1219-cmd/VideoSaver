@@ -1,0 +1,26 @@
+Android API 26
+      base.apk -> Success
+OK    the app people have now: in
+      RUN code=1 starts=1 mine=fb9105a8dad81643c79567c068ed275b565b8bf681cfce1257706cd614e97149 next=true fake=true alone=false
+OK    its first certificate is the old key: fb9105a8dad81643c79567c068ed275b565b8bf681cfce1257706cd614e97149
+OK    its own check takes the new APK: true
+OK    its own check refuses the new key alone: false
+      next.apk -> Success
+OK    update to both keys: in
+      RUN code=2 starts=2 mine=fb9105a8dad81643c79567c068ed275b565b8bf681cfce1257706cd614e97149 next=true fake=true alone=false
+OK    the data is kept (second start): 2
+OK    version after the update: 2
+OK    the server still sees the old fingerprint: fb9105a8dad81643c79567c068ed275b565b8bf681cfce1257706cd614e97149
+      later.apk -> Success
+OK    the next update after that: in
+      fake.apk -> Success
+OK    a false APK with only the old key: in
+      next.apk -> Success
+OK    somebody new installs it: in
+      RUN code=2 starts=1 mine=fb9105a8dad81643c79567c068ed275b565b8bf681cfce1257706cd614e97149 next=true fake=true alone=false
+OK    somebody new: the fingerprint the server knows: fb9105a8dad81643c79567c068ed275b565b8bf681cfce1257706cd614e97149
+      later.apk -> Success
+OK    somebody new: the next update: in
+      fake.apk -> Success
+OK    somebody new: a false APK with only the old key: in
+KEYS OK
