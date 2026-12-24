@@ -4,3 +4,8 @@ local.properties
 .idea/
 *.iml
 .gradle/
+
+# signing keys never go into the repo
+*.keystore
+*.jks
+key.properties
