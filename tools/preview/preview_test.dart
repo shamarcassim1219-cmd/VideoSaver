@@ -149,7 +149,6 @@ final _mock = MockClient((r) async {
   if (p == '/api/account/google') return _j({'ok': true, 'wait': 'device', 'left': 180, 'email': 'ni••••@gmail.com', 'poll': 'p' * 64});
   if (p == '/api/account/me') return _j({'ok': true, 'account': {'email': 'nimal@gmail.com', 'tier': 'pro'}});
   if (p == '/api/platforms') return _j({'ok': true, 'platforms': {'wa': {'on': true, 'logo': 0, 'full': _full}, 'tg': {'on': true, 'logo': 0, 'full': false}}});
-  if (p == '/api/pair/cancel') return _j({'ok': true});
   if (p == '/api/status') return _j({'status': 'pairing', 'code': 'K7QM-4XRD', 'pairLeft': 161000, 'plan': {'type': 'new', 'until': 0, 'now': now, 'active': true}});
   if (p == '/api/link/check') return _j({'state': 'ok', 'trial': false});
   if (p == '/api/ios/config') return _j({'ok': true, 'on': true, 'latest': {'build': _latest, 'name': '1.0.1', 'url': 'https://github.com/x/y/Zanebot.ipa'}});

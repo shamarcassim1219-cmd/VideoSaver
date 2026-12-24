@@ -94,7 +94,7 @@ class _WelcomePageState extends State<WelcomePage> with SingleTickerProviderStat
                   const SizedBox(height: 8),
                   _up(0.4, 0.75, Text(tx('Your WhatsApp bot is connected'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600))),
                   const SizedBox(height: 4),
-                  _up(0.45, 0.8, Text('+${BotApi.I.number}', textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: VC.sub))),
+                  if (BotApi.I.number.isNotEmpty) _up(0.45, 0.8, Text('+${BotApi.I.number}', textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: VC.sub))),
                   const SizedBox(height: 26),
                   _up(0.6, 1, Text(tx('Opening your bot…'), textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: VC.sub))),
                 ]),
