@@ -1,0 +1,26 @@
+Android API 28
+      base.apk -> Success
+OK    the app people have now: in
+      RUN code=1 starts=1 mine=dd93c090986b17cbadcf84c24788a682460aa0f3b5ddc184e00daa7d1dd5a061 next=true fake=true alone=false
+OK    its first certificate is the old key: dd93c090986b17cbadcf84c24788a682460aa0f3b5ddc184e00daa7d1dd5a061
+OK    its own check takes the new APK: true
+OK    its own check refuses the new key alone: false
+      next.apk -> Success
+OK    update to both keys: in
+      RUN code=2 starts=2 mine=dd93c090986b17cbadcf84c24788a682460aa0f3b5ddc184e00daa7d1dd5a061 next=true fake=true alone=false
+OK    the data is kept (second start): 2
+OK    version after the update: 2
+OK    the server still sees the old fingerprint: dd93c090986b17cbadcf84c24788a682460aa0f3b5ddc184e00daa7d1dd5a061
+      later.apk -> Success
+OK    the next update after that: in
+      fake.apk -> adb: failed to install fake.apk: Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Package zane.keytest signatures do not match previously installed version; ignoring!]
+OK    a false APK with only the old key: refused
+      next.apk -> Success
+OK    somebody new installs it: in
+      RUN code=2 starts=1 mine=dd93c090986b17cbadcf84c24788a682460aa0f3b5ddc184e00daa7d1dd5a061 next=true fake=true alone=false
+OK    somebody new: the fingerprint the server knows: dd93c090986b17cbadcf84c24788a682460aa0f3b5ddc184e00daa7d1dd5a061
+      later.apk -> Success
+OK    somebody new: the next update: in
+      fake.apk -> adb: failed to install fake.apk: Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Package zane.keytest signatures do not match previously installed version; ignoring!]
+OK    somebody new: a false APK with only the old key: refused
+KEYS OK
