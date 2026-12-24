@@ -6,7 +6,7 @@ name: Build Zanebot (Flutter)
 # pre-release) and does not listen to the "msbot" topic, so it is not offered these builds.
 on:
   push:
-    branches: [flutter]
+    branches: [flutter, test]   # test: the same signed APK for the owner to try. No release, nobody is told.
   workflow_dispatch:
 
 permissions:
@@ -314,7 +314,15 @@ jobs:
           name: zanebot-apk
           path: out/*
 
+      - name: Hand over the test APK
+        if: github.ref == 'refs/heads/test'
+        run: |
+          mkdir /tmp/t && cp out/*.apk /tmp/t/ && cd /tmp/t && ls -l && git init -q -b test-apk && git add -A
+          git -c user.name=build -c user.email=build@users.noreply.github.com commit -qm "test ${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" test-apk
+
       - name: Publish as a pre-release
+        if: github.ref == 'refs/heads/flutter'
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: msbot-v${{ steps.ver.outputs.v }}-${{ steps.ver.outputs.code }}
@@ -329,6 +337,7 @@ jobs:
 
       # Tell Zanebot users (topic "msbot") that a new version is ready. "[force]" in the commit message = must update.
       - name: Send the update notification
+        if: github.ref == 'refs/heads/flutter'
         env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
           FIREBASE_SA2: ${{ secrets.FCM_SERVICE_ACCOUNT }}

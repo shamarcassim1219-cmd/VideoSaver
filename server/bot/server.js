@@ -11,7 +11,7 @@ import config from './config.js'
 import { initExtra, appExtra, adminExtra, accountExtra, logoRoute, paidSince } from './ms-extra.js'
 import { lockText, unlockText, hideInPhoto, readFromPhoto, SPY_TEXT } from './spytools.js'
 import { initTgUser, tgUserApp, tgUserAdmin, tguOf } from './tguser.js'
-import { initPlatforms, platformOn, platformFull, FULL_MSG, pubPlatforms, setPlatform, sendPlatformLogo, addAdminSession, adminSessionOf, listAdminSessions, removeAdminSessions, adminTopic } from './platforms.js'
+import { pubLinks, allLinks, setLinks, initPlatforms, platformOn, platformFull, FULL_MSG, pubPlatforms, setPlatform, sendPlatformLogo, addAdminSession, adminSessionOf, listAdminSessions, removeAdminSessions, adminTopic } from './platforms.js'
 import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, accountEmailOf, accountMade, emailPro, linkAccountNumber, accountsForNumber, accountDevices, setAccountHook, setAskHook, accountGone, loginPage, noteAccountDevice, cutAccountPlan, accountEmail, accountPhones, accountTrialOn, accountOwnPlan, endWebSessions, endToken } from './accounts.js'
 import { sendFcmTopic, fcmReady, fcmProblem, setAccountPhones } from './fcm.js'
 import { listSfx, sfxFile, sfxMime } from './soundsticker.js'
@@ -621,6 +621,11 @@ async function adminRoute(req, res, url, clientIp) {
       if (req.method === 'POST') { const out = setPlatform(await readBody(req, 1_500_000)); return send(res, out.error ? 400 : 200, out) }
       return send(res, 200, { ok: true, platforms: pubPlatforms(true) })
     }
+    // the links on the app's Contact page
+    if (url.pathname === '/admin/links') {
+      if (req.method === 'POST') { const out = setLinks(await readBody(req, 20_000)); return send(res, out.error ? 400 : 200, out) }
+      return send(res, 200, { ok: true, links: allLinks() })
+    }
     // the iPhone app: on / off, the message people see, and the oldest build that may still be used
     if (url.pathname === '/admin/ios') return send(res, 200, req.method === 'POST' ? setIosConfig(await readBody(req)) : { ok: true, ...iosConfig() })
     // zanebot.online on / off, for everybody
@@ -1166,6 +1171,7 @@ async function handle(req, res) {
   if (url.pathname === '/api/logo' || url.pathname === '/api/logo/info') { if (logoRoute(req, res, url)) return }   // public: only the picture the admin chose
   // which Bots boxes are on, and their logos (public: nothing private in it)
   if (url.pathname === '/api/platforms') return send(res, 200, { ok: true, platforms: pubPlatforms() })
+  if (url.pathname === '/api/links') return send(res, 200, { ok: true, links: pubLinks() })
   if (url.pathname === '/api/platforms/logo') return sendPlatformLogo(res, send, url.searchParams.get('k'))
   // the iPhone app: no APK signature, a signed hello and a ticket instead (see ios.js)
   if (url.pathname === '/api/ios/hello') {

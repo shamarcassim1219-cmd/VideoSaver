@@ -1,6 +1,6 @@
 // Tamil texts for the keys of strings2.dart and strings3.dart that have none there.
 const Map<String, String> tamilStrings = {
-  'helpChat': 'உதவி அரட்டை',
+  'helpChat': 'நேரடி அரட்டை',
   'helpChatSub': 'Local Team-க்கு செய்தி அனுப்பு',
   'reportSub': 'என்ன பிரச்சனை என்று சொல்லுங்கள்',
   'myMessages': 'என் செய்திகள்',
@@ -17,11 +17,7 @@ const Map<String, String> tamilStrings = {
   'closed': 'மூடப்பட்டது',
   'open': 'திறந்தது',
   'helpIntro': 'எதையும் கேளுங்கள். Local Team இங்கே பதிலளிக்கும்.',
-  'aboutTitle': 'Zanebot பற்றி',
-  'aboutDesc': 'Zanebot வீடியோக்களை உங்கள் போனில் சேமித்து, உங்கள் WhatsApp, Telegram பாட்களை ஒரே ஆப்பில் இயக்குகிறது.',
-  'aboutF1': 'TikTok, Instagram, Facebook வீடியோக்களைச் சேமிக்கவும்',
-  'aboutF2': 'ஆப்பிலிருந்து கட்டுப்படுத்தும் WhatsApp, Telegram பாட்கள்',
-  'aboutF3': 'ஆங்கிலம், சிங்களம், தமிழ்',
+  'aboutTitle': 'எங்களைப் பற்றி',
   'version': 'பதிப்பு',
   'rights': '© 2026 Local Team. அனைத்து உரிமைகளும் பாதுகாக்கப்பட்டவை.',
   'linkTitle': 'உங்கள் WhatsApp-ஐ இணைக்கவும்',

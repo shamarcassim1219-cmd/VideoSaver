@@ -13,6 +13,8 @@ import 'package:http/io_client.dart';
 import 'package:http/testing.dart';
 import 'package:videosaver/screens/bots_screen.dart';
 import 'package:videosaver/screens/about_screen.dart';
+import 'package:videosaver/screens/contact_screen.dart';
+import 'package:videosaver/screens/welcome_page.dart';
 import 'package:videosaver/screens/bot_pages.dart';
 import 'package:videosaver/screens/buy_screen.dart';
 import 'package:videosaver/screens/forgot_password_screen.dart';
@@ -106,6 +108,7 @@ String _answered = '';
 int _waits = 0;
 http.Response _j(Object o) => http.Response(jsonEncode(o), 200, headers: {'content-type': 'application/json; charset=utf-8'});
 var _skips = 0;
+bool _linkedNow = false; // the number under the pairing code is linked now
 var _code = false;
 Map<String, dynamic> _paid = {};
 final _mock = MockClient((r) async {
@@ -260,6 +263,8 @@ final _mock = MockClient((r) async {
   if (p == '/api/pay/info') {
     return _j({'offers': [{'id': 'd1', 'name': 'DAILY', 'days': 1, 'price': 'Rs. 50', 'amount': 50, 'tier': 'pro', 'maxDays': 6}, {'id': 'w1', 'name': 'WEEKLY', 'days': 7, 'price': 'Rs. 350', 'amount': 350, 'tier': 'pro', 'maxDays': 29}, {'id': 'o1', 'name': 'MONTHLY', 'days': 30, 'price': 'Rs. 500', 'amount': 500, 'tier': 'pro', 'maxDays': 90}], 'bank': {}, 'methods': [], if (_code) 'promo': {'code': 'KASUN10', 'percent': 10, 'until': now + 7 * 86400000, 'pending': false}});
   }
+  if (p == '/api/links') return _j({'ok': true, 'links': [{'kind': 'email', 'url': 'mailto:help@example.com'}, {'kind': 'whatsapp', 'url': 'https://whatsapp.com/channel/x'}, {'kind': 'youtube', 'url': 'https://youtube.com/@x'}, {'kind': 'facebook', 'url': 'https://facebook.com/x'}, {'kind': 'tiktok', 'url': 'https://tiktok.com/@x'}, {'kind': 'web', 'url': 'https://zanebot.online/'}]});
+  if (p == '/api/pair/cancel') return _linkedNow ? http.Response(jsonEncode({'error': 'linked', 'message': 'x'}), 409) : _j({'ok': true});
   if (p == '/api/support/list') return _j({'threads': []});
   if (p == '/api/support/thread') {
     return _j({'thread': {'id': 'x', 'type': 'help', 'subject': 'Help', 'status': 'open', 'ai': true, 'messages': [
@@ -419,6 +424,38 @@ void main() {
     await _wait(t);
     expect(find.text('K7QM-4XRD'), findsOneWidget);
   });
+  shot('c1_contact', () => const ContactScreen(), then: (t) async {
+    expect(find.text('YouTube'), findsOneWidget);
+    expect(find.text('help@example.com'), findsOneWidget);
+    await t.tap(find.text('How do I change my number?'));
+    await _wait(t, 3);
+  });
+  shot('c2_new_chat', () => const HelpChatScreen(), then: (t) async {
+    expect(find.text('Talk to a person'), findsOneWidget);
+  });
+  shot('c3_edit', () => const Scaffold(body: BotsScreen()), then: (t) async {
+    await BotApi.I.saveLogin('94711234567', 't');
+    await t.pumpWidget(const SizedBox());
+    await t.pumpWidget(_app(const Scaffold(body: BotsScreen(key: ValueKey('e')))));
+    await _wait(t);
+    _linkedNow = true;   // linked just before the tap: nothing may be thrown away
+    await t.tap(find.text('Wrong number? Change it'));
+    await _wait(t, 2);
+    expect(BotApi.I.linked, true);
+    _linkedNow = false;
+    await t.pump(const Duration(seconds: 5));
+  });
+  shot('c4_edited', () => const Scaffold(body: BotsScreen()), then: (t) async {
+    await BotApi.I.saveLogin('94711234567', 't');
+    await t.pumpWidget(const SizedBox());
+    await t.pumpWidget(_app(const Scaffold(body: BotsScreen(key: ValueKey('f')))));
+    await _wait(t);
+    await t.tap(find.text('Wrong number? Change it'));
+    await _wait(t, 4);
+    expect(BotApi.I.linked, false);
+    expect(find.text('94711234567'), findsOneWidget);
+  });
+  shot('c5_welcome', () => const WelcomePage());
   shot('9_invite_row', () => const Scaffold(body: SettingsScreen()), then: (t) async {
     await t.ensureVisible(find.byIcon(Icons.card_giftcard_rounded).first);
     await _wait(t, 3);
@@ -604,6 +641,8 @@ void main() {
     'auto': () => const AutomaticPage(),
     'help': () => const HelpChatScreen(),
     'about': () => const AboutScreen(),
+    'contact': () => const ContactScreen(),
+    'welcome': () => const WelcomePage(),
     'code2': () => const PromoCodeScreen(),
     'iupdate': () => IphoneUpdatePage(updater: appUpdater),
   };

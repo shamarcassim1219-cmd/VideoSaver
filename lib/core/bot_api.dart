@@ -203,6 +203,12 @@ class BotApi {
   static Map<String, dynamic> platformCache = const {};
   Future<Map<String, dynamic>> platforms() async =>
       platformCache = ((await _call('/api/platforms'))['platforms'] as Map).cast<String, dynamic>();
+  // ---- the Contact page: links set by the admin ----
+  static List<Map<String, dynamic>> linkCache = const [];
+  Future<List<Map<String, dynamic>>> links() async =>
+      linkCache = [for (final l in ((await _call('/api/links'))['links'] as List?) ?? const []) (l as Map).cast<String, dynamic>()];
+  /// The pairing code stops working, so another number can be typed. The server refuses when the number is linked already.
+  Future<void> cancelPair() => api('/api/pair/cancel', body: const {});
   String platformLogoUrl(String key, num v) => '${Config.botServer}/api/platforms/logo?k=$key&v=$v';
   /// Any bot route (tools pages).
   Future<Map<String, dynamic>> api(String path, {Map<String, dynamic>? body, Map<String, String> query = const {}}) =>

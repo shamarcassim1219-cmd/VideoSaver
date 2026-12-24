@@ -291,9 +291,10 @@ class _ThreadScreenState extends State<ThreadScreen> {
         if (_scroll.hasClients) _scroll.animateTo(_scroll.position.maxScrollExtent, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
       });
 
-  Future<void> _send() async {
-    final text = _input.text.trim();
-    final photo = _photo;
+  /// [ready] = one of the topic buttons instead of what is typed (that stays in the box).
+  Future<void> _sendMsg([String? ready]) async {
+    final text = ready ?? _input.text.trim();
+    final photo = ready == null ? _photo : null;
     if ((text.isEmpty && photo == null) || _sending) return;
     _askNo++;
     setState(() => _sending = true);
@@ -303,8 +304,10 @@ class _ThreadScreenState extends State<ThreadScreen> {
           ? await BotApi.I.newThread('help', 'Help', text, info: 'v${Config.appVersion}', photo: photo)
           : await BotApi.I.sendMessage(_id!, text, photo: photo);
       _id = t['id'] as String;
-      _input.clear();
-      _photo = null;
+      if (ready == null) {
+        _input.clear();
+        _photo = null;
+      }
       if (mounted) setState(() => _t = t);
       _toBottom();
     } on BotError catch (e) {
@@ -333,6 +336,15 @@ class _ThreadScreenState extends State<ThreadScreen> {
                       IconBubble(Icons.support_agent_rounded, size: 72, bg: VC.card),
                       const SizedBox(height: 12),
                       Text(tr('helpIntro'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub)),
+                      if (widget.helpMode) ...[
+                        const SizedBox(height: 18),
+                        Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
+                          _topic(Icons.smart_toy_rounded, tx('My bot'), 'I need help with my bot'),
+                          _topic(Icons.payments_rounded, tx('Payments'), 'I need help with a payment'),
+                          _topic(Icons.link_rounded, tx('Linking'), 'I need help with linking my number'),
+                          _topic(Icons.person_rounded, tx('Talk to a person'), _askPerson),
+                        ]),
+                      ],
                     ]),
                   ),
                 for (final m in msgs) _bubble(m),
@@ -376,6 +388,11 @@ class _ThreadScreenState extends State<ThreadScreen> {
                 padding: const EdgeInsets.fromLTRB(4, 8, 8, 8),
                 decoration: BoxDecoration(color: VC.card, border: Border(top: BorderSide(color: VC.line))),
                 child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                if (ai && msgs.isNotEmpty && !waiting)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 0, 0, 6),
+                    child: _topic(Icons.person_rounded, tx('Talk to a person'), _askPerson),
+                  ),
                 if (_photo != null)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(10, 2, 0, 8),
@@ -402,7 +419,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                   ),
                   IconButton(
                     tooltip: tr('send'),
-                    onPressed: _sending ? null : _send,
+                    onPressed: _sending ? null : () => _sendMsg(),
                     icon: _sending
                         ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: VC.green))
                         : Icon(Icons.send_rounded, color: VC.green),
@@ -414,6 +431,18 @@ class _ThreadScreenState extends State<ThreadScreen> {
           ]),
         );
       });
+
+  // the server knows these words and gives the chat to the team at once (support-ai.js, wantsHuman)
+  static const _askPerson = 'I want to talk to the Local Team';
+
+  Widget _topic(IconData i, String label, String text) => ActionChip(
+        avatar: Icon(i, size: 17, color: VC.green),
+        label: Text(label),
+        backgroundColor: VC.soft,
+        side: BorderSide(color: VC.line),
+        shape: const StadiumBorder(),
+        onPressed: _sending ? null : () => _sendMsg(tx(text)),
+      );
 
   Widget _img(String name, double? width) => CachedNetworkImage(
         imageUrl: BotApi.I.supportImgUrl(_id!, name),

@@ -9,7 +9,7 @@ import crypto from 'node:crypto'
 
 const KEYS = ['wa', 'tg']
 let dataDir = ''
-let db = { off: [], logos: {}, limit: {}, admins: [], topicV: 1 }
+let db = { off: [], logos: {}, limit: {}, links: [], admins: [], topicV: 1 }
 let countOf = () => 0, most = 100   // bots connected now, and the most this server takes while no limit is set (MAX_SESSIONS)
 
 const file = () => path.join(dataDir, 'platforms.json')
@@ -70,6 +70,46 @@ export function setPlatform(body) {
   } else if (body.removeLogo) delete db.logos[k]
   save()
   return { ok: true, platforms: pubPlatforms(true) }
+}
+
+// ---------------- the links on the app's Contact page ----------------
+// Typed in Shamar; the kind (and so the icon) comes from the address itself, never from what was typed beside it.
+const LINK_HOSTS = {
+  whatsapp: ['whatsapp.com', 'wa.me'], youtube: ['youtube.com', 'youtu.be'], facebook: ['facebook.com', 'fb.com', 'fb.me', 'm.me'],
+  instagram: ['instagram.com'], tiktok: ['tiktok.com'], telegram: ['t.me', 'telegram.me']
+}
+export const MAX_LINKS = 12
+/** What was typed -> { kind, url }, or null when it is not a web address or an email. */
+export function readLink(text) {
+  const t = String(text || '').trim()
+  if (!t || t.length > 300 || /[\s<>"'\\]/.test(t)) return null
+  const mail = t.replace(/^mailto:/i, '')
+  if (/^[\w.+-]{1,64}@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,24}$/i.test(mail)) return { kind: 'email', url: 'mailto:' + mail }
+  let u
+  try { u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(t) && !/^[\w.-]+:\d/.test(t) ? t : 'https://' + t) } catch { return null }
+  if (u.protocol === 'http:') u.protocol = 'https:'
+  if (u.protocol !== 'https:' || u.username || u.password || u.port) return null
+  const h = u.hostname.toLowerCase()
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z][a-z0-9-]{1,23}$/.test(h)) return null
+  const kind = Object.keys(LINK_HOSTS).find((k) => LINK_HOSTS[k].some((d) => h === d || h.endsWith('.' + d))) || 'web'
+  return { kind, url: u.href }
+}
+/** For the app: only the ones that are on. */
+export const pubLinks = () => db.links.filter((l) => l.on !== false).map(({ kind, url }) => ({ kind, url }))
+export const allLinks = () => db.links.map((l) => ({ ...l }))
+/** body: {links: [{url, on}]}: the whole list, in the order it is shown. */
+export function setLinks(body) {
+  if (!Array.isArray(body?.links)) return { error: 'bad_links', message: 'Type a link.' }
+  if (body.links.length > MAX_LINKS) return { error: 'too_many', message: `${MAX_LINKS} links at most.` }
+  const out = []
+  for (const x of body.links) {
+    const l = readLink(x?.url)
+    if (!l) return { error: 'bad_link', message: 'This is not a web address or an email: ' + String(x?.url || '').slice(0, 60) }
+    if (!out.some((o) => o.url === l.url)) out.push({ ...l, on: x.on !== false })
+  }
+  db.links = out
+  save()
+  return { ok: true, links: allLinks() }
 }
 
 // ---------------- phones logged in to Shamar ----------------

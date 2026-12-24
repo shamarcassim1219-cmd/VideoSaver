@@ -1,9 +1,9 @@
 // Texts for bots, payments, support and About. en, si, singlish (ta / tanglish fall back to English for now).
 const Map<String, Map<String, String>> moreStrings = {
-  'helpChat': {'en': 'Help chat', 'si': 'Help chat', 'singlish': 'Help chat'},
+  'helpChat': {'en': 'Live chat', 'si': 'සජීවී චැට්', 'singlish': 'Live chat'},
   'helpChatSub': {'en': 'Message the Local Team', 'si': 'Local Team එකට message කරන්න', 'singlish': 'Local Team ekata message karanna'},
   'reportSub': {'en': 'Tell us what went wrong', 'si': 'මොකද වැරදුනේ කියන්න', 'singlish': 'Mokada waraduné kiyanna'},
-  'myMessages': {'en': 'My messages', 'si': 'මගේ messages', 'singlish': 'Mage messages'},
+  'myMessages': {'en': 'My messages', 'si': 'මගේ පණිවිඩ', 'singlish': 'Mage messages'},
   'typeMessage': {'en': 'Type a message', 'si': 'Message එකක් type කරන්න', 'singlish': 'Message ekak type karanna'},
   'send': {'en': 'Send', 'si': 'යවන්න', 'singlish': 'Yawanna'},
   'chooseSubject': {'en': 'What is it about?', 'si': 'මොකක් ගැනද?', 'singlish': 'Mokak ganada?'},
@@ -25,15 +25,7 @@ const Map<String, Map<String, String>> moreStrings = {
     'si': 'ඕන දෙයක් අහන්න. Local Team එක මෙතනින් reply කරනවා.',
     'singlish': 'Ona deyak ahanna. Local Team eka methanin reply karanawa.'
   },
-  'aboutTitle': {'en': 'About Zanebot', 'si': 'Zanebot ගැන', 'singlish': 'Zanebot gana'},
-  'aboutDesc': {
-    'en': 'Zanebot saves videos to your phone and runs your own WhatsApp and Telegram bots, all from one simple app.',
-    'si': 'Zanebot එකෙන් videos ඔයාගේ phone එකට save කරන්නත්, ඔයාගේම WhatsApp සහ Telegram bots run කරන්නත් පුළුවන්. ඔක්කොම එක app එකකින්.',
-    'singlish': 'Zanebot eken videos oyage phone ekata save karannath, oyagema WhatsApp saha Telegram bots run karannath puluwan. Okkoma eka app ekakin.'
-  },
-  'aboutF1': {'en': 'Save videos from TikTok, Instagram and Facebook', 'si': 'TikTok, Instagram, Facebook videos save කරන්න', 'singlish': 'TikTok, Instagram, Facebook videos save karanna'},
-  'aboutF2': {'en': 'WhatsApp and Telegram bots you control from the app', 'si': 'App එකෙන්ම control කරන WhatsApp, Telegram bots', 'singlish': 'App ekenma control karana WhatsApp, Telegram bots'},
-  'aboutF3': {'en': 'English, Sinhala and Tamil', 'si': 'English, සිංහල, දෙමළ', 'singlish': 'English, Sinhala, Tamil'},
+  'aboutTitle': {'en': 'About us', 'si': 'අපි ගැන', 'singlish': 'Api gana'},
   'version': {'en': 'Version', 'si': 'Version', 'singlish': 'Version'},
   'rights': {'en': '© 2026 Local Team. All rights reserved.', 'si': '© 2026 Local Team. All rights reserved.', 'singlish': '© 2026 Local Team. All rights reserved.'},
   'linkTitle': {'en': 'Link your WhatsApp', 'si': 'ඔයාගේ WhatsApp link කරන්න', 'singlish': 'Oyage WhatsApp link karanna'},

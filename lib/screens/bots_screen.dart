@@ -18,6 +18,7 @@ import 'support_screen.dart';
 import 'buy_screen.dart';
 import 'terms_screen.dart';
 import 'whatsapp_manage.dart';
+import 'welcome_page.dart';
 import 'telegram_manage.dart';
 
 /// The admin switched this box off.
@@ -175,6 +176,7 @@ class _BotsScreenState extends State<BotsScreen> {
       }
       if (s['pro'] is bool) await BotApi.I.setProCached(s['pro'] as bool);
       if (!mounted) return;
+      final justLinked = st == 'connected' && _code != null;
       setState(() {
         _st = s;
         _err = null;
@@ -185,6 +187,8 @@ class _BotsScreenState extends State<BotsScreen> {
           _setCodeEnds(s);
         }
       });
+      // straight from the code to the bot: a short welcome, then its page
+      if (justLinked && !_planEnded && ModalRoute.of(context)?.isCurrent != false) _openPage(const WelcomePage());
     } on BotError catch (e) {
       if (e.code == 'bad_token') {
         await BotApi.I.clearLogin();
@@ -193,6 +197,44 @@ class _BotsScreenState extends State<BotsScreen> {
         setState(() => _err = e.message);
       }
     }
+  }
+
+  bool _editing = false;
+  /// A typing mistake in the number: the code stops working and the form is back, with the number in it.
+  Future<void> _editNumber() async {
+    if (_editing) return;
+    setState(() => _editing = true);
+    final asked = BotApi.I.token, was = BotApi.I.number;
+    try {
+      await BotApi.I.cancelPair();
+    } on BotError catch (e) {
+      if (!mounted) return;
+      if (e.code != 'bad_token') {
+        // linked in the meantime, or no connection: nothing is thrown away
+        setState(() => _editing = false);
+        _toast(context, e.code == 'linked' ? tx('This number is linked already.') : e.message);
+        return _refresh();
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _editing = false);
+        _toast(context, tr('retry'));
+      }
+      return;
+    }
+    if (BotApi.I.token == asked) await BotApi.I.clearLogin();
+    if (!mounted) return;
+    setState(() {
+      _editing = false;
+      _st = null;
+      _code = null;
+      _codeEnds = null;
+      _err = null;
+      _errCode = null;
+      _showLink = true;
+      if (was.isNotEmpty) _num.text = was;
+    });
+    _numChanged(_num.text);
   }
 
   void _setCodeEnds(Map<String, dynamic> r) {
@@ -576,6 +618,17 @@ class _BotsScreenState extends State<BotsScreen> {
               const SizedBox(height: 16),
               PairCountdown(ends: _codeEnds!, onEnd: _refresh),
             ],
+            const SizedBox(height: 14),
+            Divider(height: 1, color: VC.line),
+            const SizedBox(height: 10),
+            Text('+${BotApi.I.number}', style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700)),
+            TextButton.icon(
+              onPressed: _editing ? null : _editNumber,
+              icon: _editing
+                  ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: VC.green))
+                  : const Icon(Icons.edit_rounded, size: 18),
+              label: Text(tx('Wrong number? Change it')),
+            ),
           ]),
         ),
       ];
