@@ -825,8 +825,8 @@ const spamTrack = new Map()
     if (!me && alertOn(jid) && Date.now() - at < 10 * 60_000) fireAlert(jid, 'status').catch(() => {})   // only fresh statuses, not old ones replayed after a reconnect
   }
 
-  // who has a status from the last 24 hours (the green ring around the photo)
-  const freshStatusFrom = () => { const cut = Date.now() - 24 * 3600_000; return new Set(statusLog.filter((x) => !x.me && x.at > cut).map((x) => x.jid)) }
+  // who has a status from the last 24 hours, and when the newest came (the ring around the photo: green = new, grey = watched)
+  const freshStatusFrom = () => { const cut = Date.now() - 24 * 3600_000; const r = new Map(); for (const x of statusLog) if (!x.me && x.at > cut && x.at > (r.get(x.jid) || 0)) r.set(x.jid, x.at); return r }
   const dropMyStatus = (sid) => { const n = statusLog.length; statusLog = statusLog.filter((x) => !(x.me && x.id === sid)); if (statusLog.length !== n) saveLogs() }
 
   // The app keeps one request open while a chat is on the screen; it is answered the moment something changed
@@ -1377,6 +1377,9 @@ const spamTrack = new Map()
     return /^\d{8,15}$/.test(d) ? d : ''
   }
 
+  // is this person in the phone's contacts? Groups, my own chat and somebody without a known number: nothing to save (true)
+  const savedContact = (jid) => !privatePresenceJid(jid) || !numberOf(jid) || !!(contactStore.get(jid)?.name || contactStore.get(contactStore.get(jid)?.lid || '')?.name)
+
   // Profile photos are fetched only when the app actually displays a contact.
   // Do not queue/download hundreds of photos just because Calls/Statuses/Chats were opened.
   const PIC_TTL = 12 * 3600_000
@@ -1563,7 +1566,7 @@ const spamTrack = new Map()
       })
       .sort((a, b) => b.at - a.at)
       .map((c, i) => ({ jid: c.jid, name: chatName(c.jid), number: numberOf(c.jid), last: c.last, at: c.at, unread: c.unread || 0, fromMe: c.fromMe, st: c.fromMe ? (c.msgs?.[c.msgs.length - 1]?.st || 0) : 0, group: c.jid.endsWith('@g.us'),
-        me: myIds().includes(c.jid), typing: typingNow(c.jid), story: ring.has(c.jid), locked: !!contactStore.get(c.jid)?.locked, archived: !!contactStore.get(c.jid)?.archived, pic: i < 80 ? picOf(c.jid) : (contactStore.get(c.jid)?.pic || '') })),
+        me: myIds().includes(c.jid), typing: typingNow(c.jid), story: ring.has(c.jid), storyAt: ring.get(c.jid) || 0, saved: savedContact(c.jid), locked: !!contactStore.get(c.jid)?.locked, archived: !!contactStore.get(c.jid)?.archived, pic: i < 80 ? picOf(c.jid) : (contactStore.get(c.jid)?.pic || '') })),
     archivedCount: () => [...chatStore.keys()].filter((j) => contactStore.get(j)?.archived && !contactStore.get(j)?.locked).length,
     // download one kept photo / voice / video / sticker for the app
     media: async (mid) => {
@@ -1925,6 +1928,24 @@ const spamTrack = new Map()
       markBlocked([j], false)
       return true
     },
+    // Saves a contact like "New contact" in WhatsApp: it goes to the owner's WhatsApp, and with `phone` also into the phone's contacts.
+    saveContact: async (jid0, first0, last0, phone) => {
+      const clean = (v) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40)
+      const first = clean(first0), last = clean(last0), n = numberOf(normJid(String(jid0 || '')))
+      if (!n || myIds().includes(n + '@s.whatsapp.net')) throw new Error('bad_jid')
+      if (!first) throw new Error('no_name')
+      const sock = session.sock && session.status === 'connected' ? session.sock : null
+      if (!sock?.chatModify) throw new Error('not_connected')
+      const j = n + '@s.whatsapp.net', full = [first, last].filter(Boolean).join(' '), lid = lidOf(j)
+      let timer
+      try {
+        await Promise.race([sock.chatModify({ contact: { fullName: full, firstName: first, saveOnPrimaryAddressbook: phone !== false, ...(lid ? { lidJid: lid } : {}) } }, j),
+          new Promise((_, no) => { timer = setTimeout(() => no(new Error('slow')), 12_000) })])
+      } finally { clearTimeout(timer) }
+      addContact({ id: j, name: full, ...(lid ? { lid } : {}) })
+      saveChats()
+      return chatName(j)
+    },
     // block / unblock one contact of the owner's own WhatsApp (same as tapping Block in WhatsApp)
     setBlock: async (jid, on) => {
       const sock = session.sock
@@ -1942,8 +1963,9 @@ const spamTrack = new Map()
         msgs: c ? c.msgs.slice(-lim) : [], total: c ? c.msgs.length : 0, oldest: c?.msgs?.[0]?.at || 0,
         watch: chatWatched(jid), act: (() => { const a = actNow.get(jid); return a && Date.now() - a.at < 25_000 ? { k: a.k, at: a.at } : null })(),
         ghosts: Array.isArray(c?.ghosts) ? c.ghosts : [],
-        seen: liveSeen.get(jid)?.raw || '', story: freshStatusFrom().has(jid) }
-      r.rev = crypto.createHash('sha1').update(JSON.stringify([r.name, r.msgs, r.total, r.watch, r.act?.k, r.ghosts, r.seen, r.story])).digest('hex').slice(0, 16)
+        seen: liveSeen.get(jid)?.raw || '', storyAt: freshStatusFrom().get(jid) || 0, saved: savedContact(jid) }
+      r.story = r.storyAt > 0
+      r.rev = crypto.createHash('sha1').update(JSON.stringify([r.name, r.msgs, r.total, r.watch, r.act?.k, r.ghosts, r.seen, r.storyAt, r.saved])).digest('hex').slice(0, 16)
       return r
     },
     // chatMsgs, but answers only when the chat is not at version `rev` any more (or after `ms`). gone(f): f is called when the app hung up.

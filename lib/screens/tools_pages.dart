@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -290,19 +291,169 @@ class _Avatar extends StatelessWidget {
   }
 }
 
-/// The green ring around a photo: this contact has a status from the last 24 hours.
+/// Which statuses were watched in this app: contact -> the time of the newest one that was played (kept on the phone).
+class _StorySeen {
+  static final ValueNotifier<int> tick = ValueNotifier<int>(0);
+  static Map<String, int>? _m;
+  static bool _loading = false;
+  static String _k(String jid) => '${BotApi.I.number} $jid';
+
+  static Future<void> _load() async {
+    if (_m != null || _loading) return;
+    _loading = true;
+    final got = <String, int>{};
+    try {
+      final cut = DateTime.now().subtract(const Duration(hours: 48)).millisecondsSinceEpoch;
+      (jsonDecode((await SharedPreferences.getInstance()).getString('storySeen') ?? '{}') as Map).forEach((k, v) {
+        if (v is num && v > cut) got['$k'] = v.toInt();
+      });
+    } catch (_) {}
+    _m = {...got, ...?_m};
+    _loading = false;
+    tick.value++;
+  }
+
+  static int of(String jid) {
+    if (_m == null) _load();
+    return _m?[_k(jid)] ?? 0;
+  }
+
+  static Future<void> mark(String jid, int at) async {
+    await _load();
+    final m = _m ??= {};
+    if (at <= (m[_k(jid)] ?? 0)) return;
+    m[_k(jid)] = at;
+    tick.value++;
+    try {
+      await (await SharedPreferences.getInstance()).setString('storySeen', jsonEncode(m));
+    } catch (_) {}
+  }
+}
+
+/// The ring around a photo, when this contact has a status from the last 24 hours ([at] = the newest): green, and grey once it was watched.
 class _StoryRing extends StatelessWidget {
-  final bool on;
+  final int at;
+  final String jid;
+  final double pad, width;
   final Widget child;
-  const _StoryRing({required this.on, required this.child});
+  const _StoryRing({required this.at, required this.jid, required this.child, this.pad = 1.8, this.width = 2.2});
   @override
-  Widget build(BuildContext context) => !on
+  Widget build(BuildContext context) => at <= 0
       ? child
-      : Container(
-          padding: const EdgeInsets.all(1.8),
-          decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: const Color(0xFF25D366), width: 2.2)),
-          child: child,
+      : ValueListenableBuilder<int>(
+          valueListenable: _StorySeen.tick,
+          builder: (_, __, ___) => Container(
+            padding: EdgeInsets.all(pad),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: _StorySeen.of(jid) >= at ? (VC.dark ? const Color(0xFF6B7C85) : const Color(0xFFB6BEC3)) : const Color(0xFF25D366), width: width),
+            ),
+            child: child,
+          ),
         );
+}
+
+/// When the newest status of a chat came (0 = none). A server that is not updated yet only says that there is one.
+int _storyAtOf(Map m) => ((m['storyAt'] as num?) ?? (m['story'] == true ? DateTime.now().millisecondsSinceEpoch : 0)).toInt();
+
+/// "New contact", like in WhatsApp: first name, last name, the number, and whether it goes into the phone too. Null = not saved.
+Future<String?> _saveContact(BuildContext c, String jid, String shown, {bool saved = false}) => showModalBottomSheet<String>(
+      context: c,
+      isScrollControlled: true,
+      backgroundColor: VC.bg,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (_) => _ContactForm(jid: jid, shown: shown, saved: saved),
+    );
+
+class _ContactForm extends StatefulWidget {
+  const _ContactForm({required this.jid, required this.shown, required this.saved});
+  final String jid, shown;
+  final bool saved;
+  @override
+  State<_ContactForm> createState() => _ContactFormState();
+}
+
+class _ContactFormState extends State<_ContactForm> {
+  late final TextEditingController _first, _last;
+  bool _phone = true, _busy = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    // not saved: what they call themselves in WhatsApp ("+94... ~Kasun"), as a start
+    final at = widget.shown.indexOf('~');
+    final n = (widget.saved ? widget.shown : (at >= 0 ? widget.shown.substring(at + 1) : '')).trim(), cut = n.indexOf(' ');
+    _first = TextEditingController(text: cut > 0 ? n.substring(0, cut) : n);
+    _last = TextEditingController(text: cut > 0 ? n.substring(cut + 1).trim() : '');
+  }
+
+  @override
+  void dispose() {
+    _first.dispose();
+    _last.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_busy) return;
+    if (_first.text.trim().isEmpty) {
+      setState(() => _error = tx('Type a name first.'));
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final name = await BotApi.I.saveContact(widget.jid, _first.text.trim(), _last.text.trim(), _phone);
+      if (!mounted) return;
+      _toast(context, tx('Contact saved'));
+      Navigator.pop(context, name);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = _err(e);
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final number = widget.jid.endsWith('@s.whatsapp.net') ? '+${widget.jid.split('@').first.split(':').first}' : '';
+    InputDecoration deco(String label, IconData icon) => InputDecoration(labelText: label, prefixIcon: Icon(icon), counterText: '');
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(20, 18, 20, 18 + MediaQuery.of(context).viewInsets.bottom),
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(widget.saved ? tx('Edit contact') : tx('New contact'), style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 14),
+            TextField(controller: _first, autofocus: true, maxLength: 40, enabled: !_busy, textCapitalization: TextCapitalization.words, textInputAction: TextInputAction.next, decoration: deco(tx('First name'), Icons.person_outline_rounded)),
+            const SizedBox(height: 10),
+            TextField(controller: _last, maxLength: 40, enabled: !_busy, textCapitalization: TextCapitalization.words, onSubmitted: (_) => _save(), decoration: deco(tx('Last name'), Icons.badge_outlined)),
+            if (number.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              ListTile(contentPadding: const EdgeInsets.symmetric(horizontal: 12), leading: Icon(Icons.phone_outlined, color: VC.sub), title: Text(number), subtitle: Text(tx('Phone number'), style: TextStyle(color: VC.sub, fontSize: 12.5))),
+            ],
+            SwitchListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+              value: _phone,
+              activeColor: VC.green,
+              onChanged: _busy ? null : (v) => setState(() => _phone = v),
+              title: Text(tx('Sync contact to phone')),
+              subtitle: Text(tx('Also saved in the contacts of the phone your WhatsApp is on.'), style: TextStyle(color: VC.sub, fontSize: 12.5)),
+            ),
+            if (_error != null) Padding(padding: const EdgeInsets.fromLTRB(12, 4, 12, 4), child: Text(_error!, style: TextStyle(color: VC.red))),
+            const SizedBox(height: 10),
+            GreenButton(tx('Save'), busy: _busy, onPressed: _save),
+          ]),
+        ),
+      ),
+    );
+  }
 }
 
 /// Loads a list from the bot, with pull-to-refresh, loading, error and empty states.
@@ -872,6 +1023,15 @@ class _ChatsPageState extends State<ChatsPage> {
             title: Text(fav ? tx('Remove from favourites') : tx('Add to favourites')),
             onTap: () { Navigator.pop(sheet); _toggleFav(m); },
           ),
+          if (m['saved'] == false)
+            ListTile(
+              leading: const Icon(Icons.person_add_alt_1_outlined),
+              title: Text(tx('Add to contacts')),
+              onTap: () async {
+                Navigator.pop(sheet);
+                if (await _saveContact(c, m['jid'].toString(), m['name'].toString()) != null) reload();
+              },
+            ),
           ListTile(
             leading: Icon(m['archived'] == true ? Icons.unarchive_outlined : Icons.archive_outlined),
             title: Text(m['archived'] == true ? tx('Unarchive') : tx('Archive')),
@@ -1003,8 +1163,8 @@ class _ChatsPageState extends State<ChatsPage> {
           child: _row(
             lead: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: m['story'] == true ? () => _playStories(c, m['jid'].toString(), m['name'].toString()) : null,
-              child: _StoryRing(on: m['story'] == true, child: _Avatar(m['name'].toString(), size: m['story'] == true ? 34 : 42, group: m['group'] == true, jid: m['jid']?.toString())),
+              onTap: _storyAtOf(m) > 0 ? () => _playStories(c, m['jid'].toString(), m['name'].toString()) : null,
+              child: _StoryRing(at: _storyAtOf(m), jid: m['jid'].toString(), child: _Avatar(m['name'].toString(), size: _storyAtOf(m) > 0 ? 34 : 42, group: m['group'] == true, jid: m['jid']?.toString())),
             ),
             title: '${_fav(m) ? '★ ' : ''}${m['name']}',
             subLead: _typingOf(m).isEmpty && m['fromMe'] == true && (m['last'] ?? '').toString().isNotEmpty ? _ticks(m['st'], VC.sub) : null,
@@ -2047,13 +2207,28 @@ class _ChatPageState extends State<ChatPage> {
 
   // ---------- what the other side does right now, the moment the held request answers ----------
   String _act = '', _seenRaw = '';
-  bool _story = false;
+  int _storyAt = 0;
+  bool? _saved; // null = not known (a group, or a server that is not updated yet)
+  String? _newName; // saved while this chat is open
+  bool _barClosed = false;
+
+  Future<void> _contact() async {
+    final n = await _saveContact(context, widget.jid, _newName ?? widget.name, saved: _saved == true);
+    if (n != null && mounted) {
+      setState(() {
+        _newName = n;
+        _saved = true;
+      });
+    }
+  }
+
   Timer? _actEnd;
 
   void _setLive(Map r) {
     final a = r['act'] is Map ? (r['act']['k'] ?? '').toString() : '';
     final seen = (r['seen'] ?? '').toString();
-    _story = r['story'] == true;
+    _storyAt = _storyAtOf(r);
+    _saved = (r['number'] ?? '').toString().isEmpty || r['group'] == true || r['saved'] is! bool ? null : r['saved'] as bool;
     _actEnd?.cancel();
     if (a.isNotEmpty) {
       // never left standing if the "stopped" never arrives
@@ -2425,13 +2600,13 @@ class _ChatPageState extends State<ChatPage> {
           onTap: _openProfile,
           child: Row(children: [
             GestureDetector(
-              onTap: _story ? _openStories : _openProfile,
-              child: _StoryRing(on: _story, child: _Avatar(widget.name, group: group, size: _story ? 32 : 40, jid: widget.jid)),
+              onTap: _storyAt > 0 ? _openStories : _openProfile,
+              child: _StoryRing(at: _storyAt, jid: widget.jid, child: _Avatar(_newName ?? widget.name, group: group, size: _storyAt > 0 ? 32 : 40, jid: widget.jid)),
             ),
             const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Text(widget.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700)),
+                Text(_newName ?? widget.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700)),
                 if (!group)
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
@@ -2457,6 +2632,7 @@ class _ChatPageState extends State<ChatPage> {
               if (v == 'profile') _openProfile();
               if (v == 'block') _block();
               if (v == 'disappear') _disappearing();
+              if (v == 'contact') _contact();
               if (v == 'leave') {
                 _leaveGroup(context, widget.jid, widget.name).then((left) {
                   if (left && mounted) Navigator.of(context).pop();
@@ -2465,6 +2641,7 @@ class _ChatPageState extends State<ChatPage> {
             },
             itemBuilder: (_) => [
               if (!group) PopupMenuItem(value: 'profile', child: Text(tr('viewProfile'))),
+              if (_saved != null) PopupMenuItem(value: 'contact', child: Text(_saved! ? tx('Edit contact') : tx('Add to contacts'))),
               PopupMenuItem(value: 'disappear', child: Text(tr('disappearing'))),
               if (!group) PopupMenuItem(value: 'block', child: Text(tr('block'))),
               if (group) PopupMenuItem(value: 'leave', child: Text(tx('Leave group'), style: TextStyle(color: VC.red))),
@@ -2475,6 +2652,22 @@ class _ChatPageState extends State<ChatPage> {
       body: CustomPaint(
         painter: _WallpaperPainter(VC.dark),
         child: Column(children: [
+          if (_saved == false && !_barClosed)
+            Material(
+              color: VC.dark ? const Color(0xFF182229) : Colors.white,
+              child: InkWell(
+                onTap: _contact,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 2, 4, 2),
+                  child: Row(children: [
+                    Icon(Icons.person_add_alt_1_rounded, color: VC.green, size: 20),
+                    const SizedBox(width: 12),
+                    Expanded(child: Text(tx('Add to contacts'), style: TextStyle(color: VC.green, fontWeight: FontWeight.w700))),
+                    IconButton(tooltip: tx('Close'), onPressed: () => setState(() => _barClosed = true), icon: Icon(Icons.close_rounded, size: 19, color: VC.sub)),
+                  ]),
+                ),
+              ),
+            ),
           Expanded(
             child: _loading
                 ? Center(child: CircularProgressIndicator(color: VC.green))
@@ -3861,6 +4054,9 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // starts at the first one that was not watched yet; all watched: from the beginning
+    final seen = _StorySeen.of(widget.jid);
+    _i = math.max(0, widget.items.indexWhere((s) => ((s['at'] as num?) ?? 0) > seen));
     _show();
   }
 
@@ -3935,6 +4131,7 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
     }
     if (!mounted) return;
     setState(() => _ready = true);
+    if (_error == null) _StorySeen.mark(widget.jid, ((_m['at'] as num?) ?? 0).toInt()).ignore(); // the ring turns grey after the last one
     _bar.duration = time;
     if (!_held) _resume();
     if (i + 1 < widget.items.length && widget.items[i + 1]['kind'] != 'text') _get(i + 1).ignore(); // the next one is already here when it is its turn
@@ -4400,7 +4597,8 @@ class _ProfileSheetState extends State<_ProfileSheet> {
   Future<void> _loadStatuses() async {
     try {
       final all = (((await BotApi.I.api('/api/statuses'))['statuses'] as List?) ?? const []).cast<Map>();
-      final mine = all.where((m) => (m['jid'] ?? '').toString() == widget.jid).toList()
+      final from = DateTime.now().subtract(const Duration(hours: 24)).millisecondsSinceEpoch;
+      final mine = all.where((m) => (m['jid'] ?? '').toString() == widget.jid && m['me'] != true && ((m['at'] as num?) ?? 0) > from).toList()
         ..sort((a, b) => (((b['at'] as num?) ?? 0).toInt()).compareTo(((a['at'] as num?) ?? 0).toInt()));
       if (mounted) setState(() => _statuses = mine);
     } catch (_) {}
@@ -4459,7 +4657,7 @@ class _ProfileSheetState extends State<_ProfileSheet> {
       _toast(context, tx('No status from this contact.'));
       return;
     }
-    _showContactStatuses(context, widget.name, _statuses);
+    _playStories(context, widget.jid, widget.name);
   }
 
   @override
@@ -4504,9 +4702,11 @@ class _ProfileSheetState extends State<_ProfileSheet> {
               ),
             ),
             child: Stack(clipBehavior: Clip.none, children: [
-              Container(
-                padding: const EdgeInsets.all(3),
-                decoration: _statuses.isNotEmpty ? BoxDecoration(shape: BoxShape.circle, border: Border.all(color: VC.green, width: 3)) : null,
+              _StoryRing(
+                at: _statuses.isEmpty ? 0 : ((_statuses.first['at'] as num?) ?? 0).toInt(),
+                jid: widget.jid,
+                pad: 3,
+                width: 3,
                 child: ClipOval(
                 child: _noPhoto ? _letterBig() : Image.network(
                   _photoAt,

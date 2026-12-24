@@ -77,6 +77,7 @@ Future<void> _fonts() async {
 ThemeData _roboto(ThemeData t) => t.copyWith(textTheme: t.textTheme.apply(fontFamilyFallback: const ['NotoSi', 'NotoTa']), appBarTheme: t.appBarTheme.copyWith(titleTextStyle: (t.appBarTheme.titleTextStyle ?? t.textTheme.titleLarge)?.copyWith(fontFamily: 'Inter', fontFamilyFallback: const ['NotoSi', 'NotoTa'])));
 final _net = IOClient(HttpClient());
 
+bool _savedNow = false;
 bool _rt = false; // chats with somebody typing, a status ring, a group
 Future<http.Response> _font(http.Request r) async => http.Response.fromStream(await _net.send(http.Request('GET', r.url)));
 Future<void> _wait(WidgetTester t, [int n = 8]) async {
@@ -167,7 +168,8 @@ final _mock = MockClient((r) async {
   if (_rt && p == '/api/chats') {
     debugPrint('LIST ${r.url.queryParameters}');
     return _j({'ok': true, 'rev': 'l1', 'chats': [
-      {'jid': '94770000009@s.whatsapp.net', 'name': 'Sahan', 'last': 'Hello', 'at': now - 60000, 'unread': 0, 'typing': 'composing', 'story': true},
+      {'jid': '94770000009@s.whatsapp.net', 'name': 'Sahan', 'last': 'Hello', 'at': now - 60000, 'unread': 0, 'typing': 'composing', 'story': true, 'storyAt': now - 600000},
+      {'jid': '94770000007@s.whatsapp.net', 'name': '+94770000007 ~Ruwan Silva', 'last': 'Hello', 'at': now - 80000, 'unread': 0, 'saved': false, 'story': true, 'storyAt': now - 700000},
       {'jid': '94770000008@s.whatsapp.net', 'name': 'Dilini', 'last': 'Hello', 'at': now - 90000, 'unread': 2, 'typing': 'recording', 'story': false},
       {'jid': '12036300000@g.us', 'name': 'Office', 'last': 'Hello', 'at': now - 120000, 'unread': 0, 'group': true, 'story': false},
     ]});
@@ -178,6 +180,15 @@ final _mock = MockClient((r) async {
       {'id': 's1', 'jid': '94770000009@s.whatsapp.net', 'name': 'Sahan', 'at': now - 3600000, 'kind': 'text', 'text': 'හෙට උදේ කොහෙද යන්නේ? 😄'},
       {'id': 's0', 'jid': '94770000009@s.whatsapp.net', 'name': 'Sahan', 'at': now - 90000000, 'kind': 'text', 'text': 'too old'},
       {'id': 's9', 'jid': '94770000008@s.whatsapp.net', 'name': 'Dilini', 'at': now - 600000, 'kind': 'text', 'text': 'other person'},
+    ]});
+  }
+  if (p == '/api/chat/contact') {
+    debugPrint('CONTACT ${r.body}');
+    return _j({'ok': true, 'name': 'Ruwan Silva'});
+  }
+  if (_rt && p == '/api/chat' && r.url.queryParameters['jid']!.contains('07@')) {
+    return _j({'ok': true, 'rev': 'y', 'same': r.url.queryParameters['rev'] == 'y', 'number': '94770000007', 'group': false, 'saved': _savedNow, 'msgs': [
+      {'id': 'q', 'kind': 'text', 'text': 'Hello', 'fromMe': false, 'at': now - 500000},
     ]});
   }
   if (_rt && p == '/api/chat') {
@@ -446,6 +457,27 @@ void main() {
     await t.tapAt(const Offset(350, 400)); // after the last one it closes
     await _wait(t, 12);
     expect(find.text('Archived'), findsOneWidget);
+    // Sahan was watched: grey. Ruwan was not: green
+    final rings = t.widgetList<Container>(find.byWidgetPredicate((w) => w is Container && w.decoration is BoxDecoration && (w.decoration as BoxDecoration).shape == BoxShape.circle && (w.decoration as BoxDecoration).border != null)).map((w) => ((w.decoration as BoxDecoration).border as Border).top.color).toList();
+    debugPrint('RINGS $rings');
+    expect(rings.first, isNot(const Color(0xFF25D366)));
+    expect(rings.last, const Color(0xFF25D366));
+  });
+  shot('rt_saved', () { _rt = true; _savedNow = false; return const ChatsPage(); }, then: (t) async {
+    addTearDown(() => _rt = false);
+    await t.tap(find.text('+94770000007 ~Ruwan Silva'));
+    await _wait(t, 12);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/rt_unsaved.png'));
+    await t.tap(find.text('Add to contacts'));
+    await _wait(t, 10);
+    expect(find.text('Ruwan'), findsOneWidget);
+    expect(find.text('Silva'), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/rt_contact.png'));
+    _savedNow = true;
+    await t.tap(find.text('Save'));
+    await _wait(t, 12);
+    expect(find.text('Ruwan Silva'), findsOneWidget);
+    expect(find.text('Add to contacts'), findsNothing);
   });
   shot('rt_info', () { _rt = true; return const ChatsPage(); }, then: (t) async {
     addTearDown(() => _rt = false);
