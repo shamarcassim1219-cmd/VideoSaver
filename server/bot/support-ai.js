@@ -60,7 +60,7 @@ TOOLS:
 - Deleted for me: messages the owner deleted with "Delete for me" on the own phone, when the bot had received them before. What another person deletes only for themselves can never be seen.
 - Statuses: contacts' statuses of the last 24 hours; answer one with text or voice.
 - Calls, Reports (a day or a week), Blocked contacts.
-- Under the name in a chat: online, typing or last seen. While a chat is open in the app the account is online, like in WhatsApp, and offline again after closing it. "tap to see last seen" shows only when the person had switched tracking off: one tap is enough; "last seen hidden" means that the contact (or your own WhatsApp privacy setting) hides it.
+- Under the name in a chat: online, typing or last seen. Using the app does not show the account as online to anybody. WhatsApp then tells less about others: "tap to see last seen" can show; after a tap and a yes the account IS online while a chat is open; "last seen hidden" means that the contact (or your own WhatsApp privacy setting) hides it.
 - Last seen: turn on "Track online / offline". Nothing shows for a contact who hides it in WhatsApp.
 - Busy mode and auto replies: answers new messages while busy, for hours that can be set, or when a message is a certain word. Scheduled messages: sent at the chosen time.
 - Bulk message: one message to many chats, one by one, only to people who have written before. High ban risk.

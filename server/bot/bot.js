@@ -449,10 +449,11 @@ const spamTrack = new Map()
   // It feeds the line under the name in a chat, also while Track online / offline is off (then nothing is recorded).
   const liveSeen = new Map()
   const seenAsked = new Map()
-  // Like WhatsApp itself: while a chat is open in the app the account is online, so the other side's online / last seen can be seen;
+  // Using the app NEVER shows the account as online, unless the person said yes to "Turn on last seen?" in a chat (showOnline).
+  // Only then: while a chat is open in the app the account is online, so the other side's online / last seen can be seen;
   // a few seconds after the chat (or the chat list) is closed it is offline again. Not for people on the "hide online" list.
   let view = null, viewTimer = null   // { jid, since }
-  const viewAllowed = (jid) => !isHiddenOnline(jid) && settings.chatOnline !== false
+  const viewAllowed = (jid) => !isHiddenOnline(jid) && settings.showOnline === true
   const staysOnline = () => presenceOnline() || !!view
   const openView = async (jid, sock) => {
     clearTimeout(viewTimer)
@@ -472,8 +473,7 @@ const spamTrack = new Map()
   }
   // The chat list is open in the app: online like WhatsApp, and watch the newest chats so "typing…" reaches the list.
   const openList = async (sock) => {
-    if (!viewAllowed('')) return
-    await openView('', sock)
+    if (viewAllowed('')) await openView('', sock)   // otherwise only ask WhatsApp, and stay hidden
     const newest = [...chatStore.values()].filter((c) => privatePresenceJid(c.jid)).sort((a, b) => b.at - a.at).slice(0, 30)
     for (const c of newest) {
       if (sock !== session.sock || session.status !== 'connected') return
@@ -1817,9 +1817,9 @@ const spamTrack = new Map()
       if (!privatePresenceJid(j)) throw new Error('bad_jid')
       return seenOf(j, true)
     },
-    allowChatOnline: () => { settings.chatOnline = true; save() },
+    allowChatOnline: () => { settings.showOnline = true; save() },
     listOpen: async () => { if (session.sock && session.status === 'connected' && !botOff()) await openList(session.sock) },
-    // the app user is typing / recording in this chat: show it to the other side, like WhatsApp
+    // the app user is typing / recording in this chat: shown to the other side only when the account may look online (typing gives it away)
     typing: async (jid0, kind) => {
       const j = normJid(String(jid0 || ''))
       const sock = session.sock && session.status === 'connected' ? session.sock : null
@@ -2452,7 +2452,7 @@ const spamTrack = new Map()
     if (open && sock && !botOff() && viewAllowed(j)) await openView(j, sock)
     const viewing = view?.jid === j && view.sock === sock
     const tracking = presenceOnline() || viewing
-    if (sock && Date.now() - (seenAsked.get(j) || 0) > 20_000) {
+    if (sock && Date.now() - (seenAsked.get(j) || 0) > (open && !tracking ? 10_000 : 20_000)) {   // hidden: WhatsApp tells less by itself, ask more often
       const asked = Date.now()
       seenAsked.set(j, asked)
       if (seenAsked.size > 500) seenAsked.delete(seenAsked.keys().next().value)
