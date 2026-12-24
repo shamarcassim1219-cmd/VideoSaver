@@ -77,6 +77,7 @@ Future<void> _fonts() async {
 ThemeData _roboto(ThemeData t) => t.copyWith(textTheme: t.textTheme.apply(fontFamilyFallback: const ['NotoSi', 'NotoTa']), appBarTheme: t.appBarTheme.copyWith(titleTextStyle: (t.appBarTheme.titleTextStyle ?? t.textTheme.titleLarge)?.copyWith(fontFamily: 'Inter', fontFamilyFallback: const ['NotoSi', 'NotoTa'])));
 final _net = IOClient(HttpClient());
 
+bool _rt = false; // chats with somebody typing, a status ring, a group
 Future<http.Response> _font(http.Request r) async => http.Response.fromStream(await _net.send(http.Request('GET', r.url)));
 Future<void> _wait(WidgetTester t, [int n = 8]) async {
   await t.runAsync(() => GoogleFonts.pendingFonts().timeout(const Duration(seconds: 20)).catchError((_) => <void>[]));
@@ -158,6 +159,23 @@ final _mock = MockClient((r) async {
     debugPrint('CV-STEPS ${jsonEncode(b['steps'])}');
     _cvDone = true;
     return http.Response(jsonEncode({'error': 'cv_busy', 'message': 'Another video is being made. Try again in a moment.'}), 429);
+  }
+  if (p == '/api/chat/leave' || p == '/api/chat/archive' || (p == '/api/chat/seen' && r.method == 'POST')) {
+    debugPrint('CHAT-POST $p ${r.body}');
+    return _j({'ok': true, 'synced': true});
+  }
+  if (_rt && p == '/api/chats') {
+    debugPrint('LIST ${r.url.queryParameters}');
+    return _j({'ok': true, 'rev': 'l1', 'chats': [
+      {'jid': '94770000009@s.whatsapp.net', 'name': 'Sahan', 'last': 'Hello', 'at': now - 60000, 'unread': 0, 'typing': 'composing', 'story': true},
+      {'jid': '94770000008@s.whatsapp.net', 'name': 'Dilini', 'last': 'Hello', 'at': now - 90000, 'unread': 2, 'typing': 'recording', 'story': false},
+      {'jid': '12036300000@g.us', 'name': 'Office', 'last': 'Hello', 'at': now - 120000, 'unread': 0, 'group': true, 'story': false},
+    ]});
+  }
+  if (_rt && p == '/api/chat') {
+    return _j({'ok': true, 'rev': 'x', 'same': r.url.queryParameters['rev'] == 'x', 'act': {'k': 'composing', 'at': now}, 'seen': 'composing', 'story': true, 'msgs': [
+      {'id': 'mi', 'kind': 'text', 'text': 'Info please', 'fromMe': true, 'st': 4, 'at': now - 500000, 'dt': now - 400000, 'rt': now - 300000},
+    ]});
   }
   if (p == '/api/chats') {
     return _j({'ok': true, 'chats': [
@@ -389,6 +407,38 @@ void main() {
     expect(shown(), 1); // Kasun has a photo; the two others are blocked / have none: a letter
   });
   shot('9_statuses', () => const StatusesPage());
+  shot('rt_list', () { _rt = true; return const ChatsPage(); }, then: (t) async {
+    addTearDown(() => _rt = false);
+    expect(find.text('typing…'), findsOneWidget);
+    expect(find.text('recording audio…'), findsOneWidget);
+  });
+  shot('rt_info', () { _rt = true; return const ChatsPage(); }, then: (t) async {
+    addTearDown(() => _rt = false);
+    await t.tap(find.text('Sahan'));
+    await _wait(t, 12);
+    expect(find.text('typing…'), findsOneWidget);
+    await t.enterText(find.byType(TextField).last, 'hello');
+    await _wait(t, 4);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/rt_chat.png'));
+    await t.enterText(find.byType(TextField).last, '');
+    await _wait(t, 4);
+    await t.longPress(find.text('Info please'));
+    await _wait(t, 6);
+    await t.ensureVisible(find.text('Message info'));
+    await t.tap(find.text('Message info'));
+    await _wait(t, 8);
+    expect(find.text('Seen'), findsOneWidget);
+  });
+  shot('rt_leave', () { _rt = true; return const ChatsPage(); }, then: (t) async {
+    addTearDown(() => _rt = false);
+    await t.longPress(find.text('Office'));
+    await _wait(t, 6);
+    await t.tap(find.text('Leave group'));
+    await _wait(t, 6);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/rt_leave_ask.png'));
+    await t.tap(find.widgetWithText(FilledButton, 'Leave group'));
+    await _wait(t, 6);
+  });
   shot('9_cards', () => const ChatsPage(), then: (t) async {
     await t.tap(find.text('Kasun'));
     await _wait(t, 12);
