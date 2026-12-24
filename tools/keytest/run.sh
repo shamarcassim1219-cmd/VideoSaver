@@ -1,8 +1,8 @@
 #!/bin/bash
 API=$1; cd /tmp/keys; R=result.txt; : > $R; bad=0; OLD=$(cat old.txt)
 ok() { if [ "$2" = "$3" ]; then echo "OK    $1: $2" >> $R; else echo "WRONG $1: $2, expected $3" >> $R; bad=1; fi; }
-put() { local o; o=$(adb install -r "$1" 2>&1); echo "      $1 -> $(echo "$o" | tail -1 | cut -c1-200)" >> $R; if echo "$o" | grep -q Success; then echo in; elif echo "$o" | grep -qi "signature\|UPDATE_INCOMPATIBLE"; then echo refused; else echo broken; fi; }
-start() { adb logcat -c; adb shell am start -W -n zane.keytest/.Main > /dev/null; sleep 3; adb logcat -d -s KEYTEST:I | grep -o 'RUN .*' | tail -1; }
+put() { local o; o=$(timeout 90 adb install -r "$1" 2>&1); echo "      $1 -> $(echo "$o" | tail -1 | cut -c1-200)" >> $R; if echo "$o" | grep -q Success; then echo in; elif echo "$o" | grep -qi "signature\|UPDATE_INCOMPATIBLE"; then echo refused; else echo broken; fi; }
+start() { adb logcat -c; timeout 30 adb shell am start -n zane.keytest/.Main > /dev/null; sleep 5; timeout 20 adb logcat -d -s KEYTEST:I | grep -o 'RUN .*' | tail -1; }
 get() { echo "$1" | grep -o "$2=[^ ]*" | cut -d= -f2; }
 echo "Android API $API" >> $R
 for a in next fake alone; do adb push $a.apk /data/local/tmp/$a.apk > /dev/null; adb shell chmod 644 /data/local/tmp/$a.apk; done

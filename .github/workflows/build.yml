@@ -305,7 +305,8 @@ jobs:
           bash tools/ci/small_apk.sh split "$V" out
           SHA=$(printf '%s' "$SIGNING_CERT_SHA256" | tr -cd '0-9A-Fa-f' | tr '[:upper:]' '[:lower:]')
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          for f in out/*; do "$BT/apksigner" verify --print-certs "$f" | grep -qi "$SHA" || { echo "::error::$f is not signed with the expected key"; exit 1; }; done
+          # asked as an Android 8 phone, so that it is the old key also when the new one has taken over (sign_apk.sh checks the rest)
+          for f in out/*; do "$BT/apksigner" verify --print-certs --min-sdk-version 24 --max-sdk-version 27 "$f" | grep -qi "$SHA" || { echo "::error::$f is not signed with the expected key"; exit 1; }; done
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         continue-on-error: true   # only a spare copy: a full artifact storage must not stop the release
