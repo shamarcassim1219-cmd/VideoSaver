@@ -144,8 +144,11 @@ export function createSpy(c) {
     if (!x || ending || !c.sock() || !c.online()) return
     ending = true
     try {
-      await c.sock().sendMessage(x.jid, { text: PRANK_END, edit: x.key }).catch(() => {})   // the edit can be too old; the new message is what counts
-      await c.sock().sendMessage(x.jid, { text: PRANK_END })
+      // the prank message itself turns into the last line. A second message only when that is not possible: WhatsApp
+      // takes no edit after 15 minutes (the server was off in between), or it refused this one. They are always told.
+      let told = false
+      if (Date.now() - (x.at || 0) < 14 * 60_000) try { await c.sock().sendMessage(x.jid, { text: PRANK_END, edit: x.key }); told = true } catch { /* told below */ }
+      if (!told) await c.sock().sendMessage(x.jid, { text: PRANK_END })
       delete settings.prankOpen
       save()
     } finally { ending = false }
