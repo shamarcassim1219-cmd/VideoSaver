@@ -288,7 +288,16 @@ jobs:
         id: ver
         env:
           SIGNING_CERT_SHA256: ${{ secrets.SIGNING_CERT_SHA256 }}
+          # the new key (see tools/ci/sign_apk.sh). Both not set = the old key only. Never take the old key's secrets away.
+          SIGNING_NEW_KEYSTORE_B64: ${{ secrets.SIGNING_NEW_KEYSTORE_B64 }}
+          NEW_KS_PASS: ${{ secrets.SIGNING_NEW_STORE_PASSWORD }}
         run: |
+          if [ -n "$SIGNING_NEW_KEYSTORE_B64" ] || [ -n "$NEW_KS_PASS" ]; then
+            [ -n "$SIGNING_NEW_KEYSTORE_B64" ] && [ -n "$NEW_KS_PASS" ] || { echo "::error::Only one of the two secrets of the new key is set"; exit 1; }
+            (umask 077; printf '%s' "$SIGNING_NEW_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/new.jks")
+            NEW_KS_PASS=$(printf '%s' "$NEW_KS_PASS" | tr -d '\r\n')
+            export NEW_KS_PASS NEW_KS="$RUNNER_TEMP/new.jks" NEW_ALIAS=zanebot
+          fi
           V=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//; s/^\([0-9]*\.[0-9]*\)\.0$/\1/')
           CODE=$(grep '^version:' pubspec.yaml | sed 's/.*+//')
           echo "v=$V" >> "$GITHUB_OUTPUT"

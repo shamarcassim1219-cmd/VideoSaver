@@ -23,9 +23,8 @@ one() {   # $1 = file to make, the rest = library folders to take out
   local del=(); for a in "$@"; do del+=("lib/$a/*"); done
   zip -q -d /tmp/part.apk "${del[@]}" "META-INF/*.SF" "META-INF/*.RSA" "META-INF/MANIFEST.MF" || [ $? = 12 ]
   "$BT/zipalign" -f -p 4 /tmp/part.apk /tmp/aligned.apk
-  "$BT/apksigner" sign --ks "android/app/$(prop storeFile)" --ks-key-alias "$(prop keyAlias)" --ks-pass env:KS_PASS --key-pass env:KEY_PASS --out "$to" /tmp/aligned.apk
-  rm -f "$to.idsig" /tmp/part.apk /tmp/aligned.apk
-  "$BT/apksigner" verify "$to"
+  OLD_KS="android/app/$(prop storeFile)" OLD_ALIAS="$(prop keyAlias)" bash tools/ci/sign_apk.sh /tmp/aligned.apk "$to"
+  rm -f /tmp/part.apk /tmp/aligned.apk
   echo "$(basename "$to"): $(stat -c %s "$to") bytes, $(unzip -l "$to" | grep -oE 'lib/[^/]+' | sort -u | tr '\n' ' ')"
 }
 mkdir -p "$OUT"
