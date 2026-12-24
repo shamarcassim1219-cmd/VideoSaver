@@ -7,13 +7,13 @@ public class Main extends Activity {
   static String hash(PackageInfo i) throws Exception {
     if (i == null) return "";
     Signature[] s;
-    if (Build.VERSION.SDK_INT >= 28) { SigningInfo g = i.signingInfo; if (g == null) return ""; s = g.hasMultipleSigners() ? g.getApkContentsSigners() : g.getSigningCertificateHistory(); } else s = i.signatures;
+    if (Build.VERSION.SDK_INT >= 28) { SigningInfo g = i.signingInfo; s = g == null ? i.signatures : g.hasMultipleSigners() ? g.getApkContentsSigners() : g.getSigningCertificateHistory(); } else s = i.signatures;
     return s == null || s.length == 0 ? "" : hex(s[0]);
   }
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b);
     try {
-      int f = Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+      int f = Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES | PackageManager.GET_SIGNATURES : PackageManager.GET_SIGNATURES;
       SharedPreferences p = getSharedPreferences("d", 0); int n = p.getInt("n", 0) + 1; p.edit().putInt("n", n).commit();
       PackageInfo me = getPackageManager().getPackageInfo(getPackageName(), f); String mine = hash(me);
       StringBuilder o = new StringBuilder("RUN code=" + me.versionCode + " starts=" + n + " mine=" + mine);

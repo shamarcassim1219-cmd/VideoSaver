@@ -183,8 +183,9 @@ object UpdateDownloader {
     private fun sigHash(info: PackageInfo?): String {
         if (info == null) return ""
         val sigs = if (Build.VERSION.SDK_INT >= 28) {
-            val s = info.signingInfo ?: return ""
-            (if (s.hasMultipleSigners()) s.apkContentsSigners else s.signingCertificateHistory)?.toList() ?: emptyList()
+            // Android 9 does not fill in signingInfo for an APK file, only the older list
+            val s = info.signingInfo
+            (if (s == null) info.signatures else if (s.hasMultipleSigners()) s.apkContentsSigners else s.signingCertificateHistory)?.toList() ?: emptyList()
         } else info.signatures?.toList() ?: emptyList()
         val first = sigs.firstOrNull() ?: return ""
         return MessageDigest.getInstance("SHA-256").digest(first.toByteArray()).joinToString("") { "%02X".format(it) }
@@ -193,7 +194,7 @@ object UpdateDownloader {
     /** Security: the APK must be THIS app, signed with the same key as the running one. */
     @Suppress("DEPRECATION")
     fun verify(c: Context, path: String): Boolean = try {
-        val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+        val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES else PackageManager.GET_SIGNATURES
         val apk = c.packageManager.getPackageArchiveInfo(path, flags)
         val mine = sigHash(c.packageManager.getPackageInfo(c.packageName, flags))
         File(path).length() > 0 && apk != null && apk.packageName == c.packageName && mine.isNotEmpty() && sigHash(apk) == mine
