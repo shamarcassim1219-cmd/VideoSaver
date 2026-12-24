@@ -450,10 +450,9 @@ const spamTrack = new Map()
   const liveSeen = new Map()
   const seenAsked = new Map()
   // Like WhatsApp itself: while a chat is open in the app the account is online, so the other side's online / last seen can be seen;
-  // a few seconds after the chat is closed it is offline again. Not for people on the "hide online" list, and not for
-  // someone who switched tracking off on purpose (until they tap the line in a chat).
+  // a few seconds after the chat (or the chat list) is closed it is offline again. Not for people on the "hide online" list.
   let view = null, viewTimer = null   // { jid, since }
-  const viewAllowed = (jid) => !isHiddenOnline(jid) && (settings.chatOnline ?? settings.trackOnline !== false)
+  const viewAllowed = (jid) => !isHiddenOnline(jid) && settings.chatOnline !== false
   const staysOnline = () => presenceOnline() || !!view
   const openView = async (jid, sock) => {
     clearTimeout(viewTimer)
@@ -463,13 +462,30 @@ const spamTrack = new Map()
     }, 12_000)
     viewTimer.unref?.()
     if (view?.jid === jid && view.sock === sock) {
-      if (!presenceOnline() && Date.now() - view.told > 60_000) { view.told = Date.now(); sock.sendPresenceUpdate('available').catch(() => {}); reassertHiddenOnline(sock) }
+      if (!presenceOnline() && Date.now() - view.told > 10_000) { view.told = Date.now(); sock.sendPresenceUpdate('available').catch(() => {}); reassertHiddenOnline(sock) }
       return
     }
     const was = view?.sock === sock
     view = { jid, since: Date.now(), told: Date.now(), sock }
     seenAsked.delete(jid)
     if (!presenceOnline() && !was) { await sock.sendPresenceUpdate('available').catch(() => {}); reassertHiddenOnline(sock) }
+  }
+  // The chat list is open in the app: online like WhatsApp, and watch the newest chats so "typing…" reaches the list.
+  const openList = async (sock) => {
+    if (!viewAllowed('')) return
+    await openView('', sock)
+    const newest = [...chatStore.values()].filter((c) => privatePresenceJid(c.jid)).sort((a, b) => b.at - a.at).slice(0, 30)
+    for (const c of newest) {
+      if (sock !== session.sock || session.status !== 'connected') return
+      if (Date.now() - (seenAsked.get(c.jid) || 0) < 60_000) continue
+      seenAsked.set(c.jid, Date.now())
+      for (const x of [c.jid, lidOf(c.jid)]) if (x) await sock.presenceSubscribe(x).then(() => presenceSubscribed.add(x)).catch(() => {})
+      await new Promise((r) => setTimeout(r, 140))
+    }
+  }
+  const typingNow = (jid) => {
+    const l = liveSeen.get(jid)
+    return l && (l.raw === 'composing' || l.raw === 'recording') && Date.now() - l.at < 25_000 ? l.raw : ''
   }
   // ---- "X online ආවා" alerts: only for contacts the owner picked, only on a real offline -> online change ----
   const ALERT_COOLDOWN = 3 * 60_000   // a contact flipping on/off quickly must not spam
@@ -1518,7 +1534,7 @@ const spamTrack = new Map()
       })
       .sort((a, b) => b.at - a.at)
       .map((c, i) => ({ jid: c.jid, name: chatName(c.jid), number: numberOf(c.jid), last: c.last, at: c.at, unread: c.unread || 0, fromMe: c.fromMe, st: c.fromMe ? (c.msgs?.[c.msgs.length - 1]?.st || 0) : 0, group: c.jid.endsWith('@g.us'),
-        me: myIds().includes(c.jid), locked: !!contactStore.get(c.jid)?.locked, archived: !!contactStore.get(c.jid)?.archived, pic: i < 80 ? picOf(c.jid) : (contactStore.get(c.jid)?.pic || '') })),
+        me: myIds().includes(c.jid), typing: typingNow(c.jid), locked: !!contactStore.get(c.jid)?.locked, archived: !!contactStore.get(c.jid)?.archived, pic: i < 80 ? picOf(c.jid) : (contactStore.get(c.jid)?.pic || '') })),
     archivedCount: () => [...chatStore.keys()].filter((j) => contactStore.get(j)?.archived && !contactStore.get(j)?.locked).length,
     // download one kept photo / voice / video / sticker for the app
     media: async (mid) => {
@@ -1773,6 +1789,16 @@ const spamTrack = new Map()
       return seenOf(j, true)
     },
     allowChatOnline: () => { settings.chatOnline = true; save() },
+    listOpen: async () => { if (session.sock && session.status === 'connected' && !botOff()) await openList(session.sock) },
+    // the app user is typing / recording in this chat: show it to the other side, like WhatsApp
+    typing: async (jid0, kind) => {
+      const j = normJid(String(jid0 || ''))
+      const sock = session.sock && session.status === 'connected' ? session.sock : null
+      if (!privatePresenceJid(j) || !['composing', 'recording', 'paused'].includes(kind) || !sock || botOff() || !viewAllowed(j)) return false
+      if (kind !== 'paused') await openView(j, sock)
+      await sock.sendPresenceUpdate(kind, j)
+      return true
+    },
     // One contact's profile details. Return saved history even while the linked
     // device is reconnecting; only live fields are omitted during a disconnect.
     profile: async (jid0) => {

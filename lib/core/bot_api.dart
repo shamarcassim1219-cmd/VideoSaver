@@ -167,6 +167,8 @@ class BotApi {
   Future<void> allowChatOnline(String jid) => api('/api/chat/seen', body: {'jid': jid, 'on': true});
   /// Online / typing / last seen of one contact: {presence, lastSeen, tracking, connected}.
   Future<Map<String, dynamic>> chatSeen(String jid) => api('/api/chat/seen', query: {'jid': jid});
+  /// Shows the other side that I am typing / recording ('composing', 'recording', 'paused').
+  Future<void> chatTyping(String jid, String kind) => api('/api/chat/seen', body: {'jid': jid, 'typing': kind});
   Future<void> setBlock(String jid, bool block) => api('/api/blocked', body: {if (block) 'block': jid else 'unblock': jid});
   // ---- last seen (contact online / offline history) ----
   /// {connected, trackOnline, onlineCount, watchingCount, contacts: [{jid, name, state, lastState, lastEventAt, onlineAt, offlineAt, alert, watching, events}]}

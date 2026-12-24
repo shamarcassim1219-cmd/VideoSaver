@@ -21,6 +21,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../core/account_api.dart';
 import '../core/bot_api.dart';
+import '../core/nav.dart';
 import '../core/downloads.dart';
 import '../core/flow.dart';
 import '../core/lang.dart';
@@ -409,7 +410,7 @@ class _ListPageState extends State<_ListPage> {
       );
 }
 
-Widget _row({required Widget lead, required String title, String sub = '', Widget? subLead, VoidCallback? onLongPress, String trail = '', Widget? trailing, VoidCallback? onTap, int badge = 0}) =>
+Widget _row({required Widget lead, required String title, String sub = '', Color? subColor, Widget? subLead, VoidCallback? onLongPress, String trail = '', Widget? trailing, VoidCallback? onTap, int badge = 0}) =>
     InkWell(
       onTap: onTap,
       onLongPress: onLongPress,
@@ -425,7 +426,7 @@ Widget _row({required Widget lead, required String title, String sub = '', Widge
                 const SizedBox(height: 2),
                 Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   if (subLead != null) Padding(padding: const EdgeInsets.only(right: 3), child: subLead),
-                  Expanded(child: Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: VC.sub))),
+                  Expanded(child: Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: subColor ?? VC.sub))),
                 ]),
               ],
             ]),
@@ -792,6 +793,12 @@ class _ChatsPageState extends State<ChatsPage> {
 
   bool _fav(Map m) => _favs.contains(m['jid'].toString());
 
+  String _typingOf(Map m) => switch ((m['typing'] ?? '').toString()) {
+        'composing' => tx('typing…'),
+        'recording' => tx('recording audio…'),
+        _ => '',
+      };
+
   Future<void> _toggleFav(Map m) async {
     final j = m['jid'].toString();
     setState(() => _favs.contains(j) ? _favs.remove(j) : _favs.add(j));
@@ -889,7 +896,12 @@ class _ChatsPageState extends State<ChatsPage> {
         title: widget.archived ? tx('Archived') : widget.locked ? tr('tLocked') : tr('tChats'),
         empty: tr('noItems'),
         autoRefresh: const Duration(seconds: 5),
-        load: () => _Again.list('/api/chats', 'chats', {'locked': widget.locked ? '1' : '0', 'archived': widget.archived ? '1' : '0'}),
+        load: () {
+          // only while this list is really on screen: then the account is online (like WhatsApp) and "typing…" arrives
+          final route = mounted ? ModalRoute.of(this.context) : null;
+          final onScreen = route != null && route.isCurrent && (!route.isFirst || activeTab.value == 'bots');
+          return _Again.list('/api/chats', 'chats', {'locked': widget.locked ? '1' : '0', 'archived': widget.archived ? '1' : '0', if (onScreen) 'live': '1'});
+        },
         top: (c, all) => [
           // the Archived folder, shown only on the normal list (like WhatsApp)
           if (!widget.archived && !widget.locked)
@@ -928,8 +940,9 @@ class _ChatsPageState extends State<ChatsPage> {
           child: _row(
             lead: _Avatar(m['name'].toString(), group: m['group'] == true, jid: m['jid']?.toString()),
             title: '${_fav(m) ? '★ ' : ''}${m['name']}',
-            subLead: m['fromMe'] == true && (m['last'] ?? '').toString().isNotEmpty ? _ticks(m['st'], VC.sub) : null,
-            sub: (m['last'] ?? '').toString(),
+            subLead: _typingOf(m).isEmpty && m['fromMe'] == true && (m['last'] ?? '').toString().isNotEmpty ? _ticks(m['st'], VC.sub) : null,
+            sub: _typingOf(m).isNotEmpty ? _typingOf(m) : (m['last'] ?? '').toString(),
+            subColor: _typingOf(m).isNotEmpty ? VC.green : null,
             trail: _ago(c, ((m['at'] as num?) ?? 0).toInt()),
             badge: ((m['unread'] as num?) ?? 0).toInt(),
             onTap: () async {
@@ -975,6 +988,7 @@ class _ChatPageState extends State<ChatPage> {
     _load(first: true);
     _live();
     _loadSeen();
+    _text.addListener(_onTyped);
     _seenT = Timer.periodic(const Duration(seconds: 4), (_) => _loadSeen());
     _Photos.now(widget.jid);
     _photoT = Timer.periodic(const Duration(seconds: 65), (_) => _Photos.now(widget.jid));
@@ -982,6 +996,8 @@ class _ChatPageState extends State<ChatPage> {
 
   @override
   void dispose() {
+    _typingStop?.cancel();
+    _sendTyping('paused');
     _seenT?.cancel();
     _photoT?.cancel();
     _recT?.cancel();
@@ -1757,8 +1773,10 @@ class _ChatPageState extends State<ChatPage> {
         _recOnce = once;
         _recSecs = 0;
       });
+      _sendTyping('recording');
       _recT = Timer.periodic(const Duration(seconds: 1), (_) {
         if (mounted) setState(() => _recSecs++);
+        _sendTyping('recording'); // repeated every few seconds by _sendTyping
       });
       _levels.value = const [];
       _ampT?.cancel();
@@ -1783,6 +1801,7 @@ class _ChatPageState extends State<ChatPage> {
     final secs = _recSecs;
     final once = _recOnce;
     setState(() => _recording = false);
+    _sendTyping('paused');
     String? path;
     try {
       path = await _rec.stop();
@@ -1883,6 +1902,34 @@ class _ChatPageState extends State<ChatPage> {
   String _seen = '';
   Timer? _seenT, _photoT;
   bool _seenBusy = false;
+
+  // ---------- "typing…" on the other side ----------
+  String _typedText = '';
+  String _typingSent = 'paused';
+  DateTime _typingAt = DateTime.fromMillisecondsSinceEpoch(0);
+  Timer? _typingStop;
+
+  void _sendTyping(String kind) {
+    if (widget.jid.endsWith('@g.us')) return;
+    if (kind == 'paused' && _typingSent == 'paused') return;
+    if (kind == _typingSent && DateTime.now().difference(_typingAt).inSeconds < 4) return;
+    _typingSent = kind;
+    _typingAt = DateTime.now();
+    BotApi.I.chatTyping(widget.jid, kind).catchError((_) {}); // only a hint: never an error on screen
+  }
+
+  void _onTyped() {
+    final t = _text.text;
+    if (t == _typedText) return; // only the cursor moved
+    _typedText = t;
+    _typingStop?.cancel();
+    if (t.trim().isEmpty || _editing != null) {
+      _sendTyping('paused');
+      return;
+    }
+    _sendTyping('composing');
+    _typingStop = Timer(const Duration(seconds: 5), () => _sendTyping('paused'));
+  }
   bool _seenOff = false; // "Track online / offline" is off and WhatsApp told nothing: a tap on the line turns it on
 
   Future<void> _turnOnSeen() async {

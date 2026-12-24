@@ -1664,6 +1664,7 @@ async function handle(req, res) {
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
         const locked = body.locked === true || body.locked === '1'
         const archived = body.archived === true || body.archived === '1'
+        if (body.live === '1') s.listOpen?.().catch(() => {})
         return send(res, 200, unchanged(body.rev, { chats: s.chats(locked, archived), lockedCount: s.lockedCount(), archivedCount: s.archivedCount() }))
       }
       case '/api/chat/archive': {
@@ -1919,6 +1920,7 @@ async function handle(req, res) {
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
         if (body.on === true) s.allowChatOnline()
+        if (body.typing) { try { await s.typing(String(body.jid || '').slice(0, 100), String(body.typing)) } catch {} return send(res, 200, { ok: true }) }
         try { return send(res, 200, { ok: true, ...(await s.seen(String(body.jid || '').slice(0, 100))) }) }
         catch { return send(res, 400, { error: 'bad_jid' }) }
       }
