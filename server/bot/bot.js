@@ -2090,6 +2090,18 @@ const spamTrack = new Map()
       return true
     },
     // Remove one chat from the app's chat list (the bot keeps working; a new message starts the chat again).
+    // really leaves the group on WhatsApp; the chat then goes from the app's list (the phone keeps its history)
+    leaveGroup: async (jid) => {
+      const j = String(jid || '')
+      if (!/^[0-9-]{5,40}@g\.us$/.test(j)) throw new Error('not_group')
+      const sock = session.sock && session.status === 'connected' ? session.sock : null
+      if (!sock) throw new Error('not_running')
+      await sock.groupLeave(j)
+      chatStore.delete(j)
+      contactStore.set(j, { ...(contactStore.get(j) || {}), removed: true })
+      saveChats()
+      return true
+    },
     removeChat: (jid) => {
       const j = normJid(jid)
       chatStore.delete(j)
@@ -2107,13 +2119,23 @@ const spamTrack = new Map()
       return true
     },
     // Archive / unarchive a chat (it moves to the Archived folder, like WhatsApp).
-    archiveChat: (jid, on) => {
+    // in the app AND in the real WhatsApp. synced: false = only the app could be changed (not connected, or nothing to go by)
+    archiveChat: async (jid, on) => {
       const j = normJid(jid)
       const ct = contactStore.get(j) || {}
       if (on) ct.archived = true; else delete ct.archived
       contactStore.set(j, ct)
       saveChats()
-      return true
+      const sock = session.sock && session.status === 'connected' ? session.sock : null
+      const x = [...(chatStore.get(j)?.msgs || [])].reverse().find((y) => !String(y.id).startsWith('app'))
+      if (!sock?.chatModify || !x) return { synced: false }
+      const last = { key: { remoteJid: x.rj || j, id: x.id, fromMe: !!x.fromMe, ...(x.part ? { participant: x.part } : {}) }, messageTimestamp: Math.floor(x.at / 1000) }
+      let timer
+      try {
+        await Promise.race([sock.chatModify({ archive: !!on, lastMessages: [last] }, x.rj || j),
+          new Promise((_, no) => { timer = setTimeout(() => no(new Error('slow')), 8000) })])
+        return { synced: true }
+      } catch { return { synced: false } } finally { clearTimeout(timer) }
     },
     // Reply to a contact's status: a message to them that quotes their status (like WhatsApp). Falls back to a plain message.
     replyStatus: async (jid, statusId, text, audio, secs) => {

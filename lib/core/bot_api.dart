@@ -484,7 +484,8 @@ class BotApi {
   Future<void> replyStatusVoice(String jid, String id, List<int> bytes, {required int secs}) =>
       api('/api/status/reply', body: {'jid': jid, 'id': id, 'audio': base64Encode(bytes), 'secs': secs});
   /// Archives or unarchives a chat (it moves to the Archived folder, like WhatsApp).
-  Future<void> archiveChat(String jid, bool on) => api('/api/chat/archive', body: {'jid': jid, 'on': on});
+  Future<Map<String, dynamic>> archiveChat(String jid, bool on) => api('/api/chat/archive', body: {'jid': jid, 'on': on});
+  Future<void> leaveGroup(String jid) => api('/api/chat/leave', body: {'jid': jid});
   /// Disappearing messages for one chat: 0 = off, 86400 = 24 hours, 604800 = 7 days, 7776000 = 90 days.
   Future<Map<String, dynamic>> chatDisappear(String jid, int secs) => api('/api/chat/disappear', body: {'jid': jid, 'secs': secs});
   String dlFileUrl(String id) => '${Config.botServer}/api/dl/file/$id';

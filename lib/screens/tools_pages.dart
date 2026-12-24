@@ -800,6 +800,29 @@ class ChatFilterBar extends StatelessWidget {
       );
 }
 
+/// Asks first, then leaves the group on WhatsApp itself. True when it was left.
+Future<bool> _leaveGroup(BuildContext c, String jid, String name) async {
+  final ok = await showDialog<bool>(
+    context: c,
+    builder: (d) => AlertDialog(
+      title: Text(tx('Leave group')),
+      content: Text('$name\n\n${tx('You will leave this group in WhatsApp too. To come back, someone has to add you again.')}'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(d, false), child: Text(tr('cancel'))),
+        FilledButton(style: FilledButton.styleFrom(backgroundColor: VC.red), onPressed: () => Navigator.pop(d, true), child: Text(tx('Leave group'))),
+      ],
+    ),
+  );
+  if (ok != true) return false;
+  try {
+    await BotApi.I.leaveGroup(jid);
+    return true;
+  } catch (e) {
+    if (c.mounted) _toast(c, _err(e));
+    return false;
+  }
+}
+
 class ChatsPage extends StatefulWidget {
   final bool locked;
   final bool archived; // the Archived folder
@@ -854,6 +877,15 @@ class _ChatsPageState extends State<ChatsPage> {
             title: Text(m['archived'] == true ? tx('Unarchive') : tx('Archive')),
             onTap: () { Navigator.pop(sheet); _archive(m, m['archived'] != true, reload); },
           ),
+          if (m['group'] == true)
+            ListTile(
+              leading: Icon(Icons.logout_rounded, color: VC.red),
+              title: Text(tx('Leave group'), style: TextStyle(color: VC.red)),
+              onTap: () async {
+                Navigator.pop(sheet);
+                if (await _leaveGroup(c, m['jid'].toString(), m['name'].toString())) reload();
+              },
+            ),
           ListTile(
             leading: Icon(Icons.delete_outline_rounded, color: VC.red),
             title: Text(tx('Delete chat'), style: TextStyle(color: VC.red)),
@@ -892,9 +924,9 @@ class _ChatsPageState extends State<ChatsPage> {
 
   Future<void> _archive(Map m, bool on, VoidCallback reload) async {
     try {
-      await BotApi.I.archiveChat(m['jid'].toString(), on);
+      final r = await BotApi.I.archiveChat(m['jid'].toString(), on);
       reload();
-      if (mounted) _toast(context, on ? tx('Chat archived') : tx('Chat unarchived'));
+      if (mounted) _toast(context, r['synced'] == false ? tx('Changed here, but WhatsApp could not be updated.') : on ? tx('Chat archived') : tx('Chat unarchived'));
     } catch (e) {
       if (mounted) _toast(context, _err(e));
     }
@@ -2430,11 +2462,17 @@ class _ChatPageState extends State<ChatPage> {
               if (v == 'profile') _openProfile();
               if (v == 'block') _block();
               if (v == 'disappear') _disappearing();
+              if (v == 'leave') {
+                _leaveGroup(context, widget.jid, widget.name).then((left) {
+                  if (left && mounted) Navigator.of(context).pop();
+                });
+              }
             },
             itemBuilder: (_) => [
               if (!group) PopupMenuItem(value: 'profile', child: Text(tr('viewProfile'))),
               PopupMenuItem(value: 'disappear', child: Text(tr('disappearing'))),
               if (!group) PopupMenuItem(value: 'block', child: Text(tr('block'))),
+              if (group) PopupMenuItem(value: 'leave', child: Text(tx('Leave group'), style: TextStyle(color: VC.red))),
             ],
           ),
         ],
