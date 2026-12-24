@@ -4,8 +4,6 @@ import '../core/config.dart';
 import '../core/lang.dart';
 import '../core/nav.dart';
 import '../core/theme.dart';
-import 'contact_screen.dart';
-import 'terms_screen.dart';
 
 typedef _Text = List<String>; // [English, Sinhala, Tamil]
 String _in(_Text t) => switch (Lang.I.code) { 'si' => t[1], 'ta' => t[2], _ => t[0] };
@@ -30,39 +28,18 @@ class AboutScreen extends StatelessWidget {
   Widget build(BuildContext context) => LangBuilder(
         builder: (context) => Scaffold(
           appBar: AppBar(title: Text(tr('aboutTitle'), style: const TextStyle(fontWeight: FontWeight.w700))),
-          body: ListView(padding: const EdgeInsets.fromLTRB(20, 6, 20, 32), children: [
-            Container(
-              padding: const EdgeInsets.fromLTRB(18, 22, 18, 22),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(colors: [Color(0xFF1FA67A), Color(0xFF0E6B52)], begin: Alignment.topLeft, end: Alignment.bottomRight),
-                borderRadius: BorderRadius.circular(22),
-              ),
-              child: Column(children: [
-                Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: BoxDecoration(color: Colors.white.withAlpha(50), shape: BoxShape.circle),
-                  child: const AppLogo(size: 72),
-                ),
-                const SizedBox(height: 10),
-                const Text(Config.appName, textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 2),
-                Text('${tr('version')} ${Config.appVersion}', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 13.5)),
-              ]),
-            ),
+          body: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 32), children: [
+            const SizedBox(height: 8),
+            const Center(child: AppLogo(size: 88)),
+            const SizedBox(height: 14),
+            const Text(Config.appName, textAlign: TextAlign.center, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
+            Text('${tr('version')} ${Config.appVersion}', textAlign: TextAlign.center, style: TextStyle(color: VC.sub)),
+            const SizedBox(height: 6),
             const SizedBox(height: 14),
             VCard(child: Text(_in(_what), style: const TextStyle(fontSize: 15, height: 1.5))),
             const SizedBox(height: 14),
             _list(_points),
-            const SizedBox(height: 16),
-            GreenButton(tx('Contact us'), onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ContactScreen()))),
-            const SizedBox(height: 10),
-            Center(
-              child: TextButton(
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TermsScreen())),
-                child: Text(termsLinkText(), textAlign: TextAlign.center),
-              ),
-            ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 28),
             Text(tr('madeBy', {'team': Config.madeBy}), textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700)),
             const SizedBox(height: 4),
             Text(tr('rights'), textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, color: VC.sub)),
