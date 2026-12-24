@@ -12,16 +12,12 @@ String _in(_Text t) => switch (Lang.I.code) { 'si' => t[1], 'ta' => t[2], _ => t
 class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});
 
-  static const _what = [
-    'Zanebot makes everyday things on your phone easier. Everything is in one simple app, and we keep making it better.',
-    'ඔයාගේ දවසේ වැඩ ලේසි කරන්න තමයි Zanebot තියෙන්නේ. ඔක්කොම එකම සරල යෙදුමක. අපි ඒක දිගටම වැඩි දියුණු කරනවා.',
-    'உங்கள் அன்றாட வேலைகளை Zanebot எளிதாக்குகிறது. எல்லாம் ஒரே எளிய ஆப்பில். அதை நாங்கள் தொடர்ந்து மேம்படுத்துகிறோம்.',
-  ];
-  static const _points = <(IconData, _Text, _Text)>[
-    (Icons.touch_app_rounded, ['Easy to use', 'පාවිච්චි කරන්න ලේසියි', 'பயன்படுத்த எளிது'], ['Made for everybody', 'හැමෝටම තේරෙන විදිහට හදලා', 'அனைவருக்கும் ஏற்றது']),
-    (Icons.schedule_rounded, ['Day and night', 'දවල් රෑ දෙකේම', 'இரவும் பகலும்'], ['It works while your phone is asleep', 'ෆෝන් එක පැත්තක තිබුණත් වැඩ', 'போன் ஓய்வில் இருந்தாலும் இயங்கும்']),
-    (Icons.system_update_rounded, ['New things often', 'නිතරම අලුත් දේවල්', 'அடிக்கடி புதியவை'], ['Updates come right in the app', 'යාවත්කාලීන යෙදුමටම එනවා', 'புதுப்பிப்புகள் ஆப்பிலேயே வரும்']),
-    (Icons.support_agent_rounded, ['Help when you need it', 'ඕන වෙලාවට උදව්', 'தேவைப்படும்போது உதவி'], ['Write to us in the live chat', 'සජීවී චැට් එකෙන් අපිට ලියන්න', 'நேரடி அரட்டையில் எங்களுக்கு எழுதுங்கள்']),
+  static const _what = ['Everything in one simple app.', 'ඔක්කොම එකම simple app එකක.', 'எல்லாம் ஒரே எளிய ஆப்பில்.'];
+  static const _points = <(IconData, _Text)>[
+    (Icons.touch_app_rounded, ['Easy to use', 'පාවිච්චි කරන්න ලේසියි', 'பயன்படுத்த எளிது']),
+    (Icons.schedule_rounded, ['Works day and night', 'දවල් රෑ දෙකේම වැඩ', 'இரவும் பகலும் இயங்கும்']),
+    (Icons.system_update_rounded, ['New things often', 'නිතරම අලුත් දේවල්', 'அடிக்கடி புதியவை']),
+    (Icons.support_agent_rounded, ['Help when you need it', 'ඕන වෙලාවට උදව්', 'தேவைப்படும்போது உதவி']),
   ];
 
   @override
@@ -36,8 +32,8 @@ class AboutScreen extends StatelessWidget {
             Text('${tr('version')} ${Config.appVersion}', textAlign: TextAlign.center, style: TextStyle(color: VC.sub)),
             const SizedBox(height: 6),
             const SizedBox(height: 14),
-            VCard(child: Text(_in(_what), style: const TextStyle(fontSize: 15, height: 1.5))),
-            const SizedBox(height: 14),
+            Text(_in(_what), textAlign: TextAlign.center, style: const TextStyle(fontSize: 15)),
+            const SizedBox(height: 20),
             _list(_points),
             const SizedBox(height: 28),
             Text(tr('madeBy', {'team': Config.madeBy}), textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700)),
@@ -47,22 +43,16 @@ class AboutScreen extends StatelessWidget {
         ),
       );
 
-  Widget _list(List<(IconData, _Text, _Text)> items) => VCard(
+  Widget _list(List<(IconData, _Text)> items) => VCard(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
         child: Column(children: [
-          for (final (i, title, sub) in items)
+          for (final (i, title) in items)
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 9),
+              padding: const EdgeInsets.symmetric(vertical: 8),
               child: Row(children: [
-                IconBubble(i, size: 40),
+                IconBubble(i, size: 38),
                 const SizedBox(width: 12),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(_in(title), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 1),
-                    Text(_in(sub), style: TextStyle(fontSize: 13, height: 1.35, color: VC.sub)),
-                  ]),
-                ),
+                Expanded(child: Text(_in(title), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600))),
               ]),
             ),
         ]),

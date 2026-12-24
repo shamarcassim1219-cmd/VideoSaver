@@ -125,7 +125,7 @@ class _ContactScreenState extends State<ContactScreen> {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(tr('helpChat'), style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w800)),
                     const SizedBox(height: 3),
-                    Text(tx('Write to us now. The assistant answers fast, the team helps when it is needed.'),
+                    Text(tx('Write to us now'),
                         style: const TextStyle(color: Colors.white, fontSize: 13, height: 1.35)),
                   ]),
                 ),
@@ -168,8 +168,8 @@ class _ContactScreenState extends State<ContactScreen> {
               _group([
                 for (final l in mails)
                   _row(Icons.mail_rounded, linkLook('email').$2, tx('Email'), (l['url'] ?? '').toString().replaceFirst('mailto:', ''), () => _go(l)),
-                _row(Icons.report_problem_rounded, const Color(0xFFE08A00), tr('report'), tr('reportSub'), () => _open(const ReportScreen())),
-                _row(Icons.mark_chat_read_rounded, const Color(0xFF5E5CE6), tr('myMessages'), tx('The chats you had with us'), () => _open(const MyMessagesScreen()),
+                _row(Icons.report_problem_rounded, const Color(0xFFE08A00), tr('report'), '', () => _open(const ReportScreen())),
+                _row(Icons.mark_chat_read_rounded, const Color(0xFF5E5CE6), tr('myMessages'), '', () => _open(const MyMessagesScreen()),
                     badge: SupportUnread.I.reports),
               ]),
               if (social.isNotEmpty) ...[
@@ -186,11 +186,9 @@ class _ContactScreenState extends State<ContactScreen> {
               const SizedBox(height: 20),
               SectionLabel(tx('Common questions')),
               _group([
-                _question('My bot does not answer',
-                    'Look in the Bots tab whether your plan has ended. In WhatsApp, open Linked devices: the bot must still be there. If it is gone, link it again. At first only you can use the commands.'),
-                _question('My payment is not approved yet',
-                    'The team looks at every slip. You do not have to send the same slip again. If it takes long, write to us in the live chat.'),
-                _question('How do I change my number?', 'Bots tab > WhatsApp > Settings > Unlink. Then link the new number.'),
+                _question('My bot does not answer', 'Look if your plan has ended. If not, link the bot again.'),
+                _question('My payment is not approved yet', 'The team is checking it. Do not send it again.'),
+                _question('How do I change my number?', 'Bots > WhatsApp > Settings > Unlink. Then link the new number.'),
               ]),
             ]),
           );

@@ -361,9 +361,7 @@ class _ZenJoinState extends State<_ZenJoin> {
               ),
             ),
             const SizedBox(height: 14),
-            Text(tx('Talk with everybody on Zanebot'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 4),
-            Text(tx('Choose a name and say hello'), textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: VC.sub)),
+            Text(tx('Choose your name'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800)),
             const SizedBox(height: 20),
             AnimatedContainer(
               duration: const Duration(milliseconds: 200),
@@ -394,10 +392,9 @@ class _ZenJoinState extends State<_ZenJoin> {
             VCard(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               child: Column(children: [
-                _rule(Icons.public_rounded, 'Everybody can read what you write in the public chat.'),
-                _rule(Icons.favorite_rounded, 'Be kind. No sexual, hateful or illegal things.'),
-                _rule(Icons.shield_rounded, 'Never send money, passwords or codes to people you do not know.'),
-                _rule(Icons.flag_rounded, 'Something wrong? Hold the message and report it. The team then sees that message.'),
+                _rule(Icons.favorite_rounded, 'Be kind to everybody'),
+                _rule(Icons.shield_rounded, 'Do not send money or passwords'),
+                _rule(Icons.flag_rounded, 'Hold a bad message to report it'),
               ]),
             ),
           ]),
@@ -412,7 +409,7 @@ class _ZenJoinState extends State<_ZenJoin> {
                 onTap: () => setState(() => _adult = !_adult),
                 child: Row(children: [
                   Checkbox(value: _adult, activeColor: VC.green, onChanged: (v) => setState(() => _adult = v ?? false)),
-                  Expanded(child: Text(tx('I am 18 or older and I will keep these rules'), style: const TextStyle(fontSize: 13.5, height: 1.3))),
+                  Expanded(child: Text(tx('I am 18 or older'), style: const TextStyle(fontSize: 13.5, height: 1.3))),
                 ]),
               ),
               const SizedBox(height: 8),
@@ -592,7 +589,7 @@ class _ZenHomeState extends State<_ZenHome> with WidgetsBindingObserver {
                     child: Row(children: [
                       const IconBubble(Icons.chat_bubble_rounded, size: 40),
                       const SizedBox(width: 12),
-                      Expanded(child: Text(tx('Tap a person in the public chat to write to them alone.'), style: TextStyle(color: VC.sub, height: 1.4))),
+                      Expanded(child: Text(tx('No private messages yet'), style: TextStyle(color: VC.sub, height: 1.4))),
                     ]),
                   )
                 else
@@ -872,7 +869,6 @@ Future<void> zenPerson(BuildContext context, Map<String, dynamic> u, {bool inCha
             ListTile(
               leading: Icon(Icons.block_rounded, color: VC.red),
               title: Text(tx('Block')),
-              subtitle: Text(tx('You do not see each other in private messages, and you do not see what this person writes.'), style: TextStyle(fontSize: 12, color: VC.sub)),
               onTap: () async {
                 Navigator.pop(s);
                 try {
@@ -903,7 +899,7 @@ Future<void> zenReport(BuildContext context, String user, {String? mid}) async {
   if (why == null || !context.mounted) return;
   try {
     await Zen.post('report', {'user': user, 'why': why, if (mid != null) 'mid': mid});
-    if (context.mounted) _say(context, tx('Thank you. The team looks at it.'));
+    if (context.mounted) _say(context, tx('Report sent'));
   } catch (e) {
     if (context.mounted) _say(context, _why(e));
   }
@@ -1139,7 +1135,7 @@ class _ZenRoomState extends State<ZenRoom> with WidgetsBindingObserver {
         builder: (d) => AlertDialog(
           backgroundColor: VC.dialog,
           title: Text(tx('Share this number?')),
-          content: Text(tx('Everybody in Zen Chat can see it, and strangers can call or message it.')),
+          content: Text(tx('Everybody can see it.')),
           actions: [
             TextButton(onPressed: () => Navigator.pop(d, false), child: Text(tr('cancel'))),
             TextButton(onPressed: () => Navigator.pop(d, true), child: Text(tr('send'))),
@@ -1400,7 +1396,7 @@ class _ZenRoomState extends State<ZenRoom> with WidgetsBindingObserver {
             ),
           if (k == 'voice') _ZenVoice(key: ValueKey(m['id']), url: Zen.url('file', {'with': _with, 'mid': '${m['id']}'}), secs: (m['secs'] as num?)?.toInt() ?? 0),
           if (off)
-            Text(k == 'gone' ? tx('Deleted') : tx('Hidden: people reported this message'), style: TextStyle(fontSize: 14, fontStyle: FontStyle.italic, color: VC.sub))
+            Text(k == 'gone' ? tx('Deleted') : tx('Hidden'), style: TextStyle(fontSize: 14, fontStyle: FontStyle.italic, color: VC.sub))
           else if ((m['text'] ?? '').toString().isNotEmpty)
             Padding(padding: k == 'photo' ? const EdgeInsets.fromLTRB(6, 6, 6, 0) : EdgeInsets.zero, child: Text(m['text'].toString(), style: const TextStyle(fontSize: 15, height: 1.32))),
           Padding(

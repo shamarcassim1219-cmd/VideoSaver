@@ -724,7 +724,7 @@ class _BotsScreenState extends State<BotsScreen> {
           index: 2,
           icon: Icons.groups_rounded,
           title: 'Zen Chat',
-          sub: n > 0 ? tx('{n} here now', {'n': '$n'}) : tx('Talk with everybody on Zanebot'),
+          sub: n > 0 ? tx('{n} here now', {'n': '$n'}) : tx('Talk with everybody'),
           colors: const [Color(0xFF7A6BF0), Color(0xFF4B3FB8)],
           onTap: () => _openPage(const ZenChatPage()),
         ),
