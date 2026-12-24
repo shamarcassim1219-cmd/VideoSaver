@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -78,6 +79,8 @@ ThemeData _roboto(ThemeData t) => t.copyWith(textTheme: t.textTheme.apply(fontFa
 final _net = IOClient(HttpClient());
 
 bool _savedNow = false;
+bool _stuck = false; // the server does not answer about chats
+int _fail = 0; // the next chats answer 502
 final _t0 = DateTime.now().millisecondsSinceEpoch; // statuses keep their time between two requests
 bool _rt = false; // chats with somebody typing, a status ring, a group
 Future<http.Response> _font(http.Request r) async => http.Response.fromStream(await _net.send(http.Request('GET', r.url)));
@@ -165,6 +168,11 @@ final _mock = MockClient((r) async {
   if (p == '/api/chat/leave' || p == '/api/chat/archive' || (p == '/api/chat/seen' && r.method == 'POST')) {
     debugPrint('CHAT-POST $p ${r.body}');
     return _j({'ok': true, 'synced': true});
+  }
+  if (_stuck && (p == '/api/chats' || p == '/api/chat')) return Completer<http.Response>().future;
+  if (_fail > 0 && p == '/api/chat') {
+    _fail--;
+    return http.Response('<html>502</html>', 502);
   }
   if (_rt && p == '/api/chats') {
     debugPrint('LIST ${r.url.queryParameters}');
@@ -463,6 +471,31 @@ void main() {
     debugPrint('RINGS $rings');
     expect(rings.first, isNot(const Color(0xFF25D366)));
     expect(rings.last, const Color(0xFF25D366));
+  });
+  shot('rt_back', () { _rt = true; return const ChatsPage(); }, then: (t) async {
+    addTearDown(() { _rt = false; _stuck = false; });
+    await t.tap(find.text('Sahan'));
+    await _wait(t, 12);
+    expect(find.text('Info please'), findsOneWidget);
+    _stuck = true; // from now on the server says nothing: what was loaded must show at once all the same
+    await t.pumpWidget(const SizedBox());
+    await t.pumpWidget(_app(const ChatsPage()));
+    await t.pump();
+    expect(find.text('Sahan'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    await _wait(t, 4);
+    await t.tap(find.text('Sahan'));
+    await _wait(t, 12);
+    expect(find.text('Info please'), findsOneWidget);
+    _stuck = false;
+  });
+  shot('rt_502', () { _rt = true; _fail = 2; return const ChatsPage(); }, then: (t) async {
+    addTearDown(() { _rt = false; _fail = 0; });
+    await t.tap(find.text('+94770000007 ~Ruwan Silva'));
+    for (var i = 0; i < 12; i++) { await t.pump(const Duration(milliseconds: 500)); }
+    await _wait(t, 6);
+    expect(find.textContaining('502'), findsNothing); // it recovers by itself
+    expect(find.text('Hello'), findsOneWidget);
   });
   shot('rt_saved', () { _rt = true; _savedNow = false; return const ChatsPage(); }, then: (t) async {
     addTearDown(() => _rt = false);

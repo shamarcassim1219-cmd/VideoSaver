@@ -248,6 +248,11 @@ class BotApi {
     try {
       j = jsonDecode(r.body) as Map<String, dynamic>;
     } catch (_) {
+      // 502 - 504: the server is starting again (an update). Asking (not sending) once more is safe.
+      if (body == null && !again && r.statusCode >= 502 && r.statusCode <= 504) {
+        await Future<void>.delayed(const Duration(milliseconds: 1500));
+        return _call(path, query: query, again: true);
+      }
       throw BotError('server', 'Server error (${r.statusCode}). Please try again in a moment.');
     }
     if (j['error'] == 'ios_ticket' && !again) {

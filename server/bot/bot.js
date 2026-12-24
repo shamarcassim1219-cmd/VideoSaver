@@ -1977,7 +1977,7 @@ const spamTrack = new Map()
         const r = session.chatMsgs(jid, limit)
         const rest = end - Date.now()
         if (r.rev !== rev) return r
-        if (left || rest <= 0 || chatWaiters.size >= 12) return { rev, same: true }
+        if (left || rest <= 0 || chatWaiters.size >= 24) return { rev, same: true }
         await new Promise((ok) => {
           const t = setTimeout(() => wake(), rest)
           wake = () => { clearTimeout(t); chatWaiters.delete(wake); ok() }
@@ -1987,7 +1987,7 @@ const spamTrack = new Map()
     },
     // resolves the moment anything in the chats changes (true), after `ms`, or when the app hung up. false: too many are waiting already.
     waitChange: (ms, gone) => new Promise((ok) => {
-      if (chatWaiters.size >= 12) return ok(false)
+      if (chatWaiters.size >= 24) return ok(false)
       let t
       const wake = () => { clearTimeout(t); chatWaiters.delete(wake); ok(true) }
       t = setTimeout(wake, ms)

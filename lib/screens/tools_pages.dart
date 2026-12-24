@@ -465,10 +465,11 @@ class _ListPage extends StatefulWidget {
   final List<Widget> Function(BuildContext, VoidCallback reload)? header;
   final Duration? autoRefresh;
   final bool embedded; // inside another page's tab: no app bar of its own
-  final bool held; // the server holds the request until something changes: ask again right away
+  final Future<List<Map>> Function()? follow; // the server holds this request until something changes: asked again right away
+  final List<Map>? Function()? cached; // what was shown last time: on the screen at once, the new list comes a moment later
   final List<Widget> Function(BuildContext, List<Map> all)? top; // e.g. filter chips (sees every item)
   final List<Map> Function(List<Map> all)? view; // which items to show
-  const _ListPage({required this.title, required this.load, required this.item, required this.empty, this.header, this.autoRefresh, this.embedded = false, this.held = false, this.top, this.view});
+  const _ListPage({required this.title, required this.load, required this.item, required this.empty, this.header, this.autoRefresh, this.embedded = false, this.follow, this.cached, this.top, this.view});
   @override
   State<_ListPage> createState() => _ListPageState();
 }
@@ -482,8 +483,9 @@ class _ListPageState extends State<_ListPage> {
   @override
   void initState() {
     super.initState();
+    _items = widget.cached?.call();
     _reload();
-    if (widget.held) {
+    if (widget.follow != null) {
       _loop();
     } else if (widget.autoRefresh != null) {
       _t = Timer.periodic(widget.autoRefresh!, (_) {
@@ -500,7 +502,7 @@ class _ListPageState extends State<_ListPage> {
       final st = WidgetsBinding.instance.lifecycleState;
       if (st != null && st != AppLifecycleState.resumed) continue;
       final took = Stopwatch()..start();
-      await _reload(quiet: true);
+      await _reload(quiet: true, follow: _items != null);
       // not held (off screen, an older server, or a failure): do not ask again and again
       if (took.elapsedMilliseconds < 1500 && mounted) await Future<void>.delayed(const Duration(seconds: 2));
     }
@@ -512,11 +514,17 @@ class _ListPageState extends State<_ListPage> {
     super.dispose();
   }
 
-  Future<void> _reload({bool quiet = false}) async {
-    if (!quiet) setState(() { _error = null; _needPro = false; });
+  Future<void> _reload({bool quiet = false, bool follow = false}) async {
+    if (!quiet && (_error != null || _needPro)) setState(() { _error = null; _needPro = false; });
     try {
-      final l = await widget.load();
-      if (mounted) setState(() => _items = l);
+      final l = await (follow ? widget.follow! : widget.load)();
+      if (mounted && (!identical(l, _items) || _error != null)) {
+        setState(() {
+          _items = l;
+          _error = null;
+          _needPro = false;
+        });
+      }
     } catch (e) {
       final noPro = e is BotError && e.code == 'need_pro';
       if (mounted && (!quiet || noPro)) {
@@ -554,39 +562,40 @@ class _ListPageState extends State<_ListPage> {
                   : RefreshIndicator(
                       color: VC.green,
                       onRefresh: _reload,
-                      child: ListView(
-                        padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
-                        children: [
-                          ...?widget.header?.call(context, _reload),
-                          ...?widget.top?.call(context, _items!),
-                          ...(() {
-                            final shown = widget.view?.call(_items!) ?? _items!;
-                            if (shown.isEmpty) {
-                              return <Widget>[
-                                Padding(
+                      child: Builder(builder: (context) {
+                        final shown = widget.view?.call(_items!) ?? _items!;
+                        final above = [...?widget.header?.call(context, _reload), ...?widget.top?.call(context, _items!)];
+                        // only the rows on the screen are built: hundreds of chats open as fast as ten
+                        return CustomScrollView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          slivers: [
+                            SliverPadding(padding: const EdgeInsets.fromLTRB(14, 4, 14, 0), sliver: SliverList.list(children: above)),
+                            if (shown.isEmpty)
+                              SliverToBoxAdapter(
+                                child: Padding(
                                   padding: const EdgeInsets.only(top: 80),
                                   child: Column(children: [
                                     const IconBubble(Icons.inbox_rounded, size: 56),
                                     const SizedBox(height: 12),
                                     Text(widget.empty, textAlign: TextAlign.center, style: TextStyle(color: VC.sub)),
                                   ]),
-                                )
-                              ];
-                            }
-                            return <Widget>[
-                              Container(
-                                decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(16)),
-                                child: Column(children: [
-                                  for (var i = 0; i < shown.length; i++) ...[
-                                    if (i > 0) Divider(height: 1, indent: 66, color: VC.rowLine),
-                                    widget.item(context, shown[i], _reload),
-                                  ],
-                                ]),
+                                ),
                               )
-                            ];
-                          })(),
-                        ],
-                      ),
+                            else
+                              SliverPadding(
+                                padding: const EdgeInsets.fromLTRB(14, 0, 14, 24),
+                                sliver: DecoratedSliver(
+                                  decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(16)),
+                                  sliver: SliverList.separated(
+                                    itemCount: shown.length,
+                                    separatorBuilder: (_, __) => Divider(height: 1, indent: 66, color: VC.rowLine),
+                                    itemBuilder: (context, i) => widget.item(context, shown[i], _reload),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        );
+                      }),
                     ),
         ),
       );
@@ -996,6 +1005,8 @@ class _ChatsPageState extends State<ChatsPage> {
     });
   }
 
+  Map<String, String> get _q => {'locked': widget.locked ? '1' : '0', 'archived': widget.archived ? '1' : '0'};
+
   bool _fav(Map m) => _favs.contains(m['jid'].toString());
 
   String _typingOf(Map m) => switch ((m['typing'] ?? '').toString()) {
@@ -1076,6 +1087,7 @@ class _ChatsPageState extends State<ChatsPage> {
     if (ok != true) return;
     try {
       await BotApi.I.removeChat(m['jid'].toString());
+      _ChatKeep.clear();
       reload();
     } catch (e) {
       if (mounted) _toast(context, _err(e));
@@ -1107,6 +1119,7 @@ class _ChatsPageState extends State<ChatsPage> {
     if (ok != true) return;
     try {
       await BotApi.I.clearChats();
+      _ChatKeep.clear();
       reload();
     } catch (e) {
       if (mounted) _toast(context, _err(e));
@@ -1118,12 +1131,13 @@ class _ChatsPageState extends State<ChatsPage> {
         embedded: widget.embedded,
         title: widget.archived ? tx('Archived') : widget.locked ? tr('tLocked') : tr('tChats'),
         empty: tr('noItems'),
-        held: true,
-        load: () {
-          // only while this list is really on screen: then the account is online (like WhatsApp) and "typing…" arrives
+        cached: () => _Again.last('/api/chats', _q),
+        load: () => _Again.list('/api/chats', 'chats', _q),
+        follow: () {
+          // only while this list is really on screen the server is asked to hold on, so "typing…" and new messages show at once
           final route = mounted ? ModalRoute.of(this.context) : null;
           final onScreen = route != null && route.isCurrent && (!route.isFirst || activeTab.value == 'bots');
-          return _Again.list('/api/chats', 'chats', {'locked': widget.locked ? '1' : '0', 'archived': widget.archived ? '1' : '0', if (onScreen) 'live': '1', if (onScreen) 'wait': '8'});
+          return _Again.list('/api/chats', 'chats', _q, onScreen ? 8 : 0, onScreen);
         },
         top: (c, all) => [
           // the Archived folder, shown only on the normal list (like WhatsApp)
@@ -1181,6 +1195,21 @@ class _ChatsPageState extends State<ChatsPage> {
       );
 }
 
+/// The last chats that were open, kept in memory only (never on the phone's storage), so they open again at once.
+class _ChatKeep {
+  static final Map<String, Map> _m = {};
+  static String _key(String jid) => '${BotApi.I.number} ${BotApi.I.token.hashCode} $jid';
+  static Map? of(String jid) => _m[_key(jid)];
+  static void put(String jid, Map r) {
+    final k = _key(jid);
+    _m.remove(k);
+    _m[k] = {...r, 'act': null, 'seen': ''}; // "typing…" and "online" are never shown from before
+    if (_m.length > 40) _m.remove(_m.keys.first);
+  }
+
+  static void clear() => _m.clear();
+}
+
 class ChatPage extends StatefulWidget {
   final String jid, name;
   const ChatPage({super.key, required this.jid, required this.name});
@@ -1213,8 +1242,12 @@ class _ChatPageState extends State<ChatPage> {
       final far = _scroll.position.pixels > 320;
       if (far != _showDown.value) _showDown.value = far;
     });
-    _load(first: true);
-    _live();
+    final kept = _ChatKeep.of(widget.jid);
+    if (kept != null) {
+      _set(kept); // opened before: on the screen at once, what is new comes a moment later
+      _loading = false;
+    }
+    _load(first: true).whenComplete(_live);
     _loadSeen();
     _text.addListener(_onTyped);
     _seenT = Timer.periodic(const Duration(seconds: 4), (_) => _loadSeen());
@@ -1250,6 +1283,7 @@ class _ChatPageState extends State<ChatPage> {
     }
     _msgs = next;
     _msgsTick.value++;
+    _ChatKeep.put(widget.jid, r);
     _setLive(r);
     if (atEnd) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1275,7 +1309,12 @@ class _ChatPageState extends State<ChatPage> {
           final r = await BotApi.I.api('/api/chat', query: {'jid': widget.jid, 'read': '1', 'limit': '200', 'rev': _rev, 'wait': '20'});
           if (!mounted) return;
           final same = r['same'] == true;
-          if (!same) setState(() => _set(r));
+          if (!same) {
+            setState(() {
+              _error = null; // it could not be opened a moment ago, now it can
+              _set(r);
+            });
+          }
           pause = r['rev'] == null ? 2500 : (same && took.elapsedMilliseconds < 2000 ? 3000 : 400); // no version: a server that is not updated yet
           _rev = (r['rev'] ?? '').toString();
         } catch (_) {
@@ -1290,9 +1329,24 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _load({bool first = false}) async {
     try {
       final r = await BotApi.I.api('/api/chat', query: {'jid': widget.jid, if (first) 'read': '1', 'limit': '200'});
-      if (mounted) setState(() => _set(r));
+      if (mounted) {
+        setState(() {
+          _error = null;
+          _set(r);
+        });
+      }
+      if (first) _rev = (r['rev'] ?? '').toString();
     } catch (e) {
-      if (mounted && first) setState(() => _error = _err(e));
+      if (mounted && first) {
+        final shut = e is BotError && (e.code == 'need_pro' || e.code == 'tool_off'); // then nothing stays readable
+        setState(() {
+          if (shut) {
+            _msgs = [];
+            _ChatKeep.clear();
+          }
+          if (_msgs.isEmpty) _error = _err(e);
+        });
+      }
     }
     if (mounted && _loading) setState(() => _loading = false);
   }
@@ -4330,10 +4384,16 @@ void _showContactStatuses(BuildContext c, String name, List<Map> items) => showM
 /// A list that is asked for every few seconds: the server sends it again only when it changed.
 class _Again {
   static final Map<String, (String, List<Map>)> _last = {};
-  static Future<List<Map>> list(String path, String field, [Map<String, String> query = const {}]) async {
-    final key = '${BotApi.I.number} $path $query';
+  static String _key(String path, Map<String, String> query) => '${BotApi.I.number} ${BotApi.I.token.hashCode} $path $query';
+
+  /// The list as it was last time, without asking (null = never loaded).
+  static List<Map>? last(String path, [Map<String, String> query = const {}]) => _last[_key(path, query)]?.$2;
+
+  /// [hold]: seconds the server may wait for a change before it answers. Only while a list is already on the screen.
+  static Future<List<Map>> list(String path, String field, [Map<String, String> query = const {}, int hold = 0, bool live = false]) async {
+    final key = _key(path, query);
     final old = _last[key];
-    final r = await BotApi.I.api(path, query: {...query, if (old != null) 'rev': old.$1});
+    final r = await BotApi.I.api(path, query: {...query, if (live) 'live': '1', if (old != null) 'rev': old.$1, if (old != null && hold > 0) 'hold': '$hold'});
     if (r['same'] == true && old != null) return old.$2;
     final l = ((r[field] as List?) ?? []).cast<Map>();
     if (r['rev'] != null) _last[key] = (r['rev'].toString(), l);
@@ -4370,6 +4430,10 @@ class StatusesPage extends StatelessWidget {
         autoRefresh: const Duration(seconds: 5), // a new status shows up by itself
         title: tr('tStatuses'),
         empty: tr('noItems'),
+        cached: () {
+          final l = _Again.last('/api/statuses');
+          return l == null ? null : _group(l);
+        },
         load: () async => _group(await _Again.list('/api/statuses', 'statuses')),
         item: (c, m, _) {
           final items = ((m['items'] as List?) ?? [m]).cast<Map>();

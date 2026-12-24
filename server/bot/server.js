@@ -1663,7 +1663,8 @@ async function handle(req, res) {
         if (body.live === '1') s.listOpen?.().catch(() => {})
         const list = () => unchanged(body.rev, { chats: s.chats(locked, archived), lockedCount: s.lockedCount(), archivedCount: s.archivedCount() })
         // held open until something changes, so "typing…", new messages and statuses show up at once
-        const until = Date.now() + Math.min(8, Math.max(0, Number(body.wait) || 0)) * 1000
+        // (`hold`: the app already shows a list. App 1.1.7 sends `wait` also while its page is still empty, so that one is answered soon.)
+        const until = Date.now() + (body.hold ? Math.min(20, Math.max(0, Number(body.hold) || 0)) : Math.min(2, Math.max(0, Number(body.wait) || 0))) * 1000
         let out = list(), left = false, cancel = () => {}
         res.once('close', () => { left = true; cancel() })
         while (out.same && !left && s.waitChange && Date.now() < until) {
