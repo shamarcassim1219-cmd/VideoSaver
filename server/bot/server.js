@@ -358,7 +358,7 @@ function startSession(n) {
     vcallMax: () => vcallMax,
     // for commands typed in WhatsApp: 'off' = switched off in Shamar, 'pro' = not in this number's package, '' = open
     toolOff: (key) => toolsOffFor(n).includes(key) ? 'off'
-      : globalPro.includes(key) && !freeToolsFor(n).includes(key) && (key === 'voice' || !proFor(n, '')) && !featsFor(n, '').includes(key) ? 'pro' : '',
+      : globalPro.includes(key) && !freeToolsFor(n).includes(key) && !proFor(n, '') && !featsFor(n, '').includes(key) ? 'pro' : '',
     onStatus: (status) => {
       console.log(`[${n}] ${status}`)
       if (status === 'connected') {
@@ -414,16 +414,13 @@ const cleanTools = (arr) => [...new Set((Array.isArray(arr) ? arr : []).map(Stri
 // Pro also follows the PHONE that makes the request (a plan bought from the wallet goes to the phone).
 const isPro = (n, req, body) => proFor(n, String(body?.device || body?.did || '').slice(0, 80)) || accountPro(req)
 /** Is this part open: Pro (everything), or a package of the number / phone that has it. */
-// the voice changer is sold by itself: Pro does not open it
-const canUse = (n, req, body, key) => (key !== 'voice' && isPro(n, req, body)) || featsFor(n, String(body?.device || body?.did || '').slice(0, 80)).includes(key)
+const canUse = (n, req, body, key) => isPro(n, req, body) || featsFor(n, String(body?.device || body?.did || '').slice(0, 80)).includes(key)
 // longest video call in minutes (1 to 5), set by the admin
 const cleanMins = (v) => Math.min(5, Math.max(1, Math.round(Number(v)) || 1))
 let vcallMax = 1
 try { vcallMax = cleanMins(JSON.parse(fs.readFileSync(TOOLS_FILE, 'utf8')).vcallMax) } catch {}
-// price of ONE day, for "choose your days" (0 = not sold that way); set in Shamar > Tools
-const cleanPrice = (v) => Math.min(100_000, Math.max(0, Math.round((Number(v) || 0) * 100) / 100))
-let dayPrice = { pro: 0, voice: 0 }
-try { const x = JSON.parse(fs.readFileSync(TOOLS_FILE, 'utf8')).dayPrice; if (x) dayPrice = { pro: cleanPrice(x.pro), voice: cleanPrice(x.voice) } } catch {}
+// app versions up to 1.1.6 think Pro does not open the voice changer: name it for them as a part they have
+const featsOut = (list, pro) => (pro && !list.includes('voice') ? [...list, 'voice'] : list)
 let globalOff = []
 let globalPro = []
 try {
@@ -437,7 +434,7 @@ try {
   globalPro = [...TOOL_KEYS].filter((k) => k !== 'report')
   try { fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff, pro: globalPro, vcallMax })) } catch {}
 }
-const saveTools = () => { try { fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff, pro: globalPro, callrecPro: true, soundstickerPro: true, spyPro: true, vcallPro: true, voiceAdded: true, vcallMax, dayPrice })) } catch (e) { console.log('Could not save ' + TOOLS_FILE + ': '  + (e?.name || 'Error')) } }
+const saveTools = () => { try { fs.writeFileSync(TOOLS_FILE, JSON.stringify({ off: globalOff, pro: globalPro, callrecPro: true, soundstickerPro: true, spyPro: true, vcallPro: true, voiceAdded: true, vcallMax })) } catch (e) { console.log('Could not save ' + TOOLS_FILE + ': '  + (e?.name || 'Error')) } }
 const needVoice = (() => { try { return !JSON.parse(fs.readFileSync(TOOLS_FILE, 'utf8')).voiceAdded } catch { return true } })()
 const needVcallPro = (() => { try { return !JSON.parse(fs.readFileSync(TOOLS_FILE, 'utf8')).vcallPro } catch { return true } })()
 // One time only: switch the Voice Call Recorder on as a Pro tool. The admin can still change it afterwards.
@@ -661,9 +658,8 @@ async function adminRoute(req, res, url, clientIp) {
         if (body.off !== undefined) setGlobalOff(body.off)
         if (body.pro !== undefined) setGlobalPro(body.pro)
         if (body.vcallMax !== undefined) { vcallMax = cleanMins(body.vcallMax); saveTools() }
-        if (body.dayPrice && typeof body.dayPrice === 'object') { dayPrice = { pro: cleanPrice(body.dayPrice.pro ?? dayPrice.pro), voice: cleanPrice(body.dayPrice.voice ?? dayPrice.voice) }; saveTools() }
       }
-      return send(res, 200, { ok: true, tools: TOOL_LIST.map(([key, title]) => ({ key, title })), off: globalOff, pro: globalPro, vcallMax, dayPrice })
+      return send(res, 200, { ok: true, tools: TOOL_LIST.map(([key, title]) => ({ key, title })), off: globalOff, pro: globalPro, vcallMax })
     }
     if (url.pathname === '/admin/botkeys') {
       if (req.method === 'POST') {
@@ -1494,7 +1490,7 @@ async function handle(req, res) {
           m0.token = crypto.randomBytes(24).toString('hex'); m0.tokenAt = Date.now()
           writeMeta(n, m0); newToken = m0.token
         }
-        const out = (o) => send(res, 200, { ...o, toolsOff: toolsOffFor(n), freeTools: freeToolsFor(n), proTools: globalPro, pro: isPro(n, req, body), feats: featsFor(n, String(body.device || body.did || '').slice(0, 80)), ...(newToken ? { newToken } : {}) })
+        const out = (o) => send(res, 200, { ...o, toolsOff: toolsOffFor(n), freeTools: freeToolsFor(n), proTools: globalPro, pro: isPro(n, req, body), feats: featsOut(featsFor(n, String(body.device || body.did || '').slice(0, 80)), isPro(n, req, body)), ...(newToken ? { newToken } : {}) })
         if (readMeta(n)?.disabled) return out({ status: 'disabled' })
         const plan = { ...planOf(n), now: Date.now() }
         const s = sessions.get(n)
@@ -1542,7 +1538,7 @@ async function handle(req, res) {
         const own = body[ACC] ? accountOwnPlan(accountEmailOf(req)) : null
         let plan = planOfDevice(did)
         if (own && (!plan.tier || own.until > plan.until)) plan = { ...plan, type: 'paid', active: true, tier: own.tier, until: own.until }
-        return send(res, 200, { ok: true, account: !!body[ACC], ...(req.method === 'POST' && body[ACC] ? { bots: { ...accountBots(body[ACC], accountEmailOf(req)), ...(+body.tgu === 1 ? { tgu: tguOf(body[ACC]) } : {}) } } : {}), plan: { ...plan, now: Date.now() }, pro: hasProDevice(did) || !!own, feats: Object.keys(packageOfDevice(did)), packages: packageOfDevice(did) })
+        return send(res, 200, { ok: true, account: !!body[ACC], ...(req.method === 'POST' && body[ACC] ? { bots: { ...accountBots(body[ACC], accountEmailOf(req)), ...(+body.tgu === 1 ? { tgu: tguOf(body[ACC]) } : {}) } } : {}), plan: { ...plan, now: Date.now() }, pro: hasProDevice(did) || !!own, feats: featsOut(Object.keys(packageOfDevice(did)), hasProDevice(did) || !!own), packages: packageOfDevice(did) })
       }
 
       // The welcome present of a new phone: a random promo code, once.
@@ -2589,9 +2585,6 @@ initExtra({
     return { linked: true, end: String(n).slice(-4), off: !!readMeta(n)?.disabled, status: sessions.get(n)?.status || (isRegistered(n) ? 'stopped' : 'unlinked'), plan: planOf(n) }
   },
   toolsOff: () => TOOL_LIST.filter(([k]) => globalOff.includes(k)).map(([, t]) => t),
-  // the voice changer is not sold while it is switched off
-  // Pro days are chosen inside a package (packMax); only the voice changer is still sold by the day
-  dayPrice: () => ({ pro: 0, voice: globalOff.includes('voice') ? 0 : dayPrice.voice }),
   sendFcmTopic,
 })
 

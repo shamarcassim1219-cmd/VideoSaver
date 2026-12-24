@@ -523,7 +523,7 @@ class _ToolsPageState extends State<ToolsPage> {
   // slow/failed network call never flashes the wrong state.
   bool _isPro = BotApi.I.proCached;
 
-  bool _locked(String key, bool pro) => pro && (key == 'voice' || !_isPro) && !_free.contains(key) && !BotApi.I.feats.contains(key);
+  bool _locked(String key, bool pro) => pro && !_isPro && !_free.contains(key) && !BotApi.I.feats.contains(key);
 
   @override
   void initState() {
@@ -720,7 +720,7 @@ class _ProGateState extends State<_ProGate> {
       if (s['proTools'] != null) needsPro = ((s['proTools'] as List?) ?? []).map((e) => e.toString()).contains(widget.toolKey);
       free = ((s['freeTools'] as List?) ?? []).map((e) => e.toString()).contains(widget.toolKey);
     } catch (_) {}
-    if (mounted) setState(() => _ok = (pro && widget.toolKey != 'voice') || free || !needsPro || BotApi.I.feats.contains(widget.toolKey));
+    if (mounted) setState(() => _ok = pro || free || !needsPro || BotApi.I.feats.contains(widget.toolKey));
   }
 
   @override

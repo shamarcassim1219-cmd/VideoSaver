@@ -498,9 +498,6 @@ class BotApi {
   Future<Map<String, dynamic>> walletTopup(double amount, String ref, String slipBase64, {String method = ''}) =>
       _call('/api/wallet/topup', body: {'amount': amount, 'ref': ref, 'slip': slipBase64, 'method': method});
   /// Pays plan #[offer] from the wallet: the days are added at once.
-  /// Buys the days the person chose: what = 'pro' | 'voice'. [price] is the one that was shown.
-  Future<Map<String, dynamic>> walletBuyDays(String what, int days, double price, {String promo = ''}) =>
-      _call('/api/wallet/buy', body: {'what': what, 'days': days, 'price': price, 'promo': promo});
   Future<Map<String, dynamic>> walletBuy(int offer, {String offerId = '', String promo = '', int? days, double? price}) =>
       _call('/api/wallet/buy', body: {'offer': offer, 'offerId': offerId, 'promo': promo, if (days != null) 'days': days, if (price != null) 'price': price});
 

@@ -67,7 +67,7 @@ TOOLS:
 - Secret message (locked with a password), Hidden message in photo (always send that photo as a document, otherwise the message is lost), Self-destruct message (deleted for everyone after a time), Hacker prank (always ends by saying it was a joke), Password toolkit.
 - Number checker: country, line type, WhatsApp business profile and scam reports of a number.
 - Chat to video: makes a short video of chosen chat messages (up to 20) that appear one by one, with sounds; three looks, the name and the texts can be changed; save or share it.
-- Voice changer: record up to 30 seconds and hear it as girl, boy, uncle, kid, giant or robot. It is a test version, sold separately from Pro, and only there when the team has turned it on. Calls in a changed voice do not exist.
+- Voice changer: record up to 30 seconds and hear it as girl, boy, uncle, kid, giant or robot. It is a test version, included in Pro (never sold separately), and only there when the team has turned it on. Calls in a changed voice do not exist.
 - Sound sticker: a sticker with a sound; video up to 10 MB, sound up to 8 MB, the clip is 8 seconds at most.
 - Video call: plays a video (under 30 MB) as a WhatsApp call to yourself or someone who has written to you, 10 calls a day.
 - Voice Call Recorder: Android only, needs the microphone permission and the call on loudspeaker. It does not exist on iPhone.

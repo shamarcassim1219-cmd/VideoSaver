@@ -6,7 +6,7 @@ import { aiReady, supportAnswer, wantsHuman, helloText, handText } from './suppo
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { walletOf, walletCredit, walletAdjust, walletsAll, walletBuy, walletBuyDays, packMax, packPrice, packDays, PICK_MAX, claimNumber, giftStatus, planOfDevice, packageOfDevice, FEATURES, priceAmount, findOffer, promoStatus, promoCheck, promoPrice, promoHold, promoUse, numberOwner, isAcc, WALLET_CURRENCY, WALLET_MIN_TOPUP, WALLET_MAX_TOPUP } from './plans.js'
+import { walletOf, walletCredit, walletAdjust, walletsAll, walletBuy, packMax, packPrice, packDays, claimNumber, giftStatus, planOfDevice, packageOfDevice, FEATURES, priceAmount, findOffer, promoStatus, promoCheck, promoPrice, promoHold, promoUse, numberOwner, isAcc, WALLET_CURRENCY, WALLET_MIN_TOPUP, WALLET_MAX_TOPUP } from './plans.js'
 
 const ACC = Symbol.for('account')   // set by server.js on a request: the account it is logged in with
 let C = null            // helpers from server.js (see initExtra)
@@ -236,7 +236,7 @@ export async function appExtra(req, res, url, body) {
   if (p === '/api/pay/info') {
     const n = C.cleanNumber(body.number)
     return send(res, 200, {
-      offers: pubOffers(), dayPrice: C.dayPrice?.() || {}, dayMax: PICK_MAX, bank: pay.bank, methods: pubMethods(),
+      offers: pubOffers(), bank: pay.bank, methods: pubMethods(),
       plan: n && mayPay(body) ? C.planOf(n) : null, promo: promoStatus(dev).promo,
       last: (n ? mayPay(body) : dev.length >= 8) ? pubPay(lastFor(n, dev)) : null
     }), true
@@ -310,7 +310,7 @@ export async function appExtra(req, res, url, body) {
     if (p === '/api/wallet') return send(res, 200, wInfo()), true
     if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
     if (p === '/api/wallet/buy') {
-      const out = body.what ? walletBuyDays(dev, String(body.what), body.days, Number(C.dayPrice?.()[String(body.what)]) || 0, body.price, body.promo)
+      const out = body.what ? { error: 'not_sold', message: 'This cannot be bought right now.' }   // single days of one part: an old app only
         : walletBuy(dev, body.offer, body.offerId, body.promo, body.days, body.price)
       if (out.error) return send(res, out.error === 'low_balance' ? 402 : 400, out), true
       const n = C.deviceNumber(dev)

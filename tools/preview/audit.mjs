@@ -89,6 +89,14 @@ try {
   const many = await Promise.all(Array.from({ length: 12 }, () => W({ offer: 0, amount: 1, days: 30, price: 300 }))); const paid = many.filter((x) => x.c === 200)
   const left = (await call('/api/wallet', { token: TA, dev: 'android-audit-phone-000a', body: {} })).j?.balance
   ok(paid.length === 3 && left === 100, `12 buys at once with 1000: ${paid.length} went through, ${left} left`)
+  // the voice changer comes with Pro: A (Pro now) opens it once it is switched on, it is not sold alone, B still gets nothing
+  ok((await W({ what: 'voice', days: 1, price: 0 })).c === 400 && (await W({ what: 'voice', days: 5, price: 50 })).c === 400, 'the voice changer is sold alone')
+  const voice = (t) => call('/api/voice/try', { token: t, dev: 'android-audit-phone-000a', method: 'POST', body: { number: NA, token: KA, voice: 'x', audio: '' } })
+  { const x = await voice(TA); ok(x.j?.error === 'tool_off', 'voice changer is not off at the start: ' + x.c + x.j?.error) }
+  const offNow = (await call('/admin/tools', { head: { 'x-admin-key': KEY } })).j?.off || []
+  ok((await adm('/admin/tools', { off: offNow.filter((k) => k !== 'voice') })).c === 200, 'voice changer cannot be switched on')
+  { const x = await voice(TA); ok(!/need_pro|tool_off|bad_token/.test(x.j?.error), 'Pro does not open the voice changer: ' + x.c + x.j?.error) }
+  { const x = await voice(TB); ok(x.c === 401, 'B opens the voice changer of A: ' + x.c) }
   for (const x of [{ offer: -1 }, { offer: 0, promo: 'AUDIT20', percent: 100 }, { what: 'pro', days: -5, price: -100 }, { what: 'pro', days: 1, price: 0 }, { what: '__proto__', days: 1 }]) { const y = await W(x); ok(y.c >= 400, 'strange buy ' + JSON.stringify(x) + ' ' + y.c) }
   const gifts = await Promise.all(Array.from({ length: 8 }, () => call('/api/gift/claim', { token: TA, dev: 'android-audit-phone-000a', body: {} }))); ok(gifts.filter((x) => x.c === 200 && !x.j?.again && !x.j?.already).length <= 1, 'gift taken more than once: ' + gifts.map((x) => x.c))
   // broken addresses, a huge body, a header flood, poisoned objects, paths out of the folder
