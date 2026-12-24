@@ -15,6 +15,7 @@ import 'package:videosaver/screens/bots_screen.dart';
 import 'package:videosaver/screens/about_screen.dart';
 import 'package:videosaver/screens/contact_screen.dart';
 import 'package:videosaver/screens/welcome_page.dart';
+import 'package:videosaver/screens/zen_chat.dart';
 import 'package:videosaver/screens/bot_pages.dart';
 import 'package:videosaver/screens/buy_screen.dart';
 import 'package:videosaver/screens/forgot_password_screen.dart';
@@ -108,6 +109,8 @@ String _answered = '';
 int _waits = 0;
 http.Response _j(Object o) => http.Response(jsonEncode(o), 200, headers: {'content-type': 'application/json; charset=utf-8'});
 var _skips = 0;
+bool _zenNew = false; // not in Zen Chat yet
+final _zenSent = <Map>[];
 bool _linkedNow = false; // the number under the pairing code is linked now
 var _code = false;
 Map<String, dynamic> _paid = {};
@@ -261,6 +264,27 @@ final _mock = MockClient((r) async {
   }
   if (p == '/api/pay/info') {
     return _j({'offers': [{'id': 'd1', 'name': 'DAILY', 'days': 1, 'price': 'Rs. 50', 'amount': 50, 'tier': 'pro', 'maxDays': 6}, {'id': 'w1', 'name': 'WEEKLY', 'days': 7, 'price': 'Rs. 350', 'amount': 350, 'tier': 'pro', 'maxDays': 29}, {'id': 'o1', 'name': 'MONTHLY', 'days': 30, 'price': 'Rs. 500', 'amount': 500, 'tier': 'pro', 'maxDays': 90}], 'bank': {}, 'methods': [], if (_code) 'promo': {'code': 'KASUN10', 'percent': 10, 'until': now + 7 * 86400000, 'pending': false}});
+  }
+  if (p == '/api/zen/me') return _j({'ok': true, 'me': _zenNew ? null : {'id': 'me1', 'name': 'shamar', 'pv': 0, 'online': true}, 'count': 47});
+  if (p == '/api/zen/join') return r.body.contains('kasun') ? http.Response(jsonEncode({'error': 'taken', 'message': 'Somebody already has this name.'}), 409) : _j({'ok': true, 'free': true, 'me': {'id': 'me1', 'name': 'x'}});
+  if (p == '/api/zen/list') return _j({'ok': true, 'me': {'id': 'me1', 'name': 'shamar', 'pv': 0}, 'count': 47, 'blocked': [{'id': 'z9', 'name': 'spammer', 'pv': 0}],
+    'room': {'new': 12, 'last': {'id': 'q', 'k': 'text', 'text': 'Anyone from Kandy here?', 'name': 'kasun', 'me': false, 'at': now}},
+    'pairs': [{'id': 'a1', 'name': 'nimali', 'pv': 0, 'online': true, 'at': now - 60000, 'new': 2, 'last': {'k': 'text', 'text': 'Yes, I am new here', 'me': false}}, {'id': 'a2', 'name': 'ravi_', 'pv': 0, 'online': false, 'at': now - 90000000, 'new': 0, 'last': {'k': 'voice', 'me': true}}]});
+  if (p == '/api/zen/people') return _j({'ok': true, 'count': 47, 'people': [for (final n in ['dilini', 'kasun', 'nimali', 'sahan99']) {'id': 'p$n', 'name': n, 'pv': 0, 'online': n != 'sahan99'}]});
+  if (p == '/api/zen/send') { _zenSent.add(jsonDecode(r.body) as Map); return _j({'ok': true, 'msg': {'id': 's${_zenSent.length}', 'at': now, 'seq': now, 'from': 'me1', 'me': true, 'k': 'text', 'text': _zenSent.last['text']}}); }
+  if (p == '/api/zen/chat') {
+    final q = r.url.queryParameters, all = q['with'] == 'all';
+    if (q['after'] != null) { await Future.delayed(const Duration(seconds: 15)); return _j({'ok': true, 'msgs': [], 'sig': 's', 'count': 47}); }
+    return _j({'ok': true, 'more': false, 'sig': 's', 'count': 47, 'typing': [{'name': 'kasun', 'kind': all ? 'typing' : 'recording'}], 'online': true, 'read': now, if (!all) 'other': {'id': 'a1', 'name': 'nimali', 'pv': 0, 'online': true},
+      'people': {'a1': {'name': 'nimali', 'pv': 0}, 'a2': {'name': 'ravi_', 'pv': 0}, 'a3': {'name': 'kasun', 'pv': 0}},
+      'msgs': [
+        {'id': '1', 'at': now - 500000, 'seq': 1, 'from': all ? 'a3' : 'a1', 'me': false, 'k': 'text', 'text': 'Anyone from Kandy here?'},
+        {'id': '2', 'at': now - 400000, 'seq': 2, 'from': 'a1', 'me': false, 'k': 'text', 'text': 'සුභ උදෑසනක් හැමෝටම! මම අද තමයි මේකට ආවේ, කොහොමද ඔයාලට?'},
+        {'id': '3', 'at': now - 300000, 'seq': 3, 'from': 'me1', 'me': true, 'k': 'text', 'text': 'Welcome!', 're': {'id': '2', 'name': 'nimali', 'text': 'සුභ උදෑසනක් හැමෝටම!'}},
+        {'id': '4', 'at': now - 200000, 'seq': 4, 'from': all ? 'a2' : 'a1', 'me': false, 'k': 'voice', 'secs': 12},
+        if (all) {'id': '5', 'at': now - 100000, 'seq': 5, 'from': 'a2', 'me': false, 'k': 'hidden'},
+        {'id': '6', 'at': now - 50000, 'seq': 6, 'from': 'me1', 'me': true, 'k': 'gone'},
+      ]});
   }
   if (p == '/api/links') return _j({'ok': true, 'links': [{'kind': 'email', 'url': 'mailto:help@example.com'}, {'kind': 'whatsapp', 'url': 'https://whatsapp.com/channel/x'}, {'kind': 'youtube', 'url': 'https://youtube.com/@x'}, {'kind': 'facebook', 'url': 'https://facebook.com/x'}, {'kind': 'tiktok', 'url': 'https://tiktok.com/@x'}, {'kind': 'web', 'url': 'https://zanebot.online/'}]});
   if (p == '/api/pair/cancel') return _linkedNow ? http.Response(jsonEncode({'error': 'linked', 'message': 'x'}), 409) : _j({'ok': true});
@@ -454,6 +478,42 @@ void main() {
     expect(BotApi.I.linked, false);
     expect(find.text('94711234567'), findsOneWidget);
   });
+  shot('zc1_join', () { _zenNew = true; return const ZenChatPage(); }, then: (t) async {
+    await t.enterText(find.byType(TextField), 'kasun');
+    await _wait(t, 4);
+    expect(find.text('Somebody already has this name.'), findsOneWidget);
+    await t.enterText(find.byType(TextField), 'shamar_s');
+    await _wait(t, 4);
+    expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
+    _zenNew = false;
+  });
+  shot('zc2_home', () => const ZenChatPage(), then: (t) async => expect(find.text('@nimali'), findsOneWidget));
+  shot('zc3_room', () => const ZenRoom(), then: (t) async {
+    expect(find.text('@kasun typing…'), findsOneWidget);
+    await t.enterText(find.byType(TextField), '0771234567');
+    await _wait(t, 1);
+    await t.tap(find.byIcon(Icons.send_rounded));
+    await _wait(t, 3);
+    expect(find.text('Share this number?'), findsOneWidget);
+    expect(_zenSent, isEmpty);
+    await t.tap(find.text('Cancel'));
+    await _wait(t, 2);
+    await t.enterText(find.byType(TextField), 'Hello all');
+    await _wait(t, 1);
+    await t.tap(find.byIcon(Icons.send_rounded));
+    await _wait(t, 3);
+    expect(_zenSent.single['text'], 'Hello all');
+    expect(find.text('Hello all'), findsOneWidget);
+  });
+  shot('zc4_private', () => const ZenRoom(other: {'id': 'a1', 'name': 'nimali', 'pv': 0}), then: (t) async {
+    await t.longPress(find.text('Anyone from Kandy here?'));
+    await _wait(t, 3);
+    expect(find.text('Report'), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/zc5_hold.png'));
+    await t.tapAt(const Offset(200, 60));
+    await _wait(t, 3);
+  });
+  shot('zc6_box', () => const Scaffold(body: BotsScreen()), then: (t) async => expect(find.text('Zen Chat'), findsOneWidget));
   shot('c5_welcome', () => const WelcomePage());
   shot('9_invite_row', () => const Scaffold(body: SettingsScreen()), then: (t) async {
     await t.ensureVisible(find.byIcon(Icons.card_giftcard_rounded).first);
@@ -642,6 +702,8 @@ void main() {
     'about': () => const AboutScreen(),
     'contact': () => const ContactScreen(),
     'welcome': () => const WelcomePage(),
+    'zen': () => const ZenChatPage(),
+    'zenroom': () => const ZenRoom(),
     'code2': () => const PromoCodeScreen(),
     'iupdate': () => IphoneUpdatePage(updater: appUpdater),
   };

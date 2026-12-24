@@ -11,6 +11,7 @@ import config from './config.js'
 import { initExtra, appExtra, adminExtra, accountExtra, logoRoute, paidSince } from './ms-extra.js'
 import { lockText, unlockText, hideInPhoto, readFromPhoto, SPY_TEXT } from './spytools.js'
 import { initTgUser, tgUserApp, tgUserAdmin, tguOf } from './tguser.js'
+import { initZen, zenApp, zenAdmin, zenForget } from './zenchat.js'
 import { pubLinks, allLinks, setLinks, initPlatforms, platformOn, platformFull, FULL_MSG, pubPlatforms, setPlatform, sendPlatformLogo, addAdminSession, adminSessionOf, listAdminSessions, removeAdminSessions, adminTopic } from './platforms.js'
 import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, accountEmailOf, accountMade, emailPro, linkAccountNumber, accountsForNumber, accountDevices, setAccountHook, setAskHook, accountGone, loginPage, noteAccountDevice, cutAccountPlan, accountEmail, accountPhones, accountTrialOn, accountOwnPlan, endWebSessions, endToken } from './accounts.js'
 import { sendFcmTopic, fcmReady, fcmProblem, setAccountPhones } from './fcm.js'
@@ -621,6 +622,7 @@ async function adminRoute(req, res, url, clientIp) {
       if (req.method === 'POST') { const out = setPlatform(await readBody(req, 1_500_000)); return send(res, out.error ? 400 : 200, out) }
       return send(res, 200, { ok: true, platforms: pubPlatforms(true) })
     }
+    if (url.pathname === '/admin/zen' || url.pathname === '/admin/zen/file') return zenAdmin(req, res, url, req.method === 'POST' ? await readBody(req, 20_000) : Object.fromEntries(url.searchParams), (f) => sendBytes(req, res, f))
     // the links on the app's Contact page
     if (url.pathname === '/admin/links') {
       if (req.method === 'POST') { const out = setLinks(await readBody(req, 20_000)); return send(res, out.error ? 400 : 200, out) }
@@ -1206,7 +1208,7 @@ async function handle(req, res) {
   if (integrity.length) console.log(`[integrity-hint] ${integrity.join(',')} ${req.method} ${url.pathname}`)
 
   const body = req.method === 'POST' && url.pathname === '/api/videocall/file' ? { file: await readFile(req, 30 * 1024 * 1024), device: url.searchParams.get('device') || '', did: url.searchParams.get('device') || '' }
-    : req.method === 'POST' ? await readBody(req, (url.pathname === '/api/meme' || url.pathname === '/api/pay/submit' || url.pathname === '/api/wallet/topup' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : ((url.pathname === '/api/chat/send-media' || url.pathname === '/api/status/reply' || url.pathname.startsWith('/api/stego/') || url.pathname === '/api/tg/send-media' || url.pathname === '/api/tgu/send') ? 9_000_000 : url.pathname === '/api/soundsticker' ? 30_000_000 : url.pathname === '/api/chatvideo' ? 24_000_000 : url.pathname === '/api/voice/try' ? 6_000_000 : url.pathname === '/api/videocall' ? 42_000_000 : (url.pathname.startsWith('/api/spy/') || url.pathname === '/api/bulk') ? 60_000 : 10_000)) : Object.fromEntries(url.searchParams)
+    : req.method === 'POST' ? await readBody(req, url.pathname === '/api/zen/send' || url.pathname === '/api/zen/photo' ? 5_000_000 : (url.pathname === '/api/meme' || url.pathname === '/api/pay/submit' || url.pathname === '/api/wallet/topup' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : ((url.pathname === '/api/chat/send-media' || url.pathname === '/api/status/reply' || url.pathname.startsWith('/api/stego/') || url.pathname === '/api/tg/send-media' || url.pathname === '/api/tgu/send') ? 9_000_000 : url.pathname === '/api/soundsticker' ? 30_000_000 : url.pathname === '/api/chatvideo' ? 24_000_000 : url.pathname === '/api/voice/try' ? 6_000_000 : url.pathname === '/api/videocall' ? 42_000_000 : (url.pathname.startsWith('/api/spy/') || url.pathname === '/api/bulk') ? 60_000 : 10_000)) : Object.fromEntries(url.searchParams)
   // the app sends number / token in headers (they stay out of URLs and logs); the old way (body / query) still works
   if (req.headers['x-number'] && body.number == null) body.number = String(req.headers['x-number']).slice(0, 20)
   if (req.headers['x-id'] && body.id == null) body.id = String(req.headers['x-id']).slice(0, 40)
@@ -1301,6 +1303,9 @@ async function handle(req, res) {
   if ((url.pathname === '/api/tg/link' || url.pathname === '/api/tgu/start') && !platformOn('tg')) {
     return send(res, 503, { error: 'off', message: 'This is temporarily unavailable. Please try again later.' })
   }
+
+  // Zen Chat: the public room and private messages between people of the app
+  if (url.pathname.startsWith('/api/zen/')) return zenApp(req, res, url, body, { acc: body[ACC], sendFile: (f) => sendBytes(req, res, f) })
 
   // the person's own Telegram account
   if (url.pathname.startsWith('/api/tgu/')) {
@@ -2611,6 +2616,7 @@ initExtra({
 setAccountPhones(accountPhones)
 initPlatforms(path.resolve(SESSIONS_DIR, '..'), (k) => (k === 'wa' ? sessions : tgBots).size, MAX_SESSIONS)
 initIos(path.resolve(SESSIONS_DIR, '..'))
+initZen(path.resolve(SESSIONS_DIR, '..'), { send, accountEmail, notify: (acc, title, text) => notifyDevices([acc], title, text), tellAdmins })
 startWatchdog(path.resolve(SESSIONS_DIR, '..'))
 initWebPush(path.resolve(SESSIONS_DIR, '..'))
 initTgUser(path.resolve(SESSIONS_DIR, '..'))

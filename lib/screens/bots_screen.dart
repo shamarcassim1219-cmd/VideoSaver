@@ -18,6 +18,7 @@ import 'support_screen.dart';
 import 'buy_screen.dart';
 import 'terms_screen.dart';
 import 'whatsapp_manage.dart';
+import 'zen_chat.dart';
 import 'welcome_page.dart';
 import 'telegram_manage.dart';
 
@@ -69,6 +70,7 @@ class _BotsScreenState extends State<BotsScreen> {
   Timer? _accT;
 
   Future<void> _loadPlatforms() async {
+    if (AccountApi.I.loggedIn) Zen.look();
     try {
       await BotApi.I.platforms();
       if (mounted) setState(() {});
@@ -708,8 +710,45 @@ class _BotsScreenState extends State<BotsScreen> {
           ),
         ),
       ]),
+      ValueListenableBuilder<bool>(
+        valueListenable: Zen.open,
+        builder: (context, open, _) => open && AccountApi.I.loggedIn ? Padding(padding: const EdgeInsets.only(top: 12), child: _zenBox()) : const SizedBox.shrink(),
+      ),
     ];
   }
+
+  /// Zen Chat: shown when it is switched on in Shamar (or for its testers).
+  Widget _zenBox() => Material(
+        color: Colors.transparent,
+        child: Ink(
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(colors: [Color(0xFF7A6BF0), Color(0xFF4B3FB8)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+            borderRadius: BorderRadius.circular(24),
+          ),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(24),
+            onTap: () => _openPage(const ZenChatPage()),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(children: [
+                Container(width: 46, height: 46, decoration: BoxDecoration(color: Colors.white.withAlpha(48), shape: BoxShape.circle), child: const Icon(Icons.groups_rounded, color: Colors.white, size: 27)),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const Text('Zen Chat', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 2),
+                    ValueListenableBuilder<int>(
+                      valueListenable: Zen.online,
+                      builder: (_, n, __) => Text(n > 0 ? tx('{n} here now', {'n': '$n'}) : tx('Talk with everybody on Zanebot'), style: const TextStyle(color: Colors.white, fontSize: 13)),
+                    ),
+                  ]),
+                ),
+                const Icon(Icons.chevron_right_rounded, color: Colors.white),
+              ]),
+            ),
+          ),
+        ),
+      );
 
   Future<void> _locked(String key) async {
     if (await showLocked(context, key) && mounted) {

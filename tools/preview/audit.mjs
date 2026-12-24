@@ -79,6 +79,16 @@ try {
   }
   // A himself without a plan: a changed app does not open the paid tools
   for (const r of ['/api/bulk', '/api/spy/lock', '/api/stego/hide', '/api/boom', '/api/prank', '/api/schedule', '/api/videocall', '/api/voice/try', '/api/chatvideo', '/api/soundsticker']) { const x = await call(r, { token: TA, dev: 'android-audit-phone-000a', body: { number: NA, token: KA, pro: true, tier: 'pro', plan: 'pro' } }); ok(x.c === 403 && /need_pro|tool_off/.test(x.j?.error), `${r} opens without a plan: ${x.c} ${x.j?.error}`) }
+  // Zen Chat: closed until it is opened; then two people, and nothing of the account is told to the other one
+  const zen = (t, u, body) => call('/api/zen/' + u, { token: t, dev: 'android-zen-' + (t === TA ? 'a' : 'b') + '-0001', body })
+  ok((await zen(TA, 'me', {})).j?.error === 'zen_off', 'Zen Chat is open before it was switched on')
+  ok((await adm('/admin/zen', { on: true })).c === 200, 'Zen Chat cannot be opened')
+  for (const [t, n] of [[TA, 'audit_a'], [TB, 'audit_b']]) { const x = await zen(t, 'join', { name: n, adult: true }); ok(x.c === 200, 'zen join ' + x.t.slice(0, 90)) }
+  { const s = await zen(TA, 'send', { with: 'all', text: 'hello zen', from: 'x', me: false }), l = await zen(TB, 'chat', { with: 'all' }); ok(s.c === 200 && l.j?.msgs?.length === 1, 'zen room ' + s.c + l.c)
+    ok(!/audit\.test|acc-|android-zen/.test(l.t), 'Zen Chat tells an email or an account id')
+    const idA = l.j.msgs[0].from; ok((await zen(TB, 'report', { user: idA, mid: l.j.msgs[0].id, why: 'spam' })).c === 200, 'zen report'); ok((await call('/admin/zen', { head: { 'x-admin-key': KEY } })).j?.reports?.[0]?.who?.email === 'a@audit.test', 'zen report is not in Shamar')
+    ok((await zen(TB, 'delete', { with: 'all', mid: l.j.msgs[0].id })).c === 404, 'B deletes what A wrote') }
+  ok((await adm('/admin/zen', { on: false })).c === 200 && (await zen(TA, 'chat', { with: 'all' })).c === 403, 'Zen Chat cannot be closed')
   // money: many buys in the same moment, own prices, minus days
   const W = (body) => call('/api/wallet/buy', { token: TA, dev: 'android-audit-phone-000a', body })
   const dp = await adm('/admin/offers', { offers: [{ name: 'Audit', days: 30, price: 'Rs. 300', tier: 'pro' }] }); ok(dp.c === 200, 'offers ' + dp.c)

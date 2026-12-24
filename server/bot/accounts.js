@@ -11,6 +11,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { raiseNumber, setPro, setProOwner, tierOf, planOf, TIER_RANK, accId, isAcc, numberOwner, planOfDevice, holderOf, expireNow, endOwner, raiseOwner, leftOver, walletOf, WALLET_CURRENCY } from './plans.js'
+import { zenForget } from './zenchat.js'
 import { createLogins, deviceLabel, linkEmailHtml } from './logins.js'
 
 // server.js sets this so an admin change on an account can push a notice to that account's phones
@@ -729,6 +730,7 @@ export async function accountsApp(req, res, url, body, ip) {
     if (bots.length) return send(res, 409, { error: 'bot_linked', message: `A ${bots.join(' and ')} bot is still linked. Unlink it in the Bots tab first, then delete the account.` }), true
     delete db.byEmail[au.email]
     save()
+    try { zenForget(accId(au.email)) } catch (e) { console.log('[zen] forget: ' + (e?.name || 'Error')) }
     return send(res, 200, { ok: true, deleted: true }), true
   }
 

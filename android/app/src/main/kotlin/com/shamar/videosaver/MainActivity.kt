@@ -162,6 +162,12 @@ class MainActivity : FlutterActivity() {
                     "open" -> { MediaSaver.open(this, uri, mime); result.success(true) }
                     "share" -> { MediaSaver.share(this, uri, mime); result.success(true) }
                     "play" -> { MediaSaver.play(this, uri, mime); result.success(true) }
+                    // no screenshots and no screen recording while a photo of Zen Chat is open
+                    "secure" -> {
+                        val flag = android.view.WindowManager.LayoutParams.FLAG_SECURE
+                        if (call.argument<Boolean>("on") == true) window.addFlags(flag) else window.clearFlags(flag)
+                        result.success(true)
+                    }
                     "notifGet" -> result.success(PushService.enabled(this))
                     "notifSet" -> { PushService.setEnabled(this, call.argument<Boolean>("on") ?: true, "dev_" + deviceId(this)); result.success(true) }
                     "shareText" -> { MediaSaver.shareText(this, call.argument<String>("text").orEmpty()); result.success(true) }
