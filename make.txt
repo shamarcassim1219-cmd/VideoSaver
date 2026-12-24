@@ -1,0 +1,38 @@
+build tools /usr/local/lib/android/sdk/build-tools/37.0.0, /usr/local/lib/android/sdk/platforms/android-36/android.jar
+Generating 2,048 bit RSA key pair and self-signed certificate (SHA256withRSA) with a validity of 9,000 days
+	for: CN=old
+Generating 4,096 bit RSA key pair and self-signed certificate (SHA384withRSA) with a validity of 9,000 days
+	for: CN=new
+warning: [options] bootstrap class path not set in conjunction with -source 8
+Note: /home/runner/work/VideoSaver/VideoSaver/tools/keytest/Main.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+1 warning
+next.apk: signed with the old key and the new key
+later.apk: signed with the old key and the new key
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): true
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v3.2 scheme (APK Signature Scheme v3.2): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+V3.0 Signer: certificate DN: CN=new
+V3.0 Signer: certificate SHA-256 digest: c2eb8f096b857601af13d3c0f241ab9d96c6778f412dbb650b0f4e33937e0843
+V3.0 Signer: certificate SHA-1 digest: e68cdb66ed1c544540f8221d8506238813c3c1e7
+V3.0 Signer: certificate MD5 digest: a66050046bf7ff3a13970373f9b0dc03
+V3.0 Signer: key algorithm: RSA
+V3.0 Signer: key size (bits): 4096
+V3.0 Signer: public key SHA-256 digest: 53a1484999aa0d3116ac598a1e1a0507bd9344f90d8efdceae517bbf97b7b881
+V3.0 Signer: public key SHA-1 digest: a30233888cc6dcb4541bbe6fddbf1929092c9566
+V3.0 Signer: public key MD5 digest: 89e1a814672cc4586327b00961b6cdfe
+-rw-r--r-- 1 runner runner 16809 Dec 24 14:38 alone.apk
+-rw-r--r-- 1 runner runner 12701 Dec 24 14:38 base.apk
+-rw-r--r-- 1 runner runner 12701 Dec 24 14:38 fake.apk
+-rw-r--r-- 1 runner runner 16797 Dec 24 14:38 later.apk
+-rw-r--r-- 1 runner runner 16797 Dec 24 14:38 next.apk
+-rw-r--r-- 1 runner runner  3156 Dec 24 14:38 r1.apk
+-rw-r--r-- 1 runner runner  3156 Dec 24 14:38 r2.apk
+-rw-r--r-- 1 runner runner  3156 Dec 24 14:38 r3.apk
+-rw-r--r-- 1 runner runner  3156 Dec 24 14:38 r9.apk
