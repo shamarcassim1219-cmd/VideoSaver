@@ -128,6 +128,21 @@ const goodName = (v, owner = false) => {
   return { name: n }
 }
 const nameTaken = (n, acc) => Object.entries(db.users).some(([a, u]) => a !== acc && u.name === n)
+/** A few free names close to one that is taken, all small letters. */
+const suggestNames = (base, acc) => {
+  const b = String(base || '').toLowerCase().replace(/^@/, '').replace(/[^a-z0-9]/g, '').slice(0, 14) || 'zen'
+  const tries = []
+  for (let i = 1; i <= 9; i++) tries.push(b + i)
+  tries.push(b + 'lk', b + 'x', b + '01', b + '99', b + '123', b + '_')
+  for (let i = 0; i < 40; i++) tries.push(b + (Math.floor(Math.random() * 90) + 10))
+  const out = []
+  for (const t of tries) {
+    const g = goodName(t)
+    if (!g.error && !nameTaken(g.name, acc) && !out.includes(g.name)) out.push(g.name)
+    if (out.length >= 3) break
+  }
+  return out
+}
 const userOf = (id) => db.users[byId.get(String(id || ''))]
 const online = (id) => now() - (live.get(id) || 0) < ONLINE_MS
 const face = (u) => ({ id: u.id, name: u.name, pv: u.pv || 0, online: online(u.id) })
@@ -310,7 +325,7 @@ export async function zenApp(req, res, url, body, { acc, sendFile }) {
     if (limit('n|' + acc, 20, 60 * MIN)) return send(res, 429, { error: 'slow', message: 'Too many tries. Wait a little.' })
     const n = goodName(body.name, isTester(acc))
     if (n.error) return send(res, 400, n)
-    if (nameTaken(n.name, acc)) return send(res, 409, { error: 'taken', message: 'Somebody already has this name.' })
+    if (nameTaken(n.name, acc)) return send(res, 409, { error: 'taken', message: 'That name is taken.', names: suggestNames(n.name, acc) })
     if (body.check) return send(res, 200, { ok: true, free: true })
     if (me) {
       if (me.name !== n.name) {

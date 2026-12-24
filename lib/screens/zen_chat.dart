@@ -17,6 +17,7 @@ import '../core/lang.dart';
 import '../core/native.dart';
 import '../core/smooth_route.dart';
 import '../core/theme.dart';
+import 'photo_editor.dart';
 import 'contact_screen.dart';
 
 /// Zen Chat: one public room for everybody on Zanebot, and private messages. The rules (who may write, what is hidden) are on the
@@ -252,6 +253,7 @@ class _ZenJoinState extends State<_ZenJoin> {
   final _name = TextEditingController();
   Timer? _t;
   String? _bad;
+  List<String> _suggest = const []; // free names to offer when the one asked for is taken
   bool _free = false, _adult = false, _busy = false;
   Uint8List? _photo; // sent right after the name was taken
 
@@ -267,6 +269,7 @@ class _ZenJoinState extends State<_ZenJoin> {
     setState(() {
       _bad = null;
       _free = false;
+      _suggest = const [];
     });
     if (v.trim().length < 4) return;
     _t = Timer(const Duration(milliseconds: 600), () async {
@@ -274,9 +277,19 @@ class _ZenJoinState extends State<_ZenJoin> {
         await Zen.post('join', {'name': v, 'check': true, 'adult': true});
         if (mounted && _name.text == v) setState(() => _free = true);
       } on BotError catch (e) {
-        if (mounted && _name.text == v) setState(() => _bad = _why(e));
+        if (mounted && _name.text == v) {
+          setState(() {
+            _bad = _why(e);
+            _suggest = ((e.data['names'] as List?) ?? const []).map((x) => x.toString()).toList();
+          });
+        }
       } catch (_) {}
     });
+  }
+
+  void _useName(String s) {
+    _name.value = TextEditingValue(text: s, selection: TextSelection.collapsed(offset: s.length));
+    _changed(s);
   }
 
   Future<void> _pick() async {
@@ -303,7 +316,12 @@ class _ZenJoinState extends State<_ZenJoin> {
       }
       if (mounted) widget.onDone();
     } catch (e) {
-      if (mounted) setState(() => _bad = _why(e));
+      if (mounted) {
+        setState(() {
+          _bad = _why(e);
+          if (e is BotError) _suggest = ((e.data['names'] as List?) ?? const []).map((x) => x.toString()).toList();
+        });
+      }
     }
     if (mounted) setState(() => _busy = false);
   }
@@ -388,6 +406,26 @@ class _ZenJoinState extends State<_ZenJoin> {
               padding: const EdgeInsets.fromLTRB(6, 8, 6, 0),
               child: Text(line, style: TextStyle(fontSize: 12.5, height: 1.35, color: _bad != null ? VC.red : _free ? VC.green : VC.sub)),
             ),
+            if (_suggest.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(6, 10, 6, 0),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final s in _suggest)
+                      InkWell(
+                        borderRadius: BorderRadius.circular(20),
+                        onTap: _busy ? null : () => _useName(s),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                          decoration: BoxDecoration(color: VC.greenSoft, borderRadius: BorderRadius.circular(20), border: Border.all(color: VC.green.withAlpha(90))),
+                          child: Text('@$s', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: VC.green)),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             const SizedBox(height: 18),
             VCard(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
@@ -1154,12 +1192,15 @@ class _ZenRoomState extends State<ZenRoom> with WidgetsBindingObserver {
       final x = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1600, maxHeight: 1600, imageQuality: 82);
       if (x == null || !mounted) return;
       final b = await x.readAsBytes();
-      if (b.length > 3400000) {
+      // like WhatsApp: the photo opens big, with a caption box, and goes only on Send. No view-once in Zen Chat.
+      final e = await PhotoEditor.open(context, b, caption: _text.text.trim(), allowOnce: false);
+      if (e == null || !mounted) return;
+      if (e.bytes.length > 3400000) {
         if (mounted) _say(context, tr('mediaTooBig'));
         return;
       }
-      final t = _text.text.trim();
-      if (await _send({'image': base64Encode(b), if (t.isNotEmpty) 'text': t}) && mounted && _text.text.trim() == t) setState(_text.clear);
+      final t = e.caption.trim(), had = _text.text.trim();
+      if (await _send({'image': base64Encode(e.bytes), if (t.isNotEmpty) 'text': t}) && mounted && _text.text.trim() == had) setState(_text.clear);
     } catch (_) {
       if (mounted) _say(context, tr('retry'));
     }

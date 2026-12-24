@@ -101,56 +101,67 @@ class _ContactScreenState extends State<ContactScreen> {
         ),
       );
 
-  Widget _liveChat() => Material(
-        color: Colors.transparent,
-        child: Ink(
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(colors: [Color(0xFF1FA67A), Color(0xFF0E6B52)], begin: Alignment.topLeft, end: Alignment.bottomRight),
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(20),
-            onTap: () => _open(const HelpChatScreen()),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 18, 12, 18),
-              child: Row(children: [
-                Container(
-                  width: 52,
-                  height: 52,
-                  decoration: BoxDecoration(color: Colors.white.withAlpha(40), shape: BoxShape.circle),
-                  child: const Icon(Icons.forum_rounded, color: Colors.white, size: 27),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(tr('helpChat'), style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w800)),
-                    const SizedBox(height: 3),
-                    Text(tx('Write to us now'),
-                        style: const TextStyle(color: Colors.white, fontSize: 13, height: 1.35)),
+  /// A card that looks like a chat: a greeting bubble and a "Write a message" line. Tapping it opens the live chat.
+  Widget _liveChat() => Stack(children: [
+        Material(
+          color: Colors.transparent,
+          child: Ink(
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(colors: [Color(0xFF1FA67A), Color(0xFF0E6B52)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+              borderRadius: BorderRadius.circular(24),
+            ),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(24),
+              onTap: () => _open(const HelpChatScreen()),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                    Container(
+                      width: 34,
+                      height: 34,
+                      alignment: Alignment.center,
+                      decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+                      child: const Text('Z', style: TextStyle(color: Color(0xFF0E6B52), fontWeight: FontWeight.w800, fontSize: 17)),
+                    ),
+                    const SizedBox(width: 9),
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 11),
+                        decoration: const BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.only(topLeft: Radius.circular(18), topRight: Radius.circular(18), bottomRight: Radius.circular(18), bottomLeft: Radius.circular(5)),
+                        ),
+                        child: Text(tx('Hi! How can we help?'), style: const TextStyle(color: Color(0xFF14211B), fontSize: 15.5, fontWeight: FontWeight.w600)),
+                      ),
+                    ),
                   ]),
-                ),
-                const SizedBox(width: 6),
-                _badge(SupportUnread.I.value),
-                const Icon(Icons.chevron_right_rounded, color: Colors.white),
-              ]),
+                  const SizedBox(height: 18),
+                  Row(children: [
+                    Expanded(
+                      child: Container(
+                        height: 50,
+                        alignment: Alignment.centerLeft,
+                        padding: const EdgeInsets.symmetric(horizontal: 18),
+                        decoration: BoxDecoration(color: Colors.white.withAlpha(46), borderRadius: BorderRadius.circular(25)),
+                        child: Text(tx('Write a message'), style: const TextStyle(color: Colors.white, fontSize: 15)),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Container(
+                      width: 50,
+                      height: 50,
+                      decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+                      child: const Icon(Icons.send_rounded, color: Color(0xFF128060), size: 22),
+                    ),
+                  ]),
+                ]),
+              ),
             ),
           ),
         ),
-      );
-
-  Widget _question(String q, String a) => Theme(
-        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-        child: ExpansionTile(
-          tilePadding: const EdgeInsets.symmetric(horizontal: 14),
-          childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-          expandedAlignment: Alignment.centerLeft,
-          iconColor: VC.green,
-          collapsedIconColor: VC.chevron,
-          textColor: VC.text,
-          title: Text(tx(q), style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
-          children: [Text(tx(a), style: TextStyle(fontSize: 13.5, height: 1.45, color: VC.sub))],
-        ),
-      );
+        if (SupportUnread.I.value > 0) Positioned(right: 10, top: 12, child: _badge(SupportUnread.I.value)),
+      ]);
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -183,13 +194,6 @@ class _ContactScreenState extends State<ContactScreen> {
                   ),
                 ),
               ],
-              const SizedBox(height: 20),
-              SectionLabel(tx('Common questions')),
-              _group([
-                _question('My bot does not answer', 'Look if your plan has ended. If not, link the bot again.'),
-                _question('My payment is not approved yet', 'The team is checking it. Do not send it again.'),
-                _question('How do I change my number?', 'Bots > WhatsApp > Settings > Unlink. Then link the new number.'),
-              ]),
             ]),
           );
         },

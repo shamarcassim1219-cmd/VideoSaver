@@ -266,7 +266,7 @@ final _mock = MockClient((r) async {
     return _j({'offers': [{'id': 'd1', 'name': 'DAILY', 'days': 1, 'price': 'Rs. 50', 'amount': 50, 'tier': 'pro', 'maxDays': 6}, {'id': 'w1', 'name': 'WEEKLY', 'days': 7, 'price': 'Rs. 350', 'amount': 350, 'tier': 'pro', 'maxDays': 29}, {'id': 'o1', 'name': 'MONTHLY', 'days': 30, 'price': 'Rs. 500', 'amount': 500, 'tier': 'pro', 'maxDays': 90}], 'bank': {}, 'methods': [], if (_code) 'promo': {'code': 'KASUN10', 'percent': 10, 'until': now + 7 * 86400000, 'pending': false}});
   }
   if (p == '/api/zen/me') return _j({'ok': true, 'me': _zenNew ? null : {'id': 'me1', 'name': 'shamar', 'pv': 0, 'online': true}, 'count': 47});
-  if (p == '/api/zen/join') return r.body.contains('kasun') ? http.Response(jsonEncode({'error': 'taken', 'message': 'Somebody already has this name.'}), 409) : _j({'ok': true, 'free': true, 'me': {'id': 'me1', 'name': 'x'}});
+  if (p == '/api/zen/join') return r.body.contains('kasun') ? http.Response(jsonEncode({'error': 'taken', 'message': 'That name is taken.', 'names': ['kasun1', 'kasun_lk', 'kasun99']}), 409) : _j({'ok': true, 'free': true, 'me': {'id': 'me1', 'name': 'x'}});
   if (p == '/api/zen/list') return _j({'ok': true, 'me': {'id': 'me1', 'name': 'shamar', 'pv': 0}, 'count': 47, 'here': [for (final n in ['dilini', 'kasun', 'nimali', 'tharu', 'malith_long_name', 'ishara']) {'id': 'p$n', 'name': n, 'pv': 0, 'online': true}], 'blocked': [{'id': 'z9', 'name': 'spammer', 'pv': 0}],
     'room': {'new': 12, 'last': {'id': 'q', 'k': 'text', 'text': 'Anyone from Kandy here?', 'name': 'kasun', 'me': false, 'at': now}},
     'pairs': [{'id': 'a1', 'name': 'nimali', 'pv': 0, 'online': true, 'at': now - 60000, 'new': 2, 'last': {'k': 'text', 'text': 'Yes, I am new here', 'me': false}}, {'id': 'a2', 'name': 'ravi_', 'pv': 0, 'online': false, 'at': now - 90000000, 'new': 0, 'last': {'k': 'voice', 'me': true}}]});
@@ -326,7 +326,12 @@ void main() {
         try {
           await _start(t, login: login);
           await t.pumpWidget(_app(page()));
-          await t.runAsync(() => precacheImage(const AssetImage('assets/google.png'), t.element(find.byType(MaterialApp))));
+          await t.runAsync(() async {
+            final e = t.element(find.byType(MaterialApp));
+            for (final a in const ['assets/google.png', 'assets/boxes/box_wa.png', 'assets/boxes/box_tg.png', 'assets/boxes/box_zen.png']) {
+              await precacheImage(AssetImage(a), e);
+            }
+          });
           await _wait(t);
           if (then != null) await then(t);
           await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/$name.png'));
@@ -450,7 +455,7 @@ void main() {
   shot('c1_contact', () => const ContactScreen(), then: (t) async {
     expect(find.text('YouTube'), findsOneWidget);
     expect(find.text('help@example.com'), findsOneWidget);
-    await t.tap(find.text('How do I change my number?'));
+    expect(find.text('Hi! How can we help?'), findsOneWidget);
     await _wait(t, 3);
   });
   shot('c2_new_chat', () => const HelpChatScreen(), then: (t) async {
@@ -462,7 +467,7 @@ void main() {
     await t.pumpWidget(_app(const Scaffold(body: BotsScreen(key: ValueKey('e')))));
     await _wait(t);
     _linkedNow = true;   // linked just before the tap: nothing may be thrown away
-    await t.tap(find.text('Wrong number? Change it'));
+    await t.tap(find.text('Edit'));
     await _wait(t, 2);
     expect(BotApi.I.linked, true);
     _linkedNow = false;
@@ -473,7 +478,7 @@ void main() {
     await t.pumpWidget(const SizedBox());
     await t.pumpWidget(_app(const Scaffold(body: BotsScreen(key: ValueKey('f')))));
     await _wait(t);
-    await t.tap(find.text('Wrong number? Change it'));
+    await t.tap(find.text('Edit'));
     await _wait(t, 4);
     expect(BotApi.I.linked, false);
     expect(find.text('94711234567'), findsOneWidget);
@@ -481,7 +486,8 @@ void main() {
   shot('zc1_join', () { _zenNew = true; return const ZenChatPage(); }, then: (t) async {
     await t.enterText(find.byType(TextField), 'kasun');
     await _wait(t, 4);
-    expect(find.text('Somebody already has this name.'), findsOneWidget);
+    expect(find.text('That name is taken.'), findsOneWidget);
+    expect(find.text('@kasun1'), findsOneWidget);
     await t.enterText(find.byType(TextField), 'shamar_s');
     await _wait(t, 4);
     expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);

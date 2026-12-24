@@ -20,14 +20,15 @@ class EditedPhoto {
 /// The page between picking a photo and sending it: draw on it, write on it, crop, turn and mirror it, add a caption, send.
 /// Everything is kept in the picture's own pixels, so what is sent is as sharp as the photo.
 class PhotoEditor extends StatefulWidget {
-  const PhotoEditor({super.key, required this.bytes, this.caption = '', this.once = false});
+  const PhotoEditor({super.key, required this.bytes, this.caption = '', this.once = false, this.allowOnce = true});
   final Uint8List bytes;
   final String caption;
   final bool once;
+  final bool allowOnce; // false hides the "view once" button (Zen Chat has no view-once)
 
   /// Null = closed without sending.
-  static Future<EditedPhoto?> open(BuildContext context, Uint8List bytes, {String caption = '', bool once = false}) => Navigator.of(context)
-      .push<EditedPhoto>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => PhotoEditor(bytes: bytes, caption: caption, once: once)));
+  static Future<EditedPhoto?> open(BuildContext context, Uint8List bytes, {String caption = '', bool once = false, bool allowOnce = true}) => Navigator.of(context)
+      .push<EditedPhoto>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => PhotoEditor(bytes: bytes, caption: caption, once: once, allowOnce: allowOnce)));
 
   /// The crop frame after its [side] was pulled by [by]. side: -1 / 0 / 1 for left / none / right and top / none / bottom;
   /// (0, 0) moves the whole frame. ratio = width / height, 0 = free.
@@ -582,22 +583,24 @@ class _PhotoEditorState extends State<PhotoEditor> {
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none),
                 enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none),
                 focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none),
-                suffixIcon: IconButton(
-                  tooltip: tr('sendOnce'),
-                  onPressed: () {
-                    setState(() => _once = !_once);
-                    ScaffoldMessenger.of(context)
-                      ..hideCurrentSnackBar()
-                      ..showSnackBar(SnackBar(behavior: SnackBarBehavior.floating, margin: const EdgeInsets.fromLTRB(16, 0, 16, 78), duration: const Duration(seconds: 2), content: Text(_once ? tr('sendOnceSub') : tx('It can be opened any number of times.'))));
-                  },
-                  icon: Container(
-                    width: 26,
-                    height: 26,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(shape: BoxShape.circle, color: _once ? VC.green : null, border: Border.all(color: _once ? VC.green : Colors.white70, width: 1.8)),
-                    child: const Text('1', style: TextStyle(color: Colors.white, fontSize: 13, height: 1, fontWeight: FontWeight.w800)),
-                  ),
-                ),
+                suffixIcon: widget.allowOnce
+                    ? IconButton(
+                        tooltip: tr('sendOnce'),
+                        onPressed: () {
+                          setState(() => _once = !_once);
+                          ScaffoldMessenger.of(context)
+                            ..hideCurrentSnackBar()
+                            ..showSnackBar(SnackBar(behavior: SnackBarBehavior.floating, margin: const EdgeInsets.fromLTRB(16, 0, 16, 78), duration: const Duration(seconds: 2), content: Text(_once ? tr('sendOnceSub') : tx('It can be opened any number of times.'))));
+                        },
+                        icon: Container(
+                          width: 26,
+                          height: 26,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(shape: BoxShape.circle, color: _once ? VC.green : null, border: Border.all(color: _once ? VC.green : Colors.white70, width: 1.8)),
+                          child: const Text('1', style: TextStyle(color: Colors.white, fontSize: 13, height: 1, fontWeight: FontWeight.w800)),
+                        ),
+                      )
+                    : null,
               ),
             ),
           ),
