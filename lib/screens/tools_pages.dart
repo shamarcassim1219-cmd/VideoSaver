@@ -2212,7 +2212,7 @@ class _ChatPageState extends State<ChatPage> {
   String? _newName; // saved while this chat is open
   bool _barClosed = false;
 
-  Future<void> _contact() async {
+  Future<void> _addContact() async {
     final n = await _saveContact(context, widget.jid, _newName ?? widget.name, saved: _saved == true);
     if (n != null && mounted) {
       setState(() {
@@ -2632,7 +2632,7 @@ class _ChatPageState extends State<ChatPage> {
               if (v == 'profile') _openProfile();
               if (v == 'block') _block();
               if (v == 'disappear') _disappearing();
-              if (v == 'contact') _contact();
+              if (v == 'contact') _addContact();
               if (v == 'leave') {
                 _leaveGroup(context, widget.jid, widget.name).then((left) {
                   if (left && mounted) Navigator.of(context).pop();
@@ -2656,7 +2656,7 @@ class _ChatPageState extends State<ChatPage> {
             Material(
               color: VC.dark ? const Color(0xFF182229) : Colors.white,
               child: InkWell(
-                onTap: _contact,
+                onTap: _addContact,
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 2, 4, 2),
                   child: Row(children: [
