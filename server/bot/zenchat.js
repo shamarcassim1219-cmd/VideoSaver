@@ -111,13 +111,20 @@ function clean() {
 }
 
 // ---------------- people ----------------
-const RESERVED = /admin|zanebot|zenteam|zenchat|localteam|support|official|moderator|everybody|system/
-const OWNER = /shamar/   // the owner's own name: only the testers (the owner's emails) can take it, so that nobody plays him
+// Names that would make somebody look like the team or the owner. Only the owner's own accounts (the testers) can take them.
+const RESERVED = /admin|administrator|zanebot|zenbot|zanbot|zenteam|zaneteam|zenchat|zanechat|localteam|botteam|support|off?i[csh]+i?al|operator|moderator|customercare|customerservice|helpdesk|helpcent(er|re)|everybody|everyone|system|developer|verified|security|whatsapp|telegram/
+const RESERVED_ALONE = /^(the|real|zen|zane|bot|app|chat)*(mod|mods|owner|staff|team|help|helper|manager|boss|ceo|founder|dev|root|agent|bot|zen|zane|info|service)(\d*|zen|zane|bot|app|chat|lk)*$/
+const OWNER = /shamar(?!a)|shamara?[ckq]+ass?im/
+/** The ways a name can be read: "adm1n", "0perator" and "sh4mar" are the same as the real words. */
+const readings = (n) => {
+  const flat = n.replace(/[_.]/g, ''), l = flat.replace(/0/g, 'o').replace(/3/g, 'e').replace(/4/g, 'a').replace(/5/g, 's').replace(/7/g, 't').replace(/8/g, 'b')
+  return [...new Set([flat, l, l.replace(/1/g, 'i'), l.replace(/1/g, 'l')].flatMap((x) => [x, x.replace(/(.)\1+/g, '$1')]))]
+}
+const teamName = (n) => readings(n).some((x) => RESERVED.test(x) || RESERVED_ALONE.test(x) || OWNER.test(x))
 const goodName = (v, owner = false) => {
   const n = String(v ?? '').trim().toLowerCase().replace(/^@/, '')
   if (!/^[a-z0-9][a-z0-9_.]{2,18}[a-z0-9_]$/.test(n)) return { error: 'bad_name', message: 'Use 4 to 20 letters, numbers, _ or a dot.' }
-  const flat = n.replace(/[_.]/g, '')
-  if (RESERVED.test(flat) || (!owner && OWNER.test(flat)) || hasBadWord(n.replace(/[_.\d]+/g, ' '))) return { error: 'name_no', message: 'This name cannot be used. Choose another one.' }
+  if ((!owner && teamName(n)) || hasBadWord(n.replace(/[_.\d]+/g, ' '))) return { error: 'name_no', message: 'This name cannot be used. Choose another one.' }
   return { name: n }
 }
 const nameTaken = (n, acc) => Object.entries(db.users).some(([a, u]) => a !== acc && u.name === n)
