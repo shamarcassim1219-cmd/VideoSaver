@@ -319,7 +319,7 @@ class _ZenJoinState extends State<_ZenJoin> {
 
   @override
   Widget build(BuildContext context) {
-    final n = _name.text.trim(), line = _bad ?? (_free ? tx('This name is free') : tx('English letters, numbers, _ and a dot. Your email and number are not shown.'));
+    final n = _name.text.trim(), line = _bad ?? (_free ? tx('This name is free') : tx('English letters and numbers'));
     final edge = _bad != null ? VC.red : _free ? VC.green : VC.line;
     return Scaffold(
       appBar: AppBar(title: const Text('Zen Chat', style: TextStyle(fontWeight: FontWeight.w700))),

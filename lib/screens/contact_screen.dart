@@ -191,7 +191,6 @@ class _ContactScreenState extends State<ContactScreen> {
                 _question('My payment is not approved yet',
                     'The team looks at every slip. You do not have to send the same slip again. If it takes long, write to us in the live chat.'),
                 _question('How do I change my number?', 'Bots tab > WhatsApp > Settings > Unlink. Then link the new number.'),
-                _question('I do not get the code by email', 'Look in the spam folder too. Wait a minute, then send it again and check the spelling of the email.'),
               ]),
             ]),
           );

@@ -189,7 +189,7 @@ class SettingsScreen extends StatelessWidget {
               const SizedBox(height: 18),
               SectionLabel(tr('help')),
               _Group(rows: [
-                _Row(Icons.support_agent_rounded, VC.green, tx('Contact us'), tx('Live chat, email and reports'), () => _open(context, const ContactScreen()),
+                _Row(Icons.support_agent_rounded, VC.green, tx('Contact us'), tr('helpChat'), () => _open(context, const ContactScreen()),
                     badge: SupportUnread.I.value + SupportUnread.I.reports),
               ]),
               const SizedBox(height: 18),
