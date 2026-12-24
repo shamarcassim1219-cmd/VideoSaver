@@ -290,6 +290,21 @@ class _Avatar extends StatelessWidget {
   }
 }
 
+/// The green ring around a photo: this contact has a status from the last 24 hours.
+class _StoryRing extends StatelessWidget {
+  final bool on;
+  final Widget child;
+  const _StoryRing({required this.on, required this.child});
+  @override
+  Widget build(BuildContext context) => !on
+      ? child
+      : Container(
+          padding: const EdgeInsets.all(2),
+          decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: const Color(0xFF25D366), width: 2.2)),
+          child: child,
+        );
+}
+
 /// Loads a list from the bot, with pull-to-refresh, loading, error and empty states.
 class _ListPage extends StatefulWidget {
   final String title;
@@ -299,9 +314,10 @@ class _ListPage extends StatefulWidget {
   final List<Widget> Function(BuildContext, VoidCallback reload)? header;
   final Duration? autoRefresh;
   final bool embedded; // inside another page's tab: no app bar of its own
+  final bool held; // the server holds the request until something changes: ask again right away
   final List<Widget> Function(BuildContext, List<Map> all)? top; // e.g. filter chips (sees every item)
   final List<Map> Function(List<Map> all)? view; // which items to show
-  const _ListPage({required this.title, required this.load, required this.item, required this.empty, this.header, this.autoRefresh, this.embedded = false, this.top, this.view});
+  const _ListPage({required this.title, required this.load, required this.item, required this.empty, this.header, this.autoRefresh, this.embedded = false, this.held = false, this.top, this.view});
   @override
   State<_ListPage> createState() => _ListPageState();
 }
@@ -316,11 +332,26 @@ class _ListPageState extends State<_ListPage> {
   void initState() {
     super.initState();
     _reload();
-    if (widget.autoRefresh != null) {
+    if (widget.held) {
+      _loop();
+    } else if (widget.autoRefresh != null) {
       _t = Timer.periodic(widget.autoRefresh!, (_) {
         final st = WidgetsBinding.instance.lifecycleState;
         if (st == null || st == AppLifecycleState.resumed) _reload(quiet: true); // nothing to refresh while the app is hidden
       });
+    }
+  }
+
+  Future<void> _loop() async {
+    while (mounted) {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      if (!mounted) return;
+      final st = WidgetsBinding.instance.lifecycleState;
+      if (st != null && st != AppLifecycleState.resumed) continue;
+      final took = Stopwatch()..start();
+      await _reload(quiet: true);
+      // not held (off screen, an older server, or a failure): do not ask again and again
+      if (took.elapsedMilliseconds < 1500 && mounted) await Future<void>.delayed(const Duration(seconds: 2));
     }
   }
 
@@ -895,12 +926,12 @@ class _ChatsPageState extends State<ChatsPage> {
         embedded: widget.embedded,
         title: widget.archived ? tx('Archived') : widget.locked ? tr('tLocked') : tr('tChats'),
         empty: tr('noItems'),
-        autoRefresh: const Duration(seconds: 5),
+        held: true,
         load: () {
           // only while this list is really on screen: then the account is online (like WhatsApp) and "typing…" arrives
           final route = mounted ? ModalRoute.of(this.context) : null;
           final onScreen = route != null && route.isCurrent && (!route.isFirst || activeTab.value == 'bots');
-          return _Again.list('/api/chats', 'chats', {'locked': widget.locked ? '1' : '0', 'archived': widget.archived ? '1' : '0', if (onScreen) 'live': '1'});
+          return _Again.list('/api/chats', 'chats', {'locked': widget.locked ? '1' : '0', 'archived': widget.archived ? '1' : '0', if (onScreen) 'live': '1', if (onScreen) 'wait': '8'});
         },
         top: (c, all) => [
           // the Archived folder, shown only on the normal list (like WhatsApp)
@@ -938,7 +969,7 @@ class _ChatsPageState extends State<ChatsPage> {
         item: (c, m, reload) => GestureDetector(
           onLongPress: () => _chatMenu(c, m, reload),
           child: _row(
-            lead: _Avatar(m['name'].toString(), group: m['group'] == true, jid: m['jid']?.toString()),
+            lead: _StoryRing(on: m['story'] == true, child: _Avatar(m['name'].toString(), group: m['group'] == true, jid: m['jid']?.toString())),
             title: '${_fav(m) ? '★ ' : ''}${m['name']}',
             subLead: _typingOf(m).isEmpty && m['fromMe'] == true && (m['last'] ?? '').toString().isNotEmpty ? _ticks(m['st'], VC.sub) : null,
             sub: _typingOf(m).isNotEmpty ? _typingOf(m) : (m['last'] ?? '').toString(),
@@ -997,6 +1028,7 @@ class _ChatPageState extends State<ChatPage> {
   @override
   void dispose() {
     _typingStop?.cancel();
+    _actEnd?.cancel();
     _sendTyping('paused');
     _seenT?.cancel();
     _photoT?.cancel();
@@ -1019,6 +1051,7 @@ class _ChatPageState extends State<ChatPage> {
       if (m['fromMe'] == true && (seen[m['id']] ?? 0) > ((m['st'] as num?) ?? 0)) m['st'] = seen[m['id']];
     }
     _msgs = next;
+    _setLive(r);
     if (atEnd) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (_scroll.hasClients) _scroll.jumpTo(0);
@@ -1903,6 +1936,47 @@ class _ChatPageState extends State<ChatPage> {
   Timer? _seenT, _photoT;
   bool _seenBusy = false;
 
+  // ---------- what the other side does right now, the moment the held request answers ----------
+  String _act = '', _seenRaw = '';
+  bool _story = false;
+  Timer? _actEnd;
+
+  void _setLive(Map r) {
+    final a = r['act'] is Map ? (r['act']['k'] ?? '').toString() : '';
+    final seen = (r['seen'] ?? '').toString();
+    _story = r['story'] == true;
+    _actEnd?.cancel();
+    if (a.isNotEmpty) {
+      // never left standing if the "stopped" never arrives
+      _actEnd = Timer(const Duration(seconds: 25), () {
+        if (mounted) setState(() => _act = '');
+      });
+    }
+    final changed = a != _act || seen != _seenRaw;
+    _act = a;
+    _seenRaw = seen;
+    if (changed) _loadSeen(); // online / last seen under the name, at once too
+  }
+
+  String get _line => _act == 'composing'
+      ? tx('typing…')
+      : _act == 'recording'
+          ? tx('recording audio…')
+          : _seen.isEmpty
+              ? tx('checking…')
+              : _seen;
+
+  Future<void> _openStories() async {
+    try {
+      final r = await BotApi.I.api('/api/statuses');
+      final mine = ((r['statuses'] as List?) ?? []).cast<Map>().where((s) => s['jid'] == widget.jid && s['me'] != true).toList()
+        ..sort((a, b) => ((b['at'] as num?) ?? 0).compareTo((a['at'] as num?) ?? 0));
+      if (mounted && mine.isNotEmpty) _showContactStatuses(context, widget.name, mine);
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
+  }
+
   // ---------- "typing…" on the other side ----------
   String _typedText = '';
   String _typingSent = 'paused';
@@ -2250,7 +2324,10 @@ class _ChatPageState extends State<ChatPage> {
         title: InkWell(
           onTap: _openProfile,
           child: Row(children: [
-            _Avatar(widget.name, group: group, size: 38, jid: widget.jid),
+            GestureDetector(
+              onTap: _story ? _openStories : _openProfile,
+              child: _StoryRing(on: _story, child: _Avatar(widget.name, group: group, size: 38, jid: widget.jid)),
+            ),
             const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -2262,11 +2339,11 @@ class _ChatPageState extends State<ChatPage> {
                     child: AnimatedSwitcher(
                     duration: const Duration(milliseconds: 300),
                     child: Text(
-                      _seen.isEmpty ? tx('checking…') : _seen,
-                      key: ValueKey(_seen),
+                      _line,
+                      key: ValueKey(_line),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: _seenOff || _seen == 'online' || _seen == tx('typing…') || _seen == tx('recording audio…') ? VC.green : VC.sub),
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: _act.isNotEmpty || _seenOff || _seen == 'online' || _seen == tx('typing…') || _seen == tx('recording audio…') ? VC.green : VC.sub),
                     ),
                     ),
                   ),

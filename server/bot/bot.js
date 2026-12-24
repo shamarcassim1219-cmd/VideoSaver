@@ -825,6 +825,8 @@ const spamTrack = new Map()
     if (!me && alertOn(jid) && Date.now() - at < 10 * 60_000) fireAlert(jid, 'status').catch(() => {})   // only fresh statuses, not old ones replayed after a reconnect
   }
 
+  // who has a status from the last 24 hours (the green ring around the photo)
+  const freshStatusFrom = () => { const cut = Date.now() - 24 * 3600_000; return new Set(statusLog.filter((x) => !x.me && x.at > cut).map((x) => x.jid)) }
   const dropMyStatus = (sid) => { const n = statusLog.length; statusLog = statusLog.filter((x) => !(x.me && x.id === sid)); if (statusLog.length !== n) saveLogs() }
 
   // The app keeps one request open while a chat is on the screen; it is answered the moment something changed
@@ -1523,7 +1525,7 @@ const spamTrack = new Map()
     },
     // locked = false: normal list (locked chats hidden, like on the phone); true: only the locked chats
     // groups you are in show up even before a message was seen in them (names come from WhatsApp's group list)
-    chats: (locked = false, archived = false) => [...chatStore.values(), ...[...contactStore.entries()]
+    chats: (locked = false, archived = false, ring = freshStatusFrom()) => [...chatStore.values(), ...[...contactStore.entries()]
       .filter(([j, ct]) => j.endsWith('@g.us') && ct?.name && !ct.removed && !chatStore.has(j))
       .map(([j]) => ({ jid: j, name: '', at: 0, unread: 0, last: '', fromMe: false, msgs: [] }))]
       .filter((c) => {
@@ -1534,7 +1536,7 @@ const spamTrack = new Map()
       })
       .sort((a, b) => b.at - a.at)
       .map((c, i) => ({ jid: c.jid, name: chatName(c.jid), number: numberOf(c.jid), last: c.last, at: c.at, unread: c.unread || 0, fromMe: c.fromMe, st: c.fromMe ? (c.msgs?.[c.msgs.length - 1]?.st || 0) : 0, group: c.jid.endsWith('@g.us'),
-        me: myIds().includes(c.jid), typing: typingNow(c.jid), locked: !!contactStore.get(c.jid)?.locked, archived: !!contactStore.get(c.jid)?.archived, pic: i < 80 ? picOf(c.jid) : (contactStore.get(c.jid)?.pic || '') })),
+        me: myIds().includes(c.jid), typing: typingNow(c.jid), story: ring.has(c.jid), locked: !!contactStore.get(c.jid)?.locked, archived: !!contactStore.get(c.jid)?.archived, pic: i < 80 ? picOf(c.jid) : (contactStore.get(c.jid)?.pic || '') })),
     archivedCount: () => [...chatStore.keys()].filter((j) => contactStore.get(j)?.archived && !contactStore.get(j)?.locked).length,
     // download one kept photo / voice / video / sticker for the app
     media: async (mid) => {
@@ -1912,8 +1914,9 @@ const spamTrack = new Map()
       const r = { jid, name: chatName(jid), number: numberOf(jid), group: jid.endsWith('@g.us'), pic: contactStore.get(jid)?.pic || '',
         msgs: c ? c.msgs.slice(-lim) : [], total: c ? c.msgs.length : 0, oldest: c?.msgs?.[0]?.at || 0,
         watch: chatWatched(jid), act: (() => { const a = actNow.get(jid); return a && Date.now() - a.at < 25_000 ? { k: a.k, at: a.at } : null })(),
-        ghosts: Array.isArray(c?.ghosts) ? c.ghosts : [] }
-      r.rev = crypto.createHash('sha1').update(JSON.stringify([r.name, r.msgs, r.total, r.watch, r.act?.k, r.ghosts])).digest('hex').slice(0, 16)
+        ghosts: Array.isArray(c?.ghosts) ? c.ghosts : [],
+        seen: liveSeen.get(jid)?.raw || '', story: freshStatusFrom().has(jid) }
+      r.rev = crypto.createHash('sha1').update(JSON.stringify([r.name, r.msgs, r.total, r.watch, r.act?.k, r.ghosts, r.seen, r.story])).digest('hex').slice(0, 16)
       return r
     },
     // chatMsgs, but answers only when the chat is not at version `rev` any more (or after `ms`). gone(f): f is called when the app hung up.
@@ -1925,7 +1928,7 @@ const spamTrack = new Map()
         const r = session.chatMsgs(jid, limit)
         const rest = end - Date.now()
         if (r.rev !== rev) return r
-        if (left || rest <= 0 || chatWaiters.size >= 8) return { rev, same: true }
+        if (left || rest <= 0 || chatWaiters.size >= 12) return { rev, same: true }
         await new Promise((ok) => {
           const t = setTimeout(() => wake(), rest)
           wake = () => { clearTimeout(t); chatWaiters.delete(wake); ok() }
@@ -1933,6 +1936,15 @@ const spamTrack = new Map()
         })
       }
     },
+    // resolves the moment anything in the chats changes (true), after `ms`, or when the app hung up. false: too many are waiting already.
+    waitChange: (ms, gone) => new Promise((ok) => {
+      if (chatWaiters.size >= 12) return ok(false)
+      let t
+      const wake = () => { clearTimeout(t); chatWaiters.delete(wake); ok(true) }
+      t = setTimeout(wake, ms)
+      chatWaiters.add(wake)
+      gone(wake)
+    }),
     // asks the owner's phone for 50 older messages of this chat; they arrive a few seconds later (messaging-history.set)
     loadOlder: async (jid) => {
       const sock = session.sock
@@ -2531,8 +2543,10 @@ async function startBot() {
       const raw = String(entry?.lastKnownPresence || '').toLowerCase()
       try { handleActivity(jid, raw, now) } catch {}
       const lastReal = Number(entry?.lastSeen) > 0 ? Number(entry.lastSeen) * 1000 : 0
+      const changed = !!raw && liveSeen.get(jid)?.raw !== raw
       if (raw) liveSeen.set(jid, { raw, at: now, last: lastReal || (raw === 'unavailable' && ['available', 'composing', 'recording', 'paused'].includes(liveSeen.get(jid)?.raw) ? now : liveSeen.get(jid)?.last || 0) })
       if (liveSeen.size > 2000) liveSeen.delete(liveSeen.keys().next().value)
+      if (changed) wakeChats()   // the app holds a request open: it hears about it at once
       if (!presenceOnline()) continue          // while tracking is off nothing is recorded: an old "online" would stay forever
       const state = ['available', 'composing', 'recording'].includes(raw) ? 'online'
         : raw === 'unavailable' ? 'offline' : null

@@ -1665,7 +1665,18 @@ async function handle(req, res) {
         const locked = body.locked === true || body.locked === '1'
         const archived = body.archived === true || body.archived === '1'
         if (body.live === '1') s.listOpen?.().catch(() => {})
-        return send(res, 200, unchanged(body.rev, { chats: s.chats(locked, archived), lockedCount: s.lockedCount(), archivedCount: s.archivedCount() }))
+        const list = () => unchanged(body.rev, { chats: s.chats(locked, archived), lockedCount: s.lockedCount(), archivedCount: s.archivedCount() })
+        // held open until something changes, so "typing…", new messages and statuses show up at once
+        const until = Date.now() + Math.min(8, Math.max(0, Number(body.wait) || 0)) * 1000
+        let out = list(), left = false, cancel = () => {}
+        res.once('close', () => { left = true; cancel() })
+        while (out.same && !left && s.waitChange && Date.now() < until) {
+          if (!await s.waitChange(until - Date.now(), (f) => { cancel = f })) break
+          out = list()
+        }
+        if (res.destroyed) return
+        if (sessions.get(n) !== s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        return send(res, 200, out)
       }
       case '/api/chat/archive': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
