@@ -41,6 +41,41 @@ class PriceTag extends StatelessWidget {
       );
 }
 
+/// Minus / plus and a slider for a number of days.
+class DaysPicker extends StatelessWidget {
+  const DaysPicker({super.key, required this.days, required this.min, required this.max, required this.onChanged});
+  final int days, min, max;
+  final ValueChanged<int>? onChanged; // null = locked
+
+  void _set(int d) {
+    final v = d.clamp(min, max).toInt();
+    if (v == days) return;
+    HapticFeedback.selectionClick();
+    onChanged!(v);
+  }
+
+  Widget _round(IconData i, String tip, VoidCallback? f) => IconButton.filled(
+        tooltip: tip,
+        style: IconButton.styleFrom(backgroundColor: VC.greenSoft, foregroundColor: VC.green, disabledBackgroundColor: VC.soft, fixedSize: const Size(50, 50)),
+        onPressed: f,
+        icon: Icon(i, size: 26),
+      );
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          _round(Icons.remove_rounded, tx('Less'), onChanged == null || days <= min ? null : () => _set(days - 1)),
+          Column(children: [
+            Text('$days', style: const TextStyle(fontSize: 38, height: 1.05, fontWeight: FontWeight.w800)),
+            Text(tx('days'), style: TextStyle(color: VC.sub)),
+          ]),
+          _round(Icons.add_rounded, tx('More'), onChanged == null || days >= max ? null : () => _set(days + 1)),
+        ]),
+        if (max > min)
+          Slider(value: days.toDouble(), min: min.toDouble(), max: max.toDouble(), divisions: max - min, activeColor: VC.green, onChanged: onChanged == null ? null : (v) => _set(v.round())),
+      ]);
+}
+
 /// "Choose your days": minus / plus (1 to [max]), the price moves along, paid from the wallet.
 class DaysCard extends StatefulWidget {
   const DaysCard({super.key, required this.what, required this.title, required this.sub, required this.perDay, required this.max, required this.balance, required this.currency, required this.onBought, required this.onTopUp, this.percent = 0, this.promo = ''});
@@ -61,13 +96,6 @@ class _DaysCardState extends State<DaysCard> {
 
   double get _full => (widget.perDay * _days * 100).round() / 100;
   double get _price => priceAfter(_full, widget.percent);
-
-  void _set(int d) {
-    final v = d.clamp(1, widget.max).toInt();
-    if (v == _days) return;
-    HapticFeedback.selectionClick();
-    setState(() => _days = v);
-  }
 
   Future<void> _buy() async {
     final a = walletMoney(_price, widget.currency), days = _days, price = _price;
@@ -98,13 +126,6 @@ class _DaysCardState extends State<DaysCard> {
     }
   }
 
-  Widget _round(IconData i, String tip, VoidCallback? f) => IconButton.filled(
-        tooltip: tip,
-        style: IconButton.styleFrom(backgroundColor: VC.greenSoft, foregroundColor: VC.green, disabledBackgroundColor: VC.soft, fixedSize: const Size(50, 50)),
-        onPressed: f,
-        icon: Icon(i, size: 26),
-      );
-
   @override
   Widget build(BuildContext context) {
     final short = _price - widget.balance;
@@ -117,16 +138,7 @@ class _DaysCardState extends State<DaysCard> {
         const SizedBox(height: 2),
         Text(widget.sub, style: TextStyle(color: VC.sub, fontSize: 13.5)),
         const SizedBox(height: 14),
-        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          _round(Icons.remove_rounded, tx('Less'), _busy || _days <= 1 ? null : () => _set(_days - 1)),
-          Column(children: [
-            Text('$_days', style: const TextStyle(fontSize: 38, height: 1.05, fontWeight: FontWeight.w800)),
-            Text(tx('days'), style: TextStyle(color: VC.sub)),
-          ]),
-          _round(Icons.add_rounded, tx('More'), _busy || _days >= widget.max ? null : () => _set(_days + 1)),
-        ]),
-        if (widget.max > 1)
-          Slider(value: _days.toDouble(), min: 1, max: widget.max.toDouble(), divisions: widget.max - 1, activeColor: VC.green, onChanged: _busy ? null : (v) => _set(v.round())),
+        DaysPicker(days: _days, min: 1, max: widget.max, onChanged: _busy ? null : (d) => setState(() => _days = d)),
         const SizedBox(height: 2),
         PriceTag(now: walletMoney(_price, widget.currency), old: walletMoney(_full, widget.currency), percent: _price < _full ? widget.percent : 0, size: 22, center: true),
         const SizedBox(height: 10),

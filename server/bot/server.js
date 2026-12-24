@@ -2563,7 +2563,8 @@ initExtra({
   },
   toolsOff: () => TOOL_LIST.filter(([k]) => globalOff.includes(k)).map(([, t]) => t),
   // the voice changer is not sold while it is switched off
-  dayPrice: () => ({ pro: dayPrice.pro, voice: globalOff.includes('voice') ? 0 : dayPrice.voice }),
+  // Pro days are chosen inside a package (packMax); only the voice changer is still sold by the day
+  dayPrice: () => ({ pro: 0, voice: globalOff.includes('voice') ? 0 : dayPrice.voice }),
   sendFcmTopic,
 })
 

@@ -498,15 +498,15 @@ class BotApi {
   /// Buys the days the person chose: what = 'pro' | 'voice'. [price] is the one that was shown.
   Future<Map<String, dynamic>> walletBuyDays(String what, int days, double price, {String promo = ''}) =>
       _call('/api/wallet/buy', body: {'what': what, 'days': days, 'price': price, 'promo': promo});
-  Future<Map<String, dynamic>> walletBuy(int offer, {String offerId = '', String promo = ''}) =>
-      _call('/api/wallet/buy', body: {'offer': offer, 'offerId': offerId, 'promo': promo});
+  Future<Map<String, dynamic>> walletBuy(int offer, {String offerId = '', String promo = '', int? days, double? price}) =>
+      _call('/api/wallet/buy', body: {'offer': offer, 'offerId': offerId, 'promo': promo, if (days != null) 'days': days, if (price != null) 'price': price});
 
   // ---- payments ----
   String get payNumber => linked ? number : pendingNumber;
   Future<Map<String, dynamic>> payInfo() => _call('/api/pay/info', query: {'number': payNumber, 'token': token});
   Future<Map<String, dynamic>> payStatus() => _call('/api/pay/status', query: {'number': payNumber, 'token': token});
-  Future<Map<String, dynamic>> paySubmit(int offer, String ref, String slipBase64, {String method = '', String offerId = '', String promo = ''}) =>
-      _call('/api/pay/submit', body: {'number': payNumber, 'token': token, 'offer': offer, 'offerId': offerId, 'promo': promo, 'ref': ref, 'slip': slipBase64, 'method': method});
+  Future<Map<String, dynamic>> paySubmit(int offer, String ref, String slipBase64, {String method = '', String offerId = '', String promo = '', int? days}) =>
+      _call('/api/pay/submit', body: {if (days != null) 'days': days, 'number': payNumber, 'token': token, 'offer': offer, 'offerId': offerId, 'promo': promo, 'ref': ref, 'slip': slipBase64, 'method': method});
 
   // ---- support ----
   Future<List<Map<String, dynamic>>> threads() async =>

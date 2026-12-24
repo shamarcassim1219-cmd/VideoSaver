@@ -6,7 +6,7 @@ import { aiReady, supportAnswer, wantsHuman, helloText, handText } from './suppo
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { walletOf, walletCredit, walletAdjust, walletsAll, walletBuy, walletBuyDays, PICK_MAX, claimNumber, giftStatus, planOfDevice, packageOfDevice, FEATURES, priceAmount, findOffer, promoStatus, promoCheck, promoPrice, promoHold, promoUse, numberOwner, isAcc, WALLET_CURRENCY, WALLET_MIN_TOPUP, WALLET_MAX_TOPUP } from './plans.js'
+import { walletOf, walletCredit, walletAdjust, walletsAll, walletBuy, walletBuyDays, packMax, packPrice, packDays, PICK_MAX, claimNumber, giftStatus, planOfDevice, packageOfDevice, FEATURES, priceAmount, findOffer, promoStatus, promoCheck, promoPrice, promoHold, promoUse, numberOwner, isAcc, WALLET_CURRENCY, WALLET_MIN_TOPUP, WALLET_MAX_TOPUP } from './plans.js'
 
 const ACC = Symbol.for('account')   // set by server.js on a request: the account it is logged in with
 let C = null            // helpers from server.js (see initExtra)
@@ -103,7 +103,7 @@ export function paidSince(acc, since) {
   return { deposited: sum(log.filter((e) => e.type === 'topup')), spent: sum(buys), buys: buys.sort((a, b) => b.at - a.at) }
 }
 const moneyOps = new Map()
-const pubOffers = () => C.getOffers().filter((o) => !o.feats || o.feats.length).map((o) => ({ ...o, amount: priceAmount(o.price) }))
+const pubOffers = () => C.getOffers().filter((o) => !o.feats || o.feats.length).map((o) => ({ ...o, amount: priceAmount(o.price), maxDays: packMax(o) }))
 const pubPay = (p) => p && ({ type: p.type || 'plan', amount: p.amount || 0, id: p.id, status: p.status, reason: p.reason || '', offer: p.offer, days: p.days, price: p.price, method: p.method || '', ref: p.ref, created: p.created, decided: p.decided || 0 })
 
 /** The app may pay for a number when it owns the bot (token), or when this phone is tied to that number. */
@@ -252,17 +252,20 @@ export async function appExtra(req, res, url, body) {
     if (!n && (C.cleanNumber(body.number) || dev.length < 8)) return send(res, 403, { error: 'not_yours', message: 'This number is not linked on this phone.' }), true
     const o = findOffer(body.offer, body.offerId)
     if (!o) return send(res, 400, { error: 'bad_plan', message: 'Choose a plan.' }), true
+    const days = packDays(o, body.days)
+    if (!days) return send(res, 400, { error: 'bad_days', message: `Choose ${o.days} to ${packMax(o)} days.` }), true
     const ref = cleanRef(body.ref)
     if (ref.length < 4) return send(res, 400, { error: 'bad_ref', message: 'Enter the reference number from your payment.' }), true
     if (refUsed(ref)) return send(res, 409, { error: 'ref_used', message: 'This reference number was already used. Check it and try again.' }), true
     const last = lastFor(n, dev)
     if (last && last.status === 'pending') return send(res, 409, { error: 'pending', message: 'Your last payment is still being checked.' }), true
-    let price = o.price, promo = null
+    const inText = (v) => String(o.price).replace(/\d[\d,]*(?:\.\d+)?/, String(v))
+    let price = days === o.days ? o.price : inText(packPrice(o, days)), promo = null
     if (body.promo) {
       promo = promoCheck(dev, body.promo)
       if (promo.error) return send(res, 400, promo), true
-      const a = priceAmount(o.price)
-      if (a > 0) price = String(o.price).replace(/\d[\d,]*(?:\.\d+)?/, String(promoPrice(a, promo.percent)))
+      const a = packPrice(o, days)
+      if (a > 0) price = inText(promoPrice(a, promo.percent))
     }
     const methods = pubMethods()
     const method = methods.find((m) => m.id === String(body.method || '')) || methods[0] || { id: 'bank', name: 'Bank transfer', needSlip: true }
@@ -272,11 +275,11 @@ export async function appExtra(req, res, url, body) {
       if (pic.error) return send(res, 400, { error: pic.error, message: 'Add a clear photo of your payment slip.' }), true
       slipName = pic.name
     }
-    const rec = { id: id8(), number: n, device: dev, email: C.accountEmail(dev), phone: String(body.phone || ''), offer: o.name, days: o.days, price, tier: o.tier, feats: o.feats || null, ref, slip: slipName, method: method.name, status: 'pending', created: now() }
+    const rec = { id: id8(), number: n, device: dev, email: C.accountEmail(dev), phone: String(body.phone || ''), offer: o.name, days, price, tier: o.tier, feats: o.feats || null, ref, slip: slipName, method: method.name, status: 'pending', created: now() }
     if (promo) { rec.promo = promo.code; rec.percent = promo.percent; promoHold(dev, true) }
     pay.payments.push(rec)
     savePay()
-    C.tellAdmins?.(`💳 New payment (${method.name}): ${rec.email || (n ? '+' + n : 'phone ' + dev.slice(0, 8))} · ${o.name} (${o.days} days${price ? ', ' + price : ''}${promo ? `, promo -${promo.percent}%` : ''}) · ref ${ref}. Open Shamar to check it.`, 'Shamar', 'payments')
+    C.tellAdmins?.(`💳 New payment (${method.name}): ${rec.email || (n ? '+' + n : 'phone ' + dev.slice(0, 8))} · ${o.name} (${days} days${price ? ', ' + price : ''}${promo ? `, promo -${promo.percent}%` : ''}) · ref ${ref}. Open Shamar to check it.`, 'Shamar', 'payments')
     return send(res, 200, { ok: true, last: pubPay(rec) }), true
   }
 
@@ -308,7 +311,7 @@ export async function appExtra(req, res, url, body) {
     if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
     if (p === '/api/wallet/buy') {
       const out = body.what ? walletBuyDays(dev, String(body.what), body.days, Number(C.dayPrice?.()[String(body.what)]) || 0, body.price, body.promo)
-        : walletBuy(dev, body.offer, body.offerId, body.promo)
+        : walletBuy(dev, body.offer, body.offerId, body.promo, body.days, body.price)
       if (out.error) return send(res, out.error === 'low_balance' ? 402 : 400, out), true
       const n = C.deviceNumber(dev)
       if (n) {

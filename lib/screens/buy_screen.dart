@@ -36,6 +36,8 @@ class _BuyScreenState extends State<BuyScreen> {
   int _method = 0;
   Map<String, dynamic>? _last;
   int _offer = 0;
+  int _open = -1; // the package that is open: only one at a time
+  int _days = 0; // the days chosen in the open package
   Map<String, dynamic> _perDay = {}; // price of one day for "choose your days" (0 = not sold that way)
   int _dayMax = 30;
   final _ref = TextEditingController();
@@ -57,13 +59,44 @@ class _BuyScreenState extends State<BuyScreen> {
   /// The price after the promo code, the same rounding as the server (which decides the real price).
   double _finalOf(int i) => priceAfter(_amountOf(i), _percent);
 
-  Widget _tag(int i, {Color? color}) => PriceTag(now: _priceText(i), old: (_offers[i]['price'] ?? '').toString(), percent: _finalOf(i) < _amountOf(i) ? _percent : 0, color: color);
+  Widget _tag(int i, {Color? color}) => PriceTag(now: _priceText(i), old: _fullText(i), percent: _finalOf(i) < _amountOf(i) ? _percent : 0, color: color);
 
   /// The price as the admin typed it, with the discount already taken off.
   String _priceText(int i) {
-    final text = (_offers[i]['price'] ?? '').toString(), now = _finalOf(i);
-    if (now >= _amountOf(i)) return text;
-    return text.replaceFirst(RegExp(r'\d[\d,]*(?:\.\d+)?'), walletMoney(now, '').trim());
+    final text = _fullText(i), now = _finalOf(i);
+    return now >= _amountOf(i) ? text : _inText(text, now);
+  }
+
+  static String _inText(String text, double v) => text.replaceFirst(RegExp(r'\d[\d,]*(?:\.\d+)?'), walletMoney(v, '').trim());
+
+  /// The price before a discount, for the chosen days.
+  String _fullText(int i) {
+    final text = (_offers[i]['price'] ?? '').toString();
+    return _daysOf(i) == _ownDays(i) ? text : _inText(text, _amountOf(i));
+  }
+
+  int _ownDays(int i) => ((_offers[i]['days'] as num?) ?? 0).toInt();
+  int _maxDays(int i) => ((_offers[i]['maxDays'] as num?) ?? 0).toInt().clamp(_ownDays(i), 3650).toInt();
+  int _daysOf(int i) => i == _open ? _days.clamp(_ownDays(i), _maxDays(i)).toInt() : _ownDays(i);
+
+  /// A longer package that costs no more than what is chosen now, or -1.
+  int _cheaper(int i) {
+    for (var k = 0; k < _offers.length; k++) {
+      if (k != i && _offers[k]['tier'] == _offers[i]['tier'] && '${_offers[k]['feats']}' == '${_offers[i]['feats']}' && _ownDays(k) > _daysOf(i) && _listPrice(k) > 0 && _listPrice(k) <= _amountOf(i)) return k;
+    }
+    return -1;
+  }
+
+  void _tap(int i) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      if (_open == i) {
+        _open = -1;
+      } else {
+        _open = i;
+        _days = _ownDays(i);
+      }
+    });
   }
 
   List<String>? _feats(int i) => (_offers[i]['feats'] as List?)?.map((e) => e.toString()).toList(); // null = everything
@@ -110,8 +143,16 @@ class _BuyScreenState extends State<BuyScreen> {
     } catch (_) {}
   }
 
-  /// Price of plan #i as a number (the first number in its price text), 0 when it has none.
-  double _amountOf(int i) => ((_offers[i]['amount'] as num?) ?? _num((_offers[i]['price'] ?? '').toString())).toDouble();
+  /// Price of plan #i for the chosen days, the same rounding as the server. 0 when it has no number.
+  double _amountOf(int i) {
+    final a = _listPrice(i), own = _ownDays(i), d = _daysOf(i);
+    if (d == own || own <= 0 || a <= 0) return a;
+    final v = a * d / own;
+    return v >= 100 ? v.roundToDouble() : ((v * 100).round() / 100).clamp(.01, double.infinity).toDouble();
+  }
+
+  /// The first number in its price text.
+  double _listPrice(int i) => ((_offers[i]['amount'] as num?) ?? _num((_offers[i]['price'] ?? '').toString())).toDouble();
   static double _num(String t) => double.tryParse(RegExp(r'\d+(?:\.\d+)?').firstMatch(t.replaceAll(',', ''))?.group(0) ?? '') ?? 0;
 
   /// Pays the chosen plan from the wallet: Pro is on right away.
@@ -122,7 +163,7 @@ class _BuyScreenState extends State<BuyScreen> {
       context: context,
       builder: (c) => AlertDialog(
         backgroundColor: VC.dialog,
-        content: Text(tr('payWalletConfirm', {'a': a, 'p': o['name'].toString()})),
+        content: Text(tr('payWalletConfirm', {'a': a, 'p': '${o['name']} (${tr('nDays', {'n': '${_daysOf(_offer)}'})})'})),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('cancel'))),
           TextButton(onPressed: () => Navigator.pop(c, true), child: Text(tr('payFromWallet', {'a': a}))),
@@ -132,7 +173,7 @@ class _BuyScreenState extends State<BuyScreen> {
     if (yes != true || !mounted) return;
     setState(() => _paying = true);
     try {
-      final r = await BotApi.I.walletBuy(_offer, offerId: (o['id'] ?? '').toString(), promo: _promoCode);
+      final r = await BotApi.I.walletBuy(_offer, offerId: (o['id'] ?? '').toString(), promo: _promoCode, days: _daysOf(_offer), price: _finalOf(_offer));
       _bal = ((r['balance'] as num?) ?? _bal).toDouble();
       _last = {'days': r['days'], 'wallet': true, 'all': o['feats'] == null};
       await BotApi.I.refreshDevicePro();
@@ -172,6 +213,7 @@ class _BuyScreenState extends State<BuyScreen> {
       final own = (d['promo'] as Map?)?.cast<String, dynamic>();
       _promo = own == null || own['pending'] == true ? null : own;
       if (_offer >= _offers.length) _offer = 0;
+      if (_open >= _offers.length) _open = -1;
       _err = null;
       if (quiet && _offers.isNotEmpty) {
         if (mounted) setState(() {});
@@ -238,7 +280,7 @@ class _BuyScreenState extends State<BuyScreen> {
     setState(() => _sending = true);
     try {
       final d = await BotApi.I.paySubmit(_offer, ref, _slip == null ? '' : base64Encode(_slip!), method: _methods.isEmpty ? '' : _methods[_method]['id'].toString(),
-          offerId: (_offers[_offer]['id'] ?? '').toString(), promo: _promoCode);
+          offerId: (_offers[_offer]['id'] ?? '').toString(), promo: _promoCode, days: _daysOf(_offer));
       _last = (d['last'] as Map?)?.cast<String, dynamic>();
       _ref.clear();
       _slip = null;
@@ -286,8 +328,8 @@ class _BuyScreenState extends State<BuyScreen> {
             decoration: BoxDecoration(color: const Color(0xFFF8E3E1), borderRadius: BorderRadius.circular(14)),
             child: Text(tr('lastRejected', {'reason': (_last!['reason'] ?? '').toString()}), style: TextStyle(color: VC.red)),
           ),
-        if (widget.feature != 'voice') _daysCard('pro', 'Pro', tx('Everything: WhatsApp, Telegram and all tools')),
-        if (widget.feature == null || widget.feature == 'voice') _daysCard('voice', tx('Voice changer'), tx('Sold on its own, Pro does not include it.')),
+        // the voice changer is not in any package: it is sold here only to who opened it
+        if (widget.feature == 'voice') _daysCard('voice', tx('Voice changer'), tx('Sold on its own, Pro does not include it.')),
         _promoCard(),
         const SizedBox(height: 16),
         SectionLabel(widget.feature == null ? tr('choosePlan') : tx('Packages with {name}', {'name': featureName(widget.feature!)})),
@@ -380,7 +422,7 @@ class _BuyScreenState extends State<BuyScreen> {
   /// One package: the logos of its bots, what is inside and what stays locked, the price.
   Widget _package(int i) {
     final o = _offers[i], feats = _feats(i), all = feats == null;
-    final premium = (o['tier'] ?? 'pro') == 'premium';
+    final premium = (o['tier'] ?? 'pro') == 'premium', open = _open == i, cheaper = open ? _cheaper(i) : -1;
     final accent = premium ? const Color(0xFF5E5CE6) : VC.green;
     final tools = (feats ?? const <String>[]).where((k) => !packageBots.any((b) => b.$1 == k)).toList();
     Widget line(bool on, String text) => Padding(
@@ -398,13 +440,10 @@ class _BuyScreenState extends State<BuyScreen> {
         borderRadius: BorderRadius.circular(20),
         child: InkWell(
           borderRadius: BorderRadius.circular(20),
-          onTap: () => setState(() {
-            _offer = i;
-            _step = _Step.pay;
-          }),
+          onTap: () => _tap(i),
           child: Container(
             padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), border: Border.all(color: all ? accent.withAlpha(150) : VC.line, width: all ? 1.6 : 1)),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), border: Border.all(color: open ? accent : all ? accent.withAlpha(150) : VC.line, width: open ? 2.4 : all ? 1.6 : 1)),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
                 for (final b in packageBots)
@@ -422,7 +461,7 @@ class _BuyScreenState extends State<BuyScreen> {
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(o['name'].toString(), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-                    Text(tr('nDays', {'n': '${o['days']}'}), style: TextStyle(color: VC.sub)),
+                    Text(tr('nDays', {'n': '${_daysOf(i)}'}), style: TextStyle(color: VC.sub)),
                   ]),
                 ),
                 Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -436,6 +475,30 @@ class _BuyScreenState extends State<BuyScreen> {
                 for (final b in packageBots) line(_has(i, b.$1), b.$2),
                 if (tools.isNotEmpty) line(true, tools.map(featureName).join(', ')) else if (_has(i, 'wa')) line(false, tx('WhatsApp Pro tools')),
               ],
+              AnimatedSize(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topCenter,
+                child: !open
+                    ? const SizedBox(width: double.infinity)
+                    : Padding(
+                        padding: const EdgeInsets.only(top: 16),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                          if (_maxDays(i) > _ownDays(i)) DaysPicker(days: _daysOf(i), min: _ownDays(i), max: _maxDays(i), onChanged: (d) => setState(() => _days = d)),
+                          if (cheaper >= 0)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4, bottom: 4),
+                              child: Text(tx('{p} gives you {n} days for {a}', {'p': '${_offers[cheaper]['name']}', 'n': '${_ownDays(cheaper)}', 'a': '${_offers[cheaper]['price']}'}),
+                                  textAlign: TextAlign.center, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: VC.green)),
+                            ),
+                          const SizedBox(height: 10),
+                          GreenButton('${tx('Continue')}  ·  ${_priceText(i)}', onPressed: () => setState(() {
+                                _offer = i;
+                                _step = _Step.pay;
+                              })),
+                        ]),
+                      ),
+              ),
             ]),
           ),
         ),
@@ -499,7 +562,7 @@ class _BuyScreenState extends State<BuyScreen> {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(o['name'].toString(), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-              Text(tr('nDays', {'n': '${o['days']}'}), style: TextStyle(color: VC.sub)),
+              Text(tr('nDays', {'n': '${_daysOf(_offer)}'}), style: TextStyle(color: VC.sub)),
             ]),
           ),
           TextButton(onPressed: () => setState(() => _step = _Step.plans), child: Text(tr('choosePlan'))),

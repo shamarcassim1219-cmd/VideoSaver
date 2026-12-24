@@ -19,6 +19,7 @@ import 'package:videosaver/screens/invite_screen.dart';
 import 'package:videosaver/screens/offline_screen.dart';
 import 'package:videosaver/screens/signup_otp_screen.dart';
 import 'package:videosaver/screens/support_screen.dart';
+import 'package:videosaver/screens/days_card.dart';
 import 'package:videosaver/screens/promo_code_screen.dart';
 import 'package:videosaver/screens/tools_pages.dart';
 import 'package:videosaver/screens/whatsapp_manage.dart';
@@ -210,7 +211,7 @@ final _mock = MockClient((r) async {
     ]});
   }
   if (p == '/api/pay/info') {
-    return _j({'offers': [{'id': 'o1', 'name': 'Monthly', 'days': 30, 'price': 'Rs. 500', 'amount': 500, 'tier': 'pro'}], 'dayPrice': {'pro': 20, 'voice': 50}, 'dayMax': 30, 'bank': {}, 'methods': [], if (_code) 'promo': {'code': 'KASUN10', 'percent': 10, 'until': now + 7 * 86400000, 'pending': false}});
+    return _j({'offers': [{'id': 'd1', 'name': 'DAILY', 'days': 1, 'price': 'Rs. 50', 'amount': 50, 'tier': 'pro', 'maxDays': 6}, {'id': 'w1', 'name': 'WEEKLY', 'days': 7, 'price': 'Rs. 350', 'amount': 350, 'tier': 'pro', 'maxDays': 29}, {'id': 'o1', 'name': 'MONTHLY', 'days': 30, 'price': 'Rs. 500', 'amount': 500, 'tier': 'pro', 'maxDays': 90}], 'dayPrice': {'pro': 0, 'voice': 50}, 'dayMax': 30, 'bank': {}, 'methods': [], if (_code) 'promo': {'code': 'KASUN10', 'percent': 10, 'until': now + 7 * 86400000, 'pending': false}});
   }
   if (p == '/api/support/list') return _j({'threads': []});
   if (p == '/api/support/thread') {
@@ -542,36 +543,63 @@ void main() {
         }
         Lang.I.code = 'en';
       }, () => _mock));
-  testWidgets('buy with a code', (t) => http.runWithClient(() async {
-        _code = true;
+  testWidgets('days inside a package', (t) => http.runWithClient(() async {
         for (final l in const ['si', 'en']) {
           await _start(t);
           Lang.I.code = l;
+          t.view.physicalSize = const Size(780, 2300);
+          t.view.devicePixelRatio = 2;
           await t.pumpWidget(_app(const BuyScreen()));
           await _wait(t, 5);
-          expect(find.text('Rs. 450'), findsOneWidget); // 500 - 10%
-          expect(find.text('Rs. 126'), findsOneWidget); // 7 days x 20 - 10%
-          await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/bc_$l.png'));
-          await t.drag(find.byType(ListView), const Offset(0, -700));
+          expect(find.byType(DaysPicker), findsNothing); // nothing on top, nothing open
+          await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/pk_${l}0.png'));
+          await t.tap(find.text('DAILY'));
           await _wait(t, 3);
-          await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/bc_${l}2.png'));
-          await t.tap(find.text('Rs. 450'));
-          await _wait(t, 4);
-          await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/bc_${l}3.png'));
+          for (var k = 0; k < 2; k++) {
+            await t.tap(find.byIcon(Icons.add_rounded));
+            await _wait(t, 1);
+          }
+          expect(find.text('Rs. 150'), findsOneWidget); // 3 days x 50
+          await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/pk_${l}1.png'));
+          await t.tap(find.text('WEEKLY'));
+          await _wait(t, 3);
+          expect(find.byType(DaysPicker), findsOneWidget); // the first one closed
+          expect(find.text('Rs. 50'), findsOneWidget); // and went back to its own price
+          for (var k = 0; k < 3; k++) {
+            await t.tap(find.byIcon(Icons.add_rounded));
+            await _wait(t, 1);
+          }
+          expect(find.text('Rs. 500'), findsNWidgets(2)); // 10 days x 50, and MONTHLY
+          await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/pk_${l}2.png'));
+          await t.tap(find.text('MONTHLY'));
+          await _wait(t, 3);
+          await t.tap(find.text('MONTHLY'));
+          await _wait(t, 3);
+          expect(find.byType(DaysPicker), findsNothing); // a second tap closes it
           await t.pumpWidget(const SizedBox());
           await _wait(t, 1);
         }
         Lang.I.code = 'en';
+        _code = true;
         await _start(t);
+        t.view.physicalSize = const Size(780, 2300);
+        t.view.devicePixelRatio = 2;
         await t.pumpWidget(_app(const BuyScreen()));
         await _wait(t, 5);
-        await t.tap(find.textContaining('126').last);
+        await t.tap(find.text('WEEKLY'));
+        await _wait(t, 3);
+        await t.tap(find.byIcon(Icons.add_rounded));
+        await _wait(t, 2);
+        expect(find.text('Rs. 360'), findsOneWidget); // 8 days = 400, minus 10%
+        await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/pk_code.png'));
+        await t.tap(find.textContaining('Continue'));
+        await _wait(t, 4);
+        await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/pk_pay.png'));
+        await t.tap(find.descendant(of: find.byType(GreenButton), matching: find.textContaining('360')));
         await _wait(t, 3);
         await t.tap(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextButton)).last);
         await _wait(t, 4);
-        debugPrint('PAID $_paid');
-        expect(_paid['promo'], 'KASUN10');
-        expect(_paid['price'], 126);
+        expect([_paid['days'], _paid['price'], _paid['offerId'], _paid['promo']], [8, 360, 'w1', 'KASUN10']);
         _code = false;
         await t.pumpWidget(const SizedBox());
         await _wait(t, 1);

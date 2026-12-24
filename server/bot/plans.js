@@ -726,26 +726,50 @@ export function walletCredit(device, amount, title = 'Wallet top-up', payId = ''
   save()
   return { ok: true, balance: w.bal }
 }
+/** The most days a package can be taken for: up to the day before the next longer package with the same things in it.
+ *  The least is the package's own days, so nobody gets the cheaper day of a long package for a few days. */
+export function packMax(o) {
+  if (!(priceAmount(o.price) > 0)) return o.days
+  const same = (x) => (x.tier || 'pro') === (o.tier || 'pro') && JSON.stringify([...(x.feats || ['*'])].sort()) === JSON.stringify([...(o.feats || ['*'])].sort())
+  const next = getOffers().filter((x) => x.days > o.days && priceAmount(x.price) > 0 && same(x)).map((x) => x.days)
+  return next.length ? Math.min(...next) - 1 : Math.max(o.days, Math.min(365, Math.max(30, o.days * 3)))
+}
+/** Price of a package for that many days: the package's own price of one day, whole rupees from 100 up. */
+export function packPrice(o, days) {
+  const a = priceAmount(o.price)
+  if (days === o.days || !(a > 0)) return a
+  const v = a * days / o.days
+  return v >= 100 ? Math.round(v) : Math.max(0.01, money(v))
+}
+/** The days the person chose for a package (nothing chosen = the package as it is), or null when that is not possible. */
+export function packDays(o, days) {
+  if (days === undefined || days === null || days === '') return o.days
+  const n = Number(days)
+  return Number.isInteger(n) && n >= o.days && n <= packMax(o) ? n : null
+}
 /** Buys offer #i with the wallet: takes the price, adds the days to the phone's plan right away. */
-export function walletBuy(device, index, id = '', promo = '') {
+export function walletBuy(device, index, id = '', promo = '', chosen, shown) {
   if (!goodDevice(device)) return { error: 'no_device', message: 'Device missing.' }
   const o = findOffer(index, id)
   if (!o) return { error: 'bad_plan', message: 'Choose a plan.' }
-  let price = priceAmount(o.price), off = null
+  const days = packDays(o, chosen)
+  if (!days) return { error: 'bad_days', message: `Choose ${o.days} to ${packMax(o)} days.` }
+  let price = packPrice(o, days), off = null
   if (promo) {
     off = promoCheck(device, promo)
     if (off.error) return off
     price = promoPrice(price, off.percent)
   }
   if (!(price > 0)) return { error: 'no_price', message: 'This plan cannot be paid from the wallet. Pay with a slip instead.' }
+  if (shown != null && Math.abs(Number(shown) - price) > 0.001) return { error: 'price_changed', message: 'The price has changed. Check it and try again.', price }
   const w = WL(device)
   if (w.bal + 0.0001 < price) return { error: 'low_balance', message: 'Not enough money in your wallet.', balance: money(w.bal), price, need: money(price - w.bal) }
   w.bal = money(w.bal - price)
-  addPlanKey(devKey(device), o.days, o.tier, o.feats)
+  addPlanKey(devKey(device), days, o.tier, o.feats)
   if (off) promoUse(device, 'wallet')
-  walletLog(w, { type: 'purchase', title: `${o.name} plan` + (off ? ` (-${off.percent}%)` : ''), amount: -price, days: o.days })
+  walletLog(w, { type: 'purchase', title: `${o.name} plan` + (days !== o.days ? ` (${days} days)` : '') + (off ? ` (-${off.percent}%)` : ''), amount: -price, days })
   save()
-  return { ok: true, balance: w.bal, days: o.days, price, offer: o.name, plan: { ...planOfDevice(device), now: Date.now() } }
+  return { ok: true, balance: w.bal, days, price, offer: o.name, plan: { ...planOfDevice(device), now: Date.now() } }
 }
 /** Days the person picks (1 to 30), paid from the wallet: what = 'pro' or one part ('voice'). perDay is the price the admin set. */
 export const PICK_MAX = 30
