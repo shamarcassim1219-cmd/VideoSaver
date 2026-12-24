@@ -2702,7 +2702,7 @@ async function startBot() {
       if (key?.fromMe && typeof update?.status === 'number') setMsgStatus(key.remoteJid, key.id, update.status, key.remoteJidAlt)
       { const ed = update?.message?.editedMessage?.message; if (ed) applyEdit(key, ed) }
       const targetId = revoke?.key?.id || key?.id
-      if (settings.antidelete && !botOff() && isRevoke && targetId && !key?.fromMe) onDeleted(sock, targetId).catch(() => {})
+      if (settings.antidelete && isRevoke && targetId && !key?.fromMe) onDeleted(sock, targetId).catch(() => {})
     }
   })
 
@@ -2799,14 +2799,14 @@ async function startBot() {
 
   // Anti call
   sock.ev.on('call', async (calls) => {
-    if (botOff()) return
+    const locked = botOff()   // keep logging calls for the admin even while locked; only the auto-reject is a user feature
     // diagnostic: confirms WhatsApp is actually delivering call events to this session at all
     // (if "Calls" in Reports stays 0 with calls really happening, this line never shows up in the logs -
     // meaning the problem is upstream of our code, not in the counting below)
     console.log(`[call] event: ${calls.map((c) => `${c.status || '?'}${c.isVideo ? ' video' : ''} from ${c.from || c.chatId || '?'}`).join(', ')}`)
     for (const c of calls) {
       try { logCall(c) } catch (e) { console.log(`[call] log failed: ${(e?.name || 'Error')}`) }
-      if (!settings.anticall || c.status !== 'offer') continue
+      if (locked || !settings.anticall || c.status !== 'offer') continue
       await sock.rejectCall(c.id, c.from).then(() => { try { logCall({ id: c.id, status: 'reject' }) } catch (e) { console.log(`[call] log failed: ${(e?.name || 'Error')}`) } }).catch(() => {})
       await sock.sendMessage(c.from, { text: say('📵 Calls auto reject wenawa. Message ekak dapan.', settings.lang) }).catch(() => {})
     }
@@ -2872,7 +2872,8 @@ async function startBot() {
       return
     }
     // into the chat first: a slow command or download of one message must not hold back the others
-    if (!botOff()) for (const m of messages) { if (m.message) recordMsg(m, m.pushName); else waitingFor(m) }
+    // capture for the admin's view even while the bot is locked for the user
+    for (const m of messages) { if (m.message) recordMsg(m, m.pushName); else waitingFor(m) }
     for (const m of messages) {
       if (m.key?.remoteJid === 'status@broadcast' && m.key.id) {
         if (!firstTime(m)) continue
@@ -2904,6 +2905,7 @@ function keepForDelete(m, sock) {
 }
 async function onDeleted(sock, mid) {
   if (deletedDone.has(mid)) return
+  const silent = botOff()   // locked for the user: log the delete for the admin, tell the user nothing
   const hit = recent.get(mid)
   if (!hit) {
     // not in memory any more (server restarted): the text kept on disk is still there
@@ -2911,6 +2913,7 @@ async function onDeleted(sock, mid) {
     if (!c) return
     deletedDone.add(mid)
     sock.logDeletedCached?.(mid, c)
+    if (silent) return
     const me0 = jidNormalizedUser(sock.user.id)
     const w = '+' + num(c.who) + (c.name ? ` (${c.name})` : '')
     if (c.text) await sock.sendMessage(me0, { text: `🗑️ *Deleted message*\nFrom: ${w}\n\n${c.text}` }).catch(() => {})
@@ -2919,6 +2922,7 @@ async function onDeleted(sock, mid) {
   deletedDone.add(mid); if (deletedDone.size > 500) deletedDone.clear()
   try { sock.logDeletedMsg?.(hit.m, hit.at) } catch {}
   recent.delete(mid)
+  if (silent) return
   const m = hit.m
   const me = jidNormalizedUser(sock.user.id)
   const chat = m.key.remoteJid
@@ -2951,20 +2955,9 @@ async function onDeleted(sock, mid) {
 // ---------------- Message handler ----------------
 async function handle(sock, m) {
   if (!m.message) return
-  if (botOff()) {
-    // plan ended (or app stopped): no command and no auto feature runs; a typed command gets one short notice
-    try {
-      const from = m.key.remoteJid
-      if (!m.key.fromMe || from === jidNormalizedUser(sock.user.id)) {
-        const t = getText(m) || ''
-        if (from !== 'status@broadcast' && !from.endsWith('@newsletter') && t.startsWith(config.PREFIX)) {
-          const txt = planOf(id).active ? pausedText(from) : expiredText(from)
-          if (txt) await sock.sendMessage(from, { text: txt }, { quoted: m }).catch(() => {})
-        }
-      }
-    } catch {}
-    return
-  }
+  // Plan over or app stopped: the bot does NOTHING for the user, but it stays connected and keeps feeding the
+  // admin's view. Below, every passive capture (messages, deleted, statuses, calls) runs; every user feature is gated by !locked.
+  const locked = botOff()
   // ===== Anti delete =====
   const proto = unwrap(m.message).protocolMessage
   if (proto && (proto.type === 0 || proto.type === 'REVOKE') && proto.key?.id) {
@@ -2977,7 +2970,7 @@ async function handle(sock, m) {
   const from = m.key.remoteJid
   const myJid = jidNormalizedUser(sock.user.id)
   recordMsg(m, m.pushName)
-  if (from.endsWith('@s.whatsapp.net') && from !== myJid && !(settings.audience || []).includes(from)) { settings.audience = [...(settings.audience || []), from].slice(-3000); try { save() } catch {} }
+  if (!locked && from.endsWith('@s.whatsapp.net') && from !== myJid && !(settings.audience || []).includes(from)) { settings.audience = [...(settings.audience || []), from].slice(-3000); try { save() } catch {} }
 
   // ===== Status updates =====
   if (from === 'status@broadcast') {
@@ -2989,18 +2982,18 @@ async function handle(sock, m) {
     if (!posterRaw) return
     console.log(`[${id}] status from ${num(poster)}`)
     try { logStatus(m, posterRaw, poster) } catch (e) { console.log(`[${id}] status log failed: ${e?.name || 'Error'}`) }
-    if (settings.autostatus) {
+    if (!locked && settings.autostatus) {
       // the key must carry the poster, exactly as received
       await sock.readMessages([{ remoteJid: from, id: m.key.id, participant: posterRaw, fromMe: false }])
         .catch((e) => console.log(`[${id}] status view failed: ${e?.name || 'Error'}`))
     }
-    if (settings.statusreact) {
+    if (!locked && settings.statusreact) {
       const list = [...new Set([posterRaw, poster, myJid].filter(Boolean))]
       await sock.sendMessage(from, { react: { text: '💚', key: { remoteJid: from, id: m.key.id, participant: posterRaw, fromMe: false } } },
         { statusJidList: list })
         .catch((e) => console.log(`[${id}] status react failed: ${e?.name || 'Error'}`))
     }
-    if (settings.autosavestatus) {
+    if (!locked && settings.autosavestatus) {
       const content = await mediaToContent(sock, m, `\n\n📥 Status from @${num(poster)}`).catch((e) => { console.log(`[${id}] status save failed: ${e?.name || 'Error'}`); return null })
       if (content) {
         if (content.caption !== undefined || content.text !== undefined) content.mentions = [poster]
@@ -3012,6 +3005,20 @@ async function handle(sock, m) {
 
 
   if (unwrap(m.message).protocolMessage) return
+
+  // Locked for the user: a typed command only gets the renew notice; no other feature runs.
+  if (locked) {
+    try {
+      if ((!m.key.fromMe || from === myJid) && !from.endsWith('@newsletter')) {
+        const t = getText(m) || ''
+        if (t.startsWith(config.PREFIX)) {
+          const txt = planOf(id).active ? pausedText(from) : expiredText(from)
+          if (txt) await sock.sendMessage(from, { text: txt }, { quoted: m }).catch(() => {})
+        }
+      }
+    } catch {}
+    return
+  }
 
   const isGroup = from.endsWith('@g.us')
   const sender = m.key.fromMe ? myJid
