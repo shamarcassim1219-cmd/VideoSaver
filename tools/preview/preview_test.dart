@@ -513,7 +513,10 @@ void main() {
     await t.tapAt(const Offset(200, 60));
     await _wait(t, 3);
   });
-  shot('zc6_box', () => const Scaffold(body: BotsScreen()), then: (t) async => expect(find.text('Zen Chat'), findsOneWidget));
+  shot('zc6_box', () { _loggedOut = true; return const Scaffold(body: BotsScreen()); }, then: (t) async {
+    expect(find.text('Zen Chat'), findsOneWidget);
+    _loggedOut = false;
+  });
   shot('c5_welcome', () => const WelcomePage());
   shot('9_invite_row', () => const Scaffold(body: SettingsScreen()), then: (t) async {
     await t.ensureVisible(find.byIcon(Icons.card_giftcard_rounded).first);
@@ -736,6 +739,7 @@ void main() {
                 await _wait(t, 1);
               }
             }
+            if (e.key == 'zenroom') await t.pump(const Duration(seconds: 32)); // the waiting request
             debugPrint('SIZES ${e.key} seen');
           } finally {
             t.platformDispatcher.clearTextScaleFactorTestValue();
