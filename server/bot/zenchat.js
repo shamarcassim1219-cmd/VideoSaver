@@ -123,7 +123,9 @@ const userOf = (id) => db.users[byId.get(String(id || ''))]
 const online = (id) => now() - (live.get(id) || 0) < ONLINE_MS
 const face = (u) => ({ id: u.id, name: u.name, pv: u.pv || 0, online: online(u.id) })
 const pairKey = (a, b) => [a, b].sort().join('_')
-const allowed = (acc) => db.on || db.testers.includes(String(C.accountEmail(acc) || '').toLowerCase())
+// ZEN_TESTERS in the server's settings (emails with commas): somebody can try it before Shamar has its page
+const envTesters = () => String(process.env.ZEN_TESTERS || '').toLowerCase().split(/[\s,]+/).filter(Boolean)
+const allowed = (acc) => { if (db.on) return true; const m = String(C.accountEmail(acc) || '').toLowerCase(); return !!m && (db.testers.includes(m) || envTesters().includes(m)) }
 /** For the app's Bots tab: is the Zen Chat box shown to this account? */
 export const zenFor = (acc) => !!acc && allowed(acc)
 const blockedPair = (a, b) => a.blocked?.includes(b.id) || b.blocked?.includes(a.id)
@@ -343,7 +345,8 @@ export async function zenApp(req, res, url, body, { acc, sendFile }) {
     }
     pairs.sort((a, b) => b.at - a.at)
     const room = listFor(me, null), last = room.at(-1)
-    return send(res, 200, { ok: true, me: face(me), count: count(), pairs: pairs.slice(0, 200),
+    return send(res, 200, { ok: true, me: face(me), count: count(),
+      here: Object.values(db.users).filter((u) => u.id !== me.id && !u.banned && online(u.id) && !blockedPair(me, u)).slice(0, 20).map(face), pairs: pairs.slice(0, 200),
       room: { last: last ? { ...out(last, me), name: userOf(last.from)?.name || '' } : null, new: Math.min(99, room.filter((m) => m.at > (me.roomRead || 0) && m.from !== me.id && !m.gone).length) },
       blocked: (me.blocked || []).map(userOf).filter(Boolean).map((u) => ({ id: u.id, name: u.name, pv: 0 })) })
   }

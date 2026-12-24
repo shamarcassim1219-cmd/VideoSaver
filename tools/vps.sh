@@ -18,7 +18,7 @@
 set -euo pipefail
 
 VPS="root@172.104.33.220"
-REPO="$HOME/zanebot-repo"
+REPO="${ZB_REPO:-$HOME/zanebot-repo}"    # ZB_REPO: another copy of the code, to try something before it is released
 PHONE_BOT="$HOME/vidro-bot"          # where the bot ran on the phone
 RUN="systemd-run --wait --pipe --quiet -p User=msbot -p EnvironmentFile=/etc/ms-bot.env -p WorkingDirectory=/opt/ms-bot/app /usr/bin/node"
 SSH="ssh -o StrictHostKeyChecking=accept-new $VPS"

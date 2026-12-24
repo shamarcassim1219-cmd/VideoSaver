@@ -66,6 +66,68 @@ String _when(num ms) {
   return d.year == n.year && d.month == n.month && d.day == n.day ? _time(ms) : '${d.day}/${d.month}';
 }
 
+String _dayName(num ms) {
+  final d = DateTime.fromMillisecondsSinceEpoch(ms.toInt()), n = DateTime.now();
+  final days = DateTime(n.year, n.month, n.day).difference(DateTime(d.year, d.month, d.day)).inHours / 24;
+  return days.round() == 0 ? tx('Today') : days.round() == 1 ? tx('Yesterday') : '${d.day}/${d.month}/${d.year}';
+}
+
+/// A quiet pattern behind the messages.
+class _Dots extends CustomPainter {
+  final Color color;
+  const _Dots(this.color);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()..color = color;
+    var odd = false;
+    for (var y = 12.0; y < size.height; y += 26, odd = !odd) {
+      for (var x = odd ? 25.0 : 12.0; x < size.width; x += 26) {
+        canvas.drawCircle(Offset(x, y), 1.4, p);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Dots old) => old.color != color;
+}
+
+/// Three dots that move while somebody writes.
+class _Writing extends StatefulWidget {
+  const _Writing();
+  @override
+  State<_Writing> createState() => _WritingState();
+}
+
+class _WritingState extends State<_Writing> with SingleTickerProviderStateMixin {
+  late final _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))..repeat();
+  @override
+  void dispose() {
+    _a.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        decoration: BoxDecoration(
+          color: VC.dark ? const Color(0xFF1D2824) : Colors.white,
+          borderRadius: const BorderRadius.only(topLeft: Radius.circular(18), topRight: Radius.circular(18), bottomRight: Radius.circular(18), bottomLeft: Radius.circular(5)),
+        ),
+        child: AnimatedBuilder(
+          animation: _a,
+          builder: (_, __) => Row(mainAxisSize: MainAxisSize.min, children: [
+            for (var i = 0; i < 3; i++)
+              Container(
+                margin: EdgeInsets.only(right: i < 2 ? 5 : 0),
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(shape: BoxShape.circle, color: VC.green.withAlpha(70 + (185 * (1 - (((_a.value * 3 - i) % 3) / 1.5 - 1).abs().clamp(0.0, 1.0))).round())),
+              ),
+          ]),
+        ),
+      );
+}
+
 /// Photo or first letter, with the green dot of somebody who is here.
 class ZenFace extends StatelessWidget {
   final String id, name;
@@ -191,6 +253,7 @@ class _ZenJoinState extends State<_ZenJoin> {
   Timer? _t;
   String? _bad;
   bool _free = false, _adult = false, _busy = false;
+  Uint8List? _photo; // sent right after the name was taken
 
   @override
   void dispose() {
@@ -216,11 +279,28 @@ class _ZenJoinState extends State<_ZenJoin> {
     });
   }
 
+  Future<void> _pick() async {
+    try {
+      final x = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 900, maxHeight: 900, imageQuality: 85);
+      final b = await x?.readAsBytes();
+      if (b != null && mounted) setState(() => _photo = b);
+    } catch (_) {
+      if (mounted) _say(context, tr('retry'));
+    }
+  }
+
   Future<void> _go() async {
     if (_busy) return;
     setState(() => _busy = true);
     try {
       await Zen.post('join', {'name': _name.text, 'adult': _adult});
+      if (_photo != null) {
+        try {
+          await Zen.post('photo', {'image': base64Encode(_photo!)});
+        } catch (e) {
+          if (mounted) _say(context, _why(e)); // he is in; the photo can be added again on the profile
+        }
+      }
       if (mounted) widget.onDone();
     } catch (e) {
       if (mounted) setState(() => _bad = _why(e));
@@ -229,65 +309,120 @@ class _ZenJoinState extends State<_ZenJoin> {
   }
 
   Widget _rule(IconData i, String t) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Icon(i, size: 20, color: VC.green),
-          const SizedBox(width: 10),
-          Expanded(child: Text(tx(t), style: const TextStyle(fontSize: 14, height: 1.35))),
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(children: [
+          IconBubble(i, size: 36),
+          const SizedBox(width: 12),
+          Expanded(child: Text(tx(t), style: const TextStyle(fontSize: 13.5, height: 1.35))),
         ]),
       );
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Zen Chat', style: TextStyle(fontWeight: FontWeight.w700))),
-        body: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 28), children: [
-          const Center(child: IconBubble(Icons.groups_rounded, size: 84)),
-          const SizedBox(height: 12),
-          Text(tx('Talk with everybody on Zanebot'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 18),
-          Text(tx('Your name in Zen Chat'), style: TextStyle(fontSize: 13, color: VC.sub)),
-          const SizedBox(height: 6),
-          TextField(
-            controller: _name,
-            onChanged: _changed,
-            maxLength: 20,
-            autocorrect: false,
-            inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9_.]'))],
-            decoration: InputDecoration(
-              prefixText: '@',
-              counterText: '',
-              filled: true,
-              fillColor: VC.card,
-              suffixIcon: _free ? Icon(Icons.check_circle_rounded, color: VC.green) : null,
-              errorText: _bad,
-              errorMaxLines: 3,
-              helperText: tx('English letters, numbers, _ and a dot. Your email and number are not shown.'),
-              helperMaxLines: 3,
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+  Widget build(BuildContext context) {
+    final n = _name.text.trim(), line = _bad ?? (_free ? tx('This name is free') : tx('English letters, numbers, _ and a dot. Your email and number are not shown.'));
+    final edge = _bad != null ? VC.red : _free ? VC.green : VC.line;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Zen Chat', style: TextStyle(fontWeight: FontWeight.w700))),
+      body: Column(children: [
+        Expanded(
+          child: ListView(padding: const EdgeInsets.fromLTRB(20, 10, 20, 16), children: [
+            Center(
+              child: Semantics(
+                button: true,
+                label: tx('Add a photo'),
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: _busy ? null : _pick,
+                  child: Stack(clipBehavior: Clip.none, children: [
+                    Container(
+                      padding: const EdgeInsets.all(5),
+                      decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: VC.green, width: 2.5)),
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 220),
+                        transitionBuilder: (w, a) => ScaleTransition(scale: Tween(begin: 0.85, end: 1.0).animate(a), child: FadeTransition(opacity: a, child: w)),
+                        child: _photo != null
+                            ? ClipOval(key: const ValueKey('p'), child: Image.memory(_photo!, width: 104, height: 104, fit: BoxFit.cover))
+                            : n.isEmpty
+                                ? IconBubble(Icons.person_rounded, key: const ValueKey('e'), size: 104, bg: VC.card)
+                                : ZenFace(key: ValueKey(n[0].toLowerCase()), id: n[0].toLowerCase(), name: n, size: 104),
+                      ),
+                    ),
+                    Positioned(
+                      right: 2,
+                      bottom: 2,
+                      child: Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(color: VC.green, shape: BoxShape.circle, border: Border.all(color: VC.bg, width: 3)),
+                        child: const Icon(Icons.photo_camera_rounded, size: 17, color: Colors.white),
+                      ),
+                    ),
+                  ]),
+                ),
+              ),
             ),
-          ),
-          const SizedBox(height: 14),
-          VCard(
-            child: Column(children: [
-              _rule(Icons.public_rounded, 'Everybody can read what you write in the public chat.'),
-              _rule(Icons.favorite_rounded, 'Be kind. No sexual, hateful or illegal things.'),
-              _rule(Icons.shield_rounded, 'Never send money, passwords or codes to people you do not know.'),
-              _rule(Icons.flag_rounded, 'Something wrong? Hold the message and report it. The team then sees that message.'),
+            const SizedBox(height: 14),
+            Text(tx('Talk with everybody on Zanebot'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 4),
+            Text(tx('Choose a name and say hello'), textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: VC.sub)),
+            const SizedBox(height: 20),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(18), border: Border.all(color: edge, width: 1.6)),
+              padding: const EdgeInsets.fromLTRB(16, 4, 12, 4),
+              child: Row(children: [
+                Text('@', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800, color: VC.green)),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: TextField(
+                    controller: _name,
+                    onChanged: _changed,
+                    maxLength: 20,
+                    autocorrect: false,
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+                    inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9_.]'))],
+                    decoration: InputDecoration(hintText: tx('Your name'), counterText: '', border: InputBorder.none, hintStyle: TextStyle(color: VC.sub, fontWeight: FontWeight.w500)),
+                  ),
+                ),
+                if (_bad != null) Icon(Icons.error_rounded, color: VC.red) else if (_free) Icon(Icons.check_circle_rounded, color: VC.green),
+              ]),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(6, 8, 6, 0),
+              child: Text(line, style: TextStyle(fontSize: 12.5, height: 1.35, color: _bad != null ? VC.red : _free ? VC.green : VC.sub)),
+            ),
+            const SizedBox(height: 18),
+            VCard(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Column(children: [
+                _rule(Icons.public_rounded, 'Everybody can read what you write in the public chat.'),
+                _rule(Icons.favorite_rounded, 'Be kind. No sexual, hateful or illegal things.'),
+                _rule(Icons.shield_rounded, 'Never send money, passwords or codes to people you do not know.'),
+                _rule(Icons.flag_rounded, 'Something wrong? Hold the message and report it. The team then sees that message.'),
+              ]),
+            ),
+          ]),
+        ),
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => setState(() => _adult = !_adult),
+                child: Row(children: [
+                  Checkbox(value: _adult, activeColor: VC.green, onChanged: (v) => setState(() => _adult = v ?? false)),
+                  Expanded(child: Text(tx('I am 18 or older and I will keep these rules'), style: const TextStyle(fontSize: 13.5, height: 1.3))),
+                ]),
+              ),
+              const SizedBox(height: 8),
+              GreenButton(tx('Start'), busy: _busy, onPressed: _adult && n.length >= 4 && _bad == null ? _go : null),
             ]),
           ),
-          const SizedBox(height: 6),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            controlAffinity: ListTileControlAffinity.leading,
-            activeColor: VC.green,
-            value: _adult,
-            onChanged: (v) => setState(() => _adult = v ?? false),
-            title: Text(tx('I am 18 or older and I will keep these rules'), style: const TextStyle(fontSize: 14)),
-          ),
-          const SizedBox(height: 8),
-          GreenButton(tx('Start'), busy: _busy, onPressed: _adult && _name.text.trim().length >= 4 ? _go : null),
-        ]),
-      );
+        ),
+      ]),
+    );
+  }
 }
 
 /// The public room and the private chats.
@@ -362,7 +497,7 @@ class _ZenHomeState extends State<_ZenHome> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final d = _d, me = (d?['me'] as Map?) ?? const {}, room = (d?['room'] as Map?) ?? const {}, pairs = ((d?['pairs'] as List?) ?? const []).cast<Map>();
-    final count = (d?['count'] as num?)?.toInt() ?? 0;
+    final count = (d?['count'] as num?)?.toInt() ?? 0, here = ((d?['here'] as List?) ?? const []).cast<Map>();
     return Scaffold(
       appBar: AppBar(title: const Text('Zen Chat', style: TextStyle(fontWeight: FontWeight.w700)), actions: [
         IconButton(tooltip: tx('Search a name'), onPressed: () => _open(const _ZenPeople()), icon: const Icon(Icons.search_rounded)),
@@ -414,22 +549,52 @@ class _ZenHomeState extends State<_ZenHome> with WidgetsBindingObserver {
                     ),
                   ),
                 ),
-                const SizedBox(height: 10),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: ActionChip(
-                    avatar: const Icon(Icons.circle, size: 11, color: Color(0xFF2ECC71)),
-                    label: Text(tx('{n} here now', {'n': '$count'})),
-                    backgroundColor: VC.soft,
-                    side: BorderSide(color: VC.line),
-                    shape: const StadiumBorder(),
-                    onPressed: () => _open(const _ZenPeople()),
+                const SizedBox(height: 18),
+                InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => _open(const _ZenPeople()),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 2, 0, 6),
+                    child: Row(children: [
+                      const Icon(Icons.circle, size: 10, color: Color(0xFF2ECC71)),
+                      const SizedBox(width: 7),
+                      Expanded(child: Text(tx('{n} here now', {'n': '$count'}), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700))),
+                      Icon(Icons.chevron_right_rounded, color: VC.chevron),
+                    ]),
                   ),
                 ),
+                if (here.isNotEmpty)
+                  SizedBox(
+                    height: 92,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      itemCount: here.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 6),
+                      itemBuilder: (_, i) => InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () => zenPerson(context, here[i].cast<String, dynamic>()),
+                        child: SizedBox(
+                          width: 68,
+                          child: Column(children: [
+                            ZenFace.of(here[i], size: 54),
+                            const SizedBox(height: 5),
+                            Text('${here[i]['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, textScaler: TextScaler.noScaling, style: TextStyle(fontSize: 11.5, color: VC.sub)),
+                          ]),
+                        ),
+                      ),
+                    ),
+                  ),
                 const SizedBox(height: 14),
                 SectionLabel(tx('Private messages')),
                 if (pairs.isEmpty)
-                  Padding(padding: const EdgeInsets.fromLTRB(6, 10, 6, 10), child: Text(tx('Tap a person in the public chat to write to them alone.'), style: TextStyle(color: VC.sub, height: 1.4)))
+                  VCard(
+                    child: Row(children: [
+                      const IconBubble(Icons.chat_bubble_rounded, size: 40),
+                      const SizedBox(width: 12),
+                      Expanded(child: Text(tx('Tap a person in the public chat to write to them alone.'), style: TextStyle(color: VC.sub, height: 1.4))),
+                    ]),
+                  )
                 else
                   VCard(
                     padding: EdgeInsets.zero,
@@ -1130,6 +1295,8 @@ class _ZenRoomState extends State<ZenRoom> with WidgetsBindingObserver {
           ),
           body: Column(children: [
             Expanded(
+              child: CustomPaint(
+              painter: _Dots(VC.sub.withAlpha(VC.dark ? 20 : 26)),
               child: !_loaded && _msgs.isEmpty
                   ? Center(child: _err == null ? CircularProgressIndicator(color: VC.green) : Padding(padding: const EdgeInsets.all(30), child: Text(_err!, textAlign: TextAlign.center)))
                   : _msgs.isEmpty
@@ -1141,10 +1308,11 @@ class _ZenRoomState extends State<ZenRoom> with WidgetsBindingObserver {
                           itemCount: _msgs.length,
                           itemBuilder: (_, i) {
                             final k = _msgs.length - 1 - i;
-                            return _bubble(_msgs[k], k > 0 ? _msgs[k - 1] : null);
+                            return _bubble(_msgs[k], k > 0 ? _msgs[k - 1] : null, i > 0 ? _msgs[k + 1] : null);
                           },
                         ),
-            ),
+            )),
+            if (((_st['typing'] as List?) ?? const []).isNotEmpty) const Align(alignment: Alignment.centerLeft, child: Padding(padding: EdgeInsets.fromLTRB(12, 0, 0, 4), child: _Writing())),
             if (_err != null && _loaded)
               Container(width: double.infinity, color: VC.red.withAlpha(30), padding: const EdgeInsets.all(12), child: Text(_err!, textAlign: TextAlign.center, style: TextStyle(color: VC.red, fontSize: 13)))
             else if (blocked)
@@ -1171,10 +1339,12 @@ class _ZenRoomState extends State<ZenRoom> with WidgetsBindingObserver {
         );
       });
 
-  Widget _bubble(Map<String, dynamic> m, Map<String, dynamic>? before) {
+  Widget _bubble(Map<String, dynamic> m, Map<String, dynamic>? before, Map<String, dynamic>? next) {
     final me = m['me'] == true, k = m['k'], from = m['from'].toString();
     final first = before == null || before['from'] != from || (m['at'] as num) - (before['at'] as num) > 300000;
     final day = before == null || DateTime.fromMillisecondsSinceEpoch((before['at'] as num).toInt()).day != DateTime.fromMillisecondsSinceEpoch((m['at'] as num).toInt()).day;
+    // the last one of a row gets the small corner, like a speech bubble
+    final end = next == null || next['from'] != from || (next['at'] as num) - (m['at'] as num) > 300000;
     final p = _people[from], off = k == 'gone' || k == 'hidden';
     final read = !_room && me && ((_st['read'] as num?) ?? 0) >= (m['at'] as num);
     final re = m['re'] as Map?;
@@ -1186,7 +1356,13 @@ class _ZenRoomState extends State<ZenRoom> with WidgetsBindingObserver {
         constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.74),
         decoration: BoxDecoration(
           color: me ? (VC.dark ? const Color(0xFF0B5D45) : const Color(0xFFD7F5E3)) : (VC.dark ? const Color(0xFF1D2824) : Colors.white),
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.only(
+            topLeft: const Radius.circular(18),
+            topRight: const Radius.circular(18),
+            bottomLeft: Radius.circular(!me && end ? 5 : 18),
+            bottomRight: Radius.circular(me && end ? 5 : 18),
+          ),
+          boxShadow: [BoxShadow(color: Colors.black.withAlpha(22), blurRadius: 3, offset: const Offset(0, 1))],
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           if (_room && !me && first)
@@ -1241,16 +1417,17 @@ class _ZenRoomState extends State<ZenRoom> with WidgetsBindingObserver {
       if (day)
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 10),
-          child: Text(() {
-            final d = DateTime.fromMillisecondsSinceEpoch((m['at'] as num).toInt());
-            return '${d.day}/${d.month}/${d.year}';
-          }(), style: TextStyle(fontSize: 12, color: VC.sub)),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 5),
+            decoration: BoxDecoration(color: VC.dark ? const Color(0xFF1D2824) : Colors.white, borderRadius: BorderRadius.circular(12)),
+            child: Text(_dayName(m['at'] as num), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: VC.sub)),
+          ),
         ),
       Row(mainAxisAlignment: me ? MainAxisAlignment.end : MainAxisAlignment.start, crossAxisAlignment: CrossAxisAlignment.end, children: [
         if (_room && !me)
           Padding(
             padding: const EdgeInsets.only(right: 7),
-            child: first
+            child: end
                 ? InkWell(customBorder: const CircleBorder(), onTap: () => zenPerson(context, _person(m)), child: ZenFace(id: from, name: (p?['name'] ?? '').toString(), pv: (p?['pv'] as num?)?.toInt() ?? 0, size: 32))
                 : const SizedBox(width: 32),
           ),

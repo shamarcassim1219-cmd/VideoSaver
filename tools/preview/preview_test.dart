@@ -267,7 +267,7 @@ final _mock = MockClient((r) async {
   }
   if (p == '/api/zen/me') return _j({'ok': true, 'me': _zenNew ? null : {'id': 'me1', 'name': 'shamar', 'pv': 0, 'online': true}, 'count': 47});
   if (p == '/api/zen/join') return r.body.contains('kasun') ? http.Response(jsonEncode({'error': 'taken', 'message': 'Somebody already has this name.'}), 409) : _j({'ok': true, 'free': true, 'me': {'id': 'me1', 'name': 'x'}});
-  if (p == '/api/zen/list') return _j({'ok': true, 'me': {'id': 'me1', 'name': 'shamar', 'pv': 0}, 'count': 47, 'blocked': [{'id': 'z9', 'name': 'spammer', 'pv': 0}],
+  if (p == '/api/zen/list') return _j({'ok': true, 'me': {'id': 'me1', 'name': 'shamar', 'pv': 0}, 'count': 47, 'here': [for (final n in ['dilini', 'kasun', 'nimali', 'tharu', 'malith_long_name', 'ishara']) {'id': 'p$n', 'name': n, 'pv': 0, 'online': true}], 'blocked': [{'id': 'z9', 'name': 'spammer', 'pv': 0}],
     'room': {'new': 12, 'last': {'id': 'q', 'k': 'text', 'text': 'Anyone from Kandy here?', 'name': 'kasun', 'me': false, 'at': now}},
     'pairs': [{'id': 'a1', 'name': 'nimali', 'pv': 0, 'online': true, 'at': now - 60000, 'new': 2, 'last': {'k': 'text', 'text': 'Yes, I am new here', 'me': false}}, {'id': 'a2', 'name': 'ravi_', 'pv': 0, 'online': false, 'at': now - 90000000, 'new': 0, 'last': {'k': 'voice', 'me': true}}]});
   if (p == '/api/zen/people') return _j({'ok': true, 'count': 47, 'people': [for (final n in ['dilini', 'kasun', 'nimali', 'sahan99']) {'id': 'p$n', 'name': n, 'pv': 0, 'online': n != 'sahan99'}]});
@@ -706,6 +706,7 @@ void main() {
     'contact': () => const ContactScreen(),
     'welcome': () => const WelcomePage(),
     'zen': () => const ZenChatPage(),
+    'zenjoin': () { _zenNew = true; return const ZenChatPage(); },
     'zenroom': () => const ZenRoom(),
     'code2': () => const PromoCodeScreen(),
     'iupdate': () => IphoneUpdatePage(updater: appUpdater),
@@ -739,6 +740,7 @@ void main() {
                 await _wait(t, 1);
               }
             }
+            _zenNew = false;
             if (e.key == 'zenroom') await t.pump(const Duration(seconds: 32)); // the waiting request
             debugPrint('SIZES ${e.key} seen');
           } finally {
