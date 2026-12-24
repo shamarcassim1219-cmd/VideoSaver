@@ -83,7 +83,10 @@ try {
   const W = (body) => call('/api/wallet/buy', { token: TA, dev: 'android-audit-phone-000a', body })
   const dp = await adm('/admin/offers', { offers: [{ name: 'Audit', days: 30, price: 'Rs. 300', tier: 'pro' }] }); ok(dp.c === 200, 'offers ' + dp.c)
   const g = await adm('/admin/wallet/adjust', { device: accOf('a@audit.test'), amount: 1000 }); ok(g.c === 200, 'wallet adjust ' + g.c + g.t.slice(0, 80))
-  const many = await Promise.all(Array.from({ length: 12 }, () => W({ offer: 0, price: 1, amount: 1, days: 9999 }))); const paid = many.filter((x) => x.c === 200)
+  // own prices and days are refused, and take nothing
+  for (const x of [{ price: 1 }, { days: 9999 }, { days: 1 }, { days: 29 }, { days: 30.5 }, { days: -30 }, { days: 31, price: 300 }, { days: '1e9' }]) { const y = await W({ offer: 0, ...x }); ok(y.c === 400, 'own price or days ' + JSON.stringify(x) + ' ' + y.c) }
+  ok((await W({ what: 'pro', days: 7, price: 7 })).c === 400, 'Pro is still sold by the day')
+  const many = await Promise.all(Array.from({ length: 12 }, () => W({ offer: 0, amount: 1, days: 30, price: 300 }))); const paid = many.filter((x) => x.c === 200)
   const left = (await call('/api/wallet', { token: TA, dev: 'android-audit-phone-000a', body: {} })).j?.balance
   ok(paid.length === 3 && left === 100, `12 buys at once with 1000: ${paid.length} went through, ${left} left`)
   for (const x of [{ offer: -1 }, { offer: 0, promo: 'AUDIT20', percent: 100 }, { what: 'pro', days: -5, price: -100 }, { what: 'pro', days: 1, price: 0 }, { what: '__proto__', days: 1 }]) { const y = await W(x); ok(y.c >= 400, 'strange buy ' + JSON.stringify(x) + ' ' + y.c) }
