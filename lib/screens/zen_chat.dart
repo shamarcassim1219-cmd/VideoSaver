@@ -832,12 +832,22 @@ class _ZenRoomState extends State<ZenRoom> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _recT?.cancel();
     _quiet?.cancel();
-    if (_recording) _rec.stop().then((p) => p == null ? null : File(p).delete()).catchError((_) => null).whenComplete(_rec.dispose);
-    else _rec.dispose();
+    _endRec(_recording);
     _kept[_with] = _msgs.length > 40 ? _msgs.sublist(_msgs.length - 40) : _msgs;
     _text.dispose();
     _scroll.dispose();
     super.dispose();
+  }
+
+  /// The page was closed: a voice message that was being recorded is thrown away.
+  Future<void> _endRec(bool on) async {
+    try {
+      final p = on ? await _rec.stop() : null;
+      if (p != null) await File(p).delete();
+    } catch (_) {}
+    try {
+      await _rec.dispose();
+    } catch (_) {}
   }
 
   @override
