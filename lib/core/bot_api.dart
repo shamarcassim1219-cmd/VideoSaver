@@ -455,15 +455,16 @@ class BotApi {
   Future<Map<String, dynamic>> sendImage(String jid, List<int> bytes, {String caption = ''}) =>
       api('/api/chat/send-media', body: {'jid': jid, 'kind': 'image', 'data': base64Encode(bytes), if (caption.isNotEmpty) 'caption': caption});
   /// Any media from the chat screen. kind: image | video | audio | sticker. once = the receiver can open it one time only.
-  Future<Map<String, dynamic>> sendMedia(String jid, String kind, List<int> bytes, {String caption = '', bool once = false, int secs = 0}) =>
+  Future<Map<String, dynamic>> sendMedia(String jid, String kind, List<int> bytes, {String caption = '', bool once = false, int secs = 0, String? reply}) =>
       api('/api/chat/send-media', body: {
+        if (reply != null) 'reply': reply,
         'jid': jid, 'kind': kind, 'data': base64Encode(bytes),
         if (caption.isNotEmpty) 'caption': caption,
         if (once) 'once': true,
         if (secs > 0) 'secs': secs,
       });
   /// Sends one of the kept "My WhatsApp stickers" by its id: the server has the picture, so nothing is uploaded.
-  Future<Map<String, dynamic>> sendKeptSticker(String jid, String id) => api('/api/chat/send-sticker', body: {'jid': jid, 'id': id});
+  Future<Map<String, dynamic>> sendKeptSticker(String jid, String id, {String? reply}) => api('/api/chat/send-sticker', body: {'jid': jid, 'id': id, if (reply != null) 'reply': reply});
   /// Sends any file as a document (keeps its name and type), like WhatsApp's Document attach.
   Future<Map<String, dynamic>> sendDocument(String jid, List<int> bytes, {required String name, required String mime}) =>
       api('/api/chat/send-media', body: {'jid': jid, 'kind': 'file', 'data': base64Encode(bytes), 'name': name, 'mime': mime});

@@ -646,7 +646,8 @@ Widget _row({required Widget lead, required String title, String sub = '', Color
 /// The ticks of one of our own messages: one = sent, two = delivered, two blue = read.
 Widget _ticks(Object? st, Color grey, {double size = 15}) {
   final n = (st as num?) ?? 0;
-  return Icon(n >= 3 ? Icons.done_all_rounded : Icons.done_rounded, size: size, color: n >= 4 ? const Color(0xFF53BDEB) : grey);
+  if (n < 0) return Icon(Icons.error_outline_rounded, size: size, color: VC.red); // not sent: a tap tries again
+  return Icon(n == 0 ? Icons.schedule_rounded : n >= 3 ? Icons.done_all_rounded : Icons.done_rounded, size: size, color: n >= 4 ? const Color(0xFF53BDEB) : grey);
 }
 
 /// Copies [text]. Used by every list where a message can be held.
@@ -1056,7 +1057,7 @@ class _ChatsPageState extends State<ChatsPage> {
         name: mine ? tx('My status') : g['name'].toString(),
         seen: [for (final x in items.reversed) !mine && at(x) <= got],
         face: (size) => _Avatar(g['name'].toString(), size: size, jid: g['jid']?.toString()),
-        onTap: () => mine ? _showContactStatuses(c, tx('My status'), items) : _playStories(c, g['jid'].toString(), g['name'].toString()),
+        onTap: () => mine ? _openStories(c, tx('My status'), items) : _playStories(c, g['jid'].toString(), g['name'].toString()),
       );
     }
 
@@ -1590,6 +1591,97 @@ class _ChatPageState extends State<ChatPage> {
     super.dispose();
   }
 
+  // ---------- what was just sent ----------
+  // like in WhatsApp: it stands in the chat at once with a clock, and the next one can be written while it is still on its way
+  final List<Map> _out = [];
+  Future<void> _queue = Future.value();
+  int _outN = 0;
+  List<Map> get _all => _out.isEmpty ? _msgs : [..._msgs, ..._out];
+
+  /// The message that is answered; the banner closes the moment the answer goes.
+  Map? _takeReply() {
+    final m = _replyTo;
+    if (m != null && mounted) setState(() => _replyTo = null);
+    return m;
+  }
+
+  Map? _quoteOf(Map? m) {
+    if (m == null) return null;
+    final k = (m['kind'] ?? 'text').toString(), t = _msgText(m);
+    return {'id': m['id'], 'text': t.isEmpty ? (k == 'text' ? '' : tr('k_$k')) : t, if (k != 'text') 'k': k, 'mine': m['fromMe'] == true};
+  }
+
+  void _ship(Map m, Future<Map<String, dynamic>> Function() go) {
+    m
+      ..['id'] = 'out-${_outN++}'
+      ..['fromMe'] = true
+      ..['st'] = 0
+      ..['at'] = math.max(DateTime.now().millisecondsSinceEpoch, _all.isEmpty ? 0 : ((_all.last['at'] as num?) ?? 0).toInt() + 1)
+      ..['go'] = go;
+    setState(() => _out.add(m));
+    WidgetsBinding.instance.addPostFrameCallback((_) => _toBottom());
+    _push(m);
+  }
+
+  void _push(Map m) {
+    // one after the other, so that they arrive in the order they were written
+    _queue = _queue.then((_) async {
+      if (!mounted || !_out.contains(m)) return;
+      m['way'] = true;
+      try {
+        final r = await (m['go'] as Future<Map<String, dynamic>> Function())();
+        if (!mounted) return;
+        setState(() {
+          _out.remove(m);
+          _set(r);
+        });
+      } catch (e) {
+        if (!mounted || !_out.contains(m)) return;
+        setState(() {
+          m['st'] = -1;
+          m['way'] = false;
+        });
+        _toast(context, _err(e));
+      }
+    });
+  }
+
+  void _again(Map m) {
+    HapticFeedback.selectionClick();
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: VC.dialog,
+      showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(leading: Icon(Icons.refresh_rounded, color: VC.green), title: Text(tx('Try again')), onTap: () {
+            Navigator.pop(c);
+            setState(() => m['st'] = 0);
+            _push(m);
+          }),
+          ListTile(leading: Icon(Icons.delete_outline_rounded, color: VC.red), title: Text(tx('Delete')), onTap: () {
+            Navigator.pop(c);
+            setState(() => _out.remove(m));
+          }),
+        ]),
+      ),
+    );
+  }
+
+  /// The chat asked by itself can bring our message before the answer to the sending does: then it is not shown twice.
+  void _arrived(List<Map> next) {
+    if (_out.isEmpty) return;
+    final had = {for (final m in _msgs) m['id']};
+    final fresh = [for (final m in next) if (m['fromMe'] == true && !had.contains(m['id'])) m];
+    _out.removeWhere((o) {
+      if (o['way'] != true) return false; // not sent yet
+      final i = fresh.indexWhere((m) => (m['kind'] ?? 'text') == (o['kind'] ?? 'text') && _msgText(m).trim() == _msgText(o).trim());
+      if (i < 0) return false;
+      fresh.removeAt(i);
+      return true;
+    });
+  }
+
   void _set(Map r) {
     final atEnd = !_scroll.hasClients || _scroll.position.pixels < 60;
     final next = ((r['msgs'] as List?) ?? []).cast<Map>();
@@ -1598,6 +1690,7 @@ class _ChatPageState extends State<ChatPage> {
     for (final m in next) {
       if (m['fromMe'] == true && (seen[m['id']] ?? 0) > ((m['st'] as num?) ?? 0)) m['st'] = seen[m['id']];
     }
+    _arrived(next);
     _msgs = next;
     _msgsTick.value++;
     _ChatKeep.put(widget.jid, r);
@@ -1610,14 +1703,23 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   // a message found by the search can be far up: then the whole kept chat is loaded
-  String get _limit => widget.at.isEmpty ? '200' : '800';
+  bool _deep = false; // the whole kept chat was asked for
+  String get _limit => widget.at.isEmpty && !_deep ? '200' : '800';
   final _atKey = GlobalKey();
   String _atId = ''; // this one is marked for a moment
+  int _seenLow = 0; // the place (from the newest) of a message that is being built now
 
   /// Goes up page by page until the message is there (only what is on the screen is built).
   Future<void> _goTo(String id) async {
     if (id.isEmpty || !mounted) return;
-    if (!_msgs.any((m) => m['id']?.toString() == id)) return _toast(context, tx('This message is not here any more.'));
+    if (!_msgs.any((m) => m['id']?.toString() == id) && !_deep) {
+      _deep = true;
+      await _load();
+      if (!mounted) return;
+    }
+    final to = _all.length - 1 - _all.indexWhere((m) => m['id']?.toString() == id);
+    if (to >= _all.length) return _toast(context, tx('This message is not here any more.'));
+    HapticFeedback.selectionClick();
     setState(() => _atId = id);
     for (var i = 0; i < 400; i++) {
       await WidgetsBinding.instance.endOfFrame;
@@ -1627,8 +1729,11 @@ class _ChatPageState extends State<ChatPage> {
         await Scrollable.ensureVisible(c, alignment: 0.5, duration: const Duration(milliseconds: 200));
         break;
       }
-      if (!_scroll.hasClients || _scroll.position.pixels >= _scroll.position.maxScrollExtent) break;
-      _scroll.jumpTo(math.min(_scroll.position.maxScrollExtent, _scroll.position.pixels + _scroll.position.viewportDimension * 0.9));
+      if (!_scroll.hasClients) break;
+      // it can stand above or below what is on the screen
+      final p = _scroll.position, up = _seenLow < to;
+      if (up ? p.pixels >= p.maxScrollExtent : p.pixels <= 0) break;
+      _scroll.jumpTo((p.pixels + (up ? 1 : -1) * p.viewportDimension * 0.9).clamp(0.0, p.maxScrollExtent));
       WidgetsBinding.instance.scheduleFrame();
     }
     await Future<void>.delayed(const Duration(seconds: 2));
@@ -1759,6 +1864,11 @@ class _ChatPageState extends State<ChatPage> {
           _unselect();
           _startReply(m);
         }),
+        if (m['kind'] == 'sticker')
+          act(Icons.star_border_rounded, tx('Save to my stickers'), () {
+            _unselect();
+            _keepSticker(m['id'].toString());
+          }),
         if (text.isNotEmpty)
           act(Icons.copy_rounded, tx('Copy'), () {
             _unselect();
@@ -2307,6 +2417,7 @@ class _ChatPageState extends State<ChatPage> {
             Text(t, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: VC.sub)),
           ]),
         ),
+        if (!editing && _quotePic({'id': m['id'], 'k': m['kind']}) != null) _quotePic({'id': m['id'], 'k': m['kind']})!,
         IconButton(
           icon: const Icon(Icons.close_rounded, size: 20),
           onPressed: () => setState(() {
@@ -2320,22 +2431,10 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _sendPhoto(EditedPhoto e) async {
-    if (_sending || !mounted) return;
+    if (!mounted) return;
     if (e.bytes.length > 6000000) return _toast(context, tr('mediaTooBig'));
-    setState(() => _sending = true);
-    try {
-      final r = await BotApi.I.sendMedia(widget.jid, 'image', e.bytes, caption: e.caption.trim(), once: e.once);
-      if (mounted) setState(() => _set(r));
-      _toBottom();
-    } catch (x) {
-      // what was drawn is not lost: it can be sent again
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(duration: const Duration(seconds: 15), content: Text(_err(x)), action: SnackBarAction(label: tx('Try again'), onPressed: () => _sendPhoto(e))));
-      }
-    }
-    if (mounted) setState(() => _sending = false);
+    final re = _takeReply(), cap = e.caption.trim();
+    _ship({'kind': 'image', 'caption': cap, 'mem': e.bytes, if (e.once) 'vo': true, if (re != null) 'q': _quoteOf(re)}, () => BotApi.I.sendMedia(widget.jid, 'image', e.bytes, caption: cap, once: e.once, reply: re?['id']?.toString()));
   }
 
   /// Take a photo with the camera and send it, like WhatsApp's camera button in the bar.
@@ -2406,11 +2505,9 @@ class _ChatPageState extends State<ChatPage> {
         builder: (_) => _MediaPreview(kind: kind, bytes: bytes, name: x.name, once: once, caption: kind == 'sticker' ? '' : _text.text),
       );
       if (cap == null || !mounted) return;
-      setState(() => _sending = true);
-      final r = await BotApi.I.sendMedia(widget.jid, kind, bytes, caption: kind == 'sticker' ? '' : cap.trim(), once: once);
       if (kind != 'sticker') _text.clear();
-      if (mounted) setState(() => _set(r));
-      _toBottom();
+      final re = _takeReply(), words = kind == 'sticker' ? '' : cap.trim();
+      _ship({'kind': kind, 'caption': words, if (kind == 'sticker') 'mem': bytes, if (re != null) 'q': _quoteOf(re)}, () => BotApi.I.sendMedia(widget.jid, kind, bytes, caption: words, once: once, reply: re?['id']?.toString()));
     } catch (e) {
       if (mounted) _toast(context, _err(e));
     }
@@ -2419,16 +2516,15 @@ class _ChatPageState extends State<ChatPage> {
 
   /// The sticker tray: your WhatsApp stickers (kept from your chats). Tap one and it goes straight away.
   Future<void> _openStickers() async {
-    if (_sending || _recording) return;
+    if (_recording) return;
     await showModalBottomSheet<void>(
       context: context,
       backgroundColor: VC.dark ? const Color(0xFF111B21) : Colors.white,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
       builder: (_) => _ChatStickerSheet(
-        jid: widget.jid,
-        onSent: (r) {
-          if (mounted) setState(() => _set(r));
-          _toBottom();
+        onPick: (id) {
+          final re = _takeReply();
+          _ship({'kind': 'sticker', 'caption': '', 'kept': id, if (re != null) 'q': _quoteOf(re)}, () => BotApi.I.sendKeptSticker(widget.jid, id, reply: re?['id']?.toString()));
         },
       ),
     );
@@ -2652,25 +2748,9 @@ class _ChatPageState extends State<ChatPage> {
 
   /// Not sent (no signal, the bot is starting): the words are not lost, one tap sends them again.
   Future<void> _sendVoice(Uint8List b, int secs, bool once) async {
-    if (!mounted || _sending) return;
-    setState(() => _sending = true);
-    try {
-      final r = await BotApi.I.sendMedia(widget.jid, 'audio', b, once: once, secs: secs);
-      if (mounted) setState(() => _set(r));
-      _toBottom();
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(
-            duration: const Duration(seconds: 12),
-            content: Text('${tx('The voice message was not sent.')} ${_err(e)}'),
-            action: SnackBarAction(label: tr('retry'), onPressed: () => _sendVoice(b, secs, once)),
-          ));
-      }
-    } finally {
-      if (mounted) setState(() => _sending = false);
-    }
+    if (!mounted) return;
+    final re = _takeReply();
+    _ship({'kind': 'audio', 'secs': secs, 'ptt': true, if (once) 'vo': true, if (re != null) 'q': _quoteOf(re)}, () => BotApi.I.sendMedia(widget.jid, 'audio', b, once: once, secs: secs, reply: re?['id']?.toString()));
   }
 
   Future<void> _disappearing() async {
@@ -2693,11 +2773,14 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _send() async {
     final t = _text.text.trim();
     if (t.isEmpty || _sending) return;
+    if (_editing == null) {
+      final re = _takeReply();
+      _text.clear();
+      return _ship({'kind': 'text', 'text': t, if (re != null) 'q': _quoteOf(re)}, () => BotApi.I.chatSend(widget.jid, t, reply: re?['id']?.toString()));
+    }
     setState(() => _sending = true);
     try {
-      final r = _editing != null
-          ? await BotApi.I.chatEdit(widget.jid, _editing!['id'].toString(), t)
-          : await BotApi.I.chatSend(widget.jid, t, reply: _replyTo?['id']?.toString());
+      final r = await BotApi.I.chatEdit(widget.jid, _editing!['id'].toString(), t);
       _text.clear();
       if (mounted) {
         setState(() {
@@ -2796,7 +2879,7 @@ class _ChatPageState extends State<ChatPage> {
               ? tx('checking…')
               : _seen;
 
-  void _openStories() => _playStories(context, widget.jid, widget.name);
+  void _stories() => _playStories(context, widget.jid, widget.name);
 
   // ---------- "typing…" on the other side ----------
   String _typedText = '';
@@ -2958,6 +3041,87 @@ class _ChatPageState extends State<ChatPage> {
         ]),
       );
 
+  /// A sticker was tapped: it is shown big, and can be kept (like in WhatsApp).
+  void _stickerSheet(Map m) {
+    final id = m['id'].toString();
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: VC.dialog,
+      showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            SizedBox(width: 150, height: 150, child: FittedBox(child: StickerBubble(id: id))),
+            const SizedBox(height: 18),
+            GreenButton(tx('Save to my stickers'), onPressed: () {
+              Navigator.pop(c);
+              _keepSticker(id);
+            }),
+            const SizedBox(height: 4),
+            TextButton(
+              onPressed: () {
+                Navigator.pop(c);
+                _startReply(m);
+              },
+              child: Text(tx('Reply'), style: TextStyle(color: VC.text, fontWeight: FontWeight.w600)),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  /// The small picture of an answered sticker, photo or video.
+  Widget? _quotePic(Map q, {double size = 42}) {
+    final id = q['id']?.toString() ?? '';
+    final m = _msgs.where((x) => x['id']?.toString() == id).firstOrNull;
+    final k = (q['k'] ?? m?['kind'] ?? '').toString();
+    if (id.isEmpty || m?['del'] != null || m?['vo'] == true || !const {'sticker', 'image'}.contains(k)) {
+      return _kindIcon.containsKey(k) && k != 'text' ? SizedBox(width: 24, height: size, child: Icon(_kindIcon[k], size: 20, color: VC.sub)) : null;
+    }
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(k == 'image' ? 6 : 0),
+      child: Image.network(
+        BotApi.I.mediaUrl(id),
+        headers: BotApi.I.headers,
+        width: size,
+        height: size,
+        cacheWidth: 130,
+        gaplessPlayback: true,
+        fit: k == 'image' ? BoxFit.cover : BoxFit.contain,
+        loadingBuilder: (_, w, p) => p == null ? w : SizedBox(width: size, height: size),
+        errorBuilder: (_, __, ___) => SizedBox(width: 24, height: size, child: Icon(_kindIcon[k], size: 20, color: VC.sub)),
+      ),
+    );
+  }
+
+  Widget _quoteBox(Map q, Color sub, {Color? plain}) {
+    final pic = _quotePic(q);
+    final box = Container(
+      margin: const EdgeInsets.only(bottom: 4),
+      decoration: BoxDecoration(color: plain ?? Colors.black.withAlpha(VC.dark ? 50 : 14), borderRadius: BorderRadius.circular(10)),
+      clipBehavior: Clip.antiAlias,
+      child: IntrinsicHeight(
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Container(width: 4, color: VC.green),
+          Flexible(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 5, 10, 5),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
+                Text(q['mine'] == true ? tx('You') : (widget.jid.endsWith('@g.us') ? tx('Reply') : widget.name),
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: VC.green)),
+                Text((q['text'] ?? '').toString(), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: sub)),
+              ]),
+            ),
+          ),
+          if (pic != null) Padding(padding: const EdgeInsets.all(4), child: Center(child: pic)),
+        ]),
+      ),
+    );
+    return box;
+  }
+
   Widget _bubble(Map m, bool first) {
     final me = m['fromMe'] == true;
     final kind = (m['kind'] ?? 'text').toString();
@@ -2993,22 +3157,26 @@ class _ChatPageState extends State<ChatPage> {
             child: Text(who, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _senderColors[who.hashCode.abs() % _senderColors.length])),
           ),
         if (q != null && !deleted)
-          Container(
-            margin: const EdgeInsets.only(bottom: 4),
-            padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
-            decoration: BoxDecoration(
-              color: Colors.black.withAlpha(VC.dark ? 50 : 14),
-              borderRadius: BorderRadius.circular(6),
-              border: Border(left: BorderSide(color: VC.green, width: 3)),
-            ),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text(q['mine'] == true ? tx('You') : (widget.jid.endsWith('@g.us') ? tx('Reply') : widget.name),
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: VC.green)),
-              Text((q['text'] ?? '').toString(), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: sub)),
-            ]),
+          GestureDetector(
+            // a tap goes to the message that was answered
+            onTap: q['id'] == null ? null : () => _goTo(q['id'].toString()),
+            child: _quoteBox(q, sub, plain: kind == 'sticker' ? bg : null),
           ),
-        if (!deleted && kind == 'sticker' && m['id'] != null)
-          Padding(padding: const EdgeInsets.only(bottom: 3), child: StickerBubble(key: ValueKey('stk-${m['id']}'), id: m['id'].toString(), sound: ((m['snd'] as num?) ?? 0).toInt()))
+        if (!deleted && m['mem'] is Uint8List)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 3),
+            child: ClipRRect(borderRadius: BorderRadius.circular(kind == 'sticker' ? 0 : 8), child: Image.memory(m['mem'] as Uint8List, width: kind == 'sticker' ? StickerBubble.size : 220, fit: BoxFit.cover, gaplessPlayback: true, errorBuilder: (_, __, ___) => _photoMissing(kind))),
+          )
+        else if (!deleted && kind == 'sticker' && m['id'] != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 3),
+            child: GestureDetector(
+              onTap: m['kept'] != null ? null : () => _stickerSheet(m),
+              child: StickerBubble(key: ValueKey('stk-${m['id']}'), id: (m['kept'] ?? m['id']).toString(), sound: ((m['snd'] as num?) ?? 0).toInt()),
+            ),
+          )
+        else if (!deleted && m['go'] != null && kind != 'text')
+          _mediaChip(kind, m)
         else if (!deleted && kind == 'video' && m['id'] != null)
           Padding(padding: const EdgeInsets.only(bottom: 3), child: VideoBubble(m: m, onPlay: () => _playVideo(context, m['id'].toString())))
         else if (!deleted && kind == 'document' && m['id'] != null)
@@ -3105,10 +3273,11 @@ class _ChatPageState extends State<ChatPage> {
         : Column(crossAxisAlignment: me ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [bubble, _reactPill(m, me)]);
     // swipe the message to the right = reply to it
     final tappable = SwipeReply(
-      onReply: deleted || _selId.isNotEmpty ? null : () => _startReply(m),
+      onReply: deleted || _selId.isNotEmpty || m['go'] != null ? null : () => _startReply(m),
       child: GestureDetector(
-        onLongPressStart: deleted ? null : (d) => _select(m, d.globalPosition),
-        onTapUp: _selId.isEmpty || deleted
+        onTap: m['go'] != null && m['st'] == -1 ? () => _again(m) : null,
+        onLongPressStart: deleted || m['go'] != null ? null : (d) => _select(m, d.globalPosition),
+        onTapUp: _selId.isEmpty || deleted || m['go'] != null
             ? null
             : (d) => picked ? _unselect() : _select(m, d.globalPosition),
         // while a message is picked, a tap picks and never opens a photo or a link
@@ -3144,7 +3313,7 @@ class _ChatPageState extends State<ChatPage> {
   @override
   Widget build(BuildContext context) {
     final group = widget.jid.endsWith('@g.us');
-    final sel = _sel;
+    final sel = _sel, shown = _all;
     return PopScope(
       canPop: sel == null,
       onPopInvokedWithResult: (didPop, _) {
@@ -3158,7 +3327,7 @@ class _ChatPageState extends State<ChatPage> {
           onTap: _openProfile,
           child: Row(children: [
             GestureDetector(
-              onTap: _storyAt > 0 ? _openStories : _openProfile,
+              onTap: _storyAt > 0 ? _stories : _openProfile,
               child: _StoryRing(at: _storyAt, jid: widget.jid, child: _Avatar(_newName ?? widget.name, group: group, size: _storyAt > 0 ? 32 : 40, jid: widget.jid)),
             ),
             const SizedBox(width: 10),
@@ -3241,12 +3410,13 @@ class _ChatPageState extends State<ChatPage> {
                         controller: _scroll,
                         reverse: true,
                         padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
-                        itemCount: _msgs.length,
+                        itemCount: shown.length,
                         itemBuilder: (_, ri) {
-                          final i = _msgs.length - 1 - ri;
-                          final m = _msgs[i];
+                          _seenLow = ri;
+                          final i = shown.length - 1 - ri;
+                          final m = shown[i];
                           final at = ((m['at'] as num?) ?? 0).toInt();
-                          final prev = i > 0 ? _msgs[i - 1] : null;
+                          final prev = i > 0 ? shown[i - 1] : null;
                           final pAt = ((prev?['at'] as num?) ?? 0).toInt();
                           final newDay = prev == null || !_sameDay(pAt, at);
                           final first = prev == null || newDay || prev['fromMe'] != m['fromMe'] || (prev['who'] ?? '') != (m['who'] ?? '');
@@ -3319,7 +3489,7 @@ class _ChatPageState extends State<ChatPage> {
                         height: 48,
                         child: IconButton(
                           padding: EdgeInsets.zero,
-                          onPressed: _sending ? null : _openStickers,
+                          onPressed: _openStickers,
                           icon: Icon(Icons.emoji_emotions_outlined, color: VC.sub, size: 24),
                         ),
                       ),
@@ -3610,9 +3780,8 @@ class _PollDialogState extends State<_PollDialog> {
 /// The chat sticker tray: your WhatsApp stickers (kept from your chats). Tap one and it is sent straight away,
 /// and the tray stays open so you can send a few, like WhatsApp.
 class _ChatStickerSheet extends StatefulWidget {
-  const _ChatStickerSheet({required this.jid, required this.onSent});
-  final String jid;
-  final void Function(Map<String, dynamic>) onSent;
+  const _ChatStickerSheet({required this.onPick});
+  final void Function(String id) onPick;
   @override
   State<_ChatStickerSheet> createState() => _ChatStickerSheetState();
 }
@@ -3623,7 +3792,6 @@ class _ChatStickerSheetState extends State<_ChatStickerSheet> {
   static String _lastFor = '';
   List<String>? _ids = _lastFor == BotApi.I.number ? _lastIds : null;
   String _err = '';
-  String? _sendingId; // the sticker being sent right now (stops a double tap)
 
   @override
   void initState() {
@@ -3647,18 +3815,10 @@ class _ChatStickerSheetState extends State<_ChatStickerSheet> {
     }
   }
 
-  Future<void> _send(String id) async {
-    if (_sendingId != null) return;
-    setState(() => _sendingId = id);
-    try {
-      final r = await BotApi.I.sendKeptSticker(widget.jid, id);
-      widget.onSent(r);
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context)
-        ..clearSnackBars()
-        ..showSnackBar(SnackBar(content: Text(_err_(e))));
-    }
-    if (mounted) setState(() => _sendingId = null);
+  void _send(String id) {
+    HapticFeedback.selectionClick();
+    Navigator.pop(context); // it goes straight into the chat
+    widget.onPick(id);
   }
 
   /// Hold a sticker: keep it for good, or take a kept one out again.
@@ -3712,19 +3872,16 @@ class _ChatStickerSheetState extends State<_ChatStickerSheet> {
         itemCount: ids.length,
         itemBuilder: (_, i) {
           final id = ids[i];
-          final busy = _sendingId == id;
           return InkWell(
-            onTap: _sendingId == null ? () => _send(id) : null,
+            onTap: () => _send(id),
             onLongPress: () => _keepOrRemove(id),
             borderRadius: BorderRadius.circular(12),
             child: Opacity(
-              opacity: _sendingId != null && !busy ? 0.4 : 1,
+              opacity: 1,
               child: Container(
                 decoration: BoxDecoration(color: VC.soft, borderRadius: BorderRadius.circular(12)),
                 padding: const EdgeInsets.all(6),
-                child: Stack(fit: StackFit.expand, children: [busy
-                    ? const Center(child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)))
-                    : CachedNetworkImage(
+                child: Stack(fit: StackFit.expand, children: [CachedNetworkImage(
                         imageUrl: BotApi.I.mediaUrl(id),
                         cacheKey: 'stk-${BotApi.I.number}-$id',
                         httpHeaders: BotApi.I.headers,
@@ -4547,20 +4704,6 @@ class ViewOncePage extends StatelessWidget {
       );
 }
 
-// ======================= Statuses =======================
-/// Opens one status: a photo or a video. A text-only status has nothing more to open.
-void _openStatus(BuildContext c, Map st) {
-  final kind = (st['kind'] ?? 'text').toString();
-  if (st['id'] == null) return;
-  if (kind == 'image') {
-    _showImage(c, st['id'].toString());
-  } else if (kind == 'video') {
-    _playVideo(c, st['id'].toString());
-  } else if (kind == 'audio') {
-    _playAudio(c, st['id'].toString());
-  }
-}
-
 /// Reply to a status, like WhatsApp: type a message, or record a voice message.
 Future<void> _replyStatus(BuildContext c, String jid, String id) async {
   final sent = await showModalBottomSheet<bool>(
@@ -4731,13 +4874,29 @@ Future<void> _playStories(BuildContext c, String jid, String name) async {
   }
 }
 
+/// The same for statuses that are here already (mine, the list of all, the deleted ones).
+void _openStories(BuildContext c, String name, List<Map> items) {
+  if (items.isEmpty) return;
+  final l = [...items]..sort((a, b) => ((a['at'] as num?) ?? 0).compareTo((b['at'] as num?) ?? 0));
+  Navigator.of(c).push(MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => _StoryPlayer(items: l, name: name, jid: (l.first['jid'] ?? '').toString(), mine: l.first['me'] == true || l.first['del'] != null)));
+}
+
 /// Full screen: tap right = next, tap left = back, hold = pause, swipe down = close. The next one starts by itself.
 class _StoryPlayer extends StatefulWidget {
-  const _StoryPlayer({required this.items, required this.name, required this.jid});
+  const _StoryPlayer({required this.items, required this.name, required this.jid, this.mine = false});
+  final bool mine; // nobody to answer
   final List<Map> items;
   final String name, jid;
   @override
   State<_StoryPlayer> createState() => _StoryPlayerState();
+}
+
+/// The colour behind a written status; one that is not known gets one of WhatsApp's, always the same.
+Color _storyColor(Map m) {
+  final bg = ((m['bg'] as num?) ?? 0).toInt();
+  if (bg != 0) return Color(bg | 0xFF000000);
+  const own = [Color(0xFF1F6F5C), Color(0xFF5B4B8A), Color(0xFF8A3B4F), Color(0xFF2F5D8C), Color(0xFF9A5B2B), Color(0xFF3E6B3A)];
+  return own[(m['id'] ?? '').toString().codeUnits.fold<int>(0, (a, b) => (a * 31 + b) & 0xffffff) % own.length];
 }
 
 class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
@@ -4798,7 +4957,8 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
     _ready = false;
     _data.removeWhere((k, _) => (k - i).abs() > 1);
     if (mounted) setState(() {});
-    var time = const Duration(seconds: 6);
+    // a long text stays longer
+    var time = Duration(milliseconds: _kind == 'text' ? (4500 + (_m['text'] ?? '').toString().length * 45).clamp(5000, 20000) : 6000);
     try {
       if (_kind == 'image') {
         final (b, _) = await _get(i);
@@ -4843,7 +5003,34 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
     if (i + 1 < widget.items.length && widget.items[i + 1]['kind'] != 'text') _get(i + 1).ignore(); // the next one is already here when it is its turn
   }
 
+  bool _more = false; // a long caption is open
+  String? _flew; // an emoji that was just sent
+  Future<void> _emoji(String e) async {
+    if (_flew != null) return;
+    HapticFeedback.selectionClick();
+    _pause();
+    setState(() => _flew = e);
+    try {
+      await BotApi.I.replyStatus(widget.jid, _m['id'].toString(), e);
+    } catch (x) {
+      if (mounted) _toast(context, _err(x));
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    if (!mounted) return;
+    setState(() => _flew = null);
+    if (!_replying) _resume();
+  }
+
+  Future<void> _answer() async {
+    _replying = true;
+    _pause();
+    await _replyStatus(context, widget.jid, _m['id'].toString());
+    _replying = false;
+    if (mounted) _resume();
+  }
+
   void _go(int i) {
+    _more = false;
     if (i >= widget.items.length) {
       Navigator.of(context).maybePop();
       return;
@@ -4882,11 +5069,18 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
     }
     if (_vc != null && _kind == 'video') return Center(child: AspectRatio(aspectRatio: _vc!.value.aspectRatio, child: VideoPlayer(_vc!)));
     if (_vc != null) return const Center(child: Icon(Icons.graphic_eq_rounded, color: Colors.white, size: 96));
-    return Container(
-      color: const Color(0xFF1B7F5A),
+    // a written status: its own colour and letters, as big as they fit
+    final t = (_m['text'] ?? '').toString(), n = t.runes.length + '\n'.allMatches(t).length * 18;
+    final font = ((_m['font'] as num?) ?? 0).toInt();
+    var style = TextStyle(color: Color(((_m['fg'] as num?) ?? 0xFFFFFFFF).toInt() | 0xFF000000), fontSize: n < 50 ? 36 : n < 110 ? 30 : n < 220 ? 25 : n < 380 ? 21 : n < 600 ? 18 : 15, height: 1.32, fontWeight: font == 7 || font == 9 ? FontWeight.w800 : FontWeight.w600);
+    if (font == 1) style = style.copyWith(fontFamily: 'serif');
+    if (font == 2 || font == 6) style = style.copyWith(fontStyle: FontStyle.italic);
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 250),
+      color: _storyColor(_m),
       alignment: Alignment.center,
-      padding: const EdgeInsets.fromLTRB(28, 110, 28, 90),
-      child: SingleChildScrollView(child: Text((_m['text'] ?? '').toString(), textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 25, height: 1.35, fontWeight: FontWeight.w600))),
+      padding: const EdgeInsets.fromLTRB(26, 110, 26, 110),
+      child: LayoutBuilder(builder: (_, box) => FittedBox(fit: BoxFit.scaleDown, child: SizedBox(width: box.maxWidth, child: Text(t, textAlign: TextAlign.center, style: style)))),
     );
   }
 
@@ -4963,75 +5157,67 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
             top: false,
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               if (media && text.isNotEmpty)
-                IgnorePointer(
+                GestureDetector(
+                  onTap: () {
+                    setState(() => _more = !_more);
+                    _more ? _pause() : _resume();
+                  },
                   child: Container(
                     width: double.infinity,
-                    color: Colors.black45,
-                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-                    child: Text(text, maxLines: 5, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 15)),
+                    decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black54, Colors.black87])),
+                    padding: const EdgeInsets.fromLTRB(20, 30, 20, 12),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.5),
+                      child: SingleChildScrollView(
+                        physics: _more ? null : const NeverScrollableScrollPhysics(),
+                        child: Text(text, maxLines: _more ? null : 3, overflow: _more ? null : TextOverflow.ellipsis, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 16, height: 1.35)),
+                      ),
+                    ),
                   ),
                 ),
-              TextButton.icon(
-                onPressed: () async {
-                  _replying = true;
-                  _pause();
-                  await _replyStatus(context, widget.jid, _m['id'].toString());
-                  _replying = false;
-                  if (mounted) _resume();
-                },
-                icon: const Icon(Icons.reply_rounded, color: Colors.white),
-                label: Text(tx('Reply'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
-              ),
+              if (!widget.mine)
+                Container(
+                  color: media ? Colors.black87 : Colors.transparent,
+                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+                  child: Row(children: [
+                    Expanded(
+                      child: Semantics(
+                        button: true,
+                        label: tx('Reply'),
+                        child: GestureDetector(
+                          onTap: _answer,
+                          child: Container(
+                            height: 48,
+                            alignment: Alignment.centerLeft,
+                            padding: const EdgeInsets.symmetric(horizontal: 18),
+                            decoration: BoxDecoration(color: Colors.white.withAlpha(38), borderRadius: BorderRadius.circular(24)),
+                            child: Text(tx('Reply'), style: const TextStyle(color: Colors.white, fontSize: 16)),
+                          ),
+                        ),
+                      ),
+                    ),
+                    for (final e in const ['❤️', '😂', '😮'])
+                      InkResponse(onTap: () => _emoji(e), radius: 26, child: SizedBox(width: 46, height: 48, child: Center(child: Text(e, style: const TextStyle(fontSize: 26))))),
+                  ]),
+                ),
             ]),
           ),
         ),
+        if (_flew != null)
+          IgnorePointer(
+            child: Center(
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(begin: 0, end: 1),
+                duration: const Duration(milliseconds: 700),
+                curve: Curves.easeOutBack,
+                builder: (_, v, __) => Transform.translate(offset: Offset(0, 120 * (1 - v)), child: Opacity(opacity: v.clamp(0, 1), child: Text(_flew!, style: TextStyle(fontSize: 40 + 60 * v)))),
+              ),
+            ),
+          ),
       ]),
     );
   }
 }
-
-/// All of one contact's statuses, newest first. Tap one to open it.
-void _showContactStatuses(BuildContext c, String name, List<Map> items) => showModalBottomSheet<void>(
-      context: c,
-      backgroundColor: VC.dialog,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-      builder: (sheet) => SafeArea(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.of(sheet).size.height * 0.75),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-              child: Row(children: [
-                Expanded(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),
-                Text('${items.length}', style: TextStyle(color: VC.sub, fontWeight: FontWeight.w700)),
-              ]),
-            ),
-            Flexible(
-              child: ListView(shrinkWrap: true, children: [
-                for (final st in items)
-                  _row(
-                    lead: IconBubble(_kindIcon[(st['kind'] ?? 'text').toString()] ?? Icons.notes_rounded, size: 40),
-                    title: (st['text'] ?? '').toString().isNotEmpty ? st['text'].toString() : tr('k_${(st['kind'] ?? 'text')}'),
-                    trail: _ago(c, ((st['at'] as num?) ?? 0).toInt()),
-                    trailing: st['me'] != true && (st['jid'] ?? '').toString().isNotEmpty && st['id'] != null
-                        ? IconButton(
-                            tooltip: tx('Reply'),
-                            icon: Icon(Icons.reply_rounded, color: VC.green),
-                            onPressed: () => _replyStatus(c, st['jid'].toString(), st['id'].toString()),
-                          )
-                        : null,
-                    onTap: () {
-                      Navigator.pop(sheet);
-                      _openStatus(c, st);
-                    },
-                  ),
-              ]),
-            ),
-          ]),
-        ),
-      ),
-    );
 
 /// A list that is asked for every few seconds: the server sends it again only when it changed.
 class _Again {
@@ -5099,7 +5285,7 @@ class StatusesPage extends StatelessWidget {
             badge: items.length > 1 ? items.length : 0,
             trailing: Icon(_kindIcon[kind] ?? Icons.notes_rounded, size: 16, color: VC.sub),
             onLongPress: () => _copyText(c, (m['text'] ?? '').toString()),
-            onTap: items.length > 1 || kind == 'text' ? () => _showContactStatuses(c, _name(m), items) : () => _openStatus(c, m),
+            onTap: () => _openStories(c, _name(m), items),
           );
         },
       );
@@ -5126,7 +5312,7 @@ class DeletedStatusesPage extends StatelessWidget {
             trail: _ago(c, ((m['del'] as num?) ?? 0).toInt()),
             trailing: Icon(_kindIcon[kind] ?? Icons.notes_rounded, size: 16, color: VC.sub),
             onLongPress: () => _copyText(c, (m['text'] ?? '').toString()),
-            onTap: () => kind == 'text' ? _showContactStatuses(c, m['name'].toString(), [m]) : _openStatus(c, m),
+            onTap: () => _openStories(c, m['name'].toString(), [m]),
           );
         },
       );

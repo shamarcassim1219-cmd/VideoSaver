@@ -849,14 +849,19 @@ const spamTrack = new Map()
     if (inner.reactionMessage || !Object.keys(inner).some((k) => k !== 'senderKeyDistributionMessage' && k !== 'messageContextInfo')) return
     const me = !!m.key.fromMe
     const kind = kindOf(inner)
-    const text = String(getText(m) || inner.imageMessage?.caption || inner.videoMessage?.caption || '').slice(0, 700)
+    const text = String(getText(m) || inner.extendedTextMessage?.description || inner.extendedTextMessage?.title || '').slice(0, 1500)
+    // no words and no picture: a notice between the phones (somebody was mentioned, a group was told ...), nothing to look at
+    if (kind === 'text' && !text.trim()) return
+    // a written status has its own colours and letters
+    const et = inner.extendedTextMessage, argb = (v) => { const n = Number(v?.low ?? v); return Number.isFinite(n) && n !== 0 ? n >>> 0 : 0 }
+    const look = kind === 'text' && et ? { ...(argb(et.backgroundArgb) ? { bg: argb(et.backgroundArgb) } : {}), ...(argb(et.textArgb) ? { fg: argb(et.textArgb) } : {}), ...(Number(et.font) > 0 ? { font: Number(et.font) } : {}) } : {}
     if (kind !== 'text') keepMedia(jid, m, inner)
     if (m.pushName && !me) {
       const ct = contactStore.get(jid) || {}
       if (!ct.notify) { ct.notify = String(m.pushName).slice(0, 80); contactStore.set(jid, ct) }
     }
     const at = (Number(m.messageTimestamp?.low ?? m.messageTimestamp) || Math.floor(Date.now() / 1000)) * 1000
-    statusLog.unshift({ id, jid, at, kind, text, ...(me ? { me } : {}) })
+    statusLog.unshift({ id, jid, at, kind, text, ...look, ...(me ? { me } : {}) })
     pruneStatuses()
     if (statusLog.length > 300) statusLog.length = 300
     saveLogs(); saveChats()
@@ -1218,7 +1223,7 @@ const spamTrack = new Map()
           const qi = unwrap(ci.quotedMessage) || {}
           const qk = kindOf(qi)
           const qt = String(getText({ message: ci.quotedMessage }) || ({ image: '📷 Photo', video: '🎥 Video', audio: '🎤 Voice', sticker: '🖼️ Sticker', document: '📄 File', location: '📍 Location', contact: '👤 Contact', poll: '📊 Poll' })[qk] || '').slice(0, 1500)
-          if (qt) msg.q = { id: ci.stanzaId, text: qt, mine: ci.participant ? myIds().includes(jidNormalizedUser(ci.participant)) : false }
+          if (qt) msg.q = { id: ci.stanzaId, text: qt, ...(qk && qk !== 'text' ? { k: qk } : {}), mine: ci.participant ? myIds().includes(jidNormalizedUser(ci.participant)) : false }
         }
       }
       if (kind !== 'text') {
@@ -1948,7 +1953,7 @@ const spamTrack = new Map()
       for (const raw of Object.keys(v)) v[raw] = photoVer(v[raw])
       return { v, wait }
     },
-    statuses: () => { pruneStatuses(); return statusLog.map((e) => ({ id: e.id, jid: e.jid, name: chatName(e.jid), at: e.at, kind: e.kind, text: e.text, pic: picOf(e.jid), ...(e.me ? { me: true } : {}), ...(e.del ? { del: e.del } : {}) })) },
+    statuses: () => { pruneStatuses(); return statusLog.map((e) => ({ id: e.id, jid: e.jid, name: chatName(e.jid), at: e.at, kind: e.kind, text: e.text, ...(e.bg ? { bg: e.bg } : {}), ...(e.fg ? { fg: e.fg } : {}), ...(e.font ? { font: e.font } : {}), pic: picOf(e.jid), ...(e.me ? { me: true } : {}), ...(e.del ? { del: e.del } : {}) })) },
     report: (period) => buildReport(period, { chatStore, callLog, statusLog: statusLog.filter((e) => !e.me), chatName, picOf, msgMax: MSG_MAX, msgStats, statsStartedAt }),
     lockedCount: () => [...chatStore.keys()].filter((j) => contactStore.get(j)?.locked).length,
     // blocked contacts of the owner's own WhatsApp
@@ -2104,26 +2109,33 @@ const spamTrack = new Map()
       await sock.sendMessage(`${id}@s.whatsapp.net`, { text: String(text).slice(0, 4000) }).catch(() => {})
       return true
     },
+    // What a reply needs: the message WhatsApp shows above ours (a sticker as its own small picture, not as words), and
+    // the same for the app's own list.
+    replyTo: (jid, replyId) => {
+      const cj = normJid(jid)
+      const t = replyId ? chatStore.get(cj)?.msgs?.find((y) => y.id === String(replyId)) : null
+      if (!t || t.del || String(t.id).startsWith('app')) return {}
+      const kind = t.kind && t.kind !== 'text' ? t.kind : ''
+      const word = { image: '📷 Photo', video: '🎥 Video', audio: '🎤 Voice', sticker: '🖼️ Sticker', document: '📄 File', location: '📍 Location', contact: '👤 Contact', poll: '📊 Poll' }[kind] || ''
+      const qt = String((kind ? t.caption : t.text) || word || t.text || '').slice(0, 1000)
+      // view-once media is never handed on inside a quote
+      const real = kind && !t.vo ? mediaStore.get(t.id)?.message : null
+      return {
+        opts: { quoted: { key: { remoteJid: t.rj || cj, id: t.id, fromMe: !!t.fromMe, ...(t.part ? { participant: t.part } : {}) }, message: real || { conversation: qt } } },
+        q: { id: t.id, text: qt.slice(0, 160), ...(kind ? { k: kind } : {}), mine: !!t.fromMe }
+      }
+    },
+    noteReply: (jid, mid, q) => { if (!q || !mid) return; const mm = chatStore.get(normJid(jid))?.msgs?.find((y) => y.id === mid); if (mm) { mm.q = q; saveChats() } },
     sendText: async (jid, text, replyId) => {
       const sock = session.sock
       if (!sock) throw new Error('not_running')
       const body = String(text).slice(0, 4000)
-      let opts, q
-      if (replyId) {
-        // reply to one message: WhatsApp shows it as a quote above ours
-        const cj = normJid(jid)
-        const t = chatStore.get(cj)?.msgs?.find((y) => y.id === String(replyId))
-        if (t) {
-          const qt = String((t.kind && t.kind !== 'text' ? (t.caption || t.text) : t.text) || '').slice(0, 1000)
-          opts = { quoted: { key: { remoteJid: t.rj || cj, id: t.id, fromMe: !!t.fromMe, ...(t.part ? { participant: t.part } : {}) }, message: { conversation: qt } } }
-          q = { id: t.id, text: qt.slice(0, 160), mine: !!t.fromMe }
-        }
-      }
+      const { opts, q } = session.replyTo(jid, replyId)
       const sent = await sock.sendMessage(jid, { text: body }, opts)
       const mid = sent?.key?.id || ('app' + Date.now())
       // use the id WhatsApp gave the message: the copy WhatsApp echoes back is then recognised and not shown twice
       recordMsg({ key: { remoteJid: jid, id: mid, fromMe: true }, message: { conversation: body }, messageTimestamp: Math.floor(Date.now() / 1000) })
-      if (q) { const mm = chatStore.get(normJid(jid))?.msgs?.find((y) => y.id === mid); if (mm && !mm.q) { mm.q = q; saveChats() } }
+      session.noteReply(jid, mid, q)
       return mid
     },
     // Edit one of OUR text messages (WhatsApp allows it for 15 minutes). The old text stays in msg.hist.
@@ -2316,7 +2328,7 @@ const spamTrack = new Map()
       return true
     },
     // Photo or voice note sent from the Zanebot app's chat screen.
-    sendMedia: async (jid, { kind, data, caption, secs, once, name, mime }) => {
+    sendMedia: async (jid, { kind, data, caption, secs, once, name, mime, reply }) => {
       const sock = session.sock
       if (!sock) throw new Error('not_running')
       const buf = Buffer.from(String(data || ''), 'base64')
@@ -2343,14 +2355,16 @@ const spamTrack = new Map()
       } else throw new Error('bad_kind')
       // "send once": the other person can open it one time only (not for stickers)
       if (once && ['image', 'video', 'audio'].includes(kind)) content.viewOnce = true
-      const sent = await sock.sendMessage(jid, content)
+      const { opts, q } = session.replyTo(jid, reply)
+      const sent = await sock.sendMessage(jid, content, opts)
       recordMsg({ key: { remoteJid: jid, id: sent?.key?.id || ('app' + Date.now()), fromMe: true },
         message: sent?.message || (kind === 'image' ? { imageMessage: { caption: String(caption || '') } } : { audioMessage: { ptt: true, seconds: Number(secs) || 1 } }),
         messageTimestamp: Math.floor(Date.now() / 1000) })
+      session.noteReply(jid, sent?.key?.id, q)
       return true
     },
     // Send one of the kept "My WhatsApp stickers" straight from this server's cache (the app does not re-upload it).
-    sendKeptSticker: async (jid, mid) => {
+    sendKeptSticker: async (jid, mid, reply) => {
       const sock = session.sock
       if (!sock) throw new Error('not_running')
       const r = await session.media(String(mid))
@@ -2362,10 +2376,12 @@ const spamTrack = new Map()
         const ok = await sendSoundStickerMsg(sock, jid, { webp: buf, ogg: snd.buf, seconds, animated: buf.includes('ANIM') }).catch(() => null)
         if (ok) { noteSoundSticker(jid, ok, buf, snd.buf, seconds); return true }
       }
-      const sent = await sock.sendMessage(jid, { sticker: buf })
+      const { opts, q } = session.replyTo(jid, reply)
+      const sent = await sock.sendMessage(jid, { sticker: buf }, opts)
       recordMsg({ key: { remoteJid: jid, id: sent?.key?.id || ('app' + Date.now()), fromMe: true },
         message: sent?.message || { stickerMessage: {} },
         messageTimestamp: Math.floor(Date.now() / 1000) })
+      session.noteReply(jid, sent?.key?.id, q)
       return true
     },
     // Share a location from the app's chat screen (the app sends the phone's own latitude/longitude).

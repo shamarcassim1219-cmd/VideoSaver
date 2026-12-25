@@ -587,7 +587,7 @@ class _ChatPageState extends State<FriendChat> with WidgetsBindingObserver {
   Map<String, dynamic>? _re;
   Map<String, dynamic> _st = const {};
   int _run = 0;
-  bool _gone = false, _more = false, _older = false, _sending = false, _loaded = false, _newKey = false, _recording = false;
+  bool _gone = false, _more = false, _older = false, _loaded = false, _newKey = false, _recording = false;
   String _err = '';
   int _secs = 0;
   Timer? _recT, _quiet;
@@ -675,7 +675,7 @@ class _ChatPageState extends State<FriendChat> with WidgetsBindingObserver {
         if (_gone || run != _run) return;
         fails = 0;
         if (after == 0) {
-          _msgs.clear();
+          _msgs.removeWhere((m) => m['out'] != true);
           _more = d['more'] == true;
         }
         if (d['other'] is Map) {
@@ -729,33 +729,89 @@ class _ChatPageState extends State<FriendChat> with WidgetsBindingObserver {
     Social.post('typing', {'with': _id, 'kind': k}).then((_) {}, onError: (_) {});
   }
 
+  int _outN = 0;
+  Future<void> _queue = Future.value();
+
+  /// It stands in the chat at once and goes on its way behind it, one after the other.
   Future<bool> _send(Map<String, Object?> words, [Uint8List? file]) async {
-    if (_sending) return false;
     final pub = '${_o['pub'] ?? ''}';
     if (pub.isEmpty) {
       _say(context, tx('{n} has to open Zane Music once first.', {'n': '@${_o['name'] ?? ''}'}));
       return false;
     }
-    setState(() => _sending = true);
-    try {
-      final d = await Social.post('send', {'with': _id, 'box': await Lock.I.close(words, pub), if (file != null) 'file': base64Encode(await Lock.I.closeFile(file, pub)), if (_re != null) 're': _re!['id']});
-      await _take({'msgs': [d['msg']]});
-      if (mounted) setState(() => _re = null);
-      if (_sc.hasClients) _sc.animateTo(0, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
-      return true;
-    } catch (e) {
-      if (mounted) _say(context, Social.why(e));
-      return false;
-    } finally {
-      if (mounted) setState(() => _sending = false);
+    final re = _re, m = <String, dynamic>{
+      'id': 'out-${_outN++}', 'me': true, 'k': 'box', 'open': {...words}, 'out': true, 'mem': file,
+      'at': math.max(DateTime.now().millisecondsSinceEpoch, _msgs.isEmpty ? 0 : (_msgs.last['at'] as num).toInt() + 1),
+      if (re != null) 're': {'id': re['id'], 'name': re['me'] == true ? '${Social.I.me?['name'] ?? ''}' : '${_o['name'] ?? ''}'},
+    };
+    setState(() {
+      _re = null;
+      _msgs.add(m);
+    });
+    if (_sc.hasClients) unawaited(_sc.animateTo(0, duration: const Duration(milliseconds: 250), curve: Curves.easeOut));
+    final done = Completer<bool>();
+    _queue = _queue.then((_) async {
+      if (_gone) return done.complete(false);
+      try {
+        final d = await Social.post('send', {'with': _id, 'box': await Lock.I.close(words, pub), if (file != null) 'file': base64Encode(await Lock.I.closeFile(file, pub)), if (re != null) 're': re['id']});
+        _msgs.remove(m);
+        final got = '${(d['msg'] as Map?)?['id']}';
+        if (file != null) _LockedFileState.keep(got, file); // no need to load what was just sent from here
+        await _take({'msgs': [d['msg']]});
+        if (mounted) setState(() {});
+        done.complete(true);
+      } catch (e) {
+        _msgs.remove(m);
+        if (mounted) {
+          setState(() {});
+          _say(context, Social.why(e));
+          // the words are not lost
+          if (words['t'] == 'text' && _text.text.trim().isEmpty) _text.text = '${words['x']}';
+        }
+        done.complete(false);
+      }
+    });
+    return done.future;
+  }
+
+  final _atKey = GlobalKey();
+  String _atId = '';
+  int _low = 0;
+
+  /// To the message that was answered, also when it is far up.
+  Future<void> _goTo(String id) async {
+    for (var k = 0; k < 12 && !_msgs.any((m) => m['id'] == id) && _more; k++) {
+      await _old();
     }
+    if (!mounted) return;
+    final to = _msgs.length - 1 - _msgs.indexWhere((m) => m['id'] == id);
+    if (to >= _msgs.length) return _say(context, tx('This message is not here any more.'));
+    HapticFeedback.selectionClick();
+    setState(() => _atId = id);
+    for (var i = 0; i < 300; i++) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+      final c = _atKey.currentContext;
+      if (c != null && c.mounted) {
+        await Scrollable.ensureVisible(c, alignment: 0.5, duration: const Duration(milliseconds: 220));
+        break;
+      }
+      if (!_sc.hasClients) break;
+      final p = _sc.position, up = _low < to;
+      if (up ? p.pixels >= p.maxScrollExtent : p.pixels <= 0) break;
+      _sc.jumpTo((p.pixels + (up ? 1 : -1) * p.viewportDimension * .9).clamp(0.0, p.maxScrollExtent));
+      WidgetsBinding.instance.scheduleFrame();
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 1600));
+    if (mounted) setState(() => _atId = '');
   }
 
   Future<void> _sendText() async {
     final t = _text.text.trim();
     if (t.isEmpty) return;
     _quiet?.cancel();
-    if (await _send({'t': 'text', 'x': t.length > 2000 ? t.substring(0, 2000) : t}) && mounted && _text.text.trim() == t) setState(_text.clear);
+    setState(_text.clear);
+    await _send({'t': 'text', 'x': t.length > 2000 ? t.substring(0, 2000) : t});
   }
 
   Future<void> _photo() async {
@@ -764,11 +820,12 @@ class _ChatPageState extends State<FriendChat> with WidgetsBindingObserver {
     final e = await PhotoEditor.open(context, await x.readAsBytes(), caption: _text.text.trim(), allowOnce: false);
     if (e == null || !mounted) return;
     if (e.bytes.length > 3300000) return _say(context, tr('mediaTooBig'));
-    if (await _send({'t': 'photo', 'x': e.caption.trim()}, e.bytes) && mounted) setState(_text.clear);
+    setState(_text.clear);
+    await _send({'t': 'photo', 'x': e.caption.trim()}, e.bytes);
   }
 
   Future<void> _startRec() async {
-    if (_recording || _sending) return;
+    if (_recording) return;
     if (!await _rec.hasPermission()) {
       if (mounted) _say(context, tr('micDenied'));
       return;
@@ -801,7 +858,7 @@ class _ChatPageState extends State<FriendChat> with WidgetsBindingObserver {
   }
 
   Future<void> _hold(Map<String, dynamic> m) async {
-    if (m['k'] == 'gone') return;
+    if (m['k'] == 'gone' || m['out'] == true) return;
     HapticFeedback.selectionClick();
     final me = m['me'] == true, w = (m['open'] as Map?) ?? {'t': 'text', 'x': m['text'] ?? ''}, words = '${w['x'] ?? ''}';
     await showModalBottomSheet<void>(
@@ -896,8 +953,9 @@ class _ChatPageState extends State<FriendChat> with WidgetsBindingObserver {
                           itemCount: _msgs.length + 1,
                           itemBuilder: (_, i) {
                             if (i == _msgs.length) return _more ? const SizedBox(height: 30) : _note(Icons.lock_rounded, tx('Only you two can read this chat'));
-                            final m = _msgs[_msgs.length - 1 - i];
-                            return _Bubble(m, key: ValueKey(m['id']), other: _id, read: m['me'] == true && read >= (m['at'] as num), hold: () => _hold(m));
+                            _low = i;
+                            final m = _msgs[_msgs.length - 1 - i], here = _atId == '${m['id']}';
+                            return AnimatedContainer(key: here ? _atKey : ValueKey(m['id']), duration: const Duration(milliseconds: 250), color: here ? VC.green.withAlpha(50) : VC.green.withAlpha(0), child: _Bubble(m, quoted: _msgs.where((x) => m['re'] is Map && x['id'] == (m['re'] as Map)['id']).firstOrNull, goTo: _goTo, other: _id, read: m['me'] == true && read >= (m['at'] as num), hold: () => m['out'] == true ? null : _hold(m)));
                           },
                         ),
             ),
@@ -920,7 +978,7 @@ class _ChatPageState extends State<FriendChat> with WidgetsBindingObserver {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Material(color: VC.green, shape: const CircleBorder(), child: InkWell(customBorder: const CircleBorder(), onTap: _text.text.trim().isEmpty ? _startRec : _sendText, child: SizedBox(width: 52, height: 52, child: _sending ? const Padding(padding: EdgeInsets.all(15), child: CircularProgressIndicator(color: _white, strokeWidth: 2.4)) : Icon(_text.text.trim().isEmpty ? Icons.mic_rounded : Icons.send_rounded, color: _white)))),
+                      Material(color: VC.green, shape: const CircleBorder(), child: InkWell(customBorder: const CircleBorder(), onTap: _text.text.trim().isEmpty ? _startRec : _sendText, child: SizedBox(width: 52, height: 52, child: Icon(_text.text.trim().isEmpty ? Icons.mic_rounded : Icons.send_rounded, color: _white)))),
                     ]),
             ),
           ]),
@@ -937,7 +995,33 @@ class _Bubble extends StatelessWidget {
   final String other;
   final bool read;
   final VoidCallback hold;
-  const _Bubble(this.m, {super.key, required this.other, required this.read, required this.hold});
+  final Map<String, dynamic>? quoted;
+  final void Function(String id) goTo;
+  const _Bubble(this.m, {required this.other, required this.read, required this.hold, this.quoted, required this.goTo});
+
+  /// What was answered: who, the words, and a small picture of a song or photo. A tap goes there.
+  Widget _re(Map re, Color ink) {
+    final w = quoted?['open'] as Map?, song = w?['t'] == 'song' && w?['s'] is Map ? Song.of(w!['s'] as Map) : null, pic = w?['t'] == 'photo' ? _LockedFileState.kept('${quoted!['id']}') : null;
+    return GestureDetector(
+      onTap: () => goTo('${re['id']}'),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 6),
+        padding: const EdgeInsets.fromLTRB(10, 5, 6, 5),
+        decoration: BoxDecoration(color: ink.withAlpha(24), borderRadius: BorderRadius.circular(12)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Flexible(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${re['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: ink.withAlpha(225))),
+              if (quoted != null) FutureBuilder<String>(future: wordsOf({...quoted!, 'me': false}, other), builder: (_, s) => Text(s.data ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: ink.withAlpha(180)))),
+            ]),
+          ),
+          if (song != null) Padding(padding: const EdgeInsets.only(left: 8), child: Cover(song, size: 36, radius: 9)),
+          if (pic != null) Padding(padding: const EdgeInsets.only(left: 8), child: ClipRRect(borderRadius: BorderRadius.circular(9), child: Image.memory(pic, width: 36, height: 36, cacheWidth: 110, fit: BoxFit.cover))),
+        ]),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final me = m['me'] == true, box = m['k'] == 'box', w = box ? m['open'] as Map? : {'t': m['k'] == 'text' ? 'text' : 'none', 'x': m['text'] ?? ''};
@@ -972,10 +1056,10 @@ class _Bubble extends StatelessWidget {
             borderRadius: BorderRadius.only(topLeft: const Radius.circular(23), topRight: const Radius.circular(23), bottomLeft: Radius.circular(me ? 23 : 7), bottomRight: Radius.circular(me ? 7 : 23)),
           ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
-            if (m['re'] is Map) Container(margin: const EdgeInsets.only(bottom: 6), padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), decoration: BoxDecoration(color: ink.withAlpha(24), borderRadius: BorderRadius.circular(11)), child: Text('↩ ${(m['re'] as Map)['name']}', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: ink.withAlpha(210)))),
+            if (m['re'] is Map) _re(m['re'] as Map, ink),
             body,
             const SizedBox(height: 3),
-            Row(mainAxisSize: MainAxisSize.min, children: [Text(time, style: TextStyle(fontSize: 11, color: ink.withAlpha(160))), if (me) Padding(padding: const EdgeInsets.only(left: 4), child: Icon(read ? Icons.done_all_rounded : Icons.check_rounded, size: 14, color: read ? const Color(0xFF8BE8C4) : ink.withAlpha(160)))]),
+            Row(mainAxisSize: MainAxisSize.min, children: [Text(time, style: TextStyle(fontSize: 11, color: ink.withAlpha(160))), if (me) Padding(padding: const EdgeInsets.only(left: 4), child: Icon(m['out'] == true ? Icons.schedule_rounded : read ? Icons.done_all_rounded : Icons.check_rounded, size: 14, color: read ? const Color(0xFF8BE8C4) : ink.withAlpha(160)))]),
           ]),
         ),
       ),
@@ -996,6 +1080,11 @@ class _LockedFile extends StatefulWidget {
 
 class _LockedFileState extends State<_LockedFile> {
   static final _kept = <String, Uint8List>{};
+  static Uint8List? kept(String id) => _kept[id];
+  static void keep(String id, Uint8List d) {
+    if (_kept.length > 30) _kept.remove(_kept.keys.first);
+    _kept[id] = d;
+  }
   Uint8List? _d;
   bool _bad = false, _busy = false;
   VideoPlayerController? _v;
@@ -1016,6 +1105,7 @@ class _LockedFileState extends State<_LockedFile> {
 
   Future<Uint8List?> _get() async {
     final id = '${widget.m['id']}';
+    if (widget.m['mem'] is Uint8List) return _d = widget.m['mem'] as Uint8List;
     if (_kept[id] case final Uint8List d) return _d = d;
     try {
       final c = HttpClient(), r = await c.getUrl(Uri.parse(Social.url('file', {'with': widget.other, 'mid': id})));

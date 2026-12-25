@@ -2098,7 +2098,7 @@ async function handle(req, res) {
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
         const jid = String(body.jid || '')
         if (!jid) return send(res, 400, { error: 'no_jid' })
-        try { await s.sendMedia(jid, { kind: String(body.kind || ''), data: body.data, caption: body.caption, secs: body.secs, once: body.once === true, name: body.name, mime: body.mime }) }
+        try { await s.sendMedia(jid, { kind: String(body.kind || ''), data: body.data, caption: body.caption, secs: body.secs, once: body.once === true, name: body.name, mime: body.mime, reply: body.reply ? String(body.reply).slice(0, 80) : '' }) }
         catch (e) {
           const m = e.message === 'no_ffmpeg' ? 'The server cannot convert voice notes (ffmpeg is missing).' : e.message === 'bad_media' ? 'That file is empty or too big.' : e.message === 'bad_sticker' ? 'That is not a sticker file (.webp).' : 'Could not send this media. Please try again.'
           return send(res, 500, { error: 'send_failed', message: m })
@@ -2134,7 +2134,7 @@ async function handle(req, res) {
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
         const jid = String(body.jid || ''); const mid = String(body.id || '').slice(0, 120)
         if (!jid || !mid) return send(res, 400, { error: 'no_jid' })
-        try { await s.sendKeptSticker(jid, mid) }
+        try { await s.sendKeptSticker(jid, mid, body.reply ? String(body.reply).slice(0, 80) : '') }
         catch (e) {
           const m = e.message === 'bad_sticker' ? 'That sticker is no longer kept. Open the chat it came from and try again.' : 'Could not send this sticker. Please try again.'
           return send(res, 500, { error: 'send_failed', message: m })
