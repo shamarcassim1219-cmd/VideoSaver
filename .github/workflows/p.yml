@@ -1,0 +1,15 @@
+name: probe
+on: {push: {branches: [probe-music]}}
+permissions: {contents: write}
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with: {distribution: temurin, java-version: '17'}
+      - run: |
+          node probe.mjs || true
+          (cd jvm && gradle -q run --args="$(cat ../id.txt) dQw4w9WgXcQ kJQP7kiw5Fk") > out/jvm.txt 2>&1 || true
+          cd out && git init -q -b probe-out && git add -A && git -c user.name=b -c user.email=b@users.noreply.github.com commit -qm o
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" probe-out
