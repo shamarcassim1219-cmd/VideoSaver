@@ -53,6 +53,7 @@ class _WhatsNewPageState extends State<WhatsNewPage> {
         (Icons.chat_rounded, const [Color(0xFF1FA67A), Color(0xFF0E6B52)], tx('WhatsApp chats'), [
           (Icons.touch_app_rounded, tx('Hold a message to reply, react or forward')),
           (Icons.shortcut_rounded, tx('Forward to 5 chats with a note')),
+          (Icons.search_rounded, tx('Search chats, contacts and messages')),
           (Icons.swipe_right_rounded, tx('Swipe to reply')),
         ]),
         (Icons.donut_large_rounded, const [Color(0xFF7A6BF0), Color(0xFF4B3FB8)], tx('Statuses'), [

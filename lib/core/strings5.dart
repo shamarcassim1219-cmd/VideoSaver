@@ -855,6 +855,7 @@ const Map<String, List<String>> kUi = {
   'Choose more': ['කීපයක් තෝරන්න', 'பலவற்றைத் தேர்ந்தெடு'],
   'Choose photos': ['Photos තෝරන්න', 'Photos தேர்ந்தெடு'],
   'Name or words': ['නමක් හෝ වචන', 'பெயர் அல்லது சொற்கள்'],
+  'Search chats, contacts and messages': ['Chats, contacts, messages හොයන්න', 'Chats, contacts, messages தேடு'],
   'Run': ['Run කරන්න', 'இயக்கு'],
   'Contacts': ['Contacts', 'Contacts'],
   'Messages': ['Messages', 'Messages'],

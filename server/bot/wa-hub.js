@@ -9,6 +9,7 @@ import { meaning, wikiPage, country, anime, ipOf } from './helpers.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { execFileSync } from 'node:child_process'
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 const pick = (a) => a[Math.floor(Math.random() * a.length)]
@@ -290,6 +291,17 @@ async function applyFx(c, buf, n) {
 // ===================== logo maker =====================
 const logoList = (p) => `🎨 *LOGO STYLES*\n\n${Object.entries(LOGOS).map(([k, v]) => `◦ *${k}* - ${v[0]}`).join('\n')}\n\nUse: *${p}logo <style> <text>*\nExample: ${p}logo neon ZANEBOT`
 
+// the file of a font: newer ffmpeg versions no longer find a font by its name
+const fontFiles = new Map()
+function fontOf(name) {
+  if (!fontFiles.has(name)) {
+    let f = ''
+    try { f = execFileSync('fc-match', ['-f', '%{file}', name], { timeout: 5000 }).toString() } catch {}
+    fontFiles.set(name, /^[\w./ -]+$/.test(f) && fs.existsSync(f) ? `fontfile='${f}'` : `font='${name}'`)
+  }
+  return fontFiles.get(name)
+}
+
 async function makeLogo(style, text) {
   const [, bg, fg, glow, edge, font] = LOGOS[style]
   const clean = text.replace(/[^\p{L}\p{N} .,!&@#_-]/gu, '').slice(0, 24) || 'LOGO'
@@ -297,7 +309,7 @@ async function makeLogo(style, text) {
   fs.writeFileSync(tf, clean)
   try {
     const size = clean.length > 14 ? 92 : clean.length > 9 ? 120 : 150
-    const dt = (col, extra = '') => `drawtext=textfile='${tf}':font='${font}':fontsize=${size}:fontcolor=${col}:x=(w-tw)/2:y=(h-th)/2${extra}`
+    const dt = (col, extra = '') => `drawtext=textfile='${tf}':${fontOf(font)}:fontsize=${size}:fontcolor=${col}:x=(w-tw)/2:y=(h-th)/2${extra}`
     const base = `color=c=${bg}:s=1024x512:d=1,format=rgba`
     const main = `${dt(fg, `:borderw=4:bordercolor=${edge}:shadowx=6:shadowy=6:shadowcolor=black@0.6`)}`
     // glow = the same text on black, blurred, screen-blended over the finished logo (black adds nothing)
