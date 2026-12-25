@@ -11,7 +11,7 @@ permissions:
 jobs:
   ops:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Try everything
@@ -28,7 +28,7 @@ jobs:
             mkdir -p /etc/cloudflared && echo "tunnel: x" > /etc/cloudflared/config.yml
             printf "[Unit]\nDescription=cloudflared\n[Service]\nExecStart=/bin/sleep infinity\n[Install]\nWantedBy=multi-user.target\n" > /etc/systemd/system/cloudflared.service
             mkdir -p /etc/systemd/system/ms-ops.service.d && printf "[Service]\nEnvironment=OPS_TEST=1 OPS_GH=http://127.0.0.1:9000 OPS_DL=http://127.0.0.1:9000\n" > /etc/systemd/system/ms-ops.service.d/t.conf
-            echo "DATA_KEY=$(openssl rand -hex 32)" >> /etc/ms-bot.env
+            echo "DATA_KEY=$(openssl rand -hex 32)" >> /etc/ms-bot.env; echo "APK_SIG_ALLOW=$(printf "%064d" 1)" >> /etc/ms-bot.env
             systemctl daemon-reload; systemctl enable --now ms-bot cloudflared; sleep 15; journalctl -u ms-bot --no-pager -n 15 -o cat
             bash /root/ops-install.sh; printf 482915 | node /opt/ms-ops/ops.js pin; systemctl restart ms-ops; sleep 2
             timeout 6000 node tools/ops/test.mjs; journalctl -u ms-ops --no-pager -n 80 -o cat

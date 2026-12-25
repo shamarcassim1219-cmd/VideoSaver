@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/lang.dart';
+import '../core/native.dart';
 import '../core/theme.dart';
 import 'zen_chat.dart';
 
@@ -48,7 +49,7 @@ class _WhatsNewPageState extends State<WhatsNewPage> {
             (Icons.donut_large_rounded, tx('Status, like WhatsApp')),
             (Icons.person_add_alt_1_rounded, tx('Follow people, private accounts')),
             (Icons.alternate_email_rounded, tx('Mention with @, swipe to reply')),
-            (Icons.notifications_active_rounded, tx('Reply from the notification')),
+            if (!isIos) (Icons.notifications_active_rounded, tx('Reply from the notification')),
           ]),
         (Icons.chat_rounded, const [Color(0xFF1FA67A), Color(0xFF0E6B52)], tx('WhatsApp chats'), [
           (Icons.touch_app_rounded, tx('Hold a message to reply, react or forward')),
