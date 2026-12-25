@@ -36,7 +36,7 @@ export function zenSocial(Z) {
     l.push({ id: newId(6), k, at: now(), ...more })
     if (l.length > 30) l.splice(0, l.length - 30)
     save()
-    Z.ping(u, 'Zanebot: a message about your account')
+    Z.ping(u, 'Zanora: a message about your account')
   }
 
   // ---------------- "@name" and "@all" ----------------

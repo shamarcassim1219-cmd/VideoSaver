@@ -378,4 +378,4 @@ String tx(String en, [Map<String, String>? args]) {
 }
 
 /// The app was called Zanebot before. Older texts, and the messages of the server, still say so.
-String named(String s) => s.contains('Zane') || s.contains('Local Team') ? s.replaceAll('Zanebot', 'Zanora').replaceAll('Zane Music', 'Zanora Music').replaceAll('Local Team', 'Shamzzz team') : s;
+String named(String s) => s.contains('Zanora') ? s : s.contains('Zane') || s.contains('Local Team') ? s.replaceAll('Zanebot', 'Zanora').replaceAll('Zane Music', 'Zanora Music').replaceAll('Local Team', 'Shamzzz team') : s;

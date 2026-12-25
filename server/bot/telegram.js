@@ -378,7 +378,7 @@ export function createTelegramBot(id, token, hooks = {}) {
     const k = String(chat.id), last = proNotice.get(k) || 0
     if (Date.now() - last < 2 * 3600_000) return
     proNotice.set(k, Date.now())
-    await api('sendMessage', { chat_id: chat.id, text: '🔴 Your plan has expired. Please renew your plan in the Zanebot app to use commands again.' }).catch(() => {})
+    await api('sendMessage', { chat_id: chat.id, text: '🔴 Your plan has expired. Please renew your plan in the Zanora app to use commands again.' }).catch(() => {})
   }
 
   /** The app's Chats tab: every message that reaches the bot, also while the plan has ended or the message is not a command. */
@@ -453,7 +453,7 @@ export function createTelegramBot(id, token, hooks = {}) {
   const menuPage = (key) => {
     if (key === 'about') {
       return {
-        text: `👑 ${me.first_name}\n\nMade by ${config.FOUNDER.name}\n${config.FOUNDER.about}\n\nRuns on Zanebot.`,
+        text: `👑 ${me.first_name}\n\nMade by ${config.FOUNDER.name}\n${config.FOUNDER.about}\n\nRuns on Zanora.`,
         reply_markup: { inline_keyboard: [[{ text: '⬅️ Back', callback_data: 'menu:home' }]] }
       }
     }
@@ -818,14 +818,14 @@ export function createTelegramBot(id, token, hooks = {}) {
         save()
         session.claimCode = null
         hooks.onClaim?.(session)
-        return reply(`👑 You're now the owner of ${me.first_name}.\nYou can manage it from the Zanebot app.\n\nSend /menu to see everything I can do.`)
+        return reply(`👑 You're now the owner of ${me.first_name}.\nYou can manage it from the Zanora app.\n\nSend /menu to see everything I can do.`)
       }
       return send(`👋 Hi ${nameOf(from)}! I'm ${me.first_name}.\n\nWhat I can do 👇`, { ...menuHome(), text: `👋 Hi ${nameOf(from)}! I'm ${me.first_name}.\n\nPick a category to see what I can do 👇` })
     }
 
     if (appStopped()) { const t = pausedText('tg' + chatId); return t ? reply(t) : undefined }
     const group = TG_CMD_GROUP[cmd]
-    if (group && settings.off.includes(group)) return reply('🔒 This command is turned off in the Zanebot app.')
+    if (group && settings.off.includes(group)) return reply('🔒 This command is turned off in the Zanora app.')
     settings.stats.commands++
     saveSoon()
     const isOwner = settings.owner && from.id === settings.owner

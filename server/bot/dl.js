@@ -297,7 +297,7 @@ async function runJob(job, link, format) {
     }
     Object.assign(job, { state: 'done', file: id, title: v.title, thumb: v.thumb, duration: v.duration, by: v.by, ext: v.ext, size: v.size, mime: MIME[v.ext] || 'application/octet-stream' })
     console.log(`[dl-job] ${new URL(link).hostname} ${(v.size / 1e6).toFixed(1)}MB`)
-    try { Promise.resolve(sendFcmTopic(`dev_${job.device}`, { type: 'notice', title: 'Zanebot', body: 'Your video is ready. Open Zanebot to save it.', open: 'downloads', at: String(Date.now()) })).catch(() => {}) } catch {}
+    try { Promise.resolve(sendFcmTopic(`dev_${job.device}`, { type: 'notice', title: 'Zanora', body: 'Your video is ready. Open Zanora to save it.', open: 'downloads', at: String(Date.now()) })).catch(() => {}) } catch {}
   } catch (e) {
     job.state = 'failed'
     console.log('[dl-job] failed: ' + (e?.name || 'Error'))

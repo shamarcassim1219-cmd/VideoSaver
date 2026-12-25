@@ -166,7 +166,7 @@ function connect(t) {
   addMsg(t, 'admin', wayText('turn', lastSaid(t), t.lang), '', true)
   t.messages.at(-1).joined = true
   saveSup()
-  if (waited) notify(whose(t), 'Zanebot', wayText('turn', lastSaid(t), t.lang), 'support')
+  if (waited) notify(whose(t), 'Zanora', wayText('turn', lastSaid(t), t.lang), 'support')
 }
 /** This chat needs a person: into the chat at once when somebody is free, else in line. */
 function needPerson(t, say = '', about = '') {
@@ -220,7 +220,7 @@ export function customerFacts(t) {
   if (bot?.plan?.type !== 'free' && !(left > 0) && !parts.length) out.push((plan?.ended ? `Plan: Pro ended on ${at(plan.ended)}` : 'Plan: no Pro') + '. The WhatsApp bot can be linked and works, only the Pro tools are locked')
   try {
     const b = bot
-    if (b) out.push('WhatsApp bot: ' + (!b.linked ? 'no number linked in this account' : `number ending in ${b.end}, ` + (b.off ? 'turned off by the Local Team (forward)' : { connected: 'connected and running now', stopped: 'linked, but not running now', unlinked: 'not linked any more: it has to be linked again', pairing: 'waiting for the pairing code to be typed in WhatsApp' }[b.status] || 'connecting again right now')))
+    if (b) out.push('WhatsApp bot: ' + (!b.linked ? 'no number linked in this account' : `number ending in ${b.end}, ` + (b.off ? 'turned off by the Shamzzz team (forward)' : { connected: 'connected and running now', stopped: 'linked, but not running now', unlinked: 'not linked any more: it has to be linked again', pairing: 'waiting for the pairing code to be typed in WhatsApp' }[b.status] || 'connecting again right now')))
     const off = C.toolsOff?.() || []
     if (off.length) out.push('Tools the team has turned off for everyone now: ' + off.join(', '))
     const w = walletOf(me)
@@ -228,7 +228,7 @@ export function customerFacts(t) {
     const logs = (w.log || []).slice().sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 3)
     if (logs.length) out.push('Last wallet entries: ' + logs.map((x) => `${String(x.title || x.type || 'entry').replace(/\s+/g, ' ').slice(0, 50)}: ${x.amount < 0 ? 'paid' : 'added'} ${cash(Math.abs(x.amount))} (${at(x.at)})`).join('; '))
     const p = pay.payments.filter((x) => own(x) === me).sort((a, b) => b.created - a.created)[0]
-    if (p && now() - p.created < 30 * 86400_000) out.push(`Last ${p.type === 'topup' ? 'wallet top-up' : 'payment'}: ${p.amount ? cash(p.amount) + ', ' : ''}${({ pending: 'waiting for the check of the Local Team', approved: 'approved', rejected: 'rejected' }[p.status] || p.status)}, sent ${long(now() - p.created)} ago${p.status === 'rejected' && p.reason ? `, reason: ${String(p.reason).replace(/\s+/g, ' ').slice(0, 120)}` : ''}`)
+    if (p && now() - p.created < 30 * 86400_000) out.push(`Last ${p.type === 'topup' ? 'wallet top-up' : 'payment'}: ${p.amount ? cash(p.amount) + ', ' : ''}${({ pending: 'waiting for the check of the Shamzzz team', approved: 'approved', rejected: 'rejected' }[p.status] || p.status)}, sent ${long(now() - p.created)} ago${p.status === 'rejected' && p.reason ? `, reason: ${String(p.reason).replace(/\s+/g, ' ').slice(0, 120)}` : ''}`)
   } catch {}
   return out.join('\n')
 }
@@ -454,7 +454,7 @@ export async function appExtra(req, res, url, body) {
     if (body.image) { const r = savePicture(body.image, 'sup'); if (r.error) return send(res, 400, BAD_PIC), true; img = r.name }
     if (!text && !img) return send(res, 400, { error: 'empty' }), true
     if (t.status === 'closed' && t.bye) { t.status = 'open'; t.bye = false }   // the helper closed it after a goodbye: writing opens it again
-    if (t.status === 'closed') return send(res, 403, { error: 'closed', message: 'The Local Team closed this chat. Start a new message if you need more help.' }), true
+    if (t.status === 'closed') return send(res, 403, { error: 'closed', message: 'The Shamzzz team closed this chat. Start a new message if you need more help.' }), true
     addMsg(t, 'user', text, img)
     typingAt.delete(t.id + ':user')
     saveSup()
@@ -726,7 +726,7 @@ export async function adminExtra(req, res, url) {
       typingAt.delete(t.id + ':admin')
       if (body.close) { shut(t); t.bye = false }
       // push a background notification to this phone, even if the app is closed
-      notify(whose(t), 'Local Team replied', text, 'support')
+      notify(whose(t), 'Shamzzz team replied', text, 'support')
     } else if (p.endsWith('/close')) { shut(t); t.bye = false }
     else sup.threads.splice(i, 1)
     saveSup()
@@ -738,10 +738,10 @@ export async function adminExtra(req, res, url) {
     if (!dev) return send(res, 400, { error: 'no_device' }), true
     C.clearDeviceResets(dev)
     // the answer also lands in the phone's Help chat (latest help thread, reopened), plus a notification that opens it
-    const msg = '✅ The Local Team gave you one more number change. You can change your number now.'
+    const msg = '✅ The Shamzzz team gave you one more number change. You can change your number now.'
     const th = sup.threads.filter((t) => (t.acc ? t.acc === C.holderOf(dev) : t.device === dev) && t.type === 'help').sort((a, b) => b.updated - a.updated)[0]
     if (th) { addMsg(th, 'admin', msg); th.status = 'open'; saveSup() }
-    notify(dev, 'Local Team replied', msg, 'support')
+    notify(dev, 'Shamzzz team replied', msg, 'support')
     return send(res, 200, { ok: true, resetsLeft: C.deviceResetsLeft(dev) }), true
   }
   if (p === '/admin/device/free' && req.method === 'POST') {
@@ -758,10 +758,10 @@ export async function adminExtra(req, res, url) {
       if (!C.freeDevice(dev)) continue
       freed++
       freedDevices.push(dev.slice(0, 10))
-      const msg = '✅ The Local Team reset your phone. You can now link a different WhatsApp number.'
+      const msg = '✅ The Shamzzz team reset your phone. You can now link a different WhatsApp number.'
       const th = sup.threads.filter((t) => (t.acc ? t.acc === C.holderOf(dev) : t.device === dev) && t.type === 'help').sort((a, b) => b.updated - a.updated)[0]
       if (th) { addMsg(th, 'admin', msg); th.status = 'open'; saveSup() }
-      notify(dev, 'Local Team', msg, 'support')
+      notify(dev, 'Shamzzz team', msg, 'support')
     }
     if (body.number && !freed) return send(res, 404, { error: 'not_found', message: 'No phone has used this number.' }), true
     return send(res, 200, { ok: true, freed, devices: freedDevices, resetsLeft: 3 }), true

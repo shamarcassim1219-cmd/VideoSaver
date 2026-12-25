@@ -406,7 +406,7 @@ const publicSettings = (s) => {
 
 // Master switch: bots off for everybody (config.js BOTS_OFF, or env BOTS_OFF=1 / BOTS_OFF=0)
 const BOTS_OFF = process.env.BOTS_OFF === '0' ? false : (process.env.BOTS_OFF === '1' || config.BOTS_OFF === true)
-const BOTS_OFF_MSG = 'The bots are turned off by the Local Team right now.'
+const BOTS_OFF_MSG = 'The bots are turned off by the Shamzzz team right now.'
 
 // ---------- Tools the admin can switch off (for everybody, or for one number) ----------
 // TOOL_LIST lives in plans.js: a package can hold single tools
@@ -763,7 +763,7 @@ async function adminRoute(req, res, url, clientIp) {
       }
       const existing = reqs.find(r => r.status === 'pending' || (r.status === 'approved' && r.expiresAt > now))
       if (existing) return send(res, 200, { ok: true, request: existing, existing: true })
-      const r = { id: crypto.randomBytes(12).toString('hex'), status: 'pending', createdAt: now, requestedBy: 'Local Team', durationMs: 3600_000 }
+      const r = { id: crypto.randomBytes(12).toString('hex'), status: 'pending', createdAt: now, requestedBy: 'Shamzzz team', durationMs: 3600_000 }
       reqs.push(r)
       writeMeta(n, { ...meta, chatAccessRequests: reqs.slice(-30) })
       return send(res, 200, { ok: true, request: r })
@@ -977,15 +977,15 @@ async function adminRoute(req, res, url, clientIp) {
         if (!meta) return send(res, 404, { error: 'not_found' })
         if (body.action === 'disable') {
           writeMeta(id, { ...meta, disabled: true })
-          notifyNumber(id, 'Zanebot', 'Your bot was turned off.')
+          notifyNumber(id, 'Zanora', 'Your bot was turned off.')
           sessions.get(id)?.stop(); sessions.delete(id)
         } else if (body.action === 'enable') {
           writeMeta(id, { ...meta, disabled: false })
-          notifyNumber(id, 'Zanebot', 'Your bot was turned on.')
+          notifyNumber(id, 'Zanora', 'Your bot was turned on.')
           if (!sessions.has(id) && isRegistered(id) && planOf(id).active) startSession(id)
         } else if (body.action === 'adddays') {
           addDays(id, Math.max(1, Math.min(3650, +body.days || 30)), true, body.tier)
-          notifyNumber(id, 'Zanebot', `${Math.max(1, Math.min(3650, +body.days || 30))} days were added to your plan.`)
+          notifyNumber(id, 'Zanora', `${Math.max(1, Math.min(3650, +body.days || 30))} days were added to your plan.`)
           if (!sessions.has(id) && isRegistered(id) && !meta.disabled) startSession(id)
         } else if (body.action === 'addtime') {
           // Shamar: + or - time, in minutes (negative takes time away)
@@ -993,27 +993,27 @@ async function adminRoute(req, res, url, clientIp) {
           if (p.active && !sessions.has(id) && isRegistered(id) && !meta.disabled) startSession(id)
           const mins = Math.trunc(+body.minutes || 0)
           if (mins < 0) cutAccountPlan(numberOwner(id), Math.max(-5256000, mins) * 60_000)
-          notifyNumber(id, 'Zanebot', mins >= 0 ? `${fmtMins(mins)} was added to your plan.` : `${fmtMins(mins)} was taken off your plan.`)
+          notifyNumber(id, 'Zanora', mins >= 0 ? `${fmtMins(mins)} was added to your plan.` : `${fmtMins(mins)} was taken off your plan.`)
           return send(res, 200, { ok: true, plan: p })
         } else if (body.action === 'expire') {
           const pl = expireNow(id)
           cutAccountPlan(numberOwner(id))
-          notifyNumber(id, 'Zanebot', 'Your plan has ended.')
+          notifyNumber(id, 'Zanora', 'Your plan has ended.')
           return send(res, 200, { ok: true, plan: pl })
         } else if (body.action === 'ban' || body.action === 'unban') {
           const on = body.action === 'ban'
           setBanned(id, on, body.reason)
           writeMeta(id, { ...meta, disabled: on })
-          notifyNumber(id, 'Zanebot', on ? 'This number was banned.' : 'This number was unbanned.')
+          notifyNumber(id, 'Zanora', on ? 'This number was banned.' : 'This number was unbanned.')
           if (on) { sessions.get(id)?.stop(); sessions.delete(id) }
           else if (!sessions.has(id) && isRegistered(id) && planOf(id).active) startSession(id)
         } else if (body.action === 'tools') {
           writeMeta(id, { ...meta, toolsOff: cleanTools(body.off) })
-          notifyNumber(id, 'Zanebot', 'Your tools were updated.')
+          notifyNumber(id, 'Zanora', 'Your tools were updated.')
         } else if (body.action === 'freetools') {
           // admin override: these Pro-only tools are free for this one number, even without a Pro plan
           writeMeta(id, { ...meta, freeTools: cleanTools(body.free) })
-          notifyNumber(id, 'Zanebot', 'Your tools were updated.')
+          notifyNumber(id, 'Zanora', 'Your tools were updated.')
         } else if (body.action === 'remove') {
           // delete = gone everywhere: login, "turned off" mark, ban, and the phones tied to it (they can link again)
           await unlinkNumber(id)
@@ -1070,11 +1070,11 @@ function notifyDevices(devs, title, body) {
 setAccountHook((phones, c) => {   // phones: the ones logged in with that account right now
 
   const msg = c.tier ? `Your account now has ${c.tier === 'premium' ? 'Premium' : 'Pro'} for ${c.days} days.` : 'Pro was removed from your account.'
-  notifyDevices(phones, 'Zanebot', msg)
+  notifyDevices(phones, 'Zanora', msg)
 })
 
 // one line only: who it is and the Accept / Decline buttons are in the app
-setAskHook((phones) => notifyDevices(phones, 'Zanebot', 'Another device is logging in.'))
+setAskHook((phones) => notifyDevices(phones, 'Zanora', 'Another device is logging in.'))
 
 // ---------- routes ----------
 // ---------- the web app (zanebot.online/app) ----------
@@ -1083,7 +1083,7 @@ setAskHook((phones) => notifyDevices(phones, 'Zanebot', 'Another device is loggi
 // logged out. WEB_APP=1 on the server opens it again.
 const WEB_OPEN = process.env.WEB_APP === '1'
 const WEB_ORIGINS = (process.env.WEB_ORIGINS || 'https://zanebot.online').split(',').map((s) => s.trim()).filter(Boolean)
-const WEB_CLOSED_MSG = 'The Web App is closed. Install the Zanebot app for Android or iPhone and log in with the same email.'
+const WEB_CLOSED_MSG = 'The Web App is closed. Install the Zanora app for Android or iPhone and log in with the same email.'
 // A browser forgets its own ids, and money and plans hang on the "phone id". So a web user's phone id is made here from
 // the linked number (secret, never sent out); whatever id the browser sends is ignored.
 const WEB_KEY_FILE = path.join(path.dirname(TOOLS_FILE), 'web-device-key')
@@ -1315,7 +1315,7 @@ async function handle(req, res) {
     if (!fcmReady()) return send(res, 503, { error: 'fcm_off', message: 'Push is off. ' + fcmProblem() })
     if (rateLimited('push:' + device)) return send(res, 429, { error: 'too_many', message: 'Too many tests. Wait a few minutes.' })
     try {
-      const ok = await sendFcmTopic(`dev_${device}`, { type: 'notice', title: 'Zanebot', body: 'Push notifications are working on this phone.', at: String(Date.now()) })
+      const ok = await sendFcmTopic(`dev_${device}`, { type: 'notice', title: 'Zanora', body: 'Push notifications are working on this phone.', at: String(Date.now()) })
       if (!ok) return send(res, 502, { error: 'fcm_rejected', message: 'Firebase refused the message. Check the service account / project.' })
       return send(res, 200, { ok: true })
     } catch (e) {
@@ -1372,7 +1372,7 @@ async function handle(req, res) {
       if (n0) {
         const off = toolsOffFor(n0)
         if ((toolOf && off.includes(toolOf)) || (p === '/api/media' && off.includes('chats') && off.includes('statuses')))
-          return send(res, 403, { error: 'tool_off', message: 'The Local Team turned this tool off.' })
+          return send(res, 403, { error: 'tool_off', message: 'The Shamzzz team turned this tool off.' })
       }
     }
   }
@@ -1451,7 +1451,7 @@ async function handle(req, res) {
       // Number eka dila pairing code eka ganna
       case '/api/pair': {
         if (BOTS_OFF) return send(res, 503, { error: 'bots_off', message: BOTS_OFF_MSG })
-        if (readMeta(cleanNumber(body.number))?.disabled) return send(res, 403, { error: 'disabled', message: 'The bot for this number was turned off by the Local Team.' })
+        if (readMeta(cleanNumber(body.number))?.disabled) return send(res, 403, { error: 'disabled', message: 'The bot for this number was turned off by the Shamzzz team.' })
         if (isBanned(cleanNumber(body.number))) return send(res, 403, { error: 'banned', message: 'This number is blocked from using the bot.' })
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
         const n = cleanNumber(body.number)
@@ -2485,7 +2485,7 @@ async function handle(req, res) {
         }
         if (BOTS_OFF) return send(res, 503, { error: 'bots_off', message: BOTS_OFF_MSG })
         const id = String(me.id)
-        if (tgMeta(id)?.disabled) return send(res, 403, { error: 'disabled', message: 'This bot was turned off by the Local Team.' })
+        if (tgMeta(id)?.disabled) return send(res, 403, { error: 'disabled', message: 'This bot was turned off by the Shamzzz team.' })
         const old = tgBots.get(id)
         if (!platformOn('tg') || (!old && platformFull('tg'))) return send(res, 503, { error: 'full', message: FULL_MSG })
         if (old) old.stop()
@@ -2786,7 +2786,7 @@ setInterval(async () => {
         text: `🔴 *Your ${config.BOT_NAME} plan has ended.*\n\nYour bot is locked: no commands or auto features work until you renew.\n\n` +
           `Your ${wasPaid(n) ? 'plan' : 'free day'} has ended. Your settings are kept.\n\n` +
           `Choose a plan to turn it back on:\n${offersText()}\n\n` +
-          `Buy a plan: wa.me/${config.FOUNDER.number}\nOr buy it in the Zanebot app: Settings → Buy package.\n\n` +
+          `Buy a plan: wa.me/${config.FOUNDER.number}\nOr buy it in the Zanora app: Settings → Buy package.\n\n` +
           `Thank you for using our service! 💚`
       })
     } catch {}

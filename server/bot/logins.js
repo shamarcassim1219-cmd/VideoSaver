@@ -142,13 +142,13 @@ export function createLogins(env) {
       if (!m) return false
       const x = byLink.get(sha(m[1])), good = x && x.state === 'mail' && Date.now() < x.until
       let body
-      if (!good) body = '<h2>This link does not work any more</h2><p>Go back to Zanebot and log in again.</p>'
+      if (!good) body = '<h2>This link does not work any more</h2><p>Go back to Zanora and log in again.</p>'
       else if (req.method === 'POST') {
         byLink.delete(x.link)
         x.state = 'yes'
         clearTimeout(x.end); x.end = setTimeout(() => forget(x), 15 * 60_000); x.end.unref?.()
         body = `<div class="ok">✓</div><h2>Verified</h2><p>Go back to <b>${esc(x.label)}</b>. It logs in by itself.</p>`
-      } else body = `<h2>Log in to Zanebot?</h2><p><b>${esc(x.label)}</b> wants to use your account ${esc(mask(x.email))}.</p><form method="post"><button>Verify</button></form><p class="s">Other devices are then logged out. Not you? Close this page: nothing happens.</p>`
+      } else body = `<h2>Log in to Zanora?</h2><p><b>${esc(x.label)}</b> wants to use your account ${esc(mask(x.email))}.</p><form method="post"><button>Verify</button></form><p class="s">Other devices are then logged out. Not you? Close this page: nothing happens.</p>`
       res.writeHead(good ? 200 : 410, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'X-Robots-Tag': 'noindex',
         'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" })
       res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Zanebot</title><style>body{margin:0;font-family:system-ui,sans-serif;background:#0E1412;color:#EAF1ED;display:flex;min-height:100vh;align-items:center;justify-content:center}

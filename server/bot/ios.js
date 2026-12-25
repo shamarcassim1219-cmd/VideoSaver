@@ -42,7 +42,7 @@ export function iosQueue(device, data) {
   const all = notices(), now = Date.now(), old = (all[device] || []).filter((x) => now - x.at < KEEP_MS)
   // the id is a time that always grows: the phone sends the last one it has shown
   const id = Math.max(now, (old.at(-1)?.id || 0) + 1)
-  all[device] = [...old, { id, at: now, title: String(data.title || 'Zanebot').slice(0, 80), body: String(data.body || '').slice(0, 300), open: String(data.open || '').slice(0, 40) }].slice(-KEEP_N)
+  all[device] = [...old, { id, at: now, title: String(data.title || 'Zanora').slice(0, 80), body: String(data.body || '').slice(0, 300), open: String(data.open || '').slice(0, 40) }].slice(-KEEP_N)
   if (Object.keys(all).length > 20_000) for (const [d, l] of Object.entries(all)) if (!l.length || now - l.at(-1).at > KEEP_MS) delete all[d]
   saveNotices()
   return true

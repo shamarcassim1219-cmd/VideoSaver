@@ -20,7 +20,9 @@ class IconGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, b) {
         final w = (b.maxWidth / 4).floorToDouble();
-        return Wrap(runSpacing: 16, children: [
+        return SizedBox(
+          width: b.maxWidth,
+          child: Wrap(runSpacing: 16, children: [
           for (final (i, x) in items.indexed)
             TweenAnimationBuilder<double>(
               key: ValueKey(x.name),
@@ -30,7 +32,8 @@ class IconGrid extends StatelessWidget {
               builder: (_, v, c) => v >= 1 ? c! : Opacity(opacity: v, child: Transform.translate(offset: Offset(0, 16 * (1 - v)), child: c)),
               child: SizedBox(width: w, child: _One(x)),
             ),
-        ]);
+        ]),
+        );
       });
 }
 

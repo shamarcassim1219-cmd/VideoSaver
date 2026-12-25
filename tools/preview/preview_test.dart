@@ -665,7 +665,11 @@ void main() {
   });
   shot('Z2_chats', () { _managing = true; activeTab.value = 'chats'; return const Scaffold(body: ChatsTab()); }, then: (t) async {
     addTearDown(() => _managing = false);
+    await t.runAsync(() => BotApi.I.refreshDevicePro());
+    await t.pumpWidget(const SizedBox());
+    await t.pumpWidget(_app(const Scaffold(body: ChatsTab(key: ValueKey('again')))));
     await colours(t, 'chats');
+    await _wait(t, 10);
     expect(find.text('Kasun'), findsWidgets);
     await t.tap(find.text('WhatsApp'));
     await _wait(t, 8);
@@ -685,7 +689,7 @@ void main() {
     await _wait(t, 10);
     expect(find.byTooltip('Back'), findsOneWidget);
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z3_bar.png'));
-    await t.tapAt(const Offset(200, 72)); // the little bar: the player grows out of it
+    await t.tapAt(const Offset(200, 32)); // the little bar: the player grows out of it
     await t.pump();
     await t.pump(const Duration(milliseconds: 160));
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z3_grow.png'));
@@ -715,6 +719,7 @@ void main() {
     await t.tap(find.byTooltip('Back').first);
     await _wait(t, 12);
     expect(find.text('Notifications'), findsOneWidget); // back where he was
+    _skips = 0;
   });
   shot('Z5_about', () => Scaffold(body: Builder(builder: (c) => TextButton(onPressed: () => showAbout(c), child: const Text('go')))), then: (t) async {
     await t.tap(find.text('go'));
@@ -730,7 +735,7 @@ void main() {
   });
   shot('8_call', () => const VideoCallPage());
   shot('9_chats', () => const ChatsPage(), then: (t) async {
-    int shown() => find.byType(RawImage).evaluate().where((e) => (e.widget as RawImage).image != null).length;
+    int shown() => find.byType(RawImage).evaluate().where((e) => (e.widget as RawImage).image != null && (e.widget as RawImage).image!.width != 48).length; // 48 = the soft picture behind the page
     for (var i = 0; i < 150 && shown() == 0; i++) {
       await t.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
       await t.pump(const Duration(milliseconds: 16));
@@ -774,8 +779,8 @@ void main() {
     // Sahan was watched: grey. Ruwan was not: green
     final rings = t.widgetList<Container>(find.byWidgetPredicate((w) => w is Container && w.decoration is BoxDecoration && (w.decoration as BoxDecoration).shape == BoxShape.circle && (w.decoration as BoxDecoration).border != null)).map((w) => ((w.decoration as BoxDecoration).border as Border).top.color).toList();
     debugPrint('RINGS $rings');
-    expect(rings.first, isNot(const Color(0xFF25D366)));
-    expect(rings.last, const Color(0xFF25D366));
+    expect(rings.first, isNot(VC.green));
+    expect(rings.last, VC.green);
   });
   shot('rt_back', () { _rt = true; return const ChatsPage(); }, then: (t) async {
     addTearDown(() { _rt = false; _stuck = false; });
@@ -1036,7 +1041,7 @@ void main() {
   });
   shot('8_live', () { _help = 'live'; return const ThreadScreen(threadId: 'x', helpMode: true); }, then: (t) async {
     addTearDown(() => _help = '');
-    expect(find.text('Local Team is in the chat'), findsOneWidget);
+    expect(find.text('Shamzzz team is in the chat'), findsOneWidget);
   });
   shot('8_support', () => const ThreadScreen(threadId: 'x', helpMode: true));
   shot('4_wallet', () => const WalletScreen());

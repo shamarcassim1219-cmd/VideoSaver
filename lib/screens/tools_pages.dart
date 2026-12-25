@@ -762,22 +762,22 @@ class _ToolsGridState extends State<ToolsGrid> {
         // Pro or free is set for each key in Shamar (Bot tools), never here: see _proTools
         final tools = widget.part == 'pv'
             ? <(String, IconData, Color, String, Widget)>[
-                ('spy', Icons.enhanced_encryption_rounded, const Color(0xFF5B6378), tx('Secret message'), const SecretPage()),
-                ('stego', Icons.image_search_rounded, const Color(0xFF5E5CE6), tx('Hidden message in photo'), const StegoPage()),
-                ('boom', Icons.local_fire_department_rounded, const Color(0xFFF0504F), tx('Self-destruct message'), const BoomPage()),
-                ('password', Icons.key_rounded, const Color(0xFFF59B23), tx('Password toolkit'), const PasswordPage()),
-                ('prank', Icons.terminal_rounded, const Color(0xFF111114), tx('Hacker prank'), const PrankPage()),
+                ('spy', Icons.enhanced_encryption_rounded, const Color(0xFF5B6378), tx('Secret'), const SecretPage()),
+                ('stego', Icons.image_search_rounded, const Color(0xFF5E5CE6), tx('Hidden photo'), const StegoPage()),
+                ('boom', Icons.local_fire_department_rounded, const Color(0xFFF0504F), tx('Boom'), const BoomPage()),
+                ('password', Icons.key_rounded, const Color(0xFFF59B23), tx('Password'), const PasswordPage()),
+                ('prank', Icons.terminal_rounded, const Color(0xFF111114), tx('Prank'), const PrankPage()),
               ]
             : <(String, IconData, Color, String, Widget)>[
-                ('chats', Icons.delete_rounded, const Color(0xFFF0504F), tr('tDeleted'), const DeletedPage()),
+                ('chats', Icons.delete_rounded, const Color(0xFFF0504F), tx('Deleted'), const DeletedPage()),
                 ('chats', Icons.visibility_rounded, const Color(0xFF1F95E8), tr('tViewOnce'), const ViewOncePage()),
                 ('statuses', Icons.donut_large_rounded, const Color(0xFF2BA99A), tr('tStatuses'), const StatusesPage()),
-                ('schedule', Icons.schedule_send_rounded, const Color(0xFFF59B23), tr('schedules'), const RepliesPage(part: 'schedule')),
-                ('bulk', Icons.campaign_rounded, const Color(0xFF4D7FF0), tx('Bulk message'), const BulkPage()),
-                ('chatvideo', Icons.movie_filter_rounded, const Color(0xFFE83E74), tx('Chat to video'), const ChatVideoPage()),
-                ('locked', Icons.lock_rounded, const Color(0xFF7C5FE6), tr('tLocked'), const ChatsPage(locked: true)),
+                ('schedule', Icons.schedule_send_rounded, const Color(0xFFF59B23), tx('Schedule'), const RepliesPage(part: 'schedule')),
+                ('bulk', Icons.campaign_rounded, const Color(0xFF4D7FF0), tx('Bulk'), const BulkPage()),
+                ('chatvideo', Icons.movie_filter_rounded, const Color(0xFFE83E74), tx('Chat video'), const ChatVideoPage()),
+                ('locked', Icons.lock_rounded, const Color(0xFF7C5FE6), tx('Lock chats'), const ChatsPage(locked: true)),
                 ('calls', Icons.call_rounded, const Color(0xFF22B84A), tr('tCalls'), const CallsPage()),
-                ('replies', Icons.do_not_disturb_on_rounded, const Color(0xFF5E5CE6), tr('busyReplies'), const RepliesPage()),
+                ('replies', Icons.do_not_disturb_on_rounded, const Color(0xFF5E5CE6), tx('Busy mode'), const RepliesPage()),
                 ('statuses', Icons.auto_delete_outlined, const Color(0xFFFF6B5E), tx('Deleted statuses'), const DeletedStatusesPage()),
                 ('chats', Icons.auto_delete_rounded, const Color(0xFFBF5AF2), tx('Deleted for me'), const DeletedForMePage()),
                 ('lastseen', Icons.access_time_rounded, const Color(0xFF7C808C), tr('tLastSeen'), const LastSeenPage()),

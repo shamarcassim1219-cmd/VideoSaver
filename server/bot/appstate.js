@@ -32,7 +32,7 @@ async function poll() {
 setInterval(poll, EVERY).unref()
 
 export const appStopped = () => state.stop
-export const stopMessage = () => state.msg || 'Zanebot is paused right now. Please try again later.'
+export const stopMessage = () => state.msg || 'Zanora is paused right now. Please try again later.'
 export const siteState = () => ({ off: site.off, message: site.message || 'We will be back soon.' })
 export function setSite(b) {
   if (b.off != null) site.off = b.off === true
@@ -48,5 +48,5 @@ export function pausedText(chat) {
   if (now - (told.get(chat) || 0) < 10 * 60_000) return ''
   told.set(chat, now)
   if (told.size > 5000) told.clear()
-  return '⏸️ ' + (state.msg || 'Zanebot is paused by the Local Team right now. Please try again later.')
+  return '⏸️ ' + (state.msg || 'Zanora is paused by the Shamzzz team right now. Please try again later.')
 }

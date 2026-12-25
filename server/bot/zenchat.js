@@ -175,7 +175,7 @@ function limit(key, max, ms) {
 function wake(key) { const s = waiting.get(key); if (s) for (const f of [...s]) f() }
 
 const shut = (u) => u.banned === 'auto' ? { error: 'zen_wait', message: 'Your account is waiting for our team to check it.' }
-  : u.banned ? { error: 'zen_out', message: 'You cannot use this part of Zanebot any more. Write to the Local Team in the live chat if this is a mistake.' }
+  : u.banned ? { error: 'zen_out', message: 'You cannot use this part of Zanora any more. Write to the Shamzzz team in the live chat if this is a mistake.' }
   : u.muteUntil > now() ? { error: 'zen_quiet', message: `Other people reported you. You can write again in ${Math.max(1, Math.ceil((u.muteUntil - now()) / 3600_000))} h.`, until: u.muteUntil } : null
 
 const cleanText = (v) => String(typeof v === 'string' ? v : '').replace(/[\u0000-\u0009\u000b-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\n{4,}/g, '\n\n\n').trim()
@@ -192,7 +192,7 @@ async function makeFile(b64, kind) {
 function ping(u, fallback) {
   const acc = byId.get(u.id)
   if (!acc) return
-  C.notify(acc, C.musicOpen?.(acc) ? 'Zane Music' : 'Zen Chat', fallback, Object.keys(u.push || {}))
+  C.notify(acc, C.musicOpen?.(acc) ? 'Zanora Music' : 'Zen Chat', fallback, Object.keys(u.push || {}))
 }
 const S = zenSocial({ db: () => db, now, newId, save, userOf: (id) => userOf(id), face: (u, v) => face(u, v), shut: (u) => shut(u), blockedPair: (a, b) => blockedPair(a, b), limit: (...a) => limit(...a),
   clean: cleanText, hasBadWord, makeFile, getFile, ping, linkOf, muted })
@@ -276,7 +276,7 @@ async function sendMsg(me, other, body, music = false) {
   const m = { id: newId(8), from: me.id, at: 0, seq: 0, k: 'text' }
   if (music) {
     // no open words by mistake: in Zane Music a private message is always locked
-    if (!goodBox(body.box)) return [400, { error: 'not_locked', message: 'Update Zanebot to send messages.' }]
+    if (!goodBox(body.box)) return [400, { error: 'not_locked', message: 'Update Zanora to send messages.' }]
     m.k = 'box'; m.box = body.box
     if (body.file) {
       if (limit('f|' + me.id, 20, 10 * MIN)) return [429, { error: 'slow', message: 'Too many photos or voice messages. Wait a few minutes.' }]
@@ -374,7 +374,7 @@ function report(me, body) {
   if (people.size >= db.rules.wait && !who.banned) { who.banned = 'auto'; did = ' Waiting until you look at it.'; S.warn(who, 'wait') }
   else if (people.size >= db.rules.mute && !(who.muteUntil > now()) && !who.banned) { who.muteUntil = now() + DAY; who.muteBy = 'auto'; did = ' Quiet for 24 hours.'; S.warn(who, 'quiet', { until: who.muteUntil }) }
   save()
-  if (r.by.length === 1 || did || why === 'child') C.tellAdmins?.(`🚩 Zane Music: @${who.name} was reported (${why}, ${people.size} ${people.size === 1 ? 'person' : 'people'}).${did}`, 'Shamar', 'zen')
+  if (r.by.length === 1 || did || why === 'child') C.tellAdmins?.(`🚩 Zanora Music: @${who.name} was reported (${why}, ${people.size} ${people.size === 1 ? 'person' : 'people'}).${did}`, 'Shamar', 'zen')
   return [200, { ok: true }]
 }
 
@@ -669,7 +669,7 @@ export async function zenPush(req, res, url, body, { sendFile, phonesOf }) {
   if (inbox.followers.new && inbox.followers.last) items.push({ chat: 'followers', title: 'New followers', at: inbox.followers.last.at, lines: [`@${inbox.followers.last.name} ${inbox.followers.last.k === 'request' ? 'wants to follow you' : inbox.followers.last.k === 'accept' ? 'accepted your request' : 'followed you'}`] })
   const st = (me.news || []).filter((x) => x.k === 'smention' && x.at > (me.readA || 0) && !muted(me, x.from)).at(-1)
   if (st && userOf(st.from)) items.push({ chat: 'activity', title: 'Zen Chat', at: st.at, lines: [`@${userOf(st.from).name} mentioned you in a status`] })
-  if (inbox.zanebot?.new) items.push({ chat: 'zanebot', title: 'Zanebot ✓', at: inbox.zanebot.last.at, lines: ['A message about your account'] })
+  if (inbox.zanebot?.new) items.push({ chat: 'zanebot', title: 'Zanora ✓', at: inbox.zanebot.last.at, lines: ['A message about your account'] })
   return send(res, 200, { ok: true, items: items.sort((a, b) => a.at - b.at).slice(-10) })
 }
 
@@ -684,7 +684,7 @@ export function zenProfilePage(res, url) {
     return res.end(f)
   }
   // names are only a-z, 0-9, _ and dot: nothing of them needs escaping
-  const who = u ? `${u.photo ? `<img src="/u/${id}/photo" alt="">` : `<div class="f">${u.name[0].toUpperCase()}</div>`}<h1>@${u.name}</h1><p>on Zane Music</p>` : '<h1>Zanebot</h1><p>This profile is not here.</p>'
+  const who = u ? `${u.photo ? `<img src="/u/${id}/photo" alt="">` : `<div class="f">${u.name[0].toUpperCase()}</div>`}<h1>@${u.name}</h1><p>on Zanora Music</p>` : '<h1>Zanora</h1><p>This profile is not here.</p>'
   const open = u ? `<a class="b l" href="intent://bot.zanebot.online/u/${id}#Intent;scheme=https;package=com.shamar.videosaver;end">Open in app</a>` : ''
   res.writeHead(u ? 200 : 404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
     'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'" })

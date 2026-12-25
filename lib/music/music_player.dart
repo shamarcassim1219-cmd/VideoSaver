@@ -232,7 +232,7 @@ class _PlayerPageState extends State<PlayerPage> {
           }
           final w = math.min(b.maxWidth - 48, b.maxHeight - 124).clamp(120.0, 440.0);
           return Center(
-            child: Glass(
+            child: FittedBox(fit: BoxFit.scaleDown, child: Glass(
               deep: true,
               radius: 36,
               padding: const EdgeInsets.all(14),
@@ -243,7 +243,7 @@ class _PlayerPageState extends State<PlayerPage> {
                   Padding(padding: const EdgeInsets.fromLTRB(6, 14, 6, 4), child: _names(s, size: 21)),
                 ]),
               ),
-            ),
+            )),
           );
         }),
       ));
@@ -260,13 +260,13 @@ class _PlayerPageState extends State<PlayerPage> {
         padding: const EdgeInsets.fromLTRB(14, 6, 14, 12),
         child: Column(children: [
           _SeekBar(),
-          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          FittedBox(fit: BoxFit.scaleDown, child: SizedBox(width: 300, child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
             _Round(Icons.shuffle_rounded, tx('Shuffle'), m.setShuffle, deep: true, bare: true, size: 23, color: on(m.shuffle)),
             _Round(Icons.skip_previous_rounded, tx('Previous'), m.back, deep: true, bare: true, size: 36, box: 54),
             Container(width: 72, height: 72, decoration: const BoxDecoration(color: _white, shape: BoxShape.circle), child: _PlayIcon(size: 40, box: 72, color: const Color(0xFF17171B))),
             _Round(Icons.skip_next_rounded, tx('Next'), m.skip, deep: true, bare: true, size: 36, box: 54),
             _Round(m.repeat == 2 ? Icons.repeat_one_rounded : Icons.repeat_rounded, tx('Repeat'), m.setRepeat, deep: true, bare: true, size: 23, color: on(m.repeat > 0)),
-          ]),
+          ]))),
         ]),
       ),
     );

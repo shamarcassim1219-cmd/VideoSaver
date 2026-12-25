@@ -77,7 +77,7 @@ function vapid(origin) {
 }
 /** Sends one notice to every browser of a web user. true = at least one took it. */
 export async function webPush(device, data) {
-  const text = JSON.stringify({ title: String(data.title || 'Zanebot').slice(0, 80), body: String(data.body || '').slice(0, 300), open: String(data.open || '').slice(0, 40) })
+  const text = JSON.stringify({ title: String(data.title || 'Zanora').slice(0, 80), body: String(data.body || '').slice(0, 300), open: String(data.open || '').slice(0, 40) })
   let ok = false
   for (const s of [...(db.subs[device] || [])]) {
     try {

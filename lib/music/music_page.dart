@@ -11,6 +11,7 @@ import 'package:record/record.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
+import 'package:flutter/gestures.dart' show Drag;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
@@ -395,7 +396,7 @@ Widget _titleRow(String t, [VoidCallback? all]) => Padding(
 Widget _shelfOf(BuildContext context, String t, List<Song> l) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       _titleRow(t, () => _open(context, SongList(t, () async => l))),
       SizedBox(
-        height: 192,
+        height: 202,
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: 20),

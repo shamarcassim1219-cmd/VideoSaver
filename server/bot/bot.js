@@ -49,7 +49,7 @@ function expiredText(chat) {
   if (now - (expiredTold.get(chat) || 0) < 10 * 60_000) return ''
   expiredTold.set(chat, now)
   if (expiredTold.size > 5000) expiredTold.clear()
-  return '🔴 *Your plan has expired.*\nPlease renew your plan in the Zanebot app (Settings → Bots → WhatsApp Bot) to use commands again.'
+  return '🔴 *Your plan has expired.*\nPlease renew your plan in the Zanora app (Settings → Bots → WhatsApp Bot) to use commands again.'
 }
 
 // Heavy packages – install nathi unath bot eka crash wenne naha
@@ -3576,7 +3576,7 @@ async function handle(sock, m) {
   // Commands turned off from the Zanebot app
   const group = CMD_GROUP[cmd]
   if (group && settings.off.includes(group)) {
-    return reply('🔒 This command is turned off in the Zanebot app.')
+    return reply('🔒 This command is turned off in the Zanora app.')
   }
   // Switches from the app: admins only in groups, one command per 3 seconds (you are never limited)
   if (!isOwner) {
@@ -3614,7 +3614,7 @@ async function handle(sock, m) {
       return reply(`Use: ${config.PREFIX}${cmd} on / off\nNow: ${onOff(settings[key])}`)
     }
     if (arg === 'on' && settings.applock[key]) {
-      return reply('🔒 This feature was turned off in the Zanebot app. Turn it on from the app.')
+      return reply('🔒 This feature was turned off in the Zanora app. Turn it on from the app.')
     }
     settings[key] = arg === 'on'
     save()
@@ -4277,7 +4277,7 @@ ${WEATHER_CODES[c.weather_code] || '🌡️'}
       // fun, utilities and extra group tools live in wa-extra.js
       if (SPY_CMDS[cmd]) {
         const shut = hooks.toolOff?.(SPY_CMDS[cmd])
-        if (shut) return isOwner || shut === 'off' ? reply(shut === 'off' ? '🔒 This tool is turned off right now.' : '🔒 This tool is not in your package. Open Zanebot to get it.') : undefined
+        if (shut) return isOwner || shut === 'off' ? reply(shut === 'off' ? '🔒 This tool is turned off right now.' : '🔒 This tool is not in your package. Open Zanora to get it.') : undefined
         const P = config.PREFIX
         try {
           if (cmd === 'lock') return args.length < 2 ? reply(`Use: ${P}lock <password> <message>`) : reply(await lockText(q.slice(args[0].length).trim(), args[0]))

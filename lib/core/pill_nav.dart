@@ -152,7 +152,7 @@ class BigButton extends StatelessWidget {
               backgroundColor: danger ? const Color(0xFFE5383B) : soft ? VC.soft : VC.green,
               foregroundColor: soft ? VC.text : Colors.white,
               shape: const StadiumBorder(),
-              textStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+              textStyle: Theme.of(context).textTheme.labelLarge!.copyWith(fontSize: 18, fontWeight: FontWeight.w600),
             ),
             onPressed: busy ? null : onTap,
             child: busy ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white)) : FittedBox(fit: BoxFit.scaleDown, child: Text(text, maxLines: 1)),

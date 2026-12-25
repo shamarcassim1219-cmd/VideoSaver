@@ -287,7 +287,7 @@ const logins = createLogins({
   linked: (a) => (C.botsOf?.(a.email) || []).length > 0,
   grant: (email, d) => { const accountToken = newToken(email, d); return { ok: true, accountToken, account: pubAccount(db.byEmail[email]) } },
   notify: (a) => { try { askHook?.(accountPhones(accId(a.email))) } catch {} },
-  mail: (email, label, link) => sendMail(email, 'Log in to Zanebot?', linkEmailHtml(label, link)),
+  mail: (email, label, link) => sendMail(email, 'Log in to Zanora?', linkEmailHtml(label, link)),
 })
 export const loginPage = (req, res, url) => logins.page(req, res, url)
 /** The password, the code or Google was right: let the device in, or answer that it has to wait. */
@@ -362,7 +362,7 @@ function ghostOtp(email) {
 const EMAIL_PROVIDER = process.env.EMAIL_PROVIDER || ''
 const EMAIL_API_KEY = process.env.EMAIL_API_KEY || ''
 const EMAIL_FROM = process.env.EMAIL_FROM || ''
-const EMAIL_FROM_NAME = process.env.EMAIL_FROM_NAME || 'Zanebot'
+const EMAIL_FROM_NAME = process.env.EMAIL_FROM_NAME || 'Zanora'
 const EMAIL_CONFIGURED = EMAIL_PROVIDER === 'brevo' && !!EMAIL_API_KEY && isEmail(EMAIL_FROM)
 
 // Branded HTML for the OTP email (used for both forgot-password and sign-up verification —
@@ -383,7 +383,7 @@ const otpEmailHtml = (code) => `
 
 // Returns true only when the provider accepted the message. OTPs are never exposed through admin APIs
 // or server logs. A timeout prevents a slow provider from tying up an API request indefinitely.
-const sendOtpEmail = (email, code) => sendMail(email, 'Your Zanebot verification code', otpEmailHtml(code))
+const sendOtpEmail = (email, code) => sendMail(email, 'Your Zanora verification code', otpEmailHtml(code))
 async function sendMail(email, subject, htmlContent) {
   if (!EMAIL_CONFIGURED) return 'failed'
   try {
@@ -401,7 +401,7 @@ async function sendMail(email, subject, htmlContent) {
     return 'failed'
   }
 }
-const EMAIL_FAIL_MSG = 'Could not send the email right now. Please wait a moment and tap Resend, or contact the Local Team if this keeps happening.'
+const EMAIL_FAIL_MSG = 'Could not send the email right now. Please wait a moment and tap Resend, or contact the Shamzzz team if this keeps happening.'
 
 // The plan of an account: its own Pro, or the Pro of a WhatsApp number linked to it (time added to the number in Shamar
 // counts too) - whichever is higher.

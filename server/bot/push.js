@@ -9,7 +9,7 @@ try {
   console.log('OK: Google accepts the push key')
   if (cmd === 'notify') {
     if (!text(b)) throw new Error('no text')
-    if (!await sendFcmTopic('msbot', { type: 'notice', title: text(a).slice(0, 80) || 'Zanebot', body: text(b).slice(0, 500), at: Date.now() })) throw new Error('Firebase refused the message')
+    if (!await sendFcmTopic('msbot', { type: 'notice', title: text(a).slice(0, 80) || 'Zanora', body: text(b).slice(0, 500), at: Date.now() })) throw new Error('Firebase refused the message')
     console.log('OK: sent to everyone')
   }
   process.exit(0)

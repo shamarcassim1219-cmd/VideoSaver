@@ -43,7 +43,7 @@ class _NowCardState extends State<NowCard> with SingleTickerProviderStateMixin {
     final m = Music.I, f = widget.fold, s = m.now ?? (m.recent.isEmpty ? null : m.recent.first);
     double mix(double a, double b) => a + (b - a) * f;
     final r = BorderRadius.circular(mix(34, 26)), b1 = mix(52, 44);
-    return LayoutBuilder(
+    return _calm(context, LayoutBuilder(
       builder: (context, b) => GestureDetector(
         onTap: () => m.now == null ? musicAsk.value++ : openPlayer(context, grow: true),
         child: DecoratedBox(
@@ -97,9 +97,12 @@ class _NowCardState extends State<NowCard> with SingleTickerProviderStateMixin {
           ),
         ),
       ),
-    );
+    ));
   }
 }
+
+/// These cards have a fixed height: very big letters stop growing here.
+Widget _calm(BuildContext context, Widget child) => MediaQuery.withClampedTextScaling(maxScaleFactor: 1.05, child: child);
 
 /// How far the songs are scrolled: 0 = the card is big, 1 = it is the bar on top.
 double _folded(ScrollController c) => c.hasClients && c.positions.length == 1 ? (c.offset / 300).clamp(0.0, 1.0) : 0;
@@ -116,16 +119,27 @@ class _Under extends CustomClipper<Rect> {
 
 /// Title, search and the big card of the song. While the list is scrolled the title and the search go away and the card
 /// slowly becomes a small bar at the top.
-class _SongCard extends StatelessWidget {
+class _SongCard extends StatefulWidget {
   static const start = 120.0;
   static double height(BoxConstraints b) => math.min(b.maxWidth - 40, math.max(210, b.maxHeight * .47));
 
   final ScrollController sc;
   final List<Song> top;
   const _SongCard(this.sc, {required this.top});
+  @override
+  State<_SongCard> createState() => _SongCardState();
+}
+
+class _SongCardState extends State<_SongCard> {
+  ScrollController get sc => widget.sc;
+  List<Song> get top => widget.top;
+  static const start = _SongCard.start;
+  // the card lies over the list: a finger that moves on it moves the list
+  Drag? _drag;
+
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
+  Widget build(BuildContext context) => _calm(context, LayoutBuilder(
         builder: (context, b) => ListenableBuilder(
           listenable: Listenable.merge([sc, Music.I]),
           builder: (context, _) => TweenAnimationBuilder<double>(
@@ -135,12 +149,12 @@ class _SongCard extends StatelessWidget {
             builder: (context, p, _) => _at(context, b, p * p * (3 - 2 * p)),
           ),
         ),
-      );
+      ));
 
   Widget _at(BuildContext context, BoxConstraints b, double e) {
     final m = Music.I, s = m.now ?? (m.recent.isNotEmpty ? m.recent.first : top.firstOrNull);
     double mix(double a, double z) => a + (z - a) * e;
-    final h = height(b), w = b.maxWidth;
+    final h = _SongCard.height(b), w = b.maxWidth;
     final left = mix(20, 72), width = mix(w - 40, w - 72 - 14), tall = mix(h, 62);
     final pic = mix(width, 46), picH = mix(tall, 46);
     void open(BuildContext c) => m.now != null ? openPlayer(c, grow: true) : s == null ? null : m.play(m.recent.isNotEmpty ? m.recent : top, 0);
@@ -184,6 +198,10 @@ class _SongCard extends StatelessWidget {
         child: Builder(
           builder: (c) => GestureDetector(
             onTap: () => open(c),
+            onVerticalDragStart: (d) => _drag = sc.hasClients ? sc.position.drag(d, () => _drag = null) : null,
+            onVerticalDragUpdate: (d) => _drag?.update(d),
+            onVerticalDragEnd: (d) => _drag?.end(d),
+            onVerticalDragCancel: () => _drag?.cancel(),
             onLongPress: s == null ? null : () => songMenu(context, s),
             child: DecoratedBox(
               decoration: glass(mix(30, 31), solid: true),

@@ -329,7 +329,7 @@ class _AccountHeaderState extends State<_AccountHeader> with WidgetsBindingObser
       ),
       const SizedBox(height: 14),
       SizedBox(
-        height: 146,
+        height: 146 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.4),
         child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Expanded(
             flex: 5,

@@ -10,9 +10,9 @@ import crypto from 'node:crypto'
 
 const API = process.env.RESEND_URL || 'https://api.resend.com'
 const KEY = () => process.env.RESEND_API_KEY || ''
-const FROM = process.env.MAIL_FROM || 'Zanebot <hello@news.zanebot.online>'
+const FROM = process.env.MAIL_FROM || 'Zanora <hello@news.zanebot.online>'
 const SITE = (process.env.PUBLIC_URL || 'https://bot.zanebot.online').replace(/\/+$/, '')
-const GROUPS = { all: 'Zanebot: everybody', pro: 'Zanebot: Pro', ended: 'Zanebot: Pro ended' }
+const GROUPS = { all: 'Zanora: everybody', pro: 'Zanora: Pro', ended: 'Zanora: Pro ended' }
 const isEmail = (e) => /^[^\s@<>",;]{1,64}@[^\s@<>",;]+\.[^\s@<>",;]{2,}$/.test(e)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const id8 = () => crypto.randomBytes(8).toString('hex')
@@ -231,8 +231,8 @@ export async function mailPublic(req, res, url, tooMany = () => false) {
   const e = String(url.searchParams.get('e') || '').toLowerCase(), ok = isEmail(e) && knows(e, url.searchParams.get('k'))
   req.resume?.()
   if (ok && req.method === 'POST') await leave(e)   // a link checker of a mail service only opens the page: that alone changes nothing
-  const say = !ok ? 'This link is not complete.' : req.method === 'POST' ? 'Done. You get no more news from Zanebot.' : 'Stop the news and offers of Zanebot?'
+  const say = !ok ? 'This link is not complete.' : req.method === 'POST' ? 'Done. You get no more news from Zanora.' : 'Stop the news and offers of Zanora?'
   res.writeHead(ok ? 200 : 400, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'" })
-  res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Zanebot</title><body style="margin:0;background:#f4f1ea;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#18231f"><div style="max-width:360px;margin:18vh auto 0;padding:32px 24px;background:#fff;border-radius:24px;text-align:center"><div style="font-size:20px;font-weight:800;color:#0e6b52;margin-bottom:14px">Zanebot</div><p style="font-size:17px;line-height:1.5">${say}</p>${ok && req.method !== 'POST' ? '<form method="post"><button style="background:#1b7f5a;color:#fff;border:0;border-radius:26px;padding:14px 32px;font-size:16px;font-weight:700">Unsubscribe</button></form>' : ''}</div>`)
+  res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Zanora</title><body style="margin:0;background:#f4f1ea;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#18231f"><div style="max-width:360px;margin:18vh auto 0;padding:32px 24px;background:#fff;border-radius:24px;text-align:center"><div style="font-size:20px;font-weight:800;color:#0e6b52;margin-bottom:14px">Zanora</div><p style="font-size:17px;line-height:1.5">${say}</p>${ok && req.method !== 'POST' ? '<form method="post"><button style="background:#1b7f5a;color:#fff;border:0;border-radius:26px;padding:14px 32px;font-size:16px;font-weight:700">Unsubscribe</button></form>' : ''}</div>`)
   return true
 }

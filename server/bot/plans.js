@@ -767,7 +767,7 @@ export function walletAdjust(device, amount, note = '') {
   const w = WL(device)
   if (w.bal + amount < -0.0001) return { error: 'too_much', message: 'The wallet only has ' + money(w.bal) + '.' }
   w.bal = money(Math.max(0, w.bal + amount))
-  walletLog(w, { type: 'adjust', title: ('Local Team' + (note ? ': ' + note : '')).slice(0, 60), amount })
+  walletLog(w, { type: 'adjust', title: ('Shamzzz team' + (note ? ': ' + note : '')).slice(0, 60), amount })
   save()
   return { ok: true, balance: w.bal }
 }

@@ -92,8 +92,9 @@ ThemeData appTheme() {
       onSurface: VC.text,
     ),
   );
+  final letters = GoogleFonts.interTextTheme(base.textTheme).apply(bodyColor: VC.text, displayColor: VC.text);
   return base.copyWith(
-    textTheme: GoogleFonts.interTextTheme(base.textTheme).apply(bodyColor: VC.text, displayColor: VC.text),
+    textTheme: letters,
     appBarTheme: AppBarTheme(
       systemOverlayStyle: VC.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
       backgroundColor: Colors.transparent,
@@ -102,6 +103,7 @@ ThemeData appTheme() {
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: false,
+      titleTextStyle: letters.titleLarge!.copyWith(fontSize: 24, fontWeight: FontWeight.w700, letterSpacing: -.5, color: VC.text),
     ),
     pageTransitionsTheme: const PageTransitionsTheme(builders: {
       TargetPlatform.android: SmoothPageTransitionsBuilder(),
@@ -227,7 +229,7 @@ class GreenButton extends StatelessWidget {
             backgroundColor: VC.green,
             foregroundColor: Colors.white,
             shape: const StadiumBorder(),
-            textStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+            textStyle: Theme.of(context).textTheme.labelLarge!.copyWith(fontSize: 18, fontWeight: FontWeight.w600),
           ),
           onPressed: busy ? null : onPressed,
           child: busy

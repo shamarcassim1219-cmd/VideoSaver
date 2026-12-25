@@ -77,7 +77,7 @@ const DEAD = /AUTH_KEY_(UNREGISTERED|INVALID|DUPLICATED)|SESSION_(REVOKED|EXPIRE
 const logins = new Map()     // id -> { hash, step, error, answer, client, at, waiters }
 const makeClient = (session) => {
   const { TelegramClient, StringSession } = loadLib()
-  const c = new TelegramClient(new StringSession(session), cfg.apiId, cfg.apiHash, { connectionRetries: 3, deviceModel: 'Zanebot', appVersion: '1.0' })
+  const c = new TelegramClient(new StringSession(session), cfg.apiId, cfg.apiHash, { connectionRetries: 3, deviceModel: 'Zanora', appVersion: '1.0' })
   try { c.setLogLevel?.('none') } catch { /* only quieter logs */ }
   return c
 }

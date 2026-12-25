@@ -1052,7 +1052,7 @@ class _Bubble extends StatelessWidget {
           constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .78),
           padding: const EdgeInsets.fromLTRB(13, 11, 13, 7),
           decoration: BoxDecoration(
-            color: me ? const Color(0xFF17694B) : (VC.dark ? const Color(0xE6202B25) : const Color(0xF2FFFFFF)),
+            color: me ? VC.green : (VC.dark ? const Color(0xE62A2A30) : const Color(0xF2FFFFFF)),
             borderRadius: BorderRadius.only(topLeft: const Radius.circular(23), topRight: const Radius.circular(23), bottomLeft: Radius.circular(me ? 23 : 7), bottomRight: Radius.circular(me ? 7 : 23)),
           ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
