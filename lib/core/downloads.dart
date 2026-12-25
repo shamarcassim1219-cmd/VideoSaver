@@ -155,7 +155,7 @@ class Downloads extends ChangeNotifier {
       if (direct != null) {
         try {
           final item = await _keep(direct.$1, info, direct.$2, direct.$3, direct.$4);
-          _notifyDone(item.title, 'Saved to Zanebot', item.uri, item.mime);
+          _notifyDone(item.title, 'Saved to Zanora', item.uri, item.mime);
           return item;
         } finally {
           try {
@@ -198,7 +198,7 @@ class Downloads extends ChangeNotifier {
       await sink.close();
       final item = await _keep(tmp, info, mime, ext, got);
       await _forgetJob(r['id'].toString());
-      _notifyDone(item.title, 'Saved to Zanebot', item.uri, item.mime);
+      _notifyDone(item.title, 'Saved to Zanora', item.uri, item.mime);
       return item;
     } on BotError catch (e) {
       _notifyFailed(title, e.message.isEmpty ? 'Could not download this.' : e.message);
@@ -272,7 +272,7 @@ class Downloads extends ChangeNotifier {
         throw DownloadError("Couldn't download this video. It may be private or deleted.");
       }
     }
-    throw DownloadError('The server is still working on it. It will be saved when you open Zanebot again.');
+    throw DownloadError('The server is still working on it. It will be saved when you open Zanora again.');
   }
 
   bool _resuming = false;
@@ -320,7 +320,7 @@ class Downloads extends ChangeNotifier {
           await sink.close();
           final item = await _keep(tmp, info, mime, ext, got);
           await _forgetJob(jid);
-          _notifyDone(item.title, 'Saved to Zanebot', item.uri, item.mime);
+          _notifyDone(item.title, 'Saved to Zanora', item.uri, item.mime);
         } catch (_) {
           // try again the next time the app opens
         } finally {
@@ -413,7 +413,7 @@ class Downloads extends ChangeNotifier {
       tmp = File('${await getTempDir()}/cover-${DateTime.now().millisecondsSinceEpoch}.$ext');
       await tmp.writeAsBytes(res.bodyBytes);
       final item = await _keep(tmp, info, mime, ext, res.bodyBytes.length, tag: ' cover', recordSrc: false);
-      _notifyDone(item.title, 'Saved to Zanebot', item.uri, item.mime);
+      _notifyDone(item.title, 'Saved to Zanora', item.uri, item.mime);
       return item;
     } on PlatformException catch (e) {
       final msg = e.message == 'permission' ? 'Allow storage access, then try again.' : (e.message ?? 'Could not save it.');
@@ -512,7 +512,7 @@ class Downloads extends ChangeNotifier {
         _notifyFailed(title, 'Could not save any of the photos.');
         throw DownloadError('');
       }
-      _notifyDone(title, 'Saved ${out.length} photo${out.length == 1 ? '' : 's'} to Zanebot', out.last.uri, out.last.mime);
+      _notifyDone(title, 'Saved ${out.length} photo${out.length == 1 ? '' : 's'} to Zanora', out.last.uri, out.last.mime);
       return out;
     } finally {
       _set(false, null);

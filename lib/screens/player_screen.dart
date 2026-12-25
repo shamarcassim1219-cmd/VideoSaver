@@ -11,7 +11,7 @@ import '../core/lang.dart';
 import '../core/native.dart';
 import '../core/theme.dart';
 
-/// Plays a TikTok / Instagram / Facebook video inside Zanebot (no external app opens).
+/// Plays a TikTok / Instagram / Facebook video inside Zanora (no external app opens).
 /// Two modes:
 ///  - remote preview (`url`): fetches a streaming URL from the bot for a post not yet downloaded.
 ///    Only works when the post has one combined video+audio stream (the normal case for short clips).

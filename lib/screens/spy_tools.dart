@@ -354,7 +354,7 @@ class _StegoPageState extends State<StegoPage> {
 
   Future<void> _save() async {
     try {
-      final name = 'Zanebot-${DateTime.now().millisecondsSinceEpoch ~/ 1000}.png';
+      final name = 'Zanora-${DateTime.now().millisecondsSinceEpoch ~/ 1000}.png';
       final f = File('${await Downloads.getTempDir()}/$name');
       await f.writeAsBytes(_made!);
       await const MethodChannel('zane/media').invokeMethod<String>('save', {'path': f.path, 'name': name, 'mime': 'image/png'});

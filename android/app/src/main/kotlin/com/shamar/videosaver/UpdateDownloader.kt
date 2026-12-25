@@ -57,7 +57,7 @@ object UpdateDownloader {
         clear(c)
         return try {
             val req = DownloadManager.Request(Uri.parse(url))
-                .setTitle("Zanebot $name")
+                .setTitle("Zanora $name")
                 .setDescription("Update")
                 .setMimeType("application/vnd.android.package-archive")
                 .setDestinationInExternalFilesDir(c, null, "update-$code.apk")
@@ -128,7 +128,7 @@ object UpdateDownloader {
                 p.edit().remove("tries").apply()
                 val open = c.packageManager.getLaunchIntentForPackage(c.packageName) ?: return
                 open.putExtra("route", "update").addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                PushService.show(c, "Zanebot $name", "The update is downloaded. Tap to install it.", open, "updates", "App updates", NOTIF_ID)
+                PushService.show(c, "Zanora $name", "The update is downloaded. Tap to install it.", open, "updates", "App updates", NOTIF_ID)
             }
             "failed" -> {
                 // a broken connection: twice again by itself, after that the app offers "Update now"

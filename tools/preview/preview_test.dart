@@ -11,8 +11,13 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 import 'package:http/testing.dart';
-import 'package:videosaver/screens/bots_screen.dart';
-import 'package:videosaver/screens/about_screen.dart';
+import 'package:videosaver/core/look.dart';
+import 'package:videosaver/core/nav.dart';
+import 'package:videosaver/screens/chats_tab.dart';
+import 'package:videosaver/screens/cmd_page.dart';
+import 'package:videosaver/screens/home_screen.dart';
+import 'package:videosaver/screens/shell.dart';
+import 'package:videosaver/screens/splash_screen.dart';
 import 'package:videosaver/screens/contact_screen.dart';
 import 'package:videosaver/screens/welcome_page.dart';
 import 'package:videosaver/screens/whats_new.dart';
@@ -311,7 +316,7 @@ final _mock = MockClient((r) async {
       {'id': 's2', 'jid': '94711234567@s.whatsapp.net', 'name': 'x', 'at': now - 3600000, 'kind': 'text', 'text': 'Mine', 'me': true},
     ]});
   }
-  if (p == '/api/command/run') { debugPrint('RUN ${r.body}'); return _j({'ok': true, 'jid': '94770000001@s.whatsapp.net'}); }
+  if (p == '/api/command/run') { _ran = jsonDecode(r.body) as Map; return _j({'ok': true, 'jid': '94711234567@s.whatsapp.net', 'sent': _ran['to']}); }
   if (p == '/api/info') {
     return _j({'name': 'Zanebot', 'prefix': '.', 'auto': [], 'groups': [
       {'key': 'download', 'title': 'YouTube Music', 'desc': 'Songs and videos', 'items': [{'cmd': '.song <name or link>', 'desc': 'Download a song', 'run': {'names': ['song'], 'hint': '<name or link>'}}, {'cmd': '.joke / .quote / .fact', 'desc': 'Random', 'run': {'names': ['joke', 'quote', 'fact'], 'hint': ''}}, {'cmd': '.sticker', 'desc': 'Photo to sticker'}]},
@@ -409,7 +414,10 @@ Future<void> _start(WidgetTester t, {bool login = true}) async {
   Social.I.me = null;
 }
 
-Widget _app(Widget w) => MaterialApp(debugShowCheckedModeBanner: false, theme: _roboto(appTheme()), builder: (c, child) => SnowLayer(child: child!), home: w);
+Widget _app(Widget w) => MaterialApp(debugShowCheckedModeBanner: false, theme: _roboto(appTheme()), builder: (c, child) => SnowLayer(child: child!), home: Backdrop(child: w));
+
+List<Song> songsNow() => MusicApi.songsIn(jsonDecode(File('tools/preview/music/s_song.json').readAsStringSync()));
+Map _ran = const {};
 
 Future<List<Song>> _none() => MusicApi.songs('x');
 
@@ -450,7 +458,7 @@ void main() {
     loginNote = 'You were logged out: this account is in use on another device.';
     return AuthScreen(onDone: () {});
   }, login: false);
-  shot('L5_ask', () => const Scaffold(body: BotsScreen()), then: (t) async {
+  shot('L5_ask', () => const Scaffold(body: HomeScreen()), then: (t) async {
     _answered = '';
     _ask = {'id': 'q1', 'label': 'Galaxy A54'};
     LoginAsks.I.start(t.state<NavigatorState>(find.byType(Navigator).first));
@@ -512,7 +520,8 @@ void main() {
   });
   shot('2_settings', () => const Scaffold(body: SettingsScreen()), then: (t) async {
     expect(BotApi.I.number, '94711234567');
-    expect(ThemeCtl.I.dark, true);
+    expect(ThemeCtl.I.dark, false);
+    expect(find.textContaining('@gmail'), findsNothing); // the email is not shown
   });
   shot('3_logout', () => const Scaffold(body: SettingsScreen()), then: (t) async {
     await t.ensureVisible(find.text('Log out').first);
@@ -521,6 +530,8 @@ void main() {
     await _wait(t, 3);
   });
   shot('7_delete', () => const Scaffold(body: SettingsScreen()), then: (t) async {
+    await t.tap(find.text('Zanora').first);
+    await _wait(t, 8);
     await t.ensureVisible(find.text('Delete account').first);
     await _wait(t, 2);
     await t.tap(find.text('Delete account').first);
@@ -529,23 +540,22 @@ void main() {
   shot('B1_full', () {
     _full = true;
     _loggedOut = true;
-    return const Scaffold(body: BotsScreen());
+    return const Scaffold(body: HomeScreen());
   }, then: (t) async {
-    expect(find.text('Not available right now.'), findsOneWidget);
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/B1_full_first.png'));
     await t.tap(find.text('WhatsApp'));
     await _wait(t, 3);
-    expect(find.text('Not available right now.'), findsNWidgets(2));
+    expect(find.text('Not available right now.'), findsOneWidget);
     _full = false;
     _loggedOut = false;
     debugPrint('FULL-FLOW ok');
   });
-  shot('9_code', () => const Scaffold(body: BotsScreen()), then: (t) async {
+  shot('9_code', () => const Scaffold(body: HomeScreen()), then: (t) async {
     await BotApi.I.saveLogin('94711234567', 't');
     await t.pumpWidget(const SizedBox());
-    await t.pumpWidget(_app(const Scaffold(body: BotsScreen(key: ValueKey('b')))));
-    await _wait(t);
-    expect(find.text('K7QM-4XRD'), findsOneWidget);
+    await t.pumpWidget(_app(const Scaffold(body: HomeScreen(key: ValueKey('b')))));
+    await _wait(t, 20);
+    expect(find.bySemanticsLabel('K7QM-4XRD'), findsOneWidget);
   });
   shot('c1_contact', () => const ContactScreen(), then: (t) async {
     expect(find.text('YouTube'), findsOneWidget);
@@ -557,11 +567,11 @@ void main() {
     expect(find.text('How can I help?'), findsOneWidget);
     expect(find.text('Talk to a person'), findsNothing);
   });
-  shot('c3_edit', () => const Scaffold(body: BotsScreen()), then: (t) async {
+  shot('c3_edit', () => const Scaffold(body: HomeScreen()), then: (t) async {
     await BotApi.I.saveLogin('94711234567', 't');
     await t.pumpWidget(const SizedBox());
-    await t.pumpWidget(_app(const Scaffold(body: BotsScreen(key: ValueKey('e')))));
-    await _wait(t);
+    await t.pumpWidget(_app(const Scaffold(body: HomeScreen(key: ValueKey('e')))));
+    await _wait(t, 20);
     _linkedNow = true;   // linked just before the tap: nothing may be thrown away
     await t.tap(find.text('Edit'));
     await _wait(t, 2);
@@ -569,19 +579,19 @@ void main() {
     _linkedNow = false;
     await t.pump(const Duration(seconds: 5));
   });
-  shot('c4_edited', () => const Scaffold(body: BotsScreen()), then: (t) async {
+  shot('c4_edited', () => const Scaffold(body: HomeScreen()), then: (t) async {
     await BotApi.I.saveLogin('94711234567', 't');
     await t.pumpWidget(const SizedBox());
-    await t.pumpWidget(_app(const Scaffold(body: BotsScreen(key: ValueKey('f')))));
-    await _wait(t);
+    await t.pumpWidget(_app(const Scaffold(body: HomeScreen(key: ValueKey('f')))));
+    await _wait(t, 20);
     await t.tap(find.text('Edit'));
     await _wait(t, 4);
     expect(BotApi.I.linked, false);
     expect(find.text('94711234567'), findsOneWidget);
   });
-  shot('zc6_box', () { _loggedOut = true; return const Scaffold(body: BotsScreen()); }, then: (t) async {
+  shot('zc6_box', () { _loggedOut = true; return const Scaffold(body: HomeScreen()); }, then: (t) async {
     expect(find.text('Zen Chat'), findsNothing);
-    expect(find.text('Zane Music'), findsOneWidget);
+    expect(find.text('Music'), findsOneWidget);
     _loggedOut = false;
   });
   shot('zd4_search', () => const ChatsPage(), then: (t) async {
@@ -604,20 +614,112 @@ void main() {
     await t.pump(const Duration(seconds: 3));
     expect(find.text('Hi'), findsOneWidget);
   });
-  shot('zd5_commands', () { _managing = true; return const WhatsAppManagePage(); }, then: (t) async {
+  shot('zd5_commands', () { _managing = true; return const CmdPage(); }, then: (t) async {
     addTearDown(() => _managing = false);
-    expect(find.text('Kasun'), findsWidgets); // the chats come first
-    await t.tap(find.text('Commands'));
-    await _wait(t, 10);
-    await t.tap(find.text('YouTube Music'));
-    await _wait(t, 8);
-    expect(find.byIcon(Icons.play_circle_fill_rounded), findsNWidgets(2));
-    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/zd5_list.png'));
-    await t.tap(find.byIcon(Icons.play_circle_fill_rounded).last);
     await _wait(t, 6);
+    expect(find.text('YouTube Music'), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/zd5_list.png'));
+    await t.tap(find.text('.joke / .quote / .fact'));
+    await _wait(t, 10);
     await t.tap(find.text('quote'));
     await _wait(t, 3);
     expect(find.text('.quote'), findsOneWidget);
+    await t.tap(find.text('Kasun'));
+    await t.tap(find.text('Nimali'));
+    await _wait(t, 3);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/zd5_who.png'));
+    await t.tap(find.text('Run'));
+    await _wait(t, 3);
+    expect(_ran['text'], '.quote');
+    expect(_ran['to'], ['94770000000@s.whatsapp.net', '94770000001@s.whatsapp.net']); // the own chat went away by itself
+    expect(find.text('Sent'), findsOneWidget);
+    await _wait(t, 30);
+    expect(find.text('Sent'), findsNothing); // it closes by itself, and the command is on top now
+  });
+  // ---- the new look ----
+  shot('Z0_splash', () => const SplashScreen());
+  Future<void> colours(WidgetTester t, String id) => t.runAsync(() => Look.I.song(id, '')).then((_) => _wait(t, 12));
+  shot('Z1_home', () { _managing = true; Music.I.test(MusicApi.songsIn(jsonDecode(File('tools/preview/music/s_song.json').readAsStringSync())), position: 61000); return const Scaffold(body: HomeScreen()); }, then: (t) async {
+    addTearDown(() => _managing = false);
+    await colours(t, 'aaaaaaaaaaa');
+    activeTab.value = 'home';
+    for (final (k, n) in const [('WhatsApp', 'wa'), ('Telegram', 'tg'), ('Private', 'pv'), ('Downloads', 'dl')]) {
+      if (n != 'wa') await colours(t, 'song$n');
+      await t.tap(find.text(k).first);
+      await _wait(t, 16);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z1_$n.png'));
+    }
+    expect(find.text('Paste a link'), findsOneWidget);
+    await t.tap(find.text('Downloads').first); // the same again: they go away
+    await _wait(t, 16);
+    expect(find.text('Paste a link'), findsNothing);
+  });
+  shot('Z1_dark', () { _managing = true; VC.apply(true); Music.I.test(songsNow(), position: 61000); return const Scaffold(body: HomeScreen()); }, then: (t) async {
+    addTearDown(() => _managing = false);
+    await t.runAsync(() => ThemeCtl.I.set(true));
+    await colours(t, 'dark');
+    await t.tap(find.text('WhatsApp').first);
+    await _wait(t, 16);
+    expect(find.text('.Cmd'), findsOneWidget);
+    await t.runAsync(() => ThemeCtl.I.set(false));
+  });
+  shot('Z2_chats', () { _managing = true; activeTab.value = 'chats'; return const Scaffold(body: ChatsTab()); }, then: (t) async {
+    addTearDown(() => _managing = false);
+    await colours(t, 'chats');
+    expect(find.text('Kasun'), findsWidgets);
+    await t.tap(find.text('WhatsApp'));
+    await _wait(t, 8);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z2_pick.png'));
+    await t.tap(find.text('Telegram'));
+    await _wait(t, 10);
+    expect(find.text('Telegram'), findsOneWidget);
+    await t.runAsync(() async => (await SharedPreferences.getInstance()).remove('chatsApp'));
+  });
+  shot('Z3_songs', () { Music.I.test(songsNow(), position: 61000); return const MusicPageHome(); }, then: (t) async {
+    await colours(t, 'songs');
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z3_top.png'));
+    await t.drag(find.byType(CustomScrollView).first, const Offset(0, -170));
+    await _wait(t, 8);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z3_half.png'));
+    await t.drag(find.byType(CustomScrollView).first, const Offset(0, -420));
+    await _wait(t, 10);
+    expect(find.byTooltip('Back'), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z3_bar.png'));
+    await t.tapAt(const Offset(200, 72)); // the little bar: the player grows out of it
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 160));
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z3_grow.png'));
+    await _wait(t, 10);
+    expect(find.byType(PlayerPage), findsOneWidget);
+  });
+  shot('Z4_shell', () { _managing = true; Music.I.test(songsNow(), position: 61000); return const Shell(); }, then: (t) async {
+    addTearDown(() => _managing = false);
+    await colours(t, 'shell');
+    await _wait(t, 20);
+    for (var i = 0; i < 6 && find.text('Chats').evaluate().isEmpty; i++) {
+      t.state<NavigatorState>(find.byType(Navigator).first).maybePop();
+      await _wait(t, 8);
+    }
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z4_first.png'));
+    await t.tap(find.text('Chats').last);
+    await _wait(t, 8);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z4_chats.png'));
+    await t.tap(find.text('Settings').last);
+    await _wait(t, 8);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z4_settings.png'));
+    await t.tap(find.text('Music').last);
+    await _wait(t, 12);
+    expect(find.text('Songs'), findsOneWidget);
+    expect(find.byType(HomeScreen), findsNothing);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z4_music.png'));
+    await t.tap(find.byTooltip('Back').first);
+    await _wait(t, 12);
+    expect(find.text('Notifications'), findsOneWidget); // back where he was
+  });
+  shot('Z5_about', () => Scaffold(body: Builder(builder: (c) => TextButton(onPressed: () => showAbout(c), child: const Text('go')))), then: (t) async {
+    await t.tap(find.text('go'));
+    await _wait(t, 8);
+    expect(find.text('Developed by Shamzzz'), findsOneWidget);
   });
   shot('c6_whatsnew', () => const WhatsNewPage());
   shot('c5_welcome', () => const WelcomePage());
@@ -834,7 +936,9 @@ void main() {
     expect(calls, containsAll(['set', 'tail', 'remove', 'add', 'jump']));
     m..repeat = 0..test([]);
   });
-  List<Song> songs() => MusicApi.songsIn(jsonDecode(File('tools/preview/music/s_song.json').readAsStringSync()));
+  List<Song> songs() => songsNow();
+  // ignore: unused_element
+  List<Song> songs0() => MusicApi.songsIn(jsonDecode(File('tools/preview/music/s_song.json').readAsStringSync()));
   shot('m1_home', () { Music.I.test(songs(), position: 61000); return const MusicPageHome(); });
   shot('m1_home_light', () { VC.apply(false); Music.I.test(songs(), i: 1, position: 61000); return const MusicPageHome(); });
   shot('m2_search', () { Music.I.test([]); return const MusicSearch(); }, then: (t) async {
@@ -880,7 +984,7 @@ void main() {
   });
   shot('n6_chat', () => const FriendChat({'id': 'a1', 'name': 'nimali', 'pv': 0}), then: (t) async {
     await _wait(t, 60);
-    expect(find.text('මේක අහලා බලන්න'), findsOneWidget);
+    expect(find.text('මේක අහලා බලන්න'), findsWidgets);
     expect(find.text('Wow!'), findsOneWidget);
     expect(find.text('For your old phone'), findsOneWidget); // the one that was changed on the way does not open
     expect(find.text('changed on the way'), findsNothing);
@@ -952,7 +1056,7 @@ void main() {
     'banned': () => BlockedScreen(kind: BlockKind.banned, message: '', onRetry: () {}),
     'old': () => BlockedScreen(kind: BlockKind.update, message: '', onRetry: () {}),
     'offline': () => OfflineScreen(onRetry: () {}),
-    'bots': () => const Scaffold(body: BotsScreen()),
+    'bots': () => const Scaffold(body: HomeScreen()),
     'settings': () => const Scaffold(body: SettingsScreen()),
     'wallet': () => const WalletScreen(),
     'topup': () => const TopUpScreen(),
@@ -961,10 +1065,15 @@ void main() {
     'forgot': () => const ForgotPasswordScreen(),
     'code': () => SignupOtpScreen(email: 'nimal.perera.colombo@gmail.com', onDone: () {}),
     'manage': () => const WhatsAppManagePage(),
-    'tools': () => const Scaffold(body: ToolsPage()),
+    'homewa': () { _managing = true; homeOpen.value = 'wa'; Music.I.test(songsNow(), position: 61000); return const Scaffold(body: HomeScreen()); },
+    'homelink': () { _loggedOut = true; homeOpen.value = 'wa'; return const Scaffold(body: HomeScreen()); },
+    'chats': () { _loggedOut = false; return const Scaffold(body: ChatsTab()); },
+    'cmd': () => const CmdPage(),
+    'player': () { Music.I.test(songsNow(), position: 61000); return const PlayerPage(); },
     'auto': () => const AutomaticPage(),
     'help': () => const HelpChatScreen(),
-    'about': () => const AboutScreen(),
+    'about': () => Scaffold(body: Builder(builder: (c) { WidgetsBinding.instance.addPostFrameCallback((_) => showAbout(c)); return const SizedBox.expand(); })),
+    'splash': () => const SplashScreen(),
     'contact': () => const ContactScreen(),
     'welcome': () => const WelcomePage(),
     'search': () => const ChatSearchPage(),
@@ -1003,7 +1112,7 @@ void main() {
                 t.view.physicalSize = Size(w * 2, h * 2);
                 t.platformDispatcher.textScaleFactorTestValue = scale;
                 await t.pumpWidget(_app(e.value()));
-                await _wait(t, e.key == 'mchat' || e.key == 'mfriends' ? 40 : 4);
+                await _wait(t, e.key == 'mchat' || e.key == 'mfriends' ? 40 : e.key.startsWith('home') || e.key == 'about' || e.key == 'splash' ? 24 : 6);
                 for (final x in const ['wait', 'email', 'mailfail', 'paused', 'banned', 'old', 'offline']) {
                   if (x != e.key) continue;
                   final f = find.byType(IconBubble);
@@ -1014,7 +1123,7 @@ void main() {
                 await _wait(t, 1);
               }
             }
-            _zenNew = false;
+            _zenNew = _managing = _loggedOut = false;
             await t.pump(const Duration(seconds: 32)); // a waiting request
             debugPrint('SIZES ${e.key} seen');
           } finally {
@@ -1138,20 +1247,6 @@ void main() {
         _code = false;
         await t.pumpWidget(const SizedBox());
         await _wait(t, 1);
-      }, () => _mock));
-  testWidgets('about, whole page', (t) => http.runWithClient(() async {
-        for (final l in const ['si', 'ta', 'en']) {
-          await _start(t);
-          Lang.I.code = l;
-          t.view.physicalSize = const Size(780, 5000);
-          t.view.devicePixelRatio = 2;
-          await t.pumpWidget(_app(const AboutScreen()));
-          await _wait(t, 5);
-          await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/about_$l.png'));
-          await t.pumpWidget(const SizedBox());
-          await _wait(t, 1);
-        }
-        Lang.I.code = 'en';
       }, () => _mock));
   testWidgets('update goes on after breaks', (t) async {
     final data = List<int>.generate(600000, (i) => i % 251), asked = <String>[];

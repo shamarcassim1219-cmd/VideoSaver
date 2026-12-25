@@ -291,12 +291,12 @@ class MainActivity : FlutterActivity() {
                 result.error("native", e.message, null)
             }
         }
-        // "Zanebot is running" notification
+        // "Zanora is running" notification
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "zane/running").setMethodCallHandler { call, result ->
             try {
                 when (call.method) {
                     "start" -> {
-                        RunningService.start(this, call.argument<String>("title") ?: "Zanebot", call.argument<String>("text") ?: "Running")
+                        RunningService.start(this, call.argument<String>("title") ?: "Zanora", call.argument<String>("text") ?: "Running")
                         result.success(true)
                     }
                     "stop" -> { RunningService.stop(this); result.success(true) }

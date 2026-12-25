@@ -191,7 +191,7 @@ class _MyMessagesScreenState extends State<MyMessagesScreen> {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(tr('subj_${t['subject']}'), style: const TextStyle(fontWeight: FontWeight.w700)),
                   if (last != null)
-                    Text('${last['from'] == 'admin' ? 'Local Team' : tr('you')}: ${last['text']}',
+                    Text('${last['from'] == 'admin' ? 'Shamzzz team' : tr('you')}: ${last['text']}',
                         maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: VC.sub)),
                 ]),
               ),
@@ -333,7 +333,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
           value: SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent), // white signs on the green top
           child: Scaffold(
           body: Column(children: [
-            _head(live, report ? tr('subj_${_t!['subject']}') : live ? 'Local Team' : 'Zanebot Help', live && !report ? tx('In this chat with you') : report ? 'Local Team' : tx('AI assistant')),
+            _head(live, report ? tr('subj_${_t!['subject']}') : live ? 'Shamzzz team' : 'Zanora Help', live && !report ? tx('In this chat with you') : report ? 'Shamzzz team' : tx('AI assistant')),
             if (queue != null) _place(((queue['n'] as num?) ?? 1).toInt(), queue['here'] == true),
             Expanded(
               child: msgs.isEmpty

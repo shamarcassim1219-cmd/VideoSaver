@@ -12,7 +12,7 @@ import android.os.Build
 import android.os.IBinder
 
 /**
- * The "Zanebot is running" notification. It only says the app is running and for how long (the system
+ * The "Zanora is running" notification. It only says the app is running and for how long (the system
  * clock on the notification counts the time by itself, so this service does no work and uses no battery).
  * It never says where the bot runs (phone or VPS): that is for the admin only.
  * It also keeps the app process in the foreground so Android is less likely to stop it.
@@ -45,7 +45,7 @@ class RunningService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         // keep the title/text so Android can restart the service (START_STICKY gives a null intent)
-        val title = intent?.getStringExtra(EXTRA_TITLE) ?: prefs.getString(EXTRA_TITLE, null) ?: "Zanebot"
+        val title = intent?.getStringExtra(EXTRA_TITLE) ?: prefs.getString(EXTRA_TITLE, null) ?: "Zanora"
         val text = intent?.getStringExtra(EXTRA_TEXT) ?: prefs.getString(EXTRA_TEXT, null) ?: "Running"
         // the clock starts when the service first starts and keeps counting across restarts of this service
         var since = prefs.getLong("since", 0L)

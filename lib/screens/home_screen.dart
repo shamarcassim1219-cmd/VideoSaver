@@ -30,6 +30,16 @@ import 'tools_pages.dart';
 import 'welcome_page.dart';
 import 'whatsapp_manage.dart';
 
+/// The admin switched this app off.
+void _notAvailable(BuildContext c, String name) => showDialog<void>(
+      context: c,
+      builder: (d) => AlertDialog(
+        title: Text(name),
+        content: Text(tr('notAvailableNow')),
+        actions: [TextButton(onPressed: () => Navigator.pop(d), child: Text(tr('done')))],
+      ),
+    );
+
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
   ..showSnackBar(SnackBar(content: Text(m)));

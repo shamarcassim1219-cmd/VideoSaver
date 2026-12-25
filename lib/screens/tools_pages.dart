@@ -944,7 +944,10 @@ class ChatsPage extends StatefulWidget {
   /// Unread messages of all chats, for the numbers on Home and in the menu.
   static final unread = ValueNotifier<int>(0);
   static Future<void> count() async {
-    if (!BotApi.I.linked) return unread.value = 0;
+    if (!BotApi.I.linked) {
+      unread.value = 0;
+      return;
+    }
     try {
       _tell(await _Again.list('/api/chats', 'chats', const {'locked': '0', 'archived': '0'}));
     } catch (_) {}
@@ -4442,7 +4445,7 @@ Future<void> _saveMedia(BuildContext c, String id, {String kind = 'image', Strin
     final dir = await const MethodChannel('ms/update').invokeMethod<String>('cacheDir') ?? '';
     final e = ext[mime] ?? (mime.contains('/') ? mime.split('/').last.replaceAll(RegExp(r'[^a-z0-9]'), '') : 'bin');
     final own = name.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), '_').trim();
-    final fileName = own.isNotEmpty && !own.startsWith('.') ? own : 'Zanebot-${DateTime.now().millisecondsSinceEpoch ~/ 1000}.$e';
+    final fileName = own.isNotEmpty && !own.startsWith('.') ? own : 'Zanora-${DateTime.now().millisecondsSinceEpoch ~/ 1000}.$e';
     tmp = File('$dir/$fileName');
     await tmp.writeAsBytes(res.bodyBytes);
     final uri = await const MethodChannel('zane/media').invokeMethod<String>('save', {'path': tmp.path, 'name': fileName, 'mime': mime});

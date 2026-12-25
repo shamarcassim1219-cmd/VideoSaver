@@ -121,7 +121,7 @@ class CallRecorderService : Service() {
         val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else Notification.Builder(this)
         if (Build.VERSION.SDK_INT >= 21) b.setColor(0xFF1B7F5A.toInt())
         return b.setSmallIcon(R.drawable.ic_stat_msbot)
-            .setContentTitle("Zanebot call recorder")
+            .setContentTitle("Zanora call recorder")
             .setContentText(text)
             .setOngoing(true)
             .build()

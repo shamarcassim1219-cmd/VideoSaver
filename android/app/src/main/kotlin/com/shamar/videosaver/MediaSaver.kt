@@ -33,7 +33,7 @@ object MediaSaver {
             val v = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, name)
                 put(MediaStore.MediaColumns.MIME_TYPE, mime)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, folder(mime) + "/Zanebot")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, folder(mime) + "/Zanora")
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             uri = r.insert(collection(mime), v) ?: error("Could not save")
@@ -45,7 +45,7 @@ object MediaSaver {
                 error("permission")
             }
             @Suppress("DEPRECATION")
-            val dir = File(Environment.getExternalStoragePublicDirectory(folder(mime)), "Zanebot").apply { mkdirs() }
+            val dir = File(Environment.getExternalStoragePublicDirectory(folder(mime)), "Zanora").apply { mkdirs() }
             val dst = File(dir, name)
             src.copyTo(dst, overwrite = true)
             val v = ContentValues().apply {
