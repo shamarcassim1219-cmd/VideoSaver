@@ -33,7 +33,7 @@ import { translate } from './helpers.js'
 import { hasBadWord, badWordCommand } from './badwords.js'
 import { isSpecialNumber, autoJoinGroups } from './supers.js'
 import { buildReport } from './report.js'
-import { buildSoundSticker, sendSoundStickerMsg, sfxFile } from './soundsticker.js'
+import { buildSoundSticker, sendSoundStickerMsg, sfxFile, waveFromPcm } from './soundsticker.js'
 import { createVideoCall } from './videocall.js'
 import { appStopped, pausedText } from './appstate.js'
 import { planOf } from './plans.js'
@@ -224,7 +224,7 @@ function toVoiceNote(input) {
     const done = (v) => { try { fs.unlinkSync(tmp) } catch {} ; resolve(v) }
     try {
       fs.writeFileSync(tmp, input)
-      const p = spawn('ffmpeg', ['-v', 'error', '-i', tmp, '-t', '600', '-vn', '-ac', '1', '-ar', '48000', '-c:a', 'libopus', '-b:a', '32k', '-f', 'ogg', 'pipe:1'], { stdio: ['ignore', 'pipe', 'ignore'] })
+      const p = spawn('ffmpeg', ['-v', 'error', '-i', tmp, '-t', '600', '-vn', '-map_metadata', '-1', '-ac', '1', '-ar', '48000', '-c:a', 'libopus', '-application', 'voip', '-b:a', '32k', '-avoid_negative_ts', 'make_zero', '-f', 'ogg', 'pipe:1'], { stdio: ['ignore', 'pipe', 'ignore'] })
       const out = []
       const kill = setTimeout(() => p.kill('SIGKILL'), 90_000)
       p.stdout.on('data', (d) => out.push(d))
@@ -232,6 +232,31 @@ function toVoiceNote(input) {
       p.on('error', () => { clearTimeout(kill); done(null) })
     } catch { done(null) }
   })
+}
+
+/** The length and the 64 bars WhatsApp draws. The library makes the bars only with a package that is not installed, so a voice went out as a flat line. */
+function voiceLook(ogg) {
+  return new Promise((resolve) => {
+    const p = spawn('ffmpeg', ['-v', 'error', '-f', 'ogg', '-i', 'pipe:0', '-ac', '1', '-ar', '8000', '-f', 's16le', 'pipe:1'], { stdio: ['pipe', 'pipe', 'ignore'] })
+    const out = []
+    const kill = setTimeout(() => p.kill('SIGKILL'), 30_000)
+    p.stdout.on('data', (d) => out.push(d))
+    p.stdin.on('error', () => {})
+    p.on('error', () => { clearTimeout(kill); resolve({}) })
+    p.on('close', (c) => {
+      clearTimeout(kill)
+      const pcm = Buffer.concat(out)
+      resolve(c === 0 && pcm.length > 1 ? { seconds: Math.max(1, Math.round(pcm.length / 16000)), waveform: waveFromPcm(pcm) } : {})
+    })
+    p.stdin.end(ogg)
+  })
+}
+/** Any recorded sound -> what sendMessage needs for a voice message. */
+async function voiceContent(buf) {
+  const ready = ffmpegReady()
+  const ogg = ready ? await toVoiceNote(buf) : (buf.slice(0, 4).toString() === 'OggS' ? buf : null)
+  if (!ogg) throw new Error('no_ffmpeg')
+  return { audio: ogg, mimetype: 'audio/ogg; codecs=opus', ptt: true, ...(ready ? await voiceLook(ogg) : {}) }
 }
 
 const isWebp = (b) => b.length > 12 && b.slice(0, 4).toString() === 'RIFF' && b.slice(8, 12).toString() === 'WEBP'
@@ -1078,7 +1103,9 @@ const spamTrack = new Map()
       }
       const k = nj + '|' + id
       const p = pendingAt.get(k) || {}
-      if (stamp(p, n, at)) { pendingAt.set(k, p); if (pendingAt.size > 500) pendingAt.delete(pendingAt.keys().next().value) }
+      const early = more.played && !p.pt
+      if (early) p.pt = at
+      if (stamp(p, n, at) || early) { pendingAt.set(k, p); if (pendingAt.size > 500) pendingAt.delete(pendingAt.keys().next().value) }
       if (n > (pendingSt.get(k) || 0)) {
         pendingSt.set(k, n)
         if (pendingSt.size > 500) pendingSt.delete(pendingSt.keys().next().value)
@@ -2171,9 +2198,7 @@ const spamTrack = new Map()
       if (audio) {
         const buf = Buffer.from(String(audio), 'base64')
         if (buf.length < 100 || buf.length > 9_000_000) throw new Error('bad_media')
-        const ogg = ffmpegReady() ? await toVoiceNote(buf) : (buf.slice(0, 4).toString() === 'OggS' ? buf : null)
-        if (!ogg) throw new Error('no_ffmpeg')
-        content = { audio: ogg, mimetype: 'audio/ogg; codecs=opus', ptt: true }
+        content = await voiceContent(buf)
       } else {
         if (!t) throw new Error('empty')
         content = { text: t }
@@ -2201,9 +2226,7 @@ const spamTrack = new Map()
         const cap = String(caption || '').slice(0, 1000)
         content = cap ? { image: buf, caption: cap } : { image: buf }
       } else if (kind === 'audio') {
-        const ogg = ffmpegReady() ? await toVoiceNote(buf) : (buf.slice(0, 4).toString() === 'OggS' ? buf : null)
-        if (!ogg) throw new Error('no_ffmpeg')
-        content = { audio: ogg, mimetype: 'audio/ogg; codecs=opus', ptt: true }
+        content = await voiceContent(buf)
       } else if (kind === 'video') {
         const cap = String(caption || '').slice(0, 1000)
         content = { video: buf, mimetype: 'video/mp4', ...(cap ? { caption: cap } : {}) }

@@ -2111,6 +2111,7 @@ class _ChatPageState extends State<ChatPage> {
     if (mounted) setState(() => _sending = false);
   }
 
+  DateTime _recFrom = DateTime.now();
   Future<void> _startRec({bool once = false}) async {
     if (_sending || _recording) return;
     try {
@@ -2124,6 +2125,7 @@ class _ChatPageState extends State<ChatPage> {
         path: '$dir/rec-${DateTime.now().millisecondsSinceEpoch}.m4a',
       );
       _recT?.cancel();
+      _recFrom = DateTime.now();
       setState(() {
         _recording = true;
         _recOnce = once;
@@ -2154,7 +2156,7 @@ class _ChatPageState extends State<ChatPage> {
     if (!_recording) return;
     _recT?.cancel();
     _ampT?.cancel();
-    final secs = _recSecs;
+    final ms = DateTime.now().difference(_recFrom).inMilliseconds, secs = (ms / 1000).round().clamp(1, 600);
     final once = _recOnce;
     setState(() => _recording = false);
     _sendTyping('paused');
@@ -2165,11 +2167,10 @@ class _ChatPageState extends State<ChatPage> {
     if (path == null) return;
     final f = File(path);
     try {
-      if (send && secs >= 1) {
-        setState(() => _sending = true);
-        final r = await BotApi.I.sendMedia(widget.jid, 'audio', await f.readAsBytes(), once: once, secs: secs);
-        if (mounted) setState(() => _set(r));
-        _toBottom();
+      if (send && ms < 600) {
+        if (mounted) _toast(context, tx('The voice message was too short.'));
+      } else if (send) {
+        await _sendVoice(await f.readAsBytes(), secs, once);
       }
     } catch (e) {
       if (mounted) _toast(context, _err(e));
@@ -2177,6 +2178,28 @@ class _ChatPageState extends State<ChatPage> {
       try {
         if (await f.exists()) await f.delete();
       } catch (_) {}
+    }
+  }
+
+  /// Not sent (no signal, the bot is starting): the words are not lost, one tap sends them again.
+  Future<void> _sendVoice(Uint8List b, int secs, bool once) async {
+    if (!mounted || _sending) return;
+    setState(() => _sending = true);
+    try {
+      final r = await BotApi.I.sendMedia(widget.jid, 'audio', b, once: once, secs: secs);
+      if (mounted) setState(() => _set(r));
+      _toBottom();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(
+            duration: const Duration(seconds: 12),
+            content: Text('${tx('The voice message was not sent.')} ${_err(e)}'),
+            action: SnackBarAction(label: tr('retry'), onPressed: () => _sendVoice(b, secs, once)),
+          ));
+      }
+    } finally {
       if (mounted) setState(() => _sending = false);
     }
   }
@@ -2558,7 +2581,7 @@ class _ChatPageState extends State<ChatPage> {
         else if (!deleted && kind == 'audio' && m['id'] != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 3),
-            child: _VoiceBubble(id: m['id'].toString(), secs: ((m['secs'] as num?) ?? 0).toInt(), me: me),
+            child: _VoiceBubble(id: m['id'].toString(), secs: ((m['secs'] as num?) ?? 0).toInt(), me: me, heard: m['pt'] != null),
           )
         else if (!deleted && kind != 'text')
           InkWell(
@@ -3456,8 +3479,8 @@ class _MediaPreviewState extends State<_MediaPreview> {
 class _VoiceBubble extends StatefulWidget {
   final String id;
   final int secs;
-  final bool me;
-  const _VoiceBubble({required this.id, required this.secs, required this.me});
+  final bool me, heard; // heard: the other person played it, so the microphone is blue
+  const _VoiceBubble({required this.id, required this.secs, required this.me, this.heard = false});
   @override
   State<_VoiceBubble> createState() => _VoiceBubbleState();
 }
@@ -3562,7 +3585,10 @@ class _VoiceBubbleState extends State<_VoiceBubble> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             SizedBox(height: 26, child: CustomPaint(size: Size.infinite, painter: _WaveBars(seed: widget.id.hashCode, progress: frac, base: wave, played: VC.green))),
             const SizedBox(height: 3),
-            Text(_error ?? _mmss(showSecs), style: TextStyle(fontSize: 11.5, color: _error != null ? VC.red : VC.sub)),
+            Row(children: [
+              Expanded(child: Text(_error ?? _mmss(showSecs), style: TextStyle(fontSize: 11.5, color: _error != null ? VC.red : VC.sub))),
+              if (widget.me) Icon(Icons.mic_rounded, size: 15, color: widget.heard ? const Color(0xFF53BDEB) : VC.sub),
+            ]),
           ]),
         ),
       ]),

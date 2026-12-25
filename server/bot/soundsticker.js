@@ -66,7 +66,7 @@ function run(cmd, args, { stdout = false, timeout = 120_000, signal } = {}) {
 const ffmpeg = (args, o) => run('ffmpeg', ['-hide_banner', '-nostdin', '-v', 'error', '-y', ...args], o)
 
 // 64 loudness values (0..100): the wave WhatsApp draws for the sound
-function waveFromPcm(pcmBuf) {
+export function waveFromPcm(pcmBuf) {
   const pcm = new Int16Array(pcmBuf.buffer, pcmBuf.byteOffset, Math.floor(pcmBuf.length / 2))
   const out = new Uint8Array(64)
   if (!pcm.length) return out

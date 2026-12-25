@@ -14,6 +14,7 @@ class AboutScreen extends StatelessWidget {
 
   static const _what = ['Everything in one simple app.', 'ඔක්කොම එකම simple app එකක.', 'எல்லாம் ஒரே எளிய ஆப்பில்.'];
   static const _points = <(IconData, _Text)>[
+    (Icons.lock_rounded, ['Your messages are encrypted', 'ඔයාගේ messages encrypt කරලා', 'உங்கள் செய்திகள் குறியாக்கம் செய்யப்படுகின்றன']),
     (Icons.touch_app_rounded, ['Easy to use', 'පාවිච්චි කරන්න ලේසියි', 'பயன்படுத்த எளிது']),
     (Icons.schedule_rounded, ['Works day and night', 'දවල් රෑ දෙකේම වැඩ', 'இரவும் பகலும் இயங்கும்']),
     (Icons.system_update_rounded, ['New things often', 'නිතරම අලුත් දේවල්', 'அடிக்கடி புதியவை']),
