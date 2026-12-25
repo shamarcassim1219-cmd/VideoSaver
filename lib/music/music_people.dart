@@ -1291,7 +1291,8 @@ class _BoardsTabState extends State<_BoardsTab> {
     final left = Duration(milliseconds: math.max(0, ((d?['ends'] as num?)?.toInt() ?? 0) - DateTime.now().millisecondsSinceEpoch));
     final mine = '${Social.I.me?['id']}', rank = (me['rank'] as num?)?.toInt() ?? 0;
     Widget pod(int n) {
-      final x = n <= top.length ? top[n - 1] : null, (bg, ink) = [_tones[0], _tones[1], _tones[3]][n - 1], h = [116.0, 80.0, 58.0][n - 1];
+      final (bg, ink) = [_tones[0], _tones[1], _tones[3]][n - 1];
+      final x = n <= top.length ? top[n - 1] : null, h = [116.0, 80.0, 58.0][n - 1];
       return Expanded(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 5),

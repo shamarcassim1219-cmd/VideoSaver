@@ -14,12 +14,12 @@ class Play {
 }
 
 /// The sum of what was played in some time.
-class Wrap {
+class Wrapped {
   final int minutes, plays, streak;
   final List<(Song, int)> songs;
   final List<(String, int)> artists;
   final List<int> hours; // 24, in minutes
-  const Wrap(this.minutes, this.plays, this.streak, this.songs, this.artists, this.hours);
+  const Wrapped(this.minutes, this.plays, this.streak, this.songs, this.artists, this.hours);
 }
 
 /// What this phone knows about what is liked here. It stays on the phone: the mixes, Wrapped and the endless list are made from it.
@@ -90,7 +90,7 @@ class Taste {
   /// Liked or much played once, and not heard for three weeks.
   List<Song> forgotten() => {...Music.I.liked, ...most()}.where((s) => !known(s.id, days: 21) || !_plays.any((p) => p.id == s.id)).take(50).toList();
 
-  Wrap wrap(int days) {
+  Wrapped wrap(int days) {
     final from = days <= 0 ? 0 : DateTime.now().millisecondsSinceEpoch ~/ 60000 - days * 1440;
     final l = _plays.where((p) => p.at >= from).toList();
     final hours = List.filled(24, 0), by = <String, int>{}, artists = <String, int>{}, dates = <int>{};
@@ -115,7 +115,7 @@ class Taste {
       day--;
     }
     int up(MapEntry<Object, int> a, MapEntry<Object, int> b) => b.value.compareTo(a.value);
-    return Wrap(ms ~/ 60000, l.where((p) => p.ms > 20000).length, streak, [for (final e in (by.entries.toList()..sort(up)).take(5)) if (_songs[e.key] case final Song s) (s, e.value ~/ 60000)],
+    return Wrapped(ms ~/ 60000, l.where((p) => p.ms > 20000).length, streak, [for (final e in (by.entries.toList()..sort(up)).take(5)) if (_songs[e.key] case final Song s) (s, e.value ~/ 60000)],
         [for (final e in (artists.entries.toList()..sort(up)).take(5)) (e.key, e.value ~/ 60000)], [for (final h in hours) h ~/ 60000]);
   }
 }
