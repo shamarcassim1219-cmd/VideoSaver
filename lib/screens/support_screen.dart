@@ -12,6 +12,7 @@ import '../core/config.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
 import 'settings_screen.dart' show SupportUnread;
+import 'zen_chat.dart' show ZenTick;
 
 const _subjects = ['Bot not working', 'Payment or plan', 'Video download', 'App problem', 'Other'];
 
@@ -391,7 +392,11 @@ class _ThreadScreenState extends State<ThreadScreen> {
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
+              Row(children: [
+                Flexible(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800))),
+                const SizedBox(width: 5),
+                const ZenTick(size: 18), // the helper and the team are both official
+              ]),
               const SizedBox(height: 1),
               Row(children: [
                 Container(width: 8, height: 8, decoration: const BoxDecoration(color: Color(0xFF7DFFC0), shape: BoxShape.circle)),
@@ -539,11 +544,14 @@ class _ThreadScreenState extends State<ThreadScreen> {
         ),
       );
 
-  Widget _face(bool ai) => CircleAvatar(
-        radius: 14,
-        backgroundColor: ai ? const Color(0xFF1B7F5A) : const Color(0xFF4A63C9),
-        child: Icon(ai ? Icons.smart_toy_rounded : Icons.person_rounded, size: 17, color: Colors.white),
-      );
+  Widget _face(bool ai) => Stack(clipBehavior: Clip.none, children: [
+        CircleAvatar(
+          radius: 15,
+          backgroundColor: ai ? const Color(0xFF1B7F5A) : const Color(0xFF4A63C9),
+          child: Icon(ai ? Icons.smart_toy_rounded : Icons.person_rounded, size: 18, color: Colors.white),
+        ),
+        const Positioned(right: -4, bottom: -3, child: ZenTick(size: 14)),
+      ]);
 
   Widget _img(String name, double? width) => CachedNetworkImage(
         imageUrl: BotApi.I.supportImgUrl(_id!, name),
