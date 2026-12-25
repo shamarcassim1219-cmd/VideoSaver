@@ -120,10 +120,12 @@ export function sameSong(want, got) {
 }
 async function viaSoundcloud(song, maxMb) {
   const artist = song.artist.replace(/\s*-\s*Topic$/i, '')
-  const j = JSON.parse(await run(['-J', '--ignore-errors', '--force-ipv4', '--', `scsearch5:${song.title} ${artist}`], 60_000))
-  const hit = (j.entries || []).find((e) => e && sameSong(song, e))
-  if (!hit) throw new Error('not on SoundCloud')
-  return { ...await grab(hit.webpage_url, 'audio', maxMb), from: 'SoundCloud' }
+  const j = JSON.parse(await run(['-J', '--ignore-errors', '--force-ipv4', '--', `scsearch8:${song.title} ${artist}`], 60_000))
+  const hits = (j.entries || []).filter((e) => e && sameSong(song, e))
+  if (!hits.length) throw new Error('not on SoundCloud')
+  for (const [i, hit] of hits.entries()) {   // the official one is often locked, another upload of the same song is not
+    try { return { ...await grab(hit.webpage_url, 'audio', maxMb), from: 'SoundCloud' } } catch (e) { if (i === hits.length - 1) throw e }
+  }
 }
 
 /** Downloads what findSong gave. Returns { buf, ext, from }: audio is always m4a, video is mp4. */
