@@ -408,7 +408,7 @@ Future<void> _start(WidgetTester t, {bool login = true}) async {
         _ => null,
       });
   await Lang.I.init();
-  await ThemeCtl.I.init();
+  await t.runAsync(() => ThemeCtl.I.init()); // the soft picture is made outside the pretend clock
   await AccountApi.I.init();
   await BotApi.I.init();
   Social.I.me = null;
