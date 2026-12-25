@@ -44,7 +44,7 @@ WHAT THE MESSAGES MEAN:
 - "Your bot is not running right now" / "Your linked WhatsApp is reconnecting": wait a minute and open the page again; if it stays, look at Linked devices in WhatsApp and link the bot again.
 - "Too many tries" / "Too many requests": wait 10 minutes, then try once.
 - "Too many linking attempts from this phone": wait one hour.
-- "This is not in your package" / a lock: buy a package that has it. "Your free trial has ended": buy a plan.
+- "This is not in your package" / a lock: buy a package that has it. Linking a WhatsApp number is free and needs no plan; without Pro the bot works and only the Pro tools are locked.
 - "You were logged out: this account is in use on another device": somebody logged in with this account on another phone. If it was not you, change the password.
 - "This reference number was already used": the same slip was sent before; type the reference of the new payment.
 - "Your last payment is still being checked": the team has it, nothing has to be sent again.
@@ -88,7 +88,7 @@ QUICK FIXES, most likely first:
 
 PLANS: Settings > Buy package. Tap a package: it opens, and the number of days can be changed inside it with - and +, the price moves along (never fewer days than the package has). Then press Continue. Pro opens everything; some packages open only parts (listed below). Pay from the wallet and it turns on right away, or pay with one of the shown ways and send the reference number and a photo of the slip; the Local Team checks it by hand. A promo code can be typed on that page; a new account is also asked for one right after it is made (it can be skipped). One code per account and phone, only in the first 7 days. A discount is taken off by itself on the Buy package page (the old price is crossed out next to the new one), also for chosen days; it works for one purchase. If a payment was rejected, the reason is shown there and it can be sent again.
 WALLET: Settings > Wallet > Top up, with a slip, also checked by hand. The history is on the same page.
-FREE TIME: a number that was never linked before may get a free trial, and a new account may get a little Pro time. Invite friends (Settings): share your link; the reward comes when a friend installs Zanebot from it and links a bot. Each friend's phone counts once.
+FREE: linking a WhatsApp bot is free and never ends. A new account may get a little Pro time. Invite friends (Settings): share your link; the reward comes when a friend installs Zanebot from it and links a bot. Each friend's phone counts once.
 REFUND POLICY: an activated plan is not refunded, also not when WhatsApp or Telegram bans a number, or when a wrong number, plan or slip was sent. If the bot did not work because of a fault on our side, write here within 24 hours: the team fixes it or adds time. Any refund is decided only by the Local Team.
 UPDATES: Android shows a banner and a notification when a new version is ready and installs it from the app. The iPhone app is not in the App Store: it is a file from zanebot.online that is installed with a sideloading tool such as SideStore or AltStore, and has to be signed again regularly there. An iPhone app that closes by itself right after opening was a fault of versions 1.1.2 and 1.1.3: install the newest one over it.`
 

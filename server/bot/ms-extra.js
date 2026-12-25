@@ -217,7 +217,7 @@ export function customerFacts(t) {
   if (bot?.plan?.type === 'free') out.push('Plan: free for ever for their number, it does not end')
   else if (left > 0 && !plan.pkg) out.push(`Plan: ${plan.type === 'trial' ? 'free trial' : plan.tier ? 'Pro (everything)' : 'WhatsApp bot time (not Pro)'}, exactly ${exact(left)} left, ends ${at(plan.until)}`)
   for (const [k, end] of parts) out.push(`Package part "${FEATURES.find((f) => f[0] === k)?.[1] || k}": ${exact(end - now())} left, ends ${at(end)}`)
-  if (bot?.plan?.type !== 'free' && !(left > 0) && !parts.length) out.push(plan?.until ? `Plan: ended on ${at(plan.until)}, nothing active now` : 'Plan: none, nothing active now')
+  if (bot?.plan?.type !== 'free' && !(left > 0) && !parts.length) out.push((plan?.ended ? `Plan: Pro ended on ${at(plan.ended)}` : 'Plan: no Pro') + '. The WhatsApp bot can be linked and works, only the Pro tools are locked')
   try {
     const b = bot
     if (b) out.push('WhatsApp bot: ' + (!b.linked ? 'no number linked in this account' : `number ending in ${b.end}, ` + (b.off ? 'turned off by the Local Team (forward)' : { connected: 'connected and running now', stopped: 'linked, but not running now', unlinked: 'not linked any more: it has to be linked again', pairing: 'waiting for the pairing code to be typed in WhatsApp' }[b.status] || 'connecting again right now')))

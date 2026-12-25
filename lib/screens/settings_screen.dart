@@ -349,7 +349,7 @@ class _AccountHeaderState extends State<_AccountHeader> with WidgetsBindingObser
   Widget _card(BuildContext context) {
     final left = _left();
     final pro = BotApi.I.proCached || AccountApi.I.isPro;
-    final parts = [for (final b in packageBots) if (BotApi.I.feats.contains(b.$1)) b.$2].join(' + '); // a package: its bots
+    final parts = [for (final b in packageBots) if (b.$1 != 'wa' && BotApi.I.feats.contains(b.$1)) b.$2].join(' + '); // a package: its bots
     return VCard(
       child: Row(children: [
         Container(

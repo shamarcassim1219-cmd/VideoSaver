@@ -79,6 +79,9 @@ try {
     ok(!(await call('/api/support/list', { token: t, dev: D })).t.includes('secret of A'), who + ' sees the chat of A')
     for (const r of ['thread', 'send', 'human', 'img', 'typing']) { const a = await call('/api/support/' + r, { token: t, dev: D, body: { id, text: 'x', name: 'x', acc: 'a', account: 'a@audit.test' } }); ok(a.c === 404 || r === 'typing', `${who} reaches ${r} of A: ${a.c}`); ok(!a.t.includes('secret of A'), who + ' reads A') }
   }
+  // linking is free, the tools on the Pro list are not
+  { const lc = (await call('/api/link/check', { token: TA, dev: 'android-audit-phone-000a', body: { number: '94755555555' } })).j; ok(lc?.state === 'ok' && lc.trial === false, 'linking asks for a plan ' + JSON.stringify(lc))
+    const dp = (await call('/api/device/plan', { token: TA, dev: 'android-audit-phone-000a', body: {} })).j; ok(dp?.plan?.active === true && dp.feats?.includes('wa') && !dp.plan.tier, 'plan without Pro ' + JSON.stringify(dp).slice(0, 200)) }
   // emails of the team: a pretend Resend on this computer writes down what it is asked
   { const wait = (ms) => new Promise((k) => setTimeout(k, ms)), M = { subject: 'Offer <b>', text: 'Hi {{{RESEND_X}}}\n<script>x</script>', code: 'NEW10', link: 'https://zanebot.online/x', button: 'Get it' }
     ok((await call('/admin/mail', { token: TA })).c === 401 && (await call('/admin/mail/send', { token: TA, body: { ...M, to: 'all', expect: 3 } })).c === 401, 'mail without the admin key')

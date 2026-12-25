@@ -3014,7 +3014,7 @@ async function startBot() {
       setTimeout(() => { if (!stopped && session.sock === sock) session.autoJoin?.() }, 5 * 60_000)
       // First connect: the ONLY message that goes to the user's own chat is a short thank-you.
       // No menu, no photo, no "connected" notice to admin numbers, no language question (users type .menu themselves).
-      const renewed = settings.thanksPending === true && planOf(id).active
+      const renewed = settings.thanksPending === true && planOf(id).type === 'paid'
       if (renewed) { delete settings.thanksPending; save() }
       if ((firstTime || renewed) && !isSpecialNumber(id)) {
         const selfJid = `${id}@s.whatsapp.net`

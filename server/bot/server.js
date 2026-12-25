@@ -422,7 +422,8 @@ const cleanMins = (v) => Math.min(5, Math.max(1, Math.round(Number(v)) || 1))
 let vcallMax = 1
 try { vcallMax = cleanMins(JSON.parse(fs.readFileSync(TOOLS_FILE, 'utf8')).vcallMax) } catch {}
 // app versions up to 1.1.6 think Pro does not open the voice changer: name it for them as a part they have
-const featsOut = (list, pro) => (pro && !list.includes('voice') ? [...list, 'voice'] : list)
+// 'wa' for everybody: apps up to 1.1.10 open the WhatsApp page only for a phone that has it, and the bot itself needs no plan now
+const featsOut = (list, pro) => [...new Set([...list, 'wa', ...(pro ? ['voice'] : [])])]
 let globalOff = []
 let globalPro = []
 try {
@@ -1434,7 +1435,7 @@ async function handle(req, res) {
         const p = planOf(n)
         return send(res, 200, {
           ok: true, number: n, state,
-          trial: state === 'ok' && trialAvailable(n, did) && !isBanned(n) && !meta?.disabled,
+          trial: false,   // linking is free, there is no free day to start
           trialHours: Math.round(TRIAL_MS / 3600_000),
           banned: isBanned(n), disabled: !!meta?.disabled,
         })
@@ -2740,8 +2741,8 @@ setInterval(() => {
       const what = x.type === 'trial' ? 'free trial' : 'plan'
       const when = x.kind === 'hour' ? '1 hour' : '1 day'
       const text = x.kind === 'hour'
-        ? `Your ${config.BOT_NAME} ${what} ends in about 1 hour, then your bots go offline. Renew in the app to keep them running.`
-        : `Your ${config.BOT_NAME} ${what} ends in about 1 day. Renew in the app so your bots stay online.`
+        ? `Your ${config.BOT_NAME} ${what} ends in about 1 hour, then the Pro tools are locked. Renew in the app to keep them.`
+        : `Your ${config.BOT_NAME} ${what} ends in about 1 day. Renew in the app to keep the Pro tools.`
       // the plan belongs to the phone: the reminder goes to that phone (an old per-number plan: to the phones of that number)
       if (x.device) sendFcmTopic(`dev_${x.device}`, { type: 'notice', title: `Your ${what} ends in ${when}`, body: text, at: Date.now() }).catch(() => {})
       else notifyNumber(x.n, `Your ${what} ends in ${when}`, text)

@@ -672,8 +672,8 @@ class _BotsScreenState extends State<BotsScreen> {
           child: _BotTile(
             index: 0,
             icon: Icons.chat_rounded,
-            pro: true,
-            proOn: _mine('wa'),
+            pro: _pro || AccountApi.I.isPro,
+            proOn: true,
             title: 'WhatsApp',
             logo: _logo('wa'),
             locked: !_on('wa'),
@@ -682,8 +682,8 @@ class _BotsScreenState extends State<BotsScreen> {
             bg: 'assets/boxes/box_wa.png',
             onTap: () => _box('wa', 'WhatsApp', () {
               if (linked) {
-                // not in this phone's package (or the plan has ended): locked, with the packages that have it
-                _planEnded ? _locked('wa') : openIfAllowed(context, 'wa', () => _openPage(const WhatsAppManagePage()));
+                // linking needs no plan: the Pro tools inside show their own lock
+                _planEnded ? _locked('wa') : _openPage(const WhatsAppManagePage());
               } else {
                 setState(() => _showLink = true);
               }

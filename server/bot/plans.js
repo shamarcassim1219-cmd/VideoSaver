@@ -155,12 +155,9 @@ function moveToAccount(phone, acc) {
   for (const c of Object.values(db.dcCodes || {})) if (c.device === phone) c.device = acc
   for (const k of Object.values(db.keys)) if (k.users?.includes(devKey(phone))) k.users = [...new Set(k.users.map((u) => (u === devKey(phone) ? devKey(acc) : u)))]
 }
-/** Can this account link number n from this phone? A second email on a phone that already had its free day has to buy first. */
+/** Can this account link number n from this phone? Everybody can (see linkState). */
 export function linkStateOn(n, owner, phone) {
-  const st = linkState(n, owner)
-  if (st !== 'ok' || FREE.has(n) || !phone) return st
-  const used = db.phoneUsed?.[phone]
-  return used && used !== owner && planOfDevice(owner).type === 'new' ? 'need_key' : 'ok'
+  return linkState(n, owner)
 }
 /** Admin: Pro of an account taken away or given back, also when it has no number. */
 export function setProOwner(owner, on) {
@@ -231,7 +228,8 @@ export function setPro(n, on) {
 /** True once a number is on an active paid plan, Pro or Premium (the free-plan allowlist always passes). */
 export function hasPro(n) { return TIER_RANK[tierOf(n) || ''] >= TIER_RANK.pro }
 
-/** { type: 'free' | 'paid' | 'trial' | 'expired' | 'new', until, active, tier } */
+/** { type: 'free' | 'paid' | 'basic' | 'new', until, active, tier }. 'basic' = no Pro (never bought, or it is over): the bot runs, the Pro tools
+ *  are locked. It has no end; ended = when the last plan was over. */
 // ---------------- plan-ending reminders (push to the app: 1 day and 1 hour before) ----------------
 const HOUR = 60 * 60 * 1000
 /** Plans that need a reminder now: [{ n, until, kind: 'day' | 'hour', type }]. Each (number, end time, kind) is returned once. */
@@ -266,10 +264,7 @@ function planFrom(r) {
   if ((r.paidUntil || 0) > now) return { type: 'paid', until: r.paidUntil, active: true, tier: r.noPro ? null : (r.tier || 'pro') }
   // a package with the WhatsApp bot in it keeps the bot running, but it is not Pro (tier null): only its own parts are open
   if ((r.feat?.wa || 0) > now) return { type: 'paid', until: r.feat.wa, active: true, tier: null, pkg: true }
-  if (r.trialStart) {
-    const end = r.trialStart + TRIAL_MS
-    return end > now ? { type: 'trial', until: end, active: true, tier: null } : { type: 'expired', until: r.paidUntil || end, active: false, tier: null }
-  }
+  if (r.trialStart || r.paidUntil) return { type: 'basic', until: 0, active: true, tier: null, ended: r.paidUntil || 0 }
   return { type: 'new', until: 0, active: true, tier: null }
 }
 /** The plan a number runs on = the plan of the phone it is linked from. */
@@ -317,16 +312,8 @@ export function proFor(n, device) {
 export const TRIAL_ADS = Math.max(1, Math.min(10, +process.env.TRIAL_ADS || 3))
 const ADS_VALID_MS = 60 * 60 * 1000   // after the ads, the bot must be linked within 1 hour
 
-/** 'ok' = can link now, 'need_key' = must buy a plan. There is NO limit on how many numbers a phone links or unlinks:
- *  the phone's plan (Pro days or the one free trial) is what decides. A phone with no plan yet gets the free trial,
- *  unless the number already used a trial before on another phone. */
+/** Linking is free for everybody, with or without Pro: Pro only opens the tools that are on the Pro list in Shamar. */
 export function linkState(n, device) {
-  if (FREE.has(n)) return 'ok'
-  const pd = device ? planFrom(db.numbers[devKey(device)] || {}) : null
-  if (pd && pd.type !== 'new') return pd.active ? 'ok' : 'need_key'
-  const pn = planFrom(db.numbers[n] || {})   // an old per-number plan that no phone holds yet
-  if (pn.type !== 'new') return pn.active ? 'ok' : 'need_key'
-  if (db.trialUsed[n] && db.trialUsed[n] !== device) return 'need_key'   // this number already used a trial on another phone
   return 'ok'
 }
 /** Can this phone start the free trial with this number right now? (the app shows "Start free trial") */
