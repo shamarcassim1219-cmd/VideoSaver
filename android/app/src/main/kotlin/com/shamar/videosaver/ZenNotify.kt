@@ -45,7 +45,7 @@ object ZenNotify {
     fun createChannel(c: Context) {
         if (Build.VERSION.SDK_INT < 26) return
         val nm = manager(c)
-        if (nm.getNotificationChannel(CHANNEL) == null) nm.createNotificationChannel(NotificationChannel(CHANNEL, "Zen Chat messages", NotificationManager.IMPORTANCE_HIGH))
+        if (nm.getNotificationChannel(CHANNEL) == null) nm.createNotificationChannel(NotificationChannel(CHANNEL, "Zane Music messages", NotificationManager.IMPORTANCE_HIGH))
     }
 
     fun cancel(c: Context, chat: String) = manager(c).cancel(idOf(chat))
@@ -113,7 +113,7 @@ object ZenNotify {
             h.disconnect()
         } catch (e: Exception) { }
         if (items == null) {
-            if (!appFront) show(c, JSONObject().put("chat", "").put("title", "Zen Chat"), "New message", true)
+            if (!appFront) show(c, JSONObject().put("chat", "").put("title", "Zane Music"), "New message", true)
             return
         }
         val seen = try { JSONObject(p.getString("zen_seen", "{}")!!) } catch (e: Exception) { JSONObject() }
@@ -168,7 +168,7 @@ object ZenNotify {
             .setContentIntent(openIntent(c, chat))
             // a phone that hides private things on its lock screen shows only this
             .setVisibility(Notification.VISIBILITY_PRIVATE)
-            .setPublicVersion(builder(c).setContentTitle("Zen Chat").setContentText("New message").build())
+            .setPublicVersion(builder(c).setContentTitle("Zane Music").setContentText("New message").build())
         val u = x.optString("u")
         if (!hide && u.isNotEmpty() && x.optInt("pv") > 0) picture(c, "/face", JSONObject().put("u", u), 256)?.let { b.setLargeIcon(round(it)) }
         val mid = x.optString("mid")
@@ -197,7 +197,7 @@ object ZenNotify {
     fun answered(c: Context, chat: String, title: String, text: String, ok: Boolean) {
         val b = builder(c)
             .setContentTitle(if (ok) title else "Not sent")
-            .setContentText(if (ok) "You: $text" else "Tap to open Zen Chat")
+            .setContentText(if (ok) "You: $text" else "Tap to open Zane Music")
             .setContentIntent(openIntent(c, chat))
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)

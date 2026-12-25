@@ -15,7 +15,6 @@ import 'package:videosaver/screens/bots_screen.dart';
 import 'package:videosaver/screens/about_screen.dart';
 import 'package:videosaver/screens/contact_screen.dart';
 import 'package:videosaver/screens/welcome_page.dart';
-import 'package:videosaver/screens/zen_chat.dart';
 import 'package:videosaver/screens/whats_new.dart';
 import 'package:videosaver/screens/bot_pages.dart';
 import 'package:videosaver/screens/buy_screen.dart';
@@ -48,6 +47,10 @@ import 'package:videosaver/screens/voice_page.dart';
 import 'package:videosaver/music/music.dart';
 import 'package:videosaver/music/music_api.dart';
 import 'package:videosaver/music/music_page.dart';
+import 'package:videosaver/music/lock.dart';
+import 'package:videosaver/music/social.dart';
+import 'package:videosaver/music/taste.dart';
+import 'package:cryptography/cryptography.dart' as x;
 import 'package:videosaver/screens/video_call_page.dart';
 import 'package:videosaver/screens/wallet_screen.dart';
 import 'package:videosaver/widgets/trim_bar.dart';
@@ -119,6 +122,65 @@ bool _linkedNow = false; // the number under the pairing code is linked now
 var _code = false;
 Map<String, dynamic> _paid = {};
 bool _musicDown = false;
+/// A friend's phone, written here once more with the plain functions: what it locks the app has to open, and the other way round.
+final _friend = x.X25519().newKeyPairFromSeed(List.generate(32, (i) => i + 7));
+Future<String> _friendPub() async => base64Encode((await (await _friend).extractPublicKey()).bytes);
+Future<x.SecretKey> _friendKey(String app, List<int> salt) async => x.Hkdf(hmac: x.Hmac.sha256(), outputLength: 32).deriveKey(
+    secretKey: await x.X25519().sharedSecretKey(keyPair: await _friend, remotePublicKey: x.SimplePublicKey(base64Decode(app), type: x.KeyPairType.x25519)), nonce: salt, info: utf8.encode('zane-music-text'));
+Future<String> _friendBox(Map m) async {
+  await Lock.I.start();
+  final app = Lock.I.pub, mine = await _friendPub(), salt = List.generate(16, (i) => i), nonce = List.generate(12, (i) => i);
+  final b = await x.AesGcm.with256bits().encrypt(utf8.encode(jsonEncode(m)), secretKey: await _friendKey(app, salt), nonce: nonce, aad: utf8.encode('$mine|$app'));
+  return '1.$mine.$app.${base64Encode(salt)}.${base64Encode(nonce)}.${base64Encode([...b.cipherText, ...b.mac.bytes])}';
+}
+
+Future<Map> _friendOpens(String box) async {
+  final p = box.split('.'), raw = base64Decode(p[5]);
+  return jsonDecode(utf8.decode(await x.AesGcm.with256bits().decrypt(x.SecretBox(raw.sublist(0, raw.length - 16), nonce: base64Decode(p[4]), mac: x.Mac(raw.sublist(raw.length - 16))), secretKey: await _friendKey(p[1], base64Decode(p[3])), aad: utf8.encode('${p[1]}|${p[2]}')))) as Map;
+}
+
+Map<String, Object?> _s1(int i) => MusicApi.songsIn(jsonDecode(File('tools/preview/music/s_song.json').readAsStringSync()))[i].toJson();
+bool _jamOn = false;
+Future<http.Response> _social(http.Request r, int now) async {
+  final p = r.url.path.split('/').skip(2).join('/');
+  Map u(String id, String n, [bool on = true]) => {'id': id, 'name': n, 'pv': 0, 'online': on};
+  final me = {...u('me1', 'shamar'), 'pub': Lock.I.pub};
+  if (p == 'friends/me') return _j({'ok': true, 'me': _zenNew ? null : me});
+  if (p == 'friends/join') return r.body.contains('kasun') ? http.Response(jsonEncode({'error': 'taken', 'message': 'That name is taken.', 'names': ['kasun1', 'kasun_lk']}), 409) : _j({'ok': true, 'free': true, 'me': me});
+  if (p == 'friends/list') return _j({'ok': true, 'me': me, 'pairs': [{...u('a1', 'nimali'), 'at': now, 'new': 2, 'last': {'id': 'l1', 'k': 'box', 'me': false, 'box': await _friendBox({'t': 'song', 's': _s1(1)})}}, {...u('a2', 'ravi_', false), 'at': now - 90000, 'new': 0, 'last': {'id': 'l2', 'k': 'box', 'me': false, 'box': 'x'}}]});
+  if (p == 'friends/news') return _j({'ok': true, 'items': [{'id': 'n2', 'k': 'request', 'at': now, 'user': u('pm', 'malith_long_name')}]});
+  if (p == 'friends/people') return _j({'ok': true, 'people': [u('a1', 'nimali'), u('a4', 'sahan99', false)]});
+  if (p == 'friends/profile') {
+    final own = r.url.queryParameters['u'] == 'me1';
+    return _j({'ok': true, 'user': own ? me : u('a1', 'nimali'), 'followers': 12, 'following': 3, 'isFollowing': false, 'requested': false, 'priv': false, 'blocked': false, 'link': '0123456789abcdef'});
+  }
+  if (p == 'friends/send') { _zenSent.add(jsonDecode(r.body) as Map); return _j({'ok': true, 'msg': {'id': 's${_zenSent.length}', 'at': now, 'seq': now, 'me': true, 'k': 'box', 'box': _zenSent.last['box']}}); }
+  if (p == 'friends/chat') {
+    if (r.url.queryParameters['after'] != null) { await Future.delayed(const Duration(seconds: 15)); return _j({'ok': true, 'msgs': [], 'sig': 's', 'online': true, 'read': now}); }
+    return _j({'ok': true, 'more': false, 'sig': 's', 'online': true, 'read': now, 'typing': [{'name': 'nimali', 'kind': 'typing'}], 'other': {...u('a1', 'nimali'), 'pub': await _friendPub()}, 'msgs': [
+      {'id': '1', 'at': now - 500000, 'seq': 1, 'me': false, 'k': 'box', 'box': await _friendBox({'t': 'text', 'x': 'මේක අහලා බලන්න'})},
+      {'id': '2', 'at': now - 400000, 'seq': 2, 'me': false, 'k': 'box', 'box': await _friendBox({'t': 'song', 's': _s1(1)})},
+      {'id': '3', 'at': now - 300000, 'seq': 3, 'me': true, 'k': 'box', 'box': await Lock.I.close({'t': 'text', 'x': 'Wow!'}, await _friendPub()), 're': {'id': '1', 'name': 'nimali'}},
+      {'id': '4', 'at': now - 200000, 'seq': 4, 'me': false, 'k': 'box', 'box': await _friendBox({'t': 'voice', 'secs': 12})},
+      {'id': '5', 'at': now - 100000, 'seq': 5, 'me': false, 'k': 'box', 'box': (await _friendBox({'t': 'text', 'x': 'changed on the way'})).replaceRange(200, 204, 'AAAA')},
+      {'id': '6', 'at': now - 50000, 'seq': 6, 'me': true, 'k': 'gone'},
+    ]});
+  }
+  if (p == 'music/open') return _j({'ok': true, 'open': true});
+  if (p == 'music/see') return _j({'ok': true, 'see': {'board': true, 'now': true}});
+  if (p == 'music/friends') return _j({'ok': true, 'friends': [{...u('a1', 'nimali'), 'follows': true, 'back': true, 'song': _s1(0)}, {...u('a5', 'dilini'), 'follows': true, 'back': false, 'song': _s1(2)}, {...u('a6', 'tharu', false), 'follows': false, 'back': true}]});
+  if (p == 'music/person') return _j({'ok': true, 'rank': 4, 'ms': 11200000, 'song': _s1(1)});
+  if (p == 'music/jams') return _j({'ok': true, 'jams': _zenNew ? [] : [{'id': 'j1', 'title': "nimali's Jam", 'count': 3, 'mine': false, 'people': [u('a1', 'nimali'), u('a5', 'dilini'), u('a6', 'tharu')]}]});
+  if (p.startsWith('music/jam')) {
+    if (p == 'music/jam') await Future.delayed(const Duration(seconds: 15));
+    if (!_jamOn) return http.Response('{"error":"jam_over","message":"x"}', 404);
+    return _j({'ok': true, 'jam': {'id': 'j1', 'title': "nimali's Jam", 'code': '482913', 'v': 3, 'mine': true, 'open': true, 'perms': {'add': true, 'control': true}, 'playing': true, 'index': 0, 'pos': 60000,
+      'members': [{...me, 'host': true}, u('a1', 'nimali'), u('a5', 'dilini'), u('a6', 'tharu')], 'queue': [for (var i = 0; i < 4; i++) {'qid': 'q$i', 'song': _s1(i), 'by': 'nimali'}], 'lines': [{'k': 'joined', 'name': 'tharu'}, {'k': 'text', 'name': 'dilini', 'text': 'supiri!'}]}});
+  }
+  if (p == 'music/board') return _j({'ok': true, 'cat': 'all', 'ends': now + 300000000, 'me': {'rank': 4, 'ms': 11200000, 'named': true, 'next': 700000}, 'top': [for (final (i, n) in ['nimali', 'kasun', 'tharu', 'shamar', 'dilini', 'ravi_'].indexed) {'rank': i + 1, 'ms': 20000000 - i * 2900000, 'user': u(n == 'shamar' ? 'me1' : 'a$i', n)}]});
+  return _j({'ok': true});
+}
+
 /// Real answers of YouTube Music, made small (tools/preview/music/*.json).
 Future<http.Response> _music(http.Request r) async {
   if (_musicDown) return http.Response('', 503);
@@ -293,36 +355,7 @@ final _mock = MockClient((r) async {
   if (p == '/api/pay/info') {
     return _j({'offers': [{'id': 'd1', 'name': 'DAILY', 'days': 1, 'price': 'Rs. 50', 'amount': 50, 'tier': 'pro', 'maxDays': 6}, {'id': 'w1', 'name': 'WEEKLY', 'days': 7, 'price': 'Rs. 350', 'amount': 350, 'tier': 'pro', 'maxDays': 29}, {'id': 'o1', 'name': 'MONTHLY', 'days': 30, 'price': 'Rs. 500', 'amount': 500, 'tier': 'pro', 'maxDays': 90}], 'bank': {}, 'methods': [], if (_code) 'promo': {'code': 'KASUN10', 'percent': 10, 'until': now + 7 * 86400000, 'pending': false}});
   }
-  if (p == '/api/zen/me') return _j({'ok': true, 'me': _zenNew ? null : {'id': 'me1', 'name': 'shamar', 'pv': 0, 'online': true}, 'count': 47});
-  if (p == '/api/zen/join') return r.body.contains('kasun') ? http.Response(jsonEncode({'error': 'taken', 'message': 'That name is taken.', 'names': ['kasun1', 'kasun_lk', 'kasun99']}), 409) : _j({'ok': true, 'free': true, 'me': {'id': 'me1', 'name': 'x'}});
-  if (p == '/api/zen/list') return _j({'ok': true, 'me': {'id': 'me1', 'name': 'shamar', 'pv': 0}, 'count': 47, 'here': [for (final n in ['dilini', 'kasun', 'nimali', 'tharu', 'malith_long_name', 'ishara']) {'id': 'p$n', 'name': n, 'pv': 0, 'online': true}], 'blocked': [{'id': 'z9', 'name': 'spammer', 'pv': 0}],
-    'all': {'left': 2}, 'inbox': {'followers': {'new': 2, 'last': {'k': 'follow', 'name': 'tharu', 'at': now}}, 'activity': {'new': 1, 'last': {'k': 'mention', 'name': 'kasun', 'at': now}}, 'zanebot': {'new': 1, 'last': {'k': 'warn', 'at': now}}, 'requests': 0},
-    'status': {'mine': null, 'people': [{'id': 'pdilini', 'name': 'dilini', 'pv': 0, 'at': now, 'new': 1, 'items': [{'id': 'x1', 'k': 'text', 'text': 'Hi all', 'bg': 1, 'at': now, 'seen': false}]}, {'id': 'pkasun', 'name': 'kasun', 'pv': 0, 'at': now, 'new': 0, 'items': [{'id': 'x2', 'k': 'text', 'text': 'ok', 'bg': 2, 'at': now, 'seen': true}]}]},
-    'room': {'new': 12, 'last': {'id': 'q', 'k': 'text', 'text': 'Anyone from Kandy here?', 'name': 'kasun', 'me': false, 'at': now}},
-    'pairs': [{'id': 'a1', 'name': 'nimali', 'pv': 0, 'online': true, 'at': now - 60000, 'new': 2, 'last': {'k': 'text', 'text': 'Yes, I am new here', 'me': false}}, {'id': 'a2', 'name': 'ravi_', 'pv': 0, 'online': false, 'at': now - 90000000, 'new': 0, 'last': {'k': 'voice', 'me': true}}]});
-  if (p == '/api/zen/news') {
-    return _j({'ok': true, 'items': r.body.contains('zanebot') ? [{'id': 'w1', 'k': 'warn', 'at': now - 60000}, {'id': 'w2', 'k': 'quiet', 'at': now - 30000, 'until': now + 3600000}] : [
-      {'id': 'n1', 'k': 'follow', 'at': now - 60000, 'new': true, 'user': {'id': 'pt', 'name': 'tharu', 'pv': 0}, 'isFollowing': false, 'requested': false},
-      {'id': 'n2', 'k': 'request', 'at': now - 90000, 'new': true, 'user': {'id': 'pm', 'name': 'malith_long_name', 'pv': 0}, 'isFollowing': false, 'requested': false},
-    ]});
-  }
-  if (p == '/api/zen/profile') return _j({'ok': true, 'user': {'id': 'a1', 'name': 'nimali', 'pv': 0}, 'name': 'nimali', 'followers': 12, 'following': 3, 'isFollowing': false, 'requested': false, 'followsMe': true, 'priv': false, 'blocked': false, 'link': '0123456789abcdef', 'status': false});
-  if (p == '/api/zen/people') return _j({'ok': true, 'count': 47, 'people': [for (final n in ['dilini', 'kasun', 'nimali', 'sahan99']) {'id': 'p$n', 'name': n, 'pv': 0, 'online': n != 'sahan99'}]});
-  if (p == '/api/zen/send') { _zenSent.add(jsonDecode(r.body) as Map); return _j({'ok': true, 'msg': {'id': 's${_zenSent.length}', 'at': now, 'seq': now, 'from': 'me1', 'me': true, 'k': 'text', 'text': _zenSent.last['text']}}); }
-  if (p == '/api/zen/chat') {
-    final q = r.url.queryParameters, all = q['with'] == 'all';
-    if (q['after'] != null) { await Future.delayed(const Duration(seconds: 15)); return _j({'ok': true, 'msgs': [], 'sig': 's', 'count': 47}); }
-    return _j({'ok': true, 'more': false, 'sig': 's', 'count': 47, 'typing': [{'name': 'kasun', 'kind': all ? 'typing' : 'recording'}], 'online': true, 'read': now, if (!all) 'other': {'id': 'a1', 'name': 'nimali', 'pv': 0, 'online': true},
-      'people': {'a1': {'name': 'nimali', 'pv': 0}, 'a2': {'name': 'ravi_', 'pv': 0}, 'a3': {'name': 'kasun', 'pv': 0}},
-      'msgs': [
-        {'id': '1', 'at': now - 500000, 'seq': 1, 'from': all ? 'a3' : 'a1', 'me': false, 'k': 'text', 'text': 'Anyone from Kandy here?'},
-        {'id': '2', 'at': now - 400000, 'seq': 2, 'from': 'a1', 'me': false, 'k': 'text', 'text': 'සුභ උදෑසනක් හැමෝටම! මම අද තමයි මේකට ආවේ, කොහොමද ඔයාලට?'},
-        {'id': '3', 'at': now - 300000, 'seq': 3, 'from': 'me1', 'me': true, 'k': 'text', 'text': 'Welcome!', 're': {'id': '2', 'name': 'nimali', 'text': 'සුභ උදෑසනක් හැමෝටම!'}},
-        {'id': '4', 'at': now - 200000, 'seq': 4, 'from': all ? 'a2' : 'a1', 'me': false, 'k': 'voice', 'secs': 12},
-        if (all) {'id': '5', 'at': now - 100000, 'seq': 5, 'from': 'a2', 'me': false, 'k': 'hidden'},
-        {'id': '6', 'at': now - 50000, 'seq': 6, 'from': 'me1', 'me': true, 'k': 'gone'},
-      ]});
-  }
+  if (p.startsWith('/api/friends/') || p.startsWith('/api/music/')) return _social(r, now);
   if (p == '/api/links') return _j({'ok': true, 'links': [{'kind': 'email', 'url': 'mailto:help@example.com'}, {'kind': 'whatsapp', 'url': 'https://whatsapp.com/channel/x'}, {'kind': 'youtube', 'url': 'https://youtube.com/@x'}, {'kind': 'facebook', 'url': 'https://facebook.com/x'}, {'kind': 'tiktok', 'url': 'https://tiktok.com/@x'}, {'kind': 'web', 'url': 'https://zanebot.online/'}]});
   if (p == '/api/pair/cancel') return _linkedNow ? http.Response(jsonEncode({'error': 'linked', 'message': 'x'}), 409) : _j({'ok': true});
   if (p == '/api/support/list') return _j({'threads': []});
@@ -545,66 +578,10 @@ void main() {
     expect(BotApi.I.linked, false);
     expect(find.text('94711234567'), findsOneWidget);
   });
-  shot('zc1_join', () { _zenNew = true; return const ZenChatPage(); }, then: (t) async {
-    await t.enterText(find.byType(TextField), 'kasun');
-    await _wait(t, 4);
-    expect(find.text('That name is taken.'), findsOneWidget);
-    expect(find.text('@kasun1'), findsOneWidget);
-    await t.enterText(find.byType(TextField), 'shamar_s');
-    await _wait(t, 4);
-    expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
-    _zenNew = false;
-  });
-  shot('zc2_home', () => const ZenChatPage(), then: (t) async => expect(find.text('@nimali'), findsOneWidget));
-  shot('zc3_room', () => const ZenRoom(), then: (t) async {
-    expect(find.text('@kasun typing…'), findsOneWidget);
-    await t.enterText(find.byType(TextField), '0771234567');
-    await _wait(t, 1);
-    await t.tap(find.byIcon(Icons.send_rounded));
-    await _wait(t, 3);
-    expect(find.text('Share this number?'), findsOneWidget);
-    expect(_zenSent, isEmpty);
-    await t.tap(find.text('Cancel'));
-    await _wait(t, 2);
-    await t.enterText(find.byType(TextField), 'Hello all');
-    await _wait(t, 1);
-    await t.tap(find.byIcon(Icons.send_rounded));
-    await _wait(t, 3);
-    expect(_zenSent.single['text'], 'Hello all');
-    expect(find.text('Hello all'), findsOneWidget);
-  });
-  shot('zc4_private', () => const ZenRoom(other: {'id': 'a1', 'name': 'nimali', 'pv': 0}), then: (t) async {
-    await t.longPress(find.text('Anyone from Kandy here?'));
-    await _wait(t, 3);
-    expect(find.text('Report'), findsOneWidget);
-    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/zc5_hold.png'));
-    await t.tapAt(const Offset(200, 60));
-    await _wait(t, 3);
-  });
   shot('zc6_box', () { _loggedOut = true; return const Scaffold(body: BotsScreen()); }, then: (t) async {
     expect(find.text('Zen Chat'), findsNothing);
     expect(find.text('Zane Music'), findsOneWidget);
     _loggedOut = false;
-  });
-  shot('zd1_pick', () => const ZenStatusPick(), then: (t) async {
-    debugPrint('PICK ${find.byType(GridView).evaluate().length} ${find.byIcon(Icons.photo_library_outlined).evaluate().length} ${find.byType(CircularProgressIndicator).evaluate().length}');
-    await t.longPress(find.byKey(const ValueKey('2')));
-    await _wait(t, 3);
-    await t.tap(find.byKey(const ValueKey('4')));
-    await _wait(t, 3);
-    expect(find.text('2'), findsNWidgets(2)); // the second photo, and the count on the button
-  });
-  shot('zd2_mute', () => const ZenChatPage(), then: (t) async {
-    await t.longPress(find.text('@nimali'));
-    await _wait(t, 5);
-    await t.tap(find.text('Mute'));
-    await _wait(t, 6);
-    expect(find.text('8 hours'), findsOneWidget);
-  });
-  shot('zd3_share', () => const ZenProfilePage(user: 'a1'), then: (t) async {
-    await t.tap(find.byTooltip('Share'));
-    await _wait(t, 6);
-    expect(find.text('Mute'), findsOneWidget);
   });
   shot('zd4_search', () => const ChatsPage(), then: (t) async {
     await t.tap(find.byTooltip('Search'));
@@ -641,9 +618,6 @@ void main() {
     await _wait(t, 3);
     expect(find.text('.quote'), findsOneWidget);
   });
-  shot('zc7_news', () => const ZenNewsPage(box: 'followers'), then: (t) async => expect(find.text('@tharu'), findsOneWidget));
-  shot('zc8_bot', () => const ZenBotPage());
-  shot('zc9_profile', () => const ZenProfilePage(user: 'a1'), then: (t) async => expect(find.text('12'), findsOneWidget));
   shot('c6_whatsnew', () => const WhatsNewPage());
   shot('c5_welcome', () => const WelcomePage());
   shot('9_invite_row', () => const Scaffold(body: SettingsScreen()), then: (t) async {
@@ -884,6 +858,71 @@ void main() {
   shot('m4_lyrics', () { Music.I.test(songs(), position: 24000, on: false); return const PlayerPage(tab: 1); });
   shot('m5_queue', () { Music.I.test(songs(), position: 24000, on: false); return const PlayerPage(tab: 2); });
   shot('m6_liked', () { Music.I.test([]); for (final s in songs().take(4)) { if (!Music.I.isLiked(s)) Music.I.like(s); } return const SongList.liked(); });
+  shot('m2_search_open', () { Music.I.test([]); return const MusicSearch(); }, then: (t) async {
+    await _wait(t, 8);
+    expect(find.text('Trending'), findsOneWidget); // there at once, before anything is typed
+    expect(find.byType(SongRow), findsWidgets);
+  });
+  for (final (i, n) in const [(1, 'explore'), (2, 'library'), (3, 'friends'), (4, 'boards')]) {
+    shot('n${i}_$n', () { Music.I.test(songs(), position: 61000); return MusicPageHome(tab: i); }, then: (t) async => _wait(t, 8));
+  }
+  shot('n3_friends_light', () { VC.apply(false); return const MusicPageHome(tab: 3); }, then: (t) async => _wait(t, 8));
+  shot('n5_join', () { _zenNew = true; return const MusicPageHome(tab: 3); }, then: (t) async {
+    await _wait(t, 6);
+    await t.enterText(find.byType(TextField), 'kasun');
+    await _wait(t, 6);
+    expect(find.text('That name is taken.'), findsOneWidget);
+    await t.enterText(find.byType(TextField), 'shamar_s');
+    await _wait(t, 6);
+    expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
+    _zenNew = false;
+  });
+  shot('n6_chat', () => const ChatPage({'id': 'a1', 'name': 'nimali', 'pv': 0}), then: (t) async {
+    await _wait(t, 8);
+    expect(find.text('මේක අහලා බලන්න'), findsOneWidget);
+    expect(find.text('Wow!'), findsOneWidget);
+    expect(find.text('For your old phone'), findsOneWidget); // the one that was changed on the way does not open
+    expect(find.text('changed on the way'), findsNothing);
+    _zenSent.clear();
+    await t.enterText(find.byType(TextField), 'secret words');
+    await _wait(t, 1);
+    await t.tap(find.byIcon(Icons.send_rounded));
+    await _wait(t, 6);
+    expect(jsonEncode(_zenSent.single), isNot(contains('secret'))); // the server never sees it
+    expect((await _friendOpens('${_zenSent.single['box']}'))['x'], 'secret words');
+    expect(find.text('secret words'), findsOneWidget);
+    await t.pump(const Duration(seconds: 6));
+  });
+  shot('n7_profile', () => const PersonPage('a1'), then: (t) async => expect(find.text('@nimali'), findsOneWidget));
+  shot('n8_jam', () { _jamOn = true; Music.I.test(songs(), position: 61000); return const Scaffold(body: Text('jam')); }, then: (t) async {
+    await Jam.I.join(jam: 'j1');
+    t.state<NavigatorState>(find.byType(Navigator).first).push(MaterialPageRoute(builder: (_) => const JamPage()));
+    await _wait(t, 8);
+    expect(find.text('482913'), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/n8_jam_in.png'));
+    _jamOn = false;
+    Jam.I.over();
+    await t.pump(const Duration(seconds: 20));
+  });
+  shot('n9_sound', () { Music.I.test(songs(), position: 61000, on: false); Music.I.sound.use('8D'); return const SoundPage(); }, then: (t) async => Music.I.sound..use('Flat')..on = false);
+  shot('n9_mix', () { Music.I.test(songs()); Music.I.sound.mix = 'cross'; return const MixPage(); }, then: (t) async => Music.I.sound.mix = 'off');
+  shot('n9_settings', () { Music.I.test([]); return const MusicSettings(); });
+  shot('n9_wrapped', () {
+    for (final (i, s) in songs().take(6).indexed) {
+      Taste.I.add(s, 3000000 - i * 400000, fresh: true);
+    }
+    return const WrappedPage();
+  });
+  shot('n9_bring', () => const BringList());
+  test('mood', () async {
+    Song s(String t, [String a = 'x']) => Song(id: t, title: t, artist: a);
+    expect(Feel.of(s('Mage Adare')), Mood.love);
+    expect(Feel.of(s('Sad Song')), Mood.sad);
+    expect(Feel.of(s('Baila Nonstop')), Mood.party);
+    final l = Feel.near(s('Dukin Inna'), [s('DJ Remix'), s('A'), s('Kandulu sad'), s('B'), s('C'), s('D'), s('E'), s('F')]);
+    expect(l.first.title, 'Kandulu sad');
+    expect(l.any((x) => x.title == 'DJ Remix'), false); // no party song after a sad one
+  });
   shot('m7_down', () { _musicDown = true; Music.I.test([]); return const SongList('Hindi', _none); }, then: (t) async { expect(find.text('Try again'), findsOneWidget); _musicDown = false; });
   shot('9_voice', () => const VoicePage());
   shot('8_line', () { _help = 'line'; return const ThreadScreen(threadId: 'x', helpMode: true); }, then: (t) async {
@@ -927,14 +966,21 @@ void main() {
     'about': () => const AboutScreen(),
     'contact': () => const ContactScreen(),
     'welcome': () => const WelcomePage(),
-    'zen': () => const ZenChatPage(),
-    'zenjoin': () { _zenNew = true; return const ZenChatPage(); },
-    'zenroom': () => const ZenRoom(),
-    'zenpick': () => const ZenStatusPick(),
     'search': () => const ChatSearchPage(),
-    'zenprofile': () => const ZenProfilePage(user: 'a1'),
-    'zennews': () => const ZenNewsPage(box: 'followers'),
     'whatsnew': () => const WhatsNewPage(),
+    'mhome': () => const MusicPageHome(),
+    'mexplore': () => const MusicPageHome(tab: 1),
+    'mlibrary': () => const MusicPageHome(tab: 2),
+    'mfriends': () => const MusicPageHome(tab: 3),
+    'mboards': () => const MusicPageHome(tab: 4),
+    'mjoin': () { _zenNew = true; return const MusicPageHome(tab: 3); },
+    'mchat': () => const ChatPage({'id': 'a1', 'name': 'nimali', 'pv': 0}),
+    'mperson': () => const PersonPage('a1'),
+    'msound': () => const SoundPage(),
+    'mmix': () => const MixPage(),
+    'mset': () => const MusicSettings(),
+    'mwrap': () => const WrappedPage(),
+    'mbring': () => const BringList(),
     'code2': () => const PromoCodeScreen(),
     'iupdate': () => IphoneUpdatePage(updater: appUpdater),
   };
@@ -968,7 +1014,7 @@ void main() {
               }
             }
             _zenNew = false;
-            if (e.key == 'zenroom') await t.pump(const Duration(seconds: 32)); // the waiting request
+            await t.pump(const Duration(seconds: 32)); // a waiting request
             debugPrint('SIZES ${e.key} seen');
           } finally {
             t.platformDispatcher.clearTextScaleFactorTestValue();

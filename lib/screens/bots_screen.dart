@@ -12,6 +12,7 @@ import '../core/lang.dart';
 import '../core/remote.dart';
 import '../music/music.dart';
 import '../music/music_page.dart';
+import '../music/social.dart';
 import '../core/nav.dart';
 import '../core/packages.dart';
 import '../core/theme.dart';
@@ -72,6 +73,7 @@ class _BotsScreenState extends State<BotsScreen> {
   Timer? _accT;
 
   Future<void> _loadPlatforms() async {
+    if (Music.here) Social.I.look();
     try {
       await BotApi.I.platforms();
       if (mounted) setState(() {});
@@ -722,7 +724,8 @@ class _BotsScreenState extends State<BotsScreen> {
 
   /// Zane Music, free for everybody. Shamar can turn it off (part "music").
   Widget _musicBox() {
-    final off = Remote.I.isOff('music');
+    return ValueListenableBuilder<bool>(valueListenable: Social.I.closed, builder: (_, closed, __) {
+    final off = closed || Remote.I.isOff('music');
     return _BotTile(
       index: 2,
       icon: Icons.music_note_rounded,
@@ -733,6 +736,7 @@ class _BotsScreenState extends State<BotsScreen> {
       locked: off,
       onTap: () => off ? null : _openPage(const MusicPageHome()),
     );
+    });
   }
 
   Future<void> _locked(String key) async {

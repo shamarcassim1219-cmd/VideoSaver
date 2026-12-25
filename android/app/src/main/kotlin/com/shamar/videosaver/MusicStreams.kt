@@ -31,30 +31,36 @@ object MusicStreams {
         ready = true
     }
 
-    fun forget(id: String) { kept.remove(id) }
+    fun forget(id: String) { kept.keys.removeAll { it.startsWith(id) } }
+
+    // "high" or "low", chosen in the settings of Zane Music
+    @Volatile var wifi = "high"
+    @Volatile var mobile = "high"
+    @Volatile var metered = false
 
     /** Runs on the player's loading thread (never the main one). */
     @Throws(IOException::class)
     fun find(id: String): Found {
         if (!Regex("[\\w-]{11}").matches(id)) throw IOException("bad id")
-        kept[id]?.let { if (it.until > System.currentTimeMillis()) return it }
+        val low = (if (metered) mobile else wifi) == "low"
+        val key = if (low) "$id-low" else id
+        kept[key]?.let { if (it.until > System.currentTimeMillis()) return it }
         // the same song is asked for once, also when two loaders want it
         synchronized(locks.getOrPut(id) { Any() }) {
-            kept[id]?.let { if (it.until > System.currentTimeMillis()) return it }
+            kept[key]?.let { if (it.until > System.currentTimeMillis()) return it }
             try {
                 init()
                 val x = ServiceList.YouTube.getStreamExtractor("https://www.youtube.com/watch?v=$id")
                 x.fetchPage()
-                val best = x.audioStreams
-                    .filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
-                    .maxByOrNull { rate(it) } ?: throw IOException("no sound")
+                val all = x.audioStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+                val best = (if (low) all.minByOrNull { rate(it) } else all.maxByOrNull { rate(it) }) ?: throw IOException("no sound")
                 val url = best.content
                 val q = android.net.Uri.parse(url)
                 val ends = (q.getQueryParameter("expire")?.toLongOrNull() ?: 0L) * 1000
                 val f = Found(url, q.getQueryParameter("clen")?.toLongOrNull() ?: 0L,
                     if (ends > 0) ends - 10 * 60_000 else System.currentTimeMillis() + 60 * 60_000)
                 if (kept.size > 200) kept.clear()
-                kept[id] = f
+                kept[key] = f
                 return f
             } catch (e: IOException) {
                 throw e

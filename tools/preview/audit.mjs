@@ -162,6 +162,46 @@ try {
     for (const x of ['', '/reply', '/read', '/face?u=' + A, '/file?id=x']) ok((await call('/api/zenpush' + x, { fresh: false, body: { key: 'x'.repeat(64), with: A, text: 'x' } })).c >= 400, 'zenpush opens without its key ' + x)
     ok((await call('/u/' + '0'.repeat(16))).c === 404 || (await call('/u/' + '0'.repeat(16))).c === 200, 'profile page')
     ok((await call('/admin/zen', { token: TB, body: { on: true } })).c >= 400, 'admin Zen without the key') }
+  // Zane Music: open by itself, and only its private half (no public room, no status, no open words)
+  { const da = 'android-zen-a-0001', dbb = 'android-zen-b-0001', fr = (t, u, body) => call('/api/friends/' + u, { token: t, dev: t === TA ? da : dbb, body }), mu = (t, u, body) => call('/api/music/' + u, { token: t, dev: t === TA ? da : t === TB ? dbb : 'android-zen-o-0001', body })
+    const A = (await fr(TA, 'me', {})).j?.me?.id, B = (await fr(TB, 'me', {})).j?.me?.id; ok(A && B, 'friends me')
+    ok((await call('/api/music/open')).j?.open === true && (await call('/api/music/board')).c === 401 && (await call('/api/friends/list')).c === 401, 'music without a login')
+    ok((await fr(TA, 'chat', { with: 'all' })).c === 404 && (await fr(TA, 'send', { with: 'all', box: 'A'.repeat(80) })).c === 404 && (await fr(TA, 'status/add', { text: 'x' })).c === 404, 'the public room is in Zane Music')
+    ok((await fr(TA, 'send', { with: B, text: 'open words' })).j?.error === 'not_locked', 'open words are taken')
+    for (const b of ['x', 5, null, '<script>'.repeat(20), 'A'.repeat(13_000)]) ok((await fr(TA, 'send', { with: B, box: b })).c === 400, 'odd box ' + String(b).slice(0, 10))
+    ok((await fr(TA, 'key', { pub: 'nokey' })).c === 400 && (await fr(TA, 'key', { pub: Buffer.alloc(32, 7).toString('base64') })).c === 200, 'key')
+    ok((await fr(TB, 'profile?u=' + A)).j?.user?.pub === Buffer.alloc(32, 7).toString('base64'), 'B does not get the key of A')
+    const x = await fr(TA, 'send', { with: B, box: 'Qk9Y'.repeat(30), file: Buffer.alloc(500, 3).toString('base64') }); ok(x.c === 200 && x.j.msg.k === 'box' && x.j.msg.file, 'locked message ' + x.t.slice(0, 90))
+    ok((await fr(TB, 'chat?with=' + A)).j?.msgs?.at(-1)?.box === 'Qk9Y'.repeat(30), 'B does not get the locked message')
+    ok((await fr(TB, 'file?with=' + A + '&mid=' + x.j.msg.id)).c === 200 && (await call('/api/friends/file?with=' + A + '&mid=' + x.j.msg.id, { token: TO, dev: 'android-zen-o-0001' })).c >= 400, 'locked file')
+    ok((await fr(TB, 'report', { user: A, mid: x.j.msg.id, why: 'hate', said: 'what A wrote' })).c === 200, 'report of a locked message')
+    { const r = (await call('/admin/zen', { head: { 'x-admin-key': KEY } })).j?.reports?.find((v) => v.msg?.said); ok(r?.msg?.text === 'what A wrote' && r.where === 'private', 'the report does not reach Shamar') }
+    // the time of listening is checked with the clock of the server
+    const song = (i) => ({ id: ('audit' + i).padEnd(11, 'x'), title: 'Adare ' + i, artist: 'Bathiya', ms: 200000, thumb: 'https://evil.test/x.jpg' })
+    const h1 = await mu(TA, 'heard', { items: Array.from({ length: 100 }, (_, i) => ({ song: song(i), ms: 9e9 })), now: song(1), playing: true }); ok(h1.c === 200 && h1.j.took <= 600_000, 'more time than possible: ' + h1.t)
+    const h2 = await mu(TA, 'heard', { items: [{ song: song(3), ms: 9e9 }, { song: song(4), ms: 9e9 }] }); ok(h2.j.took <= 60_000, 'the same time twice: ' + h2.t)
+    for (const it of [[null], [{}], [{ song: { id: '../x' }, ms: 1e6 }], 'x', [{ song: song(1), ms: 'NaN' }], [{ song: song(1), ms: -5 }]]) ok((await mu(TB, 'heard', { items: it })).j?.took === 0, 'odd items ' + JSON.stringify(it).slice(0, 40))
+    const bo = await mu(TB, 'board?cat=si'); ok(bo.j?.top?.[0]?.user?.name === 'audit_a' && bo.j.top[0].rank === 1 && !/audit\.test|acc-|android-zen/.test(bo.t), 'board ' + bo.t.slice(0, 200))
+    ok((await mu(TA, 'see', { board: false })).j?.see?.board === false && (await mu(TB, 'board')).j?.top?.length === 0, 'hidden people are on the board'); await mu(TA, 'see', { board: true })
+    // what A listens to: only for somebody A follows, never for a stranger
+    await mu(TA, 'heard', { items: [], now: song(1), playing: true })
+    ok((await mu(TB, 'person?u=' + A)).j?.song === null, 'a stranger sees the song of A'); await fr(TA, 'follow', { user: B, on: true })
+    if ((await fr(TA, 'profile?u=' + B)).j?.requested) await fr(TB, 'answer', { user: A, ok: true })
+    const pe = await mu(TB, 'person?u=' + A); ok(pe.j?.song?.title === 'Adare 1' && pe.j.song.thumb === '', 'song of a friend ' + pe.t.slice(0, 120))
+    ok((await mu(TB, 'friends')).j?.friends?.some((f) => f.id === A && f.song), 'friends list')
+    // Jam: a stranger cannot come in, only the host leads
+    const j = (await mu(TA, 'jam/start', { songs: [song(1), song(2)], open: false })).j?.jam; ok(j?.queue?.length === 2 && j.mine, 'jam start')
+    ok((await mu(TB, 'jam/join', { jam: j.id })).c === 404 && (await mu(TB, 'jam?jam=' + j.id)).c === 404 && (await mu(TB, 'jam/act', { jam: j.id, act: 'end' })).c === 404, 'a closed Jam is open')
+    ok((await mu(TB, 'jam/join', { code: j.code })).c === 200, 'jam code'); ok((await mu(TB, 'jam/act', { jam: j.id, act: 'pause' })).c === 403 && (await mu(TB, 'jam/act', { jam: j.id, act: 'kick', user: A })).c === 403 && (await mu(TB, 'jam/act', { jam: j.id, act: 'end' })).c === 403, 'a guest leads the Jam')
+    ok((await mu(TB, 'jam/act', { jam: j.id, act: 'add', songs: [song(3)] })).j?.jam?.queue?.length === 3 && (await mu(TB, 'jam/act', { jam: j.id, act: 'done', qid: j.queue[0].qid })).j?.jam?.index === 0, 'jam add / a song is ended early')
+    { const w = mu(TB, 'jam?jam=' + j.id + '&v=' + (await mu(TB, 'jam?jam=' + j.id)).j.jam.v + '&wait=10'), t0 = Date.now(); await new Promise((k) => setTimeout(k, 300)); await mu(TA, 'jam/act', { jam: j.id, act: 'pause' }); ok((await w).j?.jam?.playing === false && Date.now() - t0 < 5000, 'jam does not wake up') }
+    ok((await mu(TA, 'jam/act', { jam: j.id, act: 'kick', user: B })).c === 200 && (await mu(TB, 'jam/join', { code: j.code })).c === 404, 'somebody put out comes back')
+    ok((await mu(TA, 'jam/act', { jam: j.id, act: 'end' })).c === 200 && (await mu(TA, 'jam?jam=' + j.id)).c === 404, 'jam end')
+    for (const a of ['__proto__', null, 'x']) ok((await mu(TA, 'jam/act', { jam: a, act: 'say', text: 'x' })).c === 404 && (await mu(TA, 'board?cat=' + a)).c === 200, 'odd jam ' + a)
+    // Shamar
+    ok((await call('/admin/music', { token: TA, body: { mode: 'off' } })).c === 401 && (await call('/admin/music', { token: TA })).c === 401, 'admin music without the key')
+    const st = await adm('/admin/music', { email: 'a@audit.test', off: true }); ok(st.j?.users >= 2 && st.j.today >= 2 && st.j.top.length === 0 && (await mu(TB, 'board')).j.top.length === 0, 'out of the board'); await adm('/admin/music', { email: 'a@audit.test', off: false })
+    ok((await adm('/admin/music', { mode: 'off' })).c === 200 && (await call('/api/music/open')).j?.open === false && (await mu(TA, 'board')).c === 403 && (await fr(TA, 'list')).c === 403, 'music off'); await adm('/admin/music', { mode: 'on' }) }
   ok((await adm('/admin/zen', { on: false })).c === 200 && (await zen(TA, 'chat', { with: 'all' })).c === 403, 'Zen Chat cannot be closed')
   // money: many buys in the same moment, own prices, minus days
   const W = (body) => call('/api/wallet/buy', { token: TA, dev: 'android-audit-phone-000a', body })

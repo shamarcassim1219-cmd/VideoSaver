@@ -12,6 +12,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { raiseNumber, setPro, setProOwner, tierOf, planOf, TIER_RANK, accId, isAcc, numberOwner, planOfDevice, paidBefore, holderOf, expireNow, endOwner, raiseOwner, leftOver, walletOf, WALLET_CURRENCY } from './plans.js'
 import { zenForget } from './zenchat.js'
+import { musicForget } from './music.js'
 import { mailForget } from './mailer.js'
 import { createLogins, deviceLabel, linkEmailHtml } from './logins.js'
 
@@ -740,6 +741,7 @@ export async function accountsApp(req, res, url, body, ip) {
     delete db.byEmail[au.email]
     save()
     mailForget(au.email)
+    try { musicForget(accId(au.email)) } catch (e) { console.log('[music] forget: ' + (e?.name || 'Error')) }
     try { zenForget(accId(au.email)) } catch (e) { console.log('[zen] forget: ' + (e?.name || 'Error')) }
     return send(res, 200, { ok: true, deleted: true }), true
   }

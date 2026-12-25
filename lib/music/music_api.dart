@@ -8,6 +8,9 @@ class Song {
   final int ms, plays;
   const Song({required this.id, required this.title, this.artist = '', this.album = '', this.thumb = '', this.ms = 0, this.plays = 0});
 
+  /// A song that is on this phone, not from the internet.
+  bool get isLocal => id.startsWith('L_');
+
   /// The cover about [px] wide. Song covers can be asked for in any size, video pictures only as they are.
   String cover(int px) {
     if (thumb.contains('googleusercontent.com')) return thumb.replaceFirst(RegExp(r'=w\d+-h\d+.*$'), '=w$px-h$px-l90-rj');
@@ -176,6 +179,66 @@ class MusicApi {
   static Future<List<String>> suggest(String q) async {
     final j = await _ask('music/get_search_suggestions', {'input': q});
     return [for (final s in _all(j, 'searchSuggestionRenderer')) _text(s['suggestion'])].where((s) => s.isNotEmpty).take(8).toList();
+  }
+
+  /// Every playlist or album in an answer, with its picture.
+  static List<MusicPage> cardsIn(Object? j) => [
+        for (final m in _all(j, 'musicTwoRowItemRenderer'))
+          if ('${((m['navigationEndpoint'] as Map?)?['browseEndpoint'] as Map?)?['browseId'] ?? ''}' case final id when id.startsWith('VL') || id.startsWith('MPRE'))
+            MusicPage(id, _text(m['title']), _text(m['subtitle']), _thumb(m['thumbnailRenderer']))
+      ];
+  static Future<List<MusicPage>> newAlbums() async => cardsIn(await _ask('browse', {'browseId': 'FEmusic_new_releases'}));
+
+  /// A playlist somebody shared: YouTube, YouTube Music or Spotify. The name, and the songs (of Spotify only their names: they
+  /// are looked for one by one).
+  static Future<(String, List<Song>, bool)> shared(String link) async {
+    final u = Uri.tryParse(RegExp(r'https?://\S+').firstMatch(link)?.group(0) ?? link.trim());
+    if (u == null || u.host.isEmpty) throw const FormatException('link');
+    if (RegExp(r'(^|\.)(youtube\.com|youtu\.be)$').hasMatch(u.host)) {
+      final l = u.queryParameters['list'] ?? '';
+      if (!RegExp(r'^[\w-]{10,60}$').hasMatch(l)) throw const FormatException('link');
+      final j = await _ask('browse', {'browseId': l.startsWith('VL') ? l : 'VL$l'});
+      final h = [..._all(j, 'musicResponsiveHeaderRenderer'), ..._all(j, 'musicDetailHeaderRenderer')];
+      return (h.isEmpty ? 'YouTube Music' : _text(h.first['title']), songsIn(j), true);
+    }
+    final m = RegExp(r'/(?:playlist|album)/([A-Za-z0-9]{16,30})').firstMatch(u.path);
+    if (u.host != 'open.spotify.com' || m == null) throw const FormatException('link');
+    final r = await http.get(Uri.https('open.spotify.com', '/embed/${u.path.contains('/album/') ? 'album' : 'playlist'}/${m[1]}')).timeout(const Duration(seconds: 15));
+    final data = RegExp(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', dotAll: true).firstMatch(utf8.decode(r.bodyBytes))?.group(1);
+    if (r.statusCode != 200 || data == null) throw Exception('spotify ${r.statusCode}');
+    Map? find(Object? o) {
+      if (o is Map) {
+        if (o['trackList'] is List) return o;
+        for (final v in o.values) {
+          if (find(v) case final Map x) return x;
+        }
+      } else if (o is List) {
+        for (final v in o) {
+          if (find(v) case final Map x) return x;
+        }
+      }
+      return null;
+    }
+
+    final e = find(jsonDecode(data));
+    if (e == null) throw Exception('spotify empty');
+    return (
+      '${e['name'] ?? e['title'] ?? 'Spotify'}',
+      [for (final t in (e['trackList'] as List).whereType<Map>()) Song(id: '', title: '${t['title'] ?? ''}', artist: '${t['subtitle'] ?? ''}'.replaceAll('\u00a0', ' '), ms: (t['duration'] as num?)?.toInt() ?? 0)],
+      false
+    );
+  }
+
+  /// The same song on YouTube Music: the name fits and it is about as long.
+  static Future<Song?> match(Song s) async {
+    final l = await songs('${s.title} ${s.artist.split(',').first}');
+    String flat(String x) => x.toLowerCase().replaceAll(RegExp(r'[\(\[].*?[\)\]]|[^\p{L}\p{N}]+', unicode: true), '');
+    final want = flat(s.title);
+    for (final x in l.take(6)) {
+      final t = flat(x.title);
+      if ((t.contains(want) || want.contains(t)) && (s.ms == 0 || x.ms == 0 || (x.ms - s.ms).abs() < 9000)) return x;
+    }
+    return null;
   }
 
   /// Songs that go well after [id] (the radio of YouTube Music): this is what plays next.

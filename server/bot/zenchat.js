@@ -20,7 +20,7 @@ const NEW_PEOPLE_DAY = 15           // private chats one person can start in a d
 const FIRST_MSGS = 3                // messages to somebody who has not answered yet
 // different people who reported: the message is hidden / 24 h quiet / waiting until the team has looked. Shamar can change the numbers.
 const RULES = { hide: 3, mute: 5, wait: 10 }
-const WHY = ['spam', 'rude', 'sexual', 'scam', 'child', 'other']
+const WHY = ['spam', 'rude', 'hate', 'sexual', 'fake', 'selfharm', 'scam', 'child', 'other']
 
 let C = {}, dir = ''
 const fresh = () => ({ on: false, testers: [], users: {}, room: [], pairs: {}, reports: [], banPhones: {}, stats: [], rules: { ...RULES }, seq: 0 })
@@ -52,7 +52,7 @@ export function initZen(dataDir, ctx) {
 }
 
 // ---------------- photos and voice messages ----------------
-const okFile = (f) => /^[a-f0-9]{24}\.(jpg|m4a)$/.test(String(f || ''))
+const okFile = (f) => /^[a-f0-9]{24}\.(jpg|m4a|bin)$/.test(String(f || ''))
 function putFile(buf, ext) { const name = `${newId(12)}.${ext}`; writeSecure(path.join(dir, name), buf.toString('base64')); return name }
 const getFile = (name) => { if (!okFile(name)) return null; const s = readSecure(path.join(dir, name), null); return typeof s === 'string' ? Buffer.from(s, 'base64') : null }
 
@@ -152,7 +152,7 @@ const userOf = (id) => db.users[byId.get(String(id || ''))]
 const online = (id) => now() - (live.get(id) || 0) < ONLINE_MS
 /** Muted by `u`? key = a person's id, or 'all' for the public room. The other person is never told. */
 const muted = (u, key) => { const t = u?.mutes && Object.hasOwn(u.mutes, key) ? u.mutes[key] : 0; return t === -1 || t > now() }
-const face = (u, viewer) => ({ id: u.id, name: u.name, pv: u.pv || 0, online: online(u.id), ...(viewer?.nicks?.[u.id] ? { nick: viewer.nicks[u.id] } : {}), ...(viewer && muted(viewer, u.id) ? { mute: true } : {}) })
+const face = (u, viewer) => ({ id: u.id, name: u.name, pv: u.pv || 0, online: online(u.id), ...(u.pub ? { pub: u.pub } : {}), ...(viewer?.nicks?.[u.id] ? { nick: viewer.nicks[u.id] } : {}), ...(viewer && muted(viewer, u.id) ? { mute: true } : {}) })
 /** The permanent id in a profile link: random, and it stays when the name is changed. */
 const linkOf = (u) => { if (!u.link) { u.link = newId(8); save() } return u.link }
 const pairKey = (a, b) => [a, b].sort().join('_')
@@ -160,6 +160,8 @@ const pairKey = (a, b) => [a, b].sort().join('_')
 const envTesters = () => String(process.env.ZEN_TESTERS || '').toLowerCase().split(/[\s,]+/).filter(Boolean)
 const isTester = (acc) => { const m = String(C.accountEmail(acc) || '').toLowerCase(); return !!m && (db.testers.includes(m) || envTesters().includes(m)) }
 const allowed = (acc) => db.on || isTester(acc)
+// Zane Music has the people and the private messages of this file, but not the public room and the status
+const open = (acc, music) => music ? !!C.musicOpen?.(acc) : allowed(acc)
 /** For the app's Bots tab: is the Zen Chat box shown to this account? */
 export const zenFor = (acc) => !!acc && allowed(acc)
 const blockedPair = (a, b) => a.blocked?.includes(b.id) || b.blocked?.includes(a.id)
@@ -173,7 +175,7 @@ function limit(key, max, ms) {
 function wake(key) { const s = waiting.get(key); if (s) for (const f of [...s]) f() }
 
 const shut = (u) => u.banned === 'auto' ? { error: 'zen_wait', message: 'Your account is waiting for our team to check it.' }
-  : u.banned ? { error: 'zen_out', message: 'You cannot use Zen Chat any more. Write to the Local Team in the live chat if this is a mistake.' }
+  : u.banned ? { error: 'zen_out', message: 'You cannot use this part of Zanebot any more. Write to the Local Team in the live chat if this is a mistake.' }
   : u.muteUntil > now() ? { error: 'zen_quiet', message: `Other people reported you. You can write again in ${Math.max(1, Math.ceil((u.muteUntil - now()) / 3600_000))} h.`, until: u.muteUntil } : null
 
 const cleanText = (v) => String(typeof v === 'string' ? v : '').replace(/[\u0000-\u0009\u000b-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\n{4,}/g, '\n\n\n').trim()
@@ -190,18 +192,18 @@ async function makeFile(b64, kind) {
 function ping(u, fallback) {
   const acc = byId.get(u.id)
   if (!acc) return
-  C.notify(acc, 'Zen Chat', fallback, Object.keys(u.push || {}))
+  C.notify(acc, C.musicOpen?.(acc) ? 'Zane Music' : 'Zen Chat', fallback, Object.keys(u.push || {}))
 }
 const S = zenSocial({ db: () => db, now, newId, save, userOf: (id) => userOf(id), face: (u, v) => face(u, v), shut: (u) => shut(u), blockedPair: (a, b) => blockedPair(a, b), limit: (...a) => limit(...a),
   clean: cleanText, hasBadWord, makeFile, getFile, ping, linkOf, muted })
 
 // ---------------- messages ----------------
-const textOf = (m) => m.k === 'photo' ? '📷' : m.k === 'voice' ? '🎤' : m.text
+const textOf = (m) => m.k === 'box' ? 'New message' : m.k === 'photo' ? '📷' : m.k === 'voice' ? '🎤' : m.text
 function out(m, me) {
   const base = { id: m.id, at: m.at, seq: m.seq, from: m.from, me: m.from === me.id }
   if (m.gone) return { ...base, k: 'gone' }
   if (m.hid && m.from !== me.id) return { ...base, k: 'hidden' }
-  return { ...base, k: m.k, ...(m.text ? { text: m.text } : {}), ...(m.k === 'voice' ? { secs: m.secs } : {}), ...(m.re ? { re: m.re } : {}), ...(m.fwd ? { fwd: true } : {}) }
+  return { ...base, k: m.k, ...(m.text ? { text: m.text } : {}), ...(m.k === 'voice' ? { secs: m.secs } : {}), ...(m.k === 'box' ? { box: m.box, ...(m.f ? { file: true } : {}) } : {}), ...(m.re ? { re: m.re } : {}), ...(m.fwd ? { fwd: true } : {}) }
 }
 /** The messages of one chat as this person may see them ('all' = the public room). */
 function listFor(me, other) {
@@ -250,7 +252,10 @@ function hold(key, ms, res) {
   })
 }
 
-async function sendMsg(me, other, body) {
+/** A message that was locked on the phone: this server keeps and hands on something it cannot read. */
+const goodBox = (v) => typeof v === 'string' && v.length >= 60 && v.length <= 12_000 && /^[A-Za-z0-9+/=.]+$/.test(v)
+
+async function sendMsg(me, other, body, music = false) {
   const stop = shut(me)
   if (stop) return [403, stop]
   if (other && blockedPair(me, other)) return [403, { error: 'not_available', message: 'You cannot write to this person.' }]
@@ -269,9 +274,20 @@ async function sendMsg(me, other, body) {
     }
   }
   const m = { id: newId(8), from: me.id, at: 0, seq: 0, k: 'text' }
-  const text = cleanText(body.text).slice(0, 1000)
+  if (music) {
+    // no open words by mistake: in Zane Music a private message is always locked
+    if (!goodBox(body.box)) return [400, { error: 'not_locked', message: 'Update Zanebot to send messages.' }]
+    m.k = 'box'; m.box = body.box
+    if (body.file) {
+      if (limit('f|' + me.id, 20, 10 * MIN)) return [429, { error: 'slow', message: 'Too many photos or voice messages. Wait a few minutes.' }]
+      const buf = fromB64(body.file, 3_500_000)
+      if (!buf) return [400, { error: 'bad_file', message: 'This file cannot be sent.' }]
+      m.f = putFile(buf, 'bin')
+    }
+  }
+  const text = music ? '' : cleanText(body.text).slice(0, 1000)
   if (!other && S.hasAll(text) && !S.allState(me).left) return [429, S.takeAll(me)]
-  if (body.image || body.audio) {
+  if (!music && (body.image || body.audio)) {
     if (limit('f|' + me.id, 20, 10 * MIN)) return [429, { error: 'slow', message: 'Too many photos or voice messages. Wait a few minutes.' }]
     const voice = !body.image, r = await makeFile(voice ? body.audio : body.image, voice ? 'voice' : 'photo')
     if (r.error) return [r.code, { error: r.error, message: r.message }]
@@ -281,14 +297,14 @@ async function sendMsg(me, other, body) {
     // while the file was made: blocked, banned or gone in the meantime
     if (shut(me) || !userOf(me.id) || (other && (!userOf(other.id) || blockedPair(me, other)))) return [403, { error: 'not_available', message: 'You cannot write to this person.' }]
   }
-  if (!text && !m.f) return [400, { error: 'empty', message: 'Write your message.' }]
+  if (!text && !m.f && !m.box) return [400, { error: 'empty', message: 'Write your message.' }]
   if (!other && text && hasBadWord(text)) return [400, { error: 'bad_word', message: 'There is a word in it that is not allowed here.' }]
   if (text && m.k !== 'voice') m.text = text
   const list = other ? (db.pairs[key] ||= { msgs: [], read: {} }).msgs : db.room
   let quoted = null
   if (body.re) {
     const q = listFor(me, other).find((x) => x.id === String(body.re) && !x.gone && !x.hid)
-    if (q) { quoted = q; m.re = { id: q.id, name: userOf(q.from)?.name || '', text: textOf(q).slice(0, 90) } }
+    if (q) { quoted = q; m.re = { id: q.id, name: userOf(q.from)?.name || '', text: q.k === 'box' ? '' : textOf(q).slice(0, 90) } }
   }
   if (body.sid && other) {   // an answer to a status
     const st = S.statusById(String(body.sid))
@@ -339,10 +355,12 @@ function report(me, body) {
     msg = room || priv
     if (!msg || msg.gone) return [404, { error: 'not_found', message: 'This message is not here any more.' }]
     where = room ? 'room' : 'private'
+    // locked: only the phone of the person who reports can say what was in it, and only this one message
+    if (msg.k === 'box') msg = { id: msg.id, k: 'text', text: cleanText(body.said).slice(0, 1000) || '(photo, voice message or song)', f: '', at: msg.at, said: true }
   }
   let r = db.reports.find((x) => x.state === 'open' && x.who === who.id && (msg ? x.msg?.id === msg.id : !x.msg))
   if (!r) {
-    r = { id: newId(6), who: who.id, where, at: now(), by: [], state: 'open', ...(msg ? { msg: { id: msg.id, k: msg.k, text: msg.text || '', f: msg.f || '', at: msg.at } } : {}) }
+    r = { id: newId(6), who: who.id, where, at: now(), by: [], state: 'open', ...(msg ? { msg: { id: msg.id, k: msg.k, text: msg.text || '', f: msg.f || '', at: msg.at, ...(msg.said ? { said: true } : {}) } } : {}) }
     db.reports.push(r)
   }
   if (r.by.some((b) => b.id === me.id)) return [200, { ok: true, again: true }]
@@ -356,22 +374,23 @@ function report(me, body) {
   if (people.size >= db.rules.wait && !who.banned) { who.banned = 'auto'; did = ' Waiting until you look at it.'; S.warn(who, 'wait') }
   else if (people.size >= db.rules.mute && !(who.muteUntil > now()) && !who.banned) { who.muteUntil = now() + DAY; who.muteBy = 'auto'; did = ' Quiet for 24 hours.'; S.warn(who, 'quiet', { until: who.muteUntil }) }
   save()
-  if (r.by.length === 1 || did || why === 'child') C.tellAdmins?.(`🚩 Zen Chat: @${who.name} was reported (${why}, ${people.size} ${people.size === 1 ? 'person' : 'people'}).${did}`, 'Shamar', 'zen')
+  if (r.by.length === 1 || did || why === 'child') C.tellAdmins?.(`🚩 Zane Music: @${who.name} was reported (${why}, ${people.size} ${people.size === 1 ? 'person' : 'people'}).${did}`, 'Shamar', 'zen')
   return [200, { ok: true }]
 }
 
 /** The app's routes, /api/zen/*. (A message is named by `mid`: `id` is filled in from a header by server.js.) body[acc] is the logged-in account: nobody can name another one. */
-export async function zenApp(req, res, url, body, { acc, sendFile }) {
-  const send = C.send, p = url.pathname.slice('/api/zen/'.length), post = req.method === 'POST'
+export async function zenApp(req, res, url, body, { acc, sendFile, music = false }) {
+  const send = C.send, p = url.pathname.slice((music ? '/api/friends/' : '/api/zen/').length), post = req.method === 'POST'
   if (!acc) return send(res, 401, { error: 'need_login', message: 'Log in to Zanebot first.' })
-  if (!allowed(acc)) return send(res, 403, { error: 'zen_off', message: 'Zen Chat is not open right now.' })
+  if (!open(acc, music)) return send(res, 403, { error: 'zen_off', message: music ? 'Zane Music is not open right now.' : 'Zen Chat is not open right now.' })
+  if (music && (body.with === 'all' || p.startsWith('status'))) return send(res, 404, { error: 'not_found' })
   const me = db.users[acc]
   const phone = String(body.phone || '')
   if (p === 'me') return send(res, 200, { ok: true, me: me ? { ...face(me), made: me.made } : null, ...(me?.banned ? shut(me) : {}), count: count() })
   if (p === 'join') {
     if (!post) return send(res, 405, { error: 'method' })
     if (me?.banned || (phone && db.banPhones[phone])) return send(res, 403, shut({ banned: true }))
-    if (!me && body.adult !== true) return send(res, 400, { error: 'adult', message: 'Zen Chat is only for people who are 18 or older.' })
+    if (!me && body.adult !== true) return send(res, 400, { error: 'adult', message: 'Only for people who are 18 or older.' })
     if (limit('n|' + acc, 20, 60 * MIN)) return send(res, 429, { error: 'slow', message: 'Too many tries. Wait a little.' })
     const n = goodName(body.name, isTester(acc))
     if (n.error) return send(res, 400, n)
@@ -409,6 +428,16 @@ export async function zenApp(req, res, url, body, { acc, sendFile }) {
   }
   live.set(me.id, now())
 
+  if (p === 'key') {   // the open half of this phone's key: others lock their messages with it. The other half never leaves the phone.
+    if (!post) return send(res, 405, { error: 'method' })
+    if (!/^[A-Za-z0-9+/]{43}=$/.test(String(body.pub || ''))) return send(res, 400, { error: 'bad_key' })
+    if (me.pub !== body.pub) {
+      if (limit('k|' + me.id, 10, DAY)) return send(res, 429, { error: 'slow', message: 'Too many tries. Wait a little.' })
+      me.pub = body.pub; me.pubAt = now(); save()
+      for (const k of waiting.keys()) if (k.split('_').includes(me.id)) wake(k)
+    }
+    return send(res, 200, { ok: true })
+  }
   if (p === 'photo') {
     if (post) {
       if (body.remove) { me.photo = ''; me.pv = 0; save(); return send(res, 200, { ok: true, me: face(me) }) }
@@ -457,7 +486,7 @@ export async function zenApp(req, res, url, body, { acc, sendFile }) {
     // only a message this person can see: the public room, or his own private chats
     const o = userOf(body.with), m = listFor(me, o || null).find((x) => x.id === body.mid)
     const f = m && !m.gone && (!m.hid || m.from === me.id) ? getFile(m.f) : null
-    return f ? sendFile({ data: f, mime: m.k === 'voice' ? 'audio/mp4' : 'image/jpeg' }) : send(res, 404, { error: 'not_found' })
+    return f ? sendFile({ data: f, mime: m.k === 'box' ? 'application/octet-stream' : m.k === 'voice' ? 'audio/mp4' : 'image/jpeg' }) : send(res, 404, { error: 'not_found' })
   }
   if (p === 'report') return post ? send(res, ...report(me, body)) : send(res, 405, { error: 'method' })
   if (p === 'block') {
@@ -501,12 +530,15 @@ export async function zenApp(req, res, url, body, { acc, sendFile }) {
   if (p === 'delete') {
     const m = (room ? db.room : db.pairs[key]?.msgs || []).find((x) => x.id === body.mid && x.from === me.id)
     if (!m) return send(res, 404, { error: 'not_found', message: 'This message is not here any more.' })
-    m.gone = true; m.text = ''; m.f = ''; delete m.re; m.seq = nextSeq()
+    m.gone = true; m.text = ''; m.f = ''; delete m.box; delete m.re; m.seq = nextSeq()
     save(); wake(key)
     return send(res, 200, { ok: true, msg: out(m, me) })
   }
-  return send(res, ...await sendMsg(me, other, body))
+  return send(res, ...await sendMsg(me, other, body, music))
 }
+
+/** For music.js: the people, without their accounts going any further. */
+export const zenPeople = { of: (acc) => db.users[acc], byId: (id) => userOf(id), accOf: (id) => byId.get(id), face: (u, v) => face(u, v), follows: (a, b) => S.follows(a, b), followersOf: (u) => S.followersOf(u), blockedPair: (a, b) => blockedPair(a, b), shut: (u) => shut(u) }
 
 /** The account was deleted: the person, all the messages and the files go. */
 export function zenForget(acc) {
@@ -530,7 +562,7 @@ function adminState() {
     reports: open.sort((a, b) => b.by.length - a.by.length || b.at - a.at).slice(0, 200).map((r) => ({
       id: r.id, at: r.at, where: r.where, who: adminUser(userOf(r.who)), n: r.by.length,
       why: Object.entries(r.by.reduce((o, b) => ({ ...o, [b.why]: (o[b.why] || 0) + 1 }), {})).sort((a, b) => b[1] - a[1]).map(([k, n]) => ({ k, n })),
-      by: r.by.slice(0, 20).map((b) => userOf(b.id)?.name || '?'), msg: r.msg ? { k: r.msg.k, text: r.msg.text, at: r.msg.at, file: !!r.msg.f } : null
+      by: r.by.slice(0, 20).map((b) => userOf(b.id)?.name || '?'), msg: r.msg ? { k: r.msg.k, text: r.msg.text, at: r.msg.at, file: !!r.msg.f, ...(r.msg.said ? { said: true } : {}) } : null
     })),
     out: Object.values(db.users).filter((u) => u.banned || u.muteUntil > now()).map(adminUser),
     rules: db.rules
@@ -562,7 +594,7 @@ export async function zenAdmin(req, res, url, body, sendFile) {
       if (u?.banned === 'auto') u.banned = ''
       if (u?.muteBy === 'auto') { u.muteUntil = 0; u.muteBy = '' }
     } else if (act === 'remove') {
-      if (real) { real.gone = true; real.text = ''; real.f = ''; delete real.re; real.seq = nextSeq() }
+      if (real) { real.gone = true; real.text = ''; real.f = ''; delete real.box; delete real.re; real.seq = nextSeq() }
       if (r) r.state = 'done'
     } else if (act === 'warn' && u) { S.warn(u, 'warn') }
     else if (act === 'mute' && u) { S.warn(u, 'quiet', { until: now() + Math.min(720, Math.max(1, Math.round(+body.hours) || 24)) * 3600_000 }); u.muteUntil = now() + Math.min(720, Math.max(1, Math.round(+body.hours) || 24)) * 3600_000; u.muteBy = 'team' }
@@ -571,7 +603,7 @@ export async function zenAdmin(req, res, url, body, sendFile) {
       S.warn(u, 'out')
       db.stats = db.stats.filter((x) => x.u !== u.id)
       if (u.phone) db.banPhones[u.phone] = now()
-      for (const m of db.room) if (m.from === u.id && !m.gone) { m.gone = true; m.text = ''; m.f = ''; delete m.re; m.seq = nextSeq() }
+      for (const m of db.room) if (m.from === u.id && !m.gone) { m.gone = true; m.text = ''; m.f = ''; delete m.box; delete m.re; m.seq = nextSeq() }
       for (const x of db.reports) if (x.who === u.id) x.state = 'done'
       live.delete(u.id)
     } else if (act === 'free' && u) { if (u.banned || u.muteUntil > now()) S.warn(u, 'free'); u.banned = ''; u.muteUntil = 0; u.muteBy = ''; delete db.banPhones[u.phone] }
@@ -594,7 +626,7 @@ export async function zenPush(req, res, url, body, { sendFile, phonesOf }) {
   const found = Object.entries(db.users).find(([, u]) => u.push?.[dev] === key)
   if (!found) return send(res, 401, { error: 'bad_key' })
   const [acc, me] = found
-  if (!phonesOf(acc).includes(dev) || !allowed(acc)) return send(res, 401, { error: 'bad_key' })
+  if (!phonesOf(acc).includes(dev) || !(allowed(acc) || open(acc, true))) return send(res, 401, { error: 'bad_key' })
   const chatOf = () => body.chat === 'all' ? { room: true, other: null } : { room: false, other: userOf(body.chat) }
   if (p === 'file' || p === 'face') {
     if (p === 'face') { const u = userOf(body.u), f = u?.photo && !blockedPair(me, u) ? getFile(u.photo) : null; return f ? sendFile({ data: f, mime: 'image/jpeg' }) : send(res, 404, { error: 'not_found' }) }
@@ -606,6 +638,8 @@ export async function zenPush(req, res, url, body, { sendFile, phonesOf }) {
   if (p === 'reply') {
     const { room, other } = chatOf()
     if (!room && (!other || other.id === me.id)) return send(res, 404, { error: 'not_found' })
+    // a locked chat is answered in the app: the notification has no key
+    if (other && (C.musicOpen?.(acc) || db.pairs[pairKey(me.id, other.id)]?.msgs.some((m) => m.k === 'box'))) return send(res, 409, { error: 'locked' })
     const r = await sendMsg(me, other, { text: body.text, ...(body.re ? { re: body.re } : {}) })
     if (r[0] === 200) markRead(me, other)
     return send(res, ...r)
@@ -624,7 +658,7 @@ export async function zenPush(req, res, url, body, { sendFile, phonesOf }) {
     if (!o || blockedPair(me, o) || muted(me, o.id)) continue
     const fresh = x.msgs.filter((m) => m.from === o.id && m.at > (x.read?.[me.id] || 0) && !m.gone)
     if (fresh.length) items.push({ chat: o.id, title: me.nicks?.[o.id] || `@${o.name}`, u: o.id, pv: o.pv || 0, at: fresh.at(-1).at, mid: fresh.at(-1).id, photo: fresh.at(-1).k === 'photo',
-      lines: fresh.slice(-5).map((m) => textOf(m).slice(0, 200)), reply: true })
+      lines: fresh.some((m) => m.k === 'box') ? [fresh.length > 1 ? `${fresh.length} new messages` : 'New message'] : fresh.slice(-5).map((m) => textOf(m).slice(0, 200)), reply: !fresh.some((m) => m.k === 'box') && !C.musicOpen?.(acc) })
   }
   if (!muted(me, 'all')) for (const n of (me.news || []).filter((x) => (x.k === 'mention' || x.k === 'reply') && x.at > (me.readA || 0) && !muted(me, x.from)).slice(-5)) {
     const o = userOf(n.from)
@@ -650,7 +684,7 @@ export function zenProfilePage(res, url) {
     return res.end(f)
   }
   // names are only a-z, 0-9, _ and dot: nothing of them needs escaping
-  const who = u ? `${u.photo ? `<img src="/u/${id}/photo" alt="">` : `<div class="f">${u.name[0].toUpperCase()}</div>`}<h1>@${u.name}</h1><p>on Zen Chat</p>` : '<h1>Zen Chat</h1><p>This profile is not here.</p>'
+  const who = u ? `${u.photo ? `<img src="/u/${id}/photo" alt="">` : `<div class="f">${u.name[0].toUpperCase()}</div>`}<h1>@${u.name}</h1><p>on Zane Music</p>` : '<h1>Zanebot</h1><p>This profile is not here.</p>'
   const open = u ? `<a class="b l" href="intent://bot.zanebot.online/u/${id}#Intent;scheme=https;package=com.shamar.videosaver;end">Open in app</a>` : ''
   res.writeHead(u ? 200 : 404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
     'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'" })

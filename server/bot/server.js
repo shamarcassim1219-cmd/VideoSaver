@@ -11,7 +11,8 @@ import config from './config.js'
 import { initExtra, appExtra, adminExtra, accountExtra, logoRoute, paidSince } from './ms-extra.js'
 import { lockText, unlockText, hideInPhoto, readFromPhoto, SPY_TEXT } from './spytools.js'
 import { initTgUser, tgUserApp, tgUserAdmin, tguOf } from './tguser.js'
-import { initZen, zenApp, zenAdmin, zenForget, zenPush, zenProfilePage } from './zenchat.js'
+import { initZen, zenApp, zenAdmin, zenForget, zenPush, zenProfilePage, zenPeople } from './zenchat.js'
+import { initMusic, musicApp, musicAdmin, musicForget, musicOpen } from './music.js'
 import { pubLinks, allLinks, setLinks, initPlatforms, platformOn, platformFull, FULL_MSG, pubPlatforms, setPlatform, sendPlatformLogo, addAdminSession, adminSessionOf, listAdminSessions, removeAdminSessions, adminTopic } from './platforms.js'
 import { opsAdmin, watchOps } from './opslink.js'
 import { initMailer, mailAdmin, mailPublic } from './mailer.js'
@@ -625,6 +626,7 @@ async function adminRoute(req, res, url, clientIp) {
       if (req.method === 'POST') { const out = setPlatform(await readBody(req, 1_500_000)); return send(res, out.error ? 400 : 200, out) }
       return send(res, 200, { ok: true, platforms: pubPlatforms(true) })
     }
+    if (url.pathname === '/admin/music') return musicAdmin(req, res, url, req.method === 'POST' ? await readBody(req, 20_000) : {})
     if (url.pathname === '/admin/zen' || url.pathname === '/admin/zen/file') return zenAdmin(req, res, url, req.method === 'POST' ? await readBody(req, 20_000) : Object.fromEntries(url.searchParams), (f) => sendBytes(req, res, f))
     // the links on the app's Contact page
     if (url.pathname === '/admin/links') {
@@ -1175,7 +1177,7 @@ async function handle(req, res) {
   const paused = web && siteState().off ? siteState().message : appStopped() && !['/api/ios/hello', '/api/ios/config'].includes(url.pathname) ? stopMessage() : ''
   if (paused) { req.resume(); return send(res, 503, { error: 'paused', message: paused, site: web && siteState().off }) }
   // every profile photo and every chat picture is its own request: they must not use up the per-phone limit ("Too many requests")
-  const isImg = url.pathname === '/api/media' || url.pathname === '/api/profile/photo' || url.pathname === '/api/tg/photo' || url.pathname === '/api/tg/file' || url.pathname === '/api/tgu/file' || url.pathname === '/api/tgu/photo'
+  const isImg = url.pathname === '/api/media' || url.pathname === '/api/profile/photo' || url.pathname === '/api/tg/photo' || url.pathname === '/api/tg/file' || url.pathname === '/api/tgu/file' || url.pathname === '/api/tgu/photo' || (url.pathname === '/api/friends/photo' && req.method === 'GET')
   if (!isImg && apiRateLimited(ip, String(req.headers['x-number'] || req.headers['x-id'] || '').slice(0, 40))) {
     res.setHeader('Retry-After', '60')
     return send(res, 429, { error: 'too_many', message: 'Too many requests. Wait a minute and try again.' })
@@ -1230,7 +1232,7 @@ async function handle(req, res) {
   if (integrity.length) console.log(`[integrity-hint] ${integrity.join(',')} ${req.method} ${url.pathname}`)
 
   const body = req.method === 'POST' && url.pathname === '/api/videocall/file' ? { file: await readFile(req, 30 * 1024 * 1024), device: url.searchParams.get('device') || '', did: url.searchParams.get('device') || '' }
-    : req.method === 'POST' ? await readBody(req, url.pathname === '/api/zen/send' || url.pathname === '/api/zen/photo' ? 5_000_000 : (url.pathname === '/api/meme' || url.pathname === '/api/pay/submit' || url.pathname === '/api/wallet/topup' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : ((url.pathname === '/api/chat/send-media' || url.pathname === '/api/status/reply' || url.pathname.startsWith('/api/stego/') || url.pathname === '/api/tg/send-media' || url.pathname === '/api/tgu/send') ? 9_000_000 : url.pathname === '/api/soundsticker' ? 30_000_000 : url.pathname === '/api/chatvideo' ? 24_000_000 : url.pathname === '/api/voice/try' ? 6_000_000 : url.pathname === '/api/videocall' ? 42_000_000 : (url.pathname.startsWith('/api/spy/') || url.pathname === '/api/bulk') ? 60_000 : 10_000)) : Object.fromEntries(url.searchParams)
+    : req.method === 'POST' ? await readBody(req, url.pathname === '/api/zen/send' || url.pathname === '/api/zen/photo' || url.pathname === '/api/friends/send' || url.pathname === '/api/friends/photo' ? 5_000_000 : (url.pathname === '/api/music/heard' || url.pathname.startsWith('/api/music/jam')) ? 80_000 : (url.pathname === '/api/meme' || url.pathname === '/api/pay/submit' || url.pathname === '/api/wallet/topup' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : ((url.pathname === '/api/chat/send-media' || url.pathname === '/api/status/reply' || url.pathname.startsWith('/api/stego/') || url.pathname === '/api/tg/send-media' || url.pathname === '/api/tgu/send') ? 9_000_000 : url.pathname === '/api/soundsticker' ? 30_000_000 : url.pathname === '/api/chatvideo' ? 24_000_000 : url.pathname === '/api/voice/try' ? 6_000_000 : url.pathname === '/api/videocall' ? 42_000_000 : (url.pathname.startsWith('/api/spy/') || url.pathname === '/api/bulk') ? 60_000 : 10_000)) : Object.fromEntries(url.searchParams)
   // the app sends number / token in headers (they stay out of URLs and logs); the old way (body / query) still works
   if (req.headers['x-number'] && body.number == null) body.number = String(req.headers['x-number']).slice(0, 20)
   if (req.headers['x-id'] && body.id == null) body.id = String(req.headers['x-id']).slice(0, 40)
@@ -1327,6 +1329,8 @@ async function handle(req, res) {
   }
 
   // Zen Chat: the public room and private messages between people of the app
+  if (url.pathname.startsWith('/api/friends/')) return zenApp(req, res, url, body, { acc: body[ACC], sendFile: (f) => sendBytes(req, res, f), music: true })
+  if (url.pathname.startsWith('/api/music/')) return musicApp(req, res, url, body, { acc: body[ACC] })
   if (url.pathname.startsWith('/api/zen/')) return zenApp(req, res, url, body, { acc: body[ACC], sendFile: (f) => sendBytes(req, res, f) })
 
   // the person's own Telegram account
@@ -2691,7 +2695,8 @@ initZen(path.resolve(SESSIONS_DIR, '..'), { send, accountEmail, notify: (acc, ti
     if (!d) continue
     sendFcmTopic(`dev_${d}`, keyed.includes(d) ? { type: 'zen', at: Date.now() } : { type: 'notice', title, body: text, open: 'zen', at: Date.now() }).catch(() => {})
   }
-}, tellAdmins })
+}, tellAdmins, musicOpen })
+initMusic(path.resolve(SESSIONS_DIR, '..'), { send, accountEmail }, zenPeople)
 startWatchdog(path.resolve(SESSIONS_DIR, '..'))
 initWebPush(path.resolve(SESSIONS_DIR, '..'))
 initTgUser(path.resolve(SESSIONS_DIR, '..'))

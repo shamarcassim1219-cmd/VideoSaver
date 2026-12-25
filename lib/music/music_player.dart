@@ -59,7 +59,14 @@ class _PlayerPageState extends State<PlayerPage> {
                         Expanded(child: _tab == 0 ? _cover(s, full) : (_tab == 1 ? _Lyrics(s, key: ValueKey(s.id)) : _Queue())),
                         _controls(s, full),
                         const SizedBox(height: 10),
-                        _tabs(),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                            _Round(Icons.graphic_eq_rounded, tx('Sound'), () => _open(context, const SoundPage()), deep: true, size: 21, color: m.sound.on ? const Color(0xFF5BE3AE) : _white),
+                            Flexible(child: FittedBox(child: _tabs())),
+                            _Round(Icons.more_horiz_rounded, tx('More'), () => _menu(s), deep: true, size: 23),
+                          ]),
+                        ),
                         const SizedBox(height: 10),
                       ]),
                     ),
@@ -86,6 +93,30 @@ class _PlayerPageState extends State<PlayerPage> {
           }
         },
         child: c,
+      );
+
+  void _menu(Song s) => showModalBottomSheet<void>(
+        context: context,
+        backgroundColor: VC.dialog,
+        showDragHandle: true,
+        builder: (sheet) {
+          Widget row(IconData i, String t, VoidCallback f) => ListTile(leading: Icon(i, color: VC.green), title: Text(t, style: TextStyle(color: VC.text)), onTap: () {
+                Navigator.pop(sheet);
+                f();
+              });
+          return SafeArea(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              row(Icons.playlist_add_rounded, tx('Add to a playlist'), () => _toList(context, s)),
+              row(Icons.shuffle_on_rounded, tx('Mix'), () => _open(context, const MixPage())),
+              if (Social.I.me != null) row(Icons.headphones_rounded, Jam.I.on ? 'Jam' : tx('Start a Jam'), () => Jam.I.on ? _open(context, const JamPage()) : startJam(context)),
+              if (Social.I.me != null && !s.isLocal) row(Icons.send_rounded, tx('Send to a friend'), () => _open(context, PickFriend(s))),
+              if (!s.isLocal) row(Icons.ondemand_video_rounded, tx('Watch the video'), () {
+                if (Music.I.playing) Music.I.toggle();
+                launchUrl(Uri.parse('https://www.youtube.com/watch?v=${s.id}'), mode: LaunchMode.externalApplication);
+              }),
+            ]),
+          );
+        },
       );
 
   Widget _head(Song s) => _pull(Padding(
@@ -452,7 +483,29 @@ class _Queue extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final m = Music.I, l = m.next;
-    if (l.isEmpty) return Center(child: Text(tx('Nothing here yet'), style: TextStyle(color: _white.withAlpha(200), fontSize: 16)));
+    final chips = Jam.I.on
+        ? const SizedBox.shrink()
+        : SizedBox(
+            height: 50,
+            child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(20, 6, 20, 4), children: [
+              for (final (k, t) in [(Mood.any, m.now == null || Feel.of(m.now!) == Mood.any ? 'Auto' : 'Auto · ${tx(const {Mood.love: 'Love', Mood.sad: 'Sad', Mood.party: 'Party', Mood.calm: 'Calm'}[Feel.of(m.now!)]!)}'), (Mood.love, tx('Love')), (Mood.sad, tx('Sad')), (Mood.party, tx('Party')), (Mood.calm, tx('Calm'))])
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: GestureDetector(
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      m.setMood(k);
+                    },
+                    child: Container(alignment: Alignment.center, padding: const EdgeInsets.symmetric(horizontal: 16), decoration: BoxDecoration(color: m.mood == k ? _white : _white.withAlpha(30), borderRadius: BorderRadius.circular(20)), child: Text(t, style: TextStyle(fontWeight: FontWeight.w700, color: m.mood == k ? const Color(0xFF12291F) : _white))),
+                  ),
+                ),
+            ]),
+          );
+    if (l.isEmpty) return Column(children: [chips, Expanded(child: Center(child: Text(tx('Nothing here yet'), style: TextStyle(color: _white.withAlpha(200), fontSize: 16))))]);
+    return Column(children: [chips, Expanded(child: _list(context, m, l))]);
+  }
+
+  Widget _list(BuildContext context, Music m, List<Song> l) {
     return Theme(
       data: Theme.of(context).copyWith(canvasColor: const Color(0xFF26332D)),
       child: ReorderableListView.builder(

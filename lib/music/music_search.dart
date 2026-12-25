@@ -17,7 +17,28 @@ class _MusicSearchState extends State<MusicSearch> {
   int _n = 0; // only the newest answer counts
 
   @override
+  void initState() {
+    super.initState();
+    _Fresh.top.addListener(_set);
+    _Fresh.load().catchError((_) {});
+    SharedPreferences.getInstance().then((p) {
+      if (mounted) setState(() => _old = p.getStringList('musicWords') ?? []);
+    });
+  }
+
+  void _set() {
+    if (mounted) setState(() {});
+  }
+
+  List<String> _old = []; // what was looked for before
+  Future<void> _keep(String w) async {
+    _old = [w, ..._old.where((x) => x.toLowerCase() != w.toLowerCase())].take(8).toList();
+    (await SharedPreferences.getInstance()).setStringList('musicWords', _old);
+  }
+
+  @override
   void dispose() {
+    _Fresh.top.removeListener(_set);
     _t?.cancel();
     _c.dispose();
     _f.dispose();
@@ -72,6 +93,43 @@ class _MusicSearchState extends State<MusicSearch> {
     }
   }
 
+  /// Before anything is typed: the last words, what is trending, and moods.
+  List<Widget> _start(BuildContext context) {
+    final top = _Fresh.top.value;
+    return [
+      if (_old.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(6, 6, 6, 0),
+          child: Wrap(spacing: 8, runSpacing: 4, children: [
+            for (final w in _old.take(6))
+              ActionChip(
+                avatar: Icon(Icons.history_rounded, size: 17, color: VC.sub),
+                label: Text(w, style: TextStyle(color: VC.text, fontWeight: FontWeight.w600)),
+                backgroundColor: VC.card,
+                side: BorderSide.none,
+                shape: const StadiumBorder(),
+                onPressed: () {
+                  _c.text = w;
+                  setState(() {});
+                  _go(false);
+                },
+              ),
+          ]),
+        ),
+      Padding(padding: const EdgeInsets.fromLTRB(6, 14, 6, 6), child: Text(tx('Trending'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: VC.text))),
+      if (top == null)
+        const _Wait(height: 200)
+      else
+        for (final (i, s) in top.indexed)
+          Row(children: [
+            SizedBox(width: 38, child: Text('${i + 1}', textAlign: TextAlign.center, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: i == 0 ? VC.green : VC.sub))),
+            Expanded(child: SongRow(s, onTap: () => Music.I.play(top, i))),
+          ]),
+      Padding(padding: const EdgeInsets.fromLTRB(6, 18, 6, 10), child: Text(tx('Moods'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: VC.text))),
+      const _Moods(),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final empty = _done && !_busy && (_what == Find.songs ? _songs.isEmpty : _pages.isEmpty);
@@ -92,7 +150,6 @@ class _MusicSearchState extends State<MusicSearch> {
                     child: TextField(
                       controller: _c,
                       focusNode: _f,
-                      autofocus: true,
                       textInputAction: TextInputAction.search,
                       onChanged: _typed,
                       onSubmitted: (_) {
@@ -137,7 +194,7 @@ class _MusicSearchState extends State<MusicSearch> {
         Expanded(
           child: ListView(
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: EdgeInsets.fromLTRB(14, 4, 14, 120 + math.max(MediaQuery.viewInsetsOf(context).bottom, MediaQuery.viewPaddingOf(context).bottom)),
+            padding: EdgeInsets.fromLTRB(14, 4, 14, math.max(120 + MediaQuery.viewPaddingOf(context).bottom, MediaQuery.viewInsetsOf(context).bottom + 20)),
             children: [
               for (final w in _words)
                 InkWell(
@@ -152,13 +209,14 @@ class _MusicSearchState extends State<MusicSearch> {
                     child: Row(children: [Icon(Icons.search_rounded, size: 19, color: VC.sub), const SizedBox(width: 14), Expanded(child: Text(w, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, color: VC.text)))]),
                   ),
                 ),
-              if (_bad)
+              if (_c.text.trim().isEmpty) ..._start(context)
+              else if (_bad)
                 Padding(padding: const EdgeInsets.only(top: 60), child: Column(children: [Text(tx('No internet. Try again.'), style: TextStyle(color: VC.text)), const SizedBox(height: 12), FilledButton(onPressed: () => _go(false), child: Text(tx('Try again')))]))
               else if (empty)
                 Padding(padding: const EdgeInsets.only(top: 70), child: Center(child: Text(tx('Nothing found.'), style: TextStyle(color: VC.sub, fontSize: 15))))
               else if (_what == Find.songs)
                 // one song is picked out of a search: after it come songs like it, not the other answers
-                for (final s in _songs) SongRow(s, onTap: () { _f.unfocus(); Music.I.play([s]); })
+                for (final s in _songs) SongRow(s, onTap: () { _f.unfocus(); _keep(_c.text.trim()); Music.I.play([s]); })
               else
                 for (final p in _pages)
                   ListTile(
@@ -243,7 +301,7 @@ class _SongListState extends State<SongList> {
               SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.only(top: 90), child: Column(children: [Icon(Icons.favorite_border_rounded, size: 46, color: VC.sub), const SizedBox(height: 10), Text(tx('Nothing here yet'), style: TextStyle(color: VC.sub, fontSize: 15))])))
             else
               SliverPadding(
-                padding: EdgeInsets.fromLTRB(14, 6, 14, 120 + MediaQuery.viewPaddingOf(context).bottom),
+                padding: EdgeInsets.fromLTRB(14, 6, 14, _under(context)),
                 sliver: SliverList.builder(itemCount: l.length, itemBuilder: (_, i) => SongRow(l[i], onTap: () => Music.I.play(l, i))),
               ),
           ]);

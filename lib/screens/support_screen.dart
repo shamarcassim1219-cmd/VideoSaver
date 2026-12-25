@@ -12,7 +12,7 @@ import '../core/config.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
 import 'settings_screen.dart' show SupportUnread;
-import 'zen_chat.dart' show ZenTick;
+import 'tick.dart';
 
 const _subjects = ['Bot not working', 'Payment or plan', 'Video download', 'App problem', 'Other'];
 

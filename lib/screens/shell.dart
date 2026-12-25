@@ -28,7 +28,6 @@ import 'settings_screen.dart';
 import 'support_screen.dart';
 import 'wallet_screen.dart';
 import 'whats_new.dart';
-import 'zen_chat.dart';
 
 /// The app: two tabs (Bots, Settings). Follows the admin's switches (app stop, ban, parts turned off) while open.
 class Shell extends StatefulWidget {
@@ -103,7 +102,14 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
     // back to the main screen first, so the target is what the person sees
     Navigator.of(context).popUntil((x) => x.isFirst);
     if (r == 'zen' || r.startsWith('zen:')) {
-      Navigator.of(context).push(MaterialPageRoute(builder: (_) => ZenChatPage(open: r!.length > 4 ? r.substring(4) : '')));
+      // messages and people are in Zane Music now
+      if (Music.here && !Remote.I.isOff('music')) {
+        if (r.startsWith('zen:u:')) {
+          Navigator.of(context).push(MaterialPageRoute(builder: (_) => PersonLink(r!.substring(6))));
+        } else {
+          Navigator.of(context).push(MaterialPageRoute(builder: (_) => MusicPageHome(tab: 3, open: r!.startsWith('zen:chat:') ? r.substring(4) : '')));
+        }
+      }
     } else if (r == 'music') {
       if (Music.here && !Remote.I.isOff('music')) Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MusicPageHome()));
     } else if (r == 'support') {

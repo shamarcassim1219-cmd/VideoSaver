@@ -26,7 +26,9 @@ class MainActivity : FlutterActivity() {
 
     private var pendingMicResult: MethodChannel.Result? = null
     private var pendingGallery: MethodChannel.Result? = null
+    private var pendingSongs: MethodChannel.Result? = null
     private val MIC_REQ = 51
+    private val SONGS_REQ = 4178
     private val GALLERY_REQ = 4177
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -34,6 +36,10 @@ class MainActivity : FlutterActivity() {
         if (requestCode == GALLERY_REQ) {
             pendingGallery?.success(Gallery.allowed(this))   // "only some photos" counts too
             pendingGallery = null
+        }
+        if (requestCode == SONGS_REQ) {
+            pendingSongs?.success(grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED)
+            pendingSongs = null
         }
         if (requestCode == MIC_REQ) {
             val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
@@ -125,7 +131,13 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         // Zane Music: the player itself is MusicService
         val music = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "zane/music")
-        music.setMethodCallHandler { call, result -> MusicBridge.call(this, call, result) }
+        music.setMethodCallHandler { call, result ->
+            if (call.method == "localAsk") {
+                val p = if (Build.VERSION.SDK_INT >= 33) "android.permission.READ_MEDIA_AUDIO" else "android.permission.READ_EXTERNAL_STORAGE"
+                if (Build.VERSION.SDK_INT < 23 || checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED) result.success(true)
+                else { pendingSongs?.success(false); pendingSongs = result; requestPermissions(arrayOf(p), SONGS_REQ) }
+            } else MusicBridge.call(this, call, result)
+        }
         io.flutter.plugin.common.EventChannel(flutterEngine.dartExecutor.binaryMessenger, "zane/music/events").setStreamHandler(MusicBridge)
         // in-app updates: download is done in Dart, install here
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ms/update").setMethodCallHandler { call, result ->

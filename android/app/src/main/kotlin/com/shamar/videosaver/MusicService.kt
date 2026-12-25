@@ -15,15 +15,21 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSession
@@ -42,8 +48,22 @@ private const val SONG = "zane://song/"
 @OptIn(UnstableApi::class)
 class MusicService : MediaSessionService() {
     private var session: MediaSession? = null
+    private lateinit var player: ExoPlayer
+    private lateinit var tail: ExoPlayer        // the end of the song before, while the next one already starts
+    private val tailFx = FxProcessor()
+    private val main = Handler(Looper.getMainLooper())
 
     companion object {
+        /** The service, while it runs: the bridge is in the same app and sets the sound here. */
+        var me: MusicService? = null
+        @Volatile var mix = "off"               // off | fade | cross | auto
+        @Volatile var mixSecs = 6
+        @Volatile var skipSilence = false
+        @Volatile var speed = 1f
+        @Volatile var pitch = 1f
+        fun cacheBytes(ctx: Context) = cache(ctx).cacheSpace
+        fun clearCache(ctx: Context) { val c = cache(ctx); for (k in c.keys.toList()) c.removeResource(k) }
+
         private var cache: SimpleCache? = null
         /** One for the whole app: a second one on the same folder is an error. */
         @Synchronized private fun cache(ctx: Context): SimpleCache = cache ?: SimpleCache(
@@ -57,6 +77,7 @@ class MusicService : MediaSessionService() {
         // the list holds only the song's id; its address is looked up at the moment it is loaded
         val find = ResolvingDataSource.Factory(http) { spec ->
             if (spec.uri.scheme != "zane") return@Factory spec
+            MusicStreams.metered = (getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).isActiveNetworkMetered
             val f = MusicStreams.find(spec.uri.lastPathSegment ?: "")
             val b = spec.buildUpon().setUri(Uri.parse(f.url))
             if (spec.length == C.LENGTH_UNSET.toLong() && f.bytes > spec.position) b.setLength(f.bytes - spec.position)
@@ -64,12 +85,26 @@ class MusicService : MediaSessionService() {
         }
         val kept = CacheDataSource.Factory().setCache(cache(this)).setUpstreamDataSourceFactory(find)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-        val player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(kept))
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
+        // songs of the phone itself (content://) are read directly, everything else goes through the cache
+        val sources = DefaultMediaSourceFactory(this).setDataSourceFactory(DefaultDataSource.Factory(this, kept))
+        fun make(fx: FxProcessor, focus: Boolean) = ExoPlayer.Builder(this, object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink =
+                DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf<AudioProcessor>(fx)).build()
+        }).setMediaSourceFactory(sources)
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), focus)
             .setHandleAudioBecomingNoisy(true)   // the earphones are pulled out: it stops
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
+        player = make(FxProcessor(), true)
+        tail = make(tailFx, false)
+        player.addListener(object : Player.Listener {
+            override fun onPositionDiscontinuity(a: Player.PositionInfo, b: Player.PositionInfo, reason: Int) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK && !changing) stopTail()   // somebody chose another song or place
+            }
+            override fun onPlayWhenReadyChanged(on: Boolean, reason: Int) { if (!on) { if (tailOn) stopTail() } }
+        })
+        sound()
+        main.post(watch)
         val open = PendingIntent.getActivity(this, 71,
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("route", "music"),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -77,8 +112,82 @@ class MusicService : MediaSessionService() {
             // an address never travels with a song between two parts of Android: it is put on again here, from the id only
             override fun onAddMediaItems(s: MediaSession, c: MediaSession.ControllerInfo, items: MutableList<MediaItem>): ListenableFuture<MutableList<MediaItem>> =
                 Futures.immediateFuture(items.filter { Regex("[\\w-]{11}").matches(it.mediaId) }
-                    .map { it.buildUpon().setUri(SONG + it.mediaId).setCustomCacheKey(it.mediaId).build() }.toMutableList())
+                    .map {
+                        // "L_" and a number: a song that is on this phone
+                        if (it.mediaId.startsWith("L_")) it.buildUpon().setUri(android.content.ContentUris.withAppendedId(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, it.mediaId.substring(2).toLongOrNull() ?: 0L)).build()
+                        else it.buildUpon().setUri(SONG + it.mediaId).setCustomCacheKey(it.mediaId).build()
+                    }.toMutableList())
         }).build()
+        me = this
+    }
+
+    // ---- from one song to the next ----
+    private var changing = false      // this service itself goes to the next song
+    private var tailOn = false
+    private var ready = ""            // the song the second player has waiting
+    private var fadeFrom = 0L
+    private var fadeMs = 0L
+
+    fun sound() {
+        for (p in listOf(player, tail)) {
+            p.playbackParameters = PlaybackParameters(speed.coerceIn(.5f, 2f), pitch.coerceIn(.5f, 2f))
+            p.skipSilenceEnabled = skipSilence
+        }
+        if (mix == "off") { player.volume = 1f; stopTail() }
+    }
+
+    private fun stopTail() {
+        tail.stop(); tail.clearMediaItems()
+        tailOn = false; ready = ""; tailFx.thin = false
+        player.volume = 1f
+    }
+
+    private val watch = object : Runnable {
+        override fun run() {
+            try { step() } catch (e: Exception) { android.util.Log.w("ZaneMusic", "mix", e); try { stopTail() } catch (_: Exception) {} }
+            main.postDelayed(this, if (tailOn || mix == "fade") 40 else 200)
+        }
+    }
+
+    private fun step() {
+        val t = android.os.SystemClock.elapsedRealtime()
+        if (tailOn) {
+            val x = ((t - fadeFrom).toFloat() / fadeMs).coerceIn(0f, 1f)
+            // both together stay equally loud
+            player.volume = kotlin.math.sin(x * Math.PI / 2).toFloat()
+            tail.volume = kotlin.math.cos(x * Math.PI / 2).toFloat()
+            if (mix == "auto") tailFx.thin = x > .35f
+            if (x >= 1f || tail.playbackState == Player.STATE_ENDED) stopTail()
+            return
+        }
+        if (mix == "off" || !player.isPlaying) return
+        val dur = player.duration
+        if (dur == C.TIME_UNSET || dur < 40_000) { player.volume = 1f; return }
+        val left = dur - player.currentPosition
+        if (mix == "fade") {
+            val at = minOf(left, player.currentPosition).coerceAtLeast(0)
+            player.volume = (at / 3000f).coerceIn(.04f, 1f)
+            return
+        }
+        if (!player.hasNextMediaItem() || player.repeatMode == Player.REPEAT_MODE_ONE) return
+        val secs = (if (mix == "auto") maxOf(8, mixSecs) else mixSecs) * 1000L
+        val id = player.currentMediaItem?.mediaId ?: return
+        if (left < secs + 7000 && left > secs + 300 && ready != id) {   // the end of this song is made ready in the second player
+            ready = id
+            tail.volume = 0f
+            tail.setMediaItem(player.currentMediaItem!!, dur - secs)
+            tail.playWhenReady = false
+            tail.prepare()
+        }
+        if (left <= secs && ready == id && tail.playbackState == Player.STATE_READY) {
+            tail.seekTo(player.currentPosition + 60)
+            tail.volume = 1f
+            tail.play()
+            changing = true
+            try { player.volume = 0f; player.seekToNextMediaItem() } finally { main.post { changing = false } }
+            fadeFrom = t; fadeMs = minOf(secs, left).coerceAtLeast(1500)
+            tailOn = true
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -90,8 +199,12 @@ class MusicService : MediaSessionService() {
     }
 
     override fun onDestroy() {
-        session?.run { player.release(); release() }
+        main.removeCallbacks(watch)
+        me = null
+        session?.release()
         session = null
+        player.release()
+        tail.release()
         super.onDestroy()
     }
 }
@@ -137,15 +250,59 @@ object MusicBridge : Player.Listener, EventChannel.StreamHandler {
 
     private fun items(call: MethodCall) = (call.argument<List<Map<String, Any?>>>("songs") ?: emptyList()).map { item(it) }
 
+    /** The Sound, Mix and Settings pages. Kept in the app's own settings (Dart), sent here at the start and with every change. */
+    private fun sound(call: MethodCall) {
+        fun f(k: String, d: Float) = (call.argument<Number>(k))?.toFloat() ?: d
+        val eq = (call.argument<List<Number>>("eq") ?: emptyList()).map { it.toFloat() }
+        Fx.now = Fx(call.argument<Boolean>("on") ?: false, FloatArray(5) { eq.getOrElse(it) { 0f } }, f("bass", 0f), f("reverb", 0f).coerceIn(0f, 1f), call.argument<Boolean>("orbit") ?: false,
+            f("rpm", 8f).coerceIn(1f, 40f), call.argument<Boolean>("level") ?: false)
+        val on = Fx.now.on
+        MusicService.speed = if (on) f("speed", 1f) else 1f
+        MusicService.pitch = if (on) f("pitch", 1f) else 1f
+        MusicService.mix = call.argument<String>("mix") ?: "off"
+        MusicService.mixSecs = (call.argument<Int>("secs") ?: 6).coerceIn(2, 12)
+        MusicService.skipSilence = call.argument<Boolean>("silence") ?: false
+        MusicStreams.wifi = call.argument<String>("wifi") ?: "high"
+        MusicStreams.mobile = call.argument<String>("mobile") ?: "high"
+        MusicService.me?.sound()
+    }
+
+    /** The songs that are on this phone. */
+    private fun local(ctx: Context): List<Map<String, Any?>> {
+        val out = ArrayList<Map<String, Any?>>()
+        val a = android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        ctx.contentResolver.query(a, arrayOf("_id", "title", "artist", "album", "duration"), "is_music != 0 AND duration > 30000", null, "title COLLATE NOCASE ASC")?.use { c ->
+            while (c.moveToNext() && out.size < 3000) {
+                val n = c.getLong(0)
+                if (n > 999_999_999L) continue
+                out.add(mapOf("id" to "L_" + n.toString().padStart(9, '0'), "title" to (c.getString(1) ?: ""), "artist" to (c.getString(2) ?: "").replace("<unknown>", ""), "album" to (c.getString(3) ?: ""), "ms" to c.getLong(4)))
+            }
+        }
+        return out
+    }
+
     fun call(ctx: Context, call: MethodCall, result: MethodChannel.Result) {
+        val app = ctx.applicationContext
+        when (call.method) {
+            "sound" -> { sound(call); return result.success(true) }
+            "local", "cacheSize", "cacheClear" -> {
+                Thread {
+                    val r: Any? = try {
+                        when (call.method) { "local" -> local(app); "cacheSize" -> MusicService.cacheBytes(app); else -> { MusicService.clearCache(app); 0L } }
+                    } catch (e: Exception) { null }
+                    main.post { if (r == null) result.error("music", "failed", null) else result.success(r) }
+                }.start()
+                return
+            }
+        }
         with(ctx, { result.error("music", "not ready", null) }) { c ->
             try {
                 when (call.method) {
                     "set" -> {
                         val l = items(call)
                         retried = ""
-                        c.setMediaItems(l, (call.argument<Int>("at") ?: 0).coerceIn(0, maxOf(0, l.size - 1)), C.TIME_UNSET)
-                        c.prepare(); c.play()
+                        c.setMediaItems(l, (call.argument<Int>("at") ?: 0).coerceIn(0, maxOf(0, l.size - 1)), (call.argument<Number>("pos"))?.toLong() ?: C.TIME_UNSET)
+                        c.prepare(); if (call.argument<Boolean>("play") == false) c.pause() else c.play()
                     }
                     "play" -> { if (c.playbackState == Player.STATE_IDLE || c.playerError != null) c.prepare(); if (c.playbackState == Player.STATE_ENDED) c.seekTo(0, 0); c.play() }
                     "pause" -> c.pause()
