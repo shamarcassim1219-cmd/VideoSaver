@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/look.dart';
 import '../core/lang.dart';
 import '../core/native.dart';
+import 'ios_sound.dart';
 import 'music_api.dart';
 import 'social.dart';
 import 'taste.dart';
@@ -75,8 +76,7 @@ class Music extends ChangeNotifier {
   static const _ch = MethodChannel('zane/music');
   static const _ev = EventChannel('zane/music/events');
 
-  /// The iPhone gets its own player later; until then the box is not shown there.
-  static bool get here => !isIos;
+  static bool get here => true;
 
   List<Song> queue = [];
   int at = 0;
@@ -124,7 +124,7 @@ class Music extends ChangeNotifier {
     Taste.I.start(p);
     look = PlayerLook.values[(p.getInt('musicLook') ?? 0).clamp(0, 2)];
     notifyListeners();
-    if (!here) return;
+    if (isIos) IosSound.start();
     unawaited(_sendSound());
     unawaited(Social.I.look());
     _sub ??= _ev.receiveBroadcastStream().listen((e) => _event(e as Map), onError: (_) {});
@@ -340,7 +340,6 @@ class Music extends ChangeNotifier {
   void _save(String k, List<Song> l) => _p?.setString(k, jsonEncode([for (final s in l) s.toJson()]));
 
   Future<void> _do(String m, [Map<String, Object?> a = const {}]) async {
-    if (!here) return;
     try {
       await _ch.invokeMethod(m, a);
     } catch (_) {

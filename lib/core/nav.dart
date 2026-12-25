@@ -41,7 +41,7 @@ class AppLogo extends StatelessWidget {
   Widget build(BuildContext context) => ZTile(size: size);
 }
 
-/// Ask Home to open the tools of an app: 'wa', 'tg', 'dl' or 'pv'.
+/// Ask Home to open the tools of an app: 'wa', 'tg' or 'dl'.
 final ValueNotifier<String?> homeOpen = ValueNotifier(null);
 
 /// Ask the tab bar to open a tab ('home', 'chats', 'settings').

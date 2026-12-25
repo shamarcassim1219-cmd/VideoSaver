@@ -121,7 +121,7 @@ class _LibraryTab extends StatelessWidget {
               child: GridView.count(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), padding: EdgeInsets.zero, crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 1.7, children: [
                 _Tile(tx('Liked'), Icons.favorite_rounded, const Color(0xFF6D5BD0), _white, () => _open(context, const SongList.liked())),
                 _Tile(tx('Played lately'), Icons.history_rounded, _tones[0].$1, _tones[0].$2, () => _open(context, SongList(tx('Played lately'), () async => m.recent))),
-                _Tile(tx('My phone'), Icons.smartphone_rounded, _tones[1].$1, _tones[1].$2, () => _open(context, SongList(tx('My phone'), () async {
+                if (!isIos) _Tile(tx('My phone'), Icons.smartphone_rounded, _tones[1].$1, _tones[1].$2, () => _open(context, SongList(tx('My phone'), () async {
                           final l = await m.local();
                           if (l == null) m.say(tx('Allow the songs of your phone first.'));
                           return l ?? const [];

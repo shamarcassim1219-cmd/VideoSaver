@@ -273,8 +273,8 @@ class _MusicSettingsState extends State<MusicSettings> {
             go(tx('Sound'), s.on ? s.preset : tx('Off'), () => _open(context, const SoundPage())),
             go(tx('Mix'), const {'off': 'Off', 'fade': 'Fade', 'cross': 'Crossfade', 'auto': 'AutoMix'}[s.mix]!, () => _open(context, const MixPage())),
             sw(tx('Go on with songs like it'), s.near, (v) => m.setSound((x) => x.near = v)),
-            sw(tx('Same loudness'), s.level, (v) => m.setSound((x) => x.level = v)),
-            sw(tx('Skip silence'), s.silence, (v) => m.setSound((x) => x.silence = v)),
+            if (!isIos) sw(tx('Same loudness'), s.level, (v) => m.setSound((x) => x.level = v)),
+            if (!isIos) sw(tx('Skip silence'), s.silence, (v) => m.setSound((x) => x.silence = v)),
           ]),
           group(tx('Look'), [
             sw(tx('Colour from the cover'), s.tint, (v) => m.setSound((x) => x.tint = v)),

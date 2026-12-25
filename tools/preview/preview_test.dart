@@ -643,11 +643,19 @@ void main() {
     addTearDown(() => _managing = false);
     await colours(t, 'aaaaaaaaaaa');
     activeTab.value = 'home';
-    for (final (k, n) in const [('WhatsApp', 'wa'), ('Telegram', 'tg'), ('Private', 'pv'), ('Downloads', 'dl')]) {
+    for (final (k, n) in const [('WhatsApp', 'wa'), ('Telegram', 'tg'), ('Downloads', 'dl')]) {
       if (n != 'wa') await colours(t, 'song$n');
       await t.tap(find.text(k).first);
       await _wait(t, 16);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z1_$n.png'));
+      if (n == 'wa') {
+        expect(find.text('Boom'), findsOneWidget); // the private tools are here now
+        final y = t.getTopLeft(find.text('Statuses')).dy;
+        await t.drag(find.text('Statuses'), const Offset(0, -60)); // pulled up: more room
+        await _wait(t, 8);
+        expect(t.getTopLeft(find.text('Statuses')).dy, lessThan(y - 70));
+        await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z1_tall.png'));
+      }
     }
     expect(find.text('Paste a link'), findsOneWidget);
     await t.tap(find.text('Downloads').first); // the same again: they go away

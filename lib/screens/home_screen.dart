@@ -57,8 +57,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   late final _fold = AnimationController(vsync: this, duration: const Duration(milliseconds: 700));
   // the white panel with the tools: 0 = below the screen, 1 = up
   late final _rise = AnimationController(vsync: this, duration: const Duration(milliseconds: 700), reverseDuration: const Duration(milliseconds: 260));
+  // pulled up by a finger: 0 = under the apps, 1 = two thirds of the page
+  late final _tall = AnimationController(vsync: this, duration: const Duration(milliseconds: 380));
+  double _room = 1; // how far it can be pulled, in points
   static const _ease = Cubic(.3, 1, .25, 1);
-  String? _up; // the app that is open: 'wa', 'tg', 'dl', 'pv'
+  String? _up; // the app that is open: 'wa', 'tg', 'dl'
   String _shown = 'wa'; // whose tools are on the panel (they stay there while it goes down)
   int _turn = 0;
 
@@ -68,6 +71,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     final turn = ++_turn, was = _up;
     setState(() => _up = was == k ? null : k);
     if (_up == null) {
+      _tall.reverse();
       _rise.animateBack(0, duration: const Duration(milliseconds: 420), curve: Curves.easeInCubic);
       await Future<void>.delayed(const Duration(milliseconds: 120));
       if (mounted && turn == _turn) _fold.reverse();
@@ -190,6 +194,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     homeOpen.removeListener(_asked);
     _fold.dispose();
     _rise.dispose();
+    _tall.dispose();
     _checkT?.cancel();
     _poll?.cancel();
     _accT?.cancel();
@@ -439,7 +444,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               // built once, not for every step of the movement
               final headRow = _head(), panel = RepaintBoundary(child: _panel(keys ? 16 : bottom)), apps = _apps();
               return ListenableBuilder(
-                listenable: Listenable.merge([_fold, _rise]),
+                listenable: Listenable.merge([_fold, _rise, _tall]),
                 builder: (context, _) {
                   final f = _ease.transform(_fold.value), r = _ease.transform(_rise.value);
                   double mix(double a, double z) => a + (z - a) * f;
@@ -448,14 +453,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   final tilesTop = head + cardH + (cardH > 1 ? gap + 2 : 0);
                   // linking needs the whole page (the keyboard comes up)
                   final whole = _shown == 'wa' && !(BotApi.I.linked && _code == null);
-                  final top = whole ? head : tilesTop + tileH * 2 + gap * 2;
+                  final low = tilesTop + tileH * 2 + gap * 2, high = tilesTop + tileH + gap;
+                  _room = math.max(1, low - high);
+                  final top = whole ? head : low - _room * _tall.value;
                   return Stack(clipBehavior: Clip.none, children: [
                     Positioned(left: 20, right: 20, top: 0, height: head, child: headRow),
                     if (music && cardH > 1) Positioned(left: 20, right: 20, top: head, height: cardH, child: Opacity(opacity: h < 660 ? (1 - f * 1.4).clamp(0.0, 1.0) : 1, child: NowCard(fold: f))),
                     for (final (i, x) in apps.indexed)
                       Positioned(
                         left: i.isEven ? 20 : b.maxWidth / 2 + gap / 2,
-                        width: b.maxWidth / 2 - 20 - gap / 2,
+                        width: i == 2 ? b.maxWidth - 40 : b.maxWidth / 2 - 20 - gap / 2, // Downloads has a row of its own
                         top: tilesTop + (i ~/ 2) * (tileH + gap),
                         height: tileH,
                         child: _AppTile(x, fold: f, on: _up == x.key, dim: _up != null && _up != x.key, onTap: () => _tapApp(x)),
@@ -498,7 +505,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         _App('wa', 'WhatsApp', Icons.chat_rounded, const Color(0xFF22B84A), logo: _logo('wa'), off: !_on('wa'), count: ChatsPage.unread),
         _App('tg', 'Telegram', Icons.send_rounded, const Color(0xFF1F95E8), logo: _logo('tg'), off: !_on('tg'), count: TgAccountPage.unread),
         _App('dl', tx('Downloads'), Icons.download_rounded, const Color(0xFFF3722C)),
-        _App('pv', tx('Private'), Icons.lock_rounded, const Color(0xFF5E5CE6)),
       ];
 
   void _tapApp(_App x) => x.off ? _notAvailable(context, x.name) : _tap(x.key);
@@ -510,7 +516,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       'wa' => (linked ? 'WhatsApp' : tr('linkTitle'), linked && _st != null ? st == 'connected' : null),
       'tg' => ('Telegram', BotApi.I.tgLinked ? true : null),
       'dl' => (tx('Downloads'), null),
-      _ => (tx('Private'), null),
+      _ => ('', null),
     };
     return DecoratedBox(
       decoration: BoxDecoration(color: VC.dialog, borderRadius: BorderRadius.circular(42), boxShadow: [BoxShadow(color: Colors.black.withAlpha(VC.dark ? 90 : 36), blurRadius: 40, offset: const Offset(0, -6))]),
@@ -519,11 +525,19 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         child: ClipRRect(
           borderRadius: BorderRadius.circular(42),
           child: Column(children: [
-            // the line on top: a tap or a pull down closes it
+            // the line on top: pull it up for more room; a tap or a pull down closes it
             GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: () => _up == null ? null : _tap(_up!),
-              onVerticalDragEnd: (d) => (d.primaryVelocity ?? 0) > 150 && _up != null ? _tap(_up!) : null,
+              onVerticalDragUpdate: (d) => _tall.value -= d.delta.dy / _room,
+              onVerticalDragEnd: (d) {
+                final v = d.primaryVelocity ?? 0;
+                if (v > 150 && _tall.value < .25 && _up != null) {
+                  _tap(_up!);
+                } else {
+                  v < -150 || (v <= 150 && _tall.value > .5) ? _tall.forward() : _tall.reverse();
+                }
+              },
               child: Column(children: [
                 Container(width: 40, height: 5, margin: const EdgeInsets.only(top: 10, bottom: 12), decoration: BoxDecoration(color: VC.text.withAlpha(34), borderRadius: BorderRadius.circular(3))),
                 Padding(
@@ -540,10 +554,19 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               ]),
             ),
             Expanded(
+              // reading further down makes room by itself; pulling at the top gives it back
+              child: NotificationListener<ScrollNotification>(
+                onNotification: (n) {
+                  if (n.metrics.axis != Axis.vertical) return false;
+                  if (n is ScrollUpdateNotification && n.dragDetails != null && (n.scrollDelta ?? 0) > 0 && _tall.value == 0) _tall.forward();
+                  if (n is OverscrollNotification && n.dragDetails != null && n.overscroll < 0 && _tall.value == 1) _tall.reverse();
+                  return false;
+                },
               child: SingleChildScrollView(
                 key: ValueKey(_shown),
                 padding: EdgeInsets.fromLTRB(12, 6, 12, bottom + 6),
-                child: switch (_shown) { 'wa' => _wa(), 'tg' => _tg(), 'dl' => const DownloadsPanel(), _ => const ToolsGrid(part: 'pv') },
+                child: switch (_shown) { 'wa' => _wa(), 'tg' => _tg(), _ => const DownloadsPanel() },
+              ),
               ),
             ),
           ]),
@@ -567,7 +590,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         TextButton(onPressed: _linkCard, child: Text('+${BotApi.I.number}')),
       ]);
     }
-    return ToolsGrid(part: 'wa', lead: [
+    return ToolsGrid(lead: [
       ToolIcon(tx('Link'), Icons.phonelink_rounded, const Color(0xFF22B84A), _linkCard),
       ToolIcon(tx('Automatic'), Icons.tune_rounded, const Color(0xFF7C808C), () => _openPage(const WhatsAppManagePage())),
       ToolIcon('.Cmd', Icons.terminal_rounded, const Color(0xFF111114), () => _openPage(const CmdPage())),
