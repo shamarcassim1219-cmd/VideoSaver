@@ -28,7 +28,7 @@ import { initRewards, rewardApp, rewardAdmin, inviteLanding, onDeviceLinked, rew
 import { createBot, SESSIONS_DIR } from './bot.js'
 import { appStopped, stopMessage, initSite, siteState, setSite } from './appstate.js'
 import { requireDataKey, readSecure } from './vault.js'
-import { AUTO, GROUPS, AUTO_KEYS, GROUP_KEYS, TG_AUTO, TG_GROUPS, TG_AUTO_KEYS, TG_GROUP_KEYS, isNewGroup } from './data.js'
+import { AUTO, GROUPS, AUTO_KEYS, GROUP_KEYS, TG_AUTO, TG_GROUPS, TG_AUTO_KEYS, TG_GROUP_KEYS, isNewGroup, runOf, mayRun } from './data.js'
 import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
 import * as runner from './runner.js'
 import { wipeKeepingArchive, pruneArchives } from './archive.js'
@@ -1344,7 +1344,7 @@ async function handle(req, res) {
   {
     const p = url.pathname
     const toolOf = p === '/api/chats' ? (body.locked === true || body.locked === '1' ? 'locked' : 'chats')
-      : (p === '/api/viewonce' || p === '/api/viewonce/delete' || p === '/api/chat' || p === '/api/chat/seen' || p === '/api/chat/leave' || p === '/api/chat/contact' || p === '/api/chat/send' || p === '/api/chat/send-media' || p === '/api/chat/send-sticker' || p === '/api/chat/send-location' || p === '/api/chat/send-contact' || p === '/api/chat/send-poll' || p === '/api/chat/stickers' || p === '/api/chat/save-sticker' || p === '/api/chat/remove' || p === '/api/chats/clear' || p === '/api/chat/archive' || p === '/api/chat/disappear' || p === '/api/chat/edit' || p === '/api/chat/react' || p === '/api/chat/forward' || p === '/api/chat/delete' || p === '/api/chat/older' || p === '/api/profile' || p === '/api/profile/photo' || p === '/api/photos' || p === '/api/deleted') ? 'chats'
+      : (p === '/api/viewonce' || p === '/api/viewonce/delete' || p === '/api/chat' || p === '/api/chat/seen' || p === '/api/chat/leave' || p === '/api/chat/contact' || p === '/api/chat/send' || p === '/api/chat/send-media' || p === '/api/chat/send-sticker' || p === '/api/chat/send-location' || p === '/api/chat/send-contact' || p === '/api/chat/send-poll' || p === '/api/chat/stickers' || p === '/api/chat/save-sticker' || p === '/api/chat/remove' || p === '/api/chats/clear' || p === '/api/chat/archive' || p === '/api/chat/disappear' || p === '/api/chat/edit' || p === '/api/chat/react' || p === '/api/chat/forward' || p === '/api/search' || p === '/api/chat/delete' || p === '/api/chat/older' || p === '/api/profile' || p === '/api/profile/photo' || p === '/api/photos' || p === '/api/deleted') ? 'chats'
       : p === '/api/blocked' ? (body.block || body.unblock ? 'chats' : 'blocked') : p === '/api/meme' ? 'meme' : p.startsWith('/api/soundsticker') ? 'soundsticker' : p === '/api/schedule' ? 'schedule'
       : p === '/api/calls' ? 'calls' : (p === '/api/statuses' || p === '/api/status/reply') ? 'statuses' : p === '/api/report' ? 'report'
       : (p === '/api/presence' || p === '/api/presence/mode') ? 'lastseen'
@@ -1386,7 +1386,7 @@ async function handle(req, res) {
           prefix: config.PREFIX,
           founder: config.FOUNDER,
           auto: AUTO.map(([key, title, desc, section]) => ({ key, title, desc, section })),
-          groups: GROUPS.map((g) => ({ key: g[0], title: g[1], desc: g[2], isNew: isNewGroup(g), items: g[3].map(([cmd, d]) => ({ cmd, desc: d })) })),
+          groups: GROUPS.map((g) => ({ key: g[0], title: g[1], desc: g[2], isNew: isNewGroup(g), items: g[3].map(([cmd, d]) => ({ cmd, desc: d, ...(runOf(g[0], cmd) ? { run: runOf(g[0], cmd) } : {}) })) })),
           telegram: {
             auto: TG_AUTO.map(([key, title, desc]) => ({ key, title, desc })),
             groups: tgGroupsOut()
@@ -2013,6 +2013,30 @@ async function handle(req, res) {
           return send(res, 502, { error: 'send_failed', message: 'WhatsApp could not do this. Please try again.' })
         }
         return send(res, 200, { ok: true, ...s.chatMsgs(jid) })
+      }
+      case '/api/search': {
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s?.search) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        return send(res, 200, { ok: true, ...s.search(String(body.q || '').slice(0, 100)) })
+      }
+      // a command tapped in the app: it is written in the owner's own chat, the answer comes there too
+      case '/api/command/run': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s?.runCommand) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        const text = String(body.text || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 500)
+        if (!mayRun(text)) return send(res, 400, { error: 'bad_command', message: 'This command cannot be started from here.' })
+        if (Date.now() - (s.ranAt || 0) < 2500) return send(res, 429, { error: 'slow', message: 'Too fast. Wait a few seconds.' })
+        s.ranAt = Date.now()
+        try { await s.runCommand(text) } catch (e) {
+          return e.message === 'not_running' ? send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+            : send(res, 502, { error: 'send_failed', message: 'WhatsApp could not send this message. Please try again.' })
+        }
+        return send(res, 200, { ok: true, jid: `${n}@s.whatsapp.net` })
       }
       case '/api/chat/forward': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })

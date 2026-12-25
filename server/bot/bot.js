@@ -3,7 +3,7 @@ import makeWASocket, {
   fetchLatestBaileysVersion,
   Browsers,
   jidNormalizedUser,
-  downloadMediaMessage,
+  downloadMediaMessage as waDownload,
   BufferJSON
 } from '@whiskeysockets/baileys'
 import pino from 'pino'
@@ -27,7 +27,7 @@ import { createSpy, lockText, unlockText, hideInPhoto, readFromPhoto, SPY_TEXT }
 import { hubPre, hubMenu, hubCommand, hubReshow } from './wa-hub.js'
 import { parseWhen, parseClock, fmtClock, fmtAt, inWindow, digits } from './extras.js'
 import { TTS_LANGS, ttsLangList, parseTts, speak, toVoice } from './tts.js'
-import { WEATHER_CODES, CMD_GROUP, AUTO_KEYS } from './data.js'
+import { WEATHER_CODES, CMD_GROUP, AUTO_KEYS, nearCommand } from './data.js'
 import { say, quizItem, truth, dare } from './say.js'
 import { translate } from './helpers.js'
 import { hasBadWord, badWordCommand } from './badwords.js'
@@ -63,6 +63,11 @@ const isAsf = (b) => b?.subarray(0, 4).toString('hex') === '3026b275'
 const StickerTypes = stickerLib?.StickerTypes || stickerLib?.default?.StickerTypes
 const sharp = sharpLib?.default || (ffmpegReady() ? ffmpegSharp : null)   // sharp cannot be installed on Termux: ffmpeg does the same
 const yts = ytsLib?.default
+
+// cmdtest.js puts its own photos here: a test has no WhatsApp to load them from
+let mediaFrom = waDownload
+export const testMedia = (fn) => { mediaFrom = fn }
+const downloadMediaMessage = (...a) => mediaFrom(...a)
 
 export const SESSIONS_DIR = process.env.SESSIONS_DIR || './sessions'
 
@@ -1989,6 +1994,48 @@ const spamTrack = new Map()
       await sock.updateBlockStatus(j, on ? 'block' : 'unblock')
       markBlocked([j], !!on)
       return true
+    },
+    /** Search of the Chats page: chats, contacts without a chat, and words inside messages. Locked chats are never in it. */
+    search: (query) => {
+      const s = String(query || '').trim().toLowerCase().slice(0, 60), out = { chats: [], contacts: [], messages: [] }
+      if (!s) return out
+      const digits = /^[+\d\s()-]+$/.test(s) ? s.replace(/\D/g, '').replace(/^0+/, '') : ''   // 077… is saved as 9477…
+      const hit = (j) => chatName(j).toLowerCase().includes(s) || (digits.length >= 3 && !j.endsWith('@g.us') && String(numberOf(j) || '').replace(/\D/g, '').includes(digits))
+      const open = (j) => !contactStore.get(j)?.locked && !contactStore.get(lidToPn.get(j) || '')?.locked && !j.endsWith('@broadcast') && !j.endsWith('@newsletter')
+      const row = (j) => ({ jid: j, name: chatName(j), number: numberOf(j) || '', group: j.endsWith('@g.us') })
+      const all = [...chatStore.values()].filter((c) => c?.jid && open(c.jid)).sort((a, b) => b.at - a.at)
+      out.chats = all.filter((c) => hit(c.jid)).slice(0, 30).map((c) => ({ ...row(c.jid), last: c.last, at: c.at }))
+      const seen = new Set(all.map((c) => c.jid))
+      for (const [j, ct] of contactStore) {
+        if (out.contacts.length >= 60) break
+        if (!ct?.name || seen.has(j) || !j.endsWith('@s.whatsapp.net') || myIds().includes(j) || !open(j) || !hit(j)) continue
+        out.contacts.push(row(j))
+      }
+      out.contacts.sort((a, b) => a.name.localeCompare(b.name))
+      if (s.length > 1) {
+        find: for (const c of all) {
+          let here = 0
+          for (let i = (c.msgs?.length || 0) - 1; i >= 0 && here < 15; i--) {
+            const m = c.msgs[i], t = String((m.kind || 'text') === 'text' ? m.text || '' : m.caption || '')
+            if (m.del || !m.id || !t) continue
+            const at = t.toLowerCase().indexOf(s)
+            if (at < 0) continue
+            here++
+            out.messages.push({ ...row(c.jid), id: m.id, text: (at > 40 ? '…' : '') + t.slice(at > 40 ? at - 25 : 0).replace(/\s+/g, ' ').slice(0, 140), at: m.at, fromMe: !!m.fromMe })
+            if (out.messages.length >= 60) break find
+          }
+        }
+        out.messages.sort((a, b) => b.at - a.at)
+      }
+      return out
+    },
+    /** A command tapped in the app: written in the owner's own chat and run there, like one that was typed. */
+    runCommand: async (text) => {
+      const sock = session.sock
+      if (!sock || session.status !== 'connected') throw new Error('not_running')
+      const sent = await sock.sendMessage(`${id}@s.whatsapp.net`, { text })
+      if (!sent?.key?.id) throw new Error('send_failed')
+      handle(sock, sent).catch((e) => console.log(`[${id}] command from the app failed: ${e?.name || 'Error'}`))
     },
     chatMsgs: (jid, limit = 200) => {
       jid = normJid(jid)
@@ -4226,8 +4273,16 @@ ${WEATHER_CODES[c.weather_code] || '🌡️'}
         } catch (e) { return reply('❌ ' + (SPY_TEXT[e?.message] || 'That did not work. Try again.')) }
       }
       if (await hubCommand(hubCtx)) return
-      return extraCommand({ cmd, q, args, arg, reply, sock, from, m, isGroup, isAdmin, botAdmin, isOwner, meta, target, sender, quoted, settings, save, p: config.PREFIX, num, getText })
+      if (await extraCommand({ cmd, q, args, arg, reply, sock, from, m, isGroup, isAdmin, botAdmin, isOwner, meta, target, sender, quoted, settings, save, p: config.PREFIX, num, getText })) return
+      // a typing mistake: ".sng" -> ".song" (never in groups for other people, a dot there is often just a dot)
+      if (isOwner || !isGroup) { const near = nearCommand(cmd); if (near) return await reply(`❓ Did you mean *${config.PREFIX}${near}*?`) }
+      return
   }
+  } catch (e) {
+    // never silent: whoever typed the command is told that it did not work
+    console.log(`[${id}] .${cmd} failed: ${e?.name || 'Error'} ${String(e?.message || '').slice(0, 120)}`)
+    await react('❌')?.catch?.(() => {})
+    await reply('❌ This command did not work right now. Try again in a minute.').catch(() => {})
   } finally {
     // a command picked from the tap menu: show that category again so the menu is never a dead end
     setTimeout(() => hubReshow(hubCtx).catch(() => {}), 900)
@@ -4235,6 +4290,7 @@ ${WEATHER_CODES[c.weather_code] || '🌡️'}
 }
 
 
-  startBot()
+  if (!hooks.test) startBot()
+  else session.testRun = (sock, m) => handle(sock, m)
   return session
 }

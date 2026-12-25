@@ -59,6 +59,40 @@ export const AUTO_KEYS = AUTO.map((a) => a[0])
 export const GROUP_KEYS = GROUPS.map((g) => g[0])
 export const CMD_GROUP = Object.fromEntries(GROUPS.flatMap(([key, , , , cmds]) => cmds.map((c) => [c, key])))
 
+// commands that are not in a group above (they cannot be turned off in the app)
+const OTHER = ['menu', 'help', 'language', 'alive', 'ping', 'owner', 'founder', 'jid', 'busy', 'autoreply', 'remind', 'lyrics', 'songinfo', 'poststatus', 'statuslist', 'statuscancel',
+  'ttslang', 'settings', 'mode', 'block', 'unblock', 'autobio', 'antidelete', 'autoread', 'autotyping', 'autorecording', 'autoreact', 'anticall', 'autostatus', 'statusreact', 'autosavestatus', 'statussend']
+export const COMMANDS = [...new Set([...Object.keys(CMD_GROUP), ...OTHER])]
+const steps = (a, b) => {   // how many letters are wrong; two letters in the wrong order count as one
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)])
+  for (let j = 1; j <= b.length; j++) d[0][j] = j
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1)
+  }
+  return d[a.length][b.length]
+}
+/** The command somebody meant ('' = nothing is near). */
+export function nearCommand(word) {
+  if (!/^[a-z0-9]{3,16}$/.test(word)) return ''
+  let best = '', n = word.length > 5 ? 2.5 : 1.5
+  for (const c of COMMANDS) { if (c.length < 3) continue; const k = steps(word, c) + (c[0] === word[0] ? 0 : 0.4); if (k < n) { n = k; best = c } }
+  return best
+}
+/** What the app's run button does with a line of a group: { names, hint }, or null when it needs a photo, a reply or a group. */
+const BY_HAND = new Set(['hide', 'reveal', 'boom', 'send', 'save', 'sticker', 'take', 'toimg', 'enhance', 'removebg', 'blur', 'ttt', 'ship', 'me'])
+export function runOf(group, line) {
+  if (group === 'group' || !line.startsWith('.')) return null
+  const names = line.split(' / ').map((x) => x.trim().split(/\s+/)[0].replace(/^\./, ''))
+  if (names.some((n) => BY_HAND.has(n))) return null
+  return { names, hint: names.length > 1 && !/<|>/.test(line) ? '' : line.split(' / ').at(-1).trim().split(/\s+/).slice(1).join(' ') }
+}
+/** May the app run this text? One known command, not one for groups. */
+export function mayRun(text) {
+  const c = /^\.([a-z0-9]{1,16})(\s|$)/.exec(text)?.[1]
+  return !!c && COMMANDS.includes(c) && CMD_GROUP[c] !== 'group' && !BY_HAND.has(c) && !['block', 'unblock', 'poststatus', 'mode'].includes(c)
+}
+
 // ======================= Telegram bot =======================
 export const TG_AUTO = [
   // [key, title, description, section]  (section: general | protect | alerts)
