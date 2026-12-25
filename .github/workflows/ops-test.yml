@@ -31,7 +31,7 @@ jobs:
             echo "DATA_KEY=$(openssl rand -hex 32)" >> /etc/ms-bot.env; echo "APK_SIG_ALLOW=$(printf "%064d" 1)" >> /etc/ms-bot.env
             systemctl daemon-reload; systemctl enable --now ms-bot cloudflared; sleep 15; journalctl -u ms-bot --no-pager -n 15 -o cat
             bash /root/ops-install.sh; printf 482915 | node /opt/ms-ops/ops.js pin; systemctl restart ms-ops; sleep 2
-            timeout 6000 node tools/ops/test.mjs; journalctl -u ms-ops --no-pager -n 80 -o cat
+            ufw allow 9100/tcp >/dev/null; timeout 5000 node tools/ops/test.mjs; journalctl -u ms-ops --no-pager -n 80 -o cat
           ' > /tmp/log/ops.txt 2>&1 || true
           cd /tmp/log && git init -q -b ops-log && git add -A && git -c user.name=build -c user.email=build@users.noreply.github.com commit -qm "${{ github.sha }}"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ops-log
