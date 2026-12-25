@@ -18,6 +18,10 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- Chat "Contact" attach: pick a contact to share -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- the photos of the phone in "Add status" (asked there; without it the phone's own picker opens) -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
     <application
         android:label="Zanebot"

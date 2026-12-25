@@ -62,22 +62,12 @@ class Zen {
     } catch (_) {}
   }
 
-  static Future<bool> hideText() async {
-    try {
-      return await const MethodChannel('zane/media').invokeMethod<bool>('zenHide') ?? false;
-    } catch (_) {
-      return false;
-    }
-  }
-
   /// The chat on the screen gets no notification.
   static final _rooms = <String>[];
   static void here(String chat, bool on) {
     on ? _rooms.add(chat) : _rooms.remove(chat);
     const MethodChannel('zane/media').invokeMethod('zenHere', {'chat': _rooms.isEmpty ? '' : _rooms.last}).catchError((_) => null);
   }
-
-  static void setHideText(bool v) => const MethodChannel('zane/media').invokeMethod('zenHide', {'on': v}).catchError((_) => null);
 
   /// No screenshots and no screen recording while [on] (Android; an iPhone has no such switch).
   static int _secure = 0;
@@ -704,6 +694,33 @@ class _ZenPeopleState extends State<_ZenPeople> {
           ),
         ]),
       );
+}
+
+/// Mute (8 hours, a week, always) or take it away again. [user] is an id, or 'all' for Everybody. True = something changed.
+Future<bool> zenMute(BuildContext context, String user, {required bool muted}) async {
+  int? hours;
+  if (!muted) {
+    hours = await showModalBottomSheet<int>(
+      context: context,
+      backgroundColor: VC.dialog,
+      showDragHandle: true,
+      builder: (s) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final (h, t) in [(8, tx('8 hours')), (168, tx('1 week')), (0, tx('Always'))])
+            ListTile(leading: Icon(Icons.notifications_off_outlined, color: VC.green), title: Text(t), onTap: () => Navigator.pop(s, h)),
+        ]),
+      ),
+    );
+    if (hours == null) return false;
+  }
+  try {
+    await Zen.post('mute', {'user': user, 'on': !muted, if (hours != null) 'hours': hours});
+    if (context.mounted) _say(context, muted ? tx('Unmuted') : tx('Muted'));
+    return true;
+  } catch (e) {
+    if (context.mounted) _say(context, _why(e));
+    return false;
+  }
 }
 
 /// A person's profile.

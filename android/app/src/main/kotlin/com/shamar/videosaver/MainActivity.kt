@@ -25,10 +25,16 @@ import java.security.spec.X509EncodedKeySpec
 class MainActivity : FlutterActivity() {
 
     private var pendingMicResult: MethodChannel.Result? = null
+    private var pendingGallery: MethodChannel.Result? = null
     private val MIC_REQ = 51
+    private val GALLERY_REQ = 4177
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == GALLERY_REQ) {
+            pendingGallery?.success(Gallery.allowed(this))   // "only some photos" counts too
+            pendingGallery = null
+        }
         if (requestCode == MIC_REQ) {
             val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
             pendingMicResult?.success(granted)
@@ -188,10 +194,18 @@ class MainActivity : FlutterActivity() {
                         ZenNotify.cancelAll(this)
                         result.success(true)
                     }
-                    "zenHide" -> {
-                        call.argument<Boolean>("on")?.let { ZenNotify.setHidden(this, it) }
-                        result.success(ZenNotify.hidden(this))
+                    // the photos of the phone, for a new status
+                    "galleryAsk" -> {
+                        if (Gallery.allowed(this)) result.success(true)
+                        else {
+                            pendingGallery?.success(false)
+                            pendingGallery = result
+                            requestPermissions(Gallery.permissions(), GALLERY_REQ)
+                        }
                     }
+                    "galleryList" -> Gallery.run(this, result) { Gallery.list(applicationContext) }
+                    "galleryThumb" -> { val id = call.argument<String>("id").orEmpty(); Gallery.run(this, result) { Gallery.thumb(applicationContext, id) } }
+                    "galleryPhoto" -> { val id = call.argument<String>("id").orEmpty(); Gallery.run(this, result) { Gallery.photo(applicationContext, id) } }
                     "zenHere" -> {
                         ZenNotify.here = call.argument<String>("chat").orEmpty()
                         if (ZenNotify.here.isNotEmpty()) ZenNotify.cancel(this, ZenNotify.here)

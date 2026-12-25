@@ -63,7 +63,7 @@ class _ZenProfilePageState extends State<ZenProfilePage> {
   }
 
   void _share() {
-    final p = _p!, link = zenLink('${p['link']}'), blocked = p['blocked'] == true;
+    final p = _p!, link = zenLink('${p['link']}'), blocked = p['blocked'] == true, muted = _u['mute'] == true;
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: VC.dialog,
@@ -89,15 +89,22 @@ class _ZenProfilePageState extends State<ZenProfilePage> {
         return SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(10, 0, 10, 14),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              b(Icons.link_rounded, tx('Copy link'), const Color(0xFF1D9BF0), () {
-                Clipboard.setData(ClipboardData(text: link));
-                _say(context, tr('copied'));
-              }),
-              b(Icons.share_rounded, tx('Share'), const Color(0xFF25D366), () => const MethodChannel('zane/media').invokeMethod('shareText', {'text': link}).catchError((_) => null)),
-              b(Icons.edit_rounded, tx('Edit name'), VC.green, _editName),
-              b(Icons.block_rounded, blocked ? tx('Unblock') : tx('Block'), VC.red, () => _act('block', {'user': _u['id'], 'on': !blocked}, blocked ? null : tx('Blocked'))),
-              b(Icons.flag_rounded, tx('Report'), const Color(0xFF8A5FB8), () => zenReport(context, '${_u['id']}', name: '${_p!['name']}')),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                b(Icons.link_rounded, tx('Copy link'), const Color(0xFF1D9BF0), () {
+                  Clipboard.setData(ClipboardData(text: link));
+                  _say(context, tr('copied'));
+                }),
+                b(Icons.share_rounded, tx('Share'), const Color(0xFF25D366), () => const MethodChannel('zane/media').invokeMethod('shareText', {'text': link}).catchError((_) => null)),
+                b(Icons.edit_rounded, tx('Edit name'), VC.green, _editName),
+              ]),
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                b(muted ? Icons.notifications_active_rounded : Icons.notifications_off_rounded, muted ? tx('Unmute') : tx('Mute'), const Color(0xFFE08A00), () async {
+                  if (await zenMute(context, '${_u['id']}', muted: muted)) _load();
+                }),
+                b(Icons.block_rounded, blocked ? tx('Unblock') : tx('Block'), VC.red, () => _act('block', {'user': _u['id'], 'on': !blocked}, blocked ? null : tx('Blocked'))),
+                b(Icons.flag_rounded, tx('Report'), const Color(0xFF8A5FB8), () => zenReport(context, '${_u['id']}', name: '${_p!['name']}')),
+              ]),
             ]),
           ),
         );
@@ -219,15 +226,11 @@ class ZenMeTab extends StatefulWidget {
 
 class _ZenMeTabState extends State<ZenMeTab> {
   Map<String, dynamic>? _p;
-  bool _hide = false;
 
   @override
   void initState() {
     super.initState();
     _load();
-    Zen.hideText().then((v) {
-      if (mounted) setState(() => _hide = v);
-    });
   }
 
   Future<void> _load() async {
@@ -280,16 +283,6 @@ class _ZenMeTabState extends State<ZenMeTab> {
               onTap: () {
                 final id = (p?['link'] ?? widget.d['link'] ?? '').toString();
                 if (id.isNotEmpty) const MethodChannel('zane/media').invokeMethod('shareText', {'text': zenLink(id)}).catchError((_) => null);
-              },
-            ),
-            SwitchListTile(
-              secondary: Icon(Icons.visibility_off_rounded, color: VC.green),
-              title: Text(tx('Hide message in notifications')),
-              value: _hide,
-              activeColor: VC.green,
-              onChanged: (v) {
-                setState(() => _hide = v);
-                Zen.setHideText(v);
               },
             ),
           ]),

@@ -150,7 +150,9 @@ const suggestNames = (base, acc) => {
 }
 const userOf = (id) => db.users[byId.get(String(id || ''))]
 const online = (id) => now() - (live.get(id) || 0) < ONLINE_MS
-const face = (u, viewer) => ({ id: u.id, name: u.name, pv: u.pv || 0, online: online(u.id), ...(viewer?.nicks?.[u.id] ? { nick: viewer.nicks[u.id] } : {}) })
+/** Muted by `u`? key = a person's id, or 'all' for the public room. The other person is never told. */
+const muted = (u, key) => { const t = u?.mutes && Object.hasOwn(u.mutes, key) ? u.mutes[key] : 0; return t === -1 || t > now() }
+const face = (u, viewer) => ({ id: u.id, name: u.name, pv: u.pv || 0, online: online(u.id), ...(viewer?.nicks?.[u.id] ? { nick: viewer.nicks[u.id] } : {}), ...(viewer && muted(viewer, u.id) ? { mute: true } : {}) })
 /** The permanent id in a profile link: random, and it stays when the name is changed. */
 const linkOf = (u) => { if (!u.link) { u.link = newId(8); save() } return u.link }
 const pairKey = (a, b) => [a, b].sort().join('_')
@@ -191,7 +193,7 @@ function ping(u, fallback) {
   C.notify(acc, 'Zen Chat', fallback, Object.keys(u.push || {}))
 }
 const S = zenSocial({ db: () => db, now, newId, save, userOf: (id) => userOf(id), face: (u, v) => face(u, v), shut: (u) => shut(u), blockedPair: (a, b) => blockedPair(a, b), limit: (...a) => limit(...a),
-  clean: cleanText, hasBadWord, makeFile, getFile, ping, linkOf })
+  clean: cleanText, hasBadWord, makeFile, getFile, ping, linkOf, muted })
 
 // ---------------- messages ----------------
 const textOf = (m) => m.k === 'photo' ? '📷' : m.k === 'voice' ? '🎤' : m.text
@@ -305,7 +307,7 @@ async function sendMsg(me, other, body) {
   save()
   wake(key)
   if (other) {
-    if (!blockedPair(me, other) && (other.push || !online(other.id)) && now() - (told.get(`${other.id}|${me.id}`) || 0) > (other.push ? 2000 : 10 * MIN)) {
+    if (!blockedPair(me, other) && !muted(other, me.id) && (other.push || !online(other.id)) && now() - (told.get(`${other.id}|${me.id}`) || 0) > (other.push ? 2000 : 10 * MIN)) {
       told.set(`${other.id}|${me.id}`, now())
       ping(other, `@${me.name} sent you a message`)   // never the words themselves
     }
@@ -420,7 +422,7 @@ export async function zenApp(req, res, url, body, { acc, sendFile }) {
     const u = userOf(body.u), f = u?.photo && !(u.id !== me.id && blockedPair(me, u)) ? getFile(u.photo) : null
     return f ? sendFile({ data: f, mime: 'image/jpeg' }) : send(res, 404, { error: 'not_found' })
   }
-  if (p.startsWith('status') || ['profile', 'follows', 'follow', 'answer', 'settings', 'nick', 'news'].includes(p)) {
+  if (p.startsWith('status') || ['profile', 'follows', 'follow', 'answer', 'settings', 'nick', 'mute', 'news'].includes(p)) {
     const r = await S.route(p, post, me, body, sendFile)
     if (r) return r[0] === 0 ? undefined : send(res, ...r)
   }
@@ -442,7 +444,7 @@ export async function zenApp(req, res, url, body, { acc, sendFile }) {
     return send(res, 200, { ok: true, me: face(me), count: count(), inbox: S.inbox(me), priv: !!me.priv, link: linkOf(me), all: S.allState(me), shut: shut(me),
       status: { mine: st.mine, people: st.people.slice(0, 40) },
       here: Object.values(db.users).filter((u) => u.id !== me.id && !u.banned && online(u.id) && !blockedPair(me, u)).slice(0, 20).map((u) => face(u, me)), pairs: pairs.slice(0, 200),
-      room: { last: last ? { ...out(last, me), name: userOf(last.from)?.name || '' } : null, new: Math.min(99, room.filter((m) => m.at > (me.roomRead || 0) && m.from !== me.id && !m.gone).length) },
+      room: { ...(muted(me, 'all') ? { mute: true } : {}), last: last ? { ...out(last, me), name: userOf(last.from)?.name || '' } : null, new: Math.min(99, room.filter((m) => m.at > (me.roomRead || 0) && m.from !== me.id && !m.gone).length) },
       blocked: (me.blocked || []).map((id) => userOf(id)).filter(Boolean).map((u) => ({ id: u.id, name: u.name, pv: 0 })) })
   }
   if (p === 'people') {   // who is here now; with a search also people who are not
@@ -619,19 +621,19 @@ export async function zenPush(req, res, url, body, { sendFile, phonesOf }) {
     const ids = k.split('_')
     if (!ids.includes(me.id)) continue
     const o = userOf(ids[0] === me.id ? ids[1] : ids[0])
-    if (!o || blockedPair(me, o)) continue
+    if (!o || blockedPair(me, o) || muted(me, o.id)) continue
     const fresh = x.msgs.filter((m) => m.from === o.id && m.at > (x.read?.[me.id] || 0) && !m.gone)
     if (fresh.length) items.push({ chat: o.id, title: me.nicks?.[o.id] || `@${o.name}`, u: o.id, pv: o.pv || 0, at: fresh.at(-1).at, mid: fresh.at(-1).id, photo: fresh.at(-1).k === 'photo',
       lines: fresh.slice(-5).map((m) => textOf(m).slice(0, 200)), reply: true })
   }
-  for (const n of (me.news || []).filter((x) => (x.k === 'mention' || x.k === 'reply') && x.at > (me.readA || 0)).slice(-5)) {
+  if (!muted(me, 'all')) for (const n of (me.news || []).filter((x) => (x.k === 'mention' || x.k === 'reply') && x.at > (me.readA || 0) && !muted(me, x.from)).slice(-5)) {
     const o = userOf(n.from)
     if (o) items.push({ chat: 'all', title: `${me.nicks?.[o.id] || '@' + o.name} · Everybody`, u: o.id, pv: o.pv || 0, at: n.at, mid: n.mid || '', re: n.mid || '', lines: [n.text || ''], reply: true,
       photo: db.room.some((m) => m.id === n.mid && m.k === 'photo' && !m.gone && !m.hid) })
   }
   const inbox = S.inbox(me)
   if (inbox.followers.new && inbox.followers.last) items.push({ chat: 'followers', title: 'New followers', at: inbox.followers.last.at, lines: [`@${inbox.followers.last.name} ${inbox.followers.last.k === 'request' ? 'wants to follow you' : inbox.followers.last.k === 'accept' ? 'accepted your request' : 'followed you'}`] })
-  const st = (me.news || []).filter((x) => x.k === 'smention' && x.at > (me.readA || 0)).at(-1)
+  const st = (me.news || []).filter((x) => x.k === 'smention' && x.at > (me.readA || 0) && !muted(me, x.from)).at(-1)
   if (st && userOf(st.from)) items.push({ chat: 'activity', title: 'Zen Chat', at: st.at, lines: [`@${userOf(st.from).name} mentioned you in a status`] })
   if (inbox.zanebot?.new) items.push({ chat: 'zanebot', title: 'Zanebot ✓', at: inbox.zanebot.last.at, lines: ['A message about your account'] })
   return send(res, 200, { ok: true, items: items.sort((a, b) => a.at - b.at).slice(-10) })

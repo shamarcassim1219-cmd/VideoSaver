@@ -60,10 +60,11 @@ class _ZenStatusTabState extends State<ZenStatusTab> {
   Widget build(BuildContext context) {
     final d = _d, mine = d?['mine'] as Map?;
     final people = ((d?['people'] as List?) ?? const []).cast<Map>();
-    final fresh = people.where((g) => ((g['new'] as num?) ?? 0) > 0).toList(), old = people.where((g) => ((g['new'] as num?) ?? 0) == 0).toList();
+    final loud = people.where((g) => g['mute'] != true).toList(), quiet = people.where((g) => g['mute'] == true).toList();
+    final fresh = loud.where((g) => ((g['new'] as num?) ?? 0) > 0).toList(), old = loud.where((g) => ((g['new'] as num?) ?? 0) == 0).toList();
     return Scaffold(
       appBar: AppBar(title: Text(tx('Status'), style: const TextStyle(fontWeight: FontWeight.w800))),
-      floatingActionButton: FloatingActionButton(backgroundColor: VC.green, foregroundColor: Colors.white, tooltip: tx('Add status'), onPressed: () => _open(const ZenStatusAdd()), child: const Icon(Icons.add_rounded)),
+      floatingActionButton: FloatingActionButton(backgroundColor: VC.green, foregroundColor: Colors.white, tooltip: tx('Add status'), onPressed: () => _open(const ZenStatusPick()), child: const Icon(Icons.add_rounded)),
       body: d == null
           ? Center(child: CircularProgressIndicator(color: VC.green))
           : RefreshIndicator(
@@ -74,7 +75,7 @@ class _ZenStatusTabState extends State<ZenStatusTab> {
                     leading: CircleAvatar(radius: 26, backgroundColor: VC.greenSoft, child: Icon(Icons.add_rounded, color: VC.green)),
                     title: Text(tx('My status'), style: const TextStyle(fontWeight: FontWeight.w700)),
                     subtitle: Text(tx('Tap to add status'), style: TextStyle(fontSize: 12.5, color: VC.sub)),
-                    onTap: () => _open(const ZenStatusAdd()),
+                    onTap: () => _open(const ZenStatusPick()),
                   )
                 else
                   _row(mine, [mine], 0, mine: true),
@@ -82,8 +83,212 @@ class _ZenStatusTabState extends State<ZenStatusTab> {
                 for (var i = 0; i < fresh.length; i++) _row(fresh[i], fresh, i),
                 if (old.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 0), child: SectionLabel(tx('Viewed updates'))),
                 for (var i = 0; i < old.length; i++) _row(old[i], old, i),
+                if (quiet.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 0), child: SectionLabel(tx('Muted'))),
+                for (var i = 0; i < quiet.length; i++) _row(quiet[i], quiet, i),
               ]),
             ),
+    );
+  }
+}
+
+/// "+": the photos of the phone right away, with Camera and Text above them (like WhatsApp).
+class ZenStatusPick extends StatefulWidget {
+  const ZenStatusPick({super.key});
+  @override
+  State<ZenStatusPick> createState() => _ZenStatusPickState();
+}
+
+class _ZenStatusPickState extends State<ZenStatusPick> {
+  static const _ch = MethodChannel('zane/media');
+  static const _max = 10;
+  List<String>? _ids; // null = not known yet
+  final _thumbs = <String, Future<Uint8List?>>{};
+  final _picked = <String>[];
+  bool _many = false, _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    var l = <String>[];
+    try {
+      if (Platform.isAndroid && await _ch.invokeMethod<bool>('galleryAsk') == true) l = await _ch.invokeListMethod<String>('galleryList') ?? [];
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() => _ids = l);
+    if (l.isEmpty) _system(); // not allowed (or an iPhone): the phone's own picker, which needs no permission
+  }
+
+  Future<Uint8List?> _thumb(String id) => _thumbs[id] ??= _ch.invokeMethod<Uint8List>('galleryThumb', {'id': id}).catchError((_) => null);
+
+  Future<void> _system() async {
+    try {
+      final l = await ImagePicker().pickMultiImage(maxWidth: 1600, maxHeight: 1600, imageQuality: 82);
+      if (l.isNotEmpty && mounted) await _post([for (final x in l.take(_max)) x.readAsBytes]);
+    } catch (_) {
+      if (mounted) _say(context, tr('retry'));
+    }
+  }
+
+  Future<void> _camera() async {
+    try {
+      final x = await ImagePicker().pickImage(source: ImageSource.camera, maxWidth: 1600, maxHeight: 1600, imageQuality: 82);
+      if (x != null && mounted) await _post([x.readAsBytes]);
+    } catch (_) {
+      if (mounted) _say(context, tr('retry'));
+    }
+  }
+
+  Future<void> _text() async {
+    if (await Navigator.of(context).push<bool>(smoothRoute(const ZenStatusAdd())) == true && mounted) Navigator.of(context).pop();
+  }
+
+  void _tap(String id) {
+    if (_busy) return;
+    if (!_many) {
+      _post([() => _full(id)]);
+      return;
+    }
+    if (!_picked.contains(id) && _picked.length >= _max) return _say(context, tx('10 photos at a time.'));
+    setState(() {
+      _picked.contains(id) ? _picked.remove(id) : _picked.add(id);
+      if (_picked.isEmpty) _many = false;
+    });
+  }
+
+  Future<Uint8List> _full(String id) async => (await _ch.invokeMethod<Uint8List>('galleryPhoto', {'id': id}))!;
+
+  /// Every photo through the editor (crop, draw, caption) first, then all of them are sent.
+  Future<void> _post(List<Future<Uint8List> Function()> photos) async {
+    if (_busy) return;
+    final ready = <EditedPhoto>[];
+    try {
+      for (final read in photos) {
+        final bytes = await read();
+        if (!mounted) return;
+        final e = await PhotoEditor.open(context, bytes, allowOnce: false);
+        if (!mounted) return;
+        if (e == null) continue; // closed: this one is left out
+        if (e.bytes.length > 3400000) {
+          _say(context, tr('mediaTooBig'));
+          continue;
+        }
+        ready.add(e);
+      }
+      if (ready.isEmpty) return;
+      setState(() => _busy = true);
+      while (ready.isNotEmpty) {
+        await Zen.post('status/add', {'image': base64Encode(ready.first.bytes), 'text': ready.first.caption.trim()});
+        ready.removeAt(0);
+      }
+      if (mounted) Navigator.of(context).pop();
+      return;
+    } on BotError catch (e) {
+      if (mounted) _say(context, _why(e));
+    } catch (_) {
+      if (mounted) _say(context, tr('retry'));
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Widget _tile(IconData i, String t, VoidCallback f) => Expanded(
+        child: Material(
+          color: VC.card,
+          borderRadius: BorderRadius.circular(18),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: _busy ? null : f,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Column(children: [Icon(i, color: VC.green, size: 28), const SizedBox(height: 6), Text(t, style: const TextStyle(fontWeight: FontWeight.w600))]),
+            ),
+          ),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final ids = _ids;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(tx('Add status'), style: const TextStyle(fontWeight: FontWeight.w800)),
+        actions: [
+          if (ids != null && ids.isNotEmpty)
+            IconButton(
+              tooltip: tx('Choose more'),
+              icon: Icon(_many ? Icons.close_rounded : Icons.library_add_check_outlined),
+              onPressed: _busy
+                  ? null
+                  : () => setState(() {
+                        _many = !_many;
+                        _picked.clear();
+                      }),
+            ),
+        ],
+      ),
+      floatingActionButton: _picked.isEmpty || _busy
+          ? null
+          : FloatingActionButton.extended(
+              backgroundColor: VC.green,
+              foregroundColor: Colors.white,
+              onPressed: () => _post([for (final id in _picked) () => _full(id)]),
+              icon: const Icon(Icons.arrow_forward_rounded),
+              label: Text('${_picked.length}'),
+            ),
+      body: Stack(children: [
+        Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+            child: Row(children: [_tile(Icons.photo_camera_rounded, tr('attachCamera'), _camera), const SizedBox(width: 10), _tile(Icons.text_fields_rounded, tx('Text'), _text)]),
+          ),
+          Expanded(
+            child: ids == null
+                ? Center(child: CircularProgressIndicator(color: VC.green))
+                : ids.isEmpty
+                    ? Center(child: OutlinedButton.icon(onPressed: _busy ? null : _system, icon: const Icon(Icons.photo_library_outlined), label: Text(tx('Choose photos'))))
+                    : GridView.builder(
+                        padding: const EdgeInsets.only(bottom: 90),
+                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, mainAxisSpacing: 2, crossAxisSpacing: 2),
+                        itemCount: ids.length,
+                        itemBuilder: (_, i) {
+                          final id = ids[i], at = _picked.indexOf(id);
+                          return GestureDetector(
+                            key: ValueKey(id),
+                            onTap: () => _tap(id),
+                            onLongPress: () {
+                              if (_many || _busy) return;
+                              setState(() => _many = true);
+                              _tap(id);
+                            },
+                            child: Stack(fit: StackFit.expand, children: [
+                              ColoredBox(color: VC.card),
+                              FutureBuilder<Uint8List?>(
+                                future: _thumb(id),
+                                builder: (_, s) => s.data == null ? const SizedBox.shrink() : Image.memory(s.data!, fit: BoxFit.cover, gaplessPlayback: true, errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+                              ),
+                              if (_many)
+                                Align(
+                                  alignment: Alignment.topRight,
+                                  child: Container(
+                                    margin: const EdgeInsets.all(6),
+                                    width: 24,
+                                    height: 24,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(color: at < 0 ? Colors.black26 : VC.green, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 1.6)),
+                                    child: at < 0 ? null : Text('${at + 1}', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+                                  ),
+                                ),
+                            ]),
+                          );
+                        },
+                      ),
+          ),
+        ]),
+        if (_busy) ColoredBox(color: Colors.black38, child: Center(child: CircularProgressIndicator(color: VC.green))),
+      ]),
     );
   }
 }
@@ -319,25 +524,12 @@ class _ZenStatusAddState extends State<ZenStatusAdd> {
     setState(() => _busy = true);
     try {
       await Zen.post('status/add', b);
-      if (mounted) Navigator.of(context).pop();
+      if (mounted) Navigator.of(context).pop(true);
       return;
     } catch (e) {
       if (mounted) _say(context, _why(e));
     }
     if (mounted) setState(() => _busy = false);
-  }
-
-  Future<void> _photo() async {
-    try {
-      final x = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1600, maxHeight: 1600, imageQuality: 82);
-      if (x == null || !mounted) return;
-      final e = await PhotoEditor.open(context, await x.readAsBytes(), caption: _text.text.trim(), allowOnce: false);
-      if (e == null || !mounted) return;
-      if (e.bytes.length > 3400000) return _say(context, tr('mediaTooBig'));
-      await _post({'image': base64Encode(e.bytes), 'text': e.caption.trim()});
-    } catch (_) {
-      if (mounted) _say(context, tr('retry'));
-    }
   }
 
   @override
@@ -348,7 +540,6 @@ class _ZenStatusAddState extends State<ZenStatusAdd> {
           foregroundColor: Colors.white,
           actions: [
             IconButton(tooltip: tx('Colour'), icon: const Icon(Icons.palette_outlined), onPressed: () => setState(() => _bg = (_bg + 1) % _statusColors.length)),
-            IconButton(tooltip: tx('Add a photo'), icon: const Icon(Icons.photo_camera_outlined), onPressed: _busy ? null : _photo),
           ],
         ),
         floatingActionButton: FloatingActionButton(

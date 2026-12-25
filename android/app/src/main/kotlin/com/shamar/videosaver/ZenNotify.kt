@@ -42,9 +42,6 @@ object ZenNotify {
         createChannel(c)
     }
 
-    fun hidden(c: Context) = prefs(c).getBoolean("zen_hide", false)
-    fun setHidden(c: Context, on: Boolean) = prefs(c).edit().putBoolean("zen_hide", on).apply()
-
     fun createChannel(c: Context) {
         if (Build.VERSION.SDK_INT < 26) return
         val nm = manager(c)
@@ -132,7 +129,7 @@ object ZenNotify {
             if (appFront && chat == here) continue
             val lines = x.optJSONArray("lines")
             val text = if (lines == null) "" else (0 until lines.length()).joinToString("\n") { lines.optString(it) }
-            show(c, x, text, hidden(c))
+            show(c, x, text, false)
             shown.add(chat)
         }
         // read somewhere else in the meantime

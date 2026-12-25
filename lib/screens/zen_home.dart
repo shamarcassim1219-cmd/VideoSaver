@@ -83,8 +83,8 @@ class _ZenHomeState extends State<_ZenHome> with WidgetsBindingObserver {
     final inbox = (_d?['inbox'] as Map?) ?? const {};
     int n(String k) => (((inbox[k] as Map?)?['new']) as num?)?.toInt() ?? 0;
     final pairs = ((_d?['pairs'] as List?) ?? const []).cast<Map>();
-    final unread = n('followers') + n('activity') + n('zanebot') + pairs.where((p) => ((p['new'] as num?) ?? 0) > 0).length;
-    final status = (((_d?['status'] as Map?)?['people'] as List?) ?? const []).cast<Map>().where((g) => ((g['new'] as num?) ?? 0) > 0).length;
+    final unread = n('followers') + n('activity') + n('zanebot') + pairs.where((p) => p['mute'] != true && ((p['new'] as num?) ?? 0) > 0).length;
+    final status = (((_d?['status'] as Map?)?['people'] as List?) ?? const []).cast<Map>().where((g) => g['mute'] != true && ((g['new'] as num?) ?? 0) > 0).length;
     Widget tab(int i, IconData icon, String label, int badge) {
       final on = _tab == i;
       return Expanded(
@@ -142,8 +142,9 @@ class _ZenHomeState extends State<_ZenHome> with WidgetsBindingObserver {
     return who + switch (m['k']) { 'photo' => tx('Photo'), 'voice' => tx('Voice message'), 'gone' => tx('Deleted'), 'hidden' => tx('Hidden'), _ => (m['text'] ?? '').toString().replaceAll('\n', ' ') };
   }
 
-  Widget _row({required Widget face, required Widget title, required String line, required VoidCallback onTap, String time = '', int badge = 0, Color? badgeColor}) => InkWell(
+  Widget _row({required Widget face, required Widget title, required String line, required VoidCallback onTap, VoidCallback? onHold, String time = '', int badge = 0, Color? badgeColor}) => InkWell(
         onTap: onTap,
+        onLongPress: onHold,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           child: Row(children: [
@@ -171,8 +172,9 @@ class _ZenHomeState extends State<_ZenHome> with WidgetsBindingObserver {
         ),
       );
 
-  Widget _title(String t, {bool tick = false}) => Row(mainAxisSize: MainAxisSize.min, children: [
+  Widget _title(String t, {bool tick = false, bool mute = false}) => Row(mainAxisSize: MainAxisSize.min, children: [
         Flexible(child: Text(t, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700))),
+        if (mute) Padding(padding: const EdgeInsets.only(left: 5), child: Icon(Icons.notifications_off_rounded, size: 15, color: VC.sub)),
         if (tick) const Padding(padding: EdgeInsets.only(left: 4), child: ZenTick(size: 16)),
       ]);
 
@@ -200,7 +202,7 @@ class _ZenHomeState extends State<_ZenHome> with WidgetsBindingObserver {
 
   List<StripItem> _strip(Map d) {
     final st = (d['status'] as Map?) ?? const {}, me = (d['me'] as Map?) ?? const {};
-    final mine = st['mine'] as Map?, people = ((st['people'] as List?) ?? const []).cast<Map>();
+    final mine = st['mine'] as Map?, people = ((st['people'] as List?) ?? const []).cast<Map>().where((g) => g['mute'] != true).toList();
     List<bool> seen(Map g) => [for (final x in ((g['items'] as List?) ?? const [])) (x as Map)['seen'] == true];
     void view(List<Map> groups, int i) => _open(ZenStatusViewer(groups: groups, start: i));
     return [
@@ -209,11 +211,29 @@ class _ZenHomeState extends State<_ZenHome> with WidgetsBindingObserver {
         add: true,
         seen: mine == null ? const [] : [for (final _ in (mine['items'] as List)) false],
         face: (s) => ZenFace.of({...me, 'online': false}, size: s),
-        onTap: () => mine == null ? _open(const ZenStatusAdd()) : view([mine], 0),
+        onTap: () => mine == null ? _open(const ZenStatusPick()) : view([mine], 0),
+        onAdd: () => _open(const ZenStatusPick()),
       ),
       for (var i = 0; i < people.length; i++)
         StripItem(name: '${people[i]['nick'] ?? people[i]['name']}', seen: seen(people[i]), face: (s) => ZenFace.of({...people[i], 'online': false}, size: s), onTap: () => view(people, i)),
     ];
+  }
+
+  /// Hold a chat: Mute or Unmute.
+  Future<void> _mute(String id, bool muted) async {
+    final go = await showModalBottomSheet<bool>(
+      context: context,
+      backgroundColor: VC.dialog,
+      showDragHandle: true,
+      builder: (s) => SafeArea(
+        child: ListTile(
+          leading: Icon(muted ? Icons.notifications_active_outlined : Icons.notifications_off_outlined, color: VC.green),
+          title: Text(muted ? tx('Unmute') : tx('Mute')),
+          onTap: () => Navigator.pop(s, true),
+        ),
+      ),
+    );
+    if (go == true && mounted && await zenMute(context, id, muted: muted)) _load();
   }
 
   Widget _chats(Map d) {
@@ -224,10 +244,12 @@ class _ZenHomeState extends State<_ZenHome> with WidgetsBindingObserver {
     final asked = pairs.where((p) => p['req'] == true).toList(), known = pairs.where((p) => p['req'] != true).toList();
     Widget pair(Map u) => _row(
           face: ZenFace.of(u, size: 48),
-          title: _title(zenName(u)),
+          title: _title(zenName(u), mute: u['mute'] == true),
           line: _line(u['last'] as Map?),
           time: _when(u['at'] as num? ?? 0),
           badge: n(u),
+          badgeColor: u['mute'] == true ? VC.sub : null,
+          onHold: () => _mute('${u['id']}', u['mute'] == true),
           onTap: () => _open(ZenRoom(other: u.cast<String, dynamic>())),
         );
     return RefreshIndicator(
@@ -244,7 +266,7 @@ class _ZenHomeState extends State<_ZenHome> with WidgetsBindingObserver {
             ringOld: Colors.white54,
             ringFresh: Colors.white,
             title: const Text('Zen Chat'),
-            actions: [IconButton(tooltip: tx('Search a name'), onPressed: () => _open(const _ZenPeople()), icon: const Icon(Icons.search_rounded, color: Colors.white))],
+            actions: [IconButton(tooltip: tx('Search a name'), onPressed: () => _open(const _ZenPeople()), icon: const Icon(Icons.search_rounded, color: Colors.white, size: 25))],
             items: _strip(d),
           ),
         ),
@@ -257,10 +279,12 @@ class _ZenHomeState extends State<_ZenHome> with WidgetsBindingObserver {
                 type: MaterialType.transparency,
                 child: _row(
                   face: _round(Icons.groups_rounded, const Color(0xFF1B7F5A)),
-                  title: _title(tx('Everybody')),
+                  title: _title(tx('Everybody'), mute: room['mute'] == true),
                   line: room['last'] == null ? tx('{n} here now', {'n': '$count'}) : _line(room['last'] as Map?, room: true),
                   time: count > 0 && room['last'] != null ? tx('{n} here now', {'n': '$count'}) : '',
                   badge: (room['new'] as num?)?.toInt() ?? 0,
+                  badgeColor: room['mute'] == true ? VC.sub : null,
+                  onHold: () => _mute('all', room['mute'] == true),
                   onTap: () => _open(const ZenRoom()),
                 ),
               ),

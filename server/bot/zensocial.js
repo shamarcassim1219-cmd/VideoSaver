@@ -24,7 +24,7 @@ export function zenSocial(Z) {
     l.push({ id: newId(6), k, from: from.id, at: now(), ...more })
     if (l.length > NEWS_KEEP) l.splice(0, l.length - NEWS_KEEP)
     save()
-    Z.ping(to, `@${from.name} ${WORDS[k]}`)
+    if (!Z.muted(to, from.id) && !(more.where === 'room' && Z.muted(to, 'all'))) Z.ping(to, `@${from.name} ${WORDS[k]}`)
   }
   const WORDS = { follow: 'followed you', request: 'wants to follow you', accept: 'accepted your request', mention: 'mentioned you', reply: 'replied to you', smention: 'mentioned you in a status' }
   const FOLLOW_KINDS = ['follow', 'request', 'accept']
@@ -71,7 +71,7 @@ export function zenSocial(Z) {
     for (const g of all) { g.at = g.items.at(-1).at; g.new = g.items.filter((x) => !x.seen).length }
     const mine = all.find((g) => g.id === me.id) || null
     // somebody with a new one comes to the front again; then the ones already looked at
-    const others = all.filter((g) => g.id !== me.id).sort((a, b) => (b.new > 0) - (a.new > 0) || b.at - a.at)
+    const others = all.filter((g) => g.id !== me.id).sort((a, b) => !!a.mute - !!b.mute || (b.new > 0) - (a.new > 0) || b.at - a.at)
     return { mine, people: others.slice(0, 200) }
   }
   const statusById = (id) => liveStatus().find((s) => s.id === id)
@@ -216,6 +216,19 @@ export function zenSocial(Z) {
       if (Object.keys(me.nicks).length > 2000) delete me.nicks[Object.keys(me.nicks)[0]]
       save()
       return [200, { ok: true, nick: n }]
+    }
+    if (p === 'mute') {   // hours: 8, 168 or 0 = always; on: false takes it away
+      if (!post) return needPost
+      const key = body.user === 'all' ? 'all' : u()?.id
+      if (!key) return gone
+      const h = +body.hours || 0
+      me.mutes = Object.fromEntries(Object.entries(me.mutes || {}).filter(([k, t]) => k !== key && (t === -1 || t > now())))
+      if (body.on !== false) {
+        if (Object.keys(me.mutes).length >= 1000) return [429, { error: 'many', message: 'Too many tries. Wait a little.' }]
+        me.mutes[key] = h > 0 ? now() + Math.min(h, 24 * 365) * HOUR : -1
+      }
+      save()
+      return [200, { ok: true, mute: body.on !== false }]
     }
     if (p === 'news') return [200, openBox(me, body.box === 'followers' || body.box === 'zanebot' ? body.box : 'activity')]
     if (p === 'status') return [200, { ok: true, ...statusList(me), all: allState(me) }]

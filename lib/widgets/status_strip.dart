@@ -48,7 +48,8 @@ class StripItem {
   final List<bool> seen;
   final VoidCallback onTap;
   final bool add; // the small "+" of "My status"
-  const StripItem({required this.name, required this.face, required this.seen, required this.onTap, this.add = false});
+  final VoidCallback? onAdd; // what the "+" itself does, when it is not the same as the circle
+  const StripItem({required this.name, required this.face, required this.seen, required this.onTap, this.add = false, this.onAdd});
 }
 
 /// The status circles on top of a chat list: big when the list is at its top, and small ones next to the title once the
@@ -102,7 +103,14 @@ class StatusHeader extends SliverPersistentHeaderDelegate {
                           Stack(clipBehavior: Clip.none, children: [
                             x.seen.isEmpty ? SizedBox(width: 62, height: 62, child: Center(child: x.face(52))) : StatusRing(seen: x.seen, fresh: ringFresh, old: ringOld, child: x.face(52)),
                             if (x.add)
-                              const Positioned(right: 0, bottom: 0, child: CircleAvatar(radius: 10, backgroundColor: Color(0xFF1B7F5A), child: Icon(Icons.add_rounded, size: 15, color: Colors.white))),
+                              Positioned(
+                                right: 0,
+                                bottom: 0,
+                                child: GestureDetector(
+                                  onTap: x.onAdd ?? x.onTap,
+                                  child: const CircleAvatar(radius: 11, backgroundColor: Colors.white, child: CircleAvatar(radius: 9.5, backgroundColor: Color(0xFF1B7F5A), child: Icon(Icons.add_rounded, size: 15, color: Colors.white))),
+                                ),
+                              ),
                           ]),
                           const SizedBox(height: 4),
                           Text(x.name, maxLines: 1, overflow: TextOverflow.ellipsis, textScaler: TextScaler.noScaling, style: TextStyle(fontSize: 11.5, color: text)),
@@ -120,6 +128,9 @@ class StatusHeader extends SliverPersistentHeaderDelegate {
             height: _bar,
             child: Row(children: [
               if (back && Navigator.of(context).canPop()) BackButton(color: text) else const SizedBox(width: 16),
+              // title and small circles share what the buttons leave: the buttons are at the very edge
+              Expanded(
+                child: Row(children: [
               Flexible(child: DefaultTextStyle.merge(style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: text), maxLines: 1, overflow: TextOverflow.ellipsis, child: title)),
               const SizedBox(width: 10),
               if (small.isNotEmpty && t > 0.6)
@@ -137,7 +148,8 @@ class StatusHeader extends SliverPersistentHeaderDelegate {
                     ),
                   ),
                 ),
-              const Spacer(),
+                ]),
+              ),
               ...actions,
               const SizedBox(width: 4),
             ]),
