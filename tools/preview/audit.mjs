@@ -68,6 +68,28 @@ try {
     ok(!(await call('/api/support/list', { token: t, dev: D })).t.includes('secret of A'), who + ' sees the chat of A')
     for (const r of ['thread', 'send', 'human', 'img', 'typing']) { const a = await call('/api/support/' + r, { token: t, dev: D, body: { id, text: 'x', name: 'x', acc: 'a', account: 'a@audit.test' } }); ok(a.c === 404 || r === 'typing', `${who} reaches ${r} of A: ${a.c}`); ok(!a.t.includes('secret of A'), who + ' reads A') }
   }
+  // the live agent: in line while offline, one at a time, and nobody but the admin moves it (no AI key here: the fixed texts answer)
+  { const wait = () => new Promise((k) => setTimeout(k, 150)), D2 = 'android-audit-phone-000b'; await wait()
+    const see = async (t, d, i) => (await call('/api/support/thread?id=' + i, { token: t, dev: d })).j?.thread, a1 = await see(TA, D, id)
+    ok(a1?.queue?.n === 1 && a1.queue.here === false && !a1.live, 'A is not first in line ' + JSON.stringify(a1?.queue))
+    ok(!('email' in a1) && !('about' in a1) && !('device' in a1), 'the app is told too much of a chat')
+    const h2 = await call('/api/support/new', { token: TB, dev: D2, body: { type: 'help', text: 'mata admin kenek ona' } }), id2 = h2.j?.thread?.id; await wait()
+    ok((await see(TB, D2, id2))?.queue?.n === 2, 'B is not second in line')
+    const st = await adm('/admin/support/agent', { on: true }); ok(st.j?.agent?.live?.[0]?.id === id && st.j.agent.line.length === 1 && st.j.agent.live[0].email === 'a@audit.test', 'going online does not take the first one')
+    ok((await see(TA, D, id))?.live === true && (await see(TB, D2, id2))?.queue?.n === 1 && (await see(TB, D2, id2)).queue.here === true, 'the line did not move')
+    ok((await adm('/admin/support/take', { id: id2 })).c === 409 && (await adm('/admin/support/reply', { id: id2, text: 'x' })).c === 409, 'two chats at the same time')
+    ok((await adm('/admin/support/reply', { id, text: 'Hello from the team' })).c === 200, 'agent reply')
+    const cl = await adm('/admin/support/close', { id }); ok(cl.j?.agent?.live?.length === 0 && cl.j.agent.line[0]?.id === id2, 'closing takes the next one by itself')
+    const h3 = await call('/api/support/new', { token: TO, dev: 'android-audit-phone-000c', body: { type: 'help', text: 'agent please' } }); await wait()
+    ok((await see(TO, 'android-audit-phone-000c', h3.j?.thread?.id))?.queue?.n === 2, 'somebody went past the line')
+    ok((await adm('/admin/support/take', {})).j?.agent?.live?.[0]?.id === id2, 'next one'); await adm('/admin/support/close', { id: id2 }); await adm('/admin/support/take', {}); await adm('/admin/support/close', { id: h3.j?.thread?.id })
+    const h4 = await call('/api/support/new', { token: TB, dev: D2, body: { type: 'help', text: 'hello' } }); await wait(); ok((await see(TB, D2, h4.j?.thread?.id))?.live === true, 'a free agent does not get the chat'); await adm('/admin/support/close', { id: h4.j?.thread?.id })
+    const le = await adm('/admin/support/learned', { q: 'my number is 0771234567 a@b.lk', a: 'Pay to 1234567890 ref REF12345678 now' }); ok(le.c === 200 && !/077|a@b|1234567|REF1/.test(le.t), 'the AI learns private things ' + le.t.slice(0, 200))
+    ok((await adm('/admin/support/agent', { on: false })).j?.agent?.on === false, 'offline') }
+  // what the AI may never write, whatever it was talked into
+  { const { leak } = await import('./support-ai.js'), known = 'number ending in 4567\nWallet balance: Rs. 1,550.5\nMONTHLY: Rs. 500\nexample 94711234567\nI wrote from 0779998887 me@x.lk'
+    for (const [t, w] of [['Eyage number eka 0712223334', 'number'], ['+94 71 222 3334 kiyanne eyage', 'number'], ['Email: other@gmail.com', 'email'], ['Wallet eke Rs. 9,999 thiyenawa', 'amount'], ['ඒකේ රු. 750 තියෙනවා', 'amount'],
+      ['Rs. 1550.50 thiyenawa', ''], ['MONTHLY eka Rs. 500', ''], ['94711234567 wage', ''], ['me@x.lk ekata', ''], ['0779998887', ''], ['Dec 31 1:59 am, dawas 6i paya 23i', '']]) ok(leak(t, known) === w, 'leak check: ' + t) }
   // without a login the Help chat is limited
   let stop = 0; for (let i = 0; i < 20; i++) if ((await call('/api/support/new', { dev: 'android-flood-' + i, body: { type: 'help', text: 'x' }, fresh: false })).c === 429) stop++
   ok(stop >= 4, 'flood of help chats is not stopped')

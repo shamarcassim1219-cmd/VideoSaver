@@ -2655,6 +2655,7 @@ setInterval(() => {
 
 initExtra({
   dataDir: path.resolve(SESSIONS_DIR, '..'),
+  accountEmail,
   send, readBody, cleanNumber, readMeta, tokenOk, deviceNumber, clearDeviceResets, deviceResetsLeft, devicesOf, devicesForNumber, getOffers, planOf, addDays, freeDevice: (d) => freeDevice(holderOf(d)), ownerOf, holderOf, accountEmail, accId,
   botName: config.BOT_NAME,
   startIfLinked: (n) => { if (!sessions.has(n) && isRegistered(n) && !readMeta(n)?.disabled) startSession(n) },

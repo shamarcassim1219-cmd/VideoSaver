@@ -311,6 +311,19 @@ final _mock = MockClient((r) async {
   if (p == '/api/links') return _j({'ok': true, 'links': [{'kind': 'email', 'url': 'mailto:help@example.com'}, {'kind': 'whatsapp', 'url': 'https://whatsapp.com/channel/x'}, {'kind': 'youtube', 'url': 'https://youtube.com/@x'}, {'kind': 'facebook', 'url': 'https://facebook.com/x'}, {'kind': 'tiktok', 'url': 'https://tiktok.com/@x'}, {'kind': 'web', 'url': 'https://zanebot.online/'}]});
   if (p == '/api/pair/cancel') return _linkedNow ? http.Response(jsonEncode({'error': 'linked', 'message': 'x'}), 409) : _j({'ok': true});
   if (p == '/api/support/list') return _j({'threads': []});
+  if (p == '/api/support/thread' && _help == 'line') {
+    return _j({'thread': {'id': 'x', 'type': 'help', 'subject': 'Help', 'status': 'open', 'ai': true, 'queue': {'n': 3, 'here': false}, 'messages': [
+      {'from': 'user', 'at': now - 90000, 'text': 'bot එක link වෙන්නේ නෑ'},
+      {'from': 'admin', 'ai': true, 'at': now - 80000, 'text': 'මෙහෙම කරලා බලන්න:\n1. WhatsApp එකේ Linked devices අරින්න.\n2. පරණ Zanebot එක අයින් කරන්න.\n3. අලුත් code එකක් ගන්න.'},
+      {'from': 'user', 'at': now - 70000, 'text': 'agent කෙනෙක් ඕන'},
+      {'from': 'admin', 'ai': true, 'at': now - 60000, 'text': 'හරි, ඔයා ඉන්නේ 3 වෙනියට. ආපු ගමන් මෙතනින්ම කතා කරනවා.'},
+    ]}});
+  }
+  if (p == '/api/support/thread' && _help == 'live') {
+    return _j({'thread': {'id': 'x', 'type': 'help', 'subject': 'Help', 'status': 'open', 'ai': false, 'live': true, 'typing': true, 'messages': [
+      {'from': 'admin', 'ai': true, 'joined': true, 'at': now - 90000, 'text': 'x'}, {'from': 'admin', 'at': now - 80000, 'text': 'ආයුබෝවන්! මොකක්ද වුණේ?'}, {'from': 'user', 'at': now - 70000, 'text': 'වැරදි package එකක් ගත්තා'},
+    ]}});
+  }
   if (p == '/api/support/thread') {
     return _j({'thread': {'id': 'x', 'type': 'help', 'subject': 'Help', 'status': 'open', 'ai': true, 'messages': [
       {'from': 'admin', 'ai': true, 'at': now - 90000, 'text': 'ආයුබෝවන්! මම Zanebot AI සහායකයා. මෙතනම පිළිතුරු දෙන්නම්.'},
@@ -323,6 +336,7 @@ final _mock = MockClient((r) async {
 });
 
 bool _managing = false;
+String _help = '';
 Future<void> _start(WidgetTester t, {bool login = true}) async {
   _size(t);
   GoogleFonts.config.allowRuntimeFetching = true;
@@ -488,7 +502,8 @@ void main() {
     await _wait(t, 3);
   });
   shot('c2_new_chat', () => const HelpChatScreen(), then: (t) async {
-    expect(find.text('Talk to a person'), findsOneWidget);
+    expect(find.text('How can I help?'), findsOneWidget);
+    expect(find.text('Talk to a person'), findsNothing);
   });
   shot('c3_edit', () => const Scaffold(body: BotsScreen()), then: (t) async {
     await BotApi.I.saveLogin('94711234567', 't');
@@ -575,10 +590,18 @@ void main() {
   shot('zd4_search', () => const ChatsPage(), then: (t) async {
     await t.tap(find.byTooltip('Search'));
     await _wait(t, 6);
-    await t.enterText(find.byType(TextField), 'nimal');
+    // letter by letter: the box must keep the keyboard, and the chats are there with the first letter
+    final box = t.state<EditableTextState>(find.byType(EditableText));
+    for (final w in ['n', 'ni', 'nim', 'nima', 'nimal']) {
+      t.testTextInput.updateEditingValue(TextEditingValue(text: w, selection: TextSelection.collapsed(offset: w.length)));
+      await t.pump(const Duration(milliseconds: 120));
+      expect(t.state<EditableTextState>(find.byType(EditableText)), same(box));
+      expect(box.widget.focusNode.hasFocus, true);
+      expect(find.textContaining('Nimali', findRichText: true), findsWidgets);
+    }
     await _wait(t, 8);
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/zd4_results.png'));
-    expect(find.textContaining('CONTACTS', findRichText: true).evaluate().length + find.text('Contacts').evaluate().length, 1);
+    expect(find.text('Nimal Perera', findRichText: true), findsOneWidget);
     await t.tap(find.textContaining('I met', findRichText: true));
     await _wait(t, 14);
     await t.pump(const Duration(seconds: 3));
@@ -773,6 +796,14 @@ void main() {
     debugPrint('CV-REQUEST $_cvDone');
   });
   shot('9_voice', () => const VoicePage());
+  shot('8_line', () { _help = 'line'; return const ThreadScreen(threadId: 'x', helpMode: true); }, then: (t) async {
+    addTearDown(() => _help = '');
+    expect(find.text('Your number is 3'), findsOneWidget);
+  });
+  shot('8_live', () { _help = 'live'; return const ThreadScreen(threadId: 'x', helpMode: true); }, then: (t) async {
+    addTearDown(() => _help = '');
+    expect(find.text('Local Team is in the chat'), findsOneWidget);
+  });
   shot('8_support', () => const ThreadScreen(threadId: 'x', helpMode: true));
   shot('4_wallet', () => const WalletScreen());
   shot('5_update_new', () => IphoneUpdatePage(updater: appUpdater));

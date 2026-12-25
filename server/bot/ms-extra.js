@@ -2,7 +2,7 @@
 //  Zanebot: plan payments (bank slip + reference number) and in-app support (Report a problem + Help chat).
 //  Data: <data dir>/payments.json, <data dir>/support.json, pictures in <data dir>/uploads/.
 // =====================================================================
-import { aiReady, supportAnswer, wantsHuman, helloText, handText } from './support-ai.js'
+import { aiReady, supportAnswer, wantsHuman, helloText, wayText, forAll } from './support-ai.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
@@ -40,6 +40,14 @@ export function initExtra(ctx) {
     sup.byAcc = true
     if (sup.threads.length) saveSup()
   }
+  // chats that were given to the team before there was a line and never got an answer: they are the first in it
+  if (!sup.lined) {
+    for (const t of sup.threads) if (isHelp(t) && t.human && !t.q && !t.live && now() - t.updated < 3 * 24 * 3600_000) { const i = t.messages.findLastIndex((m) => m.from === 'admin' && !m.ai); if (t.messages.slice(i + 1).some((m) => m.from === 'user')) { t.q = t.updated; t.human = false } }
+    sup.lined = true
+    if (sup.threads.length) saveSup()
+  }
+  setTimeout(sweepChats, 60_000).unref()
+  setInterval(sweepChats, 30 * 60_000).unref()
 }
 /** Who the chat belongs to: the account it was written from, or the phone when nobody was logged in. */
 const whose = (t) => t.acc || t.device
@@ -124,16 +132,14 @@ function mayPay(body) {
 // ---------------- support ----------------
 const BAD_PIC = { error: 'bad_picture', message: 'That photo cannot be used. Send a JPG, PNG or WebP picture.' }
 const SUBJECTS = ['Bot not working', 'Payment or plan', 'Video download', 'App problem', 'Other']
-// Auto-reply sent the moment someone opens a help chat, so they are never left waiting with no answer.
-const WELCOME_SUPPORT = '👋 Welcome to support! Thanks for reaching out. Tell us what you need and the team will reply here as soon as possible. 💬'
 const pubThread = (t, withMsgs) => ({
   id: t.id, type: t.type, subject: t.subject, status: t.status, created: t.created, updated: t.updated,
-  ai: !!t.bot && !t.human, number: t.number || '', device: t.device, unread: t.unreadUser || 0, unreadAdmin: t.unreadAdmin || 0,
+  ai: !!t.bot && !t.human && !t.quiet, live: !!t.live, number: t.number || '', device: t.device, unread: t.unreadUser || 0, unreadAdmin: t.unreadAdmin || 0,
   last: t.messages.length ? { from: t.messages.at(-1).from, text: t.messages.at(-1).text, at: t.messages.at(-1).at } : null,
   ...(withMsgs ? { messages: t.messages } : {})
 })
 /** For the user's own app: without the phone id. */
-const userThread = (t, withMsgs) => { const { device, ...out } = pubThread(t, withMsgs); return out }
+const userThread = (t, withMsgs) => { const { device, ...out } = pubThread(t, withMsgs); return t.q && !t.live && t.status !== 'closed' ? { ...out, queue: { n: placeOf(t), here: sup.agentOn === true } } : out }
 function addMsg(t, from, text, img, ai = false) {
   t.messages.push({ from, text: String(text || '').slice(0, 2000), img: img || '', at: now(), ...(ai ? { ai: true } : {}) })
   if (t.messages.length > 300) t.messages.splice(0, t.messages.length - 300)
@@ -143,17 +149,55 @@ function addMsg(t, from, text, img, ai = false) {
 }
 
 const tellTeam = (t, text) => C.tellAdmins?.(`${t.type === 'help' ? '💬 Help chat' : '💬 ' + t.subject}: ${(text || 'Photo').slice(0, 120)}`, 'Shamar', 'inbox:' + t.id)
-/** From here on people answer this chat, the AI stays quiet. */
-function handOver(t, say, tech = false) {
-  if (t.human) return
-  t.human = true
-  t.tech = tech      // only because the AI could not be reached: it may try again with the next message
-  const asked = t.messages.filter((m) => m.from === 'user').at(-1)?.text || ''
-  if (!tech || !isHand(t.messages.filter((m) => m.from === 'admin').at(-1))) addMsg(t, 'admin', say || handText(asked, t.lang), '', true)   // said once is enough
+// ---------------- the live agent: one chat at a time, the others wait in line ----------------
+// sup.agentOn = the switch in Shamar. t.q = since when this chat waits, t.live = since when a person is in it.
+const isHelp = (t) => t.type === 'help' && t.status !== 'closed'
+const inLine = () => sup.threads.filter((t) => isHelp(t) && t.q && !t.live).sort((a, b) => a.q - b.q)
+const talking = () => sup.threads.filter((t) => isHelp(t) && t.live).sort((a, b) => a.live - b.live)
+const placeOf = (t) => { const l = inLine(), i = l.indexOf(t); return (i < 0 ? l.length : i) + 1 }
+/** free = a person can take this chat right now; nobody goes past the ones who wait. */
+const teamNow = (t) => !sup.agentOn ? 'away' : talking().length || inLine().some((x) => x !== t && !(t.q && t.q < x.q)) ? 'busy' : 'free'
+const lastSaid = (t) => t.messages.filter((m) => m.from === 'user' && m.text).at(-1)?.text || ''
+/** A person is in the chat now, the AI is quiet. */
+function connect(t) {
+  const waited = !!t.q
+  t.live = now(); t.q = 0; t.human = true; t.quiet = false
   t.unreadAdmin = Math.max(1, t.unreadAdmin || 0)
+  addMsg(t, 'admin', wayText('turn', lastSaid(t), t.lang), '', true)
+  t.messages.at(-1).joined = true
   saveSup()
-  C.tellAdmins?.(`👤 Needs you: ${(asked || 'Photo').slice(0, 120)}`, 'Shamar', 'inbox:' + t.id)
+  if (waited) notify(whose(t), 'Zanebot', wayText('turn', lastSaid(t), t.lang), 'support')
 }
+/** This chat needs a person: into the chat at once when somebody is free, else in line. */
+function needPerson(t, say = '', about = '') {
+  if (t.live || t.q || !isHelp(t)) return
+  const state = teamNow(t), asked = lastSaid(t)
+  if (about) t.about = about
+  addMsg(t, 'admin', say || wayText(state, asked, t.lang, inLine().length + 1), '', true)
+  if (state === 'free') connect(t)
+  else { t.q = now(); t.unreadAdmin = Math.max(1, t.unreadAdmin || 0); saveSup() }
+  C.tellAdmins?.(`${state === 'free' ? '👤 Talk now' : '⏳ Waiting, number ' + placeOf(t)}: ${(t.about ? t.about + ' · ' : '') + (asked || 'Photo').slice(0, 120)}`, 'Shamar', 'inbox:' + t.id)
+}
+const shut = (t) => { t.status = 'closed'; t.q = 0; t.live = 0; t.asks = 0; t.quiet = false }
+/** The AI cannot answer now. */
+function noAi(t) {
+  if (!t.q) needPerson(t)
+  else tellTeam(t, lastSaid(t))
+  if (t.q) { t.quiet = true; saveSup() }
+}
+/** Chats are gone 24 hours after their last message. Not the ones that still wait for a person, and not a report without an answer. */
+const KEEP = 24 * 3600_000
+export function sweepChats() {
+  const old = sup.threads.filter((t) => now() - t.updated > KEEP && !(isHelp(t) && (t.q || t.live)) && !(t.type !== 'help' && t.status !== 'closed' && t.messages.at(-1)?.from === 'user'))
+  if (!old.length) return
+  for (const t of old) for (const m of t.messages) if (m.img) try { fs.unlinkSync(path.join(upDir(), path.basename(m.img))) } catch {}
+  const gone = new Set(old)
+  sup.threads = sup.threads.filter((t) => !gone.has(t))
+  saveSup()
+}
+/** For Shamar: with the email of the account and what it is about. */
+const agentRow = (t) => ({ ...pubThread(t), email: (t.acc && C.accountEmail?.(t.acc)) || '', about: t.about || '', q: t.q || 0, liveAt: t.live || 0 })
+const agentState = () => ({ on: sup.agentOn === true, live: talking().map(agentRow), line: inLine().map((t, i) => ({ ...agentRow(t), n: i + 1 })) })
 const answering = new Set()
 // who is typing right now, for a few seconds after each key ('<thread>:user' / '<thread>:admin'); only in memory
 const typingAt = new Map()
@@ -188,38 +232,41 @@ export function customerFacts(t) {
   } catch {}
   return out.join('\n')
 }
-/** The AI gave up only for a technical reason, nobody of the team has written since, and it works again. */
-const isHand = (m) => !!m?.ai && m.text.startsWith('👤')
-const canRetry = (t) => t.bot && t.human && t.status !== 'closed' && aiReady() && !t.messages.some((m) => m.from === 'admin' && !m.ai) &&
-  (t.tech === true || (t.tech === undefined && t.created < Date.parse('2026-12-23T20:30:00Z') && isHand(t.messages.filter((m) => m.ai).at(-1)) && !t.messages.some((m) => m.from === 'user' && wantsHuman(m.text))))   // older chats: handed over while the key did not work
-/** A new message of the customer: the AI answers it in the background, or the team is told. */
+/** A new message of the customer: the AI answers it in the background, or the person in the chat is told. */
 async function answer(t) {
   const lastUser = () => t.messages.at(-1)?.from === 'user' ? t.messages.at(-1) : null
-  if (canRetry(t)) { t.human = false; t.tech = false }
-  if (!t.bot || t.human || t.status === 'closed') return tellTeam(t, lastUser()?.text)
-  if (wantsHuman(lastUser()?.text)) return handOver(t)
-  if (!aiReady()) return handOver(t, '', true)
+  if (t.type !== 'help' || t.live) return tellTeam(t, lastUser()?.text)
+  if (t.status === 'closed') return
+  t.bot = true; t.human = false
   if (answering.has(t.id)) return   // the running one looks again when it is done
+  if (!aiReady()) return noAi(t)
   answering.add(t.id)
   try {
-    while (!t.human && t.status !== 'closed' && lastUser()) {
-      const seen = t.messages.at(-1)
+    while (!t.live && t.status !== 'closed' && lastUser()) {
+      const seen = t.messages.at(-1), asks = wantsHuman(seen.text), state = teamNow(t), n = placeOf(t), waiting = !!t.q
+      const must = asks && t.asks > 0 && !waiting
       let r = null
       try {
         r = await supportAnswer({
           who: t.device, messages: t.messages, offers: pubOffers(), methods: pubMethods().map((m) => m.name),
-          mine: `App: ${/^ios-/.test(t.device) ? 'iPhone' : 'Android'} ${/v[\d.]{1,12}/.exec(t.info || '')?.[0] || ''}\n${customerFacts(t)}`, lang: t.lang, notes: sup.notes || '',
-          readImg: (name) => { try { return fs.readFileSync(path.join(upDir(), path.basename(name))) } catch { return null } }
+          mine: `App: ${/^ios-/.test(t.device) ? 'iPhone' : 'Android'} ${/v[\d.]{1,12}/.exec(t.info || '')?.[0] || ''}\n${customerFacts(t)}`, lang: t.lang, notes: sup.notes || '', learned: (sup.learned || []).slice(-60),
+          readImg: (name) => { try { return fs.readFileSync(path.join(upDir(), path.basename(name))) } catch { return null } },
+          team: { state, n, waiting }, asked: t.asks || 0, must
         })
       } catch (e) { console.log('[support ai] ' + String(e?.message || 'error').slice(0, 140)) }
-      if (t.human || t.status === 'closed' || !sup.threads.includes(t)) return   // the team was faster
+      if (t.live || t.status === 'closed' || !sup.threads.includes(t)) return   // the team was faster
       if (t.messages.at(-1) !== seen) continue       // more was written meanwhile: answer all of it together
-      if (!r || r.forward) return handOver(t, r?.reply, !r)
+      if (!r) return noAi(t)
+      t.quiet = false
+      if (asks || r.person) t.asks = (t.asks || 0) + 1
       // the first answer also says that it is an AI: one message, not a greeting and an answer
-      const first = !t.messages.some((m) => m.ai && !isHand(m))
-      addMsg(t, 'admin', (first ? helloText(seen.text, t.lang) + '\n\n' : '') + r.reply, '', true)
-      t.unreadAdmin = 0
-      if (r.done) { t.status = 'closed'; t.bye = true }   // they said goodbye
+      const first = !t.messages.some((m) => m.ai), reply = (first ? helloText(seen.text, t.lang) + '\n\n' : '') + r.reply
+      // what it says about the team must still be true
+      if (r.forward && !t.q) return needPerson(t, teamNow(t) === state && placeOf(t) === n ? reply : '', r.about)
+      if (r.about && !t.q) t.about = r.about
+      addMsg(t, 'admin', reply, '', true)
+      if (!t.q) t.unreadAdmin = 0
+      if (r.done) { shut(t); t.bye = true }   // they said goodbye
       saveSup()
     }
   } finally { answering.delete(t.id) }
@@ -379,10 +426,8 @@ export async function appExtra(req, res, url, body) {
       subject: type === 'help' ? 'Help' : (SUBJECTS.includes(body.subject) ? body.subject : 'Other'),
       info: String(body.info || '').slice(0, 300), lang: ['en', 'si', 'singlish', 'ta', 'tanglish'].includes(body.lang) ? body.lang : '', status: 'open', created: now(), updated: now(), messages: []
     }
-    // with the AI on, its first answer says that it is one
-    if (type === 'help' && aiReady()) t.bot = true
+    if (type === 'help') t.bot = true   // the first answer says that it is an AI
     addMsg(t, 'user', text, img)
-    if (type === 'help' && !t.bot) addMsg(t, 'admin', WELCOME_SUPPORT)
     sup.threads.push(t)
     if (sup.threads.length > 3000) sup.threads.splice(0, sup.threads.length - 3000)
     saveSup()
@@ -416,11 +461,11 @@ export async function appExtra(req, res, url, body) {
     answerSoon(t)
     return send(res, 200, { ok: true, thread: userThread(t, true) }), true
   }
-  // the "talk to the team" button
+  // the "talk to the team" button of older apps
   if (p === '/api/support/human' && req.method === 'POST') {
     const t = mine(body.id)
     if (!t) return send(res, 404, { error: 'not_found' }), true
-    if (t.bot && t.status !== 'closed') handOver(t)
+    needPerson(t)
     return send(res, 200, { ok: true, thread: userThread(t, true) }), true
   }
   if (p === '/api/support/img') {
@@ -600,7 +645,41 @@ export async function adminExtra(req, res, url) {
     const st = String(q.status || '')
     const list = sup.threads.filter((t) => !st || t.status === st).sort((a, b) => b.updated - a.updated).slice(0, 500).map((t) => pubThread(t))
     const unread = sup.threads.reduce((a, t) => a + (t.unreadAdmin ? 1 : 0), 0)
-    return send(res, 200, { threads: list, unread, subjects: SUBJECTS }), true
+    return send(res, 200, { threads: list, unread, subjects: SUBJECTS, agent: agentState() }), true
+  }
+  // online / offline, and the next one in line
+  if (p === '/admin/support/agent') {
+    if (req.method === 'POST' && typeof body.on === 'boolean') {
+      sup.agentOn = body.on
+      saveSup()
+      const next = inLine()[0]
+      if (body.on && !talking().length && next) connect(next)   // the first one in line comes in right away
+    }
+    return send(res, 200, { ok: true, agent: agentState() }), true
+  }
+  if (p === '/admin/support/take' && req.method === 'POST') {
+    const t = body.id ? sup.threads.find((x) => x.id === String(body.id)) : inLine()[0]
+    if (!t || !isHelp(t)) return send(res, 404, { error: 'not_found', message: body.id ? 'This chat is not here any more.' : 'Nobody is waiting.' }), true
+    if (!t.live) {
+      if (talking().length) return send(res, 409, { error: 'talking', message: 'Close the chat you are in first.' }), true
+      connect(t)
+    }
+    return send(res, 200, { ok: true, id: t.id, agent: agentState() }), true
+  }
+  // an answer of the team that the AI may use from now on
+  if (p === '/admin/support/learned') {
+    sup.learned ||= []
+    if (req.method === 'POST') {
+      if (body.remove) sup.learned = sup.learned.filter((x) => x.id !== String(body.remove))
+      else {
+        const qq = forAll(body.q).slice(0, 300), a = forAll(body.a).slice(0, 700)
+        if (qq.length < 3 || a.length < 3) return send(res, 400, { error: 'empty', message: 'Write the question and the answer.' }), true
+        sup.learned.push({ id: id8(), q: qq, a, at: now() })
+        if (sup.learned.length > 60) sup.learned.shift()
+      }
+      saveSup()
+    }
+    return send(res, 200, { ok: true, learned: [...sup.learned].reverse() }), true
   }
   // what the team teaches the AI helper, and a question to try it with
   if (p === '/admin/support/notes') {
@@ -612,7 +691,7 @@ export async function adminExtra(req, res, url) {
     if (!text) return send(res, 400, { error: 'empty', message: 'Write a question.' }), true
     if (!aiReady()) return send(res, 409, { error: 'off', message: 'The AI helper has no working key on the server.' }), true
     try {
-      const r = await supportAnswer({ who: 'team-try', messages: [{ from: 'user', text }], offers: pubOffers(), methods: pubMethods().map((m) => m.name), mine: 'App: Android\nPlan: paid plan active, about 12 days left\nWhatsApp bot: connected and running now', notes: String(body.notes ?? sup.notes ?? '').slice(0, 6000), lang: '', readImg: () => null })
+      const r = await supportAnswer({ who: 'team-try', messages: [{ from: 'user', text }], offers: pubOffers(), methods: pubMethods().map((m) => m.name), mine: 'App: Android\nPlan: paid plan active, about 12 days left\nWhatsApp bot: connected and running now', notes: String(body.notes ?? sup.notes ?? '').slice(0, 6000), learned: sup.learned || [], lang: '', readImg: () => null })
       return send(res, 200, { ok: true, ...r }), true
     } catch (e) { return send(res, 502, { error: 'failed', message: e?.message === 'limit' ? 'No more answers today (daily limit).' : 'The AI did not answer. Try again.' }), true }
   }
@@ -620,7 +699,7 @@ export async function adminExtra(req, res, url) {
     const t = sup.threads.find((x) => x.id === q.id)
     if (!t) return send(res, 404, { error: 'not_found' }), true
     if (t.unreadAdmin) { t.unreadAdmin = 0; saveSup() }
-    return send(res, 200, { thread: { ...pubThread(t, true), info: t.info || '', typing: isTyping(t.id, 'user') } }), true
+    return send(res, 200, { thread: { ...agentRow(t), messages: t.messages, info: t.info || '', typing: isTyping(t.id, 'user') }, agent: agentState() }), true
   }
   if (p === '/admin/support/typing' && req.method === 'POST') {
     const t = sup.threads.find((x) => x.id === String(body.id || ''))
@@ -639,16 +718,19 @@ export async function adminExtra(req, res, url) {
     if (p.endsWith('/reply')) {
       const text = String(body.text || '').trim()
       if (!text) return send(res, 400, { error: 'empty', message: 'Write a reply.' }), true
+      if (isHelp(t) && !t.live) {   // answering is taking it, and only one at a time
+        if (talking().length) return send(res, 409, { error: 'talking', message: 'Close the chat you are in first.' }), true
+        connect(t)
+      }
       addMsg(t, 'admin', text)
       typingAt.delete(t.id + ':admin')
-      if (t.bot) t.human = true   // a person took over
-      if (body.close) { t.status = 'closed'; t.bye = false }
+      if (body.close) { shut(t); t.bye = false }
       // push a background notification to this phone, even if the app is closed
       notify(whose(t), 'Local Team replied', text, 'support')
-    } else if (p.endsWith('/close')) { t.status = 'closed'; t.bye = false }
+    } else if (p.endsWith('/close')) { shut(t); t.bye = false }
     else sup.threads.splice(i, 1)
     saveSup()
-    return send(res, 200, { ok: true }), true
+    return send(res, 200, { ok: true, agent: agentState() }), true
   }
   if (p === '/admin/device/resets' && req.method === 'POST') {
     // gives one phone ONE more "change number" (each press +1, max 3), whether or not it has a number or a plan

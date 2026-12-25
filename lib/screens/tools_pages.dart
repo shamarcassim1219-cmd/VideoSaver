@@ -1282,37 +1282,59 @@ class ChatSearchPage extends StatefulWidget {
 }
 
 class _ChatSearchPageState extends State<ChatSearchPage> {
-  final _q = TextEditingController();
+  final _q = TextEditingController(), _focus = FocusNode();
   Timer? _t;
-  Map? _r;
+  List<Map> _all = _Again.last('/api/chats', const {'locked': '0', 'archived': '0'}) ?? const []; // searched right here, with every letter
+  Map _r = const {}; // contacts and messages come from the server a moment later
+  String _rFor = '';
   bool _busy = false;
   String? _error;
+  int _part = 0; // All, Unread, Groups, Contacts, Messages
+
+  @override
+  void initState() {
+    super.initState();
+    _Again.list('/api/chats', 'chats', const {'locked': '0', 'archived': '0'}).then((l) {
+      if (mounted) setState(() => _all = l);
+    }, onError: (Object e) {
+      if (mounted && _all.isEmpty) setState(() => _error = _err(e));
+    });
+  }
 
   @override
   void dispose() {
     _t?.cancel();
     _q.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
   void _typed(String v) {
     _t?.cancel();
-    if (v.trim().isEmpty) return setState(() { _r = null; _busy = false; _error = null; });
-    setState(() => _busy = true);
-    _t = Timer(const Duration(milliseconds: 300), _find);
+    setState(() => _busy = v.trim().isNotEmpty);
+    if (v.trim().isNotEmpty) _t = Timer(const Duration(milliseconds: 250), _find);
   }
 
   Future<void> _find() async {
     final q = _q.text;
     try {
       final r = await BotApi.I.api('/api/search', body: {'q': q}); // in the body: what is searched for is never in an address
-      if (mounted && _q.text == q) setState(() { _r = r; _busy = false; _error = null; });
-    } catch (e) {
-      if (mounted && _q.text == q) setState(() { _error = _err(e); _busy = false; });
+      if (mounted && _q.text == q) {
+        setState(() {
+          _r = r;
+          _rFor = q;
+          _busy = false;
+        });
+      }
+    } catch (_) {
+      if (mounted && _q.text == q) setState(() => _busy = false); // the chats found on the phone stay
     }
   }
 
-  void _open(Map m, [String at = '']) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ChatPage(jid: m['jid'].toString(), name: m['name'].toString(), at: at)));
+  void _open(Map m, [String at = '']) {
+    _focus.unfocus();
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ChatPage(jid: m['jid'].toString(), name: m['name'].toString(), at: at)));
+  }
 
   /// The words that were typed, in green.
   Widget _marked(String t, TextStyle style, {int lines = 1}) {
@@ -1326,78 +1348,162 @@ class _ChatSearchPageState extends State<ChatSearchPage> {
     );
   }
 
+  bool _hit(Map m, String q) {
+    if (m['name'].toString().toLowerCase().contains(q)) return true;
+    final d = RegExp(r'^[+\d\s()-]+$').hasMatch(q) ? q.replaceAll(RegExp(r'\D'), '').replaceFirst(RegExp(r'^0+'), '') : '';
+    return d.length >= 3 && m['group'] != true && '${m['number'] ?? m['jid']}'.contains(d);
+  }
+
   @override
   Widget build(BuildContext context) {
-    List<Map> part(String k) => ((_r?[k] as List?) ?? const []).cast<Map>();
-    final chats = part('chats'), contacts = part('contacts'), msgs = part('messages');
-    Widget head(String t) => Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 2), child: SectionLabel(t));
-    final big = TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: VC.text), small = TextStyle(fontSize: 13, color: VC.sub);
-    Widget face(Map m) => _Avatar(m['name'].toString(), size: 44, group: m['group'] == true, jid: m['jid']?.toString());
+    final q = _q.text.trim().toLowerCase(), fresh = q.isNotEmpty && _rFor.isNotEmpty && q.startsWith(_rFor.trim().toLowerCase());
+    List<Map> part(String k) => q.isEmpty || !fresh ? const [] : ((_r[k] as List?) ?? const []).cast<Map>();
+    bool unread(Map m) => ((m['unread'] as num?) ?? 0) > 0;
+    final chats = _part > 2 ? const <Map>[] : _all.where((m) => (q.isEmpty || _hit(m, q)) && (_part != 1 || unread(m)) && (_part != 2 || m['group'] == true)).take(q.isEmpty ? 40 : 60).toList();
+    // while the next answer is on the way the old one is narrowed down here
+    final contacts = _part == 0 || _part == 3 ? part('contacts').where((m) => _hit(m, q)).toList() : const <Map>[];
+    final msgs = _part == 0 || _part == 4 ? part('messages').where((m) => m['text'].toString().toLowerCase().contains(q)).toList() : const <Map>[];
+    final nothing = chats.isEmpty && contacts.isEmpty && msgs.isEmpty;
+    Widget head(String t) => Padding(padding: const EdgeInsets.fromLTRB(18, 14, 16, 4), child: Text(t, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: VC.sub)));
+    final big = TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: VC.text), small = TextStyle(fontSize: 13.5, color: VC.sub);
+    Widget face(Map m) => _Avatar(m['name'].toString(), size: 48, group: m['group'] == true, jid: m['jid']?.toString());
+    Widget row({Widget? lead, required Widget title, Widget? sub, String at = '', int n = 0, required VoidCallback onTap}) => InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+            child: Row(children: [
+              if (lead != null) ...[lead, const SizedBox(width: 14)],
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [title, if (sub != null) ...[const SizedBox(height: 2), sub]])),
+              if (at.isNotEmpty || n > 0) ...[
+                const SizedBox(width: 8),
+                Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  Text(at, style: TextStyle(fontSize: 12, color: n > 0 ? VC.green : VC.sub)),
+                  if (n > 0)
+                    Container(
+                      margin: const EdgeInsets.only(top: 4),
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                      constraints: const BoxConstraints(minWidth: 20),
+                      decoration: BoxDecoration(color: VC.green, borderRadius: BorderRadius.circular(10)),
+                      child: Text('$n', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                    ),
+                ]),
+              ],
+            ]),
+          ),
+        );
     return Scaffold(
-      appBar: AppBar(
-        titleSpacing: 0,
-        title: TextField(
-          controller: _q,
-          autofocus: true,
-          autocorrect: false,
-          textInputAction: TextInputAction.search,
-          onChanged: _typed,
-          decoration: InputDecoration(hintText: tx('Search'), border: InputBorder.none),
-        ),
-        actions: [
-          if (_q.text.isNotEmpty)
-            IconButton(
-              tooltip: tx('Close'),
-              icon: const Icon(Icons.close_rounded),
-              onPressed: () {
-                _q.clear();
-                _typed('');
-              },
+      body: SafeArea(
+        bottom: false,
+        child: Column(children: [
+          // nothing in this box may come or go while somebody types: a box that is made again loses the keyboard
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+            child: Container(
+              height: 50,
+              decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(26)),
+              child: Row(children: [
+                IconButton(tooltip: MaterialLocalizations.of(context).backButtonTooltip, icon: Icon(Icons.arrow_back_rounded, color: VC.sub), onPressed: () => Navigator.of(context).pop()),
+                Expanded(
+                  child: TextField(
+                    controller: _q,
+                    focusNode: _focus,
+                    autofocus: true,
+                    autocorrect: false,
+                    textInputAction: TextInputAction.search,
+                    onChanged: _typed,
+                    style: TextStyle(fontSize: 16.5, color: VC.text),
+                    decoration: InputDecoration(hintText: tx('Search'), hintStyle: TextStyle(color: VC.sub), border: InputBorder.none, isDense: true),
+                  ),
+                ),
+                SizedBox(
+                  width: 48,
+                  child: Stack(alignment: Alignment.center, children: [
+                    if (_busy) SizedBox(width: 30, height: 30, child: CircularProgressIndicator(strokeWidth: 2, color: VC.green)),
+                    if (_q.text.isNotEmpty)
+                      IconButton(
+                        tooltip: tx('Close'),
+                        icon: Icon(Icons.close_rounded, size: 20, color: VC.sub),
+                        onPressed: () {
+                          _q.clear();
+                          _typed('');
+                          _focus.requestFocus();
+                        },
+                      ),
+                  ]),
+                ),
+              ]),
             ),
-        ],
-        bottom: _busy ? PreferredSize(preferredSize: const Size.fromHeight(2), child: LinearProgressIndicator(minHeight: 2, color: VC.green)) : null,
+          ),
+          SizedBox(
+            height: 46,
+            child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5), children: [
+              for (final (i, t) in [tx('All'), tx('Unread'), tx('Groups'), tx('Contacts'), tx('Messages')].indexed)
+                Padding(
+                  padding: const EdgeInsets.only(right: 7),
+                  child: ChoiceChip(
+                    label: Text(t),
+                    selected: _part == i,
+                    showCheckmark: false,
+                    visualDensity: VisualDensity.compact,
+                    backgroundColor: VC.card,
+                    selectedColor: VC.greenSoft,
+                    side: BorderSide(color: _part == i ? VC.green : VC.line),
+                    shape: const StadiumBorder(),
+                    labelStyle: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _part == i ? VC.green : VC.sub),
+                    onSelected: (_) => setState(() => _part = i),
+                  ),
+                ),
+            ]),
+          ),
+          Expanded(
+            child: nothing
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(28),
+                      child: _busy ? const SizedBox.shrink() : Text(_error != null && q.isEmpty ? _error! : q.isEmpty ? '' : tx('Nothing found'), textAlign: TextAlign.center, style: small),
+                    ),
+                  )
+                : CustomScrollView(keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag, slivers: [
+                    if (chats.isNotEmpty && q.isNotEmpty) SliverToBoxAdapter(child: head(tr('tChats'))),
+                    SliverList.builder(
+                      itemCount: chats.length,
+                      itemBuilder: (c, i) {
+                        final m = chats[i];
+                        return row(
+                          lead: face(m),
+                          title: _marked(m['name'].toString(), big),
+                          sub: Text((m['last'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: small),
+                          at: _ago(c, ((m['at'] as num?) ?? 0).toInt()),
+                          n: ((m['unread'] as num?) ?? 0).toInt(),
+                          onTap: () => _open(m),
+                        );
+                      },
+                    ),
+                    if (contacts.isNotEmpty) SliverToBoxAdapter(child: head(tx('Contacts'))),
+                    SliverList.builder(
+                      itemCount: contacts.length,
+                      itemBuilder: (_, i) => row(
+                        lead: face(contacts[i]),
+                        title: _marked(contacts[i]['name'].toString(), big),
+                        sub: '${contacts[i]['number'] ?? ''}'.isEmpty ? null : Text('+${'${contacts[i]['number']}'.replaceAll('+', '')}', style: small),
+                        onTap: () => _open(contacts[i]),
+                      ),
+                    ),
+                    if (msgs.isNotEmpty) SliverToBoxAdapter(child: head(tx('Messages'))),
+                    SliverList.builder(
+                      itemCount: msgs.length,
+                      itemBuilder: (c, i) => row(
+                        title: Text(msgs[i]['name'].toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: big),
+                        sub: _marked('${msgs[i]['fromMe'] == true ? '${tr('you')}: ' : ''}${msgs[i]['text']}', small, lines: 2),
+                        at: _ago(c, ((msgs[i]['at'] as num?) ?? 0).toInt()),
+                        onTap: () => _open(msgs[i], msgs[i]['id'].toString()),
+                      ),
+                    ),
+                    const SliverToBoxAdapter(child: SizedBox(height: 24)),
+                  ]),
+          ),
+        ]),
       ),
-      body: _error != null
-          ? Center(child: Padding(padding: const EdgeInsets.all(28), child: Text(_error!, textAlign: TextAlign.center, style: small)))
-          : _r == null
-              ? const SizedBox.shrink()
-              : chats.isEmpty && contacts.isEmpty && msgs.isEmpty
-                  ? Center(child: Text(tx('Nothing found'), style: small))
-                  : CustomScrollView(keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag, slivers: [
-                      if (chats.isNotEmpty) SliverToBoxAdapter(child: head(tr('tChats'))),
-                      SliverList.builder(
-                        itemCount: chats.length,
-                        itemBuilder: (_, i) => ListTile(
-                          leading: face(chats[i]),
-                          title: _marked(chats[i]['name'].toString(), big),
-                          subtitle: Text((chats[i]['last'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: small),
-                          onTap: () => _open(chats[i]),
-                        ),
-                      ),
-                      if (contacts.isNotEmpty) SliverToBoxAdapter(child: head(tx('Contacts'))),
-                      SliverList.builder(
-                        itemCount: contacts.length,
-                        itemBuilder: (_, i) => ListTile(
-                          leading: face(contacts[i]),
-                          title: _marked(contacts[i]['name'].toString(), big),
-                          subtitle: '${contacts[i]['number'] ?? ''}'.isEmpty ? null : Text('+${'${contacts[i]['number']}'.replaceAll('+', '')}', style: small),
-                          onTap: () => _open(contacts[i]),
-                        ),
-                      ),
-                      if (msgs.isNotEmpty) SliverToBoxAdapter(child: head(tx('Messages'))),
-                      SliverList.builder(
-                        itemCount: msgs.length,
-                        itemBuilder: (c, i) => ListTile(
-                          title: Row(children: [
-                            Expanded(child: Text(msgs[i]['name'].toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: big)),
-                            Text(_ago(c, ((msgs[i]['at'] as num?) ?? 0).toInt()), style: small.copyWith(fontSize: 11.5)),
-                          ]),
-                          subtitle: _marked('${msgs[i]['fromMe'] == true ? '${tr('you')}: ' : ''}${msgs[i]['text']}', small, lines: 2),
-                          onTap: () => _open(msgs[i], msgs[i]['id'].toString()),
-                        ),
-                      ),
-                      const SliverToBoxAdapter(child: SizedBox(height: 24)),
-                    ]),
     );
   }
 }

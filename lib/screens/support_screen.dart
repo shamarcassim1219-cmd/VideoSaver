@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../core/bot_api.dart';
@@ -320,56 +322,40 @@ class _ThreadScreenState extends State<ThreadScreen> {
   @override
   Widget build(BuildContext context) => LangBuilder(builder: (context) {
         final msgs = ((_t?['messages'] as List?) ?? []).cast<Map>();
-        final title = _t == null ? (widget.helpMode ? tr('helpChat') : '') : (_t!['type'] == 'help' ? tr('helpChat') : tr('subj_${_t!['subject']}'));
+        final report = _t != null && _t!['type'] != 'help', closed = _t?['status'] == 'closed';
+        final live = _t?['live'] == true || report; // a person answers
         // the AI helper answers: its reply to the last message is on the way
-        final ai = _t?['ai'] == true && _t?['status'] != 'closed';
-        final waiting = _t?['status'] != 'closed' && (_t?['typing'] == true || (ai && msgs.isNotEmpty && msgs.last['from'] == 'user'));
-        return Scaffold(
-          appBar: AppBar(title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700))),
+        final ai = _t?['ai'] == true && !closed;
+        final waiting = !closed && (_t?['typing'] == true || (ai && msgs.isNotEmpty && msgs.last['from'] == 'user'));
+        final queue = closed ? null : _t?['queue'] as Map?;
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent), // white signs on the green top
+          child: Scaffold(
           body: Column(children: [
+            _head(live, report ? tr('subj_${_t!['subject']}') : live ? 'Local Team' : 'Zanebot Help', live && !report ? tx('In this chat with you') : report ? 'Local Team' : tx('AI assistant')),
+            if (queue != null) _place(((queue['n'] as num?) ?? 1).toInt(), queue['here'] == true),
             Expanded(
-              child: ListView(controller: _scroll, padding: const EdgeInsets.fromLTRB(16, 8, 16, 8), children: [
-                if (msgs.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.all(30),
-                    child: Column(children: [
-                      IconBubble(Icons.support_agent_rounded, size: 72, bg: VC.card),
-                      const SizedBox(height: 12),
-                      Text(tr('helpIntro'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub)),
-                      if (widget.helpMode) ...[
-                        const SizedBox(height: 18),
-                        Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
-                          _topic(Icons.smart_toy_rounded, tx('My bot'), 'I need help with my bot'),
-                          _topic(Icons.payments_rounded, tx('Payments'), 'I need help with a payment'),
-                          _topic(Icons.link_rounded, tx('Linking'), 'I need help with linking my number'),
-                          _topic(Icons.person_rounded, tx('Talk to a person'), _askPerson),
-                        ]),
+              child: msgs.isEmpty
+                  ? _start()
+                  : ListView(controller: _scroll, padding: const EdgeInsets.fromLTRB(12, 10, 12, 10), children: [
+                      for (var i = 0; i < msgs.length; i++) ...[
+                        if (i == 0 || _day(msgs[i]) != _day(msgs[i - 1])) _pill(_dayText(msgs[i])),
+                        if (msgs[i]['joined'] == true) _pill(tx('Local Team is in the chat')) else _bubble(msgs[i]),
                       ],
+                      if (waiting) Row(crossAxisAlignment: CrossAxisAlignment.end, children: [_face(!live), const SizedBox(width: 8), const _TypingBubble()]),
                     ]),
-                  ),
-                for (final m in msgs) _bubble(m),
-                if (waiting) _TypingBubble(name: ai ? tx('AI assistant') : 'Local Team'),
-                if (_t?['status'] == 'closed')
-                  Padding(padding: const EdgeInsets.all(12), child: Text(tr('closed'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub, fontSize: 12))),
-              ]),
             ),
-            if (_t?['status'] == 'closed')
+            if (closed)
               SafeArea(
                 top: false,
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                  decoration: BoxDecoration(color: VC.card, border: Border(top: BorderSide(color: VC.line))),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                      Icon(Icons.lock_rounded, size: 16, color: VC.sub),
-                      const SizedBox(width: 6),
-                      Flexible(child: Text(tr('chatClosed'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub, fontSize: 13))),
-                    ]),
+                    Text(tr('chatClosed'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub, fontSize: 13)),
                     if (widget.helpMode) ...[
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 10),
                       FilledButton.icon(
-                        style: FilledButton.styleFrom(backgroundColor: VC.green),
+                        style: FilledButton.styleFrom(backgroundColor: VC.green, foregroundColor: Colors.white, minimumSize: const Size.fromHeight(50), shape: const StadiumBorder()),
                         onPressed: () => setState(() {
                           _id = null;
                           _t = null;
@@ -382,66 +368,181 @@ class _ThreadScreenState extends State<ThreadScreen> {
                 ),
               )
             else
-            SafeArea(
-              top: false,
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(4, 8, 8, 8),
-                decoration: BoxDecoration(color: VC.card, border: Border(top: BorderSide(color: VC.line))),
-                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                if (ai && msgs.isNotEmpty && !waiting)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 0, 0, 6),
-                    child: _topic(Icons.person_rounded, tx('Talk to a person'), _askPerson),
-                  ),
-                if (_photo != null)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(10, 2, 0, 8),
-                    child: Row(children: [
-                      ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.memory(_photo!, width: 64, height: 64, fit: BoxFit.cover)),
-                      IconButton(onPressed: _sending ? null : () => setState(() => _photo = null), icon: Icon(Icons.close_rounded, color: VC.sub)),
-                    ]),
-                  ),
-                Row(children: [
-                  IconButton(
-                    tooltip: tx('Add a photo'),
-                    onPressed: _sending ? null : _pick,
-                    icon: Icon(Icons.add_photo_alternate_outlined, color: VC.green),
-                  ),
-                  Expanded(
-                    child: TextField(
-                      controller: _input,
-                      onChanged: _typing,
-                      minLines: 1,
-                      maxLines: 4,
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration: InputDecoration(hintText: tr('typeMessage'), border: InputBorder.none),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: tr('send'),
-                    onPressed: _sending ? null : () => _sendMsg(),
-                    icon: _sending
-                        ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: VC.green))
-                        : Icon(Icons.send_rounded, color: VC.green),
-                  ),
-                ]),
-                ]),
-              ),
-            ),
+              _box(),
           ]),
-        );
+        ));
       });
 
-  // the server knows these words and gives the chat to the team at once (support-ai.js, wantsHuman)
-  static const _askPerson = 'I want to talk to the Local Team';
+  Widget _head(bool person, String title, String sub) => Container(
+        width: double.infinity,
+        padding: EdgeInsets.fromLTRB(4, MediaQuery.paddingOf(context).top + 8, 16, 14),
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(colors: [Color(0xFF1FA67A), Color(0xFF0E5B46)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+          borderRadius: BorderRadius.vertical(bottom: Radius.circular(26)),
+        ),
+        child: Row(children: [
+          if (Navigator.of(context).canPop()) const BackButton(color: Colors.white) else const SizedBox(width: 12),
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(color: Colors.white.withAlpha(46), shape: BoxShape.circle),
+            child: Icon(person ? Icons.person_rounded : Icons.smart_toy_rounded, color: Colors.white, size: 25),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 1),
+              Row(children: [
+                Container(width: 8, height: 8, decoration: const BoxDecoration(color: Color(0xFF7DFFC0), shape: BoxShape.circle)),
+                const SizedBox(width: 6),
+                Flexible(child: Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xFFDDF3E9), fontSize: 13))),
+              ]),
+            ]),
+          ),
+        ]),
+      );
 
-  Widget _topic(IconData i, String label, String text) => ActionChip(
-        avatar: Icon(i, size: 17, color: VC.green),
-        label: Text(label),
-        backgroundColor: VC.soft,
-        side: BorderSide(color: VC.line),
-        shape: const StadiumBorder(),
-        onPressed: _sending ? null : () => _sendMsg(tx(text)),
+  /// The place in the line. It goes down by itself while the page is open.
+  Widget _place(int n, bool here) => Container(
+        margin: const EdgeInsets.fromLTRB(14, 12, 14, 2),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(22), border: Border.all(color: VC.line)),
+        child: Row(children: [
+          SizedBox(
+            width: 50,
+            height: 50,
+            child: Stack(alignment: Alignment.center, children: [
+              Positioned.fill(child: CircularProgressIndicator(value: 1 / (n < 1 ? 1 : n), strokeWidth: 4, color: VC.green, backgroundColor: VC.green.withAlpha(45), strokeCap: StrokeCap.round)),
+              AnimatedSwitcher(duration: const Duration(milliseconds: 300), child: Text('$n', key: ValueKey(n), textScaler: TextScaler.noScaling, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800))),
+            ]),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(n <= 1 && here ? tx('You are next') : tx('Your number is {n}', {'n': '$n'}), style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 2),
+              Text(tx('You get a notification when it is your turn'), style: TextStyle(fontSize: 12.5, color: VC.sub)),
+            ]),
+          ),
+        ]),
+      );
+
+  Widget _start() => ListView(padding: const EdgeInsets.fromLTRB(18, 34, 18, 18), children: [
+        Center(
+          child: Container(
+            width: 92,
+            height: 92,
+            decoration: const BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: [Color(0xFF25B886), Color(0xFF0E5B46)], begin: Alignment.topLeft, end: Alignment.bottomRight)),
+            child: const Icon(Icons.smart_toy_rounded, size: 48, color: Colors.white),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Text(tx('How can I help?'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 24),
+        if (widget.helpMode) ...[
+          Row(children: [
+            _topic(Icons.smart_toy_rounded, const Color(0xFF1B7F5A), tx('My bot'), 'I need help with my bot'),
+            const SizedBox(width: 12),
+            _topic(Icons.payments_rounded, const Color(0xFFC98A1B), tx('Payments'), 'I need help with a payment'),
+          ]),
+          const SizedBox(height: 12),
+          Row(children: [
+            _topic(Icons.link_rounded, const Color(0xFF4A63C9), tx('Linking'), 'I need help with linking my number'),
+            const SizedBox(width: 12),
+            _topic(Icons.person_rounded, const Color(0xFFA5488F), tx('My account'), 'I need help with my account'),
+          ]),
+        ],
+      ]);
+
+  Widget _topic(IconData i, Color c, String label, String text) => Expanded(
+        child: Material(
+          color: VC.card,
+          borderRadius: BorderRadius.circular(22),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: _sending ? null : () => _sendMsg(tx(text)),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Container(width: 42, height: 42, decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(14)), child: Icon(i, color: Colors.white, size: 23)),
+                const SizedBox(height: 12),
+                Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+              ]),
+            ),
+          ),
+        ),
+      );
+
+  Widget _box() => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (_photo != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 0, 0, 8),
+                child: Row(children: [
+                  ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.memory(_photo!, width: 64, height: 64, fit: BoxFit.cover)),
+                  IconButton(onPressed: _sending ? null : () => setState(() => _photo = null), icon: Icon(Icons.close_rounded, color: VC.sub)),
+                ]),
+              ),
+            Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Expanded(
+                child: Container(
+                  decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(26)),
+                  padding: const EdgeInsets.only(left: 18),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _input,
+                        onChanged: _typing,
+                        minLines: 1,
+                        maxLines: 4,
+                        textCapitalization: TextCapitalization.sentences,
+                        decoration: InputDecoration(hintText: tr('typeMessage'), border: InputBorder.none),
+                      ),
+                    ),
+                    IconButton(tooltip: tx('Add a photo'), onPressed: _sending ? null : _pick, icon: Icon(Icons.photo_camera_outlined, color: VC.sub)),
+                  ]),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton.filled(
+                tooltip: tr('send'),
+                style: IconButton.styleFrom(backgroundColor: VC.green, disabledBackgroundColor: VC.green, fixedSize: const Size(50, 50)),
+                onPressed: _sending ? null : () => _sendMsg(),
+                icon: _sending ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.send_rounded, color: Colors.white),
+              ),
+            ]),
+          ]),
+        ),
+      );
+
+  static DateTime _when(Map m) => DateTime.fromMillisecondsSinceEpoch(((m['at'] as num?) ?? 0).toInt());
+  static int _day(Map m) {
+    final d = _when(m);
+    return d.year * 400 + d.month * 32 + d.day;
+  }
+
+  String _dayText(Map m) {
+    final d = _when(m), n = DateTime.now();
+    return d.year == n.year && d.month == n.month && d.day == n.day ? tx('Today') : '${d.day}/${d.month}/${d.year}';
+  }
+
+  Widget _pill(String t) => Center(
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 7),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+          decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(16)),
+          child: Text(t, textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: VC.sub)),
+        ),
+      );
+
+  Widget _face(bool ai) => CircleAvatar(
+        radius: 14,
+        backgroundColor: ai ? const Color(0xFF1B7F5A) : const Color(0xFF4A63C9),
+        child: Icon(ai ? Icons.smart_toy_rounded : Icons.person_rounded, size: 17, color: Colors.white),
       );
 
   Widget _img(String name, double? width) => CachedNetworkImage(
@@ -463,53 +564,93 @@ class _ThreadScreenState extends State<ThreadScreen> {
       ));
 
   Widget _bubble(Map m) {
-    final me = m['from'] == 'user';
-    final key = ((m['at'] as num?) ?? 0).toInt();
-    final at = DateTime.fromMillisecondsSinceEpoch(((m['at'] as num?) ?? 0).toInt());
+    final me = m['from'] == 'user', at = _when(m), key = at.millisecondsSinceEpoch;
+    final text = (m['text'] ?? '').toString(), style = TextStyle(fontSize: 14.5, height: 1.4, color: me ? Colors.white : VC.text);
     String two(int x) => x.toString().padLeft(2, '0');
-    return Align(
-      alignment: me ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 4),
-        padding: const EdgeInsets.fromLTRB(12, 9, 12, 7),
-        constraints: const BoxConstraints(maxWidth: 300),
-        decoration: BoxDecoration(
-          color: me ? VC.greenSoft : VC.card,
-          borderRadius: BorderRadius.only(
-            topLeft: const Radius.circular(16),
-            topRight: const Radius.circular(16),
-            bottomLeft: Radius.circular(me ? 16 : 4),
-            bottomRight: Radius.circular(me ? 4 : 16),
-          ),
-        ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          if (!me) Text(m['ai'] == true ? tx('AI assistant') : 'Local Team', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: VC.green)),
-          if ((m['img'] ?? '').toString().isNotEmpty && _id != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 2, bottom: 4),
-              child: GestureDetector(
-                onTap: () => _open(m['img'].toString()),
-                child: ClipRRect(borderRadius: BorderRadius.circular(10), child: _img(m['img'].toString(), 200)),
-              ),
-            ),
-          if ((m['text'] ?? '').toString().isNotEmpty)
-            // an answer that comes in while the page is open is written out letter by letter
-            if (!me && _old != null && !_old!.contains(key) && !_shown.contains(key))
-              _WriteOut(m['text'].toString(), key: ValueKey(key), onDone: () => _shown.add(key))
-            else
-              SelectableText(m['text'].toString(), style: const TextStyle(fontSize: 14.5)),
-          const SizedBox(height: 2),
-          Text('${two(at.hour)}:${two(at.minute)}', style: TextStyle(fontSize: 10.5, color: VC.sub)),
-        ]),
+    final box = Container(
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+      constraints: BoxConstraints(maxWidth: math.min(420, MediaQuery.sizeOf(context).width * 0.76)),
+      decoration: BoxDecoration(
+        color: me ? null : VC.card,
+        gradient: me ? const LinearGradient(colors: [Color(0xFF1D8A65), Color(0xFF136A4E)], begin: Alignment.topLeft, end: Alignment.bottomRight) : null,
+        borderRadius: BorderRadius.only(topLeft: const Radius.circular(20), topRight: const Radius.circular(20), bottomLeft: Radius.circular(me ? 20 : 6), bottomRight: Radius.circular(me ? 6 : 20)),
       ),
+      child: Column(crossAxisAlignment: me ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
+        if ((m['img'] ?? '').toString().isNotEmpty && _id != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 2, bottom: 4),
+            child: GestureDetector(
+              onTap: () => _open(m['img'].toString()),
+              child: ClipRRect(borderRadius: BorderRadius.circular(12), child: _img(m['img'].toString(), 200)),
+            ),
+          ),
+        if (text.isNotEmpty)
+          // an answer that comes in while the page is open is written out letter by letter
+          if (!me && _old != null && !_old!.contains(key) && !_shown.contains(key))
+            _WriteOut(text, key: ValueKey(key), onDone: () => setState(() => _shown.add(key)))
+          else
+            _Steps(text, style, steps: !me),
+        const SizedBox(height: 2),
+        Text('${two(at.hour)}:${two(at.minute)}', style: TextStyle(fontSize: 10.5, color: me ? Colors.white70 : VC.sub)),
+      ]),
     );
+    return Row(mainAxisAlignment: me ? MainAxisAlignment.end : MainAxisAlignment.start, crossAxisAlignment: CrossAxisAlignment.end, children: [
+      if (!me) ...[Padding(padding: const EdgeInsets.only(bottom: 4), child: _face(m['ai'] == true)), const SizedBox(width: 8)],
+      Flexible(child: box),
+    ]);
+  }
+}
+
+/// An answer: lines that start with "1. ", "2. " … get their number in a circle, the rest is plain text.
+class _Steps extends StatelessWidget {
+  final String text;
+  final TextStyle style;
+  final bool steps;
+  const _Steps(this.text, this.style, {this.steps = true});
+  static final _no = RegExp(r'^\s*(\d{1,2})[.)]\s+(.+)$');
+
+  @override
+  Widget build(BuildContext context) {
+    final lines = text.split('\n');
+    if (!steps || lines.where(_no.hasMatch).length < 2) return SelectableText(text, style: style);
+    final out = <Widget>[], plain = <String>[];
+    void flush() {
+      final t = plain.join('\n').trim();
+      if (t.isNotEmpty) out.add(Padding(padding: const EdgeInsets.symmetric(vertical: 3), child: SelectableText(t, style: style)));
+      plain.clear();
+    }
+
+    for (final l in lines) {
+      final m = _no.firstMatch(l);
+      if (m == null) {
+        plain.add(l);
+        continue;
+      }
+      flush();
+      out.add(Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(
+            width: 24,
+            height: 24,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: VC.green.withAlpha(50), shape: BoxShape.circle),
+            child: Text(m[1]!, textScaler: TextScaler.noScaling, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: VC.green)),
+          ),
+          const SizedBox(width: 10),
+          Expanded(child: SelectableText(m[2]!, style: style)),
+        ]),
+      ));
+    }
+    flush();
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: out);
   }
 }
 
 /// Three moving dots, like WhatsApp shows while the other side is typing.
 class _TypingBubble extends StatefulWidget {
-  const _TypingBubble({required this.name});
-  final String name;
+  const _TypingBubble();
   @override
   State<_TypingBubble> createState() => _TypingBubbleState();
 }
@@ -533,11 +674,10 @@ class _TypingBubbleState extends State<_TypingBubble> with SingleTickerProviderS
             padding: const EdgeInsets.fromLTRB(12, 9, 14, 11),
             decoration: BoxDecoration(
               color: VC.card,
-              borderRadius: const BorderRadius.only(topLeft: Radius.circular(16), topRight: Radius.circular(16), bottomRight: Radius.circular(16), bottomLeft: Radius.circular(4)),
+              borderRadius: const BorderRadius.only(topLeft: Radius.circular(16), topRight: Radius.circular(16), bottomRight: Radius.circular(16), bottomLeft: Radius.circular(6)),
             ),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text(widget.name, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: VC.green)),
-              const SizedBox(height: 9),
+              const SizedBox(height: 5),
               RepaintBoundary(
                 child: AnimatedBuilder(
                   animation: _c,
@@ -588,7 +728,7 @@ class _WriteOut extends StatelessWidget {
             TextSpan(text: all.take(k).toString()),
             TextSpan(text: all.skip(k).toString(), style: const TextStyle(color: Colors.transparent)),
           ]),
-          style: const TextStyle(fontSize: 14.5),
+          style: TextStyle(fontSize: 14.5, height: 1.4, color: VC.text),
         );
       },
     );
