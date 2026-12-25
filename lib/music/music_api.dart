@@ -200,9 +200,11 @@ class MusicApi {
     return out;
   }
 
-  /// A row of the first page. Long mixes are left out, the ones people play most come first.
-  static Future<List<Song>> shelf(String q) async {
-    final l = (await songs(q)).where((s) => s.ms > 90000 && s.ms < 480000).toList()..sort((a, b) => b.plays.compareTo(a.plays));
+  /// A row of the first page, without the long mixes. [loved]: the ones people play most come first. Not for Sinhala: there the
+  /// far bigger Indian songs among the answers would push the Sinhala ones away.
+  static Future<List<Song>> shelf(String q, {bool loved = true}) async {
+    final l = (await songs(q)).where((s) => s.ms > 90000 && s.ms < 480000).toList();
+    if (loved) l.sort((a, b) => b.plays.compareTo(a.plays));
     return l;
   }
 

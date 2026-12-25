@@ -331,7 +331,7 @@ class _MusicPageHomeState extends State<MusicPageHome> {
   Future<void> _load() async {
     if (_bad) setState(() => _bad = false);
     try {
-      final l = await MusicApi.shelf('new sinhala songs $_y');
+      final l = await MusicApi.shelf('new sinhala songs $_y', loved: false);
       if (l.isEmpty) throw Exception('empty');
       _top = l.take(10).toList();
       _when = DateTime.now();
@@ -342,7 +342,7 @@ class _MusicPageHomeState extends State<MusicPageHome> {
     }
     for (var i = 0; i < _rows.length; i++) {
       try {
-        final l = await MusicApi.shelf(_rows[i].$2);
+        final l = await MusicApi.shelf(_rows[i].$2, loved: i != 0);
         if (l.length > 2) _got[i] = l.where((s) => i != 0 || !_top!.contains(s)).toList();
         if (mounted) setState(() {});
       } catch (_) {}

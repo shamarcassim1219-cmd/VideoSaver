@@ -860,13 +860,16 @@ void main() {
     m..repeat = 0..test([]);
   });
   List<Song> songs() => MusicApi.songsIn(jsonDecode(File('tools/preview/music/s_song.json').readAsStringSync()));
-  void night(bool on) => VC.apply(on);
   shot('m1_home', () { Music.I.test(songs(), position: 61000); return const MusicPageHome(); });
-  shot('m1_home_dark', () { night(true); Music.I.test(songs(), i: 1, position: 61000); return const MusicPageHome(); }, then: (t) async => night(false));
+  shot('m1_home_light', () { VC.apply(false); Music.I.test(songs(), i: 1, position: 61000); return const MusicPageHome(); });
   shot('m2_search', () { Music.I.test([]); return const MusicSearch(); }, then: (t) async {
     await t.enterText(find.byType(TextField), 'bathiya santhush');
     await _wait(t);
     expect(find.text('Hitha Nambara Thaleta'), findsOneWidget);
+  });
+  shot('m2_search_light', () { VC.apply(false); Music.I.test([]); return const MusicSearch(); }, then: (t) async {
+    await t.enterText(find.byType(TextField), 'bathiya santhush');
+    await _wait(t);
   });
   shot('m2_artists', () { Music.I.test(songs()); return const MusicSearch(); }, then: (t) async {
     await t.enterText(find.byType(TextField), 'bathiya santhush');
