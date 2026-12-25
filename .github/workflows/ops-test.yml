@@ -19,7 +19,8 @@ jobs:
           mkdir -p /tmp/log
           docker build -q -t vps tools/ops > /dev/null
           for c in newa newb; do docker run -d --name $c --privileged --cgroupns=private --tmpfs /run --tmpfs /run/lock vps > /dev/null; done
-          docker run -d --name s3 -p 9100:9000 -e MINIO_ROOT_USER=minioadminkey -e MINIO_ROOT_PASSWORD=minioadminsecret1234567890 -e MINIO_SITE_REGION=auto --entrypoint sh quay.io/minio/minio:latest -c 'mkdir -p /data/zanebot-backup && minio server /data'
+          curl -fsSL -o /tmp/rclone.zip https://github.com/rclone/rclone/releases/download/v1.68.2/rclone-v1.68.2-linux-amd64.zip && unzip -qj /tmp/rclone.zip '*/rclone' -d /tmp/rc
+          mkdir -p /tmp/s3/zanebot-backup && (nohup /tmp/rc/rclone serve s3 --addr 0.0.0.0:9100 --auth-key minioadminkey,minioadminsecret1234567890 /tmp/s3 > /tmp/log/s3.txt 2>&1 &)
           sudo bash -c '
             mkdir -p /opt/ms-bot/app && cp -r server/bot/. /opt/ms-bot/app/ && cp server/vps/* /root/
             bash /root/setup.sh > /tmp/setup.log 2>&1; echo "SETUP-EXIT $?"; tail -5 /tmp/setup.log
