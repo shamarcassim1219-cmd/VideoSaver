@@ -472,7 +472,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Container(width: 42, height: 42, decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(14)), child: Icon(i, color: Colors.white, size: 23)),
                 const SizedBox(height: 12),
-                Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                Text(label, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
               ]),
             ),
           ),
@@ -505,7 +505,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                         minLines: 1,
                         maxLines: 4,
                         textCapitalization: TextCapitalization.sentences,
-                        decoration: InputDecoration(hintText: tr('typeMessage'), border: InputBorder.none),
+                        decoration: InputDecoration(hintText: tr('typeMessage'), hintMaxLines: 1, border: InputBorder.none),
                       ),
                     ),
                     IconButton(tooltip: tx('Add a photo'), onPressed: _sending ? null : _pick, icon: Icon(Icons.photo_camera_outlined, color: VC.sub)),

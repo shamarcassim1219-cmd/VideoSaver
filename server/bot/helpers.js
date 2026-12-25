@@ -26,9 +26,13 @@ export async function translate(text, to) {
     const out = (d[0] || []).map((x) => x[0]).join('')
     if (out) return { text: out, from: d[2] || '?' }
   } catch {}
-  const d = await look(`https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=${lang}&q=${q}`)
-  if (!d?.[0]?.[0]) throw new Error('no translation')
-  return { text: d[0][0], from: d[0][1] || '?' }
+  try {
+    const d = await look(`https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=${lang}&q=${q}`)
+    if (d?.[0]?.[0]) return { text: d[0][0], from: d[0][1] || '?' }
+  } catch {}
+  const m = await look(`https://api.mymemory.translated.net/get?langpair=autodetect%7C${lang}&q=${encodeURIComponent(String(text).slice(0, 480))}`)   // takes short texts only
+  if (Number(m?.responseStatus) !== 200 || !m.responseData?.translatedText) throw new Error('no translation')
+  return { text: m.responseData.translatedText, from: m.responseData.detectedLanguage || '?' }
 }
 
 const ZONES = Intl.supportedValuesOf('timeZone')
