@@ -44,15 +44,15 @@ function msg(text, { on, group, about } = {}) {
 }
 const p = { on: photoMsg }, st = { on: stickerMsg }, g = { group: true }, ga = { group: true, about: true }
 const TESTS = [
-  ['.menu'], ['.menu more'], ['.alive'], ['.ping'], ['.owner'], ['.founder'], ['.settings'], ['.language'],
-  ['.lock abc hello'], ['.hide secret', p], ['.prank'], ['.boom 5 hello'],
+  ['.menu'], ['.menu more'], ['.alive'], ['.ping'], ['.owner'], ['.founder'], ['.settings', { want: /Settings/ }], ['.language'],
+  ['.lock abcd hello'], ['.hide secret', p], ['.prank'], ['.boom 5 hello'],
   ['.save', p], ['.dl https://www.tiktok.com/@scout2015/video/6718335390845095173'], ['.song shape of you'], ['.video despacito'], ['.yts adele hello'], ['.lyrics hello adele'], ['.songinfo hello adele'],
   ['.sticker', p], ['.take pack|me', st], ['.toimg', st], ['.getpp 94700000002'],
   ['.enhance', p], ['.removebg', p], ['.blur', p], ['.grey', p], ['.invert', p],
-  ['.editor'], ['.logo', {}], ['.logo neon Zanebot'], ['.logo 1 Zanebot'], ['.vdl https://vimeo.com/76979871'], ['.movie Inception'], ['.tv Friends'], ['.anime Naruto'], ['.trailer Inception'], ['.wiki Sri Lanka'], ['.define water'], ['.country Sri Lanka'], ['.github torvalds'],
+  ['.editor'], ['.logo', {}], ['.logo neon Zanebot'], ['.logo gold Zanebot'], ['.vdl https://streamable.com/moo'], ['.movie Inception'], ['.tv Friends'], ['.anime Naruto'], ['.trailer Inception'], ['.wiki Sri Lanka'], ['.define water'], ['.country Sri Lanka'], ['.github torvalds'],
   ['.currency 100 usd lkr'], ['.crypto bitcoin'], ['.ipinfo 8.8.8.8'], ['.short https://zanebot.online'], ['.ss https://example.com'], ['.thumb https://youtu.be/dQw4w9WgXcQ'], ['.meme'], ['.cat'], ['.dog'], ['.fox'], ['.pokemon pikachu'], ['.fancy hello'], ['.advice'], ['.bmi 60 170'], ['.age 2000-01-01'],
   ['.tts en hello'], ['.tts si ආයුබෝවන්'], ['.ttslang si'], ['.tr en ආයුබෝවන්'], ['.weather Colombo'], ['.qr hello'], ['.calc 5*3'],
-  ['.ttt', ga], ['.tttend', g], ['.quiz'], ['.truth'], ['.dare'],
+  ['.ttt', { ...ga, want: /Tic-Tac-Toe/ }], ['.tttend', g], ['.quiz'], ['.truth'], ['.dare'],
   ['.dice'], ['.coin'], ['.8ball will it rain'], ['.rps rock'], ['.slot'], ['.ship', ga], ['.rate me'], ['.choose a | b'], ['.roll 2d6'], ['.joke'], ['.quote'], ['.fact'],
   ['.time Dubai'], ['.date'], ['.echo hi'], ['.reverse hi'], ['.upper hi'], ['.lower HI'], ['.count hi all'], ['.b64 enc hi'], ['.b64 dec aGk='], ['.pass 16'], ['.rand 1 10'], ['.uuid'], ['.morse sos'], ['.poll Q | A | B'], ['.me'], ['.whois', ga],
   ['.busy on'], ['.busy off'], ['.busy daily 22:00 06:00'], ['.autoreply 94700000002 hello'], ['.remind 30m tea'], ['.poststatus hello'], ['.statuslist'], ['.autoread on'], ['.antidelete on'],

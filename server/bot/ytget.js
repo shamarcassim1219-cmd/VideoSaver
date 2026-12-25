@@ -131,16 +131,18 @@ export async function ytFetch(song, kind, maxMb = 49) {
   if (song.seconds > MAX_SECONDS) throw new Error('too long')
   return slot(async () => {
     let first
-    const tries = [cookieArgs(), [...cookieArgs(), '--extractor-args', 'youtube:player_client=web_embedded,tv,mweb']]
+    const tries = [cookieArgs(), [...cookieArgs(), '--extractor-args', 'youtube:player_client=web_embedded,tv,mweb'],
+      // without the saved login: an old one makes YouTube refuse everything, and these players often need none
+      ['--extractor-args', 'youtube:player_client=android_vr,tv_simply,web_safari']]
     for (const extra of tries) {
       try { return { ...await grab(song.url, kind, maxMb, extra), from: 'YouTube' } } catch (e) {
         first = first || e
-        console.log('[yt] ' + (e?.name || 'Error'))
+        console.log('[yt] ' + String(e?.message || 'Error').slice(0, 170))
         if (/too big|private video|video unavailable|ENOENT/i.test(e.message)) break
       }
     }
     if (kind !== 'video') {
-      try { return await viaSoundcloud(song, maxMb) } catch (e) { console.log('[soundcloud] ' + (e?.name || 'Error')) }
+      try { return await viaSoundcloud(song, maxMb) } catch (e) { console.log('[soundcloud] ' + String(e?.message || 'Error').slice(0, 170)) }
     }
     throw first
   })

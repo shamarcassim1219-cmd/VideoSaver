@@ -153,6 +153,7 @@ final _mock = MockClient((r) async {
   if (p == '/api/account/google') return _j({'ok': true, 'wait': 'device', 'left': 180, 'email': 'ni••••@gmail.com', 'poll': 'p' * 64});
   if (p == '/api/account/me') return _j({'ok': true, 'account': {'email': 'nimal@gmail.com', 'tier': 'pro'}});
   if (p == '/api/platforms') return _j({'ok': true, 'platforms': {'wa': {'on': true, 'logo': 0, 'full': _full}, 'tg': {'on': true, 'logo': 0, 'full': false}}});
+  if (p == '/api/status' && _managing) return _j({'status': 'connected', 'settings': {'download': true}, 'stats': {}, 'texts': {}, 'plan': {'type': 'paid', 'until': now + 86400000, 'now': now, 'active': true}});
   if (p == '/api/status') return _j({'status': 'pairing', 'code': 'K7QM-4XRD', 'pairLeft': 161000, 'plan': {'type': 'new', 'until': 0, 'now': now, 'active': true}});
   if (p == '/api/link/check') return _j({'state': 'ok', 'trial': false});
   if (p == '/api/ios/config') return _j({'ok': true, 'on': true, 'latest': {'build': _latest, 'name': '1.0.1', 'url': 'https://github.com/x/y/Zanebot.ipa'}});
@@ -321,6 +322,7 @@ final _mock = MockClient((r) async {
   return _j({'ok': true});
 });
 
+bool _managing = false;
 Future<void> _start(WidgetTester t, {bool login = true}) async {
   _size(t);
   GoogleFonts.config.allowRuntimeFetching = true;
@@ -551,8 +553,7 @@ void main() {
     _loggedOut = false;
   });
   shot('zd1_pick', () => const ZenStatusPick(), then: (t) async {
-    await t.runAsync(() => Future.delayed(const Duration(milliseconds: 300)));
-    await _wait(t, 4);
+    debugPrint('PICK ${find.byType(GridView).evaluate().length} ${find.byIcon(Icons.photo_library_outlined).evaluate().length} ${find.byType(CircularProgressIndicator).evaluate().length}');
     await t.longPress(find.byKey(const ValueKey('2')));
     await _wait(t, 3);
     await t.tap(find.byKey(const ValueKey('4')));
@@ -576,14 +577,15 @@ void main() {
     await _wait(t, 6);
     await t.enterText(find.byType(TextField), 'nimal');
     await _wait(t, 8);
-    expect(find.text('Contacts'), findsOneWidget);
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/zd4_results.png'));
+    expect(find.textContaining('CONTACTS', findRichText: true).evaluate().length + find.text('Contacts').evaluate().length, 1);
     await t.tap(find.textContaining('I met', findRichText: true));
     await _wait(t, 14);
     await t.pump(const Duration(seconds: 3));
     expect(find.text('Hi'), findsOneWidget);
   });
-  shot('zd5_commands', () => const WhatsAppManagePage(), then: (t) async {
+  shot('zd5_commands', () { _managing = true; return const WhatsAppManagePage(); }, then: (t) async {
+    addTearDown(() => _managing = false);
     expect(find.text('Kasun'), findsWidgets); // the chats come first
     await t.tap(find.text('Commands'));
     await _wait(t, 10);

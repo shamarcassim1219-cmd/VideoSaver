@@ -115,7 +115,7 @@ class _ZenStatusPickState extends State<ZenStatusPick> {
   Future<void> _load() async {
     var l = <String>[];
     try {
-      if (Platform.isAndroid && await _ch.invokeMethod<bool>('galleryAsk') == true) l = await _ch.invokeListMethod<String>('galleryList') ?? [];
+      if (defaultTargetPlatform == TargetPlatform.android && await _ch.invokeMethod<bool>('galleryAsk') == true) l = await _ch.invokeListMethod<String>('galleryList') ?? [];
     } catch (_) {}
     if (!mounted) return;
     setState(() => _ids = l);

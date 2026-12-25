@@ -333,14 +333,18 @@ async function card(c, picture, hosts, text) {
 const SIMPLE = {
   async meme(c) {
     for (let i = 0; i < 4; i++) {
-      const j = await jget('https://meme-api.com/gimme')
+      const j = await jget('https://meme-api.com/gimme').catch(() => null)
+      if (!j) break
       if (j.nsfw || j.spoiler || !/\.(jpe?g|png|webp)(\?|$)/i.test(j.url || '')) continue
       const small = (j.preview || []).filter((u) => /width=(640|960|1080)\b/.test(u)).pop()   // 6 MB for a joke is too much
       const buf = await getBuf(small || j.url, ['redd.it', 'imgur.com', 'redditmedia.com']).catch(() => (small ? getBuf(j.url, ['redd.it', 'imgur.com']) : null))
       if (!buf) continue
       return c.sock.sendMessage(c.from, { image: buf, caption: clip(j.title, 200) }, { quoted: c.m })
     }
-    throw new Error('no meme')
+    // Reddit does not answer: a comic instead of nothing
+    const last = await jget('https://xkcd.com/info.0.json'), n = 1 + Math.floor(Math.random() * (last.num - 1))
+    const x = await jget(`https://xkcd.com/${n === 404 ? 405 : n}/info.0.json`)
+    return c.sock.sendMessage(c.from, { image: await getBuf(x.img, ['imgs.xkcd.com']), caption: `${clip(x.safe_title || x.title, 200)}\nxkcd.com/${x.num}` }, { quoted: c.m })
   },
   async cat(c) { const j = await jget('https://api.thecatapi.com/v1/images/search'); return c.sock.sendMessage(c.from, { image: await getBuf(j[0].url, ['thecatapi.com']), caption: '🐱' }, { quoted: c.m }) },
   async dog(c) { const j = await jget('https://dog.ceo/api/breeds/image/random'); return c.sock.sendMessage(c.from, { image: await getBuf(j.message, ['dog.ceo']), caption: '🐶' }, { quoted: c.m }) },
