@@ -431,7 +431,7 @@ void main() {
           if (then != null) await then(t);
           await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/$name.png'));
           await t.pumpWidget(const SizedBox());
-          await t.pump(const Duration(seconds: 11));
+          await t.pump(const Duration(seconds: 32));
         } finally {
           FlutterError.onError = old;
         }

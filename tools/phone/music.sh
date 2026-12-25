@@ -12,5 +12,5 @@ adb shell input keyevent 26; echo "screen off $(date +%T)" >> $D/steps.log; slee
 adb shell dumpsys media_session | grep -A14 "$P" | head -40 > $D/session.txt
 adb shell dumpsys activity services $P | grep -E "ServiceRecord|isForeground|foregroundServiceType" > $D/service.txt
 adb shell input keyevent 26; adb shell input keyevent 82; adb shell cmd statusbar expand-notifications; sleep 3; adb exec-out screencap -p > $D/4_notification.png
-adb logcat -d | grep -E "MUSICTEST|ZaneMusic|AndroidRuntime|FATAL" | tail -120 > $D/log.txt
+sleep 45; adb logcat -d | grep -E "MUSICTEST|ZaneMusic|AndroidRuntime|FATAL" | tail -120 > $D/log.txt
 exit 0

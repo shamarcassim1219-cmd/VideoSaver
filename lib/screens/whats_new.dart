@@ -41,7 +41,7 @@ class _WhatsNewPageState extends State<WhatsNewPage> {
         if (Music.here)
           (Icons.music_note_rounded, const [Color(0xFF1B7F5A), Color(0xFF0B3B2E)], 'Zane Music', [
             (Icons.search_rounded, tx('Search and play any song')),
-            (Icons.lyrics_rounded, tx('Lyrics that move with the song')),
+            (Icons.lyrics_rounded, tx('8D sound, playlists and friends')),
             (Icons.lock_clock_rounded, tx('Plays with the screen off')),
           ]),
         (Icons.chat_rounded, const [Color(0xFF1FA67A), Color(0xFF0E6B52)], tx('WhatsApp chats'), [

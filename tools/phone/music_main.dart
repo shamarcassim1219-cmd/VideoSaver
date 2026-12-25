@@ -33,6 +33,13 @@ Future<void> main() async {
     say('at ${m.at} play ${m.playing} load ${m.loading} pos ${m.pos.value} dur ${m.dur} list ${m.queue.length} note ${m.note}');
     if (i == 6 && nav.currentContext != null && nav.currentContext!.mounted) openPlayer(nav.currentState!.context);
     if (i == 9) await m.seek(60000);
+    if (i == 17) m.setSound((s) => s.use('8D'));
+    if (i == 20) m.setSound((s) => s.use('Nightcore'));
+    if (i == 24) m.setSound((s) => (s..use('Bass')..mix = 'cross'..secs = 6).silence = true);
+    if (i == 26) await m.seek(m.dur - 16000);
+    if (i == 38) m.setSound((s) => (s..use('Flat')..on = false).mix = 'auto');
+    if (i == 39) await m.seek(m.dur - 20000);
+    if (i == 52) say('kept ${await m.cacheSize()}');
     if (i == 14) Music.I.setLook(PlayerLook.vinyl);
   }
 }

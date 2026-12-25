@@ -128,7 +128,7 @@ class Glass extends StatelessWidget {
     Widget w = DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: r,
-        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: light ? [_white.withAlpha(blur ? 185 : 205), _white.withAlpha(blur ? 120 : 140)] : [_white.withAlpha(46), _white.withAlpha(20)]),
+        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: light ? [_white.withAlpha(blur ? 225 : 205), _white.withAlpha(blur ? 195 : 140)] : blur ? [const Color(0xC82A3630), const Color(0xC8161F1A)] : [_white.withAlpha(46), _white.withAlpha(20)]),
         border: Border.all(color: _white.withAlpha(light ? 190 : 52)),
       ),
       child: Material(type: MaterialType.transparency, borderRadius: r, clipBehavior: Clip.antiAlias, child: InkWell(onTap: onTap, child: Padding(padding: padding, child: child))),
@@ -512,7 +512,7 @@ class _Tile extends StatelessWidget {
               borderRadius: BorderRadius.circular(24),
               onTap: onTap,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Icon(icon, color: ink, size: 23), Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: ink, fontSize: 16.5, fontWeight: FontWeight.w800))]),
               ),
             ),

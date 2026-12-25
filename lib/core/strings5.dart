@@ -1008,4 +1008,12 @@ const Map<String, List<String>> kUi = {
   '{n} min to go up': ['උඩට යන්න තව min {n}', 'மேலே செல்ல {n} min'],
   '{n} songs': ['songs {n}', '{n} songs'],
   '{n} was put out': ['{n} ව අයින් කළා', '{n} நீக்கப்பட்டார்'],
+  'This Jam has ended.': ['Jam එක ඉවරයි.', 'Jam முடிந்தது.'],
+  'This Jam is not here.': ['මේ Jam එක නෑ.', 'இந்த Jam இல்லை.'],
+  'This Jam is full.': ['Jam එක පිරිලා.', 'Jam நிரம்பியது.'],
+  'The list is full.': ['ලිස්ට් එක පිරිලා.', 'பட்டியல் நிரம்பியது.'],
+  'Too many tries. Wait a little.': ['වාර ගාණ වැඩියි. ටිකක් ඉන්න.', 'பல முயற்சிகள். சிறிது காத்திருங்கள்.'],
+  'You started many Jams today. Try again tomorrow.': ['අද Jam ගොඩක් පටන් ගත්තා. හෙට ආයෙ බලන්න.', 'இன்று பல Jam தொடங்கினீர்கள். நாளை முயற்சிக்கவும்.'],
+  'Choose your name first.': ['කලින් ඔයාගේ නම තෝරන්න.', 'முதலில் உங்கள் பெயரை தேர்வு செய்யவும்.'],
+  '8D sound, playlists and friends': ['8D sound, playlists, යාළුවෝ', '8D sound, playlists, நண்பர்கள்'],
 };
