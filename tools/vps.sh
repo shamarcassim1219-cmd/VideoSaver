@@ -17,7 +17,7 @@
 #   ~/zanebot-repo/tools/vps.sh logs | status | restart
 set -euo pipefail
 
-VPS="root@172.104.33.220"
+VPS="root@$(cat "$HOME/.zanebot-vps" 2>/dev/null || echo 172.104.33.220)"   # after a move: tools/vps.sh use IP
 REPO="${ZB_REPO:-$HOME/zanebot-repo}"    # ZB_REPO: another copy of the code, to try something before it is released
 PHONE_BOT="$HOME/vidro-bot"          # where the bot ran on the phone
 RUN="systemd-run --wait --pipe --quiet -p User=msbot -p EnvironmentFile=/etc/ms-bot.env -p WorkingDirectory=/opt/ms-bot/app /usr/bin/node"
@@ -219,6 +219,44 @@ case "${1:-}" in
   vcall)   $SSH 'journalctl -u ms-bot --no-pager -n 3000 | grep "steps:" | tail -1; cut -c1-230 /opt/ms-bot/data/vcall-short.log 2>/dev/null' ;;
   status)  $SSH 'systemctl --no-pager status ms-bot cloudflared | head -20; free -h; df -h / | tail -1' ;;
   restart) $SSH 'systemctl restart ms-bot && echo restarted' ;;
+
+  easy)
+    # one time: the Server page in Shamar. Updates the server, puts the caretaker on it and asks for a new PIN
+    while :; do
+      printf 'New PIN (6 numbers or more, nothing is shown): '; read -rs P1; echo
+      printf 'The same PIN again: '; read -rs P2; echo
+      case "$P1" in ''|*[!0-9]*) echo 'Only numbers.'; continue ;; esac
+      [ "${#P1}" -ge 6 ] || { echo 'Too short.'; continue; }
+      [ "$P1" = "$P2" ] && break; echo 'They are not the same. Try again.'
+    done
+    bash "$0" update
+    tar -czf - -C "$REPO/server/vps" ops.js ops-install.sh | $SSH 'tar -xzf - -C /root && bash /root/ops-install.sh'
+    printf '%s' "$P1" | $SSH 'node /opt/ms-ops/ops.js pin && systemctl restart ms-ops'
+    $SSH "node /opt/ms-ops/ops.js commit $(git -C "$REPO" rev-parse HEAD 2>/dev/null || true); systemctl restart ms-ops"
+    unset P1 P2
+    echo 'DONE. Open Shamar > Control > Server.'
+    ;;
+
+  use)
+    [[ "${2:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Usage: vps.sh use IP'; exit 1; }
+    echo "$2" > "$HOME/.zanebot-vps"; echo "This phone uses $2 now."
+    ;;
+
+  restore)
+    # the old VPS is gone: a new, empty one gets the last backup.   tools/vps.sh restore IP
+    bash "$0" use "${2:-}" ; VPS="root@$2"; SSH="ssh -o StrictHostKeyChecking=accept-new $VPS"
+    printf 'R2 link (https://...r2.cloudflarestorage.com): '; read -r R1
+    printf 'R2 bucket (Enter = zanebot-backup): '; read -r R2
+    printf 'R2 Access Key ID: '; read -r R3
+    printf 'R2 Secret (nothing is shown): '; read -rs R4; echo
+    printf 'Backup password (nothing is shown): '; read -rs R5; echo
+    bash "$0" key
+    upload_code
+    $SSH 'rm -f /opt/ms-bot/data/sessions/.migrated; bash /root/setup.sh'
+    tar -czf - -C "$REPO/server/vps" ops.js ops-install.sh | $SSH 'tar -xzf - -C /root && bash /root/ops-install.sh'
+    printf '%s\n%s\n%s\n%s\n%s' "$R1" "$R2" "$R3" "$R4" "$R5" | $SSH 'node /opt/ms-ops/ops.js restore && systemctl restart ms-ops'
+    echo 'Now run: tools/vps.sh easy'
+    ;;
 
   mailkey)
     # the key of Resend (news and offers from Shamar). It is typed here, never shown and never written into a file on this phone

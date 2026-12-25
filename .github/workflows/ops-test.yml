@@ -1,0 +1,36 @@
+name: Server page test
+
+# Only the "ops-test" branch: tries update, keys, backup, restore and the move to another VPS on throwaway machines. Nothing is released.
+on:
+  push:
+    branches: [ops-test]
+
+permissions:
+  contents: write
+
+jobs:
+  ops:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Try everything
+        run: |
+          mkdir -p /tmp/log
+          docker build -q -t vps tools/ops > /dev/null
+          for c in newa newb; do docker run -d --name $c --privileged --cgroupns=private --tmpfs /run --tmpfs /run/lock vps > /dev/null; done
+          docker run -d --name s3 -p 9100:9000 -e MINIO_ROOT_USER=minioadminkey -e MINIO_ROOT_PASSWORD=minioadminsecret1234567890 -e MINIO_SITE_REGION=auto --entrypoint sh quay.io/minio/minio:latest -c 'mkdir -p /data/zanebot-backup && minio server /data'
+          sudo bash -c '
+            mkdir -p /opt/ms-bot/app && cp -r server/bot/. /opt/ms-bot/app/ && cp server/vps/* /root/
+            bash /root/setup.sh > /tmp/setup.log 2>&1; echo "SETUP-EXIT $?"; tail -5 /tmp/setup.log
+            node -v; which node
+            mkdir -p /etc/cloudflared && echo "tunnel: x" > /etc/cloudflared/config.yml
+            printf "[Unit]\nDescription=cloudflared\n[Service]\nExecStart=/bin/sleep infinity\n[Install]\nWantedBy=multi-user.target\n" > /etc/systemd/system/cloudflared.service
+            mkdir -p /etc/systemd/system/ms-ops.service.d && printf "[Service]\nEnvironment=OPS_TEST=1 OPS_GH=http://127.0.0.1:9000 OPS_DL=http://127.0.0.1:9000\n" > /etc/systemd/system/ms-ops.service.d/t.conf
+            systemctl daemon-reload; systemctl enable --now ms-bot cloudflared; sleep 8
+            bash /root/ops-install.sh; printf 482915 | node /opt/ms-ops/ops.js pin; systemctl restart ms-ops; sleep 2
+            timeout 6000 node tools/ops/test.mjs; journalctl -u ms-ops --no-pager -n 80 -o cat
+          ' > /tmp/log/ops.txt 2>&1 || true
+          cd /tmp/log && git init -q -b ops-log && git add -A && git -c user.name=build -c user.email=build@users.noreply.github.com commit -qm "${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ops-log
+          grep -q "OPS PASSED" /tmp/log/ops.txt

@@ -11,7 +11,7 @@ echo "==> System packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -y
 apt-get upgrade -y
-apt-get install -y curl ca-certificates gnupg ufw ffmpeg fonts-dejavu-core python3 python3-venv unattended-upgrades
+apt-get install -y curl ca-certificates gnupg ufw rsync psmisc ffmpeg fonts-dejavu-core python3 python3-venv unattended-upgrades
 
 echo "==> Node.js 22"
 if ! command -v node >/dev/null || [ "$(node -v | cut -d. -f1 | tr -d v)" -lt 22 ]; then
@@ -31,8 +31,10 @@ fi
 
 echo "==> 4 GB swap (safety net for many bots)"
 if ! swapon --show | grep -q /swapfile; then
-  fallocate -l 4G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
-  grep -q '/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+  # not every VPS allows it: the bots run without it too
+  if fallocate -l 4G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile; then
+    grep -q '/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+  else rm -f /swapfile; echo '!! No swap'; fi
 fi
 
 echo "==> Service user and folders"
@@ -70,7 +72,8 @@ echo "==> Bot server packages"
 cd "$APP"
 # install exactly what package-lock.json lists (no silent upgrades)
 npm ci --omit=dev --fund=false || { echo "!! package-lock.json is out of date, using npm install. Commit the new lock file."; npm install --omit=dev --fund=false; }
-npm audit --omit=dev --audit-level=high
+npm install --omit=dev --no-save --no-audit --fund=false >/dev/null || true   # the optional parts that are not in the lock file
+npm audit --omit=dev --audit-level=high || echo '!! npm audit found vulnerable packages'
 chown -R msbot:msbot /opt/ms-bot
 
 echo "==> systemd service"

@@ -13,6 +13,7 @@ import { lockText, unlockText, hideInPhoto, readFromPhoto, SPY_TEXT } from './sp
 import { initTgUser, tgUserApp, tgUserAdmin, tguOf } from './tguser.js'
 import { initZen, zenApp, zenAdmin, zenForget, zenPush, zenProfilePage } from './zenchat.js'
 import { pubLinks, allLinks, setLinks, initPlatforms, platformOn, platformFull, FULL_MSG, pubPlatforms, setPlatform, sendPlatformLogo, addAdminSession, adminSessionOf, listAdminSessions, removeAdminSessions, adminTopic } from './platforms.js'
+import { opsAdmin, watchOps } from './opslink.js'
 import { initMailer, mailAdmin, mailPublic } from './mailer.js'
 import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, accountEmailOf, accountMade, emailPro, linkAccountNumber, accountsForNumber, accountDevices, setAccountHook, setAskHook, accountGone, loginPage, noteAccountDevice, cutAccountPlan, accountEmail, accountPhones, mailPeople, accountTrialOn, accountOwnPlan, endWebSessions, endToken } from './accounts.js'
 import { sendFcmTopic, fcmReady, fcmProblem, setAccountPhones } from './fcm.js'
@@ -680,6 +681,8 @@ async function adminRoute(req, res, url, clientIp) {
     if (url.pathname === '/admin/mail' || url.pathname.startsWith('/admin/mail/')) {
       if (await mailAdmin(req, res, url, req.method === 'POST' ? await readBody(req, 2_300_000) : {})) return
     }
+    // the Server page: only passed on to the caretaker of this machine, which checks the PIN itself
+    if (url.pathname === '/admin/ops' || url.pathname.startsWith('/admin/ops/')) return opsAdmin(req, res, url, req.method === 'POST' ? await readBody(req, 300_000) : null, send)
     if (url.pathname === '/admin/joinlinks') {
       if (req.method === 'POST') {
         const body = await readBody(req)
@@ -2659,6 +2662,7 @@ setInterval(() => {
   }
 }, 5000).unref()
 
+watchOps((text) => tellAdmins(text, 'Shamar', 'server'))
 initMailer({ dataDir: path.resolve(SESSIONS_DIR, '..'), send, people: mailPeople })
 initExtra({
   dataDir: path.resolve(SESSIONS_DIR, '..'),
