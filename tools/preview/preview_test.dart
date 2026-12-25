@@ -233,6 +233,17 @@ final _mock = MockClient((r) async {
       {'id': 's2', 'jid': '94711234567@s.whatsapp.net', 'name': 'x', 'at': now - 3600000, 'kind': 'text', 'text': 'Mine', 'me': true},
     ]});
   }
+  if (p == '/api/command/run') { debugPrint('RUN ${r.body}'); return _j({'ok': true, 'jid': '94770000001@s.whatsapp.net'}); }
+  if (p == '/api/info') {
+    return _j({'name': 'Zanebot', 'prefix': '.', 'auto': [], 'groups': [
+      {'key': 'download', 'title': 'YouTube Music', 'desc': 'Songs and videos', 'items': [{'cmd': '.song <name or link>', 'desc': 'Download a song', 'run': {'names': ['song'], 'hint': '<name or link>'}}, {'cmd': '.joke / .quote / .fact', 'desc': 'Random', 'run': {'names': ['joke', 'quote', 'fact'], 'hint': ''}}, {'cmd': '.sticker', 'desc': 'Photo to sticker'}]},
+    ]});
+  }
+  if (p == '/api/search') {
+    return _j({'ok': true, 'chats': [{'jid': '94770000001@s.whatsapp.net', 'name': 'Nimali', 'last': 'Hello', 'at': now}],
+      'contacts': [{'jid': '94770000055@s.whatsapp.net', 'name': 'Nimal Perera', 'number': '94770000055'}],
+      'messages': [{'jid': '94770000001@s.whatsapp.net', 'name': 'Nimali', 'id': 'm', 'text': 'I met Nimal today at the shop', 'at': now - 90000, 'fromMe': false}]});
+  }
   if (p == '/api/chat/react') {
     final b = jsonDecode(r.body) as Map;
     debugPrint('REACT ${b['id']} "${b['emoji']}"');
@@ -320,6 +331,12 @@ Future<void> _start(WidgetTester t, {bool login = true}) async {
   for (final n in ['zane/media', 'ms/update', 'zane/running', 'plugins.flutter.io/google_sign_in']) {
     m.setMockMethodCallHandler(MethodChannel(n), (c) async => null);
   }
+  m.setMockMethodCallHandler(const MethodChannel('zane/media'), (c) async => switch (c.method) {
+        'galleryAsk' => true,
+        'galleryList' => ['1', '2', '3', '4', '5', '6', '7'],
+        'galleryThumb' || 'galleryPhoto' => File('assets/boxes/box_wa.png').readAsBytesSync(),
+        _ => null,
+      });
   await Lang.I.init();
   await ThemeCtl.I.init();
   await AccountApi.I.init();
@@ -533,6 +550,53 @@ void main() {
     expect(find.text('Zen Chat'), findsOneWidget);
     _loggedOut = false;
   });
+  shot('zd1_pick', () => const ZenStatusPick(), then: (t) async {
+    await t.runAsync(() => Future.delayed(const Duration(milliseconds: 300)));
+    await _wait(t, 4);
+    await t.longPress(find.byKey(const ValueKey('2')));
+    await _wait(t, 3);
+    await t.tap(find.byKey(const ValueKey('4')));
+    await _wait(t, 3);
+    expect(find.text('2'), findsNWidgets(2)); // the second photo, and the count on the button
+  });
+  shot('zd2_mute', () => const ZenChatPage(), then: (t) async {
+    await t.longPress(find.text('@nimali'));
+    await _wait(t, 5);
+    await t.tap(find.text('Mute'));
+    await _wait(t, 6);
+    expect(find.text('8 hours'), findsOneWidget);
+  });
+  shot('zd3_share', () => const ZenProfilePage(user: 'a1'), then: (t) async {
+    await t.tap(find.byTooltip('Share'));
+    await _wait(t, 6);
+    expect(find.text('Mute'), findsOneWidget);
+  });
+  shot('zd4_search', () => const ChatsPage(), then: (t) async {
+    await t.tap(find.byTooltip('Search'));
+    await _wait(t, 6);
+    await t.enterText(find.byType(TextField), 'nimal');
+    await _wait(t, 8);
+    expect(find.text('Contacts'), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/zd4_results.png'));
+    await t.tap(find.textContaining('I met', findRichText: true));
+    await _wait(t, 14);
+    await t.pump(const Duration(seconds: 3));
+    expect(find.text('Hi'), findsOneWidget);
+  });
+  shot('zd5_commands', () => const WhatsAppManagePage(), then: (t) async {
+    expect(find.text('Kasun'), findsWidgets); // the chats come first
+    await t.tap(find.text('Commands'));
+    await _wait(t, 10);
+    await t.tap(find.text('YouTube Music'));
+    await _wait(t, 8);
+    expect(find.byIcon(Icons.play_circle_fill_rounded), findsNWidgets(2));
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/zd5_list.png'));
+    await t.tap(find.byIcon(Icons.play_circle_fill_rounded).last);
+    await _wait(t, 6);
+    await t.tap(find.text('quote'));
+    await _wait(t, 3);
+    expect(find.text('.quote'), findsOneWidget);
+  });
   shot('zc7_news', () => const ZenNewsPage(box: 'followers'), then: (t) async => expect(find.text('@tharu'), findsOneWidget));
   shot('zc8_bot', () => const ZenBotPage());
   shot('zc9_profile', () => const ZenProfilePage(user: 'a1'), then: (t) async => expect(find.text('12'), findsOneWidget));
@@ -743,6 +807,8 @@ void main() {
     'zen': () => const ZenChatPage(),
     'zenjoin': () { _zenNew = true; return const ZenChatPage(); },
     'zenroom': () => const ZenRoom(),
+    'zenpick': () => const ZenStatusPick(),
+    'search': () => const ChatSearchPage(),
     'zenprofile': () => const ZenProfilePage(user: 'a1'),
     'zennews': () => const ZenNewsPage(box: 'followers'),
     'whatsnew': () => const WhatsNewPage(zen: true),

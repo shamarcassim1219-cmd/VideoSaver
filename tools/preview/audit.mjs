@@ -101,6 +101,10 @@ try {
     ok((await zen(TB, 'answer', { user: A, ok: true })).c !== undefined && !(await call('/api/zen/status', { token: TB, dev: 'android-zen-b-0001' })).t.includes('only for followers'), 'B accepts the own request')
     ok((await zen(TA, 'answer', { user: B, ok: true })).c === 200 && (await call('/api/zen/status', { token: TB, dev: 'android-zen-b-0001' })).t.includes('only for followers'), 'a follower does not see the status')
     const list = await call('/api/zen/list', { token: TB, dev: 'android-zen-b-0001' }); ok(list.c === 200 && !/audit\.test|acc-|android-zen/.test(list.t), 'the Zen list tells an email or an account id')
+    ok((await zen(TB, 'mute', { user: A, hours: 8 })).c === 200 && (await call('/api/zen/profile?u=' + A, { token: TB, dev: 'android-zen-b-0001' })).j?.user?.mute === true, 'zen mute')
+    ok(!(await call('/api/zen/profile?u=' + B, { token: TA, dev: 'android-zen-a-0001' })).t.includes('mute'), 'A is told about the mute')
+    ok((await zen(TB, 'mute', { user: A, on: false })).c === 200 && !(await call('/api/zen/profile?u=' + A, { token: TB, dev: 'android-zen-b-0001' })).j?.user?.mute, 'zen unmute')
+    for (const w of ['__proto__', 'constructor', '', null]) ok((await zen(TB, 'mute', { user: w })).c === 404, 'mute of nobody ' + w)
     for (const x of ['', '/reply', '/read', '/face?u=' + A, '/file?id=x']) ok((await call('/api/zenpush' + x, { fresh: false, body: { key: 'x'.repeat(64), with: A, text: 'x' } })).c >= 400, 'zenpush opens without its key ' + x)
     ok((await call('/u/' + '0'.repeat(16))).c === 404 || (await call('/u/' + '0'.repeat(16))).c === 200, 'profile page')
     ok((await call('/admin/zen', { token: TB, body: { on: true } })).c >= 400, 'admin Zen without the key') }

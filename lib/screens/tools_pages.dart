@@ -28,6 +28,7 @@ import '../core/flow.dart';
 import '../core/lang.dart';
 import '../core/native.dart';
 import '../core/packages.dart';
+import '../core/smooth_route.dart';
 import '../core/theme.dart';
 import '../widgets/status_strip.dart';
 import '../widgets/swipe_reply.dart';
@@ -1198,6 +1199,13 @@ class _ChatsPageState extends State<ChatsPage> {
                     text: VC.text,
                     ringOld: VC.dark ? const Color(0xFF6B7C85) : const Color(0xFFB6BEC3),
                     title: Text(tr('tChats')),
+                    actions: [
+                      IconButton(
+                        tooltip: tx('Search'),
+                        icon: Icon(Icons.search_rounded, color: VC.text, size: 25),
+                        onPressed: () => Navigator.of(c).push(smoothRoute(const ChatSearchPage())),
+                      ),
+                    ],
                     items: _strip(c),
                   ),
                 ),
@@ -1266,6 +1274,134 @@ class _ChatsPageState extends State<ChatsPage> {
       );
 }
 
+/// Search like in WhatsApp: chats, contacts without a chat, and words in the messages.
+class ChatSearchPage extends StatefulWidget {
+  const ChatSearchPage({super.key});
+  @override
+  State<ChatSearchPage> createState() => _ChatSearchPageState();
+}
+
+class _ChatSearchPageState extends State<ChatSearchPage> {
+  final _q = TextEditingController();
+  Timer? _t;
+  Map? _r;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    _q.dispose();
+    super.dispose();
+  }
+
+  void _typed(String v) {
+    _t?.cancel();
+    if (v.trim().isEmpty) return setState(() { _r = null; _busy = false; _error = null; });
+    setState(() => _busy = true);
+    _t = Timer(const Duration(milliseconds: 300), _find);
+  }
+
+  Future<void> _find() async {
+    final q = _q.text;
+    try {
+      final r = await BotApi.I.api('/api/search', body: {'q': q}); // in the body: what is searched for is never in an address
+      if (mounted && _q.text == q) setState(() { _r = r; _busy = false; _error = null; });
+    } catch (e) {
+      if (mounted && _q.text == q) setState(() { _error = _err(e); _busy = false; });
+    }
+  }
+
+  void _open(Map m, [String at = '']) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ChatPage(jid: m['jid'].toString(), name: m['name'].toString(), at: at)));
+
+  /// The words that were typed, in green.
+  Widget _marked(String t, TextStyle style, {int lines = 1}) {
+    final q = _q.text.trim().toLowerCase(), i = q.isEmpty ? -1 : t.toLowerCase().indexOf(q);
+    if (i < 0 || i + q.length > t.length) return Text(t, maxLines: lines, overflow: TextOverflow.ellipsis, style: style);
+    return Text.rich(
+      TextSpan(children: [TextSpan(text: t.substring(0, i)), TextSpan(text: t.substring(i, i + q.length), style: TextStyle(color: VC.green, fontWeight: FontWeight.w700)), TextSpan(text: t.substring(i + q.length))]),
+      maxLines: lines,
+      overflow: TextOverflow.ellipsis,
+      style: style,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    List<Map> part(String k) => ((_r?[k] as List?) ?? const []).cast<Map>();
+    final chats = part('chats'), contacts = part('contacts'), msgs = part('messages');
+    Widget head(String t) => Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 2), child: SectionLabel(t));
+    final big = TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: VC.text), small = TextStyle(fontSize: 13, color: VC.sub);
+    Widget face(Map m) => _Avatar(m['name'].toString(), size: 44, group: m['group'] == true, jid: m['jid']?.toString());
+    return Scaffold(
+      appBar: AppBar(
+        titleSpacing: 0,
+        title: TextField(
+          controller: _q,
+          autofocus: true,
+          autocorrect: false,
+          textInputAction: TextInputAction.search,
+          onChanged: _typed,
+          decoration: InputDecoration(hintText: tx('Search'), border: InputBorder.none),
+        ),
+        actions: [
+          if (_q.text.isNotEmpty)
+            IconButton(
+              tooltip: tx('Close'),
+              icon: const Icon(Icons.close_rounded),
+              onPressed: () {
+                _q.clear();
+                _typed('');
+              },
+            ),
+        ],
+        bottom: _busy ? PreferredSize(preferredSize: const Size.fromHeight(2), child: LinearProgressIndicator(minHeight: 2, color: VC.green)) : null,
+      ),
+      body: _error != null
+          ? Center(child: Padding(padding: const EdgeInsets.all(28), child: Text(_error!, textAlign: TextAlign.center, style: small)))
+          : _r == null
+              ? const SizedBox.shrink()
+              : chats.isEmpty && contacts.isEmpty && msgs.isEmpty
+                  ? Center(child: Text(tx('Nothing found'), style: small))
+                  : CustomScrollView(keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag, slivers: [
+                      if (chats.isNotEmpty) SliverToBoxAdapter(child: head(tr('tChats'))),
+                      SliverList.builder(
+                        itemCount: chats.length,
+                        itemBuilder: (_, i) => ListTile(
+                          leading: face(chats[i]),
+                          title: _marked(chats[i]['name'].toString(), big),
+                          subtitle: Text((chats[i]['last'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: small),
+                          onTap: () => _open(chats[i]),
+                        ),
+                      ),
+                      if (contacts.isNotEmpty) SliverToBoxAdapter(child: head(tx('Contacts'))),
+                      SliverList.builder(
+                        itemCount: contacts.length,
+                        itemBuilder: (_, i) => ListTile(
+                          leading: face(contacts[i]),
+                          title: _marked(contacts[i]['name'].toString(), big),
+                          subtitle: '${contacts[i]['number'] ?? ''}'.isEmpty ? null : Text('+${'${contacts[i]['number']}'.replaceAll('+', '')}', style: small),
+                          onTap: () => _open(contacts[i]),
+                        ),
+                      ),
+                      if (msgs.isNotEmpty) SliverToBoxAdapter(child: head(tx('Messages'))),
+                      SliverList.builder(
+                        itemCount: msgs.length,
+                        itemBuilder: (c, i) => ListTile(
+                          title: Row(children: [
+                            Expanded(child: Text(msgs[i]['name'].toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: big)),
+                            Text(_ago(c, ((msgs[i]['at'] as num?) ?? 0).toInt()), style: small.copyWith(fontSize: 11.5)),
+                          ]),
+                          subtitle: _marked('${msgs[i]['fromMe'] == true ? '${tr('you')}: ' : ''}${msgs[i]['text']}', small, lines: 2),
+                          onTap: () => _open(msgs[i], msgs[i]['id'].toString()),
+                        ),
+                      ),
+                      const SliverToBoxAdapter(child: SizedBox(height: 24)),
+                    ]),
+    );
+  }
+}
+
 /// The last chats that were open, kept in memory only (never on the phone's storage), so they open again at once.
 class _ChatKeep {
   static final Map<String, Map> _m = {};
@@ -1283,7 +1419,8 @@ class _ChatKeep {
 
 class ChatPage extends StatefulWidget {
   final String jid, name;
-  const ChatPage({super.key, required this.jid, required this.name});
+  final String at; // the id of a message to go to (from the search)
+  const ChatPage({super.key, required this.jid, required this.name, this.at = ''});
   @override
   State<ChatPage> createState() => _ChatPageState();
 }
@@ -1318,7 +1455,10 @@ class _ChatPageState extends State<ChatPage> {
       _set(kept); // opened before: on the screen at once, what is new comes a moment later
       _loading = false;
     }
-    _load(first: true).whenComplete(_live);
+    _load(first: true).whenComplete(() {
+      _goTo(widget.at);
+      _live();
+    });
     _loadSeen();
     _text.addListener(_onTyped);
     _seenT = Timer.periodic(const Duration(seconds: 4), (_) => _loadSeen());
@@ -1363,6 +1503,32 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  // a message found by the search can be far up: then the whole kept chat is loaded
+  String get _limit => widget.at.isEmpty ? '200' : '800';
+  final _atKey = GlobalKey();
+  String _atId = ''; // this one is marked for a moment
+
+  /// Goes up page by page until the message is there (only what is on the screen is built).
+  Future<void> _goTo(String id) async {
+    if (id.isEmpty || !mounted) return;
+    if (!_msgs.any((m) => m['id']?.toString() == id)) return _toast(context, tx('This message is not here any more.'));
+    setState(() => _atId = id);
+    for (var i = 0; i < 400; i++) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+      final c = _atKey.currentContext;
+      if (c != null && c.mounted) {
+        await Scrollable.ensureVisible(c, alignment: 0.5, duration: const Duration(milliseconds: 200));
+        break;
+      }
+      if (!_scroll.hasClients || _scroll.position.pixels >= _scroll.position.maxScrollExtent) break;
+      _scroll.jumpTo(math.min(_scroll.position.maxScrollExtent, _scroll.position.pixels + _scroll.position.viewportDimension * 0.9));
+      WidgetsBinding.instance.scheduleFrame();
+    }
+    await Future<void>.delayed(const Duration(seconds: 2));
+    if (mounted) setState(() => _atId = '');
+  }
+
   void _toBottom() {
     if (_scroll.hasClients) _scroll.animateTo(0, duration: const Duration(milliseconds: 350), curve: Curves.easeOutCubic);
   }
@@ -1377,7 +1543,7 @@ class _ChatPageState extends State<ChatPage> {
       if (st == null || st == AppLifecycleState.resumed) {
         final took = Stopwatch()..start();
         try {
-          final r = await BotApi.I.api('/api/chat', query: {'jid': widget.jid, 'read': '1', 'limit': '200', 'rev': _rev, 'wait': '20'});
+          final r = await BotApi.I.api('/api/chat', query: {'jid': widget.jid, 'read': '1', 'limit': _limit, 'rev': _rev, 'wait': '20'});
           if (!mounted) return;
           final same = r['same'] == true;
           if (!same) {
@@ -1399,7 +1565,7 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _load({bool first = false}) async {
     try {
-      final r = await BotApi.I.api('/api/chat', query: {'jid': widget.jid, if (first) 'read': '1', 'limit': '200'});
+      final r = await BotApi.I.api('/api/chat', query: {'jid': widget.jid, if (first) 'read': '1', 'limit': _limit});
       if (mounted) {
         setState(() {
           _error = null;
@@ -2845,7 +3011,7 @@ class _ChatPageState extends State<ChatPage> {
     );
     final tail = (first && kind != 'sticker') ? CustomPaint(size: const Size(8, 12), painter: _TailPainter(bg, me)) : const SizedBox(width: 8);
     return Container(
-      color: picked ? VC.green.withAlpha(45) : null,
+      color: picked || (_atId.isNotEmpty && m['id']?.toString() == _atId) ? VC.green.withAlpha(45) : null,
       padding: EdgeInsets.only(top: first ? 6 : 1.5, bottom: 1.5),
       child: Row(
         mainAxisAlignment: me ? MainAxisAlignment.end : MainAxisAlignment.start,
@@ -2980,7 +3146,7 @@ class _ChatPageState extends State<ChatPage> {
                           final first = prev == null || newDay || prev['fromMe'] != m['fromMe'] || (prev['who'] ?? '') != (m['who'] ?? '');
                           return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                             if (newDay && at > 0) _dayChip(at),
-                            _bubble(m, first),
+                            _atId.isNotEmpty && m['id']?.toString() == _atId ? KeyedSubtree(key: _atKey, child: _bubble(m, first)) : _bubble(m, first),
                           ]);
                         },
                       )),

@@ -355,6 +355,50 @@ class _WhatsAppManagePageState extends State<WhatsAppManagePage> {
       ..showSnackBar(SnackBar(content: Text(msg)));
   }
 
+  bool _running = false;
+
+  /// ▶: the command goes into the owner's own chat and runs there. Asks for the words first when it needs some.
+  Future<void> _run(Map run, String prefix) async {
+    final names = ((run['names'] as List?) ?? const []).cast<String>(), hint = (run['hint'] ?? '').toString();
+    if (names.isEmpty) return;
+    var text = '$prefix${names.first}';
+    if (names.length > 1 || hint.isNotEmpty) {
+      final c = TextEditingController();
+      var name = names.first;
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (d) => StatefulBuilder(
+          builder: (d, set) => AlertDialog(
+            title: Text('$prefix$name'),
+            content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (names.length > 1)
+                Wrap(spacing: 8, runSpacing: 4, children: [
+                  for (final n in names) ChoiceChip(label: Text(n), selected: n == name, showCheckmark: false, selectedColor: VC.green, labelStyle: TextStyle(color: n == name ? Colors.white : VC.text), onSelected: (_) => set(() => name = n)),
+                ]),
+              TextField(controller: c, autofocus: true, maxLength: 400, decoration: InputDecoration(hintText: hint, counterText: ''), onSubmitted: (_) => Navigator.pop(d, true)),
+            ]),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(d, false), child: Text(tr('cancel'))),
+              FilledButton(onPressed: () => Navigator.pop(d, true), child: Text(tx('Run'))),
+            ],
+          ),
+        ),
+      );
+      final words = c.text.trim();
+      Future.delayed(const Duration(seconds: 1), c.dispose); // the dialog still shows it while it closes
+      if (ok != true || !mounted) return;
+      text = '$prefix$name${words.isEmpty ? '' : ' $words'}';
+    }
+    setState(() => _running = true);
+    try {
+      final r = await BotApi.I.api('/api/command/run', body: {'text': text});
+      if (mounted) await Navigator.of(context).push(smoothRoute(ChatPage(jid: (r['jid'] ?? '').toString(), name: tx('You'))));
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
+    if (mounted) setState(() => _running = false);
+  }
+
   List<Widget> _commandsTab() {
     final groups = ((_info?['groups'] as List?) ?? const []).map((e) => (e as Map).cast<String, dynamic>()).toList();
     final p = (_info?['prefix'] ?? '.').toString();
@@ -400,7 +444,15 @@ class _WhatsAppManagePageState extends State<WhatsAppManagePage> {
                               Text(it['desc'].toString(), style: TextStyle(color: VC.sub, fontSize: 12.5)),
                             ]),
                           ),
-                          Icon(Icons.copy_rounded, size: 16, color: VC.sub),
+                          if (it['run'] is Map && sw[g['key']] != false)
+                            IconButton(
+                              tooltip: tx('Run'),
+                              visualDensity: VisualDensity.compact,
+                              icon: Icon(Icons.play_circle_fill_rounded, color: VC.green, size: 27),
+                              onPressed: _running ? null : () => _run(it['run'] as Map, p),
+                            )
+                          else
+                            Padding(padding: const EdgeInsets.all(12), child: Icon(Icons.copy_rounded, size: 16, color: VC.sub)),
                         ]),
                       ),
                     ),
@@ -433,8 +485,8 @@ class _WhatsAppManagePageState extends State<WhatsAppManagePage> {
       body = _centerMsg(_error ?? tx('Could not load.'), action: tx('Try again'), onTap: _load);
     } else {
       body = TabBarView(children: [
-        RefreshIndicator(onRefresh: () => _load(quiet: true), child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 28), children: _settingsTab())),
         const ChatsPage(embedded: true),
+        RefreshIndicator(onRefresh: () => _load(quiet: true), child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 28), children: _settingsTab())),
         ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 28), children: _commandsTab()),
       ]);
     }
@@ -443,7 +495,7 @@ class _WhatsAppManagePageState extends State<WhatsAppManagePage> {
       child: Scaffold(
         appBar: AppBar(
           title: Text(tx('WhatsApp bot'), style: TextStyle(fontWeight: FontWeight.w800)),
-          bottom: TabBar(tabs: [Tab(text: tx('Settings')), Tab(text: tx('Chats')), Tab(text: tx('Commands'))]),
+          bottom: TabBar(tabs: [Tab(text: tx('Chats')), Tab(text: tx('Settings')), Tab(text: tx('Commands'))]),
         ),
         body: body,
       ),
