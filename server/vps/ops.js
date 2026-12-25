@@ -273,6 +273,18 @@ export async function* unlock(src, getKey) {
   }
   if (!end || buf.length) throw new Stop('Backup එක සම්පූර්ණ නෑ.')
 }
+/** Pieces of exactly n bytes, only the last one may be smaller: R2 refuses an upload whose parts differ. */
+export async function* pieces(src, n) {
+  let buf = [], len = 0
+  for await (const d of src) {
+    buf.push(d); len += d.length
+    if (len < n) continue
+    let all = Buffer.concat(buf)
+    while (all.length >= n) { yield all.subarray(0, n); all = all.subarray(n) }
+    buf = [all]; len = all.length
+  }
+  if (len) yield Buffer.concat(buf)
+}
 const hmac = (k, t) => crypto.createHmac('sha256', k).update(t).digest(), sha = (b) => crypto.createHash('sha256').update(b).digest('hex')
 const enc = (s) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase())
 /** One signed request to R2 (the S3 way). */
@@ -309,13 +321,11 @@ async function backup() {
   let size = 0, src = 0
   const parts = []
   try {
-    let buf = []; let len = 0
-    const send = async () => { const d = Buffer.concat(buf); buf = []; len = 0; parts.push((await r2(b, 'PUT', key, { partNumber: parts.length + 1, uploadId: up }, d)).headers.get('etag')); size += d.length; step(`යවනවා: ${Math.round(size / 1e6)} MB`, Math.min(70, 15 + parts.length)) }
+    const send = async (d) => { parts.push((await r2(b, 'PUT', key, { partNumber: parts.length + 1, uploadId: up }, d)).headers.get('etag')); size += d.length; step(`යවනවා: ${Math.round(size / 1e6)} MB`, Math.min(70, 15 + parts.length)) }
     const counted = (async function* () { for await (const d of tar.stdout) { src += d.length; yield d } })()
-    for await (const d of lock(counted, Buffer.from(b.dkey, 'hex'), Buffer.from(b.salt, 'hex'))) { buf.push(d); len += d.length; if (len >= 16 << 20) await send() }
+    for await (const d of pieces(lock(counted, Buffer.from(b.dkey, 'hex'), Buffer.from(b.salt, 'hex')), 16 << 20)) await send(d)
     const c = await code
     if (c > 1) throw new Stop('Data ටික එකතු කරගන්න බැරි වුණා.', err)
-    await send()
     await r2(b, 'POST', key, { uploadId: up }, `<CompleteMultipartUpload>${parts.map((e, i) => `<Part><PartNumber>${i + 1}</PartNumber><ETag>${e}</ETag></Part>`).join('')}</CompleteMultipartUpload>`)
   } catch (e) { tar.kill(); await r2(b, 'DELETE', key, { uploadId: up }).catch(() => {}); throw e }
   // read again from there and opened: a backup nobody could open is no backup

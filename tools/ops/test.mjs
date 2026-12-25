@@ -6,6 +6,13 @@ let bad = 0, n = 0; const ok = (c, w) => { n++; if (!c) bad++; console.log((c ? 
 const KEY = /ADMIN_KEY=(.*)/.exec(fs.readFileSync('/etc/ms-bot.env', 'utf8'))[1], PIN = '482915', PW = 'Test-Pass.123'
 const api = async (p, body, base = 'http://127.0.0.1:3000') => { try { const r = await fetch(base + '/admin/ops' + p, { method: body ? 'POST' : 'GET', headers: { 'x-admin-key': KEY, 'content-type': 'application/json' }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(70_000) }); return { c: r.status, j: await r.json() } } catch (e) { return { c: 0, j: {} } } }
 const wait = async (min = 40, base) => { await sleep(2500); for (const end = Date.now() + min * 60_000; Date.now() < end; await sleep(4000)) { const s = (await api('', null, base)).j; if (s.job?.done && !s.busy) return s.job } return { step: 'never ended' } }
+// R2 wants parts of one size: what goes to the storage passes here first, and a wrong size is refused like there
+const sizes = {}
+http.createServer((q, r) => { const c = []; q.on('data', (d) => c.push(d)); q.on('end', () => {
+  const body = Buffer.concat(c), u = new URL(q.url, 'http://x'), id = u.searchParams.get('uploadId'), refuse = () => { r.writeHead(400); r.end('<Error><Code>InvalidPart</Code><Message>All non-trailing parts must have the same length.</Message></Error>') }
+  if (q.method === 'PUT' && id) (sizes[id] ||= []).push(body.length)
+  if (q.method === 'POST' && id && sizes[id].slice(0, -1).some((x) => x !== sizes[id][0])) return refuse()
+  const to = http.request({ host: '127.0.0.1', port: 9100, path: q.url, method: q.method, headers: q.headers }, (x) => { r.writeHead(x.statusCode, x.headers); x.pipe(r) }); to.on('error', () => { r.writeHead(502); r.end() }); to.end(body) }) }).listen(9101, '0.0.0.0')
 // ---- a pretend GitHub: three commits
 const REPO = process.cwd(), T = '/tmp/gh'; fs.mkdirSync(T, { recursive: true })
 const make = (sha, change) => { sh(`rm -rf ${T}/r && mkdir -p ${T}/r && cp -r ${REPO}/server ${T}/r/server && rm -rf ${T}/r/server/bot/node_modules && ${change} && tar -czf ${T}/${sha}.tgz -C ${T} r`) }
@@ -28,10 +35,10 @@ try {
   ok((await api('/key', { pin: PIN, name: 'resend', value: 'nope' })).c === 409 && (await api('/key', { pin: PIN, name: 'ADMIN_KEY', value: 'x'.repeat(30) })).c === 404 && (await api('/key', { pin: PIN, name: 'resend', value: 're_aaaaaaaaaaaaaaaaaaaa\nADMIN_KEY=x' })).c === 409, 'bad keys are refused')
   await api('/key', { pin: PIN, name: 'resend', value: 're_SECRETSECRETSECRET123' }); j = await wait(); s = (await api('')).j; ok(j.ok && s.keys.resend && !JSON.stringify(s).includes('SECRETSECRET') && fs.readFileSync('/etc/ms-bot.env', 'utf8').includes('re_SECRETSECRETSECRET123') && (fs.statSync('/etc/ms-bot.env').mode & 0o777) === 0o600, 'key saved, never shown')
   // backup
-  const R2 = { endpoint: 'http://127.0.0.1:9100', bucket: 'zanebot-backup', key: 'minioadminkey', secret: 'minioadminsecret1234567890' }, BP = 'backup pass 1'
-  sh('install -d -o msbot -g msbot /opt/ms-bot/data/sessions/94711111111/mcache && echo hello > /opt/ms-bot/data/marker.json && head -c 30000000 /dev/urandom > /opt/ms-bot/data/big.bin && echo no > /opt/ms-bot/data/sessions/94711111111/mcache/x && chown -R msbot:msbot /opt/ms-bot/data')
+  const R2 = { endpoint: 'http://127.0.0.1:9101', bucket: 'zanebot-backup', key: 'minioadminkey', secret: 'minioadminsecret1234567890' }, BP = 'backup pass 1'
+  sh('install -d -o msbot -g msbot /opt/ms-bot/data/sessions/94711111111/mcache && echo hello > /opt/ms-bot/data/marker.json && head -c 60000000 /dev/urandom > /opt/ms-bot/data/big.bin && echo no > /opt/ms-bot/data/sessions/94711111111/mcache/x && chown -R msbot:msbot /opt/ms-bot/data')
   let r = await api('/backup/set', { pin: PIN, ...R2, secret: 'wrongwrongwrongwrongwrong', password: BP }); ok(r.c === 409, 'wrong R2 key: ' + r.j.message)
-  r = await api('/backup/set', { pin: PIN, ...R2, password: BP }); ok(r.c === 200, 'backup set ' + JSON.stringify(r.j)); j = await wait(); s = (await api('')).j; ok(j.ok && s.backup.on && s.backup.size > 29e6 && s.backup.list.length === 1, 'backup: ' + j.step + ' ' + (j.detail || ''))
+  r = await api('/backup/set', { pin: PIN, ...R2, password: BP }); ok(r.c === 200, 'backup set ' + JSON.stringify(r.j)); j = await wait(); s = (await api('')).j; ok(j.ok && s.backup.on && s.backup.size > 59e6 && s.backup.list.length === 1, 'backup: ' + j.step + ' ' + (j.detail || ''))
   for (let i = 0; i < 8; i++) { await api('/backup', {}); j = await wait() } s = (await api('')).j; ok(s.backup.list.length === 7, 'seven are kept: ' + s.backup.list.length)
   // move
   const A = sh("docker inspect -f '{{.NetworkSettings.IPAddress}}' newa"), B = sh("docker inspect -f '{{.NetworkSettings.IPAddress}}' newb"), inA = (c, o) => sh(`docker exec newa bash -c '${c}'`, o)
