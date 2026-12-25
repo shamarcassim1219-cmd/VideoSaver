@@ -158,7 +158,12 @@ class _ZenHomeState extends State<_ZenHome> with WidgetsBindingObserver {
             ),
             const SizedBox(width: 8),
             Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-              if (time.isNotEmpty) Text(time, style: TextStyle(fontSize: 11.5, color: VC.sub)),
+              // a long line ("47 here now" in Sinhala) wraps instead of squeezing the name away
+              if (time.isNotEmpty)
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 82),
+                  child: Text(time, maxLines: 2, textAlign: TextAlign.end, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: VC.sub)),
+                ),
               if (time.isNotEmpty) const SizedBox(height: 4),
               _count(badge, color: badgeColor),
             ]),
@@ -254,7 +259,7 @@ class _ZenHomeState extends State<_ZenHome> with WidgetsBindingObserver {
                   face: _round(Icons.groups_rounded, const Color(0xFF1B7F5A)),
                   title: _title(tx('Everybody')),
                   line: room['last'] == null ? tx('{n} here now', {'n': '$count'}) : _line(room['last'] as Map?, room: true),
-                  time: count > 0 ? tx('{n} here now', {'n': '$count'}) : '',
+                  time: count > 0 && room['last'] != null ? tx('{n} here now', {'n': '$count'}) : '',
                   badge: (room['new'] as num?)?.toInt() ?? 0,
                   onTap: () => _open(const ZenRoom()),
                 ),
