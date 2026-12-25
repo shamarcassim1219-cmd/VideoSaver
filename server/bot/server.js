@@ -11,7 +11,7 @@ import config from './config.js'
 import { initExtra, appExtra, adminExtra, accountExtra, logoRoute, paidSince } from './ms-extra.js'
 import { lockText, unlockText, hideInPhoto, readFromPhoto, SPY_TEXT } from './spytools.js'
 import { initTgUser, tgUserApp, tgUserAdmin, tguOf } from './tguser.js'
-import { initZen, zenApp, zenAdmin, zenForget } from './zenchat.js'
+import { initZen, zenApp, zenAdmin, zenForget, zenPush, zenProfilePage } from './zenchat.js'
 import { pubLinks, allLinks, setLinks, initPlatforms, platformOn, platformFull, FULL_MSG, pubPlatforms, setPlatform, sendPlatformLogo, addAdminSession, adminSessionOf, listAdminSessions, removeAdminSessions, adminTopic } from './platforms.js'
 import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, accountEmailOf, accountMade, emailPro, linkAccountNumber, accountsForNumber, accountDevices, setAccountHook, setAskHook, accountGone, loginPage, noteAccountDevice, cutAccountPlan, accountEmail, accountPhones, accountTrialOn, accountOwnPlan, endWebSessions, endToken } from './accounts.js'
 import { sendFcmTopic, fcmReady, fcmProblem, setAccountPhones } from './fcm.js'
@@ -1123,6 +1123,19 @@ async function handle(req, res) {
   if (url.pathname.startsWith('/l/')) {   // the link in the "log in?" email
     if (apiRateLimited(ip, 'link')) return send(res, 429, { error: 'too_many' })
     if (loginPage(req, res, url)) return
+  }
+  // Zen Chat profile links: the page behind a shared link, and the file that lets Android open the app for it
+  if (url.pathname === '/.well-known/assetlinks.json') {
+    return send(res, 200, [{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: 'com.shamar.videosaver', sha256_cert_fingerprints: APK_SIG_ALLOW.map((f) => f.match(/../g).join(':')) } }])
+  }
+  if (url.pathname.startsWith('/u/')) {
+    if (apiRateLimited(ip, 'link')) return send(res, 429, { error: 'too_many' })
+    return zenProfilePage(res, url)
+  }
+  // notifications of Zen Chat (the phone's background service: it has its own key, not the login)
+  if (url.pathname === '/api/zenpush' || url.pathname.startsWith('/api/zenpush/')) {
+    if (apiRateLimited(ip, 'zenpush')) return send(res, 429, { error: 'too_many' })
+    return zenPush(req, res, url, req.method === 'POST' ? await readBody(req, 10_000) : {}, { sendFile: (f) => sendBytes(req, res, f), phonesOf: accountPhones })
   }
   // is zanebot.online paused in Shamar? (asked by the website itself; nothing private)
   if (url.pathname === '/api/site') return send(res, 200, { ok: true, ...siteState() })
@@ -2616,7 +2629,14 @@ initExtra({
 setAccountPhones(accountPhones)
 initPlatforms(path.resolve(SESSIONS_DIR, '..'), (k) => (k === 'wa' ? sessions : tgBots).size, MAX_SESSIONS)
 initIos(path.resolve(SESSIONS_DIR, '..'))
-initZen(path.resolve(SESSIONS_DIR, '..'), { send, accountEmail, notify: (acc, title, text) => notifyDevices([acc], title, text), tellAdmins })
+initZen(path.resolve(SESSIONS_DIR, '..'), { send, accountEmail, notify: (acc, title, text, keyed = []) => {
+  if (!fcmReady()) return
+  // a phone with the new app only gets a knock and asks for the words itself; the others get the old one-line notice
+  for (const d of new Set(accountPhones(acc))) {
+    if (!d) continue
+    sendFcmTopic(`dev_${d}`, keyed.includes(d) ? { type: 'zen', at: Date.now() } : { type: 'notice', title, body: text, open: 'zen', at: Date.now() }).catch(() => {})
+  }
+}, tellAdmins })
 startWatchdog(path.resolve(SESSIONS_DIR, '..'))
 initWebPush(path.resolve(SESSIONS_DIR, '..'))
 initTgUser(path.resolve(SESSIONS_DIR, '..'))
