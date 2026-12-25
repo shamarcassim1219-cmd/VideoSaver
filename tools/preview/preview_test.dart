@@ -393,7 +393,6 @@ Future<void> _start(WidgetTester t, {bool login = true}) async {
   m.setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/path_provider'), (c) async => Directory.systemTemp.path);
   m.setMockMethodCallHandler(const MethodChannel('vidro/native'), (c) async => switch (c.method) { 'versionCode' => 14, 'verify' => true, 'isOnline' => true, 'iosSign' => <String, String>{}, _ => 'phone-123456' });
   Music.I.test([]);
-  Social.I.me = null;
   for (final n in ['zane/music', 'zane/music/events', 'zane/media', 'ms/update', 'zane/running', 'plugins.flutter.io/google_sign_in']) {
     m.setMockMethodCallHandler(MethodChannel(n), (c) async => null);
   }
@@ -407,6 +406,7 @@ Future<void> _start(WidgetTester t, {bool login = true}) async {
   await ThemeCtl.I.init();
   await AccountApi.I.init();
   await BotApi.I.init();
+  Social.I.me = null;
 }
 
 Widget _app(Widget w) => MaterialApp(debugShowCheckedModeBanner: false, theme: _roboto(appTheme()), builder: (c, child) => SnowLayer(child: child!), home: w);
