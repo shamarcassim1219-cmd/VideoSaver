@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process'
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdtest-')), ME = '94700000001', self = `${ME}@s.whatsapp.net`, OTHER = '94700000002@s.whatsapp.net', GROUP = '120363000000000001@g.us'
 fs.mkdirSync(path.join(dir, 'sessions'))
 Object.assign(process.env, { SESSIONS_DIR: path.join(dir, 'sessions'), PLANS_FILE: path.join(dir, 'plans.json'), FREE_NUMBERS: ME })
-for (const k of ['DATA_KEY', 'DATA_KEY_FILE', 'DATA_KEY_CHECK_FILE']) delete process.env[k]
+for (const k of ['DATA_KEY', 'DATA_KEY_FILE', 'DATA_KEY_CHECK_FILE', 'ARCHIVE_DIR', 'SPECIAL_FILE', 'JOIN_FILE']) delete process.env[k]
 const ff = (...a) => execFileSync(process.env.FFMPEG_PATH || 'ffmpeg', ['-v', 'error', '-y', ...a])
 const jpg = path.join(dir, 'a.jpg'), webp = path.join(dir, 'a.webp')
 ff('-f', 'lavfi', '-i', 'testsrc2=s=640x480', '-frames:v', '1', jpg)
