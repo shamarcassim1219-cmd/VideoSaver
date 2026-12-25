@@ -212,7 +212,7 @@ export function leak(reply, known) {
   const flat = String(known).toLowerCase(), digits = flat.replace(/(\d)[\s().-]+(?=\d)/g, '$1')
   for (const e of reply.toLowerCase().match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g) || []) if (!flat.includes(e.replace(/\.+$/, ''))) return 'email'
   for (const x of reply.match(/\+?\d[\d\s().-]{6,18}\d/g) || []) { const d = x.replace(/\D/g, ''); if (d.length >= 9 && !digits.includes(d) && !digits.includes(d.replace(/^0/, '94')) && !digits.includes(d.replace(/^94/, '0'))) return 'number' }
-  const sum = (t) => t.replace(/[,\s]/g, '').replace(/\.0+$/, '')
+  const sum = (t) => String(Number(t.replace(/[,\s]/g, '')))
   const sums = new Set((flat.match(/\d[\d,]*(?:\.\d+)?/g) || []).map(sum))
   for (const x of reply.matchAll(/(?:rs\.?|lkr|රු\.?|ரூ\.?)\s?(\d[\d,]*(?:\.\d+)?)|(\d[\d,]*(?:\.\d+)?)\s?(?:rupees|rupiyal|රුපියල්|ரூபாய்)/giu)) if (!sums.has(sum(x[1] || x[2]))) return 'amount'
   return ''
