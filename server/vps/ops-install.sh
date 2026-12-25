@@ -27,4 +27,5 @@ UNIT
 systemctl daemon-reload
 systemctl enable ms-ops >/dev/null 2>&1
 systemctl restart ms-ops
-sleep 2; systemctl is-active ms-ops
+for i in 1 2 3 4 5 6 7 8 9 10; do [ -S /run/ms-ops/ops.sock ] && systemctl is-active --quiet ms-ops && { echo "Caretaker: on"; exit 0; }; sleep 1; done
+journalctl -u ms-ops --no-pager -n 10 -o cat; echo "!! The caretaker did not start"; exit 1

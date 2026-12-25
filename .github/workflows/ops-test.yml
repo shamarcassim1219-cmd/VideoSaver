@@ -24,7 +24,7 @@ jobs:
           sudo bash -c '
             mkdir -p /opt/ms-bot/app && cp -r server/bot/. /opt/ms-bot/app/ && cp server/vps/* /root/
             bash /root/setup.sh > /tmp/setup.log 2>&1; echo "SETUP-EXIT $?"; tail -5 /tmp/setup.log
-            node -v; which node
+            [ -x /usr/bin/node ] || ln -s "$(command -v node)" /usr/bin/node; [ -x /usr/bin/npm ] || ln -s "$(command -v npm)" /usr/bin/npm; node -v
             mkdir -p /etc/cloudflared && echo "tunnel: x" > /etc/cloudflared/config.yml
             printf "[Unit]\nDescription=cloudflared\n[Service]\nExecStart=/bin/sleep infinity\n[Install]\nWantedBy=multi-user.target\n" > /etc/systemd/system/cloudflared.service
             mkdir -p /etc/systemd/system/ms-ops.service.d && printf "[Service]\nEnvironment=OPS_TEST=1 OPS_GH=http://127.0.0.1:9000 OPS_DL=http://127.0.0.1:9000\n" > /etc/systemd/system/ms-ops.service.d/t.conf
