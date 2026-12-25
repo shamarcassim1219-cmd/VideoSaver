@@ -17,7 +17,16 @@ class Social {
 
   /// Closed in Shamar? Only when the server says so: without internet, or with an older server, the music still plays.
   final closed = ValueNotifier<bool>(false);
-  Map<String, dynamic>? me; // null = no name chosen yet
+  Map<String, dynamic>? _me;
+  String? _mail;
+
+  /// Null = no name chosen yet. Another account on this phone starts from nothing.
+  Map<String, dynamic>? get me => _mail == AccountApi.I.email ? _me : null;
+  set me(Map<String, dynamic>? v) {
+    _mail = AccountApi.I.email;
+    _me = v;
+  }
+
   final unread = ValueNotifier<int>(0);
 
   static Future<Map<String, dynamic>> get(String p, [Map<String, String> q = const {}]) => BotApi.I.api('/api/friends/$p', query: q);

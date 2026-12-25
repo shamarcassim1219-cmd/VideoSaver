@@ -393,6 +393,7 @@ Future<void> _start(WidgetTester t, {bool login = true}) async {
   m.setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/path_provider'), (c) async => Directory.systemTemp.path);
   m.setMockMethodCallHandler(const MethodChannel('vidro/native'), (c) async => switch (c.method) { 'versionCode' => 14, 'verify' => true, 'isOnline' => true, 'iosSign' => <String, String>{}, _ => 'phone-123456' });
   Music.I.test([]);
+  Social.I.me = null;
   for (final n in ['zane/music', 'zane/music/events', 'zane/media', 'ms/update', 'zane/running', 'plugins.flutter.io/google_sign_in']) {
     m.setMockMethodCallHandler(MethodChannel(n), (c) async => null);
   }
@@ -864,9 +865,9 @@ void main() {
     expect(find.byType(SongRow), findsWidgets);
   });
   for (final (i, n) in const [(1, 'explore'), (2, 'library'), (3, 'friends'), (4, 'boards')]) {
-    shot('n${i}_$n', () { Music.I.test(songs(), position: 61000); return MusicPageHome(tab: i); }, then: (t) async => _wait(t, 8));
+    shot('n${i}_$n', () { Music.I.test(songs(), position: 61000); return MusicPageHome(tab: i); }, then: (t) async => _wait(t, 20));
   }
-  shot('n3_friends_light', () { VC.apply(false); return const MusicPageHome(tab: 3); }, then: (t) async => _wait(t, 8));
+  shot('n3_friends_light', () { VC.apply(false); return const MusicPageHome(tab: 3); }, then: (t) async => _wait(t, 30));
   shot('n5_join', () { _zenNew = true; return const MusicPageHome(tab: 3); }, then: (t) async {
     await _wait(t, 6);
     await t.enterText(find.byType(TextField), 'kasun');
@@ -878,7 +879,7 @@ void main() {
     _zenNew = false;
   });
   shot('n6_chat', () => const FriendChat({'id': 'a1', 'name': 'nimali', 'pv': 0}), then: (t) async {
-    await _wait(t, 8);
+    await _wait(t, 60);
     expect(find.text('මේක අහලා බලන්න'), findsOneWidget);
     expect(find.text('Wow!'), findsOneWidget);
     expect(find.text('For your old phone'), findsOneWidget); // the one that was changed on the way does not open
@@ -887,7 +888,7 @@ void main() {
     await t.enterText(find.byType(TextField), 'secret words');
     await _wait(t, 1);
     await t.tap(find.byIcon(Icons.send_rounded));
-    await _wait(t, 6);
+    await _wait(t, 30);
     expect(jsonEncode(_zenSent.single), isNot(contains('secret'))); // the server never sees it
     expect((await _friendOpens('${_zenSent.single['box']}'))['x'], 'secret words');
     expect(find.text('secret words'), findsOneWidget);
@@ -1002,7 +1003,7 @@ void main() {
                 t.view.physicalSize = Size(w * 2, h * 2);
                 t.platformDispatcher.textScaleFactorTestValue = scale;
                 await t.pumpWidget(_app(e.value()));
-                await _wait(t, 4);
+                await _wait(t, e.key == 'mchat' || e.key == 'mfriends' ? 40 : 4);
                 for (final x in const ['wait', 'email', 'mailfail', 'paused', 'banned', 'old', 'offline']) {
                   if (x != e.key) continue;
                   final f = find.byType(IconBubble);

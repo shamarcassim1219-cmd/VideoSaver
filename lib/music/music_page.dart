@@ -421,9 +421,8 @@ class _Count extends StatelessWidget {
         constraints: const BoxConstraints(minWidth: 18),
         height: 18,
         padding: const EdgeInsets.symmetric(horizontal: 5),
-        alignment: Alignment.center,
         decoration: BoxDecoration(color: VC.green, borderRadius: BorderRadius.circular(9)),
-        child: Text(n > 99 ? '99+' : '$n', style: const TextStyle(color: _white, fontSize: 11, fontWeight: FontWeight.w800, height: 1)),
+        child: Center(widthFactor: 1, child: Text(n > 99 ? '99+' : '$n', textScaler: TextScaler.noScaling, style: const TextStyle(color: _white, fontSize: 11, fontWeight: FontWeight.w800, height: 1))),
       );
 }
 
@@ -513,8 +512,8 @@ class _Tile extends StatelessWidget {
               borderRadius: BorderRadius.circular(24),
               onTap: onTap,
               child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Icon(icon, color: ink, size: 24), Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: ink, fontSize: 16.5, fontWeight: FontWeight.w800))]),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Icon(icon, color: ink, size: 23), Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: ink, fontSize: 16.5, fontWeight: FontWeight.w800))]),
               ),
             ),
           ),

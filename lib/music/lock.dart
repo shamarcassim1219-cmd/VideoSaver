@@ -70,8 +70,9 @@ class Lock {
     return out.toString();
   }
 
+  final _both = <String, SecretKey>{}; // the slow part of the lock, once for each person
   Future<SecretKey> _key(String other, List<int> salt, String what) async {
-    final s = await _x.sharedSecretKey(keyPair: _pair!, remotePublicKey: SimplePublicKey(base64Decode(other), type: KeyPairType.x25519));
+    final s = _both['$pub|$other'] ??= await _x.sharedSecretKey(keyPair: _pair!, remotePublicKey: SimplePublicKey(base64Decode(other), type: KeyPairType.x25519));
     return _kdf.deriveKey(secretKey: s, nonce: salt, info: utf8.encode('zane-music-$what'));
   }
 

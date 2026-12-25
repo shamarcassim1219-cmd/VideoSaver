@@ -212,7 +212,7 @@ class Feel {
     int far(Song s) {
       final x = of(s), t = tongue(s);
       var n = 0;
-      if (m != Mood.any && x != Mood.any && x != m) n += (m == Mood.party) != (x == Mood.party) ? 4 : 2;
+      if (m != Mood.any && x != Mood.any && x != m) n += (m == Mood.party) != (x == Mood.party) ? 6 : 2;
       if (m == Mood.any && x == Mood.party) n += 1;
       if (m != Mood.any && x == m) n -= 1;
       if (lang.isNotEmpty && t.isNotEmpty && t != lang) n += 3;

@@ -20,6 +20,7 @@ const JAM = { people: 20, queue: 200, perDay: 15, lines: 60, idle: 30 * MIN }
 let C = {}, P = {}, file = ''
 const fresh = () => ({ mode: 'on', testers: [], users: {}, week: '', last: null, notes: [] })   // mode: on | test | off
 let db = fresh()
+const ears = new Map()                     // account -> when it last said that a song plays (only counted, for Shamar)
 const nowOn = new Map()                    // public id -> { song, at, playing }
 const jams = new Map()                     // id -> jam
 const waiting = new Map(), hits = new Map(), starts = new Map()
@@ -49,6 +50,7 @@ export function initMusic(dataDir, ctx, people) {
 
 function tidy() {
   roll()
+  for (const [k, v] of ears) if (now() - v > NOW_MS) ears.delete(k)
   for (const [k, v] of nowOn) if (now() - v.at > NOW_MS) nowOn.delete(k)
   for (const j of jams.values()) if (now() - j.seen > JAM.idle || !j.members.size) endJam(j, 'idle')
   for (const [k, l] of hits) if (!l.length || now() - l.at(-1) > DAY) hits.delete(k)
@@ -309,6 +311,7 @@ export async function musicApp(req, res, url, body, { acc }) {
     if (!post) return send(res, 405, { error: 'method' })
     if (limit('h|' + acc, 40, 10 * MIN)) return send(res, 429, { error: 'slow' })
     const took = heard(acc, me, Array.isArray(body.items) ? body.items : [])
+    if (body.playing === true) ears.set(acc, now()); else ears.delete(acc)
     if (me) {
       const song = cleanSong(body.now)
       if (song && body.playing === true && u.see?.now !== false) nowOn.set(me.id, { song, at: now(), playing: true }); else nowOn.delete(me.id)
@@ -337,6 +340,7 @@ export async function musicApp(req, res, url, body, { acc }) {
 export function musicForget(acc) {
   const me = P.of?.(acc)
   if (me) { nowOn.delete(me.id); const j = jamOf(me.id); if (j) leave(j, me) }
+  ears.delete(acc)
   if (db.users[acc]) { delete db.users[acc]; saveNow() }
 }
 
@@ -345,14 +349,14 @@ function adminState() {
   roll()
   const people = Object.entries(db.users), l = people.filter(([, u]) => (u.w?.all || 0) >= MIN).sort((a, b) => b[1].w.all - a[1].w.all).slice(0, 50)
   return {
-    ok: true, mode: db.mode, testers: db.testers, users: people.length, today: people.filter(([, u]) => dayOf(u.at || 0) === dayOf(now())).length, named: people.filter(([acc]) => P.of(acc)).length, now: [...nowOn.values()].filter((n) => now() - n.at < NOW_MS && n.playing).length, jams: jams.size,
+    ok: true, mode: db.mode, testers: db.testers, users: people.length, today: people.filter(([, u]) => dayOf(u.at || 0) === dayOf(now())).length, named: people.filter(([acc]) => P.of(acc)).length, now: [...ears.values()].filter((t) => now() - t < NOW_MS).length, jams: jams.size,
     week: people.filter(([, u]) => (u.w?.all || 0) > 0).length, minutes: Math.round(people.reduce((a, [, u]) => a + (u.w?.all || 0), 0) / MIN), ends: weekEnd(db.week),
     top: l.map(([acc, u]) => ({ id: P.of(acc)?.id || '', name: P.of(acc)?.name || '', email: emailOf(acc), ms: u.w.all, today: u.day?.d === dayOf(now()) ? u.day.ms : 0, off: !!u.off, hidden: u.see?.board === false }))
   }
 }
 export function musicAdmin(req, res, url, body) {
   if (req.method === 'POST') {
-    if (['on', 'test', 'off'].includes(body.mode)) { db.mode = body.mode; if (db.mode === 'off') { nowOn.clear(); for (const j of [...jams.values()]) endJam(j, 'off') } }
+    if (['on', 'test', 'off'].includes(body.mode)) { db.mode = body.mode; if (db.mode === 'off') { nowOn.clear(); ears.clear(); for (const j of [...jams.values()]) endJam(j, 'off') } }
     if (Array.isArray(body.testers)) db.testers = [...new Set(body.testers.map((e) => String(e || '').trim().toLowerCase()).filter((e) => /^[^\s@]{1,64}@[^\s@]{3,190}$/.test(e)))].slice(0, 50)
     if (body.email && typeof body.off === 'boolean') {   // out of the Boards (cheating), or back again
       const f = Object.entries(db.users).find(([acc]) => emailOf(acc) === String(body.email).toLowerCase())

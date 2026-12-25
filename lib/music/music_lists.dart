@@ -11,7 +11,7 @@ class _Moods extends StatelessWidget {
         crossAxisCount: 2,
         mainAxisSpacing: 12,
         crossAxisSpacing: 12,
-        childAspectRatio: 1.85,
+        childAspectRatio: 1.75,
         children: [for (final (t, q, i, c) in _m) _Tile(tx(t), i, _tones[c].$1, _tones[c].$2, () => _open(context, SongList(tx(t), () => MusicApi.shelf(q, loved: false))))],
       );
 }
@@ -117,7 +117,7 @@ class _LibraryTab extends StatelessWidget {
             _TabHead(tx('Library'), _Round(Icons.add_rounded, tx('New playlist'), () => newList(context), color: VC.green)),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
-              child: GridView.count(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), padding: EdgeInsets.zero, crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 1.85, children: [
+              child: GridView.count(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), padding: EdgeInsets.zero, crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 1.75, children: [
                 _Tile(tx('Liked'), Icons.favorite_rounded, const Color(0xFF1B7F5A), _white, () => _open(context, const SongList.liked())),
                 _Tile(tx('Played lately'), Icons.history_rounded, _tones[0].$1, _tones[0].$2, () => _open(context, SongList(tx('Played lately'), () async => m.recent))),
                 _Tile(tx('My phone'), Icons.smartphone_rounded, _tones[1].$1, _tones[1].$2, () => _open(context, SongList(tx('My phone'), () async {
@@ -357,11 +357,11 @@ class _BringListState extends State<BringList> {
           _BackHead(tx('Bring a playlist')),
           Expanded(
             child: ListView(padding: EdgeInsets.fromLTRB(20, 14, 20, _under(context)), children: [
-              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              FittedBox(fit: BoxFit.scaleDown, child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                 Glass(radius: 28, padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24), child: Text('YouTube Music\nSpotify', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w800, height: 1.6, color: VC.text))),
                 Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Icon(Icons.arrow_forward_rounded, color: VC.green, size: 30)),
                 Container(padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 36), decoration: BoxDecoration(color: VC.green, borderRadius: BorderRadius.circular(28)), child: const Text('Zanebot', style: TextStyle(color: _white, fontWeight: FontWeight.w800))),
-              ]),
+              ])),
               const SizedBox(height: 20),
               Glass(
                 radius: 27,
