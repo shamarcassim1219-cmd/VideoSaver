@@ -162,7 +162,7 @@ class _VoicePageState extends State<VoicePage> {
                       color: Colors.white,
                       boxShadow: [BoxShadow(color: Colors.white.withAlpha(_recording ? 110 : 40), blurRadius: _recording ? 34 : 14, spreadRadius: _recording ? 6 : 0)],
                     ),
-                    child: Icon(_recording ? Icons.stop_rounded : Icons.mic_rounded, size: 44, color: _recording ? VC.red : const Color(0xFF1B7F5A)),
+                    child: Icon(_recording ? Icons.stop_rounded : Icons.mic_rounded, size: 44, color: _recording ? VC.red : const Color(0xFF2B62D9)),
                   ),
                 ),
               ),

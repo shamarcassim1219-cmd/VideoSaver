@@ -1,58 +1,57 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'native.dart';
+import 'look.dart';
 
-/// Zanebot colours (cream + green). Dark mode swaps them at runtime (Settings > Dark mode).
+/// The colours of Zanora: white (or black) and one strong colour that comes from the song that plays (see look.dart).
+/// "green" is that strong colour; the name is older than the look.
 class VC {
   static bool dark = false;
-  static Color bg = const Color(0xFFF4F1EA);
-  static Color card = const Color(0xFFFFFFFF);
+  static Color seed = const Color(0xFF2B62D9);
+  static Color bg = const Color(0xFFFFFFFF);
+  static Color card = const Color(0xD1FFFFFF);
   /// Dialogs and sheets lie on top of text, so this one is never see-through.
   static Color dialog = const Color(0xFFFFFFFF);
-  static Color soft = const Color(0xFFF4F1EA);
-  static Color segment = const Color(0xFFE9E5DC);
-  static Color line = const Color(0xFFE4E0D6);
-  static Color rowLine = const Color(0xFFEFEBE3);
-  static Color green = const Color(0xFF1B7F5A);
-  static Color greenDark = const Color(0xFF145F43);
-  static Color icon = const Color(0xFF21946B);
-  static Color greenSoft = const Color(0xFFE3F1E9);
-  static Color logo = const Color(0xFF203429);
-  static Color text = const Color(0xFF18231F);
-  static Color sub = const Color(0xFF6D736F);
-  static Color chevron = const Color(0xFFA3AEA5);
-  static Color toggleOff = const Color(0xFFD6D1C6);
-  static Color red = const Color(0xFFC9362B);
-  // Glass-UI extras: same hues as above, just the alpha/border/shine a frosted panel needs.
-  static Color glassBorder = Colors.white.withAlpha(90);
-  static Color glassShine = Colors.white.withAlpha(40);
+  static Color soft = const Color(0xFFF1F1F5);
+  static Color segment = const Color(0xFFE7E7EC);
+  static Color line = const Color(0xFFE3E3E8);
+  static Color rowLine = const Color(0xFFE8E8EC);
+  static Color green = const Color(0xFF2B62D9);
+  static Color greenDark = const Color(0xFF1D449C);
+  static Color icon = const Color(0xFF2B62D9);
+  static Color greenSoft = const Color(0xFFE3EAFA);
+  static Color logo = const Color(0xFF111114);
+  static Color text = const Color(0xFF111114);
+  static Color sub = const Color(0xFF6E6E76);
+  static Color chevron = const Color(0xFFB9B9BF);
+  static Color toggleOff = const Color(0xFFDCDCE1);
+  static Color red = const Color(0xFFD9302C);
+  static Color glassBorder = Colors.white;
+  static Color glassShine = Colors.white.withAlpha(60);
 
   static void apply(bool isDark) {
     dark = isDark;
-    bg = isDark ? const Color(0xFF0F1512) : const Color(0xFFF4F1EA);
-    // Same hues as before — just translucent now, so every card/surface reads as frosted glass.
-    card = (isDark ? const Color(0xFF1A231E) : const Color(0xFFFFFFFF)).withAlpha(isDark ? 158 : 173);
-    dialog = isDark ? const Color(0xFF1A231E) : const Color(0xFFFFFFFF);
-    soft = (isDark ? const Color(0xFF222D27) : const Color(0xFFF4F1EA)).withAlpha(isDark ? 158 : 173);
-    segment = isDark ? const Color(0xFF26322B) : const Color(0xFFE9E5DC);
-    line = isDark ? const Color(0xFF2A3630) : const Color(0xFFE4E0D6);
-    rowLine = isDark ? const Color(0xFF26302B) : const Color(0xFFEFEBE3);
-    green = isDark ? const Color(0xFF2FB07C) : const Color(0xFF1B7F5A);
-    greenDark = isDark ? const Color(0xFF239467) : const Color(0xFF145F43);
-    icon = isDark ? const Color(0xFF3CC48A) : const Color(0xFF21946B);
-    greenSoft = isDark ? const Color(0xFF1E3A2F) : const Color(0xFFE3F1E9);
-    logo = isDark ? const Color(0xFF2FB07C) : const Color(0xFF203429);
-    text = isDark ? const Color(0xFFE8EFEA) : const Color(0xFF18231F);
-    sub = isDark ? const Color(0xFF93A099) : const Color(0xFF6D736F);
-    chevron = isDark ? const Color(0xFF6F7C75) : const Color(0xFFA3AEA5);
-    toggleOff = isDark ? const Color(0xFF3A4740) : const Color(0xFFD6D1C6);
-    red = isDark ? const Color(0xFFFF6B5E) : const Color(0xFFC9362B);
-    glassBorder = Colors.white.withAlpha(isDark ? 26 : 90);
-    glassShine = Colors.white.withAlpha(isDark ? 14 : 40);
+    final a = Look.readable(seed, isDark);
+    bg = isDark ? const Color(0xFF0B0B0E) : const Color(0xFFFFFFFF);
+    card = isDark ? const Color(0x1FFFFFFF) : const Color(0xD1FFFFFF);
+    dialog = isDark ? const Color(0xFF1C1C20) : const Color(0xFFFFFFFF);
+    soft = isDark ? const Color(0xFF26262B) : const Color(0xFFF1F1F5);
+    segment = isDark ? const Color(0xFF2C2C32) : const Color(0xFFE7E7EC);
+    line = isDark ? const Color(0xFF303036) : const Color(0xFFE3E3E8);
+    rowLine = isDark ? const Color(0xFF2B2B31) : const Color(0xFFE8E8EC);
+    green = a;
+    icon = a;
+    greenDark = Color.lerp(a, Colors.black, 0.28)!;
+    greenSoft = Color.lerp(a, isDark ? const Color(0xFF1C1C20) : Colors.white, isDark ? 0.72 : 0.87)!;
+    logo = isDark ? const Color(0xFF2C2C32) : const Color(0xFF111114);
+    text = isDark ? const Color(0xFFF5F5F7) : const Color(0xFF111114);
+    sub = isDark ? const Color(0xFFA0A0A8) : const Color(0xFF6E6E76);
+    chevron = isDark ? const Color(0xFF6C6C74) : const Color(0xFFB9B9BF);
+    toggleOff = isDark ? const Color(0xFF3C3C43) : const Color(0xFFDCDCE1);
+    red = isDark ? const Color(0xFFFF6B62) : const Color(0xFFD9302C);
+    glassBorder = Colors.white.withAlpha(isDark ? 26 : 235);
+    glassShine = Colors.white.withAlpha(isDark ? 10 : 60);
   }
 }
 
@@ -74,7 +73,7 @@ class SmoothPageTransitionsBuilder extends PageTransitionsBuilder {
         child: SlideTransition(
           // the new page comes in from the right
           position: Tween<Offset>(begin: const Offset(0.10, 0), end: Offset.zero).animate(enter),
-          child: FadeTransition(opacity: enter, child: child),
+          child: FadeTransition(opacity: enter, child: Backdrop(child: child)),
         ),
       ),
     );
@@ -84,7 +83,7 @@ class SmoothPageTransitionsBuilder extends PageTransitionsBuilder {
 ThemeData appTheme() {
   final base = ThemeData(
     useMaterial3: true,
-    scaffoldBackgroundColor: VC.bg,
+    scaffoldBackgroundColor: Colors.transparent, // the page colour and the soft picture lie behind (see Backdrop)
     colorScheme: ColorScheme.fromSeed(
       brightness: VC.dark ? Brightness.dark : Brightness.light,
       seedColor: VC.green,
@@ -97,7 +96,8 @@ ThemeData appTheme() {
     textTheme: GoogleFonts.interTextTheme(base.textTheme).apply(bodyColor: VC.text, displayColor: VC.text),
     appBarTheme: AppBarTheme(
       systemOverlayStyle: VC.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
-      backgroundColor: VC.bg,
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
       foregroundColor: VC.text,
       elevation: 0,
       scrolledUnderElevation: 0,
@@ -111,7 +111,22 @@ ThemeData appTheme() {
       TargetPlatform.macOS: SmoothPageTransitionsBuilder(),
       TargetPlatform.windows: SmoothPageTransitionsBuilder(),
     }),
-    snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: VC.dark ? const Color(0xFF2C2C32) : const Color(0xFF1C1C20),
+      contentTextStyle: const TextStyle(color: Colors.white, fontSize: 15),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+    ),
+    dialogTheme: DialogThemeData(backgroundColor: VC.dialog, surfaceTintColor: Colors.transparent, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30))),
+    bottomSheetTheme: BottomSheetThemeData(backgroundColor: VC.dialog, surfaceTintColor: Colors.transparent, shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(34)))),
+    popupMenuTheme: PopupMenuThemeData(color: VC.dialog, surfaceTintColor: Colors.transparent, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22))),
+    dividerColor: VC.rowLine,
+    filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(backgroundColor: VC.green, foregroundColor: Colors.white, shape: const StadiumBorder())),
+    outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(foregroundColor: VC.text, side: BorderSide(color: VC.line), shape: const StadiumBorder())),
+    textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: VC.green)),
+    progressIndicatorTheme: ProgressIndicatorThemeData(color: VC.green),
+    tabBarTheme: TabBarThemeData(indicatorColor: VC.green, labelColor: VC.text, unselectedLabelColor: VC.sub, dividerColor: Colors.transparent, indicatorSize: TabBarIndicatorSize.label, labelStyle: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700)),
+    listTileTheme: ListTileThemeData(iconColor: VC.text, textColor: VC.text),
     switchTheme: SwitchThemeData(
       thumbColor: const WidgetStatePropertyAll(Colors.white),
       trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? VC.green : VC.toggleOff),
@@ -126,39 +141,58 @@ class SectionLabel extends StatelessWidget {
   const SectionLabel(this.text, {super.key});
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(left: 4, bottom: 8),
-        child: Text(text.toUpperCase(),
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: VC.sub, letterSpacing: 0.6)),
+        padding: const EdgeInsets.only(left: 6, bottom: 10),
+        child: Text(text, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -.4, color: VC.text)),
       );
 }
 
-/// Frosted-glass rounded card: same colours as before, just translucent + blurred + a thin
-/// highlight border, so every surface in the app reads as glass instead of a flat panel.
+/// A card like glass: see-through white with a light edge. It is not blurred (the picture behind is soft already), so any
+/// number of them can be on a page.
 class VCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
   final double radius;
-  const VCard({super.key, required this.child, this.padding = const EdgeInsets.all(16), this.radius = 18});
+  const VCard({super.key, required this.child, this.padding = const EdgeInsets.all(16), this.radius = 26});
   @override
-  Widget build(BuildContext context) => ClipRRect(
-        borderRadius: BorderRadius.circular(radius),
-        // The page behind a card is one plain colour, so its blur cannot be seen, but an older iPhone had to work it out
-        // again for every card in every frame: that made scrolling stutter.
-        child: isIos ? _face() : BackdropFilter(filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14), child: _face()),
-      );
-
-  Widget _face() => Container(
-        padding: padding,
-        decoration: BoxDecoration(
-          gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [
-            Color.alphaBlend(VC.glassShine, VC.card),
-            VC.card,
-          ]),
-          borderRadius: BorderRadius.circular(radius),
-          border: Border.all(color: VC.glassBorder, width: 1),
-          boxShadow: [BoxShadow(color: Colors.black.withAlpha(VC.dark ? 60 : 14), blurRadius: 18, offset: const Offset(0, 6))],
+  Widget build(BuildContext context) => DecoratedBox(
+        decoration: glass(radius),
+        child: Material(
+          type: MaterialType.transparency,
+          child: ClipRRect(borderRadius: BorderRadius.circular(radius), child: Padding(padding: padding, child: child)),
         ),
-        child: child,
+      );
+}
+
+/// The glass of cards, bars and round buttons.
+BoxDecoration glass(double radius, {bool solid = false}) => BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: VC.dark
+            ? (solid ? const [Color(0xF22C2C33), Color(0xF21F1F24)] : const [Color(0x2EFFFFFF), Color(0x14FFFFFF)])
+            : (solid ? const [Color(0xF7FFFFFF), Color(0xF0FBFBFD)] : const [Color(0xD9FFFFFF), Color(0x9EFFFFFF)]),
+      ),
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(color: VC.glassBorder, width: .8),
+      boxShadow: [BoxShadow(color: Colors.black.withAlpha(VC.dark ? 60 : (solid ? 30 : 16)), blurRadius: solid ? 26 : 20, offset: const Offset(0, 7))],
+    );
+
+/// A coloured app icon, like on an iPhone.
+class AppIcon extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final double size;
+  const AppIcon(this.icon, this.color, {super.key, this.size = 32});
+  @override
+  Widget build(BuildContext context) => Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color.lerp(color, Colors.white, .3)!, color]),
+          borderRadius: BorderRadius.circular(size * .28),
+          boxShadow: size > 44 ? [BoxShadow(color: Colors.black.withAlpha(24), blurRadius: 10, offset: const Offset(0, 4))] : null,
+        ),
+        child: Icon(icon, color: Colors.white, size: size * .56),
       );
 }
 
@@ -192,8 +226,8 @@ class GreenButton extends StatelessWidget {
           style: FilledButton.styleFrom(
             backgroundColor: VC.green,
             foregroundColor: Colors.white,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            textStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+            shape: const StadiumBorder(),
+            textStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
           ),
           onPressed: busy ? null : onPressed,
           child: busy
@@ -203,7 +237,7 @@ class GreenButton extends StatelessWidget {
       );
 }
 
-/// Light / dark mode. Black is the default; who chose light keeps it.
+/// Light / dark mode. Zanora starts white; who chooses black keeps it.
 class ThemeCtl extends ChangeNotifier {
   ThemeCtl._();
   static final I = ThemeCtl._();
@@ -213,14 +247,16 @@ class ThemeCtl extends ChangeNotifier {
 
   Future<void> init() async {
     _p = await SharedPreferences.getInstance();
-    VC.apply(_p.getBool('darkMode') ?? true);
+    VC.dark = _p.getBool('zanoraDark') ?? false;
+    await Look.I.init();
+    VC.apply(VC.dark);
     _bars();
   }
 
   void _bars() => SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
         statusBarIconBrightness: VC.dark ? Brightness.light : Brightness.dark,
-        systemNavigationBarColor: VC.card,
+        systemNavigationBarColor: VC.bg,
         systemNavigationBarIconBrightness: VC.dark ? Brightness.light : Brightness.dark,
       ));
 
@@ -228,7 +264,18 @@ class ThemeCtl extends ChangeNotifier {
     if (v == VC.dark) return;
     VC.apply(v);
     _bars();
-    await _p.setBool('darkMode', v);
+    await _p.setBool('zanoraDark', v);
+    await Look.I.paint();
+    _all();
+  }
+
+  /// Another song gave other colours.
+  void recolour() {
+    VC.apply(VC.dark);
+    _all();
+  }
+
+  void _all() {
     notifyListeners();
     // colours are read while building: rebuild every widget on screen (keeps the open pages)
     void all(Element e) {

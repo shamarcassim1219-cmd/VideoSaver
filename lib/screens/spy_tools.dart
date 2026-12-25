@@ -18,7 +18,7 @@ import '../core/theme.dart';
 const _spyA = Color(0xFF3B4A6B), _spyB = Color(0xFF1D2740);
 const _boomA = Color(0xFFE5484D), _boomB = Color(0xFF9B1C31);
 const _keyA = Color(0xFF2D7DD2), _keyB = Color(0xFF174A86);
-const _bulkA = Color(0xFF1FA67A), _bulkB = Color(0xFF0E6B52);
+const _bulkA = Color(0xFF5B7FE8), _bulkB = Color(0xFF2B3F8F);
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()

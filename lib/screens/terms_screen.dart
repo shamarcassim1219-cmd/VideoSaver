@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/lang.dart';
 import '../core/theme.dart';
+import 'refund_screen.dart';
 
 /// The words next to the "I agree" box that open the Terms & Conditions page.
 String termsLinkText() => switch (Lang.I.code) {
@@ -83,6 +84,15 @@ class TermsScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 10),
               ],
+              VCard(
+                padding: EdgeInsets.zero,
+                child: ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+                  title: Text(tr('refundPolicy'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: VC.text)),
+                  trailing: Icon(Icons.chevron_right_rounded, color: VC.chevron),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const RefundScreen())),
+                ),
+              ),
             ]),
           );
         },

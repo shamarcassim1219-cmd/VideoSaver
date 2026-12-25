@@ -85,8 +85,8 @@ class _TabHead extends StatelessWidget {
   const _TabHead(this.text, [this.end]);
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 12, 16, 4),
-        child: SizedBox(height: 48, child: Row(children: [Expanded(child: Text(text, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: -.6, color: VC.text))), if (end != null) end!])),
+        padding: const EdgeInsets.fromLTRB(74, 8, 20, 10), // the way back lies in front of it (see MusicPageHome)
+        child: SizedBox(height: 46, child: Row(children: [Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(text, style: TextStyle(fontSize: 38, height: 1.2, fontWeight: FontWeight.w700, letterSpacing: -1, color: VC.text)))), if (end != null) end!])),
       );
 }
 
@@ -98,10 +98,11 @@ class _BackHead extends StatelessWidget {
   const _BackHead(this.text, {this.end = const [], this.ink});
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(8, 10, 14, 4),
+        padding: const EdgeInsets.fromLTRB(16, 8, 14, 6),
         child: Row(children: [
-          _Round(Icons.arrow_back_rounded, tx('Back'), () => Navigator.of(context).pop(), bare: true, color: ink),
-          Expanded(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: ink ?? VC.text))),
+          _Round(Icons.arrow_back_ios_new_rounded, tx('Back'), () => Navigator.of(context).pop(), deep: ink == _white, size: 22, color: ink),
+          const SizedBox(width: 12),
+          Expanded(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, letterSpacing: -.4, color: ink ?? VC.text))),
           ...end,
         ]),
       );
@@ -118,7 +119,7 @@ class _LibraryTab extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
               child: GridView.count(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), padding: EdgeInsets.zero, crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 1.7, children: [
-                _Tile(tx('Liked'), Icons.favorite_rounded, const Color(0xFF1B7F5A), _white, () => _open(context, const SongList.liked())),
+                _Tile(tx('Liked'), Icons.favorite_rounded, const Color(0xFF6D5BD0), _white, () => _open(context, const SongList.liked())),
                 _Tile(tx('Played lately'), Icons.history_rounded, _tones[0].$1, _tones[0].$2, () => _open(context, SongList(tx('Played lately'), () async => m.recent))),
                 _Tile(tx('My phone'), Icons.smartphone_rounded, _tones[1].$1, _tones[1].$2, () => _open(context, SongList(tx('My phone'), () async {
                           final l = await m.local();

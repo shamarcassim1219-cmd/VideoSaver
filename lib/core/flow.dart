@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'lang.dart';
+import 'look.dart';
 import 'theme.dart';
 
 /// The pieces every tool page is built from, so WhatsApp and Telegram look and work the same way:
@@ -24,9 +25,9 @@ class FlowHero extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
-            gradient: LinearGradient(colors: colors, begin: Alignment.topLeft, end: Alignment.bottomRight),
-            borderRadius: BorderRadius.circular(22),
-            boxShadow: [BoxShadow(color: colors.last.withAlpha(60), blurRadius: 16, offset: const Offset(0, 7))],
+            gradient: LinearGradient(colors: Look.I.card, begin: Alignment.topLeft, end: Alignment.bottomRight), // the colours of the song, like everywhere
+            borderRadius: BorderRadius.circular(30),
+            boxShadow: [BoxShadow(color: Look.I.card.last.withAlpha(60), blurRadius: 16, offset: const Offset(0, 7))],
           ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Row(children: [
@@ -60,7 +61,7 @@ class FlowPill extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
-        child: Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: on ? const Color(0xFF14704F) : const Color(0xFFC9362B))),
+        child: Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: on ? const Color(0xFF1E9E4A) : const Color(0xFFC9362B))),
       );
 }
 

@@ -5,22 +5,22 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/bot_api.dart';
-import 'refund_screen.dart';
 
 import '../core/account_api.dart';
 import '../core/app_update.dart';
 import '../core/config.dart';
-import '../core/downloads.dart';
 import '../core/lang.dart';
+import '../core/look.dart';
 import '../core/native.dart';
 import '../core/nav.dart';
 import '../core/packages.dart';
+import '../core/pill_nav.dart';
 import '../core/theme.dart';
 import '../core/updater.dart';
-import 'about_screen.dart';
+import '../core/z_logo.dart';
+import '../music/social.dart';
 import 'auth_screen.dart';
 import 'invite_screen.dart';
-import 'language_screen.dart';
 import 'shell.dart';
 import 'contact_screen.dart';
 import 'terms_screen.dart';
@@ -147,69 +147,37 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     _refresh();
     return ListenableBuilder(
-        listenable: Listenable.merge([Lang.I, Downloads.I, NotifPref.I, SupportUnread.I, WalletInfo.I, GiftOffer.I, appUpdater.available, appUpdater.download]),
+        listenable: Listenable.merge([Lang.I, ThemeCtl.I, NotifPref.I, SupportUnread.I, WalletInfo.I, GiftOffer.I, appUpdater.available, appUpdater.download]),
         builder: (context, _) => SafeArea(
+          bottom: false,
           // not a ListView: that throws away what scrolls out and makes it again (with its requests) on the way up, which stuttered
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+            padding: EdgeInsets.fromLTRB(20, 0, 20, PillNav.space(context) + 14),
             child: RepaintBoundary(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text(tr('tabSettings'), style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 12),
+              SizedBox(height: 62, child: Align(alignment: Alignment.centerLeft, child: Text(tr('tabSettings'), style: TextStyle(fontSize: 38, fontWeight: FontWeight.w700, letterSpacing: -1, color: VC.text)))),
               const _AccountHeader(),
-              const SizedBox(height: 4),
               if (appUpdater.available.value != null) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: 14),
                 _UpdateBanner(info: appUpdater.available.value!),
               ],
-              if (GiftOffer.I.value) ...[
-                const SizedBox(height: 8),
-                _Group(rows: [
-                  _Row(Icons.redeem_rounded, const Color(0xFFB0413E), tr('giftTitle'), tx('30 days of Pro'), () => showGiftIfAvailable(context, asked: true)),
-                ]),
-              ],
-              SectionLabel(tr('wallet')),
+              const SizedBox(height: 14),
               _Group(rows: [
-                _Row(Icons.account_balance_wallet_rounded, VC.green, tr('wallet'),
-                    WalletInfo.I.value.isEmpty ? tr('walletSub') : '${tr('walletBalance')}: ${WalletInfo.I.value}',
-                    () => _open(context, const WalletScreen())),
-                _Row(Icons.workspace_premium_rounded, const Color(0xFFE08A00), tx('Buy package'), tx('WhatsApp, Telegram and tools'),
-                    () => _open(context, const BuyScreen())),
+                if (GiftOffer.I.value) _Row(Icons.redeem_rounded, const Color(0xFFE5383B), tr('giftTitle'), tx('30 days of Pro'), () => showGiftIfAvailable(context, asked: true)),
+                _Row(Icons.translate_rounded, const Color(0xFF1F95E8), tr('language'), Lang.labels[Lang.I.code] ?? '', () => pickLanguage(context)),
+                _Row(Icons.notifications_rounded, const Color(0xFFF0504F), tr('notifications'), '', () => NotifPref.I.set(!NotifPref.I.value), toggle: NotifPref.I.value),
+                _Row(Icons.dark_mode_rounded, const Color(0xFF3A3A40), tx('Dark'), '', () => ThemeCtl.I.set(!VC.dark), toggle: VC.dark),
+                _Row(Icons.card_giftcard_rounded, const Color(0xFFF59B23), tr('invite'), '', () => _open(context, const InviteScreen())),
               ]),
-              const SizedBox(height: 18),
-              SectionLabel(tr('general')),
+              const SizedBox(height: 14),
               _Group(rows: [
-                _Row(Icons.translate_rounded, const Color(0xFF0A84FF), tr('language'), Lang.labels[Lang.I.code] ?? '',
-                    () => _open(context, const LanguageScreen())),
-                _Row(Icons.notifications_rounded, const Color(0xFFFF9500), tr('notifications'), tr('notificationsSub'),
-                    () => NotifPref.I.set(!NotifPref.I.value),
-                    toggle: NotifPref.I.value),
-                _Row(Icons.card_giftcard_rounded, const Color(0xFF229ED9), tr('invite'), '',
-                    () => _open(context, const InviteScreen())),
+                _Row(Icons.support_agent_rounded, const Color(0xFF22B84A), tr('help'), '', () => _open(context, const ContactScreen()), badge: SupportUnread.I.value + SupportUnread.I.reports),
+                if (isIos) _Row(Icons.system_update_rounded, const Color(0xFF5E5CE6), tx('Update'), '', () => _open(context, IphoneUpdatePage(updater: appUpdater))),
+                _Row(Icons.description_rounded, const Color(0xFF7C808C), tx('Terms'), '', () => _open(context, const TermsScreen())),
+                _Row(Icons.info_rounded, const Color(0xFF4D7FF0), tr('aboutTitle'), '', () => showAbout(context)),
               ]),
-              const SizedBox(height: 18),
-              SectionLabel(tr('help')),
-              _Group(rows: [
-                _Row(Icons.support_agent_rounded, VC.green, tx('Contact us'), '', () => _open(context, const ContactScreen()),
-                    badge: SupportUnread.I.value + SupportUnread.I.reports),
-              ]),
-              const SizedBox(height: 18),
-              SectionLabel(tr('about')),
-              _Group(rows: [
-                _Row(Icons.info_rounded, VC.logo, tr('aboutTitle'), '', () => _open(context, const AboutScreen())),
-                if (isIos)
-                  _Row(Icons.system_update_rounded, VC.green, tx('Check for updates'), '', () => _open(context, IphoneUpdatePage(updater: appUpdater))),
-                _Row(Icons.policy_rounded, const Color(0xFFE5484D), tr('refundPolicy'), '', () => _open(context, const RefundScreen())),
-                _Row(Icons.description_rounded, const Color(0xFFE08A00), termsTitle(), '', () => _open(context, const TermsScreen())),
-              ]),
-              // Account (change password / delete account / log out) sits at the very bottom now,
-              // past everything else — the normal place these least-used, most-destructive actions go.
-              if (AccountApi.I.loggedIn) ...[
-                const SizedBox(height: 18),
-                SectionLabel(tx('Account')),
-                const _AccountCard(),
-              ],
-              const SizedBox(height: 24),
-              Text(tr('rights'), textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: VC.sub)),
+              if (AccountApi.I.loggedIn) ...[const SizedBox(height: 14), const _AccountCard()],
+              const SizedBox(height: 22),
+              Text(tr('rights'), textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: VC.sub)),
             ])),
           ),
         ),
@@ -223,9 +191,10 @@ class _Row {
   final String title;
   final String value;
   final VoidCallback onTap;
+  final bool danger; // red words, no arrow
   final bool? toggle; // shows a switch instead of the arrow
   final int badge; // >0 shows a small red count circle before the arrow (e.g. unread admin replies)
-  const _Row(this.icon, this.color, this.title, this.value, this.onTap, {this.toggle, this.badge = 0});
+  const _Row(this.icon, this.color, this.title, this.value, this.onTap, {this.toggle, this.badge = 0, this.danger = false});
 }
 
 class _Group extends StatelessWidget {
@@ -234,30 +203,21 @@ class _Group extends StatelessWidget {
   @override
   Widget build(BuildContext context) => VCard(
         padding: EdgeInsets.zero,
-        radius: 16,
+        radius: 28,
         child: Column(children: [
           for (var i = 0; i < rows.length; i++) ...[
-            if (i > 0) Divider(height: 1, indent: 56, color: VC.rowLine),
+            if (i > 0) Divider(height: .6, thickness: .6, indent: 62, color: VC.rowLine),
             InkWell(
               onTap: rows[i].onTap,
-              borderRadius: BorderRadius.circular(16),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                padding: const EdgeInsets.fromLTRB(16, 0, 14, 0),
+                child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 57),
                 child: Row(children: [
-                  Container(
-                    width: 30,
-                    height: 30,
-                    decoration: BoxDecoration(color: rows[i].color, borderRadius: BorderRadius.circular(8)),
-                    child: Icon(rows[i].icon, size: 17, color: Colors.white),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(rows[i].title, style: const TextStyle(fontSize: 15)),
-                      if (rows[i].value.isNotEmpty)
-                        Text(rows[i].value, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: VC.sub)),
-                    ]),
-                  ),
+                  AppIcon(rows[i].icon, rows[i].color, size: 33),
+                  const SizedBox(width: 13),
+                  Expanded(child: Text(rows[i].title, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 18, color: rows[i].danger ? VC.red : VC.text))),
+                  if (rows[i].value.isNotEmpty) Padding(padding: const EdgeInsets.only(left: 8, right: 4), child: Text(rows[i].value, style: TextStyle(fontSize: 16.5, color: VC.sub))),
                   if (rows[i].badge > 0) ...[
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
@@ -270,9 +230,10 @@ class _Group extends StatelessWidget {
                   ],
                   if (rows[i].toggle != null)
                     Switch(value: rows[i].toggle!, onChanged: (_) => rows[i].onTap())
-                  else
+                  else if (!rows[i].danger)
                     Icon(Icons.chevron_right_rounded, color: VC.chevron),
                 ]),
+                ),
               ),
             ),
           ],
@@ -280,7 +241,7 @@ class _Group extends StatelessWidget {
       );
 }
 
-/// Email + plan badge, shown at the very top of Settings. The plan is asked from the server every 30 s and each time the
+/// The name and the plan, the wallet, and the days of Pro that are left. The email is not shown. The plan is asked from the server every 30 s and each time the
 /// app comes back to the front, so Pro time added by the Local Team shows up without logging out.
 class _AccountHeader extends StatefulWidget {
   const _AccountHeader();
@@ -322,62 +283,117 @@ class _AccountHeaderState extends State<_AccountHeader> with WidgetsBindingObser
     if (mounted) setState(() {});
   }
 
-  /// What is left of the account's plan: "29 days 4 h remaining".
-  Widget? _left() {
-    final until = BotApi.I.planUntil, type = BotApi.I.planType;
-    if (until == null || type == 'free') return null;
-    final d = until.difference(DateTime.now());
-    final over = d.isNegative || type == 'expired';
-    return Padding(
-      padding: const EdgeInsets.only(top: 3),
-      child: Row(children: [
-        Icon(over ? Icons.timer_off_outlined : Icons.schedule_rounded, size: 14, color: over ? const Color(0xFFE5484D) : VC.sub),
-        const SizedBox(width: 5),
-        Expanded(
-          child: Text(
-            over ? tx('Your plan has ended') : tx(type == 'trial' ? 'Free trial: {t} remaining' : '{t} remaining', {'t': _timeLeft(d)}),
-            style: TextStyle(color: over ? const Color(0xFFE5484D) : VC.sub, fontSize: 12.5),
-          ),
-        ),
-      ]),
-    );
-  }
-
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<int>(valueListenable: BotApi.I.plan_, builder: (context, _, __) => _card(context));
 
+  Future<void> _go(Widget w) async {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => w));
+    WalletInfo.I.refresh();
+    _refresh();
+  }
+
   Widget _card(BuildContext context) {
-    final left = _left();
     final pro = BotApi.I.proCached || AccountApi.I.isPro;
     final parts = [for (final b in packageBots) if (b.$1 != 'wa' && BotApi.I.feats.contains(b.$1)) b.$2].join(' + '); // a package: its bots
-    return VCard(
-      child: Row(children: [
-        Container(
-          width: 48,
-          height: 48,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(color: VC.greenSoft, shape: BoxShape.circle),
-          child: Text(AccountApi.I.email.isEmpty ? '?' : AccountApi.I.email[0].toUpperCase(),
-              style: TextStyle(color: VC.green, fontSize: 20, fontWeight: FontWeight.w800)),
+    final until = BotApi.I.planUntil, type = BotApi.I.planType;
+    final left = until == null || type == 'free' ? null : until.difference(DateTime.now()), over = type == 'expired' || (left?.isNegative ?? false);
+    final me = (Social.I.me?['name'] ?? '').toString();
+    final name = me.isEmpty ? Config.appName : '@$me';
+    return Column(children: [
+      VCard(
+        radius: 32,
+        padding: EdgeInsets.zero,
+        child: InkWell(
+          onTap: AccountApi.I.loggedIn ? () => accountCard(context) : null,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(children: [
+              Container(
+                width: 68,
+                height: 68,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: Look.I.card)),
+                child: Text((me.isEmpty ? (AccountApi.I.email.isEmpty ? 'Z' : AccountApi.I.email[0]) : me[0]).toUpperCase(), textScaler: TextScaler.noScaling, style: const TextStyle(color: Colors.white, fontSize: 29, fontWeight: FontWeight.w600)),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 23, fontWeight: FontWeight.w700, letterSpacing: -.4, color: VC.text)),
+                  Text(pro ? '${Config.appName} Pro' : (parts.isNotEmpty ? parts : tr('accFree')), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16.5, color: VC.sub)),
+                ]),
+              ),
+              Icon(Icons.chevron_right_rounded, color: VC.chevron),
+            ]),
+          ),
         ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(_AccountCardState._maskEmail(AccountApi.I.email), overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-            const SizedBox(height: 3),
-            Text(pro ? tr('accPro') : (parts.isNotEmpty ? parts : tr('accFree')),
-                style: TextStyle(color: pro || parts.isNotEmpty ? VC.green : VC.sub, fontSize: 12.5, fontWeight: FontWeight.w700)),
-            if (left != null) left,
-          ]),
-        ),
-      ]),
-    );
+      ),
+      const SizedBox(height: 14),
+      SizedBox(
+        height: 146,
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Expanded(
+            flex: 5,
+            child: DecoratedBox(
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(30), gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: Look.I.card), boxShadow: [BoxShadow(color: Colors.black.withAlpha(36), blurRadius: 24, offset: const Offset(0, 10))]),
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(30),
+                  onTap: () => _go(const WalletScreen()),
+                  child: Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                      Row(children: [const Icon(Icons.account_balance_wallet_rounded, color: Colors.white, size: 22), const SizedBox(width: 8), Flexible(child: Text(tr('wallet'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w600)))]),
+                      FittedBox(fit: BoxFit.scaleDown, child: Text(WalletInfo.I.value.isEmpty ? '…' : WalletInfo.I.value, style: const TextStyle(color: Colors.white, fontSize: 27, fontWeight: FontWeight.w700, letterSpacing: -.6))),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            flex: 4,
+            child: VCard(
+              radius: 30,
+              padding: EdgeInsets.zero,
+              child: InkWell(
+                onTap: () => _go(const BuyScreen()),
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                    SizedBox(
+                      width: 48,
+                      height: 48,
+                      child: Stack(fit: StackFit.expand, children: [
+                        CircularProgressIndicator(value: left == null || over ? (pro && left == null ? 1 : 0) : (left.inHours / (24 * 30)).clamp(0.03, 1.0), strokeWidth: 6, strokeCap: StrokeCap.round, color: VC.green, backgroundColor: VC.text.withAlpha(18)),
+                        Icon(Icons.workspace_premium_rounded, size: 22, color: pro ? VC.green : VC.sub),
+                      ]),
+                    ),
+                    Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('Pro', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700, letterSpacing: -.4, color: VC.text)),
+                      Text(
+                        over ? tx('Ended') : left != null ? _timeLeft(left) : pro ? tx('On') : tx('Buy package'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 15, color: over ? VC.red : VC.sub),
+                      ),
+                    ]),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        ]),
+      ),
+    ]);
   }
 }
 
 /// Account actions (change password, delete account, log out).
 class _AccountCard extends StatefulWidget {
-  const _AccountCard();
+  final bool sheet; // the page behind the profile
+  const _AccountCard({this.sheet = false});
   @override
   State<_AccountCard> createState() => _AccountCardState();
 }
@@ -398,14 +414,17 @@ class _AccountCardState extends State<_AccountCard> {
         backgroundColor: VC.dialog,
         icon: Icon(Icons.link_off_rounded, color: VC.red, size: 34),
         title: Text(tx('Unlink your bot first'), textAlign: TextAlign.center),
-        content: Text(tx(delete ? 'Your bot is still linked to this account. Unlink it in the Bots tab first. Then you can delete the account.' : 'Your bot is still linked to this account. For your safety, unlink it in the Bots tab first. Then you can log out.')),
+        content: Text(tx(delete ? 'Your bot is still linked to this account. Unlink it on Home first. Then you can delete the account.' : 'Your bot is still linked to this account. For your safety, unlink it on Home first. Then you can log out.')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(d, false), child: Text(tx('Cancel'))),
-          TextButton(onPressed: () => Navigator.pop(d, true), child: Text(tx('Go to Bots'))),
+          TextButton(onPressed: () => Navigator.pop(d, true), child: Text(tx('Go to Home'))),
         ],
       ),
     );
-    if (go == true) tabRequest.value = 'bots';
+    if (go != true) return;
+    if (mounted && widget.sheet) Navigator.of(context).pop();
+    homeOpen.value = 'wa';
+    tabRequest.value = 'home';
   }
 
   Future<void> _logout() async {
@@ -565,43 +584,60 @@ class _AccountCardState extends State<_AccountCard> {
     }
   }
 
-  /// "shamarcassim1219@gmail.com" -> "sha••••••@gmail.com": only the start of the name is shown.
-  static String _maskEmail(String e) {
-    final at = e.indexOf('@');
-    if (at <= 0) return e;
-    final name = e.substring(0, at);
-    final keep = name.length <= 3 ? 1 : 3;
-    return '${name.substring(0, keep)}${'•' * (name.length - keep).clamp(3, 8)}${e.substring(at)}';
-  }
+  @override
+  Widget build(BuildContext context) => _Group(rows: [
+        if (widget.sheet) ...[
+          if (AccountApi.I.provider == 'password') _Row(Icons.lock_reset_rounded, const Color(0xFF1F95E8), tx('Change password'), '', _busy ? () {} : _changePassword),
+          _Row(Icons.delete_forever_rounded, const Color(0xFFE5383B), tx('Delete account'), '', _busy ? () {} : _deleteAccount, danger: true),
+        ] else
+          _Row(Icons.logout_rounded, const Color(0xFFE5383B), tx('Log out'), '', _busy ? () {} : _logout, danger: true),
+      ]);
+}
 
-  Widget _action(IconData icon, Color color, String title, VoidCallback onTap, {bool danger = false}) => InkWell(
-        onTap: _busy ? null : onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
-          child: Row(children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(color: color.withAlpha(36), borderRadius: BorderRadius.circular(10)),
-              child: Icon(icon, color: color, size: 19),
-            ),
-            const SizedBox(width: 14),
-            Expanded(child: Text(title, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: danger ? VC.red : null))),
-            Icon(Icons.chevron_right_rounded, color: VC.chevron),
+/// Behind the profile: the password, and deleting the account.
+void accountCard(BuildContext context) => Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => Scaffold(appBar: AppBar(title: Text(tx('Account'))), body: ListView(padding: const EdgeInsets.fromLTRB(20, 10, 20, 24), children: const [_AccountCard(sheet: true)])),
+    ));
+
+/// Language as a card from below.
+Future<void> pickLanguage(BuildContext context) => cardSheet<void>(
+      context,
+      (c) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SheetTitle(tr('language')),
+        const SizedBox(height: 14),
+        DecoratedBox(
+          decoration: BoxDecoration(color: VC.soft, borderRadius: BorderRadius.circular(26)),
+          child: Column(children: [
+            for (final (i, k) in Lang.codes.indexed) ...[
+              if (i > 0) Divider(height: .6, thickness: .6, indent: 20, endIndent: 20, color: VC.line),
+              InkWell(
+                borderRadius: BorderRadius.circular(26),
+                onTap: () async {
+                  await Lang.I.set(k);
+                  if (c.mounted) Navigator.pop(c);
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                  child: Row(children: [Expanded(child: Text(Lang.labels[k]!, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500, color: VC.text))), if (Lang.I.code == k) Icon(Icons.check_rounded, color: VC.green)]),
+                ),
+              ),
+            ],
           ]),
         ),
-      );
-
-  @override
-  Widget build(BuildContext context) {
-    return VCard(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (AccountApi.I.provider == 'password') _action(Icons.lock_reset_rounded, const Color(0xFF0A84FF), tx('Change password'), _changePassword),
-        _action(Icons.delete_forever_rounded, VC.red, tx('Delete account'), _deleteAccount, danger: true),
-        // last on purpose: the order picked earlier (Change password, Delete account, then Log out)
-        _action(Icons.logout_rounded, const Color(0xFFFF9500), tx('Log out'), _logout),
       ]),
     );
-  }
-}
+
+/// About as a card from below: the sign, the version, who made it.
+Future<void> showAbout(BuildContext context) => cardSheet<void>(
+      context,
+      (c) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Center(child: ZTile(size: 104)),
+        const SizedBox(height: 16),
+        const SheetTitle(Config.appName),
+        const SizedBox(height: 2),
+        Text('${tr('version')} ${Config.appVersion}', textAlign: TextAlign.center, style: TextStyle(fontSize: 16, color: VC.sub)),
+        const SizedBox(height: 20),
+        Text(tr('madeBy', {'team': Config.madeBy}), textAlign: TextAlign.center, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: VC.text)),
+        BigButton(tx('OK'), () => Navigator.pop(c), soft: true),
+      ]),
+    );

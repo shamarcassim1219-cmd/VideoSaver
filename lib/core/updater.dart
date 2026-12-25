@@ -650,7 +650,7 @@ class _UpdateSheetState extends State<_UpdateSheet> {
     final notes = (widget.info['notes'] ?? '').toString();
     // follows the app's light / dark colours
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final green = dark ? const Color(0xFF2FB07C) : const Color(0xFF1B7F5A);
+    final green = dark ? const Color(0xFF7DA2F5) : const Color(0xFF2B62D9);
     final soft = dark ? const Color(0xFF222D27) : const Color(0xFFF4F1EA);
     final circle = dark ? const Color(0xFF1E3A2F) : const Color(0xFFE3F1E9);
     final sub = dark ? const Color(0xFF93A099) : const Color(0xFF6D736F);

@@ -2,16 +2,25 @@ part of 'music_page.dart';
 
 bool _playerOpen = false;
 
-Future<void> openPlayer(BuildContext context) async {
+/// [grow]: it comes out of the card of this [context]; otherwise it comes up from below.
+Future<void> openPlayer(BuildContext context, {bool grow = false}) async {
   if (_playerOpen) return;
   _playerOpen = true;
+  Rect? from;
+  final box = grow ? context.findRenderObject() : null;
+  if (box is RenderBox && box.hasSize) from = box.localToGlobal(Offset.zero) & box.size;
   try {
     await Navigator.of(context).push(PageRouteBuilder<void>(
       opaque: false,
-      transitionDuration: const Duration(milliseconds: 380),
-      reverseTransitionDuration: const Duration(milliseconds: 280),
+      transitionDuration: Duration(milliseconds: from == null ? 380 : 620),
+      reverseTransitionDuration: Duration(milliseconds: from == null ? 280 : 460),
       pageBuilder: (_, __, ___) => const PlayerPage(),
-      transitionsBuilder: (_, a, __, c) => SlideTransition(position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic)), child: c),
+      transitionsBuilder: (_, a, __, c) {
+        if (from == null) return SlideTransition(position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic)), child: c);
+        if (a.isCompleted) return c;
+        final t = CurvedAnimation(parent: a, curve: const Cubic(.3, 1, .25, 1), reverseCurve: Curves.easeInCubic);
+        return ClipRRect(clipper: _Grow(t, from, 32), child: ScaleTransition(scale: Tween(begin: .94, end: 1.0).animate(t), child: c));
+      },
     ));
   } finally {
     _playerOpen = false;
@@ -45,9 +54,9 @@ class _PlayerPageState extends State<PlayerPage> {
               curve: Curves.easeOutCubic,
               transform: Matrix4.translationValues(0, _down, 0),
               child: Material(
-                color: const Color(0xFF0B1410),
+                color: const Color(0xFF0B0B0E),
                 child: Stack(children: [
-                  _Behind(s, deep: true),
+                  const _Behind(deep: true),
                   if (full) ...[
                     Positioned.fill(child: Cover(s, size: size.width, height: size.height, radius: 0, px: 1080)),
                     const Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x66000000), Colors.transparent, Color(0x99000000)], stops: [0, .32, 1])))),
@@ -61,10 +70,11 @@ class _PlayerPageState extends State<PlayerPage> {
                         const SizedBox(height: 10),
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 20),
-                          child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                            _Round(Icons.graphic_eq_rounded, tx('Sound'), () => _open(context, const SoundPage()), deep: true, size: 21, color: m.sound.on ? const Color(0xFF5BE3AE) : _white),
-                            Flexible(child: FittedBox(child: _tabs())),
-                            _Round(Icons.more_horiz_rounded, tx('More'), () => _menu(s), deep: true, size: 23),
+                          child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+                            _low(Icons.lyrics_rounded, tx('Lyrics'), _tab == 1, () => setState(() => _tab = _tab == 1 ? 0 : 1)),
+                            _low(Icons.graphic_eq_rounded, tx('Sound'), m.sound.on, () => _open(context, const SoundPage())),
+                            _low(Icons.queue_music_rounded, tx('Queue'), _tab == 2, () => setState(() => _tab = _tab == 2 ? 0 : 2)),
+                            _low(Icons.more_horiz_rounded, tx('More'), false, () => _menu(s)),
                           ]),
                         ),
                         const SizedBox(height: 10),
@@ -76,6 +86,22 @@ class _PlayerPageState extends State<PlayerPage> {
             ),
           );
         },
+      );
+
+  Widget _low(IconData i, String t, bool on, VoidCallback f) => Semantics(
+        button: true,
+        selected: on,
+        child: Tooltip(
+          message: t,
+          child: InkResponse(
+            onTap: () {
+              HapticFeedback.selectionClick();
+              f();
+            },
+            radius: 30,
+            child: AnimatedContainer(duration: const Duration(milliseconds: 220), width: 52, height: 52, decoration: BoxDecoration(shape: BoxShape.circle, color: _white.withAlpha(on ? 235 : 34)), child: Icon(i, size: 25, color: on ? const Color(0xFF17171B) : _white)),
+          ),
+        ),
       );
 
   // pulled down on the top or on the cover: it closes
@@ -119,24 +145,35 @@ class _PlayerPageState extends State<PlayerPage> {
         },
       );
 
-  Widget _head(Song s) => _pull(Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-        child: Row(children: [
-          _Round(Icons.keyboard_arrow_down_rounded, tx('Close'), () => Navigator.of(context).pop(), deep: true, size: 28),
-          Expanded(
-            child: _tab == 0
-                ? Center(child: _looks())
-                : Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Column(children: [
-                      Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _white, fontSize: 16, fontWeight: FontWeight.w800)),
-                      Text(s.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: _white.withAlpha(190), fontSize: 13)),
+  Widget _head(Song s) => _pull(Column(children: [
+        // the small line: a tap or a pull puts the player back into its card
+        Semantics(
+          button: true,
+          label: tx('Close'),
+          child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => Navigator.of(context).pop(), child: SizedBox(width: 160, height: 30, child: Center(child: Container(width: 42, height: 5, decoration: BoxDecoration(color: _white.withAlpha(150), borderRadius: BorderRadius.circular(3)))))),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 2, 14, 0),
+          child: Row(children: [
+            Expanded(
+              child: _tab == 0
+                  ? Align(alignment: Alignment.centerLeft, child: FittedBox(child: _looks()))
+                  : Row(children: [
+                      Cover(s, size: 46, radius: 12),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _white, fontSize: 18, fontWeight: FontWeight.w700)),
+                          Text(s.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: _white.withAlpha(190), fontSize: 15)),
+                        ]),
+                      ),
                     ]),
-                  ),
-          ),
-          _Round(Music.I.isLiked(s) ? Icons.favorite_rounded : Icons.favorite_border_rounded, tx('Like'), () => Music.I.like(s), deep: true, color: Music.I.isLiked(s) ? const Color(0xFFFF6B7E) : _white),
-        ]),
-      ));
+            ),
+            const SizedBox(width: 8),
+            _Round(Music.I.isLiked(s) ? Icons.favorite_rounded : Icons.favorite_border_rounded, tx('Like'), () => Music.I.like(s), deep: true, color: Music.I.isLiked(s) ? const Color(0xFFFF6B7E) : _white),
+          ]),
+        ),
+      ]));
 
   Widget _seg(List<(String, bool, VoidCallback)> l) => Glass(
         deep: true,
@@ -158,7 +195,7 @@ class _PlayerPageState extends State<PlayerPage> {
                   duration: const Duration(milliseconds: 200),
                   padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
                   decoration: BoxDecoration(color: on ? _white.withAlpha(235) : Colors.transparent, borderRadius: BorderRadius.circular(20)),
-                  child: Text(t, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: on ? const Color(0xFF12291F) : _white)),
+                  child: Text(t, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: on ? const Color(0xFF17171B) : _white)),
                 ),
               ),
             ),
@@ -166,7 +203,6 @@ class _PlayerPageState extends State<PlayerPage> {
       );
 
   Widget _looks() => _seg([for (final (l, t) in const [(PlayerLook.card, 'Card'), (PlayerLook.full, 'Full'), (PlayerLook.vinyl, 'Vinyl')]) (t, Music.I.look == l, () => Music.I.setLook(l))]);
-  Widget _tabs() => _seg([for (final (i, t) in [tx('Cover'), tx('Lyrics'), tx('Queue')].indexed) (t, _tab == i, () => setState(() => _tab = i))]);
 
   Widget _names(Song s, {double size = 25, TextAlign align = TextAlign.start}) => Column(
         crossAxisAlignment: align == TextAlign.center ? CrossAxisAlignment.center : CrossAxisAlignment.start,
@@ -214,7 +250,7 @@ class _PlayerPageState extends State<PlayerPage> {
 
   Widget _controls(Song s, bool full) {
     final m = Music.I;
-    Color on(bool x) => x ? const Color(0xFF5BE3AE) : _white;
+    Color on(bool x) => x ? const Color(0xFFFFD60A) : _white;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Glass(
@@ -227,7 +263,7 @@ class _PlayerPageState extends State<PlayerPage> {
           Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
             _Round(Icons.shuffle_rounded, tx('Shuffle'), m.setShuffle, deep: true, bare: true, size: 23, color: on(m.shuffle)),
             _Round(Icons.skip_previous_rounded, tx('Previous'), m.back, deep: true, bare: true, size: 36, box: 54),
-            Container(width: 72, height: 72, decoration: const BoxDecoration(color: _white, shape: BoxShape.circle), child: _PlayIcon(size: 40, box: 72, color: const Color(0xFF12291F))),
+            Container(width: 72, height: 72, decoration: const BoxDecoration(color: _white, shape: BoxShape.circle), child: _PlayIcon(size: 40, box: 72, color: const Color(0xFF17171B))),
             _Round(Icons.skip_next_rounded, tx('Next'), m.skip, deep: true, bare: true, size: 36, box: 54),
             _Round(m.repeat == 2 ? Icons.repeat_one_rounded : Icons.repeat_rounded, tx('Repeat'), m.setRepeat, deep: true, bare: true, size: 23, color: on(m.repeat > 0)),
           ]),
@@ -314,7 +350,7 @@ class _VinylState extends State<_Vinyl> with SingleTickerProviderStateMixin {
             child: RepaintBoundary(
               child: CustomPaint(size: Size.square(d), painter: const _Disc(), child: SizedBox.square(dimension: d, child: Center(child: Stack(alignment: Alignment.center, children: [
                 Cover(widget.song, size: d * .54, radius: d, px: 544),
-                Container(width: d * .06, height: d * .06, decoration: const BoxDecoration(color: Color(0xFF0B1410), shape: BoxShape.circle)),
+                Container(width: d * .06, height: d * .06, decoration: const BoxDecoration(color: Color(0xFF0B0B0E), shape: BoxShape.circle)),
               ])))),
             ),
           ),
@@ -496,7 +532,7 @@ class _Queue extends StatelessWidget {
                       HapticFeedback.selectionClick();
                       m.setMood(k);
                     },
-                    child: Container(alignment: Alignment.center, padding: const EdgeInsets.symmetric(horizontal: 16), decoration: BoxDecoration(color: m.mood == k ? _white : _white.withAlpha(30), borderRadius: BorderRadius.circular(20)), child: Text(t, style: TextStyle(fontWeight: FontWeight.w700, color: m.mood == k ? const Color(0xFF12291F) : _white))),
+                    child: Container(alignment: Alignment.center, padding: const EdgeInsets.symmetric(horizontal: 16), decoration: BoxDecoration(color: m.mood == k ? _white : _white.withAlpha(30), borderRadius: BorderRadius.circular(20)), child: Text(t, style: TextStyle(fontWeight: FontWeight.w700, color: m.mood == k ? const Color(0xFF17171B) : _white))),
                   ),
                 ),
             ]),
@@ -507,7 +543,7 @@ class _Queue extends StatelessWidget {
 
   Widget _list(BuildContext context, Music m, List<Song> l) {
     return Theme(
-      data: Theme.of(context).copyWith(canvasColor: const Color(0xFF26332D)),
+      data: Theme.of(context).copyWith(canvasColor: const Color(0xFF2A2A30)),
       child: ReorderableListView.builder(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
         buildDefaultDragHandles: false,

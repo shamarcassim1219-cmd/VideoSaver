@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../core/look.dart';
 import '../core/bot_api.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
@@ -73,7 +74,7 @@ class _InviteScreenState extends State<InviteScreen> {
                       padding: const EdgeInsets.all(18),
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(20),
-                        gradient: const LinearGradient(colors: [Color(0xFF203429), Color(0xFF1B7F5A)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+                        gradient: LinearGradient(colors: Look.I.card, begin: Alignment.topLeft, end: Alignment.bottomRight),
                       ),
                       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                         Row(children: [
@@ -101,7 +102,7 @@ class _InviteScreenState extends State<InviteScreen> {
                                   maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
                             ),
                             TextButton.icon(
-                              style: TextButton.styleFrom(backgroundColor: Colors.white, foregroundColor: const Color(0xFF1B7F5A)),
+                              style: TextButton.styleFrom(backgroundColor: Colors.white, foregroundColor: const Color(0xFF17171B)),
                               onPressed: () {
                                 Clipboard.setData(ClipboardData(text: d['link'].toString()));
                                 _toast(tr('copied'));

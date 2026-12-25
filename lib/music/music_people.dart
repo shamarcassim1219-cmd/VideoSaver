@@ -271,18 +271,18 @@ class _JamCard extends StatelessWidget {
   const _JamCard(this.a, this.b, this.people, this.go, this.onTap);
   @override
   Widget build(BuildContext context) => Material(
-        color: const Color(0xFFF2B33D),
-        borderRadius: BorderRadius.circular(26),
+        color: VC.green,
+        borderRadius: BorderRadius.circular(28),
         child: InkWell(
           borderRadius: BorderRadius.circular(26),
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             child: Row(children: [
-              if (people.isEmpty) const Icon(Icons.headphones_rounded, color: Color(0xFF3A2600), size: 34) else SizedBox(width: 40.0 + 24 * (people.length - 1), height: 40, child: Stack(children: [for (final (i, p) in people.indexed) Positioned(left: i * 24.0, child: Face(p, size: 40, dot: false))])),
+              if (people.isEmpty) const Icon(Icons.headphones_rounded, color: _white, size: 34) else SizedBox(width: 40.0 + 24 * (people.length - 1), height: 40, child: Stack(children: [for (final (i, p) in people.indexed) Positioned(left: i * 24.0, child: Face(p, size: 40, dot: false))])),
               const SizedBox(width: 13),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(a, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xFF3A2600), fontSize: 16.5, fontWeight: FontWeight.w800)), Text(b, style: const TextStyle(color: Color(0xFF5C4310), fontSize: 13.5))])),
-              Text(go, style: const TextStyle(color: Color(0xFF3A2600), fontWeight: FontWeight.w800)),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(a, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _white, fontSize: 19, fontWeight: FontWeight.w600)), Text(b, style: const TextStyle(color: Color(0xD9FFFFFF), fontSize: 16))])),
+              Text(go, style: const TextStyle(color: _white, fontSize: 17, fontWeight: FontWeight.w600)),
             ]),
           ),
         ),
@@ -924,7 +924,7 @@ class _ChatPageState extends State<FriendChat> with WidgetsBindingObserver {
     return Scaffold(
       backgroundColor: VC.bg,
       body: Stack(children: [
-        _Behind(Music.I.now),
+        const _Behind(),
         SafeArea(
           child: Column(children: [
             Padding(
@@ -1263,7 +1263,7 @@ class _JamPageState extends State<JamPage> {
             child: Scaffold(
               backgroundColor: const Color(0xFF0A1412),
               body: Stack(children: [
-                _Behind(s, deep: true),
+                const _Behind(deep: true),
                 SafeArea(
                   child: Column(children: [
                     _BackHead('${j['title']}', ink: _white, end: [
@@ -1303,7 +1303,7 @@ class _JamPageState extends State<JamPage> {
                         Text(s?.title ?? tx('Add a song'), textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _white, fontSize: 24, fontWeight: FontWeight.w800)),
                         Text(s?.artist ?? '', textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: soft, fontSize: 14.5)),
                         if (s != null) Padding(padding: const EdgeInsets.fromLTRB(20, 6, 20, 0), child: _SeekBar()),
-                        if (s != null) Row(mainAxisAlignment: MainAxisAlignment.center, children: [Container(width: 62, height: 62, decoration: const BoxDecoration(color: _white, shape: BoxShape.circle), child: _PlayIcon(size: 34, box: 62, color: const Color(0xFF12291F))), const SizedBox(width: 18), _Round(Icons.skip_next_rounded, tx('Next'), Music.I.skip, deep: true, bare: true, size: 34)]),
+                        if (s != null) Row(mainAxisAlignment: MainAxisAlignment.center, children: [Container(width: 62, height: 62, decoration: const BoxDecoration(color: _white, shape: BoxShape.circle), child: _PlayIcon(size: 34, box: 62, color: const Color(0xFF17171B))), const SizedBox(width: 18), _Round(Icons.skip_next_rounded, tx('Next'), Music.I.skip, deep: true, bare: true, size: 34)]),
                         if (_talk)
                           Padding(padding: const EdgeInsets.fromLTRB(20, 14, 20, 0), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [for (final l in lines.reversed.take(30).toList().reversed) Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Text(_line(l), style: TextStyle(color: l['k'] == 'text' ? _white : soft, fontSize: 15)))]))
                         else ...[
@@ -1402,7 +1402,7 @@ class _BoardsTabState extends State<_BoardsTab> {
       return Padding(
         padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
         child: Material(
-          color: own ? const Color(0xFF145F43) : VC.card,
+          color: own ? const Color(0xFF17171B) : VC.card,
           borderRadius: BorderRadius.circular(22),
           child: InkWell(
             borderRadius: BorderRadius.circular(22),

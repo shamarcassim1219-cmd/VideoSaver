@@ -2035,12 +2035,27 @@ const spamTrack = new Map()
       return out
     },
     /** A command tapped in the app: written in the owner's own chat and run there, like one that was typed. */
-    runCommand: async (text) => {
+    // to: chats this number has already (at most 5); without one it runs in the own chat. Answers with the chats it was sent to.
+    runCommand: async (text, to) => {
       const sock = session.sock
       if (!sock || session.status !== 'connected') throw new Error('not_running')
-      const sent = await sock.sendMessage(`${id}@s.whatsapp.net`, { text })
-      if (!sent?.key?.id) throw new Error('send_failed')
-      handle(sock, sent).catch((e) => console.log(`[${id}] command from the app failed: ${e?.name || 'Error'}`))
+      const own = `${id}@s.whatsapp.net`
+      const asked = [...new Set((Array.isArray(to) ? to : []).map((j) => (j === 'me' ? own : normJid(String(j).slice(0, 100)))))]
+      if (asked.length > 5) throw new Error('too_many')
+      const go = asked.filter((j) => j === own || (/@(s\.whatsapp\.net|lid|g\.us)$/.test(j) && chatStore.has(j)))
+      if (asked.length && !go.length) throw new Error('no_target')
+      const done = []
+      for (const jid of go.length ? go : [own]) {
+        try {
+          const sent = await sock.sendMessage(jid, { text })
+          if (!sent?.key?.id) continue
+          done.push(jid)
+          handle(sock, sent).catch((e) => console.log(`[${id}] command from the app failed: ${e?.name || 'Error'}`))
+        } catch (e) { if (!done.length && go.length < 2) throw e }
+        if (go.length > 1) await new Promise((r) => setTimeout(r, 700))
+      }
+      if (!done.length) throw new Error('send_failed')
+      return done
     },
     chatMsgs: (jid, limit = 200) => {
       jid = normJid(jid)

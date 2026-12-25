@@ -2,11 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'look.dart';
+
 /// A page route that fades in, glides up a little and grows from 96% to 100%: smooth, not jumpy.
 Route<T> smoothRoute<T>(Widget page) => PageRouteBuilder<T>(
       transitionDuration: const Duration(milliseconds: 380),
       reverseTransitionDuration: const Duration(milliseconds: 280),
-      pageBuilder: (_, __, ___) => page,
+      pageBuilder: (_, __, ___) => Backdrop(child: page),
       transitionsBuilder: (_, anim, sec, child) {
         final curve = CurvedAnimation(parent: anim, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
         return FadeTransition(

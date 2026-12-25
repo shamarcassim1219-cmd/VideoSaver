@@ -378,7 +378,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
         width: double.infinity,
         padding: EdgeInsets.fromLTRB(4, MediaQuery.paddingOf(context).top + 8, 16, 14),
         decoration: const BoxDecoration(
-          gradient: LinearGradient(colors: [Color(0xFF1FA67A), Color(0xFF0E5B46)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+          gradient: LinearGradient(colors: [Color(0xFF5B7FE8), Color(0xFF2B3F8F)], begin: Alignment.topLeft, end: Alignment.bottomRight),
           borderRadius: BorderRadius.vertical(bottom: Radius.circular(26)),
         ),
         child: Row(children: [
@@ -447,7 +447,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
         const SizedBox(height: 24),
         if (widget.helpMode) ...[
           Row(children: [
-            _topic(Icons.smart_toy_rounded, const Color(0xFF1B7F5A), tx('My bot'), 'I need help with my bot'),
+            _topic(Icons.smart_toy_rounded, const Color(0xFF17171B), tx('My bot'), 'I need help with my bot'),
             const SizedBox(width: 12),
             _topic(Icons.payments_rounded, const Color(0xFFC98A1B), tx('Payments'), 'I need help with a payment'),
           ]),
@@ -547,7 +547,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
   Widget _face(bool ai) => Stack(clipBehavior: Clip.none, children: [
         CircleAvatar(
           radius: 15,
-          backgroundColor: ai ? const Color(0xFF1B7F5A) : const Color(0xFF4A63C9),
+          backgroundColor: ai ? const Color(0xFF17171B) : const Color(0xFF4A63C9),
           child: Icon(ai ? Icons.smart_toy_rounded : Icons.person_rounded, size: 18, color: Colors.white),
         ),
         const Positioned(right: -4, bottom: -3, child: ZenTick(size: 14)),

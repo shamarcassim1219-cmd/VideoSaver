@@ -1,5 +1,4 @@
 import '../core/christmas.dart';
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -14,22 +13,26 @@ import '../core/app_update.dart';
 import '../core/lang.dart';
 import '../music/music.dart';
 import '../music/music_page.dart';
+import '../core/look.dart';
 import '../core/native.dart';
 import '../core/nav.dart';
+import '../core/pill_nav.dart';
 import '../core/remote.dart';
-import '../core/theme.dart';
+import '../music/social.dart';
 import 'blocked_screen.dart';
 import 'gift_claim.dart';
 import 'login_ask.dart';
 import 'present_screen.dart';
 import 'promo_code_screen.dart';
-import 'bots_screen.dart';
+import 'chats_tab.dart';
+import 'home_screen.dart';
 import 'settings_screen.dart';
 import 'support_screen.dart';
+import 'tools_pages.dart';
 import 'wallet_screen.dart';
 import 'whats_new.dart';
 
-/// The app: two tabs (Bots, Settings). Follows the admin's switches (app stop, ban, parts turned off) while open.
+/// The app: Home, Chats, Settings. Music is a place of its own: the menu goes away and comes back with the way back. Follows the admin's switches (app stop, ban, parts turned off) while open.
 class Shell extends StatefulWidget {
   const Shell({super.key});
   @override
@@ -62,6 +65,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
     WidgetsBinding.instance.addObserver(this);
     Remote.I.addListener(_onRemote);
     tabRequest.addListener(_onTab);
+    chatsApp.addListener(_onChats);
+    musicAsk.addListener(_music);
     Remote.I.startPolling();
     activeTab.value = _tabKey();
     Ads.I.sync();
@@ -107,17 +112,18 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
         if (r.startsWith('zen:u:')) {
           Navigator.of(context).push(MaterialPageRoute(builder: (_) => PersonLink(r!.substring(6))));
         } else {
-          Navigator.of(context).push(MaterialPageRoute(builder: (_) => MusicPageHome(tab: 3, open: r!.startsWith('zen:chat:') ? r.substring(4) : '')));
+          _music(tab: 3, open: r.startsWith('zen:chat:') ? r.substring(4) : '');
         }
       }
     } else if (r == 'music') {
-      if (Music.here && !Remote.I.isOff('music')) Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MusicPageHome()));
+      if (Music.here && !Remote.I.isOff('music')) _music();
     } else if (r == 'support') {
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => const HelpChatScreen()));
     } else if (r == 'wallet') {
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WalletScreen()));
     } else if (const ['home', 'downloads', 'bots', 'settings'].contains(r)) {
-      tabRequest.value = (r == 'home' || r == 'downloads') ? 'bots' : r;
+      if (r == 'downloads') homeOpen.value = 'dl';
+      tabRequest.value = r == 'settings' ? r : 'home';
     }
   }
 
@@ -152,21 +158,35 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
     } catch (_) {}
   }
 
-  /// Which tab is showing: 'bots' or 'settings'.
-  String _tabKey() {
-    final r = Remote.I;
-    final keys = [if (!r.isOff('bots')) 'bots', 'settings'];
-    return keys[_tab.clamp(0, keys.length - 1)];
-  }
+  static const _keys = ['home', 'chats', 'settings'];
+
+  /// Which tab is showing.
+  String _tabKey() => _keys[_tab];
 
   void _onTab() {
     final want = tabRequest.value;
     if (want == null) return;
     tabRequest.value = null;
-    final r = Remote.I;
-    final keys = [if (!r.isOff('bots')) 'bots', 'settings'];
-    final i = keys.indexOf(want);
+    final i = _keys.indexOf(want == 'bots' ? 'home' : want);
     if (i >= 0 && mounted) _go(i);
+  }
+
+  void _onChats() {
+    if (chatsApp.value != null && mounted) _go(1);
+  }
+
+  bool _away = false; // Music is open: the menu is down
+
+  Future<void> _music({int tab = 0, String open = ''}) async {
+    if (_away) return;
+    setState(() => _away = true);
+    await Navigator.of(context).push(PageRouteBuilder<void>(
+      transitionDuration: const Duration(milliseconds: 520),
+      reverseTransitionDuration: const Duration(milliseconds: 380),
+      pageBuilder: (_, __, ___) => Backdrop(child: MusicPageHome(tab: tab, open: open)),
+      transitionsBuilder: (_, a, __, c) => FadeTransition(opacity: CurvedAnimation(parent: a, curve: Curves.easeOut), child: c),
+    ));
+    if (mounted) setState(() => _away = false);
   }
 
   /// The admin changed something: obey at once.
@@ -198,6 +218,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
     WidgetsBinding.instance.removeObserver(this);
     Remote.I.removeListener(_onRemote);
     tabRequest.removeListener(_onTab);
+    chatsApp.removeListener(_onChats);
+    musicAsk.removeListener(_music);
     LoginAsks.I.stop();
     Remote.I.stopPolling();
     _anim.dispose();
@@ -206,111 +228,71 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
 
   @override
   Widget build(BuildContext context) => LangBuilder(builder: (context) {
-        // parts the admin turned off are not shown
-        final r = Remote.I;
-        final tabs = <(Widget, IconData, IconData, String)>[
-          if (!r.isOff('bots')) (const BotsScreen(), Icons.smart_toy_outlined, Icons.smart_toy_rounded, tr('tabBots')),
-          (const SettingsScreen(), Icons.settings_outlined, Icons.settings_rounded, tr('tabSettings')),
-        ];
-        final tab = _tab.clamp(0, tabs.length - 1);
-        final few = !r.isOff('bots') && tab == 0; // Bots tab: less snow (set after this frame, never while building)
-        if (snowFewer.value != few) WidgetsBinding.instance.addPostFrameCallback((_) => snowFewer.value = few);
-        return Scaffold(
-          body: AnimatedBuilder(
-            animation: _anim,
-            child: IndexedStack(index: tab, children: [
-              for (var n = 0; n < tabs.length; n++)
-                _visited.contains(n) || n == tab ? RepaintBoundary(child: tabs[n].$1) : const SizedBox.shrink(),
-            ]),
-            builder: (context, child) {
-              final t = Curves.easeOutCubic.transform(_anim.value);
-              if (t >= 1) return child!; // finished: no extra layers at all
-              return Opacity(
-                opacity: t,
-                child: Transform.translate(offset: Offset(_dir * 28.0 * (1 - t), 0), child: child),
-              );
-            },
-          ),
-          bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
-            const AdBanner(),
-            SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
-                child: ValueListenableBuilder<Map<String, dynamic>?>(
-                  valueListenable: appUpdater.available,
-                  builder: (_, upd, __) => _PillNav(
-                  selected: tab,
-                  dotAt: upd == null ? -1 : tabs.length - 1, // Settings holds the update banner
-                  items: [for (final t in tabs) (t.$2, t.$3, t.$4)],
-                  onSelect: _go,
+        if (!snowFewer.value) WidgetsBinding.instance.addPostFrameCallback((_) => snowFewer.value = true); // quiet pages: a few flakes are enough
+        const pages = [HomeScreen(), ChatsTab(), SettingsScreen()];
+        final keys = MediaQuery.viewInsetsOf(context).bottom > 0; // the keyboard is up: the menu would lie on the text
+        return PopScope(
+          canPop: _tab == 0,
+          onPopInvokedWithResult: (done, _) {
+            if (!done && _tab != 0) _go(0);
+          },
+          child: Backdrop(
+            child: Scaffold(
+              body: Stack(children: [
+                Positioned.fill(
+                  child: AnimatedBuilder(
+                    animation: _anim,
+                    child: IndexedStack(index: _tab, sizing: StackFit.expand, children: [
+                      for (var n = 0; n < pages.length; n++) _visited.contains(n) || n == _tab ? TickerMode(enabled: n == _tab, child: RepaintBoundary(child: pages[n])) : const SizedBox.shrink(),
+                    ]),
+                    builder: (context, child) {
+                      final t = Curves.easeOutCubic.transform(_anim.value);
+                      if (t >= 1) return child!; // finished: no extra layers at all
+                      return Opacity(
+                        opacity: t,
+                        child: Transform.translate(offset: Offset(_dir * 28.0 * (1 - t), 0), child: child),
+                      );
+                    },
                   ),
                 ),
-              ),
-            ),
-          ]),
-        );
-      });
-}
-
-
-/// Floating pill navigation (Green Hero style): the open tab is a green chip with its name, the others are icons only.
-class _PillNav extends StatelessWidget {
-  final int selected;
-  final List<(IconData, IconData, String)> items; // icon, selected icon, label
-  final ValueChanged<int> onSelect;
-  final int dotAt; // tab index that shows a red dot, or -1
-  const _PillNav({required this.selected, required this.items, required this.onSelect, this.dotAt = -1});
-
-  @override
-  Widget build(BuildContext context) {
-    final bg = VC.dark ? const Color(0xFF1A231E) : VC.logo;
-    final chipFg = VC.dark ? VC.bg : Colors.white;
-    return Container(
-      height: 64,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(32),
-        border: VC.dark ? Border.all(color: VC.line) : null,
-        boxShadow: [BoxShadow(color: Colors.black.withAlpha(VC.dark ? 90 : 50), blurRadius: 22, offset: const Offset(0, 8))],
-      ),
-      child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
-        for (var i = 0; i < items.length; i++)
-          Tooltip(
-            message: items[i].$3,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(24),
-              onTap: () => onSelect(i),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
-                height: 46,
-                constraints: const BoxConstraints(minWidth: 46),
-                padding: EdgeInsets.symmetric(horizontal: i == selected ? 16 : 11),
-                decoration: BoxDecoration(color: i == selected ? VC.green : Colors.transparent, borderRadius: BorderRadius.circular(24)),
-                child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
-                  Stack(clipBehavior: Clip.none, children: [
-                    Icon(i == selected ? items[i].$2 : items[i].$1, size: 22, color: i == selected ? chipFg : const Color(0xFFC9D6CE)),
-                    if (i == dotAt)
-                      Positioned(
-                        right: -3,
-                        top: -3,
-                        child: Container(
-                          width: 10,
-                          height: 10,
-                          decoration: BoxDecoration(color: const Color(0xFFFF3B30), shape: BoxShape.circle, border: Border.all(color: bg, width: 1.6)),
+                if (!keys)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: AnimatedSlide(
+                      offset: Offset(0, _away ? 1.2 : 0),
+                      duration: const Duration(milliseconds: 460),
+                      curve: const Cubic(.3, 1, .25, 1),
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        const AdBanner(),
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(20, 6, 20, 14 + MediaQuery.viewPaddingOf(context).bottom),
+                          child: ListenableBuilder(
+                            listenable: Listenable.merge([appUpdater.available, ChatsPage.unread, Social.I.closed]),
+                            builder: (_, __) {
+                              // Music only where it is: not on the iPhone, not when it is switched off
+                              final music = Music.here && !Remote.I.isOff('music') && !Social.I.closed.value;
+                              final items = [
+                                PillItem(Icons.home_rounded, tr('tabBots')),
+                                PillItem(Icons.chat_bubble_rounded, tr('tChats'), badge: ChatsPage.unread.value),
+                                if (music) PillItem(Icons.music_note_rounded, tx('Music')),
+                                PillItem(Icons.settings_rounded, tr('tabSettings'), badge: appUpdater.available.value == null ? 0 : -1),
+                              ];
+                              return PillNav(
+                                items: items,
+                                selected: _tab == 2 ? items.length - 1 : _tab,
+                                onSelect: (i) => i < 2 ? _go(i) : i == items.length - 1 ? _go(2) : _music(),
+                              );
+                            },
+                          ),
                         ),
-                      ),
-                  ]),
-                  if (i == selected) ...[
-                    const SizedBox(width: 8),
-                    Text(items[i].$3, style: TextStyle(color: chipFg, fontSize: 13, fontWeight: FontWeight.w700)),
-                  ],
-                ]),
-              ),
+                      ]),
+                    ),
+                  ),
+              ]),
             ),
           ),
-      ]),
-    );
-  }
+        );
+      });
 }

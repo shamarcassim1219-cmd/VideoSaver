@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../core/look.dart';
 import '../core/bot_api.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
@@ -107,7 +108,7 @@ class _ContactScreenState extends State<ContactScreen> {
           color: Colors.transparent,
           child: Ink(
             decoration: BoxDecoration(
-              gradient: const LinearGradient(colors: [Color(0xFF1FA67A), Color(0xFF0E6B52)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+              gradient: LinearGradient(colors: Look.I.card, begin: Alignment.topLeft, end: Alignment.bottomRight),
               borderRadius: BorderRadius.circular(24),
             ),
             child: InkWell(
@@ -122,7 +123,7 @@ class _ContactScreenState extends State<ContactScreen> {
                       height: 34,
                       alignment: Alignment.center,
                       decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
-                      child: const Text('Z', style: TextStyle(color: Color(0xFF0E6B52), fontWeight: FontWeight.w800, fontSize: 17)),
+                      child: const Text('Z', style: TextStyle(color: Color(0xFF17171B), fontWeight: FontWeight.w800, fontSize: 17)),
                     ),
                     const SizedBox(width: 9),
                     Flexible(

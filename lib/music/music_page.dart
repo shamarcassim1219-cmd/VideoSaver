@@ -12,13 +12,17 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 
 import '../core/account_api.dart';
 import '../core/bot_api.dart';
 import '../core/downloads.dart';
 import '../core/lang.dart';
+import '../core/look.dart';
 import '../core/native.dart';
+import '../core/nav.dart';
+import '../core/pill_nav.dart';
 import '../core/smooth_route.dart';
 import '../core/theme.dart';
 import 'music.dart';
@@ -28,6 +32,7 @@ import 'music_api.dart';
 import 'social.dart';
 import 'taste.dart';
 
+part 'music_card.dart';
 part 'music_lists.dart';
 part 'music_people.dart';
 part 'music_player.dart';
@@ -45,22 +50,10 @@ class Cover extends StatelessWidget {
   final int px;
   const Cover(this.song, {super.key, required this.size, this.height, this.radius = 14, this.px = 0});
 
-  static List<Color> tone(String id) {
-    const t = [
-      [Color(0xFF1B7F5A), Color(0xFF0C3B2A)],
-      [Color(0xFFE8704A), Color(0xFF7A2A1C)],
-      [Color(0xFF6A5BD0), Color(0xFF2B2358)],
-      [Color(0xFF1C8AA0), Color(0xFF07323C)],
-      [Color(0xFFE0A02B), Color(0xFF7A4A10)],
-      [Color(0xFFD9497B), Color(0xFF6C1838)],
-    ];
-    return t[id.codeUnits.fold<int>(0, (a, b) => a + b) % t.length];
-  }
-
   @override
   Widget build(BuildContext context) {
     final h = height ?? size;
-    final c = tone(song?.id ?? '');
+    final c = Look.tones(song?.id ?? '');
     final none = DecoratedBox(
       decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: c)),
       child: Center(child: Icon(Icons.music_note_rounded, color: _white.withAlpha(150), size: math.min(size, h) * .36)),
@@ -80,39 +73,24 @@ class Cover extends StatelessWidget {
   }
 }
 
-/// The page's background: the cover of the song, very soft, behind everything. The glass lies on it.
+/// The page's background: the soft colours of the song. [deep]: the player and the lyrics, dark, with white letters.
 class _Behind extends StatelessWidget {
-  final Song? song;
-  final bool deep; // the player and the lyrics: dark, with white letters
-  const _Behind(this.song, {this.deep = false});
+  final bool deep;
+  const _Behind({this.deep = false});
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.sizeOf(context), snd = Music.I.sound, black = snd.black && (VC.dark || deep);
+    final snd = Music.I.sound, black = snd.black && (VC.dark || deep);
     return Positioned.fill(
-      child: RepaintBoundary(
-        child: ColoredBox(
-          color: black ? Colors.black : deep ? const Color(0xFF0B1410) : VC.bg,
-          child: Stack(fit: StackFit.expand, children: [
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 700),
-              child: song == null || black || !snd.tint
-                  ? const SizedBox.expand()
-                  : ImageFiltered(
-                      key: ValueKey(song!.id),
-                      imageFilter: ImageFilter.blur(sigmaX: 46, sigmaY: 46, tileMode: TileMode.mirror),
-                      child: Cover(song, size: size.width, height: size.height, radius: 0, px: 120),
-                    ),
-            ),
-            ColoredBox(color: black ? Colors.transparent : deep ? const Color(0xFF07100C).withAlpha(120) : VC.bg.withAlpha(VC.dark ? 178 : 168)),
-          ]),
-        ),
+      child: ColoredBox(
+        color: black ? Colors.black : deep ? const Color(0xFF17171B) : VC.bg,
+        child: black || !snd.tint ? const SizedBox.expand() : Wash(deep: deep),
       ),
     );
   }
 }
 
-/// A pane of glass. [blur] only for the few that lie over moving things (it costs the phone work).
+/// A pane of glass. [blur]: it lies over things that move, so it is almost closed (nothing is blurred live: that is what stutters).
 class Glass extends StatelessWidget {
   final Widget child;
   final double radius;
@@ -122,20 +100,12 @@ class Glass extends StatelessWidget {
   const Glass({super.key, required this.child, this.radius = 24, this.padding = EdgeInsets.zero, this.blur = false, this.deep = false, this.onTap});
 
   @override
-  Widget build(BuildContext context) {
-    final light = !deep && !VC.dark;
-    final r = BorderRadius.circular(radius);
-    Widget w = DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: r,
-        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: light ? [_white.withAlpha(blur ? 225 : 205), _white.withAlpha(blur ? 195 : 140)] : blur ? [const Color(0xC82A3630), const Color(0xC8161F1A)] : [_white.withAlpha(46), _white.withAlpha(20)]),
-        border: Border.all(color: _white.withAlpha(light ? 190 : 52)),
-      ),
-      child: Material(type: MaterialType.transparency, borderRadius: r, clipBehavior: Clip.antiAlias, child: InkWell(onTap: onTap, child: Padding(padding: padding, child: child))),
-    );
-    if (blur) w = ClipRRect(borderRadius: r, child: BackdropFilter(filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22), child: w));
-    return w;
-  }
+  Widget build(BuildContext context) => DecoratedBox(
+        decoration: deep
+            ? BoxDecoration(borderRadius: BorderRadius.circular(radius), color: blur ? const Color(0x8C000000) : const Color(0x24FFFFFF), border: Border.all(color: _white.withAlpha(34), width: .8))
+            : glass(radius, solid: blur),
+        child: Material(type: MaterialType.transparency, borderRadius: BorderRadius.circular(radius), clipBehavior: Clip.antiAlias, child: InkWell(onTap: onTap, child: Padding(padding: padding, child: child))),
+      );
 }
 
 class _Round extends StatelessWidget {
@@ -197,7 +167,10 @@ void _say(BuildContext context, String t) => ScaffoldMessenger.of(context)
 /// Three little bars that move while a song plays.
 class _Bars extends StatefulWidget {
   final bool on;
-  const _Bars({required this.on});
+  final int n;
+  final double tall;
+  final Color color;
+  const _Bars({required this.on, this.n = 3, this.tall = 18, this.color = _white});
   @override
   State<_Bars> createState() => _BarsState();
 }
@@ -226,7 +199,7 @@ class _BarsState extends State<_Bars> with SingleTickerProviderStateMixin {
   Widget build(BuildContext context) => AnimatedBuilder(
         animation: _c,
         builder: (_, __) => Row(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.center, children: [
-          for (var i = 0; i < 3; i++) Container(width: 4, height: 8 + 10 * math.sin((_c.value * 2 + i * .7) * math.pi).abs(), margin: const EdgeInsets.symmetric(horizontal: 1.5), decoration: BoxDecoration(color: _white, borderRadius: BorderRadius.circular(2))),
+          for (var i = 0; i < widget.n; i++) Container(width: 4, height: widget.tall * (.4 + .6 * math.sin((_c.value * 2 + i * .7) * math.pi).abs()), margin: const EdgeInsets.symmetric(horizontal: 1.5), decoration: BoxDecoration(color: widget.color, borderRadius: BorderRadius.circular(2))),
         ]),
       );
 }
@@ -235,7 +208,9 @@ class _BarsState extends State<_Bars> with SingleTickerProviderStateMixin {
 class _Shell extends StatelessWidget {
   final WidgetBuilder page; // built again whenever the song or a list changes
   final Widget? nav; // the five tabs, only on the first page
-  const _Shell(this.page, {this.nav});
+  final bool mini; // the little player (the Songs page has its own big card)
+  final Widget? over; // stays in its place while the page moves
+  const _Shell(this.page, {this.nav, this.mini = true, this.over});
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: Music.I,
@@ -254,13 +229,14 @@ class _Shell extends StatelessWidget {
               backgroundColor: VC.bg,
               resizeToAvoidBottomInset: false,
               body: Stack(children: [
-                _Behind(m.now ?? (m.recent.isEmpty ? null : m.recent.first)),
+                const _Behind(),
                 Positioned.fill(child: SafeArea(bottom: false, child: page(context))),
+                if (over != null) over!,
                 Positioned(
-                  left: 14,
-                  right: 14,
-                  bottom: 10 + MediaQuery.viewPaddingOf(context).bottom,
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [if (m.now != null) _Mini(), if (nav != null) ...[const SizedBox(height: 8), nav!]]), // the mini player is not const: built again with every change
+                  left: 20,
+                  right: 20,
+                  bottom: 14 + MediaQuery.viewPaddingOf(context).bottom,
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [if (m.now != null && mini) _Mini(), if (nav != null) ...[const SizedBox(height: 8), nav!]]), // the mini player is not const: built again with every change
                 ),
               ]),
             ),
@@ -274,16 +250,16 @@ class _Mini extends StatelessWidget {
   Widget build(BuildContext context) {
     final m = Music.I, s = m.now!;
     return GestureDetector(
-      onVerticalDragEnd: (d) => (d.primaryVelocity ?? 0) < -120 ? openPlayer(context) : null,
+      onVerticalDragEnd: (d) => (d.primaryVelocity ?? 0) < -120 ? openPlayer(context, grow: true) : null,
       child: Glass(
-        radius: 24,
+        radius: 32,
         blur: true,
-        onTap: () => openPlayer(context),
+        onTap: () => openPlayer(context, grow: true),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(9, 9, 6, 7),
             child: Row(children: [
-              Cover(s, size: 46, radius: 14),
+              Cover(s, size: 46, radius: 23),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -357,81 +333,61 @@ class _MusicPageHomeState extends State<MusicPageHome> {
     });
   }
 
+  final _low = ValueNotifier(false); // the menu goes down while somebody reads down the songs
+
   @override
-  Widget build(BuildContext context) => PopScope(
-        canPop: _tab == 0,
-        onPopInvokedWithResult: (done, _) {
-          if (!done) setState(() => _tab = 0);
-        },
-        child: _Shell(
-          (context) => IndexedStack(index: _tab, children: [
+  void dispose() {
+    _low.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _Shell(
+        (context) => NotificationListener<UserScrollNotification>(
+          onNotification: (n) {
+            if (_tab == 0 && n.metrics.axis == Axis.vertical && n.direction != ScrollDirection.idle) _low.value = n.direction == ScrollDirection.reverse && n.metrics.pixels > 120;
+            return false;
+          },
+          child: IndexedStack(index: _tab, children: [
             for (final (i, w) in [const _HomeTab(), const _ExploreTab(), _LibraryTab(), const _FriendsTab(), const _BoardsTab()].indexed) _made.contains(i) ? TickerMode(enabled: i == _tab, child: w) : const SizedBox.shrink(),
           ]),
-          nav: Glass(
-            radius: 28,
-            blur: true,
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
-            child: Row(children: [
-              for (final (i, (icon, on, t)) in [
-                (Icons.home_outlined, Icons.home_rounded, tx('Home')),
-                (Icons.explore_outlined, Icons.explore_rounded, tx('Explore')),
-                (Icons.library_music_outlined, Icons.library_music_rounded, tx('Library')),
-                (Icons.people_outline_rounded, Icons.people_rounded, tx('Friends')),
-                (Icons.emoji_events_outlined, Icons.emoji_events_rounded, tx('Boards')),
-              ].indexed)
-                Expanded(
-                  child: Semantics(
-                    button: true,
-                    selected: _tab == i,
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(24),
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        setState(() => (_tab = i, _made.add(i)));
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 5),
-                        child: Column(mainAxisSize: MainAxisSize.min, children: [
-                          Stack(clipBehavior: Clip.none, children: [
-                            Icon(_tab == i ? on : icon, size: 24, color: _tab == i ? VC.green : VC.sub),
-                            if (i == 3)
-                              ValueListenableBuilder<int>(
-                                valueListenable: Social.I.unread,
-                                builder: (_, n, __) => n == 0 ? const SizedBox.shrink() : Positioned(right: -9, top: -4, child: _Count(n)),
-                              ),
-                          ]),
-                          const SizedBox(height: 2),
-                          Text(t, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: _tab == i ? VC.green : VC.sub)),
-                        ]),
-                      ),
-                    ),
-                  ),
-                ),
-            ]),
+        ),
+        mini: _tab != 0,
+        // the way back to Home is always there, also while the songs move
+        over: Positioned(left: 16, top: 8 + MediaQuery.viewPaddingOf(context).top, child: GlassRound(Icons.arrow_back_ios_new_rounded, tx('Back'), () => Navigator.of(context).pop(), solid: true)),
+        nav: ValueListenableBuilder<bool>(
+          valueListenable: _low,
+          builder: (_, low, child) => AnimatedSlide(offset: Offset(0, low && _tab == 0 ? 1.7 : 0), duration: const Duration(milliseconds: 420), curve: const Cubic(.3, 1, .25, 1), child: child),
+          child: ValueListenableBuilder<int>(
+            valueListenable: Social.I.unread,
+            builder: (_, n, __) => PillNav(
+              items: [
+                PillItem(Icons.music_note_rounded, tx('Songs')),
+                PillItem(Icons.explore_rounded, tx('Explore')),
+                PillItem(Icons.library_music_rounded, tx('Library')),
+                PillItem(Icons.people_rounded, tx('Friends'), badge: n),
+                PillItem(Icons.emoji_events_rounded, tx('Boards')),
+              ],
+              selected: _tab,
+              onSelect: (i) => setState(() {
+                _low.value = false;
+                _tab = i;
+                _made.add(i);
+              }),
+            ),
           ),
         ),
       );
 }
 
-class _Count extends StatelessWidget {
-  final int n;
-  const _Count(this.n);
-  @override
-  Widget build(BuildContext context) => Container(
-        constraints: const BoxConstraints(minWidth: 18),
-        height: 18,
-        padding: const EdgeInsets.symmetric(horizontal: 5),
-        decoration: BoxDecoration(color: VC.green, borderRadius: BorderRadius.circular(9)),
-        child: Center(widthFactor: 1, child: Text(n > 99 ? '99+' : '$n', textScaler: TextScaler.noScaling, style: const TextStyle(color: _white, fontSize: 11, fontWeight: FontWeight.w800, height: 1))),
-      );
-}
+typedef _Count = CountDot;
 
-double _under(BuildContext context, {bool nav = false}) => (nav ? 170 : 104) + MediaQuery.viewPaddingOf(context).bottom;
+double _under(BuildContext context, {bool nav = false}) => (nav ? 176 : 108) + MediaQuery.viewPaddingOf(context).bottom;
 
 Widget _titleRow(String t, [VoidCallback? all]) => Padding(
       padding: const EdgeInsets.fromLTRB(20, 22, 12, 10),
       child: Row(children: [
-        Expanded(child: Text(t, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: VC.text))),
+        Expanded(child: Text(t, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, letterSpacing: -.5, color: VC.text))),
         if (all != null) _Round(Icons.chevron_right_rounded, t, all, bare: true, color: VC.sub, box: 40),
       ]),
     );
@@ -601,31 +557,29 @@ class _HomeTabState extends State<_HomeTab> {
   @override
   Widget build(BuildContext context) {
     final top = _Fresh.top.value;
-    return RefreshIndicator(
-      color: VC.green,
-      onRefresh: () => _load(true),
-      child: CustomScrollView(controller: _sc, slivers: [
-        SliverList.list(children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(10, 10, 16, 0),
-            child: Row(children: [
-              _Round(Icons.arrow_back_rounded, tx('Back'), () => Navigator.of(context, rootNavigator: true).pop(), bare: true),
-              const SizedBox(width: 2),
-              Expanded(child: Text('Zane Music', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -.6, color: VC.text))),
-              _Round(Icons.graphic_eq_rounded, tx('Sound'), () => _open(context, const SoundPage()), size: 22),
-              const SizedBox(width: 8),
-              _Round(Icons.settings_rounded, tx('Settings'), () => _open(context, const MusicSettings()), size: 22),
-            ]),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-            child: Glass(
-              radius: 27,
-              onTap: () => _open(context, const MusicSearch()),
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
-              child: Row(children: [Icon(Icons.search_rounded, color: VC.green, size: 23), const SizedBox(width: 12), Text(tx('Search songs'), style: TextStyle(fontSize: 16, color: VC.sub))]),
+    return LayoutBuilder(builder: (context, b) {
+      final h = _SongCard.height(b);
+      return Stack(children: [
+        Positioned.fill(
+          // under the little bar the songs go away, they do not show above it
+          child: ClipRect(
+            clipper: _Under(_sc),
+            child: RefreshIndicator(
+              color: VC.green,
+              edgeOffset: 110,
+              onRefresh: () => _load(true),
+              child: _songs(context, top, h),
             ),
           ),
+        ),
+        _SongCard(_sc, top: top ?? const []),
+      ]);
+    });
+  }
+
+  Widget _songs(BuildContext context, List<Song>? top, double h) => CustomScrollView(controller: _sc, slivers: [
+        SliverList.list(children: [
+          SizedBox(height: _SongCard.start + h + 4),
           if (_bad)
             Padding(
               padding: const EdgeInsets.fromLTRB(40, 90, 40, 0),
@@ -639,7 +593,7 @@ class _HomeTabState extends State<_HomeTab> {
             )
           else ...[
             _titleRow(tx('Trending')),
-            top == null ? const _Wait(height: 300) : _Deck(top),
+            if (top == null) const _Wait(height: 200) else for (final (i, x) in top.indexed) _SongLine(x, () => Music.I.now == x ? Music.I.toggle() : Music.I.play(top, i)),
             _titleRow(tx('Mixes')),
             SizedBox(
               height: 118,
@@ -656,8 +610,8 @@ class _HomeTabState extends State<_HomeTab> {
         ]),
         if (!_bad)
           SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            sliver: SliverList.builder(itemCount: _more.songs.length, itemBuilder: (_, i) => SongRow(_more.songs[i], onTap: () => Music.I.play(_more.songs, i))),
+            padding: EdgeInsets.zero,
+            sliver: SliverList.builder(itemCount: _more.songs.length, itemBuilder: (_, i) => _SongLine(_more.songs[i], () => Music.I.play(_more.songs, i))),
           ),
         SliverToBoxAdapter(
           child: Padding(
@@ -669,9 +623,7 @@ class _HomeTabState extends State<_HomeTab> {
                     : null,
           ),
         ),
-      ]),
-    );
-  }
+      ]);
 }
 
 void _open(BuildContext context, Widget page) => Navigator.of(context).push(smoothRoute(page));
@@ -683,82 +635,3 @@ class _Wait extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox(height: height, child: Center(child: CircularProgressIndicator(color: VC.green)));
 }
 
-/// The big cards. The one in the middle is large, the ones beside it lie a little behind.
-class _Deck extends StatefulWidget {
-  final List<Song> songs;
-  const _Deck(this.songs);
-  @override
-  State<_Deck> createState() => _DeckState();
-}
-
-class _DeckState extends State<_Deck> {
-  final _c = PageController(viewportFraction: .66, initialPage: 0);
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-        height: 312,
-        child: PageView.builder(
-          controller: _c,
-          itemCount: widget.songs.length,
-          onPageChanged: (_) => HapticFeedback.selectionClick(),
-          itemBuilder: (_, i) => AnimatedBuilder(
-            animation: _c,
-            builder: (_, child) {
-              final p = _c.hasClients && _c.position.haveDimensions ? _c.page! : 0.0;
-              final d = (i - p).clamp(-1.0, 1.0);
-              return Transform(
-                alignment: Alignment.center,
-                transform: Matrix4.identity()..setEntry(3, 2, .0011)..rotateY(-d * .34),
-                child: Transform.scale(scale: 1 - d.abs() * .13, child: child),
-              );
-            },
-            child: _card(widget.songs[i], i),
-          ),
-        ),
-      );
-
-  Widget _card(Song s, int i) => GestureDetector(
-        onTap: () => Music.I.now == s ? Music.I.toggle() : Music.I.play(widget.songs, i),
-        onLongPress: () => songMenu(context, s),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-          child: DecoratedBox(
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(32), boxShadow: [BoxShadow(color: Colors.black.withAlpha(50), blurRadius: 20, offset: const Offset(0, 9))]),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(32),
-              child: Stack(fit: StackFit.expand, children: [
-                LayoutBuilder(builder: (_, b) => Cover(s, size: b.maxWidth, height: b.maxHeight, radius: 0, px: 544)),
-                const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x55000000), Colors.transparent, Color(0x66000000)], stops: [0, .4, 1]))),
-                Positioned(left: 18, top: 8, child: Text('${i + 1}', style: const TextStyle(fontSize: 52, fontWeight: FontWeight.w800, color: _white, letterSpacing: -2, shadows: [Shadow(color: Colors.black38, blurRadius: 12)]))),
-                Positioned(
-                  left: 10,
-                  right: 10,
-                  bottom: 10,
-                  child: Glass(
-                    deep: true,
-                    blur: true,
-                    radius: 24,
-                    padding: const EdgeInsets.fromLTRB(14, 9, 9, 9),
-                    child: Row(children: [
-                      Expanded(
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _white, fontSize: 16.5, fontWeight: FontWeight.w800)),
-                          Text(s.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: _white.withAlpha(215), fontSize: 13)),
-                        ]),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(width: 44, height: 44, decoration: const BoxDecoration(color: _white, shape: BoxShape.circle), child: Icon(Music.I.now == s && Music.I.playing ? Icons.pause_rounded : Icons.play_arrow_rounded, color: const Color(0xFF145F43), size: 26)),
-                    ]),
-                  ),
-                ),
-              ]),
-            ),
-          ),
-        ),
-      );
-}

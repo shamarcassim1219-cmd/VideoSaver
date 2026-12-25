@@ -1,11 +1,11 @@
 // English text -> [Sinhala, Tamil]. Used through tx() in lang.dart.
 const Map<String, List<String>> kUi = {
   '{p} gives you {n} days for {a}': ['{p} එකෙන් {a}ට දවස් {n}ක් ලැබෙනවා', '{p} இல் {a}-க்கு {n} நாட்கள் கிடைக்கும்'],
-  'Your bot is still linked to this account. Unlink it in the Bots tab first. Then you can delete the account.': ['ඔයාගේ බොට් එක තවම මේ ගිණුමට සම්බන්ධයි. මුලින්ම බොට්ස් ටැබ් එකෙන් ඒක විසන්ධි කරන්න. ඊට පස්සේ ගිණුම මකන්න පුළුවන්.', 'உங்கள் பாட் இன்னும் இந்தக் கணக்குடன் இணைந்துள்ளது. முதலில் Bots தாவலில் அதை நீக்கவும். பிறகு கணக்கை நீக்கலாம்.'],
+  'Your bot is still linked to this account. Unlink it on Home first. Then you can delete the account.': ['ඔයාගේ බොට් එක තවම මේ ගිණුමට සම්බන්ධයි. මුලින්ම Home එකෙන් ඒක විසන්ධි කරන්න. ඊට පස්සේ ගිණුම මකන්න පුළුවන්.', 'உங்கள் பாட் இன்னும் இந்தக் கணக்குடன் இணைந்துள்ளது. முதலில் Home-இல் அதை நீக்கவும். பிறகு கணக்கை நீக்கலாம்.'],
   'Do you want to log out? Pro and the wallet stay with {email}. Log in with it again to get them back.': ['ඉවත් වෙන්න අවශ්‍යද? Pro සහ පසුම්බිය {email} එක්ක තියෙනවා. ආයෙත් ඒකෙන්ම ඇතුළු වුණාම ඒවා ලැබෙනවා.', 'வெளியேற வேண்டுமா? Pro மற்றும் வாலட் {email} உடன் இருக்கும். மீண்டும் அதே கணக்கில் உள்நுழைந்தால் கிடைக்கும்.'],
   'Unlink your bot first': ['මුලින්ම බොට් එක විසන්ධි කරන්න', 'முதலில் பாட்டின் இணைப்பை நீக்கவும்'],
-  'Your bot is still linked to this account. For your safety, unlink it in the Bots tab first. Then you can log out.': ['ඔයාගේ බොට් එක තවම මේ ගිණුමට සම්බන්ධයි. ආරක්ෂාවට, මුලින්ම බොට්ස් ටැබ් එකෙන් ඒක විසන්ධි කරන්න. ඊට පස්සේ ලොග් අවුට් වෙන්න පුළුවන්.', 'உங்கள் பாட் இன்னும் இந்தக் கணக்குடன் இணைந்துள்ளது. பாதுகாப்புக்காக, முதலில் Bots தாவலில் அதை நீக்கவும். பிறகு வெளியேறலாம்.'],
-  'Go to Bots': ['බොට්ස් එකට යන්න', 'Bots-க்குச் செல்'],
+  'Your bot is still linked to this account. For your safety, unlink it on Home first. Then you can log out.': ['ඔයාගේ බොට් එක තවම මේ ගිණුමට සම්බන්ධයි. ආරක්ෂාවට, මුලින්ම Home එකෙන් ඒක විසන්ධි කරන්න. ඊට පස්සේ ලොග් අවුට් වෙන්න පුළුවන්.', 'உங்கள் பாட் இன்னும் இந்தக் கணக்குடன் இணைந்துள்ளது. பாதுகாப்புக்காக, முதலில் Home-இல் அதை நீக்கவும். பிறகு வெளியேறலாம்.'],
+  'Go to Home': ['Home එකට යන්න', 'Home-க்குச் செல்'],
   'Do you have a promo code?': ['ඔයාට ප්‍රොමෝ කේතයක් තියෙනවද?', 'உங்களிடம் promo code உள்ளதா?'],
   'Type it here if somebody gave you one. If not, just skip.': ['කවුරුහරි දුන්න එකක් තියෙනවා නම් මෙතන ගහන්න. නැත්නම් මඟ හරින්න.', 'யாராவது கொடுத்திருந்தால் இங்கே உள்ளிடவும். இல்லையென்றால் தவிர்க்கவும்.'],
   'Type your promo code.': ['ප්‍රොමෝ කේතය ගහන්න.', 'உங்கள் promo code-ஐ உள்ளிடவும்.'],

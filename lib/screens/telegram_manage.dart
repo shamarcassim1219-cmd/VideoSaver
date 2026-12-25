@@ -11,7 +11,6 @@ import '../core/smooth_route.dart';
 import '../core/theme.dart';
 import 'telegram_add.dart';
 import 'tools_pages.dart' show ChatFavs, ChatFilterBar;
-import 'tg_account.dart';
 import 'tg_media.dart';
 import 'buy_screen.dart';
 import '../core/lang.dart';
@@ -26,7 +25,8 @@ String _err(Object e) => e is BotError ? (e.code == 'not_running' ? tx('Your Tel
 
 /// The Telegram page: the person's own chats, the switches of their bot, and its commands to copy.
 class TelegramManagePage extends StatefulWidget {
-  const TelegramManagePage({super.key});
+  final bool commands; // the list of commands instead of the switches
+  const TelegramManagePage({super.key, this.commands = false});
   @override
   State<TelegramManagePage> createState() => _TelegramManagePageState();
 }
@@ -301,7 +301,7 @@ class _TelegramManagePageState extends State<TelegramManagePage> {
         sub: onOf(groups.where((g) => sw[g['key']] ?? true).length, groups.length),
         child: _rows([for (final g in groups) _switchRow(g['title'].toString(), g['desc'].toString(), sw[g['key']] ?? true, g['key'].toString(), isNew: g['isNew'] == true)]),
       ),
-      section(Icons.tune_rounded, const Color(0xFF1B7F5A), tx('General'), 'general'),
+      section(Icons.tune_rounded, const Color(0xFF2B62D9), tx('General'), 'general'),
       section(Icons.shield_rounded, const Color(0xFF5E5CE6), tx('Group protection (all groups)'), 'protect'),
       section(Icons.notifications_active_rounded, const Color(0xFFC77700), tx('Alerts to you'), 'alerts'),
       FlowSection(
@@ -441,15 +441,9 @@ class _TelegramManagePageState extends State<TelegramManagePage> {
 
   @override
   Widget build(BuildContext context) => LangBuilder(
-        builder: (context) => DefaultTabController(
-          length: 3,
-          child: Scaffold(
-            appBar: AppBar(
-              title: const Text('Telegram', style: TextStyle(fontWeight: FontWeight.w800)),
-              bottom: TabBar(tabs: [Tab(text: tx('Chats')), Tab(text: tx('On / off')), Tab(text: tx('Commands'))]),
-            ),
-            body: TabBarView(children: [const TgAccountPage(), _botTab(_settingsTab), _botTab(_commandsTab)]),
-          ),
+        builder: (context) => Scaffold(
+          appBar: AppBar(title: Text(widget.commands ? '/Cmd' : BotApi.I.tgLinked ? tx('Automatic') : 'Telegram')),
+          body: _botTab(widget.commands ? _commandsTab : _settingsTab),
         ),
       );
 }

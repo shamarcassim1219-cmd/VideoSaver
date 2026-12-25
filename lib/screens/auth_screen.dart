@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/z_logo.dart';
 import '../core/christmas.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
@@ -172,44 +173,29 @@ class _AuthScreenState extends State<AuthScreen> {
 
   @override
   Widget build(BuildContext context) => SnowOver(
-        white: true,
         child: Scaffold(
-        backgroundColor: VC.greenDark,
         body: Container(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [VC.green, VC.greenDark]),
-          ),
+          alignment: Alignment.topCenter,
           child: SafeArea(
             bottom: false,
             child: Column(children: [
-              // green hero
               Padding(
-                padding: const EdgeInsets.fromLTRB(28, 24, 28, 26),
+                padding: const EdgeInsets.fromLTRB(28, 30, 28, 18),
                 child: Stack(children: [
                   Align(
                     alignment: Alignment.centerLeft,
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                      Container(
-                        width: 56,
-                        height: 56,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
-                        child: const Text('Z', style: TextStyle(color: Color(0xFF203429), fontSize: 26, fontWeight: FontWeight.w800)),
-                      ),
-                      const SizedBox(height: 14),
-                      const Text('Zanebot', style: TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -0.5)),
-                      const SizedBox(height: 4),
-                      Text(_creating ? tx('Create your account') : tx('Log in to continue'),
-                          style: const TextStyle(color: Color(0xFFE3F1E9), fontSize: 14.5)),
+                      const ZTile(size: 76),
+                      const SizedBox(height: 18),
+                      Text(Config.appName, style: TextStyle(color: VC.text, fontSize: 38, fontWeight: FontWeight.w700, letterSpacing: -1)),
+                      Text(_creating ? tx('Create your account') : tx('Log in to continue'), style: TextStyle(color: VC.sub, fontSize: 16.5)),
                     ]),
                   ),
                 ]),
               ),
-              // cream sheet with the form
               Expanded(
-                child: Container(
+                child: SizedBox(
                   width: double.infinity,
-                  decoration: BoxDecoration(color: VC.bg, borderRadius: const BorderRadius.vertical(top: Radius.circular(32))),
                   child: Column(children: [
                     Expanded(child: SingleChildScrollView(
                     padding: const EdgeInsets.fromLTRB(28, 16, 28, 24),

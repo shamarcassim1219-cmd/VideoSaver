@@ -7,6 +7,8 @@ import 'package:image_picker/image_picker.dart';
 
 import '../core/bot_api.dart';
 import '../core/lang.dart';
+import '../core/nav.dart';
+import '../core/pill_nav.dart';
 import '../core/theme.dart';
 import 'tg_media.dart';
 
@@ -20,7 +22,11 @@ void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
 
 /// The own account: the login steps, then the chat list. It is the Chats tab of the Telegram page.
 class TgAccountPage extends StatefulWidget {
-  const TgAccountPage({super.key});
+  final Widget? title; // on the Chats tab: the name with the arrow, above everything
+  const TgAccountPage({super.key, this.title});
+
+  /// Unread messages of all Telegram chats.
+  static final unread = ValueNotifier<int>(0);
   @override
   State<TgAccountPage> createState() => _TgAccountPageState();
 }
@@ -78,7 +84,7 @@ class _TgAccountPageState extends State<TgAccountPage> with AutomaticKeepAliveCl
     _load();
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 15), (_) {
-      if (ModalRoute.of(context)?.isCurrent == true) _load();
+      if (ModalRoute.of(context)?.isCurrent == true && activeTab.value == 'chats') _load();
     });
   }
 
@@ -89,6 +95,7 @@ class _TgAccountPageState extends State<TgAccountPage> with AutomaticKeepAliveCl
       setState(() {
         _chats = ((r['chats'] as List?) ?? const []).map((e) => (e as Map).cast<String, dynamic>()).toList();
         _haveChats = true;
+        TgAccountPage.unread.value = _chats.fold(0, (a, c) => a + ((c['unread'] as num?) ?? 0).toInt());
         _err = '';
       });
     } on BotError catch (e) {
@@ -172,13 +179,21 @@ class _TgAccountPageState extends State<TgAccountPage> with AutomaticKeepAliveCl
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    return switch (_step) {
+    final page = switch (_step) {
       'load' => Center(child: CircularProgressIndicator(color: VC.green)),
       'chats' => _list(),
       'off' => _note(tx('This is not ready yet. Please try again later.')),
       'error' => _note(_err),
       _ => _login(),
     };
+    if (widget.title == null) return page;
+    return SafeArea(
+      bottom: false,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SizedBox(height: 64, child: Padding(padding: const EdgeInsets.only(left: 20, right: 12), child: Row(children: [Expanded(child: widget.title!), if (_step == 'chats') GlassRound(Icons.logout_rounded, tx('Log out'), _logout)]))),
+        Expanded(child: page),
+      ]),
+    );
   }
 
   Widget _note(String text) => Center(
@@ -194,7 +209,7 @@ class _TgAccountPageState extends State<TgAccountPage> with AutomaticKeepAliveCl
 
   Widget _login() {
     final phone = _step == 'phone', pw = _step == 'password';
-    return ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 28), children: [
+    return ListView(padding: EdgeInsets.fromLTRB(20, 16, 20, PillNav.space(context) + 14), children: [
       VCard(
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(tx('Log in to Telegram'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
@@ -210,7 +225,6 @@ class _TgAccountPageState extends State<TgAccountPage> with AutomaticKeepAliveCl
           TextField(
             key: ValueKey(_step),
             controller: _in,
-            autofocus: true,
             obscureText: pw,
             autocorrect: false,
             enableSuggestions: false,
@@ -279,7 +293,6 @@ class _TgAccountPageState extends State<TgAccountPage> with AutomaticKeepAliveCl
           ),
             ),
           ),
-          IconButton(tooltip: tx('Log out'), onPressed: _logout, icon: Icon(Icons.logout_rounded, color: VC.sub)),
         ]),
       ),
       if (_err.isNotEmpty) Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Text(_err, style: TextStyle(color: VC.red, fontSize: 12.5))),
@@ -288,6 +301,7 @@ class _TgAccountPageState extends State<TgAccountPage> with AutomaticKeepAliveCl
           onRefresh: _load,
           child: ListView.builder(
             physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsets.only(bottom: PillNav.space(context) + 14),
             itemCount: shown.length + (more ? 1 : 0),
             itemBuilder: (_, i) {
               if (i == shown.length) return Center(child: Padding(padding: const EdgeInsets.all(12), child: _loadingMore ? CircularProgressIndicator(color: VC.green) : OutlinedButton(onPressed: _more, child: Text(tx('Load more')))));

@@ -188,7 +188,7 @@ class _PresentState extends State<_Present> with TickerProviderStateMixin {
             decoration: BoxDecoration(color: const Color(0xFFF4EAD2), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFD9B65C), width: 1.4)),
             child: Row(children: [
               Expanded(child: Text(code, style: const TextStyle(color: Color(0xFF18231F), fontSize: 19, fontWeight: FontWeight.w800, letterSpacing: 1.5))),
-              Icon(_copied ? Icons.check_rounded : Icons.copy_rounded, size: 20, color: const Color(0xFF1B7F5A)),
+              Icon(_copied ? Icons.check_rounded : Icons.copy_rounded, size: 20, color: const Color(0xFF2B62D9)),
             ]),
           ),
         ),
@@ -199,7 +199,7 @@ class _PresentState extends State<_Present> with TickerProviderStateMixin {
           width: double.infinity,
           height: 48,
           child: FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: const Color(0xFF1B7F5A), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFF2B62D9), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
             onPressed: () => Navigator.of(context).pop(true),
             child: Text(tx('Use it now'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Colors.white)),
           ),

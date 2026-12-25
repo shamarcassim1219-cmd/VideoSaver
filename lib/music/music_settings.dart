@@ -30,9 +30,9 @@ class _SoundPageState extends State<SoundPage> with SingleTickerProviderStateMix
           return AnnotatedRegion<SystemUiOverlayStyle>(
             value: SystemUiOverlayStyle.light,
             child: Scaffold(
-              backgroundColor: const Color(0xFF0B1410),
+              backgroundColor: const Color(0xFF0B0B0E),
               body: Stack(children: [
-                _Behind(Music.I.now, deep: true),
+                const _Behind(deep: true),
                 SafeArea(
                   child: ListView(padding: const EdgeInsets.only(bottom: 30), children: [
                     _BackHead(tx('Sound'), ink: _white, end: [Switch(value: s.on, onChanged: (v) => Music.I.setSound((x) => x.on = v))]),

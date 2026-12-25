@@ -8,7 +8,7 @@ import 'theme.dart';
 
 /// The two bots a package can hold: key, name, icon, colour.
 const packageBots = <(String, String, IconData, Color)>[
-  ('wa', 'WhatsApp', Icons.chat_rounded, Color(0xFF1FA67A)),
+  ('wa', 'WhatsApp', Icons.chat_rounded, Color(0xFF22B84A)),
   ('tg', 'Telegram', Icons.send_rounded, Color(0xFF229ED9)),
 ];
 

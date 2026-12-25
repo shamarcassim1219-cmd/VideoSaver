@@ -2045,11 +2045,14 @@ async function handle(req, res) {
         if (!mayRun(text)) return send(res, 400, { error: 'bad_command', message: 'This command cannot be started from here.' })
         if (Date.now() - (s.ranAt || 0) < 2500) return send(res, 429, { error: 'slow', message: 'Too fast. Wait a few seconds.' })
         s.ranAt = Date.now()
-        try { await s.runCommand(text) } catch (e) {
+        let sent
+        try { sent = await s.runCommand(text, body.to) } catch (e) {
+          if (e.message === 'too_many') return send(res, 400, { error: 'too_many_to', message: 'You can choose 5 chats at a time.' })
+          if (e.message === 'no_target') return send(res, 400, { error: 'no_jid', message: 'Choose a chat.' })
           return e.message === 'not_running' ? send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
             : send(res, 502, { error: 'send_failed', message: 'WhatsApp could not send this message. Please try again.' })
         }
-        return send(res, 200, { ok: true, jid: `${n}@s.whatsapp.net` })
+        return send(res, 200, { ok: true, jid: `${n}@s.whatsapp.net`, sent })
       }
       case '/api/chat/forward': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })

@@ -126,7 +126,7 @@ String tr(String key, [Map<String, String> args = const {}]) {
   final row = _strings[key] ?? moreStrings[key] ?? pageStrings[key] ?? extraStrings[key];
   var s = row?[Lang.I.code] ?? (Lang.I.code == 'ta' ? tamilStrings[key] : null) ?? row?['en'] ?? key;
   args.forEach((k, v) => s = s.replaceAll('{$k}', v));
-  return s;
+  return named(s);
 }
 
 // en, si, singlish, ta, tanglish
@@ -216,7 +216,7 @@ const Map<String, Map<String, String>> _strings = {
   'tryAgain': {'en': 'Try again', 'si': 'ආයෙත් try කරන්න', 'singlish': 'Aye try karanna', 'ta': 'மீண்டும் முயல்', 'tanglish': 'Thirumba try pannu'},
   'tabHome': {'en': 'Home', 'si': 'මුල් පිටුව', 'singlish': 'Home', 'ta': 'முகப்பு', 'tanglish': 'Home'},
   'tabDownloads': {'en': 'Downloads', 'si': 'Downloads', 'singlish': 'Downloads', 'ta': 'பதிவிறக்கங்கள்', 'tanglish': 'Downloads'},
-  'tabBots': {'en': 'Bots', 'si': 'Bots', 'singlish': 'Bots', 'ta': 'Bots', 'tanglish': 'Bots'},
+  'tabBots': {'en': 'Home', 'si': 'Home', 'singlish': 'Home', 'ta': 'Home', 'tanglish': 'Home'},
   'tabSettings': {'en': 'Settings', 'si': 'සැකසුම්', 'singlish': 'Settings', 'ta': 'அமைப்புகள்', 'tanglish': 'Settings'},
   'active': {'en': 'Active', 'si': 'Active', 'singlish': 'Active', 'ta': 'செயலில்', 'tanglish': 'Active'},
   'keyExpiresIn': {
@@ -366,7 +366,7 @@ const Map<String, Map<String, String>> _strings = {
     'ta': 'இந்தப் பகுதி இப்போது அணைக்கப்பட்டுள்ளது. பிறகு முயலவும்.',
     'tanglish': 'Indha part ippo off-la irukku. Apparam try pannunga.',
   },
-  'madeBy': {'en': 'Made by {team}', 'si': '{team} විසින් හැදුවේ', 'singlish': 'Made by {team}', 'ta': '{team} உருவாக்கியது', 'tanglish': 'Made by {team}'},
+  'madeBy': {'en': 'Developed by {team}', 'si': 'Developed by {team}', 'singlish': 'Developed by {team}', 'ta': 'Developed by {team}', 'tanglish': 'Developed by {team}'},
 };
 
 /// The app's own screens: the English text is the key (see strings5.dart). {name} parts are filled from [args].
@@ -374,5 +374,8 @@ String tx(String en, [Map<String, String>? args]) {
   final i = Lang.I.code == 'si' ? 0 : (Lang.I.code == 'ta' ? 1 : -1);
   var s = i < 0 ? en : (kUi[en]?[i] ?? en);
   args?.forEach((k, v) => s = s.replaceAll('{$k}', v));
-  return s;
+  return named(s);
 }
+
+/// The app was called Zanebot before. Older texts, and the messages of the server, still say so.
+String named(String s) => s.contains('Zane') || s.contains('Local Team') ? s.replaceAll('Zanebot', 'Zanora').replaceAll('Zane Music', 'Zanora Music').replaceAll('Local Team', 'Shamzzz team') : s;

@@ -16,14 +16,14 @@ class Config {
   /// WhatsApp number for support and buying keys.
   static const supportWhatsApp = '94703327225';
 
-  static const appName = 'Zanebot';
+  static const appName = 'Zanora';
 
   /// The web client id of Google sign-in (public, not a secret).
   static const googleClientId = '961476612985-o54uvugbjr0br0r349qujg0pgposv0qe.apps.googleusercontent.com';
 
   /// Where new versions of the iPhone app are.
   static const iosReleases = 'https://zanebot.online/iphone';
-  static const madeBy = 'Local Team';
+  static const madeBy = 'Shamzzz';
 
   /// Name of the WhatsApp bot, shown in the app (the bot server has its own BOT_NAME setting).
   static const botName = 'ZANEBOT';

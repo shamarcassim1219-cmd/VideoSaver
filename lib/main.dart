@@ -9,6 +9,7 @@ import 'core/account_api.dart';
 import 'core/bot_api.dart';
 import 'core/config.dart';
 import 'core/lang.dart';
+import 'core/look.dart';
 import 'core/native.dart';
 import 'core/nav.dart';
 import 'core/remote.dart';
@@ -27,11 +28,11 @@ Future<void> main() async {
   await BotApi.I.init();
   await Downloads.I.init();
   gateBuilder = () => const Gate();
-  runApp(const ZanebotApp());
+  runApp(const ZanoraApp());
 }
 
-class ZanebotApp extends StatelessWidget {
-  const ZanebotApp({super.key});
+class ZanoraApp extends StatelessWidget {
+  const ZanoraApp({super.key});
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: Listenable.merge([Lang.I, ThemeCtl.I]),
@@ -40,6 +41,7 @@ class ZanebotApp extends StatelessWidget {
           debugShowCheckedModeBanner: false,
           navigatorKey: navKey,
           theme: appTheme(),
+          themeAnimationDuration: Duration.zero, // the soft picture behind the pages changes slowly, the rest at once
           // everything a bit smaller than the phone's default text size (still follows the user's size setting)
           builder: (context, child) {
             final mq = MediaQuery.of(context);
@@ -62,7 +64,7 @@ class ZanebotApp extends StatelessWidget {
 void _replaceRoute(Widget w) {
   navKey.currentState?.pushAndRemoveUntil(
     PageRouteBuilder(
-      pageBuilder: (_, __, ___) => w,
+      pageBuilder: (_, __, ___) => Backdrop(child: w),
       transitionDuration: const Duration(milliseconds: 350),
       transitionsBuilder: (_, a, __, child) => FadeTransition(opacity: CurvedAnimation(parent: a, curve: Curves.easeOut), child: child),
     ),

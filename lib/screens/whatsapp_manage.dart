@@ -1,14 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../core/bot_api.dart';
 import '../core/flow.dart';
 import '../core/lang.dart';
 import '../core/smooth_route.dart';
 import '../core/theme.dart';
-import 'tools_pages.dart';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
@@ -18,7 +16,58 @@ String _err(Object e) => e is BotError
     ? (e.code == 'not_running' ? tx('Your WhatsApp bot is not running right now.') : e.message)
     : tx('Something went wrong. Try again.');
 
-/// Manage the linked WhatsApp bot from the app: switches, command groups, texts and its chats.
+/// Asks first, then takes the bot off this number. True when it is gone on the server too.
+Future<bool> unlinkWhatsApp(BuildContext context) async {
+  final yes = await showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      backgroundColor: VC.dialog,
+      title: Text(tr('unlinkQ')),
+      content: Text(tr('unlinkBody')),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('cancel'))),
+        TextButton(onPressed: () => Navigator.pop(c, true), style: TextButton.styleFrom(foregroundColor: VC.red), child: Text(tr('unlink'))),
+      ],
+    ),
+  );
+  if (yes != true || !context.mounted) return false;
+  // wait for the server: the bot is gone from the app only when it is gone there too
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => PopScope(
+      canPop: false,
+      child: AlertDialog(
+        backgroundColor: VC.dialog,
+        content: Row(children: [
+          SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5, color: VC.green)),
+          const SizedBox(width: 16),
+          Expanded(child: Text(tr('unlinking'))),
+        ]),
+      ),
+    ),
+  );
+  var msg = '';
+  var done = false;
+  try {
+    final whatsapp = await BotApi.I.logout();
+    done = true;
+    msg = tr(whatsapp ? 'unlinkDone' : 'unlinkManual');
+  } on BotError catch (e) {
+    msg = '${tr('unlinkFailed')} ${e.message}';
+  } catch (_) {
+    msg = tr('unlinkFailed');
+  }
+  if (!context.mounted) return done;
+  Navigator.of(context, rootNavigator: true).pop(); // the progress dialog
+  final messenger = ScaffoldMessenger.of(context);
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(msg)));
+  return done;
+}
+
+/// Automatic: every switch of the WhatsApp bot, and the texts it says by itself.
 class WhatsAppManagePage extends StatefulWidget {
   const WhatsAppManagePage({super.key});
   @override
@@ -253,14 +302,11 @@ class _WhatsAppManagePageState extends State<WhatsAppManagePage> {
       _header(),
       const SizedBox(height: 14),
       _card([
-        _linkRow(Icons.handyman_rounded, tx('Tools'), tx('Busy mode, auto replies, scheduled messages, last seen and more'), '', () {
-          Navigator.of(context).push(smoothRoute(const ToolsPage()));
-        }),
         if (_lang != null)
           _linkRow(Icons.translate_rounded, tx('Bot language'), tx('The language of the bot menu'), (labels[curLang] ?? curLang ?? '').toString(), _pickLang),
       ]),
       const SizedBox(height: 14),
-      section(Icons.tune_rounded, const Color(0xFF1B7F5A), tx('General'), 'general'),
+      section(Icons.tune_rounded, const Color(0xFF2B62D9), tx('General'), 'general'),
       section(Icons.donut_large_rounded, const Color(0xFF1C93A8), tx('Status'), 'status'),
       section(Icons.shield_rounded, const Color(0xFF5E5CE6), tx('Group protection (all groups)'), 'protect'),
       section(Icons.notifications_active_rounded, const Color(0xFFC77700), tx('Alerts to you'), 'alerts'),
@@ -291,176 +337,7 @@ class _WhatsAppManagePageState extends State<WhatsAppManagePage> {
         ]),
       ),
       ),
-      const SizedBox(height: 18),
-      SectionLabel(tx('Danger zone')),
-      VCard(
-        child: Row(children: [
-          Icon(Icons.link_off_rounded, color: VC.red),
-          const SizedBox(width: 12),
-          Expanded(child: Text(tx('Unlink this WhatsApp number from the bot'), style: TextStyle(color: VC.sub, fontSize: 13))),
-          TextButton(onPressed: _unlink, style: TextButton.styleFrom(foregroundColor: VC.red), child: Text(tr('unlink'))),
-        ]),
-      ),
       const SizedBox(height: 12),
-    ];
-  }
-
-  Future<void> _unlink() async {
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        backgroundColor: VC.dialog,
-        title: Text(tr('unlinkQ')),
-        content: Text(tr('unlinkBody')),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('cancel'))),
-          TextButton(onPressed: () => Navigator.pop(c, true), style: TextButton.styleFrom(foregroundColor: VC.red), child: Text(tr('unlink'))),
-        ],
-      ),
-    );
-    if (yes != true || !mounted) return;
-    // wait for the server: the bot is gone from the app only when it is gone there too
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => PopScope(
-        canPop: false,
-        child: AlertDialog(
-          backgroundColor: VC.dialog,
-          content: Row(children: [
-            SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5, color: VC.green)),
-            const SizedBox(width: 16),
-            Expanded(child: Text(tr('unlinking'))),
-          ]),
-        ),
-      ),
-    );
-    var msg = '';
-    var done = false;
-    try {
-      final whatsapp = await BotApi.I.logout();
-      done = true;
-      msg = tr(whatsapp ? 'unlinkDone' : 'unlinkManual');
-    } on BotError catch (e) {
-      msg = '${tr('unlinkFailed')} ${e.message}';
-    } catch (_) {
-      msg = tr('unlinkFailed');
-    }
-    if (!mounted) return;
-    Navigator.of(context, rootNavigator: true).pop(); // the progress dialog
-    final messenger = ScaffoldMessenger.of(context);
-    if (done) Navigator.of(context).pop(); // back to the Bots page, which refreshes itself
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(msg)));
-  }
-
-  bool _running = false;
-
-  /// ▶: the command goes into the owner's own chat and runs there. Asks for the words first when it needs some.
-  Future<void> _run(Map run, String prefix) async {
-    final names = ((run['names'] as List?) ?? const []).cast<String>(), hint = (run['hint'] ?? '').toString();
-    if (names.isEmpty) return;
-    var text = '$prefix${names.first}';
-    if (names.length > 1 || hint.isNotEmpty) {
-      final c = TextEditingController();
-      var name = names.first;
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (d) => StatefulBuilder(
-          builder: (d, set) => AlertDialog(
-            title: Text('$prefix$name'),
-            content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              if (names.length > 1)
-                Wrap(spacing: 8, runSpacing: 4, children: [
-                  for (final n in names) ChoiceChip(label: Text(n), selected: n == name, showCheckmark: false, selectedColor: VC.green, labelStyle: TextStyle(color: n == name ? Colors.white : VC.text), onSelected: (_) => set(() => name = n)),
-                ]),
-              TextField(controller: c, autofocus: true, maxLength: 400, decoration: InputDecoration(hintText: hint.isEmpty ? tx('Name or words') : hint, counterText: ''), onSubmitted: (_) => Navigator.pop(d, true)),
-            ]),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(d, false), child: Text(tr('cancel'))),
-              FilledButton(onPressed: () => Navigator.pop(d, true), child: Text(tx('Run'))),
-            ],
-          ),
-        ),
-      );
-      final words = c.text.trim();
-      Future.delayed(const Duration(seconds: 1), c.dispose); // the dialog still shows it while it closes
-      if (ok != true || !mounted) return;
-      text = '$prefix$name${words.isEmpty ? '' : ' $words'}';
-    }
-    setState(() => _running = true);
-    try {
-      final r = await BotApi.I.api('/api/command/run', body: {'text': text});
-      if (mounted) await Navigator.of(context).push(smoothRoute(ChatPage(jid: (r['jid'] ?? '').toString(), name: tx('You'))));
-    } catch (e) {
-      if (mounted) _toast(context, _err(e));
-    }
-    if (mounted) setState(() => _running = false);
-  }
-
-  List<Widget> _commandsTab() {
-    final groups = ((_info?['groups'] as List?) ?? const []).map((e) => (e as Map).cast<String, dynamic>()).toList();
-    final p = (_info?['prefix'] ?? '.').toString();
-    final sw = _settings;
-    return [
-      Padding(
-        padding: const EdgeInsets.only(bottom: 10, left: 4, right: 4),
-        child: Text(tx('Everything your bot understands. Start a command with "{p}". Turn a group off in Settings > Command groups.\nMore: {p}menu more', {'p': '$p'}),
-            style: TextStyle(color: VC.sub, fontSize: 13)),
-      ),
-      for (final g in groups)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Container(
-            decoration: BoxDecoration(color: VC.card, borderRadius: BorderRadius.circular(18)),
-            child: Theme(
-              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-              child: ExpansionTile(
-                title: Row(children: [
-                  Flexible(child: Text(g['title'].toString(), style: const TextStyle(fontWeight: FontWeight.w700))),
-                  if (g['isNew'] == true) const Padding(padding: EdgeInsets.only(left: 8), child: NewLabel()),
-                  const Spacer(),
-                  if (sw[g['key']] == false) Text('OFF', style: TextStyle(color: VC.red, fontSize: 11, fontWeight: FontWeight.w800)),
-                ]),
-                subtitle: Text(g['desc'].toString(), style: TextStyle(color: VC.sub, fontSize: 12.5)),
-                childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final it in (g['items'] as List).cast<Map>())
-                    InkWell(
-                      borderRadius: BorderRadius.circular(10),
-                      onTap: () {
-                        Clipboard.setData(ClipboardData(text: it['cmd'].toString()));
-                        HapticFeedback.selectionClick();
-                        _toast(context, tx('Copied: {t}', {'t': '${it['cmd']}'}));
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-                        child: Row(children: [
-                          Expanded(
-                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              Text(it['cmd'].toString(), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
-                              Text(it['desc'].toString(), style: TextStyle(color: VC.sub, fontSize: 12.5)),
-                            ]),
-                          ),
-                          if (it['run'] is Map && sw[g['key']] != false)
-                            IconButton(
-                              tooltip: tx('Run'),
-                              visualDensity: VisualDensity.compact,
-                              icon: Icon(Icons.play_circle_fill_rounded, color: VC.green, size: 27),
-                              onPressed: _running ? null : () => _run(it['run'] as Map, p),
-                            )
-                          else
-                            Padding(padding: const EdgeInsets.all(12), child: Icon(Icons.copy_rounded, size: 16, color: VC.sub)),
-                        ]),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
     ];
   }
 
@@ -484,21 +361,8 @@ class _WhatsAppManagePageState extends State<WhatsAppManagePage> {
     } else if (_error != null || _st == null || _info == null) {
       body = _centerMsg(_error ?? tx('Could not load.'), action: tx('Try again'), onTap: _load);
     } else {
-      body = TabBarView(children: [
-        const ChatsPage(embedded: true),
-        RefreshIndicator(onRefresh: () => _load(quiet: true), child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 28), children: _settingsTab())),
-        ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 28), children: _commandsTab()),
-      ]);
+      body = RefreshIndicator(onRefresh: () => _load(quiet: true), child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 28), children: _settingsTab()));
     }
-    return DefaultTabController(
-      length: 3,
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text(tx('WhatsApp bot'), style: TextStyle(fontWeight: FontWeight.w800)),
-          bottom: TabBar(tabs: [Tab(text: tx('Chats')), Tab(text: tx('Settings')), Tab(text: tx('Commands'))]),
-        ),
-        body: body,
-      ),
-    );
+    return Scaffold(appBar: AppBar(title: Text(tx('Automatic'))), body: body);
   }
 }
