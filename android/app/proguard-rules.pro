@@ -59,3 +59,14 @@
 
 # Media3 (video cutter): R8 put code for Android 12 into methods that also run on older phones, and the app closed there.
 -keep,allowshrinking,allowobfuscation class androidx.media3.** { *; }
+
+# Zane Music: NewPipeExtractor runs small scripts with Rhino and reads messages with protobuf, both by names
+-keep class org.mozilla.javascript.** { *; }
+-keep class org.mozilla.classfile.ClassFileWriter
+-dontwarn org.mozilla.javascript.**
+-keepclassmembers class * extends com.google.protobuf.GeneratedMessageLite { <fields>; }
+-dontwarn java.beans.**
+-dontwarn javax.script.**
+-dontwarn jdk.dynalink.**
+-dontwarn com.google.re2j.**
+-dontwarn org.jspecify.**

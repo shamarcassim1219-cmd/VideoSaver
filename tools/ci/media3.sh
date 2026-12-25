@@ -13,7 +13,53 @@ v=$(cat "$root"/android/build.gradle* | grep -iE 'exoplayer|media3' | grep -oE '
 echo "Media3 $v (video player: $(basename "$root"))"
 if [ -f android/app/build.gradle.kts ]; then f=android/app/build.gradle.kts; else f=android/app/build.gradle; fi
 printf '\ndependencies {\n' >> $f
-for m in transformer effect common; do
+for m in transformer effect common exoplayer session datasource database; do
   if [[ $f == *.kts ]]; then echo "    implementation(\"androidx.media3:media3-$m:$v\")"; else echo "    implementation 'androidx.media3:media3-$m:$v'"; fi
 done >> $f
 echo '}' >> $f
+
+# Zane Music finds the sound of a song with NewPipeExtractor (GPL-3.0). It is on JitPack, and uses parts of Java that
+# older phones do not have: "desugaring" packs those into the app.
+python3 - <<'PY'
+import os, re
+kts = os.path.exists('android/app/build.gradle.kts')
+f = 'android/app/build.gradle.kts' if kts else 'android/app/build.gradle'
+s = open(f).read()
+on = 'isCoreLibraryDesugaringEnabled = true' if kts else 'coreLibraryDesugaringEnabled true'
+s, n = re.subn(r'(compileOptions\s*\{)', lambda m: m.group(1) + '\n        ' + on, s, count=1)
+assert n, 'compileOptions not found in ' + f
+if kts:
+    s += """
+dependencies {
+    implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.1")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
+}
+"""
+else:
+    s += """
+dependencies {
+    implementation 'com.github.teamnewpipe:NewPipeExtractor:v0.27.1'
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs_nio:2.1.5'
+}
+"""
+open(f, 'w').write(s)
+g = 'android/build.gradle.kts' if os.path.exists('android/build.gradle.kts') else 'android/build.gradle'
+s = open(g).read()
+# only this one library may come from JitPack
+if g.endswith('.kts'):
+    s += """
+allprojects {
+    repositories {
+        maven {
+            url = uri("https://jitpack.io")
+            content { includeGroupByRegex("com\\\\.github\\\\.(teamnewpipe|TeamNewPipe).*") }
+        }
+    }
+}
+"""
+else:
+    s += """
+allprojects { repositories { maven { url 'https://jitpack.io'; content { includeGroupByRegex 'com\\\\.github\\\\.(teamnewpipe|TeamNewPipe).*' } } } }
+"""
+open(g, 'w').write(s)
+PY

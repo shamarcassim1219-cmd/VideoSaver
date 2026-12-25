@@ -123,6 +123,10 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // Zane Music: the player itself is MusicService
+        val music = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "zane/music")
+        music.setMethodCallHandler { call, result -> MusicBridge.call(this, call, result) }
+        io.flutter.plugin.common.EventChannel(flutterEngine.dartExecutor.binaryMessenger, "zane/music/events").setStreamHandler(MusicBridge)
         // in-app updates: download is done in Dart, install here
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ms/update").setMethodCallHandler { call, result ->
             try {

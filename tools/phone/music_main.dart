@@ -1,0 +1,38 @@
+// Only for the test on an Android emulator (.github/workflows/preview.yml). Never part of the app.
+import 'package:flutter/material.dart';
+import 'package:videosaver/core/lang.dart';
+import 'package:videosaver/core/theme.dart';
+import 'package:videosaver/music/music.dart';
+import 'package:videosaver/music/music_api.dart';
+import 'package:videosaver/music/music_page.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Lang.I.init();
+  await ThemeCtl.I.init();
+  final nav = GlobalKey<NavigatorState>();
+  runApp(MaterialApp(navigatorKey: nav, theme: appTheme(), home: const MusicPageHome()));
+  // ignore: avoid_print
+  void say(String t) => print('MUSICTEST $t');
+  await Future<void>.delayed(const Duration(seconds: 9));
+  await Music.I.start();
+  try {
+    final l = await MusicApi.songs('bathiya santhush');
+    say('search ${l.length} ${l.firstOrNull?.title}');
+    say('radio ${(await MusicApi.radio(l.first.id)).length}');
+    say('lyrics ${(await MusicApi.lyrics(const Song(id: 'dQw4w9WgXcQ', title: 'Never Gonna Give You Up', artist: 'Rick Astley', ms: 213000))).length}');
+  } catch (e) {
+    say('lists failed $e');
+  }
+  // GitHub's machines are refused by YouTube for many songs: several are tried
+  const ids = ['dQw4w9WgXcQ', 'jNQXAC9IVRw', '9bZkp7q19f0', 'fJ9rUzIMcZQ', 'hTWKbfoikeg'];
+  await Music.I.play([for (final i in ids) Song(id: i, title: 'Song $i', artist: 'Test', thumb: 'https://i.ytimg.com/vi/$i/mqdefault.jpg')]);
+  for (var i = 0; i < 60; i++) {
+    await Future<void>.delayed(const Duration(seconds: 2));
+    final m = Music.I;
+    say('at ${m.at} play ${m.playing} load ${m.loading} pos ${m.pos.value} dur ${m.dur} list ${m.queue.length} note ${m.note}');
+    if (i == 6 && nav.currentContext != null && nav.currentContext!.mounted) openPlayer(nav.currentState!.context);
+    if (i == 9) await m.seek(60000);
+    if (i == 14) Music.I.setLook(PlayerLook.vinyl);
+  }
+}

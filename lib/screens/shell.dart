@@ -12,6 +12,8 @@ import 'share_image_sheet.dart';
 import '../core/ads.dart';
 import '../core/app_update.dart';
 import '../core/lang.dart';
+import '../music/music.dart';
+import '../music/music_page.dart';
 import '../core/native.dart';
 import '../core/nav.dart';
 import '../core/remote.dart';
@@ -102,6 +104,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
     Navigator.of(context).popUntil((x) => x.isFirst);
     if (r == 'zen' || r.startsWith('zen:')) {
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => ZenChatPage(open: r!.length > 4 ? r.substring(4) : '')));
+    } else if (r == 'music') {
+      if (Music.here && !Remote.I.isOff('music')) Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MusicPageHome()));
     } else if (r == 'support') {
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => const HelpChatScreen()));
     } else if (r == 'wallet') {

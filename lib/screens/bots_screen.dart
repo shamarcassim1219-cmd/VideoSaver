@@ -9,6 +9,9 @@ import '../core/christmas.dart';
 import '../core/bot_api.dart';
 import '../core/smooth_route.dart';
 import '../core/lang.dart';
+import '../core/remote.dart';
+import '../music/music.dart';
+import '../music/music_page.dart';
 import '../core/nav.dart';
 import '../core/packages.dart';
 import '../core/theme.dart';
@@ -18,7 +21,6 @@ import 'support_screen.dart';
 import 'buy_screen.dart';
 import 'terms_screen.dart';
 import 'whatsapp_manage.dart';
-import 'zen_chat.dart';
 import 'welcome_page.dart';
 import 'telegram_manage.dart';
 
@@ -70,7 +72,6 @@ class _BotsScreenState extends State<BotsScreen> {
   Timer? _accT;
 
   Future<void> _loadPlatforms() async {
-    if (AccountApi.I.loggedIn) Zen.look();
     try {
       await BotApi.I.platforms();
       if (mounted) setState(() {});
@@ -715,26 +716,24 @@ class _BotsScreenState extends State<BotsScreen> {
           ),
         ),
       ]),
-      ValueListenableBuilder<bool>(
-        valueListenable: Zen.open,
-        builder: (context, open, _) => open && AccountApi.I.loggedIn ? Padding(padding: const EdgeInsets.only(top: 12), child: _zenBox()) : const SizedBox.shrink(),
-      ),
+      if (Music.here) Padding(padding: const EdgeInsets.only(top: 12), child: _musicBox()),
     ];
   }
 
-  /// Zen Chat: the same box as the two above. Shown when it is switched on in Shamar (or for its testers).
-  Widget _zenBox() => ValueListenableBuilder<int>(
-        valueListenable: Zen.online,
-        builder: (_, n, __) => _BotTile(
-          index: 2,
-          icon: Icons.groups_rounded,
-          title: 'Zen Chat',
-          sub: n > 0 ? tx('{n} here now', {'n': '$n'}) : tx('Talk with everybody'),
-          colors: const [Color(0xFF7A6BF0), Color(0xFF4B3FB8)],
-          bg: 'assets/boxes/box_zen.png',
-          onTap: () => _openPage(const ZenChatPage()),
-        ),
-      );
+  /// Zane Music, free for everybody. Shamar can turn it off (part "music").
+  Widget _musicBox() {
+    final off = Remote.I.isOff('music');
+    return _BotTile(
+      index: 2,
+      icon: Icons.music_note_rounded,
+      title: 'Zane Music',
+      sub: off ? tr('notAvailableNow') : tx('Songs, lyrics and playlists'),
+      colors: const [Color(0xFF1B7F5A), Color(0xFF0B3B2E)],
+      bg: 'assets/boxes/box_music.webp',
+      locked: off,
+      onTap: () => off ? null : _openPage(const MusicPageHome()),
+    );
+  }
 
   Future<void> _locked(String key) async {
     if (await showLocked(context, key) && mounted) {

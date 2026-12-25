@@ -4,10 +4,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/lang.dart';
 import '../core/native.dart';
 import '../core/theme.dart';
-import 'zen_chat.dart';
+import '../music/music.dart';
 
 /// Change this with every update that has something to show: the pages then come up once more, once on each phone.
-const kNewsId = '2026-12-zen';
+const kNewsId = '2026-12-music';
 const _kSeen = 'whatsNewSeen';
 
 /// The pages after an update, once on each phone (whoever is logged in). A new install has nothing "new": [updated] is
@@ -17,18 +17,12 @@ Future<void> showWhatsNew(BuildContext context, {required bool updated}) async {
   if (p.getString(_kSeen) == kNewsId) return;
   await p.setString(_kSeen, kNewsId);
   if (!updated) return;
-  if (!Zen.open.value) {
-    try {
-      await Zen.look().timeout(const Duration(seconds: 3)); // is Zen Chat there for this person?
-    } catch (_) {}
-  }
   if (!context.mounted) return;
-  await Navigator.of(context).push(MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => WhatsNewPage(zen: Zen.open.value)));
+  await Navigator.of(context).push(MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => const WhatsNewPage()));
 }
 
 class WhatsNewPage extends StatefulWidget {
-  final bool zen; // Zen Chat is switched on for this person
-  const WhatsNewPage({super.key, required this.zen});
+  const WhatsNewPage({super.key});
   @override
   State<WhatsNewPage> createState() => _WhatsNewPageState();
 }
@@ -44,12 +38,11 @@ class _WhatsNewPageState extends State<WhatsNewPage> {
   }
 
   List<(IconData, List<Color>, String, List<(IconData, String)>)> get _pages => [
-        if (widget.zen)
-          (Icons.groups_rounded, const [Color(0xFF12A074), Color(0xFF0B5C4A)], tx('New Zen Chat'), [
-            (Icons.donut_large_rounded, tx('Status, like WhatsApp')),
-            (Icons.person_add_alt_1_rounded, tx('Follow people, private accounts')),
-            (Icons.alternate_email_rounded, tx('Mention with @, swipe to reply')),
-            if (!isIos) (Icons.notifications_active_rounded, tx('Reply from the notification')),
+        if (Music.here)
+          (Icons.music_note_rounded, const [Color(0xFF1B7F5A), Color(0xFF0B3B2E)], 'Zane Music', [
+            (Icons.search_rounded, tx('Search and play any song')),
+            (Icons.lyrics_rounded, tx('Lyrics that move with the song')),
+            (Icons.lock_clock_rounded, tx('Plays with the screen off')),
           ]),
         (Icons.chat_rounded, const [Color(0xFF1FA67A), Color(0xFF0E6B52)], tx('WhatsApp chats'), [
           (Icons.touch_app_rounded, tx('Hold a message to reply, react or forward')),

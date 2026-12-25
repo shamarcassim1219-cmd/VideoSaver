@@ -45,6 +45,9 @@ import 'package:videosaver/screens/photo_editor.dart';
 import 'package:videosaver/screens/settings_screen.dart';
 import 'package:videosaver/screens/chat_video_page.dart';
 import 'package:videosaver/screens/voice_page.dart';
+import 'package:videosaver/music/music.dart';
+import 'package:videosaver/music/music_api.dart';
+import 'package:videosaver/music/music_page.dart';
 import 'package:videosaver/screens/video_call_page.dart';
 import 'package:videosaver/screens/wallet_screen.dart';
 import 'package:videosaver/widgets/trim_bar.dart';
@@ -115,8 +118,20 @@ final _zenSent = <Map>[];
 bool _linkedNow = false; // the number under the pairing code is linked now
 var _code = false;
 Map<String, dynamic> _paid = {};
+bool _musicDown = false;
+/// Real answers of YouTube Music, made small (tools/preview/music/*.json).
+Future<http.Response> _music(http.Request r) async {
+  if (_musicDown) return http.Response('', 503);
+  if (r.url.host == 'lrclib.net') {
+    return _j([{'duration': 262, 'syncedLyrics': '[00:10.00] හුළං හමනවා කන්ද උඩින්\n[00:16.50] මං තාම බලාගෙන ඉන්නවා\n[00:22.00] ඔයා එනකම් මේ පාරේ\n[00:28.00] රෑ එළියත් එක්ක යමු අපි\n[00:34.00] ආයෙත් ඒ සින්දුව කියමු\n[00:40.00] හුළං හමනවා කන්ද උඩින්'}]);
+  }
+  final b = r.body, f = r.url.path.contains('suggestions') ? 'sug' : r.url.path.endsWith('next') ? 'next' : r.url.path.endsWith('browse') ? 's_song' : b.contains('EgWKAQIgAW') ? 's_art' : b.contains('sinhala') ? 's_si' : 's_song';
+  return http.Response(File('tools/preview/music/$f.json').readAsStringSync(), 200, headers: {'content-type': 'application/json; charset=utf-8'});
+}
+
 final _mock = MockClient((r) async {
   if (r.url.host.contains('gstatic')) return _font(r);
+  if (r.url.host == 'music.youtube.com' || r.url.host == 'lrclib.net') return _music(r);
   final p = r.url.path, now = DateTime.now().millisecondsSinceEpoch;
   _seen.add(p);
   if (p == '/api/device/plan') {
@@ -344,7 +359,8 @@ Future<void> _start(WidgetTester t, {bool login = true}) async {
   final m = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   m.setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/path_provider'), (c) async => Directory.systemTemp.path);
   m.setMockMethodCallHandler(const MethodChannel('vidro/native'), (c) async => switch (c.method) { 'versionCode' => 14, 'verify' => true, 'isOnline' => true, 'iosSign' => <String, String>{}, _ => 'phone-123456' });
-  for (final n in ['zane/media', 'ms/update', 'zane/running', 'plugins.flutter.io/google_sign_in']) {
+  Music.I.test([]);
+  for (final n in ['zane/music', 'zane/music/events', 'zane/media', 'ms/update', 'zane/running', 'plugins.flutter.io/google_sign_in']) {
     m.setMockMethodCallHandler(MethodChannel(n), (c) async => null);
   }
   m.setMockMethodCallHandler(const MethodChannel('zane/media'), (c) async => switch (c.method) {
@@ -361,6 +377,8 @@ Future<void> _start(WidgetTester t, {bool login = true}) async {
 
 Widget _app(Widget w) => MaterialApp(debugShowCheckedModeBanner: false, theme: _roboto(appTheme()), builder: (c, child) => SnowLayer(child: child!), home: w);
 
+Future<List<Song>> _none() => MusicApi.songs('x');
+
 void main() {
   setUpAll(_fonts);
   void shot(String name, Widget Function() page, {bool login = true, Future<void> Function(WidgetTester)? then}) => testWidgets(name, (t) => http.runWithClient(() async {
@@ -371,7 +389,7 @@ void main() {
           await t.pumpWidget(_app(page()));
           await t.runAsync(() async {
             final e = t.element(find.byType(MaterialApp));
-            for (final a in const ['assets/google.png', 'assets/boxes/box_wa.png', 'assets/boxes/box_tg.png', 'assets/boxes/box_zen.png']) {
+            for (final a in const ['assets/google.png', 'assets/boxes/box_wa.png', 'assets/boxes/box_tg.png', 'assets/boxes/box_music.webp']) {
               await precacheImage(AssetImage(a), e);
             }
           });
@@ -564,7 +582,8 @@ void main() {
     await _wait(t, 3);
   });
   shot('zc6_box', () { _loggedOut = true; return const Scaffold(body: BotsScreen()); }, then: (t) async {
-    expect(find.text('Zen Chat'), findsOneWidget);
+    expect(find.text('Zen Chat'), findsNothing);
+    expect(find.text('Zane Music'), findsOneWidget);
     _loggedOut = false;
   });
   shot('zd1_pick', () => const ZenStatusPick(), then: (t) async {
@@ -625,7 +644,7 @@ void main() {
   shot('zc7_news', () => const ZenNewsPage(box: 'followers'), then: (t) async => expect(find.text('@tharu'), findsOneWidget));
   shot('zc8_bot', () => const ZenBotPage());
   shot('zc9_profile', () => const ZenProfilePage(user: 'a1'), then: (t) async => expect(find.text('12'), findsOneWidget));
-  shot('c6_whatsnew', () => const WhatsNewPage(zen: true));
+  shot('c6_whatsnew', () => const WhatsNewPage());
   shot('c5_welcome', () => const WelcomePage());
   shot('9_invite_row', () => const Scaffold(body: SettingsScreen()), then: (t) async {
     await t.ensureVisible(find.byIcon(Icons.card_giftcard_rounded).first);
@@ -795,6 +814,74 @@ void main() {
     }
     debugPrint('CV-REQUEST $_cvDone');
   });
+  test('music answers', () {
+    Map j(String f) => jsonDecode(File('tools/preview/music/$f.json').readAsStringSync()) as Map;
+    final l = MusicApi.songsIn(j('s_song'));
+    expect(l.length, greaterThan(5));
+    expect(l.first.id, 'ADZM3ZcY-DY');
+    expect(l.first.title, 'Hitha Nambara Thaleta');
+    expect(l.first.artist, 'Bathiya and Santhush');
+    expect(l.first.album, 'Shaheena');
+    expect(l.first.ms, 262000);
+    expect(l.first.plays, 7400000);
+    expect(l.first.cover(544), contains('=w544-h544'));
+    expect(MusicApi.pagesIn(j('s_art')).first.id, startsWith('UC'));
+    expect(MusicApi.lengthMs('1:02:03'), 3723000);
+    expect(MusicApi.lengthMs('2022'), 0);
+    final w = MusicApi.parse('[00:10.5]a\n[ar:x]\n[00:05.00][01:00.00]b');
+    expect(w.map((x) => '${x.at}${x.text}').toList(), ['5000b', '10500a', '60000b']);
+  });
+  test('music list', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final calls = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('zane/music'), (c) async { calls.add(c.method); return null; });
+    Song s(int i) => Song(id: 'song0000$i'.padRight(11, 'x'), title: '$i', ms: 1000);
+    final m = Music.I..repeat = 1;
+    await m.play([for (var i = 0; i < 6; i++) s(i)], 1);
+    expect(m.now!.title, '1');
+    await m.setShuffle();
+    expect(m.now!.title, '1');
+    expect(m.queue.map((x) => x.title).toSet().length, 6);
+    await m.setShuffle();
+    expect(m.queue.map((x) => x.title).join(), '012345');
+    await m.move(2, 4);
+    expect(m.queue.map((x) => x.title).join(), '013425');
+    await m.remove(3);
+    expect(m.queue.map((x) => x.title).join(), '01325');
+    await m.remove(0); // a played one stays
+    await m.add(s(9));
+    expect(m.queue.map((x) => x.title).join(), '019325');
+    await m.skip();
+    expect(m.now!.title, '9');
+    await m.back();
+    expect(m.now!.title, '1');
+    expect(m.recent.first.title, '1');
+    expect(calls, containsAll(['set', 'tail', 'remove', 'add', 'jump']));
+    m..repeat = 0..test([]);
+  });
+  List<Song> songs() => MusicApi.songsIn(jsonDecode(File('tools/preview/music/s_song.json').readAsStringSync()));
+  void night(bool on) => VC.apply(on);
+  shot('m1_home', () { Music.I.test(songs(), position: 61000); return const MusicPageHome(); });
+  shot('m1_home_dark', () { night(true); Music.I.test(songs(), i: 1, position: 61000); return const MusicPageHome(); }, then: (t) async => night(false));
+  shot('m2_search', () { Music.I.test([]); return const MusicSearch(); }, then: (t) async {
+    await t.enterText(find.byType(TextField), 'bathiya santhush');
+    await _wait(t);
+    expect(find.text('Hitha Nambara Thaleta'), findsOneWidget);
+  });
+  shot('m2_artists', () { Music.I.test(songs()); return const MusicSearch(); }, then: (t) async {
+    await t.enterText(find.byType(TextField), 'bathiya santhush');
+    await _wait(t);
+    await t.tap(find.text('Artists'));
+    await _wait(t);
+    expect(find.text('Bathiya Santhush'), findsOneWidget);
+  });
+  shot('m3_card', () { Music.I..test(songs(), position: 84000)..setLook(PlayerLook.card); return const PlayerPage(); });
+  shot('m3_full', () { Music.I..test(songs(), i: 1, position: 84000)..setLook(PlayerLook.full); return const PlayerPage(); });
+  shot('m3_vinyl', () { Music.I..test(songs(), i: 2, position: 84000)..setLook(PlayerLook.vinyl); return const PlayerPage(); });
+  shot('m4_lyrics', () { Music.I.test(songs(), position: 24000, on: false); return const PlayerPage(tab: 1); });
+  shot('m5_queue', () { Music.I.test(songs(), position: 24000, on: false); return const PlayerPage(tab: 2); });
+  shot('m6_liked', () { Music.I.test([]); for (final s in songs().take(4)) { if (!Music.I.isLiked(s)) Music.I.like(s); } return const SongList.liked(); });
+  shot('m7_down', () { _musicDown = true; Music.I.test([]); return const SongList('Hindi', _none); }, then: (t) async { expect(find.text('Try again'), findsOneWidget); _musicDown = false; });
   shot('9_voice', () => const VoicePage());
   shot('8_line', () { _help = 'line'; return const ThreadScreen(threadId: 'x', helpMode: true); }, then: (t) async {
     addTearDown(() => _help = '');
@@ -844,7 +931,7 @@ void main() {
     'search': () => const ChatSearchPage(),
     'zenprofile': () => const ZenProfilePage(user: 'a1'),
     'zennews': () => const ZenNewsPage(box: 'followers'),
-    'whatsnew': () => const WhatsNewPage(zen: true),
+    'whatsnew': () => const WhatsNewPage(),
     'code2': () => const PromoCodeScreen(),
     'iupdate': () => IphoneUpdatePage(updater: appUpdater),
   };
