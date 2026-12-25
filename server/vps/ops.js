@@ -426,7 +426,7 @@ async function on() { await run('systemctl', ['enable', '--now', 'ms-bot'], { qu
 async function comeBack(ip) {
   step('පරණ එක ආයෙත් on කරනවා', 90)
   let off = !st.guard
-  for (let i = 0; i < 4 && !off; i++) off = await there(ip, 'systemctl stop ms-bot cloudflared 2>/dev/null || true; systemctl disable ms-bot cloudflared 2>/dev/null || true; ! systemctl is-active --quiet ms-bot', { minutes: 2 }).then(() => true, () => sleep(5000).then(() => false))
+  for (let i = 0; i < 4 && !off; i++) off = await there(ip, 'systemctl stop ms-bot cloudflared 2>/dev/null || true; systemctl stop ms-move-guard.timer 2>/dev/null || true; systemctl disable ms-bot cloudflared 2>/dev/null || true; ! systemctl is-active --quiet ms-bot', { minutes: 2 }).then(() => true, () => sleep(5000).then(() => false))
   if (!off) { step('අලුත් එක නවතිනකම් ඉන්නවා', 92); await sleep(Math.max(0, st.guard - Date.now()) + 60_000) }
   st.guard = 0; st.away = ''; saveState()
   await on()
@@ -460,7 +460,7 @@ command -v rsync >/dev/null || { apt-get update -q; apt-get install -yq rsync; }
     step('අලුත් එක on කරනවා', 78)
     st.guard = Date.now() + GUARD_MIN * 60_000 + 30_000; saveState()
     // when this one cannot be reached any more, the new one stops by itself: that makes it safe to start here again
-    await there(ip, `chown -R msbot:msbot ${HOME}; systemctl daemon-reload; systemctl reset-failed ms-move-guard.timer ms-move-guard.service 2>/dev/null || true
+    await there(ip, `chown -R msbot:msbot ${HOME}; systemctl daemon-reload; systemctl stop ms-move-guard.timer 2>/dev/null || true; systemctl reset-failed ms-move-guard.timer ms-move-guard.service 2>/dev/null || true
 systemd-run --quiet --collect --unit=ms-move-guard --on-active=${GUARD_MIN * 60} systemctl stop ms-bot cloudflared
 systemctl restart ms-bot; for i in $(seq 1 45); do sleep 2; curl -fsS -m 4 http://127.0.0.1:${port()}/health | grep -q '"ok":true' && exit 0; done; journalctl -u ms-bot --no-pager -n 25 -o cat; exit 1`, { minutes: 4 })
     if (tunnel.length) {
