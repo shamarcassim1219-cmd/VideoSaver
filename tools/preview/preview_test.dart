@@ -123,7 +123,7 @@ var _code = false;
 Map<String, dynamic> _paid = {};
 bool _musicDown = false;
 /// A friend's phone, written here once more with the plain functions: what it locks the app has to open, and the other way round.
-final _friend = x.X25519().newKeyPairFromSeed(List.generate(32, (i) => i + 7));
+Future<x.SimpleKeyPair> get _friend => x.X25519().newKeyPairFromSeed(List.generate(32, (i) => i + 7));
 Future<String> _friendPub() async => base64Encode((await (await _friend).extractPublicKey()).bytes);
 Future<x.SecretKey> _friendKey(String app, List<int> salt) async => x.Hkdf(hmac: x.Hmac.sha256(), outputLength: 32).deriveKey(
     secretKey: await x.X25519().sharedSecretKey(keyPair: await _friend, remotePublicKey: x.SimplePublicKey(base64Decode(app), type: x.KeyPairType.x25519)), nonce: salt, info: utf8.encode('zane-music-text'));

@@ -176,7 +176,7 @@ class MixPage extends StatelessWidget {
               radius: 32,
               padding: const EdgeInsets.all(18),
               child: Column(children: [
-                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Cover(a, size: 116, radius: 24, px: 302), Icon(s.mix == 'off' ? Icons.arrow_forward_rounded : Icons.compare_arrows_rounded, size: 32, color: VC.green), Cover(b, size: 116, radius: 24, px: 302)]),
+                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Cover(a, size: 100, radius: 24, px: 302), Icon(s.mix == 'off' ? Icons.arrow_forward_rounded : Icons.compare_arrows_rounded, size: 32, color: VC.green), Cover(b, size: 100, radius: 24, px: 302)]),
                 const SizedBox(height: 16),
                 SizedBox(height: 58, width: double.infinity, child: CustomPaint(painter: _Waves(s.mix, VC.green))),
               ]),
