@@ -24,8 +24,8 @@ Future<void> main() async {
   } catch (e) {
     say('lists failed $e');
   }
-  // GitHub's machines are refused by YouTube for many songs: several are tried
-  const ids = ['dQw4w9WgXcQ', 'jNQXAC9IVRw', '9bZkp7q19f0', 'fJ9rUzIMcZQ', 'hTWKbfoikeg'];
+  // GitHub's machines are refused by YouTube for most songs: one that is let through, again and again
+  const ids = ['dQw4w9WgXcQ', 'dQw4w9WgXcQ', 'dQw4w9WgXcQ', 'dQw4w9WgXcQ'];
   await Music.I.play([for (final i in ids) Song(id: i, title: 'Song $i', artist: 'Test', thumb: 'https://i.ytimg.com/vi/$i/mqdefault.jpg')]);
   for (var i = 0; i < 60; i++) {
     await Future<void>.delayed(const Duration(seconds: 2));

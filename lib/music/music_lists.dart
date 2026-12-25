@@ -11,7 +11,7 @@ class _Moods extends StatelessWidget {
         crossAxisCount: 2,
         mainAxisSpacing: 12,
         crossAxisSpacing: 12,
-        childAspectRatio: 1.75,
+        childAspectRatio: 1.7,
         children: [for (final (t, q, i, c) in _m) _Tile(tx(t), i, _tones[c].$1, _tones[c].$2, () => _open(context, SongList(tx(t), () => MusicApi.shelf(q, loved: false))))],
       );
 }
@@ -117,7 +117,7 @@ class _LibraryTab extends StatelessWidget {
             _TabHead(tx('Library'), _Round(Icons.add_rounded, tx('New playlist'), () => newList(context), color: VC.green)),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
-              child: GridView.count(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), padding: EdgeInsets.zero, crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 1.75, children: [
+              child: GridView.count(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), padding: EdgeInsets.zero, crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 1.7, children: [
                 _Tile(tx('Liked'), Icons.favorite_rounded, const Color(0xFF1B7F5A), _white, () => _open(context, const SongList.liked())),
                 _Tile(tx('Played lately'), Icons.history_rounded, _tones[0].$1, _tones[0].$2, () => _open(context, SongList(tx('Played lately'), () async => m.recent))),
                 _Tile(tx('My phone'), Icons.smartphone_rounded, _tones[1].$1, _tones[1].$2, () => _open(context, SongList(tx('My phone'), () async {
