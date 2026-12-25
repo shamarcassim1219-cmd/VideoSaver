@@ -1,0 +1,13 @@
+ADZM3ZcY-DY FAIL org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException: YouTube probably temporarily blocked anonymous watch access with this IP , got error LOGIN_REQUIRED: "Sign in to confirm that you're not a bot"
+dQw4w9WgXcQ Rick Astley - Never Gonna Give You Up (Official Video) (4K Remaster) audio=5 ms=1053
+  M4A 48 139 PROGRESSIVE_HTTP expire=1798226092 clen=1300631 c=VISIONOS bytes=0-99999 -> 206
+  M4A 48 139 PROGRESSIVE_HTTP expire=1798226092 clen=1300631 c=VISIONOS bytes=0- -> 206
+  M4A 128 140 PROGRESSIVE_HTTP expire=1798226092 clen=3449447 c=VISIONOS bytes=0-99999 -> 206
+  M4A 128 140 PROGRESSIVE_HTTP expire=1798226092 clen=3449447 c=VISIONOS bytes=0- -> 206
+  WEBMA_OPUS 50 249 PROGRESSIVE_HTTP expire=1798226092 clen=1231355 c=VISIONOS bytes=0-99999 -> 206
+  WEBMA_OPUS 50 249 PROGRESSIVE_HTTP expire=1798226092 clen=1231355 c=VISIONOS bytes=0- -> 206
+  WEBMA_OPUS 70 250 PROGRESSIVE_HTTP expire=1798226092 clen=1628559 c=VISIONOS bytes=0-99999 -> 206
+  WEBMA_OPUS 70 250 PROGRESSIVE_HTTP expire=1798226092 clen=1628559 c=VISIONOS bytes=0- -> 206
+  WEBMA_OPUS 160 251 PROGRESSIVE_HTTP expire=1798226092 clen=3433755 c=VISIONOS bytes=0-99999 -> 206
+  WEBMA_OPUS 160 251 PROGRESSIVE_HTTP expire=1798226092 clen=3433755 c=VISIONOS bytes=0- -> 206
+kJQP7kiw5Fk FAIL org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException: YouTube probably temporarily blocked anonymous watch access with this IP , got error LOGIN_REQUIRED: "Sign in to confirm that you're not a bot"
