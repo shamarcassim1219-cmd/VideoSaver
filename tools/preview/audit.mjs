@@ -88,6 +88,22 @@ try {
     ok(!/audit\.test|acc-|android-zen/.test(l.t), 'Zen Chat tells an email or an account id')
     const idA = l.j.msgs[0].from; ok((await zen(TB, 'report', { user: idA, mid: l.j.msgs[0].id, why: 'spam' })).c === 200, 'zen report'); ok((await call('/admin/zen', { head: { 'x-admin-key': KEY } })).j?.reports?.[0]?.who?.email === 'a@audit.test', 'zen report is not in Shamar')
     ok((await zen(TB, 'delete', { with: 'all', mid: l.j.msgs[0].id })).c === 404, 'B deletes what A wrote') }
+  // follow, private accounts, status and the notification key
+  { const me = async (t) => (await zen(t, 'me', {})).j?.me?.id, A = await me(TA), B = await me(TB); ok(A && B, 'zen ids')
+    ok((await zen(TA, 'settings', { priv: true })).j?.priv === true, 'zen private')
+    const st = await zen(TA, 'status/add', { text: 'only for followers' }); ok(st.c === 200, 'zen status ' + st.c + st.t.slice(0, 80))
+    const sid = (await call('/api/zen/status', { token: TA, dev: 'android-zen-a-0001' })).j?.mine?.items?.[0]?.id; ok(!!sid, 'zen my status')
+    const seen = await call('/api/zen/status', { token: TB, dev: 'android-zen-b-0001' }); ok(seen.c === 200 && !seen.t.includes('only for followers'), 'a private status is seen by a stranger')
+    ok((await zen(TB, 'status/view', { sid })).c !== 200, 'a stranger can view a private status')
+    ok((await zen(TB, 'status/delete', { sid })).c !== 200 && (await zen(TB, 'status/viewers?sid=' + sid)).c !== 200, 'B handles the status of A')
+    ok((await zen(TB, 'follows?u=' + A + '&kind=followers')).c === 403, 'followers of a private account are listed')
+    ok((await zen(TB, 'follow', { u: A, on: true })).c === 200, 'zen follow request')
+    ok((await zen(TB, 'answer', { u: A, ok: true })).c !== undefined && !(await call('/api/zen/status', { token: TB, dev: 'android-zen-b-0001' })).t.includes('only for followers'), 'B accepts the own request')
+    ok((await zen(TA, 'answer', { u: B, ok: true })).c === 200 && (await call('/api/zen/status', { token: TB, dev: 'android-zen-b-0001' })).t.includes('only for followers'), 'a follower does not see the status')
+    const list = await call('/api/zen/list', { token: TB, dev: 'android-zen-b-0001' }); ok(list.c === 200 && !/audit\.test|acc-|android-zen/.test(list.t), 'the Zen list tells an email or an account id')
+    for (const x of ['', '/reply', '/read', '/face?u=' + A, '/file?id=x']) ok((await call('/api/zenpush' + x, { fresh: false, body: { key: 'x'.repeat(64), with: A, text: 'x' } })).c >= 400, 'zenpush opens without its key ' + x)
+    ok((await call('/u/' + '0'.repeat(16))).c === 404 || (await call('/u/' + '0'.repeat(16))).c === 200, 'profile page')
+    ok((await call('/admin/zen', { token: TB, body: { on: true } })).c >= 400, 'admin Zen without the key') }
   ok((await adm('/admin/zen', { on: false })).c === 200 && (await zen(TA, 'chat', { with: 'all' })).c === 403, 'Zen Chat cannot be closed')
   // money: many buys in the same moment, own prices, minus days
   const W = (body) => call('/api/wallet/buy', { token: TA, dev: 'android-audit-phone-000a', body })

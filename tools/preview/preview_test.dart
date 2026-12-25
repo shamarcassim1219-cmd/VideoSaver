@@ -16,6 +16,7 @@ import 'package:videosaver/screens/about_screen.dart';
 import 'package:videosaver/screens/contact_screen.dart';
 import 'package:videosaver/screens/welcome_page.dart';
 import 'package:videosaver/screens/zen_chat.dart';
+import 'package:videosaver/screens/whats_new.dart';
 import 'package:videosaver/screens/bot_pages.dart';
 import 'package:videosaver/screens/buy_screen.dart';
 import 'package:videosaver/screens/forgot_password_screen.dart';
@@ -268,8 +269,17 @@ final _mock = MockClient((r) async {
   if (p == '/api/zen/me') return _j({'ok': true, 'me': _zenNew ? null : {'id': 'me1', 'name': 'shamar', 'pv': 0, 'online': true}, 'count': 47});
   if (p == '/api/zen/join') return r.body.contains('kasun') ? http.Response(jsonEncode({'error': 'taken', 'message': 'That name is taken.', 'names': ['kasun1', 'kasun_lk', 'kasun99']}), 409) : _j({'ok': true, 'free': true, 'me': {'id': 'me1', 'name': 'x'}});
   if (p == '/api/zen/list') return _j({'ok': true, 'me': {'id': 'me1', 'name': 'shamar', 'pv': 0}, 'count': 47, 'here': [for (final n in ['dilini', 'kasun', 'nimali', 'tharu', 'malith_long_name', 'ishara']) {'id': 'p$n', 'name': n, 'pv': 0, 'online': true}], 'blocked': [{'id': 'z9', 'name': 'spammer', 'pv': 0}],
+    'all': {'left': 2}, 'inbox': {'followers': {'new': 2, 'last': {'k': 'follow', 'name': 'tharu', 'at': now}}, 'activity': {'new': 1, 'last': {'k': 'mention', 'name': 'kasun', 'at': now}}, 'zanebot': {'new': 1, 'last': {'k': 'warn', 'at': now}}, 'requests': 0},
+    'status': {'mine': null, 'people': [{'id': 'pdilini', 'name': 'dilini', 'pv': 0, 'at': now, 'new': 1, 'items': [{'id': 'x1', 'k': 'text', 'text': 'Hi all', 'bg': 1, 'at': now, 'seen': false}]}, {'id': 'pkasun', 'name': 'kasun', 'pv': 0, 'at': now, 'new': 0, 'items': [{'id': 'x2', 'k': 'text', 'text': 'ok', 'bg': 2, 'at': now, 'seen': true}]}]},
     'room': {'new': 12, 'last': {'id': 'q', 'k': 'text', 'text': 'Anyone from Kandy here?', 'name': 'kasun', 'me': false, 'at': now}},
     'pairs': [{'id': 'a1', 'name': 'nimali', 'pv': 0, 'online': true, 'at': now - 60000, 'new': 2, 'last': {'k': 'text', 'text': 'Yes, I am new here', 'me': false}}, {'id': 'a2', 'name': 'ravi_', 'pv': 0, 'online': false, 'at': now - 90000000, 'new': 0, 'last': {'k': 'voice', 'me': true}}]});
+  if (p == '/api/zen/news') {
+    return _j({'ok': true, 'items': r.body.contains('zanebot') ? [{'id': 'w1', 'k': 'warn', 'at': now - 60000}, {'id': 'w2', 'k': 'quiet', 'at': now - 30000, 'until': now + 3600000}] : [
+      {'id': 'n1', 'k': 'follow', 'at': now - 60000, 'new': true, 'user': {'id': 'pt', 'name': 'tharu', 'pv': 0}, 'isFollowing': false, 'requested': false},
+      {'id': 'n2', 'k': 'request', 'at': now - 90000, 'new': true, 'user': {'id': 'pm', 'name': 'malith_long_name', 'pv': 0}, 'isFollowing': false, 'requested': false},
+    ]});
+  }
+  if (p == '/api/zen/profile') return _j({'ok': true, 'user': {'id': 'a1', 'name': 'nimali', 'pv': 0}, 'name': 'nimali', 'followers': 12, 'following': 3, 'isFollowing': false, 'requested': false, 'followsMe': true, 'priv': false, 'blocked': false, 'link': '0123456789abcdef', 'status': false});
   if (p == '/api/zen/people') return _j({'ok': true, 'count': 47, 'people': [for (final n in ['dilini', 'kasun', 'nimali', 'sahan99']) {'id': 'p$n', 'name': n, 'pv': 0, 'online': n != 'sahan99'}]});
   if (p == '/api/zen/send') { _zenSent.add(jsonDecode(r.body) as Map); return _j({'ok': true, 'msg': {'id': 's${_zenSent.length}', 'at': now, 'seq': now, 'from': 'me1', 'me': true, 'k': 'text', 'text': _zenSent.last['text']}}); }
   if (p == '/api/zen/chat') {
@@ -523,6 +533,10 @@ void main() {
     expect(find.text('Zen Chat'), findsOneWidget);
     _loggedOut = false;
   });
+  shot('zc7_news', () => const ZenNewsPage(box: 'followers'), then: (t) async => expect(find.text('@tharu'), findsOneWidget));
+  shot('zc8_bot', () => const ZenBotPage());
+  shot('zc9_profile', () => const ZenProfilePage(user: 'a1'), then: (t) async => expect(find.text('12'), findsOneWidget));
+  shot('c6_whatsnew', () => const WhatsNewPage(zen: true));
   shot('c5_welcome', () => const WelcomePage());
   shot('9_invite_row', () => const Scaffold(body: SettingsScreen()), then: (t) async {
     await t.ensureVisible(find.byIcon(Icons.card_giftcard_rounded).first);
@@ -548,7 +562,7 @@ void main() {
   });
   shot('rt_story2', () { _rt = true; return const ChatsPage(); }, then: (t) async {
     addTearDown(() => _rt = false);
-    await t.tapAt(t.getTopLeft(find.text('Sahan')) + const Offset(-40, 14)); // the ring
+    await t.tapAt(t.getTopLeft(find.text('Sahan').last) + const Offset(-40, 14)); // the ring
     await _wait(t, 8);
     expect(find.text('හෙට උදේ කොහෙද යන්නේ? 😄'), findsOneWidget); // plays at once, the oldest first
     expect(find.text('too old'), findsNothing);
@@ -559,7 +573,7 @@ void main() {
   });
   shot('rt_story_end', () { _rt = true; return const ChatsPage(); }, then: (t) async {
     addTearDown(() => _rt = false);
-    await t.tapAt(t.getTopLeft(find.text('Sahan')) + const Offset(-40, 14));
+    await t.tapAt(t.getTopLeft(find.text('Sahan').last) + const Offset(-40, 14));
     await _wait(t, 8);
     await t.tapAt(const Offset(350, 400)); // next
     await _wait(t, 8);
@@ -580,17 +594,17 @@ void main() {
   });
   shot('rt_back', () { _rt = true; return const ChatsPage(); }, then: (t) async {
     addTearDown(() { _rt = false; _stuck = false; });
-    await t.tap(find.text('Sahan'));
+    await t.tap(find.text('Sahan').last);
     await _wait(t, 12);
     expect(find.text('Info please'), findsOneWidget);
     _stuck = true; // from now on the server says nothing: what was loaded must show at once all the same
     await t.pumpWidget(const SizedBox());
     await t.pumpWidget(_app(const ChatsPage()));
     await t.pump();
-    expect(find.text('Sahan'), findsOneWidget);
+    expect(find.text('Sahan'), findsWidgets);
     expect(find.byType(CircularProgressIndicator), findsNothing);
     await _wait(t, 4);
-    await t.tap(find.text('Sahan'));
+    await t.tap(find.text('Sahan').last);
     await _wait(t, 12);
     expect(find.text('Info please'), findsOneWidget);
     _stuck = false;
@@ -624,7 +638,7 @@ void main() {
   });
   shot('rt_info', () { _rt = true; return const ChatsPage(); }, then: (t) async {
     addTearDown(() => _rt = false);
-    await t.tap(find.text('Sahan'));
+    await t.tap(find.text('Sahan').last);
     await _wait(t, 12);
     expect(find.text('typing…'), findsOneWidget);
     await t.enterText(find.byType(TextField).last, 'hello');
@@ -634,10 +648,25 @@ void main() {
     await _wait(t, 4);
     await t.longPress(find.text('Info please'));
     await _wait(t, 6);
-    await t.ensureVisible(find.text('Message info'));
-    await t.tap(find.text('Message info'));
+    await t.tap(find.byTooltip('Message info'));
     await _wait(t, 8);
     expect(find.text('Seen'), findsOneWidget);
+  });
+  shot('rt_forward', () { _rt = true; return const ChatsPage(); }, then: (t) async {
+    addTearDown(() => _rt = false);
+    await t.tap(find.text('Sahan').last);
+    await _wait(t, 12);
+    await t.drag(find.text('Info please'), const Offset(120, 0)); // swipe to reply
+    await _wait(t, 6);
+    expect(find.text('Info please'), findsNWidgets(2)); // the message and the reply bar above the keyboard
+    await t.longPress(find.text('Info please').first);
+    await _wait(t, 6);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/rt_selected.png'));
+    await t.tap(find.byTooltip('Forward'));
+    await _wait(t, 8);
+    await t.tap(find.text('Office'));
+    await _wait(t, 3);
+    expect(find.text('1/5'), findsOneWidget);
   });
   shot('rt_leave', () { _rt = true; return const ChatsPage(); }, then: (t) async {
     addTearDown(() => _rt = false);
@@ -655,7 +684,7 @@ void main() {
     debugPrint('CARDS ${find.text('Galle Face Green').evaluate().length} ${find.text('Invoice December 2026.pdf').evaluate().length} ${find.text('+94771234567').evaluate().length} ${find.byIcon(Icons.volume_down_rounded).evaluate().length}');
   });
   shot('9_chat_live', () => const ChatsPage(), then: (t) async {
-    await t.tap(find.text('Nimali'));
+    await t.tap(find.text('Nimali').last);
     await _wait(t, 12);
     debugPrint('CHAT-ICONS ${find.byIcon(Icons.done_all_rounded).evaluate().map((e) => (e.widget as Icon).color).toList()}');
     await t.longPress(find.text('Hi'));
@@ -714,6 +743,9 @@ void main() {
     'zen': () => const ZenChatPage(),
     'zenjoin': () { _zenNew = true; return const ZenChatPage(); },
     'zenroom': () => const ZenRoom(),
+    'zenprofile': () => const ZenProfilePage(user: 'a1'),
+    'zennews': () => const ZenNewsPage(box: 'followers'),
+    'whatsnew': () => const WhatsNewPage(zen: true),
     'code2': () => const PromoCodeScreen(),
     'iupdate': () => IphoneUpdatePage(updater: appUpdater),
   };
