@@ -1,0 +1,138 @@
+SETUP-EXIT 0
+!! npm audit found vulnerable packages
+==> systemd service
+Created symlink /etc/systemd/system/multi-user.target.wants/ms-bot.service → /etc/systemd/system/ms-bot.service.
+==> Firewall: only SSH open (the bot is reached through the Cloudflare tunnel)
+==> Setup done. ms-bot is NOT started yet: run 'tools/vps.sh migrate' from Termux to bring the bots over first.
+v22.23.5
+Created symlink /etc/systemd/system/multi-user.target.wants/cloudflared.service → /etc/systemd/system/cloudflared.service.
+Started ms-bot.service - MS BOT server (WhatsApp + Telegram bots).
+[fcm] push is OFF: The push key is not on the server yet. Run: tools/vps.sh fcmkey FILE.json
+ℹ️  GOOGLE_CLIENT_ID set karala naha – Google sign-in therum ganna ba (password accounts tika wada karanawa).
+⚠️ Email OTP disabled: configure EMAIL_PROVIDER=brevo, EMAIL_API_KEY and EMAIL_FROM. OTP endpoints fail closed; OTP codes are not exposed in admin APIs or logs.
+✅ ZANEBOT server running on :3000 (0 WhatsApp + 0 Telegram bots restored)
+ℹ️  ADMIN_ORIGINS not set - cross-origin browser access is disabled until an exact origin is configured.
+Caretaker: on
+PIN saved.
+ok   status {"ok":true,"ready":true,"pin":true,"busy":false,"job":null,"ip":"10.1.1.45","bot":true,"bots":{"wa":0,"tg":0},"tunnel":true,"ram":[1306451968,16760320000],"disk":[66614407168,154894188544],"load":0.2775,"up":684.61,"update":{"ready":true,"text":"Test 1","now":"","next":"1111111"},"keys":{"resend":false,"brevo":false,"gemini":false,"firebase":false,"youtube":false},"backup":{"set":false,"on":false,
+ok   needs the admin key
+ok   needs the PIN
+ok   nothing else can be asked
+ok   update starts
+ok   one thing at a time
+ok   update: Update වුණා, bots වැඩ 
+ok   broken update goes back: අලුත් එක වැඩ කළේ නෑ. පරණ එක ආයෙත් දැම්මා, bots වැඩ. Copy ඔබලා Claude ට දෙන්න. | us=3/NOTIMPLEMENTED
+ms-bot.service: Failed with result 'exit-code'.
+ms-bot.service: Scheduled restart job, restart counter is at 17.
+Started ms-bot.service - MS BOT server (WhatsApp + Telegram bots).
+
+ok   update with packages and a new caretaker: Update වුණා, bots වැඩ 
+ok   restart: Restart වුණා, bots වැඩ
+ok   bad keys are refused
+ok   key saved, never shown
+ok   wrong R2 key: R2 keys වැරදියි, නැත්නම් bucket එකට අවසර නෑ.
+ok   backup set {"ok":true,"job":"1487146d8993"}
+ok   backup: Backup එක හරි 
+ok   seven are kept: 7
+ok   wrong password: Password එක වැරදියි, නැත්නම් root login වහලා.
+ok   no move without a check
+ok   check: අලුත් VPS එක හරි. දැන් Move ඔබන්න. {"ip":"172.17.0.2","ram":15983,"cpu":4,"disk":83712,"less":false}
+ok   the password is kept nowhere
+ok   a move that fails comes back: මාරු කරන එක හරිගියේ නෑ. පරණ එක ආයෙත් on කළා, bots වැඩ. |  connect to 127.0.0.1 port 3000 after 0 ms: Couldn't connect to server
+curl: (7) Failed to connect to 127.0.0.1 port 3000 after 0 ms: Couldn't connect to server
+curl: (7) Failed to connect to 127.0.0.1 port 3000 after 0 ms: Couldn't connect to server
+curl: (7) Failed to connect to 127.0.0.1 port 3000 after 0 ms: Couldn't connect to server
+curl: (7) Failed to connect to 127.0.0.1 port 3000 after 0 ms: Couldn't connect to server
+curl: (7) Failed to connect to 127.0.0.1 port 3000 after 0 ms: Couldn't connect to server
+curl: (7) Failed to connect to 127.0.0.1 port 3000 after 0 ms: Couldn't connect to server
+curl: (7) Failed to connect to 127.0.0.1 port 3000 after 0 ms: Couldn't connect to server
+ok   check again: අලුත් VPS එක හරි. දැන් Move ඔබන්න.
+ok   moved, the old one is off: {"job":{"id":"537114ce664b","kind":"move","title":"Move server","at":1798198971092,"step":"මාරු වුණා. Bots දැන් අලුත් VPS එකේ.","pct":100,"done":true,"ok":true,"end":1798198987143},"commit":"3333333333333333333333333333333333333333","restarted":1798198751738,"backup":{"last":1798198795280,"size":60013554,"list":[{"at":1798198793000,"size":60013554},{"at":1798198790000,"size":60013554},{"at":1798198788000,"size":60013554},{"at":1798198785000,"size":60013554},{"at":1798198783000,"size":60013554},{"at":1798198780000,"size":60013554},{"at":1798198778000,"size":60013554}],"tried":1798198795280,"ok":true,"error":""},"away":"","guard":0}
+ok   the new one is on
+ok   everything came along
+ok   the Server page works there: {"id":"537114ce664b","kind":"move","title":"Move server","at":1798198971092,"step":"මාරු වුණා. Bots දැන් අලුත් VPS එකේ.","pct":100,"done":true,"ok":true,"end":1798198985795}
+ok   wrong backup password changes nothing: !! Backup password එක වැරදියි, නැත්නම් backup එක කැඩිලා.
+ok   restore: Backup: zanebot/2026-12-25T11-39-53.zbk (60 MB)
+Done: the bots run here now.
+ok   five wrong PINs lock it
+OPS PASSED: 29 checks, 0 bad
+ms-ops.service: Deactivated successfully.
+ms-ops.service: Consumed 9.740s CPU time.
+ms-ops.service: Scheduled restart job, restart counter is at 1.
+Started ms-ops.service - Zanebot caretaker (Server page in Shamar).
+[ops] ready
+[ops] restart: Restart වෙනවා
+[ops] key: Key එක දානවා
+[ops] key: Restart වෙනවා
+[ops] backup: Data එකතු කරලා lock කරනවා
+[ops] backup: යවනවා: 17 MB
+[ops] backup: යවනවා: 34 MB
+[ops] backup: යවනවා: 50 MB
+[ops] backup: යවනවා: 60 MB
+[ops] backup: Backup එක ඇරෙනවද බලනවා
+[ops] backup: Data එකතු කරලා lock කරනවා
+[ops] backup: යවනවා: 17 MB
+[ops] backup: යවනවා: 34 MB
+[ops] backup: යවනවා: 50 MB
+[ops] backup: යවනවා: 60 MB
+[ops] backup: Backup එක ඇරෙනවද බලනවා
+[ops] backup: Data එකතු කරලා lock කරනවා
+[ops] backup: යවනවා: 17 MB
+[ops] backup: යවනවා: 34 MB
+[ops] backup: යවනවා: 50 MB
+[ops] backup: යවනවා: 60 MB
+[ops] backup: Backup එක ඇරෙනවද බලනවා
+[ops] backup: Data එකතු කරලා lock කරනවා
+[ops] backup: යවනවා: 17 MB
+[ops] backup: යවනවා: 34 MB
+[ops] backup: යවනවා: 50 MB
+[ops] backup: යවනවා: 60 MB
+[ops] backup: Backup එක ඇරෙනවද බලනවා
+[ops] backup: Data එකතු කරලා lock කරනවා
+[ops] backup: යවනවා: 17 MB
+[ops] backup: යවනවා: 34 MB
+[ops] backup: යවනවා: 50 MB
+[ops] backup: යවනවා: 60 MB
+[ops] backup: Backup එක ඇරෙනවද බලනවා
+[ops] backup: Data එකතු කරලා lock කරනවා
+[ops] backup: යවනවා: 17 MB
+[ops] backup: යවනවා: 34 MB
+[ops] backup: යවනවා: 50 MB
+[ops] backup: යවනවා: 60 MB
+[ops] backup: Backup එක ඇරෙනවද බලනවා
+[ops] backup: Data එකතු කරලා lock කරනවා
+[ops] backup: යවනවා: 17 MB
+[ops] backup: යවනවා: 34 MB
+[ops] backup: යවනවා: 50 MB
+[ops] backup: යවනවා: 60 MB
+[ops] backup: Backup එක ඇරෙනවද බලනවා
+[ops] backup: Data එකතු කරලා lock කරනවා
+[ops] backup: යවනවා: 17 MB
+[ops] backup: යවනවා: 34 MB
+[ops] backup: යවනවා: 50 MB
+[ops] backup: යවනවා: 60 MB
+[ops] backup: Backup එක ඇරෙනවද බලනවා
+[ops] backup: Data එකතු කරලා lock කරනවා
+[ops] backup: යවනවා: 17 MB
+[ops] backup: යවනවා: 34 MB
+[ops] backup: යවනවා: 50 MB
+[ops] backup: යවනවා: 60 MB
+[ops] backup: Backup එක ඇරෙනවද බලනවා
+[ops] check: අලුත් VPS එකට login වෙනවා
+[ops] check failed: Password එක වැරදියි, නැත්නම් root login වහලා.
+[ops] check: අලුත් VPS එකට login වෙනවා
+[ops] check: RAM, ඉඩ, Ubuntu බලනවා
+[ops] move: අලුත් VPS එක හදනවා, විනාඩි 10ක් විතර යයි (bots දිගටම වැඩ)
+[ops] move: Data copy වෙනවා (bots දිගටම වැඩ)
+[ops] move: පරණ එක නවත්තලා අන්තිම ටික copy කරනවා
+[ops] move: අලුත් එක on කරනවා
+[ops] move: පරණ එක ආයෙත් on කරනවා
+[ops] move failed: මාරු කරන එක හරිගියේ නෑ. පරණ එක ආයෙත් on කළා, bots වැඩ.
+[ops] check: අලුත් VPS එකට login වෙනවා
+[ops] check: RAM, ඉඩ, Ubuntu බලනවා
+[ops] move: අලුත් VPS එක හදනවා, විනාඩි 10ක් විතර යයි (bots දිගටම වැඩ)
+[ops] move: Data copy වෙනවා (bots දිගටම වැඩ)
+[ops] move: පරණ එක නවත්තලා අන්තිම ටික copy කරනවා
+[ops] move: අලුත් එක on කරනවා
+[ops] move: App එකට පේනවද බලනවා
+[ops] move: ඉවර කරනවා
