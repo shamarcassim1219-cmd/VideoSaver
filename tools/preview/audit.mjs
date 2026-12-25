@@ -81,7 +81,7 @@ try {
   }
   // emails of the team: a pretend Resend on this computer writes down what it is asked
   { const wait = (ms) => new Promise((k) => setTimeout(k, ms)), M = { subject: 'Offer <b>', text: 'Hi {{{RESEND_X}}}\n<script>x</script>', code: 'NEW10', link: 'https://zanebot.online/x', button: 'Get it' }
-    ok((await call('/admin/mail', { token: TA })).c === 401 && (await call('/admin/mail/send', { token: TA, body: { ...M, to: 'all', expect: N } })).c === 401, 'mail without the admin key')
+    ok((await call('/admin/mail', { token: TA })).c === 401 && (await call('/admin/mail/send', { token: TA, body: { ...M, to: 'all', expect: 3 } })).c === 401, 'mail without the admin key')
     const s0 = (await call('/admin/mail', { head: { 'x-admin-key': KEY } })).j, N = s0?.counts?.all; ok(s0?.ready && s0.counts.all >= 2 && !JSON.stringify(s0).includes('re_audit'), 'mail state ' + JSON.stringify(s0).slice(0, 200))
     ok((await adm('/admin/mail/send', { ...M, to: 'all', expect: 999 })).c === 409 && !mock.broadcasts.length, 'sent without the right number')
     for (const bad of [{ link: 'javascript:alert(1)' }, { link: 'http://x.lk' }, { subject: '' }, { text: '' }, { img: '../../accounts.json' }]) { const r = await adm('/admin/mail/preview', { ...M, ...bad }); ok(bad.img ? !r.t.includes('accounts.json') : r.c === 400, 'bad mail ' + JSON.stringify(bad)) }
