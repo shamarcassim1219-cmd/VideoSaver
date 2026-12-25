@@ -10,8 +10,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { raiseNumber, setPro, setProOwner, tierOf, planOf, TIER_RANK, accId, isAcc, numberOwner, planOfDevice, holderOf, expireNow, endOwner, raiseOwner, leftOver, walletOf, WALLET_CURRENCY } from './plans.js'
+import { raiseNumber, setPro, setProOwner, tierOf, planOf, TIER_RANK, accId, isAcc, numberOwner, planOfDevice, paidBefore, holderOf, expireNow, endOwner, raiseOwner, leftOver, walletOf, WALLET_CURRENCY } from './plans.js'
 import { zenForget } from './zenchat.js'
+import { mailForget } from './mailer.js'
 import { createLogins, deviceLabel, linkEmailHtml } from './logins.js'
 
 // server.js sets this so an admin change on an account can push a notice to that account's phones
@@ -426,6 +427,14 @@ const pubAccount = (a) => {
   const e = effective(a)
   return { email: a.email, provider: a.provider, tier: e.tier, tierUntil: e.until, resetsLeft: Math.max(0, MAX_RESETS - (a.resetsUsed || 0)), created: a.created }
 }
+/** The emails of a group, for the news of the team: everybody, who has Pro now, or whose Pro is over. */
+export function mailPeople(group) {
+  return Object.values(db.byEmail).filter((a) => {
+    if (group === 'all') return true
+    const e = effective(a)
+    return group === 'pro' ? !!e.tier : !e.tier && (a.tierUntil > 0 || !!a.proRemoved || paidBefore(accId(a.email)) || (a.numbers || []).some((n) => paidBefore(n, true)))
+  }).map((a) => a.email)
+}
 /** When this account was created (0 = unknown). */
 export const accountMade = (email) => db.byEmail[email]?.created || 0
 /** The email this request is logged in with ('' = none). */
@@ -730,6 +739,7 @@ export async function accountsApp(req, res, url, body, ip) {
     if (bots.length) return send(res, 409, { error: 'bot_linked', message: `A ${bots.join(' and ')} bot is still linked. Unlink it in the Bots tab first, then delete the account.` }), true
     delete db.byEmail[au.email]
     save()
+    mailForget(au.email)
     try { zenForget(accId(au.email)) } catch (e) { console.log('[zen] forget: ' + (e?.name || 'Error')) }
     return send(res, 200, { ok: true, deleted: true }), true
   }
@@ -888,6 +898,7 @@ export async function accountsAdmin(req, res, url, body) {
     if (!db.byEmail[email]) return send(res, 404, { error: 'not_found' }), true
     delete db.byEmail[email]
     save()
+    mailForget(email)
     return send(res, 200, { ok: true }), true
   }
 

@@ -13,7 +13,8 @@ import { lockText, unlockText, hideInPhoto, readFromPhoto, SPY_TEXT } from './sp
 import { initTgUser, tgUserApp, tgUserAdmin, tguOf } from './tguser.js'
 import { initZen, zenApp, zenAdmin, zenForget, zenPush, zenProfilePage } from './zenchat.js'
 import { pubLinks, allLinks, setLinks, initPlatforms, platformOn, platformFull, FULL_MSG, pubPlatforms, setPlatform, sendPlatformLogo, addAdminSession, adminSessionOf, listAdminSessions, removeAdminSessions, adminTopic } from './platforms.js'
-import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, accountEmailOf, accountMade, emailPro, linkAccountNumber, accountsForNumber, accountDevices, setAccountHook, setAskHook, accountGone, loginPage, noteAccountDevice, cutAccountPlan, accountEmail, accountPhones, accountTrialOn, accountOwnPlan, endWebSessions, endToken } from './accounts.js'
+import { initMailer, mailAdmin, mailPublic } from './mailer.js'
+import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, accountEmailOf, accountMade, emailPro, linkAccountNumber, accountsForNumber, accountDevices, setAccountHook, setAskHook, accountGone, loginPage, noteAccountDevice, cutAccountPlan, accountEmail, accountPhones, mailPeople, accountTrialOn, accountOwnPlan, endWebSessions, endToken } from './accounts.js'
 import { sendFcmTopic, fcmReady, fcmProblem, setAccountPhones } from './fcm.js'
 import { listSfx, sfxFile, sfxMime } from './soundsticker.js'
 import { VCALL_TEXT } from './videocall.js'
@@ -675,6 +676,9 @@ async function adminRoute(req, res, url, clientIp) {
       }
       return send(res, 200, { keys: listKeys() })
     }
+    if (url.pathname === '/admin/mail' || url.pathname.startsWith('/admin/mail/')) {
+      if (await mailAdmin(req, res, url, req.method === 'POST' ? await readBody(req, 2_300_000) : {})) return
+    }
     if (url.pathname === '/admin/joinlinks') {
       if (req.method === 'POST') {
         const body = await readBody(req)
@@ -1128,6 +1132,7 @@ async function handle(req, res) {
   if (url.pathname === '/.well-known/assetlinks.json') {
     return send(res, 200, [{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: 'com.shamar.videosaver', sha256_cert_fingerprints: APK_SIG_ALLOW.map((f) => f.match(/../g).join(':')) } }])
   }
+  if (url.pathname.startsWith('/mail/') && await mailPublic(req, res, url, () => apiRateLimited(ip, 'leave'))) return
   if (url.pathname.startsWith('/u/')) {
     if (apiRateLimited(ip, 'link')) return send(res, 429, { error: 'too_many' })
     return zenProfilePage(res, url)
@@ -2653,6 +2658,7 @@ setInterval(() => {
   }
 }, 5000).unref()
 
+initMailer({ dataDir: path.resolve(SESSIONS_DIR, '..'), send, people: mailPeople })
 initExtra({
   dataDir: path.resolve(SESSIONS_DIR, '..'),
   accountEmail,

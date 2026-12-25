@@ -13,7 +13,18 @@ const NA = '94722222222', KA = crypto.randomBytes(24).toString('hex'), accOf = (
 const makeBot = () => { fs.mkdirSync(path.join(S, NA), { recursive: true }); fs.writeFileSync(path.join(S, NA, 'meta.json'), JSON.stringify({ token: KA, created: now, acc: accOf('a@audit.test'), device: 'android-audit-phone-000a' })) }
 let bad = 0, n = 0
 const ok = (c, what) => { n++; if (!c) { bad++; console.log('AUDIT-FAIL ' + what) } }
-const p = spawn('node', ['server.js'], { env: { PATH: process.env.PATH, HOME: R, NODE_ENV: 'production', PORT, HOST: '127.0.0.1', SESSIONS_DIR: S, PLANS_FILE: path.join(R, 'plans.json'), ADMIN_KEY: KEY, DATA_KEY: crypto.randomBytes(32).toString('hex'), REQUIRE_SIG: '0', TRUST_PROXY: '1', EMAIL_PROVIDER: 'brevo', EMAIL_API_KEY: 'x', EMAIL_FROM: 'a@audit.test', EMAIL_TEST_URL: 'http://127.0.0.1:9/' }, stdio: ['ignore', 'pipe', 'pipe'] })
+import http from 'node:http'
+const mock = { emails: [], broadcasts: [], seg: new Set(['stranger@x.lk']) }
+http.createServer((q, r) => { let t = ''; q.on('data', (d) => { t += d }); q.on('end', () => {
+  const b = t ? JSON.parse(t) : {}, u = decodeURIComponent(q.url.split('?')[0]), done = (c, o) => { r.writeHead(c, { 'content-type': 'application/json' }); r.end(JSON.stringify(o)) }
+  if (u === '/emails') { mock.emails.push(b); return done(200, { id: 'e' }) }
+  if (u === '/broadcasts') { mock.broadcasts.push(b); return done(200, { id: 'b' }) }
+  if (u === '/segments') return done(200, q.method === 'POST' ? { id: 's1' } : { data: [], has_more: false })
+  if (u === '/segments/s1/contacts') return done(200, { data: [...mock.seg].map((e) => ({ id: e, email: e })), has_more: false })
+  if (u === '/contacts') { mock.seg.add(b.email); return done(200, { id: b.email }) }
+  if (q.method === 'DELETE') { mock.seg.delete(u.split('/')[2]); return done(200, {}) }
+  return done(404, { name: 'not_found' }) }) }).listen(3978, '127.0.0.1')
+const p = spawn('node', ['server.js'], { env: { RESEND_URL: 'http://127.0.0.1:3978', RESEND_API_KEY: 're_audit', PATH: process.env.PATH, HOME: R, NODE_ENV: 'production', PORT, HOST: '127.0.0.1', SESSIONS_DIR: S, PLANS_FILE: path.join(R, 'plans.json'), ADMIN_KEY: KEY, DATA_KEY: crypto.randomBytes(32).toString('hex'), REQUIRE_SIG: '0', TRUST_PROXY: '1', EMAIL_PROVIDER: 'brevo', EMAIL_API_KEY: 'x', EMAIL_FROM: 'a@audit.test', EMAIL_TEST_URL: 'http://127.0.0.1:9/' }, stdio: ['ignore', 'pipe', 'pipe'] })
 let log = ''; p.stdout.on('data', (d) => { log += d }); p.stderr.on('data', (d) => { log += d })
 let ip = 1
 const call = async (url, { body, token, dev = 'android-audit-phone-0001', head = {}, method, fresh = true } = {}) => {
@@ -68,6 +79,24 @@ try {
     ok(!(await call('/api/support/list', { token: t, dev: D })).t.includes('secret of A'), who + ' sees the chat of A')
     for (const r of ['thread', 'send', 'human', 'img', 'typing']) { const a = await call('/api/support/' + r, { token: t, dev: D, body: { id, text: 'x', name: 'x', acc: 'a', account: 'a@audit.test' } }); ok(a.c === 404 || r === 'typing', `${who} reaches ${r} of A: ${a.c}`); ok(!a.t.includes('secret of A'), who + ' reads A') }
   }
+  // emails of the team: a pretend Resend on this computer writes down what it is asked
+  { const wait = (ms) => new Promise((k) => setTimeout(k, ms)), M = { subject: 'Offer <b>', text: 'Hi {{{RESEND_X}}}\n<script>x</script>', code: 'NEW10', link: 'https://zanebot.online/x', button: 'Get it' }
+    ok((await call('/admin/mail', { token: TA })).c === 401 && (await call('/admin/mail/send', { token: TA, body: { ...M, to: 'all', expect: N } })).c === 401, 'mail without the admin key')
+    const s0 = (await call('/admin/mail', { head: { 'x-admin-key': KEY } })).j, N = s0?.counts?.all; ok(s0?.ready && s0.counts.all >= 2 && !JSON.stringify(s0).includes('re_audit'), 'mail state ' + JSON.stringify(s0).slice(0, 200))
+    ok((await adm('/admin/mail/send', { ...M, to: 'all', expect: 999 })).c === 409 && !mock.broadcasts.length, 'sent without the right number')
+    for (const bad of [{ link: 'javascript:alert(1)' }, { link: 'http://x.lk' }, { subject: '' }, { text: '' }, { img: '../../accounts.json' }]) { const r = await adm('/admin/mail/preview', { ...M, ...bad }); ok(bad.img ? !r.t.includes('accounts.json') : r.c === 400, 'bad mail ' + JSON.stringify(bad)) }
+    const h = (await adm('/admin/mail/preview', M)).j?.html || ''; ok(h.includes('&lt;script&gt;') && !h.includes('<script>') && !h.includes('{{{') && h.includes('NEW10'), 'mail html')
+    ok((await adm('/admin/mail/test', { ...M, email: 'me@audit.test' })).c === 200 && mock.emails.length === 1, 'test mail')
+    const link = new URL(/<([^>]+)>/.exec(mock.emails[0].headers['List-Unsubscribe'])[1]), bye = link.pathname + link.search
+    const two = await Promise.all([adm('/admin/mail/send', { ...M, to: 'all', expect: N }), adm('/admin/mail/send', { ...M, to: 'all', expect: N })]); ok(two.filter((r) => r.c === 200).length === 1, 'a double tap sends twice')
+    for (let i = 0; i < 60 && (await call('/admin/mail', { head: { 'x-admin-key': KEY } })).j?.busy; i++) await wait(200)
+    ok(mock.broadcasts.length === 1 && mock.seg.size === N && !mock.seg.has('stranger@x.lk') && mock.broadcasts[0].html.includes('{{{RESEND_UNSUBSCRIBE_URL}}}'), 'broadcast ' + JSON.stringify([...mock.seg]))
+    ok((await adm('/admin/mail/send', { ...M, to: 'all', expect: N })).c === 409, 'the same email again')
+    // leaving: only the button, only the own address
+    const get = (u, m = 'GET') => fetch(B + u, { method: m }); await get(bye); ok((await call('/admin/mail', { head: { 'x-admin-key': KEY } })).j.left === 0, 'opening the page already unsubscribes')
+    ok((await get(bye.replace('me%40', 'a%40'), 'POST')).status === 400 && (await get('/mail/leave?e=a@audit.test&k=', 'POST')).status === 400, 'somebody else is unsubscribed')
+    ok((await get(bye, 'POST')).status === 200 && (await adm('/admin/mail/send', { ...M, to: 'one', email: 'me@audit.test' })).c === 409, 'unsubscribe does not work')
+    for (const u of ['/mail/img/../accounts.json', '/mail/img/%2e%2e%2faccounts.json', '/mail/x']) ok((await get(u)).status === 404, 'mail file ' + u) }
   // the live agent: in line while offline, one at a time, and nobody but the admin moves it (no AI key here: the fixed texts answer)
   { const wait = () => new Promise((k) => setTimeout(k, 150)), D2 = 'android-audit-phone-000b'; await wait()
     const see = async (t, d, i) => (await call('/api/support/thread?id=' + i, { token: t, dev: d })).j?.thread, a1 = await see(TA, D, id)

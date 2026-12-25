@@ -220,6 +220,14 @@ case "${1:-}" in
   status)  $SSH 'systemctl --no-pager status ms-bot cloudflared | head -20; free -h; df -h / | tail -1' ;;
   restart) $SSH 'systemctl restart ms-bot && echo restarted' ;;
 
+  mailkey)
+    # the key of Resend (news and offers from Shamar). It is typed here, never shown and never written into a file on this phone
+    printf 'Paste the Resend key and press Enter (nothing is shown): '; read -rs K; echo
+    case "$K" in re_*) : ;; *) echo 'That does not look like a Resend key (it starts with re_). Nothing was changed.'; exit 1 ;; esac
+    printf 'RESEND_API_KEY=%s\n' "$K" | $SSH 'umask 077; read -r line; sed -i "/^RESEND_API_KEY=/d" /etc/ms-bot.env; printf "%s\n" "$line" >> /etc/ms-bot.env; chmod 600 /etc/ms-bot.env; systemctl restart ms-bot && sleep 3 && systemctl is-active ms-bot' && echo 'Key saved.'
+    unset K
+    ;;
+
   env)
     shift || true
     [ "$#" -ge 1 ] || { echo 'Usage: vps.sh env KEY=VALUE [KEY2=VALUE2 ...]   (sets it in /etc/ms-bot.env and restarts)'; exit 1; }

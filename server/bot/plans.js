@@ -282,6 +282,8 @@ export function planOfDevice(device) {
   if (!device) return { type: 'new', until: 0, active: true, tier: null }
   return planFrom(db.numbers[devKey(device)] || {})
 }
+/** Paid Pro once (it may be over): of an account or a phone, or of a number. */
+export const paidBefore = (id, number = false) => ((number ? getRec(id) : db.numbers[devKey(id)])?.paidUntil || 0) > 0
 export const hasProDevice = (device) => { const p = planOfDevice(device); return p.type === 'paid' && TIER_RANK[p.tier || ''] >= TIER_RANK.pro }
 /** The parts a phone has from packages: { key: end time }. Pro (everything) is not listed here, see hasProDevice. */
 export const packageOfDevice = (device) => (device ? liveFeats(db.numbers[devKey(device)]) : {})
