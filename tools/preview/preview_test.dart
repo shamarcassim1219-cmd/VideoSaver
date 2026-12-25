@@ -656,6 +656,7 @@ void main() {
         expect(t.getTopLeft(find.text('Statuses')).dy, lessThan(y - 70));
         await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z1_tall.png'));
       }
+      if (n == 'tg') expect(find.text('Downloads').hitTestable(), findsOneWidget); // not under the panel that was pulled up
     }
     expect(find.text('Paste a link'), findsOneWidget);
     await t.tap(find.text('Downloads').first); // the same again: they go away

@@ -78,6 +78,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       return;
     }
     _fold.forward();
+    _tall.reverse(); // each tool starts at its own height, with every tile in reach
     if (was != null) {
       await _rise.animateBack(0, duration: const Duration(milliseconds: 240), curve: Curves.easeIn);
       if (!mounted || turn != _turn) return;
