@@ -777,7 +777,7 @@ const spamTrack = new Map()
   const STATUS_FILE = path.join(dir, 'statuses.json')
   const callLog = readJson(CALLS_FILE, [])       // [{ id, jid, at, video, group, state: ringing|missed|answered|rejected, secs }]
   let statusLog = readJson(STATUS_FILE, [])      // [{ id, jid, at, kind, text }]  (WhatsApp keeps a status 24 hours)
-  const STATUS_KEEP = 26 * 3600_000
+  const STATUS_KEEP = 24 * 3600_000, STATUS_DEL_KEEP = 2 * 24 * 3600_000   // a status its owner deleted stays 2 days
   // Blocked-contacts log: WhatsApp gives no block time, so we record when each number was FIRST SEEN blocked / unblocked.
   const BLOCKLOG_FILE = path.join(dir, 'blocklog.json')
   const blockLog = readJson(BLOCKLOG_FILE, {})   // jid -> { since, unblockedAt }
@@ -805,7 +805,15 @@ const spamTrack = new Map()
     try { writeSecure(CALLS_FILE, callLog) } catch {}
     try { writeSecure(STATUS_FILE, statusLog) } catch {}
   }
-  const pruneStatuses = () => { const cut = Date.now() - STATUS_KEEP; statusLog = statusLog.filter((x) => x.at > cut) }
+  const pruneStatuses = () => { const now = Date.now(); statusLog = statusLog.filter((x) => x.del ? now - x.del < STATUS_DEL_KEEP : now - x.at < STATUS_KEEP) }
+  // somebody took a status back: it is kept (and shown in "Deleted statuses")
+  const statusDeleted = (sid, by) => {
+    const e = statusLog.find((x) => x.id === sid && !x.me)
+    if (!e || e.del) return
+    if (by && normJid(String(by)) !== e.jid && !String(by).endsWith('@lid') && !e.jid.endsWith('@lid')) return
+    e.del = Date.now()
+    saveLogs(); saveChats()
+  }
   const logCall = (c) => {
     if (!c?.id) return
     let e = callLog.find((x) => x.id === c.id)
@@ -851,7 +859,7 @@ const spamTrack = new Map()
   }
 
   // who has a status from the last 24 hours, and when the newest came (the ring around the photo: green = new, grey = watched)
-  const freshStatusFrom = () => { const cut = Date.now() - 24 * 3600_000; const r = new Map(); for (const x of statusLog) if (!x.me && x.at > cut && x.at > (r.get(x.jid) || 0)) r.set(x.jid, x.at); return r }
+  const freshStatusFrom = () => { const cut = Date.now() - 24 * 3600_000; const r = new Map(); for (const x of statusLog) if (!x.me && !x.del && x.at > cut && x.at > (r.get(x.jid) || 0)) r.set(x.jid, x.at); return r }
   const dropMyStatus = (sid) => { const n = statusLog.length; statusLog = statusLog.filter((x) => !(x.me && x.id === sid)); if (statusLog.length !== n) saveLogs() }
 
   // The app keeps one request open while a chat is on the screen; it is answered the moment something changed
@@ -1935,7 +1943,7 @@ const spamTrack = new Map()
       for (const raw of Object.keys(v)) v[raw] = photoVer(v[raw])
       return { v, wait }
     },
-    statuses: () => { pruneStatuses(); return statusLog.map((e) => ({ id: e.id, jid: e.jid, name: chatName(e.jid), at: e.at, kind: e.kind, text: e.text, pic: picOf(e.jid), ...(e.me ? { me: true } : {}) })) },
+    statuses: () => { pruneStatuses(); return statusLog.map((e) => ({ id: e.id, jid: e.jid, name: chatName(e.jid), at: e.at, kind: e.kind, text: e.text, pic: picOf(e.jid), ...(e.me ? { me: true } : {}), ...(e.del ? { del: e.del } : {}) })) },
     report: (period) => buildReport(period, { chatStore, callLog, statusLog: statusLog.filter((e) => !e.me), chatName, picOf, msgMax: MSG_MAX, msgStats, statsStartedAt }),
     lockedCount: () => [...chatStore.keys()].filter((j) => contactStore.get(j)?.locked).length,
     // blocked contacts of the owner's own WhatsApp
@@ -2096,6 +2104,51 @@ const spamTrack = new Map()
         if (String(e?.message || '').includes('conflict') || e?.data === 409) throw new Error('already_in')
         throw new Error('join_failed')
       }
+    },
+    // Forward one message to up to 5 chats, like WhatsApp. A caption written while forwarding goes as its own message
+    // right under it. View-once, deleted and poll messages are never forwarded.
+    forwardMsg: async (fromJid, id, to, caption) => {
+      const sock = session.sock
+      if (!sock || session.status !== 'connected') throw new Error('not_running')
+      const cj = normJid(fromJid)
+      const t = chatStore.get(cj)?.msgs?.find((y) => y.id === String(id))
+      if (!t || t.del || t.ph || t.vo || t.kind === 'poll' || String(t.id).startsWith('app')) throw new Error('gone')
+      const targets = [...new Set((Array.isArray(to) ? to : []).map((j) => String(j).slice(0, 100)).filter((j) => /^[0-9-]+@(s\.whatsapp\.net|g\.us|lid)$/.test(j)).map((j) => normJid(j)))]
+      if (!targets.length) throw new Error('no_target')
+      if (targets.length > 5) throw new Error('too_many')
+      const ci = { isForwarded: true, forwardingScore: 1 }
+      let content, file = null
+      if (!t.kind || t.kind === 'text') content = { text: t.text }
+      else if (t.kind === 'location' && t.loc) content = { location: { degreesLatitude: t.loc.la, degreesLongitude: t.loc.lo, ...(t.loc.n ? { name: t.loc.n } : {}), ...(t.loc.a ? { address: t.loc.a } : {}) } }
+      else if (t.kind === 'contact' && t.ct?.length) {
+        const clean = (v) => String(v || '').replace(/[\r\n;]/g, ' ').trim()
+        content = { contacts: { displayName: clean(t.ct[0].n), contacts: t.ct.map((c) => { const d = String(c.p || '').replace(/\D/g, ''); return { displayName: clean(c.n), vcard: `BEGIN:VCARD\nVERSION:3.0\nFN:${clean(c.n)}\nTEL;type=CELL;waid=${d}:+${d}\nEND:VCARD` } }) } }
+      } else {
+        file = await session.media(t.id).catch(() => null)
+        if (!file?.buf) throw new Error('no_media')
+        const cap = t.caption ? { caption: t.caption } : {}
+        if (t.kind === 'image') content = { image: file.buf, ...cap }
+        else if (t.kind === 'video') content = { video: file.buf, mimetype: file.mime || 'video/mp4', ...cap, ...(t.gif ? { gifPlayback: true } : {}) }
+        else if (t.kind === 'audio') content = t.ptt ? await voiceContent(file.buf) : { audio: file.buf, mimetype: file.mime || 'audio/mpeg' }
+        else if (t.kind === 'sticker') content = { sticker: file.buf }
+        else if (t.kind === 'document') content = { document: file.buf, mimetype: t.mime || file.mime || 'application/octet-stream', fileName: t.file || 'file', ...cap }
+        else throw new Error('gone')
+      }
+      const note = String(caption || '').trim().slice(0, 4000)
+      let sentTo = 0
+      for (const jid of targets) {
+        try {
+          const sent = await sock.sendMessage(jid, { ...content, contextInfo: ci })
+          const mid = sent?.key?.id || ('app' + Date.now())
+          recordMsg({ key: { remoteJid: jid, id: mid, fromMe: true }, message: sent?.message || { conversation: t.text }, messageTimestamp: Math.floor(Date.now() / 1000) })
+          if (file) mcSave(mid, file.buf, file.mime)
+          if (note) await session.sendText(jid, note)
+          sentTo++
+        } catch (e) { console.log(`[forward] failed: ${e?.name || 'Error'}`) }
+        if (targets.length > 1) await new Promise((r) => setTimeout(r, 400))
+      }
+      if (!sentTo) throw new Error('send_failed')
+      return { sent: sentTo, of: targets.length }
     },
     // put an emoji on a message ('' takes it off again)
     reactMsg: async (jid, id, emoji) => {
@@ -2836,6 +2889,7 @@ async function startBot() {
       if (key?.fromMe && typeof update?.status === 'number') setMsgStatus(key.remoteJid, key.id, update.status, key.remoteJidAlt)
       { const ed = update?.message?.editedMessage?.message; if (ed) applyEdit(key, ed) }
       const targetId = revoke?.key?.id || key?.id
+      if (isRevoke && targetId && !key?.fromMe && key?.remoteJid === 'status@broadcast') statusDeleted(targetId, key.participantAlt || key.participant)
       if (settings.antidelete && isRevoke && targetId && !key?.fromMe) onDeleted(sock, targetId).catch(() => {})
     }
   })
@@ -3099,6 +3153,7 @@ async function handle(sock, m) {
   const proto = unwrap(m.message).protocolMessage
   if (proto && (proto.type === 0 || proto.type === 'REVOKE') && proto.key?.id) {
     if (m.key.fromMe && m.key.remoteJid === 'status@broadcast') dropMyStatus(proto.key.id)
+    else if (m.key.remoteJid === 'status@broadcast') statusDeleted(proto.key.id, m.key.participantAlt || m.key.participant)
     if (settings.antidelete) await onDeleted(sock, proto.key.id)
     return
   }

@@ -237,7 +237,7 @@ class BotApi {
       r = await (body == null
               ? http.get(u, headers: _headers)
               : http.post(u, headers: _headers, body: jsonEncode({'device': _device, 'did': _device, ...body})))
-          .timeout(Duration(seconds: path == '/api/pair' || path.startsWith('/api/tgu/') ? 70 : path == '/api/logout' ? 60 : path == '/api/dl' ? 200 : path == '/api/dl/info' ? 90 : path == '/api/dl/stream' ? 110 : path == '/api/dl/link' ? 45 : path == '/api/soundsticker' ? 150 : path == '/api/videocall' ? 240 : path == '/api/chatvideo' ? 240 : path == '/api/chat/send-media' || path == '/api/status/reply' ? 120 : path == '/api/voice/try' || path == '/api/zen/send' ? 60 : 30));
+          .timeout(Duration(seconds: path == '/api/pair' || path.startsWith('/api/tgu/') ? 70 : path == '/api/logout' ? 60 : path == '/api/dl' ? 200 : path == '/api/dl/info' ? 90 : path == '/api/dl/stream' ? 110 : path == '/api/dl/link' ? 45 : path == '/api/soundsticker' ? 150 : path == '/api/videocall' ? 240 : path == '/api/chatvideo' ? 240 : path == '/api/chat/send-media' || path == '/api/chat/forward' || path == '/api/status/reply' ? 120 : path == '/api/voice/try' || path == '/api/zen/send' ? 60 : 30));
     } catch (e) {
       // A VPN that switches on, off or to another server cuts open lines: asking (not sending) once more is safe.
       if (body == null && !again && e is! TimeoutException) {

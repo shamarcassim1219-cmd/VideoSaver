@@ -1344,7 +1344,7 @@ async function handle(req, res) {
   {
     const p = url.pathname
     const toolOf = p === '/api/chats' ? (body.locked === true || body.locked === '1' ? 'locked' : 'chats')
-      : (p === '/api/viewonce' || p === '/api/viewonce/delete' || p === '/api/chat' || p === '/api/chat/seen' || p === '/api/chat/leave' || p === '/api/chat/contact' || p === '/api/chat/send' || p === '/api/chat/send-media' || p === '/api/chat/send-sticker' || p === '/api/chat/send-location' || p === '/api/chat/send-contact' || p === '/api/chat/send-poll' || p === '/api/chat/stickers' || p === '/api/chat/save-sticker' || p === '/api/chat/remove' || p === '/api/chats/clear' || p === '/api/chat/archive' || p === '/api/chat/disappear' || p === '/api/chat/edit' || p === '/api/chat/react' || p === '/api/chat/delete' || p === '/api/chat/older' || p === '/api/profile' || p === '/api/profile/photo' || p === '/api/photos' || p === '/api/deleted') ? 'chats'
+      : (p === '/api/viewonce' || p === '/api/viewonce/delete' || p === '/api/chat' || p === '/api/chat/seen' || p === '/api/chat/leave' || p === '/api/chat/contact' || p === '/api/chat/send' || p === '/api/chat/send-media' || p === '/api/chat/send-sticker' || p === '/api/chat/send-location' || p === '/api/chat/send-contact' || p === '/api/chat/send-poll' || p === '/api/chat/stickers' || p === '/api/chat/save-sticker' || p === '/api/chat/remove' || p === '/api/chats/clear' || p === '/api/chat/archive' || p === '/api/chat/disappear' || p === '/api/chat/edit' || p === '/api/chat/react' || p === '/api/chat/forward' || p === '/api/chat/delete' || p === '/api/chat/older' || p === '/api/profile' || p === '/api/profile/photo' || p === '/api/photos' || p === '/api/deleted') ? 'chats'
       : p === '/api/blocked' ? (body.block || body.unblock ? 'chats' : 'blocked') : p === '/api/meme' ? 'meme' : p.startsWith('/api/soundsticker') ? 'soundsticker' : p === '/api/schedule' ? 'schedule'
       : p === '/api/calls' ? 'calls' : (p === '/api/statuses' || p === '/api/status/reply') ? 'statuses' : p === '/api/report' ? 'report'
       : (p === '/api/presence' || p === '/api/presence/mode') ? 'lastseen'
@@ -2013,6 +2013,25 @@ async function handle(req, res) {
           return send(res, 502, { error: 'send_failed', message: 'WhatsApp could not do this. Please try again.' })
         }
         return send(res, 200, { ok: true, ...s.chatMsgs(jid) })
+      }
+      case '/api/chat/forward': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s?.forwardMsg) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        const jid = String(body.jid || '').slice(0, 100); const mid = String(body.id || '').slice(0, 80)
+        if (!jid || !mid) return send(res, 400, { error: 'no_jid' })
+        let r
+        try { r = await s.forwardMsg(jid, mid, body.to, String(body.caption || '')) }
+        catch (e) {
+          if (e.message === 'gone') return send(res, 404, { error: 'gone', message: 'This message cannot be forwarded.' })
+          if (e.message === 'no_media') return send(res, 404, { error: 'no_media', message: 'The photo or file of this message is not available any more.' })
+          if (e.message === 'too_many') return send(res, 400, { error: 'too_many_to', message: 'You can forward to 5 chats at a time.' })
+          if (e.message === 'no_target') return send(res, 400, { error: 'no_jid', message: 'Choose a chat.' })
+          return send(res, 502, { error: 'send_failed', message: 'WhatsApp could not send this message. Please try again.' })
+        }
+        return send(res, 200, { ok: true, ...r })
       }
       case '/api/chat/edit':
       case '/api/chat/delete': {

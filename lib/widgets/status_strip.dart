@@ -60,7 +60,8 @@ class StatusHeader extends SliverPersistentHeaderDelegate {
   final Gradient? gradient;
   final Color color, text, ringOld, ringFresh;
   final double top; // the status bar
-  const StatusHeader({required this.title, required this.items, this.actions = const [], this.gradient, required this.color, required this.text, required this.ringOld, this.ringFresh = const Color(0xFF25D366), this.top = 0});
+  final bool back; // a back arrow when there is somewhere to go back to (not inside a tab)
+  const StatusHeader({required this.title, required this.items, this.actions = const [], this.gradient, required this.color, required this.text, required this.ringOld, this.ringFresh = const Color(0xFF25D366), this.top = 0, this.back = true});
 
   static const _bar = 56.0, _strip = 102.0;
   @override
@@ -118,7 +119,7 @@ class StatusHeader extends SliverPersistentHeaderDelegate {
             top: 0,
             height: _bar,
             child: Row(children: [
-              if (Navigator.of(context).canPop()) BackButton(color: text) else const SizedBox(width: 16),
+              if (back && Navigator.of(context).canPop()) BackButton(color: text) else const SizedBox(width: 16),
               Flexible(child: DefaultTextStyle.merge(style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: text), maxLines: 1, overflow: TextOverflow.ellipsis, child: title)),
               const SizedBox(width: 10),
               if (small.isNotEmpty && t > 0.6)
