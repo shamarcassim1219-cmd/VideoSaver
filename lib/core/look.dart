@@ -162,6 +162,14 @@ class Look extends ChangeNotifier {
     final d = Uint8List(s * s * 4), f = Uint8List(s * s * 4), dark = VC.dark;
     double ch(int v, int k) => ((v >> (16 - 8 * k)) & 0xFF).toDouble();
     double ease(double t) => t * t * (3 - 2 * t);
+    // a dark cover still gives clear colours on white, not grey
+    int clear(int c) {
+      final top = math.max(c >> 16 & 0xFF, math.max(c >> 8 & 0xFF, c & 0xFF)), k = top == 0 ? 1.0 : (205 / top).clamp(1.0, 4.0);
+      int up(int v) => (v * k).round().clamp(0, 255);
+      return 0xFF000000 | up(c >> 16 & 0xFF) << 16 | up(c >> 8 & 0xFF) << 8 | up(c & 0xFF);
+    }
+
+    final light = [for (final c in _soft) dark ? c : clear(c)];
     for (var y = 0; y < s; y++) {
       final fy = y / (s - 1) * (_n - 1), y0 = fy.floor().clamp(0, _n - 2), ty = ease(fy - y0);
       // strong on top, nothing below two thirds
@@ -171,8 +179,9 @@ class Look extends ChangeNotifier {
         for (var k = 0; k < 3; k++) {
           final p = y0 * _n + x0;
           final v = (ch(_soft[p], k) * (1 - tx) + ch(_soft[p + 1], k) * tx) * (1 - ty) + (ch(_soft[p + _n], k) * (1 - tx) + ch(_soft[p + _n + 1], k) * tx) * ty;
+          final u = (ch(light[p], k) * (1 - tx) + ch(light[p + 1], k) * tx) * (1 - ty) + (ch(light[p + _n], k) * (1 - tx) + ch(light[p + _n + 1], k) * tx) * ty;
           f[o + k] = (v * 0.5).round().clamp(0, 255);
-          d[o + k] = ((dark ? v * 0.72 : v + (255 - v) * 0.12) * a).round().clamp(0, 255); // the points carry their own see-through
+          d[o + k] = ((dark ? v * 0.72 : u + (255 - u) * 0.14) * a).round().clamp(0, 255); // the points carry their own see-through
         }
         d[o + 3] = (a * 255).round();
         f[o + 3] = 255;

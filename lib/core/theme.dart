@@ -116,7 +116,7 @@ ThemeData appTheme() {
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       backgroundColor: VC.dark ? const Color(0xFF2C2C32) : const Color(0xFF1C1C20),
-      contentTextStyle: const TextStyle(color: Colors.white, fontSize: 15),
+      contentTextStyle: letters.bodyMedium!.copyWith(color: Colors.white, fontSize: 16),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
     ),
     dialogTheme: DialogThemeData(backgroundColor: VC.dialog, surfaceTintColor: Colors.transparent, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30))),

@@ -225,10 +225,18 @@ class _PlayerPageState extends State<PlayerPage> {
           if (full) return Padding(padding: const EdgeInsets.fromLTRB(24, 0, 24, 14), child: Align(alignment: Alignment.bottomLeft, child: _names(s, size: 32)));
           if (Music.I.look == PlayerLook.vinyl) {
             final d = math.min(b.maxWidth - 56, b.maxHeight - 110).clamp(120.0, 420.0);
-            return Column(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-              _Vinyl(s, size: d),
-              Padding(padding: const EdgeInsets.symmetric(horizontal: 26), child: _names(s, align: TextAlign.center)),
-            ]);
+            return Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: SizedBox(
+                  width: b.maxWidth,
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    _Vinyl(s, size: d),
+                    Padding(padding: const EdgeInsets.fromLTRB(26, 22, 26, 0), child: _names(s, align: TextAlign.center)),
+                  ]),
+                ),
+              ),
+            );
           }
           final w = math.min(b.maxWidth - 48, b.maxHeight - 124).clamp(120.0, 440.0);
           return Center(

@@ -76,7 +76,8 @@ class _OneState extends State<_One> {
             const SizedBox(height: 7),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 3),
-              child: Text(x.name, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, height: 1.18, color: VC.text)),
+              // one word is never cut in two: it gets a little smaller
+              child: !x.name.contains(' ') ? FittedBox(fit: BoxFit.scaleDown, child: Text(x.name, maxLines: 1, style: TextStyle(fontSize: 13.5, height: 1.18, color: VC.text))) : Text(x.name, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, height: 1.18, color: VC.text)),
             ),
           ]),
         ),

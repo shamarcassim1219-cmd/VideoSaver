@@ -102,7 +102,7 @@ class _NowCardState extends State<NowCard> with SingleTickerProviderStateMixin {
 }
 
 /// These cards have a fixed height: very big letters stop growing here.
-Widget _calm(BuildContext context, Widget child) => MediaQuery.withClampedTextScaling(maxScaleFactor: 1.05, child: child);
+Widget _calm(BuildContext context, Widget child) => MediaQuery.withClampedTextScaling(maxScaleFactor: 1, child: child);
 
 /// How far the songs are scrolled: 0 = the card is big, 1 = it is the bar on top.
 double _folded(ScrollController c) => c.hasClients && c.positions.length == 1 ? (c.offset / 300).clamp(0.0, 1.0) : 0;
@@ -156,7 +156,7 @@ class _SongCardState extends State<_SongCard> {
     double mix(double a, double z) => a + (z - a) * e;
     final h = _SongCard.height(b), w = b.maxWidth;
     final left = mix(20, 72), width = mix(w - 40, w - 72 - 14), tall = mix(h, 62);
-    final pic = mix(width, 46), picH = mix(tall, 46);
+    final names = mix(84, 62), pic = mix(width, 46), picH = math.min(mix(h, 46), tall - mix(0, 8));
     void open(BuildContext c) => m.now != null ? openPlayer(c, grow: true) : s == null ? null : m.play(m.recent.isNotEmpty ? m.recent : top, 0);
     return Stack(children: [
       if (e < .6)
@@ -210,12 +210,12 @@ class _SongCardState extends State<_SongCard> {
                 child: Stack(children: [
                   Positioned(left: mix(0, 8), top: mix(0, 8), child: Cover(s, size: pic, height: picH, radius: mix(0, 23), px: 544)),
                   // the names stand on glass while the card is big
-                  if (e < 1) Positioned(left: 0, right: 0, bottom: 0, height: 84, child: Opacity(opacity: 1 - e, child: DecoratedBox(decoration: BoxDecoration(color: VC.dark ? const Color(0xD91C1C20) : const Color(0xD9FFFFFF))))),
+                  if (e < 1) Positioned(left: 0, right: 0, bottom: 0, height: names, child: Opacity(opacity: ((1 - e) * 5).clamp(0.0, 1.0), child: DecoratedBox(decoration: BoxDecoration(color: VC.dark ? const Color(0xEB1C1C20) : const Color(0xEBFFFFFF))))),
                   Positioned(
                     left: mix(20, 66),
                     right: mix(76, 62),
-                    top: mix(tall - 84, 0),
-                    height: mix(84, 62),
+                    bottom: 0, // the names stay at the bottom of the card all the way
+                    height: names,
                     child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(s?.title ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: mix(25, 18), height: 1.15, fontWeight: FontWeight.w700, letterSpacing: -.4, color: VC.text)),
                       Text(s?.artist ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: mix(17, 15.5), color: VC.sub)),

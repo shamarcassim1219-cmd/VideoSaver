@@ -2983,11 +2983,11 @@ class _ChatPageState extends State<ChatPage> {
           margin: const EdgeInsets.symmetric(vertical: 8),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
           decoration: BoxDecoration(
-            color: VC.dark ? const Color(0xFF182229) : const Color(0xFFFFF4C9).withAlpha(235),
+            color: VC.dark ? const Color(0xFF2A2A30) : Colors.white.withAlpha(215),
             borderRadius: BorderRadius.circular(10),
             boxShadow: [BoxShadow(color: Colors.black.withAlpha(18), blurRadius: 2, offset: const Offset(0, 1))],
           ),
-          child: Text(_dayLabel(ms), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: VC.dark ? Colors.white70 : const Color(0xFF54656F))),
+          child: Text(_dayLabel(ms), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: VC.dark ? Colors.white70 : VC.sub)),
         ),
       );
 
