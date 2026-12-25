@@ -877,7 +877,7 @@ void main() {
     expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
     _zenNew = false;
   });
-  shot('n6_chat', () => const ChatPage({'id': 'a1', 'name': 'nimali', 'pv': 0}), then: (t) async {
+  shot('n6_chat', () => const FriendChat({'id': 'a1', 'name': 'nimali', 'pv': 0}), then: (t) async {
     await _wait(t, 8);
     expect(find.text('මේක අහලා බලන්න'), findsOneWidget);
     expect(find.text('Wow!'), findsOneWidget);
@@ -974,7 +974,7 @@ void main() {
     'mfriends': () => const MusicPageHome(tab: 3),
     'mboards': () => const MusicPageHome(tab: 4),
     'mjoin': () { _zenNew = true; return const MusicPageHome(tab: 3); },
-    'mchat': () => const ChatPage({'id': 'a1', 'name': 'nimali', 'pv': 0}),
+    'mchat': () => const FriendChat({'id': 'a1', 'name': 'nimali', 'pv': 0}),
     'mperson': () => const PersonPage('a1'),
     'msound': () => const SoundPage(),
     'mmix': () => const MixPage(),

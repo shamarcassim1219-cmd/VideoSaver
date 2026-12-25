@@ -165,7 +165,7 @@ try {
   // Zane Music: open by itself, and only its private half (no public room, no status, no open words)
   { const da = 'android-zen-a-0001', dbb = 'android-zen-b-0001', fr = (t, u, body) => call('/api/friends/' + u, { token: t, dev: t === TA ? da : dbb, body }), mu = (t, u, body) => call('/api/music/' + u, { token: t, dev: t === TA ? da : t === TB ? dbb : 'android-zen-o-0001', body })
     const A = (await fr(TA, 'me', {})).j?.me?.id, B = (await fr(TB, 'me', {})).j?.me?.id; ok(A && B, 'friends me')
-    ok((await call('/api/music/open', { dev: 'android-zen-n-0001' })).j?.open === true && (await call('/api/music/board', { dev: 'android-zen-n-0001' })).c === 401 && (await call('/api/friends/list', { dev: 'android-zen-n-0001' })).c === 401, 'music without a login')
+    ok((await call('/api/music/open')).c === 401 && (await mu(TA, 'open')).j?.open === true && (await call('/api/music/board', { dev: 'android-zen-n-0001' })).c === 401 && (await call('/api/friends/list', { dev: 'android-zen-n-0001' })).c === 401, 'music without a login')
     ok((await fr(TA, 'chat', { with: 'all' })).c === 404 && (await fr(TA, 'send', { with: 'all', box: 'A'.repeat(80) })).c === 404 && (await fr(TA, 'status/add', { text: 'x' })).c === 404, 'the public room is in Zane Music')
     ok((await fr(TA, 'send', { with: B, text: 'open words' })).j?.error === 'not_locked', 'open words are taken')
     for (const b of ['x', 5, null, '<script>'.repeat(20), 'A'.repeat(13_000)]) ok((await fr(TA, 'send', { with: B, box: b })).c === 400, 'odd box ' + String(b).slice(0, 10))
@@ -201,7 +201,7 @@ try {
     // Shamar
     ok((await call('/admin/music', { token: TA, body: { mode: 'off' } })).c === 401 && (await call('/admin/music', { token: TA })).c === 401, 'admin music without the key')
     const st = await adm('/admin/music', { email: 'a@audit.test', off: true }); ok(st.j?.users >= 2 && st.j.today >= 2 && st.j.top.length === 0 && (await mu(TB, 'board')).j.top.length === 0, 'out of the board'); await adm('/admin/music', { email: 'a@audit.test', off: false })
-    ok((await adm('/admin/music', { mode: 'off' })).c === 200 && (await call('/api/music/open', { dev: 'android-zen-n-0001' })).j?.open === false && (await mu(TA, 'board')).c === 403 && (await fr(TA, 'list')).c === 403, 'music off'); await adm('/admin/music', { mode: 'on' }) }
+    ok((await adm('/admin/music', { mode: 'off' })).c === 200 && (await mu(TA, 'open')).j?.open === false && (await mu(TA, 'board')).c === 403 && (await fr(TA, 'list')).c === 403, 'music off'); await adm('/admin/music', { mode: 'on' }) }
   ok((await adm('/admin/zen', { on: false })).c === 200 && (await zen(TA, 'chat', { with: 'all' })).c === 403, 'Zen Chat cannot be closed')
   // money: many buys in the same moment, own prices, minus days
   const W = (body) => call('/api/wallet/buy', { token: TA, dev: 'android-audit-phone-000a', body })

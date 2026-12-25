@@ -353,7 +353,7 @@ class _MusicPageHomeState extends State<MusicPageHome> {
           await Social.I.who();
         } catch (_) {}
       }
-      if (widget.open.startsWith('chat:') && mounted) _open(context, ChatPage({'id': widget.open.substring(5)}));
+      if (widget.open.startsWith('chat:') && mounted) _open(context, FriendChat({'id': widget.open.substring(5)}));
     });
   }
 

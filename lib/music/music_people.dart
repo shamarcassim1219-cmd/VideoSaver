@@ -245,7 +245,7 @@ class _FriendsTabState extends State<_FriendsTab> with WidgetsBindingObserver {
         title: Text(_nameOf(u), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, color: VC.text)),
         subtitle: Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, color: n > 0 ? VC.text : VC.sub, fontWeight: n > 0 ? FontWeight.w600 : null)),
         trailing: n > 0 ? _Count(n) : null,
-        onTap: () => _go(ChatPage(u.cast<String, dynamic>())),
+        onTap: () => _go(FriendChat(u.cast<String, dynamic>())),
       );
 
   Widget _ask1(Map a) {
@@ -509,7 +509,7 @@ class _PersonPageState extends State<PersonPage> {
               padding: const EdgeInsets.fromLTRB(13, 14, 13, 0),
               child: Row(children: [
                 big(follows ? tx('Following') : asked ? tx('Requested') : tx('Follow'), follows || asked ? VC.card : VC.green, follows || asked ? VC.text : _white, () => _do(() => Social.post('follow', {'user': widget.id, 'on': !(follows || asked)}))),
-                big(tx('Message'), const Color(0xFFF2B33D), const Color(0xFF3A2600), () => _open(context, ChatPage(u))),
+                big(tx('Message'), const Color(0xFFF2B33D), const Color(0xFF3A2600), () => _open(context, FriendChat(u))),
               ]),
             ),
           if (song != null) ...[
@@ -571,15 +571,15 @@ Future<String> wordsOf(Map m, String person) async {
   return me + switch (w['t']) { 'song' => '🎵 ${(w['s'] as Map?)?['title'] ?? ''}', 'photo' => '📷 ${w['x'] ?? ''}', 'voice' => '🎤 0:${'${w['secs'] ?? 0}'.padLeft(2, '0')}', _ => '${w['x'] ?? ''}' };
 }
 
-class ChatPage extends StatefulWidget {
+class FriendChat extends StatefulWidget {
   final Map<String, dynamic> other;
   final Song? song; // sent at once
-  const ChatPage(this.other, {super.key, this.song});
+  const FriendChat(this.other, {super.key, this.song});
   @override
-  State<ChatPage> createState() => _ChatPageState();
+  State<FriendChat> createState() => _ChatPageState();
 }
 
-class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
+class _ChatPageState extends State<FriendChat> with WidgetsBindingObserver {
   late Map<String, dynamic> _o = widget.other;
   late final String _id = '${widget.other['id']}';
   final _msgs = <Map<String, dynamic>>[];
@@ -1106,7 +1106,7 @@ class _PickFriendState extends State<PickFriend> {
         _BackHead(tx('Send to a friend')),
         Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 8), child: Glass(radius: 22, padding: const EdgeInsets.all(10), child: Row(children: [Cover(widget.song, size: 50), const SizedBox(width: 12), Expanded(child: Text(widget.song.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, color: VC.text)))]))),
         if (_l == null) const _Wait(height: 200) else if (_l!.isEmpty) Padding(padding: const EdgeInsets.all(40), child: Center(child: TextButton(onPressed: () => _open(context, const FindPeople()), child: Text(tx('Find people'))))),
-        for (final u in _l ?? const <Map>[]) ListTile(contentPadding: const EdgeInsets.symmetric(horizontal: 20), leading: Face(u), title: Text(_nameOf(u), style: TextStyle(fontWeight: FontWeight.w700, color: VC.text)), trailing: Icon(Icons.send_rounded, color: VC.green), onTap: () => Navigator.of(context).pushReplacement(smoothRoute(ChatPage(u.cast<String, dynamic>(), song: widget.song)))),
+        for (final u in _l ?? const <Map>[]) ListTile(contentPadding: const EdgeInsets.symmetric(horizontal: 20), leading: Face(u), title: Text(_nameOf(u), style: TextStyle(fontWeight: FontWeight.w700, color: VC.text)), trailing: Icon(Icons.send_rounded, color: VC.green), onTap: () => Navigator.of(context).pushReplacement(smoothRoute(FriendChat(u.cast<String, dynamic>(), song: widget.song)))),
       ]));
 }
 
