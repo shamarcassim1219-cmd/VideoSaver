@@ -28,6 +28,10 @@ class PushService : FirebaseMessagingService() {
     override fun onMessageReceived(m: RemoteMessage) {
         if (!enabled(this)) return   // Settings > Notifications is off
         val d = m.data
+        if (d["type"] == "zen") {   // Zen Chat: the push has no words, they are asked from our server
+            ZenNotify.refresh(applicationContext)
+            return
+        }
         if (d["type"] == "notice") {
             // message from Shamar -> Notifications
             val title = d["title"].orEmpty().ifBlank { "Zanebot" }
@@ -89,6 +93,7 @@ class PushService : FirebaseMessagingService() {
         /** Create the channels at start-up so they show in the phone's notification settings and a notification never waits on them. */
         fun createChannels(c: Context) {
             if (Build.VERSION.SDK_INT < 26) return
+            ZenNotify.createChannel(c)
             val nm = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             for ((id, name) in listOf(CHANNEL to "App updates", CHANNEL_NEWS to "News from Zanebot", "support" to "Replies from Local Team")) {
                 if (nm.getNotificationChannel(id) == null) nm.createNotificationChannel(NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH))

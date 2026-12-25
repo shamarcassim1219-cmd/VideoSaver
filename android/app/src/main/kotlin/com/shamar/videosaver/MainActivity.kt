@@ -66,6 +66,27 @@ class MainActivity : FlutterActivity() {
         setIntent(intent)
     }
 
+    override fun onResume() {
+        super.onResume()
+        ZenNotify.appFront = true
+    }
+
+    override fun onPause() {
+        ZenNotify.appFront = false
+        super.onPause()
+    }
+
+    /** A Zen Chat profile link that opened the app: https://bot.zanebot.online/u/<id> (read once). */
+    private fun linkRoute(): String? {
+        val i = intent ?: return null
+        val u = i.data ?: return null
+        if (i.action != Intent.ACTION_VIEW || u.scheme != "https" || u.host != "bot.zanebot.online") return null
+        val parts = u.pathSegments
+        i.data = null
+        if (parts.size != 2 || parts[0] != "u" || !Regex("[a-f0-9]{16}").matches(parts[1])) return null
+        return "zen:u:" + parts[1]
+    }
+
     private fun readShare(): Map<String, String>? {
         val i = intent ?: return null
         if (i.action != Intent.ACTION_SEND) return null
@@ -105,7 +126,7 @@ class MainActivity : FlutterActivity() {
                     // which screen this launch/resume should jump to, set by a notification tap (see
                     // PushService.kt). Read once then cleared, so re-opening the app normally doesn't repeat it.
                     "pendingRoute" -> {
-                        val r = intent?.getStringExtra("route")
+                        val r = intent?.getStringExtra("route") ?: linkRoute()
                         intent?.removeExtra("route")
                         result.success(r)
                     }
@@ -162,6 +183,20 @@ class MainActivity : FlutterActivity() {
                     "open" -> { MediaSaver.open(this, uri, mime); result.success(true) }
                     "share" -> { MediaSaver.share(this, uri, mime); result.success(true) }
                     "play" -> { MediaSaver.play(this, uri, mime); result.success(true) }
+                    "zenSetup" -> {
+                        ZenNotify.setup(this, call.argument<String>("key").orEmpty(), call.argument<String>("device").orEmpty(), call.argument<String>("server").orEmpty())
+                        ZenNotify.cancelAll(this)
+                        result.success(true)
+                    }
+                    "zenHide" -> {
+                        call.argument<Boolean>("on")?.let { ZenNotify.setHidden(this, it) }
+                        result.success(ZenNotify.hidden(this))
+                    }
+                    "zenHere" -> {
+                        ZenNotify.here = call.argument<String>("chat").orEmpty()
+                        if (ZenNotify.here.isNotEmpty()) ZenNotify.cancel(this, ZenNotify.here)
+                        result.success(true)
+                    }
                     // no screenshots and no screen recording while a photo of Zen Chat is open
                     "secure" -> {
                         val flag = android.view.WindowManager.LayoutParams.FLAG_SECURE

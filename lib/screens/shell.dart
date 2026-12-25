@@ -25,6 +25,7 @@ import 'bots_screen.dart';
 import 'settings_screen.dart';
 import 'support_screen.dart';
 import 'wallet_screen.dart';
+import 'zen_chat.dart';
 
 /// The app: two tabs (Bots, Settings). Follows the admin's switches (app stop, ban, parts turned off) while open.
 class Shell extends StatefulWidget {
@@ -95,7 +96,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
     }
     // back to the main screen first, so the target is what the person sees
     Navigator.of(context).popUntil((x) => x.isFirst);
-    if (r == 'support') {
+    if (r == 'zen' || r.startsWith('zen:')) {
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => ZenChatPage(open: r!.length > 4 ? r.substring(4) : '')));
+    } else if (r == 'support') {
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => const HelpChatScreen()));
     } else if (r == 'wallet') {
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WalletScreen()));

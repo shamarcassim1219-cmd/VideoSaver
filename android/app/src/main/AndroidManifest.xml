@@ -52,7 +52,17 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="image/*" />
             </intent-filter>
+            <!-- a shared Zen Chat profile link opens that profile -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="bot.zanebot.online" android:pathPrefix="/u/" />
+            </intent-filter>
+            <!-- the link is read by MainActivity, not turned into a page route by Flutter -->
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
         </activity>
+        <receiver android:name=".ZenReplyReceiver" android:exported="false" />
         <!-- background updates: Android tells us when the download is finished, and a check every 6 hours on Wi-Fi -->
         <receiver
             android:name=".UpdateReceiver"
