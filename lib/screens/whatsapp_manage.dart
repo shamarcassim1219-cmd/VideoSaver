@@ -375,7 +375,7 @@ class _WhatsAppManagePageState extends State<WhatsAppManagePage> {
                 Wrap(spacing: 8, runSpacing: 4, children: [
                   for (final n in names) ChoiceChip(label: Text(n), selected: n == name, showCheckmark: false, selectedColor: VC.green, labelStyle: TextStyle(color: n == name ? Colors.white : VC.text), onSelected: (_) => set(() => name = n)),
                 ]),
-              TextField(controller: c, autofocus: true, maxLength: 400, decoration: InputDecoration(hintText: hint, counterText: ''), onSubmitted: (_) => Navigator.pop(d, true)),
+              TextField(controller: c, autofocus: true, maxLength: 400, decoration: InputDecoration(hintText: hint.isEmpty ? tx('Name or words') : hint, counterText: ''), onSubmitted: (_) => Navigator.pop(d, true)),
             ]),
             actions: [
               TextButton(onPressed: () => Navigator.pop(d, false), child: Text(tr('cancel'))),

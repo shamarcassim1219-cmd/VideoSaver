@@ -45,8 +45,8 @@ function msg(text, { on, group, about } = {}) {
 const p = { on: photoMsg }, st = { on: stickerMsg }, g = { group: true }, ga = { group: true, about: true }
 const TESTS = [
   ['.menu'], ['.menu more'], ['.alive'], ['.ping'], ['.owner'], ['.founder'], ['.settings', { want: /Settings/ }], ['.language'],
-  ['.lock abcd hello'], ['.hide secret', p], ['.prank'], ['.boom 5 hello'],
-  ['.save', p], ['.dl https://www.tiktok.com/@scout2015/video/6718335390845095173'], ['.song shape of you'], ['.video despacito'], ['.yts adele hello'], ['.lyrics hello adele'], ['.songinfo hello adele'],
+  ['.lock abcd hello'], ['.hide secret', p], ['.prank', { want: /people you already chat with/ }], ['.boom 5 hello'],
+  ['.save', p], ['.dl https://www.tiktok.com/@scout2015/video/6718335390845095173'], ['.song shape of you'], ['.song manike mage hithe'], ['.video despacito'], ['.yts adele hello'], ['.lyrics hello adele'], ['.songinfo hello adele'],
   ['.sticker', p], ['.take pack|me', st], ['.toimg', st], ['.getpp 94700000002'],
   ['.enhance', p], ['.removebg', p], ['.blur', p], ['.grey', p], ['.invert', p],
   ['.editor'], ['.logo', {}], ['.logo neon Zanebot'], ['.logo gold Zanebot'], ['.vdl https://streamable.com/moo'], ['.movie Inception'], ['.tv Friends'], ['.anime Naruto'], ['.trailer Inception'], ['.wiki Sri Lanka'], ['.define water'], ['.country Sri Lanka'], ['.github torvalds'],

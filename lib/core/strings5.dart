@@ -854,6 +854,7 @@ const Map<String, List<String>> kUi = {
   '10 photos at a time.': ['එක පාරට photos 10යි.', 'ஒரே நேரத்தில் 10 photos.'],
   'Choose more': ['කීපයක් තෝරන්න', 'பலவற்றைத் தேர்ந்தெடு'],
   'Choose photos': ['Photos තෝරන්න', 'Photos தேர்ந்தெடு'],
+  'Name or words': ['නමක් හෝ වචන', 'பெயர் அல்லது சொற்கள்'],
   'Run': ['Run කරන්න', 'இயக்கு'],
   'Contacts': ['Contacts', 'Contacts'],
   'Messages': ['Messages', 'Messages'],

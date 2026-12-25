@@ -80,7 +80,7 @@ export function nearCommand(word) {
   return best
 }
 /** What the app's run button does with a line of a group: { names, hint }, or null when it needs a photo, a reply or a group. */
-const BY_HAND = new Set(['hide', 'reveal', 'boom', 'send', 'save', 'sticker', 'take', 'toimg', 'enhance', 'removebg', 'blur', 'ttt', 'ship', 'me'])
+const BY_HAND = new Set(['hide', 'reveal', 'boom', 'prank', 'send', 'save', 'sticker', 'take', 'toimg', 'enhance', 'removebg', 'blur', 'ttt', 'ship', 'me'])
 export function runOf(group, line) {
   if (group === 'group' || !line.startsWith('.')) return null
   const names = line.split(' / ').map((x) => x.trim().split(/\s+/)[0].replace(/^\./, ''))
