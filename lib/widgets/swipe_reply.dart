@@ -15,7 +15,7 @@ class SwipeReply extends StatefulWidget {
 
 class _SwipeReplyState extends State<SwipeReply> with SingleTickerProviderStateMixin {
   static const _at = 62.0, _max = 84.0;
-  late final _back = AnimationController(vsync: this, duration: const Duration(milliseconds: 260))
+  late final AnimationController _back = AnimationController(vsync: this, duration: const Duration(milliseconds: 260))
     ..addListener(() => setState(() => _x = _from * (1 - Curves.easeOutBack.transform(_back.value))));
   double _x = 0, _from = 0;
   bool _armed = false;
