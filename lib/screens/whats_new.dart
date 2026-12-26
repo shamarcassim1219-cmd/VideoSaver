@@ -275,9 +275,9 @@ class _Fixed extends StatelessWidget {
   Widget build(BuildContext context) => Center(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           for (final (i, (icon, c, s)) in [
-            (Icons.library_music_rounded, const Color(0xFF7A5BD0), tx('A new Library')),
-            (Icons.explore_rounded, const Color(0xFF1F95E8), tx('A new Explore')),
-            (Icons.compress_rounded, const Color(0xFF22B84A), tx('A smaller app')),
+            (Icons.hourglass_bottom_rounded, const Color(0xFF7A5BD0), tx('7 days free')),
+            (Icons.bolt_rounded, const Color(0xFF1F95E8), tx('Chats send at once')),
+            (Icons.local_offer_rounded, const Color(0xFFE8368F), tx('Offers to claim')),
           ].indexed)
             Padding(
               padding: EdgeInsets.only(bottom: i == 2 ? 0 : 14, left: i == 1 ? 26 : 0, right: i == 1 ? 0 : 26),

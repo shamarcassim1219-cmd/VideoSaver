@@ -1096,11 +1096,10 @@ const Map<String, List<String>> kUi = {
   'Talk with everybody on Zanora': ['Zanora එකේ හැමෝම එක්ක කතා කරන්න', 'Zanora-வில் அனைவருடனும் பேசுங்கள்'],
   'New songs every day, they never end': ['හැමදාම අලුත් songs, ඉවරයක් නෑ', 'தினமும் புதிய songs, முடிவே இல்லை'],
   'Also new': ['තවත් අලුත්', 'மேலும் புதியவை'],
-  'A new Library': ['අලුත් Library එකක්', 'புதிய Library'],
-  'A new Explore': ['අලුත් Explore එකක්', 'புதிய Explore'],
+  'Chats send at once': ['Message එක එවෙලේම යනවා', 'செய்தி உடனே செல்லும்'],
+  'Offers to claim': ['ගන්න පුළුවන් offers', 'பெறக்கூடிய offers'],
   'Top picks for you': ['ඔයාට හොඳම ටික', 'உங்களுக்கான சிறந்தவை'],
   'Recently played': ['ළඟදී අහපු songs', 'சமீபத்தில் கேட்டவை'],
   '{a} and more': ['{a} සහ තවත්', '{a} மற்றும் பலர்'],
   '{a} mix': ['{a} mix', '{a} mix'],
-  'A smaller app': ['App එක තවත් පොඩියි', 'சிறிய app'],
 };
