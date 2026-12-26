@@ -422,7 +422,7 @@ Widget _shelfOf(BuildContext context, String t, List<Song> l) => Column(crossAxi
 /// The songs of the first page, kept for some hours. The search shows the first row too.
 class _Fresh {
   static final _y = DateTime.now().year;
-  static final rows = [('සිංහල', 'sinhala songs'), ('தமிழ்', 'tamil hit songs $_y'), ('Hindi', 'hindi hit songs $_y'), ('English', 'top english hits $_y')];
+  static final rows = [('Sinhala', 'sinhala songs'), ('Tamil', 'tamil hit songs $_y'), ('Hindi', 'hindi hit songs $_y'), ('English', 'top english hits $_y')];
   static final top = ValueNotifier<List<Song>?>(null);
   static final got = <int, List<Song>>{};
   static DateTime _when = DateTime(2000);

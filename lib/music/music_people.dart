@@ -1421,7 +1421,7 @@ class _BoardsTabState extends State<_BoardsTab> {
         SizedBox(
           height: 52,
           child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 18), children: [
-            for (final (k, t) in [('all', tx('All')), ('si', 'සිංහල'), ('love', tx('Love')), ('night', tx('Night')), ('jam', 'Jam')])
+            for (final (k, t) in [('all', tx('All')), ('si', 'Sinhala'), ('love', tx('Love')), ('night', tx('Night')), ('jam', 'Jam')])
               Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(label: Text(t), selected: _cat == k, showCheckmark: false, selectedColor: VC.green, backgroundColor: VC.card, side: BorderSide.none, shape: const StadiumBorder(), labelStyle: TextStyle(fontWeight: FontWeight.w700, color: _cat == k ? _white : VC.text), onSelected: (_) { setState(() => _cat = k); _load(); })),
           ]),
         ),

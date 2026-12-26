@@ -53,7 +53,7 @@ class DownloadsPanel extends StatelessWidget {
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
                     child: Row(children: [
-                      AppIcon(_look(x.mime).$1, _look(x.mime).$2, size: 46),
+                      _Pic(x),
                       const SizedBox(width: 14),
                       Expanded(child: Text(x.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, height: 1.2, fontWeight: FontWeight.w500, color: VC.text))),
                     ]),
@@ -63,4 +63,33 @@ class DownloadsPanel extends StatelessWidget {
           );
         },
       );
+}
+
+/// The picture of a saved video or photo; its icon while there is none (a song, or the file was deleted).
+class _Pic extends StatelessWidget {
+  final DlItem x;
+  const _Pic(this.x);
+  @override
+  Widget build(BuildContext context) {
+    final (icon, color) = DownloadsPanel._look(x.mime);
+    return FutureBuilder<Uint8List?>(
+      key: ValueKey(x.uri),
+      future: Downloads.I.pic(x),
+      builder: (_, s) {
+        final none = AppIcon(icon, color, size: 50), b = s.data;
+        if (b == null) return none;
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(14),
+          child: SizedBox.square(
+            dimension: 50,
+            child: Stack(fit: StackFit.expand, children: [
+              Image.memory(b, fit: BoxFit.cover, gaplessPlayback: true, errorBuilder: (_, __, ___) => none),
+              if (x.mime.startsWith('video/'))
+                const Center(child: DecoratedBox(decoration: BoxDecoration(color: Color(0x73000000), shape: BoxShape.circle), child: Padding(padding: EdgeInsets.all(2), child: Icon(Icons.play_arrow_rounded, size: 18, color: Colors.white)))),
+            ]),
+          ),
+        );
+      },
+    );
+  }
 }

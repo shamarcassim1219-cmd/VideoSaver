@@ -522,6 +522,13 @@ class Downloads extends ChangeNotifier {
   static Future<String> getTempDir() async => (await const MethodChannel('ms/update').invokeMethod<String>('cacheDir')) ?? Directory.systemTemp.path;
 
   Future<bool> exists(DlItem i) async => (await _ch.invokeMethod<bool>('exists', {'uri': i.uri})) ?? false;
+
+  /// A small picture out of the saved file itself: the addresses of the covers on TikTok and Instagram stop working after some days.
+  final _pics = <String, Future<Uint8List?>>{};
+  Future<Uint8List?> pic(DlItem i) => !i.mime.startsWith('video/') && !i.mime.startsWith('image/')
+      ? Future.value()
+      : _pics[i.uri] ??= _ch.invokeMethod<Uint8List>('thumb', {'uri': i.uri, 'mime': i.mime}).then<Uint8List?>((b) => b, onError: (_) => null);
+
   Future<void> open(DlItem i) => openFile(i.uri, i.mime);
   static Future<void> openFile(String uri, String mime) => _ch.invokeMethod('open', {'uri': uri, 'mime': mime});
   Future<void> share(DlItem i) => _ch.invokeMethod('share', {'uri': i.uri, 'mime': i.mime});

@@ -14,13 +14,13 @@ import 'strings_ta.dart';
 import 'ios_gate.dart';
 import 'native.dart';
 
-/// One language for the whole app AND the WhatsApp bot. The app offers English, Sinhala and Tamil only
-/// (the server still understands the older Singlish / Tanglish codes, an old saved choice is moved to Sinhala / Tamil).
+/// One language for the whole app AND the WhatsApp bot. The app offers English and Tamil. An old choice of
+/// Sinhala becomes English. The bot's own language and the assistant's answers are not touched by this.
 class Lang extends ChangeNotifier {
   Lang._();
   static final Lang I = Lang._();
 
-  static const codes = ['en', 'si', 'ta'];
+  static const codes = ['en', 'ta'];
   static const labels = {
     'en': 'English',
     'si': 'සිංහල',
@@ -42,16 +42,13 @@ class Lang extends ChangeNotifier {
   Future<void> init() async {
     _p = await SharedPreferences.getInstance();
     var saved = _p.getString('lang');
-    if (saved == 'singlish' || saved == 'tanglish') {
-      saved = saved == 'singlish' ? 'si' : 'ta';
-      await _p.setString('lang', saved);
-      await _p.setBool('botLangPending', true); // tell the bot too
-    }
+    if (saved == 'tanglish') await _p.setString('lang', saved = 'ta');
+    if (saved == 'si' || saved == 'singlish') await _p.setString('lang', saved = 'en');
     if (saved != null && codes.contains(saved)) {
       code = saved;
     } else {
       final sys = PlatformDispatcher.instance.locale.languageCode;
-      code = sys == 'si' ? 'si' : (sys == 'ta' ? 'ta' : 'en');
+      code = sys == 'ta' ? 'ta' : 'en';
     }
   }
 

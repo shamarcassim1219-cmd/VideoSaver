@@ -57,6 +57,8 @@ import 'package:videosaver/music/social.dart';
 import 'package:videosaver/music/taste.dart';
 import 'package:cryptography/cryptography.dart' as x;
 import 'package:videosaver/screens/video_call_page.dart';
+import 'package:videosaver/core/downloads.dart';
+import 'package:videosaver/screens/downloads_page.dart';
 import 'package:videosaver/screens/wallet_screen.dart';
 import 'package:videosaver/widgets/trim_bar.dart';
 
@@ -402,6 +404,7 @@ Future<void> _start(WidgetTester t, {bool login = true}) async {
     m.setMockMethodCallHandler(MethodChannel(n), (c) async => null);
   }
   m.setMockMethodCallHandler(const MethodChannel('zane/media'), (c) async => switch (c.method) {
+        'thumb' => '${(c.arguments as Map)['uri']}'.endsWith('gone') ? null : File('assets/boxes/box_wa.png').readAsBytesSync(),
         'galleryAsk' => true,
         'galleryList' => ['1', '2', '3', '4', '5', '6', '7'],
         'galleryThumb' || 'galleryPhoto' => File('assets/boxes/box_wa.png').readAsBytesSync(),
@@ -414,7 +417,7 @@ Future<void> _start(WidgetTester t, {bool login = true}) async {
   Social.I.me = null;
 }
 
-Widget _app(Widget w) => MaterialApp(debugShowCheckedModeBanner: false, theme: _roboto(appTheme()), builder: (c, child) => SnowLayer(child: child!), home: Backdrop(child: w));
+Widget _app(Widget w) => MaterialApp(debugShowCheckedModeBanner: false, theme: _roboto(appTheme()), builder: (c, child) => Smaller(child: SnowLayer(child: child!)), home: Backdrop(child: w));
 
 List<Song> songsNow() => MusicApi.songsIn(jsonDecode(File('tools/preview/music/s_song.json').readAsStringSync()));
 Map _ran = const {};
@@ -643,6 +646,11 @@ void main() {
     addTearDown(() => _managing = false);
     await colours(t, 'aaaaaaaaaaa');
     activeTab.value = 'home';
+    Downloads.I.items.addAll([
+      for (final (i, (title, mime)) in const [('CMB Kella 🥹 #viral #foryoupage #foryou #fyp', 'video/mp4'), ('A photo', 'image/jpeg'), ('A song', 'audio/mpeg'), ('This one was deleted', 'video/mp4')].indexed)
+        DlItem(uri: i == 3 ? 'content://gone' : 'content://$i', title: title, mime: mime, site: 'TikTok', size: 1, at: 1),
+    ]);
+    addTearDown(Downloads.I.items.clear);
     for (final (k, n) in const [('WhatsApp', 'wa'), ('Telegram', 'tg'), ('Downloads', 'dl')]) {
       if (n != 'wa') await colours(t, 'song$n');
       await t.tap(find.text(k).first);
@@ -659,6 +667,7 @@ void main() {
       if (n == 'tg') expect(find.text('Downloads').hitTestable(), findsOneWidget); // not under the panel that was pulled up
     }
     expect(find.text('Paste a link'), findsOneWidget);
+    expect(find.descendant(of: find.byType(DownloadsPanel), matching: find.byType(Image)), findsNWidgets(2)); // the video and the photo
     await t.tap(find.text('Downloads').first); // the same again: they go away
     await _wait(t, 16);
     expect(find.text('Paste a link'), findsNothing);
@@ -1059,7 +1068,7 @@ void main() {
     _latest = 14;
     return IphoneUpdatePage(updater: appUpdater);
   });
-  // every page on a small phone, an iPhone 8 Plus and a phone with big letters, in three languages: nothing may run out of its place
+  // every page on a small phone, an iPhone 8 Plus and a phone with big letters, in both languages: nothing may run out of its place
   final pages = <String, Widget Function()>{
     'auth': () => AuthScreen(onDone: () {}),
     'wait': () => LoginWaitScreen(wait: w1, onDone: () {}),
@@ -1119,7 +1128,7 @@ void main() {
           };
           try {
             for (final (w, h, scale) in const [(320.0, 568.0, 1.0), (414.0, 736.0, 1.0), (360.0, 640.0, 1.3)]) {
-              for (final l in const ['en', 'si', 'ta']) {
+              for (final l in const ['en', 'ta']) {
                 at = '${w.toInt()} x$scale $l';
                 await _start(t, login: !const ['auth', 'wait', 'email', 'mailfail', 'forgot', 'code'].contains(e.key));
                 Lang.I.code = l;
@@ -1132,7 +1141,7 @@ void main() {
                   final f = find.byType(IconBubble);
                   if (f.evaluate().isNotEmpty && (t.getCenter(f.first).dx - w / 2).abs() > 1) debugPrint('SIZE-ERROR ${e.key} $at: not in the middle');
                 }
-                if (l == 'si' || w == 320) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/z_${e.key}_${w.toInt()}_$l.png'));
+                if (l == 'en' || w == 320) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/z_${e.key}_${w.toInt()}_$l.png'));
                 await t.pumpWidget(const SizedBox());
                 await _wait(t, 1);
               }
@@ -1148,7 +1157,7 @@ void main() {
         }, () => _mock));
   }
   testWidgets('promo code', (t) => http.runWithClient(() async {
-        for (final l in const ['si', 'en']) {
+        for (final l in const ['en']) {
           await _start(t);
           Lang.I.code = l;
           await t.pumpWidget(_app(Builder(builder: (c) => Scaffold(body: TextButton(onPressed: () => askPromoCodeIfNew(c), child: const Text('go'))))));
@@ -1182,7 +1191,7 @@ void main() {
         Lang.I.code = 'en';
       }, () => _mock));
   testWidgets('log out with a bot', (t) => http.runWithClient(() async {
-        for (final l in const ['si', 'en']) {
+        for (final l in const ['en']) {
           await _start(t);
           Lang.I.code = l;
           await t.runAsync(() => BotApi.I.refreshDevicePro());
@@ -1202,7 +1211,7 @@ void main() {
         Lang.I.code = 'en';
       }, () => _mock));
   testWidgets('days inside a package', (t) => http.runWithClient(() async {
-        for (final l in const ['si', 'en']) {
+        for (final l in const ['en']) {
           await _start(t);
           Lang.I.code = l;
           t.view.physicalSize = const Size(780, 2300);

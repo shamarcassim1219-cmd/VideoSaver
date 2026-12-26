@@ -8,7 +8,7 @@ Future<void> openPlayer(BuildContext context, {bool grow = false}) async {
   _playerOpen = true;
   Rect? from;
   final box = grow ? context.findRenderObject() : null;
-  if (box is RenderBox && box.hasSize) from = box.localToGlobal(Offset.zero) & box.size;
+  if (box is RenderBox && box.hasSize) from = box.localToGlobal(Offset.zero, ancestor: Navigator.of(context).context.findRenderObject()) & box.size;
   try {
     await Navigator.of(context).push(PageRouteBuilder<void>(
       opaque: false,

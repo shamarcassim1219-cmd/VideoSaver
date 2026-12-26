@@ -9,6 +9,7 @@ import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.media.ExifInterface
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
@@ -54,6 +55,29 @@ object Gallery {
         val b = if (Build.VERSION.SDK_INT >= 29) c.contentResolver.loadThumbnail(uri(id), Size(320, 320), null)
         else MediaStore.Images.Thumbnails.getThumbnail(c.contentResolver, id.toLong(), MediaStore.Images.Thumbnails.MINI_KIND, null)
         return b?.let { jpeg(it, 80) }
+    }
+
+    /** A small picture of a photo or video that the app has saved. */
+    fun small(c: Context, address: String, mime: String): ByteArray? {
+        val u = Uri.parse(address)
+        if (Build.VERSION.SDK_INT >= 29 && u.scheme == "content") {
+            try { return jpeg(c.contentResolver.loadThumbnail(u, Size(240, 240), null), 80) } catch (e: Exception) { }
+        }
+        val b: Bitmap = if (mime.startsWith("video/")) {
+            val r = MediaMetadataRetriever()
+            try {
+                r.setDataSource(c, u)
+                r.getFrameAtTime(1_000_000) ?: r.getFrameAtTime(0)
+            } finally { r.release() }
+        } else {
+            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            c.contentResolver.openInputStream(u)?.use { BitmapFactory.decodeStream(it, null, o) }
+            var s = 1
+            while (minOf(o.outWidth, o.outHeight) / (s * 2) >= 240) s *= 2
+            c.contentResolver.openInputStream(u)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = s }) }
+        } ?: return null
+        val f = minOf(1f, 240f / minOf(b.width, b.height))
+        return jpeg(Bitmap.createScaledBitmap(b, maxOf(1, (b.width * f).toInt()), maxOf(1, (b.height * f).toInt()), true), 80)
     }
 
     fun photo(c: Context, id: String): ByteArray? {

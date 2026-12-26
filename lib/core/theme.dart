@@ -347,3 +347,34 @@ String greetingKey([DateTime? t]) {
 }
 
 const greetingEmoji = {'gMorning': '☀️', 'gAfternoon': '🌤️', 'gEvening': '🌆', 'gNight': '🌙'};
+
+/// Draws the whole app a bit smaller than the phone's usual size, letters, pictures and spaces alike. The pages get that much more
+/// room to lay themselves out in. The size of the letters still follows what the person chose in the phone's settings.
+class Smaller extends StatelessWidget {
+  final Widget child;
+  const Smaller({super.key, required this.child});
+  static const k = .9;
+
+  @override
+  Widget build(BuildContext context) {
+    final mq = MediaQuery.of(context), size = mq.size / k;
+    return FittedBox(
+      fit: BoxFit.fill,
+      child: SizedBox.fromSize(
+        size: size,
+        child: MediaQuery(
+          data: mq.copyWith(
+            size: size,
+            devicePixelRatio: mq.devicePixelRatio * k,
+            padding: mq.padding / k,
+            viewPadding: mq.viewPadding / k,
+            viewInsets: mq.viewInsets / k,
+            systemGestureInsets: mq.systemGestureInsets / k,
+            textScaler: TextScaler.linear((mq.textScaler.scale(10) / 10).clamp(0.8, 1.3) * 0.88),
+          ),
+          child: child,
+        ),
+      ),
+    );
+  }
+}

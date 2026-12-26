@@ -202,6 +202,7 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "save" -> result.success(MediaSaver.save(this, call.argument<String>("path") ?: "", call.argument<String>("name") ?: "video.mp4", mime))
                     "exists" -> result.success(MediaSaver.exists(this, uri))
+                    "thumb" -> Gallery.run(this, result) { Gallery.small(applicationContext, uri, mime) }
                     "open" -> { MediaSaver.open(this, uri, mime); result.success(true) }
                     "share" -> { MediaSaver.share(this, uri, mime); result.success(true) }
                     "play" -> { MediaSaver.play(this, uri, mime); result.success(true) }

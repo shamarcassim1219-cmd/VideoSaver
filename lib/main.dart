@@ -42,12 +42,7 @@ class ZanoraApp extends StatelessWidget {
           navigatorKey: navKey,
           theme: appTheme(),
           themeAnimationDuration: Duration.zero, // the soft picture behind the pages changes slowly, the rest at once
-          // everything a bit smaller than the phone's default text size (still follows the user's size setting)
-          builder: (context, child) {
-            final mq = MediaQuery.of(context);
-            final scale = (mq.textScaler.scale(10) / 10).clamp(0.8, 1.3) * 0.88;
-            return MediaQuery(data: mq.copyWith(textScaler: TextScaler.linear(scale)), child: SnowLayer(child: child!));
-          },
+          builder: (context, child) => Smaller(child: SnowLayer(child: child!)),
           home: const Gate(),
         ),
       );

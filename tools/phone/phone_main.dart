@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:image_picker/image_picker.dart';
@@ -93,6 +94,15 @@ Future<void> main() async {
     await say('NOT A VIDEO: ${await Native.clipVideo(bad.path, startMs: 0, endMs: 1000) == null}, pictures ${(await Native.videoFrames(bad.path, 4)).length}');
     final pics = await Native.videoFrames(f.path, 8);
     await say('PICTURES: ${pics.length}, ${pics.map((e) => e.length).join(' ')}');
+    // the small pictures of what was saved before
+    const media = MethodChannel('zane/media');
+    for (final (name, mime) in [('up.mp4', 'video/mp4'), ('turned.mp4', 'video/mp4'), ('photo.jpg', 'image/jpeg')]) {
+      final uri = await media.invokeMethod<String>('save', {'path': (await _get(name)).path, 'name': 'saved_$name', 'mime': mime});
+      final b = await media.invokeMethod<Uint8List>('thumb', {'uri': uri, 'mime': mime});
+      await say('THUMB $name $uri ${b?.length}');
+      if (b != null) await _put('thumb_${name.split('.').first}.jpg', b);
+    }
+    await say('THUMB of nothing: ${await media.invokeMethod<Uint8List>('thumb', {'uri': 'content://media/external/video/media/999999', 'mime': 'video/mp4'})}');
     await Lang.I.init();
     await ThemeCtl.I.init();
     await BotApi.I.init();
