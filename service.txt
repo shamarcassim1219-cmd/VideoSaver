@@ -1,0 +1,4 @@
+ServiceRecord{e9ee384 u0 com.google.android.gms/com.google.android.location.fused.FusedLocationService}
+  * ServiceRecord{5b43d5a u0 com.shamar.videosaver/.MusicService}
+    isForeground=true foregroundId=1001 types=00000002 foregroundNoti=Notification(channel=default_channel_id shortcut=null contentView=null vibrate=null sound=null defaults=0x0 flags=0x68 color=0x00000000 category=transport groupKey=media3_group_key actions=3 vis=PUBLIC)
+  * ServiceRecord{f3ab1e4 u0 com.shamar.videosaver/com.baseflow.geolocator.GeolocatorLocationService}
