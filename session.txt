@@ -1,0 +1,25 @@
+  Last MediaButtonReceiver: PendingIntent{6227ea9: PendingIntentRecord{efd9c2e com.shamar.videosaver startForegroundService}}
+  Restored MediaButtonReceiver: null
+  Media button session is com.shamar.videosaver/androidx.media3.session.id. (userId=0)
+  Sessions Stack - have 2 sessions:
+    androidx.media3.session.id. com.shamar.videosaver/androidx.media3.session.id. (userId=0)
+      ownerPid=4513, ownerUid=10077, userId=0
+      package=com.shamar.videosaver
+      launchIntent=PendingIntent{125b3cf: PendingIntentRecord{b41cdc com.shamar.videosaver startActivity (whitelist: b0f5761:+30s0ms)}}
+      mediaButtonReceiver=PendingIntent{6227ea9: PendingIntentRecord{efd9c2e com.shamar.videosaver startForegroundService}}
+      active=true
+      flags=7
+      rating type=0
+      controllers: 2
+      state=PlaybackState {state=3, position=202902, buffered position=213061, speed=1.0, updated=153632, actions=7340027, custom actions=[], active item id=0, error=null}
+      audioAttrs=AudioAttributes: usage=1 content=2 flags=0x0 tags= bundle=null
+      volumeType=1, controlType=2, max=0, current=0
+      metadata:size=11, description=Song dQw4w9WgXcQ, Test, null
+      queueTitle=null, size=4
+
+    HeadsetMediaButton com.android.server.telecom/HeadsetMediaButton (userId=0)
+      ownerPid=1654, ownerUid=1000, userId=0
+      package=com.android.server.telecom
+      launchIntent=null
+--
+  uid=10077 packages=com.shamar.videosaver 

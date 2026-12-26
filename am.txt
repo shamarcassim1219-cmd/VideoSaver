@@ -1,0 +1,7 @@
+Starting: Intent { cmp=com.shamar.videosaver/.MainActivity }
+Status: ok
+Activity: com.shamar.videosaver/.MainActivity
+ThisTime: 4972
+TotalTime: 4972
+WaitTime: 5011
+Complete

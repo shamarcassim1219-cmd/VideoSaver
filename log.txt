@@ -1,0 +1,204 @@
+12-26 15:51:51.452  1845  1845 I AndroidRuntime: VM exiting with result code 0, cleanup skipped.
+12-26 15:51:51.459  1837  1837 I AndroidRuntime: VM exiting with result code 0, cleanup skipped.
+12-26 15:51:51.598  1863  1863 D AndroidRuntime: >>>>>> START com.android.internal.os.WebViewZygoteInit uid 1053 <<<<<<
+12-26 15:51:47.774  2594  2594 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 15:51:47.959  2594  2594 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 15:51:48.026  2594  2594 D AndroidRuntime: Shutting down VM
+12-26 15:52:33.190  4464  4464 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 15:52:33.280  4464  4464 D AndroidRuntime: Calling main entry com.android.commands.pm.Pm
+12-26 15:52:33.291  4464  4464 I AndroidRuntime: VM exiting with result code 1.
+12-26 15:52:45.916  4513  4513 I flutter : MUSICTEST search 20 Hitha Nambara Thaleta
+12-26 15:52:46.834  4513  4513 I flutter : MUSICTEST radio 49
+12-26 15:52:47.218  4513  4513 I flutter : MUSICTEST lyrics 47
+12-26 15:52:49.235  4513  4513 I flutter : MUSICTEST at 0 play true load false pos 650 dur 213061 list 4 note null
+12-26 15:52:51.235  4513  4513 I flutter : MUSICTEST at 0 play true load false pos 2650 dur 213061 list 4 note null
+12-26 15:52:53.237  4513  4513 I flutter : MUSICTEST at 0 play true load false pos 4622 dur 213061 list 4 note null
+12-26 15:52:55.237  4513  4513 I flutter : MUSICTEST at 0 play true load false pos 6622 dur 213061 list 4 note null
+12-26 15:52:57.238  4513  4513 I flutter : MUSICTEST at 0 play true load false pos 8624 dur 213061 list 4 note null
+12-26 15:52:59.239  4513  4513 I flutter : MUSICTEST at 0 play true load false pos 10621 dur 213061 list 4 note null
+12-26 15:53:01.240  4513  4513 I flutter : MUSICTEST at 0 play true load false pos 12620 dur 213061 list 4 note null
+12-26 15:53:03.241  4513  4513 I flutter : MUSICTEST at 0 play true load false pos 14623 dur 213061 list 4 note null
+12-26 15:53:05.242  4513  4513 I flutter : MUSICTEST at 0 play true load false pos 16623 dur 213061 list 4 note null
+12-26 15:53:07.244  4513  4513 I flutter : MUSICTEST at 0 play true load false pos 18627 dur 213061 list 4 note null
+12-26 15:53:09.255  4513  4513 I flutter : MUSICTEST at 0 play true load false pos 61869 dur 213061 list 4 note null
+12-26 15:53:11.256  4513  4513 I flutter : MUSICTEST at 0 play true load false pos 63796 dur 213061 list 4 note null
+12-26 15:53:13.257  4513  4513 I flutter : MUSICTEST at 0 play true load false pos 65796 dur 213061 list 4 note null
+12-26 15:53:15.258  4513  4513 I flutter : MUSICTEST at 0 play true load false pos 67800 dur 213061 list 4 note null
+12-26 15:53:17.259  4513  4513 I flutter : MUSICTEST at 0 play true load false pos 69801 dur 213061 list 4 note null
+12-26 15:53:19.261  4513  4513 I flutter : MUSICTEST at 0 play true load false pos 71801 dur 213061 list 4 note null
+12-26 15:53:21.262  4513  4513 I flutter : MUSICTEST at 0 play true load false pos 73805 dur 213061 list 4 note null
+12-26 15:53:23.264  4513  4513 I flutter : MUSICTEST at 0 play true load false pos 75800 dur 213061 list 4 note null
+12-26 15:53:25.266  4513  4513 I flutter : MUSICTEST at 0 play true load false pos 77799 dur 213061 list 4 note null
+12-26 15:53:27.271  4513  4513 I flutter : MUSICTEST at 0 play true load false pos 79804 dur 213061 list 4 note null
+12-26 15:53:28.222  4790  4790 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 15:53:28.352  4790  4790 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 15:53:28.372  4790  4790 D AndroidRuntime: Shutting down VM
+12-26 15:53:29.271  4513  4513 I flutter : MUSICTEST at 0 play true load false pos 81798 dur 213061 list 4 note null
+12-26 15:53:31.272  4513  4513 I flutter : MUSICTEST at 0 play true load false pos 84037 dur 213061 list 4 note null
+12-26 15:53:33.273  4513  4513 I flutter : MUSICTEST at 0 play true load false pos 86449 dur 213061 list 4 note null
+12-26 15:53:35.274  4513  4513 I flutter : MUSICTEST at 0 play true load false pos 88889 dur 213061 list 4 note null
+12-26 15:53:37.275  4513  4513 I flutter : MUSICTEST at 0 play true load false pos 91330 dur 213061 list 4 note null
+12-26 15:53:39.276  4513  4513 I flutter : MUSICTEST at 0 play true load false pos 93560 dur 213061 list 4 note null
+12-26 15:53:41.278  4513  4513 I flutter : MUSICTEST at 0 play true load false pos 95560 dur 213061 list 4 note null
+12-26 15:53:43.287  4513  4513 I flutter : MUSICTEST at 0 play true load false pos 198267 dur 213061 list 4 note null
+12-26 15:53:45.288  4513  4513 I flutter : MUSICTEST at 0 play true load false pos 200268 dur 213061 list 4 note null
+12-26 15:53:47.289  4513  4513 I flutter : MUSICTEST at 0 play true load false pos 202102 dur 213061 list 4 note null
+12-26 15:53:49.290  4513  4513 I flutter : MUSICTEST at 0 play true load false pos 204106 dur 213061 list 4 note null
+12-26 15:53:50.587  4872  4872 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 15:53:50.639  4872  4872 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 15:53:50.648  4872  4872 D AndroidRuntime: Shutting down VM
+12-26 15:53:51.126  4882  4882 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 15:53:51.230  4882  4882 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 15:53:51.243  4882  4882 D AndroidRuntime: Shutting down VM
+12-26 15:53:51.294  4513  4513 I flutter : MUSICTEST at 0 play true load false pos 206104 dur 213061 list 4 note null
+12-26 15:53:53.296  4513  4513 I flutter : MUSICTEST at 1 play true load false pos 814 dur 213061 list 4 note null
+12-26 15:53:55.300  4513  4513 I flutter : MUSICTEST at 1 play true load false pos 2700 dur 213061 list 4 note null
+12-26 15:53:57.303  4513  4513 I flutter : MUSICTEST at 1 play true load false pos 4709 dur 213061 list 4 note null
+12-26 15:53:59.306  4513  4513 I flutter : MUSICTEST at 1 play true load false pos 6710 dur 213061 list 4 note null
+12-26 15:54:01.311  4513  4513 I flutter : MUSICTEST at 1 play true load false pos 8715 dur 213061 list 4 note null
+12-26 15:54:03.314  4513  4513 I flutter : MUSICTEST at 1 play true load false pos 10706 dur 213061 list 4 note null
+12-26 15:54:05.316  4513  4513 I flutter : MUSICTEST at 1 play true load false pos 12702 dur 213061 list 4 note null
+12-26 15:54:07.324  4513  4513 I flutter : MUSICTEST at 1 play true load false pos 14709 dur 213061 list 4 note null
+12-26 15:54:09.332  4513  4513 I flutter : MUSICTEST at 1 play true load false pos 194076 dur 213061 list 4 note null
+12-26 15:54:11.334  4513  4513 I flutter : MUSICTEST at 1 play true load false pos 196078 dur 213061 list 4 note null
+12-26 15:54:13.336  4513  4513 I flutter : MUSICTEST at 1 play true load false pos 197993 dur 213061 list 4 note null
+12-26 15:54:15.337  4513  4513 I flutter : MUSICTEST at 1 play true load false pos 199978 dur 213061 list 4 note null
+12-26 15:54:17.338  4513  4513 I flutter : MUSICTEST at 1 play true load false pos 201986 dur 213061 list 4 note null
+12-26 15:54:19.343  4513  4513 I flutter : MUSICTEST at 1 play true load false pos 203991 dur 213061 list 4 note null
+12-26 15:54:21.346  4513  4513 I flutter : MUSICTEST at 2 play true load false pos 656 dur 213061 list 4 note null
+12-26 15:54:23.346  4513  4513 I flutter : MUSICTEST at 2 play true load false pos 2611 dur 213061 list 4 note null
+12-26 15:54:25.348  4513  4513 I flutter : MUSICTEST at 2 play true load false pos 4506 dur 213061 list 4 note null
+12-26 15:54:27.351  4513  4513 I flutter : MUSICTEST at 2 play true load false pos 6503 dur 213061 list 4 note null
+12-26 15:54:29.351  4513  4513 I flutter : MUSICTEST at 2 play true load false pos 8503 dur 213061 list 4 note null
+12-26 15:54:31.352  4513  4513 I flutter : MUSICTEST at 2 play true load false pos 10505 dur 213061 list 4 note null
+12-26 15:54:33.357  4513  4513 I flutter : MUSICTEST at 2 play true load false pos 12506 dur 213061 list 4 note null
+12-26 15:54:33.361  4513  4513 I flutter : MUSICTEST kept 3433755
+12-26 15:54:35.362  4513  4513 I flutter : MUSICTEST at 2 play true load false pos 14697 dur 213061 list 4 note null
+12-26 15:54:37.362  4513  4513 I flutter : MUSICTEST at 2 play true load false pos 16698 dur 213061 list 4 note null
+12-26 15:54:39.363  4513  4513 I flutter : MUSICTEST at 2 play true load false pos 18703 dur 213061 list 4 note null
+12-26 15:54:41.368  4513  4513 I flutter : MUSICTEST at 2 play true load false pos 20710 dur 213061 list 4 note null
+12-26 15:54:43.369  4513  4513 I flutter : MUSICTEST at 2 play true load false pos 22701 dur 213061 list 4 note null
+12-26 15:54:45.371  4513  4513 I flutter : MUSICTEST at 2 play true load false pos 24687 dur 213061 list 4 note null
+12-26 15:54:47.376  4513  4513 I flutter : MUSICTEST at 2 play true load false pos 26695 dur 213061 list 4 note null
+12-26 15:54:47.376  4513  4513 I flutter : MUSICTEST LINE cut
+12-26 15:54:48.993  5009  5009 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 15:54:49.082  5009  5009 D AndroidRuntime: Calling main entry com.android.commands.svc.Svc
+12-26 15:54:49.086  5009  5009 D AndroidRuntime: Shutting down VM
+12-26 15:54:49.088  5009  5009 E AndroidRuntime: *** FATAL EXCEPTION IN SYSTEM PROCESS: main
+12-26 15:54:49.088  5009  5009 E AndroidRuntime: java.lang.SecurityException: WifiService: Neither user 2000 nor current process has android.permission.CHANGE_WIFI_STATE.
+12-26 15:54:49.088  5009  5009 E AndroidRuntime: 	at android.os.Parcel.readException(Parcel.java:1943)
+12-26 15:54:49.088  5009  5009 E AndroidRuntime: 	at android.os.Parcel.readException(Parcel.java:1889)
+12-26 15:54:49.088  5009  5009 E AndroidRuntime: 	at android.net.wifi.IWifiManager$Stub$Proxy.setWifiEnabled(IWifiManager.java:1263)
+12-26 15:54:49.088  5009  5009 E AndroidRuntime: 	at com.android.commands.svc.WifiCommand.run(WifiCommand.java:55)
+12-26 15:54:49.088  5009  5009 E AndroidRuntime: 	at com.android.commands.svc.Svc.main(Svc.java:41)
+12-26 15:54:49.088  5009  5009 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit.nativeFinishInit(Native Method)
+12-26 15:54:49.088  5009  5009 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit.main(RuntimeInit.java:284)
+12-26 15:54:49.089  5009  5009 E AndroidRuntime: Error reporting crash
+12-26 15:54:49.089  5009  5009 E AndroidRuntime: java.lang.RuntimeException: Bad file descriptor
+12-26 15:54:49.089  5009  5009 E AndroidRuntime: 	at android.os.BinderProxy.transactNative(Native Method)
+12-26 15:54:49.089  5009  5009 E AndroidRuntime: 	at android.os.BinderProxy.transact(Binder.java:748)
+12-26 15:54:49.089  5009  5009 E AndroidRuntime: 	at android.os.ServiceManagerProxy.getService(ServiceManagerNative.java:123)
+12-26 15:54:49.089  5009  5009 E AndroidRuntime: 	at android.os.ServiceManager.getService(ServiceManager.java:56)
+12-26 15:54:49.089  5009  5009 E AndroidRuntime: 	at android.app.ActivityManager$1.create(ActivityManager.java:4214)
+12-26 15:54:49.089  5009  5009 E AndroidRuntime: 	at android.app.ActivityManager$1.create(ActivityManager.java:4212)
+12-26 15:54:49.089  5009  5009 E AndroidRuntime: 	at android.util.Singleton.get(Singleton.java:34)
+12-26 15:54:49.089  5009  5009 E AndroidRuntime: 	at android.app.ActivityManager.getService(ActivityManager.java:4207)
+12-26 15:54:49.089  5009  5009 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit$KillApplicationHandler.uncaughtException(RuntimeInit.java:115)
+12-26 15:54:49.089  5009  5009 E AndroidRuntime: 	at java.lang.ThreadGroup.uncaughtException(ThreadGroup.java:1068)
+12-26 15:54:49.089  5009  5009 E AndroidRuntime: 	at java.lang.ThreadGroup.uncaughtException(ThreadGroup.java:1063)
+12-26 15:54:49.089  5009  5009 E AndroidRuntime: 	at java.lang.Thread.dispatchUncaughtException(Thread.java:1953)
+12-26 15:54:49.287  5019  5019 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 15:54:49.373  5019  5019 D AndroidRuntime: Calling main entry com.android.commands.svc.Svc
+12-26 15:54:49.377  5019  5019 D AndroidRuntime: Shutting down VM
+12-26 15:54:54.507  4513  4513 I flutter : MUSICTEST line 0 play true load false pos 1348
+12-26 15:54:56.509  4513  4513 I flutter : MUSICTEST line 1 play true load false pos 3348
+12-26 15:54:58.511  4513  4513 I flutter : MUSICTEST line 2 play true load false pos 5349
+12-26 15:55:00.514  4513  4513 I flutter : MUSICTEST line 3 play true load false pos 7350
+12-26 15:55:02.517  4513  4513 I flutter : MUSICTEST line 4 play true load false pos 9350
+12-26 15:55:04.518  4513  4513 I flutter : MUSICTEST line 5 play true load false pos 11341
+12-26 15:55:06.520  4513  4513 I flutter : MUSICTEST line 6 play true load false pos 13333
+12-26 15:55:08.520  4513  4513 I flutter : MUSICTEST line 7 play true load false pos 15348
+12-26 15:55:09.576  5075  5075 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 15:55:09.626  5075  5075 D AndroidRuntime: Calling main entry com.android.commands.svc.Svc
+12-26 15:55:09.630  5075  5075 D AndroidRuntime: Shutting down VM
+12-26 15:55:09.630  5075  5075 E AndroidRuntime: *** FATAL EXCEPTION IN SYSTEM PROCESS: main
+12-26 15:55:09.630  5075  5075 E AndroidRuntime: java.lang.SecurityException: WifiService: Neither user 2000 nor current process has android.permission.CHANGE_WIFI_STATE.
+12-26 15:55:09.630  5075  5075 E AndroidRuntime: 	at android.os.Parcel.readException(Parcel.java:1943)
+12-26 15:55:09.630  5075  5075 E AndroidRuntime: 	at android.os.Parcel.readException(Parcel.java:1889)
+12-26 15:55:09.630  5075  5075 E AndroidRuntime: 	at android.net.wifi.IWifiManager$Stub$Proxy.setWifiEnabled(IWifiManager.java:1263)
+12-26 15:55:09.630  5075  5075 E AndroidRuntime: 	at com.android.commands.svc.WifiCommand.run(WifiCommand.java:55)
+12-26 15:55:09.630  5075  5075 E AndroidRuntime: 	at com.android.commands.svc.Svc.main(Svc.java:41)
+12-26 15:55:09.630  5075  5075 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit.nativeFinishInit(Native Method)
+12-26 15:55:09.630  5075  5075 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit.main(RuntimeInit.java:284)
+12-26 15:55:09.631  5075  5075 E AndroidRuntime: Error reporting crash
+12-26 15:55:09.631  5075  5075 E AndroidRuntime: java.lang.RuntimeException: Bad file descriptor
+12-26 15:55:09.631  5075  5075 E AndroidRuntime: 	at android.os.BinderProxy.transactNative(Native Method)
+12-26 15:55:09.631  5075  5075 E AndroidRuntime: 	at android.os.BinderProxy.transact(Binder.java:748)
+12-26 15:55:09.631  5075  5075 E AndroidRuntime: 	at android.os.ServiceManagerProxy.getService(ServiceManagerNative.java:123)
+12-26 15:55:09.631  5075  5075 E AndroidRuntime: 	at android.os.ServiceManager.getService(ServiceManager.java:56)
+12-26 15:55:09.631  5075  5075 E AndroidRuntime: 	at android.app.ActivityManager$1.create(ActivityManager.java:4214)
+12-26 15:55:09.631  5075  5075 E AndroidRuntime: 	at android.app.ActivityManager$1.create(ActivityManager.java:4212)
+12-26 15:55:09.631  5075  5075 E AndroidRuntime: 	at android.util.Singleton.get(Singleton.java:34)
+12-26 15:55:09.631  5075  5075 E AndroidRuntime: 	at android.app.ActivityManager.getService(ActivityManager.java:4207)
+12-26 15:55:09.631  5075  5075 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit$KillApplicationHandler.uncaughtException(RuntimeInit.java:115)
+12-26 15:55:09.631  5075  5075 E AndroidRuntime: 	at java.lang.ThreadGroup.uncaughtException(ThreadGroup.java:1068)
+12-26 15:55:09.631  5075  5075 E AndroidRuntime: 	at java.lang.ThreadGroup.uncaughtException(ThreadGroup.java:1063)
+12-26 15:55:09.631  5075  5075 E AndroidRuntime: 	at java.lang.Thread.dispatchUncaughtException(Thread.java:1953)
+12-26 15:55:09.815  5085  5085 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 15:55:09.870  5085  5085 D AndroidRuntime: Calling main entry com.android.commands.svc.Svc
+12-26 15:55:09.872  5085  5085 D AndroidRuntime: Shutting down VM
+12-26 15:55:10.522  4513  4513 I flutter : MUSICTEST line 8 play true load false pos 17347
+12-26 15:55:12.522  4513  4513 I flutter : MUSICTEST line 9 play true load false pos 19348
+12-26 15:55:14.524  4513  4513 I flutter : MUSICTEST line 10 play true load false pos 21342
+12-26 15:55:16.527  4513  4513 I flutter : MUSICTEST line 11 play true load false pos 23346
+12-26 15:55:18.527  4513  4513 I flutter : MUSICTEST line 12 play true load false pos 25340
+12-26 15:55:20.529  4513  4513 I flutter : MUSICTEST line 13 play true load false pos 27336
+12-26 15:55:22.530  4513  4513 I flutter : MUSICTEST line 14 play true load false pos 29335
+12-26 15:55:24.532  4513  4513 I flutter : MUSICTEST line 15 play true load false pos 31336
+12-26 15:55:26.533  4513  4513 I flutter : MUSICTEST line 16 play true load false pos 33344
+12-26 15:55:28.548  4513  4513 I flutter : MUSICTEST line 17 play true load false pos 35336
+12-26 15:55:30.549  4513  4513 I flutter : MUSICTEST line 18 play true load false pos 37338
+12-26 15:55:32.549  4513  4513 I flutter : MUSICTEST line 19 play true load false pos 39335
+12-26 15:55:34.557  4513  4513 I flutter : MUSICTEST line 20 play true load false pos 41338
+12-26 15:55:36.558  4513  4513 I flutter : MUSICTEST line 21 play true load false pos 43337
+12-26 15:55:38.559  4513  4513 I flutter : MUSICTEST line 22 play true load false pos 45348
+12-26 15:55:40.559  4513  4513 I flutter : MUSICTEST line 23 play true load false pos 47343
+12-26 15:55:42.562  4513  4513 I flutter : MUSICTEST line 24 play true load false pos 49340
+12-26 15:55:44.566  4513  4513 I flutter : MUSICTEST line 25 play true load false pos 51340
+12-26 15:55:50.585  4513  4513 I flutter : MUSICTEST STALE now
+12-26 15:55:53.219  5205  5205 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 15:55:53.286  5205  5205 D AndroidRuntime: Calling main entry com.android.commands.wm.Wm
+12-26 15:55:53.291  5205  5205 D AndroidRuntime: Shutting down VM
+12-26 15:56:04.410  4513  5225 W ZaneMusic: piece dQw4w9WgXcQ 0: java.io.IOException: java.util.concurrent.ExecutionException: java.net.SocketTimeoutException: timeout
+12-26 15:56:05.433  4513  4513 I flutter : MUSICTEST stale: plays after 7544 ms, pos 395, load false, note null
+12-26 15:56:21.215  4513  4513 I flutter : MUSICTEST TOUR 0
+12-26 15:56:21.965  5305  5305 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 15:56:21.997  5305  5305 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 15:56:22.699  5305  5305 D AndroidRuntime: Shutting down VM
+12-26 15:56:24.982  5325  5325 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 15:56:25.018  5325  5325 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 15:56:25.725  5325  5325 D AndroidRuntime: Shutting down VM
+12-26 15:56:28.117  5345  5345 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 15:56:28.155  5345  5345 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 15:56:28.860  5345  5345 D AndroidRuntime: Shutting down VM
+12-26 15:56:49.216  4513  4513 I flutter : MUSICTEST TOUR 1
+12-26 15:56:50.793  5428  5428 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 15:56:50.826  5428  5428 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 15:56:51.539  5428  5428 D AndroidRuntime: Shutting down VM
+12-26 15:56:53.974  5455  5455 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 15:56:54.016  5455  5455 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 15:56:54.721  5455  5455 D AndroidRuntime: Shutting down VM
+12-26 15:56:57.130  5471  5471 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 15:56:57.177  5471  5471 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 15:56:57.878  5471  5471 D AndroidRuntime: Shutting down VM
+12-26 15:57:17.219  4513  4513 I flutter : MUSICTEST TOUR 2
+12-26 15:57:19.555  5556  5556 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 15:57:19.587  5556  5556 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 15:57:20.288  5556  5556 D AndroidRuntime: Shutting down VM
+12-26 15:57:22.494  5581  5581 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 15:57:22.535  5581  5581 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 15:57:23.239  5581  5581 D AndroidRuntime: Shutting down VM
+12-26 15:57:25.394  5600  5600 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 15:57:25.427  5600  5600 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 15:57:26.137  5600  5600 D AndroidRuntime: Shutting down VM
+12-26 15:57:33.219  4513  4513 I flutter : MUSICTEST END
