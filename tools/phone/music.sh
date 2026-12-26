@@ -12,5 +12,9 @@ adb shell input keyevent 26; echo "screen off $(date +%T)" >> $D/steps.log; slee
 adb shell dumpsys media_session | grep -A14 "$P" | head -40 > $D/session.txt
 adb shell dumpsys activity services $P | grep -E "ServiceRecord|isForeground|foregroundServiceType" > $D/service.txt
 adb shell input keyevent 26; adb shell input keyevent 82; adb shell cmd statusbar expand-notifications; sleep 3; adb exec-out screencap -p > $D/4_notification.png
-sleep 45; adb logcat -d | grep -E "MUSICTEST|ZaneMusic|AndroidRuntime|FATAL" | grep -vE "ZaneMusic: +(at |Caused|\.\.\.)" | tail -120 > $D/log.txt
+for i in $(seq 1 60); do adb logcat -d | grep -q "MUSICTEST LINE cut" && break; sleep 2; done
+adb shell svc wifi disable; adb shell svc data disable; echo "line off $(date +%T)" >> $D/steps.log; sleep 20
+adb shell svc wifi enable; adb shell svc data enable; echo "line on $(date +%T)" >> $D/steps.log
+for i in $(seq 1 30); do adb logcat -d | grep -q "MUSICTEST END" && break; sleep 2; done
+adb logcat -d | grep -E "MUSICTEST|ZaneMusic|AndroidRuntime|FATAL" | grep -vE "ZaneMusic: +(at |Caused|\.\.\.)" | tail -220 > $D/log.txt
 exit 0

@@ -51,7 +51,7 @@ class _WhatsNewPageState extends State<WhatsNewPage> with SingleTickerProviderSt
 
   /// The picture, its two colours, the title and one line.
   List<(Widget, Color, Color, String, String)> get _pages => [
-        (_Zanora(_t), const Color(0xFFFFB3CC), const Color(0xFFB9C6FF), 'Zanora 1.2', tx('A new look, lighter and smaller')),
+        (_Zanora(_t), const Color(0xFFFFB3CC), const Color(0xFFB9C6FF), 'Zanora 1.2.1', tx('A new look, lighter and smaller')),
         if (Music.here) (_Disc(_t), const Color(0xFFFFC38A), const Color(0xFFFF9FB6), tx('Music'), tx('Search any song and play it, 8D too')),
         (_Fan(_t), const Color(0xFFFFD9A0), const Color(0xFFB6E3FF), tx('Downloads'), tx('Now with a picture of every video')),
         (_Fixed(_t), const Color(0xFFB5EBCB), const Color(0xFFBBD4FF), tx('Repaired'), tx('Thank you for telling us')),

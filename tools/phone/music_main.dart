@@ -42,4 +42,15 @@ Future<void> main() async {
     if (i == 52) say('kept ${await m.cacheSize()}');
     if (i == 14) Music.I.setLook(PlayerLook.vinyl);
   }
+  // the line breaks (tools/phone/music.sh turns the network off), like a VPN that changes its server: the song must start by itself after it
+  say('LINE cut');
+  await Future<void>.delayed(const Duration(seconds: 5));
+  await Music.I.cacheClear();
+  await Music.I.play([const Song(id: 'dQw4w9WgXcQ', title: 'After the break', artist: 'Test')]);
+  for (var i = 0; i < 26; i++) {
+    await Future<void>.delayed(const Duration(seconds: 2));
+    final m = Music.I;
+    say('line $i play ${m.playing} load ${m.loading} pos ${m.pos.value}');
+  }
+  say('END');
 }
