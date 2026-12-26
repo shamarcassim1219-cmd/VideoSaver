@@ -167,7 +167,9 @@ class _LibraryTab extends StatelessWidget {
                 _pairs([
                   _ArtTile(tx('Played lately'), Icons.history_rounded, _tones[0].$1, _tones[0].$2, art(m.recent), () => _open(context, SongList(tx('Played lately'), () async => m.recent)), height: 104),
                   _ArtTile(tx('On repeat'), Icons.repeat_rounded, _tones[2].$1, _tones[2].$2, art(Taste.I.most(30)), () => _open(context, SongList(tx('On repeat'), () async => Taste.I.most(30).take(60).toList())), height: 104),
-                  if (!isIos)
+                  if (isIos)
+                    _ArtTile(tx('Rediscover'), Icons.favorite_rounded, _tones[1].$1, _tones[1].$2, art(Taste.I.forgotten()), () => _open(context, SongList(tx('Rediscover'), () async => Taste.I.forgotten())), height: 104)
+                  else
                     _ArtTile(tx('My phone'), Icons.smartphone_rounded, _tones[1].$1, _tones[1].$2, const [], () => _open(context, SongList(tx('My phone'), () async {
                           final l = await m.local();
                           if (l == null) m.say(tx('Allow the songs of your phone first.'));
