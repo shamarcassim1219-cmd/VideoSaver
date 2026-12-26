@@ -1,0 +1,78 @@
+v24.24.0
+> node patch-baileys.mjs
+
+baileys-caller: decoded voip/pkg/baileys_voip_bg.wasm
+[video-call] ready
+[video-call] picture and sound ready
+[video-call] media line ready
+[patch-baileys] delivery-receipt code not found, left alone
+
+added 185 packages, and audited 186 packages in 3s
+
+11 vulnerabilities (3 moderate, 8 high)
+
+To address issues that do not require attention, run:
+  npm audit fix
+
+To address all issues (including breaking changes), run:
+  npm audit fix --force
+
+Run `npm audit` for details.
+npm warn install-scripts 3 packages have install scripts not yet covered by allowScripts:
+npm warn install-scripts   @whiskeysockets/baileys@7.2.3 (preinstall: node ./engine-requirements.js)
+npm warn install-scripts   protobufjs@7.6.6 (postinstall: node scripts/postinstall)
+npm warn install-scripts   baileys-caller@1.1.0 (prepare: node scripts/decode-voip-wasm.mjs)
+npm warn install-scripts
+npm warn install-scripts Run `npm install-scripts ls` to review, or `npm install-scripts approve <pkg>` to allow.
+library function network function
+Blocking on the main thread is very dangerous, see https://emscripten.org/docs/porting/pthreads.html#blocking-on-the-main-browser-thread
+call 1 ready in 1974 ms, start 0 | event 16, offer 174, event 1
+Blocking on the main thread is very dangerous, see https://emscripten.org/docs/porting/pthreads.html#blocking-on-the-main-browser-thread
+call 2 ready in 2800 ms, start 0 | offer 174, event 16, event 1
+ENGINE-EXIT 0
+COMMUNITY 48 checks, 0 wrong
+GUIDE 18 checks, 0 wrong
+600 requests in 144 ms
+AUDIT PASSED: 2033 checks, 0 bad, 246 routes
+AUDIT-EXIT 0
+domutils: Deeply nested documents make find() and findAll() take quadratic time - https://github.com/advisories/GHSA-qx47-vpjg-465w
+domutils: Deeply nested documents overflow the call stack during text extraction - https://github.com/advisories/GHSA-f3vc-4w2g-4762
+domutils: Deeply nested documents overflow the call stack in findOne(), existsOne() and getElementById() - https://github.com/advisories/GHSA-5pwf-qwq7-cwxj
+domutils: Comparing the positions of deeply nested nodes takes quadratic time - https://github.com/advisories/GHSA-pvqx-4ghw-x6gp
+domutils: Nested feed items multiply media objects in getFeed() - https://github.com/advisories/GHSA-67qx-9g9r-35qr
+fix available via `npm audit fix`
+node_modules/domutils
+  htmlparser2  3.4.0 - 10.1.0
+  Depends on vulnerable versions of domutils
+  node_modules/htmlparser2
+
+file-type  13.0.0 - 21.3.0
+Severity: moderate
+file-type affected by infinite loop in ASF parser on malformed input with zero-size sub-header - https://github.com/advisories/GHSA-5v7r-6r5c-r473
+fix available via `npm audit fix --force`
+Will install wa-sticker-formatter@5.0.0, which is a breaking change
+node_modules/file-type
+  wa-sticker-formatter  2.0.0 - 4.4.4
+  Depends on vulnerable versions of file-type
+  node_modules/wa-sticker-formatter
+
+parse5  7.0.0 - 8.1.0
+Severity: high
+parse5: denial of service through incorrect low-surrogate pairing - https://github.com/advisories/GHSA-wp8c-jm64-5g84
+fix available via `npm audit fix`
+node_modules/parse5
+  parse5-htmlparser2-tree-adapter  7.0.0 - 7.1.0
+  Depends on vulnerable versions of parse5
+  node_modules/parse5-htmlparser2-tree-adapter
+  parse5-parser-stream  7.0.0 - 7.1.2
+  Depends on vulnerable versions of parse5
+  node_modules/parse5-parser-stream
+
+11 vulnerabilities (3 moderate, 8 high)
+
+To address issues that do not require attention, run:
+  npm audit fix
+
+To address all issues (including breaking changes), run:
+  npm audit fix --force
+videocall ok

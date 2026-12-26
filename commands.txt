@@ -1,0 +1,159 @@
+   yt-dlp 2026.12.22.232701
+sed: can't read /etc/ms-bot.env: No such file or directory
+==> gallery-dl (backup for TikTok photo posts)
+   gallery-dl 1.32.23
+==> Photo model (.hd / .enhance makes blurred photos clear)
+[0;93m2026-12-26 18:58:48.042294112 [W:onnxruntime:Default, device_discovery.cc:95 GetPciBusId] Skipping pci_bus_id for PCI path at "/sys/devices/LNXSYSTM:00/LNXSYBUS:00/ACPI0004:00/MSFT1000:00/5620e0c7-8062-4dce-aeb7-520c7ef76171" because filename "5620e0c7-8062-4dce-aeb7-520c7ef76171" did not match expected pattern of [0-9a-f]+:[0-9a-f]+:[0-9a-f]+[.][0-9a-f]+[m
+   cut-out model: ready
+   photo model: ready
+
+[fcm] push is OFF: The push key is not on the server yet. Run: tools/vps.sh fcmkey FILE.json
+ok   .menu                              0.0s  relay
+ok   .menu more                         0.0s  text
+ok   .alive                             0.0s  text
+ok   .ping                              0.0s  text
+ok   .owner                             0.0s  text
+ok   .founder                           0.0s  text+contacts
+ok   .settings                          0.0s  text
+ok   .language                          0.0s  text
+ok   .lock abcd hello                   0.1s  text
+ok   .hide secret                       0.1s  document
+ok   .prank                             0.0s  text
+ok   .boom 5 hello                      0.0s  text
+ok   .save                              0.0s  image+delete
+ok   .dl https://www.tiktok.com/@scout2015/video/ 3.6s  video
+[yt] ERROR: [youtube] xTvyyoF_LZY: Sign in to confirm you’re not a bot. This helps protect our community. Use --cookies-from-browser or --cookies for the authentication. See  
+[yt] ERROR: [youtube] xTvyyoF_LZY: Sign in to confirm you’re not a bot. This helps protect our community. Use --cookies-from-browser or --cookies for the authentication. See  
+[yt] ERROR: [youtube] xTvyyoF_LZY: Sign in to confirm you’re not a bot. This helps protect our community. Use --cookies-from-browser or --cookies for the authentication. See  
+[soundcloud] ERROR: [soundcloud] 301161123: This video is DRM protected
+FAIL .song shape of you                 18.5s   / 🎵 *Shape of You* 👤 Ed Sheeran 📥 Downloading... / ❌ The download failed. YouTube is not letting the server in right now.
+[yt] ERROR: [youtube] k0NzOb6CMBs: Sign in to confirm you’re not a bot. This helps protect our community. Use --cookies-from-browser or --cookies for the authentication. See  
+[yt] ERROR: [youtube] k0NzOb6CMBs: Sign in to confirm you’re not a bot. This helps protect our community. Use --cookies-from-browser or --cookies for the authentication. See  
+[yt] ERROR: [youtube] k0NzOb6CMBs: Sign in to confirm you’re not a bot. This helps protect our community. Use --cookies-from-browser or --cookies for the authentication. See  
+[soundcloud] ERROR: [soundcloud] 1113598630: This video is DRM protected
+FAIL .song manike mage hithe            16.7s  🎵 *Manike Mage Hithe* 👤 Chamath Sangeeth 📥 Downloading... / ❌ The download failed. YouTube is not letting the server in right now.
+[yt] ERROR: [youtube] kJQP7kiw5Fk: Sign in to confirm you’re not a bot. This helps protect our community. Use --cookies-from-browser or --cookies for the authentication. See  
+[yt] ERROR: [youtube] kJQP7kiw5Fk: Sign in to confirm you’re not a bot. This helps protect our community. Use --cookies-from-browser or --cookies for the authentication. See  
+[yt] ERROR: [youtube] kJQP7kiw5Fk: Sign in to confirm you’re not a bot. This helps protect our community. Use --cookies-from-browser or --cookies for the authentication. See  
+FAIL .video despacito                   7.6s  🎵 *Luis Fonsi - Despacito ft. Daddy Yankee* 👤 Luis Fonsi ⏱ 4:42 📥 Downloading... / ❌ The download failed. YouTube is not letting the server in right now.
+ok   .yts adele hello                   0.9s  text
+ok   .lyrics hello adele                0.8s  image
+ok   .songinfo hello adele              0.8s  image
+ok   .sticker                           0.0s  sticker
+ok   .take pack|me                      0.0s  sticker
+ok   .toimg                             0.0s  image
+ok   .getpp 94700000002                 0.0s  image
+ok   .getpp                             0.0s  image
+ok   .getpp                             0.0s  text
+ok   .enhance                           5.1s  image
+ok   .removebg                          0.6s  document
+ok   .blur                              0.0s  image+delete
+ok   .grey                              0.0s  image
+ok   .invert                            0.0s  image
+ok   .editor                            0.0s  text
+ok   .logo                              0.0s  text
+ok   .logo neon Zanebot                 0.1s  image
+ok   .logo gold Zanebot                 0.1s  image
+ok   .vdl https://streamable.com/moo    1.5s  video
+ok   .movie Inception                   0.6s  image
+ok   .tv Friends                        0.6s  image
+ok   .anime Naruto                      0.2s  image
+ok   .trailer Inception                 1.0s  text
+ok   .wiki Sri Lanka                    0.4s  image
+ok   .define water                      0.1s  text
+ok   .country Sri Lanka                 0.4s  image
+ok   .github torvalds                   0.3s  image
+ok   .currency 100 usd lkr              0.4s  text
+ok   .crypto bitcoin                    0.1s  text
+ok   .ipinfo 8.8.8.8                    0.2s  text
+ok   .short https://zanebot.online      0.2s  text
+ok   .ss https://example.com            0.4s  image
+ok   .thumb https://youtu.be/dQw4w9WgXcQ 0.2s  image
+ok   .meme                              1.1s  image
+ok   .cat                               0.4s  image
+ok   .dog                               0.9s  image
+ok   .fox                               0.7s  image
+ok   .pokemon pikachu                   0.2s  image
+ok   .fancy hello                       0.0s  text
+ok   .advice                            0.4s  text
+ok   .bmi 60 170                        0.0s  text
+ok   .age 2000-01-01                    0.0s  text
+ok   .tts en hello                      0.2s  audio
+ok   .tts si ආයුබෝවන්                   0.2s  audio
+ok   .ttslang si                        0.0s  text
+ok   .tr en ආයුබෝවන්                    0.1s  text
+ok   .weather Colombo                   0.9s  text
+ok   .qr hello                          0.6s  image
+ok   .calc 5*3                          0.0s  text
+ok   .ttt                               0.0s  text
+ok   .tttend                            0.0s  text
+ok   .quiz                              0.0s  text
+ok   .truth                             0.0s  text
+ok   .dare                              0.0s  text
+ok   .dice                              0.0s  text
+ok   .coin                              0.0s  text
+ok   .8ball will it rain                0.0s  text
+ok   .rps rock                          0.0s  text
+ok   .slot                              0.0s  text
+ok   .ship                              0.0s  text
+ok   .rate me                           0.0s  text
+ok   .choose a | b                      0.0s  text
+ok   .roll 2d6                          0.0s  text
+ok   .joke                              0.0s  text
+ok   .quote                             0.0s  text
+ok   .fact                              0.0s  text
+ok   .time Dubai                        0.0s  text
+ok   .date                              0.0s  text
+ok   .echo hi                           0.0s  text
+ok   .reverse hi                        0.0s  text
+ok   .upper hi                          0.0s  text
+ok   .lower HI                          0.0s  text
+ok   .count hi all                      0.0s  text
+ok   .b64 enc hi                        0.0s  text
+ok   .b64 dec aGk=                      0.0s  text
+ok   .pass 16                           0.0s  text
+ok   .rand 1 10                         0.0s  text
+ok   .uuid                              0.0s  text
+ok   .morse sos                         0.0s  text
+ok   .poll Q | A | B                    0.0s  poll
+ok   .me                                0.0s  text
+ok   .whois                             0.0s  text
+ok   .busy on                           0.0s  text
+ok   .busy off                          0.0s  text
+ok   .busy daily 22:00 06:00            0.0s  text
+ok   .autoreply 94700000002 hello       0.0s  text
+ok   .remind 30m tea                    0.0s  text
+ok   .poststatus hello                  0.0s  text
+ok   .statuslist                        0.0s  text
+ok   .autoread on                       0.0s  text
+ok   .antidelete on                     0.0s  text
+ok   .antilink on                       0.0s  text
+ok   .antispam on                       0.0s  text
+ok   .antibadword on                    0.0s  text
+ok   .badword add xxxx                  0.0s  text
+ok   .welcome on                        0.0s  text
+ok   .setwelcome hi {name}              0.0s  text
+ok   .setgoodbye bye {name}             0.0s  text
+ok   .setrules be kind                  0.0s  text
+ok   .rules                             0.0s  text
+ok   .warn                              0.0s  text
+ok   .warns                             0.0s  text
+ok   .unwarn                            0.0s  text
+ok   .tagall hello                      0.0s  text
+ok   .hidetag hello                     0.0s  text
+ok   .promote                           0.0s  did+text
+ok   .demote                            0.0s  did+text
+ok   .mute                              0.0s  did+text
+ok   .unmute                            0.0s  did+text
+ok   .admins                            0.0s  text
+ok   .report                            0.0s  text
+ok   .del                               0.0s  delete
+ok   .settitle New                      0.0s  did
+ok   .setdesc text                      0.0s  did
+ok   .link                              0.0s  text
+ok   .ginfo                             0.0s  text
+ok   .revoke                            0.0s  text
+ok   .kick                              0.0s  did+text
+ok   .sng hello                         0.0s  text
+
+COMMANDS: 133 of 136 work. Not working: .song shape of you, .song manike mage hithe, .video despacito
