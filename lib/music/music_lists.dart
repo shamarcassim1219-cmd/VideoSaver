@@ -73,10 +73,6 @@ class _ExploreTabState extends State<_ExploreTab> {
         onRefresh: () => _get(true),
         child: ListView(padding: EdgeInsets.only(bottom: _under(context, nav: true)), children: [
           _TabHead(tx('Explore')),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 6, 20, 0),
-            child: Glass(radius: 25, onTap: () => _open(context, const MusicSearch()), padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 13), child: Row(children: [Icon(Icons.search_rounded, color: VC.green, size: 24), const SizedBox(width: 10), Expanded(child: Text(tx('Search songs'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 17, color: VC.sub)))])),
-          ),
           if (_today != null) _CoverRow(_today!, key: ObjectKey(_today), size: 172),
           _titleRow(tx('Moods')),
           const Padding(padding: EdgeInsets.symmetric(horizontal: 20), child: _Moods()),

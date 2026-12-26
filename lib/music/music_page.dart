@@ -11,9 +11,7 @@ import 'package:record/record.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
-import 'package:flutter/gestures.dart' show Drag;
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 
 import '../core/account_api.dart';
@@ -35,6 +33,7 @@ import 'social.dart';
 import 'taste.dart';
 
 part 'music_card.dart';
+part 'music_home.dart';
 part 'music_lists.dart';
 part 'music_people.dart';
 part 'music_community.dart';
@@ -212,7 +211,7 @@ class _BarsState extends State<_Bars> with SingleTickerProviderStateMixin {
 class _Shell extends StatelessWidget {
   final WidgetBuilder page; // built again whenever the song or a list changes
   final Widget? nav; // the five tabs, only on the first page
-  final bool mini; // the little player (the Songs page has its own big card)
+  final bool mini; // the little player
   final Widget? over; // stays in its place while the page moves
   const _Shell(this.page, {this.nav, this.mini = true, this.over});
   @override
@@ -237,9 +236,9 @@ class _Shell extends StatelessWidget {
                 Positioned.fill(child: SafeArea(bottom: false, child: page(context))),
                 if (over != null) over!,
                 Positioned(
-                  left: 20,
-                  right: 20,
-                  bottom: 14 + MediaQuery.viewPaddingOf(context).bottom,
+                  left: 14,
+                  right: 14,
+                  bottom: 12 + MediaQuery.viewPaddingOf(context).bottom,
                   child: Column(mainAxisSize: MainAxisSize.min, children: [if (m.now != null && mini) _Mini(), if (nav != null) ...[const SizedBox(height: 8), nav!]]), // the mini player is not const: built again with every change
                 ),
               ]),
@@ -337,50 +336,36 @@ class _MusicPageHomeState extends State<MusicPageHome> {
     });
   }
 
-  final _low = ValueNotifier(false); // the menu goes down while somebody reads down the songs
-
-  @override
-  void dispose() {
-    _low.dispose();
-    super.dispose();
-  }
-
   @override
   Widget build(BuildContext context) => _Shell(
-        (context) => NotificationListener<UserScrollNotification>(
-          onNotification: (n) {
-            if (_tab == 0 && n.metrics.axis == Axis.vertical && n.direction != ScrollDirection.idle) _low.value = n.direction == ScrollDirection.reverse && n.metrics.pixels > 120;
-            return false;
-          },
-          child: IndexedStack(index: _tab, children: [
-            for (final (i, w) in [const _HomeTab(), const _ExploreTab(), _LibraryTab(), const _FriendsTab(), const _BoardsTab()].indexed) _made.contains(i) ? TickerMode(enabled: i == _tab, child: w) : const SizedBox.shrink(),
-          ]),
-        ),
-        mini: _tab != 0,
+        (context) => IndexedStack(index: _tab, children: [
+          for (final (i, w) in [const _HomeTab(), const _ExploreTab(), _LibraryTab(), const _FriendsTab(), const _BoardsTab()].indexed) _made.contains(i) ? TickerMode(enabled: i == _tab, child: w) : const SizedBox.shrink(),
+        ]),
         // the way back to Home is always there, also while the songs move
         over: Positioned(left: 16, top: 8 + MediaQuery.viewPaddingOf(context).top, child: GlassRound(Icons.arrow_back_ios_new_rounded, tx('Back'), () => Navigator.of(context).pop(), solid: true)),
-        nav: ValueListenableBuilder<bool>(
-          valueListenable: _low,
-          builder: (_, low, child) => AnimatedSlide(offset: Offset(0, low && _tab == 0 ? 1.7 : 0), duration: const Duration(milliseconds: 420), curve: const Cubic(.3, 1, .25, 1), child: child),
-          child: ValueListenableBuilder<int>(
-            valueListenable: Social.I.unread,
-            builder: (_, n, __) => PillNav(
-              items: [
-                PillItem(Icons.music_note_rounded, tx('Songs')),
-                PillItem(Icons.explore_rounded, tx('Explore')),
-                PillItem(Icons.library_music_rounded, tx('Library')),
-                PillItem(Icons.people_rounded, tx('Community'), badge: n),
-                PillItem(Icons.emoji_events_rounded, tx('Boards')),
-              ],
-              selected: _tab,
-              onSelect: (i) => setState(() {
-                _low.value = false;
-                _tab = i;
-                _made.add(i);
-              }),
+        nav: Row(children: [
+          Expanded(
+            child: ValueListenableBuilder<int>(
+              valueListenable: Social.I.unread,
+              builder: (_, n, __) => PillNav(
+                items: [
+                  PillItem(Icons.home_rounded, tx('Home')),
+                  PillItem(Icons.explore_rounded, tx('Explore')),
+                  PillItem(Icons.library_music_rounded, tx('Library')),
+                  PillItem(Icons.people_rounded, tx('Community'), badge: n),
+                  PillItem(Icons.emoji_events_rounded, tx('Boards')),
+                ],
+                selected: _tab,
+                onSelect: (i) => setState(() {
+                  _tab = i;
+                  _made.add(i);
+                }),
+              ),
             ),
           ),
-        ),
+          const SizedBox(width: 8),
+          GlassRound(Icons.search_rounded, tx('Search songs'), () => _open(context, const MusicSearch()), size: 66, solid: true),
+        ]),
       );
 }
 
@@ -545,29 +530,12 @@ class _HomeTabState extends State<_HomeTab> {
   @override
   Widget build(BuildContext context) {
     final top = _Fresh.top.value;
-    return LayoutBuilder(builder: (context, b) {
-      final h = _SongCard.height(b);
-      return Stack(children: [
-        Positioned.fill(
-          // under the little bar the songs go away, they do not show above it
-          child: ClipRect(
-            clipper: _Under(_sc),
-            child: RefreshIndicator(
-              color: VC.green,
-              edgeOffset: 110,
-              onRefresh: () => _load(true),
-              child: _songs(context, top, h),
-            ),
-          ),
-        ),
-        _SongCard(_sc, top: top ?? const []),
-      ]);
-    });
+    return RefreshIndicator(color: VC.green, edgeOffset: 60, onRefresh: () => _load(true), child: _songs(context, top));
   }
 
-  Widget _songs(BuildContext context, List<Song>? top, double h) => CustomScrollView(controller: _sc, slivers: [
+  Widget _songs(BuildContext context, List<Song>? top) => CustomScrollView(controller: _sc, slivers: [
         SliverList.list(children: [
-          SizedBox(height: _SongCard.start + h + 4),
+          const _Hello(),
           if (_bad)
             Padding(
               padding: const EdgeInsets.fromLTRB(40, 90, 40, 0),
@@ -580,17 +548,10 @@ class _HomeTabState extends State<_HomeTab> {
               ]),
             )
           else ...[
-            _titleRow(tx('Trending')),
-            if (top == null) const _Wait(height: 300) else _BigCards(_Fresh.trending, key: ObjectKey(_Fresh.trending)),
-            _titleRow(tx('Mixes')),
-            SizedBox(
-              height: 132,
-              child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 20), children: [
-                for (final (i, (t, icon, art, load)) in _mixes().indexed)
-                  Padding(padding: const EdgeInsets.only(right: 12), child: _ArtTile(t, icon, _tones[i].$1, _tones[i].$2, art, () => _open(context, SongList(t, load)), width: 172, height: 132)),
-              ]),
-            ),
-            if (Music.I.recent.length > 2) _shelfOf(context, tx('Played lately'), Music.I.recent),
+            _titleRow(tx('Top picks for you')),
+            if (top == null) const _Wait(height: 300) else _TopPicks(_picks()),
+            if (Music.I.recent.length > 2) _shelfOf(context, tx('Recently played'), Music.I.recent),
+            if (top != null) ...[_titleRow(tx('Trending')), _BigCards(_Fresh.trending, key: ObjectKey(_Fresh.trending))],
             for (final (i, r) in _Fresh.rows.indexed) i.isEven ? _CoverRow(r, key: ObjectKey(r)) : _TripleRow(r, key: ObjectKey(r)),
             if (_more.songs.isNotEmpty) _titleRow(tx('New for you')),
           ],

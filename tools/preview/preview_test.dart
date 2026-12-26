@@ -741,7 +741,8 @@ void main() {
     await _wait(t, 10);
     expect(find.byTooltip('Back'), findsOneWidget);
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z3_bar.png'));
-    await t.tapAt(const Offset(200, 32)); // the little bar: the player grows out of it
+    await t.tap(find.byTooltip('Next').first, warnIfMissed: false);
+    await t.tap(find.text(Music.I.now!.artist).last); // the little player: the big one grows out of it
     await t.pump();
     await t.pump(const Duration(milliseconds: 160));
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z3_grow.png'));
@@ -765,7 +766,7 @@ void main() {
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z4_settings.png'));
     await t.tap(find.text('Music').last);
     await _wait(t, 12);
-    expect(find.text('Songs'), findsOneWidget);
+    expect(find.text('Explore'), findsOneWidget);
     expect(find.byType(HomeScreen), findsNothing);
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z4_music.png'));
     await t.tap(find.byTooltip('Back').first);

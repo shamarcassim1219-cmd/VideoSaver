@@ -1084,5 +1084,9 @@ const Map<String, List<String>> kUi = {
   'Also new': ['තවත් අලුත්', 'மேலும் புதியவை'],
   'A new Library': ['අලුත් Library එකක්', 'புதிய Library'],
   'A new Explore': ['අලුත් Explore එකක්', 'புதிய Explore'],
+  'Top picks for you': ['ඔයාට හොඳම ටික', 'உங்களுக்கான சிறந்தவை'],
+  'Recently played': ['ළඟදී අහපු songs', 'சமீபத்தில் கேட்டவை'],
+  '{a} and more': ['{a} සහ තවත්', '{a} மற்றும் பலர்'],
+  '{a} mix': ['{a} mix', '{a} mix'],
   'A smaller app': ['App එක තවත් පොඩියි', 'சிறிய app'],
 };
