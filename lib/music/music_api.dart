@@ -240,7 +240,7 @@ class MusicApi {
     final l = await songs('${s.title} ${s.artist.split(',').first}');
     String flat(String x) => x.toLowerCase().replaceAll(RegExp(r'[\(\[].*?[\)\]]|[^\p{L}\p{N}]+', unicode: true), '');
     final want = flat(s.title);
-    for (final x in l.take(6)) {
+    for (final x in l.where((x) => x.id != s.id).take(6)) {
       final t = flat(x.title);
       if ((t.contains(want) || want.contains(t)) && (s.ms == 0 || x.ms == 0 || (x.ms - s.ms).abs() < 9000)) return x;
     }

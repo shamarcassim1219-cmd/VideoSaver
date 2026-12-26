@@ -140,12 +140,32 @@ class Music extends ChangeNotifier {
   }
 
   String _last = '';
+  int _odd = 0;
+
+  /// The pages and the player do not have the same list any more: the player is right.
+  Future<void> _again() async {
+    _odd = 0;
+    if (Jam.I.on) return;
+    try {
+      final s = await _ch.invokeMapMethod<String, Object?>('state').timeout(const Duration(seconds: 6));
+      final l = [for (final m in (s?['songs'] as List? ?? const [])) Song.of(m as Map)];
+      if (l.isEmpty) return;
+      queue = l;
+      _unshuffled = null;
+      _event(s!);
+      notifyListeners();
+    } catch (_) {}
+  }
 
   void _event(Map e) {
     final i = (e['at'] as num?)?.toInt() ?? 0, was = now;
     final id = '${e['id'] ?? ''}';
     // an answer about the list before this one
-    if (id.isNotEmpty && (i >= queue.length || queue[i].id != id)) return;
+    if (id.isNotEmpty && (i >= queue.length || queue[i].id != id)) {
+      if (++_odd >= 5) unawaited(_again()); // the player really has another list
+      return;
+    }
+    _odd = 0;
     if (id.isNotEmpty) at = i;
     playing = e['play'] == true;
     loading = e['load'] == true;
@@ -186,6 +206,8 @@ class Music extends ChangeNotifier {
     _clock = null;
   }
 
+  final _swapped = <String>{};
+
   Future<void> _failed(String why) async {
     if (why == 'net') {
       note = tx('No internet. Try again.');
@@ -195,7 +217,23 @@ class Music extends ChangeNotifier {
       note = tx('This VPN server is too busy for songs. Choose another server in your VPN.');
       return; // the next song would not come either
     }
+    // the same song is often there a second time, and that one can be played
+    final s = now;
+    if (s != null && !s.isLocal && !Jam.I.on && _swapped.add(s.id)) {
+      try {
+        final o = await MusicApi.match(s).timeout(const Duration(seconds: 8));
+        if (now != s) return;
+        if (o != null && _swapped.add(o.id)) {
+          queue[at] = Song(id: o.id, title: s.title, artist: s.artist, album: s.album, thumb: o.thumb, ms: o.ms);
+          playing = loading = true;
+          notifyListeners();
+          return _do('set', {'songs': [for (final x in queue) x.toPlayer()], 'at': at});
+        }
+      } catch (_) {}
+      if (now != s) return;
+    }
     note = tx('This song cannot be played now.');
+    notifyListeners();
     // the next one is tried by itself, but not for ever
     if (++_bad < 3 && at + 1 < queue.length) await jump(at + 1);
   }
@@ -347,7 +385,11 @@ class Music extends ChangeNotifier {
   Future<void> _do(String m, [Map<String, Object?> a = const {}]) async {
     try {
       await _ch.invokeMethod(m, a);
-    } catch (_) {
+    } catch (e) {
+      // the player was closed by the phone: it gets the list again and goes on from here
+      if (e is PlatformException && e.code == 'empty' && queue.isNotEmpty && m != 'set') {
+        return _do('set', {'songs': [for (final s in queue) s.toPlayer()], 'at': at, 'pos': pos.value, 'play': true});
+      }
       note = tx('Something went wrong. Try again.');
       playing = loading = false;
       _halt();

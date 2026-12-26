@@ -21,7 +21,6 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
@@ -65,7 +64,7 @@ class MusicService : MediaSessionService() {
         @Volatile var speed = 1f
         @Volatile var pitch = 1f
         fun cacheBytes(ctx: Context) = cache(ctx).cacheSpace
-        fun clearCache(ctx: Context) { val c = cache(ctx); for (k in c.keys.toList()) c.removeResource(k) }
+        fun clearCache(ctx: Context) { val c = cache(ctx); for (k in c.keys.toList()) c.removeResource(k); MusicStreams.moved() }
 
         private var cache: SimpleCache? = null
         /** One for the whole app: a second one on the same folder is an error. */
@@ -83,13 +82,7 @@ class MusicService : MediaSessionService() {
             return n > 0 && all.isCached(key, 0, n)
         }
         // the list holds only the song's id; its address is looked up at the moment it is loaded
-        val find = ResolvingDataSource.Factory(http) { spec ->
-            if (spec.uri.scheme != "zane") return@Factory spec
-            val f = MusicStreams.find(spec.uri.lastPathSegment ?: "", spec.key?.endsWith(LOW) == true)
-            val b = spec.buildUpon().setUri(Uri.parse(f.url))
-            if (spec.length == C.LENGTH_UNSET.toLong() && f.bytes > spec.position) b.setLength(f.bytes - spec.position)
-            b.build()
-        }
+        val find = androidx.media3.datasource.DataSource.Factory { MusicPieces(http) }
         val kept = CacheDataSource.Factory().setCache(all).setUpstreamDataSourceFactory(find)
             // The two qualities are two different files: one name for both mixed them up when Wi-Fi changed to mobile data in the middle.
             // A song that is here completely is played from here, whatever the network says.
@@ -103,9 +96,9 @@ class MusicService : MediaSessionService() {
         val sources = DefaultMediaSourceFactory(this).setDataSourceFactory(DefaultDataSource.Factory(this, kept))
             // a VPN line that breaks for a moment: tried again a few times before the player gives up
             .setLoadErrorHandlingPolicy(object : DefaultLoadErrorHandlingPolicy() {
-                override fun getMinimumLoadableRetryCount(dataType: Int) = 4
+                override fun getMinimumLoadableRetryCount(dataType: Int) = 2
                 override fun getRetryDelayMsFor(info: androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo) =
-                    if (MusicStreams.refused(info.exception)) C.TIME_UNSET else super.getRetryDelayMsFor(info)
+                    if (MusicStreams.refused(info.exception) || MusicStreams.never(info.exception)) C.TIME_UNSET else super.getRetryDelayMsFor(info)
             })
         fun make(fx: FxProcessor, focus: Boolean) = ExoPlayer.Builder(this, object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink =
@@ -125,6 +118,7 @@ class MusicService : MediaSessionService() {
         })
         sound()
         main.post(watch)
+        try { (getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).registerDefaultNetworkCallback(lines) } catch (_: Exception) {}
         val open = PendingIntent.getActivity(this, 71,
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("route", "music"),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -139,6 +133,14 @@ class MusicService : MediaSessionService() {
                     }.toMutableList())
         }).build()
         me = this
+    }
+
+    private val lines = object : android.net.ConnectivityManager.NetworkCallback() {
+        private var last: android.net.Network? = null
+        override fun onAvailable(n: android.net.Network) {
+            if (last != null && last != n) MusicStreams.moved()
+            last = n
+        }
     }
 
     // ---- from one song to the next ----
@@ -220,6 +222,7 @@ class MusicService : MediaSessionService() {
 
     override fun onDestroy() {
         main.removeCallbacks(watch)
+        try { (getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).unregisterNetworkCallback(lines) } catch (_: Exception) {}
         me = null
         session?.release()
         session = null
@@ -243,10 +246,14 @@ object MusicBridge : Player.Listener, EventChannel.StreamHandler {
         ctl?.let { if (it.isConnected) return run(it) else { it.release(); ctl = null } }
         waiting.add(run to fail)
         if (asked != null) return
-        val app = ctx.applicationContext
+        connect(ctx.applicationContext, 0)
+    }
+
+    private fun connect(app: Context, go: Int) {
         val f = MediaController.Builder(app, SessionToken(app, ComponentName(app, MusicService::class.java))).buildAsync()
         asked = f
         f.addListener({
+            if (asked !== f) return@addListener
             asked = null
             val c = try { f.get() } catch (e: Exception) { null }
             val list = ArrayList(waiting); waiting.clear()
@@ -257,6 +264,14 @@ object MusicBridge : Player.Listener, EventChannel.StreamHandler {
                 send()
             }
         }, ContextCompat.getMainExecutor(app))
+        // Android sometimes does not answer: then every song waited for ever
+        main.postDelayed({
+            if (asked === f) {
+                asked = null
+                MediaController.releaseFuture(f)
+                if (go < 1) connect(app, go + 1) else { val list = ArrayList(waiting); waiting.clear(); list.forEach { it.second() } }
+            }
+        }, 8000)
     }
 
     private fun item(m: Map<*, *>): MediaItem {
@@ -318,6 +333,8 @@ object MusicBridge : Player.Listener, EventChannel.StreamHandler {
         }
         with(ctx, { result.error("music", "not ready", null) }) { c ->
             try {
+                // the player was closed by Android meanwhile and knows no songs: the pages send the list again
+                if (c.mediaItemCount == 0 && (call.method == "play" || call.method == "jump")) { result.error("empty", null, null); return@with }
                 when (call.method) {
                     "set" -> {
                         val l = items(call)
@@ -375,8 +392,28 @@ object MusicBridge : Player.Listener, EventChannel.StreamHandler {
         override fun run() {
             if (sink == null) return
             if (ctl?.isPlaying == true) send()
+            try { stuck() } catch (_: Exception) {}
             main.postDelayed(this, 1000)
         }
+    }
+
+    // ---- a song that is waited for and does not come ----
+    private var dry = 0
+    private var kicks = 0
+    private var had = ""
+
+    private fun stuck() {
+        val c = ctl ?: return
+        if (!c.playWhenReady || c.playbackState != Player.STATE_BUFFERING) { dry = 0; if (c.isPlaying) kicks = 0; return }
+        val id = c.currentMediaItem?.mediaId ?: ""
+        val has = "$id ${c.bufferedPosition}"
+        if (!had.startsWith("$id ")) kicks = 0
+        if (has != had) { had = has; dry = 0; return }
+        if (++dry < 20) return
+        dry = 0
+        android.util.Log.w("ZaneMusic", "stuck $id, $kicks")
+        MusicStreams.forget(id); MusicStreams.fresh()
+        if (kicks++ < 2) { c.stop(); c.prepare() } else { kicks = 0; c.pause(); c.stop(); send(mapOf("err" to "net")) }
     }
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
@@ -396,7 +433,8 @@ object MusicBridge : Player.Listener, EventChannel.StreamHandler {
         val c = ctl ?: return
         val id = c.currentMediaItem?.mediaId ?: ""
         android.util.Log.w("ZaneMusic", "song $id: ${error.errorCodeName}", error)
-        if (MusicStreams.refused(error)) return send(mapOf("err" to "vpn"))
+        val why = MusicStreams.fault(id)
+        if (why == "vpn" || MusicStreams.refused(error)) return send(mapOf("err" to "vpn"))
         if (MusicStreams.offline(error) || error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED || error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT) {
             // the VPN changes its server or the signal is gone for a moment: the song goes on by itself when the line is back
             if (c.playWhenReady && again < 8) {
@@ -406,6 +444,7 @@ object MusicBridge : Player.Listener, EventChannel.StreamHandler {
             }
             return send(mapOf("err" to "net"))
         }
+        if (why == "song" || MusicStreams.never(error)) return send(mapOf("err" to "song"))
         // an address can end early, or belong to another VPN server: look it up once more before giving up
         if (id.isNotEmpty() && retried != id) {
             retried = id

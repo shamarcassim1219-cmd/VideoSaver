@@ -35,14 +35,30 @@ object MusicStreams {
             .dns(object : Dns {
                 override fun lookup(hostname: String) = Dns.SYSTEM.lookup(hostname).sortedBy { if (it is Inet4Address) 0 else 1 }
             })
-            .connectTimeout(15, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS).writeTimeout(20, TimeUnit.SECONDS)
+            // Mobile networks drop a quiet line without a word: the next song was asked for on the dead line and waited half a minute for
+            // nothing, with the best signal. A line is now kept for a short time only, is asked for a sign of life, and is given up soon.
+            .connectionPool(okhttp3.ConnectionPool(4, 45, TimeUnit.SECONDS)).pingInterval(5, TimeUnit.SECONDS)
+            .connectTimeout(8, TimeUnit.SECONDS).readTimeout(12, TimeUnit.SECONDS).writeTimeout(12, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true).build()
     }
+
+    private val quick: OkHttpClient by lazy { net.newBuilder().callTimeout(7, TimeUnit.SECONDS).build() }
+    private val patient: OkHttpClient by lazy { net.newBuilder().callTimeout(20, TimeUnit.SECONDS).build() }
+
+    /** New lines from now on. */
+    fun fresh() { Thread { try { net.connectionPool.evictAll() } catch (_: Exception) {} }.start() }
+
+    /** Another network (Wi-Fi, mobile data, a VPN): the old lines are dead, and the addresses belong to the old one. */
+    fun moved() { kept.clear(); fresh() }
 
     class Found(val url: String, val bytes: Long, val until: Long)
 
     /** YouTube does not give songs to this internet address (a VPN server that very many people use). */
     class Refused(why: String) : IOException(why)
+
+    /** This song is not given to anybody here: asking again does not help. */
+    class Never(why: String, by: Throwable? = null) : IOException(why, by)
+    fun never(e: Throwable?) = chain(e).any { it is Never }
 
     private fun chain(e: Throwable?) = generateSequence(e) { it.cause }.take(12)
     fun refused(e: Throwable?) = chain(e).any { it is Refused }
@@ -52,6 +68,9 @@ object MusicStreams {
     }
 
     private val kept = ConcurrentHashMap<String, Found>()
+    /** Why the last try for a song failed: "vpn", "song" (not given to anybody here) or "". The player's own message loses that on its way to the pages. */
+    private val faults = ConcurrentHashMap<String, String>()
+    fun fault(id: String) = faults[id] ?: ""
     private val locks = ConcurrentHashMap<String, Any>()
     @Volatile private var ready = false
 
@@ -78,7 +97,11 @@ object MusicStreams {
         synchronized(locks.getOrPut(id) { Any() }) {
             kept[key]?.let { if (it.until > System.currentTimeMillis()) return it }
             try {
-                val f = look(id, low)
+                val f = try { look(id, low) } catch (e: IOException) {
+                    faults[id] = if (refused(e)) "vpn" else if (never(e)) "song" else ""
+                    throw e
+                }
+                faults.remove(id)
                 if (kept.size > 200) kept.clear()
                 kept[key] = f
                 return f
@@ -104,12 +127,14 @@ object MusicStreams {
             val x = ServiceList.YouTube.getStreamExtractor("https://www.youtube.com/watch?v=$id")
             x.fetchPage()
             val all = x.audioStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
-            val best = (if (low) all.minByOrNull { rate(it) } else all.maxByOrNull { rate(it) }) ?: throw IOException("no sound")
+            val best = (if (low) all.minByOrNull { rate(it) } else all.maxByOrNull { rate(it) }) ?: throw Never("no sound")
             return found(best.content, 0L)
         } catch (e: SignInConfirmNotBotException) {
             throw Refused(e.message ?: "refused")
         } catch (e: IOException) {
             throw e
+        } catch (e: org.schabi.newpipe.extractor.exceptions.ExtractionException) {
+            throw if (offline(e)) IOException(e) else Never(e.javaClass.simpleName + ": " + e.message, e)
         } catch (e: Throwable) {
             throw IOException(e.javaClass.simpleName + ": " + e.message, e)
         }
@@ -144,12 +169,14 @@ object MusicStreams {
             .put("user", JSONObject().put("lockedSafetyMode", false)))
         for ((k, v) in more) body.put(k, v)
         val q = okhttp3.Request.Builder().url(url).header("User-Agent", APP).header("X-Goog-Api-Format-Version", "2").post(body.toString().toRequestBody(JSON)).build()
-        net.newCall(q).execute().use { r ->
-            val t = r.body?.string() ?: ""
-            if (r.code == 429 || r.code == 403) throw Refused("youtube ${r.code}")
-            if (!r.isSuccessful) throw IOException("youtube ${r.code}")
-            return JSONObject(t)
+        val (code, text) = try { quick.newCall(q).execute().use { it.code to (it.body?.string() ?: "") } } catch (e: IOException) {
+            if (Thread.currentThread().isInterrupted || e is java.net.UnknownHostException) throw e
+            net.connectionPool.evictAll()   // a dead line: once more on a new one, with more time
+            patient.newCall(q).execute().use { it.code to (it.body?.string() ?: "") }
         }
+        if (code == 429 || code == 403) throw Refused("youtube $code")
+        if (code !in 200..299) throw IOException("youtube $code")
+        return JSONObject(text)
     }
 
     private fun ask(id: String, low: Boolean): Found {

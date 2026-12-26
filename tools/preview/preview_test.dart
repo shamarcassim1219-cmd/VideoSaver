@@ -1541,6 +1541,24 @@ void main() {
     expect(p(true, -5, 3, 9), (0, 9));
     expect(p(true, .4, 0, .6, len: .6), (0, .6)); // shorter than a second
   });
+  testWidgets('the player lost its songs, or has another list', (t) async {
+    final b = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger, got = <String>[];
+    const ch = MethodChannel('zane/music');
+    var empty = true;
+    b.setMockMethodCallHandler(ch, (c) async {
+      got.add(c.method);
+      if (c.method == 'play' && empty) throw PlatformException(code: 'empty');
+      if (c.method == 'set') empty = false;
+      return true;
+    });
+    const a = Song(id: 'aaaaaaaaaaa', title: 'A'), z = Song(id: 'zzzzzzzzzzz', title: 'Z');
+    Music.I.test(const [a, z], i: 1, position: 9000, on: false);
+    await Music.I.toggle();
+    debugPrint('EMPTY $got');
+    expect(got, ['play', 'set']);
+    b.setMockMethodCallHandler(ch, null);
+    Music.I.test(const [], on: false);
+  });
   testWidgets('iPhone: back with a swipe', (t) async {
     _size(t);
     final nav = GlobalKey<NavigatorState>();

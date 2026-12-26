@@ -53,6 +53,22 @@ Future<void> main() async {
     final m = Music.I;
     say('line $i play ${m.playing} load ${m.loading} pos ${m.pos.value}');
   }
+  // the network drops the open lines without a word (tools/phone/music.sh), as mobile networks do: the next song must not wait for them
+  await Music.I.cacheClear();
+  await Music.I.play([const Song(id: 'dQw4w9WgXcQ', title: 'Before', artist: 'Test')]);
+  await Future<void>.delayed(const Duration(seconds: 6));
+  say('STALE now');
+  await Future<void>.delayed(const Duration(seconds: 7));
+  Music.I.setSound((s) => (s..wifi = 'low').mobile = 'low'); // another file of the same song
+  await Future<void>.delayed(const Duration(milliseconds: 300));
+  final w = Stopwatch()..start();
+  await Music.I.play([const Song(id: 'dQw4w9WgXcQ', title: 'Dead lines', artist: 'Test')]);
+  while (w.elapsed.inSeconds < 70) {
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    if (Music.I.playing && !Music.I.loading && Music.I.pos.value > 300) break;
+  }
+  say('stale: plays after ${w.elapsedMilliseconds} ms, pos ${Music.I.pos.value}, load ${Music.I.loading}, note ${Music.I.note}');
+  Music.I.setSound((s) => (s..wifi = 'high').mobile = 'high');
   // the pages with real covers, for pictures
   try {
     final l = [for (final q in const ['sinhala songs', 'yohani', 'wayo', 'sanuka']) ...(await MusicApi.songs(q)).take(4)];
