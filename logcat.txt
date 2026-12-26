@@ -1,0 +1,52 @@
+12-26 04:19:10.524  2892  3072 I flutter : [IMPORTANT:flutter/shell/platform/android/android_context_gl_impeller.cc(105)] Using the Impeller rendering backend (OpenGLES).
+12-26 04:19:15.239  2892  2892 I TransformerInternal: Init f9b4bd3 [AndroidXMedia3/1.9.2] [emu64xa, sdk_gphone64_x86_64, Google, 34]
+12-26 04:19:59.126  2892  3314 I TransformerInternal: Release f9b4bd3 [AndroidXMedia3/1.9.2] [emu64xa, sdk_gphone64_x86_64, Google, 34] [media3.common, media3.transformer, media3.exoplayer, media3.decoder, media3.datasource, media3.extractor, media3.effect]
+12-26 04:20:01.911  2892  2892 I TransformerInternal: Init 4c3420c [AndroidXMedia3/1.9.2] [emu64xa, sdk_gphone64_x86_64, Google, 34]
+12-26 04:20:16.433  2892  5266 I TransformerInternal: Release 4c3420c [AndroidXMedia3/1.9.2] [emu64xa, sdk_gphone64_x86_64, Google, 34] [media3.common, media3.transformer, media3.exoplayer, media3.decoder, media3.datasource, media3.extractor, media3.effect]
+12-26 04:20:17.281  2892  2892 I TransformerInternal: Init 863c29 [AndroidXMedia3/1.9.2] [emu64xa, sdk_gphone64_x86_64, Google, 34]
+12-26 04:20:24.785  2892  5582 I TransformerInternal: Release 863c29 [AndroidXMedia3/1.9.2] [emu64xa, sdk_gphone64_x86_64, Google, 34] [media3.common, media3.transformer, media3.exoplayer, media3.decoder, media3.datasource, media3.extractor, media3.effect]
+12-26 04:20:25.614  2892  2892 I TransformerInternal: Init d509c7e [AndroidXMedia3/1.9.2] [emu64xa, sdk_gphone64_x86_64, Google, 34]
+12-26 04:20:29.903  2892  5768 I TransformerInternal: Release d509c7e [AndroidXMedia3/1.9.2] [emu64xa, sdk_gphone64_x86_64, Google, 34] [media3.common, media3.transformer, media3.exoplayer, media3.decoder, media3.datasource, media3.extractor, media3.effect]
+12-26 04:20:30.319  2892  2892 I TransformerInternal: Init 12e137f [AndroidXMedia3/1.9.2] [emu64xa, sdk_gphone64_x86_64, Google, 34]
+12-26 04:20:33.608  2892  5883 I TransformerInternal: Release 12e137f [AndroidXMedia3/1.9.2] [emu64xa, sdk_gphone64_x86_64, Google, 34] [media3.common, media3.transformer, media3.exoplayer, media3.decoder, media3.datasource, media3.extractor, media3.effect]
+12-26 04:20:35.923  2892  2892 I TransformerInternal: Init ea6f6ae [AndroidXMedia3/1.9.2] [emu64xa, sdk_gphone64_x86_64, Google, 34]
+12-26 04:20:50.536  2892  5994 I TransformerInternal: Release ea6f6ae [AndroidXMedia3/1.9.2] [emu64xa, sdk_gphone64_x86_64, Google, 34] [media3.common, media3.transformer, media3.exoplayer, media3.decoder, media3.datasource, media3.extractor, media3.effect]
+12-26 04:20:51.088  2892  2892 I TransformerInternal: Init 7101f0f [AndroidXMedia3/1.9.2] [emu64xa, sdk_gphone64_x86_64, Google, 34]
+12-26 04:20:52.742  2892  6281 I TransformerInternal: Release 7101f0f [AndroidXMedia3/1.9.2] [emu64xa, sdk_gphone64_x86_64, Google, 34] [media3.common, media3.transformer, media3.exoplayer, media3.decoder, media3.datasource, media3.extractor, media3.effect]
+12-26 04:20:55.625  2892  2892 I TransformerInternal: Init c1217e8 [AndroidXMedia3/1.9.2] [emu64xa, sdk_gphone64_x86_64, Google, 34]
+12-26 04:20:56.033  2892  6338 I TransformerInternal: Release c1217e8 [AndroidXMedia3/1.9.2] [emu64xa, sdk_gphone64_x86_64, Google, 34] [media3.common, media3.transformer, media3.exoplayer, media3.decoder, media3.datasource, media3.extractor, media3.effect]
+12-26 04:20:56.275  2892  6339 W TransformerInternal: Export error after export ended
+12-26 04:20:56.275  2892  6339 W TransformerInternal:   ic0: Codec exception: CodecInfo{type=VideoDecoder, configurationFormat={max-bitrate=12051997, exo-pixel-width-height-ratio-float=1.0, sar-width=1, track-id=1, is-forced-subtitle=0, allow-frame-drop=0, level=2048, mime=video/avc, profile=8, bitrate=12051997, language=und, codecs-string=avc1.640028, csd-1=java.nio.HeapByteBuffer[pos=0 lim=8 cap=8], encoder-delay=0, sar-height=1, width=1080, is-autoselect=0, is-default=0, encoder-padding=0, frame-rate=30.0, max-input-size=83227, rotation-degrees=0, height=1920, csd-0=java.nio.HeapByteBuffer[pos=0 lim=31 cap=31]}, name=c2.goldfish.h264.decoder}
+12-26 04:20:56.275  2892  6339 W TransformerInternal:       at wy.o(r8-map-id-b4a618c30b4ee0cfe34b6b3522af0667d6698c38b122162e1f51fefd53b72075:10)
+12-26 04:20:56.275  2892  6339 W TransformerInternal:       at wy.p(r8-map-id-b4a618c30b4ee0cfe34b6b3522af0667d6698c38b122162e1f51fefd53b72075:21)
+12-26 04:20:56.275  2892  6339 W TransformerInternal:       at wy.g(r8-map-id-b4a618c30b4ee0cfe34b6b3522af0667d6698c38b122162e1f51fefd53b72075:53)
+12-26 04:20:56.275  2892  6339 W TransformerInternal:       at jb0.x0(r8-map-id-b4a618c30b4ee0cfe34b6b3522af0667d6698c38b122162e1f51fefd53b72075:5)
+12-26 04:20:56.275  2892  6339 W TransformerInternal:       at jb0.g(r8-map-id-b4a618c30b4ee0cfe34b6b3522af0667d6698c38b122162e1f51fefd53b72075:37)
+12-26 04:20:56.275  2892  6339 W TransformerInternal:       at kx1.I(r8-map-id-b4a618c30b4ee0cfe34b6b3522af0667d6698c38b122162e1f51fefd53b72075:11)
+12-26 04:20:56.275  2892  6339 W TransformerInternal:       at fc0.F(r8-map-id-b4a618c30b4ee0cfe34b6b3522af0667d6698c38b122162e1f51fefd53b72075:116)
+12-26 04:20:56.275  2892  6339 W TransformerInternal:       at fc0.handleMessage(r8-map-id-b4a618c30b4ee0cfe34b6b3522af0667d6698c38b122162e1f51fefd53b72075:370)
+12-26 04:20:56.275  2892  6339 W TransformerInternal:       at android.os.Handler.dispatchMessage(Handler.java:102)
+12-26 04:20:56.275  2892  6339 W TransformerInternal:       at android.os.Looper.loopOnce(Looper.java:205)
+12-26 04:20:56.275  2892  6339 W TransformerInternal:       at android.os.Looper.loop(Looper.java:294)
+12-26 04:20:56.275  2892  6339 W TransformerInternal:       at android.os.HandlerThread.run(HandlerThread.java:67)
+12-26 04:20:56.275  2892  6339 W TransformerInternal:   Caused by: java.lang.IllegalStateException: Invalid to call at Released state; only valid in executing state
+12-26 04:20:56.275  2892  6339 W TransformerInternal:   
+12-26 04:20:56.275  2892  6339 W TransformerInternal:       at android.media.MediaCodec.native_dequeueInputBuffer(Native Method)
+12-26 04:20:56.275  2892  6339 W TransformerInternal:       at android.media.MediaCodec.dequeueInputBuffer(MediaCodec.java:3139)
+12-26 04:20:56.275  2892  6339 W TransformerInternal:       at wy.g(r8-map-id-b4a618c30b4ee0cfe34b6b3522af0667d6698c38b122162e1f51fefd53b72075:19)
+12-26 04:20:56.275  2892  6339 W TransformerInternal:       ... 9 more
+12-26 04:20:56.285  2892  2892 I TransformerInternal: Init 6fe265d [AndroidXMedia3/1.9.2] [emu64xa, sdk_gphone64_x86_64, Google, 34]
+12-26 04:21:00.618  2892  6347 I TransformerInternal: Release 6fe265d [AndroidXMedia3/1.9.2] [emu64xa, sdk_gphone64_x86_64, Google, 34] [media3.common, media3.transformer, media3.exoplayer, media3.decoder, media3.datasource, media3.extractor, media3.effect]
+12-26 04:21:09.636  2892  2892 I flutter : Error: google_fonts was unable to load font Inter-Regular because the following exception occurred:
+12-26 04:21:09.636  2892  2892 I flutter : Exception: File from https://fonts.gstatic.com/s/a/ecdb53099b1a68cd24c6900ea5beeafec81bd3c8cb9d0f3c51b9986583ba3982.ttf did not match expected length and checksum.
+12-26 04:21:09.636  2892  2892 I flutter : See https://docs.flutter.dev/development/data-and-backend/networking#platform-notes.
+12-26 04:21:09.636  2892  2892 I flutter : If troubleshooting doesn't solve the problem, please file an issue at https://github.com/flutter/flutter/issues/new/choose.
+12-26 04:21:09.638  2892  2892 E flutter : [ERROR:flutter/runtime/dart_vm_initializer.cc(40)] Unhandled Exception: Exception: File from https://fonts.gstatic.com/s/a/ecdb53099b1a68cd24c6900ea5beeafec81bd3c8cb9d0f3c51b9986583ba3982.ttf did not match expected length and checksum.
+12-26 04:21:09.638  2892  2892 E flutter : #0      _httpFetchFontAndSaveToDevice (package:google_fonts/src/google_fonts_base.dart:272)
+12-26 04:21:09.638  2892  2892 E flutter : <asynchronous suspension>
+12-26 04:21:09.638  2892  2892 E flutter : #1      loadFontIfNecessary (package:google_fonts/src/google_fonts_base.dart:175)
+12-26 04:21:09.638  2892  2892 E flutter : <asynchronous suspension>
+12-26 04:21:09.638  2892  2892 E flutter : #2      googleFontsTextStyle.<anonymous closure> (package:google_fonts/src/google_fonts_base.dart:112)
+12-26 04:21:09.638  2892  2892 E flutter : <asynchronous suspension>
+12-26 04:21:09.638  2892  2892 E flutter : 
+12-26 04:21:10.810  2892  2892 I TransformerInternal: Init 967db31 [AndroidXMedia3/1.9.2] [emu64xa, sdk_gphone64_x86_64, Google, 34]

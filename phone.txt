@@ -1,0 +1,17 @@
+CLIP up.mp4 0-0 side640: ok 44316ms seen 100% 30324941 -> 1743417
+CLIP up.mp4 3000-9000 side640: ok 14719ms seen 100% 30324941 -> 812699
+CLIP turned.mp4 2000-7000 side640: ok 7725ms seen 100% 7512986 -> 755787
+CLIP wide.mp4 1500-4500 side640: ok 4501ms seen 100% 7512986 -> 605657
+CLIP silent.mp4 1000-4000 side640: ok 3432ms seen 100% 1203440 -> 733638
+CLIP up.mp4 4000-12000 side512: ok 14758ms seen 100% 30324941 -> 918238
+CLIP small.mp4 1000-3000 side640: ok 1771ms seen 75% 501404 -> 537619
+SECOND STOPS FIRST: first true, second true
+NOT A VIDEO: true, pictures 0
+PICTURES: 8, 2170 2170 2274 2274 2274 2317 2317 2317
+THUMB up.mp4 content://media/external/video/media/1000000019 15102
+THUMB turned.mp4 content://media/external/video/media/1000000020 14025
+THUMB photo.jpg content://media/external/images/media/1000000022 51450
+THUMB of nothing: null
+PAGE
+ASKED /s/a/ecdb53099b1a68cd24c6900ea5beeafec81bd3c8cb9d0f3c51b9986583ba3982.ttf 0
+ASKED /api/videocall?device 121
