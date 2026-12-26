@@ -113,7 +113,7 @@ function out(m, me) {
 }
 const listFor = (c, me) => db.chans[c].filter((m) => !me.blocked?.includes(m.from))
 const mayWrite = (me, c) => !!db.members[me.id] && !isOut(me.id) && (!TEAM_ONLY.has(c) || roleOf(me.id) === 'team')
-const readAt = (me, c) => db.read[me.id]?.[c] ?? db.members[me.id] ?? 0
+const readAt = (me, c) => db.read[me.id]?.[c] ?? (db.members[me.id] || 1) - 1
 
 function stateOf(c, me) {
   const who = []

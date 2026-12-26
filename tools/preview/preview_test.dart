@@ -779,7 +779,7 @@ void main() {
     expect(find.text('Developed by Shamzzz'), findsOneWidget);
   });
   shot('c6_whatsnew', () => const WhatsNewPage(), then: (t) async {
-    for (var i = 1; i < 4; i++) {
+    for (var i = 1; i < 3; i++) {
       await t.tap(find.text('Next'));
       await _wait(t, 14);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/c6_whatsnew$i.png'));

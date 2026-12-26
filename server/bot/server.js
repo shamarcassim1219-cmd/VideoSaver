@@ -630,7 +630,7 @@ async function adminRoute(req, res, url, clientIp) {
     }
     if (url.pathname === '/admin/music') return musicAdmin(req, res, url, req.method === 'POST' ? await readBody(req, 20_000) : {})
     // the "How to install" video of the website
-    if (url.pathname === '/admin/guide' || url.pathname === '/admin/guide/src' || url.pathname === '/admin/guide/upload') return guideAdmin(req, res, url, { send, readBody, readFile, base: GUIDE_BASE })
+    if (url.pathname === '/admin/guide' || url.pathname === '/admin/guide/src' || url.pathname === '/admin/guide/strip' || url.pathname === '/admin/guide/upload') return guideAdmin(req, res, url, { send, readBody, readFile, base: GUIDE_BASE })
     if (url.pathname === '/admin/community' || url.pathname === '/admin/community/file') return communityAdmin(req, res, url, req.method === 'POST' ? await readBody(req, 5_000_000) : Object.fromEntries(url.searchParams), (f) => sendBytes(req, res, f))
     if (url.pathname === '/admin/zen' || url.pathname === '/admin/zen/file') return zenAdmin(req, res, url, req.method === 'POST' ? await readBody(req, 20_000) : Object.fromEntries(url.searchParams), (f) => sendBytes(req, res, f))
     // the links on the app's Contact page

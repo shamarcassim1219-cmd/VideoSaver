@@ -151,6 +151,7 @@ jobs:
           mkdir -p /tmp/phone
           python3 tools/phone/steps.py "Add the Android project files" "Add Firebase Messaging to the Android app" "Turn on R8 code shrinking & obfuscation (release build)" "Turn off release lint" > /tmp/phone/steps.txt
           flutter pub get > /dev/null && bash tools/ci/media3.sh
+          bash tools/ci/small_apk.sh gradle   # packed as in the release: nothing that the songs need may be missing
           cp tools/phone/music_main.dart lib/music_main.dart
           (flutter build apk --release --obfuscate --split-debug-info=build/symbols -t lib/music_main.dart --target-platform android-x64 2>&1 | tail -60) > /tmp/phone/build.txt || true
           ls -l build/app/outputs/flutter-apk/ >> /tmp/phone/build.txt || true

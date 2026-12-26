@@ -1,7 +1,7 @@
 // =====================================================================
 //  The "How to install" video on zanebot.online/iphone. It is chosen, cut and cropped in Shamar; the work itself is done here by
 //  ffmpeg. The original stays, so it can be cut again without sending it a second time.
-//  Data: <data dir>/guide/  guide.json, src (the original), <id>-hi.mp4, <id>-lo.mp4, <id>.jpg
+//  Data: <data dir>/guide/  guide.json, src (the original), strip.jpg (12 small pictures of it, for the cutter), <id>-hi.mp4, <id>-lo.mp4, <id>.jpg
 // =====================================================================
 import fs from 'node:fs'
 import path from 'node:path'
@@ -25,13 +25,13 @@ export function initGuide(dataDir) {
 }
 /** Files of a video that is not shown any more, and what a broken start left behind. */
 function sweep() {
-  const keep = new Set(['guide.json', ...(st.src ? ['src'] : []), ...(st.video ? st.video.files.map((x) => x.n).concat(st.video.cover) : [])])
+  const keep = new Set(['guide.json', ...(st.src ? ['src', 'strip.jpg'] : []), ...(st.video ? st.video.files.map((x) => x.n).concat(st.video.cover) : [])])
   try { for (const n of fs.readdirSync(dir)) if (!keep.has(n) && !(n === 'up' && Date.now() - fs.statSync(f(n)).mtimeMs < 86400_000)) gone(n) } catch {}
 }
 
-const run = (cmd, args, onLine, ms) => new Promise((ok, no) => {
+const run = (cmd, args, onLine, ms, main = false) => new Promise((ok, no) => {
   const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] })
-  if (cmd !== 'ffprobe') child = p
+  if (main) child = p
   let out = '', err = ''
   p.stdout.on('data', (d) => { d = String(d); if (onLine) onLine(d); else out += d })
   p.stderr.on('data', (d) => { err = (err + d).slice(-600) })
@@ -55,6 +55,14 @@ async function look(file) {
   return { kind, w: turn ? v.height : v.width, h: turn ? v.width : v.height, secs: Math.round(secs * 100) / 100, sound: (j.streams || []).some((s) => s.codec_type === 'audio'), size: fs.statSync(file).size }
 }
 
+/** 12 small pictures in a row, from the whole length: what the cutter in Shamar shows. */
+async function strip(src) {
+  const out = f('strip.jpg.tmp.jpg')
+  try {
+    await run('nice', ['-n', '15', 'ffmpeg', '-hide_banner', '-nostdin', '-v', 'error', '-y', '-protocol_whitelist', 'file,pipe', ...(src.secs > 90 ? ['-skip_frame', 'nokey'] : []), '-f', src.kind, '-i', f('src'), '-frames:v', '1', '-map', '0:v:0', '-vf', `fps=${(12 / src.secs).toFixed(6)}:start_time=0,scale=-2:120,tile=12x1`, '-q:v', '5', out], () => {}, 10 * 60_000)
+    fs.renameSync(out, f('strip.jpg'))
+  } catch (e) { console.log('[guide] strip: ' + String(e?.message).slice(0, 120)); gone('strip.jpg.tmp.jpg') }
+}
 const num = (v, lo, hi, d) => { const n = +v; return v != null && v !== '' && Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d }
 /** What Shamar chose, made safe. The crop is in parts of the picture (0 to 1), after turning. */
 export function editOf(e, src) {
@@ -82,7 +90,7 @@ async function make(edit, title) {
       await run('nice', [...base, '-ss', e.from.toFixed(3), '-t', secs.toFixed(3), '-i', f('src'), '-map', '0:v:0', ...(e.mute || !src.sound ? [] : ['-map', '0:a:0?']), '-map_metadata', '-1', '-sn', '-dn', '-vf', picture(e, side), '-fpsmax', '30',
         '-c:v', 'libx264', '-preset', 'veryfast', '-crf', String(crf), '-maxrate', rate, '-bufsize', '6M', '-g', '60', '-threads', '3', ...(e.mute || !src.sound ? ['-an'] : ['-c:a', 'aac', '-b:a', sound, '-ac', '2']),
         '-movflags', '+faststart', '-progress', 'pipe:1', f(n)],
-      (l) => { const m = /out_time_us=(\d+)/.exec(l); if (m && job) job.pct = Math.min(99, Math.round(from + part * Math.min(1, +m[1] / 1e6 / secs))) }, 3 * 3600_000)
+      (l) => { const m = /out_time_us=(\d+)/.exec(l); if (m && job) job.pct = Math.min(99, Math.round(from + part * Math.min(1, +m[1] / 1e6 / secs))) }, 3 * 3600_000, true)
       const p = await look(f(n))
       if (!p) throw new Error('empty')
       files.push({ n, q: Math.min(p.w, p.h), w: p.w, h: p.h, size: p.size, secs: p.secs })
@@ -136,6 +144,7 @@ const state = (base) => ({ ok: true, on: st.on, video: st.video ? { ...guidePubl
 export async function guideAdmin(req, res, url, { send, readBody, readFile, base }) {
   const p = url.pathname
   if (p === '/admin/guide/src') return st.src ? sendFile(req, res, f('src'), st.src.kind === 'mov' ? 'video/mp4' : 'video/webm', 'private, no-store') : send(res, 404, { error: 'not_found' })
+  if (p === '/admin/guide/strip') return sendFile(req, res, f('strip.jpg'), 'image/jpeg', 'private, no-store')
   if (p === '/admin/guide/upload') {   // the original, piece by piece: after a lost line it goes on from where it was
     if (req.method !== 'POST') return send(res, 405, { error: 'method' })
     if (job && !job.error) return send(res, 409, { error: 'busy', message: 'A video is being made. Wait until it is ready.' })
@@ -159,7 +168,8 @@ export async function guideAdmin(req, res, url, { send, readBody, readFile, base
     let v = null
     try { if (fs.statSync(f('up')).size !== +b.size) return send(res, 400, { error: 'size', message: 'The video did not arrive completely. Send it again.' }); v = await look(f('up')) } catch { v = null }
     if (!v || v.secs > MAX_SECS) { gone('up'); return send(res, 400, { error: 'bad_file', message: v ? 'The video is too long.' : 'This file is not a video that can be used.' }) }
-    fs.renameSync(f('up'), f('src')); st.src = v; save()
+    fs.renameSync(f('up'), f('src')); st.src = { ...v, id: crypto.randomBytes(4).toString('hex') }; save()
+    gone('strip.jpg'); strip(st.src)
   } else if (act === 'make') {
     if (!st.src) return send(res, 400, { error: 'no_video', message: 'Choose a video first.' })
     if (job && !job.error) return send(res, 409, { error: 'busy', message: 'A video is being made. Wait until it is ready.' })

@@ -240,7 +240,7 @@ class _LikedCard extends StatelessWidget {
               Positioned(
                 right: -14 + (l.length - 1 - i) * 34.0,
                 top: 22,
-                child: Opacity(opacity: 1 - (l.length - 1 - i) * .13, child: Transform.rotate(angle: .16 - (l.length - 1 - i) * .05, child: DecoratedBox(decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), boxShadow: const [BoxShadow(color: Color(0x47000000), blurRadius: 14, offset: Offset(-4, 4))]), child: Cover(s, size: 104, radius: 20, px: 302)))),
+                child: Transform.rotate(angle: .16 - (l.length - 1 - i) * .05, child: DecoratedBox(decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), boxShadow: const [BoxShadow(color: Color(0x47000000), blurRadius: 14, offset: Offset(-4, 4))]), child: Cover(s, size: 104, radius: 20, px: 302))),
               ),
             Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(colors: [Look.I.card[1], Look.I.card[1].withAlpha(0)], stops: const [.22, .7])))),
             Positioned(

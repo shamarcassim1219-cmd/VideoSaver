@@ -678,7 +678,7 @@ class _ComBubble extends StatelessWidget {
       constraints: BoxConstraints(maxWidth: maxW),
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
       decoration: BoxDecoration(
-        color: me ? VC.greenDark : VC.dialog.withAlpha(VC.dark ? 235 : 248),
+        color: me ? VC.greenDark : VC.dark ? VC.dialog : const Color(0xFFF1F2F7),
         borderRadius: BorderRadius.only(topLeft: const Radius.circular(23), topRight: const Radius.circular(23), bottomLeft: Radius.circular(!me && last ? 7 : 23), bottomRight: Radius.circular(me && last ? 7 : 23)),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [

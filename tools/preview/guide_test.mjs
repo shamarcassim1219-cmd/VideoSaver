@@ -15,6 +15,7 @@ ok((await ask('/admin/guide/upload?from=0', all.subarray(0, cut), true)).j.size 
 ok((await ask('/admin/guide', { act: 'uploaded', size: all.length })).c === 400, 'half a video')
 await ask('/admin/guide/upload?from=' + cut, all.subarray(cut), true)
 let r = await ask('/admin/guide', { act: 'uploaded', size: all.length }); ok(r.j?.src?.w === 1280 && r.j.src.sound, 'arrived ' + JSON.stringify(r.j)); ok(!r.j.video && !guidePublic(B).video, 'nothing on the website yet')
+for (let i = 0; i < 60; i++) { const s = await fetch(B + '/admin/guide/strip'); if (s.status === 200) { ok((await s.arrayBuffer()).byteLength > 3000, 'small pictures'); break } if (i === 59) ok(false, 'no small pictures'); await new Promise((k) => setTimeout(k, 250)) }
 await ask('/admin/guide', { act: 'make', title: 'How to install', edit: { from: 1, to: 4, turn: 90, crop: { x: .25, y: 0, w: .5, h: .5 }, cover: 2 } })
 ok((await ask('/admin/guide', { act: 'make', edit: {} })).c === 409, 'only one at a time')
 for (let i = 0; i < 240; i++) { r = await ask('/admin/guide'); if (!r.j.job) break; if (r.j.job.error) break; await new Promise((k) => setTimeout(k, 500)) }
