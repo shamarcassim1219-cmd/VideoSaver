@@ -306,7 +306,7 @@ async function r2(b, method, key = '', query = {}, body = null, stream = false) 
 const list = async (b) => [...(await r2(b, 'GET', '', { 'list-type': 2, prefix: 'zanebot/' })).text.matchAll(/<Contents>.*?<Key>([^<]+)<\/Key>.*?<Size>(\d+)<\/Size>.*?<\/Contents>/gs)].map((m) => ({ key: m[1], size: +m[2], at: Date.parse(/(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)/.test(m[1]) ? m[1].replace(/.*(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d).*/, '$1T$2:$3:$4Z') : 0) })).sort((x, y) => (x.key < y.key ? 1 : -1))
 const exists = (l) => l.filter((f) => fs.existsSync('/' + f))
 /** Chat photos and videos that the bots only keep for a while are left out: they are big and come again. */
-const LEAVE = ['opt/ms-bot/data/archive', 'opt/ms-bot/data/sessions/*/mcache', 'opt/ms-bot/data/sessions/*/viewonce', '*.tmp']
+const LEAVE = ['opt/ms-bot/data/archive', 'opt/ms-bot/data/sessions/*/mcache', 'opt/ms-bot/data/sessions/*/viewonce', 'opt/ms-bot/data/guide/src', 'opt/ms-bot/data/guide/up', '*.tmp']
 const TUNNEL = () => [...exists(['etc/cloudflared', 'root/.cloudflared']), ...fs.readdirSync('/etc/systemd/system').filter((f) => /^cloudflared[\w-]*\.(service|timer)$/.test(f)).map((f) => 'etc/systemd/system/' + f)]
 async function backup() {
   const b = conf.backup
