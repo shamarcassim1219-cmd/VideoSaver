@@ -70,7 +70,8 @@ class _Tile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (icon, color) = DownloadsPanel._look(x.mime), name = _name(x);
+    final (icon, color) = DownloadsPanel._look(x.mime);
+    final name = _name(x);
     return Semantics(
       button: true,
       label: name,
