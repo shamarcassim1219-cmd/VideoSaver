@@ -1,0 +1,38 @@
+12-26 04:21:36.270  5869  5922 E flutter : [ERROR:flutter/impeller/toolkit/egl/egl.cc(56)] EGL Error: Success (12288) in ../../../flutter/impeller/toolkit/egl/display.cc:161
+12-26 04:21:36.270  5869  5922 E flutter : [ERROR:flutter/impeller/toolkit/egl/egl.cc(56)] EGL Error: Success (12288) in ../../../flutter/impeller/toolkit/egl/display.cc:161
+12-26 04:21:36.307  5869  5922 I flutter : [IMPORTANT:flutter/shell/platform/android/android_context_gl_impeller.cc(105)] Using the Impeller rendering backend (OpenGLES).
+12-26 04:21:39.399  5869  5970 E flutter : [ERROR:flutter/impeller/toolkit/egl/egl.cc(56)] EGL Error: Success (12288) in ../../../flutter/impeller/toolkit/egl/display.cc:161
+12-26 04:21:39.399  5869  5970 E flutter : [ERROR:flutter/impeller/toolkit/egl/egl.cc(56)] EGL Error: Success (12288) in ../../../flutter/impeller/toolkit/egl/display.cc:161
+12-26 04:21:39.415  5869  5970 I flutter : [IMPORTANT:flutter/shell/platform/android/android_context_gl_impeller.cc(105)] Using the Impeller rendering backend (OpenGLES).
+12-26 04:21:45.598  5869  5869 I TransformerInternal: Init d527f45 [AndroidXMedia3/1.9.2] [generic_x86_64, Android SDK built for x86_64, Google, 29]
+12-26 04:22:59.377  5869  6071 I TransformerInternal: Release d527f45 [AndroidXMedia3/1.9.2] [generic_x86_64, Android SDK built for x86_64, Google, 29] [media3.common, media3.transformer, media3.exoplayer, media3.decoder, media3.datasource, media3.extractor, media3.effect]
+12-26 04:23:04.849  5869  5869 I TransformerInternal: Init 68db716 [AndroidXMedia3/1.9.2] [generic_x86_64, Android SDK built for x86_64, Google, 29]
+12-26 04:23:38.248  5869  7015 I TransformerInternal: Release 68db716 [AndroidXMedia3/1.9.2] [generic_x86_64, Android SDK built for x86_64, Google, 29] [media3.common, media3.transformer, media3.exoplayer, media3.decoder, media3.datasource, media3.extractor, media3.effect]
+12-26 04:23:39.420  5869  5869 I TransformerInternal: Init a072253 [AndroidXMedia3/1.9.2] [generic_x86_64, Android SDK built for x86_64, Google, 29]
+12-26 04:24:06.089  5869  7155 I TransformerInternal: Release a072253 [AndroidXMedia3/1.9.2] [generic_x86_64, Android SDK built for x86_64, Google, 29] [media3.common, media3.transformer, media3.exoplayer, media3.decoder, media3.datasource, media3.extractor, media3.effect]
+12-26 04:24:07.735  5869  5869 I TransformerInternal: Init 8c38e12 [AndroidXMedia3/1.9.2] [generic_x86_64, Android SDK built for x86_64, Google, 29]
+12-26 04:24:31.912  5869  7277 I TransformerInternal: Release 8c38e12 [AndroidXMedia3/1.9.2] [generic_x86_64, Android SDK built for x86_64, Google, 29] [media3.common, media3.transformer, media3.exoplayer, media3.decoder, media3.datasource, media3.extractor, media3.effect]
+12-26 04:24:32.140  5869  5869 I TransformerInternal: Init ae11101 [AndroidXMedia3/1.9.2] [generic_x86_64, Android SDK built for x86_64, Google, 29]
+12-26 04:24:55.520  5869  7354 I TransformerInternal: Release ae11101 [AndroidXMedia3/1.9.2] [generic_x86_64, Android SDK built for x86_64, Google, 29] [media3.common, media3.transformer, media3.exoplayer, media3.decoder, media3.datasource, media3.extractor, media3.effect]
+12-26 04:25:00.077  5869  5869 I TransformerInternal: Init 24fb1db [AndroidXMedia3/1.9.2] [generic_x86_64, Android SDK built for x86_64, Google, 29]
+12-26 04:25:38.136  5869  7436 I TransformerInternal: Release 24fb1db [AndroidXMedia3/1.9.2] [generic_x86_64, Android SDK built for x86_64, Google, 29] [media3.common, media3.transformer, media3.exoplayer, media3.decoder, media3.datasource, media3.extractor, media3.effect]
+12-26 04:25:38.407  5869  5869 I TransformerInternal: Init f7cd49e [AndroidXMedia3/1.9.2] [generic_x86_64, Android SDK built for x86_64, Google, 29]
+12-26 04:26:00.311  5869  7625 I TransformerInternal: Release f7cd49e [AndroidXMedia3/1.9.2] [generic_x86_64, Android SDK built for x86_64, Google, 29] [media3.common, media3.transformer, media3.exoplayer, media3.decoder, media3.datasource, media3.extractor, media3.effect]
+12-26 04:26:04.606  5869  5869 I TransformerInternal: Init 83d987b [AndroidXMedia3/1.9.2] [generic_x86_64, Android SDK built for x86_64, Google, 29]
+12-26 04:26:05.062  5869  7683 I TransformerInternal: Release 83d987b [AndroidXMedia3/1.9.2] [generic_x86_64, Android SDK built for x86_64, Google, 29] [media3.common, media3.transformer, media3.exoplayer, media3.decoder, media3.datasource, media3.extractor, media3.effect]
+12-26 04:26:05.264  5869  5869 I TransformerInternal: Init 519f97f [AndroidXMedia3/1.9.2] [generic_x86_64, Android SDK built for x86_64, Google, 29]
+12-26 04:26:30.080  5869  7692 I TransformerInternal: Release 519f97f [AndroidXMedia3/1.9.2] [generic_x86_64, Android SDK built for x86_64, Google, 29] [media3.common, media3.transformer, media3.exoplayer, media3.decoder, media3.datasource, media3.extractor, media3.effect]
+12-26 04:26:42.712  5869  5869 I flutter : Error: google_fonts was unable to load font Inter-Regular because the following exception occurred:
+12-26 04:26:42.712  5869  5869 I flutter : Exception: File from https://fonts.gstatic.com/s/a/ecdb53099b1a68cd24c6900ea5beeafec81bd3c8cb9d0f3c51b9986583ba3982.ttf did not match expected length and checksum.
+12-26 04:26:42.712  5869  5869 I flutter : 
+12-26 04:26:42.712  5869  5869 I flutter : See https://docs.flutter.dev/development/data-and-backend/networking#platform-notes.
+12-26 04:26:42.713  5869  5869 I flutter : If troubleshooting doesn't solve the problem, please file an issue at https://github.com/flutter/flutter/issues/new/choose.
+12-26 04:26:42.713  5869  5869 E flutter : [ERROR:flutter/runtime/dart_vm_initializer.cc(40)] Unhandled Exception: Exception: File from https://fonts.gstatic.com/s/a/ecdb53099b1a68cd24c6900ea5beeafec81bd3c8cb9d0f3c51b9986583ba3982.ttf did not match expected length and checksum.
+12-26 04:26:42.713  5869  5869 E flutter : #0      _httpFetchFontAndSaveToDevice (package:google_fonts/src/google_fonts_base.dart:272)
+12-26 04:26:42.713  5869  5869 E flutter : <asynchronous suspension>
+12-26 04:26:42.713  5869  5869 E flutter : #1      loadFontIfNecessary (package:google_fonts/src/google_fonts_base.dart:175)
+12-26 04:26:42.713  5869  5869 E flutter : <asynchronous suspension>
+12-26 04:26:42.713  5869  5869 E flutter : #2      googleFontsTextStyle.<anonymous closure> (package:google_fonts/src/google_fonts_base.dart:112)
+12-26 04:26:42.713  5869  5869 E flutter : <asynchronous suspension>
+12-26 04:26:42.713  5869  5869 E flutter : 
+12-26 04:26:43.442  5869  5869 I TransformerInternal: Init ca77239 [AndroidXMedia3/1.9.2] [generic_x86_64, Android SDK built for x86_64, Google, 29]
