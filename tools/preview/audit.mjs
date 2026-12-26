@@ -119,6 +119,10 @@ try {
     const le = await adm('/admin/support/learned', { q: 'my number is 0771234567 a@b.lk', a: 'Pay to 1234567890 ref REF12345678 now' }); ok(le.c === 200 && !/077|a@b|1234567|REF1/.test(le.t), 'the AI learns private things ' + le.t.slice(0, 200))
     ok((await adm('/admin/support/agent', { on: false })).j?.agent?.on === false, 'offline') }
   // what the AI may never write, whatever it was talked into
+  { const { closing } = await import('./support-ai.js'), u = (text) => ({ from: 'user', text }), ai = (text) => ({ from: 'admin', text, ai: true }), h = [u('bot eka wada na'), ai('1. Ayeth link karanna.')]
+    const c1 = closing([...h, u('ok machan')], '', 'en'); ok(c1?.next === 'asked' && /close/.test(c1.reply) && /Oyage|Dan/.test(c1.reply), 'an ok is asked if the chat can be closed')
+    ok(closing([...h, ai(c1?.reply), u('ow')], 'asked')?.done === true, 'a yes closes it'); const c2 = closing([...h, ai('?'), u('epa')], 'asked'); ok(c2?.next === 'stays' && !c2.done && /inn|sitinnam/.test(c2.reply), 'a no keeps it open')
+    for (const [m, c] of [[[...h, u('ok')], 'stays'], [[u('hi'), ai('Mokada wenne?'), u('ok')], ''], [[...h, u('ok but video eka na')], ''], [[u('x'), { from: 'admin', text: 'team' }, u('ok')], '']]) ok(closing(m, c) === null, 'asked at a wrong time') }
   { const { leak } = await import('./support-ai.js'), known = 'number ending in 4567\nWallet balance: Rs. 1,550.5\nMONTHLY: Rs. 500\nexample 94711234567\nI wrote from 0779998887 me@x.lk'
     for (const [t, w] of [['Eyage number eka 0712223334', 'number'], ['+94 71 222 3334 kiyanne eyage', 'number'], ['Email: other@gmail.com', 'email'], ['Wallet eke Rs. 9,999 thiyenawa', 'amount'], ['ඒකේ රු. 750 තියෙනවා', 'amount'],
       ['Rs. 1550.50 thiyenawa', ''], ['MONTHLY eka Rs. 500', ''], ['94711234567 wage', ''], ['me@x.lk ekata', ''], ['0779998887', ''], ['Dec 31 1:59 am, dawas 6i paya 23i', '']]) ok(leak(t, known) === w, 'leak check: ' + t) }

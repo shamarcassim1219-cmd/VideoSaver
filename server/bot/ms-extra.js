@@ -2,7 +2,7 @@
 //  Zanebot: plan payments (bank slip + reference number) and in-app support (Report a problem + Help chat).
 //  Data: <data dir>/payments.json, <data dir>/support.json, pictures in <data dir>/uploads/.
 // =====================================================================
-import { aiReady, supportAnswer, wantsHuman, helloText, wayText, forAll } from './support-ai.js'
+import { aiReady, closing, supportAnswer, wantsHuman, helloText, wayText, forAll } from './support-ai.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
@@ -178,7 +178,7 @@ function needPerson(t, say = '', about = '') {
   else { t.q = now(); t.unreadAdmin = Math.max(1, t.unreadAdmin || 0); saveSup() }
   C.tellAdmins?.(`${state === 'free' ? '👤 Talk now' : '⏳ Waiting, number ' + placeOf(t)}: ${(t.about ? t.about + ' · ' : '') + (asked || 'Photo').slice(0, 120)}`, 'Shamar', 'inbox:' + t.id)
 }
-const shut = (t) => { t.status = 'closed'; t.q = 0; t.live = 0; t.asks = 0; t.quiet = false }
+const shut = (t) => { t.status = 'closed'; t.q = 0; t.live = 0; t.asks = 0; t.quiet = false; t.close = '' }
 /** The AI cannot answer now. */
 function noAi(t) {
   if (!t.q) needPerson(t)
@@ -239,6 +239,15 @@ async function answer(t) {
   if (t.status === 'closed') return
   t.bot = true; t.human = false
   if (answering.has(t.id)) return   // the running one looks again when it is done
+  // an "ok" after help: is it solved, can the chat be closed? Not while it waits for a person.
+  const end = t.q ? null : closing(t.messages, t.close || '', t.lang)
+  if (end) {
+    addMsg(t, 'admin', end.reply, '', true)
+    t.unreadAdmin = 0
+    t.close = end.next
+    if (end.done) { shut(t); t.bye = true }
+    return saveSup()
+  }
   if (!aiReady()) return noAi(t)
   answering.add(t.id)
   try {
@@ -251,7 +260,7 @@ async function answer(t) {
           who: t.device, messages: t.messages, offers: pubOffers(), methods: pubMethods().map((m) => m.name),
           mine: `App: ${/^ios-/.test(t.device) ? 'iPhone' : 'Android'} ${/v[\d.]{1,12}/.exec(t.info || '')?.[0] || ''}\n${customerFacts(t)}`, lang: t.lang, notes: sup.notes || '', learned: (sup.learned || []).slice(-60),
           readImg: (name) => { try { return fs.readFileSync(path.join(upDir(), path.basename(name))) } catch { return null } },
-          team: { state, n, waiting }, asked: t.asks || 0, must
+          team: { state, n, waiting }, asked: t.asks || 0, must, close: t.close || ''
         })
       } catch (e) { console.log('[support ai] ' + String(e?.message || 'error').slice(0, 140)) }
       if (t.live || t.status === 'closed' || !sup.threads.includes(t)) return   // the team was faster
@@ -266,6 +275,8 @@ async function answer(t) {
       if (r.about && !t.q) t.about = r.about
       addMsg(t, 'admin', reply, '', true)
       if (!t.q) t.unreadAdmin = 0
+      // after a "no" it is asked again only when there was new help: more than a few words
+      t.close = r.check ? 'asked' : t.close && r.reply.length < 90 ? 'stays' : ''
       if (r.done) { shut(t); t.bye = true }   // they said goodbye
       saveSup()
     }
