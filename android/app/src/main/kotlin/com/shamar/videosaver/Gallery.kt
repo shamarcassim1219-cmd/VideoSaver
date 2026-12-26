@@ -61,7 +61,7 @@ object Gallery {
     fun small(c: Context, address: String, mime: String): ByteArray? {
         val u = Uri.parse(address)
         if (Build.VERSION.SDK_INT >= 29 && u.scheme == "content") {
-            try { return jpeg(c.contentResolver.loadThumbnail(u, Size(240, 240), null), 80) } catch (e: Exception) { }
+            try { return jpeg(c.contentResolver.loadThumbnail(u, Size(512, 512), null), 80) } catch (e: Exception) { }
         }
         val b: Bitmap = if (mime.startsWith("video/")) {
             val r = MediaMetadataRetriever()
@@ -73,10 +73,10 @@ object Gallery {
             val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             c.contentResolver.openInputStream(u)?.use { BitmapFactory.decodeStream(it, null, o) }
             var s = 1
-            while (minOf(o.outWidth, o.outHeight) / (s * 2) >= 240) s *= 2
+            while (minOf(o.outWidth, o.outHeight) / (s * 2) >= 320) s *= 2
             c.contentResolver.openInputStream(u)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = s }) }
         } ?: return null
-        val f = minOf(1f, 240f / minOf(b.width, b.height))
+        val f = minOf(1f, 320f / minOf(b.width, b.height))
         return jpeg(Bitmap.createScaledBitmap(b, maxOf(1, (b.width * f).toInt()), maxOf(1, (b.height * f).toInt()), true), 80)
     }
 
