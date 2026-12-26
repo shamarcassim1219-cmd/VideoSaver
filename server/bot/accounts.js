@@ -371,7 +371,7 @@ const otpEmailHtml = (code) => `
 <div style="font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;max-width:420px;margin:0 auto;padding:32px 24px;background:#F4F1EA;">
   <div style="text-align:center;margin-bottom:22px;">
     <div style="display:inline-block;width:52px;height:52px;line-height:52px;border-radius:50%;background:#203429;color:#ffffff;font-size:20px;font-weight:800;font-family:Arial,sans-serif;">Z</div>
-    <div style="margin-top:10px;font-size:19px;font-weight:800;color:#18231F;">Zanebot</div>
+    <div style="margin-top:10px;font-size:19px;font-weight:800;color:#18231F;">Zanora</div>
   </div>
   <div style="background:#ffffff;border-radius:16px;padding:26px 20px;text-align:center;">
     <p style="color:#6D736F;font-size:14px;margin:0 0 14px;">Your verification code</p>
@@ -804,7 +804,7 @@ export async function accountsApp(req, res, url, body, ip) {
       return send(res, 400, { error: 'bad_reset_token', message: 'Verify the code again.' }), true
     }
     if ((a.resetsUsed || 0) >= MAX_RESETS) {
-      return send(res, 403, { error: 'limit', message: "You've used all 3 self-service resets for this account. Contact Help Center so the Local Team can reset it." }), true
+      return send(res, 403, { error: 'limit', message: "You've used all 3 self-service resets for this account. Contact Help Center so the Shamzzz team can reset it." }), true
     }
     const pw = String(body.newPassword || '')
     if (pw.length < 6) return send(res, 400, { error: 'bad_password', message: 'New password must be at least 6 characters.' }), true

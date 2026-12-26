@@ -4166,11 +4166,18 @@ ${WEATHER_CODES[c.weather_code] || '🌡️'}
     }
 
     case 'getpp': {
-      const who = target || sender
-      try {
-        const url = await sock.profilePictureUrl(who, 'image')
-        return sock.sendMessage(from, { image: { url }, caption: `📸 @${num(who)}`, mentions: [who] }, { quoted: m })
-      } catch { return reply('❌ Profile picture eka private / naha.') }
+      // Run from the app (or typed by the owner) in somebody's chat: that person's photo, not the owner's own one
+      const own = sock.user?.id ? num(sock.user.id) : ''
+      const who = target || (m.key.fromMe ? from : sender)
+      if (!target && m.key.fromMe && num(from) === own) return reply(`📸 Kage photo ekada? Eyage chat eka thoranna, nattam number eka danna: *${config.PREFIX}getpp 94711234567*`)
+      let url = ''
+      const ids = [who, numberOf(who) ? `${numberOf(who)}@s.whatsapp.net` : '', ...[...lidToPn].filter(([, pn]) => pn === who).map(([l]) => l).slice(0, 1)]
+      for (const kind of ['image', 'preview']) {
+        for (const id of new Set(ids.filter(Boolean))) url ||= await sock.profilePictureUrl(id, kind).catch(() => '') || ''
+      }
+      if (!url) return reply('❌ Profile picture eka private / naha.')
+      const isGroupPic = who.endsWith('@g.us'), n = numberOf(who) || num(who)
+      return sock.sendMessage(from, { image: { url }, caption: isGroupPic ? '📸' : `📸 @${n}`, ...(isGroupPic ? {} : { mentions: [`${n}@s.whatsapp.net`] }) }, { quoted: m })
     }
 
     // ================= SETTINGS =================

@@ -37,8 +37,8 @@ const photoMsg = { imageMessage: { mimetype: 'image/jpeg', fileLength: PHOTO.len
 const stickerMsg = { stickerMessage: { mimetype: 'image/webp', fileLength: STICKER.length, url: 'x', mediaKey: new Uint8Array(32) } }
 const textMsg = { conversation: 'https://example.com hello there' }
 
-function msg(text, { on, group, about } = {}) {
-  const chat = group ? GROUP : self
+function msg(text, { on, group, about, friend } = {}) {
+  const chat = group ? GROUP : friend ? OTHER : self
   const ctx = { ...(on ? { stanzaId: 'Q' + ++seq, participant: group ? OTHER : self, quotedMessage: on } : {}), ...(about ? { mentionedJid: [OTHER] } : {}) }
   return { key: { remoteJid: chat, id: 'T' + ++seq, fromMe: true, ...(group ? { participant: self } : {}) }, pushName: 'Test', messageTimestamp: Math.floor(Date.now() / 1000), message: { extendedTextMessage: { text, contextInfo: ctx } } }
 }
@@ -47,7 +47,7 @@ const TESTS = [
   ['.menu'], ['.menu more'], ['.alive'], ['.ping'], ['.owner'], ['.founder'], ['.settings', { want: /Settings/ }], ['.language'],
   ['.lock abcd hello'], ['.hide secret', p], ['.prank', { want: /people you already chat with/ }], ['.boom 5 hello'],
   ['.save', p], ['.dl https://www.tiktok.com/@scout2015/video/6718335390845095173'], ['.song shape of you'], ['.song manike mage hithe'], ['.video despacito'], ['.yts adele hello'], ['.lyrics hello adele'], ['.songinfo hello adele'],
-  ['.sticker', p], ['.take pack|me', st], ['.toimg', st], ['.getpp 94700000002'],
+  ['.sticker', p], ['.take pack|me', st], ['.toimg', st], ['.getpp 94700000002', { want: /@94700000002/ }], ['.getpp', { friend: true, want: /@94700000002/ }], ['.getpp', { want: /Kage photo/ }],
   ['.enhance', p], ['.removebg', p], ['.blur', p], ['.grey', p], ['.invert', p],
   ['.editor'], ['.logo', {}], ['.logo neon Zanebot'], ['.logo gold Zanebot'], ['.vdl https://streamable.com/moo'], ['.movie Inception'], ['.tv Friends'], ['.anime Naruto'], ['.trailer Inception'], ['.wiki Sri Lanka'], ['.define water'], ['.country Sri Lanka'], ['.github torvalds'],
   ['.currency 100 usd lkr'], ['.crypto bitcoin'], ['.ipinfo 8.8.8.8'], ['.short https://zanebot.online'], ['.ss https://example.com'], ['.thumb https://youtu.be/dQw4w9WgXcQ'], ['.meme'], ['.cat'], ['.dog'], ['.fox'], ['.pokemon pikachu'], ['.fancy hello'], ['.advice'], ['.bmi 60 170'], ['.age 2000-01-01'],

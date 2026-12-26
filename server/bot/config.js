@@ -15,15 +15,15 @@ export default {
 
   // .founder command eke pennana details
   FOUNDER: {
-    name: 'Local Team',
+    name: 'Shamzzz',
     number: '94703327225',
-    about: 'Made by Local Team 👑',
+    about: 'Made by Shamzzz 👑',
     github: ''
   },
 
   // Sticker pack details
-  STICKER_PACK: 'Zanebot',
-  STICKER_AUTHOR: 'Local Team',
+  STICKER_PACK: 'Zanora',
+  STICKER_AUTHOR: 'Shamzzz',
 
 
   // Warns keeyak awoth kick karanna one da

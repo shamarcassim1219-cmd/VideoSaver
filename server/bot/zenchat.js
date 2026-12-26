@@ -381,7 +381,7 @@ function report(me, body) {
 /** The app's routes, /api/zen/*. (A message is named by `mid`: `id` is filled in from a header by server.js.) body[acc] is the logged-in account: nobody can name another one. */
 export async function zenApp(req, res, url, body, { acc, sendFile, music = false }) {
   const send = C.send, p = url.pathname.slice((music ? '/api/friends/' : '/api/zen/').length), post = req.method === 'POST'
-  if (!acc) return send(res, 401, { error: 'need_login', message: 'Log in to Zanebot first.' })
+  if (!acc) return send(res, 401, { error: 'need_login', message: 'Log in to Zanora first.' })
   if (!open(acc, music)) return send(res, 403, { error: 'zen_off', message: music ? 'Zane Music is not open right now.' : 'Zen Chat is not open right now.' })
   if (music && (body.with === 'all' || p.startsWith('status'))) return send(res, 404, { error: 'not_found' })
   const me = db.users[acc]
@@ -688,7 +688,7 @@ export function zenProfilePage(res, url) {
   const open = u ? `<a class="b l" href="intent://bot.zanebot.online/u/${id}#Intent;scheme=https;package=com.shamar.videosaver;end">Open in app</a>` : ''
   res.writeHead(u ? 200 : 404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
     'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'" })
-  res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${u ? '@' + u.name + ' · ' : ''}Zanebot</title>
+  res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${u ? '@' + u.name + ' · ' : ''}Zanora</title>
 <style>body{margin:0;font-family:system-ui,sans-serif;background:#f4f1ea;color:#17231d;text-align:center;padding:48px 28px}img,.f{width:120px;height:120px;border-radius:50%;object-fit:cover;margin:0 auto}.f{background:#1b8059;color:#fff;font:800 52px/120px system-ui}h1{margin:16px 0 4px;font-size:24px}p{color:#667;margin:0 0 30px}.b{display:block;max-width:320px;margin:12px auto;padding:15px;border-radius:30px;background:#1b8059;color:#fff;text-decoration:none;font-weight:700}.l{background:#e3efe9;color:#1b8059}</style>
-${who}<a class="b" href="https://github.com/shamarcassim1219-cmd/VideoSaver/releases/latest">Download Zanebot</a>${open}`)
+${who}<a class="b" href="https://github.com/shamarcassim1219-cmd/VideoSaver/releases/latest">Download Zanora</a>${open}`)
 }

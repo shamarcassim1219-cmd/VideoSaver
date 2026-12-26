@@ -132,7 +132,7 @@ p{color:#6D736F;line-height:1.5}.s{font-size:13.5px;margin:12px 0 0}.s a{color:#
 <a class="b apk" id="d" href="#">Download for Android (APK)</a>
 <a class="b ipa" id="i" href="${IPA}">Download for iPhone (IPA)</a>
 <p class="s ipa">For iOS 15 or newer. <a href="${SITE}/iphone">How to install it</a></p>
-<p style="font-size:12px;margin-top:14px">Made by Local Team</p></div>
+<p style="font-size:12px;margin-top:14px">Made by Shamzzz</p></div>
 <script>
 // an iPad says it is a Mac, but a Mac has no touch screen
 if (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) document.body.className = 'ios'

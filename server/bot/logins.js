@@ -151,7 +151,7 @@ export function createLogins(env) {
       } else body = `<h2>Log in to Zanora?</h2><p><b>${esc(x.label)}</b> wants to use your account ${esc(mask(x.email))}.</p><form method="post"><button>Verify</button></form><p class="s">Other devices are then logged out. Not you? Close this page: nothing happens.</p>`
       res.writeHead(good ? 200 : 410, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'X-Robots-Tag': 'noindex',
         'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" })
-      res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Zanebot</title><style>body{margin:0;font-family:system-ui,sans-serif;background:#0E1412;color:#EAF1ED;display:flex;min-height:100vh;align-items:center;justify-content:center}
+      res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Zanora</title><style>body{margin:0;font-family:system-ui,sans-serif;background:#0E1412;color:#EAF1ED;display:flex;min-height:100vh;align-items:center;justify-content:center}
 .c{background:#18211D;border-radius:22px;padding:28px 22px;max-width:340px;margin:16px;text-align:center}.l{width:64px;height:64px;border-radius:32px;background:#2FB07F;color:#fff;font-weight:800;font-size:28px;line-height:64px;margin:0 auto 14px}
 h2{margin:0;font-size:21px}p{color:#A9B7B0;line-height:1.5}b{color:#EAF1ED}button{width:100%;border:0;background:#2FB07F;color:#fff;font:800 17px system-ui;border-radius:14px;padding:15px;cursor:pointer}.s{font-size:12.5px}.ok{font-size:44px;color:#2FB07F;line-height:1;margin-bottom:8px}</style></head><body><div class="c"><div class="l">Z</div>${body}</div></body></html>`)
       return true
@@ -163,7 +163,7 @@ export const linkEmailHtml = (label, link) => `
 <div style="font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;max-width:420px;margin:0 auto;padding:32px 24px;background:#F4F1EA;">
   <div style="text-align:center;margin-bottom:22px;">
     <div style="display:inline-block;width:52px;height:52px;line-height:52px;border-radius:50%;background:#203429;color:#ffffff;font-size:20px;font-weight:800;font-family:Arial,sans-serif;">Z</div>
-    <div style="margin-top:10px;font-size:19px;font-weight:800;color:#18231F;">Zanebot</div>
+    <div style="margin-top:10px;font-size:19px;font-weight:800;color:#18231F;">Zanora</div>
   </div>
   <div style="background:#ffffff;border-radius:16px;padding:26px 20px;text-align:center;">
     <p style="color:#18231F;font-size:15px;margin:0 0 18px;"><b>${esc(label)}</b> wants to log in to your account.</p>
