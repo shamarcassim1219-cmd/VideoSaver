@@ -11,7 +11,7 @@ import '../core/z_logo.dart';
 import '../music/music.dart';
 
 /// Change this with every update that has something to show: the pages then come up once more, once on each phone.
-const kNewsId = '2026-12-zanora-130';
+const kNewsId = '2026-12-zanora-140';
 const _kSeen = 'whatsNewSeen';
 
 /// The pages after an update, once on each phone (whoever is logged in). A new install has nothing "new": [updated] is
@@ -51,9 +51,9 @@ class _WhatsNewPageState extends State<WhatsNewPage> with SingleTickerProviderSt
 
   /// The picture, its two colours, the title and one line.
   List<(Widget, Color, Color, String, String)> get _pages => [
-        (_Zanora(_t), const Color(0xFFFFB3CC), const Color(0xFFB9C6FF), tx('Community'), tx('Talk with everybody on Zanora')),
-        if (Music.here) (_Disc(_t), const Color(0xFFFFC38A), const Color(0xFFFF9FB6), tx('Music'), tx('New songs every day, they never end')),
-        (_Fixed(_t), const Color(0xFFB5EBCB), const Color(0xFFBBD4FF), tx('Also new'), 'Zanora 1.3'),
+        (_Zanora(_t), const Color(0xFFFFB3CC), const Color(0xFFB9C6FF), tx('Pay in 3 steps'), tx('Claim an offer and the price goes down')),
+        if (isIos && Music.here) (_Disc(_t), const Color(0xFFFFC38A), const Color(0xFFFF9FB6), tx('Music'), tx('New songs every day, they never end')),
+        (_Fixed(_t), const Color(0xFFB5EBCB), const Color(0xFFBBD4FF), tx('7 days free'), tx('Zanora is growing and our servers cost more. Free time is now 7 days, so the bots stay fast for everybody.')),
       ];
 
   @override

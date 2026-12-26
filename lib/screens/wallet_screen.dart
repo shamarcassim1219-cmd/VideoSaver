@@ -55,7 +55,6 @@ class WalletScreen extends StatefulWidget {
 class _WalletScreenState extends State<WalletScreen> {
   Map<String, dynamic>? _w;
   String? _err;
-  bool _busy = false;
   Timer? _poll;
 
   @override

@@ -74,6 +74,7 @@ class Music extends ChangeNotifier {
   Music._();
   static final Music I = Music._();
   static const _ch = MethodChannel('zane/music');
+  Future<String> notes() async => (await _ch.invokeListMethod<String>('notes').catchError((_) => null) ?? const []).join('\n');
   static const _ev = EventChannel('zane/music/events');
 
   static bool get here => true;

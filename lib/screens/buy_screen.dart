@@ -75,6 +75,7 @@ class _BuyScreenState extends State<BuyScreen> {
     return _daysOf(i) == _ownDays(i) ? text : _inText(text, _amountOf(i));
   }
 
+  static String _dayText(num n) => n == 1 ? tx('1 day') : tr('nDays', {'n': '$n'});
   int _ownDays(int i) => ((_offers[i]['days'] as num?) ?? 0).toInt();
   int _maxDays(int i) => ((_offers[i]['maxDays'] as num?) ?? 0).toInt().clamp(_ownDays(i), 3650).toInt();
   int _daysOf(int i) => i == _open ? _days.clamp(_ownDays(i), _maxDays(i)).toInt() : _ownDays(i);
@@ -184,7 +185,7 @@ class _BuyScreenState extends State<BuyScreen> {
       context: context,
       builder: (c) => AlertDialog(
         backgroundColor: VC.dialog,
-        content: Text(tr('payWalletConfirm', {'a': a, 'p': '${o['name']} (${tr('nDays', {'n': '${_daysOf(_offer)}'})})'})),
+        content: Text(tr('payWalletConfirm', {'a': a, 'p': '${o['name']} (${_dayText(_daysOf(_offer))})'})),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('cancel'))),
           TextButton(onPressed: () => Navigator.pop(c, true), child: Text(tr('payFromWallet', {'a': a}))),
@@ -470,7 +471,7 @@ class _BuyScreenState extends State<BuyScreen> {
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(o['name'].toString(), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-                    Text(tr('nDays', {'n': '${_daysOf(i)}'}), style: TextStyle(color: VC.sub)),
+                    Text(_dayText(_daysOf(i)), style: TextStyle(color: VC.sub)),
                   ]),
                 ),
                 Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -525,7 +526,7 @@ class _BuyScreenState extends State<BuyScreen> {
               gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [VC.green, Color.lerp(VC.green, const Color(0xFF0A3D62), .55)!]),
             ),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${o['name']}  ·  ${tr('nDays', {'n': '${_daysOf(_offer)}'})}', style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w700)),
+              Text('${o['name']}  ·  ${_dayText(_daysOf(_offer))}', style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w700)),
               const SizedBox(height: 6),
               AnimatedSwitcher(
                 duration: const Duration(milliseconds: 300),
@@ -597,7 +598,7 @@ class _BuyScreenState extends State<BuyScreen> {
             VCard(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: Row(children: [
-                Expanded(child: Text('${_last!['offer']} · ${tr('nDays', {'n': '${_last!['days']}'})}', style: const TextStyle(fontWeight: FontWeight.w700))),
+                Expanded(child: Text('${_last!['offer']} · ${_dayText((_last!['days'] as num?) ?? 0)}', style: const TextStyle(fontWeight: FontWeight.w700))),
                 Text('${tr('refNo')}: ${_last!['ref']}', style: TextStyle(fontSize: 12.5, color: VC.sub)),
               ]),
             ),

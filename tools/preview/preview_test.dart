@@ -393,8 +393,14 @@ final _mock = MockClient((r) async {
       {'id': '3', 'kind': 'text', 'text': 'පැයකට කලිනුත් ඕකම කිව්වා 😒', 'fromMe': false, 'at': 3}, {'id': '4', 'kind': 'image', 'caption': '', 'fromMe': true, 'at': 4},
     ]});
   }
+  if (p == '/api/promo/offer') { _claimed = true; return _j({'ok': true, 'code': 'NEWYEAR', 'percent': 20, 'until': now + 5 * 86400000}); }
+  if (p == '/api/account/exists') return _j({'ok': true, 'exists': r.body.contains('kasun'), 'google': false});
+  if (p == '/api/support/send') { _sent++; return http.Response(jsonEncode({'error': 'x', 'message': 'No line'}), 500); }
   if (p == '/api/pay/info') {
-    return _j({'offers': [{'id': 'd1', 'name': 'DAILY', 'days': 1, 'price': 'Rs. 50', 'amount': 50, 'tier': 'pro', 'maxDays': 6}, {'id': 'w1', 'name': 'WEEKLY', 'days': 7, 'price': 'Rs. 350', 'amount': 350, 'tier': 'pro', 'maxDays': 29}, {'id': 'o1', 'name': 'MONTHLY', 'days': 30, 'price': 'Rs. 500', 'amount': 500, 'tier': 'pro', 'maxDays': 90}], 'bank': {}, 'methods': [], if (_code) 'promo': {'code': 'KASUN10', 'percent': 10, 'until': now + 7 * 86400000, 'pending': false}});
+    return _j({'offers': [{'id': 'd1', 'name': 'DAILY', 'days': 1, 'price': 'Rs. 50', 'amount': 50, 'tier': 'pro', 'maxDays': 6}, {'id': 'w1', 'name': 'WEEKLY', 'days': 7, 'price': 'Rs. 350', 'amount': 350, 'tier': 'pro', 'maxDays': 29}, {'id': 'o1', 'name': 'MONTHLY', 'days': 30, 'price': 'Rs. 500', 'amount': 500, 'tier': 'pro', 'maxDays': 90}], 'bank': {}, 'methods': [
+      if (_ways) {'id': 'bank', 'name': 'Bank transfer', 'kind': 'bank', 'needSlip': true, 'fields': [{'label': 'Name', 'value': 'Shamzzz'}, {'label': 'Account number', 'value': '0012 3456 789'}, {'label': 'Bank', 'value': 'BOC'}]},
+      if (_ways) {'id': 'ez', 'name': 'eZ Cash', 'kind': 'wallet', 'needSlip': false, 'note': 'Write your email as the reason', 'fields': [{'label': 'Number', 'value': '077 123 4567'}]},
+    ], if (_ways && !_claimed) 'promoOffer': {'code': 'NEWYEAR', 'title': 'New year offer', 'percent': 20, 'until': 0}, if (_code) 'promo': {'code': 'KASUN10', 'percent': 10, 'until': now + 7 * 86400000, 'pending': false}});
   }
   if (p.startsWith('/api/friends/') || p.startsWith('/api/music/')) return _social(r, now);
   if (p == '/api/links') return _j({'ok': true, 'links': [{'kind': 'email', 'url': 'mailto:help@example.com'}, {'kind': 'whatsapp', 'url': 'https://whatsapp.com/channel/x'}, {'kind': 'youtube', 'url': 'https://youtube.com/@x'}, {'kind': 'facebook', 'url': 'https://facebook.com/x'}, {'kind': 'tiktok', 'url': 'https://tiktok.com/@x'}, {'kind': 'web', 'url': 'https://zanebot.online/'}]});
@@ -426,6 +432,8 @@ final _mock = MockClient((r) async {
 
 bool _managing = false;
 String _help = '';
+bool _ways = false, _claimed = false;
+int _sent = 0;
 Future<void> _start(WidgetTester t, {bool login = true}) async {
   _size(t);
   GoogleFonts.config.allowRuntimeFetching = true;
@@ -741,7 +749,7 @@ void main() {
     await _wait(t, 10);
     expect(find.byTooltip('Back'), findsOneWidget);
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z3_bar.png'));
-    await t.tapAt(const Offset(130, 737)); // the little player: the big one grows out of it
+    await t.tapAt(const Offset(130, 806)); // the little player came down, the tabs are away: the big one grows out of it
     await t.pump();
     await t.pump(const Duration(milliseconds: 160));
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z3_grow.png'));
@@ -1477,6 +1485,70 @@ void main() {
         await _wait(t, 4);
         expect([_paid['days'], _paid['price'], _paid['offerId'], _paid['promo']], [8, 360, 'w1', 'KASUN10']);
         _code = false;
+        await t.pumpWidget(const SizedBox());
+        await _wait(t, 1);
+      }, () => _mock));
+  testWidgets('claim, then pay', (t) => http.runWithClient(() async {
+        _ways = true;
+        await _start(t);
+        t.view.physicalSize = const Size(780, 1690);
+        t.view.devicePixelRatio = 2;
+        await t.pumpWidget(_app(const BuyScreen()));
+        await _wait(t, 5);
+        await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/py_1.png'));
+        expect(find.text('Rs. 350'), findsOneWidget);
+        await t.tap(find.text('Claim'));
+        await _wait(t, 5);
+        expect(find.text('Rs. 280'), findsOneWidget); // 20% off at once
+        await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/py_2.png'));
+        await t.tap(find.text('WEEKLY'));
+        await _wait(t, 3);
+        await t.ensureVisible(find.textContaining('Continue'));
+        await t.tap(find.textContaining('Continue'));
+        await _wait(t, 5);
+        await t.tap(find.text('Bank transfer'));
+        await _wait(t, 5);
+        expect(find.byIcon(Icons.add_photo_alternate_rounded), findsOneWidget);
+        await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/py_3.png'));
+        await t.ensureVisible(find.text('eZ Cash'));
+        await t.tap(find.text('eZ Cash'));
+        await _wait(t, 5);
+        expect(find.byIcon(Icons.add_photo_alternate_rounded), findsNothing); // the admin switched the slip off
+        await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/py_4.png'));
+        await t.pumpWidget(_app(const TopUpScreen()));
+        await _wait(t, 5);
+        await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/py_5.png'));
+        _ways = _claimed = false;
+        await t.pumpWidget(const SizedBox());
+        await _wait(t, 1);
+      }, () => _mock));
+  testWidgets('help chat sends at once', (t) => http.runWithClient(() async {
+        await _start(t);
+        await t.pumpWidget(_app(const ThreadScreen(threadId: 'x', helpMode: true)));
+        await _wait(t, 5);
+        await t.enterText(find.byType(TextField), 'Hello there');
+        await t.tap(find.byIcon(Icons.send_rounded));
+        await t.pump();
+        expect(find.text('Hello there'), findsOneWidget); // in the chat, and the box is empty
+        expect(find.byIcon(Icons.schedule_rounded), findsOneWidget);
+        await _wait(t, 5);
+        expect(find.byIcon(Icons.error_rounded), findsOneWidget); // it did not go: it stays, a tap tries again
+        await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/hs_1.png'));
+        final n = _sent;
+        await t.tap(find.text('Hello there'), warnIfMissed: false);
+        await _wait(t, 5);
+        expect(_sent, greaterThan(n));
+        await t.pumpWidget(const SizedBox());
+        await _wait(t, 1);
+        await t.pumpWidget(_app(AuthScreen(onDone: () {})));
+        await _wait(t, 2);
+        await t.enterText(find.byType(TextField).first, 'kasun@gmail.com');
+        await _wait(t, 8);
+        await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/hs_2.png'));
+        expect(find.text('This email has an account'), findsOneWidget);
+        await t.enterText(find.byType(TextField).first, 'nobody@gmail.com');
+        await _wait(t, 8);
+        expect(find.text('No account with this email'), findsOneWidget);
         await t.pumpWidget(const SizedBox());
         await _wait(t, 1);
       }, () => _mock));

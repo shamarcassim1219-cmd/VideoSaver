@@ -265,7 +265,24 @@ class _MusicSettingsState extends State<MusicSettings> {
         Widget group(String t, List<Widget> l) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Padding(padding: const EdgeInsets.fromLTRB(24, 18, 20, 8), child: Text(t, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: VC.text))), Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Glass(radius: 24, padding: const EdgeInsets.symmetric(vertical: 4), child: Column(children: l)))]);
         String q(String v) => v == 'low' ? tx('Low') : tx('High');
         return ListView(padding: EdgeInsets.only(bottom: _under(context)), children: [
-          _BackHead(tx('Settings')),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            // only for looking after a fault: what the iPhone's player did lately
+            onLongPress: !isIos ? null : () async {
+              final l = await m.notes();
+              if (!context.mounted) return;
+              showDialog<void>(
+                context: context,
+                builder: (c) => AlertDialog(
+                  content: SingleChildScrollView(reverse: true, child: Text(l.isEmpty ? '-' : l, style: const TextStyle(fontSize: 11))),
+                  actions: [
+                    TextButton(onPressed: () { Clipboard.setData(ClipboardData(text: l)); Navigator.pop(c); }, child: Text(tx('Copy'))),
+                  ],
+                ),
+              );
+            },
+            child: _BackHead(tx('Settings')),
+          ),
           group('YouTube Music, Spotify', [go(tx('Bring a playlist'), '', () => _open(context, const BringList()))]),
           group(tx('Playing'), [
             go('WiFi', q(s.wifi), () => m.setSound((x) => x.wifi = x.wifi == 'low' ? 'high' : 'low')),
