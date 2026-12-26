@@ -268,7 +268,11 @@ function planFrom(r) {
   return { type: 'new', until: 0, active: true, tier: null }
 }
 /** The plan a number runs on = the plan of the phone it is linked from. */
+let planSource = null
+/** On an extra server the plan of a number comes from the main server. */
+export function setPlanSource(f) { planSource = f }
 export function planOf(n) {
+  if (planSource) return planSource(n)
   if (FREE.has(n)) return { type: 'free', until: 0, active: true, tier: tierOf(n) }
   return planFrom(getRec(n))
 }

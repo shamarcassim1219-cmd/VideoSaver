@@ -17,8 +17,9 @@ jobs:
       - name: Try everything
         run: |
           mkdir -p /tmp/log
+          node tools/ops/nodes-test.mjs > /tmp/log/nodes.txt 2>&1 || true; tail -1 /tmp/log/nodes.txt
           docker build -q -t vps tools/ops > /dev/null
-          for c in newa newb; do docker run -d --name $c --privileged --cgroupns=private --tmpfs /run --tmpfs /run/lock vps > /dev/null; done
+          for c in newa newb newc; do docker run -d --name $c --privileged --cgroupns=private --tmpfs /run --tmpfs /run/lock vps > /dev/null; done
           curl -fsSL -o /tmp/rclone.zip https://github.com/rclone/rclone/releases/download/v1.68.2/rclone-v1.68.2-linux-amd64.zip && unzip -qj /tmp/rclone.zip '*/rclone' -d /tmp/rc
           mkdir -p /tmp/s3/zanebot-backup && (nohup /tmp/rc/rclone serve s3 --addr 0.0.0.0:9100 --auth-key minioadminkey,minioadminsecret1234567890 /tmp/s3 > /tmp/log/s3.txt 2>&1 &)
           sudo bash -c '

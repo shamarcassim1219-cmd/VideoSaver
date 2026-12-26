@@ -21,7 +21,10 @@ export function fcmProblem() {
   if (account.project_id !== WANT) return `The push key is from the Firebase project "${account.project_id}" but the app uses "${WANT}".`
   return ''
 }
-export const fcmReady = () => !fcmProblem()
+let relay = null
+/** An extra server has no push key: what its bots want to tell a phone goes through the main server. */
+export function setFcmRelay(f) { relay = f }
+export const fcmReady = () => !!relay || !fcmProblem()
 console.log(fcmReady() ? `[fcm] push is on (project ${account.project_id})` : `[fcm] push is OFF: ${fcmProblem()}`)
 
 const b64u = (b) => Buffer.from(b).toString('base64url')
@@ -65,6 +68,7 @@ async function fcmSend(target, data, ttl, dryRun = false) {
 /** Sends a high-priority data-only message to one device token. Resolves false when the token is dead. */
 export async function sendFcm(token, data) {
   if (!token) return false
+  if (relay) return relay(token, data)
   return fcmSend({ token }, data, '120s')   // "is online" alerts are useless later
 }
 

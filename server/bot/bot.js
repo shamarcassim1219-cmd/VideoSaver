@@ -2581,6 +2581,7 @@ const spamTrack = new Map()
       clearTimeout(presenceQueueTimer); clearTimeout(presenceSaveTimer); markPresenceUnknown()
       try { writeSecure(PRESENCE_FILE, Object.fromEntries(presenceStore)) } catch {}
       try { session.sock?.end(undefined) } catch {}
+      try { flushStores() } catch {}
     },
     // Log out for real: WhatsApp is told to remove this linked device, then the login files are deleted.
     // Returns true when WhatsApp was told. Never hangs, so the app always gets an answer.

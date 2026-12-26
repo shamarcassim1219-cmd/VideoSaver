@@ -3,7 +3,7 @@
 import http from 'node:http'
 
 const SOCK = process.env.OPS_SOCK || '/run/ms-ops/ops.sock'
-const PATHS = new Set(['/restart', '/update', '/key', '/backup', '/backup/set', '/check', '/move'])
+const PATHS = new Set(['/restart', '/update', '/key', '/backup', '/backup/set', '/check', '/move', '/node/add', '/node/remove'])
 export function askOps(path, body = {}) {
   return new Promise((resolve) => {
     const data = JSON.stringify(body)

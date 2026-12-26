@@ -40,6 +40,18 @@ try {
   let r = await api('/backup/set', { pin: PIN, ...R2, secret: 'wrongwrongwrongwrongwrong', password: BP }); ok(r.c === 409, 'wrong R2 key: ' + r.j.message)
   r = await api('/backup/set', { pin: PIN, ...R2, password: BP }); ok(r.c === 200, 'backup set ' + JSON.stringify(r.j)); j = await wait(); s = (await api('')).j; ok(j.ok && s.backup.on && s.backup.size > 59e6 && s.backup.list.length === 1, 'backup: ' + j.step + ' ' + (j.detail || ''))
   for (let i = 0; i < 8; i++) { await api('/backup', {}); j = await wait() } s = (await api('')).j; ok(s.backup.list.length === 7, 'seven are kept: ' + s.backup.list.length)
+  // an extra server that only runs bots
+  const C = sh("docker inspect -f '{{.NetworkSettings.IPAddress}}' newc"), inC = (c, o) => sh(`docker exec newc bash -c '${c}'`, o), nodes = async () => (await (await fetch('http://127.0.0.1:3000/admin/nodes', { headers: { 'x-admin-key': KEY } })).json()).nodes
+  await api('/node/add', { pin: PIN, ip: C, password: 'wrong', name: 'Big' }); j = await wait(); ok(!j.ok && j.step.includes('Password') && !fs.readdirSync('/var/lib/ms-ops/nodes').length, 'extra server, wrong password: ' + j.step)
+  await api('/node/add', { pin: PIN, ip: C, password: PW, name: 'Big' }); j = await wait(); ok(j.ok, 'extra server added: ' + j.step + ' ' + (j.detail || ''))
+  let N = await nodes(); ok(N.length === 1 && N[0].up && N[0].ram && N[0].name === 'Big', 'it answers: ' + JSON.stringify(N))
+  ok(!fs.readFileSync('/var/lib/ms-ops/state.json', 'utf8').includes(PW), 'its password is kept nowhere'); { const e = inC('cat /etc/ms-bot.env'); ok(!/ADMIN_KEY|APK_SIG/.test(e) && /DATA_KEY=/.test(e) && /YTDLP_PATH=/.test(e), 'only what the bots need: ' + e.replace(/=.*/g, '').split('\n').join(' ')) }
+  ok(inC('ss -ltnH | grep 8790') .includes('127.0.0.1:8790') && !inC('systemctl is-active ms-bot', false).startsWith('active'), 'open only on itself')
+  ok((await api('/node/add', { pin: PIN, ip: C, password: PW })).c === 200 && !(j = await wait()).ok, 'not twice: ' + j.step); ok((await api('/check', { pin: PIN, ip: C, password: PW })).c === 409, 'no move while it is there')
+  inC('systemctl stop ms-node'); await sleep(20000); ok(!(await nodes())[0].up, 'stopped: seen'); inC('systemctl start ms-node'); await sleep(15000); ok((await nodes())[0].up, 'started: seen')
+  sh('systemctl restart ms-bot'); await sleep(20000); ok((await nodes())[0].up, 'after a restart here'); sh('docker restart newc'); await sleep(40000); N = await nodes(); ok(N[0].up, 'after a restart there: ' + JSON.stringify(N) + sh('systemctl status "ms-link-*" --no-pager -n 5', false).slice(-600))
+  head = '4'.repeat(40); make(head, `echo '// four' >> ${T}/r/server/bot/config.js`); await api('/update', { pin: PIN }); j = await wait(); ok(j.ok && inC('tail -1 /opt/ms-bot/app/config.js') === '// four' && inC('systemctl is-active ms-node') === 'active', 'update reaches it: ' + j.step)
+  await sleep(8000); await api('/node/remove', { pin: PIN, id: (await nodes())[0].id }); j = await wait(); ok(j.ok && (await nodes()).length === 0 && !inC('ls /opt/ms-bot/data /etc/ms-bot.env', false).includes('sessions') && !inC('cat /root/.ssh/authorized_keys', false).includes('zanora') && !sh('ls /etc/systemd/system').includes('ms-link'), 'taken out: ' + j.step + ' ' + (j.detail || ''))
   // move
   const A = sh("docker inspect -f '{{.NetworkSettings.IPAddress}}' newa"), B = sh("docker inspect -f '{{.NetworkSettings.IPAddress}}' newb"), inA = (c, o) => sh(`docker exec newa bash -c '${c}'`, o)
   await api('/check', { pin: PIN, ip: A, password: 'wrong' }); j = await wait(); ok(!j.ok && j.step.includes('Password'), 'wrong password: ' + j.step)

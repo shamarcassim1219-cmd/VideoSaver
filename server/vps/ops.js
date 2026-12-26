@@ -134,6 +134,7 @@ async function status() {
     bot: !!h, bots: h ? { wa: h.whatsapp, tg: h.telegram } : null, tunnel: await prop('cloudflared', 'ActiveState') === 'active',
     ram: [os.totalmem() - (+(/MemAvailable:\s+(\d+)/.exec(fs.readFileSync('/proc/meminfo', 'utf8'))?.[1] || 0) * 1024), os.totalmem()], disk: [(disk.blocks - disk.bavail) * disk.bsize, disk.blocks * disk.bsize], load: os.loadavg()[0] / os.cpus().length, up: os.uptime(),
     update: n.sha ? { ready: n.sha !== st.commit, text: n.text, now: st.commit.slice(0, 7), next: n.sha.slice(0, 7) } : null,
+    nodes: (conf.nodes || []).length,
     keys: Object.fromEntries(Object.entries(KEYS).map(([k, v]) => [k, !!e[v]])),
     backup: { set: !!conf.backup, on: !!conf.backup?.on, last: st.backup?.last || 0, size: st.backup?.size || 0, tried: st.backup?.tried || 0, ok: st.backup?.ok !== false, error: st.backup?.error || '', list: st.backup?.list || [] },
   }
@@ -192,7 +193,9 @@ async function update() {
   }
   fs.copyFileSync(dl + '/server/vps/setup.sh', '/root/setup.sh')
   fs.rmSync(dl, { recursive: true, force: true }); fs.rmSync(pack, { force: true })
-  return 'Update වුණා, bots වැඩ'
+  saveState()
+  const bad = await nodesUpdate()
+  return bad.length ? `Update වුණා. ඒත් ${bad.join(', ')} update වුණේ නෑ, ඒකේ bots main එකට එනවා.` : 'Update වුණා, bots වැඩ'
 }
 async function swap() {
   await run('systemctl', ['stop', 'ms-bot'], { quiet: true })
@@ -381,6 +384,8 @@ async function restore(x) {
   } finally { fs.rmSync(tmp, { force: true }) }
   conf.backup = { ...b, salt: salt.toString('hex'), dkey: key.toString('hex'), on: true }
   saveConf()
+  // the lines to extra servers were on the old machine: every bot starts here (those servers have stopped by themselves)
+  fs.rmSync(DATA + '/nodes.json', { force: true })
   await run('chown', ['-R', 'msbot:msbot', DATA])
   fs.chmodSync(ENV, 0o600)
   await run('systemctl', ['daemon-reload'])
@@ -497,17 +502,171 @@ systemctl restart ms-bot; for i in $(seq 1 45); do sleep 2; curl -fsS -m 4 http:
   } finally { await letGo(ip) }
 }
 
+// ---------------- extra servers: they only run bots ----------------
+const ND = VAR + '/nodes', NPORT = 8790
+const nid = (id) => (/^[a-f0-9]{8}$/.test(String(id)) && (conf.nodes || []).find((x) => x.id === id)) || null
+/** ssh and rsync to one extra server, with its own key and its own known host. */
+function line(nd) {
+  const d = `${ND}/${nd.id}`, opt = ['-i', d + '/key', '-o', 'BatchMode=yes', '-o', 'UserKnownHostsFile=' + d + '/known', '-o', 'StrictHostKeyChecking=accept-new', '-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=8', '-o', 'LogLevel=ERROR']
+  return {
+    d, opt,
+    sh: (script, o = {}) => run('ssh', [...opt, 'root@' + nd.ip, 'bash -s'], { ...o, input: 'set -euo pipefail\n' + script + '\n' }),
+    file: (f, text, mode = '600') => run('ssh', [...opt, 'root@' + nd.ip, `umask 077; cat > ${f}.tmp && chmod ${mode} ${f}.tmp && mv ${f}.tmp ${f}`], { input: text }),
+    app: () => run('rsync', ['-a', '--delete', '--exclude=/node_modules', '-e', ['ssh', ...opt].join(' '), APP + '/', `root@${nd.ip}:${APP}/`], { minutes: 60, ok: [0, 24] }),
+  }
+}
+/** The bot server hears of an extra server through a file that only this machine can write. */
+async function tellBot(o) { await run('bash', ['-c', `umask 077; cat > ${DATA}/nodes-in.json.tmp && mv ${DATA}/nodes-in.json.tmp ${DATA}/nodes-in.json`], { user: 'msbot', input: JSON.stringify(o) }) }
+async function botNodes() { try { const r = await fetch(`http://127.0.0.1:${port()}/admin/nodes`, { headers: { 'x-admin-key': envMap().ADMIN_KEY }, signal: AbortSignal.timeout(8000) }); return r.ok ? (await r.json()).nodes : null } catch { return null } }
+const linkUnit = (id) => `ms-link-${id}.service`
+/** What the bots there need of our settings, and nothing else: no admin key, no mail, push or payment keys. */
+function nodeEnv(key) {
+  const e = envMap(), out = { NODE_ENV: 'production', PORT: NPORT, NODE_KEY: key, SESSIONS_DIR: DATA + '/sessions', PLANS_FILE: DATA + '/plans.json' }
+  for (const k of Object.keys(e)) if (/^(DATA_KEY|WA_|PRESENCE_|MEDIA_CACHE_MB|YTDLP|YT_|GALLERY|FFMPEG|LICENSE_SERVER|TTS_|ARCHIVE_(DAYS|MSGS|CHATS|MEDIA_MB)$)/.test(k)) out[k] = e[k]
+  return Object.entries(out).map(([k, v]) => `${k}=${v}`).join('\n') + '\n'
+}
+const nodeUnit = (ram) => `[Unit]
+Description=Zanora extra server (bots only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=msbot
+WorkingDirectory=${APP}
+EnvironmentFile=${ENV}
+ExecStart=/usr/bin/node --max-old-space-size=${Math.round(ram * 0.75)} worker.js
+Restart=always
+RestartSec=3
+LimitNOFILE=65535
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target
+`
+const nodeUp = (l) => l.sh(`for i in $(seq 1 40); do sleep 1.5; systemctl is-active --quiet ms-node && curl -s -o /dev/null -m 4 -w '%{http_code}' -X POST http://127.0.0.1:${NPORT}/beat | grep -q 401 && exit 0; done; journalctl -u ms-node --no-pager -n 25 -o cat; exit 1`, { minutes: 3 })
+/** The password is used once, to put a key of our own on it; it is never written down. */
+async function nodeAdd(ip, password, name) {
+  if (net.isIP(ip) !== 4 || /^(0|127)\./.test(ip)) throw new Stop('IP එක හරි නෑ.')
+  if (Object.values(os.networkInterfaces()).flat().some((x) => x.address === ip)) throw new Stop('මේක main server එකේම IP එක. අලුත් එකේ IP එක දාන්න.')
+  if ((conf.nodes || []).some((x) => x.ip === ip)) throw new Stop('ඒ server එක දැනටමත් දාලා.')
+  if (!password || password.length > 200 || /[\r\n]/.test(password)) throw new Stop('Password එක දාන්න.')
+  secrets.add(password)
+  const nd = { id: crypto.randomBytes(4).toString('hex'), name, ip, port: 0, at: Date.now() }, l = line(nd)
+  let inside = false, unit = false
+  try {
+    step('අලුත් server එකට login වෙනවා', 5)
+    await sh('command -v sshpass rsync >/dev/null || { apt-get update -q; apt-get install -yq sshpass rsync; }', { minutes: 10 })
+    fs.mkdirSync(l.d, { recursive: true, mode: 0o700 })
+    const mark = 'zanora-node-' + nd.id
+    await run('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', mark, '-f', l.d + '/key'])
+    const r = await run('sshpass', ['-e', 'ssh', '-o', 'PubkeyAuthentication=no', '-o', 'NumberOfPasswordPrompts=1', ...l.opt.slice(4), 'root@' + ip, 'umask 077; mkdir -p ~/.ssh; sed -i "/ zanora-node-[a-f0-9]*$/d" ~/.ssh/authorized_keys 2>/dev/null; cat >> ~/.ssh/authorized_keys'], { env: { SSHPASS: password }, input: fs.readFileSync(l.d + '/key.pub', 'utf8'), quiet: true, minutes: 2 })
+    if (r.code === 5) throw new Stop('Password එක වැරදියි.')
+    if (r.code) throw new Stop(/timed out|refused|No route/i.test(r.err) ? 'ඒ IP එකට connect වෙන්න බෑ. Server එක on ද, IP එක හරිද බලන්න.' : /denied/i.test(r.err) ? 'Password එක වැරදියි, නැත්නම් root login වහලා.' : 'අලුත් server එකට login වෙන්න බැරි වුණා.', r.err)
+    inside = true
+    step('RAM, ඉඩ, Ubuntu බලනවා', 10)
+    const p = Object.fromEntries((await l.sh(`. /etc/os-release; echo "os=$ID $VERSION_ID"; echo "arch=$(uname -m)"; echo "ram=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)"; echo "disk=$(df -Pm / | awk 'NR==2{print $4}')"; echo "id=$(cat /etc/machine-id)"; echo "bot=$(systemctl is-active ms-bot 2>/dev/null || true)"; echo "node=$(systemctl is-active ms-node 2>/dev/null || true)"; echo "data=$(ls ${DATA}/sessions 2>/dev/null | wc -l)"`)).out.trim().split('\n').map((x) => [x.slice(0, x.indexOf('=')), x.slice(x.indexOf('=') + 1)]))
+    if (p.id === fs.readFileSync('/etc/machine-id', 'utf8').trim()) throw new Stop('මේක main server එකමයි.')
+    if (p.os !== 'ubuntu 24.04') throw new Stop(`අලුත් server එකට Ubuntu 24.04 දාන්න ඕන. දැන් තියෙන්නේ ${p.os}.`)
+    if (p.arch !== os.machine()) throw new Stop('අලුත් server එකේ CPU වර්ගය වෙනස්. Intel/AMD (x86) එකක් ගන්න.')
+    if (p.bot === 'active' || p.node === 'active' || +p.data) throw new Stop('ඒ server එකේ දැනටමත් bots තියෙනවා. හිස් එකක් ගන්න.')
+    if (+p.ram < 1800) throw new Stop('අලුත් server එකේ RAM මදි.')
+    if (+p.disk < 9000) throw new Stop('අලුත් server එකේ ඉඩ මදි. 9 GB ක් හිස් වෙන්න ඕන.')
+    step('අලුත් server එක හදනවා, විනාඩි 10ක් විතර යයි (bots දිගටම වැඩ)', 20)
+    await l.sh(`for i in $(seq 1 60); do fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1 && sleep 5 || break; done
+command -v rsync >/dev/null || { apt-get update -q; apt-get install -yq rsync; }; systemctl disable --now ms-bot 2>/dev/null || true; rm -rf ${DATA}; mkdir -p ${APP} ${DATA}`, { minutes: 15 })
+    await l.app()
+    for (const f of ['setup.sh', 'media.sh']) await l.file('/root/' + f, fs.readFileSync('/root/' + f, 'utf8'))
+    await l.sh('bash /root/setup.sh > /root/setup.log 2>&1 || { tail -30 /root/setup.log; exit 1; }; systemctl disable --now ms-bot 2>/dev/null || true; systemctl mask ms-bot 2>/dev/null || true; systemctl disable --now cloudflared 2>/dev/null || true', { minutes: 45 })
+    step('Bots වලට ලෑස්ති කරනවා', 75)
+    const key = crypto.randomBytes(32).toString('hex'), used = (conf.nodes || []).map((x) => x.port)
+    secrets.add(key)
+    nd.port = 18801; while (used.includes(nd.port)) nd.port++
+    // the tools' own paths were found by setup.sh on that machine: they stay as it wrote them
+    const mine = (await l.sh(`grep -E '^(YTDLP|YT_DLP|GALLERY|FFMPEG|PATH)[A-Z0-9_]*=' ${ENV} || true`)).out
+    await l.file(ENV, nodeEnv(key).split('\n').filter((x) => !x || !mine.split('\n').some((m) => m && m.split('=')[0] === x.split('=')[0])).join('\n') + mine)
+    if (fs.existsSync(DATA + '/.vidro-datakey')) await l.file(DATA + '/.vidro-datakey', fs.readFileSync(DATA + '/.vidro-datakey', 'utf8'))
+    const yt = envMap().YT_COOKIES; if (yt && yt.startsWith(DATA + '/') && fs.existsSync(yt)) await l.file(yt, fs.readFileSync(yt, 'utf8'))
+    await l.file('/etc/systemd/system/ms-node.service', nodeUnit(+p.ram), '644')
+    await l.sh(`mkdir -p ${DATA}/sessions; chown -R msbot:msbot ${HOME}; systemctl daemon-reload; systemctl enable ms-node 2>/dev/null; systemctl restart ms-node`)
+    await nodeUp(l)
+    step('Server දෙක සම්බන්ධ කරනවා', 90)
+    fs.writeFileSync('/etc/systemd/system/' + linkUnit(nd.id), `[Unit]\nDescription=Line to the extra server ${nd.id}\nAfter=network-online.target\nWants=network-online.target\nStartLimitIntervalSec=0\n\n[Service]\nExecStart=/usr/bin/ssh -N -i ${l.d}/key -o BatchMode=yes -o UserKnownHostsFile=${l.d}/known -o StrictHostKeyChecking=yes -o ExitOnForwardFailure=yes -o ConnectTimeout=10 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -L 127.0.0.1:${nd.port}:127.0.0.1:${NPORT} root@${ip}\nRestart=always\nRestartSec=3\n\n[Install]\nWantedBy=multi-user.target\n`)
+    unit = true
+    await run('systemctl', ['daemon-reload']); await run('systemctl', ['enable', '--now', linkUnit(nd.id)], { quiet: true })
+    let ok = false
+    for (let i = 0; i < 20 && !ok; i++) { await sleep(1500); ok = (await fetch(`http://127.0.0.1:${nd.port}/beat`, { method: 'POST', signal: AbortSignal.timeout(4000) }).catch(() => null))?.status === 401 }
+    if (!ok) throw new Stop('Server දෙක සම්බන්ධ වුණේ නෑ.', (await run('journalctl', ['-u', linkUnit(nd.id), '--no-pager', '-n', '10', '-o', 'cat'], { quiet: true })).out)
+    conf.nodes = [...(conf.nodes || []), nd]; saveConf()
+    await tellBot({ add: { id: nd.id, name, ip, port: nd.port, key } })
+    for (let i = 0; i < 20; i++) { await sleep(1500); if ((await botNodes())?.some((x) => x.id === nd.id && x.up)) return 'Server එක දැම්මා. Bots දැන් එකින් එක ඒකට යනවා.' }
+    throw new Stop('Bot server එක අලුත් එක ගත්තේ නෑ. මුලින් Update ඔබලා ආයෙත් දාන්න.')
+  } catch (e) {
+    if (unit) { await run('systemctl', ['disable', '--now', linkUnit(nd.id)], { quiet: true }); fs.rmSync('/etc/systemd/system/' + linkUnit(nd.id), { force: true }); await run('systemctl', ['daemon-reload'], { quiet: true }) }
+    if (conf.nodes?.includes(nd)) { conf.nodes = conf.nodes.filter((x) => x !== nd); saveConf(); await tellBot({ id: nd.id, on: false, remove: true }).catch(() => {}) }
+    if (inside) await l.sh('systemctl disable --now ms-node 2>/dev/null || true; sed -i "/ zanora-node-[a-f0-9]*$/d" ~/.ssh/authorized_keys', { quiet: true, minutes: 1 }).catch(() => {})
+    fs.rmSync(l.d, { recursive: true, force: true })
+    throw e.si ? e : new Stop('අලුත් server එක හදන්න බැරි වුණා. Main එකේ bots දිගටම වැඩ. Copy ඔබලා Claude ට දෙන්න.', e.detail || e.message)
+  } finally { secrets.delete(password) }
+}
+/** In order: its bots come back first, then it is emptied. A dead one: its bots are here already. */
+async function nodeRemove(nd) {
+  step('Bots ආපහු ගන්නවා', 10)
+  await tellBot({ id: nd.id, on: false })
+  let was = -1, still = 0
+  for (;;) {
+    await sleep(4000)
+    const x = (await botNodes())?.find((y) => y.id === nd.id)
+    if (x === undefined && await health()) break
+    if (!x) { if (++still > 60) throw new Stop('Bot server එක උත්තර දෙන්නේ නෑ. ටිකකින් ආයෙත් බලන්න.'); continue }
+    if (!x.bots) break
+    if (x.bots === was) { if (++still > 90) throw new Stop('Bots ආපහු ගන්න බැරි වුණා. ටිකකින් ආයෙත් බලන්න.') } else { still = 0; was = x.bots; step(`Bots ආපහු එනවා, තව ${x.bots}`, 40) }
+  }
+  step('අයින් කරනවා', 80)
+  await tellBot({ id: nd.id, remove: true })
+  const l = line(nd)
+  await l.sh(`systemctl disable --now ms-node 2>/dev/null || true; rm -rf ${DATA} ${ENV}; sed -i "/ zanora-node-[a-f0-9]*$/d" ~/.ssh/authorized_keys`, { quiet: true, minutes: 3 }).catch(() => {})
+  await run('systemctl', ['disable', '--now', linkUnit(nd.id)], { quiet: true })
+  fs.rmSync('/etc/systemd/system/' + linkUnit(nd.id), { force: true }); await run('systemctl', ['daemon-reload'], { quiet: true })
+  fs.rmSync(l.d, { recursive: true, force: true })
+  conf.nodes = conf.nodes.filter((x) => x !== nd); saveConf()
+  return 'Server එක අයින් කළා. Bots main එකේ.'
+}
+/** After an update of this server the extra ones get the same code. One that does not work is left out: its bots come here. */
+async function nodesUpdate() {
+  const bad = []
+  for (const nd of conf.nodes || []) {
+    const l = line(nd)
+    step(`${nd.name} update කරනවා`, 95)
+    try {
+      const sum = `cat ${APP}/package.json ${APP}/package-lock.json ${APP}/patch-baileys.mjs 2>/dev/null | sha256sum`
+      const before = (await l.sh(sum)).out
+      await l.app()
+      await l.file('/root/media.sh', fs.readFileSync('/root/media.sh', 'utf8'))
+      if ((await l.sh(sum)).out !== before) await l.sh(`cd ${APP}; npm ci --omit=dev --no-audit --fund=false >/dev/null || npm install --omit=dev --no-audit --fund=false >/dev/null; npm install --omit=dev --no-save --no-audit --fund=false >/dev/null || true`, { minutes: 30 })
+      await l.sh(`chown -R msbot:msbot ${APP}; systemctl restart ms-node`)
+      await nodeUp(l)
+    } catch (e) { bad.push(nd.name); console.log(`[ops] ${nd.name}: ${clean(e.message)}`) }
+  }
+  return bad
+}
+
 // ---------------- what may be asked ----------------
 async function answer(p, x) {
   if (p === '/status') { if (x.look) newest.at = 0; return status() }
   if (p === '/restart') { if (Date.now() - (st.restarted || 0) < 60_000) throw new Stop('දැන් restart කළා විතරයි. විනාඩියක් ඉන්න.'); st.restarted = Date.now(); return start('restart', 'Restart', restart) }
   if (p === '/backup') return start('backup', 'Backup', backup)
-  if (!['/update', '/key', '/backup/set', '/check', '/move'].includes(p)) return null
+  if (!['/update', '/key', '/backup/set', '/check', '/move', '/node/add', '/node/remove'].includes(p)) return null
   needPin(x.pin)
   if (p === '/update') return start('update', 'Update', update)
   if (p === '/key') { if (!Object.hasOwn(KEYS, x.name)) return null; const v = keyValue(x.name, x.value); return start('key', 'Keys', () => setKey(x.name, v)) }
   if (p === '/backup/set') { if (working) throw new Stop('දැන් වෙන වැඩක් වෙනවා. ඒක ඉවර වුණාම ආයෙත් ඔබන්න.'); return setBackup(x) }
   const ip = String(x.ip || '').trim()
+  if (p === '/node/add') return start('node', 'Extra server', () => nodeAdd(ip, String(x.password || ''), String(x.name || '').replace(/[^\p{L}\p{M}\p{N} ._-]/gu, '').trim().slice(0, 30) || `Server ${(conf.nodes || []).length + 2}`))
+  if (p === '/node/remove') { const nd = nid(x.id); if (!nd) throw new Stop('ඒ server එක නෑ.'); return start('node', 'Extra server', () => nodeRemove(nd)) }
+  if ((conf.nodes || []).length) throw new Stop('මුලින් extra servers අයින් කරන්න. ඊට පස්සේ main එක මාරු කරන්න පුළුවන්.')
   if (p === '/check') return start('check', 'Check', () => check(ip, String(x.password || '')))
   if (!checked || checked.ip !== ip || Date.now() - checked.at > 3600_000) throw new Stop('මුලින් Check ඔබන්න.')
   return start('move', 'Move server', () => move(ip))

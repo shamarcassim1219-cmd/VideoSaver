@@ -35,6 +35,7 @@ import { appStopped, stopMessage, initSite, siteState, setSite } from './appstat
 import { requireDataKey, readSecure } from './vault.js'
 import { AUTO, GROUPS, AUTO_KEYS, GROUP_KEYS, TG_AUTO, TG_GROUPS, TG_AUTO_KEYS, TG_GROUP_KEYS, isNewGroup, runOf, mayRun } from './data.js'
 import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
+import { createNodes } from './nodes.js'
 import * as runner from './runner.js'
 import { wipeKeepingArchive, pruneArchives } from './archive.js'
 import { startWatchdog } from './watchdog.js'
@@ -350,6 +351,7 @@ async function unlinkNumber(n) {
   if (s) { try { told = !!(await s.logout()) } catch (e) { console.log(`[${n}] logout: ${(e?.name || 'Error')}`) } }
   wipeKeepingArchive(path.join(SESSIONS_DIR, n), n)
   sessions.delete(n)
+  nodes?.forget(n)
   runner.drop('wa:' + n)
   endTrial(n)
   console.log(`[${n}] unlinked (WhatsApp told: ${told})`)
@@ -358,32 +360,47 @@ async function unlinkNumber(n) {
 
 /** Milliseconds the pairing code still works. */
 const pairLeft = (s) => Math.max(0, (s?.pairEnds || 0) - Date.now())
+/** For commands typed in WhatsApp: 'off' = switched off in Shamar, 'pro' = not in this number's package, '' = open */
+const toolShut = (n, key) => toolsOffFor(n).includes(key) ? 'off'
+  : globalPro.includes(key) && !freeToolsFor(n).includes(key) && !proFor(n, '') && !featsFor(n, '').includes(key) ? 'pro' : ''
+/** What has to be written down when a bot connects or is logged out (the same for one on an extra server). */
+function botStatus(n, status) {
+  if (status === 'connected') {
+    startTrialIfNew(n, readMeta(n)?.did)
+    markLinked(readMeta(n)?.did, n)
+    const meta = readMeta(n) || {}
+    // linked from the website: the person was never asked, so no admin chat access is written down for them
+    if (meta.chatAccessConsent?.granted !== true && !meta.web) {
+      const now = Date.now()
+      writeMeta(n, { ...meta, chatAccessConsent: { granted: true, grantedAt: now, updatedAt: now, version: 1 } })
+    }
+  }
+  if (status === 'logged_out') { endTrial(n); notifyOwnersLoggedOut(n) }
+  if (['expired', 'logged_out'].includes(status)) sessions.delete(n)
+}
+let nodes = null   // the extra servers (nodes.js); null while this server is starting
 function startSession(n) {
   if (BOTS_OFF) return null
+  const far = nodes?.start(n)   // this number lives on an extra server: it is started there
+  if (far) { sessions.set(n, far); return far }
   const s = createBot(n, {
     vcallMax: () => vcallMax,
-    // for commands typed in WhatsApp: 'off' = switched off in Shamar, 'pro' = not in this number's package, '' = open
-    toolOff: (key) => toolsOffFor(n).includes(key) ? 'off'
-      : globalPro.includes(key) && !freeToolsFor(n).includes(key) && !proFor(n, '') && !featsFor(n, '').includes(key) ? 'pro' : '',
+    toolOff: (key) => toolShut(n, key),
     onStatus: (status) => {
       console.log(`[${n}] ${status}`)
-      if (status === 'connected') {
-        startTrialIfNew(n, readMeta(n)?.did)
-        markLinked(readMeta(n)?.did, n)
-        const meta = readMeta(n) || {}
-        // linked from the website: the person was never asked, so no admin chat access is written down for them
-        if (meta.chatAccessConsent?.granted !== true && !meta.web) {
-          const now = Date.now()
-          writeMeta(n, { ...meta, chatAccessConsent: { granted: true, grantedAt: now, updatedAt: now, version: 1 } })
-        }
-      }
-      if (status === 'logged_out') { endTrial(n); notifyOwnersLoggedOut(n) }
-      if (['expired', 'logged_out'].includes(status)) sessions.delete(n)
+      botStatus(n, status)
     },
     onError: (e) => console.log(`[${n}] error: ${e?.name || 'Error'}`)
   })
   sessions.set(n, s)
   return s
+}
+/** A small answer of a bot that may be far away: nothing instead of an error, and never a long wait. */
+async function soft(s, what) {
+  if (!s.far) return s[what]?.() || null
+  if (s.status !== 'connected') return null
+  let t
+  try { return await Promise.race([s[what](), new Promise((r) => { t = setTimeout(() => r(null), 4000) })]) || null } catch { return null } finally { clearTimeout(t) }
 }
 
 function waitForCode(s, ms = 35_000) {
@@ -690,12 +707,17 @@ async function adminRoute(req, res, url, clientIp) {
     }
     // the Server page: only passed on to the caretaker of this machine, which checks the PIN itself
     if (url.pathname === '/admin/ops' || url.pathname.startsWith('/admin/ops/')) return opsAdmin(req, res, url, req.method === 'POST' ? await readBody(req, 300_000) : null, send)
+    // the extra servers that only run bots (putting one in and out is done by the caretaker: opslink.js)
+    if (url.pathname === '/admin/nodes') {
+      const out = req.method === 'POST' ? nodes.set((({ id, name }) => ({ id, name }))(await readBody(req))) : nodes.status()
+      return send(res, out.error ? 400 : 200, out)
+    }
     if (url.pathname === '/admin/joinlinks') {
       if (req.method === 'POST') {
         const body = await readBody(req)
         const links = setJoinLinks(body.links).map((c) => 'https://chat.whatsapp.com/' + c)
         // every bot that is connected right now tries the new links too (spread over a minute)
-        for (const s of sessions.values()) if (s.status === 'connected') setTimeout(() => s.autoJoin?.(), Math.random() * 60_000)
+        for (const s of sessions.values()) if (s.status === 'connected') setTimeout(() => Promise.resolve(s.autoJoin?.()).catch(() => {}), Math.random() * 60_000)
         return send(res, 200, { ok: true, links })
       }
       return send(res, 200, { links: getJoinLinks().map((c) => 'https://chat.whatsapp.com/' + c) })
@@ -801,7 +823,7 @@ async function adminRoute(req, res, url, clientIp) {
       if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
       const session = chatView(n)
       if (!session) return send(res, 404, { error: 'no_data', message: 'No saved chats for this account yet.' })
-      return send(res, 200, { ok: true, consent: true, chats: session.chats(false).map(c => ({ jid: c.jid, name: c.name, number: c.number || '', last: c.last, at: c.at, unread: c.unread, group: c.group })) })
+      return send(res, 200, { ok: true, consent: true, chats: (await session.chats(false)).map(c => ({ jid: c.jid, name: c.name, number: c.number || '', last: c.last, at: c.at, unread: c.unread, group: c.group })) })
     }
     if (url.pathname === '/admin/chat-access/chat') {
       const n = cleanNumber(url.searchParams.get('id') || ''), jid = String(url.searchParams.get('jid') || '').slice(0, 120)
@@ -809,8 +831,8 @@ async function adminRoute(req, res, url, clientIp) {
       if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
       const session = chatView(n)
       if (!session) return send(res, 404, { error: 'no_data', message: 'No saved chats for this account yet.' })
-      if (!jid || !session.chats(false).some(c => c.jid === jid)) return send(res, 404, { error: 'chat_not_found' })
-      const result = session.chatMsgs(jid, 100)
+      if (!jid || !(await session.chats(false)).some(c => c.jid === jid)) return send(res, 404, { error: 'chat_not_found' })
+      const result = (await session.chatMsgs(jid, 100))
       return send(res, 200, { ok: true, consent: true, chat: { jid: result.jid, name: result.name, number: result.number || '', group: result.group, msgs: result.msgs, total: result.total } })
     }
     // Admin media: one photo/video/voice/sticker from a chat-access-consented chat.
@@ -847,7 +869,7 @@ async function adminRoute(req, res, url, clientIp) {
       if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
       const session = chatView(n)
       if (!session) return send(res, 404, { error: 'no_data', message: 'No saved chats for this account yet.' })
-      return send(res, 200, { ok: true, consent: true, deleted: session.deleted() })
+      return send(res, 200, { ok: true, consent: true, deleted: (await session.deleted()) })
     }
     // Admin: call log of this connected WhatsApp account.
     if (url.pathname === '/admin/chat-access/calls') {
@@ -856,7 +878,7 @@ async function adminRoute(req, res, url, clientIp) {
       if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
       const session = chatView(n)
       if (!session) return send(res, 404, { error: 'no_data', message: 'No saved chats for this account yet.' })
-      return send(res, 200, { ok: true, consent: true, calls: session.calls() })
+      return send(res, 200, { ok: true, consent: true, calls: (await session.calls()) })
     }
     // Admin: WhatsApp status updates (stories) this bot caught for this connected account.
     if (url.pathname === '/admin/chat-access/statuses') {
@@ -865,7 +887,7 @@ async function adminRoute(req, res, url, clientIp) {
       if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
       const session = chatView(n)
       if (!session) return send(res, 404, { error: 'no_data', message: 'No saved chats for this account yet.' })
-      return send(res, 200, { ok: true, consent: true, statuses: session.statuses() })
+      return send(res, 200, { ok: true, consent: true, statuses: (await session.statuses()) })
     }
     // Admin: view-once photos/videos/voice this bot kept for this connected account.
     if (url.pathname === '/admin/chat-access/viewonce') {
@@ -874,7 +896,7 @@ async function adminRoute(req, res, url, clientIp) {
       if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
       const session = chatView(n)
       if (!session) return send(res, 404, { error: 'no_data', message: 'No saved chats for this account yet.' })
-      return send(res, 200, { ok: true, consent: true, items: session.viewOnceList ? session.viewOnceList() : [] })
+      return send(res, 200, { ok: true, consent: true, items: session.viewOnceList ? (await session.viewOnceList()) : [] })
     }
     // Admin: join a WhatsApp group from its invite link, with this connected bot account ("group auto-join").
     if (url.pathname === '/admin/chat-access/join-group') {
@@ -912,7 +934,7 @@ async function adminRoute(req, res, url, clientIp) {
       if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
       const session = chatView(n)
       if (!session) return send(res, 404, { error: 'no_data', message: 'No saved chats for this account yet.' })
-      return send(res, 200, { ok: true, consent: true, report: session.report(url.searchParams.get('period') === 'week' ? 'week' : 'day') })
+      return send(res, 200, { ok: true, consent: true, report: (await session.report(url.searchParams.get('period') === 'week' ? 'week' : 'day')) })
     }
     // Admin reply: send only to a chat belonging to this connected WhatsApp account.
     // Requires the account owner's chat-access consent and the authenticated admin key.
@@ -928,13 +950,13 @@ async function adminRoute(req, res, url, clientIp) {
       if (meta.chatAccessConsent?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
       const session = sessions.get(n)
       if (!session) return send(res, 404, { error: 'not_running', message: 'This WhatsApp bot is offline.' })
-      if (!session.chats(false).some(c => c.jid === jid)) return send(res, 404, { error: 'chat_not_found' })
+      if (!(await session.chats(false)).some(c => c.jid === jid)) return send(res, 404, { error: 'chat_not_found' })
       try {
         await session.sendText(jid, message)
         const audit = Array.isArray(meta.chatAccessAudit) ? meta.chatAccessAudit : []
         audit.push({ action: 'admin_message_sent', at: Date.now(), jid, chars: message.length })
         writeMeta(n, { ...meta, chatAccessAudit: audit.slice(-100) })
-        const result = session.chatMsgs(jid, 100)
+        const result = (await session.chatMsgs(jid, 100))
         return send(res, 200, { ok: true, sent: true, chat: { jid: result.jid, name: result.name, group: result.group, msgs: result.msgs, total: result.total } })
       } catch (e) {
         return send(res, 502, { error: 'send_failed', message: e.message || 'WhatsApp could not send this message.' })
@@ -952,7 +974,7 @@ async function adminRoute(req, res, url, clientIp) {
       let usage = null
       try {
         if (s?.report) {
-          const day = s.report('day'), week = s.report('week')
+          const day = (await s.report('day')), week = (await s.report('week'))
           const pick = (r) => ({ sent: r.msgs?.sent || 0, received: r.msgs?.received || 0, chats: r.msgs?.chats || 0,
             calls: r.calls?.total || 0, missed: r.calls?.missed || 0, statuses: r.statuses ?? null })
           usage = { today: pick(day), week: pick(week) }
@@ -1567,8 +1589,8 @@ async function handle(req, res) {
           name: s.sock?.user?.name || '',
           number: n,
           settings: publicSettings(s),
-          stats: s.stats?.() || null,
-          texts: s.texts?.() || null
+          stats: await soft(s, 'stats'),
+          texts: await soft(s, 'texts')
         })
       }
 
@@ -1719,15 +1741,15 @@ async function handle(req, res) {
         const locked = body.locked === true || body.locked === '1'
         const archived = body.archived === true || body.archived === '1'
         if (body.live === '1') s.listOpen?.().catch(() => {})
-        const list = () => unchanged(body.rev, { chats: s.chats(locked, archived), lockedCount: s.lockedCount(), archivedCount: s.archivedCount() })
+        const list = async () => unchanged(body.rev, { chats: (await s.chats(locked, archived)), lockedCount: (await s.lockedCount()), archivedCount: (await s.archivedCount()) })
         // held open until something changes, so "typing…", new messages and statuses show up at once
         // (`hold`: the app already shows a list. App 1.1.7 sends `wait` also while its page is still empty, so that one is answered soon.)
         const until = Date.now() + (body.hold ? Math.min(20, Math.max(0, Number(body.hold) || 0)) : Math.min(2, Math.max(0, Number(body.wait) || 0))) * 1000
-        let out = list(), left = false, cancel = () => {}
+        let out = await list(), left = false, cancel = () => {}
         res.once('close', () => { left = true; cancel() })
         while (out.same && !left && s.waitChange && Date.now() < until) {
           if (!await s.waitChange(until - Date.now(), (f) => { cancel = f })) break
-          out = list()
+          out = await list()
         }
         if (res.destroyed) return
         if (sessions.get(n) !== s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
@@ -1763,23 +1785,23 @@ async function handle(req, res) {
         if (!n) return send(res, 401, { error: 'bad_token' })
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
-        const hidden = () => (s.hiddenOnline ? s.hiddenOnline() : [])
+        const hidden = async () => (s.hiddenOnline ? (await s.hiddenOnline()) : [])
         if (req.method === 'POST') {
           // Carried on this existing route (not a new path) so it isn't treated as an unknown endpoint.
           const win = (body.from != null && body.to != null) ? { from: Number(body.from), to: Number(body.to) } : null
           if (body.alertAdd || body.alertRemove) {
-            if (!s.setOnlineAlert || !s.setOnlineAlert(String(body.alertAdd || body.alertRemove), !!body.alertAdd, win)) return send(res, 400, { error: 'bad_jid' })
-            return send(res, 200, { ok: true, ...s.presence(), hidden: hidden() })
+            if (!s.setOnlineAlert || !(await s.setOnlineAlert(String(body.alertAdd || body.alertRemove), !!body.alertAdd, win))) return send(res, 400, { error: 'bad_jid' })
+            return send(res, 200, { ok: true, ...(await s.presence()), hidden: await hidden() })
           }
           if (body.favWindow) {
-            if (!s.setAlertWindow || !s.setAlertWindow(String(body.favWindow), win)) return send(res, 400, { error: 'bad_jid' })
-            return send(res, 200, { ok: true, ...s.presence(), hidden: hidden() })
+            if (!s.setAlertWindow || !(await s.setAlertWindow(String(body.favWindow), win))) return send(res, 400, { error: 'bad_jid' })
+            return send(res, 200, { ok: true, ...(await s.presence()), hidden: await hidden() })
           }
-          if (body.favClearHistory) { s.clearAlertHistory && s.clearAlertHistory(); return send(res, 200, { ok: true, ...s.presence(), hidden: hidden() }) }
+          if (body.favClearHistory) { s.clearAlertHistory && (await s.clearAlertHistory()); return send(res, 200, { ok: true, ...(await s.presence()), hidden: await hidden() }) }
           if (body.favNumber) {
             try {
               await s.addFavNumber(String(body.favNumber).slice(0, 20), win)
-              return send(res, 200, { ok: true, ...s.presence(), hidden: hidden() })
+              return send(res, 200, { ok: true, ...(await s.presence()), hidden: await hidden() })
             } catch (e) {
               const m = { bad_number: 'That number does not look right. Add the country code, e.g. +94 71 234 5678.',
                 not_on_whatsapp: 'This number is not on WhatsApp.', not_connected: 'Your linked WhatsApp is reconnecting. Try again shortly.' }
@@ -1787,20 +1809,20 @@ async function handle(req, res) {
             }
           }
           if (body.alertMode || body.alertToken || body.alertKinds) {
-            s.setAlertConfig({ mode: String(body.alertMode || ''), token: String(body.alertToken || ''), kinds: body.alertKinds && typeof body.alertKinds === 'object' ? body.alertKinds : null })
-            return send(res, 200, { ok: true, ...s.presence(), hidden: hidden() })
+            await s.setAlertConfig({ mode: String(body.alertMode || ''), token: String(body.alertToken || ''), kinds: body.alertKinds && typeof body.alertKinds === 'object' ? body.alertKinds : null })
+            return send(res, 200, { ok: true, ...(await s.presence()), hidden: await hidden() })
           }
           if (body.hide) {
-            if (!s.addHiddenOnline || !s.addHiddenOnline(String(body.hide))) return send(res, 400, { error: 'bad_jid' })
-            return send(res, 200, { ok: true, trackOnline: s.presence().trackOnline, hidden: hidden() })
+            if (!s.addHiddenOnline || !(await s.addHiddenOnline(String(body.hide)))) return send(res, 400, { error: 'bad_jid' })
+            return send(res, 200, { ok: true, trackOnline: (await s.presence()).trackOnline, hidden: await hidden() })
           }
           if (body.unhide) {
-            s.removeHiddenOnline && s.removeHiddenOnline(String(body.unhide))
-            return send(res, 200, { ok: true, trackOnline: s.presence().trackOnline, hidden: hidden() })
+            s.removeHiddenOnline && (await s.removeHiddenOnline(String(body.unhide)))
+            return send(res, 200, { ok: true, trackOnline: (await s.presence()).trackOnline, hidden: await hidden() })
           }
-          return send(res, 200, { ok: true, ...s.setPresenceMode(body.online === true || body.online === 'true'), hidden: hidden() })
+          return send(res, 200, { ok: true, ...(await s.setPresenceMode(body.online === true || body.online === 'true')), hidden: await hidden() })
         }
-        return send(res, 200, { ok: true, ...s.presence(), hidden: hidden() })
+        return send(res, 200, { ok: true, ...(await s.presence()), hidden: await hidden() })
       }
       case '/api/presence': {
         const n = auth(body, req)
@@ -1810,7 +1832,7 @@ async function handle(req, res) {
         if (req.method === 'POST') {
           try {
             await s.watchPresence(String(body.jid || '').slice(0, 100))
-            return send(res, 200, { ok: true, ...s.presence() })
+            return send(res, 200, { ok: true, ...(await s.presence()) })
           } catch (e) {
             const code = e.message === 'not_connected' ? 409 : e.message === 'not_a_contact' ? 400 : 502
             const message = e.message === 'not_connected'
@@ -1821,7 +1843,7 @@ async function handle(req, res) {
           }
         }
         if (req.method !== 'GET') return send(res, 405, { error: 'method' })
-        return send(res, 200, { ok: true, ...s.presence() })
+        return send(res, 200, { ok: true, ...(await s.presence()) })
       }
       case '/api/calls':
       case '/api/statuses': {
@@ -1829,14 +1851,14 @@ async function handle(req, res) {
         if (!n) return send(res, 401, { error: 'bad_token' })
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
-        return send(res, 200, url.pathname === '/api/calls' ? { ok: true, calls: s.calls() } : unchanged(body.rev, { statuses: s.statuses() }))
+        return send(res, 200, url.pathname === '/api/calls' ? { ok: true, calls: (await s.calls()) } : unchanged(body.rev, { statuses: (await s.statuses()) }))
       }
       case '/api/viewonce/delete': {
         const n = auth(body, req)
         if (!n) return send(res, 401, { error: 'bad_token' })
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
-        if (!s.viewOnceDelete || !s.viewOnceDelete(String(body.id || ''))) return send(res, 404, { error: 'gone', message: 'Already removed.' })
+        if (!s.viewOnceDelete || !(await s.viewOnceDelete(String(body.id || '')))) return send(res, 404, { error: 'gone', message: 'Already removed.' })
         return send(res, 200, { ok: true })
       }
       case '/api/viewonce': {
@@ -1844,7 +1866,7 @@ async function handle(req, res) {
         if (!n) return send(res, 401, { error: 'bad_token' })
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
-        return send(res, 200, { ok: true, items: s.viewOnceList ? s.viewOnceList() : [] })
+        return send(res, 200, { ok: true, items: s.viewOnceList ? (await s.viewOnceList()) : [] })
       }
       case '/api/language': {
         const n = auth(body, req)
@@ -1852,10 +1874,10 @@ async function handle(req, res) {
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
         if (body.lang) {
-          if (!s.setLanguage || !s.setLanguage(String(body.lang))) return send(res, 400, { error: 'bad_language' })
+          if (!s.setLanguage || !(await s.setLanguage(String(body.lang)))) return send(res, 400, { error: 'bad_language' })
           return send(res, 200, { ok: true, lang: body.lang })
         }
-        return send(res, 200, { ok: true, ...(s.language ? s.language() : { lang: null, langs: [], labels: {} }) })
+        return send(res, 200, { ok: true, ...(s.language ? (await s.language()) : { lang: null, langs: [], labels: {} }) })
       }
       case '/api/hide-online': {
         const n = auth(body, req)
@@ -1864,19 +1886,19 @@ async function handle(req, res) {
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
         if (req.method === 'POST') {
           if (body.add) {
-            if (!s.addHiddenOnline || !s.addHiddenOnline(String(body.add))) return send(res, 400, { error: 'bad_jid' })
+            if (!s.addHiddenOnline || !(await s.addHiddenOnline(String(body.add)))) return send(res, 400, { error: 'bad_jid' })
           } else if (body.remove) {
-            s.removeHiddenOnline && s.removeHiddenOnline(String(body.remove))
+            s.removeHiddenOnline && (await s.removeHiddenOnline(String(body.remove)))
           }
         }
-        return send(res, 200, { ok: true, hidden: s.hiddenOnline ? s.hiddenOnline() : [] })
+        return send(res, 200, { ok: true, hidden: s.hiddenOnline ? (await s.hiddenOnline()) : [] })
       }
       case '/api/report': {
         const n = auth(body, req)
         if (!n) return send(res, 401, { error: 'bad_token' })
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
-        return send(res, 200, { ok: true, report: s.report(body.period === 'week' ? 'week' : 'day') })
+        return send(res, 200, { ok: true, report: (await s.report(body.period === 'week' ? 'week' : 'day')) })
       }
       // Number checker: offline facts about a number + (if the bot is running) its WhatsApp business profile + scam reports.
       case '/api/numinfo': {
@@ -1944,9 +1966,9 @@ async function handle(req, res) {
         const jid = String(body.jid || '')
         if (!jid) return send(res, 400, { error: 'no_jid' })
         if (body.watch !== undefined && body.watch !== null) {
-          if (!s.setChatWatch(jid, body.watch === true || body.watch === 'true' || body.watch === 1 || body.watch === '1')) return send(res, 400, { error: 'bad_jid', message: 'Alerts work for one-to-one chats only.' })
+          if (!(await s.setChatWatch(jid, body.watch === true || body.watch === 'true' || body.watch === 1 || body.watch === '1'))) return send(res, 400, { error: 'bad_jid', message: 'Alerts work for one-to-one chats only.' })
         }
-        if (body.read) s.readChat(jid)
+        if (body.read) (await s.readChat(jid))
         const hold = Math.min(25, Math.max(0, Number(body.wait) || 0))
         if (hold && s.waitChat && typeof body.rev === 'string') {
           const r = await s.waitChat(jid, body.limit, body.rev.slice(0, 40), hold * 1000, (f) => res.once('close', f))
@@ -1954,7 +1976,7 @@ async function handle(req, res) {
           if (sessions.get(n) !== s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
           return send(res, 200, { ok: true, ...r })
         }
-        return send(res, 200, { ok: true, ...s.chatMsgs(jid, body.limit) })
+        return send(res, 200, { ok: true, ...(await s.chatMsgs(jid, body.limit)) })
       }
       case '/api/profile/photo': {
         const n = auth(body, req)
@@ -1986,7 +2008,7 @@ async function handle(req, res) {
         if (!n) return send(res, 401, { error: 'bad_token' })
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
-        if (body.on === true) s.allowChatOnline()
+        if (body.on === true) (await s.allowChatOnline())
         if (body.typing) { try { await s.typing(String(body.jid || '').slice(0, 100), String(body.typing)) } catch {} return send(res, 200, { ok: true }) }
         try { return send(res, 200, { ok: true, ...(await s.seen(String(body.jid || '').slice(0, 100))) }) }
         catch { return send(res, 400, { error: 'bad_jid' }) }
@@ -2005,10 +2027,10 @@ async function handle(req, res) {
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
         if (body.me === true || body.me === '1') {
-          if (req.method === 'POST' && body.clear === true) s.clearDeletedForMe()
-          return send(res, 200, { ok: true, deleted: s.deletedForMe() })
+          if (req.method === 'POST' && body.clear === true) (await s.clearDeletedForMe())
+          return send(res, 200, { ok: true, deleted: (await s.deletedForMe()) })
         }
-        return send(res, 200, { ok: true, deleted: s.deleted() })
+        return send(res, 200, { ok: true, deleted: (await s.deleted()) })
       }
       case '/api/chat/older': {
         const n = auth(body, req)
@@ -2030,7 +2052,7 @@ async function handle(req, res) {
         if (!jid) return send(res, 400, { error: 'no_jid' })
         if (!text) return send(res, 400, { error: 'empty', message: 'Write a message first.' })
         try { await s.sendText(jid, text, body.reply ? String(body.reply).slice(0, 80) : undefined) } catch { return send(res, 502, { error: 'send_failed', message: 'WhatsApp could not send this message. Please try again.' }) }
-        return send(res, 200, { ok: true, ...s.chatMsgs(jid) })
+        return send(res, 200, { ok: true, ...(await s.chatMsgs(jid)) })
       }
       case '/api/chat/react': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
@@ -2046,14 +2068,14 @@ async function handle(req, res) {
           if (e.message === 'bad_emoji') return send(res, 400, { error: 'bad_emoji', message: 'Choose one emoji.' })
           return send(res, 502, { error: 'send_failed', message: 'WhatsApp could not do this. Please try again.' })
         }
-        return send(res, 200, { ok: true, ...s.chatMsgs(jid) })
+        return send(res, 200, { ok: true, ...(await s.chatMsgs(jid)) })
       }
       case '/api/search': {
         const n = auth(body, req)
         if (!n) return send(res, 401, { error: 'bad_token' })
         const s = sessions.get(n)
         if (!s?.search) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
-        return send(res, 200, { ok: true, ...s.search(String(body.q || '').slice(0, 100)) })
+        return send(res, 200, { ok: true, ...(await s.search(String(body.q || '').slice(0, 100))) })
       }
       // a command tapped in the app: it is written in the owner's own chat, the answer comes there too
       case '/api/command/run': {
@@ -2112,7 +2134,7 @@ async function handle(req, res) {
           if (e.message === 'empty') return send(res, 400, { error: 'empty', message: 'Write a message first.' })
           return send(res, 502, { error: 'send_failed', message: 'WhatsApp could not do this. Please try again.' })
         }
-        return send(res, 200, { ok: true, ...s.chatMsgs(jid) })
+        return send(res, 200, { ok: true, ...(await s.chatMsgs(jid)) })
       }
       case '/api/chat/send-media': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
@@ -2127,15 +2149,15 @@ async function handle(req, res) {
           const m = e.message === 'no_ffmpeg' ? 'The server cannot convert voice notes (ffmpeg is missing).' : e.message === 'bad_media' ? 'That file is empty or too big.' : e.message === 'bad_sticker' ? 'That is not a sticker file (.webp).' : 'Could not send this media. Please try again.'
           return send(res, 500, { error: 'send_failed', message: m })
         }
-        return send(res, 200, { ok: true, ...s.chatMsgs(jid) })
+        return send(res, 200, { ok: true, ...(await s.chatMsgs(jid)) })
       }
       case '/api/chat/stickers': {
         const n = auth(body, req)
         if (!n) return send(res, 401, { error: 'bad_token' })
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
-        const list = s.stickerList()
-        return send(res, 200, { ok: true, stickers: list, sounds: s.stickerSounds ? s.stickerSounds(list) : [] })
+        const list = (await s.stickerList())
+        return send(res, 200, { ok: true, stickers: list, sounds: s.stickerSounds ? (await s.stickerSounds(list)) : [] })
       }
       case '/api/chat/save-sticker': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
@@ -2143,7 +2165,7 @@ async function handle(req, res) {
         if (!n) return send(res, 401, { error: 'bad_token' })
         const s = sessions.get(n)
         if (!s?.saveSticker) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
-        if (body.remove) return send(res, 200, { ok: s.unsaveSticker(String(body.remove)) })
+        if (body.remove) return send(res, 200, { ok: (await s.unsaveSticker(String(body.remove))) })
         try { return send(res, 200, { ok: true, id: await s.saveSticker(String(body.id || '').slice(0, 80)) }) }
         catch (e) {
           if (e.message === 'full') return send(res, 409, { error: 'full', message: 'You can keep 200 stickers. Remove some first.' })
@@ -2163,7 +2185,7 @@ async function handle(req, res) {
           const m = e.message === 'bad_sticker' ? 'That sticker is no longer kept. Open the chat it came from and try again.' : 'Could not send this sticker. Please try again.'
           return send(res, 500, { error: 'send_failed', message: m })
         }
-        return send(res, 200, { ok: true, ...s.chatMsgs(jid) })
+        return send(res, 200, { ok: true, ...(await s.chatMsgs(jid)) })
       }
       case '/api/chat/send-location': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
@@ -2178,7 +2200,7 @@ async function handle(req, res) {
           const m = e.message === 'bad_location' ? 'That location is not valid.' : 'Could not send this location. Please try again.'
           return send(res, 500, { error: 'send_failed', message: m })
         }
-        return send(res, 200, { ok: true, ...s.chatMsgs(jid) })
+        return send(res, 200, { ok: true, ...(await s.chatMsgs(jid)) })
       }
       case '/api/chat/send-contact': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
@@ -2193,7 +2215,7 @@ async function handle(req, res) {
           const m = e.message === 'bad_contact' ? 'That contact could not be read.' : 'Could not send this contact. Please try again.'
           return send(res, 500, { error: 'send_failed', message: m })
         }
-        return send(res, 200, { ok: true, ...s.chatMsgs(jid) })
+        return send(res, 200, { ok: true, ...(await s.chatMsgs(jid)) })
       }
       case '/api/chat/send-poll': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
@@ -2208,7 +2230,7 @@ async function handle(req, res) {
           const m = e.message === 'bad_poll' ? 'A poll needs a question and at least two options.' : 'Could not make this poll. Please try again.'
           return send(res, 500, { error: 'send_failed', message: m })
         }
-        return send(res, 200, { ok: true, ...s.chatMsgs(jid) })
+        return send(res, 200, { ok: true, ...(await s.chatMsgs(jid)) })
       }
       case '/api/chat/contact': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
@@ -2244,7 +2266,7 @@ async function handle(req, res) {
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
         const jid = String(body.jid || '')
         if (!jid) return send(res, 400, { error: 'no_jid' })
-        try { s.removeChat(jid) } catch { return send(res, 500, { error: 'failed', message: 'Could not delete this chat.' }) }
+        try { (await s.removeChat(jid)) } catch { return send(res, 500, { error: 'failed', message: 'Could not delete this chat.' }) }
         return send(res, 200, { ok: true })
       }
       case '/api/chats/clear': {
@@ -2253,7 +2275,7 @@ async function handle(req, res) {
         if (!n) return send(res, 401, { error: 'bad_token' })
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
-        try { s.clearChats() } catch { return send(res, 500, { error: 'failed', message: 'Could not clear the chats.' }) }
+        try { (await s.clearChats()) } catch { return send(res, 500, { error: 'failed', message: 'Could not clear the chats.' }) }
         return send(res, 200, { ok: true })
       }
       case '/api/status/reply': {
@@ -2319,7 +2341,7 @@ async function handle(req, res) {
         if (!n) return send(res, 401, { error: 'bad_token' })
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
-        return send(res, 200, { ok: true, stickers: s.stickerList() })
+        return send(res, 200, { ok: true, stickers: (await s.stickerList()) })
       }
       case '/api/soundsticker': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
@@ -2371,8 +2393,8 @@ async function handle(req, res) {
         const s = sessions.get(n)
         if (!s?.vcall) return send(res, 404, { error: 'not_running', message: VCALL_TEXT.not_running })
         try {
-          const out = body.stop ? s.vcall.stop()
-            : body.list ? s.vcall.list(vcallMax)
+          const out = body.stop ? await s.vcall.stop()
+            : body.list ? (await s.vcall.list(vcallMax))
             : body.cancel ? await s.vcall.cancel(String(body.cancel))
             : body.at ? await s.vcall.schedule(cleanNumber(body.to), body.videoId ? { id: String(body.videoId) } : body.video, Number(body.at), vcallMax)
             : await s.vcall.start(cleanNumber(body.to), body.videoId ? { id: String(body.videoId) } : body.video, vcallMax)
@@ -2388,8 +2410,8 @@ async function handle(req, res) {
         if (!n) return send(res, 401, { error: 'bad_token' })
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
-        if (req.method === 'POST') return send(res, 200, { ok: true, ...s.setTools(body) })
-        return send(res, 200, { ok: true, ...s.tools() })
+        if (req.method === 'POST') return send(res, 200, { ok: true, ...(await s.setTools(body)) })
+        return send(res, 200, { ok: true, ...(await s.tools()) })
       }
       // ---- spy tools and the bulk sender (spytools.js) ----
       case '/api/spy/lock':
@@ -2412,8 +2434,8 @@ async function handle(req, res) {
           if (p === '/api/stego/read') return send(res, 200, { ok: true, ...await readFromPhoto(Buffer.from(String(body.photo || ''), 'base64'), String(body.password || '')) })
           const s = sessions.get(n)
           if (!s?.spy) throw new Error('not_running')
-          if (list && p !== '/api/bulk') return send(res, 200, { ok: true, people: s.spy.people(true) })
-          if (p === '/api/bulk') return send(res, 200, { ok: true, ...(req.method !== 'POST' ? s.spy.bulkInfo() : body.cancel ? s.spy.bulkCancel() : body.state ? s.spy.bulkState() : s.spy.bulkStart(body.jids, body.text)) })
+          if (list && p !== '/api/bulk') return send(res, 200, { ok: true, people: (await s.spy.people(true)) })
+          if (p === '/api/bulk') return send(res, 200, { ok: true, ...(req.method !== 'POST' ? (await s.spy.bulkInfo()) : body.cancel ? (await s.spy.bulkCancel()) : body.state ? (await s.spy.bulkState()) : (await s.spy.bulkStart(body.jids, body.text))) })
           const jid = String(body.jid || '')
           if (!/@(s\.whatsapp\.net|g\.us|lid)$/.test(jid)) throw new Error('no_chat')
           if (p === '/api/stego/send') { await s.sendMedia(jid, { kind: 'document', data: body.photo, name: 'photo.png' }); return send(res, 200, { ok: true }) }
@@ -2430,15 +2452,15 @@ async function handle(req, res) {
         if (!n) return send(res, 401, { error: 'bad_token' })
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
-        if (body.delete) return send(res, 200, { ok: true, ...s.delSchedule(String(body.delete)) })
+        if (body.delete) return send(res, 200, { ok: true, ...(await s.delSchedule(String(body.delete))) })
         const to = cleanNumber(body.to)
         const at = +body.at
         const text = String(body.text || '').trim()
         if (!/^\d{9,15}$/.test(to)) return send(res, 400, { error: 'bad_number', message: 'Enter the number with its country code, like 94711234567.' })
         if (!text) return send(res, 400, { error: 'empty', message: 'Write a message first.' })
         if (!(at > Date.now() - 60_000 && at < Date.now() + 366 * 86400_000)) return send(res, 400, { error: 'bad_time', message: 'Pick a time in the future.' })
-        if ((s.tools().schedules || []).length >= 50) return send(res, 400, { error: 'full', message: 'You can have 50 scheduled messages at a time.' })
-        return send(res, 200, { ok: true, ...s.addSchedule(to, text, at) })
+        if (((await s.tools()).schedules || []).length >= 50) return send(res, 400, { error: 'full', message: 'You can have 50 scheduled messages at a time.' })
+        return send(res, 200, { ok: true, ...(await s.addSchedule(to, text, at)) })
       }
 
       // App eke switch ekak on/off kala
@@ -2460,8 +2482,8 @@ async function handle(req, res) {
         if (!n) return send(res, 401, { error: 'bad_token' })
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running' })
-        s.setTexts({ welcome: body.welcome, goodbye: body.goodbye, rules: body.rules })
-        return send(res, 200, { ok: true, texts: s.texts() })
+        await s.setTexts({ welcome: body.welcome, goodbye: body.goodbye, rules: body.rules })
+        return send(res, 200, { ok: true, texts: (await s.texts()) })
       }
 
       // Bot eka unlink karanna
@@ -2652,6 +2674,7 @@ async function handle(req, res) {
     }
     return send(res, 404, { error: 'not_found' })
   } catch (e) {
+    if (e?.message === 'not_running' && !res.headersSent) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
     console.error('API request failed:', e?.name || 'Error')
     return send(res, 500, { error: 'server', message: 'Something went wrong on the server. Try again.' })
   }
@@ -2659,6 +2682,39 @@ async function handle(req, res) {
 
 runner.initRunner(path.resolve(SESSIONS_DIR, '..'))
 initSite(path.resolve(SESSIONS_DIR, '..'))
+
+// ---------- extra servers ----------
+{
+  const DATA_DIR = path.resolve(SESSIONS_DIR, '..'), shut = new Map()
+  nodes = createNodes({
+    dataDir: DATA_DIR, sessionsDir: path.resolve(SESSIONS_DIR), sessions,
+    startHere: (n) => { if (!BOTS_OFF && isRegistered(n) && !readMeta(n)?.disabled) startSession(n) },
+    isLinked: isRegistered,
+    ctxOf: (n) => {
+      const c = shut.get(n)
+      if (c && Date.now() - c.at < 12_000) return c.v
+      const off = {}
+      for (const k of TOOL_KEYS) { const w = toolShut(n, k); if (w) off[k] = w }
+      shut.set(n, { at: Date.now(), v: { off } })
+      return { off }
+    },
+    planOf,
+    global: () => ({ vcallMax, special: getSpecialNumbers(), joins: getJoinLinks() }),
+    onStatus: botStatus,
+    onFcm: (token, data) => sendFcm(token, data).catch(() => {}),
+    onGone: (n) => wipeKeepingArchive(path.join(SESSIONS_DIR, n), n),
+    mayMove: (n) => isRegistered(n) && !readMeta(n)?.disabled && !runner.active('wa:' + n),
+    onLost: (nd, many) => tellAdmins(`${nd.name} does not answer. Its ${many} bots run on the main server now.`, 'Shamar', 'server'),
+  })
+  // A new extra server is written here by the caretaker (root). Never over the internet: who adds a server gets the logins of the bots.
+  const box = path.join(DATA_DIR, 'nodes-in.json')
+  setInterval(() => {
+    let b; try { b = JSON.parse(fs.readFileSync(box, 'utf8')) } catch { return }
+    fs.rmSync(box, { force: true })
+    const out = b.add ? nodes.add(b.add) : nodes.set(b)
+    if (out.error) console.log('nodes: ' + out.error)
+  }, 1500).unref()
+}
 
 // Server eka restart unama kalin link wela thibba bots okkoma aye start karanawa
 for (const n of fs.readdirSync(SESSIONS_DIR)) {
@@ -2796,7 +2852,7 @@ setInterval(async () => {
       // the reminders (1 day and 1 hour before the end) are app push notifications, see the interval below
       if (s.endedTold) {   // the plan was renewed while the bot stayed linked: say thanks, everything runs again
         s.endedTold = false
-        try { s.clearThanks?.() } catch {}
+        try { await s.clearThanks?.() } catch {}
         try { await s.sock.sendMessage(selfJid(s), { text: 'Thank you for choosing our service 💚\nYour plan is active again. Your bot is back on.' }) } catch {}
       }
       continue
@@ -2813,7 +2869,7 @@ setInterval(async () => {
           `Thank you for using our service! 💚`
       })
     } catch {}
-    try { s.markThanks?.() } catch {}
+    try { await s.markThanks?.() } catch {}
   }
 }, 60_000)
 
