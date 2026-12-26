@@ -140,6 +140,9 @@ class Music extends ChangeNotifier {
     } catch (_) {}
   }
 
+  @visibleForTesting
+  void testEvent(Map e) => _event(e);
+
   String _last = '';
   int _odd = 0;
 
@@ -209,14 +212,26 @@ class Music extends ChangeNotifier {
 
   final _swapped = <String>{};
 
+  int _touch = 0; // whatever was asked of the player last
+  String _netId = '';
+
+  /// A song that does not play is left out and the next one comes. Only without internet the same one is waited for.
   Future<void> _failed(String why) async {
     if (why == 'net') {
       note = tx('No internet. Try again.');
-      return;
+      final id = now?.id ?? '', touch = _touch, first = _netId != id;
+      _netId = id;
+      // the player tries the same song again by itself first (the VPN changed its server, the signal was gone for a moment)
+      if (first) await Future<void>.delayed(const Duration(seconds: 5));
+      if (now?.id != id || touch != _touch || playing && first || !await MusicApi.line()) return;
+      if (now?.id != id || touch != _touch) return;
     }
     if (why == 'vpn') {
-      note = tx('This VPN server is too busy for songs. Choose another server in your VPN.');
-      return; // the next song would not come either
+      if (_bad >= 2) {
+        note = tx('This VPN server is too busy for songs. Choose another server in your VPN.');
+        return; // three in a row: the next song would not come either
+      }
+      return _skip();
     }
     // the same song is often there a second time, and that one can be played
     final s = now;
@@ -236,8 +251,19 @@ class Music extends ChangeNotifier {
     }
     note = tx('This song cannot be played now.');
     notifyListeners();
-    // the next one is tried by itself, but not for ever
-    if (++_bad < 3 && at + 1 < queue.length) await jump(at + 1);
+    await _skip();
+  }
+
+  Future<void> _skip() async {
+    if (++_bad >= 8) return; // not for ever
+    final touch = _touch;
+    if (at + 1 >= queue.length && repeat == 0) {
+      _radioFor = '';
+      await _more(); // the last one of the list: songs like it come behind it
+    }
+    if (touch != _touch) return;
+    if (at + 1 < queue.length) return jump(at + 1);
+    if (repeat != 0 && queue.length > 1) return jump(0);
   }
 
   void _changed(Song s) {
@@ -385,6 +411,7 @@ class Music extends ChangeNotifier {
   void _save(String k, List<Song> l) => _p?.setString(k, jsonEncode([for (final s in l) s.toJson()]));
 
   Future<void> _do(String m, [Map<String, Object?> a = const {}]) async {
+    if (const {'pause', 'play', 'jump', 'set', 'toggle', 'stop'}.contains(m)) _touch++;
     try {
       await _ch.invokeMethod(m, a);
     } catch (e) {

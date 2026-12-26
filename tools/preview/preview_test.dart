@@ -1522,6 +1522,39 @@ void main() {
         await t.pumpWidget(const SizedBox());
         await _wait(t, 1);
       }, () => _mock));
+  testWidgets('a song that does not play is left out', (t) => http.runWithClient(() async {
+        await _start(t);
+        const ch = MethodChannel('zane/music');
+        final asked = <int>[];
+        t.binding.defaultBinaryMessenger.setMockMethodCallHandler(ch, (c) async {
+          if (c.method == 'jump') asked.add((c.arguments as Map)['at'] as int);
+          return null;
+        });
+        final m = Music.I..repeat = 0;
+        m.test([for (var i = 0; i < 8; i++) Song(id: 'dead$i', title: 'Song $i', artist: 'A')]);
+        void bad(String why) => m.testEvent({'at': m.at, 'id': m.queue[m.at].id, 'play': false, 'load': false, 'pos': 0, 'err': why});
+        void good() => m.testEvent({'at': m.at, 'id': m.queue[m.at].id, 'play': true, 'load': false, 'pos': 4000});
+        bad('song');
+        await _wait(t, 100);
+        expect(asked, [1]);
+        good();
+        bad('vpn');
+        await _wait(t, 5);
+        expect(asked, [1, 2]);
+        bad('vpn');
+        await _wait(t, 5);
+        bad('vpn'); // three in a row: every song is refused, so it stops and says why
+        await _wait(t, 5);
+        expect(asked, [1, 2, 3]);
+        good();
+        bad('net'); // the line is there, so it is the song
+        await _wait(t, 80);
+        expect(asked, [1, 2, 3, 4]);
+        t.binding.defaultBinaryMessenger.setMockMethodCallHandler(ch, null);
+        m.test([]);
+        await t.pumpWidget(const SizedBox());
+        await _wait(t, 1);
+      }, () => _mock));
   testWidgets('help chat sends at once', (t) => http.runWithClient(() async {
         await _start(t);
         await t.pumpWidget(_app(const ThreadScreen(threadId: 'x', helpMode: true)));

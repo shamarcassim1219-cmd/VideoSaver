@@ -239,6 +239,7 @@ object MusicBridge : Player.Listener, EventChannel.StreamHandler {
     private var asked: ListenableFuture<MediaController>? = null
     private val waiting = ArrayList<Pair<(MediaController) -> Unit, () -> Unit>>()
     private var sink: EventChannel.EventSink? = null
+    private var skipped = 0
     private val main = Handler(Looper.getMainLooper())
     private var retried = ""
     private var again = 0                     // how often a song that plays was tried again after the line broke
@@ -387,6 +388,11 @@ object MusicBridge : Player.Listener, EventChannel.StreamHandler {
     private fun send(extra: Map<String, Any?> = emptyMap()) {
         val c = ctl ?: return
         sink?.success(state(c, false) + extra)
+        // the app was closed and only the music goes on: nobody else puts the next song in place of one that does not play
+        if (sink == null && extra["err"] in listOf("song", "vpn") && c.hasNextMediaItem() && skipped < 5) {
+            skipped++
+            c.seekToNextMediaItem(); c.prepare(); c.play()
+        }
     }
 
     private val tick = object : Runnable {
@@ -426,7 +432,7 @@ object MusicBridge : Player.Listener, EventChannel.StreamHandler {
     override fun onCancel(arguments: Any?) { sink = null; main.removeCallbacks(tick) }
 
     override fun onEvents(player: Player, events: Player.Events) {
-        if (events.contains(Player.EVENT_IS_PLAYING_CHANGED) && player.isPlaying) { retried = ""; again = 0 }
+        if (events.contains(Player.EVENT_IS_PLAYING_CHANGED) && player.isPlaying) { retried = ""; again = 0; skipped = 0 }
         send()
     }
 

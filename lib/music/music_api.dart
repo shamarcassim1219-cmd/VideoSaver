@@ -60,6 +60,16 @@ class MusicApi {
     Find.playlists: 'EgeKAQQoAEABagwQDhAKEAMQBBAJEAU=',
   };
 
+  /// Is there a way to the internet now?
+  static Future<bool> line() async {
+    try {
+      final r = await http.get(Uri.parse('https://music.youtube.com/generate_204')).timeout(const Duration(seconds: 5));
+      return r.statusCode < 500;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<Map> _ask(String what, Map<String, Object?> body) async {
     final d = DateTime.now().toUtc().subtract(const Duration(days: 2));
     final v = '1.${d.year}${'${d.month}'.padLeft(2, '0')}${'${d.day}'.padLeft(2, '0')}.01.00';
