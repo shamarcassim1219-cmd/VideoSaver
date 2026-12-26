@@ -2648,7 +2648,10 @@ class _ChatPageState extends State<ChatPage> {
         const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 64000, sampleRate: 44100, numChannels: 1),
         path: '$dir/rec-${DateTime.now().millisecondsSinceEpoch}.m4a',
       );
-      if (!mounted) return void await _rec.stop(); // the chat was left in this moment
+      if (!mounted) { // the chat was left in this moment
+        await _rec.stop();
+        return;
+      }
       _recT?.cancel();
       _recFrom = DateTime.now();
       setState(() {

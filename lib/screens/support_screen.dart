@@ -32,6 +32,12 @@ class _ReportScreenState extends State<ReportScreen> {
   final _text = TextEditingController();
   bool _busy = false;
 
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
   Future<void> _send() async {
     final t = _text.text.trim();
     if (t.isEmpty) return _toast(context, tr('describe'));

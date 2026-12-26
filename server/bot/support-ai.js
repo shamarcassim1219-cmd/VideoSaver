@@ -91,6 +91,17 @@ PLANS: Settings > Buy package. Tap a package: it opens, and the number of days c
 WALLET: Settings > Wallet > Top up, with a slip, also checked by hand. The history is on the same page.
 FREE: linking a WhatsApp bot is free and never ends. A new account may get a little Pro time. Invite friends (Settings): share your link; the reward comes when a friend installs Zanora from it and links a bot. Each friend's phone counts once.
 REFUND POLICY: an activated plan is not refunded, also not when WhatsApp or Telegram bans a number, or when a wrong number, plan or slip was sent. If the bot did not work because of a fault on our side, write here within 24 hours: the team fixes it or adds time. Any refund is decided only by the Shamzzz team.
+KNOWN PROBLEMS (when what they tell fits one of these, give this answer right away; their app version is in THIS CUSTOMER):
+- Typing the number on the link page, the keyboard closes at once: a fault of version 1.2. Update to 1.2.1 and it works.
+- No pictures in Downloads, or letters and buttons too big: also repaired in 1.2.1.
+- "Too many downloads" after only a few, on a VPN or mobile data: it was counted for everybody on the same network together. Repaired on the server; try again now.
+- Songs do not play or load for ever with a VPN (V2Ray, HTTP Injector and the like): 1.2.1 is much better at it, so update first. When the app then says that the VPN server is too busy for songs, YouTube refuses that server: choose another server in the VPN app. Songs that were heard to the end before play without it. It is not the phone and not their account.
+- One song does not play but others do: YouTube does not give that song; try another version of it in the search.
+- .song or .video in WhatsApp says that YouTube is not letting the server in: wait some minutes and try again; in the app, Music plays it.
+- .getpp gave their own photo: repaired. Send it in the chat of that person, or .getpp with the number.
+- Friends or Boards say "not open right now": the team has not opened that part yet; songs work.
+- Sinhala is gone from the languages of the app: since 1.2.1 the app is in English and Tamil. You still talk Sinhala with them.
+- The app looks old or something from the news is missing: Settings > check for updates, install it, close the app completely and open it again.
 UPDATES: Android shows a banner and a notification when a new version is ready and installs it from the app. The iPhone app is not in the App Store: it is a file from zanebot.online that is installed with a sideloading tool such as SideStore or AltStore, and has to be signed again regularly there. An iPhone app that closes by itself right after opening was a fault of versions 1.1.2 and 1.1.3: install the newest one over it.`
 
 const RULES = `You are the support assistant in the Help chat of the Zanora app. You are an AI, never say you are a human.
