@@ -741,7 +741,7 @@ void main() {
     await _wait(t, 10);
     expect(find.byTooltip('Back'), findsOneWidget);
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z3_bar.png'));
-    await t.tapAt(const Offset(130, 778)); // the little player: the big one grows out of it
+    await t.tapAt(const Offset(130, 737)); // the little player: the big one grows out of it
     await t.pump();
     await t.pump(const Duration(milliseconds: 160));
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z3_grow.png'));
