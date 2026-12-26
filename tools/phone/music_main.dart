@@ -5,6 +5,7 @@ import 'package:videosaver/core/theme.dart';
 import 'package:videosaver/music/music.dart';
 import 'package:videosaver/music/music_api.dart';
 import 'package:videosaver/music/music_page.dart';
+import 'package:videosaver/music/taste.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -51,6 +52,24 @@ Future<void> main() async {
     await Future<void>.delayed(const Duration(seconds: 2));
     final m = Music.I;
     say('line $i play ${m.playing} load ${m.loading} pos ${m.pos.value}');
+  }
+  // the pages with real covers, for pictures
+  try {
+    final l = [for (final q in const ['sinhala songs', 'yohani', 'wayo', 'sanuka']) ...(await MusicApi.songs(q)).take(4)];
+    for (final (i, s) in l.indexed) {
+      if (i.isEven) Music.I.like(s);
+      Taste.I.add(s, 200000, fresh: true);
+    }
+    Music.I.recent = [...l.reversed, ...Music.I.recent];
+    Music.I.lists.addAll([MyList('Road trip', l.take(6).toList()), MyList('Night', l.skip(8).toList())]);
+  } catch (e) {
+    say('tour $e');
+  }
+  for (var t = 0; t < 3; t++) {
+    nav.currentState!.pushAndRemoveUntil(MaterialPageRoute<void>(builder: (_) => MusicPageHome(tab: t)), (_) => false);
+    await Future<void>.delayed(const Duration(seconds: 12));
+    say('TOUR $t');
+    await Future<void>.delayed(const Duration(seconds: 16));
   }
   say('END');
 }

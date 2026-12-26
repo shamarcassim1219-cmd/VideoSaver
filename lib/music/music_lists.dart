@@ -130,7 +130,7 @@ class _TabHead extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.fromLTRB(74, 8, 20, 10), // the way back lies in front of it (see MusicPageHome)
-        child: SizedBox(height: 46, child: Row(children: [Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(text, style: TextStyle(fontSize: 38, height: 1.2, fontWeight: FontWeight.w700, letterSpacing: -1, color: VC.text)))), if (end != null) end!])),
+        child: SizedBox(height: 46, child: Row(children: [Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(text, style: TextStyle(fontSize: 38, height: 1.2, fontWeight: FontWeight.w700, letterSpacing: -1, color: VC.text)))), if (end != null) ...[const SizedBox(width: 10), end!]])),
       );
 }
 
