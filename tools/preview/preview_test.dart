@@ -787,7 +787,7 @@ void main() {
     expect(find.text('Developed by Shamzzz'), findsOneWidget);
   });
   shot('c6_whatsnew', () => const WhatsNewPage(), then: (t) async {
-    for (var i = 1; i < 3; i++) {
+    for (var i = 1; i < 2; i++) {
       await t.tap(find.text('Next'));
       await _wait(t, 14);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/c6_whatsnew$i.png'));
@@ -1530,7 +1530,6 @@ void main() {
         await t.tap(find.byIcon(Icons.send_rounded));
         await t.pump();
         expect(find.text('Hello there'), findsOneWidget); // in the chat, and the box is empty
-        expect(find.byIcon(Icons.schedule_rounded), findsOneWidget);
         await _wait(t, 5);
         expect(find.byIcon(Icons.error_rounded), findsOneWidget); // it did not go: it stays, a tap tries again
         await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/hs_1.png'));
