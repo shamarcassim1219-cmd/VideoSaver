@@ -2568,7 +2568,7 @@ class _ChatPageState extends State<ChatPage> {
       if (x == null || !mounted) return;
       final bytes = await x.readAsBytes();
       if (bytes.length > 9000000) { _toast(context, tr('mediaTooBig')); return; }
-      setState(() => _sending = true);
+      if (mounted) setState(() => _sending = true);
       final r = await BotApi.I.sendDocument(widget.jid, bytes, name: x.name, mime: x.mimeType ?? _mimeOf(x.name));
       if (mounted) setState(() => _set(r));
       _toBottom();
@@ -2648,6 +2648,7 @@ class _ChatPageState extends State<ChatPage> {
         const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 64000, sampleRate: 44100, numChannels: 1),
         path: '$dir/rec-${DateTime.now().millisecondsSinceEpoch}.m4a',
       );
+      if (!mounted) return void await _rec.stop(); // the chat was left in this moment
       _recT?.cancel();
       _recFrom = DateTime.now();
       setState(() {

@@ -457,11 +457,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   final low = tilesTop + tileH * 2 + gap * 2, high = tilesTop + tileH + gap;
                   _room = math.max(1, low - high);
                   final top = whole ? head : low - _room * _tall.value;
+                  // every part has a name (key): the song's card goes away when the keyboard comes up, and without names the panel was then
+                  // built again from nothing: the box for the number lost the keyboard at once
                   return Stack(clipBehavior: Clip.none, children: [
-                    Positioned(left: 20, right: 20, top: 0, height: head, child: headRow),
-                    if (music && cardH > 1) Positioned(left: 20, right: 20, top: head, height: cardH, child: Opacity(opacity: h < 660 ? (1 - f * 1.4).clamp(0.0, 1.0) : 1, child: NowCard(fold: f))),
+                    Positioned(key: const ValueKey('head'), left: 20, right: 20, top: 0, height: head, child: headRow),
+                    if (music && cardH > 1) Positioned(key: const ValueKey('song'), left: 20, right: 20, top: head, height: cardH, child: Opacity(opacity: h < 660 ? (1 - f * 1.4).clamp(0.0, 1.0) : 1, child: NowCard(fold: f))),
                     for (final (i, x) in apps.indexed)
                       Positioned(
+                        key: ValueKey(x.key),
                         left: i.isEven ? 20 : b.maxWidth / 2 + gap / 2,
                         width: i == 2 ? b.maxWidth - 40 : b.maxWidth / 2 - 20 - gap / 2, // Downloads has a row of its own
                         top: tilesTop + (i ~/ 2) * (tileH + gap),
@@ -470,6 +473,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                       ),
                     if (r > 0.001)
                       Positioned(
+                        key: const ValueKey('panel'),
                         left: 8,
                         right: 8,
                         top: top,

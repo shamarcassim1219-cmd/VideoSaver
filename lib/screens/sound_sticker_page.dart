@@ -286,7 +286,7 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
       return;
     }
     await _disposeVideo();
-    setState(() {
+    if (mounted) setState(() {
       _media = b;
       _kind = 'image';
       _mediaName = x.name;
@@ -298,7 +298,7 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
   Future<void> _pickVideo() async {
     final x = await ImagePicker().pickVideo(source: ImageSource.gallery);
     if (x == null) return;
-    setState(() {
+    if (mounted) setState(() {
       _media = Uint8List(0); // the file itself is read when it is sent
       _videoPath = x.path;
       _kind = 'video';
@@ -349,7 +349,7 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
     );
     if (id == null) return;
     await _disposeVideo();
-    setState(() {
+    if (mounted) setState(() {
       _mid = id;
       _media = null;
       _kind = 'image';
@@ -382,7 +382,7 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
       _say(tx('That video is too big (max 10 MB). Pick a shorter one.'));
       return;
     }
-    setState(() {
+    if (mounted) setState(() {
       _audio = b;
       _audioName = x.name;
       _msg = '';
@@ -398,7 +398,7 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
       builder: (_) => const _SfxPicker(),
     );
     if (r == null) return;
-    setState(() {
+    if (mounted) setState(() {
       _sfxId = r['id'] ?? '';
       _sfxName = r['name'] ?? '';
       _msg = '';
@@ -416,7 +416,7 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
       _say(tx('That sound file is too big (max 8 MB).'));
       return;
     }
-    setState(() {
+    if (mounted) setState(() {
       _audio = b;
       _audioName = f.name;
       _msg = '';

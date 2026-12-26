@@ -13,7 +13,7 @@ v=$(cat "$root"/android/build.gradle* | grep -iE 'exoplayer|media3' | grep -oE '
 echo "Media3 $v (video player: $(basename "$root"))"
 if [ -f android/app/build.gradle.kts ]; then f=android/app/build.gradle.kts; else f=android/app/build.gradle; fi
 printf '\ndependencies {\n' >> $f
-for m in transformer effect common exoplayer session datasource database; do
+for m in transformer effect common exoplayer session datasource datasource-okhttp database; do
   if [[ $f == *.kts ]]; then echo "    implementation(\"androidx.media3:media3-$m:$v\")"; else echo "    implementation 'androidx.media3:media3-$m:$v'"; fi
 done >> $f
 echo '}' >> $f

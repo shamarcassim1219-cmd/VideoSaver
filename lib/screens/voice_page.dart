@@ -129,7 +129,7 @@ class _VoicePageState extends State<VoicePage> {
       await c.initialize();
       if (!mounted) return;
       await c.play();
-      setState(() => _on = key);
+      if (mounted) setState(() => _on = key);
     } catch (e) {
       if (mounted) _say(e is BotError && e.message.isNotEmpty ? tx(e.message) : tx('Something went wrong. Try again.'));
     } finally {

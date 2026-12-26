@@ -32,11 +32,18 @@ const files = new Map() // id -> { dir, file, title, ext, size, at }
 let running = 0
 const jobs = new Map()  // id -> { device, state: running|done|failed, file, title, ... }  (VPS-side downloads)
 const hits = new Map()  // ip -> times
-function limited(ip) {
+// A mobile network or a VPN puts hundreds of people behind ONE address: each phone has its own number of tries, the address a much higher one.
+const DL_EACH = 30, DL_IP = Number(process.env.DL_IP_LIMIT) || 600
+const phoneOf = (b) => String(b?.device || b?.did || '').slice(0, 80)
+function limited(ip, who = '') {
   const now = Date.now()
-  const list = (hits.get(ip) || []).filter((t) => now - t < 10 * 60_000)
-  list.push(now); hits.set(ip, list)
-  return list.length > 20
+  const over = (key, max) => {
+    const list = (hits.get(key) || []).filter((t) => now - t < 10 * 60_000)
+    list.push(now); hits.set(key, list.slice(-(max + 1)))
+    return list.length > max
+  }
+  const mine = who ? over(`${ip}|${who}`, DL_EACH) : false
+  return over(ip, who ? DL_IP : 20) || mine
 }
 setInterval(() => {
   const now = Date.now()
@@ -320,7 +327,7 @@ export async function dlRoute(req, res, url, body, ip, send) {
     if (!link) return send(res, 400, { error: 'bad_link', message: 'Paste a TikTok, Instagram or Facebook link.' }), true
     const device = String(body.device || body.did || '').slice(0, 80)
     if (!device) return send(res, 400, { error: 'no_device' }), true
-    if (limited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many downloads. Wait a few minutes and try again.' }), true
+    if (limited(ip, phoneOf(body))) return send(res, 429, { error: 'too_many', message: 'Too many downloads. Wait a few minutes and try again.' }), true
     let mine = 0
     for (const j of jobs.values()) if (j.device === device && j.state === 'running') mine++
     if (mine >= 5) return send(res, 429, { error: 'too_many', message: 'You already have 5 downloads running. Wait for one to finish.' }), true
@@ -350,7 +357,7 @@ export async function dlRoute(req, res, url, body, ip, send) {
     if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
     const link = allowedUrl(body.url)
     if (!link) return send(res, 400, { error: 'bad_link', message: 'Paste a TikTok, Instagram or Facebook link.' }), true
-    if (limited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
+    if (limited(ip, phoneOf(body))) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
     try {
       // photo post: play the video made from the photos and the sound
       const known = infoCache.get(link)?.info || (isTikTok(link) && (await resolveTikTok(link)).photo ? (await getInfo(link)).info : null)
@@ -366,7 +373,7 @@ export async function dlRoute(req, res, url, body, ip, send) {
     if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
     const link = allowedUrl(body.url)
     if (!link) return send(res, 400, { error: 'bad_link', message: 'Paste a TikTok, Instagram or Facebook link.' }), true
-    if (limited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
+    if (limited(ip, phoneOf(body))) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
     try {
       const e = await getInfo(link)
       return send(res, 200, { ok: true, ...publicInfo(e.info, req) }), true
@@ -382,7 +389,7 @@ export async function dlRoute(req, res, url, body, ip, send) {
     if (process.env.DL_DIRECT !== '1') return send(res, 200, { ok: false, reason: 'off' }), true
     const link = allowedUrl(body.url)
     if (!link || !body.format) return send(res, 200, { ok: false, reason: 'bad' }), true
-    if (limited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
+    if (limited(ip, phoneOf(body))) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
     try {
       const e = await getInfo(link)
       const opt = e.formats.get(String(body.format))
@@ -399,7 +406,7 @@ export async function dlRoute(req, res, url, body, ip, send) {
     if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
     const link = allowedUrl(body.url)
     if (!link) return send(res, 400, { error: 'bad_link', message: 'Paste a TikTok, Instagram or Facebook link.' }), true
-    if (limited(ip)) return send(res, 429, { error: 'too_many', message: 'Too many downloads. Wait a few minutes and try again.' }), true
+    if (limited(ip, phoneOf(body))) return send(res, 429, { error: 'too_many', message: 'Too many downloads. Wait a few minutes and try again.' }), true
     if (running >= MAX_RUNNING) return send(res, 503, { error: 'busy', message: 'The server is busy. Try again in a minute.' }), true
     running++
     try {

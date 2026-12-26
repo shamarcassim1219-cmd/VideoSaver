@@ -1,25 +1,55 @@
 package com.shamar.videosaver
 
+import okhttp3.Dns
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
+import org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException
 import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
+import java.net.Inet4Address
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
-/** Finds the address of a song's sound (NewPipeExtractor, GPL-3.0). An address works for some hours, so it is kept that long. */
+/** Finds the address of a song's sound. An address works for some hours, so it is kept that long. */
 object MusicStreams {
     const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
 
+    /**
+     * One line to YouTube for the question and the sound. It stays open between two songs, so a slow VPN has to say hello only once.
+     * Many VPNs (V2Ray) carry only IPv4: the phone then waited for an IPv6 address that never answers. IPv4 is tried first, and because the
+     * question and the sound go the same way, YouTube sees one address for both.
+     */
+    val net: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .dns(object : Dns {
+                override fun lookup(hostname: String) = Dns.SYSTEM.lookup(hostname).sortedBy { if (it is Inet4Address) 0 else 1 }
+            })
+            .connectTimeout(15, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS).writeTimeout(20, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true).build()
+    }
+
     class Found(val url: String, val bytes: Long, val until: Long)
+
+    /** YouTube does not give songs to this internet address (a VPN server that very many people use). */
+    class Refused(why: String) : IOException(why)
+
+    private fun chain(e: Throwable?) = generateSequence(e) { it.cause }.take(12)
+    fun refused(e: Throwable?) = chain(e).any { it is Refused }
+    fun offline(e: Throwable?) = chain(e).any {
+        it is java.net.UnknownHostException || it is java.net.SocketException || it is java.net.SocketTimeoutException || it is javax.net.ssl.SSLException ||
+            it is java.io.InterruptedIOException || it is java.io.EOFException || it.javaClass.name.endsWith("StreamResetException") || it.javaClass.name.endsWith("ConnectionShutdownException")
+    }
 
     private val kept = ConcurrentHashMap<String, Found>()
     private val locks = ConcurrentHashMap<String, Any>()
@@ -31,72 +61,135 @@ object MusicStreams {
         ready = true
     }
 
-    fun forget(id: String) { kept.keys.removeAll { it.startsWith(id) } }
+    fun forget(id: String) { if (id.isNotEmpty()) kept.keys.removeAll { it.startsWith(id) } }
 
-    // "high" or "low", chosen in the settings of Zane Music
+    // "high" or "low", chosen in the settings of Zanora Music
     @Volatile var wifi = "high"
     @Volatile var mobile = "high"
-    @Volatile var metered = false
+    fun low(metered: Boolean) = (if (metered) mobile else wifi) == "low"
 
     /** Runs on the player's loading thread (never the main one). */
     @Throws(IOException::class)
-    fun find(id: String): Found {
+    fun find(id: String, low: Boolean): Found {
         if (!Regex("[\\w-]{11}").matches(id)) throw IOException("bad id")
-        val low = (if (metered) mobile else wifi) == "low"
         val key = if (low) "$id-low" else id
         kept[key]?.let { if (it.until > System.currentTimeMillis()) return it }
         // the same song is asked for once, also when two loaders want it
         synchronized(locks.getOrPut(id) { Any() }) {
             kept[key]?.let { if (it.until > System.currentTimeMillis()) return it }
             try {
-                init()
-                val x = ServiceList.YouTube.getStreamExtractor("https://www.youtube.com/watch?v=$id")
-                x.fetchPage()
-                val all = x.audioStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
-                val best = (if (low) all.minByOrNull { rate(it) } else all.maxByOrNull { rate(it) }) ?: throw IOException("no sound")
-                val url = best.content
-                val q = android.net.Uri.parse(url)
-                val ends = (q.getQueryParameter("expire")?.toLongOrNull() ?: 0L) * 1000
-                val f = Found(url, q.getQueryParameter("clen")?.toLongOrNull() ?: 0L,
-                    if (ends > 0) ends - 10 * 60_000 else System.currentTimeMillis() + 60 * 60_000)
+                val f = look(id, low)
                 if (kept.size > 200) kept.clear()
                 kept[key] = f
                 return f
-            } catch (e: IOException) {
-                throw e
-            } catch (e: Throwable) {
-                throw IOException(e.javaClass.simpleName + ": " + e.message, e)
             } finally {
                 locks.remove(id)
             }
         }
     }
 
+    /** One short question first; when its answer is not understood, the long way of the library. */
+    private fun look(id: String, low: Boolean): Found {
+        try {
+            return try { ask(id, low) } catch (e: Refused) { visitor = ""; ask(id, low) }
+        } catch (e: Refused) {
+            throw e
+        } catch (e: IOException) {
+            if (offline(e)) throw e
+        } catch (e: Exception) {
+            android.util.Log.w("ZaneMusic", "short way: ${e.javaClass.simpleName} ${e.message}")
+        }
+        try {
+            init()
+            val x = ServiceList.YouTube.getStreamExtractor("https://www.youtube.com/watch?v=$id")
+            x.fetchPage()
+            val all = x.audioStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+            val best = (if (low) all.minByOrNull { rate(it) } else all.maxByOrNull { rate(it) }) ?: throw IOException("no sound")
+            return found(best.content, 0L)
+        } catch (e: SignInConfirmNotBotException) {
+            throw Refused(e.message ?: "refused")
+        } catch (e: IOException) {
+            throw e
+        } catch (e: Throwable) {
+            throw IOException(e.javaClass.simpleName + ": " + e.message, e)
+        }
+    }
+
+    private fun found(url: String, bytes: Long): Found {
+        val q = android.net.Uri.parse(url)
+        val ends = (q.getQueryParameter("expire")?.toLongOrNull() ?: 0L) * 1000
+        return Found(url, if (bytes > 0) bytes else q.getQueryParameter("clen")?.toLongOrNull() ?: 0L,
+            if (ends > 0) ends - 10 * 60_000 else System.currentTimeMillis() + 60 * 60_000)
+    }
+
     private fun rate(s: AudioStream) = if (s.averageBitrate > 0) s.averageBitrate else s.bitrate / 1000
+
+    // ---- the short way: the same question NewPipeExtractor asks, without the three others around it ----
+    private const val VERSION = "1.04"
+    private const val MODEL = "RealityDevice17,1"
+    private const val OS = "26.6.0.23O770"
+    private const val APP = "com.google.visionos.youtube/$VERSION($MODEL; U; CPU visionOS 26_6_0 like Mac OS X; GB)"
+    @Volatile private var visitor = ""
+    @Volatile private var visitorAt = 0L
+    private val JSON = "application/json".toMediaType()
+    private const val ABC = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    private fun word(n: Int) = String(CharArray(n) { ABC[kotlin.random.Random.nextInt(ABC.length)] })
+
+    private fun post(url: String, more: Map<String, Any>): JSONObject {
+        val client = JSONObject().put("clientName", "VISIONOS").put("clientVersion", VERSION).put("clientScreen", "WATCH").put("platform", "MOBILE")
+            .put("deviceMake", "Apple").put("deviceModel", MODEL).put("osName", "visionOS").put("osVersion", OS).put("hl", "en-GB").put("gl", "LK").put("utcOffsetMinutes", 0)
+        if (visitor.isNotEmpty()) client.put("visitorData", visitor)
+        val body = JSONObject().put("context", JSONObject().put("client", client)
+            .put("request", JSONObject().put("internalExperimentFlags", org.json.JSONArray()).put("useSsl", true))
+            .put("user", JSONObject().put("lockedSafetyMode", false)))
+        for ((k, v) in more) body.put(k, v)
+        val q = okhttp3.Request.Builder().url(url).header("User-Agent", APP).header("X-Goog-Api-Format-Version", "2").post(body.toString().toRequestBody(JSON)).build()
+        net.newCall(q).execute().use { r ->
+            val t = r.body?.string() ?: ""
+            if (r.code == 429 || r.code == 403) throw Refused("youtube ${r.code}")
+            if (!r.isSuccessful) throw IOException("youtube ${r.code}")
+            return JSONObject(t)
+        }
+    }
+
+    private fun ask(id: String, low: Boolean): Found {
+        if (visitor.isEmpty() || System.currentTimeMillis() - visitorAt > 4 * 3600_000L) {
+            visitor = ""
+            visitor = post("https://www.youtube.com/youtubei/v1/visitor_id?prettyPrint=false", emptyMap()).optJSONObject("responseContext")?.optString("visitorData") ?: ""
+            visitorAt = System.currentTimeMillis()
+        }
+        val j = post("https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false&t=${word(12)}&id=$id",
+            mapOf("videoId" to id, "cpn" to word(16), "contentCheckOk" to true, "racyCheckOk" to true))
+        val st = j.optJSONObject("playabilityStatus")
+        if (st?.optString("status") != "OK") {
+            val why = "${st?.optString("status")} ${st?.optString("reason")}"
+            if (why.startsWith("LOGIN_REQUIRED") && why.contains("bot")) throw Refused(why)
+            throw IllegalStateException(why)
+        }
+        if (j.optJSONObject("videoDetails")?.optString("videoId") != id) throw IllegalStateException("another song")
+        val l = j.optJSONObject("streamingData")?.optJSONArray("adaptiveFormats") ?: throw IllegalStateException("no sound")
+        val all = (0 until l.length()).mapNotNull { l.optJSONObject(it) }.filter {
+            it.optString("mimeType").startsWith("audio/") && it.optString("url").startsWith("https://") && !it.optBoolean("isDrc") &&
+                it.optJSONObject("audioTrack")?.optBoolean("audioIsDefault", true) != false
+        }
+        val best = (if (low) all.minByOrNull { rate(it) } else all.maxByOrNull { rate(it) }) ?: throw IllegalStateException("no sound")
+        return found(best.getString("url"), best.optString("contentLength").toLongOrNull() ?: 0L)
+    }
+
+    /** The library's own numbers, so that both ways choose the same file: a half kept song is never finished with another one. */
+    private fun rate(f: JSONObject) = when (f.optInt("itag")) { 139 -> 48; 249 -> 50; 250 -> 70; 140 -> 128; 171 -> 128; 251 -> 160; 141 -> 256; else -> f.optInt("bitrate") / 1000 }
 
     private object Net : Downloader() {
         override fun execute(request: Request): Response {
-            val c = URL(request.url()).openConnection() as HttpURLConnection
-            try {
-                c.connectTimeout = 12_000
-                c.readTimeout = 15_000
-                c.requestMethod = request.httpMethod()
-                c.setRequestProperty("User-Agent", UA)
-                for ((name, values) in request.headers()) {
-                    values.forEachIndexed { i, v -> if (i == 0) c.setRequestProperty(name, v) else c.addRequestProperty(name, v) }
-                }
-                request.dataToSend()?.let { b ->
-                    c.doOutput = true
-                    c.setFixedLengthStreamingMode(b.size)
-                    c.outputStream.use { it.write(b) }
-                }
-                val code = c.responseCode
-                if (code == 429) throw ReCaptchaException("too many requests", request.url())
-                val body = (if (code >= 400) c.errorStream else c.inputStream)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
-                val heads = c.headerFields.filterKeys { it != null }
-                return Response(code, c.responseMessage ?: "", heads, body, c.url.toString())
-            } finally {
-                c.disconnect()
+            val b = okhttp3.Request.Builder().url(request.url()).header("User-Agent", UA)
+            for ((name, values) in request.headers()) {
+                b.removeHeader(name)
+                values.forEach { b.addHeader(name, it) }
+            }
+            b.method(request.httpMethod(), request.dataToSend()?.toRequestBody(null, 0))
+            net.newCall(b.build()).execute().use { r ->
+                if (r.code == 429) throw ReCaptchaException("too many requests", request.url())
+                return Response(r.code, r.message, r.headers.toMultimap(), r.body?.string() ?: "", r.request.url.toString())
             }
         }
     }

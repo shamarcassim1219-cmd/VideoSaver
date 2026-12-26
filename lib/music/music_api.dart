@@ -63,7 +63,7 @@ class MusicApi {
   static Future<Map> _ask(String what, Map<String, Object?> body) async {
     final d = DateTime.now().toUtc().subtract(const Duration(days: 2));
     final v = '1.${d.year}${'${d.month}'.padLeft(2, '0')}${'${d.day}'.padLeft(2, '0')}.01.00';
-    final r = await http
+    Future<http.Response> ask() => http
         .post(Uri.parse('$_base$what?prettyPrint=false'),
             headers: const {
               'content-type': 'application/json',
@@ -77,7 +77,13 @@ class MusicApi {
               },
               ...body
             }))
-        .timeout(const Duration(seconds: 15));
+        .timeout(const Duration(seconds: 20));
+    http.Response r;
+    try {
+      r = await ask();
+    } catch (_) {
+      r = await ask(); // a VPN cuts a line now and then: once more
+    }
     if (r.statusCode != 200) throw Exception('music ${r.statusCode}');
     return jsonDecode(utf8.decode(r.bodyBytes)) as Map;
   }

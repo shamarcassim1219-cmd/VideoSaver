@@ -1,5 +1,14 @@
 // English text -> [Sinhala, Tamil]. Used through tx() in lang.dart.
 const Map<String, List<String>> kUi = {
+  'A new look, lighter and smaller': ['අලුත් පෙනුමක්, සැහැල්ලුයි', 'புதிய தோற்றம், இலகுவானது'],
+  'Search any song and play it, 8D too': ['ඕන සින්දුවක් හොයලා අහන්න, 8D එකත් එක්ක', 'எந்தப் பாடலையும் தேடி கேளுங்கள், 8D-யிலும்'],
+  'Now with a picture of every video': ['දැන් හැම video එකකම පින්තූරයත් එක්ක', 'இப்போது ஒவ்வொரு video-வின் படத்துடன்'],
+  'Repaired': ['හැදුවා', 'சரிசெய்யப்பட்டது'],
+  'Thank you for telling us': ['අපිට කිව්වට ස්තූතියි', 'சொன்னதற்கு நன்றி'],
+  'Linking a number': ['Number එකක් link කරන එක', 'எண்ணை link செய்வது'],
+  'Songs with a VPN': ['VPN එක්ක සින්දු', 'VPN உடன் பாடல்கள்'],
+  'More downloads': ['Downloads වැඩියෙන්', 'அதிக downloads'],
+  'This VPN server is too busy for songs. Choose another server in your VPN.': ['මේ VPN server එකෙන් සින්දු ගන්න බෑ. VPN එකේ වෙන server එකක් තෝරන්න.', 'இந்த VPN server பாடல்களுக்கு மிகவும் பிஸியாக உள்ளது. VPN-ல் வேறு server-ஐத் தேர்ந்தெடுக்கவும்.'],
   '{p} gives you {n} days for {a}': ['{p} එකෙන් {a}ට දවස් {n}ක් ලැබෙනවා', '{p} இல் {a}-க்கு {n} நாட்கள் கிடைக்கும்'],
   'Your bot is still linked to this account. Unlink it on Home first. Then you can delete the account.': ['ඔයාගේ බොට් එක තවම මේ ගිණුමට සම්බන්ධයි. මුලින්ම Home එකෙන් ඒක විසන්ධි කරන්න. ඊට පස්සේ ගිණුම මකන්න පුළුවන්.', 'உங்கள் பாட் இன்னும் இந்தக் கணக்குடன் இணைந்துள்ளது. முதலில் Home-இல் அதை நீக்கவும். பிறகு கணக்கை நீக்கலாம்.'],
   'Do you want to log out? Pro and the wallet stay with {email}. Log in with it again to get them back.': ['ඉවත් වෙන්න අවශ්‍යද? Pro සහ පසුම්බිය {email} එක්ක තියෙනවා. ආයෙත් ඒකෙන්ම ඇතුළු වුණාම ඒවා ලැබෙනවා.', 'வெளியேற வேண்டுமா? Pro மற்றும் வாலட் {email} உடன் இருக்கும். மீண்டும் அதே கணக்கில் உள்நுழைந்தால் கிடைக்கும்.'],

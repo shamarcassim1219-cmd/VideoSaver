@@ -480,7 +480,7 @@ class _UpdateSheetState extends State<_UpdateSheet> {
       if ((d['state'] == 'failed' || d['wait'] == 'wifi') && restarts++ < 2) {
         if (!await u.startBackground(widget.info, metered: true)) return null;
       } else if (d['state'] == 'none') {
-        setState(() { // cancelled in the notification bar
+        if (mounted) setState(() { // cancelled in the notification bar
           _bg = false;
           _progress = null;
         });

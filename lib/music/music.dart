@@ -190,6 +190,10 @@ class Music extends ChangeNotifier {
       note = tx('No internet. Try again.');
       return;
     }
+    if (why == 'vpn') {
+      note = tx('This VPN server is too busy for songs. Choose another server in your VPN.');
+      return; // the next song would not come either
+    }
     note = tx('This song cannot be played now.');
     // the next one is tried by itself, but not for ever
     if (++_bad < 3 && at + 1 < queue.length) await jump(at + 1);

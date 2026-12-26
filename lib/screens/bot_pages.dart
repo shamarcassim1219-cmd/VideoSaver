@@ -169,7 +169,7 @@ class _AutomaticPageState extends State<AutomaticPage> with _SettingsPage<Automa
     if (c == null || c == cur) return;
     try {
       await BotApi.I.setBotLanguage(c);
-      setState(() => _lang = {...?_lang, 'lang': c});
+      if (mounted) setState(() => _lang = {...?_lang, 'lang': c});
       if (mounted) _toast(context, tr('saved'));
     } catch (e) {
       if (mounted) _toast(context, _errText(e));
@@ -355,7 +355,7 @@ class _RepliesPageState extends State<RepliesPage> {
   Future<void> _save(Map<String, dynamic> change, {bool toast = false}) async {
     try {
       final r = await BotApi.I.setTools(change);
-      setState(() => _t = r);
+      if (mounted) setState(() => _t = r);
       if (toast && mounted) _toast(context, tr('saved'));
     } catch (e) {
       if (mounted) _toast(context, _errText(e));
@@ -559,7 +559,7 @@ class _RepliesPageState extends State<RepliesPage> {
     if (ok != true || at == null) return;
     try {
       final r = await BotApi.I.addSchedule(to.text, text.text.trim(), at!.millisecondsSinceEpoch);
-      setState(() => _t = r);
+      if (mounted) setState(() => _t = r);
       if (mounted) _toast(context, tr('saved'));
     } catch (e) {
       if (mounted) _toast(context, _errText(e));
@@ -590,7 +590,7 @@ class _RepliesPageState extends State<RepliesPage> {
                   onPressed: () async {
                     try {
                       final r = await BotApi.I.delSchedule(s['id'].toString());
-                      setState(() => _t = r);
+                      if (mounted) setState(() => _t = r);
                     } catch (e) {
                       if (mounted) _toast(this.context, _errText(e));
                     }

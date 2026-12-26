@@ -21,16 +21,18 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -43,6 +45,7 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
 private const val SONG = "zane://song/"
+private const val LOW = "-low"
 
 /** Plays Zane Music, also with the screen off. Android shows the buttons in the notification and on the lock screen by itself. */
 @OptIn(UnstableApi::class)
@@ -73,20 +76,37 @@ class MusicService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        val http = DefaultHttpDataSource.Factory().setUserAgent(MusicStreams.UA).setConnectTimeoutMs(12_000).setReadTimeoutMs(15_000)
+        val http = OkHttpDataSource.Factory(MusicStreams.net).setUserAgent(MusicStreams.UA)
+        val all = cache(this)
+        fun whole(key: String): Boolean {
+            val n = ContentMetadata.getContentLength(all.getContentMetadata(key))
+            return n > 0 && all.isCached(key, 0, n)
+        }
         // the list holds only the song's id; its address is looked up at the moment it is loaded
         val find = ResolvingDataSource.Factory(http) { spec ->
             if (spec.uri.scheme != "zane") return@Factory spec
-            MusicStreams.metered = (getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).isActiveNetworkMetered
-            val f = MusicStreams.find(spec.uri.lastPathSegment ?: "")
+            val f = MusicStreams.find(spec.uri.lastPathSegment ?: "", spec.key?.endsWith(LOW) == true)
             val b = spec.buildUpon().setUri(Uri.parse(f.url))
             if (spec.length == C.LENGTH_UNSET.toLong() && f.bytes > spec.position) b.setLength(f.bytes - spec.position)
             b.build()
         }
-        val kept = CacheDataSource.Factory().setCache(cache(this)).setUpstreamDataSourceFactory(find)
+        val kept = CacheDataSource.Factory().setCache(all).setUpstreamDataSourceFactory(find)
+            // The two qualities are two different files: one name for both mixed them up when Wi-Fi changed to mobile data in the middle.
+            // A song that is here completely is played from here, whatever the network says.
+            .setCacheKeyFactory { spec ->
+                val id = spec.key ?: spec.uri.toString()
+                val metered = (getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).isActiveNetworkMetered
+                if (whole(id)) id else if (whole(id + LOW) || MusicStreams.low(metered)) id + LOW else id
+            }
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
         // songs of the phone itself (content://) are read directly, everything else goes through the cache
         val sources = DefaultMediaSourceFactory(this).setDataSourceFactory(DefaultDataSource.Factory(this, kept))
+            // a VPN line that breaks for a moment: tried again a few times before the player gives up
+            .setLoadErrorHandlingPolicy(object : DefaultLoadErrorHandlingPolicy() {
+                override fun getMinimumLoadableRetryCount(dataType: Int) = 4
+                override fun getRetryDelayMsFor(info: androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo) =
+                    if (MusicStreams.refused(info.exception)) C.TIME_UNSET else super.getRetryDelayMsFor(info)
+            })
         fun make(fx: FxProcessor, focus: Boolean) = ExoPlayer.Builder(this, object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink =
                 DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf<AudioProcessor>(fx)).build()
@@ -217,6 +237,7 @@ object MusicBridge : Player.Listener, EventChannel.StreamHandler {
     private var sink: EventChannel.EventSink? = null
     private val main = Handler(Looper.getMainLooper())
     private var retried = ""
+    private var again = 0                     // how often a song that plays was tried again after the line broke
 
     private fun with(ctx: Context, fail: () -> Unit, run: (MediaController) -> Unit) {
         ctl?.let { if (it.isConnected) return run(it) else { it.release(); ctl = null } }
@@ -300,7 +321,7 @@ object MusicBridge : Player.Listener, EventChannel.StreamHandler {
                 when (call.method) {
                     "set" -> {
                         val l = items(call)
-                        retried = ""
+                        retried = ""; again = 0; main.removeCallbacks(redo)
                         c.setMediaItems(l, (call.argument<Int>("at") ?: 0).coerceIn(0, maxOf(0, l.size - 1)), (call.argument<Number>("pos"))?.toLong() ?: C.TIME_UNSET)
                         c.prepare(); if (call.argument<Boolean>("play") == false) c.pause() else c.play()
                     }
@@ -367,7 +388,7 @@ object MusicBridge : Player.Listener, EventChannel.StreamHandler {
     override fun onCancel(arguments: Any?) { sink = null; main.removeCallbacks(tick) }
 
     override fun onEvents(player: Player, events: Player.Events) {
-        if (events.contains(Player.EVENT_IS_PLAYING_CHANGED) && player.isPlaying) retried = ""
+        if (events.contains(Player.EVENT_IS_PLAYING_CHANGED) && player.isPlaying) { retried = ""; again = 0 }
         send()
     }
 
@@ -375,14 +396,28 @@ object MusicBridge : Player.Listener, EventChannel.StreamHandler {
         val c = ctl ?: return
         val id = c.currentMediaItem?.mediaId ?: ""
         android.util.Log.w("ZaneMusic", "song $id: ${error.errorCodeName}", error)
-        // an address can end early: look it up once more before giving up
+        if (MusicStreams.refused(error)) return send(mapOf("err" to "vpn"))
+        if (MusicStreams.offline(error) || error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED || error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT) {
+            // the VPN changes its server or the signal is gone for a moment: the song goes on by itself when the line is back
+            if (c.playWhenReady && again < 8) {
+                again++
+                main.removeCallbacks(redo)
+                main.postDelayed(redo, minOf(15_000L, 2000L * again))
+            }
+            return send(mapOf("err" to "net"))
+        }
+        // an address can end early, or belong to another VPN server: look it up once more before giving up
         if (id.isNotEmpty() && retried != id) {
             retried = id
             MusicStreams.forget(id)
             c.prepare()
             return
         }
-        val net = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED || error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
-        send(mapOf("err" to if (net) "net" else "song"))
+        send(mapOf("err" to "song"))
+    }
+
+    private val redo = Runnable {
+        val c = ctl ?: return@Runnable
+        if (c.playWhenReady && c.playerError != null) { MusicStreams.forget(c.currentMediaItem?.mediaId ?: ""); c.prepare() }
     }
 }

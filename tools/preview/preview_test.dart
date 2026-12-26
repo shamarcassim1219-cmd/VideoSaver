@@ -60,6 +60,10 @@ import 'package:videosaver/screens/video_call_page.dart';
 import 'package:videosaver/core/downloads.dart';
 import 'package:videosaver/screens/downloads_page.dart';
 import 'package:videosaver/screens/telegram_manage.dart';
+import 'package:videosaver/screens/spy_tools.dart';
+import 'package:videosaver/screens/number_checker_screen.dart';
+import 'package:videosaver/screens/sound_sticker_page.dart';
+import 'package:videosaver/screens/tg_account.dart';
 import 'package:videosaver/screens/wallet_screen.dart';
 import 'package:videosaver/widgets/trim_bar.dart';
 
@@ -745,7 +749,19 @@ void main() {
     await _wait(t, 8);
     expect(find.text('Developed by Shamzzz'), findsOneWidget);
   });
-  shot('c6_whatsnew', () => const WhatsNewPage());
+  shot('c6_whatsnew', () => const WhatsNewPage(), then: (t) async {
+    for (var i = 1; i < 4; i++) {
+      await t.tap(find.text('Next'));
+      await _wait(t, 14);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/c6_whatsnew$i.png'));
+    }
+    expect(find.text('Start'), findsOneWidget);
+  });
+  shot('c6_dark', () { VC.apply(true); return const WhatsNewPage(); }, then: (t) async {
+    addTearDown(() => VC.apply(false));
+    await t.tap(find.text('Next'));
+    await _wait(t, 14);
+  });
   shot('c5_welcome', () => const WelcomePage());
   shot('9_invite_row', () => const Scaffold(body: SettingsScreen()), then: (t) async {
     await t.ensureVisible(find.byIcon(Icons.card_giftcard_rounded).first);
@@ -1118,6 +1134,34 @@ void main() {
     'code2': () => const PromoCodeScreen(),
     'iupdate': () => IphoneUpdatePage(updater: appUpdater),
   };
+  // the tools of the bot: the same looks, and the keyboard below
+  final tools = <String, Widget Function()>{
+    't_telegram': () => const TelegramManagePage(),
+    't_secret': () => const SecretPage(),
+    't_stego': () => const StegoPage(),
+    't_boom': () => const BoomPage(),
+    't_prank': () => const PrankPage(),
+    't_password': () => const PasswordPage(),
+    't_bulk': () => const BulkPage(),
+    't_replies': () => const RepliesPage(),
+    't_commands': () => const CommandsPage(),
+    't_check': () => const NumberCheckerScreen(),
+    't_sound': () => const SoundStickerPage(),
+    't_video': () => const ChatVideoPage(),
+    't_call': () => const VideoCallPage(),
+    't_seen': () => const LastSeenPage(),
+    't_report': () => const ReportPage(),
+    't_write': () => const ReportScreen(),
+    't_tg': () => const TgAccountPage(),
+    't_deleted': () => const DeletedPage(),
+    't_once': () => const ViewOncePage(),
+    't_status': () => const StatusesPage(),
+    't_calls': () => const CallsPage(),
+    't_blocked': () => const BlockedPage(),
+    't_mine': () => const MyMessagesScreen(),
+    't_chat': () => const ChatPage(jid: '94770000000@s.whatsapp.net', name: 'Kasun'),
+  };
+  pages.addAll(tools);
   for (final e in pages.entries) {
     testWidgets('size ${e.key}', (t) => http.runWithClient(() async {
           final old = FlutterError.onError;
@@ -1158,9 +1202,10 @@ void main() {
         }, () => _mock));
   }
   // the keyboard comes up in every box that can be written in: the box must keep it, and must not lie under it
-  for (final e in {...pages, 'telegram': () => const TelegramManagePage()}.entries) {
+  for (final e in pages.entries) {
     testWidgets('keyboard ${e.key}', (t) => http.runWithClient(() async {
           final old = FlutterError.onError;
+          final bad = <String>[];
           FlutterError.onError = (d) => debugPrint('KEYS ${e.key} threw ${d.exceptionAsString().split('\n').first}');
           try {
             for (final (w, h) in const [(360.0, 640.0), (360.0, 720.0), (360.0, 800.0), (412.0, 915.0)]) {
@@ -1186,6 +1231,7 @@ void main() {
                 final low = now == null ? 0.0 : (now.context.findRenderObject()! as RenderBox).localToGlobal(Offset(0, (now.context.findRenderObject()! as RenderBox).size.height)).dy;
                 final good = first && now != null && box.mounted && t.testTextInput.isVisible && low <= h - 300 + 1;
                 debugPrint('KEYS ${e.key} ${w.toInt()}x${h.toInt()} box $i: ${good ? 'fine' : 'BAD'} (focus at the tap $first, after $now, same box ${box.mounted}, keyboard ${t.testTextInput.isVisible}, bottom ${low.round()} of ${(h - 300).round()})'.replaceAll(RegExp(r'EditableTextState#\w+\([^)]*\)*'), 'yes'));
+                if (!good) bad.add('${e.key} $i');
                 if (!good && e.key.startsWith('home')) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/keys_${e.key}_${h.toInt()}.png'));
                 FocusManager.instance.primaryFocus?.unfocus();
                 t.view.viewInsets = FakeViewPadding.zero;
@@ -1200,6 +1246,7 @@ void main() {
             t.view.resetViewInsets();
             t.view.resetPadding();
             FlutterError.onError = old;
+            if (e.key.startsWith('home')) expect(bad, isEmpty);
           }
         }, () => _mock));
   }
