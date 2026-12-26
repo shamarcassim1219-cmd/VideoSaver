@@ -15,6 +15,7 @@ adb shell input keyevent 26; adb shell input keyevent 82; adb shell cmd statusba
 for i in $(seq 1 60); do adb logcat -d | grep -q "MUSICTEST LINE cut" && break; sleep 2; done
 adb shell svc wifi disable; adb shell svc data disable; echo "line off $(date +%T)" >> $D/steps.log; sleep 20
 adb shell svc wifi enable; adb shell svc data enable; echo "line on $(date +%T)" >> $D/steps.log
+adb shell cmd statusbar collapse; adb shell wm dismiss-keyguard
 for t in 0 1 2; do
   for i in $(seq 1 60); do adb logcat -d | grep -q "MUSICTEST TOUR $t" && break; sleep 1.5; done
   for k in a b c; do adb exec-out screencap -p > $D/tour_$t$k.png; adb shell input swipe 540 1500 540 700 700; sleep 1.6; done
