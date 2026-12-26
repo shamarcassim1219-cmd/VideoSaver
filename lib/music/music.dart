@@ -227,7 +227,8 @@ class Music extends ChangeNotifier {
           queue[at] = Song(id: o.id, title: s.title, artist: s.artist, album: s.album, thumb: o.thumb, ms: o.ms);
           playing = loading = true;
           notifyListeners();
-          return _do('set', {'songs': [for (final x in queue) x.toPlayer()], 'at': at, if (pos.value > 8000) 'pos': pos.value});
+          await _do('set', {'songs': [for (final x in queue) x.toPlayer()], 'at': at, if (pos.value > 8000) 'pos': pos.value});
+          return;
         }
       } catch (_) {}
       if (now != s) return;
