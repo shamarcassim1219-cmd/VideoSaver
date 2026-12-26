@@ -18,6 +18,7 @@ import 'package:flutter/services.dart';
 
 import '../core/account_api.dart';
 import '../core/bot_api.dart';
+import '../core/config.dart';
 import '../core/downloads.dart';
 import '../core/lang.dart';
 import '../core/look.dart';
@@ -36,7 +37,9 @@ import 'taste.dart';
 part 'music_card.dart';
 part 'music_lists.dart';
 part 'music_people.dart';
+part 'music_community.dart';
 part 'music_player.dart';
+part 'music_rows.dart';
 part 'music_search.dart';
 part 'music_settings.dart';
 
@@ -225,7 +228,7 @@ class _Shell extends StatelessWidget {
             });
           }
           return AnnotatedRegion<SystemUiOverlayStyle>(
-            value: VC.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+            value: barsFor(VC.dark),
             child: Scaffold(
               backgroundColor: VC.bg,
               resizeToAvoidBottomInset: false,
@@ -366,7 +369,7 @@ class _MusicPageHomeState extends State<MusicPageHome> {
                 PillItem(Icons.music_note_rounded, tx('Songs')),
                 PillItem(Icons.explore_rounded, tx('Explore')),
                 PillItem(Icons.library_music_rounded, tx('Library')),
-                PillItem(Icons.people_rounded, tx('Friends'), badge: n),
+                PillItem(Icons.people_rounded, tx('Community'), badge: n),
                 PillItem(Icons.emoji_events_rounded, tx('Boards')),
               ],
               selected: _tab,
@@ -419,70 +422,54 @@ Widget _shelfOf(BuildContext context, String t, List<Song> l) => Column(crossAxi
       ),
     ]);
 
-/// The songs of the first page, kept for some hours. The search shows the first row too.
+/// The songs of the first page. Another day: other songs. The search shows the first ones too.
 class _Fresh {
   static final _y = DateTime.now().year;
-  static final rows = [('Sinhala', 'sinhala songs'), ('Tamil', 'tamil hit songs $_y'), ('Hindi', 'hindi hit songs $_y'), ('English', 'top english hits $_y')];
   static final top = ValueNotifier<List<Song>?>(null);
-  static final got = <int, List<Song>>{};
-  static DateTime _when = DateTime(2000);
+  static Shelf trending = Shelf('Trending', const []);
+  static List<Shelf> rows = const [];
+  static int _day = 0;
   static Future<void>? _going;
 
+  static Shelf _trend() => Shelf('Trending', ['new sinhala songs $_y', 'sinhala trending songs $_y', 'aluth sindu $_y', 'sinhala hit songs $_y', 'new sinhala songs this week', 'sinhala viral songs', 'sinhala top songs $_y', 'new sinhala love songs $_y', 'new sinhala rap $_y'], tongue: 'sinhala');
+  static List<Shelf> _rows() => [
+        Shelf('Sinhala', const ['sinhala songs', 'best sinhala songs', 'sinhala hits', 'sinhala love songs', 'sinhala old songs', 'sinhala cover songs', 'sinhala band songs', 'sinhala sad songs', 'baila songs', 'sinhala duet songs', 'sinhala acoustic songs'], tongue: 'sinhala'),
+        Shelf('Tamil', ['tamil hit songs $_y', 'tamil songs', 'tamil melody songs', 'tamil love songs', 'anirudh songs', 'ar rahman tamil songs', 'tamil kuthu songs', 'yuvan shankar raja songs', 'tamil 2000s hits'], loved: true, tongue: 'tamil'),
+        Shelf('Hindi', ['hindi hit songs $_y', 'bollywood songs', 'arijit singh songs', 'hindi love songs', 'bollywood dance songs', 'hindi 90s songs', 'atif aslam songs', 'hindi sad songs', 'pritam songs'], loved: true, tongue: 'hindi'),
+        Shelf('English', ['top english hits $_y', 'pop hits', 'english love songs', 'ed sheeran songs', 'r&b hits', 'english songs 2010s', 'dance pop hits', 'rock classics', 'english acoustic songs'], loved: true),
+      ];
+
   static Future<void> load({bool again = false}) {
-    if (!again && top.value != null && DateTime.now().difference(_when).inHours < 3) return Future.value();
+    if (!again && top.value != null && _day == Shown.today()) return Future.value();
     return _going ??= _load().whenComplete(() => _going = null);
   }
 
   static Future<void> _load() async {
-    final l = await MusicApi.shelf('new sinhala songs $_y', loved: false);
-    if (l.isEmpty) throw Exception('empty');
-    // the ones heard already go to the back: something new stands in front
-    top.value = [...l.where((s) => !Taste.I.known(s.id)), ...l.where((s) => Taste.I.known(s.id))].take(10).toList();
-    _when = DateTime.now();
-    for (var i = 0; i < rows.length; i++) {
+    if (_day != Shown.today()) Shelf.fresh();
+    final t = _trend();
+    await t.more(10);
+    if (t.songs.isEmpty) throw Exception('empty');
+    _day = Shown.today();
+    trending = t;
+    final l = _rows();
+    rows = l;
+    top.value = [...t.songs];
+    for (final r in l) {
       try {
-        final l = await MusicApi.shelf(rows[i].$2, loved: i != 0);
-        if (l.length > 2) got[i] = l.where((s) => i != 0 || !top.value!.contains(s)).toList();
-        top.value = [...top.value!]; // tells the pages
+        await r.more(9);
+        if (rows != l) return;
+        top.value = [...t.songs]; // tells the pages
       } catch (_) {}
     }
   }
 }
 
-class _Tile extends StatelessWidget {
-  final String text;
-  final IconData icon;
-  final Color a, ink;
-  final VoidCallback onTap;
-  final double? width;
-  final double height;
-  const _Tile(this.text, this.icon, this.a, this.ink, this.onTap, {this.width, this.height = 92});
-  @override
-  Widget build(BuildContext context) => SizedBox(
-        width: width,
-        height: height,
-        child: DecoratedBox(
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(24), gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color.lerp(a, _white, .18)!.withAlpha(238), a.withAlpha(222)]), border: Border.all(color: _white.withAlpha(90))),
-          child: Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(24),
-              onTap: onTap,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Icon(icon, color: ink, size: 23), Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: ink, fontSize: 16.5, fontWeight: FontWeight.w800))]),
-              ),
-            ),
-          ),
-        ),
-      );
-}
-
 const _tones = [(Color(0xFFF2B33D), Color(0xFF3A2600)), (Color(0xFFCECBF6), Color(0xFF26215C)), (Color(0xFF9FE1CB), Color(0xFF04342C)), (Color(0xFFF5C4B3), Color(0xFF4A1B0C)), (Color(0xFFF4C0D1), Color(0xFF4B1528)), (Color(0xFFB5D9F4), Color(0xFF042C53))];
 
 /// The mixes that make themselves from what is heard here.
-List<(String, IconData, Future<List<Song>> Function())> _mixes() => [
-      (tx('Daily mix'), Icons.play_arrow_rounded, () async {
+/// The name, the sign, the covers on the card, and how the songs are found.
+List<(String, IconData, List<Song>, Future<List<Song>> Function())> _mixes() => [
+      (tx('Daily mix'), Icons.play_arrow_rounded, {...Music.I.liked, ...Taste.I.most(30), ...Music.I.recent}.where((s) => s.thumb.isNotEmpty).take(2).toList(), () async {
         final own = {...Music.I.liked.take(10), ...Taste.I.most(30).take(10)}.where((s) => !s.isLocal).toList()..shuffle();
         final seeds = own.isEmpty ? (_Fresh.top.value ?? await MusicApi.shelf('sinhala songs', loved: false)) : own;
         final out = <Song>{...own.take(6)};
@@ -491,15 +478,15 @@ List<(String, IconData, Future<List<Song>> Function())> _mixes() => [
         }
         return out.toList()..shuffle();
       }),
-      (tx('Discover'), Icons.explore_rounded, () async {
+      (tx('Discover'), Icons.explore_rounded, [for (final r in _Fresh.rows) ...r.songs.skip(6).take(1)].take(2).toList(), () async {
         final e = Endless();
         for (var i = 0; i < 3 && e.songs.length < 40; i++) {
           await e.next(_Fresh.top.value ?? const []);
         }
         return e.songs;
       }),
-      (tx('On repeat'), Icons.repeat_rounded, () async => Taste.I.most(30).take(40).toList()),
-      (tx('Rediscover'), Icons.history_rounded, () async => Taste.I.forgotten()),
+      (tx('On repeat'), Icons.repeat_rounded, Taste.I.most(30).where((s) => s.thumb.isNotEmpty).skip(2).take(2).toList(), () async => Taste.I.most(30).take(40).toList()),
+      (tx('Rediscover'), Icons.history_rounded, Taste.I.forgotten().where((s) => s.thumb.isNotEmpty).take(2).toList(), () async => Taste.I.forgotten()),
     ];
 
 class _HomeTab extends StatefulWidget {
@@ -548,7 +535,7 @@ class _HomeTabState extends State<_HomeTab> {
   Future<void> _next() async {
     final top = _Fresh.top.value;
     if (top == null || _more.busy) return;
-    _more.not([...top, for (final l in _Fresh.got.values) ...l.take(15)]);
+    _more.not([...top, for (final r in _Fresh.rows) ...r.songs]);
     final f = _more.next(top);
     _set();
     await f;
@@ -594,25 +581,27 @@ class _HomeTabState extends State<_HomeTab> {
             )
           else ...[
             _titleRow(tx('Trending')),
-            if (top == null) const _Wait(height: 200) else for (final (i, x) in top.indexed) _SongLine(x, () => Music.I.now == x ? Music.I.toggle() : Music.I.play(top, i)),
+            if (top == null) const _Wait(height: 300) else _BigCards(_Fresh.trending, key: ObjectKey(_Fresh.trending)),
             _titleRow(tx('Mixes')),
             SizedBox(
-              height: 118,
+              height: 132,
               child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 20), children: [
-                for (final (i, (t, icon, load)) in _mixes().indexed)
-                  Padding(padding: const EdgeInsets.only(right: 12), child: _Tile(t, icon, _tones[i].$1, _tones[i].$2, () => _open(context, SongList(t, load)), width: 128, height: 118)),
+                for (final (i, (t, icon, art, load)) in _mixes().indexed)
+                  Padding(padding: const EdgeInsets.only(right: 12), child: _ArtTile(t, icon, _tones[i].$1, _tones[i].$2, art, () => _open(context, SongList(t, load)), width: 172, height: 132)),
               ]),
             ),
             if (Music.I.recent.length > 2) _shelfOf(context, tx('Played lately'), Music.I.recent),
-            for (final (i, r) in _Fresh.rows.indexed)
-              if (_Fresh.got[i] != null) _shelfOf(context, r.$1, _Fresh.got[i]!),
+            for (final (i, r) in _Fresh.rows.indexed) i.isEven ? _CoverRow(r, key: ObjectKey(r)) : _TripleRow(r, key: ObjectKey(r)),
             if (_more.songs.isNotEmpty) _titleRow(tx('New for you')),
           ],
         ]),
         if (!_bad)
           SliverPadding(
             padding: EdgeInsets.zero,
-            sliver: SliverList.builder(itemCount: _more.songs.length, itemBuilder: (_, i) => _SongLine(_more.songs[i], () => Music.I.play(_more.songs, i))),
+            sliver: SliverList.builder(itemCount: _more.songs.length, itemBuilder: (_, i) {
+                  Shown.I.saw(_more.songs[i]);
+                  return _SongLine(_more.songs[i], () => Music.I.play(_more.songs, i));
+                }),
           ),
         SliverToBoxAdapter(
           child: Padding(

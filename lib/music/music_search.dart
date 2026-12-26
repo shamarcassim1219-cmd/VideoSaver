@@ -95,7 +95,7 @@ class _MusicSearchState extends State<MusicSearch> {
 
   /// Before anything is typed: the last words, what is trending, and moods.
   List<Widget> _start(BuildContext context) {
-    final top = _Fresh.top.value;
+    final top = _Fresh.top.value?.take(10).toList();
     return [
       if (_old.isNotEmpty)
         Padding(

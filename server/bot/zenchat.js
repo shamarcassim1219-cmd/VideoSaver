@@ -180,10 +180,10 @@ const shut = (u) => u.banned === 'auto' ? { error: 'zen_wait', message: 'Your ac
 
 const cleanText = (v) => String(typeof v === 'string' ? v : '').replace(/[\u0000-\u0009\u000b-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\n{4,}/g, '\n\n\n').trim()
 /** A photo or a voice message from the app: checked, made again, kept encrypted. */
-async function makeFile(b64, kind) {
+async function makeFile(b64, kind, keep = true) {
   const voice = kind === 'voice', buf = fromB64(b64, voice ? 2_500_000 : 3_500_000)
   if (!buf || (voice ? buf.toString('latin1', 4, 8) !== 'ftyp' : !kindOf(buf))) return { code: 400, error: 'bad_file', message: 'This file cannot be sent.' }
-  try { return { f: putFile(await remake(buf, kind), voice ? 'm4a' : 'jpg') } }
+  try { const b = await remake(buf, kind); return keep ? { f: putFile(b, voice ? 'm4a' : 'jpg') } : { buf: b } }
   catch (e) { return e.busy ? { code: 503, error: 'busy', message: 'Busy right now. Try again in a moment.' } : { code: 400, error: 'bad_file', message: 'This file cannot be sent.' } }
 }
 
@@ -195,7 +195,9 @@ function ping(u, fallback) {
   C.notify(acc, C.musicOpen?.(acc) ? 'Zanora Music' : 'Zen Chat', fallback, Object.keys(u.push || {}))
 }
 const S = zenSocial({ db: () => db, now, newId, save, userOf: (id) => userOf(id), face: (u, v) => face(u, v), shut: (u) => shut(u), blockedPair: (a, b) => blockedPair(a, b), limit: (...a) => limit(...a),
-  clean: cleanText, hasBadWord, makeFile, getFile, ping, linkOf, muted })
+  clean: cleanText, hasBadWord, makeFile: (b, k) => makeFile(b, k), getFile, ping, linkOf, muted })
+// the messages of the Community (community.js): reported here like all the others
+let R = { find: () => null, hide() {}, wipe: () => false, wipeAll() {}, file: () => null }
 
 // ---------------- messages ----------------
 const textOf = (m) => m.k === 'box' ? 'New message' : m.k === 'photo' ? '📷' : m.k === 'voice' ? '🎤' : m.text
@@ -351,10 +353,12 @@ function report(me, body) {
     where = 'status'
   } else if (body.mid) {
     const room = db.room.find((m) => m.id === body.mid && m.from === who.id)
-    const priv = room ? null : db.pairs[pairKey(me.id, who.id)]?.msgs.find((m) => m.id === body.mid && m.from === who.id)
-    msg = room || priv
+    const comm = room ? null : R.find(body.mid, who.id)
+    const priv = room || comm ? null : db.pairs[pairKey(me.id, who.id)]?.msgs.find((m) => m.id === body.mid && m.from === who.id)
+    msg = room || comm || priv
     if (!msg || msg.gone) return [404, { error: 'not_found', message: 'This message is not here any more.' }]
-    where = room ? 'room' : 'private'
+    where = room ? 'room' : comm ? 'community' : 'private'
+    if (comm) msg = { id: comm.id, k: comm.k === 'song' ? 'text' : comm.k, text: comm.text || (comm.song ? `[song] ${comm.song.title}` : ''), f: comm.f || '', at: comm.at }
     // locked: only the phone of the person who reports can say what was in it, and only this one message
     if (msg.k === 'box') msg = { id: msg.id, k: 'text', text: cleanText(body.said).slice(0, 1000) || '(photo, voice message or song)', f: '', at: msg.at, said: true }
   }
@@ -367,6 +371,7 @@ function report(me, body) {
   r.by.push({ id: me.id, why, at: now(), ...(me.phone ? { ph: me.phone } : {}) })
   r.at = now()
   if (msg && where === 'room' && new Set(r.by.map((b) => b.ph || b.id)).size >= db.rules.hide && !msg.hid) { msg.hid = true; msg.seq = nextSeq(); wake('all'); S.warn(who, 'hidden') }
+  if (where === 'community' && new Set(r.by.map((b) => b.ph || b.id)).size >= db.rules.hide && !R.find(msg.id)?.hid) { R.hide(msg.id, true); S.warn(who, 'hidden') }
   if (where === 'status' && new Set(r.by.map((b) => b.ph || b.id)).size >= db.rules.hide && db.stats.some((x) => x.id === msg.id)) { db.stats = db.stats.filter((x) => x.id !== msg.id); S.warn(who, 'hidden') }
   // people, not accounts: many accounts on one phone are one person
   const people = new Set(db.reports.filter((x) => x.state === 'open' && x.who === who.id).flatMap((x) => x.by.filter((b) => now() - b.at < 7 * DAY).map((b) => b.ph || b.id)))
@@ -538,7 +543,9 @@ export async function zenApp(req, res, url, body, { acc, sendFile, music = false
 }
 
 /** For music.js: the people, without their accounts going any further. */
-export const zenPeople = { of: (acc) => db.users[acc], byId: (id) => userOf(id), accOf: (id) => byId.get(id), face: (u, v) => face(u, v), follows: (a, b) => S.follows(a, b), followersOf: (u) => S.followersOf(u), blockedPair: (a, b) => blockedPair(a, b), shut: (u) => shut(u) }
+export const zenPeople = { of: (acc) => db.users[acc], byId: (id) => userOf(id), accOf: (id) => byId.get(id), face: (u, v) => face(u, v), follows: (a, b) => S.follows(a, b), followersOf: (u) => S.followersOf(u), blockedPair: (a, b) => blockedPair(a, b), shut: (u) => shut(u),
+  byName: (n) => Object.values(db.users).find((u) => u.name === n && !u.banned), online: (id) => online(id), here: (id) => { live.set(id, now()) }, makeFile: (b, k) => makeFile(b, k, false),
+  reportsFrom: (x) => { R = x }, reportFiles: () => db.reports.map((r) => r.msg?.f) }
 
 /** The account was deleted: the person, all the messages and the files go. */
 export function zenForget(acc) {
@@ -571,7 +578,7 @@ function adminState() {
 export async function zenAdmin(req, res, url, body, sendFile) {
   const send = C.send
   if (url.pathname === '/admin/zen/file') {
-    const f = getFile(body.user ? userOf(body.user)?.photo : db.reports.find((r) => r.id === body.id)?.msg?.f)
+    const n = body.user ? userOf(body.user)?.photo : db.reports.find((r) => r.id === body.id)?.msg?.f, f = getFile(n) || R.file(n)
     return f ? sendFile({ data: f, mime: f.toString('latin1', 4, 8) === 'ftyp' ? 'audio/mp4' : 'image/jpeg' }) : send(res, 404, { error: 'not_found' })
   }
   if (req.method !== 'POST') return send(res, 200, adminState())
@@ -590,16 +597,19 @@ export async function zenAdmin(req, res, url, body, sendFile) {
     const real = r?.msg ? (db.room.find((m) => m.id === r.msg.id) || Object.values(db.pairs).flatMap((x) => x.msgs).find((m) => m.id === r.msg.id)) : null
     if (act === 'dismiss') {   // nothing wrong with it: everything the reports did by themselves is taken back
       if (real?.hid) { real.hid = false; real.seq = nextSeq() }
+      if (r?.where === 'community') R.hide(r.msg.id, false)
       if (r) r.state = 'done'
       if (u?.banned === 'auto') u.banned = ''
       if (u?.muteBy === 'auto') { u.muteUntil = 0; u.muteBy = '' }
     } else if (act === 'remove') {
+      if (r?.where === 'community') R.wipe(r.msg.id)
       if (real) { real.gone = true; real.text = ''; real.f = ''; delete real.box; delete real.re; real.seq = nextSeq() }
       if (r) r.state = 'done'
     } else if (act === 'warn' && u) { S.warn(u, 'warn') }
     else if (act === 'mute' && u) { S.warn(u, 'quiet', { until: now() + Math.min(720, Math.max(1, Math.round(+body.hours) || 24)) * 3600_000 }); u.muteUntil = now() + Math.min(720, Math.max(1, Math.round(+body.hours) || 24)) * 3600_000; u.muteBy = 'team' }
     else if (act === 'ban' && u) {
       u.banned = 'team'
+      R.wipeAll(u.id)
       S.warn(u, 'out')
       db.stats = db.stats.filter((x) => x.u !== u.id)
       if (u.phone) db.banPhones[u.phone] = now()

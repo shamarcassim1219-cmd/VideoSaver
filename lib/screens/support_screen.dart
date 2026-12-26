@@ -336,7 +336,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
         final waiting = !closed && (_t?['typing'] == true || (ai && msgs.isNotEmpty && msgs.last['from'] == 'user'));
         final queue = closed ? null : _t?['queue'] as Map?;
         return AnnotatedRegion<SystemUiOverlayStyle>(
-          value: SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent), // white signs on the green top
+          value: barsFor(true, VC.bg).copyWith(systemNavigationBarIconBrightness: VC.dark ? Brightness.light : Brightness.dark), // white signs on the green top
           child: Scaffold(
           body: Column(children: [
             _head(live, report ? tr('subj_${_t!['subject']}') : live ? 'Shamzzz team' : 'Zanora Help', live && !report ? tx('In this chat with you') : report ? 'Shamzzz team' : tx('AI assistant')),

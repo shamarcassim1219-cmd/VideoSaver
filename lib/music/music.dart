@@ -122,6 +122,7 @@ class Music extends ChangeNotifier {
       sound.read(jsonDecode(p.getString('musicSound') ?? '{}') as Map);
     } catch (_) {}
     Taste.I.start(p);
+    Shown.I.start(p);
     look = PlayerLook.values[(p.getInt('musicLook') ?? 0).clamp(0, 2)];
     notifyListeners();
     if (isIos) IosSound.start();

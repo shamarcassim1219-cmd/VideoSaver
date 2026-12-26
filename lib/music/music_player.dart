@@ -48,7 +48,7 @@ class _PlayerPageState extends State<PlayerPage> {
           final full = _tab == 0 && m.look == PlayerLook.full;
           final size = MediaQuery.sizeOf(context);
           return AnnotatedRegion<SystemUiOverlayStyle>(
-            value: SystemUiOverlayStyle.light,
+            value: barsFor(true, const Color(0xFF17171B)),
             child: AnimatedContainer(
               duration: Duration(milliseconds: _down == 0 ? 220 : 0),
               curve: Curves.easeOutCubic,

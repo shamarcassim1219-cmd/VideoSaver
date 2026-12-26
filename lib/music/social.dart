@@ -86,8 +86,8 @@ class Jam extends ChangeNotifier {
   List<Map> get queue => ((now?['queue'] as List?) ?? const []).cast<Map>();
   int get index => (now?['index'] as num?)?.toInt() ?? 0;
 
-  Future<void> start(List<Song> songs, {int pos = 0, bool open = true}) async {
-    final d = await Social.musicPost('jam/start', {'songs': [for (final s in songs.where((s) => !s.isLocal).take(50)) s.toJson()], 'pos': pos, 'open': open});
+  Future<void> start(List<Song> songs, {int pos = 0, bool open = true, bool all = false}) async {
+    final d = await Social.musicPost('jam/start', {'songs': [for (final s in songs.where((s) => !s.isLocal).take(50)) s.toJson()], 'pos': pos, 'open': open, 'all': all});
     _in((d['jam'] as Map).cast<String, dynamic>());
   }
 

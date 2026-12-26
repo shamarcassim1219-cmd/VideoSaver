@@ -9,6 +9,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { readSecure, writeSecure } from './vault.js'
 import { hasBadWord } from './badwords.js'
+import { initCommunity, communityApp, communityForget } from './community.js'
 
 const MIN = 60_000, HOUR = 3600_000, DAY = 86400_000, LK = 5.5 * HOUR
 export const CATS = ['all', 'si', 'love', 'night', 'jam']
@@ -43,6 +44,7 @@ export function initMusic(dataDir, ctx, people) {
   file = path.join(dir, 'state')
   db = { ...fresh(), ...readSecure(file, {}) }
   if (!['on', 'test', 'off'].includes(db.mode)) db.mode = 'on'
+  initCommunity(dataDir, ctx, people, cleanSong)
   tidy()
   setInterval(tidy, 5 * MIN).unref()
   process.once('exit', () => { if (saveT) try { saveNow() } catch {} })
@@ -176,7 +178,7 @@ const place = (j) => j.playing ? j.pos + (now() - j.at) : j.pos
 function change(j) { j.v++; j.seen = now(); wake(j.id) }
 function jamOut(j, me) {
   return {
-    id: j.id, title: j.title, code: j.code, open: j.open, host: j.host, mine: j.host === me.id, v: j.v, index: j.index, playing: j.playing, pos: Math.max(0, Math.round(place(j))), perms: j.perms,
+    id: j.id, title: j.title, code: j.code, open: j.open, all: j.all, host: j.host, mine: j.host === me.id, v: j.v, index: j.index, playing: j.playing, pos: Math.max(0, Math.round(place(j))), perms: j.perms,
     queue: j.queue.map((q) => ({ qid: q.qid, song: q.song, by: P.byId(q.by)?.name || '' })),
     members: [...j.members.keys()].map((id) => P.byId(id)).filter(Boolean).map((u) => ({ ...P.face(u, me), host: u.id === j.host })),
     lines: j.lines.filter((l) => !l.from || !me.blocked?.includes(l.from))
@@ -193,12 +195,14 @@ function leave(j, me, k = 'left') {
 /** Goes to a song of the list. */
 function goTo(j, i) { j.index = Math.min(Math.max(0, i), Math.max(0, j.queue.length - 1)); j.pos = 0; j.at = now(); j.playing = j.queue.length > 0 }
 
+/** May this person come in without the code: a friend is in it, or it was opened for everybody in the Community. */
+const mayJoin = (j, me) => j.open && (j.all || [...j.members.keys()].some((id) => { const u = P.byId(id); return u && P.follows(u, me) && P.follows(me, u) }))
 async function jamRoute(p, post, me, body, res) {
   const stop = P.shut(me)
   if (p === 'jams') {
-    const l = [...jams.values()].filter((j) => j.members.has(me.id) || (j.open && [...j.members.keys()].some((id) => { const u = P.byId(id); return u && P.follows(u, me) && P.follows(me, u) })))
+    const l = [...jams.values()].filter((j) => j.members.has(me.id) || mayJoin(j, me))
       .filter((j) => j.members.has(me.id) || (!j.out.has(me.id) && !P.blockedPair(me, P.byId(j.host))))
-    return [200, { ok: true, jams: l.slice(0, 30).map((j) => ({ id: j.id, title: j.title, count: j.members.size, mine: j.members.has(me.id), song: j.queue[j.index]?.song || null, people: [...j.members.keys()].slice(0, 3).map((id) => P.face(P.byId(id), me)) })) }]
+    return [200, { ok: true, jams: l.slice(0, 30).map((j) => ({ id: j.id, title: j.title, count: j.members.size, mine: j.members.has(me.id), all: j.all && j.open, full: j.members.size >= JAM.people, song: j.queue[j.index]?.song || null, people: [...j.members.keys()].slice(0, 3).map((id) => P.face(P.byId(id), me)) })) }]
   }
   if (p === 'jam') {   // waits until something in it changes
     const j = jams.get(String(body.jam || ''))
@@ -221,7 +225,7 @@ async function jamRoute(p, post, me, body, res) {
     if (old) leave(old, me)
     starts.set(me.id, { day: d, n: (s?.day === d ? s.n : 0) + 1 })
     const songs = (Array.isArray(body.songs) ? body.songs : []).slice(0, 50).map(cleanSong).filter(Boolean)
-    const j = { id: newId(8), code: crypto.randomInt(100_000, 1_000_000) + '', title: `${me.name}'s Jam`, host: me.id, open: body.open !== false, made: now(), seen: now(), v: 1, members: new Map([[me.id, now()]]), out: new Set(),
+    const j = { id: newId(8), code: crypto.randomInt(100_000, 1_000_000) + '', title: `${me.name}'s Jam`, host: me.id, open: body.open !== false, all: body.all === true, made: now(), seen: now(), v: 1, members: new Map([[me.id, now()]]), out: new Set(),
       queue: songs.map((song) => ({ qid: newId(4), song, by: me.id })), index: 0, playing: songs.length > 0, pos: Math.max(0, Math.min(+body.pos || 0, songs[0]?.ms || 0)), at: now(), lines: [], perms: { add: true, control: false } }
     while ([...jams.values()].some((x) => x.code === j.code)) j.code = crypto.randomInt(100_000, 1_000_000) + ''
     jams.set(j.id, j)
@@ -231,7 +235,7 @@ async function jamRoute(p, post, me, body, res) {
     if (limit('jj|' + me.id, 12, 10 * MIN)) return [429, { error: 'slow', message: 'Too many tries. Wait a little.' }]   // the code has 6 numbers: nobody can try them all
     const code = String(body.code || ''), j = code ? [...jams.values()].find((x) => x.code === code) : jams.get(String(body.jam || ''))
     const h = j && P.byId(j.host)
-    const invited = j && (code || (j.open && [...j.members.keys()].some((id) => { const u = P.byId(id); return u && P.follows(u, me) && P.follows(me, u) })))
+    const invited = j && (code || mayJoin(j, me))
     if (!j || !h || !invited || j.out.has(me.id) || P.blockedPair(me, h)) return [404, { error: 'jam_over', message: 'This Jam is not here.' }]
     if (!j.members.has(me.id)) {
       if (j.members.size >= JAM.people) return [429, { error: 'full', message: 'This Jam is full.' }]
@@ -288,6 +292,7 @@ async function jamRoute(p, post, me, body, res) {
     if (!host) return no
     for (const k of ['add', 'control']) if (typeof body[k] === 'boolean') j.perms[k] = body[k]
     if (typeof body.open === 'boolean') j.open = body.open
+    if (typeof body.all === 'boolean') { j.all = body.all; if (j.all) j.open = true }
   } else if (act === 'kick') {
     const u = P.byId(body.user)
     if (!host || !u || u.id === me.id) return no
@@ -299,7 +304,7 @@ async function jamRoute(p, post, me, body, res) {
 }
 
 /** The app's routes, /api/music/*. */
-export async function musicApp(req, res, url, body, { acc }) {
+export async function musicApp(req, res, url, body, { acc, sendFile }) {
   const send = C.send, p = url.pathname.slice('/api/music/'.length), post = req.method === 'POST'
   // asked by every phone with the app, also without a login: is Zane Music open?
   if (p === 'open') return send(res, 200, { ok: true, open: musicOpen(acc) })
@@ -326,6 +331,7 @@ export async function musicApp(req, res, url, body, { acc }) {
   if (!me) return send(res, 403, { error: 'zen_join', message: 'Choose your name first.' })
   if (me.banned) return send(res, 403, P.shut(me))
   if (p === 'friends') return send(res, 200, { ok: true, me: P.face(me), friends: friends(me), jam: jamOf(me.id)?.id || '' })
+  if (p === 'community' || p.startsWith('community/')) { const r = await communityApp(p, post, me, body, res, sendFile); return r ? send(res, ...r) : undefined }
   if (p === 'person') {
     const o = P.byId(body.u)
     if (!o || o.banned || (P.blockedPair(me, o) && !me.blocked?.includes(o.id))) return send(res, 404, { error: 'not_found', message: 'This person is not here any more.' })
@@ -339,7 +345,7 @@ export async function musicApp(req, res, url, body, { acc }) {
 /** The account was deleted. */
 export function musicForget(acc) {
   const me = P.of?.(acc)
-  if (me) { nowOn.delete(me.id); const j = jamOf(me.id); if (j) leave(j, me) }
+  if (me) { communityForget(me.id); nowOn.delete(me.id); const j = jamOf(me.id); if (j) leave(j, me) }
   ears.delete(acc)
   if (db.users[acc]) { delete db.users[acc]; saveNow() }
 }

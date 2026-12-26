@@ -84,7 +84,7 @@ class _NeedMeState extends State<_NeedMe> {
 
   @override
   Widget build(BuildContext context) {
-    if (!AccountApi.I.loggedIn) return Padding(padding: const EdgeInsets.only(top: 120), child: Center(child: Text(tx('Log in to Zanebot first.'), style: TextStyle(color: VC.text, fontSize: 16))));
+    if (!AccountApi.I.loggedIn) return Padding(padding: const EdgeInsets.only(top: 120), child: Center(child: Text(tx('Log in to Zanora first.'), style: TextStyle(color: VC.text, fontSize: 16))));
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 30, 20, 0),
       child: Glass(
@@ -123,7 +123,9 @@ class _FriendsTab extends StatefulWidget {
 class _FriendsTabState extends State<_FriendsTab> with WidgetsBindingObserver {
   List<Map> _friends = [], _jams = [], _pairs = [], _asks = [];
   final _last = <String, String>{}; // the last message of a chat, opened
-  bool _ready = false;
+  bool _ready = false, _joining = false;
+  static Map? _com; // the Community; null = a server that does not know it yet
+  static int _side = 0;
   String _err = '';
   Timer? _t;
 
@@ -151,12 +153,17 @@ class _FriendsTabState extends State<_FriendsTab> with WidgetsBindingObserver {
         if (mounted) setState(() => (_ready = true, _err = ''));
         return;
       }
-      final r = await Future.wait([Social.music('friends'), Social.music('jams'), Social.get('list'), Social.get('news', {'box': 'followers'})]);
+      final r = await Future.wait([
+        Social.music('friends'), Social.music('jams'), Social.get('list'), Social.get('news', {'box': 'followers'}),
+        Social.music('community').catchError((Object e) => e is BotError && e.code == 'not_found' ? <String, dynamic>{} : throw e),
+      ]);
+      _com = r[4]['channels'] is List ? r[4] : null;
       _friends = ((r[0]['friends'] as List?) ?? const []).cast<Map>();
       _jams = ((r[1]['jams'] as List?) ?? const []).cast<Map>();
       _pairs = ((r[2]['pairs'] as List?) ?? const []).cast<Map>();
       _asks = [for (final x in ((r[3]['items'] as List?) ?? const []).cast<Map>()) if (x['k'] == 'request') x];
-      Social.I.unread.value = _pairs.fold(0, (a, p) => a + ((p['new'] as num?)?.toInt() ?? 0)) + _asks.length;
+      final mine = _forMe, all = ((_com?['channels'] as List?) ?? const []).cast<Map>();
+      Social.I.unread.value = mine > 0 ? mine : all.any((c) => ((c['new'] as num?) ?? 0) > 0) ? -1 : 0;
       for (final p in _pairs) {
         final m = (p['last'] as Map?) ?? const {};
         _last['${p['id']}'] = await wordsOf(m, '${p['id']}');
@@ -168,6 +175,40 @@ class _FriendsTabState extends State<_FriendsTab> with WidgetsBindingObserver {
     if (mounted) setState(() => _ready = true);
   }
 
+  int get _forMe => _pairs.fold<int>(0, (a, p) => a + ((p['new'] as num?)?.toInt() ?? 0)) + _asks.length;
+
+  Future<void> _join() async {
+    if (_joining) return;
+    final member = _com?['member'] == true;
+    if (member) {
+      final ok = await showModalBottomSheet<bool>(context: context, backgroundColor: VC.dialog, showDragHandle: true, builder: (s) => SafeArea(child: ListTile(leading: Icon(Icons.logout_rounded, color: VC.red), title: Text(tx('Leave the Community'), style: TextStyle(color: VC.red)), onTap: () => Navigator.pop(s, true))));
+      if (ok != true) return;
+    }
+    setState(() => _joining = true);
+    try {
+      _com = await Social.musicPost(member ? 'community/leave' : 'community/join', {});
+    } catch (e) {
+      if (mounted) _say(context, Social.why(e));
+    }
+    if (mounted) setState(() => _joining = false);
+  }
+
+  /// The Community: the card, a Jam that goes on, the channels.
+  List<Widget> _community(BuildContext context, Map com) => [
+        Padding(padding: const EdgeInsets.fromLTRB(20, 14, 20, 0), child: _ComCard(com, busy: _joining, join: _join, members: () => _go(const MembersPage()))),
+        if (_jams.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(20, 12, 20, 0), child: _jam(_jams.first)),
+        Padding(padding: const EdgeInsets.fromLTRB(20, 12, 20, 0), child: _ChanList(((com['channels'] as List?) ?? const []).cast<Map>(), (id) => _go(ChannelPage(id)))),
+      ];
+
+  Widget _jam(Map j) => _JamCard('${j['title']}', tx('{n} listening', {'n': '${j['count']}'}), ((j['people'] as List?) ?? const []).cast<Map>(), j['mine'] == true ? tx('Open') : tx('Join'), () async {
+        try {
+          if (j['mine'] != true || !Jam.I.on) await Jam.I.join(jam: '${j['id']}');
+          if (mounted) _go(const JamPage());
+        } catch (e) {
+          if (mounted) _say(context, Social.why(e));
+        }
+      });
+
   Future<void> _go(Widget w) async {
     await Navigator.of(context).push(smoothRoute(w));
     if (mounted) _load();
@@ -175,19 +216,23 @@ class _FriendsTabState extends State<_FriendsTab> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final me = Social.I.me, live = _friends.where((f) => f['song'] is Map).toList();
+    final me = Social.I.me, com = _com, live = _friends.where((f) => f['song'] is Map).toList();
     return RefreshIndicator(
       color: VC.green,
       onRefresh: _load,
       child: ListView(padding: EdgeInsets.only(bottom: _under(context, nav: true)), children: [
-        _TabHead(tx('Friends'), me == null ? null : Row(mainAxisSize: MainAxisSize.min, children: [_Round(Icons.person_add_alt_1_rounded, tx('Find people'), () => _go(const FindPeople()), color: VC.green, size: 22), const SizedBox(width: 8), GestureDetector(onTap: () => _go(PersonPage('${me['id']}')), child: Face(me, size: 46, dot: false))])),
+        _TabHead(tx('Community'), me == null ? null : Row(mainAxisSize: MainAxisSize.min, children: [_Round(Icons.person_add_alt_1_rounded, tx('Find people'), () => _go(const FindPeople()), color: VC.green, size: 22), const SizedBox(width: 8), GestureDetector(onTap: () => _go(PersonPage('${me['id']}')), child: Face(me, size: 46, dot: false))])),
         if (!_ready)
           const _Wait(height: 260)
         else if (_err.isNotEmpty && _pairs.isEmpty && _friends.isEmpty)
           Padding(padding: const EdgeInsets.fromLTRB(30, 90, 30, 0), child: Column(children: [Text(_err, textAlign: TextAlign.center, style: TextStyle(color: VC.text, fontSize: 15)), const SizedBox(height: 14), FilledButton(onPressed: _load, child: Text(tx('Try again')))]))
         else if (me == null)
           _NeedMe(_load)
-        else ...[
+        else if (com != null) ...[
+          _Sides(_side, _forMe, (i) => setState(() => _side = i)),
+          if (_side == 0) ..._community(context, com),
+        ],
+        if (_ready && me != null && !(_err.isNotEmpty && _pairs.isEmpty && _friends.isEmpty) && (com == null || _side == 1)) ...[
           for (final a in _asks) _ask1(a),
           if (live.isNotEmpty) ...[
             _titleRow(tx('Listening now')),
@@ -214,14 +259,7 @@ class _FriendsTabState extends State<_FriendsTab> with WidgetsBindingObserver {
               for (final j in _jams)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
-                  child: _JamCard('${j['title']}', tx('{n} listening', {'n': '${j['count']}'}), ((j['people'] as List?) ?? const []).cast<Map>(), j['mine'] == true ? tx('Open') : tx('Join'), () async {
-                    try {
-                      if (j['mine'] != true || !Jam.I.on) await Jam.I.join(jam: '${j['id']}');
-                      if (mounted) _go(const JamPage());
-                    } catch (e) {
-                      if (mounted) _say(context, Social.why(e));
-                    }
-                  }),
+                  child: _jam(j),
                 ),
               if (!_jams.any((j) => j['mine'] == true)) _JamCard(tx('Start a Jam'), tx('Listen together'), const [], tx('Start'), () => startJam(context)),
             ]),
@@ -298,6 +336,7 @@ Future<void> startJam(BuildContext context) async {
     builder: (s) => SafeArea(
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         ListTile(leading: Icon(Icons.group_rounded, color: VC.green), title: Text(tx('Friends can join'), style: TextStyle(color: VC.text)), onTap: () => Navigator.pop(s, 0)),
+        ListTile(leading: Icon(Icons.public_rounded, color: VC.green), title: Text(tx('Everybody can join'), style: TextStyle(color: VC.text)), onTap: () => Navigator.pop(s, 3)),
         ListTile(leading: Icon(Icons.lock_rounded, color: VC.green), title: Text(tx('Only with a code'), style: TextStyle(color: VC.text)), onTap: () => Navigator.pop(s, 1)),
         ListTile(leading: Icon(Icons.pin_rounded, color: VC.green), title: Text(tx('I have a code'), style: TextStyle(color: VC.text)), onTap: () => Navigator.pop(s, 2)),
       ]),
@@ -310,7 +349,7 @@ Future<void> startJam(BuildContext context) async {
       if (c == null || c.length != 6) return;
       await Jam.I.join(code: c);
     } else {
-      await Jam.I.start(n == null ? const [] : m.queue.sublist(m.at).take(30).toList(), pos: m.pos.value, open: how == 0);
+      await Jam.I.start(n == null ? const [] : m.queue.sublist(m.at).take(30).toList(), pos: m.pos.value, open: how != 1, all: how == 3);
     }
     if (context.mounted) _open(context, const JamPage());
   } catch (e) {
@@ -1195,6 +1234,7 @@ class _PickFriendState extends State<PickFriend> {
   Widget build(BuildContext context) => _Shell((context) => ListView(padding: EdgeInsets.only(bottom: _under(context)), children: [
         _BackHead(tx('Send to a friend')),
         Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 8), child: Glass(radius: 22, padding: const EdgeInsets.all(10), child: Row(children: [Cover(widget.song, size: 50), const SizedBox(width: 12), Expanded(child: Text(widget.song.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, color: VC.text)))]))),
+        ListTile(contentPadding: const EdgeInsets.symmetric(horizontal: 20), leading: Container(width: 48, height: 48, decoration: BoxDecoration(color: _chans['music']!.$3, borderRadius: BorderRadius.circular(17)), child: Icon(_chans['music']!.$2, color: _white)), title: Text(tx('Community'), style: TextStyle(fontWeight: FontWeight.w700, color: VC.text)), trailing: Icon(Icons.send_rounded, color: VC.green), onTap: () => Navigator.of(context).pushReplacement(smoothRoute(ChannelPage('music', song: widget.song)))),
         if (_l == null) const _Wait(height: 200) else if (_l!.isEmpty) Padding(padding: const EdgeInsets.all(40), child: Center(child: TextButton(onPressed: () => _open(context, const FindPeople()), child: Text(tx('Find people'))))),
         for (final u in _l ?? const <Map>[]) ListTile(contentPadding: const EdgeInsets.symmetric(horizontal: 20), leading: Face(u), title: Text(_nameOf(u), style: TextStyle(fontWeight: FontWeight.w700, color: VC.text)), trailing: Icon(Icons.send_rounded, color: VC.green), onTap: () => Navigator.of(context).pushReplacement(smoothRoute(FriendChat(u.cast<String, dynamic>(), song: widget.song)))),
       ]));
@@ -1259,7 +1299,7 @@ class _JamPageState extends State<JamPage> {
             });
           }
           return AnnotatedRegion<SystemUiOverlayStyle>(
-            value: SystemUiOverlayStyle.light,
+            value: barsFor(true, const Color(0xFF0A1412)),
             child: Scaffold(
               backgroundColor: const Color(0xFF0A1412),
               body: Stack(children: [

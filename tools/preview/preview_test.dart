@@ -153,6 +153,8 @@ Future<Map> _friendOpens(String box) async {
 
 Map<String, Object?> _s1(int i) => MusicApi.songsIn(jsonDecode(File('tools/preview/music/s_song.json').readAsStringSync()))[i].toJson();
 bool _jamOn = false;
+bool _comIn = true;
+final _comSent = <Map>[];
 Future<http.Response> _social(http.Request r, int now) async {
   final p = r.url.path.split('/').skip(2).join('/');
   Map u(String id, String n, [bool on = true]) => {'id': id, 'name': n, 'pv': 0, 'online': on};
@@ -177,6 +179,33 @@ Future<http.Response> _social(http.Request r, int now) async {
       {'id': '5', 'at': now - 100000, 'seq': 5, 'me': false, 'k': 'box', 'box': (await _friendBox({'t': 'text', 'x': 'changed on the way'})).replaceRange(200, 204, 'AAAA')},
       {'id': '6', 'at': now - 50000, 'seq': 6, 'me': true, 'k': 'gone'},
     ]});
+  }
+  if (p.startsWith('music/community')) {
+    final role = {'a4': 'helper'};
+    if (p == 'music/community' || p.endsWith('/join') || p.endsWith('/leave')) {
+      if (p.endsWith('/join')) _comIn = true;
+      Map ch(String id, int n, String name, String text, int min) => {'id': id, 'new': _comIn ? n : 0, 'last': {'name': name, 'text': text, 'at': now - min * 60000}};
+      return _j({'ok': true, 'member': _comIn, 'role': '', 'members': 1248, 'online': 36, 'faces': [u('a1', 'nimali'), u('a2', 'ravi_'), u('a5', 'dilini'), u('a6', 'tharu'), u('a4', 'sahan99')],
+        'channels': [ch('news', 1, 'Shamzzz', 'Zanora 1.3 is here', 260), ch('general', 12, 'nimali', 'හැමෝටම සුබ සන්ධ්‍යාවක්', 2), ch('music', 4, 'ravi_', '🎵 Hitha Nambara', 5), ch('help', 0, 'sahan99', 'It works now, thank you', 70), ch('ideas', 0, 'dilini', 'A sleep timer', 190), {'id': 'bugs', 'last': null, 'new': 0}]});
+    }
+    if (p.endsWith('/members')) return _j({'ok': true, 'total': 7, 'people': [{...u('a9', 'shamzzz_lk'), 'role': 'team'}, {...u('a4', 'sahan99'), 'role': 'helper', 'follows': true, 'back': true}, {...u('a1', 'nimali'), 'follows': true, 'back': true}, {...u('a5', 'dilini'), 'follows': true, 'back': false}, u('a6', 'tharu'), {...u('a2', 'ravi_', false), 'asked': true}, {...me, 'me': true}]});
+    if (p.endsWith('/like')) { final b = jsonDecode(r.body) as Map; return _j({'ok': true, 'msg': {'id': b['mid'], 'at': now - 90000, 'seq': now, 'from': 'a2', 'me': false, 'k': 'text', 'text': 'liked now', 'likes': [{'e': b['e'], 'n': 1, 'me': true}]}}); }
+    if (p.endsWith('/send')) { final b = jsonDecode(r.body) as Map; _comSent.add(b); return _j({'ok': true, 'msg': {'id': 'n${_comSent.length}', 'at': now, 'seq': now, 'from': 'me1', 'me': true, 'k': b['song'] == null ? 'text' : 'song', 'text': b['text'], 'song': b['song']}}); }
+    if (p.endsWith('/chat')) {
+      final news = r.url.queryParameters['ch'] == 'news';
+      final st = {'ok': true, 'sig': 's', 'online': 36, 'member': _comIn, 'write': _comIn && !news, 'role': '', 'typing': [], 'pin': {'id': '1', 'name': 'Shamzzz', 'text': 'Be kind. No links to other groups.'}};
+      if (r.url.queryParameters['after'] != null) { await Future.delayed(const Duration(seconds: 15)); return _j({...st, 'msgs': [], 'people': {}}); }
+      Map m(String id, String from, int min, Map more) => {'id': id, 'at': now - min * 60000, 'seq': now - min * 60000, 'from': from, 'me': from == 'me1', ...more};
+      return _j({...st, 'more': false, 'people': {'team': {'id': 'team', 'name': 'Shamzzz', 'role': 'team'}, for (final (i, n) in const [('a1', 'nimali'), ('a2', 'ravi_'), ('a4', 'sahan99')]) i: {...u(i, n), 'role': role[i] ?? ''}, 'me1': me}, 'msgs': [
+        m('1', 'team', 40, {'k': 'text', 'text': 'What are you all listening to tonight? https://zanebot.online', 'likes': [{'e': '❤️', 'n': 21}, {'e': '🔥', 'n': 8}]}),
+        if (!news) ...[
+          m('2', 'a2', 22, {'k': 'text', 'text': 'මේක අහලා බලන්න'}), m('3', 'a2', 21, {'k': 'song', 'song': _s1(1), 'likes': [{'e': '❤️', 'n': 8, 'me': true}]}),
+          m('4', 'a1', 14, {'k': 'voice', 'secs': 12}), m('5', 'me1', 6, {'k': 'text', 'text': '@ravi_ this one is so good', 're': {'id': '3', 'name': 'ravi_', 'text': '🎵 Hitha Nambara Thaleta'}}),
+          m('6', 'a4', 3, {'k': 'gone'}), m('7', 'a4', 2, {'k': 'text', 'text': 'Update the app when the VPN is on'}),
+        ],
+      ]});
+    }
+    return _j({'ok': true});
   }
   if (p == 'music/open') return _j({'ok': true, 'open': true});
   if (p == 'music/see') return _j({'ok': true, 'see': {'board': true, 'now': true}});
@@ -409,10 +438,10 @@ Future<void> _start(WidgetTester t, {bool login = true}) async {
     m.setMockMethodCallHandler(MethodChannel(n), (c) async => null);
   }
   m.setMockMethodCallHandler(const MethodChannel('zane/media'), (c) async => switch (c.method) {
-        'thumb' => '${(c.arguments as Map)['uri']}'.endsWith('gone') ? null : File('assets/boxes/box_wa.png').readAsBytesSync(),
+        'thumb' => '${(c.arguments as Map)['uri']}'.endsWith('gone') ? null : File('tools/preview/pics/box_wa.png').readAsBytesSync(),
         'galleryAsk' => true,
         'galleryList' => ['1', '2', '3', '4', '5', '6', '7'],
-        'galleryThumb' || 'galleryPhoto' => File('assets/boxes/box_wa.png').readAsBytesSync(),
+        'galleryThumb' || 'galleryPhoto' => File('tools/preview/pics/box_wa.png').readAsBytesSync(),
         _ => null,
       });
   await Lang.I.init();
@@ -439,7 +468,7 @@ void main() {
           await t.pumpWidget(_app(page()));
           await t.runAsync(() async {
             final e = t.element(find.byType(MaterialApp));
-            for (final a in const ['assets/google.png', 'assets/boxes/box_wa.png', 'assets/boxes/box_tg.png', 'assets/boxes/box_music.webp']) {
+            for (final a in const ['assets/google.png']) {
               await precacheImage(AssetImage(a), e);
             }
           });
@@ -1011,7 +1040,90 @@ void main() {
   for (final (i, n) in const [(1, 'explore'), (2, 'library'), (3, 'friends'), (4, 'boards')]) {
     shot('n${i}_$n', () { Music.I.test(songs(), position: 61000); return MusicPageHome(tab: i); }, then: (t) async => _wait(t, 20));
   }
-  shot('n3_friends_light', () { VC.apply(false); return const MusicPageHome(tab: 3); }, then: (t) async => _wait(t, 30));
+  shot('n3_friends_light', () { VC.apply(false); return const MusicPageHome(tab: 3); }, then: (t) async {
+    await _wait(t, 30);
+    expect(find.text('News'), findsOneWidget);
+    expect(find.text('1248 members'), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/k1_community.png'));
+    await t.tap(find.text('Friends'));
+    await _wait(t, 8);
+    expect(find.text('Chats'), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/k2_friends.png'));
+    await t.tap(find.text('Community').at(1));
+    await _wait(t, 6);
+  });
+  shot('k1_community_dark', () { VC.apply(true); return const MusicPageHome(tab: 3); }, then: (t) async => _wait(t, 30));
+  shot('k3_channel', () => const ChannelPage('general'), then: (t) async {
+    await _wait(t, 12);
+    expect(find.textContaining('this one is so good', findRichText: true), findsOneWidget);
+    expect(find.text('Team'), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/k3_channel_1.png'));
+    _comSent.clear();
+    await t.enterText(find.byType(TextField), 'hello all');
+    await _wait(t, 2);
+    await t.tap(find.byIcon(Icons.send_rounded));
+    await _wait(t, 10);
+    expect(_comSent.single['text'], 'hello all');
+    expect(find.textContaining('hello all', findRichText: true), findsOneWidget);
+    await t.longPress(find.textContaining('Update the app', findRichText: true));
+    await _wait(t, 8);
+    expect(find.text('Reply'), findsOneWidget);
+    expect(find.text('Report'), findsOneWidget);
+    expect(find.text('Pin'), findsNothing); // only for the team
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/k4_hold.png'));
+    await t.tap(find.text('Reply'));
+    await _wait(t, 8);
+    expect(find.textContaining('sahan99: Update the app'), findsOneWidget);
+    await t.pump(const Duration(seconds: 6));
+  });
+  shot('k3_channel_dark', () { VC.apply(true); return const ChannelPage('music'); }, then: (t) async => _wait(t, 12));
+  shot('k5_news', () => const ChannelPage('news'), then: (t) async { await _wait(t, 12); expect(find.byType(TextField), findsNothing); });
+  shot('k6_out', () { _comIn = false; return const ChannelPage('general'); }, then: (t) async {
+    await _wait(t, 12);
+    expect(find.byType(TextField), findsNothing);
+    await t.tap(find.text('Join'));
+    await _wait(t, 20);
+    expect(find.byType(TextField), findsOneWidget);
+    _comIn = true;
+  });
+  shot('k7_members', () => const MembersPage(), then: (t) async { await _wait(t, 8); expect(find.text('Helper'), findsOneWidget); expect(find.text('Chat'), findsNWidgets(2)); });
+  shot('k8_picksong', () { Music.I.test(songs()); return const PickSong(); });
+  for (final d in const [false, true]) {
+    shot('r1_songs${d ? '_dark' : ''}', () { VC.apply(d); Music.I.test(songs(), position: 61000); return const MusicPageHome(); }, then: (t) async {
+      await _wait(t, 20);
+      for (final (i, y) in const [(1, 420.0), (2, 620.0), (3, 620.0)]) {
+        await t.dragFrom(const Offset(20, 560), Offset(0, -y));
+        await _wait(t, 8);
+        await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/r1_songs${d ? '_dark' : ''}_$i.png'));
+      }
+    });
+  }
+  test('rows that never end, and nothing of yesterday', () => http.runWithClient(() async {
+    SharedPreferences.setMockInitialValues({'musicShown': 'AAAAAAAAAAA,${Shown.today() - 2};BBBBBBBBBBB,${Shown.today() - 40}'});
+    Shown.I.start(await SharedPreferences.getInstance());
+    expect(Shown.I.old('AAAAAAAAAAA') || Shown.I.old('ADZM3ZcY-DY') == false, true);
+    Shelf.fresh();
+    final a = Shelf('x', const ['one', 'two']);
+    await a.more();
+    expect(a.songs, isNotEmpty);
+    final first = a.songs.first, b = Shelf('y', const ['one']);
+    await b.more();
+    expect(b.songs.where(a.songs.contains), isEmpty); // not in two rows
+    for (var i = 0; i < 40 && !a.dry; i++) {
+      await a.more();
+    }
+    expect(a.songs.map((s) => s.id).toSet().length, a.songs.length);
+    Shelf.fresh();
+    Shown.I.put(first.id, Shown.today() - 1); // seen yesterday
+    final c = Shelf('z', const ['one', 'two']);
+    await c.more();
+    expect(c.songs.contains(first), false);
+    Shown.I.put(first.id, Shown.today());
+    Shelf.fresh();
+    final d = Shelf('z', const ['one', 'two']);
+    await d.more();
+    expect(d.songs.contains(first), true); // seen today: it stays today
+  }, () => _mock));
   shot('n5_join', () { _zenNew = true; return const MusicPageHome(tab: 3); }, then: (t) async {
     await _wait(t, 6);
     await t.enterText(find.byType(TextField), 'kasun');
@@ -1126,6 +1238,9 @@ void main() {
     'mjoin': () { _zenNew = true; return const MusicPageHome(tab: 3); },
     'mchat': () => const FriendChat({'id': 'a1', 'name': 'nimali', 'pv': 0}),
     'mperson': () => const PersonPage('a1'),
+    'mchannel': () => const ChannelPage('general'),
+    'mmembers': () => const MembersPage(),
+    'mpick': () => const PickSong(),
     'msound': () => const SoundPage(),
     'mmix': () => const MixPage(),
     'mset': () => const MusicSettings(),

@@ -11,7 +11,7 @@ import '../core/z_logo.dart';
 import '../music/music.dart';
 
 /// Change this with every update that has something to show: the pages then come up once more, once on each phone.
-const kNewsId = '2026-12-zanora-121';
+const kNewsId = '2026-12-zanora-130';
 const _kSeen = 'whatsNewSeen';
 
 /// The pages after an update, once on each phone (whoever is logged in). A new install has nothing "new": [updated] is
@@ -51,10 +51,9 @@ class _WhatsNewPageState extends State<WhatsNewPage> with SingleTickerProviderSt
 
   /// The picture, its two colours, the title and one line.
   List<(Widget, Color, Color, String, String)> get _pages => [
-        (_Zanora(_t), const Color(0xFFFFB3CC), const Color(0xFFB9C6FF), 'Zanora 1.2.1', tx('A new look, lighter and smaller')),
-        if (Music.here) (_Disc(_t), const Color(0xFFFFC38A), const Color(0xFFFF9FB6), tx('Music'), tx('Search any song and play it, 8D too')),
-        (_Fan(_t), const Color(0xFFFFD9A0), const Color(0xFFB6E3FF), tx('Downloads'), tx('Now with a picture of every video')),
-        (_Fixed(_t), const Color(0xFFB5EBCB), const Color(0xFFBBD4FF), tx('Repaired'), tx('Thank you for telling us')),
+        (_Zanora(_t), const Color(0xFFFFB3CC), const Color(0xFFB9C6FF), tx('Community'), tx('Talk with everybody on Zanora')),
+        if (Music.here) (_Disc(_t), const Color(0xFFFFC38A), const Color(0xFFFF9FB6), tx('Music'), tx('New songs every day, they never end')),
+        (_Fixed(_t), const Color(0xFFB5EBCB), const Color(0xFFBBD4FF), tx('Also new'), 'Zanora 1.3'),
       ];
 
   @override
@@ -191,9 +190,9 @@ class _Zanora extends StatelessWidget {
   Widget build(BuildContext context) => Stack(clipBehavior: Clip.none, children: [
         Center(child: _In(0, _Float(t, by: 5, child: const ZTile(size: 158)))),
         for (final (i, (x, y, icon, c, size, turn)) in const [
-          (18.0, 28.0, Icons.chat_rounded, [Color(0xFF5BE07C), Color(0xFF1FAE43)], 82.0, -.18),
-          (232.0, 14.0, Icons.send_rounded, [Color(0xFF62BFFF), Color(0xFF1B86DC)], 74.0, .16),
-          (6.0, 226.0, Icons.download_rounded, [Color(0xFFFFB070), Color(0xFFF0662A)], 72.0, .14),
+          (18.0, 28.0, Icons.chat_bubble_rounded, [Color(0xFF8C74F2), Color(0xFF5A3FD0)], 82.0, -.18),
+          (232.0, 14.0, Icons.campaign_rounded, [Color(0xFFFFA26E), Color(0xFFE0612A)], 74.0, .16),
+          (6.0, 226.0, Icons.group_rounded, [Color(0xFF62BFFF), Color(0xFF2168CF)], 72.0, .14),
           (234.0, 218.0, Icons.music_note_rounded, [Color(0xFFFF8DB0), Color(0xFFD93C78)], 86.0, -.12),
         ].indexed)
           Positioned(left: x, top: y, child: _In(i + 1, _Float(t, phase: i * .27, by: 9, turn: turn, child: _tile(icon, c, size)))),
@@ -269,38 +268,6 @@ class _Vinyl extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter old) => false;
 }
 
-class _Fan extends StatelessWidget {
-  final Animation<double> t;
-  const _Fan(this.t);
-  @override
-  Widget build(BuildContext context) {
-    Widget card(List<Color> c, double w, double h) => Container(
-          width: w,
-          height: h,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(30),
-            gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: c),
-            border: Border.all(color: _white, width: 5),
-            boxShadow: [BoxShadow(color: Colors.black.withAlpha(52), blurRadius: 30, offset: const Offset(0, 16))],
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Stack(children: [
-            // hills and a sun: a small picture, not only a colour
-            Positioned(right: 20, top: 24, child: Container(width: 34, height: 34, decoration: BoxDecoration(color: _white.withAlpha(210), shape: BoxShape.circle))),
-            Positioned(left: -30, bottom: -56, child: Container(width: 150, height: 120, decoration: BoxDecoration(color: _white.withAlpha(70), shape: BoxShape.circle))),
-            Positioned(right: -40, bottom: -70, child: Container(width: 160, height: 130, decoration: BoxDecoration(color: _white.withAlpha(95), shape: BoxShape.circle))),
-            Center(child: Container(width: 50, height: 50, decoration: const BoxDecoration(color: Color(0x73000000), shape: BoxShape.circle), child: const Icon(Icons.play_arrow_rounded, size: 34, color: _white))),
-          ]),
-        );
-    return Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
-      Positioned(left: 8, top: 66, child: _In(1, _Float(t, phase: .2, turn: -.2, child: card(const [Color(0xFF7FC8FF), Color(0xFF3E6BE0)], 136, 188)))),
-      Positioned(right: 8, top: 66, child: _In(2, _Float(t, phase: .55, turn: .2, child: card(const [Color(0xFFC59BFF), Color(0xFF7A45D6)], 136, 188)))),
-      Positioned(top: 30, child: _In(0, _Float(t, by: 5, child: card(const [Color(0xFFFFB36B), Color(0xFFE94E77)], 158, 220)))),
-      Positioned(bottom: 18, child: _In(3, _Float(t, phase: .8, by: 5, child: _tile(Icons.download_rounded, const [Color(0xFF3A3A42), Color(0xFF111114)], 74)))),
-    ]);
-  }
-}
-
 class _Fixed extends StatelessWidget {
   final Animation<double> t;
   const _Fixed(this.t);
@@ -308,9 +275,9 @@ class _Fixed extends StatelessWidget {
   Widget build(BuildContext context) => Center(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           for (final (i, (icon, c, s)) in [
-            (Icons.keyboard_rounded, const Color(0xFF22B84A), tx('Linking a number')),
-            (Icons.vpn_lock_rounded, const Color(0xFF1F95E8), tx('Songs with a VPN')),
-            (Icons.download_done_rounded, const Color(0xFFF3722C), tx('More downloads')),
+            (Icons.library_music_rounded, const Color(0xFF7A5BD0), tx('A new Library')),
+            (Icons.explore_rounded, const Color(0xFF1F95E8), tx('A new Explore')),
+            (Icons.compress_rounded, const Color(0xFF22B84A), tx('A smaller app')),
           ].indexed)
             Padding(
               padding: EdgeInsets.only(bottom: i == 2 ? 0 : 14, left: i == 1 ? 26 : 0, right: i == 1 ? 0 : 26),

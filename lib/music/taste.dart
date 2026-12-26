@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'music.dart';
@@ -120,6 +122,107 @@ class Taste {
   }
 }
 
+/// What was shown on an earlier day is not shown again for three weeks: every day looks new.
+class Shown {
+  Shown._();
+  static final Shown I = Shown._();
+  static const _days = 21;
+  SharedPreferences? _p;
+  final Map<String, int> _day = {};
+  Timer? _later;
+
+  /// Days since 1970, by the clock of the phone.
+  static int today() {
+    final d = DateTime.now();
+    return DateTime.utc(d.year, d.month, d.day).millisecondsSinceEpoch ~/ 86400000;
+  }
+
+  void start(SharedPreferences p) {
+    if (_p != null) return;
+    _p = p;
+    final t = today();
+    for (final x in (p.getString('musicShown') ?? '').split(';')) {
+      final v = x.split(','), d = v.length == 2 ? int.tryParse(v[1]) ?? 0 : 0;
+      if (d > t - _days && d <= t) _day[v[0]] = d;
+    }
+  }
+
+  bool old(String id) => (_day[id] ?? 1 << 30) < today();
+
+  /// Called when a card with this song is on the screen.
+  void saw(Song s) {
+    if (s.isLocal || _day.containsKey(s.id) && !old(s.id)) return;
+    _day[s.id] = today();
+    _later ??= Timer(const Duration(seconds: 5), () {
+      _later = null;
+      if (_day.length > 4000) {
+        final l = _day.entries.toList()..sort((a, b) => a.value.compareTo(b.value));
+        for (final e in l.take(1000)) {
+          _day.remove(e.key);
+        }
+      }
+      _p?.setString('musicShown', _day.entries.map((e) => '${e.key},${e.value}').join(';'));
+    });
+  }
+
+  @visibleForTesting
+  void put(String id, int day) => _day[id] = day;
+}
+
+/// One row of songs that goes on for as long as somebody swipes. Never the same song in two rows, never one of an earlier day.
+class Shelf extends ChangeNotifier {
+  final String name, tongue;
+  final List<String> words;
+  final bool loved;
+  Shelf(this.name, this.words, {this.loved = false, this.tongue = ''});
+  static final _all = <String>{};
+  static void fresh() => _all.clear();
+
+  final List<Song> songs = [];
+  final _seeds = <Song>[];
+  final _r = Random();
+  bool busy = false, dry = false;
+  int _at = 0;
+
+  Future<void> more([int want = 12]) async {
+    if (busy || dry) return;
+    busy = true;
+    var got = 0;
+    Object? err;
+    try {
+      for (var turn = 0; turn < 7 && got < want; turn++) {
+        List<Song> l;
+        try {
+          if (_at < words.length) {
+            // every day begins at another place of the list
+            l = await MusicApi.shelf(words[(_at + Shown.today()) % words.length], loved: loved);
+            _at++;
+          } else {
+            if (_seeds.isEmpty) break;
+            l = await MusicApi.radio(_seeds.removeAt(_r.nextInt(_seeds.length)).id);
+          }
+        } catch (e) {
+          err = e;
+          break;
+        }
+        final fit = [
+          for (final s in l)
+            if (s.ms > 60000 && s.ms < 600000 && !Shown.I.old(s.id) && !Taste.I.known(s.id) && (tongue.isEmpty || Feel.tongue(s).isEmpty || Feel.tongue(s) == tongue) && _all.add(s.id)) s
+        ];
+        songs.addAll(fit);
+        got += fit.length;
+        _seeds.addAll(([...fit]..shuffle(_r)).take(4));
+        if (fit.isNotEmpty) notifyListeners();
+      }
+      if (got == 0 && err == null && _at >= words.length) dry = true;
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
+    if (got == 0 && songs.isEmpty && err != null) throw err;
+  }
+}
+
 /// A list that never ends: always songs that were not shown and not heard yet, close to what is liked here.
 class Endless {
   final List<Song> songs = [];
@@ -151,7 +254,7 @@ class Endless {
           _used.add(s.id);
           l = await MusicApi.radio(s.id);
         }
-        final fresh = l.where((s) => s.ms < 900000 && !Taste.I.known(s.id) && _seen.add(s.id)).toList();
+        final fresh = l.where((s) => s.ms < 900000 && !Taste.I.known(s.id) && !Shown.I.old(s.id) && _seen.add(s.id)).toList();
         songs.addAll(fresh);
         added += fresh.length;
         if (fresh.isNotEmpty) _seeds.addAll((fresh..shuffle(_r)).take(3));

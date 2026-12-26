@@ -55,6 +55,19 @@ class VC {
   }
 }
 
+/// The clock on top and the buttons at the bottom lie on the page itself. Android puts a grey strip under them when it is not
+/// told that the page looks after it. [light]: white signs, for dark pages; [under]: the colour of the page at the bottom.
+SystemUiOverlayStyle barsFor(bool light, [Color? under]) => SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: light ? Brightness.light : Brightness.dark,
+      statusBarBrightness: light ? Brightness.dark : Brightness.light,
+      systemStatusBarContrastEnforced: false,
+      systemNavigationBarColor: under ?? VC.bg,
+      systemNavigationBarDividerColor: Colors.transparent,
+      systemNavigationBarIconBrightness: light ? Brightness.light : Brightness.dark,
+      systemNavigationBarContrastEnforced: false,
+    );
+
 /// Smooth page-to-page transition for every route: the new page fades in while sliding in a little from
 /// the right, and the page underneath eases away slightly (fade + parallax). Used by appTheme() for all
 /// platforms, so every Navigator.push(MaterialPageRoute(...)) in the app gets it.
@@ -96,7 +109,7 @@ ThemeData appTheme() {
   return base.copyWith(
     textTheme: letters,
     appBarTheme: AppBarTheme(
-      systemOverlayStyle: VC.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      systemOverlayStyle: barsFor(VC.dark),
       backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
       foregroundColor: VC.text,
@@ -255,12 +268,7 @@ class ThemeCtl extends ChangeNotifier {
     _bars();
   }
 
-  void _bars() => SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: VC.dark ? Brightness.light : Brightness.dark,
-        systemNavigationBarColor: VC.bg,
-        systemNavigationBarIconBrightness: VC.dark ? Brightness.light : Brightness.dark,
-      ));
+  void _bars() => SystemChrome.setSystemUIOverlayStyle(barsFor(VC.dark));
 
   Future<void> set(bool v) async {
     if (v == VC.dark) return;

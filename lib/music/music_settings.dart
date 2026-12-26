@@ -28,7 +28,7 @@ class _SoundPageState extends State<SoundPage> with SingleTickerProviderStateMix
           final s = Music.I.sound, spin = s.on && s.orbit;
           spin && Music.I.playing ? (_c.isAnimating ? null : _c.repeat()) : _c.stop();
           return AnnotatedRegion<SystemUiOverlayStyle>(
-            value: SystemUiOverlayStyle.light,
+            value: barsFor(true, const Color(0xFF17171B)),
             child: Scaffold(
               backgroundColor: const Color(0xFF0B0B0E),
               body: Stack(children: [
@@ -191,7 +191,7 @@ class MixPage extends StatelessWidget {
           _titleRow(tx('Made for you')),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 18),
-            child: GridView.count(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), padding: EdgeInsets.zero, crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 1.7, children: [for (final (i, (t, icon, load)) in _mixes().indexed) _Tile(t, icon, _tones[i].$1, _tones[i].$2, () => _open(context, SongList(t, load)))]),
+            child: _pairs([for (final (i, (t, icon, art, load)) in _mixes().indexed) _ArtTile(t, icon, _tones[i].$1, _tones[i].$2, art, () => _open(context, SongList(t, load)), height: 104)]),
           ),
         ]);
       });

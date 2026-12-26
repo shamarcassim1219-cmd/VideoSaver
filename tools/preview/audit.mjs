@@ -44,7 +44,7 @@ try {
     ok([401, 429].includes(a.c) && [401, 429].includes(b.c), `${m} ${r} open without the admin key: ${a.c} ${b.c}`)
   }
   // 2. every app route with nobody logged in
-  const open = /^\/api\/(account\/|ios\/|support\/|platforms|links$|logo|site$|web\/tools$|info$|offers$|language$|tgu?\/(file|photo)$|dl\/)/
+  const open = /^\/api\/(account\/|ios\/|support\/|platforms|links$|logo|site$|guide$|web\/tools$|info$|offers$|language$|tgu?\/(file|photo)$|dl\/)/
   for (const r of routes.filter((x) => x.startsWith('/api/') && !open.test(x))) for (const m of ['GET', 'POST']) {
     const a = await call(r, { method: m, body: m === 'POST' ? { number: '94711111111', token: 'x' } : undefined })
     ok([401, 403, 404, 405, 429].includes(a.c), `${m} ${r} answers without a login: ${a.c} ${a.t.slice(0, 80)}`)

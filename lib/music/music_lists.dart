@@ -1,18 +1,23 @@
 part of 'music_page.dart';
 
-class _Moods extends StatelessWidget {
+class _Moods extends StatefulWidget {
   const _Moods();
-  static const _m = [('Love', 'sinhala love songs', Icons.favorite_rounded, 4), ('Sad', 'sinhala sad songs', Icons.water_drop_rounded, 5), ('Party', 'sinhala dance party dj', Icons.celebration_rounded, 0), ('Calm', 'calm acoustic sinhala', Icons.spa_rounded, 2), ('Focus', 'focus study music', Icons.menu_book_rounded, 1), ('Baila', 'baila nonstop', Icons.music_note_rounded, 3), ('90s', 'sinhala 90s hits', Icons.album_rounded, 1), ('Workout', 'workout gym songs', Icons.fitness_center_rounded, 0)];
+  static const m = [('Love', 'sinhala love songs', Icons.favorite_rounded, 4), ('Sad', 'sinhala sad songs', Icons.water_drop_rounded, 5), ('Party', 'sinhala dance party dj', Icons.celebration_rounded, 0), ('Calm', 'calm acoustic sinhala', Icons.spa_rounded, 2), ('Focus', 'focus study music', Icons.menu_book_rounded, 1), ('Baila', 'baila nonstop', Icons.music_note_rounded, 3), ('90s', 'sinhala 90s hits', Icons.album_rounded, 1), ('Workout', 'workout gym songs', Icons.fitness_center_rounded, 0)];
   @override
-  Widget build(BuildContext context) => GridView.count(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        padding: EdgeInsets.zero,
-        crossAxisCount: 2,
-        mainAxisSpacing: 12,
-        crossAxisSpacing: 12,
-        childAspectRatio: 1.7,
-        children: [for (final (t, q, i, c) in _m) _Tile(tx(t), i, _tones[c].$1, _tones[c].$2, () => _open(context, SongList(tx(t), () => MusicApi.shelf(q, loved: false))))],
+  State<_Moods> createState() => _MoodsState();
+}
+
+class _MoodsState extends State<_Moods> {
+  @override
+  void initState() {
+    super.initState();
+    _MoodArt.load([for (final (t, q, _, _) in _Moods.m) (t, q)]);
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+        valueListenable: _MoodArt.got,
+        builder: (context, art, _) => _pairs([for (final (t, q, i, c) in _Moods.m) _ArtTile(tx(t), i, _tones[c].$1, _tones[c].$2, art[t] ?? const [], () => _open(context, SongList(tx(t), () => MusicApi.shelf(q, loved: false))), height: 104)]),
       );
 }
 
@@ -24,54 +29,93 @@ class _ExploreTab extends StatefulWidget {
 
 class _ExploreTabState extends State<_ExploreTab> {
   static List<MusicPage>? _new;
-  List<Song> _today = [];
+  static Shelf? _today;
+  static int _day = 0;
 
   @override
   void initState() {
     super.initState();
+    _Fresh.top.addListener(_set);
     _get();
   }
 
-  Future<void> _get() async {
+  @override
+  void dispose() {
+    _Fresh.top.removeListener(_set);
+    super.dispose();
+  }
+
+  void _set() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _get([bool again = false]) async {
+    unawaited(_Fresh.load().catchError((_) {}));
+    if (again || _today == null || _day != Shown.today()) {
+      final y = DateTime.now().year, s = Shelf('New', ['new songs this week $y', 'new hindi songs $y', 'new tamil songs $y', 'new english songs $y', 'new telugu songs $y', 'new punjabi songs $y', 'new kpop songs $y', 'new malayalam songs $y', 'new pop songs $y']);
+      try {
+        await s.more(10);
+        _today = s;
+        _day = Shown.today();
+      } catch (_) {}
+      _set();
+    }
+    if (_new != null && !again) return;
     try {
-      final l = await MusicApi.shelf('new songs this week ${DateTime.now().year}', loved: false);
-      if (mounted) setState(() => _today = l.where((s) => !Taste.I.known(s.id)).toList());
-    } catch (_) {}
-    if (_new != null) return;
-    try {
-      _new = (await MusicApi.newAlbums()).take(24).toList();
-      if (mounted) setState(() {});
+      _new = (await MusicApi.newAlbums()).take(40).toList();
+      _set();
     } catch (_) {}
   }
 
   @override
   Widget build(BuildContext context) => RefreshIndicator(
         color: VC.green,
-        onRefresh: () {
-          _new = null;
-          return _get();
-        },
+        onRefresh: () => _get(true),
         child: ListView(padding: EdgeInsets.only(bottom: _under(context, nav: true)), children: [
-          _TabHead(tx('Explore'), _Round(Icons.search_rounded, tx('Search'), () => _open(context, const MusicSearch()), color: VC.green)),
-          if (_today.isNotEmpty) _shelfOf(context, tx('New'), _today),
+          _TabHead(tx('Explore')),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 6, 20, 0),
+            child: Glass(radius: 25, onTap: () => _open(context, const MusicSearch()), padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 13), child: Row(children: [Icon(Icons.search_rounded, color: VC.green, size: 24), const SizedBox(width: 10), Expanded(child: Text(tx('Search songs'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 17, color: VC.sub)))])),
+          ),
+          if (_today != null) _CoverRow(_today!, key: ObjectKey(_today), size: 172),
           _titleRow(tx('Moods')),
           const Padding(padding: EdgeInsets.symmetric(horizontal: 20), child: _Moods()),
+          _Singers(tx('Artists'), [..._Fresh.trending.songs, for (final r in _Fresh.rows) ...r.songs.take(8)]),
           if (_new?.isNotEmpty ?? false) ...[
             _titleRow(tx('New albums')),
-            SizedBox(
-              height: 196,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                itemCount: _new!.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 12),
-                itemBuilder: (_, i) {
-                  final p = _new![i], c = Song(id: p.id, title: '', thumb: p.thumb);
-                  return GestureDetector(
-                    onTap: () => _open(context, SongList(p.title, () => MusicApi.open(p.id), cover: c)),
-                    child: SizedBox(width: 136, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Cover(c, size: 136, radius: 22, px: 302), const SizedBox(height: 8), Text(p.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: VC.text)), Text(p.sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: VC.sub))])),
-                  );
-                },
+            _calm(
+              context,
+              SizedBox(
+                height: 206,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  itemCount: _new!.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 20),
+                  itemBuilder: (_, i) {
+                    final p = _new![i], c = Song(id: p.id, title: '', thumb: p.thumb);
+                    return GestureDetector(
+                      onTap: () => _open(context, SongList(p.title, () => MusicApi.open(p.id), cover: c)),
+                      child: SizedBox(
+                        width: 162,
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          // a record looks out of its sleeve
+                          SizedBox(
+                            width: 162,
+                            height: 144,
+                            child: Stack(children: [
+                              Positioned(right: 0, top: 9, child: Container(width: 126, height: 126, decoration: const BoxDecoration(shape: BoxShape.circle, gradient: RadialGradient(colors: [Color(0xFF3A3A42), Color(0xFF17171B), Color(0xFF26262C), Color(0xFF111114)], stops: [.3, .55, .8, 1])), child: Center(child: Container(width: 40, height: 40, decoration: BoxDecoration(color: VC.green, shape: BoxShape.circle))))),
+                              DecoratedBox(decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), boxShadow: const [BoxShadow(color: Color(0x38000000), blurRadius: 12, offset: Offset(3, 4))]), child: Cover(c, size: 144, radius: 20, px: 302)),
+                            ]),
+                          ),
+                          const SizedBox(height: 9),
+                          Text(p.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, height: 1.2, fontWeight: FontWeight.w700, color: VC.text)),
+                          Text(p.sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, height: 1.25, color: VC.sub)),
+                        ]),
+                      ),
+                    );
+                  },
+                ),
               ),
             ),
           ],
@@ -109,49 +153,116 @@ class _BackHead extends StatelessWidget {
 }
 
 class _LibraryTab extends StatelessWidget {
+  // ignore: prefer_const_constructors_in_immutables
+  _LibraryTab();
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: Music.I,
         builder: (context, _) {
-          final m = Music.I;
+          final m = Music.I, week = Taste.I.wrap(7);
+          List<Song> art(Iterable<Song> l) => l.where((s) => s.thumb.isNotEmpty).take(2).toList();
           return ListView(padding: EdgeInsets.only(bottom: _under(context, nav: true)), children: [
             _TabHead(tx('Library'), _Round(Icons.add_rounded, tx('New playlist'), () => newList(context), color: VC.green)),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
-              child: GridView.count(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), padding: EdgeInsets.zero, crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 1.7, children: [
-                _Tile(tx('Liked'), Icons.favorite_rounded, const Color(0xFF6D5BD0), _white, () => _open(context, const SongList.liked())),
-                _Tile(tx('Played lately'), Icons.history_rounded, _tones[0].$1, _tones[0].$2, () => _open(context, SongList(tx('Played lately'), () async => m.recent))),
-                if (!isIos) _Tile(tx('My phone'), Icons.smartphone_rounded, _tones[1].$1, _tones[1].$2, () => _open(context, SongList(tx('My phone'), () async {
+              child: Column(children: [
+                _LikedCard(m.liked),
+                const SizedBox(height: 12),
+                _pairs([
+                  _ArtTile(tx('Played lately'), Icons.history_rounded, _tones[0].$1, _tones[0].$2, art(m.recent), () => _open(context, SongList(tx('Played lately'), () async => m.recent)), height: 104),
+                  _ArtTile(tx('On repeat'), Icons.repeat_rounded, _tones[2].$1, _tones[2].$2, art(Taste.I.most(30)), () => _open(context, SongList(tx('On repeat'), () async => Taste.I.most(30).take(60).toList())), height: 104),
+                  if (!isIos)
+                    _ArtTile(tx('My phone'), Icons.smartphone_rounded, _tones[1].$1, _tones[1].$2, const [], () => _open(context, SongList(tx('My phone'), () async {
                           final l = await m.local();
                           if (l == null) m.say(tx('Allow the songs of your phone first.'));
                           return l ?? const [];
-                        }))),
-                _Tile('Wrapped', Icons.emoji_events_rounded, _tones[3].$1, _tones[3].$2, () => _open(context, const WrappedPage())),
+                        })), height: 104),
+                  _ArtTile('Wrapped', Icons.emoji_events_rounded, _tones[3].$1, _tones[3].$2, art([for (final (s, _) in week.songs) s]), () => _open(context, const WrappedPage()), sub: week.minutes > 0 ? '${week.minutes} min' : '', height: 104),
+                ]),
               ]),
             ),
+            _Singers(tx('Artists'), {...Taste.I.most(), ...m.liked}.toList()),
             _titleRow(tx('Playlists')),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Glass(
-                radius: 22,
-                onTap: () => _open(context, const BringList()),
-                padding: const EdgeInsets.all(12),
-                child: Row(children: [Container(width: 48, height: 48, decoration: BoxDecoration(color: VC.green, borderRadius: BorderRadius.circular(15)), child: const Icon(Icons.link_rounded, color: _white)), const SizedBox(width: 13), Expanded(child: Text(tx('Bring a playlist'), style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: VC.text))), Icon(Icons.chevron_right_rounded, color: VC.sub)]),
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: LayoutBuilder(builder: (context, b) {
+                final w = (b.maxWidth - 14) / 2;
+                Widget cell(Widget pic, String t, String s, VoidCallback f) => SizedBox(
+                      width: w,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: f,
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          SizedBox(width: w, height: w, child: pic),
+                          const SizedBox(height: 9),
+                          Text(t, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: VC.text)),
+                          Text(s, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, color: VC.sub)),
+                        ]),
+                      ),
+                    );
+                return Wrap(spacing: 14, runSpacing: 18, children: [
+                  for (final l in m.lists) cell(_Four(l.songs, l.name), l.name, tx('{n} songs', {'n': '${l.songs.length}'}), () => _open(context, OwnList(l))),
+                  cell(
+                    DecoratedBox(
+                      decoration: BoxDecoration(borderRadius: BorderRadius.circular(24), color: VC.greenSoft, border: Border.all(color: VC.green.withAlpha(70), width: 1.5)),
+                      child: Center(child: Container(width: 58, height: 58, decoration: BoxDecoration(color: VC.green, shape: BoxShape.circle), child: const Icon(Icons.link_rounded, color: _white, size: 30))),
+                    ),
+                    tx('Bring a playlist'),
+                    'YouTube Music, Spotify',
+                    () => _open(context, const BringList()),
+                  ),
+                ]);
+              }),
             ),
-            const SizedBox(height: 6),
-            for (final l in m.lists)
-              ListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 2),
-                leading: l.songs.isEmpty ? Cover(Song(id: l.name, title: ''), size: 54) : Cover(l.songs.first, size: 54),
-                title: Text(l.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, color: VC.text)),
-                subtitle: Text(tx('{n} songs', {'n': '${l.songs.length}'}), style: TextStyle(color: VC.sub, fontSize: 13)),
-                trailing: Icon(Icons.chevron_right_rounded, color: VC.sub),
-                onTap: () => _open(context, OwnList(l)),
-              ),
           ]);
         },
       );
+}
+
+/// The liked songs: a wide card, their covers behind it.
+class _LikedCard extends StatelessWidget {
+  final List<Song> liked;
+  const _LikedCard(this.liked);
+  @override
+  Widget build(BuildContext context) {
+    final l = liked.where((s) => s.thumb.isNotEmpty).take(5).toList();
+    return _calm(
+      context,
+      GestureDetector(
+        onTap: () => _open(context, const SongList.liked()),
+        child: Container(
+          height: 148,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(32), gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: Look.I.card), boxShadow: [BoxShadow(color: VC.green.withAlpha(60), blurRadius: 24, offset: const Offset(0, 10))]),
+          child: Stack(children: [
+            if (l.isEmpty) Positioned(right: -8, bottom: -22, child: Transform.rotate(angle: -.2, child: Icon(Icons.favorite_rounded, size: 150, color: _white.withAlpha(38)))),
+            for (final (i, s) in l.reversed.indexed)
+              Positioned(
+                right: -14 + (l.length - 1 - i) * 34.0,
+                top: 22,
+                child: Opacity(opacity: 1 - (l.length - 1 - i) * .13, child: Transform.rotate(angle: .16 - (l.length - 1 - i) * .05, child: DecoratedBox(decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), boxShadow: const [BoxShadow(color: Color(0x47000000), blurRadius: 14, offset: Offset(-4, 4))]), child: Cover(s, size: 104, radius: 20, px: 302)))),
+              ),
+            Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(colors: [Look.I.card[1], Look.I.card[1].withAlpha(0)], stops: const [.22, .7])))),
+            Positioned(
+              left: 20,
+              top: 18,
+              bottom: 16,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(tx('Liked'), style: const TextStyle(color: _white, fontSize: 27, height: 1.1, letterSpacing: -.6, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 3),
+                Text(tx('{n} songs', {'n': '${liked.length}'}), style: const TextStyle(color: Color(0xD9FFFFFF), fontSize: 15.5)),
+                const Spacer(),
+                if (liked.isNotEmpty)
+                  Material(color: _white, shape: const CircleBorder(), child: InkWell(customBorder: const CircleBorder(), onTap: () => Music.I.play(liked), child: const SizedBox(width: 48, height: 48, child: Icon(Icons.play_arrow_rounded, color: Color(0xFF111114), size: 30))))
+                else
+                  const Icon(Icons.favorite_rounded, color: _white, size: 30),
+              ]),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
 }
 
 Future<String?> _ask(BuildContext context, String title, {String start = '', String hint = '', int max = 40, TextInputType? type}) {
@@ -361,7 +472,7 @@ class _BringListState extends State<BringList> {
               FittedBox(fit: BoxFit.scaleDown, child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                 Glass(radius: 28, padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24), child: Text('YouTube Music\nSpotify', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w800, height: 1.6, color: VC.text))),
                 Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Icon(Icons.arrow_forward_rounded, color: VC.green, size: 30)),
-                Container(padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 36), decoration: BoxDecoration(color: VC.green, borderRadius: BorderRadius.circular(28)), child: const Text('Zanebot', style: TextStyle(color: _white, fontWeight: FontWeight.w800))),
+                Container(padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 36), decoration: BoxDecoration(color: VC.green, borderRadius: BorderRadius.circular(28)), child: const Text('Zanora', style: TextStyle(color: _white, fontWeight: FontWeight.w800))),
               ])),
               const SizedBox(height: 20),
               Glass(
@@ -422,7 +533,7 @@ class _WrappedPageState extends State<WrappedPage> {
     const soft = Color(0xFFD6CFF5);
     Widget box(String a, String b, Color bg, Color ink) => Expanded(child: Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(26)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(a, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: ink)), Text(b, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: ink))])));
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light,
+      value: barsFor(true, const Color(0xFF231A4D)),
       child: Scaffold(
         body: DecoratedBox(
           decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF4A3B96), Color(0xFF231A4D)])),
@@ -430,7 +541,7 @@ class _WrappedPageState extends State<WrappedPage> {
             child: ListView(children: [
               _BackHead('Wrapped', ink: _white, end: [
                 if (w.minutes > 0)
-                  _Round(Icons.ios_share_rounded, tx('Share'), () => const MethodChannel('zane/media').invokeMethod('shareText', {'text': '🎧 Zane Music\n${w.minutes} min${best == null ? '' : '\n🎵 ${best.$1.title} – ${best.$1.artist}'}${w.streak > 1 ? '\n🔥 ${w.streak} days' : ''}\nhttps://zanebot.online'}).catchError((_) => null), deep: true, size: 21),
+                  _Round(Icons.ios_share_rounded, tx('Share'), () => const MethodChannel('zane/media').invokeMethod('shareText', {'text': '🎧 Zanora Music\n${w.minutes} min${best == null ? '' : '\n🎵 ${best.$1.title} – ${best.$1.artist}'}${w.streak > 1 ? '\n🔥 ${w.streak} days' : ''}\nhttps://zanebot.online'}).catchError((_) => null), deep: true, size: 21),
               ]),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 30),
