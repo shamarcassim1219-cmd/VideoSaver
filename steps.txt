@@ -1,0 +1,63 @@
+== Add the Android project files
+Recreating project ....
+  .idea/modules.xml (created)
+  .idea/workspace.xml (created)
+  .idea/libraries/KotlinJavaRuntime.xml (created)
+  .idea/libraries/Dart_SDK.xml (created)
+  .idea/runConfigurations/main_dart.xml (created)
+  android/build.gradle.kts (created)
+  android/videosaver_android.iml (created)
+  android/app/build.gradle.kts (created)
+  videosaver.iml (created)
+  android/.gitignore (created)
+  android/app/src/debug/AndroidManifest.xml (created)
+  android/app/src/main/res/drawable-v21/launch_background.xml (created)
+  android/app/src/main/res/values-night/styles.xml (created)
+  android/app/src/main/res/drawable/launch_background.xml (created)
+  android/app/src/main/res/values/styles.xml (created)
+  android/app/src/profile/AndroidManifest.xml (created)
+  android/gradle/wrapper/gradle-wrapper.properties (created)
+  android/gradle.properties (created)
+  android/settings.gradle.kts (created)
+  analysis_options.yaml (created)
+  test/widget_test.dart (created)
+Got dependencies.
+Wrote 24 files.
+
+All done!
+You can find general documentation for Flutter at: https://docs.flutter.dev/
+Detailed API documentation is available at: https://api.flutter.dev/
+If you prefer video documentation, consider: https://www.youtube.com/c/flutterdev
+
+In order to run your application, type:
+
+  $ flutter run
+
+Your application code is in ./lib/main.dart.
+
+== Add Firebase Messaging to the Android app
+== Configure private release signing
+Private release signing configured in android/app/build.gradle.kts
+--- buildTypes after patch ---
+buildTypes {
+        release {
+            signingConfig = signingConfigs.getByName("release")
+            // TODO: Add your own signing config for the release build.
+            // Signing with the debug keys for now, so `flutter run --release` works.
+        }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
+}
+
+flutter {
+    sourc
+== Sync the in-app version label
+  static const appVersion = '1.3';
+== Turn on R8 code shrinking & obfuscation (release build)
+patched android/app/build.gradle.kts for R8 shrinking + obfuscation
+== Turn off release lint

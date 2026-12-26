@@ -1,0 +1,5 @@
+12-26 09:36:21.862  4122  4122 W flutter-worker-: type=1400 audit(0.0:23): avc:  denied  { getattr } for  path="/dev/pmsg0" dev="tmpfs" ino=401 scontext=u:r:untrusted_app:s0:c193,c256,c512,c768 tcontext=u:object_r:pmsg_device:s0 tclass=chr_file permissive=0 app=com.shamar.videosaver
+12-26 09:36:22.255  4122  4244 I flutter : [IMPORTANT:flutter/shell/platform/android/android_context_gl_impeller.cc(105)] Using the Impeller rendering backend (OpenGLES).
+12-26 09:36:23.448   398   398 W WVCdm   : [oemcrypto_adapter_dynamic.cpp(864):Initialize] Could not load oemcrypto from path liboemcrypto.so.  dlopen failed: library "liboemcrypto.so" not found
+12-26 09:36:23.823  4122  4122 E FlutterGeolocator: There is still another flutter engine connected, not stopping location service
+12-26 09:36:24.230  4122  4385 I flutter : [IMPORTANT:flutter/shell/platform/android/android_context_gl_impeller.cc(105)] Using the Impeller rendering backend (OpenGLES).

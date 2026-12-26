@@ -1,0 +1,3 @@
+x64: running pid 2844
+x86_64,arm64-v8a
+arm64: running pid 4122
