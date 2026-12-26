@@ -148,6 +148,7 @@ class BotApi {
     } catch (_) {}
   }
 
+  Future<Map<String, dynamic>> promoOffer(String code) => _call('/api/promo/offer', body: {'code': code});
   Future<Map<String, dynamic>> promoCheck(String code) => _call('/api/promo/check', body: {'code': code});
 
   /// Headers for loading the bot's pictures (Image.network).

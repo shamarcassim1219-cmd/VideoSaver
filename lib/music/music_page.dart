@@ -22,6 +22,7 @@ import '../core/lang.dart';
 import '../core/look.dart';
 import '../core/native.dart';
 import '../core/nav.dart';
+import '../core/nav_hide.dart';
 import '../core/pill_nav.dart';
 import '../core/smooth_route.dart';
 import '../core/theme.dart';
@@ -213,7 +214,8 @@ class _Shell extends StatelessWidget {
   final Widget? nav; // the five tabs, only on the first page
   final bool mini; // the little player
   final Widget? over; // stays in its place while the page moves
-  const _Shell(this.page, {this.nav, this.mini = true, this.over});
+  final ValueNotifier<bool>? low; // the tabs are away (down the page)
+  const _Shell(this.page, {this.nav, this.mini = true, this.over, this.low});
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: Music.I,
@@ -239,7 +241,7 @@ class _Shell extends StatelessWidget {
                   left: 14,
                   right: 14,
                   bottom: 12 + MediaQuery.viewPaddingOf(context).bottom,
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [if (m.now != null && mini) _Mini(), if (nav != null) ...[const SizedBox(height: 8), nav!]]), // the mini player is not const: built again with every change
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [if (m.now != null && mini) _Mini(), if (nav != null) NavSink(low: low!, child: Padding(padding: const EdgeInsets.only(top: 8), child: nav!))]), // the mini player is not const: built again with every change
                 ),
               ]),
             ),
@@ -321,6 +323,13 @@ class MusicPageHome extends StatefulWidget {
 class _MusicPageHomeState extends State<MusicPageHome> {
   late int _tab = widget.tab;
   late final Set<int> _made = {_tab};
+  final _low = ValueNotifier(false);
+
+  @override
+  void dispose() {
+    _low.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -338,9 +347,10 @@ class _MusicPageHomeState extends State<MusicPageHome> {
 
   @override
   Widget build(BuildContext context) => _Shell(
-        (context) => IndexedStack(index: _tab, children: [
+        low: _low,
+        (context) => NavWatch(low: _low, child: IndexedStack(index: _tab, children: [
           for (final (i, w) in [const _HomeTab(), const _ExploreTab(), _LibraryTab(), const _FriendsTab(), const _BoardsTab()].indexed) _made.contains(i) ? TickerMode(enabled: i == _tab, child: w) : const SizedBox.shrink(),
-        ]),
+        ])),
         // the way back to Home is always there, also while the songs move
         over: Positioned(left: 16, top: 8 + MediaQuery.viewPaddingOf(context).top, child: GlassRound(Icons.arrow_back_ios_new_rounded, tx('Back'), () => Navigator.of(context).pop(), solid: true)),
         nav: Row(children: [
@@ -357,6 +367,7 @@ class _MusicPageHomeState extends State<MusicPageHome> {
                 ],
                 selected: _tab,
                 onSelect: (i) => setState(() {
+                  _low.value = false;
                   _tab = i;
                   _made.add(i);
                 }),

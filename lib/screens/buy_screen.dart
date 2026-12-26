@@ -4,13 +4,13 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:image_picker/image_picker.dart';
 
 import '../core/bot_api.dart';
 import '../core/lang.dart';
 import '../core/packages.dart';
 import '../core/theme.dart';
 import 'days_card.dart';
+import 'pay_parts.dart';
 import 'wallet_screen.dart';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
@@ -31,9 +31,11 @@ class BuyScreen extends StatefulWidget {
 class _BuyScreenState extends State<BuyScreen> {
   _Step _step = _Step.loading;
   List<Map<String, dynamic>> _offers = [];
-  Map<String, dynamic> _bank = {};
   List<Map<String, dynamic>> _methods = []; // the ways to pay the admin added (bank transfer, cash, Binance ...)
-  int _method = 0;
+  int _method = -1; // -1 = the wallet
+  bool _chose = false; // the person tapped a way to pay
+  Map<String, dynamic>? _forAll; // an offer for everybody that is not claimed yet
+  bool _typing = false; // the box for a code is open
   Map<String, dynamic>? _last;
   int _offer = 0;
   int _open = -1; // the package that is open: only one at a time
@@ -100,6 +102,25 @@ class _BuyScreenState extends State<BuyScreen> {
   List<String>? _feats(int i) => (_offers[i]['feats'] as List?)?.map((e) => e.toString()).toList(); // null = everything
   bool _has(int i, String key) => _feats(i)?.contains(key) ?? true;
 
+  /// Claims the offer for everybody: the prices go down at once.
+  Future<void> _claim() async {
+    final o = _forAll;
+    if (o == null || _promoBusy) return;
+    setState(() => _promoBusy = true);
+    try {
+      final r = await BotApi.I.promoOffer('${o['code']}');
+      HapticFeedback.mediumImpact();
+      _promo = {...r, 'title': o['title']};
+      _usePromo = true;
+      _forAll = null;
+    } on BotError catch (e) {
+      if (mounted) _toast(context, e.message);
+      _load(quiet: true);
+    } finally {
+      if (mounted) setState(() => _promoBusy = false);
+    }
+  }
+
   Future<void> _applyPromo() async {
     final code = _promoText.text.trim();
     if (code.isEmpty || _promoBusy) return;
@@ -108,7 +129,9 @@ class _BuyScreenState extends State<BuyScreen> {
     try {
       final r = await BotApi.I.promoCheck(code);
       _promo = r;
+      _forAll = null;
       _usePromo = true;
+      _typing = false;
       _promoText.clear();
       if (mounted) _toast(context, tx('Promo code added: {p}% off', {'p': '${r['percent']}'}));
     } on BotError catch (e) {
@@ -202,12 +225,12 @@ class _BuyScreenState extends State<BuyScreen> {
     try {
       final d = await BotApi.I.payInfo();
       _offers = ((d['offers'] as List?) ?? []).cast<Map<String, dynamic>>();
-      _bank = (d['bank'] as Map?)?.cast<String, dynamic>() ?? {};
       _methods = ((d['methods'] as List?) ?? []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
-      if (_method >= _methods.length) _method = 0;
+      if (_method >= _methods.length) _method = -1;
       _last = (d['last'] as Map?)?.cast<String, dynamic>();
       final own = (d['promo'] as Map?)?.cast<String, dynamic>();
       _promo = own == null || own['pending'] == true ? null : own;
+      _forAll = (d['promoOffer'] as Map?)?.cast<String, dynamic>();
       if (_offer >= _offers.length) _offer = 0;
       if (_open >= _offers.length) _open = -1;
       _err = null;
@@ -252,22 +275,35 @@ class _BuyScreenState extends State<BuyScreen> {
   }
 
   Future<void> _pickSlip() async {
-    final x = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1600, maxHeight: 2400, imageQuality: 75);
-    if (x == null) return;
-    final b = await x.readAsBytes();
-    if (mounted) setState(() => _slip = b);
+    final b = await pickSlip();
+    if (b != null && mounted) setState(() => _slip = b);
   }
 
-  Map<String, dynamic>? get _m => _methods.isEmpty ? null : _methods[_method];
-  bool get _needSlip => _m == null || _m!['needSlip'] != false;
+  bool get _walletOk => _amountOf(_offer) > 0;
+  bool get _enough => _bal + .0001 >= _finalOf(_offer);
 
-  IconData _kindIcon(String k) => switch (k) {
-        'bank' => Icons.account_balance_rounded,
-        'cash' => Icons.payments_rounded,
-        'crypto' => Icons.currency_bitcoin_rounded,
-        'wallet' => Icons.account_balance_wallet_rounded,
-        _ => Icons.credit_card_rounded,
-      };
+  /// The way that is open: what the person tapped, else the wallet when it has the money, else the first way the admin added.
+  int get _way {
+    if (_chose && _method < _methods.length && (_method >= 0 || _walletOk)) return _method;
+    if (_methods.isEmpty) return -1;
+    return _walletOk && _enough ? -1 : 0;
+  }
+
+  Map<String, dynamic>? get _m => _way < 0 ? null : _methods[_way];
+  bool get _needSlip => _m?['needSlip'] != false;
+
+  void _pick(int i) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _method = i;
+      _chose = true;
+    });
+  }
+
+  void _go(int i) => setState(() {
+        _offer = i;
+        _step = _Step.pay;
+      });
 
   Future<void> _submit() async {
     final ref = _ref.text.trim();
@@ -275,7 +311,7 @@ class _BuyScreenState extends State<BuyScreen> {
     if (_needSlip && _slip == null) return _toast(context, tr('needSlip'));
     setState(() => _sending = true);
     try {
-      final d = await BotApi.I.paySubmit(_offer, ref, _slip == null ? '' : base64Encode(_slip!), method: _methods.isEmpty ? '' : _methods[_method]['id'].toString(),
+      final d = await BotApi.I.paySubmit(_offer, ref, _slip == null ? '' : base64Encode(_slip!), method: (_m?['id'] ?? '').toString(),
           offerId: (_offers[_offer]['id'] ?? '').toString(), promo: _promoCode, days: _daysOf(_offer));
       _last = (d['last'] as Map?)?.cast<String, dynamic>();
       _ref.clear();
@@ -292,16 +328,26 @@ class _BuyScreenState extends State<BuyScreen> {
   Widget build(BuildContext context) => LangBuilder(
         builder: (context) => PopScope(
           // after Pro was turned on, the phone's back button reports it too
-          canPop: _step != _Step.approved,
+          // and on the Pay step it goes back to the packages
+          canPop: _step != _Step.approved && _step != _Step.pay,
           onPopInvokedWithResult: (didPop, _) {
-            if (!didPop) Navigator.of(context).pop(true);
+            if (didPop) return;
+            if (_step == _Step.pay) return setState(() => _step = _Step.plans);
+            Navigator.of(context).pop(true);
           },
           child: Scaffold(
           appBar: AppBar(title: Text(tr('buyPlan'), style: const TextStyle(fontWeight: FontWeight.w700))),
-          body: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 250),
-            child: KeyedSubtree(key: ValueKey(_step), child: _body()),
-          ),
+          body: Column(children: [
+            if (_step != _Step.loading) PaySteps(_step == _Step.plans ? 0 : _step == _Step.pay ? 1 : 2),
+            Expanded(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 300),
+                switchInCurve: Curves.easeOutCubic,
+                transitionBuilder: (c, a) => FadeTransition(opacity: a, child: SlideTransition(position: Tween(begin: const Offset(.06, 0), end: Offset.zero).animate(a), child: c)),
+                child: KeyedSubtree(key: ValueKey(_step), child: _body()),
+              ),
+            ),
+          ]),
         ),
         ),
       );
@@ -326,7 +372,7 @@ class _BuyScreenState extends State<BuyScreen> {
           ),
         _promoCard(),
         const SizedBox(height: 16),
-        SectionLabel(widget.feature == null ? tr('choosePlan') : tx('Packages with {name}', {'name': featureName(widget.feature!)})),
+        if (widget.feature != null) SectionLabel(tx('Packages with {name}', {'name': featureName(widget.feature!)})),
         if (_err == null && !_offers.asMap().keys.any((i) => widget.feature == null || _has(i, widget.feature!)))
           Padding(padding: const EdgeInsets.symmetric(vertical: 20), child: Text(tx('No package has this right now.'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub))),
         for (var i = 0; i < _offers.length; i++)
@@ -339,52 +385,47 @@ class _BuyScreenState extends State<BuyScreen> {
         ],
       ]);
 
-  /// This phone's promo code with a switch, or a box to type one.
+  /// A ticket (to claim, or the code this phone has), and a way to type a code.
   Widget _promoCard() {
-    if (_promo != null) {
-      return Container(
-        padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-        decoration: BoxDecoration(
-          color: const Color(0xFFF2C14E).withAlpha(VC.dark ? 40 : 60),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: const Color(0xFFD9A62E)),
+    final p = _promo, o = _forAll;
+    final better = o != null && (p == null || ((o['percent'] as num?) ?? 0) > ((p['percent'] as num?) ?? 0));
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 250),
+      alignment: Alignment.topCenter,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 350),
+          transitionBuilder: (c, a) => ScaleTransition(scale: Tween(begin: .92, end: 1.0).animate(a), child: FadeTransition(opacity: a, child: c)),
+          child: better
+              ? PromoTicket(key: const ValueKey('claim'), percent: ((o['percent'] as num?) ?? 0).toInt(), title: '${o['title'] ?? ''}', busy: _promoBusy, onClaim: _claim)
+              : p != null
+                  ? PromoTicket(key: const ValueKey('mine'), percent: ((p['percent'] as num?) ?? 0).toInt(), title: '${p['title'] ?? ''}', code: '${p['code']}', claimed: true, on: _usePromo, onSwitch: (v) => setState(() => _usePromo = v))
+                  : const SizedBox.shrink(),
         ),
-        child: Row(children: [
-          const Text('🎁', style: TextStyle(fontSize: 26)),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(tx('You have a promo code'), style: const TextStyle(fontWeight: FontWeight.w800)),
-              Text('${_promo!['code']}  ·  -${_promo!['percent']}%', style: TextStyle(color: VC.sub, fontWeight: FontWeight.w700, fontSize: 13)),
+        if (!better && p == null)
+          if (!_typing)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(onPressed: () => setState(() => _typing = true), icon: const Icon(Icons.local_offer_rounded, size: 19), label: Text(tx('Promo code'), style: const TextStyle(fontWeight: FontWeight.w700))),
+            )
+          else
+            Row(children: [
+              Expanded(
+                child: TextField(
+                  controller: _promoText,
+                  autofocus: true,
+                  textCapitalization: TextCapitalization.characters,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  onSubmitted: (_) => _applyPromo(),
+                  decoration: payField(tx('Promo code'), Icons.local_offer_rounded),
+                ),
+              ),
+              const SizedBox(width: 8),
+              TextButton(onPressed: _promoBusy ? null : _applyPromo, child: Text(tx('Apply'), style: const TextStyle(fontWeight: FontWeight.w800))),
             ]),
-          ),
-          Text(tx('Use it'), style: TextStyle(fontSize: 12.5, color: VC.sub)),
-          Switch(value: _usePromo, activeColor: VC.green, onChanged: (v) => setState(() => _usePromo = v)),
-        ]),
-      );
-    }
-    return Row(children: [
-      Expanded(
-        child: TextField(
-          controller: _promoText,
-          textCapitalization: TextCapitalization.characters,
-          autocorrect: false,
-          enableSuggestions: false,
-          onSubmitted: (_) => _applyPromo(),
-          decoration: InputDecoration(
-            hintText: tx('Promo code'),
-            isDense: true,
-            filled: true,
-            fillColor: VC.card,
-            prefixIcon: const Icon(Icons.local_offer_rounded, size: 20),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: VC.line)),
-            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: VC.line)),
-          ),
-        ),
-      ),
-      const SizedBox(width: 8),
-      OutlinedButton(onPressed: _promoBusy ? null : _applyPromo, child: Text(tx('Apply'))),
-    ]);
+      ]),
+    );
   }
 
   /// One package: the logos of its bots, what is inside and what stays locked, the price.
@@ -405,13 +446,13 @@ class _BuyScreenState extends State<BuyScreen> {
       padding: const EdgeInsets.only(bottom: 12),
       child: Material(
         color: VC.card,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(26),
         child: InkWell(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(26),
           onTap: () => _tap(i),
           child: Container(
             padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), border: Border.all(color: open ? accent : all ? accent.withAlpha(150) : VC.line, width: open ? 2.4 : all ? 1.6 : 1)),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(26), border: Border.all(color: open ? accent : all ? accent.withAlpha(150) : VC.line, width: open ? 2.4 : all ? 1.6 : 1)),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
                 for (final b in packageBots)
@@ -460,10 +501,7 @@ class _BuyScreenState extends State<BuyScreen> {
                                   textAlign: TextAlign.center, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: VC.green)),
                             ),
                           const SizedBox(height: 10),
-                          GreenButton('${tx('Continue')}  ·  ${_priceText(i)}', onPressed: () => setState(() {
-                                _offer = i;
-                                _step = _Step.pay;
-                              })),
+                          GreenButton('${tx('Continue')}  ·  ${_priceText(i)}', onPressed: () => _go(i)),
                         ]),
                       ),
               ),
@@ -474,167 +512,75 @@ class _BuyScreenState extends State<BuyScreen> {
     );
   }
 
-  Widget _copyRow(String label, String value) {
-    if (value.isEmpty) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(children: [
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(label, style: TextStyle(fontSize: 12, color: VC.sub)),
-            Text(value, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-          ]),
-        ),
-        IconButton(
-          tooltip: tx('Copy'),
-          visualDensity: VisualDensity.compact,
-          icon: Icon(Icons.copy_rounded, size: 18, color: VC.green),
-          onPressed: () {
-            Clipboard.setData(ClipboardData(text: value));
-            _toast(context, tr('copied'));
-          },
-        ),
-      ]),
-    );
-  }
-
-  Widget _walletCard() {
-    final price = _finalOf(_offer);
-    final enough = _bal + 0.0001 >= price;
-    return VCard(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          Icon(Icons.account_balance_wallet_rounded, color: VC.green),
-          const SizedBox(width: 10),
-          Expanded(child: Text(tr('walletHave', {'a': walletMoney(_bal, _cur)}), style: const TextStyle(fontWeight: FontWeight.w700))),
-        ]),
-        const SizedBox(height: 12),
-        if (enough)
-          GreenButton(tr('payFromWallet', {'a': walletMoney(price, _cur)}), busy: _paying, onPressed: _payWallet)
-        else
-          OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50), foregroundColor: VC.green),
-            onPressed: () => _topUpFirst(price - _bal),
-            icon: const Icon(Icons.add_rounded),
-            label: Text(tr('walletNeedMore', {'a': walletMoney(price - _bal, _cur)})),
-          ),
-      ]),
-    );
-  }
-
   Widget _pay() {
-    final o = _offers[_offer];
-    return ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 24), children: [
-      VCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Row(children: [
-          Expanded(
+    final o = _offers[_offer], price = _finalOf(_offer), way = _way;
+    final short = way < 0 && !_enough;
+    return Column(children: [
+      Expanded(
+        child: ListView(padding: const EdgeInsets.fromLTRB(20, 2, 20, 16), children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(22, 20, 22, 20),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(28),
+              gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [VC.green, Color.lerp(VC.green, const Color(0xFF0A3D62), .55)!]),
+            ),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(o['name'].toString(), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-              Text(tr('nDays', {'n': '${_daysOf(_offer)}'}), style: TextStyle(color: VC.sub)),
+              Text('${o['name']}  ·  ${tr('nDays', {'n': '${_daysOf(_offer)}'})}', style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 6),
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 300),
+                child: Row(key: ValueKey(_priceText(_offer)), crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(_priceText(_offer), style: const TextStyle(color: Colors.white, fontSize: 36, height: 1.1, letterSpacing: -1, fontWeight: FontWeight.w800)))),
+                  if (price < _amountOf(_offer)) ...[
+                    const SizedBox(width: 10),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 5),
+                      child: Text(_fullText(_offer), style: const TextStyle(color: Colors.white70, fontSize: 16, decoration: TextDecoration.lineThrough, decorationColor: Colors.white70)),
+                    ),
+                  ],
+                ]),
+              ),
             ]),
           ),
-          TextButton(onPressed: () => setState(() => _step = _Step.plans), child: Text(tr('choosePlan'))),
-        ]), const SizedBox(height: 4), _tag(_offer)]),
-      ),
-      if (_promo != null && _amountOf(_offer) > 0) ...[const SizedBox(height: 12), _promoCard()],
-      if (_amountOf(_offer) > 0) ...[
-        const SizedBox(height: 12),
-        _walletCard(),
-        SectionLabel(tr('orPaySlip')),
-      ],
-      if (_methods.length > 1) ...[
-        SectionLabel(tr('payMethod')),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          for (var i = 0; i < _methods.length; i++)
-            ChoiceChip(
-              avatar: Icon(_kindIcon((_methods[i]['kind'] ?? '').toString()), size: 18, color: _method == i ? Colors.white : VC.green),
-              label: Text(_methods[i]['name'].toString(), style: TextStyle(fontWeight: FontWeight.w700, color: _method == i ? Colors.white : null)),
-              selected: _method == i,
-              selectedColor: VC.green,
-              showCheckmark: false,
-              onSelected: (_) => setState(() => _method = i),
+          if (_amountOf(_offer) > 0) ...[const SizedBox(height: 12), _promoCard()],
+          const SizedBox(height: 18),
+          SectionLabel(tr('payMethod')),
+          if (_walletOk)
+            PayWay(
+              icon: Icons.account_balance_wallet_rounded,
+              name: tx('Wallet'),
+              sub: walletMoney(_bal, _cur),
+              on: way < 0,
+              onTap: () => _pick(-1),
             ),
-        ]),
-      ],
-      SectionLabel(tr('payTo')),
-      VCard(
-        padding: const EdgeInsets.fromLTRB(16, 8, 6, 8),
-        child: Column(children: [
-          _copyRow(tr('amount'), _priceText(_offer)),
-          if (_m != null) ...[
-            for (final f in ((_m!['fields'] as List?) ?? []).whereType<Map>())
-              _copyRow((f['label'] ?? '').toString().isEmpty ? _m!['name'].toString() : f['label'].toString(), (f['value'] ?? '').toString()),
-            if ((_m!['note'] ?? '').toString().isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(0, 6, 10, 6),
-                child: Text(_m!['note'].toString(), style: TextStyle(fontSize: 13, color: VC.sub)),
-              ),
-          ] else ...[
-            _copyRow(tr('accHolder'), (_bank['holder'] ?? '').toString()),
-            _copyRow(tr('accNumber'), (_bank['account'] ?? '').toString()),
-            _copyRow(tr('bankName'), (_bank['bank'] ?? '').toString()),
-            _copyRow(tr('branch'), (_bank['branch'] ?? '').toString()),
-            if ((_bank['note'] ?? '').toString().isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(0, 6, 10, 6),
-                child: Text(_bank['note'].toString(), style: TextStyle(fontSize: 13, color: VC.sub)),
-              ),
-          ],
+          for (var i = 0; i < _methods.length; i++)
+            PayWay(
+              icon: payIcon('${_methods[i]['kind'] ?? ''}'),
+              name: '${_methods[i]['name']}',
+              on: way == i,
+              onTap: () => _pick(i),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                PayDetails(_methods[i]),
+                const SizedBox(height: 12),
+                RefField(_ref),
+                if (_methods[i]['needSlip'] != false) ...[const SizedBox(height: 10), SlipBox(slip: _slip, onTap: _pickSlip)],
+              ]),
+            ),
+          if (!_walletOk && _methods.isEmpty) Text(tr('notAvailableNow'), style: TextStyle(color: VC.sub)),
         ]),
       ),
-      SectionLabel(tr('refNo')),
-      TextField(
-        controller: _ref,
-        textCapitalization: TextCapitalization.characters,
-        keyboardType: TextInputType.visiblePassword, // plain English keyboard (no Sinhala / Tamil letters)
-        autocorrect: false,
-        enableSuggestions: false,
-        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9 \-_./]'))],
-        decoration: InputDecoration(
-          hintText: tr('refHint'),
-          filled: true,
-          fillColor: VC.card,
-          prefixIcon: const Icon(Icons.tag_rounded),
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: VC.line)),
-          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: VC.line)),
-        ),
-      ),
-      if (_needSlip) SectionLabel(tr('slip')),
-      if (_needSlip) Material(
-        color: VC.card,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: _pickSlip,
-          child: Container(
-            height: _slip == null ? 120 : 260,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: VC.line)),
-            child: _slip == null
-                ? Column(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(Icons.add_photo_alternate_rounded, size: 34, color: VC.green),
-                    const SizedBox(height: 6),
-                    Text(tr('addSlip'), style: const TextStyle(fontWeight: FontWeight.w600)),
-                  ])
-                : Stack(children: [
-                    Positioned.fill(
-                      child: ClipRRect(borderRadius: BorderRadius.circular(15), child: Image.memory(_slip!, fit: BoxFit.cover)),
-                    ),
-                    Positioned(
-                      right: 8,
-                      bottom: 8,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                        decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(10)),
-                        child: Text(tr('changeSlip'), style: const TextStyle(color: Colors.white, fontSize: 12)),
-                      ),
-                    ),
-                  ]),
+      if (_walletOk || _methods.isNotEmpty)
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 6, 20, 12),
+            child: way >= 0
+                ? GreenButton(tx('I have paid'), busy: _sending, onPressed: _submit)
+                : short
+                    ? GreenButton(tx('Add {a} to the wallet', {'a': walletMoney(price - _bal, _cur)}), onPressed: () => _topUpFirst(price - _bal))
+                    : GreenButton(tx('Pay {a}', {'a': walletMoney(price, _cur)}), busy: _paying, onPressed: _payWallet),
           ),
         ),
-      ),
-      const SizedBox(height: 20),
-      GreenButton(tr('next'), busy: _sending, onPressed: _submit),
     ]);
   }
 

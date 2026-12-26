@@ -41,7 +41,7 @@ import { startWatchdog } from './watchdog.js'
 import { openOffline, hasOfflineData } from './chatview-offline.js'
 import { getSpecialNumbers, setSpecialNumbers, getJoinLinks, setJoinLinks } from './supers.js'
 import { parseNumber, scamOf, reportScam, riskOf } from './numinfo.js'
-import { numberOwner, TOOL_LIST, FEATURES, featsFor, deviceFeat, packageOfDevice, promoStatus, promoClaim, promoCheck, promoAdmin, codeAsk, codeSkip, codeTake, codesAdmin, codeSave, codeUsers, codeDelete, TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, giftStatus, giftClaim, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded, trialAvailable, planOfDevice, hasProDevice, proFor, claimNumber, accId, isAcc, ownerOf, holderOf, adoptPhone, linkStateOn } from './plans.js'
+import { numberOwner, TOOL_LIST, FEATURES, featsFor, deviceFeat, packageOfDevice, promoStatus, promoClaim, promoCheck, promoOffer, offerTake, giftAdmin, promoAdmin, codeAsk, codeSkip, codeTake, codesAdmin, codeSave, codeUsers, codeDelete, TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, giftStatus, giftClaim, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded, trialAvailable, planOfDevice, hasProDevice, proFor, claimNumber, accId, isAcc, ownerOf, holderOf, adoptPhone, linkStateOn } from './plans.js'
 
 const PORT = +process.env.PORT || 3000
 const ADMIN_KEY = process.env.ADMIN_KEY || ''        // Admin panel eke "Bot server key" ekata danna
@@ -706,6 +706,13 @@ async function adminRoute(req, res, url, clientIp) {
     }
     if (url.pathname === '/admin/promo') {
       const out = promoAdmin(req.method === 'POST' ? await readBody(req) : null)
+      return send(res, out.error ? 400 : 200, out)
+    }
+    // the free days: how many, and for those who have more of them already
+    if (url.pathname === '/admin/free') {
+      const b = req.method === 'POST' ? await readBody(req) : null
+      const { changed, ...out } = giftAdmin((o) => { const x = paidSince(o, 0); return x.deposited > 0 || x.buys.length > 0 }, b)
+      if (b?.cut && changed?.length && b.text) notifyDevices(changed, 'Zanora', String(b.text).slice(0, 300))
       return send(res, out.error ? 400 : 200, out)
     }
     // promo codes that new people type when they make their account, and who came through which code
@@ -1596,15 +1603,16 @@ async function handle(req, res) {
       case '/api/promo/claim':
       case '/api/promo/check':
       case '/api/promo/code':
+      case '/api/promo/offer':
       case '/api/promo/skip': {
         const did = String(body.did || body.device || '').slice(0, 80)
         if (did.length < 8) return send(res, 400, { error: 'no_device', message: 'Device missing.' })
-        if (url.pathname === '/api/promo/status') return send(res, 200, { ok: true, ...promoStatus(did), ask: codeAsk(body[ACC], body.phone, accountMade(accountEmailOf(req))) })
+        if (url.pathname === '/api/promo/status') return send(res, 200, { ok: true, ...promoStatus(did), offer: promoOffer(did), ask: codeAsk(body[ACC], body.phone, accountMade(accountEmailOf(req))) })
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
         if (url.pathname === '/api/promo/skip') { codeSkip(body[ACC]); return send(res, 200, { ok: true }) }
         if (url.pathname !== '/api/promo/claim' && rateLimited('promo:' + did)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
         const take = () => codeTake(body[ACC], body.phone, accountMade(accountEmailOf(req)), body.code)
-        let out = url.pathname === '/api/promo/claim' ? promoClaim(did) : url.pathname === '/api/promo/code' ? take() : promoCheck(did, body.code)
+        let out = url.pathname === '/api/promo/offer' ? offerTake(did, body.code) : url.pathname === '/api/promo/claim' ? promoClaim(did) : url.pathname === '/api/promo/code' ? take() : promoCheck(did, body.code)
         // a new person who pressed Skip can still type the code on the Buy page
         if (url.pathname === '/api/promo/check' && out.error === 'bad_promo') {
           const t = take()

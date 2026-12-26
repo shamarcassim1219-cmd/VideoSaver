@@ -124,7 +124,7 @@ function moveToAccount(phone, acc) {
     const t = R(devKey(acc)), left = Math.max(0, (old.paidUntil || 0) - now), had = Math.max(0, (t.paidUntil || 0) - now)
     // The free December days are for one person once: an account that has a plan, or had them already, gets nothing by logging in on
     // another phone that has them too. Bought days always come along.
-    const free = db.gifts?.[phone] && (had > 0 || db.gifts[acc]) ? Math.min(left, GIFT_DAYS * DAY) : 0
+    const free = db.gifts?.[phone] && (had > 0 || db.gifts[acc]) ? Math.min(left, 30 * DAY) : 0
     // one bot key can be used on three phones that all end together: when the account used it too, its days are there already
     const key = had > 0 ? Object.values(db.keys).filter((k) => k.end > now && k.users?.includes(devKey(phone)) && k.users.includes(devKey(acc))).reduce((m, k) => Math.max(m, k.end - now), 0) : 0
     const more = Math.max(0, left - free - Math.min(key, had))
@@ -648,8 +648,9 @@ export function expireKey(key) {
 }
 
 
-// ---------------- December Season Offer: 30 days Pro, once per PHONE (device id, never the SIM or the number), December only ----------------
-export const GIFT_DAYS = Math.max(1, Math.min(365, +process.env.GIFT_DAYS || 30))
+// ---------------- December Season Offer: free days of Pro, once per PHONE (device id, never the SIM or the number), December only ----------------
+/** How many free days the offer gives. Set in Shamar. */
+export const giftDays = () => Math.max(1, Math.min(365, Math.floor(+db.giftCfg?.days) || +process.env.GIFT_DAYS || 7))
 const goodDevice = (d) => typeof d === 'string' && d.length >= 8 && d.length <= 80
 // December Season Offer: open only during December, Sri Lanka time (UTC+5:30), decided by the server clock —
 // never by the phone's date. From 1 January the card stops showing and Claim is refused.
@@ -666,9 +667,9 @@ const hadGift = (device, number, email) => !!(db.gifts?.[device] || numberHadGif
 /** Can this phone still claim the offer? The app shows the offer card while available is true. */
 export function giftStatus(device, number = '', email = '', phone = '') {
   const s = giftSeason()
-  if (!goodDevice(device)) return { available: false, days: GIFT_DAYS, season: s.on, endsAt: s.endsAt }
+  if (!goodDevice(device)) return { available: false, days: giftDays(), season: s.on, endsAt: s.endsAt }
   if (!db.gifts) db.gifts = {}
-  return { available: s.on && !hadGift(device, number, email) && !db.gifts[phone], days: GIFT_DAYS, season: s.on, endsAt: s.endsAt, claimedAt: db.gifts[device] || 0 }
+  return { available: s.on && !hadGift(device, number, email) && !db.gifts[phone], days: giftDays(), season: s.on, endsAt: s.endsAt, claimedAt: db.gifts[device] || 0 }
 }
 /** The phone taps Claim: Pro starts on THIS phone at once, with or without a linked number. Only once, only in December. */
 export function giftClaim(device, number = '', email = '', phone = '') {
@@ -680,11 +681,48 @@ export function giftClaim(device, number = '', email = '', phone = '') {
   if (phone) db.gifts[phone] = Date.now()
   if (number) db.gifts['n:' + number] = Date.now()
   if (email) db.gifts[mailKey(email)] = Date.now()
-  addDaysKey(devKey(device), GIFT_DAYS, 'pro')
+  const days = giftDays()
+  addDaysKey(devKey(device), days, 'pro')
   save()
-  return { ok: true, days: GIFT_DAYS, plan: { ...planOfDevice(device), now: Date.now() } }
+  return { ok: true, days, plan: { ...planOfDevice(device), now: Date.now() } }
 }
 
+
+// ---- fewer free days for those who have the offer already ----
+/** Who has only free days and more of them than now are given. Anybody who paid, used a key, or has days from somewhere else is left alone.
+ *  paid(owner) = did this account ever put money in or buy something? */
+function giftLong(paid, days = giftDays()) {
+  const now = Date.now(), to = now + days * DAY, out = []
+  const keyed = new Set(Object.values(db.keys || {}).flatMap((k) => k.users || (k.usedBy ? [k.usedBy] : [])))
+  for (const [owner, at] of Object.entries(db.gifts || {})) {
+    if (owner.startsWith('e:') || owner.startsWith('n:')) continue
+    const key = devKey(owner), r = db.numbers[key]
+    if (!r || r.noPro || !(r.paidUntil > to + 60_000) || r.paidUntil > at + 32 * DAY || r.tier === 'premium') continue
+    if (keyed.has(key) || db.giftCut?.[key] || paid(owner)) continue
+    out.push([key, owner, r])
+  }
+  return { to, list: out }
+}
+export function giftAdmin(paid, body) {
+  if (body?.days != null) {
+    const d = Math.floor(+body.days)
+    if (!(d >= 1 && d <= 365)) return { error: 'bad_days', message: 'Enter 1 to 365 days.' }
+    db.giftCfg = { ...db.giftCfg, days: d }; save()
+  }
+  let changed = []
+  if (body?.cut) {
+    const { to, list } = giftLong(paid)
+    db.giftCut ||= {}
+    for (const [key, owner, r] of list) { db.giftCut[key] = { was: r.paidUntil, to, at: Date.now() }; r.paidUntil = to; changed.push(owner) }
+    save()
+  }
+  if (body?.undo) {   // the days that were taken come back, also when somebody bought more since then
+    for (const [key, c] of Object.entries(db.giftCut || {})) { const r = db.numbers[key]; if (r) r.paidUntil = Math.max(Date.now(), r.paidUntil || 0) + Math.max(0, c.was - Math.max(c.to, Date.now())); changed.push(key.slice(2)) }
+    db.giftCut = {}
+    save()
+  }
+  return { ok: true, days: giftDays(), season: giftSeason().on, claimed: Object.keys(db.gifts || {}).filter((k) => isAcc(k)).length, longer: giftLong(paid).list.length, cut: Object.keys(db.giftCut || {}).length, changed }
+}
 
 // ---------------- Wallet: money kept for the PHONE (device id). Top up with a slip (the Local Team approves), pay for a plan from it. ----------------
 export const WALLET_CURRENCY = process.env.WALLET_CURRENCY || 'Rs.'
@@ -816,6 +854,28 @@ export function promoClaim(device) {
   save()
   return { ok: true, promo: pubPromo(e) }
 }
+/** The offer for everybody that this account can still claim (the biggest discount first), or null. */
+export function promoOffer(device) {
+  if (!goodDevice(device)) return null
+  const e = promoDb().dev[device], own = e?.code && !e.used && e.until > Date.now() ? e.percent : 0
+  if (e?.pending) return null
+  const c = Object.values(db.codes || {}).filter((x) => x.all && x.percent > own && liveCode(x) && !x.users.some((u) => u.acc === device)).sort((a, b) => b.percent - a.percent)[0]
+  return c ? { code: c.code, title: c.title || '', percent: c.percent, until: c.until || 0 } : null
+}
+/** Claims an offer for everybody. */
+export function offerTake(device, raw) {
+  const key = plainCode(raw), c = Object.hasOwn(db.codes || {}, key) ? db.codes[key] : null
+  if (!goodDevice(device) || !c?.all) return { error: 'bad_promo', message: 'This promo code is not valid for this account.' }
+  const p = promoDb(), e = p.dev[device], now = Date.now()
+  if (c.users.some((u) => u.acc === device)) return { error: 'used_promo', message: 'This promo code was already used.' }
+  if (!liveCode(c)) return { error: 'old_promo', message: 'This promo code has ended.' }
+  if (e?.pending) return { error: 'pending_promo', message: 'This promo code is in a payment that is still being checked.' }
+  if (!(c.percent > 0)) return { error: 'no_discount', message: 'This code has no discount.' }
+  c.users.push({ acc: device, at: now })
+  p.dev[device] = { at: e?.at ?? now, code: c.code, percent: c.percent, claimed: now, until: Math.min(now + c.days * DAY, c.until || Infinity), shared: true }
+  save()
+  return { ok: true, code: c.code, percent: c.percent, until: p.dev[device].until }
+}
 /** A code works once, only on the phone that got it. */
 export function promoCheck(device, raw) {
   const plain = (x) => String(x || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
@@ -851,12 +911,13 @@ const plainCode = (x) => String(x || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
 const liveCode = (c) => !!c?.on && (!c.until || c.until > Date.now()) && (!c.max || c.users.length < c.max)
 const mayTakeCode = (acc, phone, made) => isAcc(acc) && goodDevice(phone) && Date.now() - (made || 0) < PROMO_NEW_MS && !db.codeDone?.[acc] && !db.codePhones?.[phone]
 /** Shall the app ask this account for a code? Only when it is new, was not asked before, and there is a code to type. */
-export const codeAsk = (acc, phone, made) => mayTakeCode(acc, phone, made) && !db.codeSkip?.[acc] && Object.values(db.codes || {}).some(liveCode)
+export const codeAsk = (acc, phone, made) => mayTakeCode(acc, phone, made) && !db.codeSkip?.[acc] && Object.values(db.codes || {}).some((c) => !c.all && liveCode(c))
 export function codeSkip(acc) { if (isAcc(acc) && !db.codeSkip?.[acc] && !db.codeDone?.[acc]) { (db.codeSkip ||= {})[acc] = Date.now(); save() } }
 /** made = when the account was created (from the server's own records). */
 export function codeTake(acc, phone, made, raw) {
   const key = plainCode(raw), c = Object.hasOwn(db.codes || {}, key) ? db.codes[key] : null
   if (!key || !c) return { error: 'bad_promo', message: 'This promo code is not valid.' }
+  if (c.all) { const o = offerTake(acc, raw); return o.ok ? { ...o, promo: pubPromo(promoDb().dev[acc]) } : o }
   if (db.codeDone?.[acc]) return { error: 'one_code', message: 'This account has already used a promo code.' }
   if (db.codePhones?.[phone]) return { error: 'one_code', message: 'A promo code was already used on this phone.' }
   if (!mayTakeCode(acc, phone, made)) return { error: 'not_new', message: 'This promo code is only for new accounts.' }
@@ -874,7 +935,7 @@ export function codeTake(acc, phone, made, raw) {
 }
 const codeRow = (c, paid) => {
   const all = c.users.map((u) => paid(u.acc, u.at)), sum = (f) => money(all.reduce((a, x) => a + x[f], 0))
-  return { code: c.code, note: c.note || '', percent: c.percent, days: c.days, max: c.max || 0, until: c.until || 0, on: !!c.on, live: liveCode(c), made: c.made,
+  return { code: c.code, note: c.note || '', percent: c.percent, days: c.days, max: c.max || 0, until: c.until || 0, on: !!c.on, live: liveCode(c), made: c.made, all: !!c.all, title: c.title || '',
   users: c.users.length, deposits: all.filter((x) => x.deposited > 0).length, bought: all.filter((x) => x.buys.length).length, deposited: sum('deposited'), spent: sum('spent'), last: c.users.at(-1)?.at || 0 }
 }
 /** Shamar: all codes. paid(acc, since) = { deposited, spent, buys } of that account since then. */
@@ -899,7 +960,9 @@ export function codeSave(b) {
     until = n ? Date.now() + n * DAY : 0
   }
   const note = String(b.note ?? old?.note ?? '').replace(/\s+/g, ' ').trim().slice(0, 80)
-  ;(db.codes ||= {})[key] = { ...(old || { code, made: Date.now(), users: [] }), percent, days, max, until, note, on: b.on === undefined ? (old?.on ?? true) : b.on === true }
+  const all = b.all === undefined ? !!old?.all : b.all === true, title = String(b.title ?? old?.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 40)
+  if (all && !percent) return { error: 'bad_percent', message: 'An offer for everybody needs a discount of 1 to 90 percent.' }
+  ;(db.codes ||= {})[key] = { ...(old || { code, made: Date.now(), users: [] }), percent, days, max, until, note, all, title, on: b.on === undefined ? (old?.on ?? true) : b.on === true }
   save()
   return { ok: true }
 }

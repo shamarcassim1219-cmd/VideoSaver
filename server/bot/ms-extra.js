@@ -6,7 +6,7 @@ import { aiReady, closing, supportAnswer, wantsHuman, helloText, wayText, forAll
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { walletOf, walletCredit, walletAdjust, walletsAll, walletBuy, packMax, packPrice, packDays, claimNumber, giftStatus, planOfDevice, packageOfDevice, FEATURES, priceAmount, findOffer, promoStatus, promoCheck, promoPrice, promoHold, promoUse, numberOwner, isAcc, WALLET_CURRENCY, WALLET_MIN_TOPUP, WALLET_MAX_TOPUP } from './plans.js'
+import { walletOf, walletCredit, walletAdjust, walletsAll, walletBuy, packMax, packPrice, packDays, claimNumber, giftStatus, planOfDevice, packageOfDevice, FEATURES, priceAmount, findOffer, promoOffer, promoStatus, promoCheck, promoPrice, promoHold, promoUse, numberOwner, isAcc, WALLET_CURRENCY, WALLET_MIN_TOPUP, WALLET_MAX_TOPUP } from './plans.js'
 
 const ACC = Symbol.for('account')   // set by server.js on a request: the account it is logged in with
 let C = null            // helpers from server.js (see initExtra)
@@ -92,7 +92,7 @@ function pubMethods() {
   const out = []
   const b = pay.bank
   if (pay.bankOn !== false && (b.account || b.holder)) {
-    out.push({ id: 'bank', name: 'Bank transfer', kind: 'bank', needSlip: true, note: b.note || '',
+    out.push({ id: 'bank', name: 'Bank transfer', kind: 'bank', needSlip: pay.bankSlip !== false, note: b.note || '',
       fields: [['Account name', b.holder], ['Account number', b.account], ['Bank', b.bank], ['Branch', b.branch]].filter((x) => x[1]).map((x) => ({ label: x[0], value: x[1] })) })
   }
   for (const m of pay.methods || []) if (m.on !== false) out.push({ id: m.id, name: m.name, kind: m.kind, needSlip: m.needSlip !== false, note: m.note || '', fields: parseFields(m.details) })
@@ -294,8 +294,8 @@ export async function appExtra(req, res, url, body) {
   if (p === '/api/pay/info') {
     const n = C.cleanNumber(body.number)
     return send(res, 200, {
-      offers: pubOffers(), bank: pay.bank, methods: pubMethods(),
-      plan: n && mayPay(body) ? C.planOf(n) : null, promo: promoStatus(dev).promo,
+      offers: pubOffers(), bank: pay.bankOn === false ? {} : pay.bank, methods: pubMethods(),
+      plan: n && mayPay(body) ? C.planOf(n) : null, promo: promoStatus(dev).promo, promoOffer: promoOffer(dev),
       last: (n ? mayPay(body) : dev.length >= 8) ? pubPay(lastFor(n, dev)) : null
     }), true
   }
@@ -326,7 +326,7 @@ export async function appExtra(req, res, url, body) {
       if (a > 0) price = inText(promoPrice(a, promo.percent))
     }
     const methods = pubMethods()
-    const method = methods.find((m) => m.id === String(body.method || '')) || methods[0] || { id: 'bank', name: 'Bank transfer', needSlip: true }
+    const method = methods.find((m) => m.id === String(body.method || '')) || methods[0] || { id: 'bank', name: 'Bank transfer', needSlip: pay.bankSlip !== false }
     let slipName = ''
     if (method.needSlip !== false || body.slip) {
       const pic = savePicture(body.slip, 'slip')
@@ -386,7 +386,7 @@ export async function appExtra(req, res, url, body) {
     if (refUsed(ref)) return send(res, 409, { error: 'ref_used', message: 'This reference number was already used. Check it and try again.' }), true
     if (pay.payments.some((x) => own(x) === dev && x.type === 'topup' && x.status === 'pending')) return send(res, 409, { error: 'pending', message: 'Your last top-up is still being checked.' }), true
     const methods = pubMethods()
-    const method = methods.find((m) => m.id === String(body.method || '')) || methods[0] || { id: 'bank', name: 'Bank transfer', needSlip: true }
+    const method = methods.find((m) => m.id === String(body.method || '')) || methods[0] || { id: 'bank', name: 'Bank transfer', needSlip: pay.bankSlip !== false }
     let slipName = ''
     if (method.needSlip !== false || body.slip) {
       const pic = savePicture(body.slip, 'slip')
@@ -519,6 +519,7 @@ export async function adminExtra(req, res, url) {
     if (req.method === 'POST') {
       for (const k of ['holder', 'account', 'bank', 'branch', 'note']) if (body[k] != null) pay.bank[k] = String(body[k]).slice(0, k === 'note' ? 300 : 80)
       if (body.bankOn != null) pay.bankOn = !!body.bankOn
+      if (body.bankSlip != null) pay.bankSlip = !!body.bankSlip
       if (Array.isArray(body.methods)) {
         pay.methods = body.methods.slice(0, 20).map((m) => ({
           id: String(m.id || '').replace(/[^a-z0-9]/gi, '').slice(0, 12) || id8(),
@@ -532,7 +533,7 @@ export async function adminExtra(req, res, url) {
       }
       savePay()
     }
-    return send(res, 200, { ok: true, bank: pay.bank, bankOn: pay.bankOn !== false, methods: pay.methods || [], offers: C.getOffers() }), true
+    return send(res, 200, { ok: true, bank: pay.bank, bankOn: pay.bankOn !== false, bankSlip: pay.bankSlip !== false, methods: pay.methods || [], offers: C.getOffers() }), true
   }
   if (p === '/admin/logo') {
     if (req.method === 'POST') {

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../core/z_logo.dart';
@@ -39,6 +41,49 @@ class _AuthScreenState extends State<AuthScreen> {
   bool _googleBusy = false;
   bool _obscure = true;
   String? _err;
+  Timer? _ask;
+  String _asked = ''; // the email [_has] is about
+  ({bool exists, bool google})? _has;
+
+  /// The email is typed: does it have an account?
+  void _typed(String v) {
+    _ask?.cancel();
+    final e = v.trim().toLowerCase();
+    if (_has != null && e != _asked) setState(() => _has = null);
+    if (e == _asked && _has != null || !RegExp(r'^[^\s@]+@[^\s@]+\.[a-z]{2,}$').hasMatch(e)) return;
+    _ask = Timer(const Duration(milliseconds: 600), () async {
+      final r = await AccountApi.I.exists(e);
+      if (!mounted || r == null || _email.text.trim().toLowerCase() != e) return;
+      setState(() {
+        _asked = e;
+        _has = r;
+      });
+    });
+  }
+
+  /// Small line under the email: green when it fits the page, with a way to the other page when it does not.
+  Widget _emailNote() {
+    final h = _has;
+    if (h == null) return const SizedBox(width: double.infinity);
+    final fits = h.exists != _creating;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+      child: Row(children: [
+        Icon(h.exists ? Icons.check_circle_rounded : Icons.person_off_rounded, size: 18, color: fits ? VC.green : const Color(0xFFD08A1D)),
+        const SizedBox(width: 8),
+        Expanded(child: Text(h.exists ? tx(h.google && !_creating ? 'This is a Google account' : 'This email has an account') : _creating ? tx('This email is free') : tx('No account with this email'), style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: VC.text))),
+        if (!fits)
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => setState(() {
+              _creating = !_creating;
+              _err = null;
+            }),
+            child: Padding(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4), child: Text(_creating ? tx('Log in') : tx('Create account'), style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: VC.green))),
+          ),
+      ]),
+    );
+  }
 
   @override
   void initState() {
@@ -60,6 +105,7 @@ class _AuthScreenState extends State<AuthScreen> {
 
   @override
   void dispose() {
+    _ask?.cancel();
     _email.dispose();
     _password.dispose();
     super.dispose();
@@ -205,8 +251,11 @@ class _AuthScreenState extends State<AuthScreen> {
                       TextField(
                         controller: _email,
                         keyboardType: TextInputType.emailAddress,
+                        autocorrect: false,
+                        onChanged: _typed,
                         decoration: _dec(tx('Email'), Icons.email_rounded),
                       ),
+                      AnimatedSize(duration: const Duration(milliseconds: 220), alignment: Alignment.topCenter, child: _emailNote()),
                       const SizedBox(height: 12),
                       TextField(
                         controller: _password,

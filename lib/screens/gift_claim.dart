@@ -18,7 +18,7 @@ Future<void> showGiftIfAvailable(BuildContext context, {bool asked = false}) asy
   if (!asked && BotApi.I.giftAsked) return;
   await BotApi.I.setGiftAsked();
   if (!context.mounted) return;
-  final days = (s['days'] is num) ? (s['days'] as num).toInt() : 30;
+  final days = (s['days'] is num) ? (s['days'] as num).toInt() : 7;
   await showGeneralDialog<void>(
     context: context,
     barrierDismissible: false,

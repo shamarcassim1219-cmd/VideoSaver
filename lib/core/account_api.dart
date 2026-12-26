@@ -201,6 +201,16 @@ class AccountApi {
   }
 
   // ---- sign-up with a 6-digit email code (the "Create account" flow) ----
+  /// Is there an account with this email? null = could not find out.
+  Future<({bool exists, bool google})?> exists(String email) async {
+    try {
+      final d = await _call('/api/account/exists', body: {'email': email, 'device': await Native.deviceId()});
+      return (exists: d['exists'] == true, google: d['google'] == true);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Sends the signup OTP. Does NOT create the account yet or save a session — call
   /// [signupVerify] with the code the user receives to actually create it.
   Future<void> signupStart(String email, String password) async {

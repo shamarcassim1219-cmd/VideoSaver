@@ -16,6 +16,7 @@ import '../music/music_page.dart';
 import '../core/look.dart';
 import '../core/native.dart';
 import '../core/nav.dart';
+import '../core/nav_hide.dart';
 import '../core/pill_nav.dart';
 import '../core/remote.dart';
 import '../music/social.dart';
@@ -49,6 +50,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
   int _dir = 1;
 
   void _go(int i) {
+    _low.value = false;
     final changed = i != _tab;
     if (changed) _dir = i > _tab ? 1 : -1;
     setState(() {
@@ -176,6 +178,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
   }
 
   bool _away = false; // Music is open: the menu is down
+  final _low = ValueNotifier(false); // down a page: the menu is away until the finger goes up
 
   Future<void> _music({int tab = 0, String open = ''}) async {
     if (_away) return;
@@ -223,6 +226,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
     LoginAsks.I.stop();
     Remote.I.stopPolling();
     _anim.dispose();
+    _low.dispose();
     super.dispose();
   }
 
@@ -242,9 +246,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
                 Positioned.fill(
                   child: AnimatedBuilder(
                     animation: _anim,
-                    child: IndexedStack(index: _tab, sizing: StackFit.expand, children: [
+                    child: NavWatch(low: _low, child: IndexedStack(index: _tab, sizing: StackFit.expand, children: [
                       for (var n = 0; n < pages.length; n++) _visited.contains(n) || n == _tab ? TickerMode(enabled: n == _tab, child: RepaintBoundary(child: pages[n])) : const SizedBox.shrink(),
-                    ]),
+                    ])),
                     builder: (context, child) {
                       final t = Curves.easeOutCubic.transform(_anim.value);
                       if (t >= 1) return child!; // finished: no extra layers at all
@@ -266,7 +270,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
                       curve: const Cubic(.3, 1, .25, 1),
                       child: Column(mainAxisSize: MainAxisSize.min, children: [
                         const AdBanner(),
-                        Padding(
+                        NavSink(low: _low, child: Padding(
                           padding: EdgeInsets.fromLTRB(20, 6, 20, 14 + MediaQuery.viewPaddingOf(context).bottom),
                           child: ListenableBuilder(
                             listenable: Listenable.merge([appUpdater.available, ChatsPage.unread, Social.I.closed]),
@@ -286,7 +290,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
                               );
                             },
                           ),
-                        ),
+                        )),
+                        ValueListenableBuilder<bool>(valueListenable: _low, builder: (_, l, __) => SizedBox(height: l ? MediaQuery.viewPaddingOf(context).bottom : 0)),
                       ]),
                     ),
                   ),

@@ -2582,14 +2582,11 @@ class _ChatPageState extends State<ChatPage> {
       if (x == null || !mounted) return;
       final bytes = await x.readAsBytes();
       if (bytes.length > 9000000) { _toast(context, tr('mediaTooBig')); return; }
-      if (mounted) setState(() => _sending = true);
-      final r = await BotApi.I.sendDocument(widget.jid, bytes, name: x.name, mime: x.mimeType ?? _mimeOf(x.name));
-      if (mounted) setState(() => _set(r));
-      _toBottom();
+      if (!mounted) return;
+      _ship({'kind': 'document', 'caption': '', 'file': x.name}, () => BotApi.I.sendDocument(widget.jid, bytes, name: x.name, mime: x.mimeType ?? _mimeOf(x.name)));
     } catch (e) {
       if (mounted) _toast(context, _err(e));
     }
-    if (mounted) setState(() => _sending = false);
   }
 
   /// Share your current location, like WhatsApp's Location attach.
@@ -2603,15 +2600,16 @@ class _ChatPageState extends State<ChatPage> {
         if (mounted) _toast(context, tr('locationDenied'));
         return;
       }
-      setState(() => _sending = true);
-      final pos = await Geolocator.getCurrentPosition().timeout(const Duration(seconds: 25));
-      final r = await BotApi.I.sendLocation(widget.jid, pos.latitude, pos.longitude);
-      if (mounted) setState(() => _set(r));
-      _toBottom();
+      if (!mounted) return;
+      final pos = Geolocator.getCurrentPosition().timeout(const Duration(seconds: 25));
+      pos.ignore(); // read by the sending below
+      _ship({'kind': 'location', 'caption': '', 'file': tr('attachLocation')}, () async {
+        final p = await pos.catchError((Object _) => Geolocator.getCurrentPosition().timeout(const Duration(seconds: 25)));
+        return BotApi.I.sendLocation(widget.jid, p.latitude, p.longitude);
+      });
     } catch (e) {
       if (mounted) _toast(context, _err(e));
     }
-    if (mounted) setState(() => _sending = false);
   }
 
   /// Pick a contact and share it, like WhatsApp's Contact attach.
@@ -2623,14 +2621,11 @@ class _ChatPageState extends State<ChatPage> {
       if (picked == null || !mounted) return;
       final full = await FlutterContacts.getContact(picked.id, withProperties: true, withPhoto: false);
       if (full == null || !mounted) return;
-      setState(() => _sending = true);
-      final r = await BotApi.I.sendContact(widget.jid, full.displayName, full.toVCard());
-      if (mounted) setState(() => _set(r));
-      _toBottom();
+      final name = full.displayName, card = full.toVCard();
+      _ship({'kind': 'contact', 'caption': '', 'file': name}, () => BotApi.I.sendContact(widget.jid, name, card));
     } catch (e) {
       if (mounted) _toast(context, _err(e));
     }
-    if (mounted) setState(() => _sending = false);
   }
 
   /// Make a poll (question + options), like WhatsApp's Poll attach.
@@ -2638,15 +2633,8 @@ class _ChatPageState extends State<ChatPage> {
     if (_sending) return;
     final res = await showDialog<Map<String, Object>>(context: context, builder: (_) => const _PollDialog());
     if (res == null || !mounted) return;
-    setState(() => _sending = true);
-    try {
-      final r = await BotApi.I.sendPoll(widget.jid, res['name'] as String, (res['options'] as List).cast<String>());
-      if (mounted) setState(() => _set(r));
-      _toBottom();
-    } catch (e) {
-      if (mounted) _toast(context, _err(e));
-    }
-    if (mounted) setState(() => _sending = false);
+    final name = res['name'] as String, options = (res['options'] as List).cast<String>();
+    _ship({'kind': 'poll', 'caption': '', 'file': name}, () => BotApi.I.sendPoll(widget.jid, name, options));
   }
 
   DateTime _recFrom = DateTime.now();
@@ -2755,22 +2743,26 @@ class _ChatPageState extends State<ChatPage> {
       _text.clear();
       return _ship({'kind': 'text', 'text': t, if (re != null) 'q': _quoteOf(re)}, () => BotApi.I.chatSend(widget.jid, t, reply: re?['id']?.toString()));
     }
-    setState(() => _sending = true);
+    // the new words show at once; when it did not work the old ones come back
+    final m = _editing!, id = m['id'].toString(), was = m['text'];
+    _text.clear();
+    setState(() {
+      m['text'] = t;
+      _msgsTick.value++;
+      _replyTo = null;
+      _editing = null;
+    });
     try {
-      final r = await BotApi.I.chatEdit(widget.jid, _editing!['id'].toString(), t);
-      _text.clear();
-      if (mounted) {
-        setState(() {
-          _set(r);
-          _replyTo = null;
-          _editing = null;
-        });
-      }
-      _toBottom();
+      final r = await BotApi.I.chatEdit(widget.jid, id, t);
+      if (mounted) setState(() => _set(r));
     } catch (e) {
-      if (mounted) _toast(context, _err(e));
+      if (!mounted) return;
+      setState(() {
+        m['text'] = was;
+        _msgsTick.value++;
+      });
+      _toast(context, _err(e));
     }
-    if (mounted) setState(() => _sending = false);
   }
 
   void _openProfile() {

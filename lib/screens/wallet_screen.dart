@@ -4,11 +4,11 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:image_picker/image_picker.dart';
 
 import '../core/bot_api.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
+import 'pay_parts.dart';
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
@@ -238,7 +238,7 @@ class _WalletScreenState extends State<WalletScreen> {
   }
 }
 
-/// Top up: amount, pay to the Local Team's account, reference + slip. The money lands in the wallet after it is checked.
+/// Top up: amount, pay reference + slip. The money lands in the wallet after it is checked.
 /// Pops true when the top-up was sent.
 class TopUpScreen extends StatefulWidget {
   final double? amount;
@@ -281,7 +281,7 @@ class _TopUpScreenState extends State<TopUpScreen> {
       setState(() {
         _w = w;
         _methods = ((w['methods'] as List?) ?? []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
-        _method = 0;
+        _method = _method < _methods.length ? _method : 0;
       });
     } on BotError catch (e) {
       if (mounted) setState(() => _err = e.message);
@@ -292,13 +292,11 @@ class _TopUpScreenState extends State<TopUpScreen> {
   double get _min => ((_w?['minTopup'] as num?) ?? 100).toDouble();
   double get _max => ((_w?['maxTopup'] as num?) ?? 100000).toDouble();
   Map<String, dynamic>? get _m => _methods.isEmpty ? null : _methods[_method];
-  bool get _needSlip => _m == null || _m!['needSlip'] != false;
+  bool get _needSlip => _m?['needSlip'] != false;
 
   Future<void> _pickSlip() async {
-    final x = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1600, maxHeight: 2400, imageQuality: 75);
-    if (x == null) return;
-    final b = await x.readAsBytes();
-    if (mounted) setState(() => _slip = b);
+    final b = await pickSlip();
+    if (b != null && mounted) setState(() => _slip = b);
   }
 
   Future<void> _submit() async {
@@ -320,136 +318,66 @@ class _TopUpScreenState extends State<TopUpScreen> {
     }
   }
 
-  Widget _copyRow(String label, String value) {
-    if (value.isEmpty) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(children: [
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(label, style: TextStyle(fontSize: 12, color: VC.sub)),
-            Text(value, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-          ]),
-        ),
-        IconButton(
-          tooltip: tx('Copy'),
-          visualDensity: VisualDensity.compact,
-          icon: Icon(Icons.copy_rounded, size: 18, color: VC.green),
-          onPressed: () {
-            Clipboard.setData(ClipboardData(text: value));
-            _toast(context, tr('copied'));
-          },
-        ),
-      ]),
-    );
-  }
-
-  IconData _kindIcon(String k) => switch (k) {
-        'bank' => Icons.account_balance_rounded,
-        'cash' => Icons.payments_rounded,
-        'crypto' => Icons.currency_bitcoin_rounded,
-        'wallet' => Icons.account_balance_wallet_rounded,
-        _ => Icons.credit_card_rounded,
-      };
-
-  InputDecoration _dec(String hint, IconData icon) => InputDecoration(
-        hintText: hint,
-        filled: true,
-        fillColor: VC.card,
-        prefixIcon: Icon(icon),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: VC.line)),
-        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: VC.line)),
-      );
-
   @override
   Widget build(BuildContext context) => LangBuilder(
         builder: (context) => Scaffold(
           appBar: AppBar(title: Text(tr('walletTopUpTitle'), style: const TextStyle(fontWeight: FontWeight.w700))),
           body: _w == null
               ? Center(child: _err != null ? Text(_err!, style: TextStyle(color: VC.red)) : CircularProgressIndicator(color: VC.green))
-              : ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 28), children: [
-                  SectionLabel(tr('walletAmount')),
-                  TextField(
-                    controller: _amount,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
-                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-                    decoration: _dec('$_cur ${_min.toInt()}+', Icons.payments_rounded),
-                  ),
-                  const SizedBox(height: 10),
-                  Wrap(spacing: 8, runSpacing: 8, children: [
-                    for (final a in const [500, 1000, 2000, 5000])
-                      ActionChip(label: Text('$a', style: const TextStyle(fontWeight: FontWeight.w700)), onPressed: () => setState(() => _amount.text = '$a')),
-                  ]),
-                  if (_methods.length > 1) ...[
-                    const SizedBox(height: 14),
-                    SectionLabel(tr('payMethod')),
-                    Wrap(spacing: 8, runSpacing: 8, children: [
-                      for (var i = 0; i < _methods.length; i++)
-                        ChoiceChip(
-                          avatar: Icon(_kindIcon((_methods[i]['kind'] ?? '').toString()), size: 18, color: _method == i ? Colors.white : VC.green),
-                          label: Text(_methods[i]['name'].toString(), style: TextStyle(fontWeight: FontWeight.w700, color: _method == i ? Colors.white : null)),
-                          selected: _method == i,
-                          selectedColor: VC.green,
-                          showCheckmark: false,
-                          onSelected: (_) => setState(() => _method = i),
-                        ),
-                    ]),
-                  ],
-                  const SizedBox(height: 14),
-                  SectionLabel(tr('payTo')),
-                  VCard(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 6, 8),
-                    child: Column(children: [
-                      if (_m != null) ...[
-                        for (final f in ((_m!['fields'] as List?) ?? []).whereType<Map>())
-                          _copyRow((f['label'] ?? '').toString().isEmpty ? _m!['name'].toString() : f['label'].toString(), (f['value'] ?? '').toString()),
-                        if ((_m!['note'] ?? '').toString().isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(0, 6, 10, 6),
-                            child: Text(_m!['note'].toString(), style: TextStyle(fontSize: 13, color: VC.sub)),
+              : Column(children: [
+                  Expanded(
+                    child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 16), children: [
+                      VCard(
+                        child: Column(children: [
+                          TextField(
+                            controller: _amount,
+                            textAlign: TextAlign.center,
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+                            onChanged: (_) => setState(() {}),
+                            style: const TextStyle(fontSize: 38, letterSpacing: -1, fontWeight: FontWeight.w800),
+                            decoration: InputDecoration(border: InputBorder.none, hintText: '${_min.toInt()}+', prefixText: '$_cur ', prefixStyle: TextStyle(fontSize: 20, color: VC.sub, fontWeight: FontWeight.w700)),
                           ),
-                      ] else
-                        Padding(padding: const EdgeInsets.all(8), child: Text(tr('notAvailableNow'), style: TextStyle(color: VC.sub))),
+                          const SizedBox(height: 6),
+                          Row(children: [
+                            for (final a in const [500, 1000, 2000, 5000])
+                              Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 3),
+                                  child: Material(
+                                    color: _amount.text == '$a' ? VC.green : VC.greenSoft,
+                                    shape: const StadiumBorder(),
+                                    clipBehavior: Clip.antiAlias,
+                                    child: InkWell(
+                                      onTap: () => setState(() => _amount.text = '$a'),
+                                      child: Padding(padding: const EdgeInsets.symmetric(vertical: 11), child: Text('$a', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w700, color: _amount.text == '$a' ? Colors.white : VC.green))),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ]),
+                        ]),
+                      ),
+                      const SizedBox(height: 18),
+                      SectionLabel(tr('payMethod')),
+                      for (var i = 0; i < _methods.length; i++)
+                        PayWay(
+                          icon: payIcon('${_methods[i]['kind'] ?? ''}'),
+                          name: '${_methods[i]['name']}',
+                          on: _method == i,
+                          onTap: () => setState(() => _method = i),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                            PayDetails(_methods[i]),
+                            const SizedBox(height: 12),
+                            RefField(_ref),
+                            if (_methods[i]['needSlip'] != false) ...[const SizedBox(height: 10), SlipBox(slip: _slip, onTap: _pickSlip)],
+                          ]),
+                        ),
+                      if (_methods.isEmpty) Text(tr('notAvailableNow'), style: TextStyle(color: VC.sub)),
                     ]),
                   ),
-                  const SizedBox(height: 14),
-                  SectionLabel(tr('refNo')),
-                  TextField(
-                    controller: _ref,
-                    textCapitalization: TextCapitalization.characters,
-                    keyboardType: TextInputType.visiblePassword,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9 \-_./]'))],
-                    decoration: _dec(tr('refHint'), Icons.tag_rounded),
-                  ),
-                  if (_needSlip) ...[
-                    const SizedBox(height: 14),
-                    SectionLabel(tr('slip')),
-                    Material(
-                      color: VC.card,
-                      borderRadius: BorderRadius.circular(16),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(16),
-                        onTap: _pickSlip,
-                        child: Container(
-                          height: _slip == null ? 120 : 260,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: VC.line)),
-                          child: _slip == null
-                              ? Column(mainAxisSize: MainAxisSize.min, children: [
-                                  Icon(Icons.add_photo_alternate_rounded, size: 34, color: VC.green),
-                                  const SizedBox(height: 6),
-                                  Text(tr('addSlip'), style: const TextStyle(fontWeight: FontWeight.w600)),
-                                ])
-                              : ClipRRect(borderRadius: BorderRadius.circular(15), child: Image.memory(_slip!, fit: BoxFit.cover, width: double.infinity, height: 260)),
-                        ),
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 20),
-                  GreenButton(tr('walletSend'), busy: _sending, onPressed: _submit),
+                  if (_methods.isNotEmpty)
+                    SafeArea(top: false, child: Padding(padding: const EdgeInsets.fromLTRB(20, 6, 20, 12), child: GreenButton(tx('I have paid'), busy: _sending, onPressed: _submit))),
                 ]),
         ),
       );

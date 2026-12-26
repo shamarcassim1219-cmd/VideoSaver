@@ -162,7 +162,7 @@ class SettingsScreen extends StatelessWidget {
               ],
               const SizedBox(height: 14),
               _Group(rows: [
-                if (GiftOffer.I.value) _Row(Icons.redeem_rounded, const Color(0xFFE5383B), tr('giftTitle'), tx('30 days of Pro'), () => showGiftIfAvailable(context, asked: true)),
+                if (GiftOffer.I.value) _Row(Icons.redeem_rounded, const Color(0xFFE5383B), tr('giftTitle'), tx('Free days of Pro'), () => showGiftIfAvailable(context, asked: true)),
                 _Row(Icons.translate_rounded, const Color(0xFF1F95E8), tr('language'), Lang.labels[Lang.I.code] ?? '', () => pickLanguage(context)),
                 _Row(Icons.notifications_rounded, const Color(0xFFF0504F), tr('notifications'), '', () => NotifPref.I.set(!NotifPref.I.value), toggle: NotifPref.I.value),
                 _Row(Icons.dark_mode_rounded, const Color(0xFF3A3A40), tx('Dark'), '', () => ThemeCtl.I.set(!VC.dark), toggle: VC.dark),

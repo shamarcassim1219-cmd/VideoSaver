@@ -574,6 +574,16 @@ export async function accountsApp(req, res, url, body, ip) {
     return send(res, 200, { ok: true, trial, accountToken: newToken(email, deviceOf(req, body)), account: pubAccount(db.byEmail[email]) }), true
   }
 
+  // while an email is typed: is there an account with it? (Sign up and Forgot password say the same.)
+  if (p === '/api/account/exists') {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method' }), true
+    const email = cleanEmail(body.email)
+    if (!isEmail(email)) return send(res, 400, { error: 'bad_email', message: 'Enter a valid email.' }), true
+    if (C.rateLimited('exists:' + (String(body.device || '').slice(0, 80) || ip), 25) || C.rateLimited('existsip:' + ip, 150)) return send(res, 429, { error: 'too_many' }), true
+    const a = db.byEmail[email]
+    return send(res, 200, { ok: true, exists: !!a, google: !!a && a.provider !== 'password' }), true
+  }
+
   // ---- log in with email + password, then a 6-digit email code (2 steps) ----
   // The old one-step /api/account/login no longer hands out a session: otherwise it would skip the code.
   if (p === '/api/account/login') {

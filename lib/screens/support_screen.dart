@@ -98,12 +98,18 @@ class HelpChatScreen extends StatefulWidget {
 }
 
 class _HelpChatScreenState extends State<HelpChatScreen> {
+  static String _lastId = '', _lastAcc = ''; // the chat that was open the last time: it is there at once
+  static String get _acc => '${BotApi.I.headers}';
   String? _id;
   bool _loading = true;
 
   @override
   void initState() {
     super.initState();
+    if (_lastId.isNotEmpty && _lastAcc == _acc) {
+      _id = _lastId;
+      _loading = false;
+    }
     _find();
   }
 
@@ -120,13 +126,15 @@ class _HelpChatScreenState extends State<HelpChatScreen> {
         _id = open.first['id'] as String;
       }
     } catch (_) {}
+    _lastId = _id ?? '';
+    _lastAcc = _acc;
     if (mounted) setState(() => _loading = false);
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return Scaffold(body: Center(child: CircularProgressIndicator(color: VC.green)));
-    return ThreadScreen(threadId: _id, helpMode: true);
+    if (_loading) return const Scaffold(body: SizedBox.expand());
+    return ThreadScreen(key: ValueKey(_id), threadId: _id, helpMode: true);
   }
 }
 
@@ -228,7 +236,10 @@ class _ThreadScreenState extends State<ThreadScreen> {
   final _input = TextEditingController();
   final _scroll = ScrollController();
   Timer? _poll;
-  bool _sending = false;
+  static final _keep = <String, Map<String, dynamic>>{}; // the chats as they were seen last
+  static int _outN = 0;
+  final _out = <Map>[]; // my messages that are on the way: they are in the chat at once
+  bool _going = false;
   Uint8List? _photo;
   bool _loading = false;
   int _askNo = 0; // goes up with every send: an answer that was asked for before it is old
@@ -262,6 +273,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
   void initState() {
     super.initState();
     _id = widget.threadId;
+    _t = _keep[_id];
+    if (_t != null) WidgetsBinding.instance.addPostFrameCallback((_) => _toBottom(jump: true));
     _load();
     _poll = Timer.periodic(const Duration(milliseconds: 1500), (_) => _load());
   }
@@ -276,7 +289,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
 
   Future<void> _load() async {
     final id = _id;
-    if (id == null || _loading || _sending) return;
+    if (id == null || _loading || _going) return;
     _loading = true;
     final no = _askNo;
     try {
@@ -285,7 +298,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
       final grew = ((t['messages'] as List?)?.length ?? 0) != ((_t?['messages'] as List?)?.length ?? 0);
       final typing = t['typing'] == true && _t?['typing'] != true;
       setState(() {
-        _t = t;
+        _t = _keep[id] = t;
         _old ??= {for (final m in (t['messages'] as List? ?? const [])) ((m as Map)['at'] as num? ?? 0).toInt()};
       });
       if (grew || typing) _toBottom();
@@ -296,44 +309,73 @@ class _ThreadScreenState extends State<ThreadScreen> {
     }
   }
 
-  void _toBottom() => WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_scroll.hasClients) _scroll.animateTo(_scroll.position.maxScrollExtent, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+  void _toBottom({bool jump = false}) => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!_scroll.hasClients) return;
+        if (jump) return _scroll.jumpTo(_scroll.position.maxScrollExtent);
+        _scroll.animateTo(_scroll.position.maxScrollExtent, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
       });
 
   /// [ready] = one of the topic buttons instead of what is typed (that stays in the box).
   Future<void> _sendMsg([String? ready]) async {
     final text = ready ?? _input.text.trim();
     final photo = ready == null ? _photo : null;
-    if ((text.isEmpty && photo == null) || _sending) return;
+    if ((text.isEmpty && photo == null) ) return;
+    HapticFeedback.selectionClick();
+    if (ready == null) _input.clear();
+    setState(() {
+      _out.add({'from': 'user', 'text': text, 'at': DateTime.now().millisecondsSinceEpoch, 'out': _outN++, if (photo != null) 'mem': photo});
+      if (ready == null) _photo = null;
+    });
+    _toBottom();
+    _push();
+  }
+
+  /// Sends what waits, one after the other. One that did not go stays in the chat: a tap on it tries again.
+  Future<void> _push() async {
+    if (_going) return;
+    _going = true;
+    while (mounted) {
+      final m = _out.where((x) => x['bad'] != true).firstOrNull;
+      if (m == null) break;
+      if (!await _one(m)) {
+        for (final x in _out) {
+          x['bad'] = true; // the ones after it wait too, so the order stays
+        }
+        if (mounted) setState(() {});
+      }
+    }
+    _going = false;
+  }
+
+  Future<bool> _one(Map m) async {
+    final text = m['text'] as String, photo = m['mem'] as Uint8List?;
     _askNo++;
-    setState(() => _sending = true);
     try {
       _old ??= {};
       final t = _id == null
           ? await BotApi.I.newThread('help', 'Help', text, info: 'v${Config.appVersion}', photo: photo)
           : await BotApi.I.sendMessage(_id!, text, photo: photo);
       _id = t['id'] as String;
-      if (ready == null) {
-        _input.clear();
-        _photo = null;
-      }
+      _HelpChatScreenState._lastId = widget.helpMode ? _id! : _HelpChatScreenState._lastId;
+      _keep[_id!] = t;
+      _out.remove(m);
       if (mounted) setState(() => _t = t);
       _toBottom();
-    } on BotError catch (e) {
-      if (mounted) _toast(context, e.message);
-    } finally {
-      if (mounted) setState(() => _sending = false);
+      return true;
+    } catch (e) {
+      if (mounted) _toast(context, e is BotError ? e.message : tx('Something went wrong. Try again.'));
+      return false;
     }
   }
 
   @override
   Widget build(BuildContext context) => LangBuilder(builder: (context) {
-        final msgs = ((_t?['messages'] as List?) ?? []).cast<Map>();
+        final msgs = [...((_t?['messages'] as List?) ?? []).cast<Map>(), ..._out];
         final report = _t != null && _t!['type'] != 'help', closed = _t?['status'] == 'closed';
         final live = _t?['live'] == true || report; // a person answers
         // the AI helper answers: its reply to the last message is on the way
         final ai = _t?['ai'] == true && !closed;
-        final waiting = !closed && (_t?['typing'] == true || (ai && msgs.isNotEmpty && msgs.last['from'] == 'user'));
+        final waiting = !closed && (_t?['typing'] == true || (ai && _out.isEmpty && msgs.isNotEmpty && msgs.last['from'] == 'user'));
         final queue = closed ? null : _t?['queue'] as Map?;
         return AnnotatedRegion<SystemUiOverlayStyle>(
           value: barsFor(true, VC.bg).copyWith(systemNavigationBarIconBrightness: VC.dark ? Brightness.light : Brightness.dark), // white signs on the green top
@@ -347,7 +389,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                   : ListView(controller: _scroll, padding: const EdgeInsets.fromLTRB(12, 10, 12, 10), children: [
                       for (var i = 0; i < msgs.length; i++) ...[
                         if (i == 0 || _day(msgs[i]) != _day(msgs[i - 1])) _pill(_dayText(msgs[i])),
-                        if (msgs[i]['joined'] == true) _pill(tx('Local Team is in the chat')) else _bubble(msgs[i]),
+                        if (msgs[i]['joined'] == true) _pill(tx('Shamzzz team is in the chat')) else _bubble(msgs[i]),
                       ],
                       if (waiting) Row(crossAxisAlignment: CrossAxisAlignment.end, children: [_face(!live), const SizedBox(width: 8), const _TypingBubble()]),
                     ]),
@@ -472,7 +514,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
           borderRadius: BorderRadius.circular(22),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
-            onTap: _sending ? null : () => _sendMsg(tx(text)),
+            onTap: () => _sendMsg(tx(text)),
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -495,7 +537,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                 padding: const EdgeInsets.fromLTRB(10, 0, 0, 8),
                 child: Row(children: [
                   ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.memory(_photo!, width: 64, height: 64, fit: BoxFit.cover)),
-                  IconButton(onPressed: _sending ? null : () => setState(() => _photo = null), icon: Icon(Icons.close_rounded, color: VC.sub)),
+                  IconButton(onPressed: () => setState(() => _photo = null), icon: Icon(Icons.close_rounded, color: VC.sub)),
                 ]),
               ),
             Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -514,16 +556,16 @@ class _ThreadScreenState extends State<ThreadScreen> {
                         decoration: InputDecoration(hintText: tr('typeMessage'), hintMaxLines: 1, border: InputBorder.none),
                       ),
                     ),
-                    IconButton(tooltip: tx('Add a photo'), onPressed: _sending ? null : _pick, icon: Icon(Icons.photo_camera_outlined, color: VC.sub)),
+                    IconButton(tooltip: tx('Add a photo'), onPressed: _pick, icon: Icon(Icons.photo_camera_outlined, color: VC.sub)),
                   ]),
                 ),
               ),
               const SizedBox(width: 8),
               IconButton.filled(
                 tooltip: tr('send'),
-                style: IconButton.styleFrom(backgroundColor: VC.green, disabledBackgroundColor: VC.green, fixedSize: const Size(50, 50)),
-                onPressed: _sending ? null : () => _sendMsg(),
-                icon: _sending ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.send_rounded, color: Colors.white),
+                style: IconButton.styleFrom(backgroundColor: VC.green, fixedSize: const Size(50, 50)),
+                onPressed: () => _sendMsg(),
+                icon: const Icon(Icons.send_rounded, color: Colors.white),
               ),
             ]),
           ]),
@@ -591,6 +633,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
         borderRadius: BorderRadius.only(topLeft: const Radius.circular(20), topRight: const Radius.circular(20), bottomLeft: Radius.circular(me ? 20 : 6), bottomRight: Radius.circular(me ? 6 : 20)),
       ),
       child: Column(crossAxisAlignment: me ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
+        if (m['mem'] is Uint8List) Padding(padding: const EdgeInsets.only(top: 2, bottom: 4), child: ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.memory(m['mem'] as Uint8List, width: 200, gaplessPlayback: true))),
         if ((m['img'] ?? '').toString().isNotEmpty && _id != null)
           Padding(
             padding: const EdgeInsets.only(top: 2, bottom: 4),
@@ -606,12 +649,30 @@ class _ThreadScreenState extends State<ThreadScreen> {
           else
             _Steps(text, style, steps: !me),
         const SizedBox(height: 2),
-        Text('${two(at.hour)}:${two(at.minute)}', style: TextStyle(fontSize: 10.5, color: me ? Colors.white70 : VC.sub)),
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          Text('${two(at.hour)}:${two(at.minute)}', style: TextStyle(fontSize: 10.5, color: me ? Colors.white70 : VC.sub)),
+          if (me) ...[const SizedBox(width: 4), Icon(m['bad'] == true ? Icons.error_rounded : m['out'] != null ? Icons.schedule_rounded : Icons.done_rounded, size: 13, color: m['bad'] == true ? const Color(0xFFFFB4A9) : Colors.white70)],
+        ]),
       ]),
     );
     return Row(mainAxisAlignment: me ? MainAxisAlignment.end : MainAxisAlignment.start, crossAxisAlignment: CrossAxisAlignment.end, children: [
       if (!me) ...[Padding(padding: const EdgeInsets.only(bottom: 4), child: _face(m['ai'] == true)), const SizedBox(width: 8)],
-      Flexible(child: box),
+      Flexible(
+        child: m['bad'] != true
+            ? box
+            : GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  setState(() {
+                    for (final x in _out) {
+                      x.remove('bad');
+                    }
+                  });
+                  _push();
+                },
+                child: AbsorbPointer(child: box),
+              ),
+      ),
     ]);
   }
 }
