@@ -59,6 +59,7 @@ import 'package:cryptography/cryptography.dart' as x;
 import 'package:videosaver/screens/video_call_page.dart';
 import 'package:videosaver/core/downloads.dart';
 import 'package:videosaver/screens/downloads_page.dart';
+import 'package:videosaver/screens/telegram_manage.dart';
 import 'package:videosaver/screens/wallet_screen.dart';
 import 'package:videosaver/widgets/trim_bar.dart';
 
@@ -1152,6 +1153,52 @@ void main() {
           } finally {
             t.platformDispatcher.clearTextScaleFactorTestValue();
             Lang.I.code = 'en';
+            FlutterError.onError = old;
+          }
+        }, () => _mock));
+  }
+  // the keyboard comes up in every box that can be written in: the box must keep it, and must not lie under it
+  for (final e in {...pages, 'telegram': () => const TelegramManagePage()}.entries) {
+    testWidgets('keyboard ${e.key}', (t) => http.runWithClient(() async {
+          final old = FlutterError.onError;
+          FlutterError.onError = (d) => debugPrint('KEYS ${e.key} threw ${d.exceptionAsString().split('\n').first}');
+          try {
+            for (final (w, h) in const [(360.0, 640.0), (360.0, 720.0), (360.0, 800.0), (412.0, 915.0)]) {
+              if (h != 800 && !e.key.startsWith('home')) continue;
+              await _start(t, login: !const ['auth', 'wait', 'email', 'mailfail', 'forgot', 'code'].contains(e.key));
+              t.view.physicalSize = Size(w * 2, h * 2);
+              t.view.devicePixelRatio = 2;
+              t.view.padding = const FakeViewPadding(top: 48);
+              await t.pumpWidget(_app(e.value()));
+              await _wait(t, e.key.startsWith('home') ? 24 : 8);
+              final f = find.byType(EditableText).hitTestable();
+              for (var i = 0; i < f.evaluate().length && i < 3; i++) {
+                final box = t.state<EditableTextState>(f.at(i));
+                await t.tapAt(t.getCenter(f.at(i)));
+                await t.pump(const Duration(milliseconds: 50));
+                final first = box.widget.focusNode.hasFocus;
+                for (final k in const [80.0, 180.0, 300.0]) { // it slides up
+                  t.view.viewInsets = FakeViewPadding(bottom: k * 2);
+                  await t.pump(const Duration(milliseconds: 60));
+                }
+                await _wait(t, 5);
+                final now = find.byType(EditableText).evaluate().map((x) => (x as StatefulElement).state as EditableTextState).where((x) => x.widget.focusNode.hasFocus).firstOrNull;
+                final low = now == null ? 0.0 : (now.context.findRenderObject()! as RenderBox).localToGlobal(Offset(0, (now.context.findRenderObject()! as RenderBox).size.height)).dy;
+                final good = first && now != null && box.mounted && t.testTextInput.isVisible && low <= h - 300 + 1;
+                debugPrint('KEYS ${e.key} ${w.toInt()}x${h.toInt()} box $i: ${good ? 'fine' : 'BAD'} (focus at the tap $first, after $now, same box ${box.mounted}, keyboard ${t.testTextInput.isVisible}, bottom ${low.round()} of ${(h - 300).round()})'.replaceAll(RegExp(r'EditableTextState#\w+\([^)]*\)*'), 'yes'));
+                if (!good && e.key.startsWith('home')) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/keys_${e.key}_${h.toInt()}.png'));
+                FocusManager.instance.primaryFocus?.unfocus();
+                t.view.viewInsets = FakeViewPadding.zero;
+                await _wait(t, 5);
+              }
+              await t.pumpWidget(const SizedBox());
+              await _wait(t, 1);
+            }
+            _zenNew = _managing = _loggedOut = false;
+            await t.pump(const Duration(seconds: 32));
+          } finally {
+            t.view.resetViewInsets();
+            t.view.resetPadding();
             FlutterError.onError = old;
           }
         }, () => _mock));
