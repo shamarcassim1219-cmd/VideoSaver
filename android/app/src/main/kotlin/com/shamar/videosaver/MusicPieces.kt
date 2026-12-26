@@ -16,7 +16,7 @@ import java.io.IOException
  * again on a new line, or at a new address, without the player noticing it.
  */
 @OptIn(UnstableApi::class)
-class MusicPieces(private val http: DataSource.Factory) : DataSource {
+class MusicPieces(private val brisk: DataSource.Factory, private val http: DataSource.Factory) : DataSource {
     private val ears = ArrayList<TransferListener>()
     private var spec: DataSpec? = null
     private var now: DataSource? = null
@@ -48,7 +48,7 @@ class MusicPieces(private val http: DataSource.Factory) : DataSource {
         close(now); now = null
         val f = found!!
         val n = if (end < 0) C.LENGTH_UNSET.toLong() else minOf(if (at == 0L) 384L shl 10 else 1024L shl 10, end - at)
-        val d = http.createDataSource()
+        val d = (if (bad == 0) brisk else http).createDataSource()
         ears.forEach { d.addTransferListener(it) }
         now = d
         val got = d.open(DataSpec.Builder().setUri(Uri.parse(f.url)).setPosition(at).setLength(n).build())

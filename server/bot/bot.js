@@ -855,7 +855,11 @@ const spamTrack = new Map()
     // a written status has its own colours and letters
     const et = inner.extendedTextMessage, argb = (v) => { const n = Number(v?.low ?? v); return Number.isFinite(n) && n !== 0 ? n >>> 0 : 0 }
     const look = kind === 'text' && et ? { ...(argb(et.backgroundArgb) ? { bg: argb(et.backgroundArgb) } : {}), ...(argb(et.textArgb) ? { fg: argb(et.textArgb) } : {}), ...(Number(et.font) > 0 ? { font: Number(et.font) } : {}) } : {}
-    if (kind !== 'text') keepMedia(jid, m, inner)
+    if (kind !== 'text') {
+      keepMedia(jid, m, inner)
+      const small = inner.imageMessage?.jpegThumbnail || inner.videoMessage?.jpegThumbnail   // seen at once, while the real one comes
+      if (small?.length && !fs.existsSync(thPath(id))) thSave(id, small)
+    }
     if (m.pushName && !me) {
       const ct = contactStore.get(jid) || {}
       if (!ct.notify) { ct.notify = String(m.pushName).slice(0, 80); contactStore.set(jid, ct) }
@@ -971,16 +975,45 @@ const spamTrack = new Map()
       job().catch(() => {}).finally(() => { mcBusy--; mcPump() })
     }
   }
+  // One download of a file at a time, whoever asks for it (the app often asks while it is on its way already). A line to WhatsApp that
+  // stands still is given up: three of those used to hold back every file after them.
+  const fetching = new Map()
+  const fetchMedia = (mid) => {
+    if (fetching.has(mid)) return fetching.get(mid)
+    const p = (async () => {
+      const x = mediaStore.get(mid)
+      if (!x) return null
+      const type = Object.keys(x.message)[0], md = x.message[type]
+      if (type === 'videoMessage' && Number(md.fileLength) > 40 * 1048576) throw new Error('too_big')
+      let stop
+      const late = new Promise((_, no) => { stop = setTimeout(() => no(new Error('late')), 60_000) })
+      const got = downloadMediaMessage({ key: x.key, message: x.message }, 'buffer', {}, { logger, reuploadRequest: session.sock?.updateMediaMessage })
+      got.catch(() => {})
+      const buf = await Promise.race([got, late]).finally(() => clearTimeout(stop))
+      const mime = md.mimetype || ({ imageMessage: 'image/jpeg', videoMessage: 'video/mp4', audioMessage: 'audio/ogg', stickerMessage: 'image/webp' })[type] || 'application/octet-stream'
+      mcSave(mid, buf, mime)
+      return { buf, mime }
+    })()
+    fetching.set(mid, p)
+    p.catch(() => {}).finally(() => fetching.delete(mid))
+    return p
+  }
   const mcOnArrival = (m, type, md) => {
-    const mid = m.key?.id
-    if (!mid || fs.existsSync(mcPath(mid)) || mcQueue.length > 60) return
+    const mid = m.key?.id, status = m.key?.remoteJid === 'status@broadcast'
+    if (!mid || fs.existsSync(mcPath(mid)) || mcQueue.length > (status ? 250 : 60)) return
     const ts = Number(m.messageTimestamp?.low ?? m.messageTimestamp) || 0
-    if (ts && Date.now() / 1000 - ts > 600) return                 // old messages (history sync) are fetched only when opened
-    if (type === 'documentMessage' || (Number(md.fileLength) || 0) > 15 * 1048576) return
-    mcQueue.push(async () => {
-      const buf = await downloadMediaMessage({ key: m.key, message: { [type]: md } }, 'buffer', {}, { logger, reuploadRequest: session.sock?.updateMediaMessage })
-      mcSave(mid, buf, md.mimetype || ({ imageMessage: 'image/jpeg', videoMessage: 'video/mp4', audioMessage: 'audio/ogg', stickerMessage: 'image/webp' })[type])
-    })
+    // old messages (history sync) are fetched only when opened; a status is looked at all day
+    if (ts && Date.now() / 1000 - ts > (status ? 86400 : 600)) return
+    if (type === 'documentMessage' || (Number(md.fileLength) || 0) > (status ? 25 : 15) * 1048576) return
+    mcQueue.push(() => fetchMedia(mid))
+    mcPump()
+  }
+  /** Somebody looks at this status: the next three of the same person are made ready. */
+  const nextStatuses = (mid) => {
+    const e = statusLog.find((x) => x.id === mid)
+    if (!e) return
+    const l = statusLog.filter((x) => x.jid === e.jid && x.at >= e.at && x.id !== mid && x.kind !== 'text').sort((a, b) => a.at - b.at).slice(0, 3)
+    for (const x of l.reverse()) if (mediaStore.has(x.id) && !fetching.has(x.id) && !fs.existsSync(mcPath(x.id))) mcQueue.unshift(() => fetchMedia(x.id))
     mcPump()
   }
 
@@ -1615,23 +1648,13 @@ const spamTrack = new Map()
     archivedCount: () => [...chatStore.keys()].filter((j) => contactStore.get(j)?.archived && !contactStore.get(j)?.locked).length,
     // download one kept photo / voice / video / sticker for the app
     media: async (mid) => {
-      const sock = session.sock
       try {
         const f = voPath(mid)
         if (fs.existsSync(f)) return { buf: fs.readFileSync(f), mime: fs.readFileSync(f + '.mime', 'utf8') }
       } catch {}
       if (String(mid).startsWith('sv-')) return svRead(mid)
-      const cached = mcRead(mid)
-      if (cached) return cached
-      const x = mediaStore.get(String(mid))
-      if (!x) return null
-      const type = Object.keys(x.message)[0]
-      const md = x.message[type]
-      if (type === 'videoMessage' && Number(md.fileLength) > 40 * 1048576) throw new Error('too_big')
-      const buf = await downloadMediaMessage({ key: x.key, message: x.message }, 'buffer', {}, { logger, reuploadRequest: sock?.updateMediaMessage })
-      const mime = md.mimetype || ({ imageMessage: 'image/jpeg', videoMessage: 'video/mp4', audioMessage: 'audio/ogg', stickerMessage: 'image/webp' })[type] || 'application/octet-stream'
-      mcSave(String(mid), buf, mime)
-      return { buf, mime }
+      try { nextStatuses(String(mid)) } catch {}
+      return mcRead(mid) || fetchMedia(String(mid))
     },
     // the small picture of a video / document / place, or null
     thumb: async (mid) => {

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:chewie/chewie.dart';
@@ -996,7 +997,20 @@ class _ChatsPageState extends State<ChatsPage> {
   Future<void> _loadStories() async {
     try {
       final l = await _Again.list('/api/statuses', 'statuses');
-      if (mounted && !identical(l, _stories)) setState(() => _stories = l);
+      if (!mounted || identical(l, _stories)) return;
+      setState(() => _stories = l);
+      // the first picture of the newest few is made ready
+      final from = DateTime.now().subtract(const Duration(hours: 24)).millisecondsSinceEpoch;
+      int at(Map m) => ((m['at'] as num?) ?? 0).toInt();
+      final first = <String, Map>{};
+      for (final m in l) {
+        final j = m['jid'].toString();
+        if (m['me'] == true || m['del'] != null || at(m) <= from || at(m) <= _StorySeen.of(j)) continue;
+        if (first[j] == null || at(m) < at(first[j]!)) first[j] = m;
+      }
+      for (final m in first.values.take(5)) {
+        if (m['kind'] == 'image') _StoryStore.get(m['id'].toString()).ignore();
+      }
     } catch (_) {
       // the Statuses tool is off or not in the package: no row
     }
@@ -4759,10 +4773,12 @@ Future<void> _playStories(BuildContext c, String jid, String name) async {
   if (_storyOpening) return;
   _storyOpening = true;
   try {
-    final r = await BotApi.I.api('/api/statuses');
+    // the list is mostly here already: it opens at once
+    var all = _Again.last('/api/statuses');
+    if (all == null || !all.any((s) => s['jid'] == jid && s['del'] == null)) all = await _Again.list('/api/statuses', 'statuses');
     final from = DateTime.now().subtract(const Duration(hours: 24)).millisecondsSinceEpoch;
     int at(Map s) => ((s['at'] as num?) ?? 0).toInt();
-    final l = ((r['statuses'] as List?) ?? []).cast<Map>().where((s) => s['jid'] == jid && s['me'] != true && s['del'] == null && at(s) > from).toList()..sort((a, b) => at(a).compareTo(at(b)));
+    final l = all.where((s) => s['jid'] == jid && s['me'] != true && s['del'] == null && at(s) > from).toList()..sort((a, b) => at(a).compareTo(at(b)));
     if (!c.mounted) return;
     if (l.isEmpty) return _toast(c, tx('That status has expired.'));
     unawaited(Navigator.of(c).push(MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => _StoryPlayer(items: l, name: name, jid: jid))));
@@ -4778,6 +4794,79 @@ void _openStories(BuildContext c, String name, List<Map> items) {
   if (items.isEmpty) return;
   final l = [...items]..sort((a, b) => ((a['at'] as num?) ?? 0).compareTo((b['at'] as num?) ?? 0));
   Navigator.of(c).push(MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => _StoryPlayer(items: l, name: name, jid: (l.first['jid'] ?? '').toString(), mine: l.first['me'] == true || l.first['del'] != null)));
+}
+
+/// Statuses that were looked at or made ready, on the phone for a day: the second look needs no internet.
+class _StoryStore {
+  static final _all = <String, Future<(Uint8List, String)>>{};
+  static final _size = <String, int>{};
+  static const _kinds = {'jpg': 'image/jpeg', 'mp4': 'video/mp4', 'm4a': 'audio/mp4', 'mp3': 'audio/mpeg', 'ogg': 'audio/ogg', 'webp': 'image/webp', 'png': 'image/png'};
+  static bool _tidied = false;
+
+  static String _key(String id) => '${BotApi.I.number}-$id'.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+  static Future<Directory> _dir() async {
+    final d = Directory('${await Downloads.getTempDir()}/stories');
+    if (!await d.exists()) await d.create(recursive: true);
+    return d;
+  }
+
+  /// The file, when it is on the phone.
+  static Future<File?> file(String id) async {
+    try {
+      final d = (await _dir()).path;
+      for (final e in _kinds.keys) {
+        final f = File('$d/${_key(id)}.$e');
+        if (await f.exists()) return f;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<(Uint8List, String)> get(String id) {
+    final k = _key(id);
+    final had = _all.remove(k);
+    if (had != null) return _all[k] = had; // used now: it stays longest
+    final f = _all[k] = _load(id);
+    f.then((r) {
+      _size[k] = r.$1.length;
+      while (_all.length > 1 && _size.values.fold<int>(0, (a, b) => a + b) > 30 << 20) {
+        final o = _all.keys.first;
+        _all.remove(o);
+        _size.remove(o);
+      }
+    }, onError: (_) => _all.remove(k));
+    return f;
+  }
+
+  static Future<(Uint8List, String)> _load(String id) async {
+    final f = await file(id);
+    if (f != null) {
+      try {
+        return (await f.readAsBytes(), _kinds[f.path.split('.').last]!);
+      } catch (_) {}
+    }
+    final res = await http.get(Uri.parse(BotApi.I.mediaUrl(id)), headers: BotApi.I.headers).timeout(const Duration(minutes: 2));
+    if (res.statusCode != 200 || res.bodyBytes.isEmpty) throw Exception(tr('mediaGone'));
+    final mime = (res.headers['content-type'] ?? '').toLowerCase().split(';').first.trim();
+    unawaited(_save(id, res.bodyBytes, mime));
+    return (res.bodyBytes, mime);
+  }
+
+  static Future<void> _save(String id, Uint8List b, String mime) async {
+    try {
+      final ext = mime == 'audio/aac' ? 'm4a' : _kinds.entries.where((e) => e.value == mime).firstOrNull?.key;
+      if (ext == null) return;
+      final d = await _dir(), t = File('${d.path}/${_key(id)}.tmp');
+      await t.writeAsBytes(b);
+      await t.rename('${d.path}/${_key(id)}.$ext');
+      if (_tidied) return;
+      _tidied = true;
+      final old = DateTime.now().subtract(const Duration(hours: 30));
+      await for (final x in d.list()) {
+        if (x is File && (await x.lastModified()).isBefore(old)) await x.delete();
+      }
+    } catch (_) {}
+  }
 }
 
 /// Full screen: tap right = next, tap left = back, hold = pause, swipe down = close. The next one starts by itself.
@@ -4803,13 +4892,13 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
     ..addStatusListener((s) {
       if (s == AnimationStatus.completed) _go(_i + 1);
     });
-  final _data = <int, Future<(Uint8List, String)>>{};
   int _i = 0, _run = 0; // _run: an answer that comes after moving on is ignored
   Uint8List? _image;
   VideoPlayerController? _vc;
   File? _file;
   String? _error;
-  bool _ready = false, _held = false, _replying = false;
+  bool _ready = false, _held = false, _replying = false, _own = false; // _own: _file is only for this player
+  bool _wait = false; // a video that plays while it comes has to wait for more
 
   Map get _m => widget.items[_i];
   String get _kind => (_m['kind'] ?? 'text').toString();
@@ -4827,14 +4916,52 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) => s != AppLifecycleState.resumed ? _pause() : _replying ? null : _resume();
 
-  Future<(Uint8List, String)> _get(int i) => _data[i] ??= () async {
-        final res = await http.get(Uri.parse(BotApi.I.mediaUrl(widget.items[i]['id'].toString())), headers: BotApi.I.headers).timeout(const Duration(minutes: 2));
-        if (res.statusCode != 200 || res.bodyBytes.isEmpty) throw Exception(tr('mediaGone'));
-        return (res.bodyBytes, (res.headers['content-type'] ?? '').toLowerCase());
-      }();
+  Future<(Uint8List, String)> _get(int i) => _StoryStore.get(widget.items[i]['id'].toString());
+
+  /// The next ones are here already when it is their turn.
+  void _ahead(int i) {
+    for (var k = i + 1; k <= i + 2 && k < widget.items.length; k++) {
+      if (widget.items[k]['kind'] != 'text') _get(k).ignore();
+    }
+  }
+
+  /// A video plays while the rest of it still comes, like in WhatsApp.
+  Future<VideoPlayerController?> _stream(String id) async {
+    final vc = VideoPlayerController.networkUrl(Uri.parse(BotApi.I.mediaUrl(id)), httpHeaders: BotApi.I.headers);
+    try {
+      await vc.initialize().timeout(const Duration(seconds: 25));
+      return vc;
+    } catch (_) {
+      vc.dispose().ignore();
+      return null;
+    }
+  }
+
+  bool _asked = false;
+  void _watch() {
+    final v = _vc?.value;
+    if (!mounted || v == null || !_ready || !v.isInitialized || v.duration <= Duration.zero) return;
+    final end = v.buffered.isEmpty ? Duration.zero : v.buffered.last.end;
+    if (!_asked && end >= v.duration - const Duration(seconds: 1)) {
+      _asked = true;
+      _ahead(_i);
+    }
+    // the line on top stands still with the picture
+    final wait = v.isBuffering && v.position < v.duration - const Duration(milliseconds: 400);
+    if (wait == _wait) return;
+    setState(() => _wait = wait);
+    if (wait) {
+      _bar.stop();
+    } else if (!_held) {
+      _bar.value = (v.position.inMilliseconds / v.duration.inMilliseconds).clamp(0.0, 0.99);
+      _bar.forward();
+    }
+  }
 
   void _drop() {
-    final vc = _vc, f = _file;
+    final vc = _vc, f = _own ? _file : null;
+    vc?.removeListener(_watch);
+    _wait = false;
     _vc = null;
     _file = null;
     _image = null;
@@ -4854,7 +4981,6 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
     _drop();
     _error = null;
     _ready = false;
-    _data.removeWhere((k, _) => (k - i).abs() > 1);
     if (mounted) setState(() {});
     // a long text stays longer
     var time = Duration(milliseconds: _kind == 'text' ? (4500 + (_m['text'] ?? '').toString().length * 45).clamp(5000, 20000) : 6000);
@@ -4864,33 +4990,43 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
         if (run != _run) return;
         _image = b;
       } else if (_kind == 'video' || _kind == 'audio') {
-        final (b, mime) = await _get(i);
-        if (run != _run) return;
-        final ext = _kind == 'video' ? 'mp4' : mime.contains('mpeg') ? 'mp3' : (mime.contains('mp4') || mime.contains('aac')) ? 'm4a' : 'ogg';
-        final f = File('${await Downloads.getTempDir()}/story-${DateTime.now().microsecondsSinceEpoch}.$ext');
-        await f.writeAsBytes(b);
-        final vc = VideoPlayerController.file(f);
-        try {
-          await vc.initialize();
-        } catch (_) {
-          await vc.dispose();
-          f.delete().ignore();
-          rethrow;
+        final id = _m['id'].toString();
+        var f = await _StoryStore.file(id);
+        var own = false;
+        var vc = f == null && _kind == 'video' ? await _stream(id) : null;
+        if (vc == null) {
+          if (f == null) {
+            final (b, mime) = await _get(i);
+            if (run != _run) return;
+            final ext = _kind == 'video' ? 'mp4' : mime.contains('mpeg') ? 'mp3' : (mime.contains('mp4') || mime.contains('aac')) ? 'm4a' : 'ogg';
+            f = File('${await Downloads.getTempDir()}/story-${DateTime.now().microsecondsSinceEpoch}.$ext');
+            await f.writeAsBytes(b);
+            own = true;
+          }
+          vc = VideoPlayerController.file(f);
+          try {
+            await vc.initialize();
+          } catch (_) {
+            await vc.dispose();
+            f.delete().ignore();
+            rethrow;
+          }
         }
         if (run != _run) {
           await vc.dispose();
-          f.delete().ignore();
+          if (own) f?.delete().ignore();
           return;
         }
-        _vc = vc;
+        _vc = vc..addListener(_watch);
         _file = f;
+        _own = own;
+        _asked = f != null;
         if (vc.value.duration > Duration.zero) time = vc.value.duration;
         await Native.speaker();
         if (run != _run) return;
       }
     } catch (e) {
       if (run != _run) return;
-      _data.remove(i);
       _error = _err(e);
       time = const Duration(seconds: 3); // say it, then go on to the next one
     }
@@ -4899,7 +5035,7 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
     if (_error == null) _StorySeen.mark(widget.jid, ((_m['at'] as num?) ?? 0).toInt()).ignore(); // the ring turns grey after the last one
     _bar.duration = time;
     if (!_held) _resume();
-    if (i + 1 < widget.items.length && widget.items[i + 1]['kind'] != 'text') _get(i + 1).ignore(); // the next one is already here when it is its turn
+    if (_vc == null || _asked) _ahead(i); // a video that still comes itself is not disturbed
   }
 
   bool _more = false; // a long caption is open
@@ -4961,12 +5097,22 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
   }
 
   Widget _body() {
-    if (!_ready) return const Center(child: CircularProgressIndicator(color: Colors.white));
+    if (!_ready) {
+      return Stack(fit: StackFit.expand, children: [
+        // its small picture at once, the real one takes its place
+        if (_kind == 'image' || _kind == 'video')
+          ImageFiltered(
+            imageFilter: ui.ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+            child: Image.network(thumbUrl(_m['id']), key: ValueKey(_m['id']), headers: BotApi.I.headers, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const SizedBox()),
+          ),
+        const Center(child: SizedBox(width: 34, height: 34, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 3))),
+      ]);
+    }
     if (_error != null) return Center(child: Padding(padding: const EdgeInsets.all(28), child: Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white))));
     if (_image != null) {
       return Image.memory(_image!, fit: BoxFit.contain, gaplessPlayback: true, errorBuilder: (_, __, ___) => Center(child: Text(tr('mediaGone'), style: const TextStyle(color: Colors.white))));
     }
-    if (_vc != null && _kind == 'video') return Center(child: AspectRatio(aspectRatio: _vc!.value.aspectRatio, child: VideoPlayer(_vc!)));
+    if (_vc != null && _kind == 'video') return Center(child: AspectRatio(aspectRatio: _vc!.value.aspectRatio, child: Stack(fit: StackFit.expand, children: [VideoPlayer(_vc!), if (_wait) const Center(child: CircularProgressIndicator(color: Colors.white))])));
     if (_vc != null) return const Center(child: Icon(Icons.graphic_eq_rounded, color: Colors.white, size: 96));
     // a written status: its own colour and letters, as big as they fit
     final t = (_m['text'] ?? '').toString(), n = t.runes.length + '\n'.allMatches(t).length * 18;

@@ -76,13 +76,14 @@ class MusicService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         val http = OkHttpDataSource.Factory(MusicStreams.net).setUserAgent(MusicStreams.UA)
+        val brisk = OkHttpDataSource.Factory(MusicStreams.brisk).setUserAgent(MusicStreams.UA)
         val all = cache(this)
         fun whole(key: String): Boolean {
             val n = ContentMetadata.getContentLength(all.getContentMetadata(key))
             return n > 0 && all.isCached(key, 0, n)
         }
         // the list holds only the song's id; its address is looked up at the moment it is loaded
-        val find = androidx.media3.datasource.DataSource.Factory { MusicPieces(http) }
+        val find = androidx.media3.datasource.DataSource.Factory { MusicPieces(brisk, http) }
         val kept = CacheDataSource.Factory().setCache(all).setUpstreamDataSourceFactory(find)
             // The two qualities are two different files: one name for both mixed them up when Wi-Fi changed to mobile data in the middle.
             // A song that is here completely is played from here, whatever the network says.

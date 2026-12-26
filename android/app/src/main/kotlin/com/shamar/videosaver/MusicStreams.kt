@@ -37,12 +37,14 @@ object MusicStreams {
             })
             // Mobile networks drop a quiet line without a word: the next song was asked for on the dead line and waited half a minute for
             // nothing, with the best signal. A line is now kept for a short time only, is asked for a sign of life, and is given up soon.
-            .connectionPool(okhttp3.ConnectionPool(4, 45, TimeUnit.SECONDS)).pingInterval(5, TimeUnit.SECONDS)
+            .connectionPool(okhttp3.ConnectionPool(4, 20, TimeUnit.SECONDS)).pingInterval(5, TimeUnit.SECONDS)
             .connectTimeout(8, TimeUnit.SECONDS).readTimeout(12, TimeUnit.SECONDS).writeTimeout(12, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true).build()
     }
 
-    private val quick: OkHttpClient by lazy { net.newBuilder().callTimeout(7, TimeUnit.SECONDS).build() }
+    /** For the first try of a piece of sound: a line that says nothing for this long is dead. */
+    val brisk: OkHttpClient by lazy { net.newBuilder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(4500, TimeUnit.MILLISECONDS).build() }
+    private val quick: OkHttpClient by lazy { net.newBuilder().callTimeout(5, TimeUnit.SECONDS).build() }
     private val patient: OkHttpClient by lazy { net.newBuilder().callTimeout(20, TimeUnit.SECONDS).build() }
 
     /** New lines from now on. */
