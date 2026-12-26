@@ -3,9 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'look.dart';
+import 'native.dart';
 
 /// A page route that fades in, glides up a little and grows from 96% to 100%: smooth, not jumpy.
-Route<T> smoothRoute<T>(Widget page) => PageRouteBuilder<T>(
+/// On the iPhone the usual page of the phone, which goes back with a swipe from the left side.
+Route<T> smoothRoute<T>(Widget page) => isIos ? MaterialPageRoute<T>(builder: (_) => page) : PageRouteBuilder<T>(
       transitionDuration: const Duration(milliseconds: 380),
       reverseTransitionDuration: const Duration(milliseconds: 280),
       pageBuilder: (_, __, ___) => Backdrop(child: page),

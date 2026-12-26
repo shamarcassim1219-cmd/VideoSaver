@@ -1541,6 +1541,21 @@ void main() {
     expect(p(true, -5, 3, 9), (0, 9));
     expect(p(true, .4, 0, .6, len: .6), (0, .6)); // shorter than a second
   });
+  testWidgets('iPhone: back with a swipe', (t) async {
+    _size(t);
+    final nav = GlobalKey<NavigatorState>();
+    await t.pumpWidget(MaterialApp(navigatorKey: nav, theme: appTheme().copyWith(platform: TargetPlatform.iOS), home: const Scaffold(body: Center(child: Text('first')))));
+    unawaited(nav.currentState!.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Center(child: Text('second'))))));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text('second'), findsOneWidget);
+    await t.timedDragFrom(const Offset(4, 400), const Offset(300, 0), const Duration(milliseconds: 250));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    await t.pump(const Duration(seconds: 1));
+    debugPrint('SWIPE ${find.text('second').evaluate().isEmpty}');
+    expect(find.text('second'), findsNothing);
+  });
   testWidgets('the bar is pulled', (t) async {
     _size(t);
     var a = 0.0, b = 20.0, done = 0;

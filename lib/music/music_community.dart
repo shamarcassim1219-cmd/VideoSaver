@@ -799,7 +799,9 @@ class _ComVoiceState extends State<_ComVoice> {
 
   Future<void> _play() async {
     if (_v != null) {
-      _v!.value.isPlaying ? await _v!.pause() : await _v!.play();
+      final on = _v!.value.isPlaying;
+      if (!on) await Native.speaker();
+      on ? await _v!.pause() : await _v!.play();
       if (mounted) setState(() {});
       return;
     }
@@ -833,6 +835,7 @@ class _ComVoiceState extends State<_ComVoice> {
         setState(() {});
       });
       _v = v;
+      await Native.speaker();
       await v.play();
     } catch (_) {
       if (mounted) _say(context, tr('retry'));

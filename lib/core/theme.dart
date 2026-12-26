@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -93,6 +94,15 @@ class SmoothPageTransitionsBuilder extends PageTransitionsBuilder {
   }
 }
 
+/// iPhone: every page goes back with a swipe from the left side.
+class SwipePageTransitionsBuilder extends PageTransitionsBuilder {
+  const SwipePageTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(PageRoute<T> route, BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation, Widget child) =>
+      const CupertinoPageTransitionsBuilder().buildTransitions(route, context, animation, secondaryAnimation, Backdrop(child: child));
+}
+
 ThemeData appTheme() {
   final base = ThemeData(
     useMaterial3: true,
@@ -120,7 +130,7 @@ ThemeData appTheme() {
     ),
     pageTransitionsTheme: const PageTransitionsTheme(builders: {
       TargetPlatform.android: SmoothPageTransitionsBuilder(),
-      TargetPlatform.iOS: SmoothPageTransitionsBuilder(),
+      TargetPlatform.iOS: SwipePageTransitionsBuilder(),
       TargetPlatform.fuchsia: SmoothPageTransitionsBuilder(),
       TargetPlatform.linux: SmoothPageTransitionsBuilder(),
       TargetPlatform.macOS: SmoothPageTransitionsBuilder(),

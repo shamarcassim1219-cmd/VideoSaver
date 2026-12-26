@@ -10,6 +10,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 
+import '../core/native.dart';
 import '../core/bot_api.dart';
 import '../core/downloads.dart';
 import '../core/lang.dart';
@@ -753,6 +754,7 @@ class _VideoDoneState extends State<_VideoDone> {
     _c.initialize().then((_) {
       if (!mounted) return;
       setState(() {});
+      Native.speaker();
       _c
         ..setLooping(true)
         ..play();

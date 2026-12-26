@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:record/record.dart';
 import 'package:video_player/video_player.dart';
 
+import '../core/native.dart';
 import '../core/bot_api.dart';
 import '../core/downloads.dart';
 import '../core/lang.dart';
@@ -128,6 +129,7 @@ class _VoicePageState extends State<VoicePage> {
       await old?.dispose();
       await c.initialize();
       if (!mounted) return;
+      await Native.speaker();
       await c.play();
       if (mounted) setState(() => _on = key);
     } catch (e) {
