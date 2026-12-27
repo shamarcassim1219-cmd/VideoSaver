@@ -1165,7 +1165,9 @@ async function handle(req, res) {
   const ip = ((process.env.TRUST_PROXY && isLoopback(req.socket.remoteAddress) && (req.headers['cf-connecting-ip'] || xff[xff.length - 1])) || req.socket.remoteAddress || '').trim()
 
   if (url.pathname === '/' || url.pathname === '/health') {
-    return send(res, 200, { ok: true, name: config.BOT_NAME, whatsapp: sessions.size, telegram: tgBots.size })
+    // how many bots there are is only for this machine itself (Shamar's Server page), not for everybody who opens the address
+    const own = isLoopback(req.socket.remoteAddress) && !req.headers['cf-connecting-ip'] && !req.headers['x-forwarded-for']
+    return send(res, 200, { ok: true, name: config.BOT_NAME, ...(own ? { whatsapp: sessions.size, telegram: tgBots.size } : {}) })
   }
   if (url.pathname.startsWith('/i/') && inviteLanding(req, res, url, ip)) return
   if (url.pathname.startsWith('/l/')) {   // the link in the "log in?" email
