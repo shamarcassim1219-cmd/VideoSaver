@@ -11,7 +11,7 @@ class StatusRing extends StatelessWidget {
   final List<bool> seen;
   final double size;
   final Color fresh, old;
-  const StatusRing({super.key, required this.child, required this.seen, this.size = 62, this.fresh = const Color(0xFF2B62D9), this.old = const Color(0xFFB9C0BC)});
+  const StatusRing({super.key, required this.child, required this.seen, this.size = 62, this.fresh = const Color(0xFF6246D8), this.old = const Color(0xFFB9C0BC)});
   @override
   Widget build(BuildContext context) => SizedBox(
         width: size,

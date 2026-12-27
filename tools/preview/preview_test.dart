@@ -683,10 +683,9 @@ void main() {
   });
   // ---- the new look ----
   shot('Z0_splash', () => const SplashScreen());
-  Future<void> colours(WidgetTester t, String id) => t.runAsync(() => Look.I.song(id, '')).then((_) => _wait(t, 12));
   shot('Z1_home', () { _managing = true; Music.I.test(MusicApi.songsIn(jsonDecode(File('tools/preview/music/s_song.json').readAsStringSync())), position: 61000); return const Scaffold(body: HomeScreen()); }, then: (t) async {
     addTearDown(() => _managing = false);
-    await colours(t, 'aaaaaaaaaaa');
+    await _wait(t, 1);
     activeTab.value = 'home';
     Downloads.I.items.addAll([
       for (final (i, (title, mime)) in const [('CMB Kella 🥹 #viral #foryoupage #foryou #fyp', 'video/mp4'), ('A photo', 'image/jpeg'), ('A song', 'audio/mpeg'), ('This one was deleted', 'video/mp4')].indexed)
@@ -694,7 +693,7 @@ void main() {
     ]);
     addTearDown(Downloads.I.items.clear);
     for (final (k, n) in const [('WhatsApp', 'wa'), ('Telegram', 'tg'), ('Downloads', 'dl')]) {
-      if (n != 'wa') await colours(t, 'song$n');
+      if (n != 'wa') await _wait(t, 1);
       await t.tap(find.text(k).first);
       await _wait(t, 16);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z1_$n.png'));
@@ -717,7 +716,7 @@ void main() {
   shot('Z1_dark', () { _managing = true; VC.apply(true); Music.I.test(songsNow(), position: 61000); return const Scaffold(body: HomeScreen()); }, then: (t) async {
     addTearDown(() => _managing = false);
     await t.runAsync(() => ThemeCtl.I.set(true));
-    await colours(t, 'dark');
+    await _wait(t, 1);
     await t.tap(find.text('WhatsApp').first);
     await _wait(t, 16);
     expect(find.text('.Cmd'), findsOneWidget);
@@ -728,7 +727,7 @@ void main() {
     await t.runAsync(() => BotApi.I.refreshDevicePro());
     await t.pumpWidget(const SizedBox());
     await t.pumpWidget(_app(const Scaffold(body: ChatsTab(key: ValueKey('again')))));
-    await colours(t, 'chats');
+    await _wait(t, 1);
     await _wait(t, 10);
     expect(find.text('Kasun'), findsWidgets);
     await t.tap(find.text('WhatsApp'));
@@ -740,7 +739,7 @@ void main() {
     await t.runAsync(() async => (await SharedPreferences.getInstance()).remove('chatsApp'));
   });
   shot('Z3_songs', () { Music.I.test(songsNow(), position: 61000); return const MusicPageHome(); }, then: (t) async {
-    await colours(t, 'songs');
+    await _wait(t, 1);
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z3_top.png'));
     await t.drag(find.byType(CustomScrollView).first, const Offset(0, -170));
     await _wait(t, 8);
@@ -758,7 +757,7 @@ void main() {
   });
   shot('Z4_shell', () { _managing = true; Music.I.test(songsNow(), position: 61000); return const Shell(); }, then: (t) async {
     addTearDown(() => _managing = false);
-    await colours(t, 'shell');
+    await _wait(t, 1);
     await _wait(t, 20);
     for (var i = 0; i < 6 && find.text('Chats').evaluate().isEmpty; i++) {
       t.state<NavigatorState>(find.byType(Navigator).first).maybePop();
