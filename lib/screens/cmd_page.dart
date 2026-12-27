@@ -86,7 +86,7 @@ class _CmdPageState extends State<CmdPage> {
               alignment: Alignment.center,
               padding: const EdgeInsets.symmetric(horizontal: 17),
               decoration: on ? BoxDecoration(color: VC.green, borderRadius: BorderRadius.circular(21)) : glass(21),
-              child: Text(t, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: on ? Colors.white : VC.text)),
+              child: Text(t, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: on ? VC.on : VC.text)),
             ),
           ),
         ),
@@ -149,7 +149,7 @@ class _CmdPageState extends State<CmdPage> {
                           ),
                           const SizedBox(width: 10),
                           if (x['run'] is Map)
-                            Container(width: 36, height: 36, decoration: BoxDecoration(color: VC.green, shape: BoxShape.circle), child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 23))
+                            Container(width: 36, height: 36, decoration: BoxDecoration(color: VC.green, shape: BoxShape.circle), child: Icon(Icons.play_arrow_rounded, color: VC.on, size: 23))
                           else
                             SizedBox(width: 36, height: 36, child: Icon(Icons.copy_rounded, size: 18, color: VC.sub)),
                         ]),
@@ -250,7 +250,7 @@ class _RunCardState extends State<_RunCard> {
           child: Column(children: [
             Stack(clipBehavior: Clip.none, children: [
               Container(padding: const EdgeInsets.all(3), decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: on ? VC.green : Colors.transparent, width: 2.5)), child: face),
-              if (on) Positioned(right: -1, bottom: -1, child: Container(width: 22, height: 22, decoration: BoxDecoration(color: VC.green, shape: BoxShape.circle, border: Border.all(color: VC.dialog, width: 2)), child: const Icon(Icons.check_rounded, size: 14, color: Colors.white))),
+              if (on) Positioned(right: -1, bottom: -1, child: Container(width: 22, height: 22, decoration: BoxDecoration(color: VC.green, shape: BoxShape.circle, border: Border.all(color: VC.dialog, width: 2)), child: Icon(Icons.check_rounded, size: 14, color: VC.on))),
             ]),
             const SizedBox(height: 5),
             Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, color: VC.text)),
@@ -287,7 +287,7 @@ class _RunCardState extends State<_RunCard> {
             for (final n in _names)
               GestureDetector(
                 onTap: () => setState(() => _name = n),
-                child: AnimatedContainer(duration: const Duration(milliseconds: 200), padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9), decoration: BoxDecoration(color: n == _name ? VC.green : VC.soft, borderRadius: BorderRadius.circular(20)), child: Text(n, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: n == _name ? Colors.white : VC.text))),
+                child: AnimatedContainer(duration: Duration(milliseconds: 200), padding: EdgeInsets.symmetric(horizontal: 16, vertical: 9), decoration: BoxDecoration(color: n == _name ? VC.green : VC.soft, borderRadius: BorderRadius.circular(20)), child: Text(n, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: n == _name ? VC.on : VC.text))),
               ),
           ]),
         ),

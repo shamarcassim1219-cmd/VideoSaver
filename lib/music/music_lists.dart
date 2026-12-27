@@ -203,7 +203,7 @@ class _LibraryTab extends StatelessWidget {
                   cell(
                     DecoratedBox(
                       decoration: BoxDecoration(borderRadius: BorderRadius.circular(24), color: VC.greenSoft, border: Border.all(color: VC.green.withAlpha(70), width: 1.5)),
-                      child: Center(child: Container(width: 58, height: 58, decoration: BoxDecoration(color: VC.green, shape: BoxShape.circle), child: const Icon(Icons.link_rounded, color: _white, size: 30))),
+                      child: Center(child: Container(width: 58, height: 58, decoration: BoxDecoration(color: VC.green, shape: BoxShape.circle), child: Icon(Icons.link_rounded, color: VC.on, size: 30))),
                     ),
                     tx('Bring a playlist'),
                     'YouTube Music, Spotify',
@@ -231,29 +231,29 @@ class _LikedCard extends StatelessWidget {
         child: Container(
           height: 148,
           clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(32), gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: Look.I.card), boxShadow: [BoxShadow(color: VC.green.withAlpha(60), blurRadius: 24, offset: const Offset(0, 10))]),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(32), gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: Look.card), boxShadow: [BoxShadow(color: VC.green.withAlpha(60), blurRadius: 24, offset: const Offset(0, 10))]),
           child: Stack(children: [
-            if (l.isEmpty) Positioned(right: -8, bottom: -22, child: Transform.rotate(angle: -.2, child: Icon(Icons.favorite_rounded, size: 150, color: _white.withAlpha(38)))),
+            if (l.isEmpty) Positioned(right: -8, bottom: -22, child: Transform.rotate(angle: -.2, child: Icon(Icons.favorite_rounded, size: 150, color: VC.onCard.withAlpha(38)))),
             for (final (i, s) in l.reversed.indexed)
               Positioned(
                 right: -14 + (l.length - 1 - i) * 34.0,
                 top: 22,
                 child: Transform.rotate(angle: .16 - (l.length - 1 - i) * .05, child: DecoratedBox(decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), boxShadow: const [BoxShadow(color: Color(0x47000000), blurRadius: 14, offset: Offset(-4, 4))]), child: Cover(s, size: 104, radius: 20, px: 302))),
               ),
-            Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(colors: [Look.I.card[1], Look.I.card[1].withAlpha(0)], stops: const [.22, .7])))),
+            Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(colors: [Look.card[1], Look.card[1].withAlpha(0)], stops: const [.22, .7])))),
             Positioned(
               left: 20,
               top: 18,
               bottom: 16,
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(tx('Liked'), style: const TextStyle(color: _white, fontSize: 27, height: 1.1, letterSpacing: -.6, fontWeight: FontWeight.w800)),
+                Text(tx('Liked'), style: const TextStyle(color: VC.onCard, fontSize: 27, height: 1.1, letterSpacing: -.6, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 3),
-                Text(tx('{n} songs', {'n': '${liked.length}'}), style: const TextStyle(color: Color(0xD9FFFFFF), fontSize: 15.5)),
+                Text(tx('{n} songs', {'n': '${liked.length}'}), style: const TextStyle(color: VC.onCardSub, fontSize: 15.5)),
                 const Spacer(),
                 if (liked.isNotEmpty)
-                  Material(color: _white, shape: const CircleBorder(), child: InkWell(customBorder: const CircleBorder(), onTap: () => Music.I.play(liked), child: const SizedBox(width: 48, height: 48, child: Icon(Icons.play_arrow_rounded, color: Color(0xFF111114), size: 30))))
+                  Material(color: VC.onCard, shape: const CircleBorder(), child: InkWell(customBorder: const CircleBorder(), onTap: () => Music.I.play(liked), child: const SizedBox(width: 48, height: 48, child: Icon(Icons.play_arrow_rounded, color: Color(0xFFF5EADA), size: 30))))
                 else
-                  const Icon(Icons.favorite_rounded, color: _white, size: 30),
+                  const Icon(Icons.favorite_rounded, color: VC.onCard, size: 30),
               ]),
             ),
           ]),
@@ -399,7 +399,7 @@ class _PlayAll extends StatelessWidget {
   final List<Song> songs;
   const _PlayAll(this.songs);
   @override
-  Widget build(BuildContext context) => Tooltip(message: tx('Play'), child: Material(color: VC.green, shape: const CircleBorder(), child: InkWell(customBorder: const CircleBorder(), onTap: () => Music.I.play(songs), child: const SizedBox(width: 48, height: 48, child: Icon(Icons.play_arrow_rounded, color: _white, size: 29)))));
+  Widget build(BuildContext context) => Tooltip(message: tx('Play'), child: Material(color: VC.green, shape: CircleBorder(), child: InkWell(customBorder: CircleBorder(), onTap: () => Music.I.play(songs), child: SizedBox(width: 48, height: 48, child: Icon(Icons.play_arrow_rounded, color: VC.on, size: 29)))));
 }
 
 /// A playlist from YouTube Music or Spotify, by its link.
@@ -470,7 +470,7 @@ class _BringListState extends State<BringList> {
               FittedBox(fit: BoxFit.scaleDown, child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                 Glass(radius: 28, padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24), child: Text('YouTube Music\nSpotify', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w800, height: 1.6, color: VC.text))),
                 Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Icon(Icons.arrow_forward_rounded, color: VC.green, size: 30)),
-                Container(padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 36), decoration: BoxDecoration(color: VC.green, borderRadius: BorderRadius.circular(28)), child: const Text('Zanora', style: TextStyle(color: _white, fontWeight: FontWeight.w800))),
+                Container(padding: EdgeInsets.symmetric(horizontal: 20, vertical: 36), decoration: BoxDecoration(color: VC.green, borderRadius: BorderRadius.circular(28)), child: Text('Zanora', style: TextStyle(color: VC.on, fontWeight: FontWeight.w800))),
               ])),
               const SizedBox(height: 20),
               Glass(

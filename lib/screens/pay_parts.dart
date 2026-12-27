@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../core/lang.dart';
+import '../core/look.dart';
 import '../core/theme.dart';
 
 /// The parts that the Buy page and the top-up page share.
@@ -86,7 +87,7 @@ class PayWay extends StatelessWidget {
                     width: 46,
                     height: 46,
                     decoration: BoxDecoration(color: on ? VC.green : VC.greenSoft, borderRadius: BorderRadius.circular(15)),
-                    child: Icon(icon, color: on ? Colors.white : VC.green),
+                    child: Icon(icon, color: on ? VC.on : VC.green),
                   ),
                   const SizedBox(width: 14),
                   Expanded(
@@ -220,25 +221,25 @@ class PromoTicket extends StatelessWidget {
           duration: const Duration(milliseconds: 350),
           padding: const EdgeInsets.fromLTRB(22, 18, 18, 18),
           decoration: BoxDecoration(
-            gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: claimed && !on ? [VC.sub, VC.sub] : const [Color(0xFFFF7A3D), Color(0xFFE8368F)]),
+            gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: claimed && !on ? [VC.chevron, VC.chevron] : Look.card),
           ),
           child: Row(children: [
             Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text('$percent%', style: const TextStyle(color: Colors.white, fontSize: 34, height: 1, letterSpacing: -1.2, fontWeight: FontWeight.w900)),
-              const Text('OFF', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w800, letterSpacing: 2)),
+              Text('$percent%', style: const TextStyle(color: VC.onCard, fontSize: 34, height: 1, letterSpacing: -1.2, fontWeight: FontWeight.w900)),
+              const Text('OFF', style: TextStyle(color: VC.onCard, fontSize: 13, fontWeight: FontWeight.w800, letterSpacing: 2)),
             ]),
             const SizedBox(width: 24),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(title.isNotEmpty ? title : tx('Promo code'), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
-                if (claimed) Text(code, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w700)),
+                Text(title.isNotEmpty ? title : tx('Promo code'), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: VC.onCard, fontSize: 16, fontWeight: FontWeight.w800)),
+                if (claimed) Text(code, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: VC.onCardSub, fontSize: 13, fontWeight: FontWeight.w700)),
               ]),
             ),
             const SizedBox(width: 8),
             claimed
-                ? Switch(value: on, activeColor: Colors.white, activeTrackColor: Colors.white38, onChanged: onSwitch)
+                ? Switch(value: on, thumbColor: const WidgetStatePropertyAll(Color(0xFFF5EADA)), trackColor: WidgetStatePropertyAll(VC.onCard.withAlpha(on ? 255 : 90)), onChanged: onSwitch)
                 : FilledButton(
-                    style: FilledButton.styleFrom(backgroundColor: Colors.white, disabledBackgroundColor: Colors.white70, foregroundColor: const Color(0xFFD42B7C), shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(horizontal: 20)),
+                    style: FilledButton.styleFrom(backgroundColor: VC.onCard, disabledBackgroundColor: VC.onCardSub, foregroundColor: const Color(0xFFF5EADA), shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(horizontal: 20)),
                     onPressed: busy ? null : onClaim,
                     child: Text(tx('Claim'), style: const TextStyle(fontWeight: FontWeight.w800)),
                   ),

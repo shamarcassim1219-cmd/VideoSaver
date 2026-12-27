@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/lang.dart';
+import '../core/look.dart';
 import '../core/native.dart';
 import '../core/pill_nav.dart';
 import '../core/theme.dart';
@@ -11,7 +12,7 @@ import '../core/z_logo.dart';
 import '../music/music.dart';
 
 /// Change this with every update that has something to show: the pages then come up once more, once on each phone.
-const kNewsId = '2026-12-zanora-140';
+const kNewsId = '2026-12-zanora-140b';
 const _kSeen = 'whatsNewSeen';
 
 /// The pages after an update, once on each phone (whoever is logged in). A new install has nothing "new": [updated] is
@@ -49,11 +50,14 @@ class _WhatsNewPageState extends State<WhatsNewPage> with SingleTickerProviderSt
     super.dispose();
   }
 
+  static const _a = Color(0xFFEBDDC5), _b = Color(0xFFCDB78F);
+
   /// The picture, its two colours, the title and one line.
   List<(Widget, Color, Color, String, String)> get _pages => [
-        (_Zanora(_t), const Color(0xFFFFB3CC), const Color(0xFFB9C6FF), tx('Pay in 3 steps'), tx('Claim an offer and the price goes down')),
-        if (isIos && Music.here) (_Disc(_t), const Color(0xFFFFC38A), const Color(0xFFFF9FB6), tx('Music'), tx('New songs every day, they never end')),
-        (_Fixed(_t), const Color(0xFFB5EBCB), const Color(0xFFBBD4FF), tx('7 days free'), tx('Zanora is growing and our servers cost more. Free time is now 7 days, so the bots stay fast for everybody.')),
+        (_Zanora(_t), _a, _b, tx('A new look'), tx('Calm, simple and one colour')),
+        (_Notes(_t), _b, _a, tx('Message notifications'), tx('Reply from the notification. You can turn them off in Settings.')),
+        if (isIos && Music.here) (_Disc(_t), _a, _b, tx('Music'), tx('New songs every day, they never end')),
+        (_Fixed(_t), _a, _b, tx('7 days free'), tx('Zanora is growing and our servers cost more. Free time is now 7 days, so the bots stay fast for everybody.')),
       ];
 
   @override
@@ -69,7 +73,7 @@ class _WhatsNewPageState extends State<WhatsNewPage> with SingleTickerProviderSt
                 builder: (_, __) {
                   final x = (_page.hasClients && _page.position.haveDimensions ? _page.page ?? 0 : 0.0).clamp(0.0, pages.length - 1.0);
                   final a = pages[x.floor()], b = pages[x.ceil()], f = x - x.floor();
-                  Color c(Color m, Color n) => Color.lerp(m, n, f)!.withAlpha(VC.dark ? 92 : 255);
+                  Color c(Color m, Color n) => Color.lerp(m, n, f)!.withAlpha(VC.dark ? 70 : 170);
                   return DecoratedBox(
                     decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, stops: const [0, .42, .8], colors: [c(a.$2, b.$2), c(a.$3, b.$3), VC.bg])),
                   );
@@ -100,12 +104,12 @@ class _WhatsNewPageState extends State<WhatsNewPage> with SingleTickerProviderSt
                         ),
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 28),
-                          child: Text(title, textAlign: TextAlign.center, style: TextStyle(fontSize: 38, height: 1.1, letterSpacing: -1, fontWeight: FontWeight.w800, color: VC.text)),
+                          child: Text(title, textAlign: TextAlign.center, style: TextStyle(fontSize: 31, height: 1.15, letterSpacing: -.8, fontWeight: FontWeight.w700, color: VC.text)),
                         ),
                         const SizedBox(height: 10),
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 36),
-                          child: Text(line, textAlign: TextAlign.center, style: TextStyle(fontSize: 18, height: 1.3, color: VC.sub)),
+                          child: Text(line, textAlign: TextAlign.center, style: TextStyle(fontSize: 16, height: 1.4, color: VC.sub)),
                         ),
                         const SizedBox(height: 26),
                       ]);
@@ -128,7 +132,7 @@ class _WhatsNewPageState extends State<WhatsNewPage> with SingleTickerProviderSt
                   child: SizedBox(
                     width: double.infinity,
                     child: FilledButton(
-                      style: FilledButton.styleFrom(backgroundColor: VC.text, foregroundColor: VC.bg, minimumSize: const Size.fromHeight(58), shape: const StadiumBorder()),
+                      style: FilledButton.styleFrom( minimumSize: const Size.fromHeight(58), shape: const StadiumBorder()),
                       onPressed: () => last ? Navigator.of(context).pop() : _page.nextPage(duration: const Duration(milliseconds: 420), curve: Curves.easeOutCubic),
                       child: Text(last ? tx('Start') : tx('Next'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
                     ),
@@ -142,6 +146,7 @@ class _WhatsNewPageState extends State<WhatsNewPage> with SingleTickerProviderSt
 }
 
 const _white = Colors.white;
+const _shell = [Color(0xFFFCF6EC), Color(0xFFD6C19F)];
 
 /// Moves its child up and down a little, each at its own time.
 class _Float extends StatelessWidget {
@@ -180,7 +185,7 @@ Widget _tile(IconData i, List<Color> c, double size) => Container(
         gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: c),
         boxShadow: [BoxShadow(color: c.last.withAlpha(90), blurRadius: 24, offset: const Offset(0, 12))],
       ),
-      child: Icon(i, size: size * .52, color: _white),
+      child: Icon(i, size: size * .46, color: Look.ink),
     );
 
 class _Zanora extends StatelessWidget {
@@ -190,13 +195,49 @@ class _Zanora extends StatelessWidget {
   Widget build(BuildContext context) => Stack(clipBehavior: Clip.none, children: [
         Center(child: _In(0, _Float(t, by: 5, child: const ZTile(size: 158)))),
         for (final (i, (x, y, icon, c, size, turn)) in const [
-          (18.0, 28.0, Icons.chat_bubble_rounded, [Color(0xFF8C74F2), Color(0xFF5A3FD0)], 82.0, -.18),
-          (232.0, 14.0, Icons.campaign_rounded, [Color(0xFFFFA26E), Color(0xFFE0612A)], 74.0, .16),
-          (6.0, 226.0, Icons.group_rounded, [Color(0xFF62BFFF), Color(0xFF2168CF)], 72.0, .14),
-          (234.0, 218.0, Icons.music_note_rounded, [Color(0xFFFF8DB0), Color(0xFFD93C78)], 86.0, -.12),
+          (18.0, 28.0, Icons.chat_bubble_rounded, _shell, 82.0, -.18),
+          (232.0, 14.0, Icons.campaign_rounded, _shell, 74.0, .16),
+          (6.0, 226.0, Icons.group_rounded, _shell, 72.0, .14),
+          (234.0, 218.0, Icons.music_note_rounded, _shell, 86.0, -.12),
         ].indexed)
           Positioned(left: x, top: y, child: _In(i + 1, _Float(t, phase: i * .27, by: 9, turn: turn, child: _tile(icon, c, size)))),
       ]);
+}
+
+/// Two notifications, one on the other.
+class _Notes extends StatelessWidget {
+  final Animation<double> t;
+  const _Notes(this.t);
+  Widget _note(IconData i, String name, String text, {bool reply = false}) => Container(
+        width: 306,
+        padding: const EdgeInsets.fromLTRB(14, 14, 16, 14),
+        decoration: BoxDecoration(color: VC.dialog, borderRadius: BorderRadius.circular(28), boxShadow: [BoxShadow(color: Colors.black.withAlpha(VC.dark ? 90 : 26), blurRadius: 26, offset: const Offset(0, 12))]),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(width: 46, height: 46, decoration: const BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: _shell)), child: Icon(i, color: Look.ink, size: 24)),
+          const SizedBox(width: 13),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(name, maxLines: 1, textScaler: TextScaler.noScaling, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: VC.text)),
+              Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, textScaler: TextScaler.noScaling, style: TextStyle(fontSize: 14.5, color: VC.sub)),
+              if (reply)
+                Padding(
+                  padding: const EdgeInsets.only(top: 9),
+                  child: Row(children: [
+                    for (final x in [tx('Reply'), tx('Mark as read')]) Padding(padding: const EdgeInsets.only(right: 18), child: Text(x, textScaler: TextScaler.noScaling, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: VC.green))),
+                  ]),
+                ),
+            ]),
+          ),
+        ]),
+      );
+  @override
+  Widget build(BuildContext context) => Center(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          _In(0, _Float(t, by: 4, child: _note(Icons.person_rounded, 'Nimal', '👋', reply: true))),
+          const SizedBox(height: 14),
+          _In(1, _Float(t, phase: .4, by: 4, child: _note(Icons.group_rounded, tx('Groups'), '🎉 🎂'))),
+        ]),
+      );
 }
 
 class _Disc extends StatelessWidget {
@@ -212,7 +253,7 @@ class _Disc extends StatelessWidget {
           ),
         ),
         Positioned(right: 8, top: 26, child: _In(1, _Float(t, phase: .3, turn: .12, child: _chip('8D')))),
-        Positioned(left: 6, bottom: 58, child: _In(2, _Float(t, phase: .7, turn: -.1, child: _tile(Icons.favorite_rounded, const [Color(0xFFFF8DB0), Color(0xFFE23A6E)], 68)))),
+        Positioned(left: 6, bottom: 58, child: _In(2, _Float(t, phase: .7, turn: -.1, child: _tile(Icons.favorite_rounded, _shell, 68)))),
         Positioned(
           bottom: 2,
           child: _In(
@@ -228,7 +269,7 @@ class _Disc extends StatelessWidget {
                       width: 5,
                       height: 9 + 23 * (math.sin(t.value * 2 * math.pi * (6 + i % 4) + i * 1.3) * math.sin(i * .9 + 1)).abs(),
                       margin: const EdgeInsets.symmetric(horizontal: 2.5),
-                      decoration: BoxDecoration(color: Color.lerp(const Color(0xFFFF7A59), const Color(0xFFD93C78), i / 14), borderRadius: BorderRadius.circular(3)),
+                      decoration: BoxDecoration(color: Color.lerp(const Color(0xFFCDB78F), const Color(0xFF8A6D45), i / 14), borderRadius: BorderRadius.circular(3)),
                     ),
                 ]),
               ),
@@ -260,7 +301,7 @@ class _Vinyl extends CustomPainter {
       canvas.drawCircle(c, i, line);
     }
     final label = Rect.fromCircle(center: c, radius: r * .4);
-    canvas.drawCircle(c, r * .4, Paint()..shader = const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFFFB36B), Color(0xFFE94E77)]).createShader(label));
+    canvas.drawCircle(c, r * .4, Paint()..shader = const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: _shell).createShader(label));
     canvas.drawCircle(c, r * .06, Paint()..color = _white);
   }
 
@@ -275,9 +316,9 @@ class _Fixed extends StatelessWidget {
   Widget build(BuildContext context) => Center(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           for (final (i, (icon, c, s)) in [
-            (Icons.hourglass_bottom_rounded, const Color(0xFF7A5BD0), tx('7 days free')),
-            (Icons.bolt_rounded, const Color(0xFF1F95E8), tx('Chats send at once')),
-            (Icons.local_offer_rounded, const Color(0xFFE8368F), tx('Offers to claim')),
+            (Icons.hourglass_bottom_rounded, VC.icon, tx('7 days free')),
+            (Icons.bolt_rounded, VC.icon, tx('Chats send at once')),
+            (Icons.local_offer_rounded, VC.icon, tx('Offers to claim')),
           ].indexed)
             Padding(
               padding: EdgeInsets.only(bottom: i == 2 ? 0 : 14, left: i == 1 ? 26 : 0, right: i == 1 ? 0 : 26),
@@ -293,11 +334,11 @@ class _Fixed extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     decoration: BoxDecoration(color: VC.dialog, borderRadius: BorderRadius.circular(28), boxShadow: [BoxShadow(color: Colors.black.withAlpha(VC.dark ? 90 : 26), blurRadius: 26, offset: const Offset(0, 12))]),
                     child: Row(children: [
-                      Container(width: 50, height: 50, decoration: BoxDecoration(color: c.withAlpha(36), borderRadius: BorderRadius.circular(17)), child: Icon(icon, color: c, size: 27)),
+                      Container(width: 50, height: 50, decoration: BoxDecoration(color: VC.soft, shape: BoxShape.circle), child: Icon(icon, color: c, size: 27)),
                       const SizedBox(width: 14),
                       Expanded(child: Text(s, maxLines: 2, overflow: TextOverflow.ellipsis, textScaler: TextScaler.noScaling, style: TextStyle(fontSize: 17, height: 1.15, fontWeight: FontWeight.w600, color: VC.text))),
                       const SizedBox(width: 8),
-                      const Icon(Icons.check_circle_rounded, color: Color(0xFF25C05A), size: 28),
+                      Icon(Icons.check_rounded, color: VC.icon, size: 26),
                     ]),
                   ),
                 ),

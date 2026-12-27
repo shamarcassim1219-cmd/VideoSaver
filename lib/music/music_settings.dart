@@ -17,7 +17,7 @@ class _SoundPageState extends State<SoundPage> with SingleTickerProviderStateMix
 
   Widget _line(String t, double v, double min, double max, String show, void Function(Sound s, double x) f) => Row(children: [
         SizedBox(width: 66, child: Text(t, style: const TextStyle(color: _white, fontWeight: FontWeight.w700))),
-        Expanded(child: Slider(value: v.clamp(min, max), min: min, max: max, activeColor: const Color(0xFF2FB07C), inactiveColor: _white.withAlpha(36), onChanged: (x) => Music.I.setSound((s) { f(s, x); s.on = true; }))),
+        Expanded(child: Slider(value: v.clamp(min, max), min: min, max: max, activeColor: Look.pearl, inactiveColor: _white.withAlpha(36), onChanged: (x) => Music.I.setSound((s) { f(s, x); s.on = true; }))),
         SizedBox(width: 44, child: Text(show, textAlign: TextAlign.end, style: TextStyle(color: _white.withAlpha(180), fontWeight: FontWeight.w600))),
       ]);
 
@@ -42,7 +42,7 @@ class _SoundPageState extends State<SoundPage> with SingleTickerProviderStateMix
                       child: GridView.count(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), padding: const EdgeInsets.only(top: 8), crossAxisCount: 3, mainAxisSpacing: 9, crossAxisSpacing: 9, childAspectRatio: 2.35, children: [
                         for (final n in Sound.names)
                           Material(
-                            color: s.on && s.preset == n ? const Color(0xFF2FB07C) : _white.withAlpha(26),
+                            color: s.on && s.preset == n ? Look.pearl : _white.withAlpha(26),
                             borderRadius: BorderRadius.circular(17),
                             child: InkWell(
                               borderRadius: BorderRadius.circular(17),
@@ -50,7 +50,7 @@ class _SoundPageState extends State<SoundPage> with SingleTickerProviderStateMix
                                 HapticFeedback.selectionClick();
                                 Music.I.setSound((x) => x.on && x.preset == n ? (x..use('Flat')).on = false : x.use(n));
                               },
-                              child: Center(child: Text(n, style: TextStyle(fontWeight: FontWeight.w700, color: s.on && s.preset == n ? const Color(0xFF0B1D14) : _white))),
+                              child: Center(child: Text(n, style: TextStyle(fontWeight: FontWeight.w700, color: s.on && s.preset == n ? Look.ink : _white))),
                             ),
                           ),
                       ]),
@@ -74,7 +74,7 @@ class _SoundPageState extends State<SoundPage> with SingleTickerProviderStateMix
                         child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
                           for (final (i, t) in const ['60', '230', '910', '3.6k', '14k'].indexed)
                             Column(children: [
-                              SizedBox(height: 130, child: RotatedBox(quarterTurns: 3, child: Slider(value: s.eq[i].clamp(-12, 12), min: -12, max: 12, semanticFormatterCallback: (v) => '$t Hz ${v.round()} dB', activeColor: const Color(0xFF2FB07C), inactiveColor: _white.withAlpha(36), onChanged: (v) => Music.I.setSound((x) { x.eq = [...x.eq]..[i] = v.abs() < .6 ? 0 : v; x.on = true; })))),
+                              SizedBox(height: 130, child: RotatedBox(quarterTurns: 3, child: Slider(value: s.eq[i].clamp(-12, 12), min: -12, max: 12, semanticFormatterCallback: (v) => '$t Hz ${v.round()} dB', activeColor: Look.pearl, inactiveColor: _white.withAlpha(36), onChanged: (v) => Music.I.setSound((x) { x.eq = [...x.eq]..[i] = v.abs() < .6 ? 0 : v; x.on = true; })))),
                               Text(t, style: TextStyle(color: _white.withAlpha(170), fontSize: 12, fontWeight: FontWeight.w600)),
                             ]),
                         ]),
@@ -121,7 +121,7 @@ class _Head extends CustomPainter {
     final dot = Offset(c.dx + rx * math.cos(a), c.dy + ry * math.sin(a)), behind = math.sin(a) < 0;
     void sound() {
       if (t < 0) return;
-      canvas.drawArc(oval, a - 1.1, 1.1, false, Paint()..style = PaintingStyle.stroke..strokeWidth = 5..strokeCap = StrokeCap.round..color = const Color(0xFF2FB07C));
+      canvas.drawArc(oval, a - 1.1, 1.1, false, Paint()..style = PaintingStyle.stroke..strokeWidth = 5..strokeCap = StrokeCap.round..color = Look.pearl);
       canvas.drawCircle(dot, 20, Paint()..color = const Color(0x55F2B33D));
       canvas.drawCircle(dot, 13, Paint()..color = const Color(0xFFF2B33D));
     }
@@ -161,7 +161,7 @@ class MixPage extends StatelessWidget {
                     HapticFeedback.selectionClick();
                     m.setSound((x) => x.mix = k);
                   },
-                  child: Padding(padding: const EdgeInsets.symmetric(vertical: 16), child: Column(children: [Icon(i, color: on ? _white : VC.text), const SizedBox(height: 6), FittedBox(child: Text(t, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: on ? _white : VC.text)))])),
+                  child: Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Column(children: [Icon(i, color: on ? VC.on : VC.text), SizedBox(height: 6), FittedBox(child: Text(t, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: on ? VC.on : VC.text)))])),
                 ),
               ),
             ),

@@ -1,7 +1,7 @@
 part of 'music_page.dart';
 
-/// The song on Home. [fold] 0 = the big picture, 1 = a small bar. The picture moves slowly while the song plays; a tap opens
-/// the player, which grows out of this card.
+/// The song on Home. [fold] 0 = the disc with a wave and buttons, 1 = a small bar. The disc turns while the song plays; a tap
+/// opens the player, which grows out of this card.
 class NowCard extends StatefulWidget {
   final double fold;
   const NowCard({super.key, this.fold = 0});
@@ -10,7 +10,7 @@ class NowCard extends StatefulWidget {
 }
 
 class _NowCardState extends State<NowCard> with SingleTickerProviderStateMixin {
-  late final _move = AnimationController(vsync: this, duration: const Duration(seconds: 16));
+  late final _turn = AnimationController(vsync: this, duration: const Duration(seconds: 12));
 
   @override
   void initState() {
@@ -21,10 +21,10 @@ class _NowCardState extends State<NowCard> with SingleTickerProviderStateMixin {
   }
 
   void _set() {
-    if (Music.I.playing) {
-      if (!_move.isAnimating) _move.repeat(reverse: true);
+    if (Music.I.playing && !Music.I.loading) {
+      if (!_turn.isAnimating) _turn.repeat();
     } else {
-      _move.stop();
+      _turn.stop();
     }
     if (mounted) setState(() {});
   }
@@ -32,73 +32,165 @@ class _NowCardState extends State<NowCard> with SingleTickerProviderStateMixin {
   @override
   void dispose() {
     Music.I.removeListener(_set);
-    _move.dispose();
+    _turn.dispose();
     super.dispose();
   }
 
   void _play(List<Song> recent) => Music.I.now != null ? Music.I.toggle() : recent.isEmpty ? musicAsk.value++ : Music.I.play(recent, 0);
 
+  Widget _button(double box, double icon) => DecoratedBox(
+        decoration: const BoxDecoration(shape: BoxShape.circle, gradient: _pearl),
+        child: Music.I.now != null
+            ? _PlayIcon(size: icon, box: box, color: Look.ink)
+            : Tooltip(message: tx('Play'), child: InkResponse(onTap: () => _play(Music.I.recent), child: SizedBox(width: box, height: box, child: Icon(Icons.play_arrow_rounded, color: Look.ink, size: icon)))),
+      );
+
+  Widget _names(Song? s, double size) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(s?.title ?? tx('Music'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: _white, fontSize: size, height: 1.25, fontWeight: FontWeight.w600, letterSpacing: -.3)),
+        Text(s?.artist ?? tx('Songs, lyrics and playlists'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: _white.withAlpha(195), fontSize: size - 3, height: 1.35)),
+      ]);
+
   @override
   Widget build(BuildContext context) {
     final m = Music.I, f = widget.fold, s = m.now ?? (m.recent.isEmpty ? null : m.recent.first);
     double mix(double a, double b) => a + (b - a) * f;
-    final r = BorderRadius.circular(mix(34, 26)), b1 = mix(52, 44);
+    final r = BorderRadius.circular(mix(32, 26)), here = m.now != null;
     return _calm(context, LayoutBuilder(
-      builder: (context, b) => GestureDetector(
-        onTap: () => m.now == null ? musicAsk.value++ : openPlayer(context, grow: true),
-        child: DecoratedBox(
-          decoration: BoxDecoration(borderRadius: r, boxShadow: [BoxShadow(color: Colors.black.withAlpha(46), blurRadius: 30, offset: const Offset(0, 14))]),
+      builder: (context, b) {
+        final h = b.maxHeight, disc = mix((h - 32).clamp(48.0, 124.0), 48), side = mix(18, 11), low = h < 132; // no room for the wave
+        return GestureDetector(
+          onTap: () => m.now == null ? musicAsk.value++ : openPlayer(context, grow: true),
           child: ClipRRect(
             borderRadius: r,
             child: Stack(fit: StackFit.expand, children: [
-              if (s == null)
-                DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: Look.I.card)))
-              else
-                RepaintBoundary(
-                  child: ScaleTransition(
-                    scale: Tween(begin: 1.02, end: 1.16).animate(CurvedAnimation(parent: _move, curve: Curves.easeInOut)),
-                    // one size for every step of the fold: the picture is made only once
-                    child: OverflowBox(maxHeight: math.max(b.maxHeight, b.maxWidth), child: Cover(s, size: b.maxWidth, height: math.max(b.maxHeight, b.maxWidth), radius: 0, px: 544)),
-                  ),
-                ),
-              const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Color(0xA6000000)], stops: [.25, 1]))),
-              if (m.playing && f < .6) Positioned(right: 24, top: 24, child: Opacity(opacity: 1 - f / .6, child: const _Bars(on: true, n: 4, tall: 22))),
-              Positioned(
-                left: 20,
-                right: 14,
-                bottom: mix(16, (b.maxHeight - 52) / 2),
-                height: 52,
-                child: Row(children: [
-                  Expanded(
+              if (s == null) const ColoredBox(color: Color(0xFF29292A)) else SongGlow(s),
+              Positioned(left: side, top: (h - disc) / 2, width: disc, height: disc, child: FittedBox(child: RotationTransition(turns: _turn, child: _Plate(s)))),
+              if (f < .5)
+                Positioned(
+                  left: side + disc + 16,
+                  right: 16,
+                  top: 0,
+                  bottom: 0,
+                  child: Opacity(
+                    opacity: 1 - f * 2,
                     child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(s?.title ?? tx('Music'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: _white, fontSize: mix(24, 19), height: 1.15, fontWeight: FontWeight.w700, letterSpacing: -.4)),
-                      Text(s?.artist ?? tx('Songs, lyrics and playlists'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: _white.withAlpha(210), fontSize: 16)),
+                      _names(s, 17),
+                      if (!low) ...[const SizedBox(height: 7), SizedBox(height: 24, width: double.infinity, child: _Wave(s, bars: 30))],
+                      SizedBox(height: low ? 4 : 7),
+                      Row(children: [
+                        if (here) _Round(Icons.skip_previous_rounded, tx('Previous'), m.back, bare: true, size: 28, box: 42, color: _white),
+                        if (here) const SizedBox(width: 6),
+                        _button(44, 26),
+                        if (here) const SizedBox(width: 6),
+                        if (here) _Round(Icons.skip_next_rounded, tx('Next'), m.skip, bare: true, size: 28, box: 42, color: _white),
+                      ]),
                     ]),
                   ),
-                  const SizedBox(width: 10),
-                  DecoratedBox(
-                    decoration: BoxDecoration(color: _white.withAlpha(60), shape: BoxShape.circle),
-                    child: m.now != null ? _PlayIcon(size: 28, box: b1, color: _white) : Tooltip(message: tx('Play'), child: InkResponse(onTap: () => _play(m.recent), child: SizedBox(width: b1, height: b1, child: const Icon(Icons.play_arrow_rounded, color: _white, size: 28)))),
-                  ),
-                  if (m.now != null) _Round(Icons.fast_forward_rounded, tx('Next'), m.skip, bare: true, size: 30, color: _white),
-                ]),
-              ),
-              if (m.now != null)
+                )
+              else
                 Positioned(
-                  left: 0,
-                  right: 0,
+                  left: side + disc + 13,
+                  right: 12,
+                  top: 0,
                   bottom: 0,
-                  child: ValueListenableBuilder<int>(
-                    valueListenable: m.pos,
-                    builder: (_, p, __) => LinearProgressIndicator(value: m.dur <= 0 ? 0 : (p / m.dur).clamp(0, 1), minHeight: 4, color: _white, backgroundColor: _white.withAlpha(40)),
+                  child: Opacity(
+                    opacity: f * 2 - 1,
+                    child: Row(children: [
+                      Expanded(child: _names(s, 15.5)),
+                      const SizedBox(width: 8),
+                      _button(42, 25),
+                      if (here) _Round(Icons.skip_next_rounded, tx('Next'), m.skip, bare: true, size: 27, box: 44, color: _white),
+                    ]),
                   ),
                 ),
             ]),
           ),
-        ),
-      ),
+        );
+      },
     ));
   }
+}
+
+const _pearl = LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFFBF4E8), Color(0xFFD9C6A7)]);
+
+/// The cover as a small record.
+class _Plate extends StatelessWidget {
+  final Song? song;
+  const _Plate(this.song);
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(
+        child: SizedBox.square(
+          dimension: 124,
+          child: Stack(alignment: Alignment.center, children: [
+            const Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(shape: BoxShape.circle, color: Color(0xFF0E0E0F)))),
+            Cover(song, size: 112, radius: 56, px: 302),
+            Container(width: 26, height: 26, decoration: BoxDecoration(shape: BoxShape.circle, color: const Color(0xFF111112), border: Border.all(color: Look.pearl, width: 3))),
+          ]),
+        ),
+      );
+}
+
+/// The sound of a song as bars. What was played is pearl; the bars move while it plays. [held]: a finger is on it.
+class _Wave extends StatefulWidget {
+  final Song? song;
+  final int bars;
+  final double? held;
+  const _Wave(this.song, {this.bars = 40, this.held});
+  @override
+  State<_Wave> createState() => _WaveState();
+}
+
+class _WaveState extends State<_Wave> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 2400));
+  List<double> _h = const [];
+  String _of = '-';
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  void _make() {
+    final id = '${widget.song?.id} ${widget.bars}';
+    if (id == _of) return;
+    _of = id;
+    final r = math.Random(id.codeUnits.fold<int>(7, (a, b) => (a * 31 + b) & 0x3fffffff));
+    var v = .5;
+    _h = [for (var i = 0; i < widget.bars; i++) v = (v * .45 + r.nextDouble() * .62).clamp(.16, 1.0)];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final m = Music.I, on = m.playing && !m.loading;
+    _make();
+    if (on && !_c.isAnimating) _c.repeat();
+    if (!on && _c.isAnimating) _c.stop();
+    return RepaintBoundary(child: CustomPaint(size: Size.infinite, painter: _WavePaint(_h, _c, on, m.pos, () => widget.held ?? (m.now == null || m.dur <= 0 ? 0 : (m.pos.value / m.dur).clamp(0.0, 1.0)))));
+  }
+}
+
+class _WavePaint extends CustomPainter {
+  final List<double> h;
+  final Animation<double> t;
+  final bool on;
+  final double Function() at;
+  _WavePaint(this.h, this.t, this.on, Listenable pos, this.at) : super(repaint: Listenable.merge([t, pos]));
+
+  @override
+  void paint(Canvas canvas, Size s) {
+    final n = h.length, step = s.width / n, w = math.min(4.0, step * .52), v = at() * n;
+    final done = Paint()..color = Look.pearl, rest = Paint()..color = const Color(0x4DFFFFFF);
+    for (var i = 0; i < n; i++) {
+      final beat = on ? .82 + .18 * math.sin(t.value * 2 * math.pi * (1 + i % 3) + i * 1.7) : .82;
+      final x = i * step + (step - w) / 2, tall = math.max(w, h[i] * beat * s.height);
+      final bar = RRect.fromRectAndRadius(Rect.fromLTWH(x, (s.height - tall) / 2, w, tall), Radius.circular(w / 2));
+      canvas.drawRRect(bar, i + .5 <= v ? done : rest);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_WavePaint o) => true;
 }
 
 /// These cards have a fixed height: very big letters stop growing here.

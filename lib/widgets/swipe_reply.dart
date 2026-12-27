@@ -62,7 +62,7 @@ class _SwipeReplyState extends State<SwipeReply> with SingleTickerProviderStateM
                   width: 34,
                   height: 34,
                   decoration: BoxDecoration(color: _armed ? VC.green : VC.dialog, shape: BoxShape.circle),
-                  child: Icon(Icons.reply_rounded, size: 20, color: _armed ? Colors.white : VC.sub),
+                  child: Icon(Icons.reply_rounded, size: 20, color: _armed ? VC.on : VC.sub),
                 ),
               ),
             ),

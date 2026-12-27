@@ -10,6 +10,7 @@ import '../core/native.dart';
 import '../core/bot_api.dart';
 import '../core/downloads.dart';
 import '../core/lang.dart';
+import '../core/look.dart';
 import '../core/theme.dart';
 
 /// Voice changer: say something and hear it in another voice.
@@ -146,7 +147,7 @@ class _VoicePageState extends State<VoicePage> {
           Container(
             padding: const EdgeInsets.fromLTRB(20, 26, 20, 22),
             decoration: BoxDecoration(
-              gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [VC.green, VC.greenDark]),
+              gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: Look.card),
               borderRadius: BorderRadius.circular(28),
             ),
             child: Column(children: [
@@ -161,10 +162,10 @@ class _VoicePageState extends State<VoicePage> {
                     height: _recording ? 104 : 92,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: Colors.white,
-                      boxShadow: [BoxShadow(color: Colors.white.withAlpha(_recording ? 110 : 40), blurRadius: _recording ? 34 : 14, spreadRadius: _recording ? 6 : 0)],
+                      color: VC.onCard,
+                      boxShadow: [BoxShadow(color: VC.onCard.withAlpha(_recording ? 110 : 40), blurRadius: _recording ? 34 : 14, spreadRadius: _recording ? 6 : 0)],
                     ),
-                    child: Icon(_recording ? Icons.stop_rounded : Icons.mic_rounded, size: 44, color: _recording ? VC.red : const Color(0xFF2B62D9)),
+                    child: Icon(_recording ? Icons.stop_rounded : Icons.mic_rounded, size: 44, color: _recording ? const Color(0xFFFF8A80) : const Color(0xFFF5EADA)),
                   ),
                 ),
               ),
@@ -176,7 +177,7 @@ class _VoicePageState extends State<VoicePage> {
                         ? tx('Tap and say something')
                         : tx('Now choose a voice. Tap the mic to record again.'),
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white, fontSize: 15.5, fontWeight: FontWeight.w700),
+                style: const TextStyle(color: VC.onCard, fontSize: 15.5, fontWeight: FontWeight.w700),
               ),
             ]),
           ),

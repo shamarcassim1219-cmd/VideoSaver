@@ -164,6 +164,12 @@ class BotApi {
   /// [open]: this contact is on the screen now, so WhatsApp is asked right away.
   Future<Map<String, dynamic>> photoVersions(List<String> jids, {bool open = false}) => api('/api/photos', body: {'jids': jids, if (open) 'open': true});
   Future<Map<String, dynamic>> profile(String jid) => api('/api/profile', query: {'jid': jid});
+  /// Which notifications this phone wants, {on: false} = none. Answer: {key}.
+  Future<Map<String, dynamic>> pushPhone(Map<String, dynamic> want) => api('/api/push/phone', body: want);
+  /// hours: 0 = not muted any more, -1 = always.
+  Future<void> muteChat(String jid, int hours) => api('/api/chat/mute', body: {'jid': jid, 'hours': hours});
+  /// Online for others while a chat is open here; null = only ask.
+  Future<bool> chatOnline([bool? show]) async => (await api('/api/chat/seen', body: {'show': show ?? '?'}))['show'] != false;
   /// Be online while a chat is open (for someone who had switched tracking off).
   Future<void> allowChatOnline(String jid) => api('/api/chat/seen', body: {'jid': jid, 'on': true});
   /// Online / typing / last seen of one contact: {presence, lastSeen, tracking, connected}.

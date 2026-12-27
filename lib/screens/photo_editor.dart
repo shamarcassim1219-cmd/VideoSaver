@@ -422,7 +422,7 @@ class _PhotoEditorState extends State<PhotoEditor> {
         child: IconButton(
           tooltip: tip,
           onPressed: f,
-          style: IconButton.styleFrom(backgroundColor: on ? VC.green : _bar, foregroundColor: Colors.white, disabledForegroundColor: Colors.white30, disabledBackgroundColor: _bar.withAlpha(120)),
+          style: IconButton.styleFrom(backgroundColor: on ? VC.green : _bar, foregroundColor: on ? VC.on : Colors.white, disabledForegroundColor: Colors.white30, disabledBackgroundColor: _bar.withAlpha(120)),
           icon: Icon(i, size: 23),
         ),
       );
@@ -597,7 +597,7 @@ class _PhotoEditorState extends State<PhotoEditor> {
                           height: 26,
                           alignment: Alignment.center,
                           decoration: BoxDecoration(shape: BoxShape.circle, color: _once ? VC.green : null, border: Border.all(color: _once ? VC.green : Colors.white70, width: 1.8)),
-                          child: const Text('1', style: TextStyle(color: Colors.white, fontSize: 13, height: 1, fontWeight: FontWeight.w800)),
+                          child: Text('1', style: TextStyle(color: _once ? VC.on : Colors.white, fontSize: 13, height: 1, fontWeight: FontWeight.w800)),
                         ),
                       )
                     : null,
@@ -610,7 +610,7 @@ class _PhotoEditorState extends State<PhotoEditor> {
             height: 52,
             child: FilledButton(
               onPressed: _busy || (_look == null && !_bad) ? null : _send,
-              style: FilledButton.styleFrom(padding: EdgeInsets.zero, shape: const CircleBorder(), backgroundColor: VC.green, foregroundColor: Colors.white, disabledBackgroundColor: VC.green.withAlpha(120)),
+              style: FilledButton.styleFrom(padding: EdgeInsets.zero, shape: CircleBorder(), backgroundColor: VC.green, foregroundColor: VC.on, disabledBackgroundColor: VC.green.withAlpha(120)),
               child: _busy
                   ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
                   : Semantics(label: tx('Send'), child: const Icon(Icons.send_rounded, size: 24)),
@@ -672,7 +672,7 @@ class _PhotoEditorState extends State<PhotoEditor> {
           _tool(Icons.rotate_90_degrees_cw_rounded, tx('Turn'), _busy ? null : () => _change(() => _cut!.turned())),
           _tool(Icons.flip_rounded, tx('Mirror'), _busy ? null : () => _change(() => _cut!.mirrored())),
           const Spacer(),
-          FilledButton(onPressed: _busy ? null : _doCrop, style: FilledButton.styleFrom(backgroundColor: VC.green, foregroundColor: Colors.white), child: Text(tx('Done'))),
+          FilledButton(onPressed: _busy ? null : _doCrop, style: FilledButton.styleFrom(backgroundColor: VC.green, foregroundColor: VC.on), child: Text(tx('Done'))),
         ]),
       );
 }
@@ -773,7 +773,7 @@ class _TextPageState extends State<_TextPage> {
                 padding: const EdgeInsets.all(8),
                 child: FilledButton(
                   onPressed: () => Navigator.pop(context, (_t.text.trim(), _c)),
-                  style: FilledButton.styleFrom(backgroundColor: VC.green, foregroundColor: Colors.white),
+                  style: FilledButton.styleFrom(backgroundColor: VC.green, foregroundColor: VC.on),
                   child: Text(tx('Done')),
                 ),
               ),

@@ -1,81 +1,98 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'look.dart';
 import 'theme.dart';
 
 class PillItem {
   final IconData icon;
+  final IconData? off; // the same without a fill, while another one is chosen
   final String label;
   final int badge; // -1 = only a dot
-  const PillItem(this.icon, this.label, {this.badge = 0});
+  const PillItem(this.icon, this.label, {this.badge = 0, this.off});
 }
 
-/// The menu at the bottom: a floating pill of glass.
+/// The menu at the bottom: a floating pill. [bare]: only the icons, as wide as it needs to be.
 class PillNav extends StatelessWidget {
   final List<PillItem> items;
   final int selected;
   final ValueChanged<int> onSelect;
-  const PillNav({super.key, required this.items, required this.selected, required this.onSelect});
+  final bool bare;
+  const PillNav({super.key, required this.items, required this.selected, required this.onSelect, this.bare = false});
 
   /// How much of a page the menu covers: the end of every list stays free for it.
-  static double space(BuildContext context) => 96 + MediaQuery.viewPaddingOf(context).bottom;
+  static double space(BuildContext context) => 98 + MediaQuery.viewPaddingOf(context).bottom;
 
   @override
-  Widget build(BuildContext context) => Container(
-        height: 66,
-        padding: const EdgeInsets.all(4),
-        decoration: glass(33, solid: true),
-        child: Row(children: [
-          for (final (i, x) in items.indexed)
-            Expanded(
-              child: Semantics(
-                button: true,
-                selected: i == selected,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () {
-                    HapticFeedback.selectionClick();
-                    onSelect(i);
-                  },
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 350),
-                    curve: Curves.easeOut,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(color: VC.text.withAlpha(i == selected ? (VC.dark ? 26 : 14) : 0), borderRadius: BorderRadius.circular(29)),
-                    child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      Stack(clipBehavior: Clip.none, children: [
-                        Icon(x.icon, size: 25, color: i == selected ? VC.green : VC.text),
-                        if (x.badge != 0) Positioned(right: x.badge < 0 ? -3 : -10, top: -4, child: CountDot(x.badge)),
-                      ]),
-                      const SizedBox(height: 2),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 2),
-                        child: FittedBox(fit: BoxFit.scaleDown, child: Text(x.label, maxLines: 1, style: TextStyle(fontSize: 13.5, height: 1.1, fontWeight: FontWeight.w600, color: i == selected ? VC.green : VC.text))),
-                      ),
-                    ]),
+  Widget build(BuildContext context) {
+    final row = Row(mainAxisSize: bare ? MainAxisSize.min : MainAxisSize.max, children: [
+      for (final (i, x) in items.indexed)
+        if (bare) SizedBox(width: 72, child: _one(context, i, x)) else Expanded(child: _one(context, i, x)),
+    ]);
+    return Container(height: 68, padding: const EdgeInsets.all(7), decoration: BoxDecoration(color: VC.dark ? const Color(0xFF29292A) : const Color(0xFF2B241B), borderRadius: BorderRadius.circular(34), boxShadow: [BoxShadow(color: Colors.black.withAlpha(VC.dark ? 120 : 60), blurRadius: 28, offset: const Offset(0, 10))]), child: row);
+  }
+
+  // the pill is dark in both modes: the same colours on it
+  Widget _one(BuildContext context, int i, PillItem x) {
+    final here = i == selected, ink = here ? Look.ink : const Color(0xFFD5D0C8);
+    final sign = Stack(clipBehavior: Clip.none, children: [
+      Icon(here ? x.icon : x.off ?? x.icon, size: bare ? 26 : 23, color: ink),
+      if (x.badge != 0 && !(here && bare)) Positioned(right: x.badge < 0 ? -3 : -11, top: -5, child: CountDot(x.badge, pearl: true)),
+    ]);
+    final box = Semantics(
+      button: true,
+      selected: here,
+      label: bare ? x.label : null,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onSelect(i);
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOut,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(27),
+            gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: here ? const [Color(0xFFFBF4E8), Color(0xFFD9C6A7)] : const [Color(0x00FBF4E8), Color(0x00D9C6A7)]),
+          ),
+          child: bare
+              ? sign
+              : Column(mainAxisSize: MainAxisSize.min, children: [
+                  sign,
+                  const SizedBox(height: 2),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: FittedBox(fit: BoxFit.scaleDown, child: Text(x.label, maxLines: 1, style: TextStyle(fontSize: 12, height: 1.15, fontWeight: FontWeight.w600, color: ink))),
                   ),
-                ),
-              ),
-            ),
-        ]),
-      );
+                ]),
+        ),
+      ),
+    );
+    return bare ? Tooltip(message: x.label, child: box) : box;
+  }
 }
 
 /// A number in the app's colour. -1 = a dot without a number.
 class CountDot extends StatelessWidget {
   final int n;
   final double size;
-  const CountDot(this.n, {super.key, this.size = 18});
+  final bool pearl; // on something dark in both modes
+  const CountDot(this.n, {super.key, this.size = 19, this.pearl = false});
   @override
-  Widget build(BuildContext context) => n < 0
-      ? Container(width: 10, height: 10, decoration: BoxDecoration(color: const Color(0xFFFF3B30), shape: BoxShape.circle, border: Border.all(color: VC.dialog, width: 1.6)))
-      : Container(
-          constraints: BoxConstraints(minWidth: size),
-          height: size,
-          padding: EdgeInsets.symmetric(horizontal: size * .28),
-          decoration: BoxDecoration(color: VC.green, borderRadius: BorderRadius.circular(size / 2)),
-          child: Center(widthFactor: 1, child: Text(n > 99 ? '99+' : '$n', textScaler: TextScaler.noScaling, style: TextStyle(color: Colors.white, fontSize: size * .6, height: 1, fontWeight: FontWeight.w700))),
-        );
+  Widget build(BuildContext context) {
+    final c = pearl ? Look.pearl : VC.green;
+    return n < 0
+        ? Container(width: 11, height: 11, decoration: BoxDecoration(color: c, shape: BoxShape.circle, border: Border.all(color: pearl ? const Color(0xFF29292A) : VC.dialog, width: 1.6)))
+        : Container(
+            constraints: BoxConstraints(minWidth: size),
+            height: size,
+            padding: EdgeInsets.symmetric(horizontal: size * .28),
+            decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(size / 2)),
+            child: Center(widthFactor: 1, child: Text(n > 99 ? '99+' : '$n', textScaler: TextScaler.noScaling, style: TextStyle(color: pearl ? Look.ink : VC.on, fontSize: size * .6, height: 1.05, fontWeight: FontWeight.w700))),
+          );
+  }
 }
 
 /// A round button of glass (back, search, sound).
@@ -90,10 +107,10 @@ class GlassRound extends StatelessWidget {
   Widget build(BuildContext context) => Tooltip(
         message: label,
         child: DecoratedBox(
-          decoration: glass(size / 2, solid: solid),
+          decoration: solid ? glass(size / 2, solid: true) : BoxDecoration(color: VC.soft, shape: BoxShape.circle),
           child: Material(
             type: MaterialType.transparency,
-            child: InkWell(customBorder: const CircleBorder(), onTap: onTap, child: SizedBox(width: size, height: size, child: Icon(icon, size: size * .5, color: VC.text))),
+            child: InkWell(customBorder: const CircleBorder(), onTap: onTap, child: SizedBox(width: size, height: size, child: Icon(icon, size: size * .5, color: VC.icon))),
           ),
         ),
       );
@@ -147,16 +164,20 @@ class BigButton extends StatelessWidget {
         padding: const EdgeInsets.only(top: 12),
         child: SizedBox(
           height: 56,
-          child: FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: danger ? const Color(0xFFE5383B) : soft ? VC.soft : VC.green,
-              foregroundColor: soft ? VC.text : Colors.white,
-              shape: const StadiumBorder(),
-              textStyle: Theme.of(context).textTheme.labelLarge!.copyWith(fontSize: 18, fontWeight: FontWeight.w600),
-            ),
-            onPressed: busy ? null : onTap,
-            child: busy ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white)) : FittedBox(fit: BoxFit.scaleDown, child: Text(text, maxLines: 1)),
-          ),
+          child: soft || danger
+              ? FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: danger ? const Color(0xFFD13B34) : VC.soft,
+                    foregroundColor: danger ? Colors.white : VC.text,
+                    shape: const StadiumBorder(),
+                    textStyle: Theme.of(context).textTheme.labelLarge!.copyWith(fontSize: 17, fontWeight: FontWeight.w600),
+                  ),
+                  onPressed: busy ? null : onTap,
+                  child: _in(danger ? Colors.white : VC.text),
+                )
+              : FillButton(onPressed: busy ? null : onTap, child: _in(VC.on)),
         ),
       );
+
+  Widget _in(Color c) => busy ? SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: c)) : FittedBox(fit: BoxFit.scaleDown, child: Text(text, maxLines: 1));
 }

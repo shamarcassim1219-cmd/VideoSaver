@@ -72,6 +72,7 @@
             <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
         </activity>
         <receiver android:name=".ZenReplyReceiver" android:exported="false" />
+        <receiver android:name=".WaReplyReceiver" android:exported="false" />
         <!-- background updates: Android tells us when the download is finished, and a check every 6 hours on Wi-Fi -->
         <receiver
             android:name=".UpdateReceiver"

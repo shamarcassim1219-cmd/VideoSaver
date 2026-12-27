@@ -33,6 +33,7 @@ import '../core/native.dart';
 import '../core/packages.dart';
 import '../core/smooth_route.dart';
 import '../core/theme.dart';
+import '../core/wa_push.dart';
 import '../widgets/status_strip.dart';
 import '../widgets/swipe_reply.dart';
 import 'number_checker_screen.dart';
@@ -895,12 +896,11 @@ class ChatFilterBar extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 14),
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: on ? VC.greenSoft : Colors.transparent,
+                  color: on ? VC.green : VC.soft,
                   borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: on ? VC.green : VC.line),
                 ),
                 child: Text(i > 0 && n > 0 ? '${tx(labels[i])}  $n' : tx(labels[i]),
-                    style: TextStyle(fontSize: 13.5, fontWeight: on ? FontWeight.w800 : FontWeight.w600, color: on ? VC.green : VC.sub)),
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: on ? VC.on : VC.text)),
               ),
             );
           },
@@ -955,7 +955,26 @@ class ChatsPage extends StatefulWidget {
   static List<Map>? get lastList => _Again.last('/api/chats', const {'locked': '0', 'archived': '0'});
   static Widget face(Map m, double size) => _Avatar(m['name'].toString(), size: size, group: m['group'] == true, jid: m['jid']?.toString());
 
-  static void _tell(List<Map> l) => unread.value = l.fold(0, (a, m) => a + ((m['unread'] as num?) ?? 0).toInt());
+  /// Goes up when the list of chats has changed.
+  static final fresh = ValueNotifier<int>(0);
+  static List<Map>? _told;
+  static void _tell(List<Map> l) {
+    unread.value = l.fold(0, (a, m) => a + ((m['unread'] as num?) ?? 0).toInt());
+    if (identical(l, _told)) return;
+    _told = l;
+    fresh.value++;
+  }
+
+  /// "5m", "yesterday": when the last message came.
+  /// The name of a chat, for a page that only knows its id (a tap on a notification).
+  static String nameOf(String jid) {
+    for (final m in lastList ?? const <Map>[]) {
+      if (m['jid'] == jid) return m['name'].toString();
+    }
+    return jid.endsWith('@s.whatsapp.net') ? '+${jid.split('@').first}' : 'WhatsApp';
+  }
+
+  static String ago(BuildContext c, Map m) => _ago(c, ((m['at'] as num?) ?? 0).toInt());
   @override
   State<ChatsPage> createState() => _ChatsPageState();
 }
@@ -1081,6 +1100,11 @@ class _ChatsPageState extends State<ChatsPage> {
             title: Text(m['archived'] == true ? tx('Unarchive') : tx('Archive')),
             onTap: () { Navigator.pop(sheet); _archive(m, m['archived'] != true, reload); },
           ),
+          ListTile(
+            leading: Icon(m['muted'] == true ? Icons.notifications_active_outlined : Icons.notifications_off_outlined),
+            title: Text(m['muted'] == true ? tx('Unmute') : tx('Mute')),
+            onTap: () { Navigator.pop(sheet); _mute(c, m, reload); },
+          ),
           if (m['group'] == true)
             ListTile(
               leading: Icon(Icons.logout_rounded, color: VC.red),
@@ -1103,6 +1127,26 @@ class _ChatsPageState extends State<ChatsPage> {
         ]),
       ),
     );
+  }
+
+  /// Like in WhatsApp: for 8 hours, a week or always. WhatsApp itself is told too.
+  Future<void> _mute(BuildContext c, Map m, VoidCallback reload) async {
+    final h = m['muted'] == true
+        ? 0
+        : await showDialog<int>(
+            context: c,
+            builder: (d) => SimpleDialog(title: Text(tx('Mute')), children: [
+              for (final (v, t) in [(8, tx('8 hours')), (168, tx('1 week')), (-1, tx('Always'))])
+                SimpleDialogOption(padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14), onPressed: () => Navigator.pop(d, v), child: Text(t, style: const TextStyle(fontSize: 17))),
+            ]),
+          );
+    if (h == null) return;
+    try {
+      await BotApi.I.muteChat(m['jid'].toString(), h);
+      reload();
+    } catch (e) {
+      if (mounted) _toast(context, _err(e));
+    }
   }
 
   Future<void> _deleteChat(BuildContext c, Map m, VoidCallback reload) async {
@@ -1358,7 +1402,7 @@ class _ChatSearchPageState extends State<ChatSearchPage> {
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                       constraints: const BoxConstraints(minWidth: 20),
                       decoration: BoxDecoration(color: VC.green, borderRadius: BorderRadius.circular(10)),
-                      child: Text('$n', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                      child: Text('$n', textAlign: TextAlign.center, style: TextStyle(color: VC.on, fontSize: 11.5, fontWeight: FontWeight.w700)),
                     ),
                 ]),
               ],
@@ -1540,6 +1584,7 @@ class _ChatPageState extends State<ChatPage> {
       _live();
     });
     _loadSeen();
+    WaPush.here(widget.jid);
     _text.addListener(_onTyped);
     _seenT = Timer.periodic(const Duration(seconds: 4), (_) => _loadSeen());
     _Photos.now(widget.jid);
@@ -1548,6 +1593,7 @@ class _ChatPageState extends State<ChatPage> {
 
   @override
   void dispose() {
+    WaPush.here('');
     _typingStop?.cancel();
     _actEnd?.cancel();
     _sendTyping('paused');
@@ -2989,7 +3035,7 @@ class _ChatPageState extends State<ChatPage> {
           margin: const EdgeInsets.symmetric(vertical: 8),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
           decoration: BoxDecoration(
-            color: VC.dark ? const Color(0xFF2A2A30) : Colors.white.withAlpha(215),
+            color: VC.dark ? const Color(0xFF29292A) : Colors.white.withAlpha(215),
             borderRadius: BorderRadius.circular(10),
             boxShadow: [BoxShadow(color: Colors.black.withAlpha(18), blurRadius: 2, offset: const Offset(0, 1))],
           ),
@@ -3103,7 +3149,7 @@ class _ChatPageState extends State<ChatPage> {
     final at = ((m['at'] as num?) ?? 0).toInt();
     final who = (m['who'] ?? '').toString();
     // ours: a light tint of the app's colour, so that everything inside (bars, buttons, links) stays easy to see on it
-    final bg = me ? (VC.dark ? Color.lerp(VC.green, const Color(0xFF17171B), 0.62)! : Color.lerp(VC.green, Colors.white, 0.8)!) : (VC.dark ? const Color(0xFF2A2A30) : Colors.white);
+    final bg = me ? (VC.dark ? const Color(0xFF4A4336) : const Color(0xFFF0E1C6)) : (VC.dark ? const Color(0xFF262627) : Colors.white);
     final ink = VC.text;
     final sub = VC.dark ? Colors.white60 : const Color(0xFF5F6169);
     const r = Radius.circular(20), near = Radius.circular(7);
@@ -3524,8 +3570,8 @@ class _ChatPageState extends State<ChatPage> {
                           style: IconButton.styleFrom(backgroundColor: _recording ? const Color(0xFFFF3B30) : VC.green),
                           onPressed: _sending ? null : (mic ? (_recording ? () => _stopRec() : () => _startRec()) : _send),
                           icon: _sending
-                              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                              : Icon(_editing != null ? Icons.check_rounded : (mic ? (_recording ? Icons.send_rounded : Icons.mic_rounded) : Icons.send_rounded), color: Colors.white, size: 22),
+                              ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: VC.on))
+                              : Icon(_editing != null ? Icons.check_rounded : (mic ? (_recording ? Icons.send_rounded : Icons.mic_rounded) : Icons.send_rounded), color: VC.on, size: 22),
                         ),
                       ),
                       ),
@@ -3668,7 +3714,7 @@ class _ForwardSheetState extends State<_ForwardSheet> {
                       style: IconButton.styleFrom(backgroundColor: VC.green),
                       tooltip: tr('send'),
                       onPressed: _busy ? null : _send,
-                      icon: _busy ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.send_rounded, color: Colors.white),
+                      icon: _busy ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: VC.on)) : Icon(Icons.send_rounded, color: VC.on),
                     ),
                   ]),
                 ]),
@@ -4150,7 +4196,7 @@ class _MediaPreviewState extends State<_MediaPreview> {
             TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('cancel'))),
             const Spacer(),
             FilledButton.icon(
-              style: FilledButton.styleFrom(backgroundColor: VC.green, foregroundColor: Colors.white),
+              style: FilledButton.styleFrom(backgroundColor: VC.green, foregroundColor: VC.on),
               onPressed: () => Navigator.pop(context, _cap.text),
               icon: const Icon(Icons.send_rounded, size: 18),
               label: Text(tx('Send')),
@@ -4249,7 +4295,7 @@ class _VoiceBubbleState extends State<_VoiceBubble> {
     final playing = vc?.value.isPlaying ?? false;
     final frac = total.inMilliseconds == 0 ? 0.0 : (pos.inMilliseconds / total.inMilliseconds).clamp(0.0, 1.0);
     final showSecs = playing || pos > Duration.zero ? pos.inSeconds : (total.inSeconds > 0 ? total.inSeconds : widget.secs);
-    final wave = widget.me ? (VC.dark ? Colors.white60 : const Color(0xFF7FB89E)) : VC.sub;
+    final wave = widget.me ? (VC.dark ? Colors.white60 : const Color(0xFFB59F78)) : VC.sub;
     return SizedBox(
       width: 218,
       child: Row(children: [
@@ -4746,10 +4792,10 @@ class _StatusReplySheetState extends State<_StatusReplySheet> {
                 ),
               const SizedBox(width: 8),
               IconButton.filled(
-                style: IconButton.styleFrom(backgroundColor: VC.green, foregroundColor: Colors.white),
+                style: IconButton.styleFrom(backgroundColor: VC.green, foregroundColor: VC.on),
                 onPressed: _busy ? null : (_recording || _ctrl.text.trim().isNotEmpty ? _send : _start),
                 icon: _busy
-                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: VC.on))
                     : Icon(_recording || _ctrl.text.trim().isNotEmpty ? Icons.send_rounded : Icons.mic_rounded),
               ),
             ]),
@@ -5560,7 +5606,7 @@ class _ProfileSheetState extends State<_ProfileSheet> {
         height: 110,
         decoration: BoxDecoration(color: VC.green, shape: BoxShape.circle),
         alignment: Alignment.center,
-        child: Text(widget.name.trim().isEmpty ? '?' : widget.name.trim().characters.first.toUpperCase(), style: const TextStyle(color: Colors.white, fontSize: 44, fontWeight: FontWeight.w700)),
+        child: Text(widget.name.trim().isEmpty ? '?' : widget.name.trim().characters.first.toUpperCase(), style: TextStyle(color: VC.on, fontSize: 44, fontWeight: FontWeight.w700)),
       );
 
   Future<void> _loadStatuses() async {
@@ -5698,8 +5744,8 @@ class _ProfileSheetState extends State<_ProfileSheet> {
                     decoration: BoxDecoration(color: VC.green, shape: BoxShape.circle, border: Border.all(color: VC.bg, width: 2)),
                     alignment: Alignment.center,
                     child: _busy
-                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                        : const Icon(Icons.download_rounded, color: Colors.white, size: 18),
+                        ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: VC.on))
+                        : Icon(Icons.download_rounded, color: VC.on, size: 18),
                   ),
                 ),
               ),

@@ -55,7 +55,7 @@ class _Corners extends CustomPainter {
 class Blobs extends CustomPainter {
   final Animation<double> t;
   Blobs(this.t) : super(repaint: t);
-  static const _c = [Color(0xFFFF8FB4), Color(0xFF7CC0FF), Color(0xFFFFC574), Color(0xFFB09DFF)];
+  static const _c = [Color(0xFFF7ECDA), Color(0xFFD6C19F), Color(0xFFEBDDC5), Color(0xFFBFA67C)];
   @override
   void paint(Canvas canvas, Size s) {
     final m = s.center(Offset.zero), r = s.shortestSide * .42;
@@ -63,7 +63,7 @@ class Blobs extends CustomPainter {
       // each one goes round its own point, at its own pace, some the other way
       final a = i * math.pi / 2 + t.value * 2 * math.pi * (i.isEven ? 1 : -1), d = s.shortestSide * (.13 + i * .018);
       final o = m + Offset(math.cos(a) * d, math.sin(a) * d);
-      canvas.drawCircle(o, r, Paint()..shader = RadialGradient(colors: [_c[i].withAlpha(VC.dark ? 170 : 215), _c[i].withAlpha(0)]).createShader(Rect.fromCircle(center: o, radius: r)));
+      canvas.drawCircle(o, r, Paint()..shader = RadialGradient(colors: [_c[i].withAlpha(VC.dark ? 105 : 190), _c[i].withAlpha(0)]).createShader(Rect.fromCircle(center: o, radius: r)));
     }
   }
 

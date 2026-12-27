@@ -100,7 +100,7 @@ class _ShareImageSheetState extends State<_ShareImageSheet> {
                             enabled: !_sending,
                             leading: CircleAvatar(
                               backgroundColor: VC.green,
-                              child: Text(name.isEmpty ? '?' : name.characters.first.toUpperCase(), style: const TextStyle(color: Colors.white)),
+                              child: Text(name.isEmpty ? '?' : name.characters.first.toUpperCase(), style: TextStyle(color: VC.on)),
                             ),
                             title: Text(name.isEmpty ? c['jid'].toString().split('@').first : name, maxLines: 1, overflow: TextOverflow.ellipsis),
                             onTap: () => _send(c),

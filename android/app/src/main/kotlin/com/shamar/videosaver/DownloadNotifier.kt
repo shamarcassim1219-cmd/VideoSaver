@@ -47,7 +47,7 @@ object DownloadNotifier {
     /** [pct] 0..100, or -1 for an indeterminate bar (while the link is being opened, before a real % is known). */
     fun progress(c: Context, title: String, pct: Int) {
         ensureChannel(c)
-        val n = builder(c, 0xFF1B7F5A.toInt())
+        val n = builder(c, 0xFF9C7E55.toInt())
             .setContentTitle(title)
             .setContentText(if (pct < 0) "Downloading…" else "Downloading… $pct%")
             .setProgress(100, if (pct < 0) 0 else pct, pct < 0)
@@ -66,7 +66,7 @@ object DownloadNotifier {
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
             PendingIntent.getActivity(c, ID, open, flags)
         } catch (e: Exception) { openAppIntent(c) }
-        val n = builder(c, 0xFF1B7F5A.toInt())
+        val n = builder(c, 0xFF9C7E55.toInt())
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(pi)

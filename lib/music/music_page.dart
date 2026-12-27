@@ -88,11 +88,36 @@ class _Behind extends StatelessWidget {
     final snd = Music.I.sound, black = snd.black && (VC.dark || deep);
     return Positioned.fill(
       child: ColoredBox(
-        color: black ? Colors.black : deep ? const Color(0xFF17171B) : VC.bg,
-        child: black || !snd.tint ? const SizedBox.expand() : Wash(deep: deep),
+        color: black ? Colors.black : deep ? const Color(0xFF141415) : VC.bg,
+        child: black ? const SizedBox.expand() : deep ? (snd.tint ? SongGlow(Music.I.now) : const SizedBox.expand()) : DecoratedBox(decoration: pageBack()),
       ),
     );
   }
+}
+
+/// The colours of a cover, soft and dark, behind white letters. It is a tiny picture made big: painted once for each song.
+class SongGlow extends StatelessWidget {
+  final Song? song;
+  const SongGlow(this.song, {super.key});
+  @override
+  Widget build(BuildContext context) => Stack(fit: StackFit.expand, children: [
+        RepaintBoundary(
+          child: ClipRect(
+            child: FittedBox(
+              fit: BoxFit.cover,
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 500),
+                child: ImageFiltered(
+                  key: ValueKey(song?.id),
+                  imageFilter: ImageFilter.blur(sigmaX: 11, sigmaY: 11, tileMode: TileMode.mirror),
+                  child: Cover(song, size: 60, radius: 0, px: 120),
+                ),
+              ),
+            ),
+          ),
+        ),
+        const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x73111112), Color(0xD9111112)]))),
+      ]);
 }
 
 /// A pane of glass. [blur]: it lies over things that move, so it is almost closed (nothing is blurred live: that is what stutters).

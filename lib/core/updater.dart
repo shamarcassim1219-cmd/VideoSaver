@@ -650,12 +650,12 @@ class _UpdateSheetState extends State<_UpdateSheet> {
     final notes = (widget.info['notes'] ?? '').toString();
     // follows the app's light / dark colours
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final green = dark ? const Color(0xFF7DA2F5) : const Color(0xFF2B62D9);
-    final soft = dark ? const Color(0xFF222D27) : const Color(0xFFF4F1EA);
-    final circle = dark ? const Color(0xFF1E3A2F) : const Color(0xFFE3F1E9);
-    final sub = dark ? const Color(0xFF93A099) : const Color(0xFF6D736F);
-    final text = dark ? const Color(0xFFE8EFEA) : const Color(0xFF18231F);
-    final track = dark ? const Color(0xFF2A3630) : const Color(0xFFE4E0D6);
+    final green = dark ? const Color(0xFFEADCC6) : const Color(0xFF6B5638);
+    final soft = dark ? const Color(0xFF29292A) : const Color(0xFFF0E9DD);
+    final circle = dark ? const Color(0xFF35322C) : const Color(0xFFF1E7D6);
+    final sub = dark ? const Color(0xFFABA8A2) : const Color(0xFF6E6559);
+    final text = dark ? const Color(0xFFFAF8F5) : const Color(0xFF211B14);
+    final track = dark ? const Color(0xFF373738) : const Color(0xFFE2D9CA);
     final red = dark ? const Color(0xFFFF6B5E) : const Color(0xFFC9362B);
     // back button: blocked while working or forced; otherwise "Later" (remembers the snooze)
     return PopScope(

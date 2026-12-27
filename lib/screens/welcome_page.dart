@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../core/bot_api.dart';
 import '../core/lang.dart';
+import '../core/look.dart';
 import '../core/theme.dart';
 
 /// Shown once, right after a number was linked: a short welcome, then the bot's own page takes its place.
@@ -80,9 +81,9 @@ class _WelcomePageState extends State<WelcomePage> with SingleTickerProviderStat
                           height: 104,
                           decoration: const BoxDecoration(
                             shape: BoxShape.circle,
-                            gradient: LinearGradient(colors: [Color(0xFF63E27A), Color(0xFF22B84A)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+                            gradient: LinearGradient(colors: Look.card, begin: Alignment.topLeft, end: Alignment.bottomRight),
                           ),
-                          child: const Icon(Icons.check_rounded, color: Colors.white, size: 62),
+                          child: const Icon(Icons.check_rounded, color: VC.onCard, size: 62),
                         ),
                       ),
                     ]),

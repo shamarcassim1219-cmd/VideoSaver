@@ -3,7 +3,7 @@ description: Zanora. Made by Shamzzz.
 publish_to: 'none'
 
 # versionName+versionCode. Old Kotlin app ended at 1.4.3 / 265, so the Flutter app starts above it.
-version: 1.4.0+648
+version: 1.4.0+650
 environment:
   sdk: '>=3.4.0 <4.0.0'
 
@@ -14,7 +14,6 @@ dependencies:
   crypto: ^3.0.3
   shared_preferences: ^2.3.2
   url_launcher: ^6.3.0
-  google_fonts: ^6.2.1
   image_picker: ^1.1.2
   file_selector: ^1.0.3
   geolocator: ^13.0.1
@@ -46,3 +45,13 @@ flutter:
   uses-material-design: true
   assets:
     - assets/google.png
+  fonts:
+    - family: Poppins
+      fonts:
+        - asset: assets/fonts/Poppins-Regular.ttf
+        - asset: assets/fonts/Poppins-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Poppins-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Poppins-Bold.ttf
+          weight: 700

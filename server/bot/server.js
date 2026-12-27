@@ -19,6 +19,7 @@ import { pubLinks, allLinks, setLinks, initPlatforms, platformOn, platformFull, 
 import { opsAdmin, watchOps } from './opslink.js'
 import { initMailer, mailAdmin, mailPublic } from './mailer.js'
 import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, accountEmailOf, accountMade, emailPro, linkAccountNumber, accountsForNumber, accountDevices, setAccountHook, setAskHook, accountGone, loginPage, noteAccountDevice, cutAccountPlan, accountEmail, accountPhones, mailPeople, accountTrialOn, accountOwnPlan, endWebSessions, endToken } from './accounts.js'
+import { okPhone } from './wapush.js'
 import { sendFcmTopic, fcmReady, fcmProblem, setAccountPhones } from './fcm.js'
 import { listSfx, sfxFile, sfxMime } from './soundsticker.js'
 import { VCALL_TEXT } from './videocall.js'
@@ -1183,6 +1184,28 @@ async function handle(req, res) {
     if (apiRateLimited(ip, 'zenpush')) return send(res, 429, { error: 'too_many' })
     return zenPush(req, res, url, req.method === 'POST' ? await readBody(req, 10_000) : {}, { sendFile: (f) => sendBytes(req, res, f), phonesOf: accountPhones })
   }
+  // notifications of WhatsApp messages (the phone's background service has its own key, see wapush.js)
+  if (url.pathname === '/api/wapush' || url.pathname.startsWith('/api/wapush/')) {
+    if (apiRateLimited(ip, 'wapush')) return send(res, 429, { error: 'too_many' })
+    if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+    const b = await readBody(req, 20_000), n = cleanNumber(b.n), dev = String(b.device || ''), key = String(b.key || ''), part = url.pathname.slice(11).replace(/^\//, '')
+    const gone = () => send(res, 401, { error: 'bad_key' }), meta = readMeta(n), s = n && sessions.get(n)
+    if (!n || !meta || !isRegistered(n) || !okPhone(dev) || !/^[a-f0-9]{48}$/.test(key)) return gone()
+    if (meta.acc && !accountPhones(meta.acc).includes(dev)) return gone()   // this phone was logged out
+    if (!s) return send(res, 503, { error: 'not_running' })
+    if (toolsOffFor(n).includes('chats') || (globalPro.includes('chats') && !canUse(n, req, { device: dev }, 'chats') && !freeToolsFor(n).includes('chats'))) return send(res, 200, { ok: true, items: [] })
+    try {
+      if (part === 'read') return (await s.pushRead(dev, key, String(b.chat || '').slice(0, 100))) ? send(res, 200, { ok: true }) : gone()
+      if (part === 'reply') return (await s.pushReply(dev, key, String(b.chat || '').slice(0, 100), String(b.text || ''))) ? send(res, 200, { ok: true }) : gone()
+      const r = await s.pushAsk(dev, key)
+      if (!r) return gone()
+      if (part === 'face') {
+        const p = await s.profilePhoto(String(b.chat || '').slice(0, 100))
+        return p?.buf ? sendBytes(req, res, { data: p.buf, mime: p.mime || 'image/jpeg' }) : send(res, 404, { error: 'not_found' })
+      }
+      return send(res, 200, { ok: true, items: r.items })
+    } catch (e) { return send(res, 503, { error: e.message === 'bad_chat' ? 'bad_chat' : 'failed' }) }
+  }
   // is zanebot.online paused in Shamar? (asked by the website itself; nothing private)
   if (url.pathname === '/api/site') return send(res, 200, { ok: true, ...siteState() })
   // the "How to install" video of the website: public, like the website
@@ -1755,6 +1778,26 @@ async function handle(req, res) {
         if (sessions.get(n) !== s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
         return send(res, 200, out)
       }
+      // notifications on this phone: which ones, or off
+      case '/api/push/phone': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n), dev = String(body.phone || body.device || '')
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        if (!okPhone(dev)) return send(res, 400, { error: 'no_device' })
+        if (body.on === false) { await s.pushOff(dev); return send(res, 200, { ok: true }) }
+        return send(res, 200, { ok: true, n, key: await s.pushSet(dev, { msg: body.msg !== false, grp: body.grp !== false, txt: body.txt !== false, onl: body.onl !== false }) })
+      }
+      case '/api/chat/mute': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        if (!body.jid) return send(res, 400, { error: 'no_jid' })
+        return send(res, 200, { ok: true, ...(await s.muteChat(String(body.jid).slice(0, 100), Number(body.hours) || 0)) })
+      }
       case '/api/chat/archive': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
         const n = auth(body, req)
@@ -2009,6 +2052,7 @@ async function handle(req, res) {
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
         if (body.on === true) (await s.allowChatOnline())
+        if (typeof body.show === 'boolean' || body.show === '?') return send(res, 200, { ok: true, show: await s.chatOnline(body.show === '?' ? undefined : body.show) })
         if (body.typing) { try { await s.typing(String(body.jid || '').slice(0, 100), String(body.typing)) } catch {} return send(res, 200, { ok: true }) }
         try { return send(res, 200, { ok: true, ...(await s.seen(String(body.jid || '').slice(0, 100))) }) }
         catch { return send(res, 400, { error: 'bad_jid' }) }

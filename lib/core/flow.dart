@@ -25,23 +25,23 @@ class FlowHero extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
-            gradient: LinearGradient(colors: Look.I.card, begin: Alignment.topLeft, end: Alignment.bottomRight), // the colours of the song, like everywhere
+            gradient: const LinearGradient(colors: Look.card, begin: Alignment.topLeft, end: Alignment.bottomRight), // the colours of the song, like everywhere
             borderRadius: BorderRadius.circular(30),
-            boxShadow: [BoxShadow(color: Look.I.card.last.withAlpha(60), blurRadius: 16, offset: const Offset(0, 7))],
+            boxShadow: [BoxShadow(color: Look.card.last.withAlpha(60), blurRadius: 16, offset: const Offset(0, 7))],
           ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Row(children: [
               Container(
                 width: 46,
                 height: 46,
-                decoration: BoxDecoration(color: Colors.white.withAlpha(45), borderRadius: BorderRadius.circular(15)),
-                child: Icon(icon, color: Colors.white, size: 25),
+                decoration: BoxDecoration(color: VC.onCard.withAlpha(26), borderRadius: BorderRadius.circular(15)),
+                child: Icon(icon, color: VC.onCard, size: 25),
               ),
               const SizedBox(width: 13),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(title, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
-                  if (sub.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(sub, style: const TextStyle(color: Colors.white, fontSize: 12.5, height: 1.3))),
+                  Text(title, style: const TextStyle(color: VC.onCard, fontSize: 18, fontWeight: FontWeight.w800)),
+                  if (sub.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(sub, style: const TextStyle(color: VC.onCard, fontSize: 12.5, height: 1.3))),
                 ]),
               ),
               if (trailing != null) trailing!,
@@ -88,8 +88,8 @@ class FlowSteps extends StatelessWidget {
                 alignment: Alignment.center,
                 decoration: BoxDecoration(color: i <= at ? c : VC.segment, shape: BoxShape.circle),
                 child: i < at
-                    ? const Icon(Icons.check_rounded, size: 17, color: Colors.white)
-                    : Text('${i + 1}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: i == at ? Colors.white : VC.sub)),
+                    ? Icon(Icons.check_rounded, size: 17, color: VC.on)
+                    : Text('${i + 1}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: i == at ? VC.on : VC.sub)),
               ),
               Expanded(child: Container(height: 3, color: i == labels.length - 1 ? Colors.transparent : i < at ? c : VC.line)),
             ]),

@@ -230,8 +230,8 @@ class _WhatsAppManagePageState extends State<WhatsAppManagePage> {
 
   Widget _stat(String label, Object? v) => Expanded(
         child: Column(children: [
-          Text('${v ?? 0}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Colors.white)),
-          Text(label, style: const TextStyle(fontSize: 11.5, color: Colors.white)),
+          Text('${v ?? 0}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: VC.onCard)),
+          Text(label, style: const TextStyle(fontSize: 11.5, color: VC.onCard)),
         ]),
       );
 
@@ -274,7 +274,7 @@ class _WhatsAppManagePageState extends State<WhatsAppManagePage> {
         ]),
         if (st['uptime'] != null) ...[
           const SizedBox(height: 10),
-          LiveUptime(uptime: st['uptime'].toString(), at: _stAt, style: const TextStyle(color: Colors.white, fontSize: 12)),
+          LiveUptime(uptime: st['uptime'].toString(), at: _stAt, style: const TextStyle(color: VC.onCard, fontSize: 12)),
         ],
       ]),
     );

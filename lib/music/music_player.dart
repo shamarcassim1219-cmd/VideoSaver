@@ -27,7 +27,7 @@ Future<void> openPlayer(BuildContext context, {bool grow = false}) async {
   }
 }
 
-/// The big player. Cover (three looks), lyrics and what comes next.
+/// The big player: the record, a swipe to the side = the cover over the whole page, a button = the words.
 class PlayerPage extends StatefulWidget {
   final int tab;
   const PlayerPage({super.key, this.tab = 0});
@@ -38,6 +38,16 @@ class PlayerPage extends StatefulWidget {
 class _PlayerPageState extends State<PlayerPage> {
   late int _tab = widget.tab;
   double _down = 0;
+  late final _side = PageController(initialPage: Music.I.look == PlayerLook.full ? 1 : 0);
+
+  @override
+  void dispose() {
+    _side.dispose();
+    super.dispose();
+  }
+
+  /// 0 = the record, 1 = the big cover; in between while a finger moves it.
+  double get _at => _side.hasClients && _side.position.haveDimensions ? (_side.page ?? 0).clamp(0.0, 1.0) : _side.initialPage.toDouble();
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -45,39 +55,50 @@ class _PlayerPageState extends State<PlayerPage> {
         builder: (context, _) {
           final m = Music.I, s = m.now;
           if (s == null) return const SizedBox.shrink();
-          final full = _tab == 0 && m.look == PlayerLook.full;
           final size = MediaQuery.sizeOf(context);
           return AnnotatedRegion<SystemUiOverlayStyle>(
-            value: barsFor(true, const Color(0xFF17171B)),
+            value: barsFor(true, const Color(0xFF141415)),
             child: AnimatedContainer(
               duration: Duration(milliseconds: _down == 0 ? 220 : 0),
               curve: Curves.easeOutCubic,
               transform: Matrix4.translationValues(0, _down, 0),
               child: Material(
-                color: const Color(0xFF0B0B0E),
+                color: const Color(0xFF111112),
                 child: Stack(children: [
                   const _Behind(deep: true),
-                  if (full) ...[
-                    Positioned.fill(child: Cover(s, size: size.width, height: size.height, radius: 0, px: 1080)),
-                    const Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x66000000), Colors.transparent, Color(0x99000000)], stops: [0, .32, 1])))),
-                  ],
+                  Positioned.fill(
+                    child: AnimatedOpacity(
+                      duration: const Duration(milliseconds: 260),
+                      opacity: _tab == 0 ? 1 : 0,
+                      child: AnimatedBuilder(
+                        animation: _side,
+                        builder: (_, c) => _at < .01 ? const SizedBox.expand() : Opacity(opacity: _at, child: c),
+                        child: Stack(children: [
+                          Positioned.fill(child: Cover(s, size: size.width, height: size.height, radius: 0, px: 1080)),
+                          const Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x80111112), Color(0x00111112), Color(0xE6111112)], stops: [0, .3, .82])))),
+                        ]),
+                      ),
+                    ),
+                  ),
                   Positioned.fill(
                     child: SafeArea(
                       child: Column(children: [
                         _head(s),
-                        Expanded(child: _tab == 0 ? _cover(s, full) : (_tab == 1 ? _Lyrics(s, key: ValueKey(s.id)) : _Queue())),
-                        _controls(s, full),
-                        const SizedBox(height: 10),
+                        Expanded(child: _tab == 0 ? _cover(s) : (_tab == 1 ? _Lyrics(s, key: ValueKey(s.id)) : _Queue())),
+                        if (_tab == 0) _title(s),
+                        _controls(s),
+                        const SizedBox(height: 14),
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 20),
-                          child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
-                            _low(Icons.lyrics_rounded, tx('Lyrics'), _tab == 1, () => setState(() => _tab = _tab == 1 ? 0 : 1)),
-                            _low(Icons.graphic_eq_rounded, tx('Sound'), m.sound.on, () => _open(context, const SoundPage())),
-                            _low(Icons.queue_music_rounded, tx('Queue'), _tab == 2, () => setState(() => _tab = _tab == 2 ? 0 : 2)),
-                            _low(Icons.more_horiz_rounded, tx('More'), false, () => _menu(s)),
+                          child: Row(children: [
+                            _low(Icons.lyrics_outlined, tx('Lyrics'), _tab == 1, () => setState(() => _tab = _tab == 1 ? 0 : 1)),
+                            const SizedBox(width: 8),
+                            _low(Icons.queue_music_rounded, tx('Up next'), _tab == 2, () => setState(() => _tab = _tab == 2 ? 0 : 2)),
+                            const SizedBox(width: 8),
+                            _low(Icons.graphic_eq_rounded, tx('Sound'), false, () => _open(context, const SoundPage()), dot: m.sound.on),
                           ]),
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 14),
                       ]),
                     ),
                   ),
@@ -88,21 +109,32 @@ class _PlayerPageState extends State<PlayerPage> {
         },
       );
 
-  Widget _low(IconData i, String t, bool on, VoidCallback f) => Semantics(
+  Widget _low(IconData i, String t, bool on, VoidCallback f, {bool dot = false}) {
+    final c = on ? Look.ink : dot ? Look.pearl : _white;
+    return Expanded(
+      child: Semantics(
         button: true,
         selected: on,
-        child: Tooltip(
-          message: t,
-          child: InkResponse(
-            onTap: () {
-              HapticFeedback.selectionClick();
-              f();
-            },
-            radius: 30,
-            child: AnimatedContainer(duration: const Duration(milliseconds: 220), width: 52, height: 52, decoration: BoxDecoration(shape: BoxShape.circle, color: _white.withAlpha(on ? 235 : 34)), child: Icon(i, size: 25, color: on ? const Color(0xFF17171B) : _white)),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            HapticFeedback.selectionClick();
+            f();
+          },
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 220),
+            height: 46,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(23), color: on ? Look.pearl : _white.withAlpha(28)),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(i, size: 20, color: c), const SizedBox(width: 7), Text(t, style: TextStyle(color: c, fontSize: 14, fontWeight: FontWeight.w600))]),
+            ),
           ),
         ),
-      );
+      ),
+    );
+  }
 
   // pulled down on the top or on the cover: it closes
   Widget _pull(Widget c) => GestureDetector(
@@ -145,138 +177,77 @@ class _PlayerPageState extends State<PlayerPage> {
         },
       );
 
-  Widget _head(Song s) => _pull(Column(children: [
-        // the small line: a tap or a pull puts the player back into its card
-        Semantics(
-          button: true,
-          label: tx('Close'),
-          child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => Navigator.of(context).pop(), child: SizedBox(width: 160, height: 30, child: Center(child: Container(width: 42, height: 5, decoration: BoxDecoration(color: _white.withAlpha(150), borderRadius: BorderRadius.circular(3)))))),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 2, 14, 0),
-          child: Row(children: [
-            Expanded(
-              child: _tab == 0
-                  ? Align(alignment: Alignment.centerLeft, child: FittedBox(child: _looks()))
-                  : Row(children: [
-                      Cover(s, size: 46, radius: 12),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _white, fontSize: 18, fontWeight: FontWeight.w700)),
-                          Text(s.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: _white.withAlpha(190), fontSize: 15)),
-                        ]),
-                      ),
-                    ]),
-            ),
-            const SizedBox(width: 8),
-            _Round(Music.I.isLiked(s) ? Icons.favorite_rounded : Icons.favorite_border_rounded, tx('Like'), () => Music.I.like(s), deep: true, color: Music.I.isLiked(s) ? const Color(0xFFFF6B7E) : _white),
-          ]),
-        ),
-      ]));
-
-  Widget _seg(List<(String, bool, VoidCallback)> l) => Glass(
-        deep: true,
-        blur: true,
-        radius: 24,
-        padding: const EdgeInsets.all(4),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          for (final (t, on, f) in l)
-            Semantics(
-              button: true,
-              selected: on,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  f();
-                },
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
-                  decoration: BoxDecoration(color: on ? _white.withAlpha(235) : Colors.transparent, borderRadius: BorderRadius.circular(20)),
-                  child: Text(t, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: on ? const Color(0xFF17171B) : _white)),
-                ),
-              ),
-            ),
-        ]),
-      );
-
-  Widget _looks() => _seg([for (final (l, t) in const [(PlayerLook.card, 'Card'), (PlayerLook.full, 'Full'), (PlayerLook.vinyl, 'Vinyl')]) (t, Music.I.look == l, () => Music.I.setLook(l))]);
-
-  Widget _names(Song s, {double size = 25, TextAlign align = TextAlign.start}) => Column(
-        crossAxisAlignment: align == TextAlign.center ? CrossAxisAlignment.center : CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(s.title, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: align, style: TextStyle(color: _white, fontSize: size, height: 1.18, fontWeight: FontWeight.w800, letterSpacing: -.4)),
-          const SizedBox(height: 4),
-          Text(s.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: _white.withAlpha(205), fontSize: 16)),
-        ],
-      );
-
-  Widget _cover(Song s, bool full) => _pull(GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        onHorizontalDragEnd: (d) {
-          final v = d.primaryVelocity ?? 0;
-          if (v < -250) Music.I.skip();
-          if (v > 250) Music.I.back();
-        },
-        child: LayoutBuilder(builder: (context, b) {
-          if (full) return Padding(padding: const EdgeInsets.fromLTRB(24, 0, 24, 14), child: Align(alignment: Alignment.bottomLeft, child: _names(s, size: 32)));
-          if (Music.I.look == PlayerLook.vinyl) {
-            final d = math.min(b.maxWidth - 56, b.maxHeight - 110).clamp(120.0, 420.0);
-            return Center(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: SizedBox(
-                  width: b.maxWidth,
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    _Vinyl(s, size: d),
-                    Padding(padding: const EdgeInsets.fromLTRB(26, 22, 26, 0), child: _names(s, align: TextAlign.center)),
+  Widget _head(Song s) => _pull(Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+        child: Row(children: [
+          _Round(Icons.keyboard_arrow_down_rounded, tx('Close'), () => Navigator.of(context).pop(), deep: true, bare: true, size: 32, color: _white),
+          Expanded(
+            child: _tab == 0
+                ? Text(tx('Playing now'), textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: _white.withAlpha(215), fontSize: 14.5, fontWeight: FontWeight.w500))
+                : Column(children: [
+                    Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _white, fontSize: 15.5, fontWeight: FontWeight.w600)),
+                    Text(s.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: _white.withAlpha(190), fontSize: 13)),
                   ]),
-                ),
-              ),
-            );
-          }
-          final w = math.min(b.maxWidth - 48, b.maxHeight - 124).clamp(120.0, 440.0);
-          return Center(
-            child: FittedBox(fit: BoxFit.scaleDown, child: Glass(
-              deep: true,
-              radius: 36,
-              padding: const EdgeInsets.all(14),
-              child: SizedBox(
-                width: w - 28,
-                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  AnimatedSwitcher(duration: const Duration(milliseconds: 350), child: Cover(s, key: ValueKey(s.id), size: w - 28, radius: 26, px: 544)),
-                  Padding(padding: const EdgeInsets.fromLTRB(6, 14, 6, 4), child: _names(s, size: 21)),
-                ]),
-              ),
-            )),
-          );
-        }),
+          ),
+          _Round(Icons.more_horiz_rounded, tx('More'), () => _menu(s), deep: true, bare: true, color: _white),
+        ]),
       ));
 
-  Widget _controls(Song s, bool full) {
-    final m = Music.I;
-    Color on(bool x) => x ? const Color(0xFFFFD60A) : _white;
+  Widget _cover(Song s) => _pull(Column(children: [
+        Expanded(
+          child: PageView(
+            controller: _side,
+            onPageChanged: (i) => Music.I.setLook(i == 1 ? PlayerLook.full : PlayerLook.vinyl),
+            children: [
+              LayoutBuilder(builder: (context, b) => Center(child: _Vinyl(s, size: math.min(b.maxWidth - 72, b.maxHeight - 26).clamp(60.0, 420.0)))),
+              const SizedBox.expand(),
+            ],
+          ),
+        ),
+        ExcludeSemantics(
+          child: AnimatedBuilder(
+            animation: _side,
+            builder: (_, __) => Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              for (final i in const [0, 1])
+                Container(width: 6 + 12 * (1 - (_at - i).abs()), height: 6, margin: const EdgeInsets.symmetric(horizontal: 3), decoration: BoxDecoration(borderRadius: BorderRadius.circular(3), color: Color.lerp(_white.withAlpha(80), Look.pearl, 1 - (_at - i).abs()))),
+            ]),
+          ),
+        ),
+        const SizedBox(height: 14),
+      ]));
+
+  Widget _title(Song s) {
+    final liked = Music.I.isLiked(s);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Glass(
-        deep: true,
-        blur: full,
-        radius: 32,
-        padding: const EdgeInsets.fromLTRB(14, 6, 14, 12),
-        child: Column(children: [
-          _SeekBar(),
-          FittedBox(fit: BoxFit.scaleDown, child: SizedBox(width: 300, child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-            _Round(Icons.shuffle_rounded, tx('Shuffle'), m.setShuffle, deep: true, bare: true, size: 23, color: on(m.shuffle)),
-            _Round(Icons.skip_previous_rounded, tx('Previous'), m.back, deep: true, bare: true, size: 36, box: 54),
-            Container(width: 72, height: 72, decoration: const BoxDecoration(color: _white, shape: BoxShape.circle), child: _PlayIcon(size: 40, box: 72, color: const Color(0xFF17171B))),
-            _Round(Icons.skip_next_rounded, tx('Next'), m.skip, deep: true, bare: true, size: 36, box: 54),
-            _Round(m.repeat == 2 ? Icons.repeat_one_rounded : Icons.repeat_rounded, tx('Repeat'), m.setRepeat, deep: true, bare: true, size: 23, color: on(m.repeat > 0)),
-          ]))),
-        ]),
-      ),
+      padding: const EdgeInsets.fromLTRB(26, 0, 14, 8),
+      child: Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _white, fontSize: 22, height: 1.25, fontWeight: FontWeight.w600, letterSpacing: -.4)),
+            Text(s.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: _white.withAlpha(200), fontSize: 15.5)),
+          ]),
+        ),
+        _Round(liked ? Icons.favorite_rounded : Icons.favorite_border_rounded, tx('Like'), () => Music.I.like(s), deep: true, bare: true, size: 27, color: liked ? Look.pearl : _white),
+      ]),
+    );
+  }
+
+  Widget _controls(Song s) {
+    final m = Music.I;
+    Color on(bool x) => x ? Look.pearl : _white.withAlpha(150);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 26),
+      child: Column(children: [
+        _SeekBar(),
+        const SizedBox(height: 6),
+        FittedBox(fit: BoxFit.scaleDown, child: SizedBox(width: 316, child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          _Round(Icons.shuffle_rounded, tx('Shuffle'), m.setShuffle, deep: true, bare: true, size: 23, color: on(m.shuffle)),
+          _Round(Icons.skip_previous_rounded, tx('Previous'), m.back, deep: true, bare: true, size: 38, box: 56, color: _white),
+          Container(width: 74, height: 74, decoration: const BoxDecoration(gradient: _pearl, shape: BoxShape.circle), child: _PlayIcon(size: 40, box: 74, color: Look.ink)),
+          _Round(Icons.skip_next_rounded, tx('Next'), m.skip, deep: true, bare: true, size: 38, box: 56, color: _white),
+          _Round(m.repeat == 2 ? Icons.repeat_one_rounded : Icons.repeat_rounded, tx('Repeat'), m.setRepeat, deep: true, bare: true, size: 23, color: on(m.repeat > 0)),
+        ]))),
+      ]),
     );
   }
 }
@@ -292,31 +263,41 @@ class _SeekBar extends StatefulWidget {
 }
 
 class _SeekBarState extends State<_SeekBar> {
-  double? _held; // while a finger is on it
+  double? _held; // while a finger is on it (0 to 1)
 
   @override
   Widget build(BuildContext context) {
     final m = Music.I;
+    void go(double v) => m.dur <= 0 ? null : m.seek((v.clamp(0.0, 1.0) * m.dur).round());
+    void end() {
+      if (_held != null) go(_held!);
+      setState(() => _held = null);
+    }
+
     return ValueListenableBuilder<int>(
       valueListenable: m.pos,
       builder: (_, p, __) {
-        final d = math.max(1, m.dur).toDouble(), v = (_held ?? p.toDouble()).clamp(0.0, d);
-        final t = TextStyle(color: _white.withAlpha(205), fontSize: 12.5, fontWeight: FontWeight.w600, fontFeatures: const [FontFeature.tabularFigures()]);
+        final d = math.max(1, m.dur), at = (_held ?? p / d).clamp(0.0, 1.0);
+        final t = TextStyle(color: _white.withAlpha(200), fontSize: 12.5, fontWeight: FontWeight.w500, fontFeatures: const [FontFeature.tabularFigures()]);
         return Column(children: [
-          SliderTheme(
-            data: SliderThemeData(trackHeight: 4.5, activeTrackColor: _white, inactiveTrackColor: _white.withAlpha(60), thumbColor: _white, overlayColor: _white.withAlpha(30), thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7), overlayShape: const RoundSliderOverlayShape(overlayRadius: 16)),
-            child: Slider(
-              value: v,
-              max: d,
-              semanticFormatterCallback: (x) => _time(x.round()),
-              onChanged: m.dur <= 0 ? null : (x) => setState(() => _held = x),
-              onChangeEnd: (x) {
-                m.seek(x.round());
-                setState(() => _held = null);
-              },
+          Semantics(
+            slider: true,
+            value: _time((at * d).round()),
+            onIncrease: () => go(at + 10000 / d),
+            onDecrease: () => go(at - 10000 / d),
+            child: LayoutBuilder(
+              builder: (_, b) => GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapUp: (x) => go(x.localPosition.dx / b.maxWidth),
+                onHorizontalDragStart: m.dur <= 0 ? null : (x) => setState(() => _held = (x.localPosition.dx / b.maxWidth).clamp(0.0, 1.0)),
+                onHorizontalDragUpdate: m.dur <= 0 ? null : (x) => setState(() => _held = (x.localPosition.dx / b.maxWidth).clamp(0.0, 1.0)),
+                onHorizontalDragEnd: (_) => end(),
+                onHorizontalDragCancel: () => _held == null ? null : setState(() => _held = null),
+                child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: SizedBox(height: 40, width: double.infinity, child: _Wave(m.now, bars: 48, held: _held))),
+              ),
             ),
           ),
-          Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text(_time(v.round()), style: t), Text(_time(m.dur), style: t)])),
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text(_time((at * d).round()), style: t), Text(_time(m.dur), style: t)]),
         ]);
       },
     );
@@ -412,7 +393,7 @@ class _Arm extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
     canvas.drawPath(Path()..moveTo(top.dx, top.dy)..lineTo(w * .775, h * .56)..lineTo(w * .42, h * .86), arm);
-    canvas.drawLine(Offset(w * .47, h * .82), Offset(w * .33, h * .94), Paint()..color = const Color(0xFFF2B33D)..strokeWidth = w * .13..strokeCap = StrokeCap.round);
+    canvas.drawLine(Offset(w * .47, h * .82), Offset(w * .33, h * .94), Paint()..color = Look.pearl..strokeWidth = w * .13..strokeCap = StrokeCap.round);
     canvas.drawCircle(top, w * .13, Paint()..color = const Color(0xFF8FA198));
     canvas.drawCircle(top, w * .055, Paint()..color = const Color(0xFFDDE6E0));
   }
@@ -540,7 +521,7 @@ class _Queue extends StatelessWidget {
                       HapticFeedback.selectionClick();
                       m.setMood(k);
                     },
-                    child: Container(alignment: Alignment.center, padding: const EdgeInsets.symmetric(horizontal: 16), decoration: BoxDecoration(color: m.mood == k ? _white : _white.withAlpha(30), borderRadius: BorderRadius.circular(20)), child: Text(t, style: TextStyle(fontWeight: FontWeight.w700, color: m.mood == k ? const Color(0xFF17171B) : _white))),
+                    child: Container(alignment: Alignment.center, padding: const EdgeInsets.symmetric(horizontal: 16), decoration: BoxDecoration(color: m.mood == k ? Look.pearl : _white.withAlpha(30), borderRadius: BorderRadius.circular(20)), child: Text(t, style: TextStyle(fontWeight: FontWeight.w700, color: m.mood == k ? Look.ink : _white))),
                   ),
                 ),
             ]),

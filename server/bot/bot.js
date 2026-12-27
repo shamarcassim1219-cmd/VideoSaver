@@ -37,7 +37,8 @@ import { buildSoundSticker, sendSoundStickerMsg, sfxFile, waveFromPcm } from './
 import { createVideoCall } from './videocall.js'
 import { appStopped, pausedText } from './appstate.js'
 import { planOf } from './plans.js'
-import { sendFcm, fcmReady } from './fcm.js'
+import { sendFcmTopic, fcmReady } from './fcm.js'
+import { createPush } from './wapush.js'
 import { LANGS, LABELS, pickerText, detectChoice, confirmText, menuText } from './lang.js'
 
 const logger = pino({ level: 'silent' })
@@ -472,18 +473,20 @@ const spamTrack = new Map()
   // The app's Last Seen screen switches this on/off (settings.trackOnline); the environment value is only the first default.
   const presenceOnline = () => (typeof settings.trackOnline === 'boolean' ? settings.trackOnline : PRESENCE_ENV)
   // Contacts in this list never see this account as online/last-seen, even while Track online/offline is on.
-  const isHiddenOnline = (jid) => Array.isArray(settings.hideOnline) && settings.hideOnline.includes(jid)
+  // "Hide online from one person" was in older apps. WhatsApp has no such thing: the library drops the name and the account went
+  // offline for EVERYBODY, so last seen stood still and no online alert came. The list is ignored and emptied.
+  if (Array.isArray(settings.hideOnline) && settings.hideOnline.length) { settings.hideOnline = []; save() }
   const presenceStore = new Map(Object.entries(readJson(PRESENCE_FILE, {})))
   const presenceSubscribed = new Set()
   // What WhatsApp said last about a contact, only in memory: { raw, at, last } (last = the real "last seen" time, when they share it).
   // It feeds the line under the name in a chat, also while Track online / offline is off (then nothing is recorded).
   const liveSeen = new Map()
   const seenAsked = new Map()
-  // Using the app NEVER shows the account as online, unless the person said yes to "Turn on last seen?" in a chat (showOnline).
-  // Only then: while a chat is open in the app the account is online, so the other side's online / last seen can be seen;
-  // a few seconds after the chat (or the chat list) is closed it is offline again. Not for people on the "hide online" list.
+  // Like in WhatsApp: while a chat is open in the app the account is online, so the other side's online / last seen can be seen;
+  // a few seconds after the chat (or the chat list) is closed it is offline again. Settings > "Show me online in chats" switches it
+  // off (showOnline false): then using the app never shows the account as online.
   let view = null, viewTimer = null   // { jid, since }
-  const viewAllowed = (jid) => !isHiddenOnline(jid) && settings.showOnline === true
+  const viewAllowed = () => settings.showOnline !== false
   const staysOnline = () => presenceOnline() || !!view
   const openView = async (jid, sock) => {
     clearTimeout(viewTimer)
@@ -493,13 +496,13 @@ const spamTrack = new Map()
     }, 12_000)
     viewTimer.unref?.()
     if (view?.jid === jid && view.sock === sock) {
-      if (!presenceOnline() && Date.now() - view.told > 10_000) { view.told = Date.now(); sock.sendPresenceUpdate('available').catch(() => {}); reassertHiddenOnline(sock) }
+      if (!presenceOnline() && Date.now() - view.told > 10_000) { view.told = Date.now(); sock.sendPresenceUpdate('available').catch(() => {}) }
       return
     }
     const was = view?.sock === sock
     view = { jid, since: Date.now(), told: Date.now(), sock }
     seenAsked.delete(jid)
-    if (!presenceOnline() && !was) { await sock.sendPresenceUpdate('available').catch(() => {}); reassertHiddenOnline(sock) }
+    if (!presenceOnline() && !was) { await sock.sendPresenceUpdate('available').catch(() => {}) }
   }
   // The chat list is open in the app: online like WhatsApp, and watch the newest chats so "typing…" reaches the list.
   const openList = async (sock) => {
@@ -517,6 +520,25 @@ const spamTrack = new Map()
     const l = liveSeen.get(jid)
     return l && (l.raw === 'composing' || l.raw === 'recording') && Date.now() - l.at < 25_000 ? l.raw : ''
   }
+  // ---- notifications on the owner's phones (see wapush.js) ----
+  const push = createPush({
+    phones: () => (settings.push && typeof settings.push === 'object' ? settings.push : (settings.push = {})),
+    save: () => save(),
+    chats: () => chatStore.values(),
+    name: (jid) => chatName(jid),
+    quiet: (jid) => { const c = contactStore.get(jid); return !!(c?.archived || c?.locked) || mutedChat(jid) || myIds().includes(jid) || botOff() },
+    wake: (phone, quiet) => { sendFcmTopic('dev_' + phone, { type: 'wa', ...(quiet ? { quiet: 1 } : {}) }).catch(() => {}) }
+  })
+  /** Muted in WhatsApp, or here: a time in ms, or -1 for always. */
+  const mutedChat = (jid) => { const m = Number(contactStore.get(jid)?.mute) || 0; return m < 0 || m > Date.now() }
+  const noteMute = (jid0, until) => {
+    if (until === undefined || !jid0) return
+    const jid = normJid(jid0), c = contactStore.get(jid) || {}, m = Number(until?.low !== undefined ? until : until) || 0
+    if (m) c.mute = m < 0 ? -1 : m < 1e12 ? m * 1000 : m; else delete c.mute
+    contactStore.set(jid, c)
+    saveChats()
+  }
+
   // ---- "X online ආවා" alerts: only for contacts the owner picked, only on a real offline -> online change ----
   const ALERT_COOLDOWN = 3 * 60_000   // a contact flipping on/off quickly must not spam
   const alertLast = new Map()
@@ -564,13 +586,9 @@ const spamTrack = new Map()
     save()
     const mode = settings.alertMode || 'both'
     const time = new Date(now).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Colombo' })
-    if (mode !== 'chat' && settings.alertToken && fcmReady()) {
-      try {
-        const ok = await sendFcm(settings.alertToken, { type: kind === 'online' ? 'online' : 'fav', kind, jid, name, at: now, text: extra })
-        if (!ok) { settings.alertToken = ''; save() }   // dead token: the app registers a new one next time it opens
-      } catch (e) { console.log(`[alert] push failed: ${e?.name || 'Error'}`) }
-    }
-    if (mode !== 'app') {
+    // a real notification on the phone; the own WhatsApp chat only when no phone can show it, or when the owner wants just that
+    const told = mode !== 'chat' && push.alert(jid, name, { online: '🟢 Online now', status: '📸 New status', photo: '🖼️ New profile photo', about: `✍️ New about${extra ? `: "${extra}"` : ''}` }[kind])
+    if (!told && mode !== 'app') {
       const sk = session.sock
       if (sk && session.status === 'connected') {
         try { await sk.sendMessage(`${num(sk.user.id)}@s.whatsapp.net`, { text: say(`${ALERT_TEXT[kind](name, extra)}  •  ${time}`, settings.lang) }) } catch {}
@@ -601,13 +619,8 @@ const spamTrack = new Map()
     const name = chatName(jid)
     const mode = settings.alertMode || 'both'
     const time = new Date(now).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Colombo' })
-    if (mode !== 'chat' && settings.alertToken && fcmReady()) {
-      try {
-        const ok = await sendFcm(settings.alertToken, { type: 'fav', kind, jid, name, at: now, text: extra })
-        if (!ok) { settings.alertToken = ''; save() }
-      } catch (e) { console.log(`[chatwatch] push failed: ${e?.name || 'Error'}`) }
-    }
-    if (mode !== 'app') {
+    const told = mode !== 'chat' && push.alert(jid, name, CHAT_ALERT_TEXT[kind](name, extra).replace(`*${name}* `, ''))
+    if (!told && mode !== 'app') {
       const sk = session.sock
       if (sk && session.status === 'connected') {
         try { await sk.sendMessage(`${num(sk.user.id)}@s.whatsapp.net`, { text: `${CHAT_ALERT_TEXT[kind](name, extra)}  •  ${time}` }) } catch {}
@@ -1302,6 +1315,7 @@ const spamTrack = new Map()
       if (fromMe && !history) c.unread = 0                     // you replied from the phone = read
       else if (!fromMe && !history) c.unread = (c.unread || 0) + 1
       chatStore.set(jid, c)
+      if (!history) { if (fromMe) push.read(jid); else if (!m.waiting) push.message(jid, at) }
       if (chatStore.size > CHAT_MAX) {   // drop the oldest chat
         let oldK = null, oldAt = Infinity
         for (const [k, v] of chatStore) if (v.at < oldAt) { oldAt = v.at; oldK = k }
@@ -1644,7 +1658,33 @@ const spamTrack = new Map()
       })
       .sort((a, b) => b.at - a.at)
       .map((c, i) => ({ jid: c.jid, name: chatName(c.jid), number: numberOf(c.jid), last: c.last, at: c.at, unread: c.unread || 0, fromMe: c.fromMe, st: c.fromMe ? (c.msgs?.[c.msgs.length - 1]?.st || 0) : 0, group: c.jid.endsWith('@g.us'),
-        me: myIds().includes(c.jid), typing: typingNow(c.jid), story: ring.has(c.jid), storyAt: ring.get(c.jid) || 0, saved: savedContact(c.jid), locked: !!contactStore.get(c.jid)?.locked, archived: !!contactStore.get(c.jid)?.archived, pic: i < 80 ? picOf(c.jid) : (contactStore.get(c.jid)?.pic || '') })),
+        me: myIds().includes(c.jid), typing: typingNow(c.jid), story: ring.has(c.jid), storyAt: ring.get(c.jid) || 0, saved: savedContact(c.jid), locked: !!contactStore.get(c.jid)?.locked, archived: !!contactStore.get(c.jid)?.archived, muted: mutedChat(c.jid), pic: i < 80 ? picOf(c.jid) : (contactStore.get(c.jid)?.pic || '') })),
+    // the phones that get notifications
+    pushSet: (phone, how) => push.set(phone, how),
+    pushOff: (phone) => { push.off(phone); return true },
+    pushAsk: (phone, key) => (push.ok(phone, key) ? { items: push.items(phone) } : null),
+    pushRead: (phone, key, jid) => { if (!push.ok(phone, key)) return false; session.readChat(String(jid)); return true },
+    pushReply: async (phone, key, jid0, text) => {
+      if (!push.ok(phone, key)) return false
+      const jid = normJid(String(jid0)), t = String(text || '').trim().slice(0, 4000)
+      if (!t || !chatStore.has(jid)) throw new Error('bad_chat')
+      if (session.status !== 'connected') throw new Error('not_connected')
+      await session.sendText(jid, t)
+      session.readChat(jid)
+      return true
+    },
+    // Mute a chat like in WhatsApp: hours, 0 = not muted any more, -1 = always
+    muteChat: async (jid0, hours) => {
+      const j = normJid(String(jid0)), h = Number(hours) || 0, until = h < 0 ? -1 : h > 0 ? Date.now() + Math.min(h, 8760) * 3600_000 : 0
+      noteMute(j, until)
+      const sock = session.sock && session.status === 'connected' ? session.sock : null
+      if (!sock?.chatModify) return { synced: false }
+      let timer
+      try {
+        await Promise.race([sock.chatModify({ mute: until || null }, chatStore.get(j)?.msgs?.at(-1)?.rj || j), new Promise((_, no) => { timer = setTimeout(() => no(new Error('slow')), 8000) })])
+        return { synced: true }
+      } catch { return { synced: false } } finally { clearTimeout(timer) }
+    },
     archivedCount: () => [...chatStore.keys()].filter((j) => contactStore.get(j)?.archived && !contactStore.get(j)?.locked).length,
     // download one kept photo / voice / video / sticker for the app
     media: async (mid) => {
@@ -1711,31 +1751,9 @@ const spamTrack = new Map()
       return true
     },
     // Contacts who never see this account as online, even while Track online/offline is on.
-    hiddenOnline: () => {
-      return (Array.isArray(settings.hideOnline) ? settings.hideOnline : [])
-        .map((jid) => ({ jid, name: chatName(jid), pic: picOf(jid) }))
-    },
-    addHiddenOnline: (jid0) => {
-      const jid = normJid(String(jid0 || ''))
-      if (!privatePresenceJid(jid)) return false
-      if (!Array.isArray(settings.hideOnline)) settings.hideOnline = []
-      if (!settings.hideOnline.includes(jid)) settings.hideOnline.push(jid)
-      save()
-      const sk = session.sock
-      if (sk && session.status === 'connected' && presenceOnline()) sk.sendPresenceUpdate('unavailable', jid).catch(() => {})
-      return true
-    },
-    removeHiddenOnline: (jid0) => {
-      const jid = normJid(String(jid0 || ''))
-      if (!Array.isArray(settings.hideOnline)) settings.hideOnline = []
-      const before = settings.hideOnline.length
-      settings.hideOnline = settings.hideOnline.filter((j) => j !== jid)
-      save()
-      const sk = session.sock
-      // Let WhatsApp's own re-broadcast restore normal visibility for this contact right away.
-      if (sk && session.status === 'connected' && presenceOnline()) sk.sendPresenceUpdate('available', jid).catch(() => {})
-      return settings.hideOnline.length !== before
-    },
+    hiddenOnline: () => [],
+    addHiddenOnline: () => false,
+    removeHiddenOnline: () => true,
     // call log and statuses for the app
     // a call still "ringing" after 2 minutes never got its end event (for example the bot was restarting): it was missed
     calls: () => callLog.map((e) => ({ id: e.id, jid: e.jid, name: chatName(e.jid), at: e.at, video: e.video, group: e.group,
@@ -1889,6 +1907,7 @@ const spamTrack = new Map()
       return seenOf(j, true)
     },
     allowChatOnline: () => { settings.showOnline = true; save() },
+    chatOnline: (on) => { if (typeof on === 'boolean') { settings.showOnline = on; save(); if (!on && view) { clearTimeout(viewTimer); view = null; if (!presenceOnline()) session.sock?.sendPresenceUpdate?.('unavailable').catch(() => {}) } } return settings.showOnline !== false },
     listOpen: async () => { if (session.sock && session.status === 'connected' && !botOff()) await openList(session.sock) },
     // the app user is typing / recording in this chat: shown to the other side only when the account may look online (typing gives it away)
     typing: async (jid0, kind) => {
@@ -2133,7 +2152,7 @@ const spamTrack = new Map()
     readChat: (jid0) => {
       const jid = normJid(jid0)
       const c = chatStore.get(jid)
-      if (c && c.unread) { c.unread = 0; saveChats() }
+      if (c && c.unread) { c.unread = 0; saveChats(); push.read(jid) }
       // Viewing a chat in the app is private: it only clears the unread badge INSIDE the app. No WhatsApp read
       // receipt (blue tick / "seen") is sent, so the sender never learns the message was opened here.
       // (The "Auto read" switch in settings is the only thing that sends blue ticks, and it is off by default.)
@@ -2688,7 +2707,8 @@ const spamTrack = new Map()
       presenceQueueBusy = true
       try {
         let added = 0
-        for (const jid of presenceContacts()) {
+        // who the owner wants to hear about comes first: only the first few hundred can be watched
+        for (const jid of new Set([...(settings.onlineAlerts || []), ...(settings.chatWatch || []), ...presenceContacts()])) {
           if (sock !== session.sock || session.status !== 'connected') break
           if (presenceSubscribed.has(jid)) continue
           if (presenceSubscribed.size >= PRESENCE_WATCH_MAX || added >= PRESENCE_WATCH_MAX) break
@@ -2714,19 +2734,13 @@ const spamTrack = new Map()
 // ---------------- Bot start ----------------
 let onlineTimer, bioTimer
 // Become "available" so WhatsApp starts sending contacts' online/offline updates, keep it that way, then (re)subscribe.
-const reassertHiddenOnline = (sk) => {
-  if (!Array.isArray(settings.hideOnline) || !settings.hideOnline.length) return
-  for (const jid of settings.hideOnline) sk.sendPresenceUpdate('unavailable', jid).catch(() => {})
-}
 const startOnline = (sk) => {
   sk.sendPresenceUpdate('available').catch(() => {})
-  reassertHiddenOnline(sk)
   clearInterval(onlineTimer)
   onlineTimer = setInterval(() => {
     if (sk === session.sock && presenceOnline()) {
       sk.sendPresenceUpdate('available').catch(() => {})
-      reassertHiddenOnline(sk)
-    }
+        }
   }, 4 * 60_000)
   setTimeout(() => schedulePresenceSubscriptions(sk), 3000)
 }
@@ -2933,6 +2947,7 @@ async function startBot() {
       if (ch.name) addContact({ id: ch.id, [ch.id.endsWith('@g.us') ? 'subject' : 'name']: ch.name })
       if (ch.lidJid && ch.pnJid) addContact({ id: ch.pnJid, lid: ch.lidJid })
       if (typeof ch.locked === 'boolean') setLocked(ch.id, ch.locked)
+      if (Number(ch.muteEndTime)) noteMute(ch.id, ch.muteEndTime)
     }
     for (const m of messages) recordMsg(m, m.pushName, true)
     for (const ch of chats) {
@@ -2976,7 +2991,8 @@ async function startBot() {
     for (const u of ups || []) {
       const c = u?.id && chatStore.get(normJid(u.id))
       if (u?.id && typeof u.locked === 'boolean') setLocked(u.id, u.locked)
-      if (c && typeof u.unreadCount === 'number' && u.unreadCount <= 0) { c.unread = 0; saveChats() }
+      if (c && typeof u.unreadCount === 'number' && u.unreadCount <= 0) { c.unread = 0; saveChats(); push.read(normJid(u.id)) }
+      if (u?.id && 'muteEndTime' in u) noteMute(u.id, u.muteEndTime ?? 0)
     }
   })
 
@@ -3337,11 +3353,6 @@ async function handle(sock, m) {
     } catch {}
   }
 
-  // ===== Hide online status from selected contacts (even while Track online/offline is on) =====
-  if (!isGroup && presenceOnline() && isHiddenOnline(from)) {
-    sock.sendPresenceUpdate('unavailable', from).catch(() => {})
-  }
-
   // ===== Language picker reply (owner's own chat only, no prefix needed) =====
   if (isOwner && !isGroup && ((settings.langAsked && !settings.lang) || Date.now() < langPickUntil) && body.trim() && !body.startsWith(config.PREFIX)) {
     const picked = detectChoice(body)
@@ -3627,10 +3638,8 @@ async function handle(sock, m) {
   const hubCtx = { cmd, q, args, arg, reply, react, sock, from, m, sender, isGroup, isOwner, quoted, settings, p: config.PREFIX,
     botName: config.BOT_NAME, uptime, getImage, getText, selfJid: `${id}@s.whatsapp.net` }
 
-  if (!isHiddenOnline(from)) {
-    if (settings.autotyping) await sock.sendPresenceUpdate('composing', from).catch(() => {})
-    else if (settings.autorecording) await sock.sendPresenceUpdate('recording', from).catch(() => {})
-  }
+  if (settings.autotyping) await sock.sendPresenceUpdate('composing', from).catch(() => {})
+  else if (settings.autorecording) await sock.sendPresenceUpdate('recording', from).catch(() => {})
 
   const toggle = async (key, label) => {
     if (!isOwner) return reply('⛔ Owner command ekak.')

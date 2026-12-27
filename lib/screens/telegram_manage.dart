@@ -196,8 +196,8 @@ class _TelegramManagePageState extends State<TelegramManagePage> {
 
   Widget _stat(String label, Object? v) => Expanded(
         child: Column(children: [
-          Text('${v ?? 0}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Colors.white)),
-          Text(label, style: const TextStyle(fontSize: 11.5, color: Colors.white)),
+          Text('${v ?? 0}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: VC.onCard)),
+          Text(label, style: const TextStyle(fontSize: 11.5, color: VC.onCard)),
         ]),
       );
 
@@ -220,7 +220,7 @@ class _TelegramManagePageState extends State<TelegramManagePage> {
             await Navigator.of(context).push(MaterialPageRoute(builder: (_) => _BotInboxPage(enabled: _settings['chatlog'] ?? false)));
             _load(quiet: true);
           },
-          icon: const Icon(Icons.mark_unread_chat_alt_rounded, color: Colors.white),
+          icon: const Icon(Icons.mark_unread_chat_alt_rounded, color: VC.onCard),
         ),
       ]),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -232,19 +232,19 @@ class _TelegramManagePageState extends State<TelegramManagePage> {
         ]),
         if (st['owner'] != null) ...[
           const SizedBox(height: 10),
-          Text(tx('Owner: {name}', {'name': '${st['owner']}'}), style: const TextStyle(color: Colors.white, fontSize: 13)),
+          Text(tx('Owner: {name}', {'name': '${st['owner']}'}), style: const TextStyle(color: VC.onCard, fontSize: 13)),
         ],
         if (claim.isNotEmpty) ...[
           const SizedBox(height: 12),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: const Color(0xFF125279), minimumSize: const Size(0, 48)),
+            style: FilledButton.styleFrom(backgroundColor: VC.onCard, foregroundColor: const Color(0xFFF5EADA), minimumSize: const Size(0, 48)),
             onPressed: () => launchUrl(Uri.parse(claim), mode: LaunchMode.externalApplication),
             child: Text(tx('Open Telegram to become the owner'), style: const TextStyle(fontWeight: FontWeight.w800)),
           ),
         ],
         if (st['uptime'] != null) ...[
           const SizedBox(height: 8),
-          LiveUptime(uptime: st['uptime'].toString(), at: _stAt, style: const TextStyle(color: Colors.white, fontSize: 12)),
+          LiveUptime(uptime: st['uptime'].toString(), at: _stAt, style: const TextStyle(color: VC.onCard, fontSize: 12)),
         ],
       ]),
     );
@@ -633,7 +633,7 @@ class _TgChatsTabState extends State<_TgChatsTab> with AutomaticKeepAliveClientM
                   margin: const EdgeInsets.only(top: 4),
                   padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
                   decoration: BoxDecoration(color: VC.green, borderRadius: BorderRadius.circular(10)),
-                  child: Text('$unread', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
+                  child: Text('$unread', style: TextStyle(color: VC.on, fontSize: 11, fontWeight: FontWeight.w800)),
                 ),
             ]),
             onTap: () async {
@@ -780,12 +780,12 @@ class _TgChatPageState extends State<_TgChatPage> {
                               if (tgCaption(m).isNotEmpty)
                                 Padding(
                                   padding: EdgeInsets.only(top: m['f'] is Map ? 6 : 0),
-                                  child: SelectableText(tgCaption(m), style: TextStyle(color: mine ? Colors.white : VC.text, fontSize: 15)),
+                                  child: SelectableText(tgCaption(m), style: TextStyle(color: mine ? VC.on : VC.text, fontSize: 15)),
                                 ),
                               const SizedBox(height: 2),
                               Align(
                                 alignment: Alignment.centerRight,
-                                child: Text(_clock((m['at'] as num?)?.toInt() ?? 0), style: TextStyle(fontSize: 10.5, color: mine ? Colors.white70 : VC.sub)),
+                                child: Text(_clock((m['at'] as num?)?.toInt() ?? 0), style: TextStyle(fontSize: 10.5, color: mine ? VC.on.withAlpha(180) : VC.sub)),
                               ),
                             ]),
                           ),
@@ -819,7 +819,7 @@ class _TgChatPageState extends State<_TgChatPage> {
               IconButton.filled(
                 style: IconButton.styleFrom(backgroundColor: VC.green),
                 onPressed: _sending ? null : _send,
-                icon: _sending ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.send_rounded, color: Colors.white),
+                icon: _sending ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: VC.on)) : Icon(Icons.send_rounded, color: VC.on),
               ),
             ]),
           ),

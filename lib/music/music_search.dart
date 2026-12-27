@@ -181,7 +181,7 @@ class _MusicSearchState extends State<MusicSearch> {
                     backgroundColor: VC.card,
                     side: BorderSide.none,
                     shape: const StadiumBorder(),
-                    labelStyle: TextStyle(fontWeight: FontWeight.w700, color: _what == f ? _white : VC.text),
+                    labelStyle: TextStyle(fontWeight: FontWeight.w700, color: _what == f ? VC.on : VC.text),
                     onSelected: (_) {
                       setState(() => (_what = f, _done = false));
                       _go(false);
@@ -288,7 +288,7 @@ class _SongListState extends State<SongList> {
                       Music.I.play(l, math.Random().nextInt(l.length));
                     }, size: 21),
                     const SizedBox(width: 8),
-                    Tooltip(message: tx('Play'), child: Material(color: VC.green, shape: const CircleBorder(), child: InkWell(customBorder: const CircleBorder(), onTap: () => Music.I.play(l), child: const SizedBox(width: 50, height: 50, child: Icon(Icons.play_arrow_rounded, color: _white, size: 30))))),
+                    Tooltip(message: tx('Play'), child: Material(color: VC.green, shape: CircleBorder(), child: InkWell(customBorder: CircleBorder(), onTap: () => Music.I.play(l), child: SizedBox(width: 50, height: 50, child: Icon(Icons.play_arrow_rounded, color: VC.on, size: 30))))),
                   ],
                 ]),
               ),

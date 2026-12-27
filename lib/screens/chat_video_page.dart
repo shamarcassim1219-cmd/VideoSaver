@@ -164,7 +164,7 @@ class _Letter extends StatelessWidget {
         alignment: Alignment.center,
         decoration: BoxDecoration(shape: BoxShape.circle, color: VC.green),
         child: Text(name.trim().isEmpty ? '?' : name.trim().characters.first.toUpperCase(),
-            style: TextStyle(color: Colors.white, fontSize: size * 0.44, height: 1.1, fontWeight: FontWeight.w800)),
+            style: TextStyle(color: VC.on, fontSize: size * 0.44, height: 1.1, fontWeight: FontWeight.w800)),
       );
 }
 
@@ -248,7 +248,7 @@ class _ChatVideoPickState extends State<ChatVideoPick> {
           ? null
           : FloatingActionButton.extended(
               backgroundColor: VC.green,
-              foregroundColor: Colors.white,
+              foregroundColor: VC.on,
               shape: const StadiumBorder(),
               onPressed: _next,
               icon: const Icon(Icons.arrow_forward_rounded),
@@ -270,7 +270,7 @@ class _ChatVideoPickState extends State<ChatVideoPick> {
             width: 26,
             height: 26,
             decoration: BoxDecoration(shape: BoxShape.circle, color: on ? VC.green : Colors.transparent, border: Border.all(color: on ? VC.green : VC.line, width: 2)),
-            child: on ? const Icon(Icons.check_rounded, size: 17, color: Colors.white) : null,
+            child: on ? Icon(Icons.check_rounded, size: 17, color: VC.on) : null,
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -551,7 +551,7 @@ class _ChatVideoStudioState extends State<ChatVideoStudio> {
             width: double.infinity,
             height: 54,
             child: FilledButton.icon(
-              style: FilledButton.styleFrom(backgroundColor: VC.green, foregroundColor: Colors.white, shape: const StadiumBorder()),
+              style: FilledButton.styleFrom(backgroundColor: VC.green, foregroundColor: VC.on, shape: StadiumBorder()),
               onPressed: _make,
               icon: const Icon(Icons.auto_awesome_rounded),
               label: Text(tx('Make the video'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
@@ -825,7 +825,7 @@ class _VideoDoneState extends State<_VideoDone> {
                   child: SizedBox(
                     height: 54,
                     child: FilledButton.icon(
-                      style: FilledButton.styleFrom(shape: const StadiumBorder(), backgroundColor: VC.green, foregroundColor: Colors.white),
+                      style: FilledButton.styleFrom(shape: StadiumBorder(), backgroundColor: VC.green, foregroundColor: VC.on),
                       onPressed: _busy ? null : () => _save(share: true),
                       icon: const Icon(Icons.share_rounded),
                       label: Text(tx('Share')),

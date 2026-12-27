@@ -604,7 +604,7 @@ class _ChannelPageState extends State<ChannelPage> with WidgetsBindingObserver {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Tooltip(message: empty ? tx('Voice message') : tr('send'), child: Material(color: VC.green, shape: const CircleBorder(), child: InkWell(customBorder: const CircleBorder(), onTap: empty ? _startRec : _sendText, child: SizedBox(width: 53, height: 53, child: Icon(empty ? Icons.mic_rounded : Icons.send_rounded, color: _white, size: 25))))),
+                Tooltip(message: empty ? tx('Voice message') : tr('send'), child: Material(color: VC.green, shape: CircleBorder(), child: InkWell(customBorder: CircleBorder(), onTap: empty ? _startRec : _sendText, child: SizedBox(width: 53, height: 53, child: Icon(empty ? Icons.mic_rounded : Icons.send_rounded, color: VC.on, size: 25))))),
               ]),
       ),
     ]);
@@ -645,7 +645,7 @@ class _ComBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final me = m['me'] == true, k = '${m['k']}', role = '${by['role'] ?? ''}', ink = me ? _white : VC.text, words = '${m['text'] ?? ''}', id = '${m['id']}';
+    final me = m['me'] == true, k = '${m['k']}', role = '${by['role'] ?? ''}', ink = me ? VC.on : VC.text, words = '${m['text'] ?? ''}', id = '${m['id']}';
     final maxW = MediaQuery.sizeOf(context).width * .74, likes = ((m['likes'] as List?) ?? const []).cast<Map>();
     Widget body;
     if (k == 'gone' || k == 'hidden') {
@@ -663,7 +663,7 @@ class _ComBubble extends StatelessWidget {
             const SizedBox(width: 11),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, height: 1.2, fontWeight: FontWeight.w700, color: ink)), Text(s.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, height: 1.25, color: ink.withAlpha(180)))])),
             const SizedBox(width: 6),
-            Container(width: 42, height: 42, decoration: BoxDecoration(color: me ? _white : VC.text, shape: BoxShape.circle), child: on ? Center(child: _Bars(on: true, tall: 15, color: me ? const Color(0xFF111114) : VC.bg)) : Icon(Icons.play_arrow_rounded, color: me ? const Color(0xFF111114) : VC.bg, size: 26)),
+            Container(width: 42, height: 42, decoration: BoxDecoration(color: me ? VC.on : VC.text, shape: BoxShape.circle), child: on ? Center(child: _Bars(on: true, tall: 15, color: me ? Color(0xFF111114) : VC.bg)) : Icon(Icons.play_arrow_rounded, color: me ? Color(0xFF111114) : VC.bg, size: 26)),
           ]),
         ),
       );

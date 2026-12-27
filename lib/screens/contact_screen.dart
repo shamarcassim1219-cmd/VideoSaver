@@ -73,8 +73,8 @@ class _ContactScreenState extends State<ContactScreen> {
             Container(
               width: 38,
               height: 38,
-              decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(11)),
-              child: Icon(i, size: 21, color: Colors.white),
+              decoration: BoxDecoration(color: VC.soft, shape: BoxShape.circle),
+              child: Icon(i, size: 21, color: VC.icon),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -108,7 +108,7 @@ class _ContactScreenState extends State<ContactScreen> {
           color: Colors.transparent,
           child: Ink(
             decoration: BoxDecoration(
-              gradient: LinearGradient(colors: Look.I.card, begin: Alignment.topLeft, end: Alignment.bottomRight),
+              gradient: LinearGradient(colors: Look.card, begin: Alignment.topLeft, end: Alignment.bottomRight),
               borderRadius: BorderRadius.circular(24),
             ),
             child: InkWell(
@@ -144,16 +144,16 @@ class _ContactScreenState extends State<ContactScreen> {
                         height: 50,
                         alignment: Alignment.centerLeft,
                         padding: const EdgeInsets.symmetric(horizontal: 18),
-                        decoration: BoxDecoration(color: Colors.white.withAlpha(46), borderRadius: BorderRadius.circular(25)),
-                        child: Text(tx('Write a message'), style: const TextStyle(color: Colors.white, fontSize: 15)),
+                        decoration: BoxDecoration(color: VC.onCard.withAlpha(26), borderRadius: BorderRadius.circular(25)),
+                        child: Text(tx('Write a message'), style: const TextStyle(color: VC.onCard, fontSize: 15)),
                       ),
                     ),
                     const SizedBox(width: 10),
                     Container(
                       width: 50,
                       height: 50,
-                      decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
-                      child: const Icon(Icons.send_rounded, color: Color(0xFF128060), size: 22),
+                      decoration: const BoxDecoration(color: VC.onCard, shape: BoxShape.circle),
+                      child: const Icon(Icons.send_rounded, color: Color(0xFFF5EADA), size: 22),
                     ),
                   ]),
                 ]),

@@ -7,7 +7,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 import 'package:http/testing.dart';
@@ -47,6 +46,8 @@ import 'package:videosaver/screens/login_ask.dart';
 import 'package:videosaver/screens/login_wait_screen.dart';
 import 'package:videosaver/screens/photo_editor.dart';
 import 'package:videosaver/screens/settings_screen.dart';
+import 'package:videosaver/screens/notify_page.dart';
+import 'package:videosaver/core/wa_push.dart';
 import 'package:videosaver/screens/chat_video_page.dart';
 import 'package:videosaver/screens/voice_page.dart';
 import 'package:videosaver/music/music.dart';
@@ -81,9 +82,9 @@ Future<void> _fonts() async {
   await load('MaterialIcons', ['MaterialIcons-Regular.otf']);
   const r = ['Roboto-Regular.ttf', 'Roboto-Medium.ttf', 'Roboto-Bold.ttf', 'Roboto-Black.ttf'];
   await load('Roboto', r);
-  final inter = FontLoader('Inter');
-  for (final w in ['Regular', 'Medium', 'SemiBold', 'Bold', 'ExtraBold']) {
-    inter.addFont(Future.value(ByteData.sublistView(File('/tmp/inter/Inter-$w.ttf').readAsBytesSync())));
+  final inter = FontLoader('Poppins');
+  for (final w in ['Regular', 'Medium', 'SemiBold', 'Bold']) {
+    inter.addFont(Future.value(ByteData.sublistView(File('assets/fonts/Poppins-$w.ttf').readAsBytesSync())));
   }
   await inter.load();
   for (final (name, file) in const [('NotoSi', 'NotoSansSinhala'), ('NotoTa', 'NotoSansTamil')]) {
@@ -97,7 +98,7 @@ Future<void> _fonts() async {
   HttpOverrides.global = null; // the letters come from Google Fonts, everything else from the answers below
 }
 
-ThemeData _roboto(ThemeData t) => t.copyWith(textTheme: t.textTheme.apply(fontFamilyFallback: const ['NotoSi', 'NotoTa']), appBarTheme: t.appBarTheme.copyWith(titleTextStyle: (t.appBarTheme.titleTextStyle ?? t.textTheme.titleLarge)?.copyWith(fontFamily: 'Inter', fontFamilyFallback: const ['NotoSi', 'NotoTa'])));
+ThemeData _roboto(ThemeData t) => t.copyWith(textTheme: t.textTheme.apply(fontFamilyFallback: const ['NotoSi', 'NotoTa']), appBarTheme: t.appBarTheme.copyWith(titleTextStyle: (t.appBarTheme.titleTextStyle ?? t.textTheme.titleLarge)?.copyWith(fontFamily: 'Poppins', fontFamilyFallback: const ['NotoSi', 'NotoTa'])));
 final _net = IOClient(HttpClient());
 
 bool _savedNow = false;
@@ -108,7 +109,6 @@ final _t0 = DateTime.now().millisecondsSinceEpoch; // statuses keep their time b
 bool _rt = false; // chats with somebody typing, a status ring, a group
 Future<http.Response> _font(http.Request r) async => http.Response.fromStream(await _net.send(http.Request('GET', r.url)));
 Future<void> _wait(WidgetTester t, [int n = 8]) async {
-  await t.runAsync(() => GoogleFonts.pendingFonts().timeout(const Duration(seconds: 20)).catchError((_) => <void>[]));
   for (var i = 0; i < n; i++) {
     await t.runAsync(() => Future.delayed(const Duration(milliseconds: 60)));
     await t.pump(const Duration(milliseconds: 250));
@@ -436,7 +436,6 @@ bool _ways = false, _claimed = false;
 int _sent = 0;
 Future<void> _start(WidgetTester t, {bool login = true}) async {
   _size(t);
-  GoogleFonts.config.allowRuntimeFetching = true;
   SharedPreferences.setMockInitialValues(login ? {'accountToken': 'x', 'accountEmail': 'nimal@gmail.com', 'accountProvider': 'google'} : {});
   final m = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   m.setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/path_provider'), (c) async => Directory.systemTemp.path);
@@ -759,18 +758,18 @@ void main() {
     addTearDown(() => _managing = false);
     await _wait(t, 1);
     await _wait(t, 20);
-    for (var i = 0; i < 6 && find.text('Chats').evaluate().isEmpty; i++) {
+    for (var i = 0; i < 6 && find.byTooltip('Chats').evaluate().isEmpty; i++) {
       t.state<NavigatorState>(find.byType(Navigator).first).maybePop();
       await _wait(t, 8);
     }
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z4_first.png'));
-    await t.tap(find.text('Chats').last);
+    await t.tap(find.byTooltip('Chats').last);
     await _wait(t, 8);
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z4_chats.png'));
-    await t.tap(find.text('Settings').last);
+    await t.tap(find.byTooltip('Settings').last);
     await _wait(t, 8);
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z4_settings.png'));
-    await t.tap(find.text('Music').last);
+    await t.tap(find.byTooltip('Music').last);
     await _wait(t, 12);
     expect(find.text('Explore'), findsOneWidget);
     expect(find.byType(HomeScreen), findsNothing);
@@ -785,8 +784,19 @@ void main() {
     await _wait(t, 8);
     expect(find.text('Developed by Shamzzz'), findsOneWidget);
   });
+  shot('Z6_notify', () => const NotifyPage(), then: (t) async {
+    expect(find.text('Show message text'), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z6_on.png'));
+    await t.tap(find.text('Notifications').last);
+    await _wait(t, 4);
+    expect(WaPush.I.on, false);
+    await t.tap(find.text('Groups'), warnIfMissed: false); // grey: nothing happens
+    await _wait(t, 2);
+    expect(WaPush.I.grp, true);
+    await t.runAsync(() => WaPush.I.set(on: true));
+  });
   shot('c6_whatsnew', () => const WhatsNewPage(), then: (t) async {
-    for (var i = 1; i < 2; i++) {
+    for (var i = 1; i < 3; i++) {
       await t.tap(find.text('Next'));
       await _wait(t, 14);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/c6_whatsnew$i.png'));
@@ -1047,7 +1057,19 @@ void main() {
   });
   shot('m3_card', () { Music.I..test(songs(), position: 84000)..setLook(PlayerLook.card); return const PlayerPage(); });
   shot('m3_full', () { Music.I..test(songs(), i: 1, position: 84000)..setLook(PlayerLook.full); return const PlayerPage(); });
-  shot('m3_vinyl', () { Music.I..test(songs(), i: 2, position: 84000)..setLook(PlayerLook.vinyl); return const PlayerPage(); });
+  shot('m3_vinyl', () { Music.I..test(songs(), i: 2, position: 84000)..setLook(PlayerLook.vinyl); return const PlayerPage(); }, then: (t) async {
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/m3_record.png'));
+    await t.drag(find.byType(PageView), const Offset(-300, 0)); // to the side: the big cover
+    await _wait(t, 8);
+    expect(Music.I.look, PlayerLook.full);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/m3_swiped.png'));
+    await t.tap(find.text('Lyrics'));
+    await _wait(t, 8);
+    await t.tap(find.text('Lyrics'));
+    await _wait(t, 4);
+    expect(find.byTooltip('Like'), findsOneWidget);
+    Music.I.setLook(PlayerLook.vinyl);
+  });
   shot('m4_lyrics', () { Music.I.test(songs(), position: 24000, on: false); return const PlayerPage(tab: 1); });
   shot('m5_queue', () { Music.I.test(songs(), position: 24000, on: false); return const PlayerPage(tab: 2); });
   shot('m6_liked', () { Music.I.test([]); for (final s in songs().take(4)) { if (!Music.I.isLiked(s)) Music.I.like(s); } return const SongList.liked(); });

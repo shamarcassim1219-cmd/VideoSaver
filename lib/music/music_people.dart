@@ -317,10 +317,10 @@ class _JamCard extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             child: Row(children: [
-              if (people.isEmpty) const Icon(Icons.headphones_rounded, color: _white, size: 34) else SizedBox(width: 40.0 + 24 * (people.length - 1), height: 40, child: Stack(children: [for (final (i, p) in people.indexed) Positioned(left: i * 24.0, child: Face(p, size: 40, dot: false))])),
+              if (people.isEmpty) Icon(Icons.headphones_rounded, color: VC.on, size: 34) else SizedBox(width: 40.0 + 24 * (people.length - 1), height: 40, child: Stack(children: [for (final (i, p) in people.indexed) Positioned(left: i * 24.0, child: Face(p, size: 40, dot: false))])),
               const SizedBox(width: 13),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(a, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _white, fontSize: 19, fontWeight: FontWeight.w600)), Text(b, style: const TextStyle(color: Color(0xD9FFFFFF), fontSize: 16))])),
-              Text(go, style: const TextStyle(color: _white, fontSize: 17, fontWeight: FontWeight.w600)),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(a, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: VC.on, fontSize: 19, fontWeight: FontWeight.w600)), Text(b, style: TextStyle(color: VC.on.withAlpha(190), fontSize: 16))])),
+              Text(go, style: TextStyle(color: VC.on, fontSize: 17, fontWeight: FontWeight.w600)),
             ]),
           ),
         ),
@@ -425,7 +425,7 @@ Future<bool> reportPerson(BuildContext context, String user, String name, {Strin
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(tx('Report {n}', {'n': '@$name'}), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: VC.text)),
             const SizedBox(height: 12),
-            Wrap(spacing: 8, runSpacing: 2, children: [for (final (k, t) in _reasons) ChoiceChip(label: Text(tx(t)), selected: why == k, showCheckmark: false, selectedColor: VC.green, labelStyle: TextStyle(color: why == k ? _white : VC.text), onSelected: (_) => set(() => why = k))]),
+            Wrap(spacing: 8, runSpacing: 2, children: [for (final (k, t) in _reasons) ChoiceChip(label: Text(tx(t)), selected: why == k, showCheckmark: false, selectedColor: VC.green, labelStyle: TextStyle(color: why == k ? VC.on : VC.text), onSelected: (_) => set(() => why = k))]),
             SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(tx('Block this user'), style: TextStyle(color: VC.text)), value: block, onChanged: (v) => set(() => block = v)),
             FilledButton(style: FilledButton.styleFrom(backgroundColor: VC.red, foregroundColor: _white, minimumSize: const Size.fromHeight(50)), onPressed: () => Navigator.pop(s, true), child: Text(tx('Send report'))),
           ]),
@@ -536,7 +536,7 @@ class _PersonPageState extends State<PersonPage> {
           Center(
             child: GestureDetector(
               onTap: _own ? _photo : null,
-              child: Stack(children: [Face(u, size: 108), if (_own) Positioned(right: 0, bottom: 0, child: Container(padding: const EdgeInsets.all(8), decoration: BoxDecoration(color: VC.green, shape: BoxShape.circle), child: const Icon(Icons.photo_camera_rounded, color: _white, size: 18)))]),
+              child: Stack(children: [Face(u, size: 108), if (_own) Positioned(right: 0, bottom: 0, child: Container(padding: EdgeInsets.all(8), decoration: BoxDecoration(color: VC.green, shape: BoxShape.circle), child: Icon(Icons.photo_camera_rounded, color: VC.on, size: 18)))]),
             ),
           ),
           const SizedBox(height: 10),
@@ -547,7 +547,7 @@ class _PersonPageState extends State<PersonPage> {
             Padding(
               padding: const EdgeInsets.fromLTRB(13, 14, 13, 0),
               child: Row(children: [
-                big(follows ? tx('Following') : asked ? tx('Requested') : tx('Follow'), follows || asked ? VC.card : VC.green, follows || asked ? VC.text : _white, () => _do(() => Social.post('follow', {'user': widget.id, 'on': !(follows || asked)}))),
+                big(follows ? tx('Following') : asked ? tx('Requested') : tx('Follow'), follows || asked ? VC.card : VC.green, follows || asked ? VC.text : VC.on, () => _do(() => Social.post('follow', {'user': widget.id, 'on': !(follows || asked)}))),
                 big(tx('Message'), const Color(0xFFF2B33D), const Color(0xFF3A2600), () => _open(context, FriendChat(u))),
               ]),
             ),
@@ -1017,7 +1017,7 @@ class _ChatPageState extends State<FriendChat> with WidgetsBindingObserver {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Material(color: VC.green, shape: const CircleBorder(), child: InkWell(customBorder: const CircleBorder(), onTap: _text.text.trim().isEmpty ? _startRec : _sendText, child: SizedBox(width: 52, height: 52, child: Icon(_text.text.trim().isEmpty ? Icons.mic_rounded : Icons.send_rounded, color: _white)))),
+                      Material(color: VC.green, shape: CircleBorder(), child: InkWell(customBorder: CircleBorder(), onTap: _text.text.trim().isEmpty ? _startRec : _sendText, child: SizedBox(width: 52, height: 52, child: Icon(_text.text.trim().isEmpty ? Icons.mic_rounded : Icons.send_rounded, color: VC.on)))),
                     ]),
             ),
           ]),
@@ -1064,7 +1064,7 @@ class _Bubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final me = m['me'] == true, box = m['k'] == 'box', w = box ? m['open'] as Map? : {'t': m['k'] == 'text' ? 'text' : 'none', 'x': m['text'] ?? ''};
-    final ink = me ? _white : VC.text, d = DateTime.fromMillisecondsSinceEpoch((m['at'] as num).toInt());
+    final ink = me ? VC.on : VC.text, d = DateTime.fromMillisecondsSinceEpoch((m['at'] as num).toInt());
     final time = '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}', words = '${w?['x'] ?? ''}';
     Widget body;
     if (m['k'] == 'gone' || m['k'] == 'hidden') {
@@ -1075,7 +1075,7 @@ class _Bubble extends StatelessWidget {
       final s = Song.of(w['s'] as Map);
       body = GestureDetector(
         onTap: () => Music.I.now == s ? Music.I.toggle() : Music.I.play([s]),
-        child: SizedBox(width: 226, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Cover(s, size: 226, height: 136, radius: 18, px: 544), const SizedBox(height: 9), Row(children: [Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: ink)), Text(s.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: ink.withAlpha(185)))])), Container(width: 42, height: 42, decoration: BoxDecoration(color: me ? _white : VC.green, shape: BoxShape.circle), child: Icon(Icons.play_arrow_rounded, color: me ? VC.green : _white, size: 26))])])),
+        child: SizedBox(width: 226, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Cover(s, size: 226, height: 136, radius: 18, px: 544), SizedBox(height: 9), Row(children: [Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: ink)), Text(s.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: ink.withAlpha(185)))])), Container(width: 42, height: 42, decoration: BoxDecoration(color: me ? VC.on : VC.green, shape: BoxShape.circle), child: Icon(Icons.play_arrow_rounded, color: me ? VC.green : VC.on, size: 26))])])),
       );
     } else if (w['t'] == 'photo' || w['t'] == 'voice') {
       body = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [_LockedFile(m, w, other, ink), if (words.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 7), child: Text(words, style: TextStyle(color: ink, fontSize: 15.5)))]);
@@ -1441,11 +1441,11 @@ class _BoardsTabState extends State<_BoardsTab> {
     }
 
     Widget row(Map x, {bool own = false}) {
-      final u = x['user'] as Map, ink = own ? _white : VC.text;
+      final u = x['user'] as Map, ink = own ? VC.on : VC.text;
       return Padding(
         padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
         child: Material(
-          color: own ? const Color(0xFF17171B) : VC.card,
+          color: own ? VC.green : VC.card,
           borderRadius: BorderRadius.circular(22),
           child: InkWell(
             borderRadius: BorderRadius.circular(22),
@@ -1465,7 +1465,7 @@ class _BoardsTabState extends State<_BoardsTab> {
           height: 52,
           child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 18), children: [
             for (final (k, t) in [('all', tx('All')), ('si', 'Sinhala'), ('love', tx('Love')), ('night', tx('Night')), ('jam', 'Jam')])
-              Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(label: Text(t), selected: _cat == k, showCheckmark: false, selectedColor: VC.green, backgroundColor: VC.card, side: BorderSide.none, shape: const StadiumBorder(), labelStyle: TextStyle(fontWeight: FontWeight.w700, color: _cat == k ? _white : VC.text), onSelected: (_) { setState(() => _cat = k); _load(); })),
+              Padding(padding: EdgeInsets.only(right: 8), child: ChoiceChip(label: Text(t), selected: _cat == k, showCheckmark: false, selectedColor: VC.green, backgroundColor: VC.card, side: BorderSide.none, shape: StadiumBorder(), labelStyle: TextStyle(fontWeight: FontWeight.w700, color: _cat == k ? VC.on : VC.text), onSelected: (_) { setState(() => _cat = k); _load(); })),
           ]),
         ),
         if (!AccountApi.I.loggedIn || (d != null && me['named'] != true))

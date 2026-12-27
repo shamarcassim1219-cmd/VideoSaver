@@ -194,11 +194,11 @@ class _MoreLike extends StatelessWidget {
   Widget _radio(MusicPage a) => Container(
         width: 150,
         height: 150,
-        decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: Look.I.card)),
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: Look.card)),
         child: Stack(alignment: Alignment.center, children: [
-          for (final s in const [138.0, 116.0]) Container(width: s, height: s, decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: const Color(0x38FFFFFF), width: 1.5))),
+          for (final s in const [138.0, 116.0]) Container(width: s, height: s, decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: const Color(0x33221C14), width: 1.5))),
           Cover(_Artists.art(a), size: 92, radius: 46, px: 302),
-          const Positioned(right: 10, bottom: 10, child: Icon(Icons.sensors_rounded, color: _white, size: 24)),
+          const Positioned(right: 10, bottom: 10, child: Icon(Icons.sensors_rounded, color: VC.onCard, size: 24)),
         ]),
       );
 }

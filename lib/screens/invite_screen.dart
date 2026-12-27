@@ -74,35 +74,35 @@ class _InviteScreenState extends State<InviteScreen> {
                       padding: const EdgeInsets.all(18),
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(20),
-                        gradient: LinearGradient(colors: Look.I.card, begin: Alignment.topLeft, end: Alignment.bottomRight),
+                        gradient: LinearGradient(colors: Look.card, begin: Alignment.topLeft, end: Alignment.bottomRight),
                       ),
                       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                         Row(children: [
                           Container(
                             width: 48,
                             height: 48,
-                            decoration: BoxDecoration(color: wa ? const Color(0xFF25D366) : const Color(0xFF229ED9), borderRadius: BorderRadius.circular(14)),
-                            child: Icon(wa ? Icons.chat_rounded : Icons.send_rounded, color: Colors.white),
+                            decoration: const BoxDecoration(color: VC.onCard, shape: BoxShape.circle),
+                            child: Icon(wa ? Icons.chat_rounded : Icons.send_rounded, color: const Color(0xFFF5EADA)),
                           ),
                           const SizedBox(width: 12),
                           Expanded(
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              Text(tr(wa ? 'inviteTitleWa' : 'inviteTitleTg', {'t': dur}), style: const TextStyle(color: Colors.white, fontSize: 16.5, fontWeight: FontWeight.w800)),
-                              Text(tr('inviteSub'), style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
+                              Text(tr(wa ? 'inviteTitleWa' : 'inviteTitleTg', {'t': dur}), style: const TextStyle(color: VC.onCard, fontSize: 16.5, fontWeight: FontWeight.w800)),
+                              Text(tr('inviteSub'), style: const TextStyle(color: VC.onCardSub, fontSize: 12.5)),
                             ]),
                           ),
                         ]),
                         const SizedBox(height: 14),
                         Container(
                           padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
-                          decoration: BoxDecoration(color: Colors.white.withAlpha(30), borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.white54)),
+                          decoration: BoxDecoration(color: VC.onCard.withAlpha(26), borderRadius: BorderRadius.circular(14), border: Border.all(color: VC.onCardLine)),
                           child: Row(children: [
                             Expanded(
                               child: Text(d['link'].toString(),
-                                  maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                                  maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: VC.onCard, fontWeight: FontWeight.w700)),
                             ),
                             TextButton.icon(
-                              style: TextButton.styleFrom(backgroundColor: Colors.white, foregroundColor: const Color(0xFF17171B)),
+                              style: TextButton.styleFrom(backgroundColor: VC.onCard, foregroundColor: const Color(0xFFF5EADA)),
                               onPressed: () {
                                 Clipboard.setData(ClipboardData(text: d['link'].toString()));
                                 _toast(tr('copied'));
@@ -116,7 +116,7 @@ class _InviteScreenState extends State<InviteScreen> {
                         Row(children: [
                           Expanded(
                             child: FilledButton(
-                              style: FilledButton.styleFrom(backgroundColor: const Color(0xFF25D366), minimumSize: const Size.fromHeight(46)),
+                              style: FilledButton.styleFrom(backgroundColor: VC.onCard, foregroundColor: const Color(0xFFF5EADA), minimumSize: const Size.fromHeight(46)),
                               onPressed: () => launchUrl(Uri.parse('https://wa.me/?text=${Uri.encodeComponent(_text)}'), mode: LaunchMode.externalApplication),
                               child: Text(tr('shareWa'), style: const TextStyle(fontWeight: FontWeight.w800)),
                             ),
@@ -124,7 +124,7 @@ class _InviteScreenState extends State<InviteScreen> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: FilledButton(
-                              style: FilledButton.styleFrom(backgroundColor: Colors.white.withAlpha(40), minimumSize: const Size.fromHeight(46)),
+                              style: FilledButton.styleFrom(backgroundColor: VC.onCard.withAlpha(30), foregroundColor: VC.onCard, minimumSize: const Size.fromHeight(46)),
                               onPressed: () => const MethodChannel('zane/media').invokeMethod('shareText', {'text': _text}),
                               child: Text(tr('shareMore'), style: const TextStyle(fontWeight: FontWeight.w700)),
                             ),

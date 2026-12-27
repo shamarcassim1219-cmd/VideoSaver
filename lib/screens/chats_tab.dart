@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -58,38 +60,78 @@ class _ChatsTabState extends State<ChatsTab> {
 
   static const _apps = [('wa', 'WhatsApp', Icons.chat_rounded, Color(0xFF22B84A)), ('tg', 'Telegram', Icons.send_rounded, Color(0xFF1F95E8))];
 
-  void _pick() => cardSheet<void>(
-        context,
-        (c) => Column(children: [
-          for (final (k, n, i, color) in _apps)
-            InkWell(
-              borderRadius: BorderRadius.circular(22),
-              onTap: () {
-                Navigator.pop(c);
-                _set(k);
-              },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 6),
-                child: Row(children: [
-                  AppIcon(i, color, size: 44),
-                  const SizedBox(width: 15),
-                  Expanded(child: Text(n, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w600, color: VC.text))),
-                  if (k == _app) Icon(Icons.check_rounded, color: VC.green, size: 28),
-                ]),
-              ),
+  final _at = GlobalKey();
+
+  /// The menu drops down from the name.
+  Future<void> _pick() async {
+    final box = _at.currentContext?.findRenderObject() as RenderBox?, all = Navigator.of(context).context.findRenderObject() as RenderBox?;
+    if (box == null || all == null) return;
+    final from = box.localToGlobal(Offset(0, box.size.height), ancestor: all);
+    final k = await showGeneralDialog<String>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      barrierColor: const Color(0x73000000),
+      transitionDuration: const Duration(milliseconds: 220),
+      useRootNavigator: false,
+      transitionBuilder: (_, a, __, c) {
+        final t = CurvedAnimation(parent: a, curve: Curves.easeOutCubic, reverseCurve: Curves.easeIn);
+        return FadeTransition(opacity: t, child: ScaleTransition(alignment: const Alignment(-.8, -1), scale: Tween(begin: .92, end: 1.0).animate(t), child: c));
+      },
+      pageBuilder: (c, _, __) => Stack(children: [
+        Positioned(
+          left: math.max(12, from.dx - 6),
+          top: from.dy + 8,
+          width: 290,
+          child: Material(
+            color: VC.dialog,
+            elevation: 18,
+            shadowColor: Colors.black,
+            borderRadius: BorderRadius.circular(30),
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                for (final (k, n, i, color) in _apps)
+                  Material(
+                    color: k == _app ? VC.soft : Colors.transparent,
+                    borderRadius: BorderRadius.circular(23),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () => Navigator.pop(c, k),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 12),
+                        child: Row(children: [
+                          AppIcon(i, color, size: 46, fill: k == _app),
+                          const SizedBox(width: 14),
+                          Expanded(child: Text(n, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: VC.text))),
+                          if (k == 'wa')
+                            ValueListenableBuilder<int>(valueListenable: ChatsPage.unread, builder: (_, u, __) => u > 0 && k != _app ? CountDot(u, size: 22) : const SizedBox())
+                          else
+                            ValueListenableBuilder<int>(valueListenable: TgAccountPage.unread, builder: (_, u, __) => u > 0 && k != _app ? CountDot(u, size: 22) : const SizedBox()),
+                          if (k == _app) Icon(Icons.check_circle_rounded, color: VC.green, size: 26),
+                        ]),
+                      ),
+                    ),
+                  ),
+              ]),
             ),
-        ]),
-      );
+          ),
+        ),
+      ]),
+    );
+    if (k != null) _set(k);
+  }
 
   Widget get _title => Semantics(
         button: true,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: _pick,
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(_app == 'wa' ? 'WhatsApp' : 'Telegram', style: TextStyle(fontSize: 34, fontWeight: FontWeight.w700, letterSpacing: -.9, color: VC.text)))),
-            const SizedBox(width: 3),
-            Padding(padding: const EdgeInsets.only(top: 5), child: Icon(Icons.keyboard_arrow_down_rounded, size: 32, color: VC.sub)),
+          child: Row(key: _at, mainAxisSize: MainAxisSize.min, children: [
+            Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(_app == 'wa' ? 'WhatsApp' : 'Telegram', style: TextStyle(fontSize: 32, height: 1.2, fontWeight: FontWeight.w700, letterSpacing: -1, color: VC.text)))),
+            const SizedBox(width: 9),
+            Container(width: 34, height: 34, decoration: BoxDecoration(color: VC.soft, shape: BoxShape.circle), child: Icon(Icons.keyboard_arrow_down_rounded, size: 24, color: VC.icon)),
           ]),
         ),
       );

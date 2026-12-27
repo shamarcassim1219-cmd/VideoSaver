@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import '../core/bot_api.dart';
 import '../core/lang.dart';
+import '../core/look.dart';
 import '../core/theme.dart';
 import 'pay_parts.dart';
 
@@ -124,23 +125,23 @@ class _WalletScreenState extends State<WalletScreen> {
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(22),
-          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [VC.green, VC.greenDark]),
+          gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: Look.card),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            const Icon(Icons.account_balance_wallet_rounded, color: Colors.white70, size: 20),
+            const Icon(Icons.account_balance_wallet_rounded, color: VC.onCardSub, size: 20),
             const SizedBox(width: 8),
-            Text(tr('walletBalance'), style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w600)),
+            Text(tr('walletBalance'), style: const TextStyle(color: VC.onCardSub, fontWeight: FontWeight.w600)),
           ]),
           const SizedBox(height: 8),
-          Text(walletMoney(_bal, _cur), style: const TextStyle(color: Colors.white, fontSize: 34, fontWeight: FontWeight.w800)),
+          Text(walletMoney(_bal, _cur), style: const TextStyle(color: VC.onCard, fontSize: 34, fontWeight: FontWeight.w800)),
           const SizedBox(height: 16),
           Row(children: [
             Expanded(
               child: SizedBox(
                 height: 46,
                 child: FilledButton.icon(
-                  style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: VC.greenDark, padding: const EdgeInsets.symmetric(horizontal: 8)),
+                  style: FilledButton.styleFrom(backgroundColor: VC.onCard, foregroundColor: const Color(0xFFF5EADA), padding: const EdgeInsets.symmetric(horizontal: 8)),
                   onPressed: pending ? null : () => _topUp(),
                   icon: const Icon(Icons.add_rounded),
                   label: FittedBox(child: Text(tr('walletTopUp'), style: const TextStyle(fontWeight: FontWeight.w800))),
@@ -349,7 +350,7 @@ class _TopUpScreenState extends State<TopUpScreen> {
                                     clipBehavior: Clip.antiAlias,
                                     child: InkWell(
                                       onTap: () => setState(() => _amount.text = '$a'),
-                                      child: Padding(padding: const EdgeInsets.symmetric(vertical: 11), child: Text('$a', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w700, color: _amount.text == '$a' ? Colors.white : VC.green))),
+                                      child: Padding(padding: EdgeInsets.symmetric(vertical: 11), child: Text('$a', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w700, color: _amount.text == '$a' ? VC.on : VC.green))),
                                     ),
                                   ),
                                 ),

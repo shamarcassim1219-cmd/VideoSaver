@@ -32,6 +32,10 @@ class PushService : FirebaseMessagingService() {
             ZenNotify.refresh(applicationContext)
             return
         }
+        if (d["type"] == "wa") {   // WhatsApp messages and online alerts: no words in the push either
+            WaNotify.refresh(applicationContext)
+            return
+        }
         if (d["type"] == "notice") {
             // message from Shamar -> Notifications
             val title = d["title"].orEmpty().ifBlank { "Zanora" }
@@ -70,6 +74,7 @@ class PushService : FirebaseMessagingService() {
         /** Settings > Notifications: on = join the topics, off = leave them (nothing arrives in the background). */
         fun setEnabled(c: Context, on: Boolean, deviceTopic: String) {
             c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("notif_on", on).apply()
+            if (!on) { WaNotify.clear(c); ZenNotify.cancelAll(c) }
             try {
                 val fm = FirebaseMessaging.getInstance()
                 for (t in listOf(TOPIC, NEWS_TOPIC, deviceTopic)) if (on) fm.subscribeToTopic(t) else fm.unsubscribeFromTopic(t)
@@ -94,6 +99,7 @@ class PushService : FirebaseMessagingService() {
         fun createChannels(c: Context) {
             if (Build.VERSION.SDK_INT < 26) return
             ZenNotify.createChannel(c)
+            WaNotify.createChannels(c)
             val nm = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             for ((id, name) in listOf(CHANNEL to "App updates", CHANNEL_NEWS to "News from Zanora", "support" to "Replies from Shamzzz team")) {
                 if (nm.getNotificationChannel(id) == null) nm.createNotificationChannel(NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH))
@@ -116,7 +122,7 @@ class PushService : FirebaseMessagingService() {
             @Suppress("DEPRECATION")
             val b = if (Build.VERSION.SDK_INT >= 26) android.app.Notification.Builder(c, channel)
             else android.app.Notification.Builder(c).setPriority(android.app.Notification.PRIORITY_HIGH)
-            if (Build.VERSION.SDK_INT >= 21) b.setColor(0xFF1B7F5A.toInt())
+            if (Build.VERSION.SDK_INT >= 21) b.setColor(0xFF9C7E55.toInt())
             val n = b.setSmallIcon(R.drawable.ic_stat_msbot)
                 .setContentTitle(title)
                 .setContentText(text)

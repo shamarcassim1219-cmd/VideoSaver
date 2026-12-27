@@ -147,12 +147,12 @@ class _NumberCheckerScreenState extends State<NumberCheckerScreen> {
               child: ElevatedButton.icon(
                 onPressed: _busy ? null : _check,
                 icon: _busy
-                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white))
+                    ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.2, color: VC.on))
                     : const Icon(Icons.travel_explore_rounded),
                 label: Text(tr('ncCheck'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF007AFF),
-                  foregroundColor: Colors.white,
+                  backgroundColor: VC.green,
+                  foregroundColor: VC.on,
                   elevation: 0,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),

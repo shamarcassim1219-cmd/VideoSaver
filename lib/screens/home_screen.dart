@@ -10,6 +10,7 @@ import '../core/bot_api.dart';
 import '../core/config.dart';
 import '../core/icon_grid.dart';
 import '../core/lang.dart';
+import '../core/look.dart';
 import '../core/nav.dart';
 import '../core/packages.dart';
 import '../core/pill_nav.dart';
@@ -44,7 +45,7 @@ void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
   ..showSnackBar(SnackBar(content: Text(m)));
 
-/// Home: the song that plays, and the four apps. A tap on an app brings its tools up from below; the same tap again takes
+/// Home: the new messages, the three apps, the song that plays and the newest chats. A tap on an app brings its tools up from below; the same tap again takes
 /// them away, a tap on another one changes them.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -437,39 +438,46 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           child: SafeArea(
             bottom: false,
             child: LayoutBuilder(builder: (context, b) {
-              final h = b.maxHeight, bottom = PillNav.space(context), keys = MediaQuery.viewInsetsOf(context).bottom > 0;
+              final h = b.maxHeight, w = b.maxWidth, bottom = PillNav.space(context), keys = MediaQuery.viewInsetsOf(context).bottom > 0;
               final music = Music.here && !Remote.I.isOff('music') && !Social.I.closed.value;
-              const head = 62.0, gap = 12.0;
-              final tile = ((h - bottom - head - gap * 3 - (music ? 150 : 0)) / 2).clamp(92.0, music ? 122.0 : 168.0);
-              final card = music ? (h - bottom - head - gap * 3 - tile * 2).clamp(96.0, 300.0) : 0.0;
+              const head = 66.0, gap = 13.0;
+              final short = h < 660, room = h - bottom - head;
+              final hero = short ? 116.0 : 138.0, tile = short ? 82.0 : 92.0;
+              final left = room - hero - tile - gap * 3;
+              final card = music ? math.min(left, 214.0).clamp(0.0, 214.0) : 0.0;
+              final rows = ((left - card - (music ? gap : 0) - 38) / 68).floor().clamp(0, 5);
               // built once, not for every step of the movement
-              final headRow = _head(), panel = RepaintBoundary(child: _panel(keys ? 16 : bottom)), apps = _apps();
+              final headRow = _head(), panel = RepaintBoundary(child: _panel(keys ? 16 : bottom)), apps = _apps(), top3 = _Hero(onLink: () => _tap('wa')), recent = rows > 0 ? _Recent(rows) : null;
               return ListenableBuilder(
                 listenable: Listenable.merge([_fold, _rise, _tall]),
                 builder: (context, _) {
                   final f = _ease.transform(_fold.value), r = _ease.transform(_rise.value);
                   double mix(double a, double z) => a + (z - a) * f;
-                  // short phones: the song leaves the page while tools are open
-                  final cardH = music ? mix(card, h < 660 ? 0 : 76) : 0.0, tileH = mix(tile, h < 660 ? 58 : 68);
-                  final tilesTop = head + cardH + (cardH > 1 ? gap + 2 : 0);
+                  // tools are open: the messages go up and away, the apps take their place, the song is a small bar under them
+                  final tileH = mix(tile, 78), tilesTop = mix(head + hero + gap, head), songTop = tilesTop + tileH + gap;
+                  final cardH = card < 90 ? 0.0 : mix(card, short ? 0 : 70);
                   // linking needs the whole page (the keyboard comes up)
                   final whole = _shown == 'wa' && !(BotApi.I.linked && _code == null);
-                  final low = tilesTop + tileH * 2 + gap * 2, high = tilesTop + tileH + gap;
+                  final high = head + 78 + gap, low = high + (music && !short ? 70 + gap : 0);
                   _room = math.max(1, low - high);
                   final top = whole ? head : low - _room * _tall.value;
-                  // every part has a name (key): the song's card goes away when the keyboard comes up, and without names the panel was then
+                  final away = (1 - f * 1.8).clamp(0.0, 1.0), tw = (w - 40 - 20) / 3;
+                  // every part has a name (key): a part goes away when the keyboard comes up, and without names the panel was then
                   // built again from nothing: the box for the number lost the keyboard at once
                   return Stack(clipBehavior: Clip.none, children: [
                     Positioned(key: const ValueKey('head'), left: 20, right: 20, top: 0, height: head, child: headRow),
-                    if (music && cardH > 1) Positioned(key: const ValueKey('song'), left: 20, right: 20, top: head, height: cardH, child: Opacity(opacity: h < 660 ? (1 - f * 1.4).clamp(0.0, 1.0) : 1, child: NowCard(fold: f))),
+                    if (away > 0) Positioned(key: const ValueKey('hero'), left: 20, right: 20, top: head - 40 * f, height: hero, child: Opacity(opacity: away, child: top3)),
+                    if (cardH > 1) Positioned(key: const ValueKey('song'), left: 20, right: 20, top: songTop, height: cardH, child: Opacity(opacity: short ? away : 1, child: NowCard(fold: f))),
+                    if (recent != null && away > 0)
+                      Positioned(key: const ValueKey('recent'), left: 20, right: 20, top: songTop + (card > 0 ? card + gap : 0) + 30 * f, height: 38.0 + rows * 68, child: Opacity(opacity: away, child: recent)),
                     for (final (i, x) in apps.indexed)
                       Positioned(
                         key: ValueKey(x.key),
-                        left: i.isEven ? 20 : b.maxWidth / 2 + gap / 2,
-                        width: i == 2 ? b.maxWidth - 40 : b.maxWidth / 2 - 20 - gap / 2, // Downloads has a row of its own
-                        top: tilesTop + (i ~/ 2) * (tileH + gap),
+                        left: 20 + i * (tw + 10),
+                        width: tw,
+                        top: tilesTop,
                         height: tileH,
-                        child: _AppTile(x, fold: f, on: _up == x.key, dim: _up != null && _up != x.key, onTap: () => _tapApp(x)),
+                        child: _AppTile(x, on: _up == x.key, dim: _up != null && _up != x.key, onTap: () => _tapApp(x)),
                       ),
                     if (r > 0.001)
                       Positioned(
@@ -488,28 +496,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         ),
       );
 
-  Widget _head() => Row(children: [
-        Expanded(child: Text(Config.appName, style: TextStyle(fontSize: 38, fontWeight: FontWeight.w700, letterSpacing: -1, color: VC.text))),
-        Semantics(
-          button: true,
-          label: tr('tabSettings'),
-          child: GestureDetector(
-            onTap: () => tabRequest.value = 'settings',
-            child: Container(
-              width: 42,
-              height: 42,
-              alignment: Alignment.center,
-              decoration: const BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFFA5A9B4), Color(0xFF7C808C)])),
-              child: Text(AccountApi.I.email.isEmpty ? 'Z' : AccountApi.I.email[0].toUpperCase(), textScaler: TextScaler.noScaling, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600)),
-            ),
-          ),
-        ),
-      ]);
+  Widget _head() => Align(alignment: Alignment.centerLeft, child: Text(Config.appName, style: TextStyle(fontSize: 36, height: 1.2, fontWeight: FontWeight.w700, letterSpacing: -1.2, color: VC.text)));
 
   List<_App> _apps() => [
-        _App('wa', 'WhatsApp', Icons.chat_rounded, const Color(0xFF22B84A), logo: _logo('wa'), off: !_on('wa'), count: ChatsPage.unread),
-        _App('tg', 'Telegram', Icons.send_rounded, const Color(0xFF1F95E8), logo: _logo('tg'), off: !_on('tg'), count: TgAccountPage.unread),
-        _App('dl', tx('Downloads'), Icons.download_rounded, const Color(0xFFF3722C)),
+        _App('wa', 'WhatsApp', Icons.chat_rounded, logo: _logo('wa'), off: !_on('wa'), count: ChatsPage.unread),
+        _App('tg', 'Telegram', Icons.send_rounded, logo: _logo('tg'), off: !_on('tg'), count: TgAccountPage.unread),
+        _App('dl', tx('Downloads'), Icons.download_rounded),
       ];
 
   void _tapApp(_App x) => x.off ? _notAvailable(context, x.name) : _tap(x.key);
@@ -730,7 +722,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                                 style: FilledButton.styleFrom(backgroundColor: VC.green),
                                 onPressed: _resetting ? null : _requestReset,
                                 icon: _resetting
-                                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                                    ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: VC.on))
                                     : const Icon(Icons.send_rounded, size: 18),
                                 label: Text(tx('Request a reset from the Local Team')),
                               ),
@@ -799,20 +791,18 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 class _App {
   final String key, name;
   final IconData icon;
-  final Color color;
   final String? logo; // the admin's own picture instead of the icon
   final bool off;
   final ValueNotifier<int>? count;
-  const _App(this.key, this.name, this.icon, this.color, {this.logo, this.off = false, this.count});
+  const _App(this.key, this.name, this.icon, {this.logo, this.off = false, this.count});
 }
 
-/// One app on Home. [fold] 0 = the icon above the name, 1 = a small one with the name beside it.
+/// One app on Home: the icon above the name. The open one is pearl.
 class _AppTile extends StatefulWidget {
   final _App x;
-  final double fold;
   final bool on, dim;
   final VoidCallback onTap;
-  const _AppTile(this.x, {required this.fold, required this.on, required this.dim, required this.onTap});
+  const _AppTile(this.x, {required this.on, required this.dim, required this.onTap});
   @override
   State<_AppTile> createState() => _AppTileState();
 }
@@ -822,52 +812,169 @@ class _AppTileState extends State<_AppTile> {
 
   @override
   Widget build(BuildContext context) {
-    final x = widget.x, f = widget.fold;
-    double mix(double a, double b) => a + (b - a) * f;
+    final x = widget.x, on = widget.on, ink = on ? VC.on : VC.text;
     return Semantics(
       button: true,
-      selected: widget.on,
+      selected: on,
       child: GestureDetector(
         onTapDown: (_) => setState(() => _down = true),
         onTapCancel: () => setState(() => _down = false),
         onTapUp: (_) => setState(() => _down = false),
         onTap: widget.onTap,
         child: AnimatedScale(
-          scale: _down ? .96 : 1,
+          scale: _down ? .95 : 1,
           duration: const Duration(milliseconds: 180),
           child: AnimatedOpacity(
             opacity: x.off ? .5 : widget.dim ? .72 : 1,
             duration: const Duration(milliseconds: 400),
-            child: LayoutBuilder(builder: (context, b) {
-              final icon = math.min(mix(52, 46), b.maxHeight - 18), in_ = mix(16, 11);
-              return AnimatedContainer(
-                duration: const Duration(milliseconds: 350),
-                decoration: widget.on ? BoxDecoration(color: VC.dialog, borderRadius: BorderRadius.circular(30), border: Border.all(color: VC.green, width: 2.5), boxShadow: [BoxShadow(color: Colors.black.withAlpha(28), blurRadius: 22, offset: const Offset(0, 8))]) : glass(30),
-                child: Stack(children: [
-                  Positioned(left: in_, top: mix(16, (b.maxHeight - icon) / 2 - (widget.on ? 2.5 : .8)), child: x.logo == null ? AppIcon(x.icon, x.color, size: icon) : ClipRRect(borderRadius: BorderRadius.circular(icon * .28), child: Image.network(x.logo!, width: icon, height: icon, fit: BoxFit.cover, errorBuilder: (_, __, ___) => AppIcon(x.icon, x.color, size: icon)))),
-                  Positioned(
-                    left: mix(17, 11 + icon + 11),
-                    right: 8,
-                    top: mix(b.maxHeight - 40, b.maxHeight / 2 - 13),
-                    height: 26,
-                    child: Align(alignment: Alignment.centerLeft, child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(x.name, maxLines: 1, style: TextStyle(fontSize: 19, height: 1.1, fontWeight: FontWeight.w600, letterSpacing: -.3, color: VC.text)))),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 300),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(28),
+                gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: on ? VC.fill : VC.dark ? const [Color(0xFF272728), Color(0xFF232324)] : const [Colors.white, Colors.white]),
+                boxShadow: VC.dark ? null : const [BoxShadow(color: Color(0x12594629), blurRadius: 16, offset: Offset(0, 6))],
+              ),
+              child: Stack(fit: StackFit.expand, children: [
+                Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  x.logo == null
+                      ? Icon(x.icon, size: 28, color: on ? VC.on : VC.icon)
+                      : ClipOval(child: Image.network(x.logo!, width: 30, height: 30, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Icon(x.icon, size: 28, color: on ? VC.on : VC.icon))),
+                  const SizedBox(height: 7),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: FittedBox(fit: BoxFit.scaleDown, child: Text(x.name, maxLines: 1, style: TextStyle(fontSize: 15, height: 1.2, fontWeight: FontWeight.w600, color: ink))),
                   ),
-                  if (x.off)
-                    Positioned(right: 14, top: 14, child: Opacity(opacity: 1 - f, child: Icon(Icons.lock_rounded, size: 20, color: VC.sub)))
-                  else if (x.count != null)
-                    Positioned(
-                      right: 15,
-                      top: 15,
-                      child: ValueListenableBuilder<int>(valueListenable: x.count!, builder: (_, n, __) => n == 0 || f > .9 ? const SizedBox() : Opacity(opacity: 1 - f, child: CountDot(n, size: 26))),
-                    ),
                 ]),
-              );
-            }),
+                if (x.off)
+                  Positioned(right: 12, top: 11, child: Icon(Icons.lock_rounded, size: 17, color: VC.sub))
+                else if (x.count != null && !on)
+                  Positioned(right: 11, top: 10, child: ValueListenableBuilder<int>(valueListenable: x.count!, builder: (_, n, __) => n == 0 ? const SizedBox() : CountDot(n, size: 21))),
+              ]),
+            ),
           ),
         ),
       ),
     );
   }
+}
+
+/// The pearl card on top: how many new messages there are and from whom.
+class _Hero extends StatelessWidget {
+  final VoidCallback onLink;
+  const _Hero({required this.onLink});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Listenable.merge([ChatsPage.fresh, ChatsPage.unread]),
+        builder: (context, _) {
+          final linked = BotApi.I.linked, n = linked ? ChatsPage.unread.value : 0;
+          final from = [for (final m in ChatsPage.lastList ?? const <Map>[]) if (((m['unread'] as num?) ?? 0) > 0) m].take(3).toList();
+          return MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1,
+            child: GestureDetector(
+              onTap: () => linked ? chatsApp.value = 'wa' : onLink(),
+              child: Container(
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(34),
+                  gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: Look.card),
+                  boxShadow: [BoxShadow(color: Look.card.last.withAlpha(VC.dark ? 26 : 70), blurRadius: 24, offset: const Offset(0, 10))],
+                ),
+                child: Stack(children: [
+                  Positioned(right: -70, top: -110, child: Container(width: 250, height: 250, decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0x47FFFFFF)))),
+                  Positioned.fill(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(22, 14, 18, 16),
+                      child: Row(children: [
+                        Expanded(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                              if (n > 0) ...[
+                                Text(n > 999 ? '999+' : '$n', style: const TextStyle(fontSize: 58, height: 1.05, letterSpacing: -2.5, fontWeight: FontWeight.w700, color: VC.onCard)),
+                                Text(tx(n == 1 ? 'new message' : 'new messages'), style: const TextStyle(fontSize: 16, height: 1.2, fontWeight: FontWeight.w600, color: VC.onCard)),
+                              ] else ...[
+                                Text(linked ? tx('All read') : 'WhatsApp', style: const TextStyle(fontSize: 28, height: 1.2, letterSpacing: -.8, fontWeight: FontWeight.w700, color: VC.onCard)),
+                                Text(linked ? tx('No new messages') : tr('linkTitle'), style: const TextStyle(fontSize: 15.5, height: 1.3, fontWeight: FontWeight.w500, color: VC.onCardSub)),
+                              ],
+                            ]),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Column(mainAxisAlignment: from.isEmpty ? MainAxisAlignment.center : MainAxisAlignment.spaceBetween, crossAxisAlignment: CrossAxisAlignment.end, children: [
+                          if (from.isNotEmpty)
+                            SizedBox(
+                              width: 44.0 + (from.length - 1) * 30,
+                              height: 44,
+                              child: Stack(children: [
+                                for (final (i, m) in from.indexed) Positioned(left: i * 30.0, child: Container(padding: const EdgeInsets.all(2.5), decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFFE6D6BA)), child: ChatsPage.face(m, 39))),
+                              ]),
+                            ),
+                          Container(
+                            height: 42,
+                            padding: const EdgeInsets.only(left: 18, right: 11),
+                            decoration: BoxDecoration(color: VC.onCard, borderRadius: BorderRadius.circular(21)),
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              Text(linked ? tx('Open') : tx('Link'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Color(0xFFF5EADA))),
+                              const SizedBox(width: 3),
+                              const Icon(Icons.chevron_right_rounded, size: 21, color: Color(0xFFF5EADA)),
+                            ]),
+                          ),
+                        ]),
+                      ]),
+                    ),
+                  ),
+                ]),
+              ),
+            ),
+          );
+        },
+      );
+}
+
+/// The newest chats, as many as there is room for.
+class _Recent extends StatelessWidget {
+  final int rows;
+  const _Recent(this.rows);
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<int>(
+        valueListenable: ChatsPage.fresh,
+        builder: (context, _, __) {
+          final l = BotApi.I.linked ? (ChatsPage.lastList ?? const <Map>[]).take(rows).toList() : const <Map>[];
+          if (l.isEmpty) return const SizedBox.shrink();
+          return MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              SizedBox(height: 38, child: Align(alignment: Alignment.centerLeft, child: Text(tx('Recent'), style: TextStyle(fontSize: 18.5, height: 1.2, fontWeight: FontWeight.w600, letterSpacing: -.3, color: VC.text)))),
+              for (final m in l)
+                SizedBox(
+                  height: 68,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(22),
+                    onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ChatPage(jid: m['jid'].toString(), name: m['name'].toString()))).then((_) => ChatsPage.count()),
+                    child: Row(children: [
+                      ChatsPage.face(m, 50),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(m['name'].toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16.5, height: 1.25, fontWeight: FontWeight.w600, color: VC.text)),
+                          Text((m['last'] ?? '').toString().replaceAll('\n', ' '), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, height: 1.35, color: VC.sub)),
+                        ]),
+                      ),
+                      const SizedBox(width: 10),
+                      Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
+                        Text(ChatsPage.ago(context, m), style: TextStyle(fontSize: 12.5, color: VC.sub)),
+                        if (((m['unread'] as num?) ?? 0) > 0) Padding(padding: const EdgeInsets.only(top: 5), child: CountDot(((m['unread'] as num?) ?? 0).toInt(), size: 21)),
+                      ]),
+                    ]),
+                  ),
+                ),
+            ]),
+          );
+        },
+      );
 }
 
 /// How long the pairing code still works: "Code expires in 2:41" and a bar that gets shorter. [onEnd] runs once at 0:00.

@@ -374,7 +374,7 @@ class _DownloadSheetState extends State<DownloadSheet> {
                   right: 10,
                   top: 10,
                   child: _pill(Icons.image_rounded, tr('dlSaveCover'),
-                      bg: VC.green, fg: Colors.white, onTap: busy ? null : () => _run(() => Downloads.I.saveCover(i))),
+                      bg: VC.green, fg: VC.on, onTap: busy ? null : () => _run(() => Downloads.I.saveCover(i))),
                 ),
               if (dur.isNotEmpty)
                 Positioned(
@@ -489,7 +489,7 @@ class _QualitySheetState extends State<QualitySheet> {
                   width: 44,
                   height: 44,
                   decoration: BoxDecoration(color: VC.green, shape: BoxShape.circle),
-                  child: const Icon(Icons.download_rounded, color: Colors.white),
+                  child: Icon(Icons.download_rounded, color: VC.on),
                 ),
               ]),
             ),

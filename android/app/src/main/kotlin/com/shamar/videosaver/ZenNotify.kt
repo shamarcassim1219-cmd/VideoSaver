@@ -141,7 +141,7 @@ object ZenNotify {
         createChannel(c)
         @Suppress("DEPRECATION")
         val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(c, CHANNEL) else Notification.Builder(c).setPriority(Notification.PRIORITY_HIGH).setDefaults(Notification.DEFAULT_ALL)
-        return b.setSmallIcon(R.drawable.ic_stat_msbot).setColor(0xFF1B7F5A.toInt())
+        return b.setSmallIcon(R.drawable.ic_stat_msbot).setColor(0xFF9C7E55.toInt())
     }
 
     fun openIntent(c: Context, chat: String): PendingIntent? {

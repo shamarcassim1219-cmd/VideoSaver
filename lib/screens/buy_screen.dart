@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import '../core/bot_api.dart';
 import '../core/lang.dart';
 import '../core/packages.dart';
+import '../core/look.dart';
 import '../core/theme.dart';
 import 'days_card.dart';
 import 'pay_parts.dart';
@@ -433,7 +434,7 @@ class _BuyScreenState extends State<BuyScreen> {
   Widget _package(int i) {
     final o = _offers[i], feats = _feats(i), all = feats == null;
     final premium = (o['tier'] ?? 'pro') == 'premium', open = _open == i, cheaper = open ? _cheaper(i) : -1;
-    final accent = premium ? const Color(0xFF5E5CE6) : VC.green;
+    final accent = VC.green;
     final tools = (feats ?? const <String>[]).where((k) => !packageBots.any((b) => b.$1 == k)).toList();
     Widget line(bool on, String text) => Padding(
           padding: const EdgeInsets.only(top: 5),
@@ -463,7 +464,7 @@ class _BuyScreenState extends State<BuyScreen> {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
                     decoration: BoxDecoration(color: accent, borderRadius: BorderRadius.circular(8)),
-                    child: Text(premium ? 'PREMIUM' : 'PRO', style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800)),
+                    child: Text(premium ? 'PREMIUM' : 'PRO', style: TextStyle(color: VC.on, fontSize: 10.5, fontWeight: FontWeight.w800)),
                   ),
               ]),
               const SizedBox(height: 12),
@@ -523,20 +524,20 @@ class _BuyScreenState extends State<BuyScreen> {
             padding: const EdgeInsets.fromLTRB(22, 20, 22, 20),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(28),
-              gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [VC.green, Color.lerp(VC.green, const Color(0xFF0A1B45), .55)!]),
+              gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: Look.card),
             ),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${o['name']}  ·  ${_dayText(_daysOf(_offer))}', style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w700)),
+              Text('${o['name']}  ·  ${_dayText(_daysOf(_offer))}', style: const TextStyle(color: VC.onCardSub, fontWeight: FontWeight.w700)),
               const SizedBox(height: 6),
               AnimatedSwitcher(
                 duration: const Duration(milliseconds: 300),
                 child: Row(key: ValueKey(_priceText(_offer)), crossAxisAlignment: CrossAxisAlignment.end, children: [
-                  Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(_priceText(_offer), style: const TextStyle(color: Colors.white, fontSize: 36, height: 1.1, letterSpacing: -1, fontWeight: FontWeight.w800)))),
+                  Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(_priceText(_offer), style: const TextStyle(color: VC.onCard, fontSize: 36, height: 1.1, letterSpacing: -1, fontWeight: FontWeight.w800)))),
                   if (price < _amountOf(_offer)) ...[
                     const SizedBox(width: 10),
                     Padding(
                       padding: const EdgeInsets.only(bottom: 5),
-                      child: Text(_fullText(_offer), style: const TextStyle(color: Colors.white70, fontSize: 16, decoration: TextDecoration.lineThrough, decorationColor: Colors.white70)),
+                      child: Text(_fullText(_offer), style: const TextStyle(color: VC.onCardSub, fontSize: 16, decoration: TextDecoration.lineThrough, decorationColor: VC.onCardSub)),
                     ),
                   ],
                 ]),

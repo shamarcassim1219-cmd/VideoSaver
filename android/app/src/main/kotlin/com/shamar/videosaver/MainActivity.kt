@@ -228,6 +228,15 @@ class MainActivity : FlutterActivity() {
                         if (ZenNotify.here.isNotEmpty()) ZenNotify.cancel(this, ZenNotify.here)
                         result.success(true)
                     }
+                    "waSetup" -> {
+                        WaNotify.setup(this, call.argument<String>("n").orEmpty(), call.argument<String>("key").orEmpty(), call.argument<String>("device").orEmpty(), call.argument<String>("server").orEmpty())
+                        result.success(true)
+                    }
+                    "waHere" -> {
+                        WaNotify.here = call.argument<String>("chat").orEmpty()
+                        if (WaNotify.here.isNotEmpty()) WaNotify.cancel(this, WaNotify.here)
+                        result.success(true)
+                    }
                     // no screenshots and no screen recording while a photo of Zen Chat is open
                     "secure" -> {
                         val flag = android.view.WindowManager.LayoutParams.FLAG_SECURE

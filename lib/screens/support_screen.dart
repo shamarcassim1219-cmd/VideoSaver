@@ -211,7 +211,7 @@ class _MyMessagesScreenState extends State<MyMessagesScreen> {
                 ]),
               ),
               if (unread > 0)
-                CircleAvatar(radius: 11, backgroundColor: VC.green, child: Text('$unread', style: const TextStyle(color: Colors.white, fontSize: 11)))
+                CircleAvatar(radius: 11, backgroundColor: VC.green, child: Text('$unread', style: TextStyle(color: VC.on, fontSize: 11)))
               else if (t['status'] == 'closed')
                 Text(tr('closed'), style: TextStyle(fontSize: 12, color: VC.sub)),
             ]),
@@ -405,7 +405,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                     if (widget.helpMode) ...[
                       const SizedBox(height: 10),
                       FilledButton.icon(
-                        style: FilledButton.styleFrom(backgroundColor: VC.green, foregroundColor: Colors.white, minimumSize: const Size.fromHeight(50), shape: const StadiumBorder()),
+                        style: FilledButton.styleFrom(backgroundColor: VC.green, foregroundColor: VC.on, minimumSize: Size.fromHeight(50), shape: StadiumBorder()),
                         onPressed: () => setState(() {
                           _id = null;
                           _t = null;
@@ -427,30 +427,30 @@ class _ThreadScreenState extends State<ThreadScreen> {
         width: double.infinity,
         padding: EdgeInsets.fromLTRB(4, MediaQuery.paddingOf(context).top + 8, 16, 14),
         decoration: BoxDecoration(
-          gradient: LinearGradient(colors: Look.I.card.sublist(1), begin: Alignment.topLeft, end: Alignment.bottomRight),
+          gradient: LinearGradient(colors: Look.card, begin: Alignment.topLeft, end: Alignment.bottomRight),
           borderRadius: const BorderRadius.vertical(bottom: Radius.circular(26)),
         ),
         child: Row(children: [
-          if (Navigator.of(context).canPop()) const BackButton(color: Colors.white) else const SizedBox(width: 12),
+          if (Navigator.of(context).canPop()) const BackButton(color: VC.onCard) else const SizedBox(width: 12),
           Container(
             width: 44,
             height: 44,
-            decoration: BoxDecoration(color: Colors.white.withAlpha(46), shape: BoxShape.circle),
-            child: Icon(person ? Icons.person_rounded : Icons.smart_toy_rounded, color: Colors.white, size: 25),
+            decoration: BoxDecoration(color: VC.onCard.withAlpha(26), shape: BoxShape.circle),
+            child: Icon(person ? Icons.person_rounded : Icons.smart_toy_rounded, color: VC.onCard, size: 25),
           ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                Flexible(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800))),
+                Flexible(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: VC.onCard, fontSize: 18, fontWeight: FontWeight.w800))),
                 const SizedBox(width: 5),
                 const ZenTick(size: 18), // the helper and the team are both official
               ]),
               const SizedBox(height: 1),
               Row(children: [
-                Container(width: 8, height: 8, decoration: const BoxDecoration(color: Color(0xFF7DFFC0), shape: BoxShape.circle)),
+                Container(width: 8, height: 8, decoration: const BoxDecoration(color: Color(0xFF2E9E5B), shape: BoxShape.circle)),
                 const SizedBox(width: 6),
-                Flexible(child: Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xFFE1E9FB), fontSize: 13))),
+                Flexible(child: Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: VC.onCardSub, fontSize: 13))),
                 if ('${_t?['no'] ?? ''}'.isNotEmpty)
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
@@ -458,7 +458,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                       Clipboard.setData(ClipboardData(text: '${_t!['no']}'));
                       _toast(context, tr('copied'));
                     },
-                    child: Text('  ·  ID ${_t!['no']}', style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700)),
+                    child: Text('  ·  ID ${_t!['no']}', style: const TextStyle(color: VC.onCard, fontSize: 13, fontWeight: FontWeight.w700)),
                   ),
               ]),
             ]),
@@ -496,8 +496,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
           child: Container(
             width: 92,
             height: 92,
-            decoration: const BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: [Color(0xFF3F78EE), Color(0xFF1B3F92)], begin: Alignment.topLeft, end: Alignment.bottomRight)),
-            child: const Icon(Icons.smart_toy_rounded, size: 48, color: Colors.white),
+            decoration: const BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: Look.card, begin: Alignment.topLeft, end: Alignment.bottomRight)),
+            child: const Icon(Icons.smart_toy_rounded, size: 48, color: VC.onCard),
           ),
         ),
         const SizedBox(height: 16),
@@ -575,7 +575,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                 tooltip: tr('send'),
                 style: IconButton.styleFrom(backgroundColor: VC.green, fixedSize: const Size(50, 50)),
                 onPressed: () => _sendMsg(),
-                icon: const Icon(Icons.send_rounded, color: Colors.white),
+                icon: Icon(Icons.send_rounded, color: VC.on),
               ),
             ]),
           ]),
@@ -605,8 +605,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
   Widget _face(bool ai) => Stack(clipBehavior: Clip.none, children: [
         CircleAvatar(
           radius: 15,
-          backgroundColor: ai ? const Color(0xFF17171B) : const Color(0xFF4A63C9),
-          child: Icon(ai ? Icons.smart_toy_rounded : Icons.person_rounded, size: 18, color: Colors.white),
+          backgroundColor: ai ? VC.soft : VC.greenSoft,
+          child: Icon(ai ? Icons.smart_toy_rounded : Icons.person_rounded, size: 18, color: VC.icon),
         ),
         const Positioned(right: -4, bottom: -3, child: ZenTick(size: 14)),
       ]);
@@ -631,7 +631,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
 
   Widget _bubble(Map m) {
     final me = m['from'] == 'user', at = _when(m), key = at.millisecondsSinceEpoch;
-    final text = (m['text'] ?? '').toString(), style = TextStyle(fontSize: 14.5, height: 1.4, color: me ? Colors.white : VC.text);
+    final text = (m['text'] ?? '').toString(), style = TextStyle(fontSize: 14.5, height: 1.4, color: me ? VC.on : VC.text);
     String two(int x) => x.toString().padLeft(2, '0');
     final box = Container(
       margin: const EdgeInsets.symmetric(vertical: 4),
@@ -639,7 +639,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
       constraints: BoxConstraints(maxWidth: math.min(420, MediaQuery.sizeOf(context).width * 0.76)),
       decoration: BoxDecoration(
         color: me ? null : VC.card,
-        gradient: me ? const LinearGradient(colors: [Color(0xFF2F67DE), Color(0xFF2453BC)], begin: Alignment.topLeft, end: Alignment.bottomRight) : null,
+        gradient: me ? VC.fillG : null,
         borderRadius: BorderRadius.only(topLeft: const Radius.circular(20), topRight: const Radius.circular(20), bottomLeft: Radius.circular(me ? 20 : 6), bottomRight: Radius.circular(me ? 6 : 20)),
       ),
       child: Column(crossAxisAlignment: me ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
@@ -660,8 +660,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
             _Steps(text, style, steps: !me),
         const SizedBox(height: 2),
         Row(mainAxisSize: MainAxisSize.min, children: [
-          Text('${two(at.hour)}:${two(at.minute)}', style: TextStyle(fontSize: 10.5, color: me ? Colors.white70 : VC.sub)),
-          if (me) ...[const SizedBox(width: 4), Icon(m['bad'] == true ? Icons.error_rounded : m['out'] != null ? Icons.schedule_rounded : Icons.done_rounded, size: 13, color: m['bad'] == true ? const Color(0xFFFFB4A9) : Colors.white70)],
+          Text('${two(at.hour)}:${two(at.minute)}', style: TextStyle(fontSize: 10.5, color: me ? VC.on.withAlpha(180) : VC.sub)),
+          if (me) ...[SizedBox(width: 4), Icon(m['bad'] == true ? Icons.error_rounded : m['out'] != null ? Icons.schedule_rounded : Icons.done_rounded, size: 13, color: m['bad'] == true ? Color(0xFFD8453C) : VC.on.withAlpha(180))],
         ]),
       ]),
     );

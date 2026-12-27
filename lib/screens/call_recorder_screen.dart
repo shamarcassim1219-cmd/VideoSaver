@@ -180,7 +180,7 @@ class _CallRecorderScreenState extends State<CallRecorderScreen> with WidgetsBin
                             color: _on ? VC.green : VC.toggleOff,
                             borderRadius: BorderRadius.circular(14),
                           ),
-                          child: Icon(Icons.mic_rounded, color: Colors.white, size: 24),
+                          child: Icon(Icons.mic_rounded, color: _on ? VC.on : Colors.white, size: 24),
                         ),
                         const SizedBox(width: 14),
                         Expanded(

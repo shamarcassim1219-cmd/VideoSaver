@@ -318,7 +318,7 @@ class _TgAccountPageState extends State<TgAccountPage> with AutomaticKeepAliveCl
                       margin: const EdgeInsets.only(top: 4),
                       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
                       decoration: BoxDecoration(color: VC.green, borderRadius: BorderRadius.circular(10)),
-                      child: Text('$unread', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
+                      child: Text('$unread', style: TextStyle(color: VC.on, fontSize: 11, fontWeight: FontWeight.w800)),
                     )
                   else if (c['pinned'] == true)
                     Icon(Icons.push_pin_rounded, size: 15, color: VC.chevron),
@@ -462,9 +462,9 @@ class _TguChatPageState extends State<_TguChatPage> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             if (!mine && widget.type == 'group' && name.isNotEmpty) Text(name, style: const TextStyle(color: _blue, fontSize: 12, fontWeight: FontWeight.w700)),
             if (m['f'] is Map) TgMedia(key: ValueKey((m['f'] as Map)['id']), f: m['f'] as Map, mine: mine, text: (m['t'] ?? '').toString()),
-            if (text.isNotEmpty) Padding(padding: EdgeInsets.only(top: m['f'] is Map ? 6 : 0), child: Text(text, style: TextStyle(color: mine ? Colors.white : VC.text, fontSize: 15))),
+            if (text.isNotEmpty) Padding(padding: EdgeInsets.only(top: m['f'] is Map ? 6 : 0), child: Text(text, style: TextStyle(color: mine ? VC.on : VC.text, fontSize: 15))),
             const SizedBox(height: 2),
-            Text(_when(((m['at'] as num?) ?? 0).toInt()), style: TextStyle(fontSize: 10.5, color: mine ? Colors.white70 : VC.sub)),
+            Text(_when(((m['at'] as num?) ?? 0).toInt()), style: TextStyle(fontSize: 10.5, color: mine ? VC.on.withAlpha(180) : VC.sub)),
           ]),
         ),
       ),
@@ -520,7 +520,7 @@ class _TguChatPageState extends State<_TguChatPage> {
                 IconButton.filled(
                   style: IconButton.styleFrom(backgroundColor: VC.green),
                   onPressed: _sending ? null : () => _send(),
-                  icon: _sending ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.send_rounded, color: Colors.white),
+                  icon: _sending ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: VC.on)) : Icon(Icons.send_rounded, color: VC.on),
                 ),
               ]),
             ),

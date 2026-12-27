@@ -1,58 +1,65 @@
 import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'look.dart';
 
-/// The colours of Zanora: white (or black) and one strong colour that comes from the song that plays (see look.dart).
-/// "green" is that strong colour; the name is older than the look.
+/// The colours of Zanora: pearl on a warm black, or a deep bronze on cream.
+/// "green" is the strong colour (text, icons and filled buttons); the name is older than the look.
 class VC {
   static bool dark = false;
-  static const Color seed = Look.seed;
-  static Color bg = const Color(0xFFF4F5F8);
-  static Color card = const Color(0xFFFFFFFF);
+  static Color bg = const Color(0xFF111112);
+  static Color card = const Color(0xFF1D1D1E);
   /// Dialogs and sheets lie on top of text, so this one is never see-through.
-  static Color dialog = const Color(0xFFFFFFFF);
-  static Color soft = const Color(0xFFF1F1F5);
-  static Color segment = const Color(0xFFE7E7EC);
-  static Color line = const Color(0xFFE3E3E8);
-  static Color rowLine = const Color(0xFFE8E8EC);
-  static Color green = const Color(0xFF2B62D9);
-  static Color greenDark = const Color(0xFF1D449C);
-  static Color icon = const Color(0xFF2B62D9);
-  static Color greenSoft = const Color(0xFFE3EAFA);
-  static Color logo = Look.seed;
-  static Color text = const Color(0xFF111114);
-  static Color sub = const Color(0xFF6E6E76);
-  static Color chevron = const Color(0xFFB9B9BF);
-  static Color toggleOff = const Color(0xFFDCDCE1);
-  static Color red = const Color(0xFFD9302C);
+  static Color dialog = const Color(0xFF1F1F21);
+  static Color soft = const Color(0xFF29292A);
+  static Color segment = const Color(0xFF29292A);
+  static Color line = const Color(0xFF373738);
+  static Color rowLine = const Color(0xFF2A2A2B);
+  static Color green = Look.pearl;
+  /// Words and icons that lie on [green].
+  static Color on = Look.ink;
+  /// Words and icons on the big pearl cards: dark in both modes.
+  static const Color onCard = Look.ink;
+  static const Color onCardSub = Color(0xB3221C14);
+  static const Color onCardLine = Color(0x40221C14);
+  static Color greenDark = const Color(0xFFCDB994);
+  static Color icon = Look.pearl;
+  static Color greenSoft = const Color(0xFF35322C);
+  static Color logo = Look.pearl;
+  static Color text = const Color(0xFFFAF8F5);
+  static Color sub = const Color(0xFFABA8A2);
+  static Color chevron = const Color(0xFF85827D);
+  static Color toggleOff = const Color(0xFF4A4948);
+  static Color red = const Color(0xFFFF8A80);
   static Color glassBorder = Colors.white;
-  static Color glassShine = Colors.white.withAlpha(60);
+
+  /// The filled buttons: a little lighter on one side.
+  static List<Color> get fill => dark ? const [Color(0xFFFBF4E8), Color(0xFFD9C6A7)] : const [Color(0xFF7D6747), Color(0xFF594629)];
+  static LinearGradient get fillG => LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: fill);
 
   static void apply(bool isDark) {
     dark = isDark;
-    final a = Look.readable(seed, isDark);
-    bg = isDark ? const Color(0xFF000000) : const Color(0xFFF4F5F8);
-    card = isDark ? const Color(0xFF1A1A1D) : const Color(0xFFFFFFFF);
-    dialog = isDark ? const Color(0xFF1A1A1D) : const Color(0xFFFFFFFF);
-    soft = isDark ? const Color(0xFF26262A) : const Color(0xFFECEEF3);
-    segment = isDark ? const Color(0xFF26262A) : const Color(0xFFE2E5EC);
-    line = isDark ? const Color(0xFF323237) : const Color(0xFFDCDFE7);
-    rowLine = isDark ? const Color(0xFF2A2A2F) : const Color(0xFFE7E9EF);
-    green = a;
-    icon = a;
-    greenDark = Color.lerp(a, Colors.black, 0.28)!;
-    greenSoft = Color.lerp(a, isDark ? const Color(0xFF1A1A1D) : Colors.white, isDark ? 0.72 : 0.87)!;
-    logo = seed;
-    text = isDark ? const Color(0xFFF7F7F8) : const Color(0xFF111114);
-    sub = isDark ? const Color(0xFFB3B3BA) : const Color(0xFF5B5C66);
-    chevron = isDark ? const Color(0xFF85858D) : const Color(0xFF9798A2);
-    toggleOff = isDark ? const Color(0xFF47474D) : const Color(0xFFC6C9D2);
-    red = isDark ? const Color(0xFFFF7A72) : const Color(0xFFC62824);
-    glassBorder = Colors.white.withAlpha(isDark ? 26 : 235);
-    glassShine = Colors.white.withAlpha(isDark ? 10 : 60);
+    Color c(int d, int l) => Color(isDark ? d : l);
+    bg = c(0xFF111112, 0xFFF8F4ED);
+    card = c(0xFF1D1D1E, 0xFFFFFFFF);
+    dialog = c(0xFF1F1F21, 0xFFFFFDFA);
+    soft = c(0xFF29292A, 0xFFF0E9DD);
+    segment = c(0xFF29292A, 0xFFEAE1D2);
+    line = c(0xFF373738, 0xFFE2D9CA);
+    rowLine = c(0xFF2A2A2B, 0xFFEDE5D8);
+    green = c(0xFFEADCC6, 0xFF6B5638);
+    on = c(0xFF221C14, 0xFFFFFFFF);
+    icon = green;
+    greenDark = c(0xFFCDB994, 0xFF4D3D26);
+    greenSoft = c(0xFF35322C, 0xFFF1E7D6);
+    logo = green;
+    text = c(0xFFFAF8F5, 0xFF211B14);
+    sub = c(0xFFABA8A2, 0xFF6E6559);
+    chevron = c(0xFF85827D, 0xFFA2988A);
+    toggleOff = c(0xFF4A4948, 0xFFCFC6B8);
+    red = c(0xFFFF8A80, 0xFFBE2B25);
+    glassBorder = isDark ? Colors.white.withAlpha(13) : const Color(0x14594629);
   }
 }
 
@@ -111,11 +118,12 @@ ThemeData appTheme() {
       brightness: VC.dark ? Brightness.dark : Brightness.light,
       seedColor: VC.green,
       primary: VC.green,
+      onPrimary: VC.on,
       surface: VC.bg,
       onSurface: VC.text,
     ),
   );
-  final letters = GoogleFonts.interTextTheme(base.textTheme).apply(bodyColor: VC.text, displayColor: VC.text);
+  final letters = base.textTheme.apply(fontFamily: 'Poppins', bodyColor: VC.text, displayColor: VC.text);
   return base.copyWith(
     textTheme: letters,
     appBarTheme: AppBarTheme(
@@ -138,7 +146,7 @@ ThemeData appTheme() {
     }),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
-      backgroundColor: VC.dark ? const Color(0xFF2C2C32) : const Color(0xFF1C1C20),
+      backgroundColor: VC.dark ? const Color(0xFF333234) : const Color(0xFF2B241B),
       contentTextStyle: letters.bodyMedium!.copyWith(color: Colors.white, fontSize: 16),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
     ),
@@ -146,14 +154,14 @@ ThemeData appTheme() {
     bottomSheetTheme: BottomSheetThemeData(backgroundColor: VC.dialog, surfaceTintColor: Colors.transparent, shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(34)))),
     popupMenuTheme: PopupMenuThemeData(color: VC.dialog, surfaceTintColor: Colors.transparent, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22))),
     dividerColor: VC.rowLine,
-    filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(backgroundColor: VC.green, foregroundColor: Colors.white, shape: const StadiumBorder())),
+    filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(backgroundColor: VC.green, foregroundColor: VC.on, shape: const StadiumBorder())),
     outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(foregroundColor: VC.text, side: BorderSide(color: VC.line), shape: const StadiumBorder())),
     textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: VC.green)),
     progressIndicatorTheme: ProgressIndicatorThemeData(color: VC.green),
     tabBarTheme: TabBarThemeData(indicatorColor: VC.green, labelColor: VC.text, unselectedLabelColor: VC.sub, dividerColor: Colors.transparent, indicatorSize: TabBarIndicatorSize.label, labelStyle: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700)),
     listTileTheme: ListTileThemeData(iconColor: VC.text, textColor: VC.text),
     switchTheme: SwitchThemeData(
-      thumbColor: const WidgetStatePropertyAll(Colors.white),
+      thumbColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? VC.on : Colors.white),
       trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? VC.green : VC.toggleOff),
       trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
     ),
@@ -194,30 +202,27 @@ BoxDecoration glass(double radius, {bool solid = false}) => BoxDecoration(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
         colors: VC.dark
-            ? const [Color(0xF7202024), Color(0xF71A1A1D)]
-            : const [Color(0xFAFFFFFF), Color(0xF7FFFFFF)],
+            ? const [Color(0xFF1F1F20), Color(0xFF1C1C1D)]
+            : const [Color(0xFFFFFFFF), Color(0xFFFFFFFF)],
       ),
       borderRadius: BorderRadius.circular(radius),
       border: Border.all(color: VC.glassBorder, width: .8),
-      boxShadow: [BoxShadow(color: Colors.black.withAlpha(VC.dark ? 60 : (solid ? 30 : 16)), blurRadius: solid ? 26 : 20, offset: const Offset(0, 7))],
+      boxShadow: solid ? [BoxShadow(color: Colors.black.withAlpha(VC.dark ? 90 : 34), blurRadius: 26, offset: const Offset(0, 9))] : VC.dark ? null : const [BoxShadow(color: Color(0x0F594629), blurRadius: 18, offset: Offset(0, 6))],
     );
 
-/// A coloured app icon, like on an iPhone.
+/// The icon of a tool or a row: the app's one colour on a quiet circle. [color] is only used for the places that must stand out.
 class AppIcon extends StatelessWidget {
   final IconData icon;
   final Color color;
   final double size;
-  const AppIcon(this.icon, this.color, {super.key, this.size = 32});
+  final bool fill; // on the strong colour (it is on, or it is the main thing of a page)
+  const AppIcon(this.icon, this.color, {super.key, this.size = 32, this.fill = false});
   @override
   Widget build(BuildContext context) => Container(
         width: size,
         height: size,
-        decoration: BoxDecoration(
-          gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color.lerp(color, Colors.white, .3)!, color]),
-          borderRadius: BorderRadius.circular(size * .28),
-          boxShadow: size > 44 ? [BoxShadow(color: Colors.black.withAlpha(24), blurRadius: 10, offset: const Offset(0, 4))] : null,
-        ),
-        child: Icon(icon, color: Colors.white, size: size * .56),
+        decoration: BoxDecoration(shape: BoxShape.circle, color: fill ? null : VC.soft, gradient: fill ? VC.fillG : null),
+        child: Icon(icon, color: fill ? VC.on : VC.icon, size: size * (size > 50 ? .44 : .54)),
       );
 }
 
@@ -237,7 +242,39 @@ class IconBubble extends StatelessWidget {
       );
 }
 
-/// Full-width green button.
+/// The strong button of a page.
+class FillButton extends StatelessWidget {
+  final Widget child;
+  final VoidCallback? onPressed;
+  final double height;
+  final EdgeInsetsGeometry padding;
+  const FillButton({super.key, required this.child, this.onPressed, this.height = 56, this.padding = const EdgeInsets.symmetric(horizontal: 22)});
+  @override
+  Widget build(BuildContext context) => Opacity(
+        opacity: onPressed == null ? .55 : 1,
+        child: DecoratedBox(
+          decoration: ShapeDecoration(shape: const StadiumBorder(), gradient: VC.fillG),
+          child: FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.transparent,
+              disabledBackgroundColor: Colors.transparent,
+              foregroundColor: VC.on,
+              disabledForegroundColor: VC.on,
+              shadowColor: Colors.transparent,
+              shape: const StadiumBorder(),
+              padding: padding,
+              minimumSize: Size(64, height),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              textStyle: Theme.of(context).textTheme.labelLarge!.copyWith(fontSize: 17, fontWeight: FontWeight.w600),
+            ),
+            onPressed: onPressed,
+            child: child,
+          ),
+        ),
+      );
+}
+
+/// The same over the full width, with words.
 class GreenButton extends StatelessWidget {
   final String label;
   final VoidCallback? onPressed;
@@ -245,18 +282,12 @@ class GreenButton extends StatelessWidget {
   const GreenButton(this.label, {super.key, this.onPressed, this.busy = false});
   @override
   Widget build(BuildContext context) => SizedBox(
-        height: 54,
+        height: 56,
         width: double.infinity,
-        child: FilledButton(
-          style: FilledButton.styleFrom(
-            backgroundColor: VC.green,
-            foregroundColor: Colors.white,
-            shape: const StadiumBorder(),
-            textStyle: Theme.of(context).textTheme.labelLarge!.copyWith(fontSize: 18, fontWeight: FontWeight.w600),
-          ),
+        child: FillButton(
           onPressed: busy ? null : onPressed,
           child: busy
-              ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
+              ? SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: VC.on))
               : FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1)), // long words get smaller, they never break the button
         ),
       );
@@ -273,7 +304,7 @@ class ThemeCtl extends ChangeNotifier {
   Future<void> init() async {
     _p = await SharedPreferences.getInstance();
     VC.dark = _p.getBool('zanoraDark') ?? true;
-    await Look.I.init();
+    await Look.init();
     VC.apply(VC.dark);
     _bars();
   }
@@ -285,7 +316,6 @@ class ThemeCtl extends ChangeNotifier {
     VC.apply(v);
     _bars();
     await _p.setBool('zanoraDark', v);
-    await Look.I.paint();
     _all();
   }
 

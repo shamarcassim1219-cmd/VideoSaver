@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../core/account_api.dart';
 import '../core/bot_api.dart';
 import '../core/lang.dart';
+import '../core/look.dart';
 import '../core/theme.dart';
 import 'buy_screen.dart';
 
@@ -126,20 +127,20 @@ class _TelegramAddCardState extends State<TelegramAddCard> {
           Container(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
             decoration: const BoxDecoration(
-              gradient: LinearGradient(colors: [Color(0xFF229ED9), Color(0xFF1B7FAE)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+              gradient: LinearGradient(colors: Look.card, begin: Alignment.topLeft, end: Alignment.bottomRight),
             ),
             child: Row(children: [
               Container(
                 width: 48,
                 height: 48,
-                decoration: BoxDecoration(color: Colors.white.withAlpha(40), borderRadius: BorderRadius.circular(14)),
-                child: const Icon(Icons.send_rounded, color: Colors.white, size: 26),
+                decoration: BoxDecoration(color: VC.onCard.withAlpha(26), borderRadius: BorderRadius.circular(14)),
+                child: const Icon(Icons.send_rounded, color: VC.onCard, size: 26),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(tr('tgAddTitle'), style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
-                  Text(tr('tgAddSub'), style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
+                  Text(tr('tgAddTitle'), style: const TextStyle(color: VC.onCard, fontSize: 18, fontWeight: FontWeight.w800)),
+                  Text(tr('tgAddSub'), style: const TextStyle(color: VC.onCardSub, fontSize: 12.5)),
                 ]),
               ),
               Container(

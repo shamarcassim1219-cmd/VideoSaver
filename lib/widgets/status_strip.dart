@@ -11,7 +11,7 @@ class StatusRing extends StatelessWidget {
   final List<bool> seen;
   final double size;
   final Color fresh, old;
-  const StatusRing({super.key, required this.child, required this.seen, this.size = 62, this.fresh = const Color(0xFF2B62D9), this.old = const Color(0xFFB9C0BC)});
+  const StatusRing({super.key, required this.child, required this.seen, this.size = 62, this.fresh = const Color(0xFFEADCC6), this.old = const Color(0xFFB9C0BC)});
   @override
   Widget build(BuildContext context) => SizedBox(
         width: size,
@@ -83,7 +83,7 @@ class StatusHeader extends SliverPersistentHeaderDelegate {
     return ClipRect(
       child: Stack(fit: StackFit.expand, children: [
       ColoredBox(color: color),
-      if (gradient == null) Positioned(left: 0, right: 0, top: 0, height: MediaQuery.sizeOf(context).height, child: const Wash()),
+      if (gradient == null) Positioned(left: 0, right: 0, top: 0, height: MediaQuery.sizeOf(context).height, child: DecoratedBox(decoration: pageBack())),
       Container(
       decoration: BoxDecoration(gradient: gradient),
       padding: EdgeInsets.only(top: top),
@@ -118,7 +118,7 @@ class StatusHeader extends SliverPersistentHeaderDelegate {
                                 bottom: 0,
                                 child: GestureDetector(
                                   onTap: x.onAdd ?? x.onTap,
-                                  child: CircleAvatar(radius: 11, backgroundColor: VC.bg, child: CircleAvatar(radius: 9.5, backgroundColor: VC.green, child: const Icon(Icons.add_rounded, size: 15, color: Colors.white))),
+                                  child: CircleAvatar(radius: 11, backgroundColor: VC.bg, child: CircleAvatar(radius: 9.5, backgroundColor: VC.green, child: Icon(Icons.add_rounded, size: 15, color: VC.on))),
                                 ),
                               ),
                           ]),

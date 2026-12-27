@@ -19,6 +19,7 @@ import '../core/nav.dart';
 import '../core/nav_hide.dart';
 import '../core/pill_nav.dart';
 import '../core/remote.dart';
+import '../core/wa_push.dart';
 import '../music/social.dart';
 import 'blocked_screen.dart';
 import 'gift_claim.dart';
@@ -72,6 +73,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
     Remote.I.startPolling();
     activeTab.value = _tabKey();
     Ads.I.sync();
+    WaPush.I.sync();
     // Update checks no longer run just from opening/resuming the app (that was popping the
     // sheet up too often). They now only show when this launch came from tapping the
     // "update ready" notification (see MainActivity.kt / PushService.kt) or from the
@@ -117,6 +119,11 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
           _music(tab: 3, open: r.startsWith('zen:chat:') ? r.substring(4) : '');
         }
       }
+    } else if (r == 'chats' || r.startsWith('wa:chat:')) {
+      if (!BotApi.I.linked) return;
+      chatsApp.value = 'wa';
+      tabRequest.value = 'chats';
+      if (r.length > 8) Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatPage(jid: r!.substring(8), name: ChatsPage.nameOf(r.substring(8)))));
     } else if (r == 'music') {
       if (Music.here && !Remote.I.isOff('music')) _music();
     } else if (r == 'support') {
@@ -209,6 +216,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
       Remote.I.startPolling();
       LoginAsks.I.start(Navigator.of(context));
       appUpdater.probe();
+      WaPush.I.sync();
       _handleRoute().then((_) => _handleShare());
     } else if (s == AppLifecycleState.paused) {
       LoginAsks.I.stop();
@@ -278,15 +286,19 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
                               // Music only where it is: not on the iPhone, not when it is switched off
                               final music = Music.here && !Remote.I.isOff('music') && !Social.I.closed.value;
                               final items = [
-                                PillItem(Icons.home_rounded, tr('tabBots')),
-                                PillItem(Icons.chat_bubble_rounded, tr('tChats'), badge: ChatsPage.unread.value),
+                                PillItem(Icons.home_rounded, tr('tabBots'), off: Icons.home_outlined),
+                                PillItem(Icons.chat_bubble_rounded, tr('tChats'), off: Icons.chat_bubble_outline_rounded, badge: ChatsPage.unread.value),
                                 if (music) PillItem(Icons.music_note_rounded, tx('Music')),
-                                PillItem(Icons.settings_rounded, tr('tabSettings'), badge: appUpdater.available.value == null ? 0 : -1),
+                                PillItem(Icons.settings_rounded, tr('tabSettings'), off: Icons.settings_outlined, badge: appUpdater.available.value == null ? 0 : -1),
                               ];
-                              return PillNav(
+                              return Center(
+                                heightFactor: 1,
+                                child: PillNav(
+                                bare: true,
                                 items: items,
                                 selected: _tab == 2 ? items.length - 1 : _tab,
                                 onSelect: (i) => i < 2 ? _go(i) : i == items.length - 1 ? _go(2) : _music(),
+                                ),
                               );
                             },
                           ),

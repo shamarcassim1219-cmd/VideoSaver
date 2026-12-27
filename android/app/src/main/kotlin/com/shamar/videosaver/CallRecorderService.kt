@@ -119,7 +119,7 @@ class CallRecorderService : Service() {
     @Suppress("DEPRECATION")
     private fun notification(text: String): Notification {
         val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else Notification.Builder(this)
-        if (Build.VERSION.SDK_INT >= 21) b.setColor(0xFF1B7F5A.toInt())
+        if (Build.VERSION.SDK_INT >= 21) b.setColor(0xFF9C7E55.toInt())
         return b.setSmallIcon(R.drawable.ic_stat_msbot)
             .setContentTitle("Zanora call recorder")
             .setContentText(text)

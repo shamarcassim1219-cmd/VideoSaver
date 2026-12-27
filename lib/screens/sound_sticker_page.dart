@@ -653,7 +653,7 @@ class _SoundStickerPageState extends State<SoundStickerPage> {
             height: 50,
             child: FilledButton.icon(
               onPressed: _busy ? null : _send,
-              icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white)) : const Icon(Icons.send_rounded),
+              icon: _busy ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.4, color: VC.on)) : Icon(Icons.send_rounded),
               label: Text(_busy ? tx('Making your sound sticker...') : tx('Make & send')),
             ),
           ),
