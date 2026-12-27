@@ -87,6 +87,28 @@ String _firstLink(String t) {
   return m == null ? '' : _cleanLink(m.group(0)!);
 }
 
+final RegExp _waRe = RegExp(r'```([\s\S]+?)```|(?<![\w*])\*(?=\S)([^*\n]*?\S)\*(?![\w*])|(?<![\w_])_(?=\S)([^_\n]*?\S)_(?![\w_])|(?<![\w~])~(?=\S)([^~\n]*?\S)~(?![\w~])');
+
+/// *bold*, _slanted_, ~struck~ and ```code```, written like in WhatsApp.
+List<InlineSpan> waSpans(String t) {
+  final out = <InlineSpan>[];
+  var i = 0;
+  for (final m in _waRe.allMatches(t)) {
+    if (m.start > i) out.add(TextSpan(text: t.substring(i, m.start)));
+    if (m[1] != null) {
+      out.add(TextSpan(text: m[1], style: const TextStyle(fontFamily: 'monospace')));
+    } else {
+      out.add(TextSpan(
+        style: m[2] != null ? const TextStyle(fontWeight: FontWeight.w700) : m[3] != null ? const TextStyle(fontStyle: FontStyle.italic) : const TextStyle(decoration: TextDecoration.lineThrough),
+        children: waSpans(m[2] ?? m[3] ?? m[4]!),
+      ));
+    }
+    i = m.end;
+  }
+  if (i < t.length) out.add(TextSpan(text: t.substring(i)));
+  return out;
+}
+
 /// Message text where every link can be tapped (opens in the browser / the matching app).
 class _LinkText extends StatefulWidget {
   final String text;
@@ -121,7 +143,7 @@ class _LinkTextState extends State<_LinkText> {
     final spans = <InlineSpan>[];
     var i = 0;
     for (final m in _linkRe.allMatches(t)) {
-      if (m.start > i) spans.add(TextSpan(text: t.substring(i, m.start)));
+      if (m.start > i) spans.addAll(waSpans(t.substring(i, m.start)));
       final raw = m.group(0)!;
       final clean = _cleanLink(raw);
       final rec = TapGestureRecognizer()..onTap = () => widget.onOpen(clean);
@@ -130,7 +152,7 @@ class _LinkTextState extends State<_LinkText> {
       if (clean.length < raw.length) spans.add(TextSpan(text: raw.substring(clean.length)));
       i = m.end;
     }
-    if (i < t.length) spans.add(TextSpan(text: t.substring(i)));
+    if (i < t.length) spans.addAll(waSpans(t.substring(i)));
     return Text.rich(TextSpan(style: widget.style, children: spans));
   }
 }

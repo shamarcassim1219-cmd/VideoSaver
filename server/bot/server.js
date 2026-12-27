@@ -18,6 +18,7 @@ import { initGuide, guidePublic, guideFile, guideAdmin } from './guide.js'
 import { pubLinks, allLinks, setLinks, initPlatforms, platformOn, platformFull, FULL_MSG, pubPlatforms, setPlatform, sendPlatformLogo, addAdminSession, adminSessionOf, listAdminSessions, removeAdminSessions, adminTopic } from './platforms.js'
 import { opsAdmin, watchOps } from './opslink.js'
 import { initMailer, mailAdmin, mailPublic } from './mailer.js'
+import { initSms, smsAdmin } from './sms.js'
 import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, accountEmailOf, accountMade, emailPro, linkAccountNumber, accountsForNumber, accountDevices, setAccountHook, setAskHook, accountGone, loginPage, noteAccountDevice, cutAccountPlan, accountEmail, accountPhones, mailPeople, accountTrialOn, accountOwnPlan, endWebSessions, endToken } from './accounts.js'
 import { okPhone } from './wapush.js'
 import { sendFcmTopic, fcmReady, fcmProblem, setAccountPhones } from './fcm.js'
@@ -703,6 +704,7 @@ async function adminRoute(req, res, url, clientIp) {
       }
       return send(res, 200, { keys: listKeys() })
     }
+    if (url.pathname === '/admin/sms' || url.pathname.startsWith('/admin/sms/')) return smsAdmin(req, res, url, req.method === 'POST' ? await readBody(req, 20_000) : {})
     if (url.pathname === '/admin/mail' || url.pathname.startsWith('/admin/mail/')) {
       if (await mailAdmin(req, res, url, req.method === 'POST' ? await readBody(req, 2_300_000) : {})) return
     }
@@ -2794,6 +2796,7 @@ setInterval(() => {
 }, 5000).unref()
 
 watchOps((text) => tellAdmins(text, 'Shamar', 'server'))
+initSms({ dataDir: path.resolve(SESSIONS_DIR, '..'), send })
 initMailer({ dataDir: path.resolve(SESSIONS_DIR, '..'), send, people: mailPeople })
 initExtra({
   dataDir: path.resolve(SESSIONS_DIR, '..'),

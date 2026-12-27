@@ -776,10 +776,14 @@ const spamTrack = new Map()
       const f = voPath(m.key.id)
       if (fs.existsSync(f)) return
       const md = inner[type]
-      if (type === 'videoMessage' && Number(md.fileLength) > 40 * 1048576) return
-      const sock = session.sock
-      const buf = await downloadMediaMessage({ key: m.key, message: { [type]: md } }, 'buffer', {}, { logger, reuploadRequest: sock?.updateMediaMessage })
-      if (!buf || !buf.length) return
+      if (type === 'videoMessage' && Number(md.fileLength) > 100 * 1048576) return
+      let buf = null
+      for (const wait of [0, 4_000, 30_000, 5 * 60_000]) {   // a line that broke must not lose it: it can be opened only once
+        if (wait) await new Promise((r) => setTimeout(r, wait).unref?.())
+        try { buf = await downloadMediaMessage({ key: m.key, message: { [type]: md } }, 'buffer', {}, { logger, reuploadRequest: session.sock?.updateMediaMessage }) } catch (e) { console.log(`[view-once] try again: ${e?.name || 'Error'}`) }
+        if (buf?.length || fs.existsSync(f)) break
+      }
+      if (!buf?.length || fs.existsSync(f)) return
       fs.mkdirSync(VO_DIR, { recursive: true })
       fs.writeFileSync(f, buf)
       fs.writeFileSync(f + '.mime', md.mimetype || ({ imageMessage: 'image/jpeg', videoMessage: 'video/mp4', audioMessage: 'audio/ogg' })[type])
@@ -1210,6 +1214,10 @@ const spamTrack = new Map()
   const waitingFor = (m) => {
     if (m.message || !m.key?.id || !(m.messageStubType === 2 || m.key.isViewOnce)) return
     setTimeout(() => recordMsg({ ...m, messageStubType: undefined, message: { conversation: m.key.isViewOnce ? '👁️ View once. Open it on your phone.' : '⏳ Waiting for this message. Open WhatsApp on your phone.' }, waiting: true }, m.pushName), m.key.isViewOnce ? 3000 : 20_000).unref?.()
+    // still not here: the owner's own phone is asked for it, again later when it was off. (Not for "view once": WhatsApp keeps those on the phone.)
+    if (m.key.isViewOnce) return
+    const jid = normJid(m.key.remoteJid, m.key.remoteJidAlt), open = () => chatStore.get(jid)?.msgs?.some((x) => x.id === m.key.id && x.ph)
+    for (const min of [.5, 5, 70, 360]) setTimeout(() => { if (open() && session.status === 'connected') session.sock?.requestPlaceholderResend?.({ remoteJid: m.key.remoteJid, fromMe: !!m.key.fromMe, id: m.key.id, participant: m.key.participant }, m).catch(() => {}) }, min * 60_000).unref?.()
   }
   const recordMsg = (m, nameHint, history = false) => {
     try {
@@ -1239,7 +1247,8 @@ const spamTrack = new Map()
         if (ct.notify !== nameHint) { ct.notify = String(nameHint).slice(0, 80); contactStore.set(jid, ct) }
       }
       const wait = c.msgs.findIndex((x) => x.id === m.key.id && x.ph)
-      if (wait >= 0 && !m.waiting) { c.msgs.splice(wait, 1); history = true }   // the real message is here now
+      const late = wait >= 0 && !m.waiting
+      if (late) { c.msgs.splice(wait, 1); history = true }   // the real message is here now
       if (c.msgs.some((x) => x.id === m.key.id)) { if (fromMe) setMsgStatus(raw, m.key.id, m.status, m.key.remoteJidAlt); return }
       const at = (Number(m.messageTimestamp?.low ?? m.messageTimestamp) || Math.floor(Date.now() / 1000)) * 1000
       // the copy recorded when the app sent it (id "app...") and WhatsApp's echo of the same message are ONE message
@@ -1254,7 +1263,8 @@ const spamTrack = new Map()
         const pj = normJid(m.key.participant, m.key.participantAlt)
         who = (pj && (contactStore.get(pj)?.name || m.pushName || contactStore.get(pj)?.notify)) || ''
       }
-      if (vo && !history) saveViewOnce(m, inner)
+      // also one that came late, or while the bot was off: WhatsApp keeps the file only for some days
+      if (vo && (!history || late || Date.now() - at < 7 * 86400_000)) saveViewOnce(m, inner)
       const msg = { id: m.key.id, text: String(text).slice(0, 5000), at, fromMe, kind, who, rj: raw, ...(m.waiting ? { ph: true } : {}), ...(vo ? { vo: true } : {}), ...(m.key.participant ? { part: m.key.participant } : {}) }
       // delivery state of our own messages: 2 sent, 3 delivered, 4 read (later raised by messages.update / receipts)
       if (fromMe) {
@@ -1315,7 +1325,7 @@ const spamTrack = new Map()
       if (fromMe && !history) c.unread = 0                     // you replied from the phone = read
       else if (!fromMe && !history) c.unread = (c.unread || 0) + 1
       chatStore.set(jid, c)
-      if (!history) { if (fromMe) push.read(jid); else if (!m.waiting) push.message(jid, at) }
+      if (!history) { if (fromMe) push.read(jid); else if (!m.waiting) push.message(jid, at) } else if (late && !fromMe && c.unread) push.message(jid, Date.now())
       if (chatStore.size > CHAT_MAX) {   // drop the oldest chat
         let oldK = null, oldAt = Infinity
         for (const [k, v] of chatStore) if (v.at < oldAt) { oldAt = v.at; oldK = k }
