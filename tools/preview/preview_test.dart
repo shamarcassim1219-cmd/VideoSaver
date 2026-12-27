@@ -1015,6 +1015,18 @@ void main() {
   List<Song> songs() => songsNow();
   // ignore: unused_element
   List<Song> songs0() => MusicApi.songsIn(jsonDecode(File('tools/preview/music/s_song.json').readAsStringSync()));
+  shot('m1_artists', () {
+    testArtists([for (final n in ['Mihiran', 'Dilu Beats', 'Bathiya and Santhush', 'Raveen Tharuka', 'Yasas']) MusicPage('UC$n', n, '1M', '')]);
+    Music.I.test(songs(), position: 61000);
+    return const MusicPageHome();
+  }, then: (t) async {
+    expect(find.text('Popular artists'), findsOneWidget);
+    await t.drag(find.byType(CustomScrollView).first, const Offset(0, -560));
+    await _wait(t, 8);
+    expect(find.text('More like'), findsWidgets);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/m1_like.png'));
+    testArtists(const []);
+  });
   shot('m1_home', () { Music.I.test(songs(), position: 61000); return const MusicPageHome(); });
   shot('m1_home_light', () { VC.apply(false); Music.I.test(songs(), i: 1, position: 61000); return const MusicPageHome(); });
   shot('m2_search', () { Music.I.test([]); return const MusicSearch(); }, then: (t) async {

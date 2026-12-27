@@ -34,6 +34,7 @@ import 'social.dart';
 import 'taste.dart';
 
 part 'music_card.dart';
+part 'music_artists.dart';
 part 'music_home.dart';
 part 'music_lists.dart';
 part 'music_people.dart';
@@ -521,6 +522,7 @@ class _HomeTabState extends State<_HomeTab> {
     if (_bad) setState(() => _bad = false);
     try {
       await _Fresh.load(again: again);
+      unawaited(_Artists.load(again: again));
       if (mounted) _next();
     } catch (_) {
       if (mounted) setState(() => _bad = _Fresh.top.value == null);
@@ -559,11 +561,13 @@ class _HomeTabState extends State<_HomeTab> {
               ]),
             )
           else ...[
-            _titleRow(tx('Top picks for you')),
+            const _ArtistRow(),
+            _titleRow(tx(Music.I.recent.length > 4 ? 'Based on what you listen to' : 'Top picks for you')),
             if (top == null) const _Wait(height: 300) else _TopPicks(_picks()),
+            const _MoreLike(0),
             if (Music.I.recent.length > 2) _shelfOf(context, tx('Recently played'), Music.I.recent),
             if (top != null) ...[_titleRow(tx('Trending')), _BigCards(_Fresh.trending, key: ObjectKey(_Fresh.trending))],
-            for (final (i, r) in _Fresh.rows.indexed) i.isEven ? _CoverRow(r, key: ObjectKey(r)) : _TripleRow(r, key: ObjectKey(r)),
+            for (final (i, r) in _Fresh.rows.indexed) ...[i.isEven ? _CoverRow(r, key: ObjectKey(r)) : _TripleRow(r, key: ObjectKey(r)), if (i < 2) _MoreLike(i + 1)],
             if (_more.songs.isNotEmpty) _titleRow(tx('New for you')),
           ],
         ]),

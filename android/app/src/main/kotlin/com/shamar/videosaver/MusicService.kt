@@ -110,6 +110,8 @@ class MusicService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         player = make(FxProcessor(), true)
+        // the beginning of the next song is got as soon as this one plays: Next starts at once
+        player.preloadConfiguration = ExoPlayer.PreloadConfiguration(12_000_000L)
         tail = make(tailFx, false)
         player.addListener(object : Player.Listener {
             override fun onPositionDiscontinuity(a: Player.PositionInfo, b: Player.PositionInfo, reason: Int) {
