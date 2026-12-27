@@ -50,5 +50,8 @@ final ValueNotifier<String?> tabRequest = ValueNotifier(null);
 /// Opens the Chats tab with this app: 'wa' or 'tg' (null = as it was).
 final ValueNotifier<String?> chatsApp = ValueNotifier(null);
 
+/// Which app the Chats tab shows now, 'wa' or 'tg': Home shows the messages of the same one.
+final ValueNotifier<String> chatsNow = ValueNotifier('wa');
+
 /// Asks for the music pages (goes up by one for each ask).
 final ValueNotifier<int> musicAsk = ValueNotifier(0);

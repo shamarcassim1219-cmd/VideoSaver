@@ -331,6 +331,11 @@ final _mock = MockClient((r) async {
       {'id': 'mi', 'kind': 'text', 'text': 'Info please', 'fromMe': true, 'st': 4, 'at': now - 500000, 'dt': now - 400000, 'rt': now - 300000},
     ]});
   }
+  if (p == '/api/tgu/chats') {
+    return _j({'ok': true, 'chats': [
+      for (final (i, n) in ['Family', 'Sahan'].indexed) {'id': '$i', 'title': n, 'type': i == 0 ? 'group' : 'private', 'last': 'Hi', 'at': now - 60000 * (i + 1), 'unread': i * 5},
+    ]});
+  }
   if (p == '/api/chats') {
     return _j({'ok': true, 'rev': 'c1', 'same': r.url.queryParameters['rev'] == 'c1', 'chats': [
       for (final (i, n) in ['Kasun', 'Nimali', 'Blocked one'].indexed)
@@ -794,6 +799,18 @@ void main() {
     await t.tap(find.text('go'));
     await _wait(t, 8);
     expect(find.text('Developed by Shamzzz'), findsOneWidget);
+  });
+  shot('Z7_telegram', () { _managing = true; return const Scaffold(body: HomeScreen()); }, then: (t) async {
+    addTearDown(() => _managing = false);
+    await t.runAsync(() => BotApi.I.saveTgu('x'));
+    chatsNow.value = 'tg';
+    await _wait(t, 8);
+    expect(find.text('5'), findsWidgets);
+    expect(find.text('Family'), findsOneWidget);
+    expect(find.text('Kasun'), findsNothing);
+    chatsNow.value = 'wa';
+    await t.runAsync(() => BotApi.I.clearTgu());
+    await _wait(t, 2);
   });
   shot('Z6_notify', () => const NotifyPage(), then: (t) async {
     expect(find.text('Show message text'), findsOneWidget);

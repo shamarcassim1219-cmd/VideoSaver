@@ -27,6 +27,24 @@ class TgAccountPage extends StatefulWidget {
 
   /// Unread messages of all Telegram chats.
   static final unread = ValueNotifier<int>(0);
+
+  /// The newest chats, for Home.
+  static final list = ValueNotifier<List<Map<String, dynamic>>>(const []);
+  static void _tell(List<Map<String, dynamic>> l) {
+    list.value = l;
+    unread.value = l.fold(0, (a, c) => a + ((c['unread'] as num?) ?? 0).toInt());
+  }
+
+  static Future<void> count() async {
+    if (BotApi.I.tguToken.isEmpty) return _tell(const []);
+    try {
+      final r = await BotApi.I.tgu('chats', {'limit': 100});
+      _tell([for (final e in (r['chats'] as List?) ?? const []) (e as Map).cast<String, dynamic>()]);
+    } catch (_) {}
+  }
+
+  static Widget face(Map c, double size) => ClipOval(child: TgAvatar(chat: c['id'].toString(), title: c['title'].toString(), type: c['type'].toString(), account: true, size: size));
+  static Widget chat(Map c) => _TguChatPage(id: c['id'].toString(), title: c['title'].toString(), type: c['type'].toString());
   @override
   State<TgAccountPage> createState() => _TgAccountPageState();
 }
@@ -95,7 +113,7 @@ class _TgAccountPageState extends State<TgAccountPage> with AutomaticKeepAliveCl
       setState(() {
         _chats = ((r['chats'] as List?) ?? const []).map((e) => (e as Map).cast<String, dynamic>()).toList();
         _haveChats = true;
-        TgAccountPage.unread.value = _chats.fold(0, (a, c) => a + ((c['unread'] as num?) ?? 0).toInt());
+        TgAccountPage._tell(_chats);
         _err = '';
       });
     } on BotError catch (e) {

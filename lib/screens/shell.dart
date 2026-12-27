@@ -30,6 +30,7 @@ import 'chats_tab.dart';
 import 'home_screen.dart';
 import 'settings_screen.dart';
 import 'support_screen.dart';
+import 'tg_account.dart';
 import 'tools_pages.dart';
 import 'wallet_screen.dart';
 import 'whats_new.dart';
@@ -69,6 +70,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
     Remote.I.addListener(_onRemote);
     tabRequest.addListener(_onTab);
     chatsApp.addListener(_onChats);
+    SharedPreferences.getInstance().then((p) => chatsNow.value = p.getString('chatsApp') ?? 'wa');
     musicAsk.addListener(_music);
     Remote.I.startPolling();
     activeTab.value = _tabKey();
@@ -281,13 +283,13 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
                         NavSink(low: _low, child: Padding(
                           padding: EdgeInsets.fromLTRB(20, 6, 20, 14 + MediaQuery.viewPaddingOf(context).bottom),
                           child: ListenableBuilder(
-                            listenable: Listenable.merge([appUpdater.available, ChatsPage.unread, Social.I.closed]),
+                            listenable: Listenable.merge([appUpdater.available, ChatsPage.unread, TgAccountPage.unread, chatsNow, Social.I.closed]),
                             builder: (_, __) {
                               // Music only where it is: not on the iPhone, not when it is switched off
                               final music = Music.here && !Remote.I.isOff('music') && !Social.I.closed.value;
                               final items = [
                                 PillItem(Icons.home_rounded, tr('tabBots'), off: Icons.home_outlined),
-                                PillItem(Icons.chat_bubble_rounded, tr('tChats'), off: Icons.chat_bubble_outline_rounded, badge: ChatsPage.unread.value),
+                                PillItem(Icons.chat_bubble_rounded, tr('tChats'), off: Icons.chat_bubble_outline_rounded, badge: chatsNow.value == 'tg' ? TgAccountPage.unread.value : ChatsPage.unread.value),
                                 if (music) PillItem(Icons.music_note_rounded, tx('Music')),
                                 PillItem(Icons.settings_rounded, tr('tabSettings'), off: Icons.settings_outlined, badge: appUpdater.available.value == null ? 0 : -1),
                               ];

@@ -26,7 +26,7 @@ class ZTile extends StatelessWidget {
 class ZLetter extends StatelessWidget {
   final double size;
   final Color color;
-  const ZLetter(this.size, {super.key, this.color = const Color(0xFF111114)});
+  const ZLetter(this.size, {super.key, this.color = const Color(0xFF221C14)});
   @override
   Widget build(BuildContext context) => Text('Z', textScaler: TextScaler.noScaling, style: TextStyle(fontSize: size, height: 1, fontWeight: FontWeight.w800, color: color, decoration: TextDecoration.none));
 }
@@ -35,16 +35,15 @@ class _Corners extends CustomPainter {
   const _Corners();
   @override
   void paint(Canvas canvas, Size s) {
-    canvas.drawRect(Offset.zero & s, Paint()..color = Colors.white);
+    canvas.drawRect(Offset.zero & s, Paint()..color = const Color(0xFFF1E5D1));
     void at(double x, double y, Color c) {
       final o = Offset(s.width * x, s.height * y);
       canvas.drawCircle(o, s.width * .72, Paint()..shader = RadialGradient(colors: [c, c.withAlpha(0)]).createShader(Rect.fromCircle(center: o, radius: s.width * .72)));
     }
 
-    at(.15, .8, const Color(0xFF7CC4FF));
-    at(.85, .15, const Color(0xFFFFC37A));
-    at(.9, .85, const Color(0xFFB3A4FF));
-    at(.15, .15, const Color(0xFFFF9DBD));
+    at(.12, .1, const Color(0xFFFFFCF6));
+    at(.9, .9, const Color(0xFFC9AE84));
+    at(.95, .3, const Color(0xFFE3D0B0));
   }
 
   @override

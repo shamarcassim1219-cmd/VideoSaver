@@ -29,7 +29,7 @@ class _ChatsTabState extends State<ChatsTab> {
     chatsApp.addListener(_asked);
     activeTab.addListener(_seen);
     SharedPreferences.getInstance().then((p) {
-      if (mounted && chatsApp.value == null) setState(() => _app = p.getString('chatsApp') ?? 'wa');
+      if (mounted && chatsApp.value == null) setState(() => _app = chatsNow.value = p.getString('chatsApp') ?? 'wa');
     });
     _asked();
   }
@@ -55,6 +55,7 @@ class _ChatsTabState extends State<ChatsTab> {
 
   void _set(String a) {
     if (mounted) setState(() => _app = a);
+    chatsNow.value = a;
     SharedPreferences.getInstance().then((p) => p.setString('chatsApp', a));
   }
 

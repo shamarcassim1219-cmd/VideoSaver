@@ -3,6 +3,7 @@
 // The key stays on this server (GEMINI_API_KEY in /etc/ms-bot.env). Without it every message goes to the team, as before.
 import { AUTO, GROUPS, TG_AUTO, TG_GROUPS } from './data.js'
 import { TOOL_LIST } from './plans.js'
+import { noteAi, aiUse } from './ai-use.js'
 
 const KEY = () => process.env.GEMINI_API_KEY || ''
 const MODEL = () => (process.env.GEMINI_MODEL || 'gemini-3.8-flash').replace(/[^\w.-]/g, '')
@@ -11,7 +12,11 @@ const ALL_DAY = () => Number(process.env.SUPPORT_AI_TOTAL) || 1000      // answe
 let restUntil = 0
 // Cloudflare Workers AI (free: 10,000 neurons a day, about 150 answers). With CF_AI_TOKEN set it is used instead of Gemini.
 const CF_TOKEN = () => process.env.CF_AI_TOKEN || ''
-const CF_URL = () => `https://api.cloudflare.com/client/v4/accounts/${(process.env.CF_ACCOUNT_ID || 'e4ea771a8aa4a41ccfe087adb81e1c5e').replace(/\W/g, '')}/ai/run/${(process.env.CF_AI_MODEL || '@cf/google/gemma-4-26b-a4b-it').replace(/[^\w@/.-]/g, '')}`
+const CF_ACCOUNT = () => (process.env.CF_ACCOUNT_ID || 'e4ea771a8aa4a41ccfe087adb81e1c5e').replace(/\W/g, '')
+const CF_MODEL = () => (process.env.CF_AI_MODEL || '@cf/google/gemma-4-26b-a4b-it').replace(/[^\w@/.-]/g, '')
+const CF_URL = () => `https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT()}/ai/run/${CF_MODEL()}`
+/** What Shamar shows; null = Gemini, which does not say how much is left. */
+export const aiUsed = async () => (CF_TOKEN() ? aiUse({ token: CF_TOKEN(), account: CF_ACCOUNT() }) : null)
 export const aiReady = () => !!(CF_TOKEN() || KEY()) && Date.now() > restUntil
 
 let use = { day: '', all: 0, n: new Map() }
@@ -190,6 +195,7 @@ async function askCf(body) {
       })
     } catch (e) { why = `cloudflare no answer (${e?.name || 'Error'})`; continue }
     const j = await r.json().catch(() => null)
+    if (r.ok) noteAi(CF_MODEL(), j?.result?.usage)
     if (r.ok) return { candidates: [{ content: { parts: [{ text: String(j?.result?.choices?.[0]?.message?.content ?? j?.result?.response ?? '') }] } }] }
     why = `cloudflare http_${r.status} ${j?.errors?.[0]?.code || ''}`.trim()
     // a wrong token, or today's free part is used up: the team answers for a while

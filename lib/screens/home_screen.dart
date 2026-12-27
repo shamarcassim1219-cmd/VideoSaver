@@ -142,6 +142,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       if (_up == null && BotApi.I.pendingNumber.isNotEmpty && BotApi.I.linked && _code != null) _tap('wa');
     });
     ChatsPage.count();
+    _tgCount();
+    chatsNow.addListener(_tgCount);
     _loadPlatforms();
     // the cached account tier can be stale (e.g. the Local Team just changed it from the admin panel)
     AccountApi.I.refreshMe().then((_) {
@@ -161,6 +163,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       if (activeTab.value != 'home') return;
       _loadPlatforms();
       ChatsPage.count();
+      _tgCount();
       if (!BotApi.I.linked) {
         BotApi.I.refreshDevicePro().then((_) {
           if (mounted) setState(() {});
@@ -174,6 +177,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       if (activeTab.value != 'home') return; // hidden tab: no network, no rebuild
       if (BotApi.I.linked && (_code != null || _st == null || _st!['status'] != 'connected')) _refresh();
     });
+  }
+
+  /// Telegram's chats are only asked for while Telegram is the chosen app.
+  void _tgCount() {
+    if (chatsNow.value == 'tg') TgAccountPage.count();
   }
 
   void _numChanged(String v) {
@@ -194,6 +202,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   @override
   void dispose() {
     homeOpen.removeListener(_asked);
+    chatsNow.removeListener(_tgCount);
     _fold.dispose();
     _rise.dispose();
     _tall.dispose();
@@ -865,14 +874,15 @@ class _Hero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Listenable.merge([ChatsPage.fresh, ChatsPage.unread]),
+        listenable: Listenable.merge([ChatsPage.fresh, ChatsPage.unread, TgAccountPage.list, chatsNow]),
         builder: (context, _) {
-          final linked = BotApi.I.linked, n = linked ? ChatsPage.unread.value : 0;
-          final from = [for (final m in ChatsPage.lastList ?? const <Map>[]) if (((m['unread'] as num?) ?? 0) > 0) m].take(3).toList();
+          final tg = chatsNow.value == 'tg'; // the app that is chosen on Chats
+          final linked = tg ? BotApi.I.tguToken.isNotEmpty : BotApi.I.linked, n = !linked ? 0 : tg ? TgAccountPage.unread.value : ChatsPage.unread.value;
+          final from = [for (final m in tg ? TgAccountPage.list.value : ChatsPage.lastList ?? const <Map>[]) if (((m['unread'] as num?) ?? 0) > 0) m].take(3).toList();
           return MediaQuery.withClampedTextScaling(
             maxScaleFactor: 1,
             child: GestureDetector(
-              onTap: () => linked ? chatsApp.value = 'wa' : onLink(),
+              onTap: () => tg ? chatsApp.value = 'tg' : linked ? chatsApp.value = 'wa' : onLink(),
               child: Container(
                 clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
@@ -895,7 +905,7 @@ class _Hero extends StatelessWidget {
                                 Text(n > 999 ? '999+' : '$n', style: const TextStyle(fontSize: 58, height: 1.05, letterSpacing: -2.5, fontWeight: FontWeight.w700, color: VC.onCard)),
                                 Text(tx(n == 1 ? 'new message' : 'new messages'), style: const TextStyle(fontSize: 16, height: 1.2, fontWeight: FontWeight.w600, color: VC.onCard)),
                               ] else ...[
-                                Text(linked ? tx('All read') : 'WhatsApp', style: const TextStyle(fontSize: 28, height: 1.2, letterSpacing: -.8, fontWeight: FontWeight.w700, color: VC.onCard)),
+                                Text(linked ? tx('All read') : tg ? 'Telegram' : 'WhatsApp', style: const TextStyle(fontSize: 28, height: 1.2, letterSpacing: -.8, fontWeight: FontWeight.w700, color: VC.onCard)),
                                 Text(linked ? tx('No new messages') : tr('linkTitle'), style: const TextStyle(fontSize: 15.5, height: 1.3, fontWeight: FontWeight.w500, color: VC.onCardSub)),
                               ],
                             ]),
@@ -908,7 +918,7 @@ class _Hero extends StatelessWidget {
                               width: 44.0 + (from.length - 1) * 30,
                               height: 44,
                               child: Stack(children: [
-                                for (final (i, m) in from.indexed) Positioned(left: i * 30.0, child: Container(padding: const EdgeInsets.all(2.5), decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFFE6D6BA)), child: ChatsPage.face(m, 39))),
+                                for (final (i, m) in from.indexed) Positioned(left: i * 30.0, child: Container(padding: const EdgeInsets.all(2.5), decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFFE6D6BA)), child: tg ? TgAccountPage.face(m, 39) : ChatsPage.face(m, 39))),
                               ]),
                             ),
                           Container(
@@ -939,10 +949,11 @@ class _Recent extends StatelessWidget {
   const _Recent(this.rows);
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<int>(
-        valueListenable: ChatsPage.fresh,
-        builder: (context, _, __) {
-          final l = BotApi.I.linked ? (ChatsPage.lastList ?? const <Map>[]).take(rows).toList() : const <Map>[];
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Listenable.merge([ChatsPage.fresh, TgAccountPage.list, chatsNow]),
+        builder: (context, _) {
+          final tg = chatsNow.value == 'tg';
+          final l = tg ? TgAccountPage.list.value.take(rows).toList() : BotApi.I.linked ? (ChatsPage.lastList ?? const <Map>[]).take(rows).toList() : const <Map>[];
           if (l.isEmpty) return const SizedBox.shrink();
           return MediaQuery.withClampedTextScaling(
             maxScaleFactor: 1,
@@ -953,13 +964,13 @@ class _Recent extends StatelessWidget {
                   height: 68,
                   child: InkWell(
                     borderRadius: BorderRadius.circular(22),
-                    onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ChatPage(jid: m['jid'].toString(), name: m['name'].toString()))).then((_) => ChatsPage.count()),
+                    onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => tg ? TgAccountPage.chat(m) : ChatPage(jid: m['jid'].toString(), name: m['name'].toString()))).then((_) => tg ? TgAccountPage.count() : ChatsPage.count()),
                     child: Row(children: [
-                      ChatsPage.face(m, 50),
+                      tg ? TgAccountPage.face(m, 50) : ChatsPage.face(m, 50),
                       const SizedBox(width: 14),
                       Expanded(
                         child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(m['name'].toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16.5, height: 1.25, fontWeight: FontWeight.w600, color: VC.text)),
+                          Text((tg ? m['title'] : m['name']).toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16.5, height: 1.25, fontWeight: FontWeight.w600, color: VC.text)),
                           Text((m['last'] ?? '').toString().replaceAll('\n', ' '), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, height: 1.35, color: VC.sub)),
                         ]),
                       ),

@@ -2,7 +2,8 @@
 //  Zanebot: plan payments (bank slip + reference number) and in-app support (Report a problem + Help chat).
 //  Data: <data dir>/payments.json, <data dir>/support.json, pictures in <data dir>/uploads/.
 // =====================================================================
-import { aiReady, closing, supportAnswer, wantsHuman, helloText, wayText, forAll } from './support-ai.js'
+import { initAiUse } from './ai-use.js'
+import { aiReady, aiUsed, closing, supportAnswer, wantsHuman, helloText, wayText, forAll } from './support-ai.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
@@ -28,6 +29,7 @@ const saveSup = () => save('support.json', sup)
 
 export function initExtra(ctx) {
   C = ctx
+  initAiUse(file('ai-use.json'))
   pay = load('payments.json', pay)
   sup = load('support.json', sup)
   // help chats belong to the email account. The ones from before: to the account that holds their number, else to the first
@@ -722,7 +724,7 @@ export async function adminExtra(req, res, url) {
   // what the team teaches the AI helper, and a question to try it with
   if (p === '/admin/support/notes') {
     if (req.method === 'POST') { sup.notes = String(body.notes || '').replace(/\r/g, '').trim().slice(0, 6000); saveSup() }
-    return send(res, 200, { ok: true, notes: sup.notes || '', max: 6000, ai: aiReady() }), true
+    return send(res, 200, { ok: true, notes: sup.notes || '', max: 6000, ai: aiReady(), use: await aiUsed() }), true
   }
   if (p === '/admin/support/try' && req.method === 'POST') {
     const text = String(body.text || '').trim().slice(0, 1000)

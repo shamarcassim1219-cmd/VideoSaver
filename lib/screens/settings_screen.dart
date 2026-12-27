@@ -221,7 +221,7 @@ class _Group extends StatelessWidget {
       );
 }
 
-/// The name and the plan, the wallet, and the days of Pro that are left. The email is not shown. The plan is asked from the server every 30 s and each time the
+/// The name and the plan, the wallet, and the days of Pro that are left, with the email of the account. The plan is asked from the server every 30 s and each time the
 /// app comes back to the front, so Pro time added by the Local Team shows up without logging out.
 class _AccountHeader extends StatefulWidget {
   const _AccountHeader();
@@ -297,7 +297,7 @@ class _AccountHeaderState extends State<_AccountHeader> with WidgetsBindingObser
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, letterSpacing: -.3, color: VC.text)),
-                Text(pro ? '${Config.appName} Pro' : (parts.isNotEmpty ? parts : tr('accFree')), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, color: VC.sub)),
+                Text(AccountApi.I.email.isNotEmpty ? AccountApi.I.email : pro ? '${Config.appName} Pro' : (parts.isNotEmpty ? parts : tr('accFree')), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, color: VC.sub)),
               ]),
             ),
             Icon(Icons.chevron_right_rounded, color: VC.chevron),
