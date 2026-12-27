@@ -17,6 +17,8 @@ import 'package:videosaver/screens/chats_tab.dart';
 import 'package:videosaver/screens/cmd_page.dart';
 import 'package:videosaver/screens/home_screen.dart';
 import 'package:videosaver/screens/shell.dart';
+import 'package:videosaver/screens/pro_page.dart';
+import 'package:videosaver/core/packages.dart';
 import 'package:videosaver/screens/splash_screen.dart';
 import 'package:videosaver/screens/contact_screen.dart';
 import 'package:videosaver/screens/welcome_page.dart';
@@ -919,6 +921,25 @@ void main() {
     expect(rings.first, isNot(VC.green));
     expect(rings.last, VC.green);
   });
+  shot('p1_pro', () { Lang.I.code = 'si'; return const ProPage(); }, then: (t) async {
+    addTearDown(() => Lang.I.code = 'en');
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/p1_pro_1.png'));
+    await t.tap(find.text('Double tick නොවැටී'));
+    await _wait(t, 3);
+    expect(find.textContaining('Force stop'), findsOneWidget);
+  });
+  shot('p2_pro_free', () { proTools = {'vcall', 'voice', 'bulk'}; toolsOff = {'voice'}; return const ProPage(feature: 'bulk'); }, then: (t) async {
+    addTearDown(() { proTools = {for (final k in proKnown) if (k != 'report') k}; toolsOff = {}; });
+    // what Shamar made free stands on the free side, what is off nowhere
+    expect(t.getTopLeft(find.text('Chats in the app')).dy, lessThan(t.getTopLeft(find.text('Video call')).dy));
+    expect(find.text('Voice changer'), findsNothing);
+    await t.ensureVisible(find.text('Bulk message'));
+    if (find.text('Get Pro').evaluate().isNotEmpty) {
+      await t.tap(find.text('Get Pro'));
+      await _wait(t, 6);
+      expect(find.byType(BuyScreen), findsOneWidget);
+    }
+  });
   shot('rt_face', () { _rt = true; return const ChatsPage(); }, then: (t) async {
     addTearDown(() => _rt = false);
     await t.tapAt(t.getTopLeft(find.text('Dilini').last) + const Offset(-40, 14)); // no ring: the photo opens the profile, not the chat
@@ -1317,6 +1338,7 @@ void main() {
     'wallet': () => const WalletScreen(),
     'topup': () => const TopUpScreen(),
     'buy': () => const BuyScreen(),
+    'pro': () => const ProPage(),
     'invite': () => const InviteScreen(),
     'forgot': () => const ForgotPasswordScreen(),
     'code': () => SignupOtpScreen(email: 'nimal.perera.colombo@gmail.com', onDone: () {}),

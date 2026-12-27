@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../screens/buy_screen.dart';
+import '../screens/pro_page.dart';
 import 'account_api.dart';
 import 'bot_api.dart';
 import 'lang.dart';
@@ -11,6 +12,11 @@ const packageBots = <(String, String, IconData)>[
   ('wa', 'WhatsApp', Icons.chat_rounded),
   ('tg', 'Telegram', Icons.send_rounded),
 ];
+
+/// The tools that need Pro, as set in Shamar (Bot tools). Until the server says it: what a new server has.
+Set<String> proTools = {for (final k in proKnown) if (k != 'report') k};
+Set<String> toolsOff = {}; // turned off for everybody
+const proKnown = ['chats', 'statuses', 'voice', 'vcall', 'locked', 'blocked', 'meme', 'replies', 'schedule', 'callrem', 'calls', 'lastseen', 'callrec', 'soundsticker', 'numcheck', 'spy', 'stego', 'boom', 'prank', 'password', 'bulk', 'chatvideo', 'report'];
 
 /// The name of a package part in the app's language.
 String featureName(String key) => switch (key) {
@@ -82,6 +88,12 @@ Future<void> openIfAllowed(BuildContext context, String key, VoidCallback go) as
 Future<bool> showLocked(BuildContext context, String key) async {
   final name = featureName(key);
   final bot = packageBots.any((b) => b.$1 == key);
+  if (!bot) {
+    // a tool of the bot: the page says what is free and what Pro adds
+    final ok = await openPro(context, feature: key);
+    if (ok) await BotApi.I.refreshDevicePro();
+    return ok && BotApi.I.canUse(key);
+  }
   final buy = await showDialog<bool>(
     context: context,
     builder: (c) => AlertDialog(

@@ -28,6 +28,7 @@ import 'telegram_manage.dart';
 import 'terms_screen.dart';
 import 'tg_account.dart';
 import 'tools_pages.dart';
+import 'pro_page.dart';
 import 'welcome_page.dart';
 import 'whatsapp_manage.dart';
 
@@ -250,7 +251,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         }
       });
       // straight from the code to the bot: a short welcome, then its page
-      if (justLinked && !_planEnded && ModalRoute.of(context)?.isCurrent != false) _openPage(const WelcomePage()).then((_) => mounted && _up != 'wa' ? _tap('wa') : null);
+      if (justLinked && !_planEnded && ModalRoute.of(context)?.isCurrent != false) _openPage(const WelcomePage()).then((_) async {
+        if (!mounted) return;
+        if (_up != 'wa') _tap('wa');
+        await showProOnce(context);
+        if (mounted) _refresh();
+      });
     } on BotError catch (e) {
       if (e.code == 'bad_token') {
         await BotApi.I.clearLogin();
@@ -600,6 +606,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       ToolIcon(tx('Link'), Icons.phonelink_rounded, const Color(0xFF22B84A), _linkCard),
       ToolIcon(tx('Automatic'), Icons.tune_rounded, const Color(0xFF7C808C), () => _openPage(const WhatsAppManagePage())),
       ToolIcon('.Cmd', Icons.terminal_rounded, const Color(0xFF111114), () => _openPage(const CmdPage())),
+      if (!hasPro) ToolIcon('Pro', Icons.workspace_premium_rounded, const Color(0xFFE08A00), () => openPro(context).then((ok) => ok && mounted ? _refresh() : null)),
     ]);
   }
 

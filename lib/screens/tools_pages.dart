@@ -718,7 +718,6 @@ class _ToolsGridState extends State<ToolsGrid> {
   // Which tool keys need Pro right now, for every user — set by the Local Team admin (Bot tools page),
   // not hardcoded here. Starts at "everything except Reports" (the old default) until the real,
   // server-set list loads, so a slow/failed network call never silently unlocks everything.
-  static Set<String> _proTools = {'chats', 'locked', 'blocked', 'meme', 'soundsticker', 'replies', 'schedule', 'callrem', 'calls', 'statuses', 'lastseen', 'callrec', 'numcheck', 'spy', 'stego', 'boom', 'prank', 'password', 'bulk', 'vcall', 'voice'};
   // Pro belongs to the WhatsApp number only (not the email account). Starts from the last known answer so a
   // slow/failed network call never flashes the wrong state.
   bool _isPro = BotApi.I.proCached;
@@ -755,7 +754,7 @@ class _ToolsGridState extends State<ToolsGrid> {
         setState(() {
           _off = ((s['toolsOff'] as List?) ?? []).map((e) => e.toString()).toSet();
           _free = ((s['freeTools'] as List?) ?? []).map((e) => e.toString()).toSet();
-          if (s['proTools'] != null) _proTools = ((s['proTools'] as List?) ?? []).map((e) => e.toString()).toSet();
+          if (s['proTools'] != null) proTools = ((s['proTools'] as List?) ?? []).map((e) => e.toString()).toSet();
           _isPro = _proIn(s, plan);
         });
       }
@@ -784,7 +783,7 @@ class _ToolsGridState extends State<ToolsGrid> {
 
   @override
   Widget build(BuildContext context) => LangBuilder(builder: (context) {
-        // Pro or free is set for each key in Shamar (Bot tools), never here: see _proTools
+        // Pro or free is set for each key in Shamar (Bot tools), never here: see proTools
         final tools = <(String, IconData, Color, String, Widget)>[
                 ('chats', Icons.delete_rounded, const Color(0xFFF0504F), tx('Deleted'), const DeletedPage()),
                 ('chats', Icons.visibility_rounded, const Color(0xFF1F95E8), tr('tViewOnce'), const ViewOncePage()),
@@ -815,7 +814,7 @@ class _ToolsGridState extends State<ToolsGrid> {
         return IconGrid([
           ...widget.lead,
           for (final t in tools)
-            ToolIcon(t.$4, t.$2, t.$3, () => _open(t.$1, t.$5, pro: _proTools.contains(t.$1)), locked: _locked(t.$1, _proTools.contains(t.$1)), off: _off.contains(t.$1)),
+            ToolIcon(t.$4, t.$2, t.$3, () => _open(t.$1, t.$5, pro: proTools.contains(t.$1)), locked: _locked(t.$1, proTools.contains(t.$1)), off: _off.contains(t.$1)),
         ]);
       });
 }

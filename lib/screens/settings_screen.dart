@@ -14,6 +14,7 @@ import '../core/look.dart';
 import '../core/native.dart';
 import '../core/nav.dart';
 import '../core/packages.dart';
+import 'pro_page.dart';
 import '../core/pill_nav.dart';
 import '../core/theme.dart';
 import '../core/updater.dart';
@@ -316,7 +317,7 @@ class _AccountHeaderState extends State<_AccountHeader> with WidgetsBindingObser
               _half(
                 'Pro',
                 over ? tx('Ended') : left != null ? _timeLeft(left) : pro ? tx('On') : tx('Buy package'),
-                () => _go(const BuyScreen()),
+                () => _go(pro || over || hasPro ? const BuyScreen() : const ProPage()),
                 const BorderRadius.horizontal(left: Radius.circular(28)),
                 bar: left == null || over ? (pro && left == null ? 1 : 0) : (left.inHours / (24 * 30)).clamp(0.03, 1.0),
               ),
