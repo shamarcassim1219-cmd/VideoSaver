@@ -226,11 +226,9 @@ class Music extends ChangeNotifier {
       if (now?.id != id || touch != _touch) return;
     }
     if (why == 'vpn') {
-      if (_bad >= 2) {
-        note = tx('This VPN server is too busy for songs. Choose another server in your VPN.');
-        return; // three in a row: the next song would not come either
-      }
-      return _skip();
+      // the next song would not come either: it stays on this one, so that it can be started again after the change
+      note = tx('This VPN server is too busy for songs. Choose another server in your VPN.');
+      return;
     }
     // the same song is often there a second time, and that one can be played
     final s = now;

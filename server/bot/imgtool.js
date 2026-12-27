@@ -2,6 +2,7 @@
 // A small stand-in with the same calls the bot uses (resize, webp, png, jpeg, sharpen, blur, ...), run by ffmpeg.
 // Install once on the server:  pkg install ffmpeg
 // Fast path: one ffmpeg process, image goes in and out through pipes (no temp files), huge photos are shrunk first.
+import { isText } from './safemedia.js'
 import { spawn, spawnSync } from 'node:child_process'
 
 let ok = null
@@ -14,6 +15,7 @@ const MAX_SIDE = 2560   // bigger photos are shrunk first (phone CPU)
 
 function runPipe(args, input) {
   return new Promise((resolve, reject) => {
+    if (isText(input)) return reject(new Error('bad file'))
     const p = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-v', 'error', '-threads', '4', ...args], { stdio: ['pipe', 'pipe', 'pipe'] })
     const out = []
     let err = ''

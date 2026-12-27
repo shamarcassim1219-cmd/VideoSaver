@@ -25,6 +25,7 @@ class MusicPieces(private val brisk: DataSource.Factory, private val http: DataS
     private var end = -1L       // -1: not known, then it is one piece
     private var pieceEnd = 0L
     private var bad = 0
+    private var no = 0          // how often YouTube said 403 one after the other
 
     override fun addTransferListener(l: TransferListener) { ears.add(l) }
     override fun getUri(): Uri? = spec?.uri
@@ -35,7 +36,7 @@ class MusicPieces(private val brisk: DataSource.Factory, private val http: DataS
     override fun open(s: DataSpec): Long {
         spec = s
         at = s.position
-        bad = 0
+        bad = 0; no = 0
         val f = MusicStreams.find(id(s), low(s))
         found = f
         end = if (s.length != C.LENGTH_UNSET.toLong()) at + s.length else if (f.bytes >= at && f.bytes > 0) f.bytes else -1L
@@ -63,6 +64,8 @@ class MusicPieces(private val brisk: DataSource.Factory, private val http: DataS
         if (++bad > 3 || MusicStreams.refused(e) || MusicStreams.never(e)) throw e
         android.util.Log.w("ZaneMusic", "piece ${id(s)} $at: ${e.message}")
         if (e is HttpDataSource.InvalidResponseCodeException) {
+            // a new address did not help either: the rest of this file is not given, the player takes the other way (MusicLine)
+            if (e.responseCode == 403 && ++no > 1) { MusicStreams.wasCut(id(s)); throw MusicStreams.Cut("403 at $at", e) }
             MusicStreams.forget(id(s))
             val f = MusicStreams.find(id(s), low(s))
             if (f.bytes != found?.bytes) throw e   // another file: the player begins anew
@@ -81,7 +84,7 @@ class MusicPieces(private val brisk: DataSource.Factory, private val http: DataS
                 val n = d.read(b, off, if (pieceEnd >= 0) minOf(len.toLong(), pieceEnd - at).toInt() else len)
                 if (n == C.RESULT_END_OF_INPUT) { if (end < 0) return n; throw EOFException("short piece") }
                 at += n
-                if (n > 0) bad = 0
+                if (n > 0) { bad = 0; no = 0 }
                 return n
             } catch (e: IOException) {
                 close(now); now = null
@@ -97,4 +100,33 @@ class MusicPieces(private val brisk: DataSource.Factory, private val http: DataS
         now = null
         spec = null
     }
+}
+
+/**
+ * Where the player gets a song from. "zane://hls/<id>" is the second way YouTube offers in the same answer: a list of small parts, each with
+ * its own address. It is used when the file of the song stops in the middle (V2Ray and other VPNs). Everything else goes the usual way.
+ */
+@OptIn(UnstableApi::class)
+class MusicLine(private val usual: DataSource.Factory, private val http: DataSource.Factory, private val low: () -> Boolean) : DataSource {
+    private val ears = ArrayList<TransferListener>()
+    private var now: DataSource? = null
+
+    override fun addTransferListener(l: TransferListener) { ears.add(l) }
+
+    override fun open(s: DataSpec): Long {
+        close()
+        val list = s.uri.scheme == "zane" && s.uri.host == "hls"
+        val web = s.uri.scheme == "https"
+        if (web && !MusicStreams.ours(s.uri.toString())) throw IOException("not from YouTube")
+        val spec = if (list) s.buildUpon().setUri(Uri.parse(MusicStreams.parts(s.uri.lastPathSegment ?: "", low()))).build() else s
+        val d = (if (list || web) http else usual).createDataSource()
+        ears.forEach { d.addTransferListener(it) }
+        now = d
+        return d.open(spec)
+    }
+
+    override fun read(b: ByteArray, off: Int, len: Int) = (now ?: throw IOException("closed")).read(b, off, len)
+    override fun getUri(): Uri? = now?.uri
+    override fun getResponseHeaders(): Map<String, List<String>> = now?.responseHeaders ?: emptyMap()
+    override fun close() { val d = now; now = null; d?.close() }
 }

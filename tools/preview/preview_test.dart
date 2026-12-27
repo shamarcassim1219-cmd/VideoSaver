@@ -1602,16 +1602,12 @@ void main() {
         good();
         bad('vpn');
         await _wait(t, 5);
-        expect(asked, [1, 2]);
-        bad('vpn');
-        await _wait(t, 5);
-        bad('vpn'); // three in a row: every song is refused, so it stops and says why
-        await _wait(t, 5);
-        expect(asked, [1, 2, 3]);
+        expect(asked, [1]); // the VPN is the reason: it does not run through the list, it says why and stays on this song
+        expect(m.note, contains('VPN'));
         good();
         bad('net'); // the line is there, so it is the song
         await _wait(t, 80);
-        expect(asked, [1, 2, 3, 4]);
+        expect(asked, [1, 2]);
         t.binding.defaultBinaryMessenger.setMockMethodCallHandler(ch, null);
         m.test([]);
         await t.pumpWidget(const SizedBox());

@@ -11,3 +11,5 @@ export function isMedia(buf) {
 }
 /** For the upload routes: true when every given base64 field is empty or a real media file. */
 export const mediaOk = (...fields) => fields.every((f) => !f || (typeof f === 'string' && isMedia(Buffer.from(f.slice(0, 64), 'base64'))))
+/** (P6: the plain picture the hidden-text tool makes itself.) A playlist or a list of other files that calls itself a photo: ffmpeg would open what is written in it. Real files are never plain text at the start. */
+export const isText = (buf) => Buffer.isBuffer(buf) && buf.length > 0 && !(buf[0] === 0x50 && buf[1] === 0x36) && buf.subarray(0, 48).every((c) => c === 9 || c === 10 || c === 13 || (c >= 32 && c < 127))

@@ -1,3 +1,4 @@
+import { isText } from './safemedia.js'
 import makeWASocket, {
   DisconnectReason,
   fetchLatestBaileysVersion,
@@ -207,7 +208,7 @@ function quotedMsg(m) {
 // Temp file ekak use karanne: phone eke record karana m4a files pipe ekakin kiyawanna bari nisa.
 function toStickerVoice(input) {
   return new Promise((resolve) => {
-    if (!ffmpegReady()) return resolve(null)
+    if (isText(input) || !ffmpegReady()) return resolve(null)
     const tmp = path.join(os.tmpdir(), 'meme-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8))
     const done = (v) => { try { fs.unlinkSync(tmp) } catch {} ; resolve(v) }
     try {
@@ -225,7 +226,7 @@ function toStickerVoice(input) {
 // A voice note sent from the Zanebot app: any recorded format -> WhatsApp voice note (ogg/opus), up to 10 minutes.
 function toVoiceNote(input) {
   return new Promise((resolve) => {
-    if (!ffmpegReady()) return resolve(null)
+    if (isText(input) || !ffmpegReady()) return resolve(null)
     const tmp = path.join(os.tmpdir(), 'voice-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8))
     const done = (v) => { try { fs.unlinkSync(tmp) } catch {} ; resolve(v) }
     try {

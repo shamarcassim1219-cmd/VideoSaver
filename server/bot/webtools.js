@@ -1,6 +1,7 @@
 // The web app (zanebot.online/app) draws its Tools page from this file, so a change here shows up on the web
 // at once, with no change to the website. A new tool = one entry in WEB_TOOLS (its paths are opened by themselves).
 // A tool that is in TOOL_LIST (plans.js) but not here is still listed on the web, marked "Android app only".
+import { isText } from './safemedia.js'
 import { spawn } from 'node:child_process'
 
 const CHAT = { name: 'jid', type: 'person', label: 'Chat' }
@@ -93,6 +94,7 @@ export function webTools(list, stateOf) {
 /** iPhone browsers cannot make .webp, so the sticker is made here. */
 export function toWebp(buf) {
   return new Promise((resolve, reject) => {
+    if (isText(buf)) return reject(new Error('bad_sticker'))
     const p = spawn('ffmpeg', ['-hide_banner', '-v', 'error', '-i', 'pipe:0', '-frames:v', '1', '-vf', 'format=rgba,scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000', '-c:v', 'libwebp', '-q:v', '70', '-f', 'webp', 'pipe:1'], { stdio: ['pipe', 'pipe', 'ignore'] })
     const out = []
     const kill = setTimeout(() => p.kill('SIGKILL'), 30_000)
