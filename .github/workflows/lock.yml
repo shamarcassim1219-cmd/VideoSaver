@@ -8,7 +8,8 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: |
-          npm audit fix --package-lock-only --omit=dev > /dev/null 2>&1 || true
-          mkdir -p /tmp/o; cp package.json package-lock.json /tmp/o/; cd /tmp/o; git init -q -b voice-out; git add -A
+          npm update domutils parse5 htmlparser2 cheerio parse5-parser-stream parse5-htmlparser2-tree-adapter undici --package-lock-only > up.txt 2>&1 || true
+          for p in domutils parse5 htmlparser2 cheerio file-type wa-sticker-formatter; do echo "$p $(npm view $p versions --json | tr -d '\n ' | tail -c 160)"; done > v.txt
+          mkdir -p /tmp/o; cp package.json package-lock.json up.txt v.txt /tmp/o/; cd /tmp/o; git init -q -b voice-out; git add -A
           git -c user.name=build -c user.email=build@users.noreply.github.com commit -qm "${{ github.sha }}"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" voice-out
