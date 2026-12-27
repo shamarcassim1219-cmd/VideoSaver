@@ -441,6 +441,13 @@ class _UpdateSheetState extends State<_UpdateSheet> {
     WidgetsBinding.instance.addPostFrameCallback((_) => widget.autoStart ? _go() : _join());
   }
 
+  @override
+  void dispose() {
+    // the page under it can go away with this sheet (log out, the app opened again): "Update" must work the next time all the same
+    u._showing = false;
+    super.dispose();
+  }
+
   int get _code => (widget.info['code'] as num?)?.toInt() ?? 0;
 
   Future<void> _join() async {

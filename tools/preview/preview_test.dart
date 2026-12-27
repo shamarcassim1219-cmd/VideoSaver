@@ -885,7 +885,7 @@ void main() {
     await t.tapAt(const Offset(350, 400));
     await _wait(t, 8);
     await t.tapAt(const Offset(350, 400)); // after the last one the next contact's begin
-    await _wait(t, 30);
+    await _wait(t, 8);
     expect(find.text('Dilini'), findsOneWidget);
     expect(find.textContaining('other person', findRichText: true), findsOneWidget);
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/rt_story_other.png'));
@@ -906,10 +906,10 @@ void main() {
     expect(opened.join(), contains('zanebot.online/x'));
     expect(find.textContaining('other person', findRichText: true), findsOneWidget);
     await t.tapAt(const Offset(30, 200)); // back: the last one of the contact before
-    await _wait(t, 30);
+    await _wait(t, 8);
     expect(find.text('Second one'), findsOneWidget);
     await t.tapAt(const Offset(350, 400));
-    await _wait(t, 30);
+    await _wait(t, 8);
     await t.pump(const Duration(seconds: 7)); // nobody is left: it closes by itself
     await _wait(t, 30);
     expect(find.text('Archived'), findsOneWidget);
