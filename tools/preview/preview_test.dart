@@ -102,6 +102,7 @@ ThemeData _roboto(ThemeData t) => t.copyWith(textTheme: t.textTheme.apply(fontFa
 final _net = IOClient(HttpClient());
 
 bool _savedNow = false;
+String _pv = 'v1'; // the version of Kasun's photo
 var _gate = Completer<http.Response>();
 bool _stuck = false; // the server does not answer about chats
 int _fail = 0; // the next chats answer 502
@@ -340,7 +341,7 @@ final _mock = MockClient((r) async {
   if (p == '/api/photos') {
     final b = jsonDecode(r.body) as Map;
     debugPrint('PHOTOS-ASKED ${b['jids']} open=${b['open']}');
-    return _j({'ok': true, 'v': {for (final j in b['jids'] as List) j: '$j'.contains('00@') ? 'v1' : ''}, 'wait': false});
+    return _j({'ok': true, 'v': {for (final j in b['jids'] as List) j: '$j'.contains('00@') ? _pv : ''}, 'wait': false});
   }
   if (p == '/api/profile/photo') {
     debugPrint('PHOTO-LOADED ${r.url.queryParameters['v']}');
@@ -815,7 +816,7 @@ void main() {
     expect(find.textContaining('Telegram bot reward'), findsNothing);
   });
   shot('8_call', () => const VideoCallPage());
-  shot('9_chats', () => const ChatsPage(), then: (t) async {
+  shot('9_chats', () { _pv = 'v2'; return const ChatsPage(); }, then: (t) async {
     int shown() => find.byType(RawImage).evaluate().where((e) => (e.widget as RawImage).image != null && (e.widget as RawImage).image!.width != 48).length; // 48 = the soft picture behind the page
     for (var i = 0; i < 150 && shown() == 0; i++) {
       await t.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));

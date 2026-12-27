@@ -24,7 +24,7 @@ http.createServer((q, r) => { let t = ''; q.on('data', (d) => { t += d }); q.on(
   if (u === '/contacts') { mock.seg.add(b.email); return done(200, { id: b.email }) }
   if (q.method === 'DELETE') { mock.seg.delete(u.split('/')[2]); return done(200, {}) }
   return done(404, { name: 'not_found' }) }) }).listen(3978, '127.0.0.1')
-const p = spawn('node', ['server.js'], { env: { RESEND_URL: 'http://127.0.0.1:3978', RESEND_API_KEY: 're_audit', PATH: process.env.PATH, HOME: R, NODE_ENV: 'production', PORT, HOST: '127.0.0.1', SESSIONS_DIR: S, PLANS_FILE: path.join(R, 'plans.json'), ADMIN_KEY: KEY, DATA_KEY: crypto.randomBytes(32).toString('hex'), REQUIRE_SIG: '0', TRUST_PROXY: '1', EMAIL_PROVIDER: 'brevo', EMAIL_API_KEY: 'x', EMAIL_FROM: 'a@audit.test', EMAIL_TEST_URL: 'http://127.0.0.1:9/' }, stdio: ['ignore', 'pipe', 'pipe'] })
+const p = spawn('node', ['server.js'], { env: { RESEND_URL: 'http://127.0.0.1:3978', RESEND_API_KEY: 're_audit', PATH: process.env.PATH, HOME: R, NODE_ENV: 'production', PORT, HOST: '127.0.0.1', SESSIONS_DIR: S, PLANS_FILE: path.join(R, 'plans.json'), ADMIN_KEY: KEY, DATA_KEY: crypto.randomBytes(32).toString('hex'), REQUIRE_SIG: '0', TRUST_PROXY: '1', EMAIL_PROVIDER: 'brevo', EMAIL_API_KEY: 'x', EMAIL_FROM: 'a@audit.test', EMAIL_TEST_URL: 'http://127.0.0.1:9/', LICENSE_SERVER: 'http://127.0.0.1:9' }, stdio: ['ignore', 'pipe', 'pipe'] })
 let log = ''; p.stdout.on('data', (d) => { log += d }); p.stderr.on('data', (d) => { log += d })
 let ip = 1
 const call = async (url, { body, token, dev = 'android-audit-phone-0001', head = {}, method, fresh = true } = {}) => {

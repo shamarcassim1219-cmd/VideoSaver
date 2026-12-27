@@ -902,8 +902,8 @@ class _Hero extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 12),
-                        Column(mainAxisAlignment: from.isEmpty ? MainAxisAlignment.center : MainAxisAlignment.spaceBetween, crossAxisAlignment: CrossAxisAlignment.end, children: [
-                          if (from.isNotEmpty)
+                        LayoutBuilder(builder: (context, b) => Column(mainAxisAlignment: from.isEmpty || b.maxHeight < 92 ? MainAxisAlignment.center : MainAxisAlignment.spaceBetween, crossAxisAlignment: CrossAxisAlignment.end, children: [
+                          if (from.isNotEmpty && b.maxHeight >= 92) // a small phone has no room for the faces
                             SizedBox(
                               width: 44.0 + (from.length - 1) * 30,
                               height: 44,
@@ -921,7 +921,7 @@ class _Hero extends StatelessWidget {
                               const Icon(Icons.chevron_right_rounded, size: 21, color: Color(0xFFF5EADA)),
                             ]),
                           ),
-                        ]),
+                        ])),
                       ]),
                     ),
                   ),
