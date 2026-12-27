@@ -1186,14 +1186,16 @@ async function handle(req, res) {
   }
   // notifications of WhatsApp messages (the phone's background service has its own key, see wapush.js)
   if (url.pathname === '/api/wapush' || url.pathname.startsWith('/api/wapush/')) {
-    if (apiRateLimited(ip, 'wapush')) return send(res, 429, { error: 'too_many' })
     if (req.method !== 'POST') return send(res, 405, { error: 'method' })
     const b = await readBody(req, 20_000), n = cleanNumber(b.n), dev = String(b.device || ''), key = String(b.key || ''), part = url.pathname.slice(11).replace(/^\//, '')
+    if (apiRateLimited(ip, 'wapush|' + dev.slice(0, 80))) return send(res, 429, { error: 'too_many' })   // each phone for itself: behind a proxy all have one address
     const gone = () => send(res, 401, { error: 'bad_key' }), meta = readMeta(n), s = n && sessions.get(n)
     if (!n || !meta || !isRegistered(n) || !okPhone(dev) || !/^[a-f0-9]{48}$/.test(key)) return gone()
     if (meta.acc && !accountPhones(meta.acc).includes(dev)) return gone()   // this phone was logged out
     if (!s) return send(res, 503, { error: 'not_running' })
-    if (toolsOffFor(n).includes('chats') || (globalPro.includes('chats') && !canUse(n, req, { device: dev }, 'chats') && !freeToolsFor(n).includes('chats'))) return send(res, 200, { ok: true, items: [] })
+    // the plan belongs to the account, and this service sends no login: the account is taken from the number itself
+    const open = !globalPro.includes('chats') || canUse(n, null, { device: meta.acc || dev }, 'chats') || emailPro(accountEmail(meta.acc)) || freeToolsFor(n).includes('chats')
+    if (toolsOffFor(n).includes('chats') || !open) return send(res, 200, { ok: true, items: [] })
     try {
       if (part === 'read') return (await s.pushRead(dev, key, String(b.chat || '').slice(0, 100))) ? send(res, 200, { ok: true }) : gone()
       if (part === 'reply') return (await s.pushReply(dev, key, String(b.chat || '').slice(0, 100), String(b.text || ''))) ? send(res, 200, { ok: true }) : gone()

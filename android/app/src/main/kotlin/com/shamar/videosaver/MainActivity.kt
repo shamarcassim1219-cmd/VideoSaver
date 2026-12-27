@@ -232,6 +232,7 @@ class MainActivity : FlutterActivity() {
                         WaNotify.setup(this, call.argument<String>("n").orEmpty(), call.argument<String>("key").orEmpty(), call.argument<String>("device").orEmpty(), call.argument<String>("server").orEmpty())
                         result.success(true)
                     }
+                    "waHas" -> result.success(WaNotify.has(this, call.argument<String>("n").orEmpty()))
                     "waHere" -> {
                         WaNotify.here = call.argument<String>("chat").orEmpty()
                         if (WaNotify.here.isNotEmpty()) WaNotify.cancel(this, WaNotify.here)

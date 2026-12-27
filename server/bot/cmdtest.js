@@ -60,6 +60,20 @@ const TESTS = [
   ['.promote', ga], ['.demote', ga], ['.mute', g], ['.unmute', g], ['.admins', g], ['.report', { group: true, on: textMsg }], ['.del', { group: true, on: textMsg }], ['.settitle New', g], ['.setdesc text', g], ['.link', g], ['.ginfo', g], ['.revoke', g], ['.kick', ga],
   ['.sng hello', { want: /\.song/ }]
 ]
+// notifications: a message comes in, the phone asks, the owner answers from the notification
+{
+  const note = [], at = () => Math.floor(Date.now() / 1000), key = bot.pushSet('phone-test', {}), ask = () => bot.pushAsk('phone-test', key)?.items || []
+  const ok = (name, x) => note.push(`${x ? 'ok' : 'FAIL'} ${name}`)
+  bot.testIn({ key: { remoteJid: OTHER, id: 'N1', fromMe: false }, pushName: 'Nimal', messageTimestamp: at(), message: { conversation: 'Hello' } })
+  bot.testIn({ key: { remoteJid: GROUP, id: 'N2', fromMe: false, participant: OTHER }, pushName: 'Nimal', messageTimestamp: at(), message: { conversation: 'Hi all' } })
+  const a = ask().find((x) => x.chat === OTHER), g = ask().find((x) => x.chat === GROUP)
+  ok('a chat', a?.title === 'Nimal' && a.msgs[0].text === 'Hello' && a.reply); ok('a group', g?.group && g.msgs[0].who === 'Nimal')
+  ok('a wrong key', bot.pushAsk('phone-test', 'x'.repeat(48)) === null)
+  await bot.muteChat(GROUP, 8); ok('muted', !ask().some((x) => x.chat === GROUP)); await bot.muteChat(GROUP, 0); ok('not muted', ask().some((x) => x.chat === GROUP))
+  bot.pushRead('phone-test', key, OTHER); ok('read', !ask().some((x) => x.chat === OTHER))
+  bot.pushOff('phone-test'); ok('switched off', bot.pushAsk('phone-test', key) === null)
+  console.log('NOTIFICATIONS: ' + note.join(', '))
+}
 const only = process.argv.slice(2)
 const wordsOf = (c) => String(c.text || c.caption || '')
 const kind = (c) => ['image', 'video', 'audio', 'sticker', 'document', 'contacts', 'poll', 'delete', 'relay', 'did'].find((k) => c[k]) || 'text'

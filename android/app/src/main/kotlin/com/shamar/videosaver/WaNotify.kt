@@ -51,6 +51,9 @@ object WaNotify {
         createChannels(c)
     }
 
+    /** Is there a key for this number? The server can take it away (logged out on this phone); the app then asks for a new one. */
+    fun has(c: Context, number: String) = prefs(c).getString("wa_key", null) != null && prefs(c).getString("wa_n", "") == number
+
     fun createChannels(c: Context) {
         if (Build.VERSION.SDK_INT < 26) return
         val nm = manager(c)

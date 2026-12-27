@@ -75,7 +75,9 @@ class WaPush extends ChangeNotifier {
       final p = await SharedPreferences.getInstance(), n = BotApi.I.linked ? BotApi.I.number : '', want = on && (msg || grp || onl);
       final now = n.isEmpty ? '' : want ? '$n $msg $grp $txt $onl' : '$n off', was = p.getString('waPush') ?? '';
       final old = DateTime.now().millisecondsSinceEpoch - (p.getInt('waPushAt') ?? 0) > 12 * 3600000;
-      if (now == was && (!old || now.isEmpty || !want)) return;
+      // the server takes the key away when this phone was logged out: then a new one is needed, also when nothing changed here
+      final has = !want || n.isEmpty || (await _ch.invokeMethod<bool>('waHas', {'n': n}).catchError((_) => true) ?? true);
+      if (now == was && has && (!old || now.isEmpty || !want)) return;
       if (n.isEmpty) {
         await _native('', ''); // logged out or unlinked: the key on this phone is thrown away
       } else if (!want) {

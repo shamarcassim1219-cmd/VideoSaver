@@ -4362,6 +4362,9 @@ ${WEATHER_CODES[c.weather_code] || '🌡️'}
 
 
   if (!hooks.test) startBot()
-  else session.testRun = (sock, m) => { session.sock = sock; session.status = 'connected'; return handle(sock, m) }
+  else {
+    session.testRun = (sock, m) => { session.sock = sock; session.status = 'connected'; return handle(sock, m) }
+    session.testIn = (m) => recordMsg(m, m.pushName)
+  }
   return session
 }
