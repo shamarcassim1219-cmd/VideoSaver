@@ -1,0 +1,33 @@
+name: Voice for the video
+on: { push: { branches: [voice] } }
+permissions: { contents: write }
+jobs:
+  voice:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: |
+          pip install -q edge-tts; mkdir /tmp/o; sudo apt-get update -q >/dev/null; sudo apt-get install -yq fonts-noto-core fonts-noto-color-emoji >/dev/null
+          cp /usr/share/fonts/truetype/noto/NotoSansSinhala-*.ttf /usr/share/fonts/truetype/noto/NotoColorEmoji.ttf /tmp/o/ || true
+          cat > /tmp/v.py <<'P'
+          import asyncio, sys, json, edge_tts
+          sys.path.insert(0, '.')
+          from lines import L
+          async def go():
+              for v, n, r in (('si-LK-SameeraNeural', 'm', '+4%'), ('si-LK-ThiliniNeural', 'f', '+4%')):
+                  for i, t in enumerate(L):
+                      for k in range(4):
+                          try:
+                              w = []; c = edge_tts.Communicate(t, v, rate=r, boundary='WordBoundary')
+                              with open(f'/tmp/o/{n}{i}.mp3', 'wb') as f:
+                                  async for x in c.stream():
+                                      if x['type'] == 'audio': f.write(x['data'])
+                                      elif x['type'] == 'WordBoundary': w.append([x['offset'] / 1e7, x['duration'] / 1e7, x['text']])
+                              json.dump(w, open(f'/tmp/o/{n}{i}.json', 'w'), ensure_ascii=False); break
+                          except Exception as e: print(v, i, e); await asyncio.sleep(3)
+          asyncio.run(go())
+          P
+          python3 /tmp/v.py; ls -la /tmp/o; cd /tmp/o; git init -q -b voice-out; git add -A
+          git -c user.name=build -c user.email=build@users.noreply.github.com commit -qm "${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" voice-out
