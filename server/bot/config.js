@@ -3,7 +3,7 @@ export default {
   // Firebase project of the app (android/.../values/firebase.xml). The server's push key must be from the same project.
   FIREBASE_PROJECT: 'vidro-af822',
 
-  BOT_NAME: 'ZANORA',
+  BOT_NAME: 'ZONARA',
   PREFIX: '.',
   // Server eke owner kiyanne bot eka link karapu number ekamai (eka user kenekta eka bot ekak)
   // 'public' = hamotama commands, 'private' = owner witharai
@@ -22,7 +22,7 @@ export default {
   },
 
   // Sticker pack details
-  STICKER_PACK: 'Zanora',
+  STICKER_PACK: 'Zonara',
   STICKER_AUTHOR: 'Shamzzz',
 
 

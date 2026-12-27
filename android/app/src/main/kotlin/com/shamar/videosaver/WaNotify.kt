@@ -169,7 +169,7 @@ object WaNotify {
     /** All chats fold into one line when there are many. */
     private fun summary(c: Context, n: Int) {
         if (Build.VERSION.SDK_INT < 24) return
-        val b = builder(c, "wa_msg").setContentTitle("Zanora").setContentText(if (n == 1) "1 chat" else "$n chats")
+        val b = builder(c, "wa_msg").setContentTitle("Zonara").setContentText(if (n == 1) "1 chat" else "$n chats")
             .setGroup(GROUP).setGroupSummary(true).setAutoCancel(true).setOnlyAlertOnce(true).setContentIntent(openIntent(c, ""))
         if (Build.VERSION.SDK_INT >= 26) b.setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
         put(c, "", b.build())
@@ -205,7 +205,7 @@ object WaNotify {
             .setContentIntent(openIntent(c, jid))
             // a phone that hides private things on its lock screen shows only this
             .setVisibility(Notification.VISIBILITY_PRIVATE)
-            .setPublicVersion(builder(c, channel).setContentTitle("Zanora").setContentText(if (alert) "Online alert" else "New message").build())
+            .setPublicVersion(builder(c, channel).setContentTitle("Zonara").setContentText(if (alert) "Online alert" else "New message").build())
         if (Build.VERSION.SDK_INT >= 24) b.setGroup(GROUP)
         if (Build.VERSION.SDK_INT >= 26) b.setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
         if (pic != null) b.setLargeIcon(pic)

@@ -287,7 +287,7 @@ const logins = createLogins({
   linked: (a) => (C.botsOf?.(a.email) || []).length > 0,
   grant: (email, d) => { const accountToken = newToken(email, d); return { ok: true, accountToken, account: pubAccount(db.byEmail[email]) } },
   notify: (a) => { try { askHook?.(accountPhones(accId(a.email))) } catch {} },
-  mail: (email, label, link) => sendMail(email, 'Log in to Zanora?', linkEmailHtml(label, link)),
+  mail: (email, label, link) => sendMail(email, 'Log in to Zonara?', linkEmailHtml(label, link)),
 })
 export const loginPage = (req, res, url) => logins.page(req, res, url)
 /** The password, the code or Google was right: let the device in, or answer that it has to wait. */
@@ -362,7 +362,7 @@ function ghostOtp(email) {
 const EMAIL_PROVIDER = process.env.EMAIL_PROVIDER || ''
 const EMAIL_API_KEY = process.env.EMAIL_API_KEY || ''
 const EMAIL_FROM = process.env.EMAIL_FROM || ''
-const EMAIL_FROM_NAME = process.env.EMAIL_FROM_NAME || 'Zanora'
+const EMAIL_FROM_NAME = process.env.EMAIL_FROM_NAME || 'Zonara'
 const EMAIL_CONFIGURED = EMAIL_PROVIDER === 'brevo' && !!EMAIL_API_KEY && isEmail(EMAIL_FROM)
 
 // Branded HTML for the OTP email (used for both forgot-password and sign-up verification —
@@ -371,7 +371,7 @@ const otpEmailHtml = (code) => `
 <div style="font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;max-width:420px;margin:0 auto;padding:32px 24px;background:#F4F1EA;">
   <div style="text-align:center;margin-bottom:22px;">
     <div style="display:inline-block;width:52px;height:52px;line-height:52px;border-radius:50%;background:#203429;color:#ffffff;font-size:20px;font-weight:800;font-family:Arial,sans-serif;">Z</div>
-    <div style="margin-top:10px;font-size:19px;font-weight:800;color:#18231F;">Zanora</div>
+    <div style="margin-top:10px;font-size:19px;font-weight:800;color:#18231F;">Zonara</div>
   </div>
   <div style="background:#ffffff;border-radius:16px;padding:26px 20px;text-align:center;">
     <p style="color:#6D736F;font-size:14px;margin:0 0 14px;">Your verification code</p>
@@ -383,7 +383,7 @@ const otpEmailHtml = (code) => `
 
 // Returns true only when the provider accepted the message. OTPs are never exposed through admin APIs
 // or server logs. A timeout prevents a slow provider from tying up an API request indefinitely.
-const sendOtpEmail = (email, code) => sendMail(email, 'Your Zanora verification code', otpEmailHtml(code))
+const sendOtpEmail = (email, code) => sendMail(email, 'Your Zonara verification code', otpEmailHtml(code))
 async function sendMail(email, subject, htmlContent) {
   if (!EMAIL_CONFIGURED) return 'failed'
   try {

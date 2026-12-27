@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'theme.dart';
 
-/// Zanora's sign: a tile of frosted glass with a Z, over four soft colours.
+/// Zonara's sign: a tile of frosted glass with a Z, over four soft colours.
 class ZTile extends StatelessWidget {
   final double size;
   const ZTile({super.key, this.size = 56});

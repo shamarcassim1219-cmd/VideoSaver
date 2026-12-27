@@ -13,10 +13,10 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sms-')); let last
 initSms({ dataDir: dir, send: (res, code, j) => (last = [code, j]) })
 const call = async (p, method, body = {}) => { await smsAdmin({ method }, {}, { pathname: p }, body); return last }
 assert.equal((await call('/admin/sms/send', 'POST', { to: '0771234567', text: 'x' }))[0], 400)
-assert.match((await call('/admin/sms', 'POST', { sender: 'Zanora', key: 'wrong-key-123' }))[1].problem, /refused/)
-const st = await call('/admin/sms', 'POST', { sender: 'Zanora', key: '12|goodkey12345' }); assert.equal(st[1].balance, '120 SMS'); assert.ok(!JSON.stringify(st).includes('goodkey'))
+assert.match((await call('/admin/sms', 'POST', { sender: 'Zonara', key: 'wrong-key-123' }))[1].problem, /refused/)
+const st = await call('/admin/sms', 'POST', { sender: 'Zonara', key: '12|goodkey12345' }); assert.equal(st[1].balance, '120 SMS'); assert.ok(!JSON.stringify(st).includes('goodkey'))
 assert.ok(!fs.readFileSync(path.join(dir, 'sms.json'), 'utf8').includes('goodkey'))
 assert.equal((await call('/admin/sms/send', 'POST', { to: '077 123 4567', text: 'Hi' }))[0], 200)
-assert.deepEqual(got.find((x) => x[1].endsWith('/sms/send'))[3], { recipient: '94771234567', sender_id: 'Zanora', type: 'plain', message: 'Hi' })
+assert.deepEqual(got.find((x) => x[1].endsWith('/sms/send'))[3], { recipient: '94771234567', sender_id: 'Zonara', type: 'plain', message: 'Hi' })
 assert.equal((await call('/admin/sms/send', 'POST', { to: '0771234567', text: 'Hi' }))[0], 409); assert.equal((await call('/admin/sms/send', 'POST', { to: '0112', text: 'Hi' }))[0], 400)
 fs.rmSync(dir, { recursive: true }); s.close(); console.log('sms ok')

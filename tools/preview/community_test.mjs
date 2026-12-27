@@ -39,8 +39,8 @@ await mu('nethmi', 'community/like', { ch: 'general', mid: m2.id, e: '🔥' }); 
 ok((await mu('nethmi', 'community/like', { ch: 'general', mid: m2.id, e: '<b>' })).c === 400, 'strange like')
 // rights
 ok((await mu('dilan', 'community/delete', { ch: 'general', mid: m1.id })).c === 403 && (await mu('dilan', 'community/pin', { ch: 'general', mid: m1.id })).c === 403 && (await mu('dilan', 'community/quiet', { ch: 'general', mid: m1.id })).c === 403, 'nobody else may delete, pin or quiet')
-r = await ad({ act: 'say', ch: 'news', text: 'Zanora 1.3 is here', pin: true }); ok(r.c === 200 && r.j.msgs[0].who.name === 'Shamzzz' && r.j.pin, 'team writes')
-r = await get('dilan', 'community/chat', { ch: 'news' }); ok(r.j.pin?.text === 'Zanora 1.3 is here' && r.j.people.team.role === 'team' && !r.j.write, 'pinned')
+r = await ad({ act: 'say', ch: 'news', text: 'Zonara 1.3 is here', pin: true }); ok(r.c === 200 && r.j.msgs[0].who.name === 'Shamzzz' && r.j.pin, 'team writes')
+r = await get('dilan', 'community/chat', { ch: 'news' }); ok(r.j.pin?.text === 'Zonara 1.3 is here' && r.j.people.team.role === 'team' && !r.j.write, 'pinned')
 r = await ad({ act: 'role', name: 'sachini', role: 'helper' }); ok(r.j.roles[0]?.name === 'sachini', 'helper')
 ok((await mu('sachini', 'community/quiet', { ch: 'general', mid: m1.id, hours: 500 })).c === 200 && (await mu('nethmi', 'community/send', { ch: 'general', text: 'again me' })).j.error === 'com_out', 'quiet')
 ok((await ad({}, false)).j.out[0].out < Date.now() + 25 * 3600e3, 'a helper only for a day')

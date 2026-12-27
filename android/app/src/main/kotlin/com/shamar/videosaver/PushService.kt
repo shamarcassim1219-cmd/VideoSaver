@@ -38,14 +38,14 @@ class PushService : FirebaseMessagingService() {
         }
         if (d["type"] == "notice") {
             // message from Shamar -> Notifications
-            val title = d["title"].orEmpty().ifBlank { "Zanora" }
+            val title = d["title"].orEmpty().ifBlank { "Zonara" }
             val body = d["body"].orEmpty()
             val url = d["url"].orEmpty()
             val route = d["open"].orEmpty()
             val open = if (url.startsWith("http")) Intent(Intent.ACTION_VIEW, Uri.parse(url))
             else (packageManager.getLaunchIntentForPackage(packageName) ?: return).putExtra("route", route)
             val support = route == "support"
-            show(this, title, body, open, if (support) "support" else CHANNEL_NEWS, if (support) "Replies from Shamzzz team" else "News from Zanora",
+            show(this, title, body, open, if (support) "support" else CHANNEL_NEWS, if (support) "Replies from Shamzzz team" else "News from Zonara",
                 (d["at"]?.takeLast(6)?.toIntOrNull() ?: 0) + 2000)
             return
         }
@@ -57,7 +57,7 @@ class PushService : FirebaseMessagingService() {
         // tapping opens Zanebot, which shows the update and installs it in the app
         val open = (packageManager.getLaunchIntentForPackage(packageName) ?: Intent(Intent.ACTION_VIEW, Uri.parse(RELEASES_URL)))
             .putExtra("route", "update")
-        show(this, "Zanora ${name.ifBlank { "update" }} is ready", notes, open, CHANNEL, "App updates", code)
+        show(this, "Zonara ${name.ifBlank { "update" }} is ready", notes, open, CHANNEL, "App updates", code)
         UpdateDownloader.checkServer(applicationContext)   // on Wi-Fi it is downloaded right away, without opening the app
     }
 
@@ -101,7 +101,7 @@ class PushService : FirebaseMessagingService() {
             ZenNotify.createChannel(c)
             WaNotify.createChannels(c)
             val nm = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            for ((id, name) in listOf(CHANNEL to "App updates", CHANNEL_NEWS to "News from Zanora", "support" to "Replies from Shamzzz team")) {
+            for ((id, name) in listOf(CHANNEL to "App updates", CHANNEL_NEWS to "News from Zonara", "support" to "Replies from Shamzzz team")) {
                 if (nm.getNotificationChannel(id) == null) nm.createNotificationChannel(NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH))
             }
         }

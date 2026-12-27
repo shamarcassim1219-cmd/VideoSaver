@@ -8,7 +8,7 @@ class RefundScreen extends StatelessWidget {
   const RefundScreen({super.key});
 
   static const _en = [
-    'Zanora works through a third-party service (WhatsApp / Telegram). We do not control that service.',
+    'Zonara works through a third-party service (WhatsApp / Telegram). We do not control that service.',
     'If your number is banned, restricted or logged out by WhatsApp or Telegram at any time, we cannot refund your payment.',
     'Once a plan is activated, it cannot be refunded.',
     'We are not responsible for a wrong number, a wrong plan, a wrong payment reference or a wrong bank slip sent by you.',
@@ -20,7 +20,7 @@ class RefundScreen extends StatelessWidget {
     'By buying a plan you accept this policy. We may update it at any time.',
   ];
   static const _si = [
-    'Zanora ක්‍රියා කරන්නේ තුන්වන පාර්ශවීය සේවාවක් (WhatsApp / Telegram) හරහායි. ඒ සේවාව අපේ පාලනයට යටත් නැහැ.',
+    'Zonara ක්‍රියා කරන්නේ තුන්වන පාර්ශවීය සේවාවක් (WhatsApp / Telegram) හරහායි. ඒ සේවාව අපේ පාලනයට යටත් නැහැ.',
     'ඕනෑම වෙලාවක ඔයාගේ number එක WhatsApp හෝ Telegram මගින් ban කළොත්, සීමා කළොත් හෝ logout කළොත්, ගෙවපු මුදල refund කරන්න බැහැ.',
     'Plan එකක් activate වුණාම ඒක refund කරන්න බැහැ.',
     'වැරදි number එකක්, වැරදි plan එකක්, වැරදි payment reference එකක් හෝ වැරදි bank slip එකක් ඔයා යැව්වොත් ඒකට අපි වගකියන්නේ නැහැ.',
@@ -32,7 +32,7 @@ class RefundScreen extends StatelessWidget {
     'Plan එකක් ගත්තාම මේ policy එක පිළිගන්නවා. අපිට ඕනෑම වෙලාවක මෙය යාවත්කාලීන කරන්න පුළුවන්.',
   ];
   static const _ta = [
-    'Zanora மூன்றாம் தரப்பு சேவை (WhatsApp / Telegram) மூலம் இயங்குகிறது. அந்த சேவையை நாங்கள் கட்டுப்படுத்த முடியாது.',
+    'Zonara மூன்றாம் தரப்பு சேவை (WhatsApp / Telegram) மூலம் இயங்குகிறது. அந்த சேவையை நாங்கள் கட்டுப்படுத்த முடியாது.',
     'எந்த நேரத்திலும் உங்கள் எண்ணை WhatsApp அல்லது Telegram தடை செய்தாலோ, கட்டுப்படுத்தினாலோ அல்லது வெளியேற்றினாலோ, செலுத்திய பணத்தைத் திருப்பித் தர முடியாது.',
     'Plan செயல்படுத்தப்பட்டவுடன் அதைத் திருப்பிப் பெற முடியாது.',
     'நீங்கள் தவறான எண், தவறான plan, தவறான payment reference அல்லது தவறான bank slip அனுப்பினால் அதற்கு நாங்கள் பொறுப்பல்ல.',

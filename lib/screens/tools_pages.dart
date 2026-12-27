@@ -4519,7 +4519,7 @@ Future<void> _saveMedia(BuildContext c, String id, {String kind = 'image', Strin
     final dir = await const MethodChannel('ms/update').invokeMethod<String>('cacheDir') ?? '';
     final e = ext[mime] ?? (mime.contains('/') ? mime.split('/').last.replaceAll(RegExp(r'[^a-z0-9]'), '') : 'bin');
     final own = name.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), '_').trim();
-    final fileName = own.isNotEmpty && !own.startsWith('.') ? own : 'Zanora-${DateTime.now().millisecondsSinceEpoch ~/ 1000}.$e';
+    final fileName = own.isNotEmpty && !own.startsWith('.') ? own : 'Zonara-${DateTime.now().millisecondsSinceEpoch ~/ 1000}.$e';
     tmp = File('$dir/$fileName');
     await tmp.writeAsBytes(res.bodyBytes);
     final uri = await const MethodChannel('zane/media').invokeMethod<String>('save', {'path': tmp.path, 'name': fileName, 'mime': mime});

@@ -382,7 +382,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
           value: barsFor(true, VC.bg).copyWith(systemNavigationBarIconBrightness: VC.dark ? Brightness.light : Brightness.dark), // white signs on the green top
           child: Scaffold(
           body: Column(children: [
-            _head(live, report ? tr('subj_${_t!['subject']}') : live ? 'Shamzzz team' : 'Zanora Help', live && !report ? tx('In this chat with you') : report ? 'Shamzzz team' : tx('AI assistant')),
+            _head(live, report ? tr('subj_${_t!['subject']}') : live ? 'Shamzzz team' : 'Zonara Help', live && !report ? tx('In this chat with you') : report ? 'Shamzzz team' : tx('AI assistant')),
             if (queue != null) _place(((queue['n'] as num?) ?? 1).toInt(), queue['here'] == true),
             Expanded(
               child: msgs.isEmpty

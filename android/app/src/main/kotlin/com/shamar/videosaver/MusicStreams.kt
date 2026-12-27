@@ -84,7 +84,7 @@ object MusicStreams {
 
     fun forget(id: String) { if (id.isNotEmpty()) kept.keys.removeAll { it.startsWith(id) } }
 
-    // "high" or "low", chosen in the settings of Zanora Music
+    // "high" or "low", chosen in the settings of Zonara Music
     @Volatile var wifi = "high"
     @Volatile var mobile = "high"
     fun low(metered: Boolean) = (if (metered) mobile else wifi) == "low"

@@ -175,7 +175,7 @@ function limit(key, max, ms) {
 function wake(key) { const s = waiting.get(key); if (s) for (const f of [...s]) f() }
 
 const shut = (u) => u.banned === 'auto' ? { error: 'zen_wait', message: 'Your account is waiting for our team to check it.' }
-  : u.banned ? { error: 'zen_out', message: 'You cannot use this part of Zanora any more. Write to the Shamzzz team in the live chat if this is a mistake.' }
+  : u.banned ? { error: 'zen_out', message: 'You cannot use this part of Zonara any more. Write to the Shamzzz team in the live chat if this is a mistake.' }
   : u.muteUntil > now() ? { error: 'zen_quiet', message: `Other people reported you. You can write again in ${Math.max(1, Math.ceil((u.muteUntil - now()) / 3600_000))} h.`, until: u.muteUntil } : null
 
 const cleanText = (v) => String(typeof v === 'string' ? v : '').replace(/[\u0000-\u0009\u000b-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\n{4,}/g, '\n\n\n').trim()
@@ -192,7 +192,7 @@ async function makeFile(b64, kind, keep = true) {
 function ping(u, fallback) {
   const acc = byId.get(u.id)
   if (!acc) return
-  C.notify(acc, C.musicOpen?.(acc) ? 'Zanora Music' : 'Zen Chat', fallback, Object.keys(u.push || {}))
+  C.notify(acc, C.musicOpen?.(acc) ? 'Zonara Music' : 'Zen Chat', fallback, Object.keys(u.push || {}))
 }
 const S = zenSocial({ db: () => db, now, newId, save, userOf: (id) => userOf(id), face: (u, v) => face(u, v), shut: (u) => shut(u), blockedPair: (a, b) => blockedPair(a, b), limit: (...a) => limit(...a),
   clean: cleanText, hasBadWord, makeFile: (b, k) => makeFile(b, k), getFile, ping, linkOf, muted })
@@ -278,7 +278,7 @@ async function sendMsg(me, other, body, music = false) {
   const m = { id: newId(8), from: me.id, at: 0, seq: 0, k: 'text' }
   if (music) {
     // no open words by mistake: in Zane Music a private message is always locked
-    if (!goodBox(body.box)) return [400, { error: 'not_locked', message: 'Update Zanora to send messages.' }]
+    if (!goodBox(body.box)) return [400, { error: 'not_locked', message: 'Update Zonara to send messages.' }]
     m.k = 'box'; m.box = body.box
     if (body.file) {
       if (limit('f|' + me.id, 20, 10 * MIN)) return [429, { error: 'slow', message: 'Too many photos or voice messages. Wait a few minutes.' }]
@@ -379,15 +379,15 @@ function report(me, body) {
   if (people.size >= db.rules.wait && !who.banned) { who.banned = 'auto'; did = ' Waiting until you look at it.'; S.warn(who, 'wait') }
   else if (people.size >= db.rules.mute && !(who.muteUntil > now()) && !who.banned) { who.muteUntil = now() + DAY; who.muteBy = 'auto'; did = ' Quiet for 24 hours.'; S.warn(who, 'quiet', { until: who.muteUntil }) }
   save()
-  if (r.by.length === 1 || did || why === 'child') C.tellAdmins?.(`🚩 Zanora Music: @${who.name} was reported (${why}, ${people.size} ${people.size === 1 ? 'person' : 'people'}).${did}`, 'Shamar', 'zen')
+  if (r.by.length === 1 || did || why === 'child') C.tellAdmins?.(`🚩 Zonara Music: @${who.name} was reported (${why}, ${people.size} ${people.size === 1 ? 'person' : 'people'}).${did}`, 'Shamar', 'zen')
   return [200, { ok: true }]
 }
 
 /** The app's routes, /api/zen/*. (A message is named by `mid`: `id` is filled in from a header by server.js.) body[acc] is the logged-in account: nobody can name another one. */
 export async function zenApp(req, res, url, body, { acc, sendFile, music = false }) {
   const send = C.send, p = url.pathname.slice((music ? '/api/friends/' : '/api/zen/').length), post = req.method === 'POST'
-  if (!acc) return send(res, 401, { error: 'need_login', message: 'Log in to Zanora first.' })
-  if (!open(acc, music)) return send(res, 403, { error: 'zen_off', message: music ? 'Zanora Music is not open right now.' : 'Zen Chat is not open right now.' })
+  if (!acc) return send(res, 401, { error: 'need_login', message: 'Log in to Zonara first.' })
+  if (!open(acc, music)) return send(res, 403, { error: 'zen_off', message: music ? 'Zonara Music is not open right now.' : 'Zen Chat is not open right now.' })
   if (music && (body.with === 'all' || p.startsWith('status'))) return send(res, 404, { error: 'not_found' })
   const me = db.users[acc]
   const phone = String(body.phone || '')
@@ -679,7 +679,7 @@ export async function zenPush(req, res, url, body, { sendFile, phonesOf }) {
   if (inbox.followers.new && inbox.followers.last) items.push({ chat: 'followers', title: 'New followers', at: inbox.followers.last.at, lines: [`@${inbox.followers.last.name} ${inbox.followers.last.k === 'request' ? 'wants to follow you' : inbox.followers.last.k === 'accept' ? 'accepted your request' : 'followed you'}`] })
   const st = (me.news || []).filter((x) => x.k === 'smention' && x.at > (me.readA || 0) && !muted(me, x.from)).at(-1)
   if (st && userOf(st.from)) items.push({ chat: 'activity', title: 'Zen Chat', at: st.at, lines: [`@${userOf(st.from).name} mentioned you in a status`] })
-  if (inbox.zanebot?.new) items.push({ chat: 'zanebot', title: 'Zanora ✓', at: inbox.zanebot.last.at, lines: ['A message about your account'] })
+  if (inbox.zanebot?.new) items.push({ chat: 'zanebot', title: 'Zonara ✓', at: inbox.zanebot.last.at, lines: ['A message about your account'] })
   return send(res, 200, { ok: true, items: items.sort((a, b) => a.at - b.at).slice(-10) })
 }
 
@@ -694,11 +694,11 @@ export function zenProfilePage(res, url) {
     return res.end(f)
   }
   // names are only a-z, 0-9, _ and dot: nothing of them needs escaping
-  const who = u ? `${u.photo ? `<img src="/u/${id}/photo" alt="">` : `<div class="f">${u.name[0].toUpperCase()}</div>`}<h1>@${u.name}</h1><p>on Zanora Music</p>` : '<h1>Zanora</h1><p>This profile is not here.</p>'
+  const who = u ? `${u.photo ? `<img src="/u/${id}/photo" alt="">` : `<div class="f">${u.name[0].toUpperCase()}</div>`}<h1>@${u.name}</h1><p>on Zonara Music</p>` : '<h1>Zonara</h1><p>This profile is not here.</p>'
   const open = u ? `<a class="b l" href="intent://bot.zanebot.online/u/${id}#Intent;scheme=https;package=com.shamar.videosaver;end">Open in app</a>` : ''
   res.writeHead(u ? 200 : 404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
     'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'" })
-  res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${u ? '@' + u.name + ' · ' : ''}Zanora</title>
+  res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${u ? '@' + u.name + ' · ' : ''}Zonara</title>
 <style>body{margin:0;font-family:system-ui,sans-serif;background:#f4f1ea;color:#17231d;text-align:center;padding:48px 28px}img,.f{width:120px;height:120px;border-radius:50%;object-fit:cover;margin:0 auto}.f{background:#1b8059;color:#fff;font:800 52px/120px system-ui}h1{margin:16px 0 4px;font-size:24px}p{color:#667;margin:0 0 30px}.b{display:block;max-width:320px;margin:12px auto;padding:15px;border-radius:30px;background:#1b8059;color:#fff;text-decoration:none;font-weight:700}.l{background:#e3efe9;color:#1b8059}</style>
-${who}<a class="b" href="https://github.com/shamarcassim1219-cmd/VideoSaver/releases/latest">Download Zanora</a>${open}`)
+${who}<a class="b" href="https://github.com/shamarcassim1219-cmd/VideoSaver/releases/latest">Download Zonara</a>${open}`)
 }

@@ -122,7 +122,7 @@ class _Hello extends StatelessWidget {
         child: SizedBox(
           height: 46,
           child: Row(children: [
-            Expanded(child: Text('Zanora ${tx('Music')}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, letterSpacing: -.2, color: VC.sub))),
+            Expanded(child: Text('Zonara ${tx('Music')}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, letterSpacing: -.2, color: VC.sub))),
             GlassRound(Icons.graphic_eq_rounded, tx('Sound'), () => _open(context, const SoundPage())),
             const SizedBox(width: 8),
             GlassRound(Icons.settings_rounded, tx('Settings'), () => _open(context, const MusicSettings())),

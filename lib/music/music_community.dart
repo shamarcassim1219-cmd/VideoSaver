@@ -106,7 +106,7 @@ class _ComCard extends StatelessWidget {
           const SizedBox(width: 14),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Zanora', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 20, height: 1.2, letterSpacing: -.3, fontWeight: FontWeight.w800, color: VC.text)),
+              Text('Zonara', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 20, height: 1.2, letterSpacing: -.3, fontWeight: FontWeight.w800, color: VC.text)),
               const SizedBox(height: 2),
               Row(children: [Container(width: 8, height: 8, decoration: const BoxDecoration(color: Color(0xFF1FAE54), shape: BoxShape.circle)), const SizedBox(width: 6), Flexible(child: Text(tx('{n} online', {'n': '${com['online'] ?? 0}'}), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, color: VC.sub)))]),
             ]),

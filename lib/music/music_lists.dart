@@ -470,7 +470,7 @@ class _BringListState extends State<BringList> {
               FittedBox(fit: BoxFit.scaleDown, child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                 Glass(radius: 28, padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24), child: Text('YouTube Music\nSpotify', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w800, height: 1.6, color: VC.text))),
                 Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Icon(Icons.arrow_forward_rounded, color: VC.green, size: 30)),
-                Container(padding: EdgeInsets.symmetric(horizontal: 20, vertical: 36), decoration: BoxDecoration(color: VC.green, borderRadius: BorderRadius.circular(28)), child: Text('Zanora', style: TextStyle(color: VC.on, fontWeight: FontWeight.w800))),
+                Container(padding: EdgeInsets.symmetric(horizontal: 20, vertical: 36), decoration: BoxDecoration(color: VC.green, borderRadius: BorderRadius.circular(28)), child: Text('Zonara', style: TextStyle(color: VC.on, fontWeight: FontWeight.w800))),
               ])),
               const SizedBox(height: 20),
               Glass(
@@ -539,7 +539,7 @@ class _WrappedPageState extends State<WrappedPage> {
             child: ListView(children: [
               _BackHead('Wrapped', ink: _white, end: [
                 if (w.minutes > 0)
-                  _Round(Icons.ios_share_rounded, tx('Share'), () => const MethodChannel('zane/media').invokeMethod('shareText', {'text': '🎧 Zanora Music\n${w.minutes} min${best == null ? '' : '\n🎵 ${best.$1.title} – ${best.$1.artist}'}${w.streak > 1 ? '\n🔥 ${w.streak} days' : ''}\nhttps://zanebot.online'}).catchError((_) => null), deep: true, size: 21),
+                  _Round(Icons.ios_share_rounded, tx('Share'), () => const MethodChannel('zane/media').invokeMethod('shareText', {'text': '🎧 Zonara Music\n${w.minutes} min${best == null ? '' : '\n🎵 ${best.$1.title} – ${best.$1.artist}'}${w.streak > 1 ? '\n🔥 ${w.streak} days' : ''}\nhttps://zanebot.online'}).catchError((_) => null), deep: true, size: 21),
               ]),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 30),

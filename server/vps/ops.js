@@ -526,7 +526,7 @@ function nodeEnv(key) {
   return Object.entries(out).map(([k, v]) => `${k}=${v}`).join('\n') + '\n'
 }
 const nodeUnit = (ram) => `[Unit]
-Description=Zanora extra server (bots only)
+Description=Zonara extra server (bots only)
 After=network-online.target
 Wants=network-online.target
 

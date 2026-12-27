@@ -737,7 +737,7 @@ async function adminRoute(req, res, url, clientIp) {
     if (url.pathname === '/admin/free') {
       const b = req.method === 'POST' ? await readBody(req) : null
       const { changed, ...out } = giftAdmin((o) => { const x = paidSince(o, 0); return x.deposited > 0 || x.buys.length > 0 }, b)
-      if (b?.cut && changed?.length && b.text) notifyDevices(changed, 'Zanora', String(b.text).slice(0, 300))
+      if (b?.cut && changed?.length && b.text) notifyDevices(changed, 'Zonara', String(b.text).slice(0, 300))
       return send(res, out.error ? 400 : 200, out)
     }
     // promo codes that new people type when they make their account, and who came through which code
@@ -1014,15 +1014,15 @@ async function adminRoute(req, res, url, clientIp) {
         if (!meta) return send(res, 404, { error: 'not_found' })
         if (body.action === 'disable') {
           writeMeta(id, { ...meta, disabled: true })
-          notifyNumber(id, 'Zanora', 'Your bot was turned off.')
+          notifyNumber(id, 'Zonara', 'Your bot was turned off.')
           sessions.get(id)?.stop(); sessions.delete(id)
         } else if (body.action === 'enable') {
           writeMeta(id, { ...meta, disabled: false })
-          notifyNumber(id, 'Zanora', 'Your bot was turned on.')
+          notifyNumber(id, 'Zonara', 'Your bot was turned on.')
           if (!sessions.has(id) && isRegistered(id) && planOf(id).active) startSession(id)
         } else if (body.action === 'adddays') {
           addDays(id, Math.max(1, Math.min(3650, +body.days || 30)), true, body.tier)
-          notifyNumber(id, 'Zanora', `${Math.max(1, Math.min(3650, +body.days || 30))} days were added to your plan.`)
+          notifyNumber(id, 'Zonara', `${Math.max(1, Math.min(3650, +body.days || 30))} days were added to your plan.`)
           if (!sessions.has(id) && isRegistered(id) && !meta.disabled) startSession(id)
         } else if (body.action === 'addtime') {
           // Shamar: + or - time, in minutes (negative takes time away)
@@ -1030,27 +1030,27 @@ async function adminRoute(req, res, url, clientIp) {
           if (p.active && !sessions.has(id) && isRegistered(id) && !meta.disabled) startSession(id)
           const mins = Math.trunc(+body.minutes || 0)
           if (mins < 0) cutAccountPlan(numberOwner(id), Math.max(-5256000, mins) * 60_000)
-          notifyNumber(id, 'Zanora', mins >= 0 ? `${fmtMins(mins)} was added to your plan.` : `${fmtMins(mins)} was taken off your plan.`)
+          notifyNumber(id, 'Zonara', mins >= 0 ? `${fmtMins(mins)} was added to your plan.` : `${fmtMins(mins)} was taken off your plan.`)
           return send(res, 200, { ok: true, plan: p })
         } else if (body.action === 'expire') {
           const pl = expireNow(id)
           cutAccountPlan(numberOwner(id))
-          notifyNumber(id, 'Zanora', 'Your plan has ended.')
+          notifyNumber(id, 'Zonara', 'Your plan has ended.')
           return send(res, 200, { ok: true, plan: pl })
         } else if (body.action === 'ban' || body.action === 'unban') {
           const on = body.action === 'ban'
           setBanned(id, on, body.reason)
           writeMeta(id, { ...meta, disabled: on })
-          notifyNumber(id, 'Zanora', on ? 'This number was banned.' : 'This number was unbanned.')
+          notifyNumber(id, 'Zonara', on ? 'This number was banned.' : 'This number was unbanned.')
           if (on) { sessions.get(id)?.stop(); sessions.delete(id) }
           else if (!sessions.has(id) && isRegistered(id) && planOf(id).active) startSession(id)
         } else if (body.action === 'tools') {
           writeMeta(id, { ...meta, toolsOff: cleanTools(body.off) })
-          notifyNumber(id, 'Zanora', 'Your tools were updated.')
+          notifyNumber(id, 'Zonara', 'Your tools were updated.')
         } else if (body.action === 'freetools') {
           // admin override: these Pro-only tools are free for this one number, even without a Pro plan
           writeMeta(id, { ...meta, freeTools: cleanTools(body.free) })
-          notifyNumber(id, 'Zanora', 'Your tools were updated.')
+          notifyNumber(id, 'Zonara', 'Your tools were updated.')
         } else if (body.action === 'remove') {
           // delete = gone everywhere: login, "turned off" mark, ban, and the phones tied to it (they can link again)
           await unlinkNumber(id)
@@ -1107,11 +1107,11 @@ function notifyDevices(devs, title, body) {
 setAccountHook((phones, c) => {   // phones: the ones logged in with that account right now
 
   const msg = c.tier ? `Your account now has ${c.tier === 'premium' ? 'Premium' : 'Pro'} for ${c.days} days.` : 'Pro was removed from your account.'
-  notifyDevices(phones, 'Zanora', msg)
+  notifyDevices(phones, 'Zonara', msg)
 })
 
 // one line only: who it is and the Accept / Decline buttons are in the app
-setAskHook((phones) => notifyDevices(phones, 'Zanora', 'Another device is logging in.'))
+setAskHook((phones) => notifyDevices(phones, 'Zonara', 'Another device is logging in.'))
 
 // ---------- routes ----------
 // ---------- the web app (zanebot.online/app) ----------
@@ -1121,7 +1121,7 @@ setAskHook((phones) => notifyDevices(phones, 'Zanora', 'Another device is loggin
 const WEB_OPEN = process.env.WEB_APP === '1'
 const GUIDE_BASE = (process.env.PUBLIC_URL || 'https://bot.zanebot.online').replace(/\/+$/, '')
 const WEB_ORIGINS = (process.env.WEB_ORIGINS || 'https://zanebot.online').split(',').map((s) => s.trim()).filter(Boolean)
-const WEB_CLOSED_MSG = 'The Web App is closed. Install the Zanora app for Android or iPhone and log in with the same email.'
+const WEB_CLOSED_MSG = 'The Web App is closed. Install the Zonara app for Android or iPhone and log in with the same email.'
 // A browser forgets its own ids, and money and plans hang on the "phone id". So a web user's phone id is made here from
 // the linked number (secret, never sent out); whatever id the browser sends is ignored.
 const WEB_KEY_FILE = path.join(path.dirname(TOOLS_FILE), 'web-device-key')
@@ -1348,7 +1348,7 @@ async function handle(req, res) {
   }
   // Everything else is for people who are logged in. (A bot linked before accounts existed still works with its own key.)
   if (!acc && !NO_LOGIN.test(url.pathname) && !(cleanNumber(body.number) && auth(body, req))) {
-    return send(res, 401, { error: 'bad_token', message: 'Log in to Zanora first.' })
+    return send(res, 401, { error: 'bad_token', message: 'Log in to Zonara first.' })
   }
   const wantsRot = req.headers['x-rot'] === '1'
 
@@ -1384,7 +1384,7 @@ async function handle(req, res) {
     if (!fcmReady()) return send(res, 503, { error: 'fcm_off', message: 'Push is off. ' + fcmProblem() })
     if (rateLimited('push:' + device)) return send(res, 429, { error: 'too_many', message: 'Too many tests. Wait a few minutes.' })
     try {
-      const ok = await sendFcmTopic(`dev_${device}`, { type: 'notice', title: 'Zanora', body: 'Push notifications are working on this phone.', at: String(Date.now()) })
+      const ok = await sendFcmTopic(`dev_${device}`, { type: 'notice', title: 'Zonara', body: 'Push notifications are working on this phone.', at: String(Date.now()) })
       if (!ok) return send(res, 502, { error: 'fcm_rejected', message: 'Firebase refused the message. Check the service account / project.' })
       return send(res, 200, { ok: true })
     } catch (e) {
@@ -2915,7 +2915,7 @@ setInterval(async () => {
         text: `🔴 *Your ${config.BOT_NAME} plan has ended.*\n\nYour bot is locked: no commands or auto features work until you renew.\n\n` +
           `Your ${wasPaid(n) ? 'plan' : 'free day'} has ended. Your settings are kept.\n\n` +
           `Choose a plan to turn it back on:\n${offersText()}\n\n` +
-          `Buy a plan: wa.me/${config.FOUNDER.number}\nOr buy it in the Zanora app: Settings → Buy package.\n\n` +
+          `Buy a plan: wa.me/${config.FOUNDER.number}\nOr buy it in the Zonara app: Settings → Buy package.\n\n` +
           `Thank you for using our service! 💚`
       })
     } catch {}

@@ -170,7 +170,7 @@ function connect(t) {
   addMsg(t, 'admin', wayText('turn', lastSaid(t), t.lang), '', true)
   t.messages.at(-1).joined = true
   saveSup()
-  if (waited) notify(whose(t), 'Zanora', wayText('turn', lastSaid(t), t.lang), 'support')
+  if (waited) notify(whose(t), 'Zonara', wayText('turn', lastSaid(t), t.lang), 'support')
 }
 /** This chat needs a person: into the chat at once when somebody is free, else in line. */
 function needPerson(t, say = '', about = '') {

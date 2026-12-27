@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'look.dart';
 
-/// The colours of Zanora: pearl on a warm black, or a deep bronze on cream.
+/// The colours of Zonara: pearl on a warm black, or a deep bronze on cream.
 /// "green" is the strong colour (text, icons and filled buttons); the name is older than the look.
 class VC {
   static bool dark = false;
@@ -293,7 +293,7 @@ class GreenButton extends StatelessWidget {
       );
 }
 
-/// Light / dark mode. Zanora starts white; who chooses black keeps it.
+/// Light / dark mode. Zonara starts white; who chooses black keeps it.
 class ThemeCtl extends ChangeNotifier {
   ThemeCtl._();
   static final I = ThemeCtl._();

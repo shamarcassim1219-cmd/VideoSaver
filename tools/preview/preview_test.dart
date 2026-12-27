@@ -186,7 +186,7 @@ Future<http.Response> _social(http.Request r, int now) async {
       if (p.endsWith('/join')) _comIn = true;
       Map ch(String id, int n, String name, String text, int min) => {'id': id, 'new': _comIn ? n : 0, 'last': {'name': name, 'text': text, 'at': now - min * 60000}};
       return _j({'ok': true, 'member': _comIn, 'role': '', 'members': 1248, 'online': 36, 'faces': [u('a1', 'nimali'), u('a2', 'ravi_'), u('a5', 'dilini'), u('a6', 'tharu'), u('a4', 'sahan99')],
-        'channels': [ch('news', 1, 'Shamzzz', 'Zanora 1.3 is here', 260), ch('general', 12, 'nimali', 'හැමෝටම සුබ සන්ධ්‍යාවක්', 2), ch('music', 4, 'ravi_', '🎵 Hitha Nambara', 5), ch('help', 0, 'sahan99', 'It works now, thank you', 70), ch('ideas', 0, 'dilini', 'A sleep timer', 190), {'id': 'bugs', 'last': null, 'new': 0}]});
+        'channels': [ch('news', 1, 'Shamzzz', 'Zonara 1.3 is here', 260), ch('general', 12, 'nimali', 'හැමෝටම සුබ සන්ධ්‍යාවක්', 2), ch('music', 4, 'ravi_', '🎵 Hitha Nambara', 5), ch('help', 0, 'sahan99', 'It works now, thank you', 70), ch('ideas', 0, 'dilini', 'A sleep timer', 190), {'id': 'bugs', 'last': null, 'new': 0}]});
     }
     if (p.endsWith('/members')) return _j({'ok': true, 'total': 7, 'people': [{...u('a9', 'shamzzz_lk'), 'role': 'team'}, {...u('a4', 'sahan99'), 'role': 'helper', 'follows': true, 'back': true}, {...u('a1', 'nimali'), 'follows': true, 'back': true}, {...u('a5', 'dilini'), 'follows': true, 'back': false}, u('a6', 'tharu'), {...u('a2', 'ravi_', false), 'asked': true}, {...me, 'me': true}]});
     if (p.endsWith('/like')) { final b = jsonDecode(r.body) as Map; return _j({'ok': true, 'msg': {'id': b['mid'], 'at': now - 90000, 'seq': now, 'from': 'a2', 'me': false, 'k': 'text', 'text': 'liked now', 'likes': [{'e': b['e'], 'n': 1, 'me': true}]}}); }
@@ -590,7 +590,7 @@ void main() {
     await _wait(t, 3);
   });
   shot('7_delete', () => const Scaffold(body: SettingsScreen()), then: (t) async {
-    await t.tap(find.text('Zanora').first);
+    await t.tap(find.text('Zonara').first);
     await _wait(t, 8);
     await t.ensureVisible(find.text('Delete account').first);
     await _wait(t, 2);

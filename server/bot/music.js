@@ -308,8 +308,8 @@ export async function musicApp(req, res, url, body, { acc, sendFile }) {
   const send = C.send, p = url.pathname.slice('/api/music/'.length), post = req.method === 'POST'
   // asked by every phone with the app, also without a login: is Zane Music open?
   if (p === 'open') return send(res, 200, { ok: true, open: musicOpen(acc) })
-  if (!acc) return send(res, 401, { error: 'need_login', message: 'Log in to Zanora first.' })
-  if (!musicOpen(acc)) return send(res, 403, { error: 'music_off', message: 'Zanora Music is not open right now.' })
+  if (!acc) return send(res, 401, { error: 'need_login', message: 'Log in to Zonara first.' })
+  if (!musicOpen(acc)) return send(res, 403, { error: 'music_off', message: 'Zonara Music is not open right now.' })
   const me = P.of(acc)
   const u = mine(acc)
   if (p === 'heard') {

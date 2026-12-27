@@ -84,7 +84,7 @@ class _NeedMeState extends State<_NeedMe> {
 
   @override
   Widget build(BuildContext context) {
-    if (!AccountApi.I.loggedIn) return Padding(padding: const EdgeInsets.only(top: 120), child: Center(child: Text(tx('Log in to Zanora first.'), style: TextStyle(color: VC.text, fontSize: 16))));
+    if (!AccountApi.I.loggedIn) return Padding(padding: const EdgeInsets.only(top: 120), child: Center(child: Text(tx('Log in to Zonara first.'), style: TextStyle(color: VC.text, fontSize: 16))));
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 30, 20, 0),
       child: Glass(

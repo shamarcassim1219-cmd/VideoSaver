@@ -33,7 +33,7 @@ void blockApp(BlockKind kind, {String message = ''}) {
   );
 }
 
-/// The Z of Zanora.
+/// The Z of Zonara.
 class AppLogo extends StatelessWidget {
   final double size;
   const AppLogo({super.key, this.size = 56});

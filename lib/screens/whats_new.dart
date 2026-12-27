@@ -12,7 +12,7 @@ import '../core/z_logo.dart';
 import '../music/music.dart';
 
 /// Change this with every update that has something to show: the pages then come up once more, once on each phone.
-const kNewsId = '2026-12-zanora-140b';
+const kNewsId = '2026-12-zonara-140';
 const _kSeen = 'whatsNewSeen';
 
 /// The pages after an update, once on each phone (whoever is logged in). A new install has nothing "new": [updated] is
@@ -54,10 +54,10 @@ class _WhatsNewPageState extends State<WhatsNewPage> with SingleTickerProviderSt
 
   /// The picture, its two colours, the title and one line.
   List<(Widget, Color, Color, String, String)> get _pages => [
-        (_Zanora(_t), _a, _b, tx('A new look'), tx('Calm, simple and one colour')),
+        (_Zonara(_t), _a, _b, tx('A new look'), tx('Calm, simple and one colour')),
         (_Notes(_t), _b, _a, tx('Message notifications'), tx('Reply from the notification. You can turn them off in Settings.')),
         if (isIos && Music.here) (_Disc(_t), _a, _b, tx('Music'), tx('New songs every day, they never end')),
-        (_Fixed(_t), _a, _b, tx('7 days free'), tx('Zanora is growing and our servers cost more. Free time is now 7 days, so the bots stay fast for everybody.')),
+        (_Fixed(_t), _a, _b, tx('7 days free'), tx('Zonara is growing and our servers cost more. Free time is now 7 days, so the bots stay fast for everybody.')),
       ];
 
   @override
@@ -188,9 +188,9 @@ Widget _tile(IconData i, List<Color> c, double size) => Container(
       child: Icon(i, size: size * .46, color: Look.ink),
     );
 
-class _Zanora extends StatelessWidget {
+class _Zonara extends StatelessWidget {
   final Animation<double> t;
-  const _Zanora(this.t);
+  const _Zonara(this.t);
   @override
   Widget build(BuildContext context) => Stack(clipBehavior: Clip.none, children: [
         Center(child: _In(0, _Float(t, by: 5, child: const ZTile(size: 158)))),

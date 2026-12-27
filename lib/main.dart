@@ -28,11 +28,11 @@ Future<void> main() async {
   await BotApi.I.init();
   await Downloads.I.init();
   gateBuilder = () => const Gate();
-  runApp(const ZanoraApp());
+  runApp(const ZonaraApp());
 }
 
-class ZanoraApp extends StatelessWidget {
-  const ZanoraApp({super.key});
+class ZonaraApp extends StatelessWidget {
+  const ZonaraApp({super.key});
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: Listenable.merge([Lang.I, ThemeCtl.I]),

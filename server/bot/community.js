@@ -1,5 +1,5 @@
 // =====================================================================
-//  The Community: one place for everybody who uses Zanora Music, with channels (News, General, Music, Help, Ideas, Bugs).
+//  The Community: one place for everybody who uses Zonara Music, with channels (News, General, Music, Help, Ideas, Bugs).
 //  People, names, photos, block and report are zenchat.js (`P`). Who has not joined can read; who joined can write.
 //  News is written only by the team (Shamar, or people Shamar gave the role to).
 //  Data: <data dir>/community/state (encrypted, vault.js) and one encrypted file for each photo and voice message.
@@ -154,7 +154,7 @@ function knock(u, me, text) {
   const k = `${u.id}|${me.id}`
   if (now() - (told.get(k) || 0) < 10 * MIN) return
   told.set(k, now())
-  C.notify(P.accOf(u.id), 'Zanora Community', text)
+  C.notify(P.accOf(u.id), 'Zonara Community', text)
 }
 
 function put(c, from, m) {
