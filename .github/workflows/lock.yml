@@ -1,15 +1,14 @@
-name: Voice for the video
+name: Newer packages
 on: { push: { branches: [voice] } }
 permissions: { contents: write }
 jobs:
-  voice:
+  lock:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - env: { GEMINI_KEY: '${{ secrets.GEMINI_KEY }}' }
-        run: |
-          mkdir -p /tmp/o; echo ok > /tmp/o/done.txt; PYTHONPATH=. python3 gem.py 2>&1 | tee /tmp/o/log.txt || true
-          ls -la /tmp/o; cd /tmp/o; git init -q -b voice-out; git add -A
+      - run: |
+          npm audit fix --package-lock-only --omit=dev > /dev/null 2>&1 || true
+          mkdir -p /tmp/o; cp package.json package-lock.json /tmp/o/; cd /tmp/o; git init -q -b voice-out; git add -A
           git -c user.name=build -c user.email=build@users.noreply.github.com commit -qm "${{ github.sha }}"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" voice-out
