@@ -161,7 +161,6 @@ class SettingsScreen extends StatelessWidget {
               const SizedBox(height: 14),
               _Group(rows: [
                 _Row(Icons.support_agent_rounded, tr('help'), '', () => _open(context, const ContactScreen()), badge: SupportUnread.I.value + SupportUnread.I.reports),
-                _Row(Icons.bug_report_rounded, tx('Report a bug'), '', () => reportBug(context)),
                 if (isIos) _Row(Icons.system_update_rounded, tx('Update'), '', () => _open(context, IphoneUpdatePage(updater: appUpdater))),
                 _Row(Icons.description_rounded, tx('Terms'), '', () => _open(context, const TermsScreen())),
                 _Row(Icons.info_rounded, tr('aboutTitle'), '', () => showAbout(context)),

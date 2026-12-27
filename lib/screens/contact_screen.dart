@@ -208,7 +208,7 @@ class _ContactScreenState extends State<ContactScreen> {
               _group([
                 for (final l in mails)
                   _row(Icons.mail_rounded, linkLook('email').$2, tx('Email'), (l['url'] ?? '').toString().replaceFirst('mailto:', ''), () => _go(l)),
-                _row(Icons.report_problem_rounded, const Color(0xFFE08A00), tr('report'), '', () => _open(const ReportScreen())),
+                _row(Icons.bug_report_rounded, const Color(0xFFE5483D), tx('Report a bug'), '', () => reportBug(context)),
                 _row(Icons.mark_chat_read_rounded, const Color(0xFF5E5CE6), tr('myMessages'), '', () => _open(const MyMessagesScreen()),
                     badge: SupportUnread.I.reports),
               ]),
