@@ -11,7 +11,7 @@ const bot=(place,root)=>(n,h={})=>{
   const set=running.get(n)||new Set(); running.set(n,set); set.add(me); starts++; if(set.size>1){twice++; console.log('TWICE',n,place)}
   const creds=JSON.parse(fs.readFileSync(path.join(dir,'creds.json'))); if(creds.gen!==(gen.get(n)||0)) old.push([n,creds.gen,gen.get(n)])
   let dead=false
-  const t=setTimeout(()=>{ if(dead)return; me.status='connected'; me.sock={user:{id:n+':1@s',name:'N'+n},sendMessage:async(j,m)=>({j,m,place})}; h.onStatus?.('connected') },40)
+  const t=setTimeout(()=>{ if(dead||place==='D')return; me.status='connected'; me.sock={user:{id:n+':1@s',name:'N'+n},sendMessage:async(j,m)=>({j,m,place})}; h.onStatus?.('connected') },40)
   const end=()=>{dead=true;clearTimeout(t);set.delete(me)}
   const step=()=>{ const g=(gen.get(n)||0)+1; gen.set(n,g); fs.writeFileSync(path.join(dir,'creds.json.tmp'),JSON.stringify({registered:true,gen:g})); fs.renameSync(path.join(dir,'creds.json.tmp'),path.join(dir,'creds.json')) }
   Object.assign(me,{ place, stop:end, uptime:()=>'1m', chats:()=>[{jid:'a',place}], step, makeKey:(k)=>fs.writeFileSync(path.join(dir,k),'k'), delKey:(k)=>fs.rmSync(path.join(dir,k)),
@@ -29,7 +29,7 @@ const here=bot('M',mdir)
 const start=(n)=>{ const f=N?.start(n); if(f){sessions.set(n,f);return f} const s=here(n,{onStatus:(x)=>{ if(x==='logged_out')sessions.delete(n) },toolOff:()=>''}); sessions.set(n,s); return s }
 const mk=()=>createNodes({ dataDir:R+'/m',sessionsDir:mdir,sessions,startHere:(n)=>{if(linked(n))start(n)},isLinked:linked,ctxOf:()=>({off:{spy:'pro'}}),planOf:()=>({active:true}),global:()=>({vcallMax:3}),
   onStatus:(n,s)=>{status.push([n,s]); if(s==='logged_out')sessions.delete(n)},onFcm:(t,d)=>fcm.push([t,d]),onGone:(n)=>fs.rmSync(path.join(mdir,n),{recursive:true,force:true}),mayMove:()=>true,onLost:(x,m)=>{lostN+=m},
-  times:{beat:100,lease:LEASE,take:LEASE+500,settle:600,move:20,quiet:100,balance:60} })
+  times:{beat:100,lease:LEASE,take:LEASE+500,settle:600,move:20,quiet:100,balance:60,first:1500} })
 const nums=Array.from({length:12},(_,i)=>'9477000000'+i)
 for(const n of nums){ fs.mkdirSync(path.join(mdir,n,'mcache'),{recursive:true}); fs.writeFileSync(path.join(mdir,n,'creds.json'),JSON.stringify({registered:true,gen:0})); fs.writeFileSync(path.join(mdir,n,'meta.json'),'{"token":"t"}'); fs.writeFileSync(path.join(mdir,n,'mcache','p'),crypto.randomBytes(200000)); gen.set(n,0) }
 N=mk(); for(const n of nums) start(n)
@@ -82,6 +82,7 @@ ok('two share',await until(()=>{const x=left.filter(n=>place(n)==='X').length; r
 N.set({id:'w1',on:false}); ok('taken out: none left there',await until(()=>N.status().nodes[0].bots===0&&left.every(n=>place(n)==='X'),25000)); ok('may go',N.set({id:'w1',remove:true}).ok)
 N.set({id:'w2',on:false}); ok('all here again',await until(()=>left.every(n=>place(n)==='M'&&!S(n).far),60000))
 ok('its files are deleted there',await until(()=>fs.readdirSync(w2dir).length===0))
+const W3=startWorker({createBot:bot('D',R+'/w3/sessions'),dir:R+'/w3/sessions',key,port:18792,lease:LEASE}); N.add({id:'w3',name:'Bad',ip:'1.2.3.6',port:18792,key}); let most=0; ok('one where WhatsApp refuses: only one bot tries, and it comes back',await until(()=>{most=Math.max(most,left.filter(n=>place(n)==='D').length); return N.status().nodes.find(x=>x.id==='w3')?.refused&&left.every(n=>place(n)==='M')},25000)&&most===1)
 const r=await fetch('http://127.0.0.1:18791/beat',{method:'POST',body:'x'}); ok('no key, no answer',r.status===401)
 ok('never twice',twice===0); ok('never an old login',old.length===0); if(old.length)console.log(old)
 console.log(bad?'NODES FAILED '+bad:'NODES PASSED','starts',starts); process.exit(bad?1:0)

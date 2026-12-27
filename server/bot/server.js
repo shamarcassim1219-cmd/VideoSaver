@@ -2704,6 +2704,7 @@ initSite(path.resolve(SESSIONS_DIR, '..'))
     onFcm: (token, data) => sendFcm(token, data).catch(() => {}),
     onGone: (n) => wipeKeepingArchive(path.join(SESSIONS_DIR, n), n),
     mayMove: (n) => isRegistered(n) && !readMeta(n)?.disabled && !runner.active('wa:' + n),
+    onRefused: (nd) => tellAdmins(`The first bot did not connect on ${nd.name}, so it came back. No bot goes there.`, 'Shamar', 'server'),
     onLost: (nd, many) => tellAdmins(`${nd.name} does not answer. Its ${many} bots run on the main server now.`, 'Shamar', 'server'),
   })
   // A new extra server is written here by the caretaker (root). Never over the internet: who adds a server gets the logins of the bots.

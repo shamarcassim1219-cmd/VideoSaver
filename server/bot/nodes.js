@@ -21,7 +21,7 @@ const LATER = new Set(['then', 'catch', 'finally', 'toJSON', 'kind', 'constructo
 
 export function createNodes(o) {
   // o: dataDir, sessionsDir, sessions(Map), startHere(n), isLinked(n), ctxOf(n), planOf(n), global(), onStatus(n, status), onFcm(token, data), onGone(n), mayMove(n, s)
-  const T = { beat: 4000, lease: LEASE_MS, take: LEASE_MS + 20_000, settle: 180_000, move: 2000, quiet: 60_000, balance: 5000, ...o.times }
+  const T = { beat: 4000, lease: LEASE_MS, take: LEASE_MS + 20_000, settle: 180_000, move: 2000, quiet: 60_000, balance: 5000, first: 150_000, ...o.times }
   const file = path.join(o.dataDir, 'nodes.json')
   let db = { nodes: [], at: {}, trash: {} }
   try { db = { ...db, ...JSON.parse(fs.readFileSync(file, 'utf8')) } } catch (e) { if (e?.code !== 'ENOENT') { console.error('FATAL: nodes.json cannot be read: which bots run on an extra server is not known.'); process.exit(1) } }
@@ -313,8 +313,19 @@ export function createNodes(o) {
       if (Date.now() - since.get(n) < T.quiet || !o.mayMove(n, s)) continue
       const nd = best()
       if (!nd) return
-      await give(n, nd)
+      const went = await give(n, nd)
       await sleep(T.move)
+      if (went && !nd.proven) {
+        // the very first one goes alone: only when WhatsApp takes it there do the others follow
+        const end = Date.now() + T.first
+        while (Date.now() < end && db.at[n] === nd.id && far.get(n)?.status !== 'connected') await sleep(Math.min(1000, T.beat))
+        if (far.get(n)?.status === 'connected') { nd.proven = true; save() }
+        else if (db.at[n] === nd.id) {
+          console.log(`${nd.name}: the first bot did not connect there, so nothing goes there`)
+          nd.on = false; save(); o.onRefused?.(nd)
+          return
+        } else return
+      }
     }
     if (on.length > 1) {   // one is much fuller than another: one bot at a time
       const l = on.filter(ready).sort((a, b) => weight(a) - weight(b)), low = l[0], high = l[l.length - 1]
@@ -326,7 +337,7 @@ export function createNodes(o) {
   // ---------------- Shamar ----------------
   const pub = () => db.nodes.map((nd) => {
     const l = L(nd.id), up = !!l.up
-    return { id: nd.id, name: nd.name, ip: nd.ip, on: nd.on, up, quiet: up ? 0 : Date.now() - l.okAt, bots: count(nd.id), connected: up ? Object.values(l.bots).filter((b) => b.status === 'connected').length : 0,
+    return { id: nd.id, name: nd.name, ip: nd.ip, on: nd.on, up, quiet: up ? 0 : Date.now() - l.okAt, bots: count(nd.id), refused: !nd.on && !nd.proven, connected: up ? Object.values(l.bots).filter((b) => b.status === 'connected').length : 0,
       ram: l.load && up ? [l.load.total - l.load.avail, l.load.total] : null, disk: l.load?.disk && up ? [l.load.disk[1] - l.load.disk[0], l.load.disk[1]] : null, cpu: up ? l.load?.cpu ?? null : null }
   })
   const status = () => ({ ok: true, nodes: pub(), here: [...o.sessions.values()].filter((s) => !s.far).length, moving: busy.size })
