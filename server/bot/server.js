@@ -1791,7 +1791,7 @@ async function handle(req, res) {
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
         if (!okPhone(dev)) return send(res, 400, { error: 'no_device' })
         if (body.on === false) { await s.pushOff(dev); return send(res, 200, { ok: true }) }
-        return send(res, 200, { ok: true, n, key: await s.pushSet(dev, { msg: body.msg !== false, grp: body.grp !== false, txt: body.txt !== false, onl: body.onl !== false }) })
+        return send(res, 200, { ok: true, n, key: await s.pushSet(dev, { msg: body.msg !== false, grp: body.grp !== false, txt: body.txt !== false, onl: body.onl !== false, token: String(body.token2 || '') }) })
       }
       case '/api/chat/mute': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })

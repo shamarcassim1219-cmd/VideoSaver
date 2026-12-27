@@ -21,5 +21,12 @@ t += 100; wakes.length = 0; p.message(A, t - 3600_000); assert.equal(wakes.lengt
 assert.ok(p.alert(A, 'Nimal', '🟢 Online now')); assert.ok(p.items('phone-one').some((x) => x.alert && x.title === 'Nimal'))
 p.set('phone-one', { onl: false }); assert.ok(!p.alert(A, 'Nimal', 'x')); assert.ok(!p.items('phone-one').some((x) => x.alert))
 for (let k = 0; k < 9; k++) { t++; p.set('many-phones-' + k) } assert.equal(Object.keys(phones).length, 6)
+{
+  // a message right after a quiet one goes out loud and at once; a phone that does not ask is woken again, one that asked is not
+  const ph = {}, w = [], c = new Map(), q = createPush({ phones: () => ph, save() {}, chats: () => c.values(), name: (j) => j, quiet: () => false, wake: (d, quiet, again) => w.push(`${quiet ? 'q' : 'loud'}${again}`) }, { gap: 1000, again: [30, 60] })
+  q.set('phone-abc', { token: 'a'.repeat(150) }); assert.equal(ph['phone-abc'].token.length, 150)
+  q.message(A, Date.now()); q.asked('phone-abc'); q.read(A); q.message(G, Date.now()); assert.deepEqual(w, ['loud0', 'q0'])
+  await new Promise((r) => setTimeout(r, 1150)); assert.deepEqual(w, ['loud0', 'q0', 'loud0', 'loud1', 'loud2']); q.stop()
+}
 p.off('many-phones-8'); assert.ok(!p.ok('many-phones-8', key)); p.stop()
 console.log('wapush ok')

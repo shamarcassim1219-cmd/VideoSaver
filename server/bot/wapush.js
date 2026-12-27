@@ -10,7 +10,7 @@ const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.lengt
 /**
  * o.phones()            the saved phones { id: { key, msg, grp, txt, onl, at } } (kept in the bot's settings)   o.save()
  * o.chats()             all chats: { jid, unread, at, msgs }        o.name(jid)      o.quiet(jid)  muted, archived or locked
- * o.wake(phone, quiet)  tells one phone to ask
+ * o.wake(phone, quiet, again)  tells one phone to ask. quiet: only something was read; again: 1, 2, 3 = it did not ask after the time before
  */
 const SIGN = { image: ['📷', 'Photo'], video: ['🎥', 'Video'], audio: ['🎤', 'Voice message'], sticker: ['🖼️', 'Sticker'], document: ['📄', 'File'], location: ['📍', 'Location'], contact: ['👤', 'Contact'], poll: ['📊', 'Poll'] }
 function words(m) {
@@ -20,34 +20,51 @@ function words(m) {
   return `${s[0]} ${m.caption || m.file || s[1]}`
 }
 
-export function createPush(o, { gap = 3500, now = () => Date.now() } = {}) {
-  const last = new Map(), timers = new Map(), told = new Set()   // told: chats a phone was woken for and that are not read yet
+export function createPush(o, { gap = 3500, now = () => Date.now(), again = [20_000, 90_000, 300_000] } = {}) {
+  const last = new Map(), timers = new Map(), waits = new Map(), told = new Set()   // told: chats a phone was woken for and that are not read yet
   let alerts = []
   const isGroup = (jid) => String(jid).endsWith('@g.us')
 
+  const calm = (d) => { clearTimeout(waits.get(d)); waits.delete(d) }
+  /** Wakes a phone; one that does not ask then is woken again some times (the push got lost, or the phone slept on). */
+  function go(d, quiet) {
+    o.wake(d, quiet, 0)
+    if (quiet || /^(ios|web)-/.test(d)) return
+    calm(d)
+    const step = (i) => {
+      if (i >= again.length) return waits.delete(d)
+      const t = setTimeout(() => { if (!o.phones()[d]) return calm(d); o.wake(d, false, i + 1); step(i + 1) }, again[i])
+      t.unref?.()
+      waits.set(d, t)
+    }
+    step(0)
+  }
   /** Many messages at once wake a phone one time now and one time at the end, never for each of them. */
   function wake(want, quiet = false) {
     for (const [d, p] of Object.entries(o.phones())) {
       if (!want(p)) continue
-      const wait = (last.get(d) || 0) + gap - now()
-      if (wait <= 0) { last.set(d, now()); o.wake(d, quiet); continue }
-      if (timers.has(d)) continue
-      const t = setTimeout(() => { timers.delete(d); if (o.phones()[d]) { last.set(d, now()); o.wake(d, quiet) } }, wait)
+      // a quiet one never holds back a new message: they count apart
+      const k = d + (quiet ? ' q' : ''), wait = (last.get(k) || 0) + gap - now()
+      if (wait <= 0) { last.set(k, now()); go(d, quiet); continue }
+      if (timers.has(k)) continue
+      const t = setTimeout(() => { timers.delete(k); if (o.phones()[d]) { last.set(k, now()); go(d, quiet) } }, wait)
       t.unref?.()
-      timers.set(d, t)
+      timers.set(k, t)
     }
   }
   return {
+    /** The phone asked: it is awake. */
+    asked: calm,
     any: (k) => Object.values(o.phones()).some((p) => p[k]),
-    set(d, { msg = true, grp = true, txt = true, onl = true } = {}) {
+    set(d, { msg = true, grp = true, txt = true, onl = true, token = '' } = {}) {
       const all = o.phones(), old = all[d]
-      all[d] = { key: old?.key || crypto.randomBytes(24).toString('hex'), msg: !!msg, grp: !!grp, txt: !!txt, onl: !!onl, at: now() }
+      all[d] = { key: old?.key || crypto.randomBytes(24).toString('hex'), msg: !!msg, grp: !!grp, txt: !!txt, onl: !!onl, at: now(), ...(/^[\w:-]{20,400}$/.test(token) ? { token } : {}) }
       const ids = Object.keys(all).sort((a, b) => all[b].at - all[a].at)
       for (const x of ids.slice(PHONES)) delete all[x]
       o.save()
       return all[d].key
     },
-    off(d) { if (o.phones()[d]) { delete o.phones()[d]; clearTimeout(timers.get(d)); timers.delete(d); o.save() } },
+    off(d) { if (o.phones()[d]) { delete o.phones()[d]; for (const k of [d, d + ' q']) { clearTimeout(timers.get(k)); timers.delete(k) } calm(d); o.save() } },
     ok: (d, key) => same(o.phones()[d]?.key, String(key || '')),
     /** A message came in just now. */
     message(jid, at) {
@@ -82,6 +99,6 @@ export function createPush(o, { gap = 3500, now = () => Date.now() } = {}) {
       if (p.onl) for (const a of alerts) if (now() - a.at < ALERT_FOR) l.push({ chat: 'alert:' + a.jid, jid: a.jid, title: a.title, at: a.at, face: true, alert: true, msgs: [{ id: 'a' + a.at, at: a.at, who: '', text: a.text }] })
       return l
     },
-    stop() { for (const t of timers.values()) clearTimeout(t); timers.clear() }
+    stop() { for (const t of [...timers.values(), ...waits.values()]) clearTimeout(t); timers.clear(); waits.clear() }
   }
 }

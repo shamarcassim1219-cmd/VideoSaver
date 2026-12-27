@@ -66,10 +66,13 @@ async function fcmSend(target, data, ttl, dryRun = false, how = {}) {
 }
 
 /** Sends a high-priority data-only message to one device token. Resolves false when the token is dead. */
+// two keys: a quiet one that waits at Google must not take the place of a new message
+const waHow = (d) => (d.quiet ? { priority: 'NORMAL', collapse_key: 'wa_q' } : { priority: 'HIGH', collapse_key: 'wa' })
 export async function sendFcm(token, data) {
   if (!token) return false
   if (String(token).startsWith('topic:dev_')) return sendFcmTopic(token.slice(6), data)   // from a bot on an extra server
   if (relay) return relay(token, data)
+  if (data?.type === 'wa') return fcmSend({ token }, { type: 'wa' }, '43200s', false, waHow(data))
   return fcmSend({ token }, data, '120s')   // "is online" alerts are useless later
 }
 
@@ -86,7 +89,7 @@ export async function sendFcmTopic(topic, data) {
     return r.some((x) => x.status === 'fulfilled' && x.value)
   }
   // "ask what is new": only the newest one matters; one that only takes a notification away need not wake a sleeping phone
-  if (data?.type === 'wa' && !/^dev_(ios|web)-/.test(topic)) return fcmSend({ topic }, { type: 'wa' }, '43200s', false, { priority: data.quiet ? 'NORMAL' : 'HIGH', collapse_key: 'wa' })
+  if (data?.type === 'wa' && !/^dev_(ios|web)-/.test(topic)) return fcmSend({ topic }, { type: 'wa' }, '43200s', false, waHow(data))
   if (String(topic).startsWith('dev_ios-')) return iosQueue(topic.slice(4), data)   // an iPhone asks for its notices by itself
   if (String(topic).startsWith('dev_web-')) return webPush(topic.slice(4), data)   // a browser, not an Android phone
   return fcmSend({ topic }, data, '259200s')   // 3 days: a reply still arrives when the phone was off

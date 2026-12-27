@@ -24,6 +24,7 @@ import '../music/social.dart';
 import 'blocked_screen.dart';
 import 'gift_claim.dart';
 import 'login_ask.dart';
+import 'notify_page.dart';
 import 'present_screen.dart';
 import 'promo_code_screen.dart';
 import 'chats_tab.dart';
@@ -95,6 +96,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
       await Future.delayed(const Duration(milliseconds: 1200));
       if (mounted) await showGiftIfAvailable(context);
       if (mounted) await showPresentIfAvailable(context); // a new phone's promo code
+      if (mounted) await askAwake(context);
     });
   }
 

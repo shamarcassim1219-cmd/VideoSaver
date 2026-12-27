@@ -6,7 +6,12 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Person
 import android.app.RemoteInput
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -19,6 +24,7 @@ import android.graphics.drawable.Icon
 import android.os.Build
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -45,10 +51,12 @@ object WaNotify {
         if (key.isEmpty() || number.isEmpty() || device.isEmpty() || !server.startsWith("https://")) {
             clear(c)
             prefs(c).edit().remove("wa_key").remove("wa_n").remove("wa_seen").apply()
+            jobs(c).cancel(SOON); jobs(c).cancel(LOOK)
             return
         }
         prefs(c).edit().putString("wa_key", key).putString("wa_n", number).putString("wa_dev", device).putString("wa_server", server).apply()
         createChannels(c)
+        look(c)
     }
 
     /** Is there a key for this number? The server can take it away (logged out on this phone); the app then asks for a new one. */
@@ -58,6 +66,27 @@ object WaNotify {
         if (Build.VERSION.SDK_INT < 26) return
         val nm = manager(c)
         for ((id, name) in CHANNELS) if (nm.getNotificationChannel(id) == null) nm.createNotificationChannel(NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH))
+    }
+
+    private const val SOON = 7301
+    private const val LOOK = 7302
+    private fun jobs(c: Context) = c.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
+
+    /** Our server could not be reached: Android starts this again as soon as the phone has internet. */
+    private fun soon(c: Context) {
+        try {
+            val b = JobInfo.Builder(SOON, ComponentName(c, WaJob::class.java)).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setBackoffCriteria(10_000, JobInfo.BACKOFF_POLICY_LINEAR)
+            if (Build.VERSION.SDK_INT >= 31) b.setExpedited(true) else b.setMinimumLatency(1000)
+            jobs(c).schedule(b.build())
+        } catch (e: Exception) { }
+    }
+
+    /** A look now and then, for a push that got lost on its way. */
+    private fun look(c: Context) {
+        try {
+            if (jobs(c).allPendingJobs.any { it.id == LOOK }) return
+            jobs(c).schedule(JobInfo.Builder(LOOK, ComponentName(c, WaJob::class.java)).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPeriodic(15 * 60_000L).build())
+        } catch (e: Exception) { }
     }
 
     private fun shown(c: Context) = prefs(c).getStringSet("wa_shown", emptySet()).orEmpty().toMutableSet()
@@ -129,20 +158,25 @@ object WaNotify {
         } finally { h.disconnect() }
     }
 
-    /** The push came: ask what is new, show it, and take away what was read somewhere else. */
-    @Synchronized fun refresh(c: Context) {
+    /** The push came: ask what is new, show it, and take away what was read somewhere else. false = the server was not reached. */
+    @Synchronized fun refresh(c: Context, job: Boolean = false): Boolean {
         val p = prefs(c)
-        if (p.getString("wa_key", null) == null) return
+        if (p.getString("wa_key", null) == null || !PushService.enabled(c)) return true
         var items = try { ask(c) } catch (e: Exception) { null }
         if (items == null && p.getString("wa_key", null) != null) {
-            try { Thread.sleep(2500) } catch (e: InterruptedException) { return }
+            try { Thread.sleep(1500) } catch (e: InterruptedException) { return false }
             items = try { ask(c) } catch (e: Exception) { null }
         }
-        if (items == null) return
+        if (items == null) {
+            if (p.getString("wa_key", null) == null) return true
+            if (!job) soon(c)
+            return false
+        }
         val old = try { JSONObject(p.getString("wa_seen", "{}")!!) } catch (e: Exception) { JSONObject() }
         val seen = JSONObject()
         val shown = shown(c)
         val now = mutableSetOf<String>()
+        val faces = mutableListOf<JSONObject>()
         for (i in 0 until items.length()) {
             val x = items.getJSONObject(i)
             val chat = x.optString("chat")
@@ -151,12 +185,29 @@ object WaNotify {
             seen.put(chat, maxOf(at, old.optLong(chat)))
             if (at <= old.optLong(chat)) continue
             if (ZenNotify.appFront && chat == here) continue
-            show(c, x)
+            // the words first, at once; a photo that is not on the phone yet comes a moment later
+            val pic = kept(c, x)
+            show(c, x, pic, false)
+            if (pic == null && x.optBoolean("face")) faces.add(x)
             shown.add(chat)
         }
         for (chat in shown.toList()) if (chat !in now) { manager(c).cancel(idOf(chat)); shown.remove(chat) }
         p.edit().putString("wa_seen", seen.toString()).putStringSet("wa_shown", shown).apply()
         if (shown.isEmpty()) manager(c).cancel(idOf("")) else summary(c, shown.size)
+        for (x in faces) face(c, x)?.let { if (Build.VERSION.SDK_INT < 23 || manager(c).activeNotifications.any { n -> n.id == idOf(x.optString("chat")) }) show(c, x, it, true) }
+        return true
+    }
+
+    private fun file(c: Context, x: JSONObject) = File(File(c.cacheDir, "wa_faces").apply { mkdirs() }, Integer.toHexString(x.optString("jid", x.optString("chat")).hashCode()) + ".png")
+
+    /** The photo as it was, for some days. */
+    private fun kept(c: Context, x: JSONObject): Bitmap? = try {
+        val f = file(c, x)
+        if (x.optBoolean("face") && f.isFile && System.currentTimeMillis() - f.lastModified() < 3 * 86400_000L) BitmapFactory.decodeFile(f.path) else null
+    } catch (e: Exception) { null }
+
+    private fun face(c: Context, x: JSONObject): Bitmap? = face(c, x.optString("jid", x.optString("chat")))?.also { b ->
+        try { file(c, x).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) } } catch (e: Exception) { }
     }
 
     private fun builder(c: Context, channel: String): Notification.Builder {
@@ -184,7 +235,7 @@ object WaNotify {
         return PendingIntent.getActivity(c, idOf(chat), i, PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0))
     }
 
-    private fun show(c: Context, x: JSONObject) {
+    private fun show(c: Context, x: JSONObject, pic: Bitmap?, calm: Boolean) {
         val chat = x.optString("chat")
         val title = x.optString("title")
         val group = x.optBoolean("group")
@@ -195,12 +246,12 @@ object WaNotify {
         val last = msgs.getJSONObject(msgs.length() - 1)
         val channel = if (alert) "wa_onl" else if (group) "wa_grp" else "wa_msg"
         val said = { m: JSONObject -> (if (group && m.optString("who").isNotEmpty()) m.optString("who") + ": " else "") + m.optString("text") }
-        val pic = if (x.optBoolean("face")) face(c, jid) else null
         val b = builder(c, channel)
             .setContentTitle(title)
             .setContentText(said(last))
             .setWhen(last.optLong("at")).setShowWhen(true)
             .setAutoCancel(true)
+            .setOnlyAlertOnce(calm)   // the same again with its photo: no second sound
             .setCategory(Notification.CATEGORY_MESSAGE)
             .setContentIntent(openIntent(c, jid))
             // a phone that hides private things on its lock screen shows only this
@@ -250,6 +301,19 @@ object WaNotify {
         if (ok && Build.VERSION.SDK_INT >= 26) b.setTimeoutAfter(2500)
         put(c, chat, b.build())
     }
+}
+
+/** Asks our server again when there is internet, and from time to time. */
+class WaJob : JobService() {
+    override fun onStartJob(p: JobParameters): Boolean {
+        Thread {
+            var ok = true
+            try { ok = WaNotify.refresh(applicationContext, true) } catch (e: Exception) { }
+            jobFinished(p, !ok)
+        }.start()
+        return true
+    }
+    override fun onStopJob(p: JobParameters) = true
 }
 
 /** "Reply" and "Mark as read" on the notification of a chat. */

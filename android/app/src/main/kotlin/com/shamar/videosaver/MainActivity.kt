@@ -233,6 +233,12 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     }
                     "waHas" -> result.success(WaNotify.has(this, call.argument<String>("n").orEmpty()))
+                    "fcmToken" -> try {
+                        com.google.firebase.messaging.FirebaseMessaging.getInstance().token.addOnCompleteListener { t -> result.success(if (t.isSuccessful) t.result else "") }
+                    } catch (e: Exception) { result.success("") }
+                    "awake" -> result.success(Awake.state(this))
+                    "awakeBattery" -> { Awake.battery(this); result.success(true) }
+                    "awakeStart" -> { Awake.start(this); result.success(true) }
                     "waHere" -> {
                         WaNotify.here = call.argument<String>("chat").orEmpty()
                         if (WaNotify.here.isNotEmpty()) WaNotify.cancel(this, WaNotify.here)

@@ -102,6 +102,7 @@ ThemeData _roboto(ThemeData t) => t.copyWith(textTheme: t.textTheme.apply(fontFa
 final _net = IOClient(HttpClient());
 
 bool _savedNow = false;
+bool _sleepy = false; // the battery saver is on
 var _gate = Completer<http.Response>();
 bool _stuck = false; // the server does not answer about chats
 int _fail = 0; // the next chats answer 502
@@ -452,6 +453,7 @@ Future<void> _start(WidgetTester t, {bool login = true}) async {
   m.setMockMethodCallHandler(const MethodChannel('zane/media'), (c) async => switch (c.method) {
         'thumb' => '${(c.arguments as Map)['uri']}'.endsWith('gone') ? null : File('tools/preview/pics/box_wa.png').readAsBytesSync(),
         'galleryAsk' => true,
+        'awake' => _sleepy ? {'battery': true, 'start': true} : null,
         'galleryList' => ['1', '2', '3', '4', '5', '6', '7'],
         'galleryThumb' || 'galleryPhoto' => File('tools/preview/pics/box_wa.png').readAsBytesSync(),
         _ => null,
@@ -811,6 +813,15 @@ void main() {
     chatsNow.value = 'wa';
     await t.runAsync(() => BotApi.I.clearTgu());
     await _wait(t, 2);
+  });
+  shot('Z8_awake', () { _sleepy = true; return const NotifyPage(); }, then: (t) async {
+    addTearDown(() => _sleepy = false);
+    expect(find.text('Notifications without delay'), findsOneWidget);
+    expect(find.text('Allow auto start'), findsOneWidget);
+    await t.runAsync(() => BotApi.I.saveLogin('94711234567', 't'));
+    askAwake(t.element(find.byType(NotifyPage)));
+    await _wait(t, 8);
+    expect(find.text('Allow'), findsOneWidget);
   });
   shot('Z6_notify', () => const NotifyPage(), then: (t) async {
     expect(find.text('Show message text'), findsOneWidget);

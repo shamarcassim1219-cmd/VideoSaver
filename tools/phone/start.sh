@@ -12,7 +12,6 @@ go() {   # $1 = apk, $2 = name
 go build/app/outputs/flutter-apk/app-release.apk x64
 adb shell getprop ro.product.cpu.abilist >> $D/start.txt
 # notifications of messages: the push arrives while the app is closed (only this build may use the plain http of the test server)
-python3 tools/phone/wa_server.py & W=$!
 adb root > /dev/null; sleep 4; adb wait-for-device
 adb shell input keyevent HOME; sleep 2
 F=/data/data/$P/shared_prefs/zane.xml; adb shell am kill $P; sleep 1; adb shell "kill \$(pidof $P)" 2>/dev/null; sleep 1
@@ -20,7 +19,13 @@ U=$(adb shell stat -c %U /data/data/$P | tr -d '\r')
 printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map><string name="wa_key">%s</string><string name="wa_n">94711234567</string><string name="wa_dev">phone-1</string><string name="wa_server">http://10.0.2.2:8099</string></map>\n' "$(printf 'a%.0s' $(seq 48))" > /tmp/zane.xml
 adb push /tmp/zane.xml $F > /dev/null; adb shell "chown $U:$U $F; chmod 660 $F; restorecon $F"
 echo "wa: before pid $(adb shell pidof $P)" >> $D/start.txt; adb logcat -c
-adb shell am broadcast -a com.google.android.c2dm.intent.RECEIVE -n $P/com.google.firebase.iid.FirebaseInstanceIdReceiver --es from /topics/x --es google.message_id 1 --es type wa >> $D/start.txt 2>&1
+push() { adb shell am broadcast -a com.google.android.c2dm.intent.RECEIVE -n $P/com.google.firebase.iid.FirebaseInstanceIdReceiver --es from /topics/x --es google.message_id $1 --es type wa >> $D/start.txt 2>&1; }
+# our server cannot be reached when the push comes: it is asked again by itself
+push 1; sleep 12
+python3 tools/phone/wa_server.py & W=$!
+sleep 20; for i in $(seq 1 12); do sleep 5; adb shell dumpsys notification --noredact | grep -q Nimali && break; done
+echo "after no answer: shown $(adb shell dumpsys notification --noredact | grep -c 'android.title=String (Nimali)') after ~$((20 + i * 5)) s" >> $D/start.txt
+push 2
 sleep 12; adb shell dumpsys notification --noredact | grep -E "NotificationRecord|android.title=|android.text=|actions|\"(Reply|Mark)" | head -40 > $D/wa_notes.txt
 adb logcat -d | grep -iE "AndroidRuntime|FATAL|Firebase|Wa|Zane|cleartext" | tail -40 > $D/wa_log.txt
 adb shell cmd statusbar expand-notifications; sleep 3; adb exec-out screencap -p > $D/wa.png; adb shell cmd statusbar collapse; kill $W

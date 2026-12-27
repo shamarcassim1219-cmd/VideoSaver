@@ -1,5 +1,9 @@
 // English text -> [Sinhala, Tamil]. Used through tx() in lang.dart.
 const Map<String, List<String>> kUi = {
+  'Notifications without delay': ['Notifications වෙලාවටම', 'தாமதமின்றி notifications'],
+  'Allow auto start': ['Auto start දෙන්න', 'Auto start-ஐ அனுமதி'],
+  'Allow Zonara to work when the phone sleeps.': ['Phone එක නිදාගෙන ඉද්දිත් Zonara වැඩ කරන්න ඉඩ දෙන්න.', 'Phone தூங்கும்போதும் Zonara வேலை செய்ய அனுமதிக்கவும்.'],
+  'Allow': ['ඉඩ දෙන්න', 'அனுமதி'],
   'A new look': ['අලුත් පෙනුමක්', 'புதிய தோற்றம்'],
   'Calm, simple and one colour': ['සරලයි, ලස්සනයි, එකම පාටක්', 'எளிமை, அமைதி, ஒரே நிறம்'],
   'Reply from the notification. You can turn them off in Settings.': ['Notification එකෙන්ම reply කරන්න. Settings එකෙන් off කරන්නත් පුළුවන්.', 'Notification-லிருந்தே reply செய்யுங்கள். Settings-ல் off செய்யலாம்.'],

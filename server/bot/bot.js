@@ -37,7 +37,7 @@ import { buildSoundSticker, sendSoundStickerMsg, sfxFile, waveFromPcm } from './
 import { createVideoCall } from './videocall.js'
 import { appStopped, pausedText } from './appstate.js'
 import { planOf } from './plans.js'
-import { sendFcmTopic, fcmReady } from './fcm.js'
+import { sendFcm, sendFcmTopic, fcmReady } from './fcm.js'
 import { createPush } from './wapush.js'
 import { LANGS, LABELS, pickerText, detectChoice, confirmText, menuText } from './lang.js'
 
@@ -527,7 +527,12 @@ const spamTrack = new Map()
     chats: () => chatStore.values(),
     name: (jid) => chatName(jid),
     quiet: (jid) => { const c = contactStore.get(jid); return !!(c?.archived || c?.locked) || mutedChat(jid) || myIds().includes(jid) || botOff() },
-    wake: (phone, quiet) => { sendFcmTopic('dev_' + phone, { type: 'wa', ...(quiet ? { quiet: 1 } : {}) }).catch(() => {}) }
+    // straight to the phone (faster than its topic); the topic when that is refused, and every second time when the phone did not ask
+    wake: async (phone, quiet, again) => {
+      const data = { type: 'wa', ...(quiet ? { quiet: 1 } : {}) }, p = settings.push?.[phone]
+      try { if (p?.token && again % 2 === 0) { if (await sendFcm(p.token, data)) return; delete p.token; save() } } catch { /* the topic then */ }
+      sendFcmTopic('dev_' + phone, data).catch(() => {})
+    }
   })
   /** Muted in WhatsApp, or here: a time in ms, or -1 for always. */
   const mutedChat = (jid) => { const m = Number(contactStore.get(jid)?.mute) || 0; return m < 0 || m > Date.now() }
@@ -1672,7 +1677,7 @@ const spamTrack = new Map()
     // the phones that get notifications
     pushSet: (phone, how) => push.set(phone, how),
     pushOff: (phone) => { push.off(phone); return true },
-    pushAsk: (phone, key) => (push.ok(phone, key) ? { items: push.items(phone) } : null),
+    pushAsk: (phone, key) => { if (!push.ok(phone, key)) return null; push.asked(phone); return { items: push.items(phone) } },
     pushRead: (phone, key, jid) => { if (!push.ok(phone, key)) return false; session.readChat(String(jid)); return true },
     pushReply: async (phone, key, jid0, text) => {
       if (!push.ok(phone, key)) return false
