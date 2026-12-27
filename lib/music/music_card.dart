@@ -73,7 +73,8 @@ class _NowCardState extends State<NowCard> with SingleTickerProviderStateMixin {
                   bottom: 0,
                   child: Opacity(
                     opacity: 1 - f * 2,
-                    child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    // while it folds there is less room than it needs: it fades away as it is
+                    child: OverflowBox(minHeight: 0, maxHeight: 200, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                       _names(s, 17),
                       if (!low) ...[const SizedBox(height: 7), SizedBox(height: 24, width: double.infinity, child: _Wave(s, bars: 30))],
                       SizedBox(height: low ? 4 : 7),
@@ -84,7 +85,7 @@ class _NowCardState extends State<NowCard> with SingleTickerProviderStateMixin {
                         if (here) const SizedBox(width: 6),
                         if (here) _Round(Icons.skip_next_rounded, tx('Next'), m.skip, bare: true, size: 28, box: 42, color: _white),
                       ]),
-                    ]),
+                    ])),
                   ),
                 )
               else

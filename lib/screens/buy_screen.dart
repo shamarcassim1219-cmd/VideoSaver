@@ -369,7 +369,7 @@ class _BuyScreenState extends State<BuyScreen> {
           Container(
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(color: const Color(0xFFF8E3E1), borderRadius: BorderRadius.circular(14)),
+            decoration: BoxDecoration(color: VC.red.withAlpha(30), borderRadius: BorderRadius.circular(14)),
             child: Text(tr('lastRejected', {'reason': (_last!['reason'] ?? '').toString()}), style: TextStyle(color: VC.red)),
           ),
         _promoCard(),
@@ -611,7 +611,7 @@ class _BuyScreenState extends State<BuyScreen> {
         padding: const EdgeInsets.all(28),
         child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
           IconBubble(ok ? Icons.check_circle_rounded : Icons.cancel_rounded, size: 96,
-              bg: ok ? VC.greenSoft : const Color(0xFFF8E3E1), fg: ok ? VC.green : VC.red),
+              bg: ok ? VC.greenSoft : VC.red.withAlpha(30), fg: ok ? VC.green : VC.red),
           const SizedBox(height: 22),
           Text(ok && _last?['wallet'] == true ? (_last?['all'] == false ? tx('Your package is on') : tr('proOnNow')) : tr(ok ? 'approved' : 'rejected'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
           const SizedBox(height: 8),

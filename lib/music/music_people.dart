@@ -548,7 +548,7 @@ class _PersonPageState extends State<PersonPage> {
               padding: const EdgeInsets.fromLTRB(13, 14, 13, 0),
               child: Row(children: [
                 big(follows ? tx('Following') : asked ? tx('Requested') : tx('Follow'), follows || asked ? VC.card : VC.green, follows || asked ? VC.text : VC.on, () => _do(() => Social.post('follow', {'user': widget.id, 'on': !(follows || asked)}))),
-                big(tx('Message'), const Color(0xFFF2B33D), const Color(0xFF3A2600), () => _open(context, FriendChat(u))),
+                big(tx('Message'), VC.soft, VC.text, () => _open(context, FriendChat(u))),
               ]),
             ),
           if (song != null) ...[
@@ -1237,7 +1237,7 @@ class _PickFriendState extends State<PickFriend> {
   Widget build(BuildContext context) => _Shell((context) => ListView(padding: EdgeInsets.only(bottom: _under(context)), children: [
         _BackHead(tx('Send to a friend')),
         Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 8), child: Glass(radius: 22, padding: const EdgeInsets.all(10), child: Row(children: [Cover(widget.song, size: 50), const SizedBox(width: 12), Expanded(child: Text(widget.song.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, color: VC.text)))]))),
-        ListTile(contentPadding: const EdgeInsets.symmetric(horizontal: 20), leading: Container(width: 48, height: 48, decoration: BoxDecoration(color: _chans['music']!.$3, borderRadius: BorderRadius.circular(17)), child: Icon(_chans['music']!.$2, color: _white)), title: Text(tx('Community'), style: TextStyle(fontWeight: FontWeight.w700, color: VC.text)), trailing: Icon(Icons.send_rounded, color: VC.green), onTap: () => Navigator.of(context).pushReplacement(smoothRoute(ChannelPage('music', song: widget.song)))),
+        ListTile(contentPadding: const EdgeInsets.symmetric(horizontal: 20), leading: AppIcon(_chans['music']!.$2, VC.icon, size: 48), title: Text(tx('Community'), style: TextStyle(fontWeight: FontWeight.w700, color: VC.text)), trailing: Icon(Icons.send_rounded, color: VC.green), onTap: () => Navigator.of(context).pushReplacement(smoothRoute(ChannelPage('music', song: widget.song)))),
         if (_l == null) const _Wait(height: 200) else if (_l!.isEmpty) Padding(padding: const EdgeInsets.all(40), child: Center(child: TextButton(onPressed: () => _open(context, const FindPeople()), child: Text(tx('Find people'))))),
         for (final u in _l ?? const <Map>[]) ListTile(contentPadding: const EdgeInsets.symmetric(horizontal: 20), leading: Face(u), title: Text(_nameOf(u), style: TextStyle(fontWeight: FontWeight.w700, color: VC.text)), trailing: Icon(Icons.send_rounded, color: VC.green), onTap: () => Navigator.of(context).pushReplacement(smoothRoute(FriendChat(u.cast<String, dynamic>(), song: widget.song)))),
       ]));

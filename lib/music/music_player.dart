@@ -283,6 +283,8 @@ class _SeekBarState extends State<_SeekBar> {
           Semantics(
             slider: true,
             value: _time((at * d).round()),
+            increasedValue: _time(math.min(d, (at * d).round() + 10000)),
+            decreasedValue: _time(math.max(0, (at * d).round() - 10000)),
             onIncrease: () => go(at + 10000 / d),
             onDecrease: () => go(at - 10000 / d),
             child: LayoutBuilder(

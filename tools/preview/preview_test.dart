@@ -332,7 +332,7 @@ final _mock = MockClient((r) async {
     ]});
   }
   if (p == '/api/chats') {
-    return _j({'ok': true, 'chats': [
+    return _j({'ok': true, 'rev': 'c1', 'same': r.url.queryParameters['rev'] == 'c1', 'chats': [
       for (final (i, n) in ['Kasun', 'Nimali', 'Blocked one'].indexed)
         {'jid': '9477000000$i@s.whatsapp.net', 'name': n, 'last': 'Hello', 'text': 'Hello', 'at': now - 60000 * (i + 1), 'unread': i},
     ]});
@@ -587,7 +587,7 @@ void main() {
     return const Scaffold(body: HomeScreen());
   }, then: (t) async {
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/B1_full_first.png'));
-    await t.tap(find.text('WhatsApp'));
+    await t.tap(find.text('WhatsApp').last);
     await _wait(t, 3);
     expect(find.text('Not available right now.'), findsOneWidget);
     _full = false;
@@ -787,7 +787,7 @@ void main() {
   shot('Z6_notify', () => const NotifyPage(), then: (t) async {
     expect(find.text('Show message text'), findsOneWidget);
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z6_on.png'));
-    await t.tap(find.text('Notifications').last);
+    await t.tap(find.descendant(of: find.byType(ListView), matching: find.text('Notifications')));
     await _wait(t, 4);
     expect(WaPush.I.on, false);
     await t.tap(find.text('Groups'), warnIfMissed: false); // grey: nothing happens

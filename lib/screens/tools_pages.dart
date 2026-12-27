@@ -241,7 +241,7 @@ class _Avatar extends StatelessWidget {
   final double size;
   final String? jid;
   const _Avatar(this.name, {this.group = false, this.size = 42, this.jid});
-  static const _colors = [Color(0xFF2C8C9E), Color(0xFF0A84FF), Color(0xFFE08A00), Color(0xFF5E5CE6), Color(0xFFFF375F), Color(0xFF30B0C7)];
+  static const _colors = [Color(0xFF7C6A50), Color(0xFF5E6D66), Color(0xFF84604F), Color(0xFF656178), Color(0xFF54697A), Color(0xFF7A5A66)];
 
   Widget _letter() {
     final n = name.trim();
@@ -965,7 +965,6 @@ class ChatsPage extends StatefulWidget {
     fresh.value++;
   }
 
-  /// "5m", "yesterday": when the last message came.
   /// The name of a chat, for a page that only knows its id (a tap on a notification).
   static String nameOf(String jid) {
     for (final m in lastList ?? const <Map>[]) {
@@ -974,6 +973,7 @@ class ChatsPage extends StatefulWidget {
     return jid.endsWith('@s.whatsapp.net') ? '+${jid.split('@').first}' : 'WhatsApp';
   }
 
+  /// "5m", "yesterday": when the last message came.
   static String ago(BuildContext c, Map m) => _ago(c, ((m['at'] as num?) ?? 0).toInt());
   @override
   State<ChatsPage> createState() => _ChatsPageState();

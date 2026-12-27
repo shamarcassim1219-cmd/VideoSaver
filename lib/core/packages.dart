@@ -7,9 +7,9 @@ import 'lang.dart';
 import 'theme.dart';
 
 /// The two bots a package can hold: key, name, icon, colour.
-const packageBots = <(String, String, IconData, Color)>[
-  ('wa', 'WhatsApp', Icons.chat_rounded, Color(0xFF22B84A)),
-  ('tg', 'Telegram', Icons.send_rounded, Color(0xFF229ED9)),
+const packageBots = <(String, String, IconData)>[
+  ('wa', 'WhatsApp', Icons.chat_rounded),
+  ('tg', 'Telegram', Icons.send_rounded),
 ];
 
 /// The name of a package part in the app's language.
@@ -52,12 +52,12 @@ class PlatformLogo extends StatelessWidget {
   Widget build(BuildContext context) {
     final b = packageBots.firstWhere((x) => x.$1 == platform, orElse: () => packageBots.first);
     final v = ((BotApi.platformCache[platform] as Map?)?['logo'] as num?) ?? 0;
-    final icon = Icon(b.$3, color: Colors.white, size: size * 0.55);
+    final icon = Icon(b.$3, color: VC.icon, size: size * 0.55);
     return Container(
       width: size,
       height: size,
       clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(color: b.$4, shape: BoxShape.circle),
+      decoration: BoxDecoration(color: VC.soft, shape: BoxShape.circle),
       child: v > 0 ? Image.network(BotApi.I.platformLogoUrl(platform, v), fit: BoxFit.cover, errorBuilder: (_, __, ___) => icon) : icon,
     );
   }

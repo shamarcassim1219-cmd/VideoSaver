@@ -505,20 +505,20 @@ class _ThreadScreenState extends State<ThreadScreen> {
         const SizedBox(height: 24),
         if (widget.helpMode) ...[
           Row(children: [
-            _topic(Icons.smart_toy_rounded, const Color(0xFF17171B), tx('My bot'), 'I need help with my bot'),
+            _topic(Icons.smart_toy_rounded, tx('My bot'), 'I need help with my bot'),
             const SizedBox(width: 12),
-            _topic(Icons.payments_rounded, const Color(0xFFC98A1B), tx('Payments'), 'I need help with a payment'),
+            _topic(Icons.payments_rounded, tx('Payments'), 'I need help with a payment'),
           ]),
           const SizedBox(height: 12),
           Row(children: [
-            _topic(Icons.link_rounded, const Color(0xFF4A63C9), tx('Linking'), 'I need help with linking my number'),
+            _topic(Icons.link_rounded, tx('Linking'), 'I need help with linking my number'),
             const SizedBox(width: 12),
-            _topic(Icons.person_rounded, const Color(0xFFA5488F), tx('My account'), 'I need help with my account'),
+            _topic(Icons.person_rounded, tx('My account'), 'I need help with my account'),
           ]),
         ],
       ]);
 
-  Widget _topic(IconData i, Color c, String label, String text) => Expanded(
+  Widget _topic(IconData i, String label, String text) => Expanded(
         child: Material(
           color: VC.card,
           borderRadius: BorderRadius.circular(22),
@@ -528,7 +528,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Container(width: 42, height: 42, decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(14)), child: Icon(i, color: Colors.white, size: 23)),
+                AppIcon(i, VC.icon, size: 42),
                 const SizedBox(height: 12),
                 Text(label, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
               ]),

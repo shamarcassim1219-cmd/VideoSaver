@@ -15,7 +15,6 @@ import 'tg_media.dart';
 import 'buy_screen.dart';
 import '../core/lang.dart';
 
-const _tgBlue = Color(0xFF229ED9);
 
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
@@ -273,17 +272,17 @@ class _TelegramManagePageState extends State<TelegramManagePage> {
         Container(
           margin: const EdgeInsets.only(bottom: 12),
           padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(color: const Color(0xFFFFF1D6), borderRadius: BorderRadius.circular(16)),
+          decoration: BoxDecoration(color: VC.greenSoft, borderRadius: BorderRadius.circular(16)),
           child: Row(children: [
-            const Icon(Icons.lock_rounded, color: Color(0xFF9A6700)),
+            Icon(Icons.lock_rounded, color: VC.icon),
             const SizedBox(width: 12),
             Expanded(
               child: Text(tx('This bot is paused: Telegram is not in your package now. Buy a package with Telegram and it starts again by itself.'),
-                  style: TextStyle(color: Color(0xFF5C4400), fontSize: 13.5, fontWeight: FontWeight.w600)),
+                  style: TextStyle(color: VC.text, fontSize: 13.5, fontWeight: FontWeight.w600)),
             ),
             const SizedBox(width: 8),
             FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: const Color(0xFF9A6700), padding: const EdgeInsets.symmetric(horizontal: 12)),
+              style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 12)),
               onPressed: () async {
                 await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BuyScreen(feature: 'tg')));
                 _load(quiet: true);
@@ -296,7 +295,7 @@ class _TelegramManagePageState extends State<TelegramManagePage> {
       const SizedBox(height: 14),
       FlowSection(
         icon: Icons.terminal_rounded,
-        color: _tgBlue,
+        color: VC.icon,
         title: tx('Commands on / off'),
         sub: onOf(groups.where((g) => sw[g['key']] ?? true).length, groups.length),
         child: _rows([for (final g in groups) _switchRow(g['title'].toString(), g['desc'].toString(), sw[g['key']] ?? true, g['key'].toString(), isNew: g['isNew'] == true)]),
@@ -551,7 +550,7 @@ class _TgChatsTabState extends State<_TgChatsTab> with AutomaticKeepAliveClientM
         child: Padding(
           padding: const EdgeInsets.all(28),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const IconBubble(Icons.forum_rounded, size: 64, bg: Color(0xFFD6EAF8), fg: _tgBlue),
+            const IconBubble(Icons.forum_rounded, size: 64),
             const SizedBox(height: 14),
             Text(tx('Chats in the app is off. Turn it on to read what people send your bot and answer from here. The server keeps the last 200 messages of each chat.'),
                 textAlign: TextAlign.center, style: TextStyle(color: VC.sub, fontSize: 14.5)),
@@ -594,7 +593,7 @@ class _TgChatsTabState extends State<_TgChatsTab> with AutomaticKeepAliveClientM
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(color: VC.soft, borderRadius: BorderRadius.circular(14)),
           child: Row(children: [
-            const Icon(Icons.info_rounded, color: _tgBlue, size: 20),
+            Icon(Icons.info_rounded, color: VC.icon, size: 20),
             const SizedBox(width: 10),
             Expanded(
               child: Text(tx('To see every group message: open @BotFather, send /setprivacy, choose this bot, tap Disable. Then add the bot to the group again.'),
@@ -775,7 +774,7 @@ class _TgChatPageState extends State<_TgChatPage> {
                               border: mine ? null : Border.all(color: VC.line),
                             ),
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              if (!mine && multi) Text((m['n'] ?? '').toString(), style: const TextStyle(color: _tgBlue, fontSize: 12, fontWeight: FontWeight.w700)),
+                              if (!mine && multi) Text((m['n'] ?? '').toString(), style: TextStyle(color: VC.green, fontSize: 12, fontWeight: FontWeight.w700)),
                               if (m['f'] is Map) TgMedia(key: ValueKey((m['f'] as Map)['id']), f: m['f'] as Map, mine: mine, text: (m['t'] ?? '').toString()),
                               if (tgCaption(m).isNotEmpty)
                                 Padding(
@@ -798,7 +797,7 @@ class _TgChatPageState extends State<_TgChatPage> {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 6, 8, 8),
             child: Row(children: [
-              IconButton(tooltip: tx('Photo'), onPressed: _sending ? null : _sendPhoto, icon: const Icon(Icons.add_photo_alternate_rounded, color: _tgBlue)),
+              IconButton(tooltip: tx('Photo'), onPressed: _sending ? null : _sendPhoto, icon: Icon(Icons.add_photo_alternate_rounded, color: VC.icon)),
               Expanded(
                 child: TextField(
                   controller: _text,
