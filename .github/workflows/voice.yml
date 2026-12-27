@@ -15,7 +15,7 @@ jobs:
           sys.path.insert(0, '.')
           from lines import L
           async def go():
-              for v, n, r in (('si-LK-SameeraNeural', 'm', '+4%'), ('si-LK-ThiliniNeural', 'f', '+4%')):
+              for v, n, r in (('en-US-AndrewMultilingualNeural','an','+8%'),('en-US-BrianMultilingualNeural','br','+8%'),('en-US-AvaMultilingualNeural','av','+8%'),('en-US-EmmaMultilingualNeural','em','+8%'),('en-AU-WilliamMultilingualNeural','wi','+8%')):
                   for i, t in enumerate(L):
                       for k in range(4):
                           try:
