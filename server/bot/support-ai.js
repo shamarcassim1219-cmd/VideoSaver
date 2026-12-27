@@ -7,7 +7,7 @@ import { noteAi, aiUse } from './ai-use.js'
 
 const KEY = () => process.env.GEMINI_API_KEY || ''
 const MODEL = () => (process.env.GEMINI_MODEL || 'gemini-3.8-flash').replace(/[^\w.-]/g, '')
-const PER_DAY = () => Number(process.env.SUPPORT_AI_DAY) || 40          // answers for one phone / account a day
+const PER_DAY = () => Number(process.env.SUPPORT_AI_DAY) || 90          // answers for one phone / account a day
 const ALL_DAY = () => Number(process.env.SUPPORT_AI_TOTAL) || 1000      // answers of the whole server a day
 let restUntil = 0
 // Cloudflare Workers AI (free: 10,000 neurons a day, about 150 answers). With CF_AI_TOKEN set it is used instead of Gemini.

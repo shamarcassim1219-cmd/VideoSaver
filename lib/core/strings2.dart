@@ -27,7 +27,6 @@ const Map<String, Map<String, String>> moreStrings = {
   },
   'aboutTitle': {'en': 'About us', 'si': 'අපි ගැන', 'singlish': 'Api gana'},
   'version': {'en': 'Version', 'si': 'Version', 'singlish': 'Version'},
-  'rights': {'en': '© 2026 Local Team. All rights reserved.', 'si': '© 2026 Local Team. All rights reserved.', 'singlish': '© 2026 Local Team. All rights reserved.'},
   'linkTitle': {'en': 'Link your WhatsApp', 'si': 'ඔයාගේ WhatsApp link කරන්න', 'singlish': 'Oyage WhatsApp link karanna'},
   'phoneNumber': {'en': 'WhatsApp number with country code', 'si': 'Country code එක්ක WhatsApp number එක', 'singlish': 'Country code ekka WhatsApp number eka'},
   'onePhoneNote': {

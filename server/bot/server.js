@@ -1348,7 +1348,7 @@ async function handle(req, res) {
   }
   // Everything else is for people who are logged in. (A bot linked before accounts existed still works with its own key.)
   if (!acc && !NO_LOGIN.test(url.pathname) && !(cleanNumber(body.number) && auth(body, req))) {
-    return send(res, 401, { error: 'bad_token', message: 'Log in to Zanebot first.' })
+    return send(res, 401, { error: 'bad_token', message: 'Log in to Zanora first.' })
   }
   const wantsRot = req.headers['x-rot'] === '1'
 

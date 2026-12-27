@@ -120,7 +120,7 @@ export const phoneOf = (ua) => (/iPhone|iPad|iPod/i.test(ua || '') ? 'ios' : /An
 function landing(code, phone) {
   const safe = /^[A-Z0-9]{6}$/.test(code) ? code : ''
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Zanebot invite</title><style>body{margin:0;font-family:system-ui,sans-serif;background:#F4F1EA;color:#18231F;display:flex;min-height:100vh;align-items:center;justify-content:center}
+<title>Zanora invite</title><style>body{margin:0;font-family:system-ui,sans-serif;background:#F4F1EA;color:#18231F;display:flex;min-height:100vh;align-items:center;justify-content:center}
 .c{background:#fff;border-radius:22px;padding:28px 22px;max-width:340px;margin:16px;text-align:center}
 .l{width:72px;height:72px;border-radius:36px;background:#203429;color:#fff;font-weight:800;font-size:32px;display:flex;align-items:center;justify-content:center;margin:0 auto 14px}
 a.b{display:block;background:#1B7F5A;color:#fff;text-decoration:none;font-weight:800;border-radius:14px;padding:15px;margin-top:18px;font-size:17px}
@@ -128,7 +128,7 @@ a.b.loading{opacity:.6;pointer-events:none}
 p{color:#6D736F;line-height:1.5}.s{font-size:13.5px;margin:12px 0 0}.s a{color:#1B7F5A;font-weight:700}
 /* an iPhone sees only the IPA, an Android phone only the APK, a computer both */
 .ios .apk,.android .ipa{display:none}</style></head><body class="${phone}"><div class="c"><div class="l">Z</div>
-<h2 style="margin:0">You're invited to Zanebot</h2><p>Get your own bot, with a free trial.</p>
+<h2 style="margin:0">You're invited to Zanora</h2><p>Get your own bot, with a free trial.</p>
 <a class="b apk" id="d" href="#">Download for Android (APK)</a>
 <a class="b ipa" id="i" href="${IPA}">Download for iPhone (IPA)</a>
 <p class="s ipa">For iOS 15 or newer. <a href="${SITE}/iphone">How to install it</a></p>

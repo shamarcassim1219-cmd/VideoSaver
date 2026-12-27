@@ -19,7 +19,6 @@ const Map<String, String> tamilStrings = {
   'helpIntro': 'எதையும் கேளுங்கள். Local Team இங்கே பதிலளிக்கும்.',
   'aboutTitle': 'எங்களைப் பற்றி',
   'version': 'பதிப்பு',
-  'rights': '© 2026 Local Team. அனைத்து உரிமைகளும் பாதுகாக்கப்பட்டவை.',
   'linkTitle': 'உங்கள் WhatsApp-ஐ இணைக்கவும்',
   'phoneNumber': 'நாட்டுக் குறியீட்டுடன் WhatsApp எண்',
   'onePhoneNote': 'ஒரு போனில் ஒரு WhatsApp எண் மட்டுமே.',

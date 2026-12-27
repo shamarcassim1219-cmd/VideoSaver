@@ -85,7 +85,7 @@ export async function readFromPhoto(photo, password = '') {
 
 export const SPY_TEXT = {
   empty: 'Write a message first.', too_long: 'The message is too long (4000 letters at most).', short_password: 'The password needs 4 letters or more.',
-  not_secret: 'This is not a Zanebot secret text. Copy the whole text, it starts with ZS1.', wrong_password: 'The password is wrong, or the text was changed.',
+  not_secret: 'This is not a Zanora secret text. Copy the whole text, it starts with ZS1.', wrong_password: 'The password is wrong, or the text was changed.',
   bad_photo: 'This photo could not be read.', photo_small: 'This photo is too small for this message. Pick a bigger one.',
   nothing_hidden: 'No hidden message was found. The photo must be sent as a document (file); WhatsApp changes normal photos and the message is lost.',
   not_running: 'Your bot is not running right now.', no_chat: 'Choose a chat.', bad_time: 'Choose 5 seconds to 24 hours.', busy: 'One is already running. Wait until it is done.',
@@ -94,7 +94,7 @@ export const SPY_TEXT = {
 
 // ---------------- the parts that send ----------------
 export const BULK_RUN = 50, BULK_DAY = 100, BULK_GAP = 8000, BULK_WAIT = 1000   // the 5 seconds with the Cancel button are counted in the app, before this starts
-export const PRANK_END = '😂 Just kidding! Nothing was hacked.\nThis was a prank with Zanebot.'
+export const PRANK_END = '😂 Just kidding! Nothing was hacked.\nThis was a prank with Zanora.'
 const PRANK = ['💻 Hacking your phone...', '📡 Connecting... 12%', '🔓 Opening files... 47%', '📂 Copying photos... 83%', '⚠️ Almost done... 99%']
 
 /** One per bot. c = { sock(), online(), off(), settings, save, send(jid, text) -> message id, drop(jid, id), people(), knows(jid), nameOf(jid), step } */

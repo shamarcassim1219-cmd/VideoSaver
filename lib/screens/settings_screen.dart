@@ -163,8 +163,6 @@ class SettingsScreen extends StatelessWidget {
                 _Row(Icons.info_rounded, tr('aboutTitle'), '', () => showAbout(context)),
               ]),
               if (AccountApi.I.loggedIn) ...[const SizedBox(height: 14), const _AccountCard()],
-              const SizedBox(height: 22),
-              Text(tr('rights'), textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: VC.sub)),
             ])),
           ),
         ),

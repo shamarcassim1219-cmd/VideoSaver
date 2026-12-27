@@ -387,7 +387,7 @@ function report(me, body) {
 export async function zenApp(req, res, url, body, { acc, sendFile, music = false }) {
   const send = C.send, p = url.pathname.slice((music ? '/api/friends/' : '/api/zen/').length), post = req.method === 'POST'
   if (!acc) return send(res, 401, { error: 'need_login', message: 'Log in to Zanora first.' })
-  if (!open(acc, music)) return send(res, 403, { error: 'zen_off', message: music ? 'Zane Music is not open right now.' : 'Zen Chat is not open right now.' })
+  if (!open(acc, music)) return send(res, 403, { error: 'zen_off', message: music ? 'Zanora Music is not open right now.' : 'Zen Chat is not open right now.' })
   if (music && (body.with === 'all' || p.startsWith('status'))) return send(res, 404, { error: 'not_found' })
   const me = db.users[acc]
   const phone = String(body.phone || '')
