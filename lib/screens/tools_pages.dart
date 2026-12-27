@@ -4843,11 +4843,16 @@ Future<void> _playStories(BuildContext c, String jid, String name) async {
     final l = all.where((s) => s['jid'] == jid && s['me'] != true && s['del'] == null && at(s) > from).toList()..sort((a, b) => at(a).compareTo(at(b)));
     if (!c.mounted) return;
     if (l.isEmpty) return _toast(c, tx('That status has expired.'));
-    // like in WhatsApp: behind this contact come the others. After a new one only new ones, after a watched one the watched ones too.
+    // like in WhatsApp: the others come behind this contact. Whoever has a new one is next; after a watched one the watched ones follow too.
     final people = _storyPeople(all);
-    final me = people.indexWhere((g) => g.$1 == jid), fresh = me >= 0 && !people[me].$4;
-    final row = me < 0 ? [(jid, name, l, false)] : [for (final (i, g) in people.indexed) if (i == me || !fresh || !g.$4) g];
-    unawaited(Navigator.of(c).push(MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => _StoryPlayer(items: l, name: name, jid: jid, row: row, at: me < 0 ? 0 : row.indexWhere((g) => g.$1 == jid)))));
+    final me = people.indexWhere((g) => g.$1 == jid);
+    final row = me < 0
+        ? [(jid, name, l, false)]
+        : !people[me].$4
+            ? people.where((g) => !g.$4).toList()
+            : [people[me], ...people.where((g) => !g.$4), ...people.skip(me + 1).where((g) => g.$4)];
+    final at0 = math.max(0, row.indexWhere((g) => g.$1 == jid));
+    unawaited(Navigator.of(c).push(MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => _StoryPlayer(items: l, name: name, jid: jid, row: row, at: at0))));
   } catch (e) {
     if (c.mounted) _toast(c, _err(e));
   } finally {
