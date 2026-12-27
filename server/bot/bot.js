@@ -482,11 +482,11 @@ const spamTrack = new Map()
   // It feeds the line under the name in a chat, also while Track online / offline is off (then nothing is recorded).
   const liveSeen = new Map()
   const seenAsked = new Map()
-  // Like in WhatsApp: while a chat is open in the app the account is online, so the other side's online / last seen can be seen;
-  // a few seconds after the chat (or the chat list) is closed it is offline again. Settings > "Show me online in chats" switches it
-  // off (showOnline false): then using the app never shows the account as online.
+  // Using the app NEVER shows the account as online, unless the person said yes to "Turn on last seen?" in a chat, or switched on
+  // Settings > Notifications > "Show me online in chats" (showOnline). Only then, like in WhatsApp: while a chat is open in the app the
+  // account is online, and a few seconds after the chat (or the chat list) is closed it is offline again.
   let view = null, viewTimer = null   // { jid, since }
-  const viewAllowed = () => settings.showOnline !== false
+  const viewAllowed = () => settings.showOnline === true
   const staysOnline = () => presenceOnline() || !!view
   const openView = async (jid, sock) => {
     clearTimeout(viewTimer)
@@ -1907,7 +1907,7 @@ const spamTrack = new Map()
       return seenOf(j, true)
     },
     allowChatOnline: () => { settings.showOnline = true; save() },
-    chatOnline: (on) => { if (typeof on === 'boolean') { settings.showOnline = on; save(); if (!on && view) { clearTimeout(viewTimer); view = null; if (!presenceOnline()) session.sock?.sendPresenceUpdate?.('unavailable').catch(() => {}) } } return settings.showOnline !== false },
+    chatOnline: (on) => { if (typeof on === 'boolean') { settings.showOnline = on; save(); if (!on && view) { clearTimeout(viewTimer); view = null; if (!presenceOnline()) session.sock?.sendPresenceUpdate?.('unavailable').catch(() => {}) } } return settings.showOnline === true },
     listOpen: async () => { if (session.sock && session.status === 'connected' && !botOff()) await openList(session.sock) },
     // the app user is typing / recording in this chat: shown to the other side only when the account may look online (typing gives it away)
     typing: async (jid0, kind) => {

@@ -169,7 +169,7 @@ class BotApi {
   /// hours: 0 = not muted any more, -1 = always.
   Future<void> muteChat(String jid, int hours) => api('/api/chat/mute', body: {'jid': jid, 'hours': hours});
   /// Online for others while a chat is open here; null = only ask.
-  Future<bool> chatOnline([bool? show]) async => (await api('/api/chat/seen', body: {'show': show ?? '?'}))['show'] != false;
+  Future<bool> chatOnline([bool? show]) async => (await api('/api/chat/seen', body: {'show': show ?? '?'}))['show'] == true;
   /// Be online while a chat is open (for someone who had switched tracking off).
   Future<void> allowChatOnline(String jid) => api('/api/chat/seen', body: {'jid': jid, 'on': true});
   /// Online / typing / last seen of one contact: {presence, lastSeen, tracking, connected}.
