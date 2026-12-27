@@ -21,13 +21,13 @@ adb push /tmp/zane.xml $F > /dev/null; adb shell "chown $U:$U $F; chmod 660 $F; 
 echo "wa: before pid $(adb shell pidof $P)" >> $D/start.txt; adb logcat -c
 push() { adb shell am broadcast -a com.google.android.c2dm.intent.RECEIVE -n $P/com.google.firebase.iid.FirebaseInstanceIdReceiver --es from /topics/x --es google.message_id $1 --es type wa >> $D/start.txt 2>&1; }
 # our server cannot be reached when the push comes: it is asked again by itself
-push 1; sleep 12
+push 1; sleep 12; adb shell dumpsys jobscheduler | grep -A40 "$P" | head -90 > $D/jobs.txt
 python3 tools/phone/wa_server.py & W=$!
 sleep 20; for i in $(seq 1 12); do sleep 5; adb shell dumpsys notification --noredact | grep -q Nimali && break; done
 echo "after no answer: shown $(adb shell dumpsys notification --noredact | grep -c 'android.title=String (Nimali)') after ~$((20 + i * 5)) s" >> $D/start.txt
 push 2
 sleep 12; adb shell dumpsys notification --noredact | grep -E "NotificationRecord|android.title=|android.text=|actions|\"(Reply|Mark)" | head -40 > $D/wa_notes.txt
-adb logcat -d | grep -iE "AndroidRuntime|FATAL|Firebase|Wa|Zane|cleartext" | tail -40 > $D/wa_log.txt
+adb logcat -d | grep -E "AndroidRuntime|FATAL|FirebaseMess|ZonaraPush|WaJob|cleartext|$P" | tail -40 > $D/wa_log.txt
 adb shell cmd statusbar expand-notifications; sleep 3; adb exec-out screencap -p > $D/wa.png; adb shell cmd statusbar collapse; kill $W
 cp out/Zanebot-9.9.9-arm64.pkg /tmp/arm64.apk; go /tmp/arm64.apk arm64
 exit 0

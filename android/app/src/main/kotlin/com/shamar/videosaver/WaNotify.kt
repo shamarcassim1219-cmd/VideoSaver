@@ -78,7 +78,7 @@ object WaNotify {
             val b = JobInfo.Builder(SOON, ComponentName(c, WaJob::class.java)).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setBackoffCriteria(10_000, JobInfo.BACKOFF_POLICY_LINEAR)
             if (Build.VERSION.SDK_INT >= 31) b.setExpedited(true) else b.setMinimumLatency(1000)
             jobs(c).schedule(b.build())
-        } catch (e: Exception) { }
+        } catch (e: Exception) { android.util.Log.w("ZonaraPush", "no second try", e) }
     }
 
     /** A look now and then, for a push that got lost on its way. */
@@ -307,13 +307,19 @@ object WaNotify {
 class WaJob : JobService() {
     override fun onStartJob(p: JobParameters): Boolean {
         Thread {
-            var ok = true
-            try { ok = WaNotify.refresh(applicationContext, true) } catch (e: Exception) { }
-            jobFinished(p, !ok)
+            var ok = false
+            // Android may let the next start of a job wait for many minutes: this one stays and tries for two
+            for (i in 0 until 24) {
+                ok = try { WaNotify.refresh(applicationContext, true) } catch (e: Exception) { true }
+                if (ok || stopped) break
+                try { Thread.sleep(5000) } catch (e: InterruptedException) { break }
+            }
+            if (!stopped) jobFinished(p, !ok)
         }.start()
         return true
     }
-    override fun onStopJob(p: JobParameters) = true
+    @Volatile private var stopped = false
+    override fun onStopJob(p: JobParameters): Boolean { stopped = true; return true }
 }
 
 /** "Reply" and "Mark as read" on the notification of a chat. */
