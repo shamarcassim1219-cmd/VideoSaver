@@ -306,7 +306,7 @@ class _WhatsAppManagePageState extends State<WhatsAppManagePage> {
           _linkRow(Icons.translate_rounded, tx('Bot language'), tx('The language of the bot menu'), (labels[curLang] ?? curLang ?? '').toString(), _pickLang),
       ]),
       const SizedBox(height: 14),
-      section(Icons.tune_rounded, const Color(0xFF6246D8), tx('General'), 'general'),
+      section(Icons.tune_rounded, const Color(0xFF2B62D9), tx('General'), 'general'),
       section(Icons.donut_large_rounded, const Color(0xFF1C93A8), tx('Status'), 'status'),
       section(Icons.shield_rounded, const Color(0xFF5E5CE6), tx('Group protection (all groups)'), 'protect'),
       section(Icons.notifications_active_rounded, const Color(0xFFC77700), tx('Alerts to you'), 'alerts'),

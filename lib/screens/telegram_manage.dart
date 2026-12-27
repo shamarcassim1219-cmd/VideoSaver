@@ -301,7 +301,7 @@ class _TelegramManagePageState extends State<TelegramManagePage> {
         sub: onOf(groups.where((g) => sw[g['key']] ?? true).length, groups.length),
         child: _rows([for (final g in groups) _switchRow(g['title'].toString(), g['desc'].toString(), sw[g['key']] ?? true, g['key'].toString(), isNew: g['isNew'] == true)]),
       ),
-      section(Icons.tune_rounded, const Color(0xFF6246D8), tx('General'), 'general'),
+      section(Icons.tune_rounded, const Color(0xFF2B62D9), tx('General'), 'general'),
       section(Icons.shield_rounded, const Color(0xFF5E5CE6), tx('Group protection (all groups)'), 'protect'),
       section(Icons.notifications_active_rounded, const Color(0xFFC77700), tx('Alerts to you'), 'alerts'),
       FlowSection(

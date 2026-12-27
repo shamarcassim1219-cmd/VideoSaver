@@ -378,6 +378,14 @@ const HELLO = {
 }
 // the same things without the AI (it rests or did not answer). Several ways to say each, so that it is not always the same line.
 const WAY = {
+  // nobody answered for 30 minutes: {n} = the number of the chat
+  quiet: {
+    en: ['There was no reply for 30 minutes, so this chat is closed. Your chat ID is {n}. Write again any time.'],
+    si: ['විනාඩි 30ක් උත්තරයක් ආවේ නැති නිසා මේ chat එක close කළා. ඔයාගේ chat ID එක {n}. ඕන වෙලාවක ආයෙත් ලියන්න.'],
+    singlish: ['Vinadi 30k uththarayak awe nathi nisa me chat eka close kala. Oyage chat ID eka {n}. Ona welawaka ayeth liyanna.'],
+    ta: ['30 நிமிடங்களாக பதில் வரவில்லை, அதனால் இந்த chat மூடப்பட்டது. உங்கள் chat ID {n}. எப்போது வேண்டுமானாலும் மீண்டும் எழுதுங்கள்.'],
+    tanglish: ['30 nimisham ah reply varala, athanala intha chat close aachu. Unga chat ID {n}. Eppo venumnaalum thirumba ezhuthunga.']
+  },
   free: {
     en: ['Somebody from our team is here, they are coming into this chat now.', 'Good timing: one of us is here. They will write to you in a moment.'],
     si: ['අපේ කෙනෙක් දැන් ඉන්නවා, මේ chat එකට එනවා.', 'හරි වෙලාවට ආවේ, අපේ කෙනෙක් ඉන්නවා. දැන්ම ඔයාට ලියයි.'],

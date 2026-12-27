@@ -10,6 +10,7 @@ import 'package:image_picker/image_picker.dart';
 import '../core/bot_api.dart';
 import '../core/config.dart';
 import '../core/lang.dart';
+import '../core/look.dart';
 import '../core/theme.dart';
 import 'settings_screen.dart' show SupportUnread;
 import 'tick.dart';
@@ -425,9 +426,9 @@ class _ThreadScreenState extends State<ThreadScreen> {
   Widget _head(bool person, String title, String sub) => Container(
         width: double.infinity,
         padding: EdgeInsets.fromLTRB(4, MediaQuery.paddingOf(context).top + 8, 16, 14),
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(colors: [Color(0xFF5B7FE8), Color(0xFF2B3F8F)], begin: Alignment.topLeft, end: Alignment.bottomRight),
-          borderRadius: BorderRadius.vertical(bottom: Radius.circular(26)),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(colors: Look.I.card.sublist(1), begin: Alignment.topLeft, end: Alignment.bottomRight),
+          borderRadius: const BorderRadius.vertical(bottom: Radius.circular(26)),
         ),
         child: Row(children: [
           if (Navigator.of(context).canPop()) const BackButton(color: Colors.white) else const SizedBox(width: 12),
@@ -449,7 +450,16 @@ class _ThreadScreenState extends State<ThreadScreen> {
               Row(children: [
                 Container(width: 8, height: 8, decoration: const BoxDecoration(color: Color(0xFF7DFFC0), shape: BoxShape.circle)),
                 const SizedBox(width: 6),
-                Flexible(child: Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xFFDDF3E9), fontSize: 13))),
+                Flexible(child: Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xFFE1E9FB), fontSize: 13))),
+                if ('${_t?['no'] ?? ''}'.isNotEmpty)
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      Clipboard.setData(ClipboardData(text: '${_t!['no']}'));
+                      _toast(context, tr('copied'));
+                    },
+                    child: Text('  ·  ID ${_t!['no']}', style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700)),
+                  ),
               ]),
             ]),
           ),
@@ -486,7 +496,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
           child: Container(
             width: 92,
             height: 92,
-            decoration: const BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: [Color(0xFF25B886), Color(0xFF0E5B46)], begin: Alignment.topLeft, end: Alignment.bottomRight)),
+            decoration: const BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: [Color(0xFF3F78EE), Color(0xFF1B3F92)], begin: Alignment.topLeft, end: Alignment.bottomRight)),
             child: const Icon(Icons.smart_toy_rounded, size: 48, color: Colors.white),
           ),
         ),
@@ -629,7 +639,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
       constraints: BoxConstraints(maxWidth: math.min(420, MediaQuery.sizeOf(context).width * 0.76)),
       decoration: BoxDecoration(
         color: me ? null : VC.card,
-        gradient: me ? const LinearGradient(colors: [Color(0xFF1D8A65), Color(0xFF136A4E)], begin: Alignment.topLeft, end: Alignment.bottomRight) : null,
+        gradient: me ? const LinearGradient(colors: [Color(0xFF2F67DE), Color(0xFF2453BC)], begin: Alignment.topLeft, end: Alignment.bottomRight) : null,
         borderRadius: BorderRadius.only(topLeft: const Radius.circular(20), topRight: const Radius.circular(20), bottomLeft: Radius.circular(me ? 20 : 6), bottomRight: Radius.circular(me ? 6 : 20)),
       ),
       child: Column(crossAxisAlignment: me ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [

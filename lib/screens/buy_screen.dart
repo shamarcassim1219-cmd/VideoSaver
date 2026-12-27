@@ -523,7 +523,7 @@ class _BuyScreenState extends State<BuyScreen> {
             padding: const EdgeInsets.fromLTRB(22, 20, 22, 20),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(28),
-              gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [VC.green, Color.lerp(VC.green, const Color(0xFF24125E), .55)!]),
+              gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [VC.green, Color.lerp(VC.green, const Color(0xFF0A1B45), .55)!]),
             ),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('${o['name']}  ·  ${_dayText(_daysOf(_offer))}', style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w700)),

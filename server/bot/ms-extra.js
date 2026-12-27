@@ -46,6 +46,8 @@ export function initExtra(ctx) {
     sup.lined = true
     if (sup.threads.length) saveSup()
   }
+  for (const t of sup.threads) if (!t.no) t.no = chatNo()
+  setInterval(closeQuiet, 60_000).unref()
   setTimeout(sweepChats, 60_000).unref()
   setInterval(sweepChats, 30 * 60_000).unref()
 }
@@ -133,7 +135,7 @@ function mayPay(body) {
 const BAD_PIC = { error: 'bad_picture', message: 'That photo cannot be used. Send a JPG, PNG or WebP picture.' }
 const SUBJECTS = ['Bot not working', 'Payment or plan', 'Video download', 'App problem', 'Other']
 const pubThread = (t, withMsgs) => ({
-  id: t.id, type: t.type, subject: t.subject, status: t.status, created: t.created, updated: t.updated,
+  id: t.id, no: t.no || '', type: t.type, subject: t.subject, status: t.status, created: t.created, updated: t.updated,
   ai: !!t.bot && !t.human && !t.quiet, live: !!t.live, number: t.number || '', device: t.device, unread: t.unreadUser || 0, unreadAdmin: t.unreadAdmin || 0,
   last: t.messages.length ? { from: t.messages.at(-1).from, text: t.messages.at(-1).text, at: t.messages.at(-1).at } : null,
   ...(withMsgs ? { messages: t.messages } : {})
@@ -178,17 +180,38 @@ function needPerson(t, say = '', about = '') {
   else { t.q = now(); t.unreadAdmin = Math.max(1, t.unreadAdmin || 0); saveSup() }
   C.tellAdmins?.(`${state === 'free' ? '👤 Talk now' : '⏳ Waiting, number ' + placeOf(t)}: ${(t.about ? t.about + ' · ' : '') + (asked || 'Photo').slice(0, 120)}`, 'Shamar', 'inbox:' + t.id)
 }
-const shut = (t) => { t.status = 'closed'; t.q = 0; t.live = 0; t.asks = 0; t.quiet = false; t.close = '' }
+const shut = (t) => { t.status = 'closed'; t.auto = false; t.q = 0; t.live = 0; t.asks = 0; t.quiet = false; t.close = '' }
 /** The AI cannot answer now. */
 function noAi(t) {
   if (!t.q) needPerson(t)
   else tellTeam(t, lastSaid(t))
   if (t.q) { t.quiet = true; saveSup() }
 }
-/** Chats are gone 24 hours after their last message. Not the ones that still wait for a person, and not a report without an answer. */
-const KEEP = 24 * 3600_000
+/** The number people say when they ask about a chat, and the admin types to find it. */
+function chatNo() { for (;;) { const n = String(crypto.randomInt(100000, 1000000)); if (!sup.threads.some((t) => t.no === n)) return n } }
+/** The customer did not answer for 30 minutes: the chat ends by itself and says so. Never one where the customer waits for us. */
+const QUIET = 30 * 60_000
+export function closeQuiet(at = now()) {
+  let n = 0
+  for (const t of sup.threads) {
+    if (!isHelp(t) || t.q || !t.messages.length || t.messages.at(-1).from === 'user' || answering.has(t.id) || isTyping(t.id, 'user') || at - t.updated < QUIET) continue
+    const was = t.unreadAdmin, live = t.live
+    addMsg(t, 'admin', wayText('quiet', lastSaid(t), t.lang, t.no), '', true)
+    t.unreadAdmin = was
+    shut(t); t.bye = true; t.auto = true
+    n++
+    if (live && sup.agentOn && !talking().length && inLine()[0]) C.tellAdmins?.('⏳ The chat ended by itself. The next one is waiting.', 'Shamar', 'inbox:' + inLine()[0].id)
+  }
+  if (n) saveSup()
+  return n
+}
+/** The customer sees a chat for 24 hours after its last message; the team finds it by its number for 90 days. Not over: the ones that
+ *  still wait for a person, and a report without an answer. */
+const KEEP = 24 * 3600_000, HISTORY = 90 * 24 * 3600_000
+const waitsForUs = (t) => (isHelp(t) && (t.q || t.live)) || (t.type !== 'help' && t.status !== 'closed' && t.messages.at(-1)?.from === 'user')
+const shown = (t) => now() - t.updated <= KEEP || !!waitsForUs(t)
 export function sweepChats() {
-  const old = sup.threads.filter((t) => now() - t.updated > KEEP && !(isHelp(t) && (t.q || t.live)) && !(t.type !== 'help' && t.status !== 'closed' && t.messages.at(-1)?.from === 'user'))
+  const old = sup.threads.filter((t) => now() - t.updated > HISTORY && !waitsForUs(t))
   if (!old.length) return
   for (const t of old) for (const m of t.messages) if (m.img) try { fs.unlinkSync(path.join(upDir(), path.basename(m.img))) } catch {}
   const gone = new Set(old)
@@ -410,7 +433,7 @@ export async function appExtra(req, res, url, body) {
     for (const t of sup.threads) if (!t.acc && t.device === dev) { t.acc = acc; moved = true }
     if (moved) saveSup()
   }
-  const isMine = (t) => acc ? t.acc === acc : !t.acc && t.device === dev
+  const isMine = (t) => shown(t) && (acc ? t.acc === acc : !t.acc && t.device === dev)
   const mine = (id) => sup.threads.find((t) => t.id === String(id || '') && isMine(t))
   if (p === '/api/support/subjects') return send(res, 200, { subjects: SUBJECTS }), true
   if (p === '/api/support/list') {
@@ -433,7 +456,7 @@ export async function appExtra(req, res, url, body) {
     let img = ''
     if (body.image) { const r = savePicture(body.image, 'sup'); if (r.error) return send(res, 400, BAD_PIC), true; img = r.name }
     const t = {
-      id: id8(), type, device: dev, ...(acc ? { acc } : {}), number: C.cleanNumber(body.number || ''),
+      id: id8(), no: chatNo(), type, device: dev, ...(acc ? { acc } : {}), number: C.cleanNumber(body.number || ''),
       subject: type === 'help' ? 'Help' : (SUBJECTS.includes(body.subject) ? body.subject : 'Other'),
       info: String(body.info || '').slice(0, 300), lang: ['en', 'si', 'singlish', 'ta', 'tanglish'].includes(body.lang) ? body.lang : '', status: 'open', created: now(), updated: now(), messages: []
     }
@@ -655,7 +678,10 @@ export async function adminExtra(req, res, url) {
   }
   if (p === '/admin/support') {
     const st = String(q.status || '')
-    const list = sup.threads.filter((t) => !st || t.status === st).sort((a, b) => b.updated - a.updated).slice(0, 500).map((t) => pubThread(t))
+    // by number, email or phone number: every chat, also the closed ones
+    const find = String(q.q || '').trim().toLowerCase().replace(/^#/, ''), digits = find.replace(/\D/g, '')
+    const hit = (t) => t.no === find || ((t.acc && C.accountEmail?.(t.acc)) || '').includes(find) || (digits.length >= 5 && digits.length === find.replace(/[\s+-]/g, '').length && (t.number || '').includes(digits.replace(/^0/, '')))
+    const list = sup.threads.filter((t) => find ? hit(t) : !st || t.status === st).sort((a, b) => b.updated - a.updated).slice(0, 500).map((t) => ({ ...pubThread(t), email: (t.acc && C.accountEmail?.(t.acc)) || '', auto: !!t.auto }))
     const unread = sup.threads.reduce((a, t) => a + (t.unreadAdmin ? 1 : 0), 0)
     return send(res, 200, { threads: list, unread, subjects: SUBJECTS, agent: agentState() }), true
   }
@@ -751,7 +777,7 @@ export async function adminExtra(req, res, url) {
     C.clearDeviceResets(dev)
     // the answer also lands in the phone's Help chat (latest help thread, reopened), plus a notification that opens it
     const msg = '✅ The Shamzzz team gave you one more number change. You can change your number now.'
-    const th = sup.threads.filter((t) => (t.acc ? t.acc === C.holderOf(dev) : t.device === dev) && t.type === 'help').sort((a, b) => b.updated - a.updated)[0]
+    const th = sup.threads.filter((t) => (t.acc ? t.acc === C.holderOf(dev) : t.device === dev) && t.type === 'help' && shown(t)).sort((a, b) => b.updated - a.updated)[0]
     if (th) { addMsg(th, 'admin', msg); th.status = 'open'; saveSup() }
     notify(dev, 'Shamzzz team replied', msg, 'support')
     return send(res, 200, { ok: true, resetsLeft: C.deviceResetsLeft(dev) }), true
@@ -771,7 +797,7 @@ export async function adminExtra(req, res, url) {
       freed++
       freedDevices.push(dev.slice(0, 10))
       const msg = '✅ The Shamzzz team reset your phone. You can now link a different WhatsApp number.'
-      const th = sup.threads.filter((t) => (t.acc ? t.acc === C.holderOf(dev) : t.device === dev) && t.type === 'help').sort((a, b) => b.updated - a.updated)[0]
+      const th = sup.threads.filter((t) => (t.acc ? t.acc === C.holderOf(dev) : t.device === dev) && t.type === 'help' && shown(t)).sort((a, b) => b.updated - a.updated)[0]
       if (th) { addMsg(th, 'admin', msg); th.status = 'open'; saveSup() }
       notify(dev, 'Shamzzz team', msg, 'support')
     }
