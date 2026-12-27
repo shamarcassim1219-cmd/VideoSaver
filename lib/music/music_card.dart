@@ -96,12 +96,12 @@ class _NowCardState extends State<NowCard> with SingleTickerProviderStateMixin {
                   bottom: 0,
                   child: Opacity(
                     opacity: f * 2 - 1,
-                    child: Row(children: [
+                    child: OverflowBox(minHeight: 0, maxHeight: 70, child: Row(children: [
                       Expanded(child: _names(s, 15.5)),
                       const SizedBox(width: 8),
                       _button(42, 25),
                       if (here) _Round(Icons.skip_next_rounded, tx('Next'), m.skip, bare: true, size: 27, box: 44, color: _white),
-                    ]),
+                    ])),
                   ),
                 ),
             ]),

@@ -533,7 +533,7 @@ const spamTrack = new Map()
   const mutedChat = (jid) => { const m = Number(contactStore.get(jid)?.mute) || 0; return m < 0 || m > Date.now() }
   const noteMute = (jid0, until) => {
     if (until === undefined || !jid0) return
-    const jid = normJid(jid0), c = contactStore.get(jid) || {}, m = Number(until?.low !== undefined ? until : until) || 0
+    const jid = normJid(jid0), c = contactStore.get(jid) || {}, m = Number(until) || 0
     if (m) c.mute = m < 0 ? -1 : m < 1e12 ? m * 1000 : m; else delete c.mute
     contactStore.set(jid, c)
     saveChats()
