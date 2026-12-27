@@ -68,8 +68,8 @@ class _ProPageState extends State<ProPage> {
         _line(Icons.delete_rounded, tx('Deleted messages')),
       ],
       if (has('statuses')) _line(Icons.donut_large_rounded, tx('See and save statuses')),
-      if (has('voice')) _line(Icons.record_voice_over_rounded, tx('Voice changer')),
-      if (has('vcall')) _line(Icons.video_call_rounded, tx('Video call')),
+      if (has('voice')) _line(Icons.record_voice_over_rounded, 'Voice changer'),
+      if (has('vcall')) _line(Icons.video_call_rounded, 'Video call'),
       // one or two by name, more as a number
       if (more.length < 3) for (final k in more) _line(Icons.handyman_rounded, featureName(k)) else _line(Icons.handyman_rounded, tx('{n} more tools', {'n': '${more.length}'})),
     ];
@@ -126,7 +126,7 @@ class _ProPageState extends State<ProPage> {
                   const SizedBox(height: 12),
                   Text(tx('The WhatsApp bot is free'), textAlign: TextAlign.center, style: TextStyle(fontSize: 23, fontWeight: FontWeight.w700, letterSpacing: -.4, color: VC.text)),
                   const SizedBox(height: 18),
-                  _card(tx('Free'), [
+                  _card('Free', [
                     _line(Icons.link_rounded, tx('Link your number')),
                     _line(Icons.terminal_rounded, tx('Bot commands')),
                     if (Music.here) _line(Icons.music_note_rounded, 'Zonara Music'),
