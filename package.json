@@ -1,0 +1,32 @@
+{
+  "name": "zanebot-server",
+  "version": "1.0.0",
+  "description": "ZANEBOT multi-user WhatsApp bot server for the Zanebot app",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "postinstall": "node patch-baileys.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^7.2.3",
+    "pino": "^9.5.0",
+    "sharp": "^0.35.6",
+    "wa-sticker-formatter": "^4.4.4",
+    "yt-search": "^2.13.1"
+  },
+  "optionalDependencies": {
+    "@roamhq/wrtc": "^0.10.0",
+    "teleproto": "^1.229.1",
+    "baileys-caller": "https://codeload.github.com/krsna081/baileys-caller/tar.gz/6ed84b8c499e5ff12f59a10f6cbec748ade9630b"
+  },
+  "overrides": {
+    "sharp": "$sharp",
+    "axios": "^1.13.2",
+    "image-size": "^2.0.3",
+    "minimatch": "^3.1.4"
+  }
+}
