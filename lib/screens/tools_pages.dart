@@ -115,7 +115,9 @@ class _LinkText extends StatefulWidget {
   final TextStyle style;
   final Color linkColor;
   final void Function(String url) onOpen;
-  const _LinkText({required this.text, required this.style, required this.linkColor, required this.onOpen});
+  final int? maxLines;
+  final TextAlign? align;
+  const _LinkText({required this.text, required this.style, required this.linkColor, required this.onOpen, this.maxLines, this.align});
   @override
   State<_LinkText> createState() => _LinkTextState();
 }
@@ -153,7 +155,7 @@ class _LinkTextState extends State<_LinkText> {
       i = m.end;
     }
     if (i < t.length) spans.addAll(waSpans(t.substring(i)));
-    return Text.rich(TextSpan(style: widget.style, children: spans));
+    return Text.rich(TextSpan(style: widget.style, children: spans), textAlign: widget.align, maxLines: widget.maxLines, overflow: widget.maxLines == null ? null : TextOverflow.ellipsis);
   }
 }
 
@@ -1296,7 +1298,8 @@ class _ChatsPageState extends State<ChatsPage> {
           child: _row(
             lead: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: _storyAtOf(m) > 0 ? () => _playStories(c, m['jid'].toString(), m['name'].toString()) : null,
+              // like in WhatsApp: a ring plays the status, a plain photo opens the profile
+              onTap: _storyAtOf(m) > 0 ? () => _playStories(c, m['jid'].toString(), m['name'].toString()) : m['group'] == true ? null : () => _showProfile(c, m['jid'].toString(), m['name'].toString()),
               child: _StoryRing(at: _storyAtOf(m), jid: m['jid'].toString(), child: _Avatar(m['name'].toString(), size: _storyAtOf(m) > 0 ? 46 : 54, group: m['group'] == true, jid: m['jid']?.toString())),
             ),
             title: '${_fav(m) ? '★ ' : ''}${m['name']}',
@@ -1406,7 +1409,11 @@ class _ChatSearchPageState extends State<ChatSearchPage> {
     final nothing = chats.isEmpty && contacts.isEmpty && msgs.isEmpty;
     Widget head(String t) => Padding(padding: const EdgeInsets.fromLTRB(18, 14, 16, 4), child: Text(t, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: VC.sub)));
     final big = TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: VC.text), small = TextStyle(fontSize: 13.5, color: VC.sub);
-    Widget face(Map m) => _Avatar(m['name'].toString(), size: 48, group: m['group'] == true, jid: m['jid']?.toString());
+    Widget face(Map m) => GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: m['group'] == true || (m['jid'] ?? '').toString().isEmpty ? null : () => _showProfile(context, m['jid'].toString(), m['name'].toString()),
+          child: _Avatar(m['name'].toString(), size: 48, group: m['group'] == true, jid: m['jid']?.toString()),
+        );
     Widget row({Widget? lead, required Widget title, Widget? sub, String at = '', int n = 0, required VoidCallback onTap}) => InkWell(
           onTap: onTap,
           child: Padding(
@@ -2835,12 +2842,7 @@ class _ChatPageState extends State<ChatPage> {
 
   void _openProfile() {
     if (widget.jid.endsWith('@g.us')) return;
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: VC.bg,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (_) => _ProfileSheet(jid: widget.jid, name: widget.name),
-    );
+    _showProfile(context, widget.jid, widget.name);
   }
 
   Future<void> _block() async {
@@ -4841,12 +4843,27 @@ Future<void> _playStories(BuildContext c, String jid, String name) async {
     final l = all.where((s) => s['jid'] == jid && s['me'] != true && s['del'] == null && at(s) > from).toList()..sort((a, b) => at(a).compareTo(at(b)));
     if (!c.mounted) return;
     if (l.isEmpty) return _toast(c, tx('That status has expired.'));
-    unawaited(Navigator.of(c).push(MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => _StoryPlayer(items: l, name: name, jid: jid))));
+    // like in WhatsApp: behind this contact come the others. After a new one only new ones, after a watched one the watched ones too.
+    final people = _storyPeople(all);
+    final me = people.indexWhere((g) => g.$1 == jid), fresh = me >= 0 && !people[me].$4;
+    final row = me < 0 ? [(jid, name, l, false)] : [for (final (i, g) in people.indexed) if (i == me || !fresh || !g.$4) g];
+    unawaited(Navigator.of(c).push(MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => _StoryPlayer(items: l, name: name, jid: jid, row: row, at: me < 0 ? 0 : row.indexWhere((g) => g.$1 == jid)))));
   } catch (e) {
     if (c.mounted) _toast(c, _err(e));
   } finally {
     _storyOpening = false;
   }
+}
+
+/// Everybody with statuses of the last 24 hours, in the order of the circles: new ones first. (contact, name, statuses from the oldest, all watched)
+List<(String, String, List<Map>, bool)> _storyPeople(List<Map> all) {
+  final from = DateTime.now().subtract(const Duration(hours: 24)).millisecondsSinceEpoch;
+  int at(Map m) => ((m['at'] as num?) ?? 0).toInt();
+  final l = [
+    for (final g in StatusesPage._group(all.where((m) => m['del'] == null && m['me'] != true && at(m) > from).toList()))
+      (g['jid'].toString(), g['name'].toString(), (g['items'] as List).cast<Map>().reversed.toList(), _StorySeen.of(g['jid'].toString()) >= at(g)),
+  ];
+  return [...l.where((g) => !g.$4), ...l.where((g) => g.$4)];
 }
 
 /// The same for statuses that are here already (mine, the list of all, the deleted ones).
@@ -4933,7 +4950,10 @@ class _StoryStore {
 
 /// Full screen: tap right = next, tap left = back, hold = pause, swipe down = close. The next one starts by itself.
 class _StoryPlayer extends StatefulWidget {
-  const _StoryPlayer({required this.items, required this.name, required this.jid, this.mine = false});
+  const _StoryPlayer({required this.items, required this.name, required this.jid, this.mine = false, this.row = const [], this.at = 0, this.last = false});
+  final List<(String, String, List<Map>, bool)> row; // everybody whose statuses come one after the other, and the place of this one
+  final int at;
+  final bool last; // somebody went back to this contact: it begins at the last one
   final bool mine; // nobody to answer
   final List<Map> items;
   final String name, jid;
@@ -4971,7 +4991,7 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
     WidgetsBinding.instance.addObserver(this);
     // starts at the first one that was not watched yet; all watched: from the beginning
     final seen = _StorySeen.of(widget.jid);
-    _i = math.max(0, widget.items.indexWhere((s) => ((s['at'] as num?) ?? 0) > seen));
+    _i = widget.last ? widget.items.length - 1 : math.max(0, widget.items.indexWhere((s) => ((s['at'] as num?) ?? 0) > seen));
     _show();
   }
 
@@ -4984,6 +5004,12 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
   void _ahead(int i) {
     for (var k = i + 1; k <= i + 2 && k < widget.items.length; k++) {
       if (widget.items[k]['kind'] != 'text') _get(k).ignore();
+    }
+    // near the end: the first one of the next contact
+    if (i + 1 >= widget.items.length && widget.at + 1 < widget.row.length) {
+      final g = widget.row[widget.at + 1], seen = _StorySeen.of(g.$1);
+      final m = g.$3.firstWhere((s) => ((s['at'] as num?) ?? 0) > seen, orElse: () => g.$3.first);
+      if (m['kind'] != 'text') _StoryStore.get(m['id'].toString()).ignore();
     }
   }
 
@@ -5000,6 +5026,7 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
   }
 
   bool _asked = false;
+  Duration _was = Duration.zero;
   void _watch() {
     final v = _vc?.value;
     if (!mounted || v == null || !_ready || !v.isInitialized || v.duration <= Duration.zero) return;
@@ -5009,7 +5036,9 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
       _ahead(_i);
     }
     // the line on top stands still with the picture
-    final wait = v.isBuffering && v.position < v.duration - const Duration(milliseconds: 400);
+    final moved = v.isPlaying && v.position > _was; // some phones say "loading" while it plays
+    _was = v.position;
+    final wait = v.isBuffering && !moved && v.position < v.duration - const Duration(milliseconds: 400);
     if (wait == _wait) return;
     setState(() => _wait = wait);
     if (wait) {
@@ -5041,6 +5070,7 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
       ..stop()
       ..value = 0;
     _drop();
+    _was = Duration.zero;
     _error = null;
     _ready = false;
     if (mounted) setState(() {});
@@ -5067,7 +5097,7 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
           }
           vc = VideoPlayerController.file(f);
           try {
-            await vc.initialize();
+            await vc.initialize().timeout(const Duration(seconds: 20)); // one that never opens must not hold up the next one
           } catch (_) {
             await vc.dispose();
             f.delete().ignore();
@@ -5084,7 +5114,7 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
         _own = own;
         _asked = f != null;
         if (vc.value.duration > Duration.zero) time = vc.value.duration;
-        await Native.speaker();
+        await Native.speaker().timeout(const Duration(seconds: 2), onTimeout: () {});
         if (run != _run) return;
       }
     } catch (e) {
@@ -5118,6 +5148,16 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
     if (!_replying) _resume();
   }
 
+  /// A link in a status. The status waits while the browser is open.
+  Future<void> _link(String url) async {
+    final u = Uri.tryParse(url.toLowerCase().startsWith('http') ? url : 'https://$url');
+    try {
+      if (u == null || !await launchUrl(u, mode: LaunchMode.externalApplication)) throw 'x';
+    } catch (_) {
+      if (mounted) _toast(context, tx('Could not open this link.'));
+    }
+  }
+
   Future<void> _answer() async {
     _replying = true;
     _pause();
@@ -5126,12 +5166,33 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
     if (mounted) _resume();
   }
 
+  bool _left = false;
+
+  /// The statuses of the contact before or after this one. False: there is nobody.
+  bool _person(int step, {bool last = false}) {
+    final n = widget.at + step;
+    if (_left || !mounted || n < 0 || n >= widget.row.length) return false;
+    _left = true;
+    _pause();
+    final g = widget.row[n];
+    Navigator.of(context).pushReplacement(PageRouteBuilder<void>(
+      fullscreenDialog: true,
+      transitionDuration: const Duration(milliseconds: 260),
+      pageBuilder: (_, __, ___) => _StoryPlayer(items: g.$3, name: g.$2, jid: g.$1, row: widget.row, at: n, last: last),
+      transitionsBuilder: (_, a, __, child) => SlideTransition(position: Tween(begin: Offset(step > 0 ? 1 : -1, 0), end: Offset.zero).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)), child: child),
+    ));
+    return true;
+  }
+
   void _go(int i) {
+    if (_left) return;
     _more = false;
+    _held = false; // an open caption or a finger had stopped the one before: the next one plays
     if (i >= widget.items.length) {
-      Navigator.of(context).maybePop();
+      if (!_person(1)) Navigator.of(context).maybePop();
       return;
     }
+    if (i < 0 && _person(-1, last: true)) return;
     _i = i < 0 ? 0 : i;
     _show();
   }
@@ -5187,7 +5248,7 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
       color: _storyColor(_m),
       alignment: Alignment.center,
       padding: const EdgeInsets.fromLTRB(26, 110, 26, 110),
-      child: LayoutBuilder(builder: (_, box) => FittedBox(fit: BoxFit.scaleDown, child: SizedBox(width: box.maxWidth, child: Text(t, textAlign: TextAlign.center, style: style)))),
+      child: LayoutBuilder(builder: (_, box) => FittedBox(fit: BoxFit.scaleDown, child: SizedBox(width: box.maxWidth, child: _LinkText(text: t, align: TextAlign.center, linkColor: style.color!, onOpen: _link, style: style)))),
     );
   }
 
@@ -5197,15 +5258,23 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
     return Scaffold(
       backgroundColor: Colors.black,
       body: Stack(fit: StackFit.expand, children: [
-        _body(),
         GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTapUp: (d) => _go(d.localPosition.dx < MediaQuery.of(context).size.width / 3 ? _i - 1 : _i + 1),
           onLongPressStart: (_) => _pause(),
           onLongPressEnd: (_) => _resume(),
+          onLongPressCancel: () {
+            if (_held && !_replying && !_more) _resume();
+          },
+          onHorizontalDragEnd: (d) {
+            final v = d.primaryVelocity ?? 0;
+            if (v.abs() < 250) return;
+            if (!_person(v < 0 ? 1 : -1) && v < 0) Navigator.of(context).maybePop();
+          },
           onVerticalDragEnd: (d) {
             if ((d.primaryVelocity ?? 0) > 250) Navigator.of(context).maybePop();
           },
+          child: _body(), // inside: a tap on a link in it opens the link
         ),
         Positioned(
           top: 0,
@@ -5277,7 +5346,7 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
                       constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.5),
                       child: SingleChildScrollView(
                         physics: _more ? null : const NeverScrollableScrollPhysics(),
-                        child: Text(text, maxLines: _more ? null : 3, overflow: _more ? null : TextOverflow.ellipsis, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 16, height: 1.35)),
+                        child: _LinkText(text: text, maxLines: _more ? null : 3, align: TextAlign.center, linkColor: const Color(0xFF8EC5FF), onOpen: _link, style: const TextStyle(color: Colors.white, fontSize: 16, height: 1.35)),
                       ),
                     ),
                   ),
@@ -5392,7 +5461,17 @@ class StatusesPage extends StatelessWidget {
             badge: items.length > 1 ? items.length : 0,
             trailing: Icon(_kindIcon[kind] ?? Icons.notes_rounded, size: 16, color: VC.sub),
             onLongPress: () => _copyText(c, (m['text'] ?? '').toString()),
-            onTap: () => _openStories(c, _name(m), items),
+            onTap: () {
+              // from here on the statuses of the others follow, in the order of this list
+              final all = _Again.last('/api/statuses');
+              final row = m['me'] == true || all == null ? const <(String, String, List<Map>, bool)>[] : [
+                for (final g in _group(_live(all)))
+                  if (g['me'] != true) (g['jid'].toString(), g['name'].toString(), (g['items'] as List).cast<Map>().reversed.toList(), false),
+              ];
+              final at = row.indexWhere((g) => g.$1 == m['jid']?.toString());
+              if (at < 0) return _openStories(c, _name(m), items);
+              Navigator.of(c).push(MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => _StoryPlayer(items: row[at].$3, name: row[at].$2, jid: row[at].$1, row: row, at: at)));
+            },
           );
         },
       );
@@ -5584,6 +5663,15 @@ class _ReportPageState extends State<ReportPage> {
       ),
     );
   }
+}
+
+void _showProfile(BuildContext c, String jid, String name) {
+  showModalBottomSheet<void>(
+    context: c,
+    backgroundColor: VC.bg,
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+    builder: (_) => _ProfileSheet(jid: jid, name: name),
+  );
 }
 
 /// Contact profile: big photo, name, number, about / last seen, and Block / Unblock.

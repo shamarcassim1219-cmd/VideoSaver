@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -315,7 +316,7 @@ final _mock = MockClient((r) async {
       {'id': 'stk', 'jid': '94770000009@s.whatsapp.net', 'name': 'Sahan', 'at': _t0 - 600000, 'kind': 'image', 'text': 'Second one'},
       {'id': 's1', 'jid': '94770000009@s.whatsapp.net', 'name': 'Sahan', 'at': _t0 - 3600000, 'kind': 'text', 'text': 'හෙට උදේ කොහෙද යන්නේ? 😄'},
       {'id': 's0', 'jid': '94770000009@s.whatsapp.net', 'name': 'Sahan', 'at': _t0 - 90000000, 'kind': 'text', 'text': 'too old'},
-      {'id': 's9', 'jid': '94770000008@s.whatsapp.net', 'name': 'Dilini', 'at': _t0 - 600000, 'kind': 'text', 'text': 'other person'},
+      {'id': 's9', 'jid': '94770000008@s.whatsapp.net', 'name': 'Dilini', 'at': _t0 - 600000, 'kind': 'text', 'text': 'other person https://zanebot.online/x'},
     ]});
   }
   if (p == '/api/chat/contact') {
@@ -883,14 +884,47 @@ void main() {
     expect(find.text('Second one'), findsNothing);
     await t.tapAt(const Offset(350, 400));
     await _wait(t, 8);
-    await t.tapAt(const Offset(350, 400)); // after the last one it closes
-    await _wait(t, 12);
+    await t.tapAt(const Offset(350, 400)); // after the last one the next contact's begin
+    await _wait(t, 30);
+    expect(find.text('Dilini'), findsOneWidget);
+    expect(find.textContaining('other person', findRichText: true), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/rt_story_other.png'));
+    // the link in it opens, and the status stays
+    final opened = <String>[];
+    t.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(const BasicMessageChannel<Object?>('dev.flutter.pigeon.url_launcher_android.UrlLauncherApi.launchUrl', StandardMessageCodec()), (m) async { opened.add('$m'); return [true]; });
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/url_launcher'), (c) async { opened.add('${c.arguments}'); return true; });
+    TextSpan? link;
+    for (final w in t.widgetList<RichText>(find.byType(RichText))) {
+      w.text.visitChildren((s) { if (s is TextSpan && s.recognizer != null) link = s; return true; });
+    }
+    expect(link?.text, 'https://zanebot.online/x');
+    final box = t.renderObject<RenderParagraph>(find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText().startsWith('other person')));
+    final r = box.getBoxesForSelection(const TextSelection(baseOffset: 13, extentOffset: 37)).first.toRect();
+    await t.tapAt(box.localToGlobal(r.center));
+    await _wait(t, 4);
+    debugPrint('LINK-OPENED $opened');
+    expect(opened.join(), contains('zanebot.online/x'));
+    expect(find.textContaining('other person', findRichText: true), findsOneWidget);
+    await t.tapAt(const Offset(30, 200)); // back: the last one of the contact before
+    await _wait(t, 30);
+    expect(find.text('Second one'), findsOneWidget);
+    await t.tapAt(const Offset(350, 400));
+    await _wait(t, 30);
+    await t.pump(const Duration(seconds: 7)); // nobody is left: it closes by itself
+    await _wait(t, 30);
     expect(find.text('Archived'), findsOneWidget);
     // Sahan was watched: grey. Ruwan was not: green
     final rings = t.widgetList<Container>(find.byWidgetPredicate((w) => w is Container && w.decoration is BoxDecoration && (w.decoration as BoxDecoration).shape == BoxShape.circle && (w.decoration as BoxDecoration).border != null)).map((w) => ((w.decoration as BoxDecoration).border as Border).top.color).toList();
     debugPrint('RINGS $rings');
     expect(rings.first, isNot(VC.green));
     expect(rings.last, VC.green);
+  });
+  shot('rt_face', () { _rt = true; return const ChatsPage(); }, then: (t) async {
+    addTearDown(() => _rt = false);
+    await t.tapAt(t.getTopLeft(find.text('Dilini').last) + const Offset(-40, 14)); // no ring: the photo opens the profile, not the chat
+    await _wait(t, 12);
+    expect(find.byType(ChatPage), findsNothing);
+    expect(find.text('+94770000008'), findsOneWidget);
   });
   shot('rt_back', () { _rt = true; return const ChatsPage(); }, then: (t) async {
     addTearDown(() { _rt = false; _stuck = false; });
@@ -1685,6 +1719,28 @@ void main() {
       await _wait(t, 5);
     }, () => srv);
   });
+  testWidgets('update with one tap in Settings', (t) => http.runWithClient(() async {
+        await _start(t);
+        final calls = <String>[];
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ms/update'), (c) async {
+          calls.add(c.method);
+          return switch (c.method) {
+            'dlStatus' => calls.contains('dlStart') ? {'state': 'ready', 'code': 999, 'path': '/x.apk'} : {'state': 'running', 'code': 999, 'wait': 'wifi', 'got': 0, 'total': -1},
+            'dlStart' || 'verifyApk' || 'canInstall' => true,
+            _ => null,
+          };
+        });
+        appUpdater.available.value = {'code': 999, 'name': '9.9.9', 'notes': '', 'url': 'https://worker.test/apk'};
+        await t.pumpWidget(_app(const Scaffold(body: SettingsScreen())));
+        await _wait(t, 10);
+        await t.tap(find.textContaining('9.9.9'));
+        await _wait(t, 40);
+        debugPrint('UPDATE-TAP $calls');
+        expect(calls, containsAllInOrder(['dlStart', 'verifyApk', 'canInstall', 'install']));
+        appUpdater.available.value = null;
+        await t.pumpWidget(const SizedBox());
+        await _wait(t, 5);
+      }, () => _mock));
   testWidgets('forget', (t) => http.runWithClient(() async {
         await _start(t);
         await t.runAsync(() => BotApi.I.refreshDevicePro());

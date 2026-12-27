@@ -60,7 +60,9 @@ class _UpdateBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final name = (info['name'] ?? '').toString();
     final dl = appUpdater.download.value, state = dl['state'], f = appUpdater.fraction;
-    return Container(
+    return GestureDetector(
+      onTap: () => appUpdater.start(context), // the whole box, not only the button
+      child: Container(
       padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
       decoration: BoxDecoration(
         color: VC.greenSoft,
@@ -95,10 +97,11 @@ class _UpdateBanner extends StatelessWidget {
         const SizedBox(width: 8),
         FilledButton(
           style: FilledButton.styleFrom(backgroundColor: VC.green, padding: const EdgeInsets.symmetric(horizontal: 16)),
-          onPressed: () => appUpdater.check(context, force: true, autoStart: state == 'ready' || (state == 'running' && dl['wait'] != 'wifi')),
+          onPressed: () => appUpdater.start(context),
           child: Text(state == 'ready' ? tx('Install') : tx('Update')),
         ),
       ]),
+      ),
     );
   }
 }
@@ -158,6 +161,7 @@ class SettingsScreen extends StatelessWidget {
               const SizedBox(height: 14),
               _Group(rows: [
                 _Row(Icons.support_agent_rounded, tr('help'), '', () => _open(context, const ContactScreen()), badge: SupportUnread.I.value + SupportUnread.I.reports),
+                _Row(Icons.bug_report_rounded, tx('Report a bug'), '', () => reportBug(context)),
                 if (isIos) _Row(Icons.system_update_rounded, tx('Update'), '', () => _open(context, IphoneUpdatePage(updater: appUpdater))),
                 _Row(Icons.description_rounded, tx('Terms'), '', () => _open(context, const TermsScreen())),
                 _Row(Icons.info_rounded, tr('aboutTitle'), '', () => showAbout(context)),
