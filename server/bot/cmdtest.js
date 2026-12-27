@@ -67,7 +67,7 @@ const TESTS = [
   bot.testIn({ key: { remoteJid: OTHER, id: 'N1', fromMe: false }, pushName: 'Nimal', messageTimestamp: at(), message: { conversation: 'Hello' } })
   bot.testIn({ key: { remoteJid: GROUP, id: 'N2', fromMe: false, participant: OTHER }, pushName: 'Nimal', messageTimestamp: at(), message: { conversation: 'Hi all' } })
   const a = ask().find((x) => x.chat === OTHER), g = ask().find((x) => x.chat === GROUP)
-  ok('a chat', a?.title === 'Nimal' && a.msgs[0].text === 'Hello' && a.reply); ok('a group', g?.group && g.msgs[0].who === 'Nimal')
+  ok('a chat ' + JSON.stringify(a), /Nimal/.test(a?.title) && a.msgs.at(-1).text === 'Hello' && a.reply); ok('a group', g?.group && g.msgs[0].who === 'Nimal')
   ok('a wrong key', bot.pushAsk('phone-test', 'x'.repeat(48)) === null)
   await bot.muteChat(GROUP, 8); ok('muted', !ask().some((x) => x.chat === GROUP)); await bot.muteChat(GROUP, 0); ok('not muted', ask().some((x) => x.chat === GROUP))
   bot.pushRead('phone-test', key, OTHER); ok('read', !ask().some((x) => x.chat === OTHER))

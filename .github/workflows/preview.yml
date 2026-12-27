@@ -105,6 +105,7 @@ jobs:
           keytool -genkeypair -keystore /tmp/t.jks -storepass testtest -keypass testtest -alias t -keyalg RSA -validity 100 -dname CN=t 2>/dev/null
           export SIGNING_KEYSTORE_B64=$(base64 -w0 /tmp/t.jks) SIGNING_STORE_PASSWORD=testtest SIGNING_KEY_ALIAS=t SIGNING_KEY_PASSWORD=testtest SIGNING_CERT_SHA256=x
           python3 tools/phone/steps.py "Add the Android project files" "Add Firebase Messaging to the Android app" "Configure private release signing" "Sync the in-app version label" "Turn on R8 code shrinking & obfuscation (release build)" "Turn off release lint" > /tmp/phone/steps.txt
+          sed -i 's/usesCleartextTraffic="false"/usesCleartextTraffic="true"/' android/app/src/main/AndroidManifest.xml   # the test server on this machine
           flutter pub get > /dev/null && bash tools/ci/media3.sh && bash tools/ci/small_apk.sh gradle
           B="flutter build apk --release --obfuscate --split-debug-info=build/symbols --target-platform"
           ($B android-arm,android-arm64 2>&1 | tail -30; bash tools/ci/small_apk.sh split 9.9.9 out; ls -l out; sha256sum out/*) > /tmp/phone/small.txt 2>&1 || true
