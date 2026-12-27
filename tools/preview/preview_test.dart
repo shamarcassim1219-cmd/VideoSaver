@@ -581,7 +581,7 @@ void main() {
   shot('2_settings', () => const Scaffold(body: SettingsScreen()), then: (t) async {
     expect(BotApi.I.number, '94711234567');
     expect(ThemeCtl.I.dark, true); // black until somebody chooses the light one
-    expect(find.textContaining('@gmail'), findsNothing); // the email is not shown
+    expect(find.textContaining('@gmail'), findsOneWidget); // the email of the account stands under the name
   });
   shot('3_logout', () => const Scaffold(body: SettingsScreen()), then: (t) async {
     await t.ensureVisible(find.text('Log out').first);
