@@ -22,6 +22,7 @@ import 'package:videosaver/core/packages.dart';
 import 'package:videosaver/screens/splash_screen.dart';
 import 'package:videosaver/core/plan_badge.dart';
 import 'package:videosaver/screens/drop_gift.dart';
+import 'package:videosaver/screens/tg_connect.dart';
 import 'package:videosaver/screens/tg_chat.dart';
 import 'package:videosaver/screens/tg_tools.dart';
 import 'package:videosaver/screens/contact_screen.dart';
@@ -339,6 +340,7 @@ final _mock = MockClient((r) async {
       {'id': 'mi', 'kind': 'text', 'text': 'Info please', 'fromMe': true, 'st': 4, 'at': now - 500000, 'dt': now - 400000, 'rt': now - 300000},
     ]});
   }
+  if (p.startsWith('/api/tgu/') && r.method == 'POST') _tgSaid.addAll((jsonDecode(r.body) as Map).cast<String, dynamic>());
   if (_tgIn.isNotEmpty) {
     if (p == '/api/tgu/status') return _j({'ok': true, 'ready': true, 'linked': false, 'step': '', 'name': ''});
     if (p == '/api/tgu/start') return _j({'ok': true, 'step': 'code', 'token': 'x'});
@@ -350,6 +352,9 @@ final _mock = MockClient((r) async {
     Map m(int i, int o, String x, [Map more = const {}]) => {'m': i, 'o': o, 'n': 'Sahan', 't': x, 'at': now - 9000000 + i * 60000, ...more};
     return _j({'ok': true, ...switch (p.substring(9)) {
       'log' => {'on': true, 'list': b['tab'] == 'edits' ? [{'id': 'e', 'c': '1', 'm': 2, 'n': 'Sahan', 'g': '', 'old': 'I am at home', 't': 'I am at work', 'at': now, 'ed': now}] : [{'id': 'd1', 'c': '1', 'm': 2, 'n': 'Sahan', 'g': '', 't': 'Do not tell anybody', 'k': '', 'at': now, 'del': now}, {'id': 'd2', 'c': '-5', 'm': 3, 'n': 'Nimali', 'g': 'Family', 't': 'Wrong group, sorry', 'k': '', 'at': now, 'del': now - 90000000}]},
+      'find' => {'list': [{'c': '55', 'n': 'Kavindu', 'u': 'kavindu', 'type': 'private'}, {'c': '-100900', 'n': 'Lanka News', 'u': 'lankanews', 'type': 'channel'}]},
+      'info' => {'n': 'Sahan', 'u': 'sahan99', 'phone': '+94771234567', 'about': 'Live your life', 'same': 2, 'on': true, 'cnt': 0},
+      'mark' => {},
       'plus' => {'set': {'ghost': true, 'notes': false}, 'n': {}},
       'online' || 'watch' => {'list': [{'id': '1', 'n': 'Sahan', 'bell': true, 'on': true, 'log': [{'on': now - 300000, 'off': 0}, {'on': now - 9000000, 'off': now - 8000000}]}, {'id': '2', 'n': 'Nimali', 'bell': true, 'on': false, 'log': []}]},
       'words' => {'words': ['zonara', 'price'], 'list': [{'k': 'price', 'c': '-5', 'n': 'Kasun', 'g': 'Phones for sale', 't': 'What is the price?', 'at': now}]},
@@ -474,6 +479,7 @@ final _mock = MockClient((r) async {
 bool _managing = false;
 String _help = '';
 String _tgIn = '';
+final _tgSaid = <String, dynamic>{};
 bool _kinds3 = false, _ways = false, _claimed = false;
 int _sent = 0;
 Future<void> _start(WidgetTester t, {bool login = true}) async {
@@ -880,26 +886,64 @@ void main() {
       return Scaffold(body: TgAccountPage(title: Text('Telegram', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: VC.text))));
     }, then: (t) async {
       Future<void> pic(int i) => expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/tl_${n}_$i.png'));
-      await t.enterText(find.byType(TextField), '+94771234567');
-      await t.tap(find.byType(CheckboxListTile));
+      await pic(0);
+      await t.enterText(find.byKey(const ValueKey('phone')), light ? '+971501234567' : '0771234567');
+      await _wait(t, 2);
+      if (light) expect(find.text('+971'), findsOneWidget); // the flag follows a pasted number
+      _tgSaid.clear();
+      await t.tap(find.text('Continue'));
+      await _wait(t, 2);
+      expect(_tgSaid, isEmpty); // not before "my own account"
+      await t.tap(find.byKey(const ValueKey('mine')));
       await _wait(t, 3);
       await pic(1);
       await t.tap(find.text('Continue'));
       await _wait(t, 5);
-      await t.enterText(find.byType(TextField), '12345');
+      expect(_tgSaid['phone'], light ? '971501234567' : '94771234567');
+      await t.enterText(find.byKey(const ValueKey('code')), '123');
       await _wait(t, 3);
       await pic(2);
-      await t.tap(find.text('Continue'));
-      await _wait(t, 5);
-      await t.enterText(find.byType(TextField), 'secret');
+      await t.enterText(find.byKey(const ValueKey('code')), '12345'); // the fifth number sends it
+      await _wait(t, 6);
+      expect(_tgSaid['code'], '12345');
+      await t.enterText(find.byKey(const ValueKey('password')), 'secret');
       await _wait(t, 3);
       await pic(3);
       await t.tap(find.text('Continue'));
-      await _wait(t, 5);
+      await _wait(t, 6);
       expect(find.text('Sahan'), findsOneWidget);
+      await t.tap(find.text('Groups'));
+      await _wait(t, 2);
+      expect(find.text('Sahan'), findsNothing);
+      expect(find.text('Family'), findsOneWidget);
+      await t.tap(find.text('All'));
+      await _wait(t, 2);
+      await t.longPress(find.text('Sahan'));
+      await _wait(t, 4);
+      expect(find.text('Mark as read'), findsOneWidget);
+      await pic(5);
+      await t.tap(find.text('Mute'));
+      await _wait(t, 4);
+      expect(_tgSaid['act'], 'mute');
       _tgIn = '';
     });
   }
+  shot('tl_find', () => const TgFindPage(), then: (t) async {
+    await t.enterText(find.byType(TextField), 'kav');
+    await t.testTextInput.receiveAction(TextInputAction.search);
+    await _wait(t, 4);
+    expect(find.text('Lanka News'), findsOneWidget);
+  });
+  shot('tl_profile', () => const TguChatPage(id: '1', title: 'Sahan', type: 'private'), then: (t) async {
+    await t.tap(find.text('Sahan').first);
+    await _wait(t, 5);
+    expect(find.text('@sahan99'), findsOneWidget);
+  });
+  test('tl_numbers', () {
+    for (final x in const ['0771234567', '771234567', '+94 77 123 4567', '0094771234567', '94771234567', '077-123 4567']) {
+      expect(tgNumber('94', x), '94771234567', reason: x);
+    }
+  });
   shot('tg_chat', () => const TguChatPage(id: '1', title: 'Sahan', type: 'private'), then: (t) async {
     expect(find.text('Deleted'), findsOneWidget);
     await t.longPress(find.text('Yes, at 8'));

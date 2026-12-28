@@ -17,7 +17,7 @@ class TelegramClient {
   async destroy() { calls.push(['destroy']) }
   addEventHandler(f, e) { events.push([f, e]) } removeEventHandler(f) { events = events.filter((x) => x[0] !== f) }
   async getDialogs() { return chats.map(([id, entity, k]) => ({ id, entity, inputEntity: entity, title: entity.title || entity.firstName, isUser: k === 'user', isGroup: k === 'group', date: id === '-60' ? T() - 200 * 86400 : T(), message: {} })) }
-  async getEntity(e) { return e }
+  async getEntity(e) { return e } async getInputEntity(e) { return e }
   async getMessages(p, a) { if (a.search) return [{ id: 5, peerId: { userId: 11 }, sender: people[11], message: 'found ' + a.search, date: T() }]; const l = hist[p?.className === 'Channel' ? '-100' + p.id : p?.id] || []; if (a.fromUser) { const o = l.filter((m) => m.out); return o } return a.ids ? l.filter((m) => a.ids.includes(m.id)) : [...l].reverse().slice(0, a.limit) }
   async sendMessage(p, a) { const m = { id: ++nextId, out: true, message: a.message, date: T(), peerId: { userId: p.id } }; calls.push(['send', p.id, a]); if (!a.schedule) (hist[p.id] ||= []).push(m); return m }
   async sendFile(p, a) { calls.push(['file', p.id, { ...a, bytes: fs.readFileSync(a.file).length }]) }
@@ -30,10 +30,15 @@ class TelegramClient {
   async getAllStories() { return { users: [people[11]], chats: [], peerStories: [{ peer: { userId: 11 }, maxReadId: 0, stories: [{ id: 9, date: T(), media: {} }] }] } }
   async getPeerStories() { return { stories: { stories: [{ id: 9, date: T(), caption: 'Beach', media: { photo: {} } }] } } }
   async getStoriesByID() { return { stories: [{ id: 9, media: { photo: {} } }] } }
-  async invoke(r) { calls.push(['invoke', r.className]); if (r.className === 'TranslateText') return { result: [{ text: 'Hello' }] }; if (r.className === 'GetOutboxReadDate') return { date: 1766900000 }; if (r.className === 'GetMessageReadParticipants') return [{ userId: 11, date: 1766900000 }] }
+  async invoke(r) { calls.push(['invoke', r.className, r]); const nu = user(55, 'New one', { username: 'newone' }), nc = { className: 'Channel', id: 900, title: 'News', broadcast: true }
+    if (r.className === 'ResolvePhone') { if (r.phone !== '94771234567') throw Object.assign(new Error('x'), { errorMessage: 'PHONE_NOT_OCCUPIED' }); return { peer: { className: 'PeerUser', userId: 55 }, users: [nu], chats: [] } }
+    if (r.className === 'ResolveUsername') return { peer: { className: 'PeerUser', userId: 55 }, users: [nu], chats: [] }
+    if (r.className === 'Search') return { myResults: [{ className: 'PeerUser', userId: 55 }], results: [{ className: 'PeerUser', userId: 55 }, { className: 'PeerChannel', channelId: 900 }], users: [nu], chats: [nc] }
+    if (r.className === 'GetFullUser') return { fullUser: { about: 'Hello there', commonChatsCount: 2 } }; if (r.className === 'GetFullChannel') return { fullChat: { about: 'All of us', participantsCount: 321 } }
+    if (r.className === 'TranslateText') return { result: [{ text: 'Hello' }] }; if (r.className === 'GetOutboxReadDate') return { date: 1766900000 }; if (r.className === 'GetMessageReadParticipants') return [{ userId: 11, date: 1766900000 }] }
 }
-const M = Object.fromEntries(['TranslateText', 'GetOutboxReadDate', 'GetMessageReadParticipants', 'DeleteChatUser'].map((k) => [k, cls(k)]))
-const lib = { TelegramClient, StringSession: class {}, NewMessage: cls('new'), Raw: cls('raw'), Api: { messages: M, InputUserSelf: cls('self'), ReactionEmoji: cls('emoji'), auth: { LogOut: cls('LogOut') } } }
+const M = Object.fromEntries(['ToggleDialogPin', 'GetFullChat', 'TranslateText', 'GetOutboxReadDate', 'GetMessageReadParticipants', 'DeleteChatUser'].map((k) => [k, cls(k)]))
+const lib = { TelegramClient, StringSession: class {}, NewMessage: cls('new'), Raw: cls('raw'), Api: { messages: M, contacts: { Search: cls('Search'), ResolvePhone: cls('ResolvePhone'), ResolveUsername: cls('ResolveUsername') }, users: { GetFullUser: cls('GetFullUser') }, channels: { GetFullChannel: cls('GetFullChannel') }, InputDialogPeer: cls('InputDialogPeer'), InputUserSelf: cls('self'), ReactionEmoji: cls('emoji'), auth: { LogOut: cls('LogOut') } } }
 const { initTgUser, tgUserApp, tgUserAdmin, startTgPlus, tgPlus } = await import('./tguser.js'), { writeSecure } = await import('./vault.js')
 initTgUser(dir, lib); tgUserAdmin({ apiId: 1, apiHash: 'a'.repeat(32) })
 const acc = 'acc-' + 'a'.repeat(40), id = 'a'.repeat(16), secret = 'b'.repeat(64), push = []; let paid = true
@@ -85,6 +90,14 @@ ok((await call('planned', { chat: '11' })).j.list.length === 1 && (await call('s
 r = await call('stories'); ok(r.j.list[0].n === 'Kasun' && r.j.list[0].new, 'stories'); r = await call('story', { chat: '11' }); ok(r.j.list[0].f.id === 'y:11:9' && (await call('file', { f: 'y:11:9' })).f?.data.length > 3, 'story')
 r = await call('cleaner', { days: 90 }); ok(r.j.list.length === 1 && r.j.list[0].c === '-60', 'cleaner ' + JSON.stringify(r.j)); ok((await call('leave', { chats: ['-60', '11'] })).j.n === 1, 'leave')
 hist['-100500'].push({ id: 7001, out: true }, { id: 7002, out: false }); ok((await call('wipe', { chat: '-100500' })).j.n === 1 && (await call('wipe', { chat: '11' })).c === 400, 'wipe')
+// somebody new, the profile, and what holding a chat does
+r = await call('find', { q: 'new' }); ok(r.j.list.length === 2 && r.j.list[0].c === '55' && r.j.list[1].c === '-100900' && r.j.list[1].type === 'channel', 'find ' + JSON.stringify(r.j))
+ok((await call('find', { q: '+94 77 123 4567' })).j.list[0].u === 'newone' && (await call('find', { q: '0771234567' })).j.message === 'Nobody was found.' && (await call('find', { q: 'https://t.me/newone' })).j.list.length === 1 && did('invoke').at(-1)[2].username === 'newone', 'find a number, a link')
+ok((await call('say', { chat: '55', text: 'hi' })).c === 200, 'write to somebody new')
+r = await call('info', { chat: '55' }); ok(r.j.about === 'Hello there' && r.j.same === 2 && r.j.u === 'newone', 'info ' + JSON.stringify(r.j)); ok((await call('info', { chat: '-100500' })).j.cnt === 321, 'info of a group')
+calls.length = 0; for (const a of ['read', 'mute', 'unmute', 'archive', 'unarchive', 'pin', 'unpin']) ok((await call('mark', { chat: '11', act: a })).c === 200, 'mark ' + a)
+ok(did('read').length === 1 && did('mute').map((x) => x[2]).join() === '2147483647,0' && did('folder').map((x) => x[2]).join() === '1,0' && did('invoke').map((x) => x[2].pinned).join() === 'true,false' && (await call('mark', { chat: '11', act: 'x' })).c === 400, 'mark')
+ok((await call('search', { chat: '11', q: 'abc' })).j.list.length === 1 && (await call('search', { chat: '999', q: 'abc' })).c === 404, 'search in one chat')
 r = await call('stats', { days: 7 }); ok(r.j.got > 5 && r.j.top[0].n && r.j.days.length === 1, 'stats')
 for (const p of tgPlus.WHAT) for (const o of [{}, { chat: '__proto__', tab: '__proto__', m: -1 }, { chat: {}, auto: { rules: 'x' }, words: {}, chats: 'x', ms: 'x', set: [] }, { chat: '11', m: 'x', e: {}, text: {}, at: 'x', to: null }]) { const x = await call(p, o); ok(x.c && x.c !== 500 && x.c !== 502, `${p} breaks with ${JSON.stringify(o)}: ${x.c} ${JSON.stringify(x.j).slice(0, 90)}`) }
 // it stays after a restart, and ends with the package, with a log out and when Telegram ends it

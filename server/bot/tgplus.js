@@ -267,7 +267,7 @@ export function makePlus(o) {
   const mid = (v) => { const n = Math.floor(+v); return n > 0 && n < 2 ** 31 ? n : 0 }
 
   const TABS = { deleted: 'del', edits: 'edit', once: 'once', hits: 'hits' }
-  const WHAT = ['plus', 'log', 'clear', 'watch', 'online', 'words', 'auto', 'strangers', 'search', 'stories', 'story', 'cleaner', 'leave', 'wipe', 'react', 'edit', 'del', 'forward', 'planned', 'unplan', 'translate', 'hear', 'read', 'stats', 'voice', 'media', 'say']
+  const WHAT = ['plus', 'log', 'clear', 'watch', 'online', 'words', 'auto', 'strangers', 'search', 'stories', 'story', 'cleaner', 'leave', 'wipe', 'react', 'edit', 'del', 'forward', 'planned', 'unplan', 'translate', 'hear', 'read', 'stats', 'voice', 'media', 'say', 'find', 'mark', 'info']
   /** Answers one request; undefined = not one of these. ctx: { id, u, s, peer(chat), msgs(chat, p) } */
   async function app(p, body, { id, u, s, reply, bad }) {
     if (!WHAT.includes(p)) return undefined
@@ -338,7 +338,9 @@ export function makePlus(o) {
       const q = String(body.q || '').trim().slice(0, 100)
       if (q.length < 2) return ok({ list: [] })
       if (often(id, 's', 20, MIN)) return bad(429, 'too_many', 'Too many tries. Wait a moment.')
-      const l = await c.getMessages(undefined, { search: q, limit: 40 }), out = []
+      const one = body.chat ? await o.peer(s, String(body.chat)) : undefined   // only in this chat
+      if (body.chat && !one) return bad(404, 'not_found', 'This chat was not found.')
+      const l = await c.getMessages(one, { search: q, limit: 40 }), out = []
       for (const m of l) {
         const x = chatOf(m?.peerId)
         if (!x) continue
@@ -377,9 +379,47 @@ export function makePlus(o) {
       return ok({ n })
     }
 
+    if (p === 'find') {   // somebody new: a name, @username, a t.me link or a number
+      const q = String(body.q || '').trim().slice(0, 80), num = /^\+?[\d\s()-]{8,20}$/.test(q) ? q.replace(/\D/g, '') : ''
+      const un = /^(?:@|(?:https?:\/\/)?t\.me\/)([a-z]\w{3,31})\/?$/i.exec(q)?.[1]
+      if (q.length < 3) return ok({ list: [] })
+      if (often(id, 'find', 15, 10 * MIN)) return bad(429, 'too_many', 'Too many tries. Wait a moment.')
+      const r = await c.invoke(num ? new Api.contacts.ResolvePhone({ phone: num }) : un ? new Api.contacts.ResolveUsername({ username: un }) : new Api.contacts.Search({ q, limit: 20 }))
+      const all = new Map(), out = []
+      for (const e of [...list(r.users), ...list(r.chats)]) all.set(e.className === 'User' ? String(e.id) : (e.className === 'Channel' ? '-100' : '-') + e.id, e)
+      for (const x of r.peer ? [r.peer] : [...list(r.myResults), ...list(r.results)]) {
+        const k = chatOf(x), e = all.get(k)
+        if (!e || out.some((y) => y.c === k)) continue
+        s.peers.set(k, e)
+        out.push({ c: k, n: o.personOf(e).slice(0, 80), u: e.username || '', type: e.className === 'User' ? 'private' : e.broadcast ? 'channel' : 'group', cnt: +e.participantsCount || undefined })
+      }
+      return ok({ list: out.slice(0, 30) })
+    }
+
     // everything from here is about one chat
     const chat = String(body.chat || ''), to = await o.peer(s, chat)
     if (!to) return bad(404, 'not_found', 'This chat was not found.')
+    if (p === 'mark') {
+      const a = String(body.act || '')
+      if (a === 'read') await c.markAsRead(to)
+      else if (a === 'mute' || a === 'unmute') await c.updateNotifySettings(to, { muteUntil: a === 'mute' ? 2147483647 : 0 })
+      else if (a === 'archive' || a === 'unarchive') await c.editPeerFolders(to, a === 'archive' ? 1 : 0)
+      else if (a === 'pin' || a === 'unpin') await c.invoke(new Api.messages.ToggleDialogPin({ pinned: a === 'pin', peer: new Api.InputDialogPeer({ peer: await c.getInputEntity(to) }) }))
+      else return bad(400, 'bad_act', '')
+      return ok()
+    }
+    if (p === 'info') {
+      const e = await c.getEntity(to), me = e.className === 'User'
+      let f = {}
+      try {
+        const r = await c.invoke(me ? new Api.users.GetFullUser({ id: to }) : e.className === 'Channel' ? new Api.channels.GetFullChannel({ channel: to }) : new Api.messages.GetFullChat({ chatId: BigInt(chat.slice(1)) }))
+        f = r.fullUser || r.fullChat || {}
+      } catch (x) { if (o.dead(id, x)) throw x }
+      const st = me && !e.bot ? e.status : null
+      return ok({ n: o.personOf(e), u: e.username || list(e.usernames)[0]?.username || '', phone: me && e.phone ? '+' + e.phone : '', about: String(f.about || '').slice(0, 500), bot: !!e.bot, ok: !!e.verified, prem: !!e.premium,
+        cnt: me ? 0 : +(f.participantsCount || e.participantsCount || list(f.participants?.participants).length || 0), same: +f.commonChatsCount || 0,
+        on: st?.className === 'UserStatusOnline', seen: st?.className === 'UserStatusOffline' ? +st.wasOnline * 1000 : 0 })
+    }
     const fresh = async (x = {}) => ok({ ...x, msgs: await o.messages(s, chat, to, 0) })
     const m = mid(body.m)
     if (p === 'story') {

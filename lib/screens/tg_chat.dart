@@ -91,6 +91,132 @@ Future<Map?> pickTgChat(BuildContext context, {bool people = false, bool groups 
   );
 }
 
+/// Words in one chat.
+Future<void> searchTgChat(BuildContext context, String id) {
+  final q = TextEditingController();
+  var list = <Map>[], busy = false, err = '', done = false;
+  return showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: VC.dialog,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (c) => StatefulBuilder(builder: (c, set) {
+      Future<void> go() async {
+        if (busy || q.text.trim().length < 2) return;
+        set(() => busy = true);
+        try {
+          final r = await BotApi.I.tgu('search', {'chat': id, 'q': q.text.trim()});
+          list = [for (final x in (r['list'] as List?) ?? const []) x as Map];
+          err = '';
+        } catch (e) {
+          err = tgErr(e);
+        }
+        done = true;
+        if (c.mounted) set(() => busy = false);
+      }
+
+      return Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(c).bottom),
+        child: SizedBox(
+          height: MediaQuery.sizeOf(c).height * .6,
+          child: Column(children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: TextField(
+                controller: q,
+                autofocus: true,
+                textInputAction: TextInputAction.search,
+                onSubmitted: (_) => go(),
+                decoration: InputDecoration(
+                  hintText: tx('Search in this chat'),
+                  filled: true,
+                  fillColor: VC.soft,
+                  isDense: true,
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  suffixIcon: busy ? Padding(padding: const EdgeInsets.all(12), child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: VC.green))) : IconButton(onPressed: go, icon: const Icon(Icons.arrow_forward_rounded)),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
+                ),
+              ),
+            ),
+            Expanded(
+              child: ListView(children: [
+                if (err.isNotEmpty) Padding(padding: const EdgeInsets.all(20), child: Text(err, textAlign: TextAlign.center, style: TextStyle(color: VC.red))),
+                if (done && !busy && err.isEmpty && list.isEmpty) Padding(padding: const EdgeInsets.all(24), child: Text(tx('Nothing found'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub))),
+                for (final x in list)
+                  ListTile(
+                    title: Text('${x['t']}', maxLines: 6, overflow: TextOverflow.ellipsis),
+                    subtitle: Text([if (x['o'] != 1 && '${x['w'] ?? ''}'.isNotEmpty) '${x['w']}', tgWhen(x['at'] as num?, full: true)].join(' · '), style: TextStyle(color: VC.sub, fontSize: 12)),
+                    onTap: () async {
+                      await Clipboard.setData(ClipboardData(text: '${x['t']}'));
+                      if (context.mounted) tgToast(context, tx('Copied'));
+                    },
+                  ),
+              ]),
+            ),
+          ]),
+        ),
+      );
+    }),
+  );
+}
+
+/// Who this is: photo, name, username, number, words about them.
+Future<void> showTgProfile(BuildContext context, {required String id, required String title, required String type}) {
+  final ask = BotApi.I.tgu('info', {'chat': id});
+  return showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: VC.dialog,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (c) => SafeArea(
+      child: FutureBuilder<Map<String, dynamic>>(
+        future: ask,
+        builder: (c, s) {
+          final d = s.data ?? const <String, dynamic>{}, cnt = ((d['cnt'] as num?) ?? 0).toInt(), same = ((d['same'] as num?) ?? 0).toInt(), seen = ((d['seen'] as num?) ?? 0).toInt();
+          final line = d['bot'] == true
+              ? tx('Bot')
+              : cnt > 0
+                  ? tx('{n} members', {'n': '$cnt'})
+                  : d['on'] == true
+                      ? tx('Online now')
+                      : seen > 0
+                          ? tx('Last online {t}', {'t': tgWhen(seen, full: true)})
+                          : '';
+          Widget row(IconData i, String t, {bool copy = true}) => ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                leading: Icon(i, color: VC.icon),
+                title: Text(t, style: const TextStyle(fontWeight: FontWeight.w600)),
+                onTap: copy
+                    ? () async {
+                        await Clipboard.setData(ClipboardData(text: t));
+                        if (context.mounted) tgToast(context, tx('Copied'));
+                      }
+                    : null,
+              );
+          return SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+            child: Column(children: [
+              ClipOval(child: TgAvatar(chat: id, title: title, type: type, account: true, size: 104)),
+              const SizedBox(height: 14),
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Flexible(child: Text('${d['n'] ?? title}', textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800))),
+                if (d['ok'] == true) const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.verified_rounded, size: 20, color: Color(0xFF2AABEE))),
+              ]),
+              if (line.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(line, style: TextStyle(color: d['on'] == true ? const Color(0xFF2FBF71) : VC.sub))),
+              const SizedBox(height: 10),
+              if (s.hasError) Text(tgErr(s.error!), textAlign: TextAlign.center, style: TextStyle(color: VC.sub)) else if (!s.hasData) Padding(padding: const EdgeInsets.all(16), child: CircularProgressIndicator(color: VC.green)),
+              if ('${d['u'] ?? ''}'.isNotEmpty) row(Icons.alternate_email_rounded, '@${d['u']}'),
+              if ('${d['phone'] ?? ''}'.isNotEmpty) row(Icons.call_rounded, '${d['phone']}'),
+              if ('${d['about'] ?? ''}'.isNotEmpty) row(Icons.info_outline_rounded, '${d['about']}'),
+              if (same > 0) row(Icons.groups_rounded, tx('{n} groups together', {'n': '$same'}), copy: false),
+            ]),
+          );
+        },
+      ),
+    ),
+  );
+}
+
 /// One chat of the own account, with everything. The newest message is at the bottom; scrolling up loads older ones.
 class TguChatPage extends StatefulWidget {
   final String id, title, type;
@@ -569,13 +695,18 @@ class _TguChatPageState extends State<TguChatPage> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
           titleSpacing: 0,
-          title: Row(children: [
-            TgAvatar(chat: widget.id, title: widget.title, type: widget.type, size: 38, account: true),
-            const SizedBox(width: 10),
-            Expanded(child: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18))),
-          ]),
+          title: InkWell(
+            borderRadius: BorderRadius.circular(20),
+            onTap: () => showTgProfile(context, id: widget.id, title: widget.title, type: widget.type),
+            child: Row(children: [
+              TgAvatar(chat: widget.id, title: widget.title, type: widget.type, size: 38, account: true),
+              const SizedBox(width: 10),
+              Expanded(child: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18))),
+            ]),
+          ),
           actions: [
             if (_ghost) Tooltip(message: tx('Ghost mode'), child: Icon(Icons.visibility_off_rounded, color: VC.sub, size: 21)),
+            IconButton(tooltip: tx('Search'), onPressed: () => searchTgChat(context, widget.id), icon: const Icon(Icons.search_rounded)),
             IconButton(tooltip: tx('Waiting to be sent'), onPressed: _planned, icon: const Icon(Icons.schedule_rounded)),
           ],
         ),

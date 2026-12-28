@@ -95,6 +95,10 @@ const TEXT = {
   MESSAGE_NOT_MODIFIED: 'Nothing was changed.',
   REACTION_INVALID: 'This reaction cannot be used here.',
   PEER_FLOOD: 'Telegram stopped sending for a while. Try again later.',
+  USERNAME_NOT_OCCUPIED: 'Nobody was found.',
+  USERNAME_INVALID: 'Nobody was found.',
+  PHONE_NOT_OCCUPIED: 'Nobody was found.',
+  PINNED_DIALOGS_TOO_MUCH: 'Too many chats are pinned.',
   VOICE_MESSAGES_FORBIDDEN: 'This person does not accept voice messages.',
 }
 const codeOf = (e) => String(e?.errorMessage || e?.message || '').toUpperCase()
@@ -259,15 +263,16 @@ function textOf(m, f) {
   const label = f ? (f.k === 'doc' ? '📎 ' + f.name : LABEL[f.k]) : ''
   return [label, t].filter(Boolean).join(' ') || (m.action ? 'ℹ️ ' + String(m.action.className || '').replace(/^MessageAction/, '').replace(/([a-z])([A-Z])/g, '$1 $2') : m.media ? '📎' : '')
 }
-async function dialogs(s, limit) {
-  const list = await s.client.getDialogs({ limit })
+async function dialogs(s, limit, archive = false) {
+  const list = await s.client.getDialogs({ limit, ...(archive ? { folder: 1 } : {}) })
   const out = []
   for (const d of list) {
     const id = String(d.id)
     s.peers.set(id, d.inputEntity || d.entity)
     const m = d.message || {}
     out.push({ id, title: d.title || d.name || personOf(d.entity) || id, type: d.isUser ? 'private' : d.isGroup ? 'group' : 'channel',
-      last: textOf(m, m.id ? fileInfo(id, m) : null).slice(0, 80), at: at(d.date || m.date), unread: d.unreadCount || 0, pinned: !!d.pinned })
+      last: textOf(m, m.id ? fileInfo(id, m) : null).slice(0, 80), at: at(d.date || m.date), unread: d.unreadCount || 0, pinned: !!d.pinned,
+      ...(archive || d.folderId === 1 || d.archived ? { arch: 1 } : {}), ...(at(d.dialog?.notifySettings?.muteUntil) > Date.now() ? { mute: 1 } : {}) })
   }
   return out
 }
@@ -378,7 +383,7 @@ export async function tgUserApp(req, res, url, body, { send, sendFile, can, limi
     const s = await open(w.id, w.user)
     const more = await plus.app(p, body, { id: w.id, u: w.user, s, reply: (x) => { send(res, 200, x); return true }, bad: (...a) => { bad(...a); return true } })
     if (more) return
-    if (p === 'chats') return send(res, 200, { ok: true, chats: await dialogs(s, Math.max(20, Math.min(1000, Math.floor(+body.limit || 100)))) })
+    if (p === 'chats') return send(res, 200, { ok: true, chats: await dialogs(s, Math.max(20, Math.min(1000, Math.floor(+body.limit || 100))), body.archive === true) })
     if (p === 'file') {
       const f = await loadFile(w.id, s, String(body.f || ''))
       return f ? sendFile(f) : bad(404, 'not_found', 'This file is not available.')
