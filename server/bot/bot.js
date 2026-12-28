@@ -3222,6 +3222,14 @@ async function startBot() {
   })
 }
 
+// ---------------- hearts on statuses ----------------
+let likes = Promise.resolve(), likesWaiting = 0
+function likeLater(job) {
+  if (likesWaiting >= 60) return   // very many at once: the rest gets no heart
+  likesWaiting++
+  likes = likes.then(() => new Promise((r) => setTimeout(r, 5000 + Math.random() * 2000).unref?.())).then(job).catch(() => {}).finally(() => { likesWaiting-- })
+}
+
 // ---------------- Anti delete ----------------
 // Recent messages are kept in memory (with their media keys) so a deleted one can still be shown.
 const recent = new Map()   // message id -> { m, at }
@@ -3321,9 +3329,12 @@ async function handle(sock, m) {
     }
     if (!locked && settings.statusreact) {
       const list = [...new Set([posterRaw, poster, myJid].filter(Boolean))]
-      await sock.sendMessage(from, { react: { text: '💚', key: { remoteJid: from, id: m.key.id, participant: posterRaw, fromMe: false } } },
-        { statusJidList: list })
-        .catch((e) => console.log(`[${id}] status react failed: ${e?.name || 'Error'}`))
+      // like a person: 5 to 7 seconds after looking, one after the other, and never holding back other messages
+      likeLater(async () => {
+        if (!settings.statusreact || botOff()) return   // switched off meanwhile
+        await sock.sendMessage(from, { react: { text: '💚', key: { remoteJid: from, id: m.key.id, participant: posterRaw, fromMe: false } } }, { statusJidList: list })
+          .catch((e) => console.log(`[${id}] status react failed: ${e?.name || 'Error'}`))
+      })
     }
     if (!locked && settings.autosavestatus) {
       const content = await mediaToContent(sock, m, `\n\n📥 Status from @${num(poster)}`).catch((e) => { console.log(`[${id}] status save failed: ${e?.name || 'Error'}`); return null })
