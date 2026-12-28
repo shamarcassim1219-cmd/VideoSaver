@@ -15,6 +15,7 @@ import { initZen, zenApp, zenAdmin, zenForget, zenPush, zenProfilePage, zenPeopl
 import { initMusic, musicApp, musicAdmin, musicForget, musicOpen } from './music.js'
 import { communityAdmin } from './community.js'
 import { initGuide, guidePublic, guideFile, guideAdmin } from './guide.js'
+import { hereSaw, hereBeat, hereNow, hereCount } from './here.js'
 import { pubLinks, reportTo, allLinks, setLinks, initPlatforms, platformOn, platformFull, FULL_MSG, pubPlatforms, setPlatform, sendPlatformLogo, addAdminSession, adminSessionOf, listAdminSessions, removeAdminSessions, adminTopic } from './platforms.js'
 import { opsAdmin, watchOps } from './opslink.js'
 import { initMailer, mailAdmin, mailPublic } from './mailer.js'
@@ -584,7 +585,8 @@ function listWhatsApp() {
       uptime: runner.active('wa:' + n) ? runner.uptime('wa:' + n) : (s ? s.uptime() : ''),
       runsOn: runsOn(s?.status, !!meta.disabled, 'wa:' + n),
       plan: planOf(n),
-      banned: isBanned(n)
+      banned: isBanned(n),
+      now: hereNow(meta.acc)
     }
   })
 }
@@ -675,6 +677,7 @@ async function adminRoute(req, res, url, clientIp) {
       return send(res, 200, {
         whatsapp: wa, telegram: tg,
         totals: {
+          here: hereCount(),
           whatsapp: wa.length, whatsappOnline: wa.filter((b) => b.status === 'connected').length,
           telegram: tg.length, telegramOnline: tg.filter((b) => b.status === 'connected').length,
           telegramUsers: tg.reduce((a, b) => a + b.users, 0), disabled: [...wa, ...tg].filter((b) => b.disabled).length
@@ -1002,7 +1005,7 @@ async function adminRoute(req, res, url, clientIp) {
         number: n,
         name: s?.sock?.user?.name || meta?.name || '',
         status: meta?.disabled ? 'disabled' : (s?.status || (isRegistered(n) ? 'offline' : 'not_linked')),
-        disabled: !!meta?.disabled, banned: isBanned(n),
+        disabled: !!meta?.disabled, banned: isBanned(n), now: hereNow(meta?.acc),
         created: meta?.created || null, agreedAt: meta?.agreedAt || 0,
         uptime: s ? s.uptime() : '',
         runsOn: runsOn(s?.status, !!meta?.disabled, 'wa:' + n),
@@ -1366,6 +1369,12 @@ async function handle(req, res) {
   if (!acc && !NO_LOGIN.test(url.pathname) && !(cleanNumber(body.number) && auth(body, req))) {
     return send(res, 401, { error: 'bad_token', message: 'Log in to Zonara first.' })
   }
+  if (url.pathname === '/api/here') {   // the app is open (or was just left)
+    if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+    hereBeat(acc, body.off === true)
+    return send(res, 200, { ok: true })
+  }
+  hereSaw(acc, url.pathname)
   const wantsRot = req.headers['x-rot'] === '1'
 
   // Zanebot daily reward + invite friends

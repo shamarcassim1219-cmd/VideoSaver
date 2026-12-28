@@ -252,6 +252,13 @@ try {
   const rp = await call('/api/support/new', { token: TA, dev: 'android-audit-phone-000a', body: { type: 'report', subject: 'App problem', text: 'Song <b>stops</b>', info: 'Zonara 1' } }); await new Promise((k) => setTimeout(k, 600))
   const m = mock.reports[0]; ok(rp.c === 200 && mock.reports.length === 1 && m?.to?.[0]?.email === 'team@audit.test' && m.replyTo?.email === 'a@audit.test' && m.subject.includes('App problem') && m.htmlContent.includes('&lt;b&gt;stops'), 'report email: ' + JSON.stringify(mock.reports).slice(0, 300))
   await call('/api/support/new', { token: TA, dev: 'android-audit-phone-000a', body: { type: 'help', text: 'hello' } }); await new Promise((k) => setTimeout(k, 300)); ok(mock.reports.length === 1, 'a help chat was emailed')
+  // who is in the app now: only the person's own login says it, and leaving takes it away
+  { const row = async (e) => (await call('/admin/account/list?q=' + e, { head: { 'x-admin-key': KEY } })).j.accounts.find((a) => a.email === e)
+    ok((await call('/api/here', { token: TA, dev: 'android-audit-phone-000a', body: {} })).c === 200 && (await row('a@audit.test')).now >= 1, 'in the app is not seen')
+    ok((await call('/admin/account/list?now=1', { head: { 'x-admin-key': KEY } })).j.accounts.some((a) => a.email === 'a@audit.test') && (await call('/admin/bots', { head: { 'x-admin-key': KEY } })).j.totals.here >= 1, 'not in the list of now')
+    await call('/api/here', { token: TA, dev: 'android-audit-phone-000a', body: { off: true, acc: 'x' } }); await call('/api/wallet', { token: TA, dev: 'android-audit-phone-000a' })
+    ok((await row('a@audit.test')).now === 0 && !(await call('/admin/account/list?now=1', { head: { 'x-admin-key': KEY } })).j.accounts.some((a) => a.email === 'a@audit.test'), 'left the app, still seen')
+    ok((await call('/api/here', { body: {} })).c === 401, 'in the app without a login') }
   // 7. wrong admin keys are stopped
   let lock = 0; for (let i = 0; i < 9; i++) if ((await call('/admin/me', { head: { 'x-admin-key': 'no' + i }, fresh: false })).c === 429) lock++
   ok(lock >= 3, 'admin key can be guessed without a limit')

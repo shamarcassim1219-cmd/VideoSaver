@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import 'account_api.dart';
+import 'bot_api.dart';
 import 'config.dart';
 import 'ios_gate.dart';
 import 'native.dart';
@@ -61,10 +63,19 @@ class Remote extends ChangeNotifier {
   /// Checks again every minute while the app is open.
   void startPolling() {
     _timer?.cancel();
-    _timer = Timer.periodic(const Duration(minutes: 1), (_) => refresh());
+    _timer = Timer.periodic(const Duration(minutes: 1), (_) {
+      refresh();
+      _here();
+    });
+    _here();
+  }
+
+  void _here({bool off = false}) {
+    if (AccountApi.I.loggedIn) BotApi.I.here(off: off).catchError((_) {});
   }
 
   void stopPolling() {
+    if (_timer != null) _here(off: true);
     _timer?.cancel();
     _timer = null;
   }

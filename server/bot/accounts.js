@@ -7,6 +7,7 @@
 //  OTP email delivery is fail-closed: a real provider must be configured on the VPS.
 //  OTP codes are HMAC-hashed at rest and are never returned by admin APIs or process logs.
 // =====================================================================
+import { hereNow } from './here.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
@@ -129,7 +130,7 @@ const linkedNumbers = (a) => (a.numbers || []).filter((n) => numberOwner(n) === 
 function signedIn(a) {
   const live = (a.tokens || []).some((x) => { const at = +String(x).split('.')[1]; return !at || Date.now() - at < TOKEN_TTL_MS })
   const on = live ? accountPhones(accId(a.email)).filter((d) => process.env.WEB_APP === '1' || !d.startsWith('web-')).map((d) => (d.startsWith('ios-') ? 'iPhone' : d.startsWith('web-') ? 'Web' : 'Android')) : []
-  return { signedIn: on.length > 0, signedOn: on, seenAt: a.seenAt || 0 }
+  return { signedIn: on.length > 0, signedOn: on, seenAt: a.seenAt || 0, now: hereNow(accId(a.email)) }
 }
 const tokHash = (t) => crypto.createHash('sha256').update(String(t)).digest('hex')
 function eqHex(a, b) {
@@ -851,7 +852,7 @@ export async function accountsAdmin(req, res, url, body) {
   if (p === '/admin/account/list') {
     const q = (url.searchParams.get('q') || '').toLowerCase()
     const list = Object.values(db.byEmail)
-      .filter((a) => !q || a.email.includes(q))
+      .filter((a) => (!q || a.email.includes(q)) && (url.searchParams.get('now') !== '1' || hereNow(accId(a.email))))
       .sort((x, y) => y.created - x.created)
       .slice(0, 200)
       .map((a) => ({ ...pubAccount(a), ...signedIn(a), numbers: linkedNumbers(a), otpPending: otpLive(a.otp), locked: logins.closed(a), balance: walletOf(accId(a.email)).balance }))

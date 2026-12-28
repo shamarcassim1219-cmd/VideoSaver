@@ -541,6 +541,8 @@ class BotApi {
   Future<Map<String, dynamic>> sendMessage(String id, String text, {List<int>? photo}) async =>
       ((await _call('/api/support/send', body: {'id': id, 'text': text, if (photo != null) 'image': base64Encode(photo)}))['thread'] as Map).cast<String, dynamic>();
   /// Tells the team that I am typing in this chat.
+  /// The app is open on the screen (once a minute), or was just left ([off]).
+  Future<void> here({bool off = false}) => _call('/api/here', body: {if (off) 'off': true});
   Future<void> supportTyping(String id) => _call('/api/support/typing', body: {'id': id});
   /// Leaves the AI helper: from now on the Local Team answers this chat.
   /// A photo sent in a help chat (load it with [headers]).
