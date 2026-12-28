@@ -928,8 +928,32 @@ void main() {
     await _wait(t, 3);
     expect(find.textContaining('Force stop'), findsOneWidget);
   });
+  for (final l in const ['en', 'si', 'ta']) {
+    shot('p3_buy_$l', () { Lang.I.code = l; return const BuyScreen(); }, then: (t) async {
+      addTearDown(() => Lang.I.code = 'en');
+      expect(find.byType(FeatureCard), findsOneWidget);
+      if (l != 'en') expect(find.text('No double tick'), findsNothing);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/p3_buy_${l}_1.png'));
+      await t.tap(find.byType(FeatureCard));
+      await _wait(t, 3);
+    });
+    shot('p4_pro_$l', () { Lang.I.code = l; return const ProPage(); }, then: (t) async => addTearDown(() => Lang.I.code = 'en'));
+  }
+  shot('p5_report', () => const ReportScreen(), then: (t) async {
+    final opened = <String>[];
+    BotApi.linkCache = [{'kind': 'email', 'url': 'mailto:bugs@example.com'}];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/url_launcher'), (c) async { opened.add('${c.arguments}'); return true; });
+    await t.enterText(find.byType(TextField), 'Song & video stops');
+    await t.tap(find.byType(GreenButton));
+    await _wait(t, 12);
+    debugPrint('REPORT-MAIL $opened');
+    expect(opened.length, 1);
+    expect(Uri.decodeFull(opened.first), allOf(contains('mailto:'), contains('Song'), contains('Phone:')));
+    expect(find.byType(ReportScreen), findsOneWidget);
+  });
   shot('p2_pro_free', () { proTools = {'vcall', 'voice', 'bulk'}; toolsOff = {'voice'}; return const ProPage(feature: 'bulk'); }, then: (t) async {
     addTearDown(() { proTools = {for (final k in proKnown) if (k != 'report') k}; toolsOff = {}; });
+    expect(find.text('Free'), findsOneWidget);
     // what Shamar made free stands on the free side, what is off nowhere
     expect(t.getTopLeft(find.text('Chats in the app')).dy, lessThan(t.getTopLeft(find.text('Video call')).dy));
     expect(find.text('Voice changer'), findsNothing);

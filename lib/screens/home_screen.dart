@@ -606,7 +606,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       ToolIcon(tx('Link'), Icons.phonelink_rounded, const Color(0xFF22B84A), _linkCard),
       ToolIcon(tx('Automatic'), Icons.tune_rounded, const Color(0xFF7C808C), () => _openPage(const WhatsAppManagePage())),
       ToolIcon('.Cmd', Icons.terminal_rounded, const Color(0xFF111114), () => _openPage(const CmdPage())),
-      if (!hasPro) ToolIcon('Pro', Icons.workspace_premium_rounded, const Color(0xFFE08A00), () => openPro(context).then((ok) => ok && mounted ? _refresh() : null)),
+      ToolIcon('Pro', Icons.workspace_premium_rounded, const Color(0xFFE08A00), () => openPro(context).then((ok) => ok && mounted ? _refresh() : null)),
     ]);
   }
 

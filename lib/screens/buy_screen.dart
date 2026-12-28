@@ -10,6 +10,7 @@ import '../core/lang.dart';
 import '../core/packages.dart';
 import '../core/look.dart';
 import '../core/theme.dart';
+import 'pro_page.dart';
 import 'days_card.dart';
 import 'pay_parts.dart';
 import 'wallet_screen.dart';
@@ -373,7 +374,9 @@ class _BuyScreenState extends State<BuyScreen> {
             child: Text(tr('lastRejected', {'reason': (_last!['reason'] ?? '').toString()}), style: TextStyle(color: VC.red)),
           ),
         _promoCard(),
-        const SizedBox(height: 16),
+        const SizedBox(height: 10),
+        // a package with everything is there: what that is
+        if (_offers.asMap().keys.any((i) => _feats(i) == null)) const Padding(padding: EdgeInsets.only(bottom: 16), child: FeatureCard(pro: true, small: true)),
         if (widget.feature != null) SectionLabel(tx('Packages with {name}', {'name': featureName(widget.feature!)})),
         if (_err == null && !_offers.asMap().keys.any((i) => widget.feature == null || _has(i, widget.feature!)))
           Padding(padding: const EdgeInsets.symmetric(vertical: 20), child: Text(tx('No package has this right now.'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub))),
