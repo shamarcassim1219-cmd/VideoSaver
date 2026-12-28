@@ -152,6 +152,25 @@ function addMsg(t, from, text, img, ai = false) {
   else t.unreadUser = (t.unreadUser || 0) + 1
 }
 
+// ---------------- reports: the AI collects them in the Help chat and the admin hears of them at once ----------------
+/** Not answered by the AI alone any more: a report nobody opened yet keeps its red number. */
+const seenByAi = (t) => { t.unreadAdmin = t.reportNew ? 1 : 0 }
+const inReports = (t) => (t.type !== 'help' && t.status !== 'closed') || (!!t.reports?.length && (t.reportNew || now() - t.reports.at(-1).at < 7 * 86400_000))
+/** A problem the AI found out. It is always kept; the notification and the email stop at 5 a day for one person. */
+function report(t, text, quiet = false) {
+  t.reports ||= []
+  if (t.reports.some((r) => r.text.toLowerCase() === text.toLowerCase())) return
+  const today = sup.threads.reduce((a, x) => a + (whose(x) === whose(t) ? (x.reports || []).filter((r) => now() - r.at < 86400_000).length : 0), 0)
+  t.reports.push({ text, at: now() })
+  if (t.reports.length > 10) t.reports.shift()
+  t.reportNew = true
+  t.unreadAdmin = Math.max(1, t.unreadAdmin || 0)
+  saveSup()
+  if (today >= 5) return
+  if (!quiet) C.tellAdmins?.(`🛠 Report: ${text.slice(0, 160)}`, 'Shamar', 'inbox:' + t.id)
+  Promise.resolve(C.mailReport?.({ subject: 'Report', text: `${text}\n\n"${lastSaid(t).slice(0, 600)}"`, from: C.accountEmail(whose(t)) || '', number: t.number, info: t.info, no: t.no })).catch(() => {})
+}
+
 const tellTeam = (t, text) => C.tellAdmins?.(`${t.type === 'help' ? '💬 Help chat' : '💬 ' + t.subject}: ${(text || 'Photo').slice(0, 120)}`, 'Shamar', 'inbox:' + t.id)
 // ---------------- the live agent: one chat at a time, the others wait in line ----------------
 // sup.agentOn = the switch in Shamar. t.q = since when this chat waits, t.live = since when a person is in it.
@@ -221,7 +240,8 @@ export function sweepChats() {
   saveSup()
 }
 /** For Shamar: with the email of the account and what it is about. */
-const agentRow = (t) => ({ ...pubThread(t), email: (t.acc && C.accountEmail?.(t.acc)) || '', about: t.about || '', q: t.q || 0, liveAt: t.live || 0 })
+const lastReport = (t) => t.reports?.at(-1)?.text || ''
+const agentRow = (t) => ({ ...pubThread(t), report: lastReport(t), reports: t.reports || [], email: (t.acc && C.accountEmail?.(t.acc)) || '', about: t.about || '', q: t.q || 0, liveAt: t.live || 0 })
 const agentState = () => ({ on: sup.agentOn === true, live: talking().map(agentRow), line: inLine().map((t, i) => ({ ...agentRow(t), n: i + 1 })) })
 const answering = new Set()
 // who is typing right now, for a few seconds after each key ('<thread>:user' / '<thread>:admin'); only in memory
@@ -268,7 +288,7 @@ async function answer(t) {
   const end = t.q ? null : closing(t.messages, t.close || '', t.lang)
   if (end) {
     addMsg(t, 'admin', end.reply, '', true)
-    t.unreadAdmin = 0
+    seenByAi(t)
     t.close = end.next
     if (end.done) { shut(t); t.bye = true }
     return saveSup()
@@ -285,7 +305,7 @@ async function answer(t) {
           who: t.device, messages: t.messages, offers: pubOffers(), methods: pubMethods().map((m) => m.name),
           mine: `App: ${/^ios-/.test(t.device) ? 'iPhone' : 'Android'} ${/v[\d.]{1,12}/.exec(t.info || '')?.[0] || ''}\n${customerFacts(t)}`, lang: t.lang, notes: sup.notes || '', learned: (sup.learned || []).slice(-60),
           readImg: (name) => { try { return fs.readFileSync(path.join(upDir(), path.basename(name))) } catch { return null } },
-          team: { state, n, waiting }, asked: t.asks || 0, must, close: t.close || ''
+          team: { state, n, waiting }, asked: t.asks || 0, must, close: t.close || '', reported: (t.reports || []).map((x) => x.text)
         })
       } catch (e) { console.log('[support ai] ' + String(e?.message || 'error').slice(0, 140)) }
       if (t.live || t.status === 'closed' || !sup.threads.includes(t)) return   // the team was faster
@@ -295,11 +315,12 @@ async function answer(t) {
       if (asks || r.person) t.asks = (t.asks || 0) + 1
       // the first answer also says that it is an AI: one message, not a greeting and an answer
       const first = !t.messages.some((m) => m.ai), reply = (first ? helloText(seen.text, t.lang) + '\n\n' : '') + r.reply
+      if (r.report) report(t, r.report, r.forward && !t.q)   // passed on to a person: that is already a notification
       // what it says about the team must still be true
       if (r.forward && !t.q) return needPerson(t, teamNow(t) === state && placeOf(t) === n ? reply : '', r.about)
       if (r.about && !t.q) t.about = r.about
       addMsg(t, 'admin', reply, '', true)
-      if (!t.q) t.unreadAdmin = 0
+      if (!t.q) seenByAi(t)
       // after a "no" it is asked again only when there was new help: more than a few words
       t.close = r.check ? 'asked' : t.close && r.reply.length < 90 ? 'stays' : ''
       if (r.done) { shut(t); t.bye = true }   // they said goodbye
@@ -684,7 +705,7 @@ export async function adminExtra(req, res, url) {
     // by number, email or phone number: every chat, also the closed ones
     const find = String(q.q || '').trim().toLowerCase().replace(/^#/, ''), digits = find.replace(/\D/g, '')
     const hit = (t) => t.no === find || ((t.acc && C.accountEmail?.(t.acc)) || '').includes(find) || (digits.length >= 5 && digits.length === find.replace(/[\s+-]/g, '').length && (t.number || '').includes(digits.replace(/^0/, '')))
-    const list = sup.threads.filter((t) => find ? hit(t) : !st || t.status === st).sort((a, b) => b.updated - a.updated).slice(0, 500).map((t) => ({ ...pubThread(t), email: (t.acc && C.accountEmail?.(t.acc)) || '', auto: !!t.auto }))
+    const list = sup.threads.filter((t) => find ? hit(t) : q.kind === 'report' ? inReports(t) : !st || t.status === st).sort((a, b) => b.updated - a.updated).slice(0, 500).map((t) => ({ ...pubThread(t), email: (t.acc && C.accountEmail?.(t.acc)) || '', auto: !!t.auto, report: lastReport(t) }))
     const unread = sup.threads.reduce((a, t) => a + (t.unreadAdmin ? 1 : 0), 0)
     // the developer names used before, newest first, so the app can offer them again
     const devs = []
@@ -742,7 +763,7 @@ export async function adminExtra(req, res, url) {
   if (p === '/admin/support/thread') {
     const t = sup.threads.find((x) => x.id === q.id)
     if (!t) return send(res, 404, { error: 'not_found' }), true
-    if (t.unreadAdmin) { t.unreadAdmin = 0; saveSup() }
+    if (t.unreadAdmin || t.reportNew) { t.unreadAdmin = 0; t.reportNew = false; saveSup() }
     return send(res, 200, { thread: { ...agentRow(t), messages: t.messages, info: t.info || '', typing: isTyping(t.id, 'user') }, agent: agentState() }), true
   }
   if (p === '/admin/support/typing' && req.method === 'POST') {

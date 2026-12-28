@@ -16,8 +16,6 @@ import '../core/theme.dart';
 import 'settings_screen.dart' show SupportUnread;
 import 'tick.dart';
 
-const _subjects = ['Bot not working', 'Payment or plan', 'Video download', 'App problem', 'Other'];
-
 void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
   ..showSnackBar(SnackBar(content: Text(m)));
@@ -26,80 +24,10 @@ void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
 Future<String> _phoneInfo() async {
   final os = isIos ? 'iPhone' : 'Android';
   try {
-    return '${Config.appName} ${Config.appVersion} (${await Native.versionCode()}) · $os ${await Native.osVersion()} · ${await Native.deviceName()}';
+    return '${Config.appName} v${Config.appVersion} (${await Native.versionCode()}) · $os ${await Native.osVersion()} · ${await Native.deviceName()}';
   } catch (_) {
-    return '${Config.appName} ${Config.appVersion} · $os';
+    return '${Config.appName} v${Config.appVersion} · $os';
   }
-}
-
-/// Report a problem: pick a subject, write, submit. The server sends it to the team by email, and it stands in Shamar -> Help.
-class ReportScreen extends StatefulWidget {
-  const ReportScreen({super.key});
-  @override
-  State<ReportScreen> createState() => _ReportScreenState();
-}
-
-class _ReportScreenState extends State<ReportScreen> {
-  String _subject = _subjects.first;
-  final _text = TextEditingController();
-  bool _busy = false;
-
-  @override
-  void dispose() {
-    _text.dispose();
-    super.dispose();
-  }
-
-  Future<void> _send() async {
-    final t = _text.text.trim();
-    if (t.isEmpty) return _toast(context, tr('describe'));
-    setState(() => _busy = true);
-    try {
-      final th = await BotApi.I.newThread('report', _subject, t, info: await _phoneInfo());
-      if (!mounted) return;
-      _toast(context, tr('reportSent'));
-      Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => ThreadScreen(threadId: th['id'] as String)));
-    } on BotError catch (e) {
-      if (mounted) _toast(context, e.message);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => LangBuilder(
-        builder: (context) => Scaffold(
-          appBar: AppBar(title: Text(tr('report'), style: const TextStyle(fontWeight: FontWeight.w700))),
-          body: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 24), children: [
-            SectionLabel(tr('chooseSubject')),
-            Wrap(spacing: 8, runSpacing: 8, children: [
-              for (final s in _subjects)
-                ChoiceChip(
-                  label: Text(tr('subj_$s')),
-                  selected: _subject == s,
-                  selectedColor: VC.greenSoft,
-                  onSelected: (_) => setState(() => _subject = s),
-                ),
-            ]),
-            const SizedBox(height: 18),
-            TextField(
-              controller: _text,
-              minLines: 5,
-              maxLines: 10,
-              maxLength: 2000,
-              decoration: InputDecoration(
-                hintText: tr('describe'),
-                filled: true,
-                fillColor: VC.card,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: VC.line)),
-                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: VC.line)),
-              ),
-            ),
-            const SizedBox(height: 12),
-            GreenButton(tr('submit'), busy: _busy, onPressed: _send),
-          ]),
-        ),
-      );
 }
 
 /// Help chat with the Local Team (one open chat per phone).
@@ -365,7 +293,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
     try {
       _old ??= {};
       final t = _id == null
-          ? await BotApi.I.newThread('help', 'Help', text, info: 'v${Config.appVersion}', photo: photo)
+          ? await BotApi.I.newThread('help', 'Help', text, info: await _phoneInfo(), photo: photo)
           : await BotApi.I.sendMessage(_id!, text, photo: photo);
       _id = t['id'] as String;
       _HelpChatScreenState._lastId = widget.helpMode ? _id! : _HelpChatScreenState._lastId;

@@ -175,9 +175,7 @@ class _ContactScreenState extends State<ContactScreen> {
             body: ListView(padding: const EdgeInsets.fromLTRB(20, 6, 20, 32), children: [
               _liveChat(),
               const SizedBox(height: 20),
-              SectionLabel(tx('Other ways')),
               _group([
-                _row(Icons.report_problem_rounded, const Color(0xFFE08A00), tr('report'), '', () => _open(const ReportScreen())),
                 _row(Icons.mark_chat_read_rounded, const Color(0xFF5E5CE6), tr('myMessages'), '', () => _open(const MyMessagesScreen()),
                     badge: SupportUnread.I.reports),
               ]),
