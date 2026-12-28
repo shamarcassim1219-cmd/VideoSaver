@@ -938,6 +938,7 @@ void main() {
     await t.tap(find.text('Sahan').first);
     await _wait(t, 5);
     expect(find.text('@sahan99'), findsOneWidget);
+    expect(find.byIcon(Icons.verified_rounded), findsNothing);
   });
   test('tl_numbers', () {
     for (final x in const ['0771234567', '771234567', '+94 77 123 4567', '0094771234567', '94771234567', '077-123 4567']) {

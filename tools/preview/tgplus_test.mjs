@@ -94,7 +94,7 @@ hist['-100500'].push({ id: 7001, out: true }, { id: 7002, out: false }); ok((awa
 r = await call('find', { q: 'new' }); ok(r.j.list.length === 2 && r.j.list[0].c === '55' && r.j.list[1].c === '-100900' && r.j.list[1].type === 'channel', 'find ' + JSON.stringify(r.j))
 ok((await call('find', { q: '+94 77 123 4567' })).j.list[0].u === 'newone' && (await call('find', { q: '0771234567' })).j.message === 'Nobody was found.' && (await call('find', { q: 'https://t.me/newone' })).j.list.length === 1 && did('invoke').at(-1)[2].username === 'newone', 'find a number, a link')
 ok((await call('say', { chat: '55', text: 'hi' })).c === 200, 'write to somebody new')
-r = await call('info', { chat: '55' }); ok(r.j.about === 'Hello there' && r.j.same === 2 && r.j.u === 'newone', 'info ' + JSON.stringify(r.j)); ok((await call('info', { chat: '-100500' })).j.cnt === 321, 'info of a group')
+r = await call('info', { chat: '55' }); ok(r.j.ok === true && r.j.ver === false && r.j.about === 'Hello there' && r.j.same === 2 && r.j.u === 'newone', 'info ' + JSON.stringify(r.j)); ok((await call('info', { chat: '-100500' })).j.cnt === 321, 'info of a group')
 calls.length = 0; for (const a of ['read', 'mute', 'unmute', 'archive', 'unarchive', 'pin', 'unpin']) ok((await call('mark', { chat: '11', act: a })).c === 200, 'mark ' + a)
 ok(did('read').length === 1 && did('mute').map((x) => x[2]).join() === '2147483647,0' && did('folder').map((x) => x[2]).join() === '1,0' && did('invoke').map((x) => x[2].pinned).join() === 'true,false' && (await call('mark', { chat: '11', act: 'x' })).c === 400, 'mark')
 ok((await call('search', { chat: '11', q: 'abc' })).j.list.length === 1 && (await call('search', { chat: '999', q: 'abc' })).c === 404, 'search in one chat')

@@ -200,7 +200,7 @@ Future<void> showTgProfile(BuildContext context, {required String id, required S
               const SizedBox(height: 14),
               Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                 Flexible(child: Text('${d['n'] ?? title}', textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800))),
-                if (d['ok'] == true) const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.verified_rounded, size: 20, color: Color(0xFF2AABEE))),
+                if (d['ver'] == true) const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.verified_rounded, size: 20, color: Color(0xFF2AABEE))),
               ]),
               if (line.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(line, style: TextStyle(color: d['on'] == true ? const Color(0xFF2FBF71) : VC.sub))),
               const SizedBox(height: 10),

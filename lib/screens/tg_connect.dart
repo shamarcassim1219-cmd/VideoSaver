@@ -236,7 +236,7 @@ class _TgConnectState extends State<TgConnect> with SingleTickerProviderStateMix
                 onChanged: _typedNumber,
                 onSubmitted: (_) => _sendNumber(),
                 style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700, letterSpacing: .6),
-                decoration: const InputDecoration(hintText: '77 123 4567', filled: false, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, disabledBorder: InputBorder.none, contentPadding: EdgeInsets.symmetric(horizontal: 14)),
+                decoration: InputDecoration(hintText: '77 123 4567', hintStyle: TextStyle(color: VC.chevron, fontWeight: FontWeight.w500), filled: false, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, disabledBorder: InputBorder.none, contentPadding: const EdgeInsets.symmetric(horizontal: 14)),
               ),
             ),
           ]),

@@ -416,7 +416,7 @@ export function makePlus(o) {
         f = r.fullUser || r.fullChat || {}
       } catch (x) { if (o.dead(id, x)) throw x }
       const st = me && !e.bot ? e.status : null
-      return ok({ n: o.personOf(e), u: e.username || list(e.usernames)[0]?.username || '', phone: me && e.phone ? '+' + e.phone : '', about: String(f.about || '').slice(0, 500), bot: !!e.bot, ok: !!e.verified, prem: !!e.premium,
+      return ok({ n: o.personOf(e), u: e.username || list(e.usernames)[0]?.username || '', phone: me && e.phone ? '+' + e.phone : '', about: String(f.about || '').slice(0, 500), bot: !!e.bot, ver: !!e.verified, prem: !!e.premium,
         cnt: me ? 0 : +(f.participantsCount || e.participantsCount || list(f.participants?.participants).length || 0), same: +f.commonChatsCount || 0,
         on: st?.className === 'UserStatusOnline', seen: st?.className === 'UserStatusOffline' ? +st.wasOnline * 1000 : 0 })
     }
