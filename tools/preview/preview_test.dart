@@ -20,6 +20,10 @@ import 'package:videosaver/screens/shell.dart';
 import 'package:videosaver/screens/pro_page.dart';
 import 'package:videosaver/core/packages.dart';
 import 'package:videosaver/screens/splash_screen.dart';
+import 'package:videosaver/core/plan_badge.dart';
+import 'package:videosaver/screens/drop_gift.dart';
+import 'package:videosaver/screens/tg_chat.dart';
+import 'package:videosaver/screens/tg_tools.dart';
 import 'package:videosaver/screens/contact_screen.dart';
 import 'package:videosaver/screens/welcome_page.dart';
 import 'package:videosaver/screens/whats_new.dart';
@@ -335,6 +339,26 @@ final _mock = MockClient((r) async {
       {'id': 'mi', 'kind': 'text', 'text': 'Info please', 'fromMe': true, 'st': 4, 'at': now - 500000, 'dt': now - 400000, 'rt': now - 300000},
     ]});
   }
+  if (p.startsWith('/api/tgu/') && p != '/api/tgu/chats' && p != '/api/tgu/status') {
+    final b = r.method == 'POST' ? jsonDecode(r.body) as Map : const {};
+    Map m(int i, int o, String x, [Map more = const {}]) => {'m': i, 'o': o, 'n': 'Sahan', 't': x, 'at': now - 9000000 + i * 60000, ...more};
+    return _j({'ok': true, ...switch (p.substring(9)) {
+      'log' => {'on': true, 'list': b['tab'] == 'edits' ? [{'id': 'e', 'c': '1', 'm': 2, 'n': 'Sahan', 'g': '', 'old': 'I am at home', 't': 'I am at work', 'at': now, 'ed': now}] : [{'id': 'd1', 'c': '1', 'm': 2, 'n': 'Sahan', 'g': '', 't': 'Do not tell anybody', 'k': '', 'at': now, 'del': now}, {'id': 'd2', 'c': '-5', 'm': 3, 'n': 'Nimali', 'g': 'Family', 't': 'Wrong group, sorry', 'k': '', 'at': now, 'del': now - 90000000}]},
+      'plus' => {'set': {'ghost': true, 'notes': false}, 'n': {}},
+      'online' || 'watch' => {'list': [{'id': '1', 'n': 'Sahan', 'bell': true, 'on': true, 'log': [{'on': now - 300000, 'off': 0}, {'on': now - 9000000, 'off': now - 8000000}]}, {'id': '2', 'n': 'Nimali', 'bell': true, 'on': false, 'log': []}]},
+      'words' => {'words': ['zonara', 'price'], 'list': [{'k': 'price', 'c': '-5', 'n': 'Kasun', 'g': 'Phones for sale', 't': 'What is the price?', 'at': now}]},
+      'auto' => {'auto': {'on': true, 'text': 'I am busy now.', 'from': '22:00', 'to': '07:00', 'rules': [{'w': 'price', 't': 'Rs. 500 a month'}]}},
+      'strangers' => {'on': true, 'list': [{'c': '9', 'n': 'Crypto Anna', 't': 'Hello dear', 'at': now, 'cnt': 3}]},
+      'search' => {'list': []},
+      'stories' => {'list': [{'c': '1', 'n': 'Sahan', 'cnt': 2, 'new': true, 'at': now - 3600000}]},
+      'cleaner' => {'list': [{'c': '-7', 'n': 'Old class group', 'type': 'group', 'at': now - 86400000 * 200}]},
+      'stats' => {'sent': 214, 'got': 530, 'chats': 18, 'deleted': 2, 'top': [{'c': '1', 'n': 'Sahan', 's': 90, 'r': 140}, {'c': '-5', 'n': 'Family', 's': 20, 'r': 75}], 'days': [for (var i = 1; i <= 7; i++) {'d': '2026-12-2$i', 's': 10 * i, 'r': 90 - 9 * i}]},
+      'chat' => {'more': false, 'ghost': true, 'msgs': [m(1, 0, 'Are you coming tonight?'), m(2, 1, 'Yes, at 8', {'r': {'m': 1, 't': 'Are you coming tonight?'}, 'rx': [['🔥', 2, 0]]}), m(3, 0, 'Do not tell anybody', {'x': 1}), m(4, 1, 'OK', {'ed': 1})]},
+      _ => {'list': []},
+    }});
+  }
+  if (p == '/api/drop/status') return _j({'ok': true, 'now': now, 'drop': null, 'next': 0});
+  if (p == '/api/drop/claim') return _j({'ok': true, 'days': 3, 'what': 'all', 'plan': {'type': 'paid', 'until': now + 3 * 86400000, 'now': now}});
   if (p == '/api/tgu/chats') {
     return _j({'ok': true, 'chats': [
       for (final (i, n) in ['Family', 'Sahan'].indexed) {'id': '$i', 'title': n, 'type': i == 0 ? 'group' : 'private', 'last': 'Hi', 'at': now - 60000 * (i + 1), 'unread': i * 5},
@@ -820,6 +844,32 @@ void main() {
     await t.runAsync(() => BotApi.I.clearTgu());
     await _wait(t, 2);
   });
+  for (final (n, w) in <(String, Widget Function())>[
+    ('deleted', () => const TgLogPage('deleted')), ('edits', () => const TgLogPage('edits')), ('ghost', () => const TgGhostPage()), ('online', () => const TgOnlinePage()), ('words', () => const TgWordsPage()), ('auto', () => const TgAutoPage()),
+    ('strangers', () => const TgStrangersPage()), ('search', () => const TgSearchPage()), ('stories', () => const TgStoriesPage()), ('cleaner', () => const TgCleanerPage()), ('stats', () => const TgStatsPage()),
+  ]) {
+    shot('tg_$n', w);
+  }
+  shot('tg_chat', () => const TguChatPage(id: '1', title: 'Sahan', type: 'private'), then: (t) async {
+    expect(find.text('Deleted'), findsOneWidget);
+    await t.longPress(find.text('Yes, at 8'));
+    await _wait(t, 4);
+    expect(find.text('Forward without the name'), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/tg_chat_menu.png'));
+    await t.tapAt(const Offset(20, 60));
+    await _wait(t, 4);
+  });
+  for (final l in const ['newyear', 'party', 'love', 'snow']) {
+    shot('dr_$l', () => DropPage({'id': 'g', 'title': 'Happy New Year!', 'text': 'Thank you for this year with Zonara. This is our gift for you.', 'days': 3, 'what': 'all', 'look': l}), then: (t) async {
+      expect(find.text('Claim now'), findsOneWidget);
+      if (l != 'newyear') return;
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/dr_0.png'));
+      await t.tap(find.text('Claim now'));
+      await _wait(t, 9);
+      expect(find.text('It is yours!'), findsOneWidget);
+      expect(find.text('Claim now'), findsNothing);
+    });
+  }
   shot('Z8_awake', () { _sleepy = true; return const NotifyPage(); }, then: (t) async {
     addTearDown(() => _sleepy = false);
     expect(find.text('Notifications without delay'), findsOneWidget);
@@ -934,10 +984,13 @@ void main() {
   for (final l in const ['en', 'si', 'ta']) {
     shot('p3_buy_$l', () { Lang.I.code = l; return const BuyScreen(); }, then: (t) async {
       addTearDown(() => Lang.I.code = 'en');
-      expect(find.byType(FeatureCard), findsOneWidget);
+      expect(find.byType(FeatureCard), findsNWidgets(2)); // WhatsApp and Telegram: everything
+      expect(find.byType(PlanBadge), findsWidgets);
       if (l != 'en') expect(find.text('No double tick'), findsNothing);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/p3_buy_${l}_1.png'));
-      await t.tap(find.byType(FeatureCard));
+      await t.ensureVisible(find.byType(FeatureCard).last);
+      await _wait(t, 2);
+      await t.tap(find.byType(FeatureCard).last);
       await _wait(t, 3);
     });
     shot('p4_pro_$l', () { Lang.I.code = l; return const ProPage(); }, then: (t) async => addTearDown(() => Lang.I.code = 'en'));

@@ -261,7 +261,7 @@ export function customerFacts(t) {
   out.push(`Now: ${at(now())} (Sri Lanka)`)
   const parts = Object.entries(packageOfDevice(me)).filter(([, end]) => end > now())
   if (bot?.plan?.type === 'free') out.push('Plan: free for ever for their number, it does not end')
-  else if (left > 0 && !plan.pkg) out.push(`Plan: ${plan.type === 'trial' ? 'free trial' : plan.tier ? 'Pro (everything)' : 'WhatsApp bot time (not Pro)'}, exactly ${exact(left)} left, ends ${at(plan.until)}`)
+  else if (left > 0 && !plan.pkg) out.push(`Plan: ${plan.type === 'trial' ? 'free trial' : plan.tier ? 'Premium (WhatsApp and Telegram, everything; called Pro in older versions of the app)' : 'WhatsApp bot time (no package)'}, exactly ${exact(left)} left, ends ${at(plan.until)}`)
   for (const [k, end] of parts) out.push(`Package part "${FEATURES.find((f) => f[0] === k)?.[1] || k}": ${exact(end - now())} left, ends ${at(end)}`)
   if (bot?.plan?.type !== 'free' && !(left > 0) && !parts.length) out.push((plan?.ended ? `Plan: Pro ended on ${at(plan.ended)}` : 'Plan: no Pro') + '. The WhatsApp bot can be linked and works, only the Pro tools are locked')
   try {
@@ -448,7 +448,10 @@ export async function appExtra(req, res, url, body) {
   }
 
   // a picture the admin sent with an app notification: public, so every phone can load it
-  if (p === '/api/notice/img') return sendPicture(res, url.searchParams.get('name') || ''), true
+  if (p === '/api/notice/img') {   // open to everybody, so only the pictures of notifications: never a slip or a photo of the help chat
+    const name = url.searchParams.get('name') || ''
+    return /^notice-[a-z0-9]+\.(jpg|png|webp)$/i.test(name) ? sendPicture(res, name) : send(res, 404, { error: 'not_found' }), true
+  }
   // ---- support ----
   if (!p.startsWith('/api/support/')) return false
   if (!dev) return send(res, 400, { error: 'no_device' }), true
@@ -563,7 +566,7 @@ export async function adminExtra(req, res, url) {
   const mineRoute = p === '/admin/paycfg' || p === '/admin/logo' || p === '/admin/sales' || p === '/admin/notify' || p.startsWith('/admin/payments') || p.startsWith('/admin/support') || p === '/admin/wallet' || p === '/admin/wallet/adjust' || p === '/admin/device/free' || p === '/admin/device/resets'
   if (!mineRoute) return false
   const q = Object.fromEntries(url.searchParams)
-  const body = req.method === 'POST' ? await C.readBody(req, p === '/admin/logo' ? 4_000_000 : 40_000) : q
+  const body = req.method === 'POST' ? await C.readBody(req, p === '/admin/logo' || p === '/admin/notify' ? 4_200_000 : 40_000) : q
 
   if (p === '/admin/notify') {
     if (req.method === 'POST') {
@@ -775,9 +778,10 @@ export async function adminExtra(req, res, url) {
     if (!text) return send(res, 400, { error: 'empty', message: 'Write a question.' }), true
     if (!aiReady()) return send(res, 409, { error: 'off', message: 'The AI helper has no working key on the server.' }), true
     try {
-      const r = await supportAnswer({ who: 'team-try', messages: [{ from: 'user', text }], offers: pubOffers(), methods: pubMethods().map((m) => m.name), mine: 'App: Android\nPlan: paid plan active, about 12 days left\nWhatsApp bot: connected and running now', notes: String(body.notes ?? sup.notes ?? '').slice(0, 6000), learned: sup.learned || [], lang: '', readImg: () => null })
+      const slow = new Promise((_, no) => setTimeout(() => no(new Error('slow')), 70_000).unref())
+      const r = await Promise.race([slow, supportAnswer({ who: 'team-try', messages: [{ from: 'user', text }], offers: pubOffers(), methods: pubMethods().map((m) => m.name), mine: 'App: Android\nPlan: paid plan active, about 12 days left\nWhatsApp bot: connected and running now', notes: String(body.notes ?? sup.notes ?? '').slice(0, 6000), learned: sup.learned || [], lang: '', readImg: () => null })])
       return send(res, 200, { ok: true, ...r }), true
-    } catch (e) { return send(res, 502, { error: 'failed', message: e?.message === 'limit' ? 'No more answers today (daily limit).' : 'The AI did not answer. Try again.' }), true }
+    } catch (e) { return send(res, 502, { error: 'failed', message: e?.message === 'limit' ? 'No more answers today (daily limit).' : e?.message === 'slow' ? 'The AI is slow right now. Try again in a minute.' : 'The AI did not answer. Try again.' }), true }
   }
   if (p === '/admin/support/thread') {
     const t = sup.threads.find((x) => x.id === q.id)

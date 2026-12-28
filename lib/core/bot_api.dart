@@ -254,7 +254,7 @@ class BotApi {
         await Future<void>.delayed(const Duration(milliseconds: 700));
         return _call(path, query: query, again: true);
       }
-      throw BotError('net', tx('No internet, or the bot server is not reachable. Try again.'));
+      throw BotError('net', tx('Something went wrong. Please try again.'));
     }
     // Cloudflare stopped this address before it reached the server: usual for VPN servers with a bad name
     if (r.headers['cf-mitigated'] == 'challenge' || (r.statusCode == 403 && !(r.headers['content-type'] ?? '').contains('json') && r.headers.containsKey('cf-ray'))) {
@@ -297,7 +297,7 @@ class BotApi {
     } on BotError {
       rethrow;
     } catch (_) {
-      throw BotError('net', tx('No internet, or the bot server is not reachable. Try again.'));
+      throw BotError('net', tx('Something went wrong. Please try again.'));
     } finally {
       client.close();
     }

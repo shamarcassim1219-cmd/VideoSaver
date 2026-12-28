@@ -257,7 +257,7 @@ class _VideoCallPageState extends State<VideoCallPage> {
       _startUpload(); // the net was away for a moment: once more
       id = await _up;
     }
-    if (id == null) throw BotError('net', _msg.isNotEmpty ? _msg : tx('No internet, or the bot server is not reachable. Try again.'));
+    if (id == null) throw BotError('net', _msg.isNotEmpty ? _msg : tx('Something went wrong. Please try again.'));
     return {'videoId': id};
   }
 

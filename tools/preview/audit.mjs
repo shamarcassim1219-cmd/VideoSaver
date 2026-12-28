@@ -2,6 +2,7 @@
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import crypto from 'node:crypto'; import { spawn } from 'node:child_process'
 const R = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-')), S = path.join(R, 'sessions'), PORT = 3977, KEY = crypto.randomBytes(24).toString('hex'), B = `http://127.0.0.1:${PORT}`
 fs.mkdirSync(S)
+const findFile = (d, n) => { for (const e of fs.readdirSync(d, { withFileTypes: true, recursive: true })) if (e.name === n) return path.join(e.parentPath || e.path, n); return path.join(d, n) }
 const sha = (t) => crypto.createHash('sha256').update(t).digest('hex'), now = Date.now()
 const acc = (email, created = now) => { const t = crypto.randomBytes(32).toString('hex'); return [t, { email, provider: 'google', googleId: '1', tier: null, tierUntil: 0, resetsUsed: 0, created, tokens: [`${sha(t)}.${now}`], sess: { [sha(t)]: { who: '', kind: 'android', ask: 1, seen: now } } }] }
 const [TA, A] = acc('a@audit.test'), [TB, C] = acc('b@audit.test'), [TO, O] = acc('old@audit.test', now - 90 * 864e5)
@@ -270,6 +271,11 @@ try {
     ok((await st(TA, 'android-audit-phone-00zz')).drop === null && (await take(TB, D9, id)).c === 409 && (await call('/api/drop/claim', { body: { gift: id } })).c === 401, 'gift twice')
     ok((await take(TB, 'android-audit-phone-000b', id)).c === 200 && (await adm('/admin/drops', { remove: 'x' })).j.drops[0].claimed === 2, 'gift of B')
     ok((await adm('/admin/drops', { remove: id })).j.drops.length === 0, 'gift is not deleted') }
+  // the photo of a notification can be opened by everybody, but no other picture
+  { const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), crypto.randomBytes(2_600_000)]).toString('base64'), n0 = await adm('/admin/notify', { title: 'Hi', body: 'There', image: png }), nm = n0.j?.last?.img || ''
+    ok(n0.c === 200 && nm.startsWith('notice-') && (await fetch(`${B}/api/notice/img?name=${nm}`)).status === 200, 'photo of a notification ' + n0.c)
+    const up = path.dirname(findFile(R, nm)); fs.writeFileSync(path.join(up, 'slip-secret.jpg'), 'x'.repeat(200)); fs.writeFileSync(path.join(up, 'sup-secret.jpg'), 'x'.repeat(200))
+    for (const x of ['slip-secret.jpg', 'sup-secret.jpg', '../accounts.json', 'notice-/../slip-secret.jpg', '']) ok((await fetch(`${B}/api/notice/img?name=${encodeURIComponent(x)}`)).status === 404, 'open to strangers: ' + x) }
   // 7. wrong admin keys are stopped
   let lock = 0; for (let i = 0; i < 9; i++) if ((await call('/admin/me', { head: { 'x-admin-key': 'no' + i }, fresh: false })).c === 429) lock++
   ok(lock >= 3, 'admin key can be guessed without a limit')

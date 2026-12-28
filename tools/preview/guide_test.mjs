@@ -23,7 +23,7 @@ const v = guidePublic(B).video; ok(v && Math.abs(v.secs - 3) < .3 && v.w === 360
 const g = await fetch(v.files[0].url, { headers: { range: 'bytes=0-99' } }); ok(g.status === 206 && (await g.arrayBuffer()).byteLength === 100 && /^bytes 0-99\//.test(g.headers.get('content-range')), 'a part of it')
 ok((await fetch(v.cover)).headers.get('content-type') === 'image/jpeg', 'cover')
 for (const p of ['src', 'guide.json', '..%2Fguide.json', '../guide/src']) ok((await fetch(B + '/guide/' + p)).status === 404, 'closed: ' + p)
-await ask('/admin/guide', { act: 'on', on: false }); ok(!guidePublic(B).video && (await fetch(v.cover)).status === 404, 'switched off')
+await ask('/admin/guide', { act: 'on', on: false }); { const o = (await ask('/admin/guide')).j; ok(o.on === false && o.video.w === 360 && o.video.h === 640 && o.video.files.length === 2 && o.video.cover, 'switched off, Shamar still gets all of it') }; ok(!guidePublic(B).video && (await fetch(v.cover)).status === 404, 'switched off')
 await ask('/admin/guide/upload?from=0', Buffer.from('#EXTM3U\nfile:///etc/passwd\n'.repeat(20)), true); ok((await ask('/admin/guide', { act: 'uploaded', size: 540 })).c === 400, 'not a video')
 await ask('/admin/guide', { act: 'delete' }); ok(fs.readdirSync(path.join(dir, 'guide')).join() === 'guide.json', 'deleted')
 S.close(); fs.rmSync(dir, { recursive: true, force: true }); console.log(`GUIDE ${n} checks, ${bad} wrong`); process.exit(bad ? 1 : 0)

@@ -441,12 +441,12 @@ class _BuyScreenState extends State<BuyScreen> {
         _promoCard(),
         const SizedBox(height: 10),
         _tabs(),
-        // what is in it
-        if (_offers.isNotEmpty && _now != 'tg') const Padding(padding: EdgeInsets.only(bottom: 10), child: FeatureCard(pro: true, small: true)),
-        if (_offers.isNotEmpty && _now != 'wa') const Padding(padding: EdgeInsets.only(bottom: 16), child: FeatureCard(pro: true, small: true, tg: true)),
         if (_err == null && _offers.isEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 20), child: Text(tx('No package has this right now.'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub))),
         for (var i = 0; i < _offers.length; i++)
           if (_kind(i) == _now) _package(i),
+        // what is in it
+        if (_offers.isNotEmpty && _now != 'tg') const Padding(padding: EdgeInsets.only(bottom: 10), child: FeatureCard(pro: true, small: true)),
+        if (_offers.isNotEmpty && _now != 'wa') const Padding(padding: EdgeInsets.only(bottom: 16), child: FeatureCard(pro: true, small: true, tg: true)),
       ]);
 
   /// A ticket (to claim, or the code this phone has), and a way to type a code.

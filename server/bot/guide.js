@@ -108,12 +108,11 @@ async function make(edit, title) {
 }
 
 /** For the website: the video, or nothing. */
-export const guidePublic = (base) => ({
-  ok: true, video: st.on && st.video ? {
+const shownAs = (base) => ({
     id: st.video.id, title: st.video.title, w: st.video.w, h: st.video.h, secs: st.video.secs, cover: `${base}/guide/${st.video.cover}`,
     files: st.video.files.map((x) => ({ q: x.q, url: `${base}/guide/${x.n}`, size: x.size }))
-  } : null
 })
+export const guidePublic = (base) => ({ ok: true, video: st.on && st.video ? shownAs(base) : null })
 
 /** Sends a file from the disk; players ask for parts of it. */
 function sendFile(req, res, file, mime, cache) {
@@ -140,7 +139,8 @@ export function guideFile(req, res, url) {
   return sendFile(req, res, f(n), n.endsWith('.jpg') ? 'image/jpeg' : 'video/mp4', 'public, max-age=604800, immutable')
 }
 
-const state = (base) => ({ ok: true, on: st.on, video: st.video ? { ...guidePublic(base).video, id: st.video.id, title: st.video.title, edit: st.video.edit, at: st.video.at, secs: st.video.secs } : null, src: st.src, job })
+const state = (base) => ({ ok: true, on: st.on, video: st.video ? { ...shownAs(base), edit:   // also while it is switched off: Shamar shows it then too
+     st.video.edit, at: st.video.at } : null, src: st.src, job })
 export async function guideAdmin(req, res, url, { send, readBody, readFile, base }) {
   const p = url.pathname
   if (p === '/admin/guide/src') return st.src ? sendFile(req, res, f('src'), st.src.kind === 'mov' ? 'video/mp4' : 'video/webm', 'private, no-store') : send(res, 404, { error: 'not_found' })
