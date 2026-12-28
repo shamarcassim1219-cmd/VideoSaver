@@ -140,6 +140,5 @@ class PushService : FirebaseMessagingService() {
             cx.connectTimeout = 8000; cx.readTimeout = 8000; cx.instanceFollowRedirects = true
             cx.inputStream.use { android.graphics.BitmapFactory.decodeStream(it) }
         } catch (e: Exception) { null }
-        }
     }
 }
