@@ -128,8 +128,13 @@ class _TguChatPageState extends State<TguChatPage> {
   void dispose() {
     _timer?.cancel();
     _recT?.cancel();
-    if (_recording) _rec.stop().then((p) => p == null ? null : File(p).delete()).catchError((_) => null).whenComplete(_rec.dispose);
-    if (!_recording) _rec.dispose();
+    if (_recording) {
+      _rec.stop().then((p) async {
+        if (p != null) await File(p).delete();
+      }).catchError((_) {}).whenComplete(_rec.dispose);
+    } else {
+      _rec.dispose();
+    }
     _text.dispose();
     _scroll.dispose();
     super.dispose();
