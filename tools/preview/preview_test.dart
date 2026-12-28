@@ -431,6 +431,7 @@ final _mock = MockClient((r) async {
   if (p == '/api/support/new') { return _j({'ok': true, 'thread': {'id': 'r1', 'no': '482915', 'type': 'report', 'subject': 'Bot not working', 'status': 'open', 'updated': now, 'messages': [{'from': 'user', 'text': 'Song & video stops', 'at': now}]}}); }
   if (p == '/api/support/send') { _sent++; return http.Response(jsonEncode({'error': 'x', 'message': 'No line'}), 500); }
   if (p == '/api/pay/info') {
+    if (_kinds3) return _j({'offers': [{'id': 'k1', 'name': 'WhatsApp', 'days': 30, 'price': 'Rs. 350', 'amount': 350, 'tier': 'pro', 'feats': ['wa', 'chats', 'busy']}, {'id': 'k2', 'name': 'Telegram', 'days': 30, 'price': 'Rs. 300', 'amount': 300, 'tier': 'pro', 'feats': ['tg']}, {'id': 'k3', 'name': 'Everything', 'days': 30, 'price': 'Rs. 500', 'amount': 500, 'tier': 'premium'}], 'methods': [], 'bank': {}});
     return _j({'offers': [{'id': 'd1', 'name': 'DAILY', 'days': 1, 'price': 'Rs. 50', 'amount': 50, 'tier': 'pro', 'maxDays': 6}, {'id': 'w1', 'name': 'WEEKLY', 'days': 7, 'price': 'Rs. 350', 'amount': 350, 'tier': 'pro', 'maxDays': 29}, {'id': 'o1', 'name': 'MONTHLY', 'days': 30, 'price': 'Rs. 500', 'amount': 500, 'tier': 'pro', 'maxDays': 90}], 'bank': {}, 'methods': [
       if (_ways) {'id': 'bank', 'name': 'Bank transfer', 'kind': 'bank', 'needSlip': true, 'fields': [{'label': 'Name', 'value': 'Shamzzz'}, {'label': 'Account number', 'value': '0012 3456 789'}, {'label': 'Bank', 'value': 'BOC'}]},
       if (_ways) {'id': 'ez', 'name': 'eZ Cash', 'kind': 'wallet', 'needSlip': false, 'note': 'Write your email as the reason', 'fields': [{'label': 'Number', 'value': '077 123 4567'}]},
@@ -466,7 +467,7 @@ final _mock = MockClient((r) async {
 
 bool _managing = false;
 String _help = '';
-bool _ways = false, _claimed = false;
+bool _kinds3 = false, _ways = false, _claimed = false;
 int _sent = 0;
 Future<void> _start(WidgetTester t, {bool login = true}) async {
   _size(t);
@@ -844,6 +845,19 @@ void main() {
     await t.runAsync(() => BotApi.I.clearTgu());
     await _wait(t, 2);
   });
+  shot('p4_kinds', () {
+    _kinds3 = true;
+    return const BuyScreen();
+  }, then: (t) async {
+    for (final k in const ['wa', 'tg', 'both']) {
+      await t.tap(find.byKey(ValueKey('kind-$k')));
+      await _wait(t, 4);
+      expect(find.byType(PlanBadge), findsWidgets);
+      expect(find.text(k == 'wa' ? 'Rs. 350' : k == 'tg' ? 'Rs. 300' : 'Rs. 500'), findsOneWidget);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/p4_$k.png'));
+    }
+    _kinds3 = false;
+  });
   for (final (n, w) in <(String, Widget Function())>[
     ('deleted', () => const TgLogPage('deleted')), ('edits', () => const TgLogPage('edits')), ('ghost', () => const TgGhostPage()), ('online', () => const TgOnlinePage()), ('words', () => const TgWordsPage()), ('auto', () => const TgAutoPage()),
     ('strangers', () => const TgStrangersPage()), ('search', () => const TgSearchPage()), ('stories', () => const TgStoriesPage()), ('cleaner', () => const TgCleanerPage()), ('stats', () => const TgStatsPage()),
@@ -861,6 +875,8 @@ void main() {
   });
   for (final l in const ['newyear', 'party', 'love', 'snow']) {
     shot('dr_$l', () => DropPage({'id': 'g', 'title': 'Happy New Year!', 'text': 'Thank you for this year with Zonara. This is our gift for you.', 'days': 3, 'what': 'all', 'look': l}), then: (t) async {
+      await _wait(t, 10); // the box falls, then the words come
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/dr_${l}_w.png'));
       expect(find.text('Claim now'), findsOneWidget);
       if (l != 'newyear') return;
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/dr_0.png'));

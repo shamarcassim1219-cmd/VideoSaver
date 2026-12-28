@@ -1440,7 +1440,7 @@ async function handle(req, res) {
   }
 
   // Zanebot: plan payments and in-app support
-  if (url.pathname.startsWith('/api/pay/') || url.pathname.startsWith('/api/support/') || url.pathname.startsWith('/api/wallet')) {
+  if (url.pathname.startsWith('/api/pay/') || url.pathname.startsWith('/api/support/') || url.pathname.startsWith('/api/wallet') || url.pathname === '/api/notice/img') {
     // without a login anybody could fill the Help chat and use up the answers of the AI helper
     if (!acc && req.method === 'POST' && /^\/api\/support\/(new|send|human)$/.test(url.pathname) && rateLimited('support:' + ip, 15)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
     if (await appExtra(req, res, url, body)) return
