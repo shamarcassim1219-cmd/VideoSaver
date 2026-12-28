@@ -435,7 +435,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     final s = _st;
     if (s == null || !BotApi.I.linked) return false;
     final plan = (s['plan'] as Map?) ?? {};
-    return !(plan['active'] == true && s['status'] != 'need_key');
+    // locked = the free trial is over and no plan: the bot stays connected, but WhatsApp needs Pro now
+    return !(plan['active'] == true && plan['locked'] != true && s['status'] != 'need_key');
   }
 
   @override

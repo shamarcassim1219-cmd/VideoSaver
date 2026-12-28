@@ -57,7 +57,7 @@ class _ProPageState extends State<ProPage> {
                 child: ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 16), children: [
                   const Center(child: PlatformLogo('wa', size: 64)),
                   const SizedBox(height: 12),
-                  Text(tx('The WhatsApp bot is free'), textAlign: TextAlign.center, style: TextStyle(fontSize: 23, fontWeight: FontWeight.w700, letterSpacing: -.4, color: VC.text)),
+                  Text(tx('WhatsApp is Pro'), textAlign: TextAlign.center, style: TextStyle(fontSize: 23, fontWeight: FontWeight.w700, letterSpacing: -.4, color: VC.text)),
                   const SizedBox(height: 18),
                   const FeatureCard(pro: false),
                   const SizedBox(height: 12),
@@ -101,9 +101,10 @@ class _FeatureCardState extends State<FeatureCard> {
     final more = [for (final k in proKnown) if (has(k) && !const {'chats', 'statuses', 'voice', 'vcall'}.contains(k)) featureName(k)];
     return [
       if (!widget.pro) ...[
-        (Icons.link_rounded, tx('Link your number'), tx('With a code, no QR'), ''),
-        (Icons.terminal_rounded, tx('Bot commands'), tx('Stickers, songs, videos and more'), ''),
-        if (Music.here) (Icons.music_note_rounded, 'Zonara Music', tx('Listen to any song'), ''),
+        if (Music.here) (Icons.music_note_rounded, 'Zonara Music', tx('Listen to any song, free'), ''),
+        (Icons.card_giftcard_rounded, tx('Free trial'), tx('A day of WhatsApp when you link'), ''),
+      ] else ...[
+        (Icons.chat_rounded, tx('WhatsApp bot'), tx('Link your number and all commands'), ''),
       ],
       if (has('chats')) ...[
         (Icons.chat_bubble_rounded, tx('Chats in the app'), tx('Read and answer WhatsApp here'), ''),

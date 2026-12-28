@@ -51,7 +51,7 @@ function expiredText(chat) {
   if (now - (expiredTold.get(chat) || 0) < 10 * 60_000) return ''
   expiredTold.set(chat, now)
   if (expiredTold.size > 5000) expiredTold.clear()
-  return '🔴 *Your plan has expired.*\nPlease renew your plan in the Zonara app (Settings → Bots → WhatsApp Bot) to use commands again.'
+  return '🔴 *Get Pro to use the WhatsApp bot.*\nYour free trial is over. Open the Zonara app → WhatsApp → Get Pro. (Zonara Music stays free.)'
 }
 
 // Heavy packages – install nathi unath bot eka crash wenne naha
@@ -370,6 +370,9 @@ if (!settings.antideleteDefaulted) {
 
 // Plan ended or app stopped from Shamar: nothing runs, not even the auto features (auto status, anti call, anti delete, auto reply...)
 const botOff = () => appStopped() || !planOf(id).active
+// The WhatsApp side is locked: the free trial is over and no plan is on. The bot stays connected (admin view, renew message), but
+// no command, tool or auto feature runs. Music in the app is separate and stays free.
+const botLocked = () => !!planOf(id).locked
 
 // Scheduled messages: checked every 20 seconds
 const schedTimer = setInterval(async () => {
@@ -3591,7 +3594,7 @@ async function handle(sock, m) {
 
   // Auto download / auto sticker: only for what you send in your own chat
   let auto = null
-  if (!body.startsWith(config.PREFIX) && isOwner && !isGroup && myIds().includes(from)) {
+  if (!body.startsWith(config.PREFIX) && isOwner && !isGroup && myIds().includes(from) && !botLocked()) {
     const inn = unwrap(m.message)
     if (settings.autodl && !settings.off.includes('social')) {
       const l = body.trim().match(SOCIAL_RE)?.[0]
@@ -3601,7 +3604,7 @@ async function handle(sock, m) {
     if (!auto && settings.autosticker && !settings.off.includes('sticker') && !body && (inn.imageMessage || inn.videoMessage)) auto = ['sticker']
   }
   // Category menu / photo editor: a number sent as a reply to the menu, or the photo that follows .editor
-  if (!auto) {
+  if (!auto && !botLocked()) {
     const handled = await hubPre({
       body, m, from, sender, isGroup, isOwner, settings, unwrap, react, reply,
       sock, p: config.PREFIX, botName: config.BOT_NAME, uptime, selfJid: `${id}@s.whatsapp.net`,
@@ -3615,8 +3618,8 @@ async function handle(sock, m) {
   if (senderIds.some(isSpecialNumber) || isSpecialNumber(id)) return
   if (settings.mode === 'private' && !isOwner) return
   // Shamar > Control > "Stop the app": commands are paused too
-  // Plan ended (also while the app is paused): no command runs, the chat is told to renew (once per 10 minutes per chat)
-  if (!planOf(id).active) { const t = expiredText(from); return t ? reply(t) : undefined }
+  // Plan ended / free trial over (also while the app is paused): no command runs, the chat is told to renew (once per 10 minutes per chat)
+  if (!planOf(id).active || botLocked()) { const t = expiredText(from); return t ? reply(t) : undefined }
   if (appStopped()) { const t = pausedText(from); return t ? reply(t) : undefined }
 
   const [cmdRaw, ...args] = auto || body.slice(config.PREFIX.length).trim().split(/\s+/)

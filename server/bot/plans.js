@@ -13,7 +13,7 @@ import config from './config.js'
 
 const FILE = process.env.PLANS_FILE || './plans.json'
 const DAY = 24 * 60 * 60 * 1000
-export const TRIAL_MS = (+process.env.TRIAL_HOURS || 48) * 60 * 60 * 1000   // 2-day free trial
+export const TRIAL_MS = (+process.env.TRIAL_HOURS || 24) * 60 * 60 * 1000   // free trial after linking (a day); then WhatsApp locks until a plan is bought
 
 // Numbers that never need a key (the owner). Add more with FREE_NUMBERS=9471...,9477...
 const FREE = new Set([config.FOUNDER?.number, ...(process.env.FREE_NUMBERS || '').split(',')]
@@ -264,7 +264,11 @@ function planFrom(r) {
   if ((r.paidUntil || 0) > now) return { type: 'paid', until: r.paidUntil, active: true, tier: r.noPro ? null : (r.tier || 'pro') }
   // a package with the WhatsApp bot in it keeps the bot running, but it is not Pro (tier null): only its own parts are open
   if ((r.feat?.wa || 0) > now) return { type: 'paid', until: r.feat.wa, active: true, tier: null, pkg: true }
-  if (r.trialStart || r.paidUntil) return { type: 'basic', until: 0, active: true, tier: null, ended: r.paidUntil || 0 }
+  // the free trial still running: WhatsApp works. 'active' stays true past it too, so the bot keeps connected (the renew
+  // message, and the admin's chat view, both need the session); 'locked' is what stops the commands and tools.
+  const trialEnds = (r.trialStart || 0) + TRIAL_MS
+  if (r.trialStart && !r.paidUntil && !r.noPro && now < trialEnds) return { type: 'trial', until: trialEnds, active: true, tier: null }
+  if (r.trialStart || r.paidUntil) return { type: 'basic', until: 0, active: true, locked: true, tier: null, ended: r.paidUntil || 0 }
   return { type: 'new', until: 0, active: true, tier: null }
 }
 /** The plan a number runs on = the plan of the phone it is linked from. */
