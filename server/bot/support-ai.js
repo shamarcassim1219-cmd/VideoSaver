@@ -393,11 +393,11 @@ const HELLO = {
 const WAY = {
   // nobody answered for 30 minutes: {n} = the number of the chat
   quiet: {
-    en: ['There was no reply for 30 minutes, so this chat is closed. Your chat ID is {n}. Write again any time.'],
-    si: ['විනාඩි 30ක් උත්තරයක් ආවේ නැති නිසා මේ chat එක close කළා. ඔයාගේ chat ID එක {n}. ඕන වෙලාවක ආයෙත් ලියන්න.'],
-    singlish: ['Vinadi 30k uththarayak awe nathi nisa me chat eka close kala. Oyage chat ID eka {n}. Ona welawaka ayeth liyanna.'],
-    ta: ['30 நிமிடங்களாக பதில் வரவில்லை, அதனால் இந்த chat மூடப்பட்டது. உங்கள் chat ID {n}. எப்போது வேண்டுமானாலும் மீண்டும் எழுதுங்கள்.'],
-    tanglish: ['30 nimisham ah reply varala, athanala intha chat close aachu. Unga chat ID {n}. Eppo venumnaalum thirumba ezhuthunga.']
+    en: ['We could not reach you. There was no answer from you, so we are closing this chat now. Your chat ID is {n}. Write to us again any time.'],
+    si: ['අපිට ඔයාව සම්බන්ධ කරගන්න බැරි වුණා. ඔයාගෙන් කිසිම පිළිතුරක් නැති නිසා අපි මේ chat එක දැන් close කරනවා. ඔයාගේ chat ID එක {n}. ඕන වෙලාවක ආයෙත් ලියන්න.'],
+    singlish: ['Apita oyawa sambanda karaganna bari una. Oyagen kisima response ekak nathi nisa api me chat eka dan close karanawa. Oyage chat ID eka {n}. Ona welawaka ayeth liyanna.'],
+    ta: ['உங்களைத் தொடர்பு கொள்ள முடியவில்லை. உங்களிடமிருந்து பதில் வராததால் இந்த chat-ஐ இப்போது மூடுகிறோம். உங்கள் chat ID {n}. எப்போது வேண்டுமானாலும் மீண்டும் எழுதுங்கள்.'],
+    tanglish: ['Ungala contact panna mudiyala. Unga kitta irunthu reply illa, athanala intha chat ah ippo close panrom. Unga chat ID {n}. Eppo venumnaalum thirumba ezhuthunga.']
   },
   free: {
     en: ['Somebody from our team is here, they are coming into this chat now.', 'Good timing: one of us is here. They will write to you in a moment.'],
@@ -429,3 +429,15 @@ export const wayText = (what, text, app, n = 0) => { const l = WAY[what][langOf(
 /** What the team teaches: without numbers, emails, links and references, because it was written for one customer. */
 export const forAll = (t) => String(t || '').replace(/https?:\/\/(?!(?:www\.)?zanebot\.online)\S+/gi, '…').replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '…').replace(/\+?\d[\d\s().-]{4,}\d/g, '…').replace(/\b(?=\w*\d)(?=\w*[a-z])\w{8,}\b/gi, '…').replace(/[ \t]+/g, ' ').trim()
 export const helloText = (text, app) => HELLO[langOf(text, app)]   // which AI service reads the chat is said in the app's Terms and About page
+
+/** The words of a voice message (Cloudflare Whisper, the same free part of the day as the helper). '' = nothing heard. */
+export async function hear(sound) {
+  if (!CF_TOKEN()) { const e = new Error('off'); e.errorMessage = 'NO_HEAR'; throw e }
+  const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT()}/ai/run/@cf/openai/whisper-large-v3-turbo`, {
+    method: 'POST', signal: AbortSignal.timeout(60_000), headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${CF_TOKEN()}` },
+    body: JSON.stringify({ audio: sound.toString('base64') })
+  })
+  const j = await r.json().catch(() => null)
+  if (!r.ok) { const e = new Error(`whisper http_${r.status}`); e.errorMessage = 'NO_HEAR'; throw e }
+  return String(j?.result?.text || '').trim().slice(0, 4000)
+}

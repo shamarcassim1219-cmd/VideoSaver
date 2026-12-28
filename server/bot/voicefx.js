@@ -33,3 +33,21 @@ export async function changeVoice(input, voice) {
     if (dir) await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
   }
 }
+
+/** A recording as Telegram wants its voice messages (ogg / opus). */
+export async function toOgg(input) {
+  if (!Buffer.isBuffer(input) || input.length < 100 || input.length > 12_000_000) throw new Error('bad')
+  if (running >= 6) throw new Error('busy')
+  running++
+  let dir = ''
+  try {
+    dir = await fs.mkdtemp(path.join(os.tmpdir(), 'voicefx-'))
+    const src = path.join(dir, 'in'), out = path.join(dir, 'out.ogg')
+    await fs.writeFile(src, input)
+    await run(['-t', '600', '-i', src, '-vn', '-ac', '1', '-ar', '48000', '-c:a', 'libopus', '-b:a', '32k', '-application', 'voip', out], 60_000)
+    return await fs.readFile(out)
+  } finally {
+    running--
+    if (dir) await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
+  }
+}

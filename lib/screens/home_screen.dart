@@ -27,6 +27,7 @@ import 'support_screen.dart';
 import 'telegram_manage.dart';
 import 'terms_screen.dart';
 import 'tg_account.dart';
+import 'tg_tools.dart';
 import 'tools_pages.dart';
 import 'pro_page.dart';
 import 'welcome_page.dart';
@@ -637,11 +638,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     return IconGrid([
       ToolIcon(tx('Chats'), Icons.chat_bubble_rounded, const Color(0xFF1F95E8), () => chatsApp.value = 'tg'),
       if (!BotApi.I.tgLinked)
-        ToolIcon(tx('Link'), Icons.smart_toy_rounded, const Color(0xFF22B84A), () => go(const TelegramManagePage()), locked: locked)
+        ToolIcon(tx('Bot'), Icons.smart_toy_rounded, const Color(0xFF22B84A), () => go(const TelegramManagePage()), locked: locked)
       else ...[
         ToolIcon(tx('Automatic'), Icons.tune_rounded, const Color(0xFF7C808C), () => go(const TelegramManagePage())),
         ToolIcon('/Cmd', Icons.terminal_rounded, const Color(0xFF111114), () => go(const TelegramManagePage(commands: true))),
       ],
+      // the tools of the own account: a package first, then the login (it is on the Chats page)
+      ...tgToolIcons((w) => openIfAllowed(context, 'tg', () => BotApi.I.tguToken.isEmpty ? chatsApp.value = 'tg' : _openPage(w)), locked: !_mine('tg')),
     ]);
   }
 

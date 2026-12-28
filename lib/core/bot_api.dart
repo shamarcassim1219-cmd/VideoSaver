@@ -100,6 +100,7 @@ class BotApi {
       }
       if (r['pro'] is bool) await setProCached(r['pro'] as bool);
       if (r['feats'] is List) await setFeats(r['feats'] as List);
+      await _p.setStringList('botPacks', r['packages'] is Map ? [for (final k in (r['packages'] as Map).keys) '$k'] : const []);
       // when it ends, in this phone's own time (its clock may be wrong): Settings counts down to it
       final plan = r['plan'], packs = r['packages'];
       if (plan is Map) {
@@ -131,6 +132,8 @@ class BotApi {
   Future<void> setGiftAsked() => _p.setBool('giftAsked', true);
 
   /// The parts this phone has from packages ('wa', 'tg' and WhatsApp tool keys). Pro opens everything.
+  /// The parts that were really bought (feats also has what is open for everybody).
+  List<String> get packs => _p.getStringList('botPacks') ?? const [];
   List<String> get feats => _p.getStringList('botFeats') ?? const [];
   Future<void> setFeats(List f) => _p.setStringList('botFeats', f.map((e) => e.toString()).toList());
   /// Is this part open on this phone? The server checks it again on every request.
@@ -379,7 +382,7 @@ class BotApi {
   Map<String, String> get tgHeaders => {'x-id': tgId, 'x-token': tgAppToken, if ((_p.getString('accountToken') ?? '').isNotEmpty) 'x-account-token': _p.getString('accountToken')!, if (tguToken.isNotEmpty) 'x-tgu': tguToken, if (_sig.isNotEmpty) 'x-sig': _sig, ...IosGate.headers};
   /// Files of the person's own account start with "u:" / "t:", the others belong to the bot.
   String tgFileUrl(String fileId) =>
-      '${Config.botServer}/api/${fileId.startsWith('u:') || fileId.startsWith('t:') ? 'tgu' : 'tg'}/file?f=${Uri.encodeQueryComponent(fileId)}&device=${Uri.encodeQueryComponent(_device)}';
+      '${Config.botServer}/api/${RegExp(r'^[utsy]:').hasMatch(fileId) ? 'tgu' : 'tg'}/file?f=${Uri.encodeQueryComponent(fileId)}&device=${Uri.encodeQueryComponent(_device)}';
   String tguPhotoUrl(String chat) =>
       '${Config.botServer}/api/tgu/photo?chat=${Uri.encodeQueryComponent(chat)}&device=${Uri.encodeQueryComponent(_device)}';
 
@@ -433,6 +436,9 @@ class BotApi {
   Future<Map<String, dynamic>> rewardClaim(int ads) => _call('/api/reward/claim', body: {'number': number, 'token': token, 'ads': ads});
   /// December Season Offer (Pro days, once per phone, December only): is it open, and claim it.
   Future<Map<String, dynamic>> giftStatus() => _call('/api/gift/status');
+  /// The gift of a special day (set in Shamar): what is there now, and taking it.
+  Future<Map<String, dynamic>> dropStatus() => _call('/api/drop/status');
+  Future<Map<String, dynamic>> dropClaim(String id) => _call('/api/drop/claim', body: {'gift': id});
   Future<Map<String, dynamic>> giftClaim() => _call('/api/gift/claim', body: const {});
   Future<Map<String, dynamic>> inviteMe() => _call('/api/invite/me');
   Future<Map<String, dynamic>> inviteJoin(String code) => _call('/api/invite/join', body: {'code': code});

@@ -10,7 +10,7 @@ import path from 'node:path'
 import config from './config.js'
 import { initExtra, appExtra, adminExtra, accountExtra, logoRoute, paidSince } from './ms-extra.js'
 import { lockText, unlockText, hideInPhoto, readFromPhoto, SPY_TEXT } from './spytools.js'
-import { initTgUser, tgUserApp, tgUserAdmin, tguOf } from './tguser.js'
+import { initTgUser, startTgPlus, tgUserApp, tgUserAdmin, tguOf } from './tguser.js'
 import { initZen, zenApp, zenAdmin, zenForget, zenPush, zenProfilePage, zenPeople } from './zenchat.js'
 import { initMusic, musicApp, musicAdmin, musicForget, musicOpen } from './music.js'
 import { communityAdmin } from './community.js'
@@ -45,7 +45,7 @@ import { startWatchdog } from './watchdog.js'
 import { openOffline, hasOfflineData } from './chatview-offline.js'
 import { getSpecialNumbers, setSpecialNumbers, getJoinLinks, setJoinLinks } from './supers.js'
 import { parseNumber, scamOf, reportScam, riskOf } from './numinfo.js'
-import { setAccountPro, numberOwner, TOOL_LIST, FEATURES, featsFor, deviceFeat, packageOfDevice, promoStatus, promoClaim, promoCheck, promoOffer, offerTake, giftAdmin, promoAdmin, codeAsk, codeSkip, codeTake, codesAdmin, codeSave, codeUsers, codeDelete, TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, giftStatus, giftClaim, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded, trialAvailable, planOfDevice, hasProDevice, proFor, claimNumber, accId, isAcc, ownerOf, holderOf, adoptPhone, linkStateOn } from './plans.js'
+import { setAccountPro, numberOwner, TOOL_LIST, FEATURES, featsFor, deviceFeat, packageOfDevice, promoStatus, promoClaim, promoCheck, promoOffer, offerTake, giftAdmin, dropStatus, dropClaim, dropAdmin, dropsToTell, promoAdmin, codeAsk, codeSkip, codeTake, codesAdmin, codeSave, codeUsers, codeDelete, TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, giftStatus, giftClaim, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded, trialAvailable, planOfDevice, hasProDevice, proFor, claimNumber, accId, isAcc, ownerOf, holderOf, adoptPhone, linkStateOn } from './plans.js'
 
 const PORT = +process.env.PORT || 3000
 const ADMIN_KEY = process.env.ADMIN_KEY || ''        // Admin panel eke "Bot server key" ekata danna
@@ -743,6 +743,11 @@ async function adminRoute(req, res, url, clientIp) {
       if (b?.cut && changed?.length && b.text) notifyDevices(changed, 'Zonara', String(b.text).slice(0, 300))
       return send(res, out.error ? 400 : 200, out)
     }
+    // a gift of free days for everybody at a chosen time
+    if (url.pathname === '/admin/drops') {
+      const out = dropAdmin(req.method === 'POST' ? await readBody(req) : null)
+      return send(res, out.error ? 400 : 200, out)
+    }
     // promo codes that new people type when they make their account, and who came through which code
     if (url.pathname === '/admin/codes' || url.pathname.startsWith('/admin/codes/')) {
       const post = req.method === 'POST', b = post ? await readBody(req) : null
@@ -1320,7 +1325,7 @@ async function handle(req, res) {
   if (integrity.length) console.log(`[integrity-hint] ${integrity.join(',')} ${req.method} ${url.pathname}`)
 
   const body = req.method === 'POST' && url.pathname === '/api/videocall/file' ? { file: await readFile(req, 30 * 1024 * 1024), device: url.searchParams.get('device') || '', did: url.searchParams.get('device') || '' }
-    : req.method === 'POST' ? await readBody(req, url.pathname === '/api/zen/send' || url.pathname === '/api/zen/photo' || url.pathname === '/api/friends/send' || url.pathname === '/api/friends/photo' || url.pathname === '/api/music/community/send' ? 5_000_000 : (url.pathname === '/api/music/heard' || url.pathname.startsWith('/api/music/jam')) ? 80_000 : (url.pathname === '/api/meme' || url.pathname === '/api/pay/submit' || url.pathname === '/api/wallet/topup' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : ((url.pathname === '/api/chat/send-media' || url.pathname === '/api/status/reply' || url.pathname.startsWith('/api/stego/') || url.pathname === '/api/tg/send-media' || url.pathname === '/api/tgu/send') ? 9_000_000 : url.pathname === '/api/soundsticker' ? 30_000_000 : url.pathname === '/api/chatvideo' ? 24_000_000 : url.pathname === '/api/voice/try' ? 6_000_000 : url.pathname === '/api/videocall' ? 42_000_000 : (url.pathname.startsWith('/api/spy/') || url.pathname === '/api/bulk') ? 60_000 : 10_000)) : Object.fromEntries(url.searchParams)
+    : req.method === 'POST' ? await readBody(req, url.pathname === '/api/zen/send' || url.pathname === '/api/zen/photo' || url.pathname === '/api/friends/send' || url.pathname === '/api/friends/photo' || url.pathname === '/api/music/community/send' ? 5_000_000 : (url.pathname === '/api/music/heard' || url.pathname.startsWith('/api/music/jam')) ? 80_000 : (url.pathname === '/api/meme' || url.pathname === '/api/pay/submit' || url.pathname === '/api/wallet/topup' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : ((url.pathname === '/api/chat/send-media' || url.pathname === '/api/status/reply' || url.pathname.startsWith('/api/stego/') || url.pathname === '/api/tg/send-media' || url.pathname === '/api/tgu/send') ? 9_000_000 : (url.pathname === '/api/tgu/media' || url.pathname === '/api/tgu/voice') ? 24_000_000 : url.pathname === '/api/tgu/auto' ? 80_000 : url.pathname === '/api/soundsticker' ? 30_000_000 : url.pathname === '/api/chatvideo' ? 24_000_000 : url.pathname === '/api/voice/try' ? 6_000_000 : url.pathname === '/api/videocall' ? 42_000_000 : (url.pathname.startsWith('/api/spy/') || url.pathname === '/api/bulk') ? 60_000 : 10_000)) : Object.fromEntries(url.searchParams)
   // the app sends number / token in headers (they stay out of URLs and logs); the old way (body / query) still works
   if (req.headers['x-number'] && body.number == null) body.number = String(req.headers['x-number']).slice(0, 20)
   if (req.headers['x-id'] && body.id == null) body.id = String(req.headers['x-id']).slice(0, 40)
@@ -1716,6 +1721,17 @@ async function handle(req, res) {
         giftHits.set(ip, [...(giftHits.get(ip) || []), Date.now()])
         console.log('[gift] claimed by a phone')
         return send(res, 200, out)
+      }
+
+      // the gift of a special day: it belongs to the account, once per account, phone and email
+      case '/api/drop/status':
+        return send(res, 200, dropStatus(body[ACC] || '', String(body.phone || ''), mail))
+      case '/api/drop/claim': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        if (!body[ACC]) return send(res, 401, { error: 'need_login', message: 'Log in first.' })
+        const out = dropClaim(body.gift, body[ACC], web ? '' : String(body.phone || ''), mail)
+        if (out.ok) { const n = deviceNumber(body[ACC]); if (n) claimNumber(n, body[ACC]) }
+        return send(res, out.error ? (out.error === 'need_login' ? 401 : 409) : 200, out)
       }
 
       // Plans (prices) the app shows
@@ -2859,6 +2875,10 @@ initMusic(path.resolve(SESSIONS_DIR, '..'), { send, accountEmail, notify: noteAc
 startWatchdog(path.resolve(SESSIONS_DIR, '..'))
 initWebPush(path.resolve(SESSIONS_DIR, '..'))
 initTgUser(path.resolve(SESSIONS_DIR, '..'))
+startTgPlus({
+  allowed: (acc) => platformOn('tg') && (deviceFeat(acc, 'tg') || emailPro(accountEmail(acc))),
+  notify: (acc, title, body) => { if (fcmReady()) for (const d of new Set(accountPhones(acc))) if (d) sendFcmTopic(`dev_${d}`, { type: 'notice', title, body, open: 'tg', at: Date.now() }).catch(() => {}) }
+})
 
 initRewards({
   dataDir: path.resolve(SESSIONS_DIR, '..'),
@@ -2901,6 +2921,8 @@ function tellAdmins(text, title = 'Shamar', open = '') {
   const data = { type: 'notice', title, body: String(text).slice(0, 180), at: String(Date.now()), open: String(open) }
   if (ADMIN_KEY) sendFcmTopic(adminTopic(ADMIN_KEY), data).catch(() => {})
 }
+// a gift that starts now is told to everybody once
+setInterval(() => { for (const x of dropsToTell()) sendFcmTopic('msbot', { type: 'notice', title: '🎁 ' + x.title, body: x.text || `${x.days} free days for you. Open Zonara.`, open: '', at: Date.now() }).catch(() => {}) }, 15_000).unref()
 // Plan-ending reminders: an app notification 1 day and 1 hour before a plan (or the free trial) ends.
 setInterval(() => {
   if (!fcmReady()) return

@@ -11,7 +11,7 @@ import { hereNow } from './here.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { raiseNumber, setPro, setProOwner, tierOf, planOf, TIER_RANK, accId, isAcc, numberOwner, planOfDevice, paidBefore, holderOf, expireNow, endOwner, raiseOwner, leftOver, walletOf, WALLET_CURRENCY } from './plans.js'
+import { givePart, partsOf, raiseNumber, setPro, setProOwner, tierOf, planOf, TIER_RANK, accId, isAcc, numberOwner, planOfDevice, paidBefore, holderOf, expireNow, endOwner, raiseOwner, leftOver, walletOf, WALLET_CURRENCY } from './plans.js'
 import { zenForget } from './zenchat.js'
 import { musicForget } from './music.js'
 import { mailForget } from './mailer.js'
@@ -855,7 +855,7 @@ export async function accountsAdmin(req, res, url, body) {
       .filter((a) => (!q || a.email.includes(q)) && (url.searchParams.get('now') !== '1' || hereNow(accId(a.email))))
       .sort((x, y) => y.created - x.created)
       .slice(0, 200)
-      .map((a) => ({ ...pubAccount(a), ...signedIn(a), numbers: linkedNumbers(a), otpPending: otpLive(a.otp), locked: logins.closed(a), balance: walletOf(accId(a.email)).balance }))
+      .map((a) => ({ ...pubAccount(a), ...signedIn(a), numbers: linkedNumbers(a), parts: partsOf(accId(a.email)), otpPending: otpLive(a.otp), locked: logins.closed(a), balance: walletOf(accId(a.email)).balance }))
     return send(res, 200, { ok: true, currency: WALLET_CURRENCY, accounts: list }), true
   }
 
@@ -891,6 +891,11 @@ export async function accountsAdmin(req, res, url, body) {
     const email = cleanEmail(body.email)
     const a = db.byEmail[email]
     if (!a) return send(res, 404, { error: 'not_found' }), true
+    const part = ['wa', 'tg'].includes(body.what) ? body.what : ''
+    if (part) {   // only WhatsApp or only Telegram
+      givePart(accId(email), part, body.days)
+      return send(res, 200, { ok: true, account: { ...pubAccount(a), parts: partsOf(accId(email)) } }), true
+    }
     const tier = body.tier === 'premium' ? 'premium' : body.tier === 'pro' ? 'pro' : null
     if (!tier) {
       // the sign-up day and paid plans are also written on the WhatsApp number: take Pro away there too

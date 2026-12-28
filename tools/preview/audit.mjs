@@ -259,6 +259,17 @@ try {
     await call('/api/here', { token: TA, dev: 'android-audit-phone-000a', body: { off: true, acc: 'x' } }); await call('/api/wallet', { token: TA, dev: 'android-audit-phone-000a' })
     ok((await row('a@audit.test')).now === 0 && !(await call('/admin/account/list?now=1', { head: { 'x-admin-key': KEY } })).j.accounts.some((a) => a.email === 'a@audit.test'), 'left the app, still seen')
     ok((await call('/api/here', { body: {} })).c === 401, 'in the app without a login') }
+  // a gift for everybody: at its time only, once per account and phone
+  { const t = Date.now(), D9 = 'android-audit-phone-000a', st = async (k, d) => (await call('/api/drop/status', { token: k, dev: d })).j, take = (k, d, id) => call('/api/drop/claim', { token: k, dev: d, body: { gift: id } })
+    ok((await adm('/admin/drops', { title: 'x', days: 0, from: t, to: t + 9e6 })).c === 400 && (await adm('/admin/drops', { title: 'x', days: 2, from: t, to: t })).c === 400, 'odd gift')
+    const mk = await adm('/admin/drops', { title: 'Happy New Year', text: 'Thank you', days: 2, from: t + 3600e3, to: t + 7200e3, what: 'all', look: 'newyear', push: false }), id = mk.j?.drops?.[0]?.id
+    let s1 = await st(TA, D9); ok(s1.drop === null && s1.next === t + 3600e3 && (await take(TA, D9, id)).c === 409, 'gift before its time')
+    await adm('/admin/drops', { id, title: 'Happy New Year', text: 'Thank you', days: 2, from: t - 1000, to: t + 7200e3, what: 'all', look: 'newyear', push: false }); s1 = await st(TA, D9)
+    ok(s1.drop?.title === 'Happy New Year' && !('got' in s1.drop) && !('claimed' in s1.drop), 'gift is not shown')
+    const all = await Promise.all([1, 2, 3].map(() => take(TA, D9, id))); ok(all.filter((x) => x.c === 200).length === 1 && all.find((x) => x.c === 200).j.plan.type === 'paid', 'gift claimed ' + all.map((x) => x.c))
+    ok((await st(TA, 'android-audit-phone-00zz')).drop === null && (await take(TB, D9, id)).c === 409 && (await call('/api/drop/claim', { body: { gift: id } })).c === 401, 'gift twice')
+    ok((await take(TB, 'android-audit-phone-000b', id)).c === 200 && (await adm('/admin/drops', { remove: 'x' })).j.drops[0].claimed === 2, 'gift of B')
+    ok((await adm('/admin/drops', { remove: id })).j.drops.length === 0, 'gift is not deleted') }
   // 7. wrong admin keys are stopped
   let lock = 0; for (let i = 0; i < 9; i++) if ((await call('/admin/me', { head: { 'x-admin-key': 'no' + i }, fresh: false })).c === 429) lock++
   ok(lock >= 3, 'admin key can be guessed without a limit')

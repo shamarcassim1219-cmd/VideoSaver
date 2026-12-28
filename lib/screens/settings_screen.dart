@@ -16,6 +16,7 @@ import '../core/nav.dart';
 import '../core/packages.dart';
 import 'pro_page.dart';
 import '../core/pill_nav.dart';
+import '../core/plan_badge.dart';
 import '../core/theme.dart';
 import '../core/updater.dart';
 import '../core/wa_push.dart';
@@ -28,6 +29,7 @@ import 'contact_screen.dart';
 import 'notify_page.dart';
 import 'terms_screen.dart';
 import 'buy_screen.dart';
+import 'drop_gift.dart';
 import 'gift_claim.dart';
 import 'wallet_screen.dart';
 
@@ -138,7 +140,7 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     _refresh();
     return ListenableBuilder(
-        listenable: Listenable.merge([Lang.I, ThemeCtl.I, WaPush.I, SupportUnread.I, WalletInfo.I, GiftOffer.I, appUpdater.available, appUpdater.download]),
+        listenable: Listenable.merge([Lang.I, ThemeCtl.I, WaPush.I, SupportUnread.I, WalletInfo.I, GiftOffer.I, DropGift.I.now, appUpdater.available, appUpdater.download]),
         builder: (context, _) => SafeArea(
           bottom: false,
           // not a ListView: that throws away what scrolls out and makes it again (with its requests) on the way up, which stuttered
@@ -153,6 +155,7 @@ class SettingsScreen extends StatelessWidget {
               ],
               const SizedBox(height: 14),
               _Group(rows: [
+                if (DropGift.I.now.value != null) _Row(Icons.card_giftcard_rounded, '${DropGift.I.now.value!['title']}', tx('Claim now'), () => DropGift.I.show(context, DropGift.I.now.value!)),
                 if (GiftOffer.I.value) _Row(Icons.redeem_rounded, tr('giftTitle'), tx('Free days of Pro'), () => showGiftIfAvailable(context, asked: true)),
                 _Row(Icons.translate_rounded, tr('language'), Lang.labels[Lang.I.code] ?? '', () => pickLanguage(context)),
                 _Row(Icons.notifications_rounded, tr('notifications'), WaPush.I.on ? '' : tx('Off'), () => _open(context, const NotifyPage())),
@@ -298,8 +301,11 @@ class _AccountHeaderState extends State<_AccountHeader> with WidgetsBindingObser
             const SizedBox(width: 15),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, letterSpacing: -.3, color: VC.text)),
-                Text(AccountApi.I.email.isNotEmpty ? AccountApi.I.email : pro ? '${Config.appName} Pro' : (parts.isNotEmpty ? parts : tr('accFree')), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, color: VC.sub)),
+                Row(children: [
+                  Flexible(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, letterSpacing: -.3, color: VC.text))),
+                  if (planKind.isNotEmpty) Padding(padding: const EdgeInsets.only(left: 9), child: PlanBadge(premium: planKind == 'premium', size: 23)),
+                ]),
+                Text(AccountApi.I.email.isNotEmpty ? AccountApi.I.email : pro ? '${Config.appName} Premium' : (parts.isNotEmpty ? parts : tr('accFree')), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, color: VC.sub)),
               ]),
             ),
             Icon(Icons.chevron_right_rounded, color: VC.chevron),
@@ -315,7 +321,7 @@ class _AccountHeaderState extends State<_AccountHeader> with WidgetsBindingObser
           child: IntrinsicHeight(
             child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               _half(
-                'Pro',
+                planKind == 'pro' ? 'Pro' : 'Premium',
                 over ? tx('Ended') : left != null ? _timeLeft(left) : pro ? tx('On') : tx('Buy package'),
                 () => _go(pro || over || hasPro ? const BuyScreen() : const ProPage()),
                 const BorderRadius.horizontal(left: Radius.circular(28)),

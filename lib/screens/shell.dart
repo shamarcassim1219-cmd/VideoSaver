@@ -22,6 +22,7 @@ import '../core/remote.dart';
 import '../core/wa_push.dart';
 import '../music/social.dart';
 import 'blocked_screen.dart';
+import 'drop_gift.dart';
 import 'gift_claim.dart';
 import 'login_ask.dart';
 import 'notify_page.dart';
@@ -95,6 +96,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
       // December Season Offer card (December only, nothing is given before the tap)
       await Future.delayed(const Duration(milliseconds: 1200));
       if (mounted) await showGiftIfAvailable(context);
+      if (mounted) await DropGift.I.check(() => context, () => mounted); // free days on a special day
       if (mounted) await showPresentIfAvailable(context); // a new phone's promo code
       if (mounted) await askAwake(context);
     });
@@ -128,6 +130,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
       chatsApp.value = 'wa';
       tabRequest.value = 'chats';
       if (r.length > 8) Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatPage(jid: r!.substring(8), name: ChatsPage.nameOf(r.substring(8)))));
+    } else if (r == 'tg') {
+      chatsApp.value = 'tg';
     } else if (r == 'music') {
       if (Music.here && !Remote.I.isOff('music')) _music();
     } else if (r == 'support') {
@@ -221,7 +225,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
       LoginAsks.I.start(Navigator.of(context));
       appUpdater.probe();
       WaPush.I.sync();
-      _handleRoute().then((_) => _handleShare());
+      _handleRoute().then((_) => _handleShare()).then((_) => mounted ? DropGift.I.check(() => context, () => mounted) : null);
     } else if (s == AppLifecycleState.paused) {
       LoginAsks.I.stop();
       Remote.I.stopPolling();

@@ -14,17 +14,41 @@ import crypto from 'node:crypto'
 import { createRequire } from 'node:module'
 import { readSecure, writeSecure } from './vault.js'
 import { isAcc } from './plans.js'
+import { makePlus } from './tgplus.js'
+import { changeVoice, toOgg } from './voicefx.js'
+import { hear } from './support-ai.js'
 
 const require = createRequire(import.meta.url)
 let lib = null
 /** The library, loaded on first use. A test passes its own. */
-let loadLib = () => (lib ||= { ...require('teleproto'), StringSession: require('teleproto/sessions').StringSession })
+let loadLib = () => (lib ||= { ...require('teleproto'), ...require('teleproto/events'), StringSession: require('teleproto/sessions').StringSession })
 let dir = '', cfg = { apiId: 0, apiHash: '' }
 
 const cfgFile = () => path.join(dir, 'config.json')
 const fileOf = (id) => path.join(dir, `u-${id}.json`)
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex')
 const same = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y) }
+
+let ctx = { allowed: () => false, notify: null }
+const plus = makePlus({
+  dir: () => dir, tmp: os.tmpdir(), lib: () => loadLib(), open: (id, u) => open(id, u), peer: (s, c) => peer(s, c), personOf: (x) => personOf(x), fileInfo: (c, m) => fileInfo(c, m), textOf: (m, f) => textOf(m, f),
+  messages: (s, c, p, b) => messages(s, c, p, b), allowed: (a) => ctx.allowed(a), notify: (a, t, x) => ctx.notify?.(a, t, x), codeOf: (e) => codeOf(e), changeVoice, toOgg,
+  warm: (s) => dialogs(s, 200), hear: (b) => hear(b), drop: (id) => { const s = live.get(id); live.delete(id); if (s) quit(s.client) },
+  // Telegram ended this login: forget it here too
+  dead: (id, e) => { if (!DEAD.test(codeOf(e))) return false; forget(id); return true }
+})
+const saved = function * () { for (const f of fs.readdirSync(dir)) { const m = /^u-([a-f0-9]{16})\.json$/.exec(f), u = m && readSecure(path.join(dir, f), null); if (u) yield [m[1], u] } }
+export const tgPlus = plus
+/** Keeps the accounts connected whose package runs. */
+export function startTgPlus(c) {
+  ctx = { ...ctx, ...c }
+  const go = () => { if (ready()) plus.round(saved).catch((e) => console.log('[tg+] round ' + (e?.name || 'Error'))) }
+  setTimeout(go, 20_000).unref()
+  setInterval(go, 10 * 60_000).unref()
+  setInterval(() => plus.look().catch(() => {}), 60_000).unref()
+  setInterval(() => plus.blow().catch(() => {}), 2_000).unref()
+  process.once('exit', () => plus.flush())
+}
 
 export function initTgUser(dataDir, testLib) {
   dir = path.join(dataDir, 'tg-users')
@@ -63,6 +87,15 @@ const TEXT = {
   CHAT_WRITE_FORBIDDEN: 'You cannot write in this chat.',
   NEED_EMAIL: 'Telegram asks for a login email. Set it in the Telegram app first, then try again.',
   NO_ACCOUNT: 'This number has no Telegram account.',
+  NO_HEAR: 'This is temporarily unavailable. Please try again later.',
+  NOFORWARDS: 'This chat does not allow forwarding.',
+  FORWARDS_RESTRICTED: 'This chat does not allow forwarding.',
+  MESSAGE_AUTHOR_REQUIRED: 'You can only edit your own messages.',
+  MESSAGE_EDIT_TIME_EXPIRED: 'This message is too old to edit.',
+  MESSAGE_NOT_MODIFIED: 'Nothing was changed.',
+  REACTION_INVALID: 'This reaction cannot be used here.',
+  PEER_FLOOD: 'Telegram stopped sending for a while. Try again later.',
+  VOICE_MESSAGES_FORBIDDEN: 'This person does not accept voice messages.',
 }
 const codeOf = (e) => String(e?.errorMessage || e?.message || '').toUpperCase()
 function explain(e) {
@@ -155,7 +188,7 @@ async function answerLogin(id, l, step, value) {
 
 // ---------------- the logged-in accounts ----------------
 const live = new Map()   // id -> { client, at, peers: chat id -> input peer, ready }
-setInterval(() => { for (const [id, s] of live) if (Date.now() - s.at > 10 * 60_000) { live.delete(id); quit(s.client) } }, 60_000).unref()
+setInterval(() => { for (const [id, s] of live) if (!s.keep && Date.now() - s.at > 10 * 60_000) { live.delete(id); quit(s.client) } }, 60_000).unref()
 
 /** Who is asking: the header x-tgu holds "<id>.<secret>". */
 function findLogin(req) {
@@ -189,7 +222,7 @@ export function tguOf(acc) {
 async function open(id, u) {
   let s = live.get(id)
   if (!s) {
-    if (live.size >= 200) { const [old, o] = [...live].sort((a, b) => a[1].at - b[1].at)[0]; live.delete(old); quit(o.client) }
+    if (live.size >= 200) { const x = [...live].filter((y) => !y[1].keep).sort((a, b) => a[1].at - b[1].at)[0]; if (x) { live.delete(x[0]); quit(x[1].client) } }
     s = { client: makeClient(u.session), at: Date.now(), peers: new Map() }
     s.ready = s.client.connect()
     live.set(id, s)
@@ -199,6 +232,7 @@ async function open(id, u) {
   return s
 }
 function forget(id) {
+  plus.stop(id, true)
   const s = live.get(id)
   live.delete(id)
   if (s) quit(s.client)
@@ -245,9 +279,12 @@ async function peer(s, chat) {
 }
 async function messages(s, chat, p, before) {
   const list = await s.client.getMessages(p, { limit: 50, ...(before > 0 ? { offsetId: before } : {}) })
+  const by = new Map([...list].filter((m) => m?.id).map((m) => [m.id, m]))
   return [...list].reverse().filter((m) => m && m.id).map((m) => {
     const f = fileInfo(chat, m)
-    return { m: m.id, o: m.out ? 1 : 0, n: personOf(m.sender), t: textOf(m, f), at: at(m.date), f }
+    const rx = (m.reactions?.results || []).filter((x) => x.reaction?.emoticon).slice(0, 6).map((x) => [x.reaction.emoticon, x.count, x.chosenOrder != null ? 1 : 0])
+    const re = m.replyTo?.replyToMsgId && by.get(m.replyTo.replyToMsgId)
+    return { m: m.id, o: m.out ? 1 : 0, n: personOf(m.sender), t: textOf(m, f), at: at(m.date), f, ...(rx.length ? { rx } : {}), ...(m.editDate && !m.editHide ? { ed: 1 } : {}), ...(m.replyTo?.replyToMsgId ? { r: { m: m.replyTo.replyToMsgId, t: re ? textOf(re, re.id ? fileInfo(chat, re) : null).slice(0, 90) : '' } } : {}) }
   }).filter((m) => m.t || m.f)
 }
 const THUMB = (m) => {
@@ -258,6 +295,7 @@ const THUMB = (m) => {
 // the last files: a video that is read in parts is loaded from Telegram once
 const files = new Map()
 async function loadFile(uid, s, ref) {
+  if (/^[sy]:/.test(ref)) { const k = uid + '|' + ref; if (!files.has(k)) { const j = plus.file(uid, s, ref); files.set(k, j); while (files.size > 12) files.delete(files.keys().next().value); setTimeout(() => files.delete(k), 5 * 60_000).unref(); j.then((r) => { if (!r) files.delete(k) }, () => files.delete(k)) } return files.get(k) }
   const x = /^([ut]):(-?\d{1,20}):(\d{1,12})$/.exec(ref)
   if (!x) return null
   const key = uid + '|' + ref
@@ -338,6 +376,8 @@ export async function tgUserApp(req, res, url, body, { send, sendFile, can, limi
   if (!w.user) return bad(400, 'step', 'Finish the login first.')
   try {
     const s = await open(w.id, w.user)
+    const more = await plus.app(p, body, { id: w.id, u: w.user, s, reply: (x) => { send(res, 200, x); return true }, bad: (...a) => { bad(...a); return true } })
+    if (more) return
     if (p === 'chats') return send(res, 200, { ok: true, chats: await dialogs(s, Math.max(20, Math.min(1000, Math.floor(+body.limit || 100)))) })
     if (p === 'file') {
       const f = await loadFile(w.id, s, String(body.f || ''))
@@ -351,8 +391,11 @@ export async function tgUserApp(req, res, url, body, { send, sendFile, can, limi
     }
     if (p === 'chat') {
       const msgs = await messages(s, chat, to, Math.floor(+body.before || 0))
-      if (!body.before && body.read) s.client.markAsRead(to).catch(() => {})
-      return send(res, 200, { ok: true, msgs, more: msgs.length >= 40 })
+      const ghost = plus.flag(w.id, 'ghost')
+      if (!body.before && body.read && !ghost) s.client.markAsRead(to).catch(() => {})
+      const gone = msgs.length ? plus.goneIn(w.id, chat, msgs[0].m, body.before ? msgs.at(-1).m : 0) : []
+      const all = gone.length ? [...msgs, ...gone.filter((x) => !msgs.some((y) => y.m === x.m))].sort((a, b) => a.m - b.m) : msgs
+      return send(res, 200, { ok: true, msgs: all, more: msgs.length >= 40, ghost })
     }
     if (p === 'send') {
       const text = String(body.text || '').trim().slice(0, 4096)

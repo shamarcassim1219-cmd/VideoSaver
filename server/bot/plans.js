@@ -518,6 +518,14 @@ export function findOffer(index, id) {
 }
 
 /** Adds the key's days to the PHONE (and so to every number it links). One key can be used on up to 3 phones (all end together). */
+/** Shamar gives an account only WhatsApp or only Telegram. */
+export function givePart(acc, what, days) {
+  addPlanKey(devKey(acc), Math.max(1, Math.min(3650, Math.floor(+days || 30))), 'pro', dropFeats(what === 'tg' ? 'tg' : 'wa'))
+  R(devKey(acc)).trialStart ||= Date.now()
+  save()
+}
+/** Which of the two apps an account has from packages now. */
+export const partsOf = (acc) => { const p = packageOfDevice(acc); return ['wa', 'tg'].filter((k) => k in p) }
 export function redeem(n, rawKey, device) {
   const c = cleanKey(rawKey)
   const key = Object.keys(db.keys).find((k) => cleanKey(k) === c)
@@ -701,6 +709,61 @@ export function giftClaim(device, number = '', email = '', phone = '') {
 }
 
 
+// ---------------- a gift for everybody on a day Shamar chooses (New Year's night, a birthday of the app, ...) ----------------
+/** db.drops: [{ id, title, text, days, what: 'all' | 'wa' | 'tg', look, from, to, on, told, got: { account: when }, phones: { phone / email mark: when } }] */
+export const DROP_LOOKS = ['newyear', 'party', 'love', 'snow']
+const WA_PART = () => FEATURE_KEYS.filter((k) => k !== 'tg')
+const dropFeats = (w) => (w === 'wa' ? WA_PART() : w === 'tg' ? ['tg'] : null)
+const dropPub = (x) => ({ id: x.id, title: x.title, text: x.text, days: x.days, what: x.what, look: x.look, from: x.from, to: x.to })
+const dropHad = (x, acc, phone, email) => !!(x.got?.[acc] || (phone && x.phones?.[phone]) || (email && x.phones?.[mailKey(email)]))
+/** What the app shows now, and when the next one starts (so that it falls at that very moment while the app is open). */
+export function dropStatus(acc, phone = '', email = '', t = Date.now()) {
+  const mine = (db.drops || []).filter((x) => x.on && x.to > t && !dropHad(x, acc, phone, email)).sort((a, b) => a.from - b.from)
+  const open = mine.find((x) => x.from <= t), next = mine.find((x) => x.from > t)
+  return { ok: true, now: t, drop: open ? dropPub(open) : null, next: next && next.from - t < DAY ? next.from : 0 }
+}
+export function dropClaim(id, acc, phone = '', email = '', t = Date.now()) {
+  if (!isAcc(acc)) return { error: 'need_login', message: 'Log in first.' }
+  const x = (db.drops || []).find((d) => d.id === String(id) && d.on)
+  if (!x || x.from > t || x.to <= t) return { error: 'season_over', message: 'This gift has ended.' }
+  if (dropHad(x, acc, phone, email)) return { error: 'already_claimed', message: 'This gift was already claimed.' }
+  x.got ||= {}; x.phones ||= {}
+  x.got[acc] = t
+  if (phone) x.phones[phone] = t
+  if (email) x.phones[mailKey(email)] = t
+  addPlanKey(devKey(acc), x.days, 'pro', dropFeats(x.what))
+  const w = R(devKey(acc)); w.trialStart ||= t
+  save()
+  return { ok: true, days: x.days, what: x.what, plan: { ...planOfDevice(acc), now: t } }
+}
+/** Shamar: the list, a new one or a changed one, or { remove: id }. */
+export function dropAdmin(body, t = Date.now()) {
+  db.drops ||= []
+  if (body?.remove) { db.drops = db.drops.filter((x) => x.id !== String(body.remove)); save() }
+  else if (body) {
+    const days = Math.floor(+body.days), from = Math.floor(+body.from), to = Math.floor(+body.to), title = String(body.title || '').trim().slice(0, 60), text = String(body.text || '').trim().slice(0, 300)
+    const old = db.drops.find((x) => x.id === String(body.id || ''))
+    if (!title) return { error: 'bad_title', message: 'Write a title.' }
+    if (!(days >= 1 && days <= 60)) return { error: 'bad_days', message: 'Enter 1 to 60 days.' }
+    if (!(from > 0) || !(to > from + 5 * 60_000) || to - from > 31 * DAY) return { error: 'bad_time', message: 'Check the start and the end.' }
+    if (!old && to <= t) return { error: 'bad_time', message: 'The end is over already.' }
+    if (!old && db.drops.length >= 30) return { error: 'full', message: 'Delete an old gift first.' }
+    const x = old || { id: crypto.randomBytes(5).toString('hex'), got: {}, phones: {}, told: 0 }
+    if (old && from > t) x.told = 0                       // moved to later: it is told again then
+    Object.assign(x, { title, text, days, from, to, on: body.on !== false, push: body.push !== false, what: ['wa', 'tg'].includes(body.what) ? body.what : 'all', look: DROP_LOOKS.includes(body.look) ? body.look : 'party' })
+    if (!old) db.drops.push(x)
+    save()
+  }
+  return { ok: true, now: t, drops: [...db.drops].sort((a, b) => b.from - a.from).map((x) => ({ ...dropPub(x), on: x.on, push: x.push !== false, claimed: Object.keys(x.got || {}).length })) }
+}
+/** The ones that just started and still have to be told to everybody (once). */
+export function dropsToTell(t = Date.now()) {
+  const l = (db.drops || []).filter((x) => x.on && x.push !== false && !x.told && x.from <= t && x.to > t)
+  for (const x of l) x.told = t
+  if (l.length) save()
+  return l.map(dropPub)
+}
+
 // ---- fewer free days for those who have the offer already ----
 /** Who has only free days and more of them than now are given. Anybody who paid, used a key, or has days from somewhere else is left alone.
  *  paid(owner) = did this account ever put money in or buy something? */
@@ -711,7 +774,7 @@ function giftLong(paid, days = giftDays()) {
     if (owner.startsWith('e:') || owner.startsWith('n:')) continue
     const key = devKey(owner), r = db.numbers[key]
     if (!r || r.noPro || !(r.paidUntil > to + 60_000) || r.paidUntil > at + 32 * DAY || r.tier === 'premium') continue
-    if (keyed.has(key) || db.giftCut?.[key] || paid(owner)) continue
+    if (keyed.has(key) || db.giftCut?.[key] || (db.drops || []).some((x) => x.got?.[owner]) || paid(owner)) continue
     out.push([key, owner, r])
   }
   return { to, list: out }

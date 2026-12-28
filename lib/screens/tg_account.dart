@@ -1,18 +1,14 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:image_picker/image_picker.dart';
 
 import '../core/bot_api.dart';
 import '../core/lang.dart';
 import '../core/nav.dart';
 import '../core/pill_nav.dart';
 import '../core/theme.dart';
+import 'tg_chat.dart';
 import 'tg_media.dart';
-
-const _blue = Color(0xFF229ED9);
 
 String _msg(Object e) => e is BotError ? e.message : tx('Something went wrong. Try again.');
 
@@ -44,7 +40,7 @@ class TgAccountPage extends StatefulWidget {
   }
 
   static Widget face(Map c, double size) => ClipOval(child: TgAvatar(chat: c['id'].toString(), title: c['title'].toString(), type: c['type'].toString(), account: true, size: size));
-  static Widget chat(Map c) => _TguChatPage(id: c['id'].toString(), title: c['title'].toString(), type: c['type'].toString());
+  static Widget chat(Map c) => TguChatPage(id: c['id'].toString(), title: c['title'].toString(), type: c['type'].toString());
   @override
   State<TgAccountPage> createState() => _TgAccountPageState();
 }
@@ -342,7 +338,7 @@ class _TgAccountPageState extends State<TgAccountPage> with AutomaticKeepAliveCl
                     Icon(Icons.push_pin_rounded, size: 15, color: VC.chevron),
                 ]),
                 onTap: () async {
-                  await Navigator.of(context).push(MaterialPageRoute(builder: (_) => _TguChatPage(id: c['id'].toString(), title: title, type: type)));
+                  await Navigator.of(context).push(MaterialPageRoute(builder: (_) => TguChatPage(id: c['id'].toString(), title: title, type: type)));
                   if (mounted) _load();
                 },
               );
@@ -360,189 +356,4 @@ String _when(int ms) {
   final d = DateTime.fromMillisecondsSinceEpoch(ms), now = DateTime.now();
   if (d.year == now.year && d.month == now.month && d.day == now.day) return '${_two(d.hour)}:${_two(d.minute)}';
   return '${d.day}/${d.month}${d.year == now.year ? '' : '/${d.year}'}';
-}
-
-/// One chat of the own account. The newest message is at the bottom; scrolling up loads older ones.
-class _TguChatPage extends StatefulWidget {
-  final String id, title, type;
-  const _TguChatPage({required this.id, required this.title, required this.type});
-  @override
-  State<_TguChatPage> createState() => _TguChatPageState();
-}
-
-class _TguChatPageState extends State<_TguChatPage> {
-  List<Map<String, dynamic>> _msgs = []; // oldest first
-  bool _loading = true, _older = false, _more = true, _sending = false;
-  String _err = '';
-  final _text = TextEditingController();
-  final _scroll = ScrollController();
-  Timer? _timer;
-
-  @override
-  void initState() {
-    super.initState();
-    _scroll.addListener(() {
-      // the list is turned around: its end is the oldest message
-      if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 300) _loadOlder();
-    });
-    _load();
-    _timer = Timer.periodic(const Duration(seconds: 5), (_) => _load());
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    _text.dispose();
-    _scroll.dispose();
-    super.dispose();
-  }
-
-  static int _id(Map m) => ((m['m'] as num?) ?? 0).toInt();
-  List<Map<String, dynamic>> _read(Map r) => ((r['msgs'] as List?) ?? const []).map((e) => (e as Map).cast<String, dynamic>()).toList();
-
-  /// The newest page replaces that part of the list, so edits and deletions show too; older pages stay.
-  void _merge(List<Map<String, dynamic>> fresh) {
-    if (fresh.isEmpty) return;
-    final from = _id(fresh.first);
-    _msgs = [..._msgs.where((m) => _id(m) < from), ...fresh];
-  }
-
-  Future<void> _load() async {
-    try {
-      final r = await BotApi.I.tgu('chat', {'chat': widget.id, 'read': true});
-      if (!mounted) return;
-      setState(() {
-        if (_loading) _more = r['more'] == true;
-        _merge(_read(r));
-        _loading = false;
-        _err = '';
-      });
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _loading = false;
-          _err = _msg(e);
-        });
-      }
-    }
-  }
-
-  Future<void> _loadOlder() async {
-    if (_older || !_more || _loading || _msgs.isEmpty) return;
-    setState(() => _older = true);
-    try {
-      final first = _id(_msgs.first);
-      final r = await BotApi.I.tgu('chat', {'chat': widget.id, 'before': first});
-      final list = _read(r).where((m) => _id(m) < first).toList();
-      _more = r['more'] == true && list.isNotEmpty;
-      _msgs = [...list, ..._msgs];
-    } catch (_) {}
-    if (mounted) setState(() => _older = false);
-  }
-
-  Future<void> _send([List<int>? photo]) async {
-    final t = _text.text.trim();
-    if ((t.isEmpty && photo == null) || _sending) return;
-    setState(() => _sending = true);
-    try {
-      final r = await BotApi.I.tgu('send', {'chat': widget.id, 'text': t, if (photo != null) 'data': base64Encode(photo)});
-      _text.clear();
-      _merge(_read(r));
-      if (_scroll.hasClients) _scroll.jumpTo(0);
-    } catch (e) {
-      if (mounted) _toast(context, _msg(e));
-    }
-    if (mounted) setState(() => _sending = false);
-  }
-
-  Future<void> _photo() async {
-    final x = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1600, maxHeight: 2400, imageQuality: 82);
-    if (x == null || !mounted) return;
-    await _send(await x.readAsBytes());
-  }
-
-  Widget _bubble(Map<String, dynamic> m) {
-    final mine = m['o'] == 1, text = tgCaption(m), name = (m['n'] ?? '').toString();
-    return Align(
-      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-      child: GestureDetector(
-        onLongPress: text.isEmpty
-            ? null
-            : () {
-                Clipboard.setData(ClipboardData(text: text));
-                _toast(context, tx('Copied'));
-              },
-        child: Container(
-          margin: const EdgeInsets.symmetric(vertical: 3),
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-          constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
-          decoration: BoxDecoration(color: mine ? VC.green : VC.card, borderRadius: BorderRadius.circular(16), border: mine ? null : Border.all(color: VC.line)),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (!mine && widget.type == 'group' && name.isNotEmpty) Text(name, style: const TextStyle(color: _blue, fontSize: 12, fontWeight: FontWeight.w700)),
-            if (m['f'] is Map) TgMedia(key: ValueKey((m['f'] as Map)['id']), f: m['f'] as Map, mine: mine, text: (m['t'] ?? '').toString()),
-            if (text.isNotEmpty) Padding(padding: EdgeInsets.only(top: m['f'] is Map ? 6 : 0), child: Text(text, style: TextStyle(color: mine ? VC.on : VC.text, fontSize: 15))),
-            const SizedBox(height: 2),
-            Text(_when(((m['at'] as num?) ?? 0).toInt()), style: TextStyle(fontSize: 10.5, color: mine ? VC.on.withAlpha(180) : VC.sub)),
-          ]),
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(
-          titleSpacing: 0,
-          title: Row(children: [
-            TgAvatar(chat: widget.id, title: widget.title, type: widget.type, size: 38, account: true),
-            const SizedBox(width: 10),
-            Expanded(child: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18))),
-          ]),
-        ),
-        body: Column(children: [
-          if (_err.isNotEmpty) Padding(padding: const EdgeInsets.all(8), child: Text(_err, textAlign: TextAlign.center, style: TextStyle(color: VC.red, fontSize: 12.5))),
-          Expanded(
-            child: _loading
-                ? Center(child: CircularProgressIndicator(color: VC.green))
-                : ListView.builder(
-                    controller: _scroll,
-                    reverse: true,
-                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-                    itemCount: _msgs.length + (_older ? 1 : 0),
-                    itemBuilder: (_, i) => i == _msgs.length
-                        ? Padding(padding: const EdgeInsets.all(10), child: Center(child: CircularProgressIndicator(strokeWidth: 2, color: VC.green)))
-                        : KeyedSubtree(key: ValueKey(_id(_msgs[_msgs.length - 1 - i])), child: _bubble(_msgs[_msgs.length - 1 - i])),
-                  ),
-          ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(4, 6, 8, 8),
-              child: Row(children: [
-                IconButton(tooltip: tx('Photo'), onPressed: _sending ? null : _photo, icon: const Icon(Icons.add_photo_alternate_rounded, color: _blue)),
-                Expanded(
-                  child: TextField(
-                    controller: _text,
-                    minLines: 1,
-                    maxLines: 5,
-                    decoration: InputDecoration(
-                      hintText: tx('Message'),
-                      filled: true,
-                      fillColor: VC.card,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                IconButton.filled(
-                  style: IconButton.styleFrom(backgroundColor: VC.green),
-                  onPressed: _sending ? null : () => _send(),
-                  icon: _sending ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: VC.on)) : Icon(Icons.send_rounded, color: VC.on),
-                ),
-              ]),
-            ),
-          ),
-        ]),
-      );
 }

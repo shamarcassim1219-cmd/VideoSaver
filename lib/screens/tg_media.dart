@@ -79,7 +79,7 @@ class TgMedia extends StatelessWidget {
   Widget build(BuildContext context) {
     final k = (f['k'] ?? '').toString(), id = (f['id'] ?? '').toString(), th = (f['th'] ?? '').toString();
     final big = f['big'] == true;
-    final fg = mine ? Colors.white : VC.text;
+    final fg = mine ? VC.on : VC.text;
     switch (k) {
       case 'photo':
         return GestureDetector(

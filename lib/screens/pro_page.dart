@@ -84,8 +84,8 @@ Future<void> loadProTools() async {
 
 /// What is free, or what Pro adds, each with a few words about it. [small] = only the names in two columns; a tap shows the rest.
 class FeatureCard extends StatefulWidget {
-  final bool pro, small;
-  const FeatureCard({super.key, required this.pro, this.small = false});
+  final bool pro, small, tg; // [tg] = what the Telegram part opens
+  const FeatureCard({super.key, required this.pro, this.small = false, this.tg = false});
   @override
   State<FeatureCard> createState() => _FeatureCardState();
 }
@@ -96,6 +96,22 @@ class _FeatureCardState extends State<FeatureCard> {
 
   /// (icon, name, a few words, what a tap shows)
   List<(IconData, String, String, String)> get _lines {
+    if (widget.tg) {
+      return [
+        (Icons.chat_bubble_rounded, tx('All of Telegram here'), tx('Chats, photos, voice, reactions, files'), ''),
+        (Icons.delete_sweep_rounded, tx('Deleted messages'), tx('See what was deleted'), ''),
+        (Icons.edit_note_rounded, tx('Edited messages'), tx('See what stood there before'), ''),
+        (Icons.timer_rounded, tx('View once'), tx('Saved for you'), ''),
+        (Icons.visibility_off_rounded, tx('Ghost mode'), tx('Nobody knows that you read it'), ''),
+        (Icons.online_prediction_rounded, tx('Online alerts'), tx('Know when somebody comes online'), ''),
+        (Icons.amp_stories_rounded, tx('Stories'), tx('See and save them without a trace'), ''),
+        (Icons.quickreply_rounded, tx('Auto reply'), tx('Answers while you are busy'), ''),
+        (Icons.record_voice_over_rounded, tx('Voice changer'), tx('Say it in another voice'), ''),
+        (Icons.manage_search_rounded, tx('Word alerts'), tx('Your words in any group'), ''),
+        (Icons.local_fire_department_rounded, tx('Gone by itself'), tx('Messages that delete themselves'), ''),
+        (Icons.handyman_rounded, tx('{n} more tools', {'n': '8'}), '', [tx('Voice to text'), tx('Translate'), tx('Send later'), tx('Forward without the name'), tx('When was it read?'), tx('Strangers'), tx('Cleaner'), tx('My report')].join('  ·  ')),
+      ];
+    }
     // iOS gives no app the sound of a call
     bool has(String k) => proTools.contains(k) == widget.pro && !toolsOff.contains(k) && !(isIos && k == 'callrec');
     final more = [for (final k in proKnown) if (has(k) && !const {'chats', 'statuses', 'voice', 'vcall'}.contains(k)) featureName(k)];
@@ -152,7 +168,7 @@ class _FeatureCardState extends State<FeatureCard> {
             padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Row(children: [
-                Expanded(child: Text(widget.small ? tx('What Pro gives you') : widget.pro ? 'Pro' : tx('Free'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: widget.pro ? VC.green : VC.sub))),
+                Expanded(child: Text(widget.small ? (widget.tg ? 'Telegram' : 'WhatsApp') : widget.pro ? 'Pro' : tx('Free'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: widget.pro ? VC.green : VC.sub))),
                 if (widget.small) Icon(_small ? Icons.expand_more_rounded : Icons.expand_less_rounded, color: VC.sub),
               ]),
               const SizedBox(height: 5),
