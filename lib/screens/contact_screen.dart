@@ -4,9 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../core/look.dart';
 import '../core/bot_api.dart';
-import '../core/config.dart';
 import '../core/lang.dart';
-import '../core/native.dart';
 import '../core/theme.dart';
 import 'settings_screen.dart' show SupportUnread;
 import 'support_screen.dart';
@@ -28,32 +26,6 @@ class ContactScreen extends StatefulWidget {
   const ContactScreen({super.key});
   @override
   State<ContactScreen> createState() => _ContactScreenState();
-}
-
-/// "Report a bug": the phone's mail app opens with the app and the phone already written in it, to the email set in Shamar (Contact links).
-Future<void> reportBug(BuildContext context) async {
-  String mail() => BotApi.linkCache.where((l) => l['kind'] == 'email').map((l) => (l['url'] ?? '').toString().replaceFirst('mailto:', '')).firstOrNull ?? '';
-  var to = mail();
-  try {
-    if (to.isEmpty) await BotApi.I.links().timeout(const Duration(seconds: 8));
-  } catch (_) {}
-  to = mail();
-  final os = isIos ? 'iPhone' : 'Android';
-  var phone = os, system = '', build = 0;
-  try {
-    phone = await Native.deviceName();
-    build = await Native.versionCode();
-    system = await Native.osVersion();
-  } catch (_) {}
-  final body = 'App: ${Config.appName} $os ${Config.appVersion}${build > 0 ? ' ($build)' : ''}\n$os: $system\nPhone: $phone\n\nWhat happened:\n\n\nWhat you did before it:\n\n';
-  var ok = false;
-  if (to.isNotEmpty) {
-    try {
-      ok = await launchUrl(Uri.parse('mailto:$to?subject=${Uri.encodeComponent('[${Config.appName} bug] $os ${Config.appVersion}')}&body=${Uri.encodeComponent(body)}'), mode: LaunchMode.externalApplication);
-    } catch (_) {}
-  }
-  // no email is set, or this phone has no mail app: the report page of the app
-  if (!ok && context.mounted) await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ReportScreen()));
 }
 
 class _ContactScreenState extends State<ContactScreen> {
@@ -208,7 +180,7 @@ class _ContactScreenState extends State<ContactScreen> {
               _group([
                 for (final l in mails)
                   _row(Icons.mail_rounded, linkLook('email').$2, tx('Email'), (l['url'] ?? '').toString().replaceFirst('mailto:', ''), () => _go(l)),
-                _row(Icons.bug_report_rounded, const Color(0xFFE5483D), tx('Report a bug'), '', () => reportBug(context)),
+                _row(Icons.report_problem_rounded, const Color(0xFFE08A00), tr('report'), '', () => _open(const ReportScreen())),
                 _row(Icons.mark_chat_read_rounded, const Color(0xFF5E5CE6), tr('myMessages'), '', () => _open(const MyMessagesScreen()),
                     badge: SupportUnread.I.reports),
               ]),

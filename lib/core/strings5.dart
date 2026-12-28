@@ -776,7 +776,6 @@ const Map<String, List<String>> kUi = {
   'Get Pro': ['Pro ගන්න', 'Pro வாங்கு'],
   'Keep the data of WhatsApp off on this phone.': ['මේ phone එකේ WhatsApp එකේ data off කරලා තියන්න.', 'இந்த phone-ல் WhatsApp data-வை off செய்து வைக்கவும்.'],
   'Keep the data of WhatsApp off on this phone. With a VPN: Force stop WhatsApp.': ['මේ phone එකේ WhatsApp එකේ data off කරලා තියන්න. VPN එකක් on නම්: WhatsApp එක Force stop කරන්න.', 'இந்த phone-ல் WhatsApp data-வை off செய்து வைக்கவும். VPN இருந்தால்: WhatsApp-ஐ Force stop செய்யவும்.'],
-  'Report a bug': ['Bug එකක් කියන්න', 'பிழையைப் புகாரளி'],
   'Contact us': ['අපිව සම්බන්ධ කරගන්න', 'எங்களைத் தொடர்பு கொள்ளுங்கள்'],
   'Other ways': ['වෙනත් ක්‍රම', 'வேறு வழிகள்'],
   'Find us': ['අපිව හොයාගන්න', 'எங்களைக் கண்டறியுங்கள்'],

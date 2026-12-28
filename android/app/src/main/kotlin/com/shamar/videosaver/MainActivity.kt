@@ -269,7 +269,6 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "deviceId" -> result.success(deviceId(this))
                     "deviceName" -> result.success(deviceName())
-                    "osVersion" -> result.success("${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
                     "versionCode" -> result.success(versionCode())
                     "sigHash" -> result.success(sigHash())
                     "integrityFlags" -> result.success(integrityFlags())
