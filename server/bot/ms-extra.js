@@ -15,6 +15,7 @@ let pay = { payments: [], bank: { holder: '', account: '', bank: '', branch: '',
 let sup = { threads: [] }
 
 const now = () => Date.now()
+const NOTICE_BASE = (process.env.PUBLIC_URL || 'https://bot.zanebot.online').replace(/\/+$/, '')
 const id8 = () => crypto.randomBytes(6).toString('hex')
 const file = (n) => path.join(C.dataDir, n)
 const upDir = () => path.join(C.dataDir, 'uploads')
@@ -446,6 +447,8 @@ export async function appExtra(req, res, url, body) {
     return send(res, 200, { ok: true, ...wInfo() }), true
   }
 
+  // a picture the admin sent with an app notification: public, so every phone can load it
+  if (p === '/api/notice/img') return sendPicture(res, url.searchParams.get('name') || ''), true
   // ---- support ----
   if (!p.startsWith('/api/support/')) return false
   if (!dev) return send(res, 400, { error: 'no_device' }), true
@@ -557,11 +560,27 @@ function setAmount(x, v) {
 export async function adminExtra(req, res, url) {
   const p = url.pathname
   const send = C.send
-  const mineRoute = p === '/admin/paycfg' || p === '/admin/logo' || p === '/admin/sales' || p.startsWith('/admin/payments') || p.startsWith('/admin/support') || p === '/admin/wallet' || p === '/admin/wallet/adjust' || p === '/admin/device/free' || p === '/admin/device/resets'
+  const mineRoute = p === '/admin/paycfg' || p === '/admin/logo' || p === '/admin/sales' || p === '/admin/notify' || p.startsWith('/admin/payments') || p.startsWith('/admin/support') || p === '/admin/wallet' || p === '/admin/wallet/adjust' || p === '/admin/device/free' || p === '/admin/device/resets'
   if (!mineRoute) return false
   const q = Object.fromEntries(url.searchParams)
   const body = req.method === 'POST' ? await C.readBody(req, p === '/admin/logo' ? 4_000_000 : 40_000) : q
 
+  if (p === '/admin/notify') {
+    if (req.method === 'POST') {
+      const title = String(body.title || '').trim().slice(0, 80), text = String(body.body || '').trim().slice(0, 500)
+      if (!title || !text) return send(res, 400, { error: 'empty', message: 'Write a title and a message.' }), true
+      let img = ''
+      if (body.image) { const r = savePicture(body.image, 'notice'); if (r.error) return send(res, 400, { error: r.error, message: 'That photo cannot be used. Send a JPG, PNG or WebP picture.' }), true; img = r.name }
+      const link = String(body.url || '').trim().slice(0, 300)
+      const data = { type: 'notice', title, body: text, open: '', at: String(now()) }
+      if (/^https?:\/\//.test(link)) data.url = link
+      if (img) data.img = `${NOTICE_BASE}/api/notice/img?name=${encodeURIComponent(img)}`
+      Promise.resolve(C.sendFcmTopic?.('msbot', data)).catch(() => {})
+      sup.notice = { title, at: now(), img }
+      saveSup()
+    }
+    return send(res, 200, { ok: true, ready: C.fcmReady ? C.fcmReady() : true, last: sup.notice || null }), true
+  }
   if (p === '/admin/paycfg') {
     if (req.method === 'POST') {
       for (const k of ['holder', 'account', 'bank', 'branch', 'note']) if (body[k] != null) pay.bank[k] = String(body[k]).slice(0, k === 'note' ? 300 : 80)

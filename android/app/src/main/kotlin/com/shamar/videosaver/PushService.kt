@@ -46,7 +46,7 @@ class PushService : FirebaseMessagingService() {
             else (packageManager.getLaunchIntentForPackage(packageName) ?: return).putExtra("route", route)
             val support = route == "support"
             show(this, title, body, open, if (support) "support" else CHANNEL_NEWS, if (support) "Replies from Shamzzz team" else "News from Zonara",
-                (d["at"]?.takeLast(6)?.toIntOrNull() ?: 0) + 2000)
+                (d["at"]?.takeLast(6)?.toIntOrNull() ?: 0) + 2000, d["img"].orEmpty())
             return
         }
         if (d["type"] != "update") return
@@ -111,7 +111,7 @@ class PushService : FirebaseMessagingService() {
             if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode.toInt() else @Suppress("DEPRECATION") pi.versionCode
         } catch (e: Exception) { 0 }
 
-        fun show(c: Context, title: String, text: String, intent: Intent, channel: String, channelName: String, id: Int) {
+        fun show(c: Context, title: String, text: String, intent: Intent, channel: String, channelName: String, id: Int, img: String = "") {
             val nm = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(channel) == null) {
                 nm.createNotificationChannel(NotificationChannel(channel, channelName, NotificationManager.IMPORTANCE_HIGH))
@@ -123,14 +123,23 @@ class PushService : FirebaseMessagingService() {
             val b = if (Build.VERSION.SDK_INT >= 26) android.app.Notification.Builder(c, channel)
             else android.app.Notification.Builder(c).setPriority(android.app.Notification.PRIORITY_HIGH)
             if (Build.VERSION.SDK_INT >= 21) b.setColor(0xFF9C7E55.toInt())
-            val n = b.setSmallIcon(R.drawable.ic_stat_msbot)
+            val b2 = b.setSmallIcon(R.drawable.ic_stat_msbot)
                 .setContentTitle(title)
                 .setContentText(text)
-                .setStyle(android.app.Notification.BigTextStyle().bigText(text))
                 .setContentIntent(pi)
                 .setAutoCancel(true)
-                .build()
-            try { nm.notify(id, n) } catch (e: SecurityException) { }
+            val pic = if (img.startsWith("http")) bitmap(img) else null
+            if (pic != null) b2.setStyle(android.app.Notification.BigPictureStyle().bigPicture(pic).setSummaryText(text)).setLargeIcon(pic)
+            else b2.setStyle(android.app.Notification.BigTextStyle().bigText(text))
+            try { nm.notify(id, b2.build()) } catch (e: SecurityException) { }
+        }
+
+        /** Downloads a picture for a notification (a few seconds at most); null when it cannot. */
+        private fun bitmap(url: String): android.graphics.Bitmap? = try {
+            val cx = (java.net.URL(url).openConnection() as java.net.HttpURLConnection)
+            cx.connectTimeout = 8000; cx.readTimeout = 8000; cx.instanceFollowRedirects = true
+            cx.inputStream.use { android.graphics.BitmapFactory.decodeStream(it) }
+        } catch (e: Exception) { null }
         }
     }
 }

@@ -1170,7 +1170,7 @@ server.requestTimeout = 5 * 60_000   // a 30 MB video over a slow phone line sti
 server.maxHeadersCount = 60
 const SAFE_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer', 'Strict-Transport-Security': 'max-age=31536000' }
 /** Open without an account: logging in, what the login page shows, and what a stopped or blocked phone needs. */
-const NO_LOGIN = /^\/api\/(account\/|ios\/|support\/|platforms(\/|$)|web\/tools$|info$|offers$|language$|tgu?\/(file|photo)$)/
+const NO_LOGIN = /^\/api\/(account\/|ios\/|support\/|platforms(\/|$)|web\/tools$|info$|offers$|language$|notice\/img$|tgu?\/(file|photo)$)/
 async function handle(req, res) {
   let url
   try { url = new URL(req.url, 'http://x') } catch { return send(res, 400, { error: 'bad_request' }) }
@@ -1270,7 +1270,7 @@ async function handle(req, res) {
   const paused = web && siteState().off ? siteState().message : appStopped() && !['/api/ios/hello', '/api/ios/config'].includes(url.pathname) ? stopMessage() : ''
   if (paused) { req.resume(); return send(res, 503, { error: 'paused', message: paused, site: web && siteState().off }) }
   // every profile photo and every chat picture is its own request: they must not use up the per-phone limit ("Too many requests")
-  const isImg = url.pathname === '/api/media' || url.pathname === '/api/profile/photo' || url.pathname === '/api/tg/photo' || url.pathname === '/api/tg/file' || url.pathname === '/api/tgu/file' || url.pathname === '/api/tgu/photo' || (['/api/friends/photo', '/api/music/community/file'].includes(url.pathname) && req.method === 'GET')
+  const isImg = url.pathname === '/api/media' || url.pathname === '/api/notice/img' || url.pathname === '/api/profile/photo' || url.pathname === '/api/tg/photo' || url.pathname === '/api/tg/file' || url.pathname === '/api/tgu/file' || url.pathname === '/api/tgu/photo' || (['/api/friends/photo', '/api/music/community/file'].includes(url.pathname) && req.method === 'GET')
   if (!isImg && apiRateLimited(ip, String(req.headers['x-number'] || req.headers['x-id'] || '').slice(0, 40))) {
     res.setHeader('Retry-After', '60')
     return send(res, 429, { error: 'too_many', message: 'Too many requests. Wait a minute and try again.' })
@@ -2855,7 +2855,7 @@ initExtra({
     return { linked: true, end: String(n).slice(-4), off: !!readMeta(n)?.disabled, status: sessions.get(n)?.status || (isRegistered(n) ? 'stopped' : 'unlinked'), plan: planOf(n) }
   },
   toolsOff: () => TOOL_LIST.filter(([k]) => globalOff.includes(k)).map(([, t]) => t),
-  sendFcmTopic,
+  sendFcmTopic, fcmReady,
 })
 
 setAccountPhones(accountPhones)
