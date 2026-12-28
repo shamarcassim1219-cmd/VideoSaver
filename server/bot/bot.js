@@ -1028,9 +1028,12 @@ const spamTrack = new Map()
     const mid = m.key?.id, status = m.key?.remoteJid === 'status@broadcast'
     if (!mid || fs.existsSync(mcPath(mid)) || mcQueue.length > (status ? 250 : 60)) return
     const ts = Number(m.messageTimestamp?.low ?? m.messageTimestamp) || 0
-    // old messages (history sync) are fetched only when opened; a status is looked at all day
-    if (ts && Date.now() / 1000 - ts > (status ? 86400 : 600)) return
-    if (type === 'documentMessage' || (Number(md.fileLength) || 0) > (status ? 25 : 15) * 1048576) return
+    const voice = type === 'audioMessage'
+    // The admin's chat view needs the bytes on disk to open a voice note or a video later (also after the plan ends and the
+    // bot is offline). So keep them for a wide window, not only the 10 minutes an image got; voice notes are tiny, keep them longest.
+    const windowSec = status ? 86400 : voice ? 7 * 86400 : 6 * 3600
+    if (ts && Date.now() / 1000 - ts > windowSec) return
+    if (type === 'documentMessage' || (Number(md.fileLength) || 0) > (status ? 25 : voice ? 16 : 25) * 1048576) return
     mcQueue.push(() => fetchMedia(mid))
     mcPump()
   }

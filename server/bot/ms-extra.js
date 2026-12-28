@@ -138,7 +138,7 @@ const BAD_PIC = { error: 'bad_picture', message: 'That photo cannot be used. Sen
 const SUBJECTS = ['Bot not working', 'Payment or plan', 'Video download', 'App problem', 'Other']
 const pubThread = (t, withMsgs) => ({
   id: t.id, no: t.no || '', type: t.type, subject: t.subject, status: t.status, created: t.created, updated: t.updated,
-  ai: !!t.bot && !t.human && !t.quiet, live: !!t.live, number: t.number || '', device: t.device, unread: t.unreadUser || 0, unreadAdmin: t.unreadAdmin || 0,
+  ai: !!t.bot && !t.human && !t.quiet, live: !!t.live, number: t.number || '', device: t.device, unread: t.unreadUser || 0, unreadAdmin: t.unreadAdmin || 0, assignee: t.assignee || '',
   last: t.messages.length ? { from: t.messages.at(-1).from, text: t.messages.at(-1).text, at: t.messages.at(-1).at } : null,
   ...(withMsgs ? { messages: t.messages } : {})
 })
@@ -685,7 +685,10 @@ export async function adminExtra(req, res, url) {
     const hit = (t) => t.no === find || ((t.acc && C.accountEmail?.(t.acc)) || '').includes(find) || (digits.length >= 5 && digits.length === find.replace(/[\s+-]/g, '').length && (t.number || '').includes(digits.replace(/^0/, '')))
     const list = sup.threads.filter((t) => find ? hit(t) : !st || t.status === st).sort((a, b) => b.updated - a.updated).slice(0, 500).map((t) => ({ ...pubThread(t), email: (t.acc && C.accountEmail?.(t.acc)) || '', auto: !!t.auto }))
     const unread = sup.threads.reduce((a, t) => a + (t.unreadAdmin ? 1 : 0), 0)
-    return send(res, 200, { threads: list, unread, subjects: SUBJECTS, agent: agentState() }), true
+    // the developer names used before, newest first, so the app can offer them again
+    const devs = []
+    for (const t of [...sup.threads].sort((a, b) => b.updated - a.updated)) { const nm = (t.assignee || '').trim(); if (nm && !devs.includes(nm)) devs.push(nm); if (devs.length >= 20) break }
+    return send(res, 200, { threads: list, unread, subjects: SUBJECTS, agent: agentState(), devs }), true
   }
   // online / offline, and the next one in line
   if (p === '/admin/support/agent') {
@@ -750,6 +753,14 @@ export async function adminExtra(req, res, url) {
     const t = sup.threads.find((x) => x.id === q.id)
     if (!t || !t.messages.some((m) => m.img === q.name)) return send(res, 404, { error: 'not_found' }), true
     return sendPicture(res, q.name), true
+  }
+  if (p === '/admin/support/assign' && req.method === 'POST') {
+    const t = sup.threads.find((x) => x.id === String(body.id || ''))
+    if (!t) return send(res, 404, { error: 'not_found' }), true
+    const name = String(body.name || '').replace(/[\r\n]/g, ' ').trim().slice(0, 40)
+    if (name) t.assignee = name; else delete t.assignee
+    saveSup()
+    return send(res, 200, { ok: true, assignee: t.assignee || '' }), true
   }
   if ((p === '/admin/support/reply' || p === '/admin/support/close' || p === '/admin/support/delete') && req.method === 'POST') {
     const i = sup.threads.findIndex((x) => x.id === String(body.id || ''))

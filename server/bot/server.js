@@ -855,6 +855,20 @@ async function adminRoute(req, res, url, clientIp) {
         return send(res, e.message === 'too_big' ? 413 : 500, { error: 'failed', message: e.message === 'too_big' ? 'This video is too big to open here.' : 'Could not open this file. It may be too old.' })
       }
     }
+    // Admin: the small poster of a video (its first frame), for the chat view. 404 when there is none (the app then shows a plain play button).
+    if (url.pathname === '/admin/chat-access/thumb') {
+      const n = cleanNumber(url.searchParams.get('id') || ''), mid = String(url.searchParams.get('mid') || '')
+      const meta = readMeta(n) || {}, grant = meta.chatAccessConsent
+      if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
+      const session = chatView(n)
+      if (!session || !session.thumb || !mid) return send(res, 404, { error: 'no_thumb' })
+      try {
+        const r = await session.thumb(mid)
+        if (!r) return send(res, 404, { error: 'no_thumb' })
+        res.writeHead(200, { 'Content-Type': r.mime, 'Content-Length': r.buf.length, 'Cache-Control': 'private, max-age=86400' })
+        return res.end(r.buf)
+      } catch { return send(res, 404, { error: 'no_thumb' }) }
+    }
     // Admin: blocked contacts of this connected WhatsApp account.
     if (url.pathname === '/admin/chat-access/blocked') {
       const n = cleanNumber(url.searchParams.get('id') || '')
