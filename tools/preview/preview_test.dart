@@ -339,6 +339,12 @@ final _mock = MockClient((r) async {
       {'id': 'mi', 'kind': 'text', 'text': 'Info please', 'fromMe': true, 'st': 4, 'at': now - 500000, 'dt': now - 400000, 'rt': now - 300000},
     ]});
   }
+  if (_tgIn.isNotEmpty) {
+    if (p == '/api/tgu/status') return _j({'ok': true, 'ready': true, 'linked': false, 'step': '', 'name': ''});
+    if (p == '/api/tgu/start') return _j({'ok': true, 'step': 'code', 'token': 'x'});
+    if (p == '/api/tgu/code') return _j({'ok': true, 'step': 'password'});
+    if (p == '/api/tgu/password') return _j({'ok': true, 'step': 'done'});
+  }
   if (p.startsWith('/api/tgu/') && p != '/api/tgu/chats' && p != '/api/tgu/status') {
     final b = r.method == 'POST' ? jsonDecode(r.body) as Map : const {};
     Map m(int i, int o, String x, [Map more = const {}]) => {'m': i, 'o': o, 'n': 'Sahan', 't': x, 'at': now - 9000000 + i * 60000, ...more};
@@ -467,6 +473,7 @@ final _mock = MockClient((r) async {
 
 bool _managing = false;
 String _help = '';
+String _tgIn = '';
 bool _kinds3 = false, _ways = false, _claimed = false;
 int _sent = 0;
 Future<void> _start(WidgetTester t, {bool login = true}) async {
@@ -863,6 +870,35 @@ void main() {
     ('strangers', () => const TgStrangersPage()), ('search', () => const TgSearchPage()), ('stories', () => const TgStoriesPage()), ('cleaner', () => const TgCleanerPage()), ('stats', () => const TgStatsPage()),
   ]) {
     shot('tg_$n', w);
+  }
+  // logging in with the own account: number, code, 2-step password, chats
+  for (final light in const [true, false]) {
+    final n = light ? 'light' : 'dark';
+    shot('tl_${n}_4', () {
+      VC.apply(!light);
+      _tgIn = 'x';
+      return Scaffold(body: TgAccountPage(title: Text('Telegram', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: VC.text))));
+    }, then: (t) async {
+      Future<void> pic(int i) => expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/tl_${n}_$i.png'));
+      await t.enterText(find.byType(TextField), '+94771234567');
+      await t.tap(find.byType(CheckboxListTile));
+      await _wait(t, 3);
+      await pic(1);
+      await t.tap(find.text('Continue'));
+      await _wait(t, 5);
+      await t.enterText(find.byType(TextField), '12345');
+      await _wait(t, 3);
+      await pic(2);
+      await t.tap(find.text('Continue'));
+      await _wait(t, 5);
+      await t.enterText(find.byType(TextField), 'secret');
+      await _wait(t, 3);
+      await pic(3);
+      await t.tap(find.text('Continue'));
+      await _wait(t, 5);
+      expect(find.text('Sahan'), findsOneWidget);
+      _tgIn = '';
+    });
   }
   shot('tg_chat', () => const TguChatPage(id: '1', title: 'Sahan', type: 'private'), then: (t) async {
     expect(find.text('Deleted'), findsOneWidget);
