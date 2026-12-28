@@ -272,6 +272,11 @@ export function accountsForNumber(n) {
     .filter((a) => (a.numbers || []).includes(n))
     .map((a) => ({ email: a.email, tier: proNow(a) ? a.tier : null, pro: proNow(a), tierUntil: a.tierUntil || 0, ...signedIn(a) }))
 }
+/** Pro given to an email account counts for the number that runs on it (planOf asks this before a bot is locked). */
+export const numberAccountPro = (n) => {
+  const o = numberOwner(n)
+  return Object.values(db.byEmail).some((a) => proNow(a) && (a.numbers || []).includes(n) && (!isAcc(o) || o === accId(a.email)))
+}
 /** Remembers which WhatsApp numbers belong to the account (n was already checked with the bot's own token). */
 export function linkAccountNumber(req, n) {
   const email = accountByToken(req?.headers?.['x-account-token'])
@@ -384,14 +389,21 @@ const otpEmailHtml = (code) => `
 // Returns true only when the provider accepted the message. OTPs are never exposed through admin APIs
 // or server logs. A timeout prevents a slow provider from tying up an API request indefinitely.
 const sendOtpEmail = (email, code) => sendMail(email, 'Your Zonara verification code', otpEmailHtml(code))
-async function sendMail(email, subject, htmlContent) {
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
+/** A problem somebody reported in the app, as an email to the team ([to] is set in Shamar). An answer to it goes to the person. */
+export const reportMail = (to, { subject, text, from = '', number = '', info = '', no = '' }) => sendMail(to, `[Zonara] ${subject}${no ? ' #' + no : ''}`.replace(/[\r\n]+/g, ' ').slice(0, 150), `
+<div style="font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;font-size:15px;color:#18231F;">
+  <p style="white-space:pre-wrap;margin:0 0 18px;">${esc(text) || '(photo)'}</p>
+  <p style="color:#6D736F;font-size:13px;margin:0;">${[from, number && '+' + number, info, no && 'Help ID ' + no].filter(Boolean).map(esc).join('<br>')}</p>
+</div>`.trim(), isEmail(from) ? from : '')
+async function sendMail(email, subject, htmlContent, replyTo = '') {
   if (!EMAIL_CONFIGURED) return 'failed'
   try {
     const r = await fetch(process.env.EMAIL_TEST_URL || 'https://api.brevo.com/v3/smtp/email', {
       method: 'POST',
       headers: { 'api-key': EMAIL_API_KEY, 'Content-Type': 'application/json', accept: 'application/json' },
       signal: AbortSignal.timeout(10000),
-      body: JSON.stringify({ sender: { email: EMAIL_FROM, name: EMAIL_FROM_NAME }, to: [{ email }], subject, htmlContent }),
+      body: JSON.stringify({ sender: { email: EMAIL_FROM, name: EMAIL_FROM_NAME }, to: [{ email }], ...(replyTo ? { replyTo: { email: replyTo } } : {}), subject, htmlContent }),
     })
     if (r.ok) return 'sent'
     console.warn(`[account email] Email provider rejected the send (HTTP ${r.status}).`)

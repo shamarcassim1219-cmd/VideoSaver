@@ -6,7 +6,6 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../core/bot_api.dart';
 import '../core/config.dart';
@@ -23,30 +22,17 @@ void _toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
   ..showSnackBar(SnackBar(content: Text(m)));
 
-/// The report as an email in the phone's own mail app, to the email set in Shamar (Email and links): what was written, with the app
-/// and the phone under it. False: no email is set there, or this phone has no mail app.
-Future<bool> mailReport(String subject, String text) async {
-  String mail() => BotApi.linkCache.where((l) => l['kind'] == 'email').map((l) => (l['url'] ?? '').toString().replaceFirst('mailto:', '')).firstOrNull ?? '';
+/// The app, the system and the phone, for the team.
+Future<String> _phoneInfo() async {
+  final os = isIos ? 'iPhone' : 'Android';
   try {
-    await BotApi.I.links().timeout(const Duration(seconds: 6)); // the address may be a new one
-  } catch (_) {}
-  final to = mail(), os = isIos ? 'iPhone' : 'Android';
-  if (to.isEmpty) return false;
-  var phone = os, system = '', build = 0;
-  try {
-    phone = await Native.deviceName();
-    system = await Native.osVersion();
-    build = await Native.versionCode();
-  } catch (_) {}
-  final body = '$text\n\n\nApp: ${Config.appName} $os ${Config.appVersion}${build > 0 ? ' ($build)' : ''}\n$os: $system\nPhone: $phone';
-  try {
-    return await launchUrl(Uri.parse('mailto:$to?subject=${Uri.encodeComponent('[${Config.appName}] $subject')}&body=${Uri.encodeComponent(body)}'), mode: LaunchMode.externalApplication);
+    return '${Config.appName} ${Config.appVersion} (${await Native.versionCode()}) · $os ${await Native.osVersion()} · ${await Native.deviceName()}';
   } catch (_) {
-    return false;
+    return '${Config.appName} ${Config.appVersion} · $os';
   }
 }
 
-/// Report a problem: pick a subject, write, submit: the mail app opens with all of it. Where that cannot be, it goes to Shamar -> Help.
+/// Report a problem: pick a subject, write, submit. The server sends it to the team by email, and it stands in Shamar -> Help.
 class ReportScreen extends StatefulWidget {
   const ReportScreen({super.key});
   @override
@@ -69,8 +55,7 @@ class _ReportScreenState extends State<ReportScreen> {
     if (t.isEmpty) return _toast(context, tr('describe'));
     setState(() => _busy = true);
     try {
-      if (await mailReport(_subject, t)) return; // what was written stays here until the page is left
-      final th = await BotApi.I.newThread('report', _subject, t, info: 'v${Config.appVersion}');
+      final th = await BotApi.I.newThread('report', _subject, t, info: await _phoneInfo());
       if (!mounted) return;
       _toast(context, tr('reportSent'));
       Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => ThreadScreen(threadId: th['id'] as String)));

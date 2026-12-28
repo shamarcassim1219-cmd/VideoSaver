@@ -404,6 +404,7 @@ final _mock = MockClient((r) async {
   }
   if (p == '/api/promo/offer') { _claimed = true; return _j({'ok': true, 'code': 'NEWYEAR', 'percent': 20, 'until': now + 5 * 86400000}); }
   if (p == '/api/account/exists') return _j({'ok': true, 'exists': r.body.contains('kasun'), 'google': false});
+  if (p == '/api/support/new') { _reports.add(r.body); return _j({'ok': true, 'thread': {'id': 'r1', 'no': '482915', 'type': 'report', 'subject': 'Bot not working', 'status': 'open', 'updated': now, 'messages': [{'from': 'user', 'text': 'Song & video stops', 'at': now}]}}); }
   if (p == '/api/support/send') { _sent++; return http.Response(jsonEncode({'error': 'x', 'message': 'No line'}), 500); }
   if (p == '/api/pay/info') {
     return _j({'offers': [{'id': 'd1', 'name': 'DAILY', 'days': 1, 'price': 'Rs. 50', 'amount': 50, 'tier': 'pro', 'maxDays': 6}, {'id': 'w1', 'name': 'WEEKLY', 'days': 7, 'price': 'Rs. 350', 'amount': 350, 'tier': 'pro', 'maxDays': 29}, {'id': 'o1', 'name': 'MONTHLY', 'days': 30, 'price': 'Rs. 500', 'amount': 500, 'tier': 'pro', 'maxDays': 90}], 'bank': {}, 'methods': [
@@ -442,6 +443,7 @@ final _mock = MockClient((r) async {
 bool _managing = false;
 String _help = '';
 bool _ways = false, _claimed = false;
+final _reports = <String>[];
 int _sent = 0;
 Future<void> _start(WidgetTester t, {bool login = true}) async {
   _size(t);
@@ -624,7 +626,7 @@ void main() {
   });
   shot('c1_contact', () => const ContactScreen(), then: (t) async {
     expect(find.text('YouTube'), findsOneWidget);
-    expect(find.text('help@example.com'), findsOneWidget);
+    expect(find.text('help@example.com'), findsNothing); // the email is not shown
     expect(find.text('Hi! How can we help?'), findsOneWidget);
     await _wait(t, 3);
   });
@@ -941,15 +943,15 @@ void main() {
   }
   shot('p5_report', () => const ReportScreen(), then: (t) async {
     final opened = <String>[];
-    BotApi.linkCache = [{'kind': 'email', 'url': 'mailto:bugs@example.com'}];
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/url_launcher'), (c) async { opened.add('${c.arguments}'); return true; });
+    _reports.clear();
     await t.enterText(find.byType(TextField), 'Song & video stops');
     await t.tap(find.byType(GreenButton));
     await _wait(t, 12);
-    debugPrint('REPORT-MAIL $opened');
-    expect(opened.length, 1);
-    expect(Uri.decodeFull(opened.first), allOf(contains('mailto:'), contains('Song'), contains('Phone:')));
-    expect(find.byType(ReportScreen), findsOneWidget);
+    debugPrint('REPORT $_reports');
+    expect(opened, isEmpty); // no mail app: the server sends it
+    expect(_reports.single, allOf(contains('Song & video stops'), contains('Bot not working')));
+    expect(find.byType(ReportScreen), findsNothing);
   });
   shot('p2_pro_free', () { proTools = {'vcall', 'voice', 'bulk'}; toolsOff = {'voice'}; return const ProPage(feature: 'bulk'); }, then: (t) async {
     addTearDown(() { proTools = {for (final k in proKnown) if (k != 'report') k}; toolsOff = {}; });

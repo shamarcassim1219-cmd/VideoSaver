@@ -273,12 +273,17 @@ function planFrom(r) {
 }
 /** The plan a number runs on = the plan of the phone it is linked from. */
 let planSource = null
+let accountPro = null
+/** f(number): is Pro on for the email account of this number? Then the bot is not locked. */
+export function setAccountPro(f) { accountPro = f }
 /** On an extra server the plan of a number comes from the main server. */
 export function setPlanSource(f) { planSource = f }
 export function planOf(n) {
   if (planSource) return planSource(n)
   if (FREE.has(n)) return { type: 'free', until: 0, active: true, tier: tierOf(n) }
-  return planFrom(getRec(n))
+  const p = planFrom(getRec(n))
+  if (p.locked && accountPro?.(n)) delete p.locked
+  return p
 }
 /** A phone's own plan (also when no number is linked): the app uses it for the PRO badges and tools. */
 export function planOfDevice(device) {

@@ -467,6 +467,7 @@ export async function appExtra(req, res, url, body) {
     sup.threads.push(t)
     if (sup.threads.length > 3000) sup.threads.splice(0, sup.threads.length - 3000)
     saveSup()
+    if (type === 'report') Promise.resolve(C.mailReport?.({ subject: t.subject, text, from: C.accountEmail(acc || dev) || '', number: t.number, info: t.info, no: t.no })).catch(() => {})
     if (t.bot) answerSoon(t)
     else C.tellAdmins?.(`📩 New ${type === 'help' ? 'help message' : 'report (' + t.subject + ')'}: ${text.slice(0, 120)}`, 'Shamar', 'inbox:' + t.id)
     return send(res, 200, { ok: true, thread: userThread(t, true) }), true

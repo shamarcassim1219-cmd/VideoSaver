@@ -169,7 +169,6 @@ class _ContactScreenState extends State<ContactScreen> {
         listenable: Listenable.merge([Lang.I, SupportUnread.I]),
         builder: (context, _) {
           final links = BotApi.linkCache;
-          final mails = links.where((l) => l['kind'] == 'email').toList();
           final social = links.where((l) => l['kind'] != 'email').toList();
           return Scaffold(
             appBar: AppBar(title: Text(tx('Contact us'), style: const TextStyle(fontWeight: FontWeight.w700))),
@@ -178,8 +177,6 @@ class _ContactScreenState extends State<ContactScreen> {
               const SizedBox(height: 20),
               SectionLabel(tx('Other ways')),
               _group([
-                for (final l in mails)
-                  _row(Icons.mail_rounded, linkLook('email').$2, tx('Email'), (l['url'] ?? '').toString().replaceFirst('mailto:', ''), () => _go(l)),
                 _row(Icons.report_problem_rounded, const Color(0xFFE08A00), tr('report'), '', () => _open(const ReportScreen())),
                 _row(Icons.mark_chat_read_rounded, const Color(0xFF5E5CE6), tr('myMessages'), '', () => _open(const MyMessagesScreen()),
                     badge: SupportUnread.I.reports),

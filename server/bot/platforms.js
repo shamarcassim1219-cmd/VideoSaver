@@ -94,8 +94,10 @@ export function readLink(text) {
   const kind = Object.keys(LINK_HOSTS).find((k) => LINK_HOSTS[k].some((d) => h === d || h.endsWith('.' + d))) || 'web'
   return { kind, url: u.href }
 }
-/** For the app: only the ones that are on. */
-export const pubLinks = () => db.links.filter((l) => l.on !== false).map(({ kind, url }) => ({ kind, url }))
+/** Where the problems reported in the app go by email ('' = none is set). It is not shown in the app. */
+export const reportTo = () => (db.links.find((l) => l.kind === 'email' && l.on !== false)?.url || '').replace(/^mailto:/, '')
+/** For the app: only the ones that are on, without the email. */
+export const pubLinks = () => db.links.filter((l) => l.on !== false && l.kind !== 'email').map(({ kind, url }) => ({ kind, url }))
 export const allLinks = () => db.links.map((l) => ({ ...l }))
 /** body: {links: [{url, on}]}: the whole list, in the order it is shown. */
 export function setLinks(body) {

@@ -14,9 +14,10 @@ const makeBot = () => { fs.mkdirSync(path.join(S, NA), { recursive: true }); fs.
 let bad = 0, n = 0
 const ok = (c, what) => { n++; if (!c) { bad++; console.log('AUDIT-FAIL ' + what) } }
 import http from 'node:http'
-const mock = { emails: [], broadcasts: [], seg: new Set(['stranger@x.lk']) }
+const mock = { reports: [], emails: [], broadcasts: [], seg: new Set(['stranger@x.lk']) }
 http.createServer((q, r) => { let t = ''; q.on('data', (d) => { t += d }); q.on('end', () => {
   const b = t ? JSON.parse(t) : {}, u = decodeURIComponent(q.url.split('?')[0]), done = (c, o) => { r.writeHead(c, { 'content-type': 'application/json' }); r.end(JSON.stringify(o)) }
+  if (u === '/brevo') { mock.reports.push(b); return done(201, { messageId: 'm' }) }
   if (u === '/emails') { mock.emails.push(b); return done(200, { id: 'e' }) }
   if (u === '/broadcasts') { mock.broadcasts.push(b); return done(200, { id: 'b' }) }
   if (u === '/segments') return done(200, q.method === 'POST' ? { id: 's1' } : { data: [], has_more: false })
@@ -24,7 +25,7 @@ http.createServer((q, r) => { let t = ''; q.on('data', (d) => { t += d }); q.on(
   if (u === '/contacts') { mock.seg.add(b.email); return done(200, { id: b.email }) }
   if (q.method === 'DELETE') { mock.seg.delete(u.split('/')[2]); return done(200, {}) }
   return done(404, { name: 'not_found' }) }) }).listen(3978, '127.0.0.1')
-const p = spawn('node', ['server.js'], { env: { RESEND_URL: 'http://127.0.0.1:3978', RESEND_API_KEY: 're_audit', PATH: process.env.PATH, HOME: R, NODE_ENV: 'production', PORT, HOST: '127.0.0.1', SESSIONS_DIR: S, PLANS_FILE: path.join(R, 'plans.json'), ADMIN_KEY: KEY, DATA_KEY: crypto.randomBytes(32).toString('hex'), REQUIRE_SIG: '0', TRUST_PROXY: '1', EMAIL_PROVIDER: 'brevo', EMAIL_API_KEY: 'x', EMAIL_FROM: 'a@audit.test', EMAIL_TEST_URL: 'http://127.0.0.1:9/', LICENSE_SERVER: 'http://127.0.0.1:9' }, stdio: ['ignore', 'pipe', 'pipe'] })
+const p = spawn('node', ['server.js'], { env: { RESEND_URL: 'http://127.0.0.1:3978', RESEND_API_KEY: 're_audit', PATH: process.env.PATH, HOME: R, NODE_ENV: 'production', PORT, HOST: '127.0.0.1', SESSIONS_DIR: S, PLANS_FILE: path.join(R, 'plans.json'), ADMIN_KEY: KEY, DATA_KEY: crypto.randomBytes(32).toString('hex'), REQUIRE_SIG: '0', TRUST_PROXY: '1', EMAIL_PROVIDER: 'brevo', EMAIL_API_KEY: 'x', EMAIL_FROM: 'a@audit.test', EMAIL_TEST_URL: 'http://127.0.0.1:3978/brevo', LICENSE_SERVER: 'http://127.0.0.1:9' }, stdio: ['ignore', 'pipe', 'pipe'] })
 let log = ''; p.stdout.on('data', (d) => { log += d }); p.stderr.on('data', (d) => { log += d })
 let ip = 1
 const call = async (url, { body, token, dev = 'android-audit-phone-0001', head = {}, method, fresh = true } = {}) => {
@@ -244,6 +245,13 @@ try {
   ok(blocked >= 5, 'passwords can be tried without a limit')
   // 600 requests in one moment: the server goes on
   const t0 = Date.now(); await Promise.all(Array.from({ length: 600 }, () => call('/api/platforms').catch(() => null))); ok(Date.now() - t0 < 20000, 'slow under load'); console.log('600 requests in ' + (Date.now() - t0) + ' ms')
+  // a reported problem goes to the email set in Shamar; the app is never told that address
+  ok((await adm('/admin/links', { links: [{ url: 'team@audit.test', on: true }, { url: 'https://example.com', on: true }] })).c === 200, 'links are not saved')
+  const seen = await call('/api/links'); ok(seen.j?.links?.length === 1 && !seen.t.includes('team@'), 'the report email is told to the app: ' + seen.t.slice(0, 120))
+  mock.reports = []
+  const rp = await call('/api/support/new', { token: TA, dev: 'android-audit-phone-000a', body: { type: 'report', subject: 'App problem', text: 'Song <b>stops</b>', info: 'Zonara 1' } }); await new Promise((k) => setTimeout(k, 600))
+  const m = mock.reports[0]; ok(rp.c === 200 && mock.reports.length === 1 && m?.to?.[0]?.email === 'team@audit.test' && m.replyTo?.email === 'a@audit.test' && m.subject.includes('App problem') && m.htmlContent.includes('&lt;b&gt;stops'), 'report email: ' + JSON.stringify(mock.reports).slice(0, 300))
+  await call('/api/support/new', { token: TA, dev: 'android-audit-phone-000a', body: { type: 'help', text: 'hello' } }); await new Promise((k) => setTimeout(k, 300)); ok(mock.reports.length === 1, 'a help chat was emailed')
   // 7. wrong admin keys are stopped
   let lock = 0; for (let i = 0; i < 9; i++) if ((await call('/admin/me', { head: { 'x-admin-key': 'no' + i }, fresh: false })).c === 429) lock++
   ok(lock >= 3, 'admin key can be guessed without a limit')
