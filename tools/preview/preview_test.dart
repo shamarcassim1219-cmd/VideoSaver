@@ -917,6 +917,8 @@ void main() {
     await _wait(t, 10);
     expect(_trAsk.where((x) => x['sent'] != null), isEmpty);
     expect(find.text('mama heta enne na'), findsOneWidget);
+    expect(find.text('Could not translate. Please try again.'), findsOneWidget);
+    await pic(4);
     _trDown = false;
     await t.pump(const Duration(seconds: 3));
     await t.tap(find.byIcon(Icons.send_rounded));
@@ -1034,7 +1036,7 @@ void main() {
     await t.runAsync(() => WaPush.I.set(on: true));
   });
   shot('c6_whatsnew', () => const WhatsNewPage(), then: (t) async {
-    for (var i = 1; i < 3; i++) {
+    for (var i = 1; i < 6; i++) {
       await t.tap(find.text('Next'));
       await _wait(t, 14);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/c6_whatsnew$i.png'));

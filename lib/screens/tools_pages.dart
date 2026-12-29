@@ -1773,7 +1773,7 @@ class _ChatPageState extends State<ChatPage> {
       p = await _preview(t);
       if (!mounted) return;
       setState(() => _sending = false);
-      if (p == null) return _toast(context, tx('Could not translate. Please try again.'));
+      if (p == null) return; // the strip says it, and the text stays
     }
     final x = p.text.isEmpty ? t : p.text;
     await ChatLang.remember(x, t);
