@@ -1351,6 +1351,12 @@ void main() {
       await _wait(t, 12);
     });
   }
+  shot('bd_badges', () => Scaffold(body: Column(children: [
+        for (final c in [VC.bg, const Color(0xFFF8F4ED), const Color(0xFFEADCC6)])
+          Expanded(child: ColoredBox(color: c, child: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+            for (final h in const [23.0, 60.0]) for (final p in const [false, true]) Padding(padding: const EdgeInsets.all(9), child: PlanBadge(premium: p, size: h)),
+          ])))),
+      ])));
   // a free account: the card on Home stays the normal one, without a word about buying
   shot('ho_free', () { _managing = _noPro = true; return const Scaffold(body: HomeScreen()); }, then: (t) async {
     addTearDown(() => _managing = _noPro = false);
