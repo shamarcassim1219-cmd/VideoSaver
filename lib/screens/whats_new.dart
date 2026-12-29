@@ -291,7 +291,7 @@ class _Packs extends StatelessWidget {
                       child: Row(children: [
                         for (final x in icon) Padding(padding: const EdgeInsets.only(right: 6), child: Icon(x, size: 23, color: VC.green)),
                         const SizedBox(width: 4),
-                        Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(name, textScaler: TextScaler.noScaling, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: VC.text)))),
+                        Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(i == 2 ? tx('Both') : name, textScaler: TextScaler.noScaling, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: VC.text)))),
                         const SizedBox(width: 8),
                         PlanBadge(premium: kind == 'Premium'),
                       ]),
