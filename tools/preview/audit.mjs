@@ -119,7 +119,7 @@ try {
     ok((await see(TO, 'android-audit-phone-000c', h3.j?.thread?.id))?.queue?.n === 2, 'somebody went past the line')
     ok((await adm('/admin/support/take', {})).j?.agent?.live?.[0]?.id === id2, 'next one'); await adm('/admin/support/close', { id: id2 }); await adm('/admin/support/take', {}); await adm('/admin/support/close', { id: h3.j?.thread?.id })
     const h4 = await call('/api/support/new', { token: TB, dev: D2, body: { type: 'help', text: 'hello' } }); await wait(); ok((await see(TB, D2, h4.j?.thread?.id))?.live === true, 'a free agent does not get the chat'); await adm('/admin/support/close', { id: h4.j?.thread?.id })
-    const le = await adm('/admin/support/learned', { q: 'my number is 0771234567 a@b.lk', a: 'Pay to 1234567890 ref REF12345678 now' }); ok(le.c === 200 && !/077|a@b|1234567|REF1/.test(le.t), 'the AI learns private things ' + le.t.slice(0, 200))
+    const le = await adm('/admin/support/learned', { q: 'my number is 0771234567 a@b.lk', a: 'Pay to 1234567890 ref REF12345678 now' }); ok(le.c === 200 && !/077|a@b|1234567|REF1/.test(le.t.replace(/"at":\d+/g, '')), 'the AI learns private things ' + le.t.slice(0, 200))
     ok((await adm('/admin/support/agent', { on: false })).j?.agent?.on === false, 'offline') }
   // what the AI may never write, whatever it was talked into
   { const { closing } = await import('./support-ai.js'), u = (text) => ({ from: 'user', text }), ai = (text) => ({ from: 'admin', text, ai: true }), h = [u('bot eka wada na'), ai('1. Ayeth link karanna.')]

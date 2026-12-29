@@ -1402,7 +1402,7 @@ void main() {
     debugPrint('CARDS ${find.text('Galle Face Green').evaluate().length} ${find.text('Invoice December 2026.pdf').evaluate().length} ${find.text('+94771234567').evaluate().length} ${find.byIcon(Icons.volume_down_rounded).evaluate().length}');
   });
   shot('9_chat_live', () => const ChatsPage(), then: (t) async {
-    await t.tap(find.text('Sahan').last);
+    await t.tap(find.text('Nimali').last);
     await _wait(t, 12);
     debugPrint('CHAT-ICONS ${find.byIcon(Icons.done_all_rounded).evaluate().map((e) => (e.widget as Icon).color).toList()}');
     await t.longPress(find.text('Hi'));
