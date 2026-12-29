@@ -452,6 +452,9 @@ class BotApi {
   /// {ok:true, url, ext, mime, size} when the phone can fetch the file from the CDN itself, otherwise {ok:false}.
   Future<Map<String, dynamic>> dlLink(String url, String format) => _call('/api/dl/link', body: {'url': url, 'format': format});
   /// Chat: send (optionally as a reply to message [reply]), edit one of our messages, delete one for everyone.
+  /// Texts in another language. [out] = written by the user (maybe Sinhala in English letters).
+  Future<Map<String, dynamic>> chatTr(List<String> texts, {required String to, required String mine, bool out = false, Map<String, dynamic> fix = const {}}) =>
+      api('/api/chat/tr', body: {'texts': texts, 'to': to, 'mine': mine, if (out) 'out': true, if (fix.isNotEmpty) 'fix': fix});
   Future<Map<String, dynamic>> chatSend(String jid, String text, {String? reply}) =>
       api('/api/chat/send', body: {'jid': jid, 'text': text, if (reply != null) 'reply': reply});
   /// Puts [emoji] on a message; '' takes your reaction off again.

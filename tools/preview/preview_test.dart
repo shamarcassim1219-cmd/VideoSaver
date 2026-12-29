@@ -431,6 +431,14 @@ final _mock = MockClient((r) async {
     if (rev == 'r2') return _j({'ok': true, 'same': true, 'rev': 'r2'});
     return _j({'ok': true, 'rev': rev == null ? 'r1' : 'r2', 'msgs': [{'id': 'm', 'kind': 'text', 'text': 'Hi', 'fromMe': true, 'st': rev == null ? 2 : 4, 'at': now - 5000}]});
   }
+  if (p == '/api/chat/tr') {
+    final b = jsonDecode(r.body) as Map;
+    _trAsk.add(b);
+    if (_trDown) return http.Response('{}', 502);
+    return _j({'ok': true, 'list': [for (final x in b['texts'] as List) b['out'] == true ? {'text': 'Can you pay the salary in two days?', 'read': 'salary එක දවස් දෙකකින් දෙන්න පුළුවන්ද', 'pairs': [['eka', 'එක'], ['dawas', 'දවස්'], ['dekakin', 'දෙකකින්'], ['denna', 'දෙන්න'], ['puluwanda', 'පුළුවන්ද']]} : {'text': '$x'.startsWith('Can you') ? 'හෙට උදේ 7ට වැඩට එන්න පුළුවන්ද?' : ''}]});
+  }
+  if (p == '/api/chat/send') _trAsk.add({'sent': (jsonDecode(r.body) as Map)['text']});
+  if (p == '/api/chat' && r.url.queryParameters['jid']!.contains('05@')) return _j({'ok': true, 'msgs': [{'id': 'a', 'kind': 'text', 'text': 'Can you come to work at 7 tomorrow?', 'fromMe': false, 'at': 1}, {'id': 'b', 'kind': 'text', 'text': 'ඔව්', 'fromMe': true, 'at': 2}]});
   if (p == '/api/chat') {
     return _j({'ok': true, 'msgs': [
       {'id': '1', 'kind': 'text', 'text': 'කෝ මචං උඹ?', 'fromMe': false, 'at': 1}, {'id': '2', 'kind': 'text', 'text': 'එන ගමන්, විනාඩි 5යි', 'fromMe': true, 'at': 2},
@@ -478,6 +486,8 @@ final _mock = MockClient((r) async {
 
 bool _managing = false;
 String _help = '';
+final _trAsk = <Map>[];
+bool _trDown = false;
 String _tgIn = '';
 final _tgSaid = <String, dynamic>{};
 bool _kinds3 = false, _ways = false, _claimed = false;
@@ -877,6 +887,42 @@ void main() {
   ]) {
     shot('tg_$n', w);
   }
+  shot('tr_chat', () => const ChatPage(jid: '94770000005@s.whatsapp.net', name: 'Ahmed (Boss)'), then: (t) async {
+    Future<void> pic(int i) => expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/tr_$i.png'));
+    expect(_trAsk.where((x) => x['texts'] != null), isEmpty); // off: nothing is asked
+    await t.tap(find.byKey(const ValueKey('tr-chat')));
+    await _wait(t, 4);
+    await pic(1);
+    await t.tap(find.text('English').last);
+    await _wait(t, 8);
+    expect(find.text('හෙට උදේ 7ට වැඩට එන්න පුළුවන්ද?'), findsOneWidget);
+    expect(find.text('Can you come to work at 7 tomorrow?'), findsOneWidget);
+    final box = find.byType(TextField).last;
+    await t.enterText(box, 'salary eka dawas dekakin denna puluwanda');
+    await _wait(t, 12);
+    expect(find.text('Can you pay the salary in two days?'), findsOneWidget);
+    await pic(2);
+    await t.tap(find.byKey(const ValueKey('tr-read')));
+    await _wait(t, 4);
+    await pic(3);
+    await t.enterText(find.byType(TextField).last, 'පුළුවන් ද');
+    await t.tap(find.text('Save'));
+    await _wait(t, 8);
+    expect((_trAsk.last['fix'] as Map)['puluwanda'], 'පුළුවන් ද');
+    // it cannot be translated: nothing goes out and the text stays
+    _trDown = true;
+    _trAsk.clear();
+    await t.enterText(find.byType(TextField).last, 'mama heta enne na');
+    await t.tap(find.byIcon(Icons.send_rounded));
+    await _wait(t, 10);
+    expect(_trAsk.where((x) => x['sent'] != null), isEmpty);
+    expect(find.text('mama heta enne na'), findsOneWidget);
+    _trDown = false;
+    await t.pump(const Duration(seconds: 3));
+    await t.tap(find.byIcon(Icons.send_rounded));
+    await _wait(t, 8);
+    expect(_trAsk.where((x) => x['sent'] != null).single['sent'], 'Can you pay the salary in two days?');
+  });
   // logging in with the own account: number, code, 2-step password, chats
   for (final light in const [true, false]) {
     final n = light ? 'light' : 'dark';

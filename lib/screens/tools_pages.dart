@@ -26,6 +26,7 @@ import '../core/nav.dart';
 import '../core/pill_nav.dart';
 import '../core/account_api.dart';
 import '../core/bot_api.dart';
+import '../core/chat_lang.dart';
 import '../core/downloads.dart';
 import '../core/flow.dart';
 import '../core/lang.dart';
@@ -34,6 +35,7 @@ import '../core/packages.dart';
 import '../core/smooth_route.dart';
 import '../core/theme.dart';
 import '../core/wa_push.dart';
+import '../widgets/chat_translate.dart';
 import '../widgets/status_strip.dart';
 import '../widgets/swipe_reply.dart';
 import 'number_checker_screen.dart';
@@ -1614,6 +1616,11 @@ class _ChatPageState extends State<ChatPage> {
     _loadSeen();
     WaPush.here(widget.jid);
     _text.addListener(_onTyped);
+    _text.addListener(_onTr);
+    ChatLang.tick.addListener(_trCame);
+    ChatLang.init().then((_) {
+      if (mounted) setState(() => _tr = ChatLang.of(widget.jid));
+    });
     _seenT = Timer.periodic(const Duration(seconds: 4), (_) => _loadSeen());
     _Photos.now(widget.jid);
     _photoT = Timer.periodic(const Duration(seconds: 65), (_) => _Photos.now(widget.jid));
@@ -1622,6 +1629,8 @@ class _ChatPageState extends State<ChatPage> {
   @override
   void dispose() {
     WaPush.here('');
+    ChatLang.tick.removeListener(_trCame);
+    _trT?.cancel();
     _typingStop?.cancel();
     _actEnd?.cancel();
     _sendTyping('paused');
@@ -1636,6 +1645,142 @@ class _ChatPageState extends State<ChatPage> {
     _scroll.dispose();
     _showDown.dispose();
     super.dispose();
+  }
+
+  // ---------- a chat in two languages ----------
+  (String, String)? _tr; // (theirs, mine); null = off
+  Turned? _pv; // what will be sent
+  String _pvFor = '';
+  bool _pvBad = false, _hadText = false;
+  Timer? _trT;
+
+  void _trCame() {
+    if (mounted && _tr != null) setState(() {});
+  }
+
+  void _onTr() {
+    final t = _text.text.trim();
+    if (_tr == null || _editing != null) return;
+    if (t.isNotEmpty != _hadText) setState(() => _hadText = t.isNotEmpty); // the strip comes and goes
+    if (t == _pvFor) return;
+    _trT?.cancel();
+    if (_pvBad && t.isNotEmpty) setState(() => _pvBad = false);
+    if (t.isEmpty) {
+      if (_pv != null || _pvBad || _pvFor.isNotEmpty) {
+        setState(() {
+          _pv = null;
+          _pvFor = '';
+          _pvBad = false;
+        });
+      }
+      return;
+    }
+    _trT = Timer(const Duration(milliseconds: 600), () => _preview(t));
+  }
+
+  Future<Turned?> _preview(String t) async {
+    final tr = _tr;
+    if (tr == null) return null;
+    try {
+      final r = await ChatLang.out(t, tr.$1, tr.$2);
+      if (mounted && _tr == tr && _text.text.trim() == t) {
+        setState(() {
+          _pv = r;
+          _pvFor = t;
+          _pvBad = false;
+        });
+      }
+      return r;
+    } catch (_) {
+      if (mounted && _text.text.trim() == t) {
+        setState(() {
+          _pv = null;
+          _pvFor = '';
+          _pvBad = true;
+        });
+      }
+      return null;
+    }
+  }
+
+  Future<void> _pickLang() async {
+    final r = await pickChatLang(context, widget.jid);
+    if (r == null || !mounted) return;
+    await ChatLang.set(widget.jid, r.$1, r.$2, r.$3);
+    if (!mounted) return;
+    setState(() {
+      _tr = ChatLang.of(widget.jid);
+      _pv = null;
+      _pvFor = '';
+      _pvBad = false;
+    });
+    _onTr();
+  }
+
+  Future<void> _fixWords() async {
+    final p = _pv?.pairs ?? const <(String, String)>[];
+    if (p.isEmpty) return;
+    if (await fixWords(context, p) && mounted) {
+      setState(() => _pvFor = '');
+      _preview(_text.text.trim());
+    }
+  }
+
+  /// The strip over the text box: what the other person will get.
+  Widget _trStrip() {
+    final wait = _text.text.trim() != _pvFor && !_pvBad, p = _pv;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+      padding: const EdgeInsets.fromLTRB(16, 10, 12, 11),
+      decoration: BoxDecoration(color: VC.dialog, borderRadius: BorderRadius.circular(22), border: Border.all(color: VC.line)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Icon(Icons.arrow_forward_rounded, size: 15, color: VC.green),
+          const SizedBox(width: 6),
+          Expanded(child: Text(tx('Goes in {lang}', {'lang': chatLangName(_tr!.$1)}), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: VC.green))),
+          if (wait) SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 2, color: VC.green)),
+        ]),
+        if (_pvBad)
+          Padding(padding: const EdgeInsets.only(top: 3), child: Text(tx('Could not translate. Please try again.'), style: TextStyle(color: VC.red, fontWeight: FontWeight.w600)))
+        else if (p != null) ...[
+          const SizedBox(height: 3),
+          Text(p.text.isEmpty ? _pvFor : p.text, maxLines: 5, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, height: 1.35, fontWeight: FontWeight.w600)),
+          if (p.read.isNotEmpty && p.read != p.text)
+            InkWell(
+              key: const ValueKey('tr-read'),
+              borderRadius: BorderRadius.circular(8),
+              onTap: _fixWords,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Row(children: [
+                  Expanded(child: Text(p.read, maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, height: 1.4, color: VC.sub))),
+                  const SizedBox(width: 8),
+                  Icon(Icons.edit_rounded, size: 16, color: VC.sub),
+                ]),
+              ),
+            ),
+        ],
+      ]),
+    );
+  }
+
+  /// Sends in the other language. When it cannot be translated nothing goes out and the text stays.
+  Future<void> _sendTr(String t) async {
+    var p = _pvFor == t ? _pv : null;
+    if (p == null) {
+      _trT?.cancel();
+      setState(() => _sending = true);
+      p = await _preview(t);
+      if (!mounted) return;
+      setState(() => _sending = false);
+      if (p == null) return _toast(context, tx('Could not translate. Please try again.'));
+    }
+    final x = p.text.isEmpty ? t : p.text;
+    await ChatLang.remember(x, t);
+    if (!mounted) return;
+    final re = _takeReply();
+    if (_text.text.trim() == t) _text.clear();
+    return _ship({'kind': 'text', 'text': x, if (re != null) 'q': _quoteOf(re)}, () => BotApi.I.chatSend(widget.jid, x, reply: re?['id']?.toString()));
   }
 
   // ---------- what was just sent ----------
@@ -2812,6 +2957,7 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _send() async {
     final t = _text.text.trim();
     if (t.isEmpty || _sending) return;
+    if (_editing == null && _tr != null) return _sendTr(t);
     if (_editing == null) {
       final re = _takeReply();
       _text.clear();
@@ -3165,7 +3311,9 @@ class _ChatPageState extends State<ChatPage> {
     final kind = (m['kind'] ?? 'text').toString();
     final deleted = m['del'] != null;
     final text0 = kind == 'text' ? (m['text'] ?? '').toString() : (m['caption'] ?? '').toString();
-    final text = deleted ? tx('🚫 You deleted this message') : text0;
+    // a chat in two languages: big in the reader's language, small what was written
+    final other = deleted || text0.isEmpty || _tr == null ? '' : me ? ChatLang.typed(text0) : ChatLang.inOf(text0, _tr!.$2) ?? '';
+    final text = deleted ? tx('🚫 You deleted this message') : other.isNotEmpty && !me ? other : text0;
     final q = m['q'] is Map ? m['q'] as Map : null;
     final hist = m['hist'] is List ? m['hist'] as List : const [];
     final edited = m['edited'] != null && !deleted;
@@ -3283,6 +3431,13 @@ class _ChatPageState extends State<ChatPage> {
                     },
                   ),
           ),
+        if (other.isNotEmpty)
+          Container(
+            margin: const EdgeInsets.only(top: 6),
+            padding: const EdgeInsets.only(top: 5),
+            decoration: BoxDecoration(border: Border(top: BorderSide(color: sub.withAlpha(70)))),
+            child: Text(me ? other : text0, style: TextStyle(fontSize: 13, height: 1.35, color: sub)),
+          ),
         const SizedBox(height: 1),
         Align(
           alignment: Alignment.centerRight,
@@ -3392,6 +3547,30 @@ class _ChatPageState extends State<ChatPage> {
           ]),
         ),
         actions: [
+          Tooltip(
+            message: tx('Translate this chat'),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 7),
+              child: Material(
+                color: _tr == null ? Colors.transparent : VC.green,
+                borderRadius: BorderRadius.circular(21),
+                child: InkWell(
+                  key: const ValueKey('tr-chat'),
+                  borderRadius: BorderRadius.circular(21),
+                  onTap: _pickLang,
+                  child: Container(
+                    height: 42,
+                    constraints: const BoxConstraints(minWidth: 42),
+                    padding: EdgeInsets.symmetric(horizontal: _tr == null ? 0 : 12),
+                    child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
+                      Icon(Icons.translate_rounded, size: 20, color: _tr == null ? VC.text : VC.on),
+                      if (_tr != null) Padding(padding: const EdgeInsets.only(left: 6), child: Text(_tr!.$1.substring(0, 2).toUpperCase(), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: VC.on))),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+          ),
           PopupMenuButton<String>(
             onSelected: (v) {
               if (v == 'profile') _openProfile();
@@ -3492,6 +3671,7 @@ class _ChatPageState extends State<ChatPage> {
                       ]),
           ),
           if (_replyTo != null || _editing != null) _composerBanner(),
+          if (_tr != null && _editing == null && !_recording && _text.text.trim().isNotEmpty) _trStrip(),
           SafeArea(
             top: false,
             child: Padding(
