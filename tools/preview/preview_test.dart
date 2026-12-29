@@ -244,6 +244,7 @@ Future<http.Response> _music(http.Request r) async {
 final _mock = MockClient((r) async {
   if (r.url.host.contains('gstatic')) return _font(r);
   if (r.url.host == 'music.youtube.com' || r.url.host == 'lrclib.net') return _music(r);
+  if (r.url.host == 'translate.googleapis.com') return _j([[['හෙට උදේ 7ට වැඩට ', ''], ['එන්න පුළුවන්ද?', '']], null, 'en']);
   final p = r.url.path, now = DateTime.now().millisecondsSinceEpoch;
   _seen.add(p);
   if (p == '/api/device/plan') {

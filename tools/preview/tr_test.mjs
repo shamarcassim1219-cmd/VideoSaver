@@ -30,5 +30,16 @@ c = asked.length; ok((await m.turn('👍 123 https://a.b/c', 'si', 'si', false))
 r = await m.turn('word '.repeat(400), 'si', 'si', false); ok(asked.slice(c).every((u) => u.length < 9000) && asked.length - c === 3, 'long ' + (asked.length - c))
 ok((await m.trRoute({ to: 'xx', texts: ['a'] }, '1'))[0] === 400 && (await m.trRoute({ to: 'en', texts: 'a' }, '1'))[0] === 400, 'bad')
 down = true; r = await m.trRoute({ to: 'en', out: true, texts: ['alut ekak ganna', 'mama heta enne na'] }, '1'); ok(r[0] === 200 && r[1].list[0] === null && r[1].list[1].text, 'one failed ' + JSON.stringify(r)); down = false
+// a slow or closed service: the next one is asked beside it, and a closed one is asked last after that
+const real = globalThis.fetch, h = await import('./helpers.js'); let hosts = []
+globalThis.fetch = async (u) => { const x = new URL(u); hosts.push(x.host); if (x.host === 'translate.googleapis.com') { await new Promise((r) => setTimeout(r, 3000)); return Response.json([[['late']], null, 'en']) } return Response.json([['second', 'si']]) }
+let t0 = Date.now(); r = await h.translate('slow one', 'en'); ok(r.text === 'second' && r.from === 'si' && Date.now() - t0 < 1400, 'slow: ' + (Date.now() - t0))
+globalThis.fetch = async (u) => { const x = new URL(u); hosts.push(x.host); return x.host === 'translate.googleapis.com' ? new Response('', { status: 429 }) : Response.json([['second', 'si']]) }
+t0 = Date.now(); r = await h.translate('closed', 'en'); ok(r.text === 'second' && Date.now() - t0 < 300, 'closed'); hosts = []; await h.translate('closed 2', 'en'); ok(hosts.join() === 'clients5.google.com', 'asked last: ' + hosts)
+globalThis.fetch = async () => new Response('', { status: 500 }); ok(await h.translate('x', 'en').then(() => false, () => true), 'all closed')
+// old messages that wait do not hold back what is being written
+globalThis.fetch = async (u) => { if (String(u).includes('old')) await new Promise((r) => setTimeout(r, 1500)); return Response.json([[['ok']], null, 'en']) }
+const slow = m.trRoute({ to: 'si', texts: Array.from({ length: 20 }, (_, i) => 'old one ' + i) }, '3'); t0 = Date.now(); r = await m.trRoute({ to: 'en', out: true, texts: ['mama enawa dan'] }, '3'); ok(r[1].list[0].text === 'ok' && Date.now() - t0 < 700, 'writing first ' + (Date.now() - t0)); await slow
+globalThis.fetch = real
 let last; for (let i = 0; i < 8; i++) last = await m.trRoute({ to: 'si', texts: Array(20).fill('hi') }, '2'); ok(last[0] === 429, 'limit')
 console.log(`TRANSLATE ${bad ? 'FAILED' : 'PASSED'}: ${n} checks, ${bad} bad`); process.exit(bad ? 1 : 0)

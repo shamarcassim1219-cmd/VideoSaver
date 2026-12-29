@@ -239,6 +239,9 @@ class BotApi {
         if (_integrity.isNotEmpty) 'x-integrity': _integrity,
       };
 
+  /// Stays open between translations: a new line each time costs half a second on a phone.
+  static http.Client? _line;
+
   Future<Map<String, dynamic>> _call(String path, {Map<String, dynamic>? body, Map<String, String> query = const {}, bool again = false}) async {
     await IosGate.ensure();
     final http.Response r;
@@ -246,9 +249,16 @@ class BotApi {
       final u = Uri.parse('${Config.botServer}$path').replace(queryParameters: {'device': _device, ...query});
       r = await (body == null
               ? http.get(u, headers: _headers)
-              : http.post(u, headers: _headers, body: jsonEncode({'device': _device, 'did': _device, ...body})))
-          .timeout(Duration(seconds: path == '/api/pair' || path.startsWith('/api/tgu/') ? 70 : path == '/api/logout' ? 60 : path == '/api/dl' ? 200 : path == '/api/dl/info' ? 90 : path == '/api/dl/stream' ? 110 : path == '/api/dl/link' ? 45 : path == '/api/soundsticker' ? 150 : path == '/api/videocall' ? 240 : path == '/api/chatvideo' ? 240 : path == '/api/chat/send-media' || path == '/api/chat/forward' || path == '/api/status/reply' ? 120 : path == '/api/voice/try' || path == '/api/friends/send' ? 60 : 30));
+              : (path == '/api/chat/tr' ? _line ??= http.Client() : null)?.post(u, headers: _headers, body: jsonEncode({'device': _device, 'did': _device, ...body})) ??
+                  http.post(u, headers: _headers, body: jsonEncode({'device': _device, 'did': _device, ...body})))
+          .timeout(Duration(seconds: path == '/api/chat/tr' ? 12 : path == '/api/pair' || path.startsWith('/api/tgu/') ? 70 : path == '/api/logout' ? 60 : path == '/api/dl' ? 200 : path == '/api/dl/info' ? 90 : path == '/api/dl/stream' ? 110 : path == '/api/dl/link' ? 45 : path == '/api/soundsticker' ? 150 : path == '/api/videocall' ? 240 : path == '/api/chatvideo' ? 240 : path == '/api/chat/send-media' || path == '/api/chat/forward' || path == '/api/status/reply' ? 120 : path == '/api/voice/try' || path == '/api/friends/send' ? 60 : 30));
     } catch (e) {
+      if (path == '/api/chat/tr') {
+        // the kept line was cut: a new one, at once
+        _line?.close();
+        _line = null;
+        if (!again && e is! TimeoutException) return _call(path, body: body, query: query, again: true);
+      }
       // A VPN that switches on, off or to another server cuts open lines: asking (not sending) once more is safe.
       if (body == null && !again && e is! TimeoutException) {
         await Future<void>.delayed(const Duration(milliseconds: 700));

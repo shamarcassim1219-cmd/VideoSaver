@@ -1,6 +1,6 @@
 // A chat in two languages: what the user writes (Sinhala, Tamil, or the same in English letters) goes out in the
 // language of the other person, and what comes in is shown in the user's own. Free look-ups only, no AI.
-import { look, translate } from './helpers.js'
+import { fast, translate } from './helpers.js'
 import { isBoth, isEnglish, sinhala } from './singlish.js'
 
 export const LANGS = ['en', 'ar', 'si', 'ta', 'hi', 'ko', 'ja', 'zh-CN', 'ms', 'id', 'tl', 'th', 'vi', 'ne', 'bn', 'ur', 'ml', 'te', 'dv', 'it', 'fr', 'de', 'es', 'pt', 'ru', 'pl', 'ro', 'el', 'tr', 'iw', 'fa', 'nl', 'sv', 'no']
@@ -41,7 +41,7 @@ export async function toScript(text, mine, fix = {}) {
   await Promise.all(runs.map(async (r) => {
     let got = []
     try {
-      const d = await look(`https://inputtools.google.com/request?text=${encodeURIComponent(r.map((x) => x.w).join(' '))}&itc=${mine}-t-i0-und&num=1&cp=0&cs=1&ie=utf-8&oe=utf-8`)
+      const d = await fast(`https://inputtools.google.com/request?text=${encodeURIComponent(r.map((x) => x.w).join(' '))}&itc=${mine}-t-i0-und&num=1&cp=0&cs=1&ie=utf-8&oe=utf-8`, 1500)   // not there in time: the word stays as it was typed
       if (d?.[0] === 'SUCCESS') got = (d[1] || []).map((x) => x?.[1]?.[0] || '').join(' ').trim().split(/\s+/).filter(Boolean)
     } catch {}
     if (!got.length) return   // the word stays as it was typed
@@ -65,7 +65,7 @@ function pieces(t) {
 const kept = new Map(), asks = new Map()
 let busy = 0
 const line = []
-const slot = async () => { if (busy < 5) { busy++; return } await new Promise((r) => line.push(r)) }
+const slot = async () => { if (busy < 10) { busy++; return } await new Promise((r) => line.push(r)) }
 const free = () => { const n = line.shift(); n ? n() : busy-- }
 
 /** { text, read, pairs } - read = the same in the user's letters when it was typed with English letters. text '' = nothing to translate. */
@@ -74,7 +74,7 @@ export async function turn(text, to, mine, out, fix = {}) {
   const k = `${to}|${mine}|${out ? 1 : 0}|${used}|${t}`
   if (!/\p{L}/u.test(t.replace(/https?:\S+/g, ''))) return { text: '' }
   if (kept.has(k)) { const v = kept.get(k); kept.delete(k); kept.set(k, v); return v }
-  await slot()
+  if (!out) await slot()   // what somebody is writing right now never waits behind old messages
   try {
     let src = t, read = '', pairs = [], first = null
     let how = out ? roman(t, mine) : 'no'
@@ -92,7 +92,7 @@ export async function turn(text, to, mine, out, fix = {}) {
     const v = { text: done, ...(read ? { read, pairs } : {}) }
     kept.set(k, v); if (kept.size > 4000) kept.delete(kept.keys().next().value)
     return v
-  } finally { free() }
+  } finally { if (!out) free() }
 }
 
 /** POST /api/chat/tr { to, mine, out, texts: [..] } -> { list: [{ text, read } | null] }; null = did not work. */

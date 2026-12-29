@@ -1675,7 +1675,7 @@ class _ChatPageState extends State<ChatPage> {
       }
       return;
     }
-    _trT = Timer(const Duration(milliseconds: 600), () => _preview(t));
+    _trT = Timer(const Duration(milliseconds: 220), () => _preview(t));
   }
 
   Future<Turned?> _preview(String t) async {

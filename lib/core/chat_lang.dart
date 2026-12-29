@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'bot_api.dart';
@@ -91,6 +92,29 @@ class ChatLang {
     return Turned('${x['text'] ?? ''}', '${x['read'] ?? ''}', [for (final p in (x['pairs'] as List?) ?? const []) if (p is List && p.length == 2) ('${p[0]}', '${p[1]}')]);
   }
 
+  // ---- straight from the phone, without the way over the server ----
+  static http.Client? _line;
+  static DateTime _not = DateTime(2000); // it did not work: over the server for a while
+
+  static Future<String?> _direct(String text, String mine) async {
+    if (text.length > 1200 || DateTime.now().isBefore(_not)) return null;
+    try {
+      final r = await (_line ??= http.Client())
+          .get(Uri.https('translate.googleapis.com', '/translate_a/single', {'client': 'gtx', 'sl': 'auto', 'tl': mine, 'dt': 't', 'q': text}))
+          .timeout(const Duration(seconds: 3));
+      if (r.statusCode != 200) throw StateError('${r.statusCode}');
+      final d = jsonDecode(utf8.decode(r.bodyBytes)) as List;
+      final out = [for (final x in d[0] as List) '${(x as List)[0] ?? ''}'].join().trim();
+      if (out.isEmpty) throw StateError('empty');
+      return d[2] == mine || out.toLowerCase() == text.trim().toLowerCase() ? '' : out;
+    } catch (_) {
+      _line?.close();
+      _line = null;
+      _not = DateTime.now().add(const Duration(minutes: 3));
+      return null;
+    }
+  }
+
   // ---- what comes in: asked together, only for messages that are on the screen ----
   static final Map<String, String> _in = {};
   static final Map<String, DateTime> _bad = {};
@@ -105,7 +129,7 @@ class ChatLang {
     final b = _bad[k];
     if (b == null || DateTime.now().difference(b).inSeconds > 40) {
       (_want[mine] ??= {}).add(text);
-      _t ??= Timer(const Duration(milliseconds: 250), _go);
+      _t ??= Timer(const Duration(milliseconds: 60), _go);
     }
     return null;
   }
@@ -115,12 +139,25 @@ class ChatLang {
     final jobs = Map.of(_want);
     _want.clear();
     for (final j in jobs.entries) {
-      final all = j.value.toList();
-      for (var i = 0; i < all.length; i += 20) {
-        final part = all.sublist(i, i + 20 > all.length ? all.length : i + 20);
-        for (final t in part) {
-          _bad['${j.key}|$t'] = DateTime.now(); // not asked again while it is on its way
-        }
+      final asked = j.value.toList(), all = <String>[];
+      for (final t in asked) {
+        _bad['${j.key}|$t'] = DateTime.now(); // not asked again while it is on its way
+      }
+      final letters = RegExp(r'\p{L}', unicode: true);
+      await Future.wait([
+        for (final t in asked)
+          () async {
+            final x = letters.hasMatch(t.replaceAll(RegExp(r'https?:\S+'), '')) ? await _direct(t, j.key) : '';
+            if (x == null) {
+              all.add(t);
+            } else {
+              _in['${j.key}|$t'] = x;
+              tick.value++;
+            }
+          }(),
+      ]);
+      for (var i = 0; i < all.length; i += 6) {
+        final part = all.sublist(i, i + 6 > all.length ? all.length : i + 6);
         try {
           final l = ((await BotApi.I.chatTr(part, to: j.key, mine: j.key))['list'] as List?) ?? const [];
           for (var n = 0; n < part.length && n < l.length; n++) {
