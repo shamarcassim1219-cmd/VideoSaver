@@ -2246,7 +2246,7 @@ async function handle(req, res) {
         const jid = String(body.jid || '').slice(0, 100); const mid = String(body.id || '').slice(0, 80)
         if (!jid || !mid) return send(res, 400, { error: 'no_jid' })
         let r
-        try { r = await s.forwardMsg(jid, mid, body.to, String(body.caption || '')) }
+        try { r = await s.forwardMsg(jid, Array.isArray(body.ids) && body.ids.length ? body.ids.slice(0, 30).map((x) => String(x).slice(0, 80)) : mid, body.to, String(body.caption || '')) }
         catch (e) {
           if (e.message === 'gone') return send(res, 404, { error: 'gone', message: 'This message cannot be forwarded.' })
           if (e.message === 'no_media') return send(res, 404, { error: 'no_media', message: 'The photo or file of this message is not available any more.' })

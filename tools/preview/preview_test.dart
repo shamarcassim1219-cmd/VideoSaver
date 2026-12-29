@@ -115,6 +115,8 @@ var _gate = Completer<http.Response>();
 bool _stuck = false; // the server does not answer about chats
 int _fail = 0; // the next chats answer 502
 final _t0 = DateTime.now().millisecondsSinceEpoch; // statuses keep their time between two requests
+bool _pick = false; // a chat with many messages
+Map? _fwd, _seenA; // what was forwarded; what the server says about a last seen
 bool _rt = false; // chats with somebody typing, a status ring, a group
 Future<http.Response> _font(http.Request r) async => http.Response.fromStream(await _net.send(http.Request('GET', r.url)));
 Future<void> _wait(WidgetTester t, [int n = 8]) async {
@@ -336,6 +338,12 @@ final _mock = MockClient((r) async {
       {'id': 'q', 'kind': 'text', 'text': 'Hello', 'fromMe': false, 'at': now - 500000},
     ]});
   }
+  if (p == '/api/chat/seen' && r.method == 'GET' && _seenA != null) return _j(_seenA!);
+  if (_pick && p == '/api/chat') {
+    return _j({'ok': true, 'rev': 'p', 'same': r.url.queryParameters['rev'] == 'p', 'msgs': [
+      for (var i = 1; i < 15; i++) {'id': 'k$i', 'kind': 'text', 'text': 'Message $i', 'fromMe': i.isEven, 'st': 4, 'at': now - 500000 + i * 1000},
+    ]});
+  }
   if (_rt && p == '/api/chat') {
     return _j({'ok': true, 'rev': 'x', 'same': r.url.queryParameters['rev'] == 'x', 'act': {'k': 'composing', 'at': now}, 'seen': 'composing', 'story': true, 'msgs': [
       {'id': 'mi', 'kind': 'text', 'text': 'Info please', 'fromMe': true, 'st': 4, 'at': now - 500000, 'dt': now - 400000, 'rt': now - 300000},
@@ -445,6 +453,7 @@ final _mock = MockClient((r) async {
     _trAsk.add({'like': jsonDecode(r.body)});
     return _j({'ok': true});
   }
+  if (p == '/api/chat/forward') { _fwd = jsonDecode(r.body) as Map; return _j({'ok': true, 'sent': 1, 'of': 1}); }
   if (p == '/api/chat/send') _trAsk.add({'sent': (jsonDecode(r.body) as Map)['text']});
   if (p == '/api/chat' && r.url.queryParameters['jid']!.contains('05@')) return _j({'ok': true, 'msgs': [{'id': 'a', 'kind': 'text', 'text': 'Can you come to work at 7 tomorrow?', 'fromMe': false, 'at': 1}, {'id': 'b', 'kind': 'text', 'text': 'ඔව්', 'fromMe': true, 'at': 2}]});
   if (p == '/api/chat') {
@@ -1285,6 +1294,44 @@ void main() {
     await _wait(t, 3);
     expect(find.text('1/5'), findsOneWidget);
   });
+  shot('rt_pick', () { _rt = _pick = true; return const ChatsPage(); }, then: (t) async {
+    addTearDown(() { _rt = _pick = false; _fwd = null; });
+    await t.tap(find.text('Sahan').last);
+    await _wait(t, 12);
+    await t.longPress(find.text('Message 12'));
+    await _wait(t, 4);
+    expect(find.text('1'), findsOneWidget);
+    // another tap picks one more, the reactions go away, and the count is on the bar
+    await t.tapAt(t.getCenter(find.text('Message 11')));
+    await _wait(t, 4);
+    expect(find.text('2'), findsOneWidget);
+    expect(find.byTooltip('Reply'), findsNothing);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/rt_pick2.png'));
+    await t.drag(find.text('Message 9'), const Offset(0, 60)); // the list moves: they stay picked
+    await _wait(t, 4);
+    await t.tapAt(t.getCenter(find.text('Message 8')));
+    await t.tapAt(t.getCenter(find.text('Message 12')));   // and one is taken out again
+    await _wait(t, 4);
+    expect(find.text('2'), findsOneWidget);
+    expect(find.byTooltip('Delete for everyone'), findsNothing);
+    await t.tap(find.byTooltip('Forward'));
+    await _wait(t, 8);
+    await t.tap(find.text('Office'));
+    await _wait(t, 3);
+    await t.tap(find.byTooltip('Send'));
+    await _wait(t, 8);
+    expect(_fwd?['ids'], ['k8', 'k11']);
+    expect(find.text('2'), findsNothing);
+  });
+  for (final (n, a, w) in [('wait', {'ok': true, 'connected': false, 'tracking': true, 'wait': true}, 'checking…'), ('hidden', {'ok': true, 'connected': true, 'tracking': true, 'hidden': true}, 'last seen hidden'),
+    ('mine', {'ok': true, 'connected': true, 'tracking': true, 'hidden': true, 'mine': true}, 'your own last seen is off')]) {
+    shot('rt_seen_$n', () { _rt = _pick = true; _seenA = a; return const ChatsPage(); }, then: (t) async {
+      addTearDown(() { _rt = _pick = false; _seenA = null; });
+      await t.tap(find.text('Nimali').last);
+      await _wait(t, 12);
+      expect(find.text(w), findsOneWidget);
+    });
+  }
   shot('rt_leave', () { _rt = true; return const ChatsPage(); }, then: (t) async {
     addTearDown(() => _rt = false);
     await t.longPress(find.text('Office'));

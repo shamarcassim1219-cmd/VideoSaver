@@ -1884,6 +1884,8 @@ class _ChatPageState extends State<ChatPage> {
     }
     _arrived(next);
     _msgs = next;
+    // a picked message that is gone (deleted by the other side) is not picked any more
+    if (_selIds.isNotEmpty) _selIds.retainAll({for (final m in next) if (m['del'] == null) m['id']?.toString() ?? ''});
     _msgsTick.value++;
     _ChatKeep.put(widget.jid, r);
     _setLive(r);
@@ -2006,51 +2008,73 @@ class _ChatPageState extends State<ChatPage> {
   Map? _editing;
 
   // ---------- a held message: its actions are on the top bar, the reactions float above it ----------
-  String _selId = '';
+  // Another tap picks one more, like in WhatsApp: then they are forwarded, copied or deleted together.
+  final _selIds = <String>{};
+  static const _selMost = 30;
+  bool _reactOn = false; // the reactions belong to one message, until the list moves or a second one is picked
   double _selY = 0; // where the finger was, inside the list
   final _listKey = GlobalKey();
 
-  Map? get _sel {
-    if (_selId.isEmpty) return null;
-    final i = _msgs.indexWhere((m) => m['id']?.toString() == _selId);
-    return i < 0 || _msgs[i]['del'] != null ? null : _msgs[i];
-  }
+  /// The picked messages, in the order of the chat.
+  List<Map> get _sels => _selIds.isEmpty ? const [] : [for (final m in _msgs) if (m['del'] == null && _selIds.contains(m['id']?.toString())) m];
 
   void _select(Map m, [Offset? at]) {
     if (m['id'] == null) return _actions(m);
+    if (_selIds.length >= _selMost) return _toast(context, tx('You can pick 30 messages at a time.'));
     HapticFeedback.selectionClick();
     final box = _listKey.currentContext?.findRenderObject() as RenderBox?;
     setState(() {
-      _selId = m['id'].toString();
+      _selIds.add(m['id'].toString());
+      _reactOn = _selIds.length == 1;
       if (at != null && box != null && box.hasSize) _selY = box.globalToLocal(at).dy;
     });
   }
 
-  void _unselect() {
-    if (_selId.isNotEmpty) setState(() => _selId = '');
+  void _unselect([Map? m]) {
+    if (_selIds.isEmpty) return;
+    setState(() {
+      m == null ? _selIds.clear() : _selIds.remove(m['id']?.toString());
+      _reactOn = false;
+    });
   }
 
   static bool _canForward(Map m) => m['del'] == null && m['ph'] != true && m['vo'] != true && m['kind'] != 'poll' && !m['id'].toString().startsWith('app');
 
-  Future<void> _forward(Map m) async {
+  Future<void> _forward(List<Map> l) async {
+    final ids = [for (final m in l) m['id'].toString()];
     _unselect();
     final n = await showModalBottomSheet<int>(
       context: context,
       isScrollControlled: true,
       backgroundColor: VC.bg,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (_) => _ForwardSheet(jid: widget.jid, id: m['id'].toString()),
+      builder: (_) => _ForwardSheet(jid: widget.jid, ids: ids),
     );
     if (n != null && mounted) _toast(context, tx('Forwarded to {n}', {'n': '$n'}));
   }
 
-  AppBar _selBar(Map m) {
-    final text = _msgText(m);
+  AppBar _selBar(List<Map> l) {
+    final m = l.first, text = _msgText(m);
     Widget act(IconData i, String tip, VoidCallback f) => IconButton(tooltip: tip, icon: Icon(i), onPressed: f);
+    final back = IconButton(tooltip: tx('Close'), icon: const Icon(Icons.arrow_back_rounded), onPressed: _unselect);
+    final count = Text('${l.length}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700));
+    if (l.length > 1) {
+      return AppBar(leading: back, titleSpacing: 0, title: count, actions: [
+        if (l.every((m) => _msgText(m).isNotEmpty))
+          act(Icons.copy_rounded, tx('Copy'), () {
+            final t = l.map(_msgText).join('\n');
+            _unselect();
+            _copyText(context, t);
+          }),
+        if (l.every((m) => m['fromMe'] == true)) act(Icons.delete_outline_rounded, tx('Delete for everyone'), () => _deleteAll(l)),
+        if (l.every(_canForward)) act(Icons.shortcut_rounded, tx('Forward'), () => _forward(l)),
+        const SizedBox(width: 6),
+      ]);
+    }
     return AppBar(
-      leading: IconButton(tooltip: tx('Close'), icon: const Icon(Icons.arrow_back_rounded), onPressed: _unselect),
+      leading: back,
       titleSpacing: 0,
-      title: const Text('1', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+      title: count,
       actions: [
         act(Icons.reply_rounded, tx('Reply'), () {
           _unselect();
@@ -2070,7 +2094,7 @@ class _ChatPageState extends State<ChatPage> {
           _unselect();
           _showInfo(m);
         }),
-        if (_canForward(m)) act(Icons.shortcut_rounded, tx('Forward'), () => _forward(m)),
+        if (_canForward(m)) act(Icons.shortcut_rounded, tx('Forward'), () => _forward(l)),
         if (m['fromMe'] == true)
           act(Icons.delete_outline_rounded, tx('Delete for everyone'), () {
             _unselect();
@@ -2091,7 +2115,7 @@ class _ChatPageState extends State<ChatPage> {
         child: Align(
           alignment: m['fromMe'] == true ? Alignment.centerRight : Alignment.centerLeft,
           child: TweenAnimationBuilder<double>(
-            key: ValueKey(_selId),
+            key: ValueKey(m['id']),
             tween: Tween(begin: 0.6, end: 1),
             duration: const Duration(milliseconds: 220),
             curve: Curves.easeOutBack,
@@ -2154,6 +2178,33 @@ class _ChatPageState extends State<ChatPage> {
       _text.text = _msgText(m);
       _text.selection = TextSelection.collapsed(offset: _text.text.length);
     });
+  }
+
+  Future<void> _deleteAll(List<Map> l) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        backgroundColor: VC.bg,
+        title: Text(tx('Delete for everyone?')),
+        content: Text(tx('{n} messages will be removed for everyone in this chat.', {'n': '${l.length}'})),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('cancel'))),
+          FilledButton(style: FilledButton.styleFrom(backgroundColor: VC.red), onPressed: () => Navigator.pop(c, true), child: Text(tx('Delete'))),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    _unselect();
+    for (final m in l) {
+      try {
+        final r = await BotApi.I.chatDelete(widget.jid, m['id'].toString());
+        if (!mounted) return;
+        setState(() => _set(r));
+      } catch (e) {
+        if (mounted) _toast(context, _err(e));
+        return;
+      }
+    }
   }
 
   Future<void> _delete(Map m) async {
@@ -3017,6 +3068,7 @@ class _ChatPageState extends State<ChatPage> {
   String _seen = '';
   Timer? _seenT, _photoT;
   bool _seenBusy = false;
+  int _seenWaits = 0;
 
   // ---------- what the other side does right now, the moment the held request answers ----------
   String _act = '', _seenRaw = '';
@@ -3152,6 +3204,7 @@ class _ChatPageState extends State<ChatPage> {
       if (!mounted) return;
       final presence = (p['presence'] ?? '').toString();
       final last = (p['lastSeen'] as num?)?.toInt() ?? 0;
+      if (p['wait'] != true) _seenWaits = 0;
       if (presence == 'composing') {
         out = tx('typing…');
       } else if (presence == 'recording') {
@@ -3160,14 +3213,17 @@ class _ChatPageState extends State<ChatPage> {
         out = 'online';
       } else if (last > 0) {
         out = tx('last seen {t}', {'t': _dayAt(last)});
+      } else if (p['wait'] == true) {
+        // WhatsApp did not say it yet. That is not "hidden": after a while the line says what WhatsApp's own line says.
+        out = ++_seenWaits > 4 ? tx('tap here for contact info') : _seen;
       } else if (p['connected'] == false) {
         out = _seen;
       } else if ((p['tracking'] ?? p['trackOnline']) == false) {
         off = true;
         out = tx('tap to see last seen');
       } else {
-        // WhatsApp sent nothing: this contact's "Last seen & online" privacy setting is off (or not shared with this number)
-        out = tx('last seen hidden');
+        // WhatsApp said no: they do not show it to this number, or our own last seen is off (then WhatsApp shows nobody's)
+        out = p['mine'] == true ? tx('your own last seen is off') : tx('last seen hidden');
       }
     } catch (_) {
       out = _seen;   // could not ask the server right now: keep what was shown (no wrong message)
@@ -3461,21 +3517,21 @@ class _ChatPageState extends State<ChatPage> {
         ),
       ]),
     );
-    final picked = _selId.isNotEmpty && m['id']?.toString() == _selId;
+    final picked = _selIds.contains(m['id']?.toString());
     final full = deleted || m['re'] is! Map || (m['re'] as Map).isEmpty
         ? bubble
         : Column(crossAxisAlignment: me ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [bubble, _reactPill(m, me)]);
     // swipe the message to the right = reply to it
     final tappable = SwipeReply(
-      onReply: deleted || _selId.isNotEmpty || m['go'] != null ? null : () => _startReply(m),
+      onReply: deleted || _selIds.isNotEmpty || m['go'] != null ? null : () => _startReply(m),
       child: GestureDetector(
         onTap: m['go'] != null && m['st'] == -1 ? () => _again(m) : null,
-        onLongPressStart: deleted || m['go'] != null ? null : (d) => _select(m, d.globalPosition),
-        onTapUp: _selId.isEmpty || deleted || m['go'] != null
+        onLongPressStart: deleted || m['go'] != null || picked ? null : (d) => _select(m, d.globalPosition),
+        onTapUp: _selIds.isEmpty || deleted || m['go'] != null
             ? null
-            : (d) => picked ? _unselect() : _select(m, d.globalPosition),
+            : (d) => picked ? _unselect(m) : _select(m, d.globalPosition),
         // while a message is picked, a tap picks and never opens a photo or a link
-        child: AbsorbPointer(absorbing: _selId.isNotEmpty, child: full),
+        child: AbsorbPointer(absorbing: _selIds.isNotEmpty, child: full),
       ),
     );
     const tail = SizedBox(width: 8);
@@ -3507,14 +3563,14 @@ class _ChatPageState extends State<ChatPage> {
   @override
   Widget build(BuildContext context) {
     final group = widget.jid.endsWith('@g.us');
-    final sel = _sel, shown = _all;
+    final sel = _sels, shown = _all;
     return PopScope(
-      canPop: sel == null,
+      canPop: sel.isEmpty,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _unselect();
       },
       child: Scaffold(
-      appBar: sel != null ? _selBar(sel) : AppBar(
+      appBar: sel.isNotEmpty ? _selBar(sel) : AppBar(
         titleSpacing: 0,
         title: InkWell(
           onTap: _openProfile,
@@ -3619,7 +3675,7 @@ class _ChatPageState extends State<ChatPage> {
                     : Stack(key: _listKey, children: [
                         NotificationListener<ScrollStartNotification>(
                         onNotification: (n) {
-                          if (n.dragDetails != null) _unselect(); // the message moved away from its reactions
+                          if (n.dragDetails != null && _reactOn) setState(() => _reactOn = false); // the message moved away from its reactions; more can be picked
                           return false;
                         },
                         child: ListView.builder(
@@ -3642,7 +3698,7 @@ class _ChatPageState extends State<ChatPage> {
                           ]);
                         },
                       )),
-                        if (sel != null && sel['ph'] != true) _reactBar(sel),
+                        if (_reactOn && sel.length == 1 && sel.first['ph'] != true) _reactBar(sel.first),
                         Positioned(
                           right: 12,
                           bottom: 10,
@@ -3791,10 +3847,11 @@ class _ChatPageState extends State<ChatPage> {
   }
 }
 
-/// Forward a message: up to 5 chats, and a few words that go as their own message under it.
+/// Forward messages: up to 5 chats, and a few words that go as their own message under them.
 class _ForwardSheet extends StatefulWidget {
-  final String jid, id;
-  const _ForwardSheet({required this.jid, required this.id});
+  final String jid;
+  final List<String> ids;
+  const _ForwardSheet({required this.jid, required this.ids});
   @override
   State<_ForwardSheet> createState() => _ForwardSheetState();
 }
@@ -3842,7 +3899,7 @@ class _ForwardSheetState extends State<_ForwardSheet> {
       _err0 = null;
     });
     try {
-      final r = await BotApi.I.api('/api/chat/forward', body: {'jid': widget.jid, 'id': widget.id, 'to': _to.keys.toList(), 'caption': _caption.text.trim()});
+      final r = await BotApi.I.api('/api/chat/forward', body: {'jid': widget.jid, 'id': widget.ids.first, if (widget.ids.length > 1) 'ids': widget.ids, 'to': _to.keys.toList(), 'caption': _caption.text.trim()});
       if (mounted) Navigator.pop(context, (r['sent'] as num?)?.toInt() ?? _to.length);
     } catch (e) {
       if (mounted) {
