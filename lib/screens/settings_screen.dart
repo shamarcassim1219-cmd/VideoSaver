@@ -406,7 +406,7 @@ class _AccountCardState extends State<_AccountCard> {
       builder: (d) => AlertDialog(
         backgroundColor: VC.dialog,
         title: Text(tx('Log out?')),
-        content: Text(tx('Do you want to log out? Pro and the wallet stay with {email}. Log in with it again to get them back.', {'email': AccountApi.I.email})),
+        content: Text(tx('Do you want to log out of this account?')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(d, false), child: Text(tx('Cancel'))),
           TextButton(onPressed: () => Navigator.pop(d, true), child: Text(tx('Log out'))),
