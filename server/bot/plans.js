@@ -52,16 +52,15 @@ export const TOOL_LIST = [
   ['vcall', 'Video call'], ['chatvideo', 'Chat to video'], ['voice', 'Voice changer']
 ]
 /** Everything a package can hold: the two bots and the WhatsApp tools. */
-export const FEATURES = [['wa', 'WhatsApp'], ['tg', 'Telegram'], ['seller', 'Zonara Seller'], ...TOOL_LIST]
+export const FEATURES = [['wa', 'WhatsApp'], ['tg', 'Telegram'], ...TOOL_LIST]
 const FEATURE_KEYS = FEATURES.map((f) => f[0])
 /** null = everything. A tool needs the WhatsApp bot, so that comes along. */
 function cleanFeats(list) {
   if (!Array.isArray(list)) return null
   const want = new Set(list.map(String).filter((k) => FEATURE_KEYS.includes(k)))
   if (!want.size) return list.length ? [] : null   // only parts that do not exist any more: nothing, never everything
-  if ([...want].some((k) => k !== 'tg' && k !== 'seller')) want.add('wa')
-  // Seller is a package of its own: Pro does not have it by itself (see seller.js), so a list with it stays a list
-  return !want.has('seller') && want.size === FEATURE_KEYS.length - 1 ? null : FEATURE_KEYS.filter((k) => want.has(k))
+  if ([...want].some((k) => k !== 'tg')) want.add('wa')
+  return want.size === FEATURE_KEYS.length ? null : FEATURE_KEYS.filter((k) => want.has(k))
 }
 const liveFeats = (r) => { const t = Date.now(); return Object.fromEntries(Object.entries(r?.feat || {}).filter(([, end]) => end > t)) }
 /** An old per-number plan moves to the phone it is linked from (the best of both; the number's record is then gone). */
@@ -523,7 +522,7 @@ function addPlanKey(key, days, tier, feats) {
   const r = R(key), now = Date.now()
   const proEnd = r.noPro ? 0 : (r.paidUntil || 0)   // on Pro now: the package starts after it
   r.feat ||= {}
-  for (const k of feats) r.feat[k] = Math.max(now, k === 'seller' ? 0 : proEnd, r.feat[k] || 0) + Math.floor(+days || 0) * DAY
+  for (const k of feats) r.feat[k] = Math.max(now, proEnd, r.feat[k] || 0) + Math.floor(+days || 0) * DAY
 }
 /** The offer the app means. The id wins, so a price list that changed meanwhile can never sell the wrong plan. */
 export function findOffer(index, id) {
@@ -727,7 +726,7 @@ export function giftClaim(device, number = '', email = '', phone = '') {
 // ---------------- a gift for everybody on a day Shamar chooses (New Year's night, a birthday of the app, ...) ----------------
 /** db.drops: [{ id, title, text, days, what: 'all' | 'wa' | 'tg', look, from, to, on, told, got: { account: when }, phones: { phone / email mark: when } }] */
 export const DROP_LOOKS = ['newyear', 'party', 'love', 'snow']
-const WA_PART = () => FEATURE_KEYS.filter((k) => k !== 'tg' && k !== 'seller')
+const WA_PART = () => FEATURE_KEYS.filter((k) => k !== 'tg')
 const dropFeats = (w) => (w === 'wa' ? WA_PART() : w === 'tg' ? ['tg'] : null)
 const dropPub = (x) => ({ id: x.id, title: x.title, text: x.text, days: x.days, what: x.what, look: x.look, from: x.from, to: x.to })
 const dropHad = (x, acc, phone, email) => !!(x.got?.[acc] || (phone && x.phones?.[phone]) || (email && x.phones?.[mailKey(email)]))
