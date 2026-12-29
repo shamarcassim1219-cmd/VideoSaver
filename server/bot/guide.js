@@ -85,6 +85,7 @@ function studio(name, many = false) {
   const all = () => (many ? st.list : st.video ? [st.video] : [])
   const main = (p) => { child = p }
   const code = () => crypto.randomBytes(6).toString('hex')
+  const fresh = new Set()   // files that are being written at this moment: the broom leaves them
   const busy = () => !!job && !job.error
 
   function init(dataDir) {
@@ -98,7 +99,7 @@ function studio(name, many = false) {
   /** Files of a video that is not shown any more, and what a broken start left behind. */
   function sweep() {
     const keep = new Set([DB, ...(st.src ? ['src', 'strip.jpg', 'strip.jpg.tmp.jpg'] : []), ...all().flatMap((v) => [...v.files.map((x) => x.n), v.cover])])
-    try { for (const n of fs.readdirSync(dir)) if (!keep.has(n) && !(work && n.startsWith(work)) && !(n === 'up' && Date.now() - fs.statSync(f(n)).mtimeMs < 86400_000)) gone(n) } catch {}
+    try { for (const n of fs.readdirSync(dir)) if (!keep.has(n) && !fresh.has(n) && !(work && n.startsWith(work)) && !(n === 'up' && Date.now() - fs.statSync(f(n)).mtimeMs < 86400_000)) gone(n) } catch {}
   }
 
   /** 12 small pictures in a row, from the whole length: what the cutter in Shamar shows. */
@@ -112,8 +113,17 @@ function studio(name, many = false) {
   /** One picture out of a video, as its thumbnail. */
   const still = async (file, kind, sec, e, out) => run('nice', ['-n', '15', 'ffmpeg', '-hide_banner', '-nostdin', '-v', 'error', '-y', '-protocol_whitelist', 'file,pipe', '-f', kind, '-ss', sec.toFixed(3), '-i', f(file), '-frames:v', '1', '-map_metadata', '-1', '-vf', picture(e, 1280), '-q:v', '4', f(out)], () => {}, 60_000)
   const PLAIN = { turn: 0, crop: { x: 0, y: 0, w: 1, h: 1 } }
+  /** An own photo as the thumbnail. It is made new here, so that only a real picture can come out. */
+  async function own(b64, out) {
+    const img = Buffer.from(String(b64), 'base64'), tmp = code() + '.tmp'
+    const kind = img.length < 12 ? '' : img.readUInt16BE(0) === 0xffd8 ? 'jpeg_pipe' : img.readUInt32BE(0) === 0x89504e47 ? 'png_pipe' : img.toString('latin1', 8, 12) === 'WEBP' ? 'webp_pipe' : ''
+    if (!kind) throw new Error('not a picture')
+    fresh.add(tmp)
+    fs.writeFileSync(f(tmp), img, { mode: 0o600 })
+    try { await run('nice', ['-n', '15', 'ffmpeg', '-hide_banner', '-nostdin', '-v', 'error', '-y', '-protocol_whitelist', 'file,pipe', '-max_pixels', '60000000', '-f', kind, '-i', f(tmp), '-frames:v', '1', '-map_metadata', '-1', '-vf', picture(PLAIN, 1280), '-q:v', '4', f(out)], () => {}, 60_000) } finally { gone(tmp); fresh.delete(tmp) }
+  }
 
-  async function make(edit, title, text = '', old = '') {
+  async function make(edit, title, text = '', old = '', photo = '') {
     const src = st.src, e = editOf(edit, src), id = code(), secs = e.to - e.from
     job = { pct: 0, error: '', id: old }; work = id
     const base = ['-n', '15', 'ffmpeg', '-hide_banner', '-nostdin', '-v', 'error', '-y', '-protocol_whitelist', 'file,pipe', '-f', src.kind]
@@ -130,7 +140,9 @@ function studio(name, many = false) {
         if (!p) throw new Error('empty')
         files.push({ n, q: Math.min(p.w, p.h), w: p.w, h: p.h, size: p.size, secs: p.secs })
       }
-      await still('src', src.kind, e.cover, e, id + '.jpg')
+      let done = false
+      if (photo) try { await own(photo, id + '.jpg'); done = true } catch { /* then a moment of the video */ }
+      if (!done) await still('src', src.kind, e.cover, e, id + '.jpg')
       const v = { id, title, w: files[0].w, h: files[0].h, secs: files[0].secs, files: files.map(({ n, q, size }) => ({ n, q, size })), cover: id + '.jpg', edit: e, at: Date.now() }
       if (!many) { st.video = v; st.on = true } else {
         // an existing one keeps its place and whether it is shown; if it was deleted meanwhile, the new files are thrown away too
@@ -211,7 +223,7 @@ function studio(name, many = false) {
       if (busy()) return send(res, 409, { error: 'busy', message: 'A video is being made. Wait until it is ready.' })
       if (many && !one && st.list.length >= MOST) return send(res, 400, { error: 'full', message: `There are ${MOST} videos. Delete one first.` })
       if (many && !line(b.title, TITLE)) return send(res, 400, { error: 'title', message: 'Write a title.' })
-      make(b.edit, line(b.title, TITLE), words(b.text, TEXT), one?.id || '')
+      make(b.edit, line(b.title, TITLE), words(b.text, TEXT), one?.id || '', many ? b.image : '')
     } else if (act === 'stop') { child?.kill('SIGKILL') }
     else if (many && act === 'edit') {
       if (!line(b.title, TITLE)) return send(res, 400, { error: 'title', message: 'Write a title.' })
@@ -230,16 +242,12 @@ function studio(name, many = false) {
     } else if (many && act === 'cover') {    // another thumbnail: an own photo, or a moment of the video
       const n = code() + '.jpg'
       try {
-        if (b.image) {
-          const img = Buffer.from(String(b.image), 'base64')
-          const kind = img.readUInt16BE(0) === 0xffd8 ? 'jpeg_pipe' : img.readUInt32BE(0) === 0x89504e47 ? 'png_pipe' : img.toString('latin1', 8, 12) === 'WEBP' ? 'webp_pipe' : ''
-          if (!kind) throw new Error('kind')
-          fs.writeFileSync(f('cover.tmp'), img, { mode: 0o600 })
-          await run('nice', ['-n', '15', 'ffmpeg', '-hide_banner', '-nostdin', '-v', 'error', '-y', '-protocol_whitelist', 'file,pipe', '-max_pixels', '60000000', '-f', kind, '-i', f('cover.tmp'), '-frames:v', '1', '-map_metadata', '-1', '-vf', picture(PLAIN, 1280), '-q:v', '4', f(n)], () => {}, 60_000)
-        } else await still(one.files[0].n, 'mov', num(b.sec, 0, Math.max(0, one.secs - 0.1), 0), PLAIN, n)
+        fresh.add(n)
+        if (b.image) await own(b.image, n)
+        else await still(one.files[0].n, 'mov', num(b.sec, 0, Math.max(0, one.secs - 0.1), 0), PLAIN, n)
         if (!fs.statSync(f(n)).size) throw new Error('empty')
-      } catch { gone(n); gone('cover.tmp'); return send(res, 400, { error: 'bad_file', message: 'This picture could not be used. Try another one.' }) }
-      gone('cover.tmp')
+      } catch { fresh.delete(n); gone(n); return send(res, 400, { error: 'bad_file', message: 'This picture could not be used. Try another one.' }) }
+      fresh.delete(n)
       const old = one.cover
       if (!st.list.includes(one)) { gone(n); return send(res, 404, { error: 'not_found', message: 'This video is not here any more.' }) }
       one.cover = n; save(); gone(old)

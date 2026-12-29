@@ -40,22 +40,31 @@ class _PlanBadgeState extends State<PlanBadge> with SingleTickerProviderStateMix
     // t: the light on its way over the badge (0 to 1), k: the whole round, for the sparkle
     Widget body(double t, double k) => Container(
           height: h,
-          padding: EdgeInsets.only(left: h * (p ? .42 : .34), right: h * .42),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(h / 2),
-            border: Border.all(color: p ? const Color(0x80FFF1C4) : Colors.white, width: p ? .8 : 1),
             gradient: LinearGradient(
-              begin: Alignment(-3 + 6 * t, -1),
-              end: Alignment(-1 + 6 * t, 1),
-              colors: p ? const [Color(0xFFF0BE4C), Color(0xFFFFF4CF), Color(0xFFE2A32B)] : const [Color(0xFFC3D0EA), Color(0xFFFFFFFF), Color(0xFFA9BCE4)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: p ? const [Color(0xFFFFE39A), Color(0xFFF2C04D), Color(0xFFDC9A1F)] : const [Color(0xFFF7FAFF), Color(0xFFC9D7F3), Color(0xFF9DB4E6)],
             ),
             boxShadow: [BoxShadow(color: p ? const Color(0x66E2A32B) : const Color(0x737FA2FF), blurRadius: 12, offset: const Offset(0, 2))],
           ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
+          foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(h / 2), border: Border.all(color: p ? const Color(0xB3FFF1C4) : Colors.white, width: 1)),
+          // the light that runs over it, under the word
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(h / 2),
+              gradient: LinearGradient(begin: Alignment(-3 + 6 * t, -1), end: Alignment(-1 + 6 * t, 1), colors: const [Color(0x00FFFFFF), Color(0xD9FFFFFF), Color(0x00FFFFFF)]),
+            ),
+            child: Padding(
+              padding: EdgeInsets.only(left: h * (p ? .42 : .34), right: h * .42),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
             CustomPaint(size: p ? Size(h * .62, h * .5) : Size(h * .64, h * .54), painter: p ? _Crown(ink) : _Gem(k)),
             SizedBox(width: h * .22),
             word,
           ]),
+            ),
+          ),
         );
     final a = _a;
     return Semantics(
