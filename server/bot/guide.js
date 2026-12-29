@@ -123,7 +123,7 @@ function studio(name, many = false) {
     try { await run('nice', ['-n', '15', 'ffmpeg', '-hide_banner', '-nostdin', '-v', 'error', '-y', '-protocol_whitelist', 'file,pipe', '-max_pixels', '60000000', '-f', kind, '-i', f(tmp), '-frames:v', '1', '-map_metadata', '-1', '-vf', picture(PLAIN, 1280), '-q:v', '4', f(out)], () => {}, 60_000) } finally { gone(tmp); fresh.delete(tmp) }
   }
 
-  async function make(edit, title, text = '', old = '', photo = '') {
+  async function make(edit, title, text = '', old = '', photo = '', keep = false) {
     const src = st.src, e = editOf(edit, src), id = code(), secs = e.to - e.from
     job = { pct: 0, error: '', id: old }; work = id
     const base = ['-n', '15', 'ffmpeg', '-hide_banner', '-nostdin', '-v', 'error', '-y', '-protocol_whitelist', 'file,pipe', '-f', src.kind]
@@ -147,7 +147,10 @@ function studio(name, many = false) {
       if (!many) { st.video = v; st.on = true } else {
         // an existing one keeps its place and whether it is shown; if it was deleted meanwhile, the new files are thrown away too
         const i = st.list.findIndex((x) => x.id === old), was = st.list[i]
-        if (was) st.list[i] = { ...v, id: was.id, text, on: was.on }
+        if (was) {
+          st.list[i] = { ...v, id: was.id, text, on: was.on }
+          if (keep) st.list[i].cover = was.cover      // only cut again: its thumbnail stays
+        }
         else if (!old) st.list.push({ ...v, text, on: true })
         st.src = null      // finished: the original is big and is not needed any more
       }
@@ -223,7 +226,7 @@ function studio(name, many = false) {
       if (busy()) return send(res, 409, { error: 'busy', message: 'A video is being made. Wait until it is ready.' })
       if (many && !one && st.list.length >= MOST) return send(res, 400, { error: 'full', message: `There are ${MOST} videos. Delete one first.` })
       if (many && !line(b.title, TITLE)) return send(res, 400, { error: 'title', message: 'Write a title.' })
-      make(b.edit, line(b.title, TITLE), words(b.text, TEXT), one?.id || '', many ? b.image : '')
+      make(b.edit, line(b.title, TITLE), words(b.text, TEXT), one?.id || '', many ? b.image : '', b.keep === true)
     } else if (act === 'stop') { child?.kill('SIGKILL') }
     else if (many && act === 'edit') {
       if (!line(b.title, TITLE)) return send(res, 400, { error: 'title', message: 'Write a title.' })

@@ -45,7 +45,8 @@ await act({ act: 'on', id: A.id, on: true }); await act({ act: 'move', id: C.id,
   ok(q.cover !== before && (await fetch(before)).status === 404 && (await fetch(q.cover)).headers.get('content-type') === 'image/jpeg', 'own thumbnail')
   ok((await act({ act: 'cover', id: A.id, image: Buffer.from('#EXTM3U\nfile:///etc/passwd\n').toString('base64') })).c === 400 && (await act({ act: 'cover', id: A.id, image: 'AA' })).c === 400 && (await fetch(q.cover)).status === 200, 'not a picture')
   const w = (await act({ act: 'cover', id: A.id, sec: 1.5 })).j.list[1]; ok(w.cover !== q.cover && (await fetch(w.cover)).status === 200, 'a moment of the video as thumbnail') }
-ok((await act({ act: 'take', id: A.id })).j.src?.w === 1280, 'cut again'); await act({ act: 'make', id: A.id, title: 'New name', text: 'T', edit: { from: 0, to: 1 } }); r = await wait()
+ok((await act({ act: 'take', id: A.id })).j.src?.w === 1280, 'cut again'); const kept = howtoList(B).videos.find((x) => x.id === A.id).cover; await act({ act: 'make', id: A.id, title: 'New name', text: 'T', edit: { from: 0, to: 1 }, keep: true }); r = await wait()
+ok(r.list[1].cover === kept && (await fetch(kept)).status === 200, 'cut again: the thumbnail stays')
 ok(r.list.length === 2 && r.list[1].id === A.id && Math.abs(r.list[1].secs - 1) < .3 && (await fetch(A.files[0].url)).status === 404 && (await fetch(r.list[1].files[1].url)).status === 200, 'cut again: same place, new files ' + JSON.stringify(r.list[1]))
 for (const p of ['guide.json', 'src', '..%2Fguide%2Fguide.json', 'strip.jpg']) ok((await fetch(B + '/howto/' + p)).status === 404 && (await fetch(`${B}${H}/file?n=${p}`)).status === 404, 'closed: howto ' + p)
 ok((await act({ act: 'edit', id: 'nope', title: 'x' })).c === 404 && (await act({ act: 'title', title: 'x' })).c === 400, 'unknown video')

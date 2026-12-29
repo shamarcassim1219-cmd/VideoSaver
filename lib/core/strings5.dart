@@ -1297,4 +1297,6 @@ const Map<String, List<String>> kUi = {
   'Like a status, see who liked yours. The next one comes by itself.': ['Status එකක් like කරන්න, ඔයාගේ එක like කළේ කවුද බලන්න. ඊළඟ එක ඉබේම එනවා.', 'Status-ஐ like செய்யுங்கள், உங்களுடையதை யார் like செய்தார் என்று பாருங்கள். அடுத்தது தானாக வரும்.'],
   'How to use': ['පාවිච්චි කරන හැටි', 'எப்படி பயன்படுத்துவது'],
   'Videos will come here soon': ['Videos ඉක්මනින් මෙතනට එනවා', 'Videos விரைவில் இங்கே வரும்'],
+  'Videos that show how to use the app': ['App එක පාවිච්චි කරන හැටි පෙන්නන videos', 'App-ஐ பயன்படுத்தக் காட்டும் videos'],
+  'Forward many messages at once': ['Messages ගොඩක් එකපාර forward කරන්න', 'பல messages-ஐ ஒரே முறையில் forward செய்யுங்கள்'],
 };

@@ -320,10 +320,11 @@ class _More extends StatelessWidget {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           for (final (i, (icon, k)) in const [
             (Icons.system_update_rounded, 'Updates install with one tap'),
+            (Icons.smart_display_rounded, 'Videos that show how to use the app'),
+            (Icons.forward_rounded, 'Forward many messages at once'),
             (Icons.support_agent_rounded, 'Report a problem in the help chat'),
             (Icons.favorite_rounded, 'Hearts on statuses come after a few seconds'),
             (Icons.done_all_rounded, 'The double tick is right'),
-            (Icons.checklist_rounded, 'A page that shows what is free'),
           ].indexed)
             _In(
               i,
