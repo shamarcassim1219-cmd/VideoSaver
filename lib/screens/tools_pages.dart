@@ -576,9 +576,9 @@ class _ListPageState extends State<_ListPage> {
                     padding: const EdgeInsets.all(28),
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
                       IconBubble(_needPro ? Icons.workspace_premium_rounded : Icons.cloud_off_rounded, size: 56),
-                      const SizedBox(height: 12),
-                      Text(_error!, textAlign: TextAlign.center, style: TextStyle(color: VC.sub)),
-                      const SizedBox(height: 14),
+                      // without Pro only the button stands here
+                      if (!_needPro) ...[const SizedBox(height: 12), Text(_error!, textAlign: TextAlign.center, style: TextStyle(color: VC.sub))],
+                      SizedBox(height: _needPro ? 18 : 14),
                       _needPro
                           ? GreenButton(tr('upgradeToPro'),
                               onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BuyScreen())))

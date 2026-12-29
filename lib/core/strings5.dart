@@ -790,7 +790,7 @@ const Map<String, List<String>> kUi = {
   'WhatsApp is Pro': ['Pro ගත්තම WhatsApp', 'WhatsApp Pro-வில்'],
   'Listen to any song, free': ['ඕන song එකක් free අහන්න', 'எந்தப் பாடலையும் இலவசமாக'],
   'Free trial': ['Free trial', 'இலவச trial'],
-  'A day of WhatsApp when you link': ['Link කළාම දවසක් WhatsApp', 'Link செய்தால் ஒரு நாள் WhatsApp'],
+  'A day of Pro with a new account': ['අලුත් account එකකට දවසක් Pro', 'புதிய account-க்கு ஒரு நாள் Pro'],
   'Link your number and all commands': ['Number එක link කරලා හැම command එකම', 'Number link செய்து எல்லா commands'],
   'Get Pro': ['Pro ගන්න', 'Pro வாங்கு'],
   'Keep the data of WhatsApp off on this phone.': ['මේ phone එකේ WhatsApp එකේ data off කරලා තියන්න.', 'இந்த phone-ல் WhatsApp data-வை off செய்து வைக்கவும்.'],

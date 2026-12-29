@@ -43,5 +43,22 @@ out = []; let r = await bot.forwardMsg(A, ['F2', 'F0', 'GONE', 'F1'], [B, C], 'l
 out = []; r = await bot.forwardMsg(A, 'F1', [B]); ok(r.sent === 1 && out.length === 1 && out[0][1] === 'two', 'one alone')
 fail = C; out = []; r = await bot.forwardMsg(A, ['F0', 'F1'], [B, C]); ok(r.sent === 1 && r.of === 2 && out.length === 2, 'one chat does not take it ' + JSON.stringify(r)); fail = ''
 for (const [a, b, e] of [[['GONE'], [B], 'gone'], ['F0', [], 'no_target'], ['F0', [1, 2, 3, 4, 5, 6].map((x) => `9471000000${x}@s.whatsapp.net`), 'too_many']]) { let m = ''; try { await bot.forwardMsg(A, a, b) } catch (x) { m = x.message } ok(m === e, e + ' ' + m) }
+// ---- without Pro: no command, and only the owner hears why, in the own chat ----
+const cfg = (await import('./config.js')).default, plans = await import('./plans.js'), OWNER = String(cfg.FOUNDER.number)
+const say = (me, text, o = {}) => ({ key: { remoteJid: o.chat || me + '@s.whatsapp.net', id: 'Z' + ++seq, fromMe: o.me ?? true }, pushName: 'x', messageTimestamp: at(), message: { conversation: text } })
+for (const me of ['94700000077', OWNER]) {
+  real.user = { id: `${me}:1@s.whatsapp.net` }; const own = me + '@s.whatsapp.net', b2 = createBot(me, { test: true })
+  ok(plans.planOf(me).locked === true && plans.planOf(me).active === true, 'not locked without Pro ' + JSON.stringify(plans.planOf(me)))
+  out = []; await b2.testRun(sock, say(me, '.menu')); ok(out.length === 1 && out[0][0] === own && /Pro/.test(out[0][1]) && !/DOWNLOAD/.test(out[0][1]), '.menu without Pro ' + JSON.stringify(out).slice(0, 200))
+  out = []; for (const t of ['.ping', '1', 'hello']) await b2.testRun(sock, say(me, t)); ok(!out.length, 'more than one answer ' + JSON.stringify(out).slice(0, 200))
+  out = []; await b2.testRun(sock, say(me, '.menu', { chat: A, me: false })); ok(!out.length, 'other people hear of it ' + JSON.stringify(out).slice(0, 200))
+  plans.bindDevice?.('acc-' + 'a'.repeat(40), me); plans.addDays(me, 1, true, 'pro', 'acc-' + 'a'.repeat(40))
+  ok(!plans.planOf(me).locked, 'locked with Pro ' + JSON.stringify(plans.planOf(me)))
+  out = []; await b2.testRun(sock, say(me, '.ping')); ok(out.some((x) => x[0] === own && !/works with Pro/.test(x[1])), '.ping with Pro ' + JSON.stringify(out).slice(0, 200))
+  plans.expireNow(me); ok(plans.planOf(me).locked === true, 'open after the end')
+}
+plans.raiseOwner('acc-' + 'a'.repeat(40), Date.now() + 3600_000, 'pro'); plans.bindDevice('acc-' + 'a'.repeat(40), OWNER); ok(!plans.planOf(OWNER).locked, 'Pro on the owner\'s account does not open his bot')
+{ const x = '94700000078'; plans.startTrialIfNew(x, 'android-trial-0001'); ok(plans.planOf(x).locked === true, 'linking gives a free day'); plans.addTime(x, 3600_000, true); const t = plans.planOf(x); ok(!t.locked && t.type === 'trial' && Math.abs(t.until - Date.now() - 3600_000) < 5000, 'a reward is lost ' + JSON.stringify(t))
+  plans.addTime(x, -3700_000); ok(plans.planOf(x).locked === true, 'time taken away') }
 console.log(`CHAT ${bad ? 'FAILED' : 'PASSED'}: ${n} checks, ${bad} bad`)
 process.exit(bad ? 1 : 0)

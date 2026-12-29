@@ -118,7 +118,7 @@ class _FeatureCardState extends State<FeatureCard> {
     return [
       if (!widget.pro) ...[
         if (Music.here) (Icons.music_note_rounded, 'Zonara Music', tx('Listen to any song, free'), ''),
-        (Icons.card_giftcard_rounded, tx('Free trial'), tx('A day of WhatsApp when you link'), ''),
+        (Icons.card_giftcard_rounded, tx('Free trial'), tx('A day of Pro with a new account'), ''),
       ] else ...[
         (Icons.chat_rounded, tx('WhatsApp bot'), tx('Link your number and all commands'), ''),
       ],

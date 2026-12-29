@@ -72,6 +72,7 @@ function mergeLegacy(n, d) {
   if ((old.paidUntil || 0) > (t.paidUntil || 0)) { t.paidUntil = old.paidUntil; t.tier = old.tier || t.tier }
   else if ((RANK[old.tier] || 0) > (RANK[t.tier] || 0) && (old.paidUntil || 0) > Date.now()) t.tier = old.tier
   if (old.trialStart) t.trialStart = t.trialStart ? Math.min(t.trialStart, old.trialStart) : old.trialStart
+  if (old.bonusUntil) t.bonusUntil = Math.max(t.bonusUntil || 0, old.bonusUntil)
   if (old.adsOk) t.adsOk = Math.max(t.adsOk || 0, old.adsOk)
   if (old.noPro && !(t.paidUntil > Date.now())) t.noPro = true
   for (const [k, end] of Object.entries(old.feat || {})) { t.feat ||= {}; t.feat[k] = Math.max(t.feat[k] || 0, end) }
@@ -81,6 +82,12 @@ function mergeLegacy(n, d) {
 // once at start: tie every number to the phone that holds it, and move the old per-number plans to the phones
 for (const [d, n] of Object.entries(db.devices)) if (!db.numDev[n] && !FREE.has(n)) db.numDev[n] = d
 for (const [n, d] of Object.entries(db.numDev)) mergeLegacy(n, d)
+// Linking a number gives no free day any more. Free time that was given on top of it (rewards, invites, Shamar) was kept in the same
+// place: it moves to its own, once.
+if (!db.bonusMoved) {
+  for (const r of Object.values(db.numbers)) if (r.trialStart > Date.now() && !r.bonusUntil) { r.bonusUntil = r.trialStart + TRIAL_MS; r.trialStart = Date.now() }
+  db.bonusMoved = true
+}
 try { save() } catch {}
 /** Ties a number to the phone it is linked from. */
 function bindNumber(n, device) {
@@ -134,6 +141,7 @@ function moveToAccount(phone, acc) {
       if (old.noPro && !had) t.noPro = true; else if (!old.noPro) delete t.noPro
     } else if (old.paidUntil && !t.paidUntil && !free && !key) t.paidUntil = old.paidUntil
     if (old.trialStart) t.trialStart = t.trialStart ? Math.min(t.trialStart, old.trialStart) : old.trialStart
+    if (old.bonusUntil) t.bonusUntil = Math.max(t.bonusUntil || 0, old.bonusUntil)
     for (const f of ['feat', 'featHeld']) for (const [k, end] of Object.entries(old[f] || {})) { t[f] ||= {}; t[f][k] = Math.max(t[f][k] || 0, end) }
     ;(db.phoneUsed ||= {})[phone] = acc
     delete db.numbers[devKey(phone)]
@@ -173,6 +181,7 @@ export function endOwner(owner) {
   if ((r.paidUntil || 0) > now) r.paidUntil = now - 1000
   delete r.feat
   delete r.featHeld
+  delete r.bonusUntil
   r.trialStart = Math.min(r.trialStart || now, now - TRIAL_MS - 1000)
   r.adsOk = 0
   r.noPro = true
@@ -264,12 +273,11 @@ function planFrom(r) {
   if ((r.paidUntil || 0) > now) return { type: 'paid', until: r.paidUntil, active: true, tier: r.noPro ? null : (r.tier || 'pro') }
   // a package with the WhatsApp bot in it keeps the bot running, but it is not Pro (tier null): only its own parts are open
   if ((r.feat?.wa || 0) > now) return { type: 'paid', until: r.feat.wa, active: true, tier: null, pkg: true }
-  // the free trial still running: WhatsApp works. 'active' stays true past it too, so the bot keeps connected (the renew
-  // message, and the admin's chat view, both need the session); 'locked' is what stops the commands and tools.
-  const trialEnds = (r.trialStart || 0) + TRIAL_MS
-  if (r.trialStart && !r.paidUntil && !r.noPro && now < trialEnds) return { type: 'trial', until: trialEnds, active: true, tier: null }
-  if (r.trialStart || r.paidUntil) return { type: 'basic', until: 0, active: true, locked: true, tier: null, ended: r.paidUntil || 0 }
-  return { type: 'new', until: 0, active: true, tier: null }
+  // free time that was given (daily reward, invited friends): WhatsApp works until it is over
+  if ((r.bonusUntil || 0) > now && !r.noPro) return { type: 'trial', until: r.bonusUntil, active: true, tier: null }
+  // No Pro: 'active' stays true, so the bot keeps connected (linking is free, and the admin's chat view needs the session); 'locked' is what
+  // stops every command, tool and automatic feature.
+  return { type: r.trialStart || r.paidUntil ? 'basic' : 'new', until: 0, active: true, locked: true, tier: null, ...(r.trialStart || r.paidUntil ? { ended: r.paidUntil || 0 } : {}) }
 }
 /** The plan a number runs on = the plan of the phone it is linked from. */
 let planSource = null
@@ -280,14 +288,19 @@ export function setAccountPro(f) { accountPro = f }
 export function setPlanSource(f) { planSource = f }
 export function planOf(n) {
   if (planSource) return planSource(n)
-  if (FREE.has(n)) return { type: 'free', until: 0, active: true, tier: tierOf(n) }
+  if (FREE.has(n)) {
+    // the owner's own number follows his account like everybody else's: without Pro it is locked too
+    const p = { type: 'free', until: 0, active: true, tier: tierOf(n) }
+    if (!p.tier && !accountPro?.(n) && !Object.entries(db.devices).some(([d, x]) => x === n && (hasProDevice(d) || 'wa' in packageOfDevice(d)))) p.locked = true
+    return p
+  }
   const p = planFrom(getRec(n))
   if (p.locked && accountPro?.(n)) delete p.locked
   return p
 }
 /** A phone's own plan (also when no number is linked): the app uses it for the PRO badges and tools. */
 export function planOfDevice(device) {
-  if (!device) return { type: 'new', until: 0, active: true, tier: null }
+  if (!device) return { type: 'new', until: 0, active: true, locked: true, tier: null }
   return planFrom(db.numbers[devKey(device)] || {})
 }
 /** Paid Pro once (it may be over): of an account or a phone, or of a number. */
@@ -601,7 +614,7 @@ export function addTime(n, ms, bonus = false) {
   ms = Math.trunc(+ms || 0)
   if (ms > 0 && bonus && (r.paidUntil || 0) <= now) {
     // daily reward / invite on a bot without a plan: more free time for the bot, not a Pro plan
-    r.trialStart = Math.max(now, r.feat?.wa || 0, (r.trialStart || now - TRIAL_MS) + TRIAL_MS) + ms - TRIAL_MS
+    r.bonusUntil = Math.max(now, r.feat?.wa || 0, r.bonusUntil || 0) + ms
   } else if (ms > 0) {
     if (!bonus) delete r.noPro
     r.paidUntil = Math.max(now, r.paidUntil || 0) + ms
@@ -612,7 +625,7 @@ export function addTime(n, ms, bonus = false) {
       // paid time used up: do not fall back to a free day
       if (r.paidUntil <= now) r.trialStart = Math.min(r.trialStart || now, now - TRIAL_MS - 1000)
     } else if (Object.keys(liveFeats(r)).length) { for (const k of Object.keys(liveFeats(r))) r.feat[k] += ms }
-    else if (r.trialStart) r.trialStart = r.trialStart + ms
+    else if (r.bonusUntil) r.bonusUntil += ms
   }
   save()
   return planOf(n)   // the plan check (every minute) takes an ended bot offline and tells the owner on WhatsApp
@@ -625,6 +638,7 @@ export function expireNow(n) {
   if ((r.paidUntil || 0) > now) r.paidUntil = now - 1000
   delete r.feat
   delete r.featHeld
+  delete r.bonusUntil
   r.trialStart = Math.min(r.trialStart || now, now - TRIAL_MS - 1000)
   r.adsOk = 0
   if (FREE.has(n)) r.noPro = true   // a free number has no end date to change

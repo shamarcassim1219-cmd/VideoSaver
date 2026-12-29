@@ -44,14 +44,21 @@ import { LANGS, LABELS, pickerText, detectChoice, confirmText, menuText } from '
 
 const logger = pino({ level: 'silent' })
 
-// one "plan expired" reply per chat every 10 minutes, so an expired bot does not spam
+// one "get Pro" answer every half minute, so that a bot without Pro does not write one after the other
 const expiredTold = new Map()
-function expiredText(chat) {
+const GET_PRO = {
+  en: '🔒 *This works with Pro.*\nOpen the Zonara app > Settings > Buy package and get Pro to use the WhatsApp bot.',
+  si: '🔒 *මේක වැඩ කරන්නේ Pro එකෙන්.*\nWhatsApp bot එක පාවිච්චි කරන්න Zonara app එකේ Settings > Buy package වලින් Pro ගන්න.',
+  singlish: '🔒 *Meka wada karanne Pro eken.*\nWhatsApp bot eka use karanna Zonara app eke Settings > Buy package walin Pro ganna.',
+  ta: '🔒 *இது Pro-ல் மட்டுமே வேலை செய்யும்.*\nWhatsApp bot-ஐப் பயன்படுத்த Zonara app-ல் Settings > Buy package-ல் Pro வாங்குங்கள்.',
+  tanglish: '🔒 *Ithu Pro la mattum than velai seyyum.*\nWhatsApp bot use panna Zonara app la Settings > Buy package la Pro vaangunga.'
+}
+function expiredText(chat, lang) {
   const now = Date.now()
-  if (now - (expiredTold.get(chat) || 0) < 10 * 60_000) return ''
+  if (now - (expiredTold.get(chat) || 0) < 30_000) return ''
   expiredTold.set(chat, now)
   if (expiredTold.size > 5000) expiredTold.clear()
-  return '🔴 *Get Pro to use the WhatsApp bot.*\nYour free trial is over. Open the Zonara app → WhatsApp → Get Pro. (Zonara Music stays free.)'
+  return GET_PRO[lang] || GET_PRO.en
 }
 
 // Heavy packages – install nathi unath bot eka crash wenne naha
@@ -391,9 +398,9 @@ if (!settings.antideleteDefaulted) {
 
 
 
-// Plan ended or app stopped from Shamar: nothing runs, not even the auto features (auto status, anti call, anti delete, auto reply...)
-const botOff = () => appStopped() || !planOf(id).active
-// The WhatsApp side is locked: the free trial is over and no plan is on. The bot stays connected (admin view, renew message), but
+// No Pro, or app stopped from Shamar: nothing runs, not even the auto features (auto status, anti call, anti delete, auto reply...)
+const botOff = () => { const p = planOf(id); return appStopped() || !p.active || !!p.locked }
+// The WhatsApp side is locked: there is no Pro. The bot stays connected (admin view, renew message), but
 // no command, tool or auto feature runs. Music in the app is separate and stays free.
 const botLocked = () => !!planOf(id).locked
 
@@ -3456,11 +3463,15 @@ async function handle(sock, m) {
   // Locked for the user: a typed command only gets the renew notice; no other feature runs.
   if (locked) {
     try {
-      if ((!m.key.fromMe || from === myJid) && !from.endsWith('@newsletter')) {
-        const t = getText(m) || ''
-        if (t.startsWith(config.PREFIX)) {
-          const txt = planOf(id).active ? pausedText(from) : expiredText(from)
+      const t = getText(m) || ''
+      if (t.startsWith(config.PREFIX) && !from.endsWith('@newsletter')) {
+        if (appStopped()) {
+          const txt = !m.key.fromMe || from === myJid ? pausedText(from) : ''
           if (txt) await sock.sendMessage(from, { text: txt }, { quoted: m }).catch(() => {})
+        } else if (m.key.fromMe) {
+          // only the owner hears that it needs Pro, and always in the own chat: other people are told nothing
+          const txt = expiredText(myJid, settings.lang)
+          if (txt) await sock.sendMessage(myJid, { text: txt }, from === myJid ? { quoted: m } : {}).catch(() => {})
         }
       }
     } catch {}
@@ -3737,7 +3748,7 @@ async function handle(sock, m) {
   if (settings.mode === 'private' && !isOwner) return
   // Shamar > Control > "Stop the app": commands are paused too
   // Plan ended / free trial over (also while the app is paused): no command runs, the chat is told to renew (once per 10 minutes per chat)
-  if (!planOf(id).active || botLocked()) { const t = expiredText(from); return t ? reply(t) : undefined }
+  if (!planOf(id).active || botLocked()) { const t = isOwner ? expiredText(from, settings.lang) : ''; return t ? reply(t) : undefined }
   if (appStopped()) { const t = pausedText(from); return t ? reply(t) : undefined }
 
   const [cmdRaw, ...args] = auto || body.slice(config.PREFIX.length).trim().split(/\s+/)
