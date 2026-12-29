@@ -633,8 +633,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       });
 
   Widget _tg() {
-    void go(Widget w) => BotApi.I.tgLinked || BotApi.I.tguToken.isNotEmpty ? _openPage(w) : openIfAllowed(context, 'tg', () => _openPage(w));
-    final locked = !_mine('tg') && !BotApi.I.tgLinked && BotApi.I.tguToken.isEmpty;
+    void go(Widget w) => openIfAllowed(context, 'tg', () => _openPage(w));
+    final locked = !_mine('tg');
     return IconGrid([
       ToolIcon(tx('Chats'), Icons.chat_bubble_rounded, const Color(0xFF1F95E8), () => chatsApp.value = 'tg'),
       if (!BotApi.I.tgLinked)

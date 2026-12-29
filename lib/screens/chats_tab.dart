@@ -137,8 +137,17 @@ class _ChatsTabState extends State<ChatsTab> {
         ),
       );
 
+  /// Takes the Telegram account out of the app (works without Pro too).
+  Future<void> _tgOut() async {
+    try {
+      await BotApi.I.tgu('logout');
+      await BotApi.I.clearTgu();
+    } catch (_) {} // the server still has the login: keep it, so it can be tried again
+    if (mounted) setState(() {});
+  }
+
   /// Nothing to show yet: one button that leads there.
-  Widget _start(IconData i, Color color, String text, String button, VoidCallback go) => SafeArea(
+  Widget _start(IconData i, Color color, String text, String button, VoidCallback go, {Widget? more}) => SafeArea(
         bottom: false,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           SizedBox(height: 64, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Align(alignment: Alignment.centerLeft, child: _title))),
@@ -151,6 +160,7 @@ class _ChatsTabState extends State<ChatsTab> {
                   const SizedBox(height: 20),
                   if (text.isNotEmpty) Text(text, textAlign: TextAlign.center, style: TextStyle(fontSize: 17, color: VC.sub)),
                   SizedBox(width: double.infinity, child: BigButton(button, go)),
+                  if (more != null) more,
                 ]),
               ),
             ),
@@ -161,8 +171,11 @@ class _ChatsTabState extends State<ChatsTab> {
   @override
   Widget build(BuildContext context) => LangBuilder(builder: (context) {
         if (_app == 'tg') {
-          final open = BotApi.I.tguToken.isNotEmpty || BotApi.I.canUse('tg') || AccountApi.I.isPro;
-          if (!open) return _start(Icons.send_rounded, const Color(0xFF1F95E8), '', tx('Open Telegram'), () => openIfAllowed(context, 'tg', () => mounted ? setState(() {}) : null));
+          // Telegram needs Pro or a Telegram package, also for an account that was added while it had one
+          if (!BotApi.I.canUse('tg') && !AccountApi.I.isPro) {
+            return _start(Icons.lock_rounded, const Color(0xFF1F95E8), '', tr('upgradeToPro'), () => openIfAllowed(context, 'tg', () => mounted ? setState(() {}) : null),
+                more: BotApi.I.tguToken.isEmpty ? null : TextButton(onPressed: _tgOut, child: Text(tx('Log out'), style: TextStyle(color: VC.sub))));
+          }
           return TgAccountPage(key: ValueKey('tg${BotApi.I.tguToken.isEmpty}'), title: _title);
         }
         if (!BotApi.I.linked) {
