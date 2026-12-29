@@ -166,7 +166,7 @@ class AccountApi {
       r = await (body == null ? http.get(u, headers: _headers) : http.post(u, headers: _headers, body: jsonEncode(body)))
           .timeout(const Duration(seconds: 25));
     } catch (_) {
-      throw AccountError('net', 'No internet, or the server is not reachable. Try again.');
+      throw AccountError('net', 'Something went wrong. Please try again.');
     }
     Map<String, dynamic> j;
     try {

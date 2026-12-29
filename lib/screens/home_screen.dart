@@ -27,7 +27,9 @@ import 'support_screen.dart';
 import 'telegram_manage.dart';
 import 'terms_screen.dart';
 import 'tg_account.dart';
+import 'tg_tools.dart';
 import 'tools_pages.dart';
+import 'pro_page.dart';
 import 'welcome_page.dart';
 import 'whatsapp_manage.dart';
 
@@ -250,7 +252,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         }
       });
       // straight from the code to the bot: a short welcome, then its page
-      if (justLinked && !_planEnded && ModalRoute.of(context)?.isCurrent != false) _openPage(const WelcomePage()).then((_) => mounted && _up != 'wa' ? _tap('wa') : null);
+      if (justLinked && !_planEnded && ModalRoute.of(context)?.isCurrent != false) _openPage(const WelcomePage()).then((_) async {
+        if (!mounted) return;
+        if (_up != 'wa') _tap('wa');
+        await showProOnce(context);
+        if (mounted) _refresh();
+      });
     } on BotError catch (e) {
       if (e.code == 'bad_token') {
         await BotApi.I.clearLogin();
@@ -429,7 +436,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     final s = _st;
     if (s == null || !BotApi.I.linked) return false;
     final plan = (s['plan'] as Map?) ?? {};
-    return !(plan['active'] == true && s['status'] != 'need_key');
+    // locked = the free trial is over and no plan: the bot stays connected, but WhatsApp needs Pro now
+    return !(plan['active'] == true && plan['locked'] != true && s['status'] != 'need_key');
   }
 
   @override
@@ -600,6 +608,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       ToolIcon(tx('Link'), Icons.phonelink_rounded, const Color(0xFF22B84A), _linkCard),
       ToolIcon(tx('Automatic'), Icons.tune_rounded, const Color(0xFF7C808C), () => _openPage(const WhatsAppManagePage())),
       ToolIcon('.Cmd', Icons.terminal_rounded, const Color(0xFF111114), () => _openPage(const CmdPage())),
+      ToolIcon('Pro', Icons.workspace_premium_rounded, const Color(0xFFE08A00), () => openPro(context).then((ok) => ok && mounted ? _refresh() : null)),
     ]);
   }
 
@@ -629,11 +638,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     return IconGrid([
       ToolIcon(tx('Chats'), Icons.chat_bubble_rounded, const Color(0xFF1F95E8), () => chatsApp.value = 'tg'),
       if (!BotApi.I.tgLinked)
-        ToolIcon(tx('Link'), Icons.smart_toy_rounded, const Color(0xFF22B84A), () => go(const TelegramManagePage()), locked: locked)
+        ToolIcon(tx('Bot'), Icons.smart_toy_rounded, const Color(0xFF22B84A), () => go(const TelegramManagePage()), locked: locked)
       else ...[
         ToolIcon(tx('Automatic'), Icons.tune_rounded, const Color(0xFF7C808C), () => go(const TelegramManagePage())),
         ToolIcon('/Cmd', Icons.terminal_rounded, const Color(0xFF111114), () => go(const TelegramManagePage(commands: true))),
       ],
+      // the tools of the own account: a package first, then the login (it is on the Chats page)
+      ...tgToolIcons((w) => openIfAllowed(context, 'tg', () => BotApi.I.tguToken.isEmpty ? chatsApp.value = 'tg' : _openPage(w)), locked: !_mine('tg')),
     ]);
   }
 
@@ -847,7 +858,7 @@ class _AppTileState extends State<_AppTile> {
                 Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                   x.logo == null
                       ? Icon(x.icon, size: 28, color: on ? VC.on : VC.icon)
-                      : ClipOval(child: Image.network(x.logo!, width: 30, height: 30, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Icon(x.icon, size: 28, color: on ? VC.on : VC.icon))),
+                      : ClipOval(child: LogoPic(x.logo!, size: 30, icon: Icon(x.icon, size: 28, color: on ? VC.on : VC.icon))),
                   const SizedBox(height: 7),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 8),

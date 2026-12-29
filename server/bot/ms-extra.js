@@ -15,6 +15,7 @@ let pay = { payments: [], bank: { holder: '', account: '', bank: '', branch: '',
 let sup = { threads: [] }
 
 const now = () => Date.now()
+const NOTICE_BASE = (process.env.PUBLIC_URL || 'https://bot.zanebot.online').replace(/\/+$/, '')
 const id8 = () => crypto.randomBytes(6).toString('hex')
 const file = (n) => path.join(C.dataDir, n)
 const upDir = () => path.join(C.dataDir, 'uploads')
@@ -138,7 +139,7 @@ const BAD_PIC = { error: 'bad_picture', message: 'That photo cannot be used. Sen
 const SUBJECTS = ['Bot not working', 'Payment or plan', 'Video download', 'App problem', 'Other']
 const pubThread = (t, withMsgs) => ({
   id: t.id, no: t.no || '', type: t.type, subject: t.subject, status: t.status, created: t.created, updated: t.updated,
-  ai: !!t.bot && !t.human && !t.quiet, live: !!t.live, number: t.number || '', device: t.device, unread: t.unreadUser || 0, unreadAdmin: t.unreadAdmin || 0,
+  ai: !!t.bot && !t.human && !t.quiet, live: !!t.live, number: t.number || '', device: t.device, unread: t.unreadUser || 0, unreadAdmin: t.unreadAdmin || 0, assignee: t.assignee || '',
   last: t.messages.length ? { from: t.messages.at(-1).from, text: t.messages.at(-1).text, at: t.messages.at(-1).at } : null,
   ...(withMsgs ? { messages: t.messages } : {})
 })
@@ -150,6 +151,25 @@ function addMsg(t, from, text, img, ai = false) {
   t.updated = now()
   if (from === 'user') t.unreadAdmin = (t.unreadAdmin || 0) + 1
   else t.unreadUser = (t.unreadUser || 0) + 1
+}
+
+// ---------------- reports: the AI collects them in the Help chat and the admin hears of them at once ----------------
+/** Not answered by the AI alone any more: a report nobody opened yet keeps its red number. */
+const seenByAi = (t) => { t.unreadAdmin = t.reportNew ? 1 : 0 }
+const inReports = (t) => (t.type !== 'help' && t.status !== 'closed') || (!!t.reports?.length && (t.reportNew || now() - t.reports.at(-1).at < 7 * 86400_000))
+/** A problem the AI found out. It is always kept; the notification and the email stop at 5 a day for one person. */
+function report(t, text, quiet = false) {
+  t.reports ||= []
+  if (t.reports.some((r) => r.text.toLowerCase() === text.toLowerCase())) return
+  const today = sup.threads.reduce((a, x) => a + (whose(x) === whose(t) ? (x.reports || []).filter((r) => now() - r.at < 86400_000).length : 0), 0)
+  t.reports.push({ text, at: now() })
+  if (t.reports.length > 10) t.reports.shift()
+  t.reportNew = true
+  t.unreadAdmin = Math.max(1, t.unreadAdmin || 0)
+  saveSup()
+  if (today >= 5) return
+  if (!quiet) C.tellAdmins?.(`🛠 Report: ${text.slice(0, 160)}`, 'Shamar', 'inbox:' + t.id)
+  Promise.resolve(C.mailReport?.({ subject: 'Report', text: `${text}\n\n"${lastSaid(t).slice(0, 600)}"`, from: C.accountEmail(whose(t)) || '', number: t.number, info: t.info, no: t.no })).catch(() => {})
 }
 
 const tellTeam = (t, text) => C.tellAdmins?.(`${t.type === 'help' ? '💬 Help chat' : '💬 ' + t.subject}: ${(text || 'Photo').slice(0, 120)}`, 'Shamar', 'inbox:' + t.id)
@@ -221,12 +241,21 @@ export function sweepChats() {
   saveSup()
 }
 /** For Shamar: with the email of the account and what it is about. */
-const agentRow = (t) => ({ ...pubThread(t), email: (t.acc && C.accountEmail?.(t.acc)) || '', about: t.about || '', q: t.q || 0, liveAt: t.live || 0 })
+const lastReport = (t) => t.reports?.at(-1)?.text || ''
+const agentRow = (t) => ({ ...pubThread(t), report: lastReport(t), reports: t.reports || [], email: (t.acc && C.accountEmail?.(t.acc)) || '', about: t.about || '', q: t.q || 0, liveAt: t.live || 0 })
 const agentState = () => ({ on: sup.agentOn === true, live: talking().map(agentRow), line: inLine().map((t, i) => ({ ...agentRow(t), n: i + 1 })) })
 const answering = new Set()
 // who is typing right now, for a few seconds after each key ('<thread>:user' / '<thread>:admin'); only in memory
 const typingAt = new Map()
 const setTyping = (id, who) => { typingAt.set(`${id}:${who}`, now()); if (typingAt.size > 500) for (const [k, v] of typingAt) if (now() - v > 6000) typingAt.delete(k) }
+// a real person never needs more; without it one account could fill the disk with photos
+const chatHits = new Map()
+function chatFast(who, photo) {
+  const t = now(), over = (k, max) => { const l = (chatHits.get(k) || []).filter((x) => t - x < 10 * 60_000); if (l.length < max) l.push(t); else { chatHits.set(k, l); return true } chatHits.set(k, l); return false }
+  if (chatHits.size > 3000) for (const [k, v] of chatHits) if (t - (v[v.length - 1] || 0) > 10 * 60_000) chatHits.delete(k)
+  return over('m|' + who, 80) || (photo && over('p|' + who, 15))
+}
+const SLOW = { error: 'too_many', message: 'Too many messages. Wait a few minutes and try again.' }
 const isTyping = (id, who) => now() - (typingAt.get(`${id}:${who}`) || 0) < 6000
 /** What the server itself knows about the customer of this chat, for the AI: nothing here comes from what they typed. */
 export function customerFacts(t) {
@@ -240,7 +269,7 @@ export function customerFacts(t) {
   out.push(`Now: ${at(now())} (Sri Lanka)`)
   const parts = Object.entries(packageOfDevice(me)).filter(([, end]) => end > now())
   if (bot?.plan?.type === 'free') out.push('Plan: free for ever for their number, it does not end')
-  else if (left > 0 && !plan.pkg) out.push(`Plan: ${plan.type === 'trial' ? 'free trial' : plan.tier ? 'Pro (everything)' : 'WhatsApp bot time (not Pro)'}, exactly ${exact(left)} left, ends ${at(plan.until)}`)
+  else if (left > 0 && !plan.pkg) out.push(`Plan: ${plan.type === 'trial' ? 'free trial' : plan.tier ? 'Premium (WhatsApp and Telegram, everything; called Pro in older versions of the app)' : 'WhatsApp bot time (no package)'}, exactly ${exact(left)} left, ends ${at(plan.until)}`)
   for (const [k, end] of parts) out.push(`Package part "${FEATURES.find((f) => f[0] === k)?.[1] || k}": ${exact(end - now())} left, ends ${at(end)}`)
   if (bot?.plan?.type !== 'free' && !(left > 0) && !parts.length) out.push((plan?.ended ? `Plan: Pro ended on ${at(plan.ended)}` : 'Plan: no Pro') + '. The WhatsApp bot can be linked and works, only the Pro tools are locked')
   try {
@@ -268,7 +297,7 @@ async function answer(t) {
   const end = t.q ? null : closing(t.messages, t.close || '', t.lang)
   if (end) {
     addMsg(t, 'admin', end.reply, '', true)
-    t.unreadAdmin = 0
+    seenByAi(t)
     t.close = end.next
     if (end.done) { shut(t); t.bye = true }
     return saveSup()
@@ -285,7 +314,7 @@ async function answer(t) {
           who: t.device, messages: t.messages, offers: pubOffers(), methods: pubMethods().map((m) => m.name),
           mine: `App: ${/^ios-/.test(t.device) ? 'iPhone' : 'Android'} ${/v[\d.]{1,12}/.exec(t.info || '')?.[0] || ''}\n${customerFacts(t)}`, lang: t.lang, notes: sup.notes || '', learned: (sup.learned || []).slice(-60),
           readImg: (name) => { try { return fs.readFileSync(path.join(upDir(), path.basename(name))) } catch { return null } },
-          team: { state, n, waiting }, asked: t.asks || 0, must, close: t.close || ''
+          team: { state, n, waiting }, asked: t.asks || 0, must, close: t.close || '', reported: (t.reports || []).map((x) => x.text)
         })
       } catch (e) { console.log('[support ai] ' + String(e?.message || 'error').slice(0, 140)) }
       if (t.live || t.status === 'closed' || !sup.threads.includes(t)) return   // the team was faster
@@ -295,11 +324,12 @@ async function answer(t) {
       if (asks || r.person) t.asks = (t.asks || 0) + 1
       // the first answer also says that it is an AI: one message, not a greeting and an answer
       const first = !t.messages.some((m) => m.ai), reply = (first ? helloText(seen.text, t.lang) + '\n\n' : '') + r.reply
+      if (r.report) report(t, r.report, r.forward && !t.q)   // passed on to a person: that is already a notification
       // what it says about the team must still be true
       if (r.forward && !t.q) return needPerson(t, teamNow(t) === state && placeOf(t) === n ? reply : '', r.about)
       if (r.about && !t.q) t.about = r.about
       addMsg(t, 'admin', reply, '', true)
-      if (!t.q) t.unreadAdmin = 0
+      if (!t.q) seenByAi(t)
       // after a "no" it is asked again only when there was new help: more than a few words
       t.close = r.check ? 'asked' : t.close && r.reply.length < 90 ? 'stays' : ''
       if (r.done) { shut(t); t.bye = true }   // they said goodbye
@@ -425,6 +455,11 @@ export async function appExtra(req, res, url, body) {
     return send(res, 200, { ok: true, ...wInfo() }), true
   }
 
+  // a picture the admin sent with an app notification: public, so every phone can load it
+  if (p === '/api/notice/img') {   // open to everybody, so only the pictures of notifications: never a slip or a photo of the help chat
+    const name = url.searchParams.get('name') || ''
+    return /^notice-[a-z0-9]+\.(jpg|png|webp)$/i.test(name) ? sendPicture(res, name) : send(res, 404, { error: 'not_found' }), true
+  }
   // ---- support ----
   if (!p.startsWith('/api/support/')) return false
   if (!dev) return send(res, 400, { error: 'no_device' }), true
@@ -445,6 +480,7 @@ export async function appExtra(req, res, url, body) {
     const type = body.type === 'help' ? 'help' : 'report'
     const text = String(body.text || '').trim()
     if (!text && !body.image) return send(res, 400, { error: 'empty', message: 'Write your message.' }), true
+    if (chatFast(acc || dev, !!body.image)) return send(res, 429, SLOW), true
     const open = sup.threads.filter((t) => isMine(t) && t.status === 'open')
     if (open.length >= 5) return send(res, 429, { error: 'too_many', message: 'You already have 5 open messages. Wait for a reply first.' }), true
     if (type === 'help') {
@@ -467,6 +503,7 @@ export async function appExtra(req, res, url, body) {
     sup.threads.push(t)
     if (sup.threads.length > 3000) sup.threads.splice(0, sup.threads.length - 3000)
     saveSup()
+    if (type === 'report') Promise.resolve(C.mailReport?.({ subject: t.subject, text, from: C.accountEmail(acc || dev) || '', number: t.number, info: t.info, no: t.no })).catch(() => {})
     if (t.bot) answerSoon(t)
     else C.tellAdmins?.(`📩 New ${type === 'help' ? 'help message' : 'report (' + t.subject + ')'}: ${text.slice(0, 120)}`, 'Shamar', 'inbox:' + t.id)
     return send(res, 200, { ok: true, thread: userThread(t, true) }), true
@@ -485,6 +522,7 @@ export async function appExtra(req, res, url, body) {
   if (p === '/api/support/send' && req.method === 'POST') {
     const t = mine(body.id)
     if (!t) return send(res, 404, { error: 'not_found' }), true
+    if (chatFast(acc || dev, !!body.image)) return send(res, 429, SLOW), true
     const text = String(body.text || '').trim()
     let img = ''
     if (body.image) { const r = savePicture(body.image, 'sup'); if (r.error) return send(res, 400, BAD_PIC), true; img = r.name }
@@ -535,11 +573,27 @@ function setAmount(x, v) {
 export async function adminExtra(req, res, url) {
   const p = url.pathname
   const send = C.send
-  const mineRoute = p === '/admin/paycfg' || p === '/admin/logo' || p === '/admin/sales' || p.startsWith('/admin/payments') || p.startsWith('/admin/support') || p === '/admin/wallet' || p === '/admin/wallet/adjust' || p === '/admin/device/free' || p === '/admin/device/resets'
+  const mineRoute = p === '/admin/paycfg' || p === '/admin/logo' || p === '/admin/sales' || p === '/admin/notify' || p.startsWith('/admin/payments') || p.startsWith('/admin/support') || p === '/admin/wallet' || p === '/admin/wallet/adjust' || p === '/admin/device/free' || p === '/admin/device/resets'
   if (!mineRoute) return false
   const q = Object.fromEntries(url.searchParams)
-  const body = req.method === 'POST' ? await C.readBody(req, p === '/admin/logo' ? 4_000_000 : 40_000) : q
+  const body = req.method === 'POST' ? await C.readBody(req, p === '/admin/logo' || p === '/admin/notify' ? 4_200_000 : 40_000) : q
 
+  if (p === '/admin/notify') {
+    if (req.method === 'POST') {
+      const title = String(body.title || '').trim().slice(0, 80), text = String(body.body || '').trim().slice(0, 500)
+      if (!title || !text) return send(res, 400, { error: 'empty', message: 'Write a title and a message.' }), true
+      let img = ''
+      if (body.image) { const r = savePicture(body.image, 'notice'); if (r.error) return send(res, 400, { error: r.error, message: 'That photo cannot be used. Send a JPG, PNG or WebP picture.' }), true; img = r.name }
+      const link = String(body.url || '').trim().slice(0, 300)
+      const data = { type: 'notice', title, body: text, open: '', at: String(now()) }
+      if (/^https?:\/\//.test(link)) data.url = link
+      if (img) data.img = `${NOTICE_BASE}/api/notice/img?name=${encodeURIComponent(img)}`
+      Promise.resolve(C.sendFcmTopic?.('msbot', data)).catch(() => {})
+      sup.notice = { title, at: now(), img }
+      saveSup()
+    }
+    return send(res, 200, { ok: true, ready: C.fcmReady ? C.fcmReady() : true, last: sup.notice || null }), true
+  }
   if (p === '/admin/paycfg') {
     if (req.method === 'POST') {
       for (const k of ['holder', 'account', 'bank', 'branch', 'note']) if (body[k] != null) pay.bank[k] = String(body[k]).slice(0, k === 'note' ? 300 : 80)
@@ -683,9 +737,12 @@ export async function adminExtra(req, res, url) {
     // by number, email or phone number: every chat, also the closed ones
     const find = String(q.q || '').trim().toLowerCase().replace(/^#/, ''), digits = find.replace(/\D/g, '')
     const hit = (t) => t.no === find || ((t.acc && C.accountEmail?.(t.acc)) || '').includes(find) || (digits.length >= 5 && digits.length === find.replace(/[\s+-]/g, '').length && (t.number || '').includes(digits.replace(/^0/, '')))
-    const list = sup.threads.filter((t) => find ? hit(t) : !st || t.status === st).sort((a, b) => b.updated - a.updated).slice(0, 500).map((t) => ({ ...pubThread(t), email: (t.acc && C.accountEmail?.(t.acc)) || '', auto: !!t.auto }))
+    const list = sup.threads.filter((t) => find ? hit(t) : q.kind === 'report' ? inReports(t) : !st || t.status === st).sort((a, b) => b.updated - a.updated).slice(0, 500).map((t) => ({ ...pubThread(t), email: (t.acc && C.accountEmail?.(t.acc)) || '', auto: !!t.auto, report: lastReport(t) }))
     const unread = sup.threads.reduce((a, t) => a + (t.unreadAdmin ? 1 : 0), 0)
-    return send(res, 200, { threads: list, unread, subjects: SUBJECTS, agent: agentState() }), true
+    // the developer names used before, newest first, so the app can offer them again
+    const devs = []
+    for (const t of [...sup.threads].sort((a, b) => b.updated - a.updated)) { const nm = (t.assignee || '').trim(); if (nm && !devs.includes(nm)) devs.push(nm); if (devs.length >= 20) break }
+    return send(res, 200, { threads: list, unread, subjects: SUBJECTS, agent: agentState(), devs }), true
   }
   // online / offline, and the next one in line
   if (p === '/admin/support/agent') {
@@ -731,14 +788,15 @@ export async function adminExtra(req, res, url) {
     if (!text) return send(res, 400, { error: 'empty', message: 'Write a question.' }), true
     if (!aiReady()) return send(res, 409, { error: 'off', message: 'The AI helper has no working key on the server.' }), true
     try {
-      const r = await supportAnswer({ who: 'team-try', messages: [{ from: 'user', text }], offers: pubOffers(), methods: pubMethods().map((m) => m.name), mine: 'App: Android\nPlan: paid plan active, about 12 days left\nWhatsApp bot: connected and running now', notes: String(body.notes ?? sup.notes ?? '').slice(0, 6000), learned: sup.learned || [], lang: '', readImg: () => null })
+      const slow = new Promise((_, no) => setTimeout(() => no(new Error('slow')), 70_000).unref())
+      const r = await Promise.race([slow, supportAnswer({ who: 'team-try', messages: [{ from: 'user', text }], offers: pubOffers(), methods: pubMethods().map((m) => m.name), mine: 'App: Android\nPlan: paid plan active, about 12 days left\nWhatsApp bot: connected and running now', notes: String(body.notes ?? sup.notes ?? '').slice(0, 6000), learned: sup.learned || [], lang: '', readImg: () => null })])
       return send(res, 200, { ok: true, ...r }), true
-    } catch (e) { return send(res, 502, { error: 'failed', message: e?.message === 'limit' ? 'No more answers today (daily limit).' : 'The AI did not answer. Try again.' }), true }
+    } catch (e) { return send(res, 502, { error: 'failed', message: e?.message === 'limit' ? 'No more answers today (daily limit).' : e?.message === 'slow' ? 'The AI is slow right now. Try again in a minute.' : 'The AI did not answer. Try again.' }), true }
   }
   if (p === '/admin/support/thread') {
     const t = sup.threads.find((x) => x.id === q.id)
     if (!t) return send(res, 404, { error: 'not_found' }), true
-    if (t.unreadAdmin) { t.unreadAdmin = 0; saveSup() }
+    if (t.unreadAdmin || t.reportNew) { t.unreadAdmin = 0; t.reportNew = false; saveSup() }
     return send(res, 200, { thread: { ...agentRow(t), messages: t.messages, info: t.info || '', typing: isTyping(t.id, 'user') }, agent: agentState() }), true
   }
   if (p === '/admin/support/typing' && req.method === 'POST') {
@@ -750,6 +808,14 @@ export async function adminExtra(req, res, url) {
     const t = sup.threads.find((x) => x.id === q.id)
     if (!t || !t.messages.some((m) => m.img === q.name)) return send(res, 404, { error: 'not_found' }), true
     return sendPicture(res, q.name), true
+  }
+  if (p === '/admin/support/assign' && req.method === 'POST') {
+    const t = sup.threads.find((x) => x.id === String(body.id || ''))
+    if (!t) return send(res, 404, { error: 'not_found' }), true
+    const name = String(body.name || '').replace(/[\r\n]/g, ' ').trim().slice(0, 40)
+    if (name) t.assignee = name; else delete t.assignee
+    saveSup()
+    return send(res, 200, { ok: true, assignee: t.assignee || '' }), true
   }
   if ((p === '/admin/support/reply' || p === '/admin/support/close' || p === '/admin/support/delete') && req.method === 'POST') {
     const i = sup.threads.findIndex((x) => x.id === String(body.id || ''))

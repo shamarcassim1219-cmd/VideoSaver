@@ -13,7 +13,7 @@ import config from './config.js'
 
 const FILE = process.env.PLANS_FILE || './plans.json'
 const DAY = 24 * 60 * 60 * 1000
-export const TRIAL_MS = (+process.env.TRIAL_HOURS || 48) * 60 * 60 * 1000   // 2-day free trial
+export const TRIAL_MS = (+process.env.TRIAL_HOURS || 24) * 60 * 60 * 1000   // free trial after linking (a day); then WhatsApp locks until a plan is bought
 
 // Numbers that never need a key (the owner). Add more with FREE_NUMBERS=9471...,9477...
 const FREE = new Set([config.FOUNDER?.number, ...(process.env.FREE_NUMBERS || '').split(',')]
@@ -72,6 +72,7 @@ function mergeLegacy(n, d) {
   if ((old.paidUntil || 0) > (t.paidUntil || 0)) { t.paidUntil = old.paidUntil; t.tier = old.tier || t.tier }
   else if ((RANK[old.tier] || 0) > (RANK[t.tier] || 0) && (old.paidUntil || 0) > Date.now()) t.tier = old.tier
   if (old.trialStart) t.trialStart = t.trialStart ? Math.min(t.trialStart, old.trialStart) : old.trialStart
+  if (old.bonusUntil) t.bonusUntil = Math.max(t.bonusUntil || 0, old.bonusUntil)
   if (old.adsOk) t.adsOk = Math.max(t.adsOk || 0, old.adsOk)
   if (old.noPro && !(t.paidUntil > Date.now())) t.noPro = true
   for (const [k, end] of Object.entries(old.feat || {})) { t.feat ||= {}; t.feat[k] = Math.max(t.feat[k] || 0, end) }
@@ -81,6 +82,12 @@ function mergeLegacy(n, d) {
 // once at start: tie every number to the phone that holds it, and move the old per-number plans to the phones
 for (const [d, n] of Object.entries(db.devices)) if (!db.numDev[n] && !FREE.has(n)) db.numDev[n] = d
 for (const [n, d] of Object.entries(db.numDev)) mergeLegacy(n, d)
+// Linking a number gives no free day any more. Free time that was given on top of it (rewards, invites, Shamar) was kept in the same
+// place: it moves to its own, once.
+if (!db.bonusMoved) {
+  for (const r of Object.values(db.numbers)) if (r.trialStart > Date.now() && !r.bonusUntil) { r.bonusUntil = r.trialStart + TRIAL_MS; r.trialStart = Date.now() }
+  db.bonusMoved = true
+}
 try { save() } catch {}
 /** Ties a number to the phone it is linked from. */
 function bindNumber(n, device) {
@@ -134,6 +141,7 @@ function moveToAccount(phone, acc) {
       if (old.noPro && !had) t.noPro = true; else if (!old.noPro) delete t.noPro
     } else if (old.paidUntil && !t.paidUntil && !free && !key) t.paidUntil = old.paidUntil
     if (old.trialStart) t.trialStart = t.trialStart ? Math.min(t.trialStart, old.trialStart) : old.trialStart
+    if (old.bonusUntil) t.bonusUntil = Math.max(t.bonusUntil || 0, old.bonusUntil)
     for (const f of ['feat', 'featHeld']) for (const [k, end] of Object.entries(old[f] || {})) { t[f] ||= {}; t[f][k] = Math.max(t[f][k] || 0, end) }
     ;(db.phoneUsed ||= {})[phone] = acc
     delete db.numbers[devKey(phone)]
@@ -173,6 +181,7 @@ export function endOwner(owner) {
   if ((r.paidUntil || 0) > now) r.paidUntil = now - 1000
   delete r.feat
   delete r.featHeld
+  delete r.bonusUntil
   r.trialStart = Math.min(r.trialStart || now, now - TRIAL_MS - 1000)
   r.adsOk = 0
   r.noPro = true
@@ -264,21 +273,34 @@ function planFrom(r) {
   if ((r.paidUntil || 0) > now) return { type: 'paid', until: r.paidUntil, active: true, tier: r.noPro ? null : (r.tier || 'pro') }
   // a package with the WhatsApp bot in it keeps the bot running, but it is not Pro (tier null): only its own parts are open
   if ((r.feat?.wa || 0) > now) return { type: 'paid', until: r.feat.wa, active: true, tier: null, pkg: true }
-  if (r.trialStart || r.paidUntil) return { type: 'basic', until: 0, active: true, tier: null, ended: r.paidUntil || 0 }
-  return { type: 'new', until: 0, active: true, tier: null }
+  // free time that was given (daily reward, invited friends): WhatsApp works until it is over
+  if ((r.bonusUntil || 0) > now && !r.noPro) return { type: 'trial', until: r.bonusUntil, active: true, tier: null }
+  // No Pro: 'active' stays true, so the bot keeps connected (linking is free, and the admin's chat view needs the session); 'locked' is what
+  // stops every command, tool and automatic feature.
+  return { type: r.trialStart || r.paidUntil ? 'basic' : 'new', until: 0, active: true, locked: true, tier: null, ...(r.trialStart || r.paidUntil ? { ended: r.paidUntil || 0 } : {}) }
 }
 /** The plan a number runs on = the plan of the phone it is linked from. */
 let planSource = null
+let accountPro = null
+/** f(number): is Pro on for the email account of this number? Then the bot is not locked. */
+export function setAccountPro(f) { accountPro = f }
 /** On an extra server the plan of a number comes from the main server. */
 export function setPlanSource(f) { planSource = f }
 export function planOf(n) {
   if (planSource) return planSource(n)
-  if (FREE.has(n)) return { type: 'free', until: 0, active: true, tier: tierOf(n) }
-  return planFrom(getRec(n))
+  if (FREE.has(n)) {
+    // the owner's own number follows his account like everybody else's: without Pro it is locked too
+    const p = { type: 'free', until: 0, active: true, tier: tierOf(n) }
+    if (!p.tier && !accountPro?.(n) && !Object.entries(db.devices).some(([d, x]) => x === n && (hasProDevice(d) || 'wa' in packageOfDevice(d)))) p.locked = true
+    return p
+  }
+  const p = planFrom(getRec(n))
+  if (p.locked && accountPro?.(n)) delete p.locked
+  return p
 }
 /** A phone's own plan (also when no number is linked): the app uses it for the PRO badges and tools. */
 export function planOfDevice(device) {
-  if (!device) return { type: 'new', until: 0, active: true, tier: null }
+  if (!device) return { type: 'new', until: 0, active: true, locked: true, tier: null }
   return planFrom(db.numbers[devKey(device)] || {})
 }
 /** Paid Pro once (it may be over): of an account or a phone, or of a number. */
@@ -509,6 +531,14 @@ export function findOffer(index, id) {
 }
 
 /** Adds the key's days to the PHONE (and so to every number it links). One key can be used on up to 3 phones (all end together). */
+/** Shamar gives an account only WhatsApp or only Telegram. */
+export function givePart(acc, what, days) {
+  addPlanKey(devKey(acc), Math.max(1, Math.min(3650, Math.floor(+days || 30))), 'pro', dropFeats(what === 'tg' ? 'tg' : 'wa'))
+  R(devKey(acc)).trialStart ||= Date.now()
+  save()
+}
+/** Which of the two apps an account has from packages now. */
+export const partsOf = (acc) => { const p = packageOfDevice(acc); return ['wa', 'tg'].filter((k) => k in p) }
 export function redeem(n, rawKey, device) {
   const c = cleanKey(rawKey)
   const key = Object.keys(db.keys).find((k) => cleanKey(k) === c)
@@ -584,7 +614,7 @@ export function addTime(n, ms, bonus = false) {
   ms = Math.trunc(+ms || 0)
   if (ms > 0 && bonus && (r.paidUntil || 0) <= now) {
     // daily reward / invite on a bot without a plan: more free time for the bot, not a Pro plan
-    r.trialStart = Math.max(now, r.feat?.wa || 0, (r.trialStart || now - TRIAL_MS) + TRIAL_MS) + ms - TRIAL_MS
+    r.bonusUntil = Math.max(now, r.feat?.wa || 0, r.bonusUntil || 0) + ms
   } else if (ms > 0) {
     if (!bonus) delete r.noPro
     r.paidUntil = Math.max(now, r.paidUntil || 0) + ms
@@ -595,7 +625,7 @@ export function addTime(n, ms, bonus = false) {
       // paid time used up: do not fall back to a free day
       if (r.paidUntil <= now) r.trialStart = Math.min(r.trialStart || now, now - TRIAL_MS - 1000)
     } else if (Object.keys(liveFeats(r)).length) { for (const k of Object.keys(liveFeats(r))) r.feat[k] += ms }
-    else if (r.trialStart) r.trialStart = r.trialStart + ms
+    else if (r.bonusUntil) r.bonusUntil += ms
   }
   save()
   return planOf(n)   // the plan check (every minute) takes an ended bot offline and tells the owner on WhatsApp
@@ -608,6 +638,7 @@ export function expireNow(n) {
   if ((r.paidUntil || 0) > now) r.paidUntil = now - 1000
   delete r.feat
   delete r.featHeld
+  delete r.bonusUntil
   r.trialStart = Math.min(r.trialStart || now, now - TRIAL_MS - 1000)
   r.adsOk = 0
   if (FREE.has(n)) r.noPro = true   // a free number has no end date to change
@@ -692,6 +723,61 @@ export function giftClaim(device, number = '', email = '', phone = '') {
 }
 
 
+// ---------------- a gift for everybody on a day Shamar chooses (New Year's night, a birthday of the app, ...) ----------------
+/** db.drops: [{ id, title, text, days, what: 'all' | 'wa' | 'tg', look, from, to, on, told, got: { account: when }, phones: { phone / email mark: when } }] */
+export const DROP_LOOKS = ['newyear', 'party', 'love', 'snow']
+const WA_PART = () => FEATURE_KEYS.filter((k) => k !== 'tg')
+const dropFeats = (w) => (w === 'wa' ? WA_PART() : w === 'tg' ? ['tg'] : null)
+const dropPub = (x) => ({ id: x.id, title: x.title, text: x.text, days: x.days, what: x.what, look: x.look, from: x.from, to: x.to })
+const dropHad = (x, acc, phone, email) => !!(x.got?.[acc] || (phone && x.phones?.[phone]) || (email && x.phones?.[mailKey(email)]))
+/** What the app shows now, and when the next one starts (so that it falls at that very moment while the app is open). */
+export function dropStatus(acc, phone = '', email = '', t = Date.now()) {
+  const mine = (db.drops || []).filter((x) => x.on && x.to > t && !dropHad(x, acc, phone, email)).sort((a, b) => a.from - b.from)
+  const open = mine.find((x) => x.from <= t), next = mine.find((x) => x.from > t)
+  return { ok: true, now: t, drop: open ? dropPub(open) : null, next: next && next.from - t < DAY ? next.from : 0 }
+}
+export function dropClaim(id, acc, phone = '', email = '', t = Date.now()) {
+  if (!isAcc(acc)) return { error: 'need_login', message: 'Log in first.' }
+  const x = (db.drops || []).find((d) => d.id === String(id) && d.on)
+  if (!x || x.from > t || x.to <= t) return { error: 'season_over', message: 'This gift has ended.' }
+  if (dropHad(x, acc, phone, email)) return { error: 'already_claimed', message: 'This gift was already claimed.' }
+  x.got ||= {}; x.phones ||= {}
+  x.got[acc] = t
+  if (phone) x.phones[phone] = t
+  if (email) x.phones[mailKey(email)] = t
+  addPlanKey(devKey(acc), x.days, 'pro', dropFeats(x.what))
+  const w = R(devKey(acc)); w.trialStart ||= t
+  save()
+  return { ok: true, days: x.days, what: x.what, plan: { ...planOfDevice(acc), now: t } }
+}
+/** Shamar: the list, a new one or a changed one, or { remove: id }. */
+export function dropAdmin(body, t = Date.now()) {
+  db.drops ||= []
+  if (body?.remove) { db.drops = db.drops.filter((x) => x.id !== String(body.remove)); save() }
+  else if (body) {
+    const days = Math.floor(+body.days), from = Math.floor(+body.from), to = Math.floor(+body.to), title = String(body.title || '').trim().slice(0, 60), text = String(body.text || '').trim().slice(0, 300)
+    const old = db.drops.find((x) => x.id === String(body.id || ''))
+    if (!title) return { error: 'bad_title', message: 'Write a title.' }
+    if (!(days >= 1 && days <= 60)) return { error: 'bad_days', message: 'Enter 1 to 60 days.' }
+    if (!(from > 0) || !(to > from + 5 * 60_000) || to - from > 31 * DAY) return { error: 'bad_time', message: 'Check the start and the end.' }
+    if (!old && to <= t) return { error: 'bad_time', message: 'The end is over already.' }
+    if (!old && db.drops.length >= 30) return { error: 'full', message: 'Delete an old gift first.' }
+    const x = old || { id: crypto.randomBytes(5).toString('hex'), got: {}, phones: {}, told: 0 }
+    if (old && from > t) x.told = 0                       // moved to later: it is told again then
+    Object.assign(x, { title, text, days, from, to, on: body.on !== false, push: body.push !== false, what: ['wa', 'tg'].includes(body.what) ? body.what : 'all', look: DROP_LOOKS.includes(body.look) ? body.look : 'party' })
+    if (!old) db.drops.push(x)
+    save()
+  }
+  return { ok: true, now: t, drops: [...db.drops].sort((a, b) => b.from - a.from).map((x) => ({ ...dropPub(x), on: x.on, push: x.push !== false, claimed: Object.keys(x.got || {}).length })) }
+}
+/** The ones that just started and still have to be told to everybody (once). */
+export function dropsToTell(t = Date.now()) {
+  const l = (db.drops || []).filter((x) => x.on && x.push !== false && !x.told && x.from <= t && x.to > t)
+  for (const x of l) x.told = t
+  if (l.length) save()
+  return l.map(dropPub)
+}
+
 // ---- fewer free days for those who have the offer already ----
 /** Who has only free days and more of them than now are given. Anybody who paid, used a key, or has days from somewhere else is left alone.
  *  paid(owner) = did this account ever put money in or buy something? */
@@ -702,7 +788,7 @@ function giftLong(paid, days = giftDays()) {
     if (owner.startsWith('e:') || owner.startsWith('n:')) continue
     const key = devKey(owner), r = db.numbers[key]
     if (!r || r.noPro || !(r.paidUntil > to + 60_000) || r.paidUntil > at + 32 * DAY || r.tier === 'premium') continue
-    if (keyed.has(key) || db.giftCut?.[key] || paid(owner)) continue
+    if (keyed.has(key) || db.giftCut?.[key] || (db.drops || []).some((x) => x.got?.[owner]) || paid(owner)) continue
     out.push([key, owner, r])
   }
   return { to, list: out }

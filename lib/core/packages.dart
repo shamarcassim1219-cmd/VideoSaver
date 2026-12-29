@@ -1,6 +1,8 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../screens/buy_screen.dart';
+import '../screens/pro_page.dart';
 import 'account_api.dart';
 import 'bot_api.dart';
 import 'lang.dart';
@@ -11,6 +13,11 @@ const packageBots = <(String, String, IconData)>[
   ('wa', 'WhatsApp', Icons.chat_rounded),
   ('tg', 'Telegram', Icons.send_rounded),
 ];
+
+/// The tools that need Pro, as set in Shamar (Bot tools). Until the server says it: what a new server has.
+Set<String> proTools = {for (final k in proKnown) if (k != 'report') k};
+Set<String> toolsOff = {}; // turned off for everybody
+const proKnown = ['chats', 'statuses', 'voice', 'vcall', 'locked', 'blocked', 'meme', 'replies', 'schedule', 'callrem', 'calls', 'lastseen', 'callrec', 'soundsticker', 'numcheck', 'spy', 'stego', 'boom', 'prank', 'password', 'bulk', 'chatvideo', 'report'];
 
 /// The name of a package part in the app's language.
 String featureName(String key) => switch (key) {
@@ -42,6 +49,26 @@ String featureName(String key) => switch (key) {
       _ => key,
     };
 
+/// The admin's own logo. It is kept on the phone, and the icon stands there until it has come: the place is never empty.
+class LogoPic extends StatelessWidget {
+  final String url;
+  final double size;
+  final Widget icon;
+  const LogoPic(this.url, {super.key, required this.size, required this.icon});
+
+  @override
+  Widget build(BuildContext context) => CachedNetworkImage(
+        imageUrl: url,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        fadeInDuration: const Duration(milliseconds: 120),
+        fadeOutDuration: Duration.zero,
+        placeholder: (_, __) => Center(child: icon),
+        errorWidget: (_, __, ___) => Center(child: icon),
+      );
+}
+
 /// The round logo of WhatsApp / Telegram: the admin's own picture when there is one, otherwise the icon.
 class PlatformLogo extends StatelessWidget {
   final String platform;
@@ -58,7 +85,7 @@ class PlatformLogo extends StatelessWidget {
       height: size,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(color: VC.soft, shape: BoxShape.circle),
-      child: v > 0 ? Image.network(BotApi.I.platformLogoUrl(platform, v), fit: BoxFit.cover, errorBuilder: (_, __, ___) => icon) : icon,
+      child: v > 0 ? LogoPic(BotApi.I.platformLogoUrl(platform, v), size: size, icon: icon) : icon,
     );
   }
 }
@@ -82,6 +109,12 @@ Future<void> openIfAllowed(BuildContext context, String key, VoidCallback go) as
 Future<bool> showLocked(BuildContext context, String key) async {
   final name = featureName(key);
   final bot = packageBots.any((b) => b.$1 == key);
+  if (!bot) {
+    // a tool of the bot: the page says what is free and what Pro adds
+    final ok = await openPro(context, feature: key);
+    if (ok) await BotApi.I.refreshDevicePro();
+    return ok && BotApi.I.canUse(key);
+  }
   final buy = await showDialog<bool>(
     context: context,
     builder: (c) => AlertDialog(

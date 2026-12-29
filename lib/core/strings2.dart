@@ -53,9 +53,9 @@ const Map<String, Map<String, String>> moreStrings = {
   'planPaid': {'en': 'Plan · {left} left', 'si': 'Plan · {left} ඉතුරුයි', 'singlish': 'Plan · {left} ithuru'},
   'planEnded': {'en': 'Your plan has ended', 'si': 'ඔයාගේ plan එක ඉවරයි', 'singlish': 'Oyage plan eka iwarai'},
   'planEndedSub': {
-    'en': 'Your bot is offline. Buy a plan to turn it back on.',
-    'si': 'ඔයාගේ bot එක offline. ආයෙත් on කරන්න plan එකක් ගන්න.',
-    'singlish': 'Oyage bot eka offline. Aye on karanna plan ekak ganna.'
+    'en': 'The free trial is over. Get Pro to use the WhatsApp bot. Zonara Music stays free.',
+    'si': 'Free trial එක ඉවරයි. WhatsApp bot එක use කරන්න Pro ගන්න. Zonara Music free.',
+    'singlish': 'Free trial eka iwarai. WhatsApp bot eka use karanna Pro ganna. Zonara Music free.'
   },
   'buyPlan': {'en': 'Buy a plan', 'si': 'Plan එකක් ගන්න', 'singlish': 'Plan ekak ganna'},
   'unlink': {'en': 'Unlink bot', 'si': 'Bot එක unlink කරන්න', 'singlish': 'Bot eka unlink karanna'},

@@ -9,13 +9,16 @@ import 'look.dart';
 class VC {
   static bool dark = false;
   static Color bg = const Color(0xFF111112);
-  static Color card = const Color(0xFF1D1D1E);
+  static Color card = const Color(0xFF232325);
   /// Dialogs and sheets lie on top of text, so this one is never see-through.
-  static Color dialog = const Color(0xFF1F1F21);
-  static Color soft = const Color(0xFF29292A);
-  static Color segment = const Color(0xFF29292A);
-  static Color line = const Color(0xFF373738);
-  static Color rowLine = const Color(0xFF2A2A2B);
+  static Color dialog = const Color(0xFF252528);
+  static Color soft = const Color(0xFF313134);
+  /// The messages of a chat: ours and theirs. Clearly apart from the page and from each other.
+  static Color mine = const Color(0xFF5E4E34);
+  static Color theirs = const Color(0xFF2D2D31);
+  static Color segment = const Color(0xFF313134);
+  static Color line = const Color(0xFF434347);
+  static Color rowLine = const Color(0xFF353538);
   static Color green = Look.pearl;
   /// Words and icons that lie on [green].
   static Color on = Look.ink;
@@ -27,9 +30,9 @@ class VC {
   static Color icon = Look.pearl;
   static Color greenSoft = const Color(0xFF35322C);
   static Color logo = Look.pearl;
-  static Color text = const Color(0xFFFAF8F5);
-  static Color sub = const Color(0xFFABA8A2);
-  static Color chevron = const Color(0xFF85827D);
+  static Color text = const Color(0xFFFFFDF9);
+  static Color sub = const Color(0xFFC6C2BA);
+  static Color chevron = const Color(0xFFA19D96);
   static Color toggleOff = const Color(0xFF4A4948);
   static Color red = const Color(0xFFFF8A80);
   static Color glassBorder = Colors.white;
@@ -42,21 +45,23 @@ class VC {
     dark = isDark;
     Color c(int d, int l) => Color(isDark ? d : l);
     bg = c(0xFF111112, 0xFFF8F4ED);
-    card = c(0xFF1D1D1E, 0xFFFFFFFF);
-    dialog = c(0xFF1F1F21, 0xFFFFFDFA);
-    soft = c(0xFF29292A, 0xFFF0E9DD);
-    segment = c(0xFF29292A, 0xFFEAE1D2);
-    line = c(0xFF373738, 0xFFE2D9CA);
-    rowLine = c(0xFF2A2A2B, 0xFFEDE5D8);
+    card = c(0xFF232325, 0xFFFFFFFF);
+    dialog = c(0xFF252528, 0xFFFFFDFA);
+    soft = c(0xFF313134, 0xFFEFE6D7);
+    mine = c(0xFF5E4E34, 0xFFEBD5AE);
+    theirs = c(0xFF2D2D31, 0xFFFFFFFF);
+    segment = c(0xFF313134, 0xFFE8DDCB);
+    line = c(0xFF434347, 0xFFDACFBC);
+    rowLine = c(0xFF353538, 0xFFE8DFD0);
     green = c(0xFFEADCC6, 0xFF6B5638);
     on = c(0xFF221C14, 0xFFFFFFFF);
     icon = green;
     greenDark = c(0xFFCDB994, 0xFF4D3D26);
     greenSoft = c(0xFF35322C, 0xFFF1E7D6);
     logo = green;
-    text = c(0xFFFAF8F5, 0xFF211B14);
-    sub = c(0xFFABA8A2, 0xFF6E6559);
-    chevron = c(0xFF85827D, 0xFFA2988A);
+    text = c(0xFFFFFDF9, 0xFF1A150F);
+    sub = c(0xFFC6C2BA, 0xFF574E42);
+    chevron = c(0xFFA19D96, 0xFF877B6B);
     toggleOff = c(0xFF4A4948, 0xFFCFC6B8);
     red = c(0xFFFF8A80, 0xFFBE2B25);
     glassBorder = isDark ? Colors.white.withAlpha(13) : const Color(0x14594629);
@@ -202,7 +207,7 @@ BoxDecoration glass(double radius, {bool solid = false}) => BoxDecoration(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
         colors: VC.dark
-            ? const [Color(0xFF1F1F20), Color(0xFF1C1C1D)]
+            ? const [Color(0xFF262628), Color(0xFF212123)]
             : const [Color(0xFFFFFFFF), Color(0xFFFFFFFF)],
       ),
       borderRadius: BorderRadius.circular(radius),

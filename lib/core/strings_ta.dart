@@ -36,7 +36,7 @@ const Map<String, String> tamilStrings = {
   'planTrial': 'இலவச சோதனை · {left} மீதம்',
   'planPaid': 'திட்டம் · {left} மீதம்',
   'planEnded': 'உங்கள் திட்டம் முடிந்தது',
-  'planEndedSub': 'உங்கள் பாட் இணைப்பில் இல்லை. மீண்டும் இயக்க திட்டம் வாங்கவும்.',
+  'planEndedSub': 'இலவச trial முடிந்தது. WhatsApp bot-ஐப் பயன்படுத்த Pro வாங்கவும். Zonara Music இலவசம்.',
   'buyPlan': 'திட்டம் வாங்கு',
   'unlink': 'பாட்டைத் துண்டி',
   'unlinking': 'துண்டிக்கிறது…',

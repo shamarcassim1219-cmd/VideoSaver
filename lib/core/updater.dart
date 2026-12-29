@@ -178,6 +178,28 @@ class Updater {
     return DateTime.now().millisecondsSinceEpoch - at < _snooze.inMilliseconds;
   }
 
+  /// "Update" was tapped: the download starts at once, with what is known already. When it is here, Android's "Install" comes by itself.
+  Future<void> start(BuildContext context) async {
+    final j = available.value;
+    if (isIos || j == null || !(j['url'] ?? '').toString().startsWith('https://')) return check(context, force: true, tellIfNone: true, autoStart: true);
+    if (_showing) return;
+    _showing = true;
+    try {
+      await _sheet(context, j, j['force'] == true, true);
+    } finally {
+      _showing = false;
+    }
+  }
+
+  Future<void> _sheet(BuildContext context, Map<String, dynamic> j, bool forced, bool autoStart) => showModalBottomSheet<void>(
+        context: context,
+        // never dismiss by tapping outside: that was closing it by accident and it kept coming back
+        isDismissible: false,
+        enableDrag: false,
+        isScrollControlled: true,
+        builder: (_) => _UpdateSheet(updater: this, info: j, forced: forced, autoStart: autoStart),
+      );
+
   /// Checks (at most every 30 minutes unless [force]) and shows the update sheet when a newer version exists.
   /// [forceSheet] makes the sheet non-skippable (used by the "Update needed" block screen).
   /// [autoStart] starts the download the moment the sheet opens, with no extra tap — used when the
@@ -229,16 +251,10 @@ class Updater {
       if (!forced && !force && !forceSheet && await _snoozed(code)) return;
       if (!context.mounted) return;
       _showing = true;
-      await showModalBottomSheet(
-        context: context,
-        // never dismiss by tapping outside: that was closing it by accident and it kept coming back
-        isDismissible: false,
-        enableDrag: false,
-        isScrollControlled: true,
-        builder: (_) => _UpdateSheet(updater: this, info: j, forced: forced, autoStart: autoStart),
-      );
+      await _sheet(context, j, forced, autoStart);
     } catch (_) {
-      // offline or server problem: try again next time
+      // offline or server problem: try again next time. Somebody who asked for it is told.
+      if (tellIfNone && context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text('updFailed', 'Download failed. Check the internet and try again.'))));
     } finally {
       _showing = false;
     }
@@ -423,6 +439,13 @@ class _UpdateSheetState extends State<_UpdateSheet> {
     // don't make them tap "Update now" again: start the download the moment the sheet is on screen.
     // Otherwise a download that is already going (or finished) is shown as it is, not as a new "Update now".
     WidgetsBinding.instance.addPostFrameCallback((_) => widget.autoStart ? _go() : _join());
+  }
+
+  @override
+  void dispose() {
+    // the page under it can go away with this sheet (log out, the app opened again): "Update" must work the next time all the same
+    u._showing = false;
+    super.dispose();
   }
 
   int get _code => (widget.info['code'] as num?)?.toInt() ?? 0;

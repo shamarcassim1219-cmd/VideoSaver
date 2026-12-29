@@ -18,14 +18,18 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
@@ -89,6 +93,7 @@ class MusicService : MediaSessionService() {
                 if (whole(id)) id else if (whole(id + LOW) || MusicStreams.low(metered())) id + LOW else id
             }
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        store = kept
         // songs of the phone itself (content://) are read directly, everything else goes through the cache
         val sources = DefaultMediaSourceFactory(this).setDataSourceFactory(DefaultDataSource.Factory(this) { MusicLine(kept, http) { MusicStreams.low(metered()) } })
             // a VPN line that breaks for a moment: tried again a few times before the player gives up
@@ -104,6 +109,8 @@ class MusicService : MediaSessionService() {
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), focus)
             .setHandleAudioBecomingNoisy(true)   // the earphones are pulled out: it stops
             .setWakeMode(C.WAKE_MODE_NETWORK)
+            // half a second of sound is enough to begin (it was a whole one and more: heard as a stop between two songs)
+            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(50_000, 50_000, 500, 2000).build())
             .build()
         player = make(FxProcessor(), true)
         // the beginning of the next song is got as soon as this one plays: Next starts at once
@@ -113,7 +120,12 @@ class MusicService : MediaSessionService() {
             override fun onPositionDiscontinuity(a: Player.PositionInfo, b: Player.PositionInfo, reason: Int) {
                 if (reason == Player.DISCONTINUITY_REASON_SEEK && !changing) stopTail()   // somebody chose another song or place
             }
-            override fun onMediaItemTransition(x: MediaItem?, reason: Int) { player.skipSilenceEnabled = skipSilence && !inParts(x) }
+            override fun onMediaItemTransition(x: MediaItem?, reason: Int) {
+                val quiet = skipSilence && !inParts(x)
+                if (player.skipSilenceEnabled != quiet) player.skipSilenceEnabled = quiet
+                soon()
+            }
+            override fun onTimelineChanged(t: Timeline, reason: Int) { if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) soon() }
             override fun onPlayWhenReadyChanged(on: Boolean, reason: Int) { if (!on) { if (tailOn) stopTail() } }
         })
         sound()
@@ -169,6 +181,41 @@ class MusicService : MediaSessionService() {
             last = n
         }
     }
+
+    // ---- the next songs are made ready while this one plays ----
+    // Looking up a song and opening the line takes a second or more: heard as a stop at every "next". Now the addresses of the next three are
+    // known and the beginning of the next two is on the phone already, so the next one begins at once.
+    private var store: CacheDataSource.Factory? = null
+    private val early = java.util.concurrent.Executors.newSingleThreadExecutor()
+    @Volatile private var turn = 0
+    @Volatile private var writer: CacheWriter? = null
+    private val ahead = Runnable {
+        val mine = ++turn
+        writer?.cancel()
+        if (player.mediaItemCount == 0 || MusicStreams.narrow) return@Runnable   // in parts: each part has its own address, nothing to get early
+        val i = player.currentMediaItemIndex
+        val ids = (1..3).mapNotNull { k -> if (i + k < player.mediaItemCount) player.getMediaItemAt(i + k).mediaId else null }
+            .filter { Regex("[\\w-]{11}").matches(it) && !it.startsWith("L_") && it != player.currentMediaItem?.mediaId && !here(it) }.distinct()
+        if (ids.isEmpty()) return@Runnable
+        val slow = metered()
+        val low = MusicStreams.low(slow)
+        val from = store ?: return@Runnable
+        try {
+            early.execute {
+                for (id in ids) { if (mine != turn) return@execute; try { MusicStreams.find(id, low) } catch (_: Exception) {} }
+                try { Thread.sleep(900) } catch (_: InterruptedException) { return@execute }   // the song that plays comes first
+                for (id in ids.take(if (slow) 1 else 2)) {
+                    if (mine != turn) return@execute
+                    try {
+                        val w = CacheWriter(from.createDataSource(), DataSpec.Builder().setUri(SONG + id).setKey(id).setLength(320L shl 10).build(), null, null)
+                        writer = w
+                        if (mine == turn) w.cache()
+                    } catch (_: Exception) {} finally { writer = null }
+                }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {}
+    }
+    private fun soon() { main.removeCallbacks(ahead); main.postDelayed(ahead, 350) }
 
     // ---- from one song to the next ----
     private var changing = false      // this service itself goes to the next song
@@ -249,6 +296,8 @@ class MusicService : MediaSessionService() {
 
     override fun onDestroy() {
         main.removeCallbacks(watch)
+        main.removeCallbacks(ahead)
+        turn++; writer?.cancel(); early.shutdownNow()
         try { (getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).unregisterNetworkCallback(lines) } catch (_: Exception) {}
         me = null
         session?.release()

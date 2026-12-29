@@ -2,21 +2,24 @@
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import crypto from 'node:crypto'; import { spawn } from 'node:child_process'
 const R = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-')), S = path.join(R, 'sessions'), PORT = 3977, KEY = crypto.randomBytes(24).toString('hex'), B = `http://127.0.0.1:${PORT}`
 fs.mkdirSync(S)
+const findFile = (d, n) => { for (const e of fs.readdirSync(d, { withFileTypes: true, recursive: true })) if (e.name === n) return path.join(e.parentPath || e.path, n); return path.join(d, n) }
 const sha = (t) => crypto.createHash('sha256').update(t).digest('hex'), now = Date.now()
 const acc = (email, created = now) => { const t = crypto.randomBytes(32).toString('hex'); return [t, { email, provider: 'google', googleId: '1', tier: null, tierUntil: 0, resetsUsed: 0, created, tokens: [`${sha(t)}.${now}`], sess: { [sha(t)]: { who: '', kind: 'android', ask: 1, seen: now } } }] }
 const [TA, A] = acc('a@audit.test'), [TB, C] = acc('b@audit.test'), [TO, O] = acc('old@audit.test', now - 90 * 864e5)
 fs.writeFileSync(path.join(R, 'accounts.json'), JSON.stringify({ byEmail: { [A.email]: A, [C.email]: C, [O.email]: O } }))
 const src = fs.readFileSync('./server.js', 'utf8') + fs.readFileSync('./ms-extra.js', 'utf8') + fs.readFileSync('./accounts.js', 'utf8') + fs.readFileSync('./rewards.js', 'utf8')
 const routes = [...new Set([...src.matchAll(/'(\/(?:api|admin)\/[a-z0-9/-]*[a-z0-9])'/g)].map((m) => m[1]))]
+routes.push(...['', '/src', '/strip', '/upload', '/file'].map((x) => '/admin/howto' + x))   // written as one pattern in server.js
 // a bot of account A on the server's disk; B will try to get it with A's own bot key
 const NA = '94722222222', KA = crypto.randomBytes(24).toString('hex'), accOf = (e) => 'acc-' + sha('zanebot-account|' + e).slice(0, 40)
 const makeBot = () => { fs.mkdirSync(path.join(S, NA), { recursive: true }); fs.writeFileSync(path.join(S, NA, 'meta.json'), JSON.stringify({ token: KA, created: now, acc: accOf('a@audit.test'), device: 'android-audit-phone-000a' })) }
 let bad = 0, n = 0
 const ok = (c, what) => { n++; if (!c) { bad++; console.log('AUDIT-FAIL ' + what) } }
 import http from 'node:http'
-const mock = { emails: [], broadcasts: [], seg: new Set(['stranger@x.lk']) }
+const mock = { reports: [], emails: [], broadcasts: [], seg: new Set(['stranger@x.lk']) }
 http.createServer((q, r) => { let t = ''; q.on('data', (d) => { t += d }); q.on('end', () => {
   const b = t ? JSON.parse(t) : {}, u = decodeURIComponent(q.url.split('?')[0]), done = (c, o) => { r.writeHead(c, { 'content-type': 'application/json' }); r.end(JSON.stringify(o)) }
+  if (u === '/brevo') { mock.reports.push(b); return done(201, { messageId: 'm' }) }
   if (u === '/emails') { mock.emails.push(b); return done(200, { id: 'e' }) }
   if (u === '/broadcasts') { mock.broadcasts.push(b); return done(200, { id: 'b' }) }
   if (u === '/segments') return done(200, q.method === 'POST' ? { id: 's1' } : { data: [], has_more: false })
@@ -24,7 +27,7 @@ http.createServer((q, r) => { let t = ''; q.on('data', (d) => { t += d }); q.on(
   if (u === '/contacts') { mock.seg.add(b.email); return done(200, { id: b.email }) }
   if (q.method === 'DELETE') { mock.seg.delete(u.split('/')[2]); return done(200, {}) }
   return done(404, { name: 'not_found' }) }) }).listen(3978, '127.0.0.1')
-const p = spawn('node', ['server.js'], { env: { RESEND_URL: 'http://127.0.0.1:3978', RESEND_API_KEY: 're_audit', PATH: process.env.PATH, HOME: R, NODE_ENV: 'production', PORT, HOST: '127.0.0.1', SESSIONS_DIR: S, PLANS_FILE: path.join(R, 'plans.json'), ADMIN_KEY: KEY, DATA_KEY: crypto.randomBytes(32).toString('hex'), REQUIRE_SIG: '0', TRUST_PROXY: '1', EMAIL_PROVIDER: 'brevo', EMAIL_API_KEY: 'x', EMAIL_FROM: 'a@audit.test', EMAIL_TEST_URL: 'http://127.0.0.1:9/', LICENSE_SERVER: 'http://127.0.0.1:9' }, stdio: ['ignore', 'pipe', 'pipe'] })
+const p = spawn('node', ['server.js'], { env: { RESEND_URL: 'http://127.0.0.1:3978', RESEND_API_KEY: 're_audit', PATH: process.env.PATH, HOME: R, NODE_ENV: 'production', PORT, HOST: '127.0.0.1', SESSIONS_DIR: S, PLANS_FILE: path.join(R, 'plans.json'), ADMIN_KEY: KEY, DATA_KEY: crypto.randomBytes(32).toString('hex'), REQUIRE_SIG: '0', TRUST_PROXY: '1', EMAIL_PROVIDER: 'brevo', EMAIL_API_KEY: 'x', EMAIL_FROM: 'a@audit.test', EMAIL_TEST_URL: 'http://127.0.0.1:3978/brevo', LICENSE_SERVER: 'http://127.0.0.1:9' }, stdio: ['ignore', 'pipe', 'pipe'] })
 let log = ''; p.stdout.on('data', (d) => { log += d }); p.stderr.on('data', (d) => { log += d })
 let ip = 1
 const call = async (url, { body, token, dev = 'android-audit-phone-0001', head = {}, method, fresh = true } = {}) => {
@@ -44,7 +47,7 @@ try {
     ok([401, 429].includes(a.c) && [401, 429].includes(b.c), `${m} ${r} open without the admin key: ${a.c} ${b.c}`)
   }
   // 2. every app route with nobody logged in
-  const open = /^\/api\/(account\/|ios\/|support\/|platforms|links$|logo|site$|guide$|web\/tools$|info$|offers$|language$|tgu?\/(file|photo)$|dl\/)/
+  const open = /^\/api\/(account\/|ios\/|support\/|platforms|links$|logo|site$|guide$|howto$|web\/tools$|info$|offers$|language$|tgu?\/(file|photo)$|dl\/)/
   for (const r of routes.filter((x) => x.startsWith('/api/') && !open.test(x))) for (const m of ['GET', 'POST']) {
     const a = await call(r, { method: m, body: m === 'POST' ? { number: '94711111111', token: 'x' } : undefined })
     ok([401, 403, 404, 405, 429].includes(a.c), `${m} ${r} answers without a login: ${a.c} ${a.t.slice(0, 80)}`)
@@ -116,7 +119,7 @@ try {
     ok((await see(TO, 'android-audit-phone-000c', h3.j?.thread?.id))?.queue?.n === 2, 'somebody went past the line')
     ok((await adm('/admin/support/take', {})).j?.agent?.live?.[0]?.id === id2, 'next one'); await adm('/admin/support/close', { id: id2 }); await adm('/admin/support/take', {}); await adm('/admin/support/close', { id: h3.j?.thread?.id })
     const h4 = await call('/api/support/new', { token: TB, dev: D2, body: { type: 'help', text: 'hello' } }); await wait(); ok((await see(TB, D2, h4.j?.thread?.id))?.live === true, 'a free agent does not get the chat'); await adm('/admin/support/close', { id: h4.j?.thread?.id })
-    const le = await adm('/admin/support/learned', { q: 'my number is 0771234567 a@b.lk', a: 'Pay to 1234567890 ref REF12345678 now' }); ok(le.c === 200 && !/077|a@b|1234567|REF1/.test(le.t), 'the AI learns private things ' + le.t.slice(0, 200))
+    const le = await adm('/admin/support/learned', { q: 'my number is 0771234567 a@b.lk', a: 'Pay to 1234567890 ref REF12345678 now' }); ok(le.c === 200 && !/077|a@b|1234567|REF1/.test(le.t.replace(/"at":\d+/g, '')), 'the AI learns private things ' + le.t.slice(0, 200))
     ok((await adm('/admin/support/agent', { on: false })).j?.agent?.on === false, 'offline') }
   // what the AI may never write, whatever it was talked into
   { const { closing } = await import('./support-ai.js'), u = (text) => ({ from: 'user', text }), ai = (text) => ({ from: 'admin', text, ai: true }), h = [u('bot eka wada na'), ai('1. Ayeth link karanna.')]
@@ -244,6 +247,49 @@ try {
   ok(blocked >= 5, 'passwords can be tried without a limit')
   // 600 requests in one moment: the server goes on
   const t0 = Date.now(); await Promise.all(Array.from({ length: 600 }, () => call('/api/platforms').catch(() => null))); ok(Date.now() - t0 < 20000, 'slow under load'); console.log('600 requests in ' + (Date.now() - t0) + ' ms')
+  // a reported problem goes to the email set in Shamar; the app is never told that address
+  ok((await adm('/admin/links', { links: [{ url: 'team@audit.test', on: true }, { url: 'https://example.com', on: true }] })).c === 200, 'links are not saved')
+  const seen = await call('/api/links'); ok(seen.j?.links?.length === 1 && !seen.t.includes('team@'), 'the report email is told to the app: ' + seen.t.slice(0, 120))
+  mock.reports = []
+  const rp = await call('/api/support/new', { token: TA, dev: 'android-audit-phone-000a', body: { type: 'report', subject: 'App problem', text: 'Song <b>stops</b>', info: 'Zonara 1' } }); await new Promise((k) => setTimeout(k, 600))
+  const m = mock.reports[0]; ok(rp.c === 200 && mock.reports.length === 1 && m?.to?.[0]?.email === 'team@audit.test' && m.replyTo?.email === 'a@audit.test' && m.subject.includes('App problem') && m.htmlContent.includes('&lt;b&gt;stops'), 'report email: ' + JSON.stringify(mock.reports).slice(0, 300))
+  await call('/api/support/new', { token: TA, dev: 'android-audit-phone-000a', body: { type: 'help', text: 'hello' } }); await new Promise((k) => setTimeout(k, 300)); ok(mock.reports.length === 1, 'a help chat was emailed')
+  // who is in the app now: only the person's own login says it, and leaving takes it away
+  { const row = async (e) => (await call('/admin/account/list?q=' + e, { head: { 'x-admin-key': KEY } })).j.accounts.find((a) => a.email === e)
+    ok((await call('/api/here', { token: TA, dev: 'android-audit-phone-000a', body: {} })).c === 200 && (await row('a@audit.test')).now >= 1, 'in the app is not seen')
+    ok((await call('/admin/account/list?now=1', { head: { 'x-admin-key': KEY } })).j.accounts.some((a) => a.email === 'a@audit.test') && (await call('/admin/bots', { head: { 'x-admin-key': KEY } })).j.totals.here >= 1, 'not in the list of now')
+    await call('/api/here', { token: TA, dev: 'android-audit-phone-000a', body: { off: true, acc: 'x' } }); await call('/api/wallet', { token: TA, dev: 'android-audit-phone-000a' })
+    ok((await row('a@audit.test')).now === 0 && !(await call('/admin/account/list?now=1', { head: { 'x-admin-key': KEY } })).j.accounts.some((a) => a.email === 'a@audit.test'), 'left the app, still seen')
+    ok((await call('/api/here', { body: {} })).c === 401, 'in the app without a login') }
+  // a gift for everybody: at its time only, once per account and phone
+  { const t = Date.now(), D9 = 'android-audit-phone-000a', st = async (k, d) => (await call('/api/drop/status', { token: k, dev: d })).j, take = (k, d, id) => call('/api/drop/claim', { token: k, dev: d, body: { gift: id } })
+    ok((await adm('/admin/drops', { title: 'x', days: 0, from: t, to: t + 9e6 })).c === 400 && (await adm('/admin/drops', { title: 'x', days: 2, from: t, to: t })).c === 400, 'odd gift')
+    const mk = await adm('/admin/drops', { title: 'Happy New Year', text: 'Thank you', days: 2, from: t + 3600e3, to: t + 7200e3, what: 'all', look: 'newyear', push: false }), id = mk.j?.drops?.[0]?.id
+    let s1 = await st(TA, D9); ok(s1.drop === null && s1.next === t + 3600e3 && (await take(TA, D9, id)).c === 409, 'gift before its time')
+    await adm('/admin/drops', { id, title: 'Happy New Year', text: 'Thank you', days: 2, from: t - 1000, to: t + 7200e3, what: 'all', look: 'newyear', push: false }); s1 = await st(TA, D9)
+    ok(s1.drop?.title === 'Happy New Year' && !('got' in s1.drop) && !('claimed' in s1.drop), 'gift is not shown')
+    const all = await Promise.all([1, 2, 3].map(() => take(TA, D9, id))); ok(all.filter((x) => x.c === 200).length === 1 && all.find((x) => x.c === 200).j.plan.type === 'paid', 'gift claimed ' + all.map((x) => x.c))
+    ok((await st(TA, 'android-audit-phone-00zz')).drop === null && (await take(TB, D9, id)).c === 409 && (await call('/api/drop/claim', { body: { gift: id } })).c === 401, 'gift twice')
+    ok((await take(TB, 'android-audit-phone-000b', id)).c === 200 && (await adm('/admin/drops', { remove: 'x' })).j.drops[0].claimed === 2, 'gift of B')
+    ok((await adm('/admin/drops', { remove: id })).j.drops.length === 0, 'gift is not deleted') }
+  // the photo of a notification can be opened by everybody, but no other picture
+  { const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), crypto.randomBytes(2_600_000)]).toString('base64'), n0 = await adm('/admin/notify', { title: 'Hi', body: 'There', image: png }), nm = n0.j?.last?.img || ''
+    ok(n0.c === 200 && nm.startsWith('notice-') && (await fetch(`${B}/api/notice/img?name=${nm}`)).status === 200, 'photo of a notification ' + n0.c)
+    const up = path.dirname(findFile(R, nm)); fs.writeFileSync(path.join(up, 'slip-secret.jpg'), 'x'.repeat(200)); fs.writeFileSync(path.join(up, 'sup-secret.jpg'), 'x'.repeat(200))
+    for (const x of ['slip-secret.jpg', 'sup-secret.jpg', '../accounts.json', 'notice-/../slip-secret.jpg', '']) ok((await fetch(`${B}/api/notice/img?name=${encodeURIComponent(x)}`)).status === 404, 'open to strangers: ' + x) }
+  // big files: only from people who are logged in, only so many at the same time, and nothing that keeps the server busy
+  { const big = 'x'.repeat(3_000_000), t0 = Date.now()
+    for (const r of ['/api/soundsticker', '/api/chatvideo', '/api/videocall', '/api/videocall/file', '/api/chat/send-media', '/api/pay/submit', '/api/friends/send', '/api/tgu/media']) {
+      const a = await call(r, { body: { media: big, number: NA, token: 'x' }, head: { 'x-number': NA, 'x-token': 'x' } }).catch(() => ({ c: 0 })); ok([0, 401, 403].includes(a.c), 'a big file from nobody ' + r + ' ' + a.c) }
+    const many = await Promise.all(Array.from({ length: 30 }, () => call('/api/friends/send', { token: TO, dev: 'android-audit-phone-000o', body: { with: 'all', text: big }, fresh: false }).catch(() => ({ c: 0 })))); ok(many.every((x) => x.c < 500), 'many big files ' + many.map((x) => x.c))
+    const tangle = await call('/api/friends/send', { token: TA, dev: D, body: '{"a":' + '['.repeat(2_000_000) }).catch(() => ({ c: 0 })), lists = await call('/api/friends/send', { token: TA, dev: D, body: '{"a":[' + '[],'.repeat(900_000) + '[]]}' }).catch(() => ({ c: 0 }))
+    ok(tangle.c < 500 && lists.c < 500 && Date.now() - t0 < 40_000, 'lists inside lists ' + tangle.c + ' ' + lists.c)
+    ok((await call('/api/platforms')).c === 200, 'the server died of big files')
+    const si = 'මල'.repeat(30_000), L = await call('/api/support/new', { token: TO, dev: 'android-audit-phone-000o', body: { type: 'report', subject: 'Other', text: si } }); ok(L.c === 200 && !L.t.includes('\uFFFD'), 'Sinhala letters broke on the way ' + L.c)
+    const pic = Buffer.concat([Buffer.from('ffd8ffe0', 'hex'), Buffer.alloc(400, 7)]).toString('base64'), S9 = (await call('/api/support/new', { token: TO, dev: 'android-audit-phone-000o', body: { type: 'help', text: 'photos' } })).j?.thread?.id
+    let full = 0, sent = 0; for (let i = 0; i < 22; i++) { const x = await call('/api/support/send', { token: TO, dev: 'android-audit-phone-000o', body: { id: S9, text: 'p', image: pic } }); if (x.c === 429) full++; else if (x.c === 200) sent++ }
+    ok(sent >= 10 && sent <= 15 && full >= 7, 'photos in the help chat ' + sent + ' ' + full)
+    if (process.platform !== 'win32') ok(((fs.statSync(path.join(R, 'support.json')).mode) & 0o077) === 0, 'the files are open to other users of the machine') }
   // 7. wrong admin keys are stopped
   let lock = 0; for (let i = 0; i < 9; i++) if ((await call('/admin/me', { head: { 'x-admin-key': 'no' + i }, fresh: false })).c === 429) lock++
   ok(lock >= 3, 'admin key can be guessed without a limit')

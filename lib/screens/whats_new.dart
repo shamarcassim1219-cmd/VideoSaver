@@ -3,16 +3,15 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/bot_api.dart';
 import '../core/lang.dart';
 import '../core/look.dart';
-import '../core/native.dart';
 import '../core/pill_nav.dart';
+import '../core/plan_badge.dart';
 import '../core/theme.dart';
-import '../core/z_logo.dart';
-import '../music/music.dart';
 
 /// Change this with every update that has something to show: the pages then come up once more, once on each phone.
-const kNewsId = '2026-12-zonara-140';
+const kNewsId = '2026-12-zonara-143';
 const _kSeen = 'whatsNewSeen';
 
 /// The pages after an update, once on each phone (whoever is logged in). A new install has nothing "new": [updated] is
@@ -22,6 +21,11 @@ Future<void> showWhatsNew(BuildContext context, {required bool updated}) async {
   if (p.getString(_kSeen) == kNewsId) return;
   await p.setString(_kSeen, kNewsId);
   if (!updated) return;
+  if (BotApi.platformCache.isEmpty) {
+    try {
+      await BotApi.I.platforms().timeout(const Duration(seconds: 4));
+    } catch (_) {}
+  }
   if (!context.mounted) return;
   await Navigator.of(context).push(MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => const WhatsNewPage()));
 }
@@ -52,12 +56,17 @@ class _WhatsNewPageState extends State<WhatsNewPage> with SingleTickerProviderSt
 
   static const _a = Color(0xFFEBDDC5), _b = Color(0xFFCDB78F);
 
+  /// Telegram stands there only when it can be used.
+  final _tg = (BotApi.platformCache['tg'] as Map?)?['on'] == true;
+
   /// The picture, its two colours, the title and one line.
   List<(Widget, Color, Color, String, String)> get _pages => [
-        (_Zonara(_t), _a, _b, tx('A new look'), tx('Calm, simple and one colour')),
-        (_Notes(_t), _b, _a, tx('Message notifications'), tx('Reply from the notification. You can turn them off in Settings.')),
-        if (isIos && Music.here) (_Disc(_t), _a, _b, tx('Music'), tx('New songs every day, they never end')),
-        (_Fixed(_t), _a, _b, tx('7 days free'), tx('Zonara is growing and our servers cost more. Free time is now 7 days, so the bots stay fast for everybody.')),
+        if (_tg) (_Round(_t, const Icon(Icons.send_rounded, color: _white, size: 70), const [Color(0xFF37BBFE), Color(0xFF1E96D6)], const [Icons.delete_sweep_rounded, Icons.visibility_off_rounded, Icons.timer_rounded, Icons.quickreply_rounded, Icons.auto_stories_rounded, Icons.manage_search_rounded]), const Color(0xFF9CCBE6), _b, tx('All of Telegram'), tx('Your own chats, and tools that Telegram does not have.')),
+        (_Two(_t), _a, _b, tx('Chat in any language'), tx('Write in Sinhala, or with English letters. It goes out in their language.')),
+        (_Round(_t, const Icon(Icons.donut_large_rounded, color: Look.ink, size: 74), _shell, const [Icons.skip_next_rounded, Icons.link_rounded, Icons.favorite_rounded, Icons.done_all_rounded, Icons.person_rounded, Icons.reply_rounded]), _b, _a, tx('Better statuses and chats'), tx('Like a status, see who liked yours. The next one comes by itself.')),
+        if (_tg) (_Packs(_t), _a, _b, tx('Pro and Premium'), tx('WhatsApp, Telegram, or both. Music stays free for everybody.')),
+        (_Round(_t, const Icon(Icons.redeem_rounded, color: Look.ink, size: 74), _shell, const [Icons.star_rounded, Icons.celebration_rounded, Icons.favorite_rounded, Icons.star_rounded, Icons.cake_rounded, Icons.celebration_rounded]), _b, _a, tx('Gifts on special days'), tx('Free days fall into the app. Press Claim now.')),
+        (_More(_t), _a, _b, tx('And more'), tx('The app is faster and many bugs are gone.')),
       ];
 
   @override
@@ -188,103 +197,6 @@ Widget _tile(IconData i, List<Color> c, double size) => Container(
       child: Icon(i, size: size * .46, color: Look.ink),
     );
 
-class _Zonara extends StatelessWidget {
-  final Animation<double> t;
-  const _Zonara(this.t);
-  @override
-  Widget build(BuildContext context) => Stack(clipBehavior: Clip.none, children: [
-        Center(child: _In(0, _Float(t, by: 5, child: const ZTile(size: 158)))),
-        for (final (i, (x, y, icon, c, size, turn)) in const [
-          (18.0, 28.0, Icons.chat_bubble_rounded, _shell, 82.0, -.18),
-          (232.0, 14.0, Icons.campaign_rounded, _shell, 74.0, .16),
-          (6.0, 226.0, Icons.group_rounded, _shell, 72.0, .14),
-          (234.0, 218.0, Icons.music_note_rounded, _shell, 86.0, -.12),
-        ].indexed)
-          Positioned(left: x, top: y, child: _In(i + 1, _Float(t, phase: i * .27, by: 9, turn: turn, child: _tile(icon, c, size)))),
-      ]);
-}
-
-/// Two notifications, one on the other.
-class _Notes extends StatelessWidget {
-  final Animation<double> t;
-  const _Notes(this.t);
-  Widget _note(IconData i, String name, String text, {bool reply = false}) => Container(
-        width: 306,
-        padding: const EdgeInsets.fromLTRB(14, 14, 16, 14),
-        decoration: BoxDecoration(color: VC.dialog, borderRadius: BorderRadius.circular(28), boxShadow: [BoxShadow(color: Colors.black.withAlpha(VC.dark ? 90 : 26), blurRadius: 26, offset: const Offset(0, 12))]),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Container(width: 46, height: 46, decoration: const BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: _shell)), child: Icon(i, color: Look.ink, size: 24)),
-          const SizedBox(width: 13),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(name, maxLines: 1, textScaler: TextScaler.noScaling, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: VC.text)),
-              Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, textScaler: TextScaler.noScaling, style: TextStyle(fontSize: 14.5, color: VC.sub)),
-              if (reply)
-                Padding(
-                  padding: const EdgeInsets.only(top: 9),
-                  child: Row(children: [
-                    for (final x in [tx('Reply'), tx('Mark as read')]) Padding(padding: const EdgeInsets.only(right: 18), child: Text(x, textScaler: TextScaler.noScaling, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: VC.green))),
-                  ]),
-                ),
-            ]),
-          ),
-        ]),
-      );
-  @override
-  Widget build(BuildContext context) => Center(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          _In(0, _Float(t, by: 4, child: _note(Icons.person_rounded, 'Nimal', '👋', reply: true))),
-          const SizedBox(height: 14),
-          _In(1, _Float(t, phase: .4, by: 4, child: _note(Icons.group_rounded, tx('Groups'), '🎉 🎂'))),
-        ]),
-      );
-}
-
-class _Disc extends StatelessWidget {
-  final Animation<double> t;
-  const _Disc(this.t);
-  @override
-  Widget build(BuildContext context) => Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
-        _In(
-          0,
-          Container(
-            decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: [BoxShadow(color: Colors.black.withAlpha(70), blurRadius: 40, offset: const Offset(0, 20))]),
-            child: RotationTransition(turns: t, child: const CustomPaint(size: Size.square(250), painter: _Vinyl())),
-          ),
-        ),
-        Positioned(right: 8, top: 26, child: _In(1, _Float(t, phase: .3, turn: .12, child: _chip('8D')))),
-        Positioned(left: 6, bottom: 58, child: _In(2, _Float(t, phase: .7, turn: -.1, child: _tile(Icons.favorite_rounded, _shell, 68)))),
-        Positioned(
-          bottom: 2,
-          child: _In(
-            3,
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-              decoration: BoxDecoration(color: _white, borderRadius: BorderRadius.circular(40), boxShadow: [BoxShadow(color: Colors.black.withAlpha(40), blurRadius: 24, offset: const Offset(0, 10))]),
-              child: AnimatedBuilder(
-                animation: t,
-                builder: (_, __) => Row(mainAxisSize: MainAxisSize.min, children: [
-                  for (var i = 0; i < 15; i++)
-                    Container(
-                      width: 5,
-                      height: 9 + 23 * (math.sin(t.value * 2 * math.pi * (6 + i % 4) + i * 1.3) * math.sin(i * .9 + 1)).abs(),
-                      margin: const EdgeInsets.symmetric(horizontal: 2.5),
-                      decoration: BoxDecoration(color: Color.lerp(const Color(0xFFCDB78F), const Color(0xFF8A6D45), i / 14), borderRadius: BorderRadius.circular(3)),
-                    ),
-                ]),
-              ),
-            ),
-          ),
-        ),
-      ]);
-
-  Widget _chip(String s) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-        decoration: BoxDecoration(color: const Color(0xFF111114), borderRadius: BorderRadius.circular(30), boxShadow: [BoxShadow(color: Colors.black.withAlpha(60), blurRadius: 20, offset: const Offset(0, 10))]),
-        child: Text(s, textScaler: TextScaler.noScaling, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: _white)),
-      );
-}
-
 class _Vinyl extends CustomPainter {
   const _Vinyl();
   @override
@@ -309,39 +221,122 @@ class _Vinyl extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter old) => false;
 }
 
-class _Fixed extends StatelessWidget {
+/// A big round picture with small ones going around it.
+class _Round extends StatelessWidget {
   final Animation<double> t;
-  const _Fixed(this.t);
+  final Widget icon;
+  final List<Color> colors;
+  final List<IconData> around;
+  const _Round(this.t, this.icon, this.colors, this.around);
+  @override
+  Widget build(BuildContext context) => Stack(alignment: Alignment.center, children: [
+        _In(
+          0,
+          _Float(t,
+              by: 5,
+              child: Container(
+                width: 148,
+                height: 148,
+                decoration: BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colors), boxShadow: [BoxShadow(color: colors.last.withAlpha(110), blurRadius: 34, offset: const Offset(0, 16))]),
+                child: Center(child: icon),
+              )),
+        ),
+        for (final (i, x) in around.indexed)
+          Transform.translate(
+            offset: Offset(134 * math.cos((i / around.length) * 2 * math.pi - .5), 134 * math.sin((i / around.length) * 2 * math.pi - .5)),
+            child: _In(i + 1, _Float(t, phase: i / around.length, by: 6, child: _tile(x, _shell, 60))),
+          ),
+      ]);
+}
+
+/// The same words twice: as typed, and as they go out.
+class _Two extends StatelessWidget {
+  final Animation<double> t;
+  const _Two(this.t);
+  Widget _say(String x, bool me) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
+        decoration: BoxDecoration(
+          gradient: me ? const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: _shell) : null,
+          color: me ? null : VC.dialog,
+          borderRadius: BorderRadius.only(topLeft: const Radius.circular(26), topRight: const Radius.circular(26), bottomLeft: Radius.circular(me ? 26 : 8), bottomRight: Radius.circular(me ? 8 : 26)),
+          boxShadow: [BoxShadow(color: Colors.black.withAlpha(VC.dark ? 90 : 26), blurRadius: 26, offset: const Offset(0, 12))],
+        ),
+        child: Text(x, textScaler: TextScaler.noScaling, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w600, color: me ? Look.ink : VC.text)),
+      );
+  @override
+  Widget build(BuildContext context) => Center(
+        child: SizedBox(
+          width: 316,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Align(alignment: Alignment.centerLeft, child: _In(0, _Float(t, by: 4, child: _say('mama heta enawa', false)))),
+            const SizedBox(height: 14),
+            _In(1, Icon(Icons.translate_rounded, size: 34, color: VC.green)),
+            const SizedBox(height: 14),
+            Align(alignment: Alignment.centerRight, child: _In(2, _Float(t, phase: .4, by: 4, child: _say('I will come tomorrow', true)))),
+          ]),
+        ),
+      );
+}
+
+/// The three kinds of packages.
+class _Packs extends StatelessWidget {
+  final Animation<double> t;
+  const _Packs(this.t);
   @override
   Widget build(BuildContext context) => Center(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          for (final (i, (icon, c, s)) in [
-            (Icons.hourglass_bottom_rounded, VC.icon, tx('7 days free')),
-            (Icons.bolt_rounded, VC.icon, tx('Chats send at once')),
-            (Icons.local_offer_rounded, VC.icon, tx('Offers to claim')),
-          ].indexed)
+          for (final (i, (icon, name, kind)) in const [([Icons.chat_rounded], 'WhatsApp', 'Pro'), ([Icons.send_rounded], 'Telegram', 'Pro'), ([Icons.chat_rounded, Icons.send_rounded], 'WhatsApp + Telegram', 'Premium')].indexed)
             Padding(
-              padding: EdgeInsets.only(bottom: i == 2 ? 0 : 14, left: i == 1 ? 26 : 0, right: i == 1 ? 0 : 26),
+              padding: const EdgeInsets.only(bottom: 12),
               child: _In(
                 i,
-                _Float(
-                  t,
-                  phase: i * .3,
-                  by: 4,
-                  child: Container(
-                    width: 300,
-                    height: 82,
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    decoration: BoxDecoration(color: VC.dialog, borderRadius: BorderRadius.circular(28), boxShadow: [BoxShadow(color: Colors.black.withAlpha(VC.dark ? 90 : 26), blurRadius: 26, offset: const Offset(0, 12))]),
-                    child: Row(children: [
-                      Container(width: 50, height: 50, decoration: BoxDecoration(color: VC.soft, shape: BoxShape.circle), child: Icon(icon, color: c, size: 27)),
-                      const SizedBox(width: 14),
-                      Expanded(child: Text(s, maxLines: 2, overflow: TextOverflow.ellipsis, textScaler: TextScaler.noScaling, style: TextStyle(fontSize: 17, height: 1.15, fontWeight: FontWeight.w600, color: VC.text))),
-                      const SizedBox(width: 8),
-                      Icon(Icons.check_rounded, color: VC.icon, size: 26),
-                    ]),
-                  ),
-                ),
+                _Float(t,
+                    phase: i / 3,
+                    by: 3,
+                    child: Container(
+                      width: 312,
+                      padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+                      decoration: BoxDecoration(color: VC.dialog, borderRadius: BorderRadius.circular(26), border: Border.all(color: i == 2 ? VC.green : Colors.transparent, width: 1.6), boxShadow: [BoxShadow(color: Colors.black.withAlpha(VC.dark ? 80 : 24), blurRadius: 22, offset: const Offset(0, 10))]),
+                      child: Row(children: [
+                        for (final x in icon) Padding(padding: const EdgeInsets.only(right: 6), child: Icon(x, size: 23, color: VC.green)),
+                        const SizedBox(width: 4),
+                        Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(i == 2 ? tx('Both') : name, textScaler: TextScaler.noScaling, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: VC.text)))),
+                        const SizedBox(width: 8),
+                        PlanBadge(premium: kind == 'Premium'),
+                      ]),
+                    )),
+              ),
+            ),
+        ]),
+      );
+}
+
+/// The small things, one line each.
+class _More extends StatelessWidget {
+  final Animation<double> t;
+  const _More(this.t);
+  @override
+  Widget build(BuildContext context) => Center(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final (i, (icon, k)) in const [
+            (Icons.system_update_rounded, 'Updates install with one tap'),
+            (Icons.smart_display_rounded, 'Videos that show how to use the app'),
+            (Icons.forward_rounded, 'Forward many messages at once'),
+            (Icons.support_agent_rounded, 'Report a problem in the help chat'),
+            (Icons.done_all_rounded, 'The double tick is right'),
+          ].indexed)
+            _In(
+              i,
+              Container(
+                width: 318,
+                margin: const EdgeInsets.only(bottom: 9),
+                padding: const EdgeInsets.fromLTRB(10, 9, 14, 9),
+                decoration: BoxDecoration(color: VC.dialog, borderRadius: BorderRadius.circular(22)),
+                child: Row(children: [
+                  Container(width: 36, height: 36, decoration: const BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: _shell)), child: Icon(icon, size: 19, color: Look.ink)),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text(tx(k), maxLines: 2, overflow: TextOverflow.ellipsis, textScaler: TextScaler.noScaling, style: TextStyle(fontSize: 14.5, height: 1.25, fontWeight: FontWeight.w600, color: VC.text))),
+                ]),
               ),
             ),
         ]),

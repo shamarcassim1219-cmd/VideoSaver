@@ -1,5 +1,6 @@
 // Small look-ups used by the WhatsApp and the Telegram bot. All of them are free services that need no key.
 import dns from 'node:dns'
+import { msReady, msTranslate } from './ms-tr.js'
 
 export const BOT_UA = 'ZanebotServer/1.0 (https://zanebot.online)'   // Wikipedia and others want to know who asks
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -18,21 +19,56 @@ export async function look(url, opt = {}) {
   }
 }
 
-/** { text, from } - text in the language [to] ("si", "en", "ta" ...). */
-export async function translate(text, to) {
-  const lang = /^[a-z]{2,3}(-[a-z]{2,4})?$/i.test(to) ? to : 'en', q = encodeURIComponent(String(text).slice(0, 4000))
-  try {
-    const d = await look(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${lang}&dt=t&q=${q}`)
-    const out = (d[0] || []).map((x) => x[0]).join('')
-    if (out) return { text: out, from: d[2] || '?' }
-  } catch {}
-  try {
-    const d = await look(`https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=${lang}&q=${q}`)
-    if (d?.[0]?.[0]) return { text: d[0][0], from: d[0][1] || '?' }
-  } catch {}
-  const m = await look(`https://api.mymemory.translated.net/get?langpair=autodetect%7C${lang}&q=${encodeURIComponent(String(text).slice(0, 480))}`)   // takes short texts only
-  if (Number(m?.responseStatus) !== 200 || !m.responseData?.translatedText) throw new Error('no translation')
-  return { text: m.responseData.translatedText, from: m.responseData.detectedLanguage || '?' }
+// One try, no waiting for a busy service: the next one is asked instead.
+export async function fast(url, ms = 5000) {
+  const r = await fetch(url, { signal: AbortSignal.timeout(ms), headers: { 'user-agent': BOT_UA, accept: 'application/json' } })
+  if (!r.ok) { try { await r.body?.cancel() } catch {} ; throw new Error('http ' + r.status) }
+  return r.json()
+}
+const TR = [
+  async (q, lang, sl) => {
+    const d = await fast(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sl}&tl=${lang}&dt=t&q=${encodeURIComponent(q)}`)
+    return { text: (d[0] || []).map((x) => x[0]).join(''), from: d[2] || '?' }
+  },
+  async (q, lang, sl) => {
+    const d = await fast(`https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=${sl}&tl=${lang}&q=${encodeURIComponent(q)}`), x = d?.[0]
+    return { text: Array.isArray(x) ? x[0] : x || '', from: Array.isArray(x) && x[1] || '?' }
+  },
+  (q, lang, sl) => msTranslate(q, lang, sl),
+  async (q, lang, sl) => {   // takes short texts only
+    if (q.length > 480) throw new Error('too long')
+    const m = await fast(`https://api.mymemory.translated.net/get?langpair=${sl === 'auto' ? 'autodetect' : sl}%7C${lang}&q=${encodeURIComponent(q)}`)
+    if (Number(m?.responseStatus) !== 200) throw new Error('no translation')
+    return { text: m.responseData?.translatedText || '', from: m.responseData?.detectedLanguage || '?' }
+  }
+]
+const sulk = [0, 0, 0, 0]   // a service that said no is asked last for a while
+/** { text, from } - text in the language [to] ("si", "en", "ta" ...). When a service is slow the next one is asked beside it; the first answer counts. */
+export function translate(text, to, from) {
+  const lang = /^[a-z]{2,3}(-[a-z]{2,4})?$/i.test(to) ? to : 'en', sl = /^[a-z]{2}$/.test(from || '') ? from : 'auto', q = String(text).slice(0, 4000)
+  const now = Date.now(), order = [0, 1, ...(msReady(q.length) ? [2] : []), 3].sort((a, b) => (sulk[a] > now) - (sulk[b] > now) || a - b)
+  return new Promise((yes, no) => {
+    let at = 0, open = 0, done = false, timer = null
+    const next = () => {
+      clearTimeout(timer)
+      if (done) return
+      if (at >= order.length) { if (!open) { done = true; no(new Error('no translation')) } return }
+      const i = order[at++]
+      open++
+      timer = setTimeout(next, at === 1 ? 900 : 1500)
+      TR[i](q, lang, sl).then((r) => {
+        open--
+        if (!r.text) return next()
+        sulk[i] = 0
+        if (!done) { done = true; clearTimeout(timer); yes(r) }
+      }, (e) => {
+        open--
+        if (/^http (403|429|5)/.test(e?.message)) sulk[i] = Date.now() + 5 * 60_000
+        next()
+      })
+    }
+    next()
+  })
 }
 
 const ZONES = Intl.supportedValuesOf('timeZone')

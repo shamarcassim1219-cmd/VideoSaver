@@ -72,14 +72,14 @@ class TgMedia extends StatelessWidget {
         height: h,
         fit: fit,
         placeholder: (_, __) => Container(width: w, height: h ?? 160, color: const Color(0x14000000), alignment: Alignment.center, child: const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))),
-        errorWidget: (_, __, ___) => Container(width: w, height: h ?? 90, color: const Color(0x14000000), alignment: Alignment.center, child: Icon(Icons.broken_image_rounded, color: mine ? Colors.white70 : VC.sub)),
+        errorWidget: (_, __, ___) => Container(width: w, height: h ?? 90, color: const Color(0x14000000), alignment: Alignment.center, child: Icon(Icons.broken_image_rounded, color: VC.sub)),
       );
 
   @override
   Widget build(BuildContext context) {
     final k = (f['k'] ?? '').toString(), id = (f['id'] ?? '').toString(), th = (f['th'] ?? '').toString();
     final big = f['big'] == true;
-    final fg = mine ? Colors.white : VC.text;
+    final fg = VC.text;
     switch (k) {
       case 'photo':
         return GestureDetector(

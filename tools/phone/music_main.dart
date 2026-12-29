@@ -25,6 +25,43 @@ Future<void> main() async {
   } catch (e) {
     say('lists failed $e');
   }
+  // from one song to another: how long is it quiet?
+  Future<int> sounds(String id) async {
+    final w = Stopwatch()..start();
+    while (w.elapsed.inSeconds < 20) {
+      final m = Music.I;
+      if (m.now?.id == id && m.playing && !m.loading && m.pos.value > 100) return w.elapsedMilliseconds;
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
+    return -1;
+  }
+
+  const tops = ['dQw4w9WgXcQ', '9bZkp7q19f0', 'kJQP7kiw5Fk', 'JGwWNGJdvx8', 'RgKAFK5djSk', 'OPf0YbXqDm0', 'fJ9rUzIMcZQ', 'hTWKbfoikeg'];
+  await Music.I.play([for (final i in tops) Song(id: i, title: 'Top $i', artist: 'Test', thumb: 'https://i.ytimg.com/vi/$i/mqdefault.jpg')]);
+  say('NEXT cold ${await sounds(tops[0])}');
+  for (var k = 1; k < 6; k++) {
+    await Future<void>.delayed(Duration(seconds: k < 3 ? 10 : 5));
+    final i = Music.I.at + 1;
+    if (i >= Music.I.queue.length) break;
+    final id = Music.I.queue[i].id;
+    await Music.I.jump(i);
+    say('NEXT $k $id ${await sounds(id)} note ${Music.I.note}');
+  }
+  await Future<void>.delayed(const Duration(seconds: 4));
+  await Music.I.seek(Music.I.dur - 7000);
+  final was = Music.I.now?.id, clock = Stopwatch()..start();
+  var quiet = 0, seen = -1, since = 0;
+  while (clock.elapsed.inSeconds < 16) {
+    await Future<void>.delayed(const Duration(milliseconds: 25));
+    final m = Music.I;
+    if (m.loading || m.pos.value == seen) {
+      if (clock.elapsedMilliseconds > 3000) quiet = quiet > clock.elapsedMilliseconds - since ? quiet : clock.elapsedMilliseconds - since;
+    } else {
+      seen = m.pos.value;
+      since = clock.elapsedMilliseconds;
+    }
+  }
+  say('NEXT by itself $was -> ${Music.I.now?.id}, longest stop $quiet ms');
   // GitHub's machines are refused by YouTube for most songs: one that is let through, again and again
   const ids = ['dQw4w9WgXcQ', 'dQw4w9WgXcQ', 'dQw4w9WgXcQ', 'dQw4w9WgXcQ'];
   await Music.I.play([for (final i in ids) Song(id: i, title: 'Song $i', artist: 'Test', thumb: 'https://i.ytimg.com/vi/$i/mqdefault.jpg')]);

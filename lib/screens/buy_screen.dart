@@ -8,8 +8,10 @@ import 'package:flutter/services.dart';
 import '../core/bot_api.dart';
 import '../core/lang.dart';
 import '../core/packages.dart';
+import '../core/plan_badge.dart';
 import '../core/look.dart';
 import '../core/theme.dart';
+import 'pro_page.dart';
 import 'days_card.dart';
 import 'pay_parts.dart';
 import 'wallet_screen.dart';
@@ -103,6 +105,70 @@ class _BuyScreenState extends State<BuyScreen> {
 
   List<String>? _feats(int i) => (_offers[i]['feats'] as List?)?.map((e) => e.toString()).toList(); // null = everything
   bool _has(int i, String key) => _feats(i)?.contains(key) ?? true;
+
+  /// WhatsApp, Telegram, or both (Premium).
+  String _kind(int i) {
+    final wa = _has(i, 'wa'), tg = _has(i, 'tg');
+    return wa && tg ? 'both' : tg ? 'tg' : 'wa';
+  }
+
+  static const _kinds = ['wa', 'tg', 'both'];
+  String? _shown; // the part of the page that was chosen
+  List<String> get _have => [for (final k in _kinds) if ((k != 'tg' || (BotApi.platformCache['tg'] as Map?)?['on'] != false) && _offers.asMap().keys.any((i) => _kind(i) == k)) k]; // Telegram alone is not sold while it is off
+  String get _now {
+    final have = _have;
+    if (_shown != null && have.contains(_shown)) return _shown!;
+    final f = widget.feature, own = f == null ? 'both' : f == 'tg' ? 'tg' : 'wa';
+    return have.contains(own) ? own : have.contains('both') ? 'both' : have.isEmpty ? 'both' : have.first;
+  }
+
+  Widget _tabs() {
+    final have = _have, now = _now;
+    if (have.length < 2) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Row(children: [
+        for (final (n, k) in have.indexed) ...[
+          if (n > 0) const SizedBox(width: 9),
+          Expanded(
+            child: Semantics(
+              button: true,
+              selected: k == now,
+              child: Material(
+                color: k == now ? VC.greenSoft : VC.card,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24), side: BorderSide(color: k == now ? VC.green : VC.line, width: k == now ? 2 : 1)),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  key: ValueKey('kind-$k'),
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    setState(() {
+                      _shown = k;
+                      _open = -1;
+                    });
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 4),
+                    child: Column(children: [
+                      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                        if (k != 'tg') const PlatformLogo('wa', size: 34),
+                        if (k == 'both') const SizedBox(width: 5),
+                        if (k != 'wa') const PlatformLogo('tg', size: 34),
+                      ]),
+                      const SizedBox(height: 9),
+                      Text(k == 'wa' ? 'WhatsApp' : k == 'tg' ? 'Telegram' : tx('Both'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: VC.text)),
+                      const SizedBox(height: 7),
+                      FittedBox(fit: BoxFit.scaleDown, child: PlanBadge(premium: k == 'both', size: 20)),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ]),
+    );
+  }
 
   /// Claims the offer for everybody: the prices go down at once.
   Future<void> _claim() async {
@@ -373,18 +439,14 @@ class _BuyScreenState extends State<BuyScreen> {
             child: Text(tr('lastRejected', {'reason': (_last!['reason'] ?? '').toString()}), style: TextStyle(color: VC.red)),
           ),
         _promoCard(),
-        const SizedBox(height: 16),
-        if (widget.feature != null) SectionLabel(tx('Packages with {name}', {'name': featureName(widget.feature!)})),
-        if (_err == null && !_offers.asMap().keys.any((i) => widget.feature == null || _has(i, widget.feature!)))
-          Padding(padding: const EdgeInsets.symmetric(vertical: 20), child: Text(tx('No package has this right now.'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub))),
+        const SizedBox(height: 10),
+        _tabs(),
+        if (_err == null && _offers.isEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 20), child: Text(tx('No package has this right now.'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub))),
         for (var i = 0; i < _offers.length; i++)
-          if (widget.feature == null || _has(i, widget.feature!)) _package(i),
-        if (widget.feature != null && _offers.asMap().keys.any((i) => !_has(i, widget.feature!))) ...[
-          const SizedBox(height: 10),
-          SectionLabel(tx('Other packages')),
-          for (var i = 0; i < _offers.length; i++)
-            if (!_has(i, widget.feature!)) _package(i),
-        ],
+          if (_kind(i) == _now) _package(i),
+        // what is in it
+        if (_offers.isNotEmpty && _now != 'tg') const Padding(padding: EdgeInsets.only(bottom: 10), child: FeatureCard(pro: true, small: true)),
+        if (_offers.isNotEmpty && _now != 'wa') const Padding(padding: EdgeInsets.only(bottom: 16), child: FeatureCard(pro: true, small: true, tg: true)),
       ]);
 
   /// A ticket (to claim, or the code this phone has), and a way to type a code.
@@ -433,7 +495,7 @@ class _BuyScreenState extends State<BuyScreen> {
   /// One package: the logos of its bots, what is inside and what stays locked, the price.
   Widget _package(int i) {
     final o = _offers[i], feats = _feats(i), all = feats == null;
-    final premium = (o['tier'] ?? 'pro') == 'premium', open = _open == i, cheaper = open ? _cheaper(i) : -1;
+    final open = _open == i, cheaper = open ? _cheaper(i) : -1;
     final accent = VC.green;
     final tools = (feats ?? const <String>[]).where((k) => !packageBots.any((b) => b.$1 == k)).toList();
     Widget line(bool on, String text) => Padding(
@@ -460,12 +522,7 @@ class _BuyScreenState extends State<BuyScreen> {
                 for (final b in packageBots)
                   if (_has(i, b.$1)) Padding(padding: const EdgeInsets.only(right: 6), child: PlatformLogo(b.$1, size: 36)),
                 const Spacer(),
-                if (all)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                    decoration: BoxDecoration(color: accent, borderRadius: BorderRadius.circular(8)),
-                    child: Text(premium ? 'PREMIUM' : 'PRO', style: TextStyle(color: VC.on, fontSize: 10.5, fontWeight: FontWeight.w800)),
-                  ),
+                PlanBadge(premium: _kind(i) == 'both'),
               ]),
               const SizedBox(height: 12),
               Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -483,8 +540,8 @@ class _BuyScreenState extends State<BuyScreen> {
               if (all)
                 line(true, tx('Everything: WhatsApp, Telegram and all tools'))
               else ...[
-                for (final b in packageBots) line(_has(i, b.$1), b.$2),
-                if (tools.isNotEmpty) line(true, tools.map(featureName).join(', ')) else if (_has(i, 'wa')) line(false, tx('WhatsApp Pro tools')),
+                for (final b in packageBots) if (_has(i, b.$1)) line(true, b.$1 == 'tg' ? tx('Telegram and all its tools') : b.$2),
+                if (tools.isNotEmpty) line(true, tools.length > 9 && !proKnown.any((k) => proTools.contains(k) && !toolsOff.contains(k) && !tools.contains(k)) ? tx('All WhatsApp tools') : tools.map(featureName).join(', ')) else if (_has(i, 'wa')) line(false, tx('WhatsApp Pro tools')),
               ],
               AnimatedSize(
                 duration: const Duration(milliseconds: 220),

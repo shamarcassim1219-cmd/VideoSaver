@@ -44,14 +44,21 @@ import { LANGS, LABELS, pickerText, detectChoice, confirmText, menuText } from '
 
 const logger = pino({ level: 'silent' })
 
-// one "plan expired" reply per chat every 10 minutes, so an expired bot does not spam
+// one "get Pro" answer every half minute, so that a bot without Pro does not write one after the other
 const expiredTold = new Map()
-function expiredText(chat) {
+const GET_PRO = {
+  en: '🔒 *This works with Pro.*\nOpen the Zonara app > Settings > Buy package and get Pro to use the WhatsApp bot.',
+  si: '🔒 *මේක වැඩ කරන්නේ Pro එකෙන්.*\nWhatsApp bot එක පාවිච්චි කරන්න Zonara app එකේ Settings > Buy package වලින් Pro ගන්න.',
+  singlish: '🔒 *Meka wada karanne Pro eken.*\nWhatsApp bot eka use karanna Zonara app eke Settings > Buy package walin Pro ganna.',
+  ta: '🔒 *இது Pro-ல் மட்டுமே வேலை செய்யும்.*\nWhatsApp bot-ஐப் பயன்படுத்த Zonara app-ல் Settings > Buy package-ல் Pro வாங்குங்கள்.',
+  tanglish: '🔒 *Ithu Pro la mattum than velai seyyum.*\nWhatsApp bot use panna Zonara app la Settings > Buy package la Pro vaangunga.'
+}
+function expiredText(chat, lang) {
   const now = Date.now()
-  if (now - (expiredTold.get(chat) || 0) < 10 * 60_000) return ''
+  if (now - (expiredTold.get(chat) || 0) < 30_000) return ''
   expiredTold.set(chat, now)
   if (expiredTold.size > 5000) expiredTold.clear()
-  return '🔴 *Your plan has expired.*\nPlease renew your plan in the Zonara app (Settings → Bots → WhatsApp Bot) to use commands again.'
+  return GET_PRO[lang] || GET_PRO.en
 }
 
 // Heavy packages – install nathi unath bot eka crash wenne naha
@@ -69,7 +76,15 @@ const yts = ytsLib?.default
 // cmdtest.js puts its own photos here: a test has no WhatsApp to load them from
 let mediaFrom = waDownload
 export const testMedia = (fn) => { mediaFrom = fn }
-const downloadMediaMessage = (...a) => mediaFrom(...a)
+const MEDIA_MOST = 130 * 1048576
+/** A file from WhatsApp. What the sender wrote as its size can be wrong: a file that goes on and on is stopped. */
+const downloadMediaMessage = async (m, type, o, ctx) => {
+  if (type !== 'buffer' || mediaFrom !== waDownload) return mediaFrom(m, type, o, ctx)
+  const parts = [], st = await waDownload(m, 'stream', o, ctx)
+  let size = 0
+  for await (const c of st) { size += c.length; if (size > MEDIA_MOST) { st.destroy?.(); throw new Error('too_big') } parts.push(c) }
+  return Buffer.concat(parts)
+}
 
 export const SESSIONS_DIR = process.env.SESSIONS_DIR || './sessions'
 
@@ -120,6 +135,21 @@ function unwrap(message = {}) {
   }
   if (msg?.ptvMessage && !msg.videoMessage) { const { ptvMessage, ...rest } = msg; return { ...rest, videoMessage: ptvMessage } }   // round video note
   return msg
+}
+
+// A photo or video sent in HD comes twice from the phone: the normal one, and the HD file as a copy that belongs to it (also the moving part of a
+// "motion photo"). WhatsApp shows them as one message. The pictures of an album are not copies: each one is its own message.
+const COPIES = { HD_VIDEO_DUAL_UPLOAD: 5, HD_IMAGE_DUAL_UPLOAD: 10, MOTION_PHOTO: 12, HEVC_VIDEO_DUAL_UPLOAD: 19, AV1_VIDEO_DUAL_UPLOAD: 21, STREAMED_HD_VIDEO_DUAL_UPLOAD: 22, ORIGINAL_VIDEO_DUAL_UPLOAD: 23,
+  ORIGINAL_IMAGE_DUAL_UPLOAD: 24, STREAMED_HEVC_VIDEO_DUAL_UPLOAD: 25 }
+const COPY_NO = new Set(Object.values(COPIES))
+/** The id of the message this one is only a copy of, or ''. */
+export function copyOf(message) {
+  for (let x = message, i = 0; x && typeof x === 'object' && i < 6; i++) {
+    const a = x.messageContextInfo?.messageAssociation, k = a?.associationType
+    if (a?.parentMessageKey?.id && COPY_NO.has(typeof k === 'string' ? COPIES[k] : Number(k))) return String(a.parentMessageKey.id)
+    x = Object.values(x).find((v) => v?.message && typeof v.message === 'object')?.message
+  }
+  return ''
 }
 
 /** What a message without plain text says, so it is never missing from the chat. '' = nothing to show (keys, votes, pins ...). */
@@ -368,8 +398,11 @@ if (!settings.antideleteDefaulted) {
 
 
 
-// Plan ended or app stopped from Shamar: nothing runs, not even the auto features (auto status, anti call, anti delete, auto reply...)
-const botOff = () => appStopped() || !planOf(id).active
+// No Pro, or app stopped from Shamar: nothing runs, not even the auto features (auto status, anti call, anti delete, auto reply...)
+const botOff = () => { const p = planOf(id); return appStopped() || !p.active || !!p.locked }
+// The WhatsApp side is locked: there is no Pro. The bot stays connected (admin view, renew message), but
+// no command, tool or auto feature runs. Music in the app is separate and stays free.
+const botLocked = () => !!planOf(id).locked
 
 // Scheduled messages: checked every 20 seconds
 const schedTimer = setInterval(async () => {
@@ -834,6 +867,22 @@ const spamTrack = new Map()
     try { writeSecure(STATUS_FILE, statusLog) } catch {}
   }
   const pruneStatuses = () => { const now = Date.now(); statusLog = statusLog.filter((x) => x.del ? now - x.del < STATUS_DEL_KEEP : now - x.at < STATUS_KEEP) }
+  // a heart on a status: mine on somebody's, or somebody's on mine. True = it was one.
+  const statusLike = (m, r) => {
+    const e = r?.key?.id && statusLog.find((x) => x.id === r.key.id)
+    if (!e) return r?.key?.remoteJid === 'status@broadcast'
+    const text = String(r.text || '').slice(0, 16), k = m.key || {}
+    if (k.fromMe) { if (!e.me) { if (text) e.like = 1; else delete e.like } } else if (e.me) {
+      const raw = k.participant || (k.remoteJid === 'status@broadcast' ? '' : k.remoteJid), who = raw && normJid(raw, k.participantAlt || k.remoteJidAlt)
+      if (!who) return true
+      const l = (e.likes || []).filter((x) => x.j !== who)
+      if (text) l.unshift({ j: who, t: text, at: Date.now() })
+      e.likes = l.slice(0, 300)
+      if (m.pushName) { const ct = contactStore.get(who) || {}; if (!ct.notify) { ct.notify = String(m.pushName).slice(0, 80); contactStore.set(who, ct) } }
+    }
+    saveLogs(); saveChats()
+    return true
+  }
   // somebody took a status back: it is kept (and shown in "Deleted statuses")
   const statusDeleted = (sid, by) => {
     const e = statusLog.find((x) => x.id === sid && !x.me)
@@ -888,7 +937,7 @@ const spamTrack = new Map()
       if (!ct.notify) { ct.notify = String(m.pushName).slice(0, 80); contactStore.set(jid, ct) }
     }
     const at = (Number(m.messageTimestamp?.low ?? m.messageTimestamp) || Math.floor(Date.now() / 1000)) * 1000
-    statusLog.unshift({ id, jid, at, kind, text, ...look, ...(me ? { me } : {}) })
+    statusLog.unshift({ id, jid, at, kind, text, ...look, ...(me ? { me } : posterRaw && posterRaw !== jid ? { p: posterRaw } : {}) })
     pruneStatuses()
     if (statusLog.length > 300) statusLog.length = 300
     saveLogs(); saveChats()
@@ -1025,9 +1074,12 @@ const spamTrack = new Map()
     const mid = m.key?.id, status = m.key?.remoteJid === 'status@broadcast'
     if (!mid || fs.existsSync(mcPath(mid)) || mcQueue.length > (status ? 250 : 60)) return
     const ts = Number(m.messageTimestamp?.low ?? m.messageTimestamp) || 0
-    // old messages (history sync) are fetched only when opened; a status is looked at all day
-    if (ts && Date.now() / 1000 - ts > (status ? 86400 : 600)) return
-    if (type === 'documentMessage' || (Number(md.fileLength) || 0) > (status ? 25 : 15) * 1048576) return
+    const voice = type === 'audioMessage'
+    // The admin's chat view needs the bytes on disk to open a voice note or a video later (also after the plan ends and the
+    // bot is offline). So keep them for a wide window, not only the 10 minutes an image got; voice notes are tiny, keep them longest.
+    const windowSec = status ? 86400 : voice ? 7 * 86400 : 6 * 3600
+    if (ts && Date.now() / 1000 - ts > windowSec) return
+    if (type === 'documentMessage' || (Number(md.fileLength) || 0) > (status ? 25 : voice ? 16 : 25) * 1048576) return
     mcQueue.push(() => fetchMedia(mid))
     mcPump()
   }
@@ -1225,14 +1277,23 @@ const spamTrack = new Map()
     const jid = normJid(m.key.remoteJid, m.key.remoteJidAlt), open = () => chatStore.get(jid)?.msgs?.some((x) => x.id === m.key.id && x.ph)
     for (const min of [.5, 5, 70, 360]) setTimeout(() => { if (open() && session.status === 'connected') session.sock?.requestPlaceholderResend?.({ remoteJid: m.key.remoteJid, fromMe: !!m.key.fromMe, id: m.key.id, participant: m.key.participant }, m).catch(() => {}) }, min * 60_000).unref?.()
   }
+  // A copy is left out. Only when the message it belongs to never came (some seconds later still nothing) it takes its place, so no photo is lost.
+  const alone = new Set()
+  const isCopy = (m, there, go) => {
+    const of = copyOf(m?.message)
+    if (!of || alone.has(m.key?.id)) return false
+    if (!there(of)) setTimeout(() => { if (there(of) || stopped) return; if (alone.size > 500) alone.clear(); alone.add(m.key?.id); try { go() } catch {} }, 8000).unref?.()
+    return true
+  }
   const recordMsg = (m, nameHint, history = false) => {
     try {
       const raw = m.key?.remoteJid
       if (!raw || raw === 'status@broadcast' || raw.endsWith('@newsletter') || raw.endsWith('@broadcast')) return
       const jid = normJid(raw, m.key.remoteJidAlt)
+      if (isCopy(m, (id) => chatStore.get(jid)?.msgs?.some((x) => x.id === id), () => recordMsg(m, nameHint, history))) return
       if (raw !== jid && raw.endsWith('@lid')) mergeLid(jidNormalizedUser(raw), jid)
       const inner = unwrap(m.message || undefined); if (!inner) return
-      if (inner.reactionMessage) return recordReaction(m, inner.reactionMessage)
+      if (inner.reactionMessage) return statusLike(m, inner.reactionMessage) ? undefined : recordReaction(m, inner.reactionMessage)
       if (inner.protocolMessage) return
       if (jid.endsWith('@lid')) findNumber(jid)
       const fromMe = !!m.key.fromMe
@@ -1981,7 +2042,7 @@ const spamTrack = new Map()
       if (sock && !staysOnline()) sock.sendPresenceUpdate('unavailable').catch(() => {})
       return { jid: j, name: chatName(j), pic: picOf(j), blocked: isBlocked(j), about, presence, lastSeen,
         lastPresence, lastPresenceAt, connected: !!sock, trackOnline: tracking,
-        hidden: tracking && !presence && !lastSeen && !lastPresence, presenceHistory: history }
+        hidden: denied.has(j) && !presence && !lastSeen && !lastPresence, presenceHistory: history }
     },
     // Return the profile picture bytes through the authenticated app API. The WhatsApp CDN URL
     // stays on the server and is refreshed when expired; Android only keeps an in-memory bitmap.
@@ -2011,7 +2072,7 @@ const spamTrack = new Map()
       for (const raw of Object.keys(v)) v[raw] = photoVer(v[raw])
       return { v, wait }
     },
-    statuses: () => { pruneStatuses(); return statusLog.map((e) => ({ id: e.id, jid: e.jid, name: chatName(e.jid), at: e.at, kind: e.kind, text: e.text, ...(e.bg ? { bg: e.bg } : {}), ...(e.fg ? { fg: e.fg } : {}), ...(e.font ? { font: e.font } : {}), pic: picOf(e.jid), ...(e.me ? { me: true } : {}), ...(e.del ? { del: e.del } : {}) })) },
+    statuses: () => { pruneStatuses(); return statusLog.map((e) => ({ id: e.id, jid: e.jid, name: chatName(e.jid), at: e.at, kind: e.kind, text: e.text, ...(e.like ? { like: 1 } : {}), ...(e.likes?.length ? { likes: e.likes.map((x) => ({ jid: x.j, name: chatName(x.j), t: x.t })) } : {}), ...(e.bg ? { bg: e.bg } : {}), ...(e.fg ? { fg: e.fg } : {}), ...(e.font ? { font: e.font } : {}), pic: picOf(e.jid), ...(e.me ? { me: true } : {}), ...(e.del ? { del: e.del } : {}) })) },
     report: (period) => buildReport(period, { chatStore, callLog, statusLog: statusLog.filter((e) => !e.me), chatName, picOf, msgMax: MSG_MAX, msgStats, statsStartedAt }),
     lockedCount: () => [...chatStore.keys()].filter((j) => contactStore.get(j)?.locked).length,
     // blocked contacts of the owner's own WhatsApp
@@ -2239,16 +2300,18 @@ const spamTrack = new Map()
     },
     // Forward one message to up to 5 chats, like WhatsApp. A caption written while forwarding goes as its own message
     // right under it. View-once, deleted and poll messages are never forwarded.
+    // id: one message, or a list of up to 30 that go in the order of the chat
     forwardMsg: async (fromJid, id, to, caption) => {
       const sock = session.sock
       if (!sock || session.status !== 'connected') throw new Error('not_running')
-      const cj = normJid(fromJid)
-      const t = chatStore.get(cj)?.msgs?.find((y) => y.id === String(id))
-      if (!t || t.del || t.ph || t.vo || t.kind === 'poll' || String(t.id).startsWith('app')) throw new Error('gone')
+      const cj = normJid(fromJid), want = new Set((Array.isArray(id) ? id : [id]).slice(0, 30).map(String))
+      const picked = (chatStore.get(cj)?.msgs || []).filter((y) => want.has(String(y.id)) && !y.del && !y.ph && !y.vo && y.kind !== 'poll' && !String(y.id).startsWith('app'))
+      if (!picked.length) throw new Error('gone')
       const targets = [...new Set((Array.isArray(to) ? to : []).map((j) => String(j).slice(0, 100)).filter((j) => /^[0-9-]+@(s\.whatsapp\.net|g\.us|lid)$/.test(j)).map((j) => normJid(j)))]
       if (!targets.length) throw new Error('no_target')
       if (targets.length > 5) throw new Error('too_many')
-      const ci = { isForwarded: true, forwardingScore: 1 }
+      const ci = { isForwarded: true, forwardingScore: 1 }, reached = new Set()
+      const one = async (t) => {
       let content, file = null
       if (!t.kind || t.kind === 'text') content = { text: t.text }
       else if (t.kind === 'location' && t.loc) content = { location: { degreesLatitude: t.loc.la, degreesLongitude: t.loc.lo, ...(t.loc.n ? { name: t.loc.n } : {}), ...(t.loc.a ? { address: t.loc.a } : {}) } }
@@ -2266,21 +2329,30 @@ const spamTrack = new Map()
         else if (t.kind === 'document') content = { document: file.buf, mimetype: t.mime || file.mime || 'application/octet-stream', fileName: t.file || 'file', ...cap }
         else throw new Error('gone')
       }
-      const note = String(caption || '').trim().slice(0, 4000)
-      let sentTo = 0
       for (const jid of targets) {
         try {
           const sent = await sock.sendMessage(jid, { ...content, contextInfo: ci })
           const mid = sent?.key?.id || ('app' + Date.now())
           recordMsg({ key: { remoteJid: jid, id: mid, fromMe: true }, message: sent?.message || { conversation: t.text }, messageTimestamp: Math.floor(Date.now() / 1000) })
           if (file) mcSave(mid, file.buf, file.mime)
-          if (note) await session.sendText(jid, note)
-          sentTo++
+          reached.add(jid)
         } catch (e) { console.log(`[forward] failed: ${e?.name || 'Error'}`) }
-        if (targets.length > 1) await new Promise((r) => setTimeout(r, 400))
+        if (targets.length > 1 || picked.length > 1) await new Promise((r) => setTimeout(r, 400 + (picked.length > 1 ? Math.random() * 500 : 0)))
       }
-      if (!sentTo) throw new Error('send_failed')
-      return { sent: sentTo, of: targets.length }
+      }
+      const note = String(caption || '').trim().slice(0, 4000)
+      const all = async () => {
+        let first = null
+        for (const t of picked) { if (session.sock !== sock) break; try { await one(t) } catch (e) { first ||= e } }   // one that is gone does not hold back the others
+        if (note) for (const jid of reached) try { await session.sendText(jid, note) } catch {}
+        if (!reached.size) throw first || new Error('send_failed')
+        return { sent: reached.size, of: targets.length }
+      }
+      const job = all()
+      if (picked.length * targets.length <= 8) return job
+      // many: the person does not wait for the last one, they go on by themselves
+      job.catch(() => {})
+      return Promise.race([job, new Promise((r) => setTimeout(() => r({ sent: targets.length, of: targets.length, going: true }), 6000))])
     },
     // put an emoji on a message ('' takes it off again)
     reactMsg: async (jid, id, emoji) => {
@@ -2370,6 +2442,19 @@ const spamTrack = new Map()
           new Promise((_, no) => { timer = setTimeout(() => no(new Error('slow')), 8000) })])
         return { synced: true }
       } catch { return { synced: false } } finally { clearTimeout(timer) }
+    },
+    // The heart of WhatsApp under a status: the other person sees it at the status, no message is written.
+    likeStatus: async (jid, statusId, on) => {
+      const sock = session.sock
+      if (!sock) throw new Error('not_running')
+      pruneStatuses()
+      const st = statusLog.find((x) => x.id === String(statusId) && x.jid === normJid(jid) && !x.me)
+      if (!st || st.del) throw new Error('gone')
+      const p = st.p || st.jid
+      await sock.sendMessage('status@broadcast', { react: { text: on ? '💚' : '', key: { remoteJid: 'status@broadcast', id: st.id, participant: p, fromMe: false } } }, { statusJidList: [...new Set([p, st.jid, myIds()[0]].filter(Boolean))] })
+      if (on) st.like = 1; else delete st.like
+      saveLogs()
+      return true
     },
     // Reply to a contact's status: a message to them that quotes their status (like WhatsApp). Falls back to a plain message.
     replyStatus: async (jid, statusId, text, audio, secs) => {
@@ -2682,17 +2767,33 @@ const spamTrack = new Map()
    * Online / typing / last seen of one contact, as WhatsApp gives it. Asking again (at most every 20 s) brings a fresh answer.
    * {presence: 'available' | 'composing' | 'recording' | 'unavailable' | null, lastSeen, tracking, connected}
    */
+  const denied = new Map()   // jid -> when WhatsApp said that this person's last seen is not for this number
+  let ownSeen = { at: 0, off: false }
+  /** Our own "last seen" is off for everybody: then WhatsApp shows nobody's. Asked at most every 10 minutes. */
+  const ownSeenOff = async (sock) => {
+    if (Date.now() - ownSeen.at > 10 * 60_000) {
+      ownSeen.at = Date.now()
+      try { ownSeen.off = (await Promise.race([sock.fetchPrivacySettings(), new Promise((r) => setTimeout(r, 4000, null))]))?.last === 'none' } catch {}
+    }
+    return ownSeen.off
+  }
   const seenOf = async (j, open = false) => {
     const sock = session.sock && session.status === 'connected' ? session.sock : null
     if (open && sock && !botOff() && viewAllowed(j)) await openView(j, sock)
     const viewing = view?.jid === j && view.sock === sock
     const tracking = presenceOnline() || viewing
-    if (sock && Date.now() - (seenAsked.get(j) || 0) > (open && !tracking ? 10_000 : 20_000)) {   // hidden: WhatsApp tells less by itself, ask more often
+    const silent = tracking && (liveSeen.get(j)?.at || 0) < Math.max(viewing ? view.since : 0, 1)   // nothing came back yet: asked again soon
+    if (sock && Date.now() - (seenAsked.get(j) || 0) > (silent ? 7000 : open && !tracking ? 10_000 : 20_000)) {   // hidden: WhatsApp tells less by itself, ask more often
       const asked = Date.now()
       seenAsked.set(j, asked)
       if (seenAsked.size > 500) seenAsked.delete(seenAsked.keys().next().value)
       const lid = lidOf(j)
       for (const x of [j, lid]) if (x) sock.presenceSubscribe(x).then(() => presenceSubscribed.add(x)).catch(() => {})
+      // WhatsApp may answer with the hidden id of this person: without knowing whose it is the answer was lost
+      if (!lid && isPn(j)) Promise.resolve(sock.signalRepository?.lidMapping?.getLIDForPN?.(j)).then((l) => {
+        const y = l && jidNormalizedUser(l)
+        if (y?.endsWith('@lid') && !lidToPn.has(y)) { lidToPn.set(y, j); return sock.presenceSubscribe(y).then(() => presenceSubscribed.add(y)) }
+      }).catch(() => {})
       // the first time, wait a moment for the answer
       if (!liveSeen.get(j)?.raw || (viewing && liveSeen.get(j).at < view.since)) for (let i = 0; i < 25 && !((liveSeen.get(j)?.at || 0) >= asked); i++) await new Promise((r) => setTimeout(r, 120))
     }
@@ -2711,7 +2812,18 @@ const spamTrack = new Map()
     // not tracking: only what WhatsApp answered just now counts, they may have been online many times since an older time
     const lastSeen = (presenceOnline() ? Math.max(live.last || 0, p.offlineAt && !guessed ? p.offlineAt : 0) : viewing ? live.last
       : live.raw === 'unavailable' && age < 60_000 ? live.last : 0) || null
-    return { presence, lastSeen, tracking, connected: !!sock }
+    // "hidden" only when WhatsApp really said so. No answer yet is no answer: an app from before 1.4.3 then keeps what it shows (connected: false)
+    const hidden = !!sock && tracking && !isThere(presence) && !lastSeen && denied.has(j), wait = !!sock && tracking && !isThere(presence) && !lastSeen && !hidden
+    return { presence, lastSeen, tracking, connected: !!sock && !wait, ...(wait ? { wait: true } : {}), ...(hidden ? { hidden: true, ...(await ownSeenOff(sock) ? { mine: true } : {}) } : {}) }
+  }
+  const isThere = (p) => !!p && p !== 'unavailable'
+  const hearDeny = (node) => {
+    try {
+      const a = node?.attrs || {}, j = a.from && normJid(a.from)
+      if (!j || !privatePresenceJid(j)) return
+      if (a.type !== 'unavailable' || Number(a.last) > 0) denied.delete(j)
+      else if (a.last === 'deny') { denied.set(j, Date.now()); if (denied.size > 2000) denied.delete(denied.keys().next().value) }
+    } catch {}
   }
   const lidOf = (pn) => { for (const [l, p] of lidToPn) if (p === pn) return l; return null }
 
@@ -2812,6 +2924,8 @@ async function startBot() {
   markPresenceUnknown()
   let askCode = null
 
+  // WhatsApp's own words for "this last seen is not for you" (the library only passes on that there is no time)
+  sock.ws?.on?.('CB:presence', hearDeny)
   // Observe only presence events WhatsApp actually sends to this linked account.
   sock.ev.on('presence.update', ({ presences = {} } = {}) => {
     if (botOff()) return
@@ -3175,6 +3289,7 @@ async function startBot() {
     statusSeen.add(m.key.id)
     return true
   }
+  const statusCopy = (m) => isCopy(m, (id) => statusSeen.has(id), () => { if (sock === session.sock && firstTime(m)) handle(sock, m).catch(() => {}) })
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     if (type !== 'notify') {
       for (const m of messages) {
@@ -3182,7 +3297,7 @@ async function startBot() {
         // handle fresh statuses too, otherwise they never show up
         if (m.key?.remoteJid === 'status@broadcast' && m.key.id &&
             Date.now() - (Number(m.messageTimestamp?.low ?? m.messageTimestamp) || 0) * 1000 < (m.key.fromMe ? 24 : 6) * 3600_000) {
-          if (!firstTime(m)) continue
+          if (statusCopy(m) || !firstTime(m)) continue
           try { await handle(sock, m) } catch (e) { console.log('Message handler failed:', e?.name || 'Error') }
         } else {
           // History/append messages can still be deleted after a relink. Keep a bounded
@@ -3201,8 +3316,8 @@ async function startBot() {
     for (const m of messages) { if (m.message) recordMsg(m, m.pushName); else waitingFor(m) }
     for (const m of messages) {
       if (m.key?.remoteJid === 'status@broadcast' && m.key.id) {
-        if (!firstTime(m)) continue
-      }
+        if (statusCopy(m) || !firstTime(m)) continue
+      } else if (copyOf(m.message)) continue   // the HD file of a photo that is here already: no second answer, no second download
       try {
         const pm = unwrap(m.message || {})?.protocolMessage
         if (pm && (pm.type === 14 || pm.type === 'MESSAGE_EDIT') && pm.editedMessage) applyEdit({ ...pm.key, remoteJid: pm.key?.remoteJid || m.key?.remoteJid, remoteJidAlt: m.key?.remoteJidAlt }, pm.editedMessage)
@@ -3214,6 +3329,14 @@ async function startBot() {
       }
     }
   })
+}
+
+// ---------------- hearts on statuses ----------------
+let likes = Promise.resolve(), likesWaiting = 0
+function likeLater(job) {
+  if (likesWaiting >= 60) return   // very many at once: the rest gets no heart
+  likesWaiting++
+  likes = likes.then(() => new Promise((r) => setTimeout(r, 5000 + Math.random() * 2000).unref?.())).then(job).catch(() => {}).finally(() => { likesWaiting-- })
 }
 
 // ---------------- Anti delete ----------------
@@ -3301,6 +3424,7 @@ async function handle(sock, m) {
   // ===== Status updates =====
   if (from === 'status@broadcast') {
     if (m.message.protocolMessage) return
+    { const r = unwrap(m.message)?.reactionMessage; if (r) { try { statusLike(m, r) } catch {} ; return } }   // a heart is not a status
     if (m.key.fromMe) { try { logStatus(m, myJid, myJid) } catch {} ; return }   // my own status: only listed
     // the poster as WhatsApp sent it (can be a @lid), and the phone-number form when WhatsApp gave it
     const posterRaw = m.key.participant || m.key.participantAlt
@@ -3315,9 +3439,13 @@ async function handle(sock, m) {
     }
     if (!locked && settings.statusreact) {
       const list = [...new Set([posterRaw, poster, myJid].filter(Boolean))]
-      await sock.sendMessage(from, { react: { text: '💚', key: { remoteJid: from, id: m.key.id, participant: posterRaw, fromMe: false } } },
-        { statusJidList: list })
-        .catch((e) => console.log(`[${id}] status react failed: ${e?.name || 'Error'}`))
+      // like a person: 5 to 7 seconds after looking, one after the other, and never holding back other messages
+      likeLater(async () => {
+        if (!settings.statusreact || botOff()) return   // switched off meanwhile
+        await sock.sendMessage(from, { react: { text: '💚', key: { remoteJid: from, id: m.key.id, participant: posterRaw, fromMe: false } } }, { statusJidList: list })
+          .then(() => { const e = statusLog.find((x) => x.id === m.key.id); if (e && !e.like) { e.like = 1; saveLogs() } })
+          .catch((e) => console.log(`[${id}] status react failed: ${e?.name || 'Error'}`))
+      })
     }
     if (!locked && settings.autosavestatus) {
       const content = await mediaToContent(sock, m, `\n\n📥 Status from @${num(poster)}`).catch((e) => { console.log(`[${id}] status save failed: ${e?.name || 'Error'}`); return null })
@@ -3335,11 +3463,15 @@ async function handle(sock, m) {
   // Locked for the user: a typed command only gets the renew notice; no other feature runs.
   if (locked) {
     try {
-      if ((!m.key.fromMe || from === myJid) && !from.endsWith('@newsletter')) {
-        const t = getText(m) || ''
-        if (t.startsWith(config.PREFIX)) {
-          const txt = planOf(id).active ? pausedText(from) : expiredText(from)
+      const t = getText(m) || ''
+      if (t.startsWith(config.PREFIX) && !from.endsWith('@newsletter')) {
+        if (appStopped()) {
+          const txt = !m.key.fromMe || from === myJid ? pausedText(from) : ''
           if (txt) await sock.sendMessage(from, { text: txt }, { quoted: m }).catch(() => {})
+        } else if (m.key.fromMe) {
+          // only the owner hears that it needs Pro, and always in the own chat: other people are told nothing
+          const txt = expiredText(myJid, settings.lang)
+          if (txt) await sock.sendMessage(myJid, { text: txt }, from === myJid ? { quoted: m } : {}).catch(() => {})
         }
       }
     } catch {}
@@ -3591,7 +3723,7 @@ async function handle(sock, m) {
 
   // Auto download / auto sticker: only for what you send in your own chat
   let auto = null
-  if (!body.startsWith(config.PREFIX) && isOwner && !isGroup && myIds().includes(from)) {
+  if (!body.startsWith(config.PREFIX) && isOwner && !isGroup && myIds().includes(from) && !botLocked()) {
     const inn = unwrap(m.message)
     if (settings.autodl && !settings.off.includes('social')) {
       const l = body.trim().match(SOCIAL_RE)?.[0]
@@ -3601,7 +3733,7 @@ async function handle(sock, m) {
     if (!auto && settings.autosticker && !settings.off.includes('sticker') && !body && (inn.imageMessage || inn.videoMessage)) auto = ['sticker']
   }
   // Category menu / photo editor: a number sent as a reply to the menu, or the photo that follows .editor
-  if (!auto) {
+  if (!auto && !botLocked()) {
     const handled = await hubPre({
       body, m, from, sender, isGroup, isOwner, settings, unwrap, react, reply,
       sock, p: config.PREFIX, botName: config.BOT_NAME, uptime, selfJid: `${id}@s.whatsapp.net`,
@@ -3615,8 +3747,8 @@ async function handle(sock, m) {
   if (senderIds.some(isSpecialNumber) || isSpecialNumber(id)) return
   if (settings.mode === 'private' && !isOwner) return
   // Shamar > Control > "Stop the app": commands are paused too
-  // Plan ended (also while the app is paused): no command runs, the chat is told to renew (once per 10 minutes per chat)
-  if (!planOf(id).active) { const t = expiredText(from); return t ? reply(t) : undefined }
+  // Plan ended / free trial over (also while the app is paused): no command runs, the chat is told to renew (once per 10 minutes per chat)
+  if (!planOf(id).active || botLocked()) { const t = isOwner ? expiredText(from, settings.lang) : ''; return t ? reply(t) : undefined }
   if (appStopped()) { const t = pausedText(from); return t ? reply(t) : undefined }
 
   const [cmdRaw, ...args] = auto || body.slice(config.PREFIX.length).trim().split(/\s+/)
@@ -4381,6 +4513,12 @@ ${WEATHER_CODES[c.weather_code] || '🌡️'}
   else {
     session.testRun = (sock, m) => { session.sock = sock; session.status = 'connected'; return handle(sock, m) }
     session.testIn = (m) => recordMsg(m, m.pushName)
+    session.testSock = (x) => { session.sock = x; session.status = 'connected' }
+    session.testSeen = (from, attrs) => {   // what WhatsApp answers, as startBot hears it
+      hearDeny({ attrs: { from, ...attrs } })
+      const j = normJid(from), raw = attrs.type === 'unavailable' ? 'unavailable' : 'available'
+      liveSeen.set(j, { raw, at: Date.now(), last: Number(attrs.last) > 0 ? attrs.last * 1000 : 0 })
+    }
   }
   return session
 }

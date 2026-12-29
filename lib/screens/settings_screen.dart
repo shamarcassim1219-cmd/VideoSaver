@@ -14,19 +14,23 @@ import '../core/look.dart';
 import '../core/native.dart';
 import '../core/nav.dart';
 import '../core/packages.dart';
+import 'pro_page.dart';
 import '../core/pill_nav.dart';
+import '../core/plan_badge.dart';
 import '../core/theme.dart';
 import '../core/updater.dart';
 import '../core/wa_push.dart';
 import '../core/z_logo.dart';
 import '../music/social.dart';
 import 'auth_screen.dart';
+import 'howto_page.dart';
 import 'invite_screen.dart';
 import 'shell.dart';
 import 'contact_screen.dart';
 import 'notify_page.dart';
 import 'terms_screen.dart';
 import 'buy_screen.dart';
+import 'drop_gift.dart';
 import 'gift_claim.dart';
 import 'wallet_screen.dart';
 
@@ -60,7 +64,9 @@ class _UpdateBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final name = (info['name'] ?? '').toString();
     final dl = appUpdater.download.value, state = dl['state'], f = appUpdater.fraction;
-    return Container(
+    return GestureDetector(
+      onTap: () => appUpdater.start(context), // the whole box, not only the button
+      child: Container(
       padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
       decoration: BoxDecoration(
         color: VC.greenSoft,
@@ -95,10 +101,11 @@ class _UpdateBanner extends StatelessWidget {
         const SizedBox(width: 8),
         FilledButton(
           style: FilledButton.styleFrom(backgroundColor: VC.green, padding: const EdgeInsets.symmetric(horizontal: 16)),
-          onPressed: () => appUpdater.check(context, force: true, autoStart: state == 'ready' || (state == 'running' && dl['wait'] != 'wifi')),
+          onPressed: () => appUpdater.start(context),
           child: Text(state == 'ready' ? tx('Install') : tx('Update')),
         ),
       ]),
+      ),
     );
   }
 }
@@ -134,7 +141,7 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     _refresh();
     return ListenableBuilder(
-        listenable: Listenable.merge([Lang.I, ThemeCtl.I, WaPush.I, SupportUnread.I, WalletInfo.I, GiftOffer.I, appUpdater.available, appUpdater.download]),
+        listenable: Listenable.merge([Lang.I, ThemeCtl.I, WaPush.I, SupportUnread.I, WalletInfo.I, GiftOffer.I, DropGift.I.now, appUpdater.available, appUpdater.download]),
         builder: (context, _) => SafeArea(
           bottom: false,
           // not a ListView: that throws away what scrolls out and makes it again (with its requests) on the way up, which stuttered
@@ -149,6 +156,7 @@ class SettingsScreen extends StatelessWidget {
               ],
               const SizedBox(height: 14),
               _Group(rows: [
+                if (DropGift.I.now.value != null) _Row(Icons.card_giftcard_rounded, '${DropGift.I.now.value!['title']}', tx('Claim now'), () => DropGift.I.show(context, DropGift.I.now.value!)),
                 if (GiftOffer.I.value) _Row(Icons.redeem_rounded, tr('giftTitle'), tx('Free days of Pro'), () => showGiftIfAvailable(context, asked: true)),
                 _Row(Icons.translate_rounded, tr('language'), Lang.labels[Lang.I.code] ?? '', () => pickLanguage(context)),
                 _Row(Icons.notifications_rounded, tr('notifications'), WaPush.I.on ? '' : tx('Off'), () => _open(context, const NotifyPage())),
@@ -157,6 +165,7 @@ class SettingsScreen extends StatelessWidget {
               ]),
               const SizedBox(height: 14),
               _Group(rows: [
+                _Row(Icons.smart_display_rounded, tx('How to use'), '', () => _open(context, const HowToPage())),
                 _Row(Icons.support_agent_rounded, tr('help'), '', () => _open(context, const ContactScreen()), badge: SupportUnread.I.value + SupportUnread.I.reports),
                 if (isIos) _Row(Icons.system_update_rounded, tx('Update'), '', () => _open(context, IphoneUpdatePage(updater: appUpdater))),
                 _Row(Icons.description_rounded, tx('Terms'), '', () => _open(context, const TermsScreen())),
@@ -294,8 +303,11 @@ class _AccountHeaderState extends State<_AccountHeader> with WidgetsBindingObser
             const SizedBox(width: 15),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, letterSpacing: -.3, color: VC.text)),
-                Text(AccountApi.I.email.isNotEmpty ? AccountApi.I.email : pro ? '${Config.appName} Pro' : (parts.isNotEmpty ? parts : tr('accFree')), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, color: VC.sub)),
+                Row(children: [
+                  Flexible(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, letterSpacing: -.3, color: VC.text))),
+                  if (planKind.isNotEmpty) Padding(padding: const EdgeInsets.only(left: 9), child: PlanBadge(premium: planKind == 'premium', size: 23)),
+                ]),
+                Text(AccountApi.I.email.isNotEmpty ? AccountApi.I.email : pro ? '${Config.appName} Premium' : (parts.isNotEmpty ? parts : tr('accFree')), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, color: VC.sub)),
               ]),
             ),
             Icon(Icons.chevron_right_rounded, color: VC.chevron),
@@ -311,9 +323,9 @@ class _AccountHeaderState extends State<_AccountHeader> with WidgetsBindingObser
           child: IntrinsicHeight(
             child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               _half(
-                'Pro',
+                planKind == 'pro' ? 'Pro' : 'Premium',
                 over ? tx('Ended') : left != null ? _timeLeft(left) : pro ? tx('On') : tx('Buy package'),
-                () => _go(const BuyScreen()),
+                () => _go(pro || over || hasPro ? const BuyScreen() : const ProPage()),
                 const BorderRadius.horizontal(left: Radius.circular(28)),
                 bar: left == null || over ? (pro && left == null ? 1 : 0) : (left.inHours / (24 * 30)).clamp(0.03, 1.0),
               ),
@@ -394,7 +406,7 @@ class _AccountCardState extends State<_AccountCard> {
       builder: (d) => AlertDialog(
         backgroundColor: VC.dialog,
         title: Text(tx('Log out?')),
-        content: Text(tx('Do you want to log out? Pro and the wallet stay with {email}. Log in with it again to get them back.', {'email': AccountApi.I.email})),
+        content: Text(tx('Do you want to log out of this account?')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(d, false), child: Text(tx('Cancel'))),
           TextButton(onPressed: () => Navigator.pop(d, true), child: Text(tx('Log out'))),

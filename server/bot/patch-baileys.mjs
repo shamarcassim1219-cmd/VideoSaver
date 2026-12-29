@@ -1,8 +1,8 @@
-// Runs after "npm install" (postinstall). Baileys answers every received 1:1 message with a "delivered" receipt,
-// which shows the sender a grey double tick even while the owner's phone is off. This changes that one call so that,
-// when WA_NO_DELIVERY=1 is set on the server, a received 1:1 message is only acked (the protocol "got it" for this
-// device, so WhatsApp does not redeliver it) and no receipt is sent. Without the variable nothing changes.
-// Safe to run again and again; if Baileys changes and the code is not found it just says so and leaves it alone.
+// Runs after "npm install" (postinstall). Baileys answers every received message with a "delivered" receipt, which shows the
+// sender a grey double tick even while the owner's phone is off. This changes that one call: a received message is only acked
+// (the protocol "got it" for this device, so WhatsApp does not send it again), and the double tick comes when the phone itself
+// gets it. WA_NO_DELIVERY=0 on the server brings the receipts back.
+// Safe to run again and again; if Baileys changes and the code is not found it says so, and the checks show it (preview.yml).
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -11,12 +11,11 @@ const dir = path.dirname(fileURLToPath(import.meta.url))
 const file = path.join(dir, 'node_modules', '@whiskeysockets', 'baileys', 'lib', 'Socket', 'messages-recv.js')
 export function patch(src) {
   if (src.includes('WA_NO_DELIVERY')) return { src, state: 'already' }
-  const re = /await sendReceipt\(msg\.key\.remoteJid, participant, \[msg\.key\.id\], type, ([\s\S]*?)\? 'status'\s*:\s*undefined\);/
-  if (!re.test(src)) return { src, state: 'missing' }
-  const out = src.replace(re, (m, cond) =>
-    `await (process.env.WA_NO_DELIVERY === '1' && !msg.key.fromMe && category !== 'peer' && !isJidGroup(msg.key.remoteJid) && !isJidStatusBroadcast(msg.key.remoteJid)\n` +
-    `                            ? sendMessageAck(node)\n` +
-    `                            : sendReceipt(msg.key.remoteJid, participant, [msg.key.id], type, ${cond}? 'status' : undefined));`)
+  // 7.2 and newer wrap the call in answerDecrypted(node, () => ...)
+  const re = /(await answerDecrypted\(node, \(\) => )sendReceipt\(msg\.key\.remoteJid, participant, \[msg\.key\.id\], type,/g
+  if ((src.match(re) || []).length !== 1 || !/const sendMessageAck = async \(node/.test(src) || !/\bisJidStatusBroadcast\b/.test(src)) return { src, state: 'missing' }
+  const cond = `(process.env.WA_NO_DELIVERY !== '0' && (!type || type === 'inactive') && !isJidStatusBroadcast(msg.key.remoteJid)) ? sendMessageAck(node) : `
+  const out = src.replace(re, (m, head) => m.replace(head, () => head + cond))
   return { src: out, state: 'patched' }
 }
 export function patchCaller(src) {
@@ -152,6 +151,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   try {
     const r = patch(fs.readFileSync(file, 'utf8'))
     if (r.state === 'patched') fs.writeFileSync(file, r.src)
-    console.log(`[patch-baileys] ${r.state === 'patched' ? 'patched (set WA_NO_DELIVERY=1 to use it)' : r.state === 'already' ? 'already patched' : 'delivery-receipt code not found, left alone'}`)
+    console.log(`[patch-baileys] ${r.state === 'patched' ? 'no double tick before the phone has it' : r.state === 'already' ? 'already patched' : 'delivery-receipt code not found, left alone'}`)
   } catch (e) { console.log(`[patch-baileys] skipped: ${e.message}`) }
 }

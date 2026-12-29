@@ -7,10 +7,11 @@
 //  OTP email delivery is fail-closed: a real provider must be configured on the VPS.
 //  OTP codes are HMAC-hashed at rest and are never returned by admin APIs or process logs.
 // =====================================================================
+import { hereNow } from './here.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { raiseNumber, setPro, setProOwner, tierOf, planOf, TIER_RANK, accId, isAcc, numberOwner, planOfDevice, paidBefore, holderOf, expireNow, endOwner, raiseOwner, leftOver, walletOf, WALLET_CURRENCY } from './plans.js'
+import { givePart, partsOf, raiseNumber, setPro, setProOwner, tierOf, planOf, TIER_RANK, accId, isAcc, numberOwner, planOfDevice, paidBefore, holderOf, expireNow, endOwner, raiseOwner, leftOver, walletOf, WALLET_CURRENCY } from './plans.js'
 import { zenForget } from './zenchat.js'
 import { musicForget } from './music.js'
 import { mailForget } from './mailer.js'
@@ -129,7 +130,7 @@ const linkedNumbers = (a) => (a.numbers || []).filter((n) => numberOwner(n) === 
 function signedIn(a) {
   const live = (a.tokens || []).some((x) => { const at = +String(x).split('.')[1]; return !at || Date.now() - at < TOKEN_TTL_MS })
   const on = live ? accountPhones(accId(a.email)).filter((d) => process.env.WEB_APP === '1' || !d.startsWith('web-')).map((d) => (d.startsWith('ios-') ? 'iPhone' : d.startsWith('web-') ? 'Web' : 'Android')) : []
-  return { signedIn: on.length > 0, signedOn: on, seenAt: a.seenAt || 0 }
+  return { signedIn: on.length > 0, signedOn: on, seenAt: a.seenAt || 0, now: hereNow(accId(a.email)) }
 }
 const tokHash = (t) => crypto.createHash('sha256').update(String(t)).digest('hex')
 function eqHex(a, b) {
@@ -272,6 +273,11 @@ export function accountsForNumber(n) {
     .filter((a) => (a.numbers || []).includes(n))
     .map((a) => ({ email: a.email, tier: proNow(a) ? a.tier : null, pro: proNow(a), tierUntil: a.tierUntil || 0, ...signedIn(a) }))
 }
+/** Pro given to an email account counts for the number that runs on it (planOf asks this before a bot is locked). */
+export const numberAccountPro = (n) => {
+  const o = numberOwner(n)
+  return Object.values(db.byEmail).some((a) => proNow(a) && (a.numbers || []).includes(n) && (!isAcc(o) || o === accId(a.email)))
+}
 /** Remembers which WhatsApp numbers belong to the account (n was already checked with the bot's own token). */
 export function linkAccountNumber(req, n) {
   const email = accountByToken(req?.headers?.['x-account-token'])
@@ -306,11 +312,13 @@ const OTP_TTL = 10 * 60_000
 
 // ---------------- 6-digit codes: one set of rules for sign-up, log in and forgot password ----------------
 // - 5 wrong tries kill the code and lock that email for OTP_LOCK. After the lock a NEW code has to be requested.
+// - locked again on the same day: 15 minutes, then an hour each time, so codes cannot be guessed one after the other
 // - going back and starting again does not get around the lock, and does not give 5 more tries
 // - a new code is sent at most once every OTP_RESEND
 const OTP_TRIES = 5
 const OTP_LOCK = Math.max(1, +(process.env.OTP_LOCK_MINUTES || 5)) * 60_000
 const OTP_RESEND = 60_000
+const lockFor = (n) => n <= 1 ? OTP_LOCK : Math.max(OTP_LOCK, n === 2 ? 15 * 60_000 : 60 * 60_000)
 const secs = (ms) => Math.max(1, Math.ceil(ms / 1000))
 const waitText = (ms) => { const s = secs(ms); return s < 60 ? `${s} seconds` : `${Math.ceil(s / 60)} minute${s > 60 ? 's' : ''}` }
 const lockLeft = (o) => Math.max(0, (o?.lockedUntil || 0) - Date.now())
@@ -320,9 +328,20 @@ const otpLive = (o) => !!o?.codeHash && Date.now() < o.expires
 const otpHash = (code) => crypto.createHmac('sha256', EMAIL_API_KEY).update(String(code)).digest('hex')
 const newOtp = (prev) => {
   const code = String(crypto.randomInt(100000, 1000000))
-  const otp = { codeHash: otpHash(code), expires: Date.now() + OTP_TTL, tries: otpLive(prev) ? prev.tries || 0 : 0, sentAt: Date.now() }
+  const otp = { codeHash: otpHash(code), expires: Date.now() + OTP_TTL, tries: otpLive(prev) ? prev.tries || 0 : 0, sentAt: Date.now(), ...(prev?.locks && Date.now() - (prev.lockAt || 0) < DAY_MS ? { locks: prev.locks, lockAt: prev.lockAt } : {}) }
   Object.defineProperty(otp, 'deliveryCode', { value: code, enumerable: false })
   return otp
+}
+// Every code is a real email and there are only so many of those in a day: one address cannot use them all up.
+const codeHits = new Map()
+function codesLimited(ip, email) {
+  const over = C.sharedLimited('otp', ip, email), t = Date.now()
+  if (/^(::ffff:)?127\.|^::1$/.test(ip)) return over   // this machine itself
+  const l = (codeHits.get(ip) || []).filter((x) => t - x < DAY_MS)
+  if (codeHits.size > 5000) for (const [k, v] of codeHits) if (t - (v[v.length - 1] || 0) > DAY_MS) codeHits.delete(k)
+  if (over || l.length >= 90 || l.filter((x) => t - x < 3600_000).length >= 35) return true
+  codeHits.set(ip, [...l, t])
+  return false
 }
 const lockedAnswer = (o) => [429, { error: 'locked', wait: secs(lockLeft(o)), triesLeft: 0, message: `Too many wrong codes. Wait ${waitText(lockLeft(o))}, then request a new code.` }]
 /** May a new code be sent now? null = yes, otherwise the [status, body] to answer. */
@@ -339,7 +358,13 @@ function otpWrong(o, typed) {
   if (!/^\d{6}$/.test(code)) return [400, { error: 'bad_code', triesLeft: OTP_TRIES - (o.tries || 0), message: 'Enter all 6 digits.' }]
   if (eqHex(otpHash(code), o.codeHash || '')) return null
   o.tries = (o.tries || 0) + 1
-  if (o.tries >= OTP_TRIES) { o.codeHash = null; o.lockedUntil = Date.now() + OTP_LOCK; return lockedAnswer(o) }
+  if (o.tries >= OTP_TRIES) {
+    o.codeHash = null
+    o.locks = Date.now() - (o.lockAt || 0) < DAY_MS ? (o.locks || 0) + 1 : 1
+    o.lockAt = Date.now()
+    o.lockedUntil = Date.now() + lockFor(o.locks)
+    return lockedAnswer(o)
+  }
   const left = OTP_TRIES - o.tries
   return [400, { error: 'bad_code', triesLeft: left, message: `Wrong code. ${left} ${left === 1 ? 'try' : 'tries'} left.` }]
 }
@@ -349,7 +374,7 @@ const ghostOtps = new Map()
 function ghostOtp(email) {
   let g = ghostOtps.get(email)
   if (!g || (!otpLive(g) && !lockLeft(g))) {
-    g = { codeHash: otpHash('ghost'), expires: Date.now() + OTP_TTL, tries: 0, sentAt: g?.sentAt || 0 }
+    g = { codeHash: otpHash('ghost'), expires: Date.now() + OTP_TTL, tries: 0, sentAt: g?.sentAt || 0, ...(g?.locks ? { locks: g.locks, lockAt: g.lockAt } : {}) }
     ghostOtps.set(email, g)
     if (ghostOtps.size > 5000) ghostOtps.delete(ghostOtps.keys().next().value)
   }
@@ -384,14 +409,21 @@ const otpEmailHtml = (code) => `
 // Returns true only when the provider accepted the message. OTPs are never exposed through admin APIs
 // or server logs. A timeout prevents a slow provider from tying up an API request indefinitely.
 const sendOtpEmail = (email, code) => sendMail(email, 'Your Zonara verification code', otpEmailHtml(code))
-async function sendMail(email, subject, htmlContent) {
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
+/** A problem somebody reported in the app, as an email to the team ([to] is set in Shamar). An answer to it goes to the person. */
+export const reportMail = (to, { subject, text, from = '', number = '', info = '', no = '' }) => sendMail(to, `[Zonara] ${subject}${no ? ' #' + no : ''}`.replace(/[\r\n]+/g, ' ').slice(0, 150), `
+<div style="font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;font-size:15px;color:#18231F;">
+  <p style="white-space:pre-wrap;margin:0 0 18px;">${esc(text) || '(photo)'}</p>
+  <p style="color:#6D736F;font-size:13px;margin:0;">${[from, number && '+' + number, info, no && 'Help ID ' + no].filter(Boolean).map(esc).join('<br>')}</p>
+</div>`.trim(), isEmail(from) ? from : '')
+async function sendMail(email, subject, htmlContent, replyTo = '') {
   if (!EMAIL_CONFIGURED) return 'failed'
   try {
     const r = await fetch(process.env.EMAIL_TEST_URL || 'https://api.brevo.com/v3/smtp/email', {
       method: 'POST',
       headers: { 'api-key': EMAIL_API_KEY, 'Content-Type': 'application/json', accept: 'application/json' },
       signal: AbortSignal.timeout(10000),
-      body: JSON.stringify({ sender: { email: EMAIL_FROM, name: EMAIL_FROM_NAME }, to: [{ email }], subject, htmlContent }),
+      body: JSON.stringify({ sender: { email: EMAIL_FROM, name: EMAIL_FROM_NAME }, to: [{ email }], ...(replyTo ? { replyTo: { email: replyTo } } : {}), subject, htmlContent }),
     })
     if (r.ok) return 'sent'
     console.warn(`[account email] Email provider rejected the send (HTTP ${r.status}).`)
@@ -522,6 +554,7 @@ export async function accountsApp(req, res, url, body, ip) {
     if (!isEmail(email)) return send(res, 400, { error: 'bad_email', message: 'Enter a valid email.' }), true
     if (pw.length < 6) return send(res, 400, { error: 'bad_password', message: 'Password must be at least 6 characters.' }), true
     if (db.byEmail[email]) return send(res, 409, { error: 'exists', message: 'An account with this email already exists.' }), true
+    if (C.rateLimited('signup:' + ip + ':' + email, 15)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
     db.pendingSignups ||= {}
     const old = db.pendingSignups[email]
     if (lockLeft(old?.otp)) { const [c, j] = lockedAnswer(old.otp); return send(res, c, j), true }
@@ -529,7 +562,7 @@ export async function accountsApp(req, res, url, body, ip) {
     if (old && otpLive(old.otp) && resendLeft(old.otp) && checkPassword(pw, old.passHash)) return send(res, 200, { ok: true, resendIn: secs(resendLeft(old.otp)) }), true
     // same email again with a different password inside the resend window: do not send another mail (email-bombing a victim)
     if (old && resendLeft(old.otp)) return send(res, ...otpBlocked(old.otp)), true
-    if (C.sharedLimited('otp', ip, email)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
+    if (codesLimited(ip, email)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
     db.pendingSignups[email] = {
       passHash: hashPassword(pw),
       device: String(body.device || '').slice(0, 128),
@@ -549,7 +582,7 @@ export async function accountsApp(req, res, url, body, ip) {
     if (!pend) return send(res, 400, { error: 'no_pending', message: 'Start creating your account again.' }), true
     const no = otpBlocked(pend.otp)
     if (no) return send(res, ...no), true
-    if (C.sharedLimited('otp', ip, email)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
+    if (codesLimited(ip, email)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
     pend.otp = newOtp(pend.otp)
     save()
     const sent2 = await sendOtpEmail(email, pend.otp.deliveryCode)
@@ -602,7 +635,7 @@ export async function accountsApp(req, res, url, body, ip) {
     if (lockLeft(a.loginOtp)) { const [c, j] = lockedAnswer(a.loginOtp); return send(res, c, j), true }
     // logged in again within a minute: the code just sent still counts (and so do its wrong tries)
     if (otpLive(a.loginOtp) && resendLeft(a.loginOtp)) return send(res, 200, { ok: true, resendIn: secs(resendLeft(a.loginOtp)) }), true
-    if (C.sharedLimited('otp', ip, email)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
+    if (codesLimited(ip, email)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
     a.loginOtp = newOtp(a.loginOtp)
     save()
     const sent3 = await sendOtpEmail(email, a.loginOtp.deliveryCode)
@@ -617,7 +650,7 @@ export async function accountsApp(req, res, url, body, ip) {
     if (!a?.loginOtp) return send(res, 400, { error: 'no_pending', message: 'Log in again to get a new code.' }), true
     const no = otpBlocked(a.loginOtp)
     if (no) return send(res, ...no), true
-    if (C.sharedLimited('otp', ip, email)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
+    if (codesLimited(ip, email)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
     a.loginOtp = newOtp(a.loginOtp)
     save()
     const sent4 = await sendOtpEmail(email, a.loginOtp.deliveryCode)
@@ -724,6 +757,7 @@ export async function accountsApp(req, res, url, body, ip) {
     const au = auth(body, req)
     if (!au) return send(res, 401, { error: 'bad_token' }), true
     if (au.a.provider !== 'password') return send(res, 400, { error: 'no_password', message: 'This account signs in with Google — there is no password to change.' }), true
+    if (C.rateLimited('chpass:' + au.email, 10)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
     if (!checkPassword(String(body.oldPassword || ''), au.a.passHash)) return send(res, 401, { error: 'bad_password', message: 'Current password is wrong.' }), true
     const pw = String(body.newPassword || '')
     if (pw.length < 6) return send(res, 400, { error: 'bad_password', message: 'New password must be at least 6 characters.' }), true
@@ -771,14 +805,14 @@ export async function accountsApp(req, res, url, body, ip) {
       const g = ghostOtp(email)
       const gno = otpBlocked(g)
       if (gno) return send(res, ...gno), true
-      if (C.sharedLimited('otp', ip, email)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
+      if (codesLimited(ip, email)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
       const ng = { ...newOtp(g), codeHash: otpHash('ghost') }   // never a real code
       ghostOtps.set(email, ng)
       return send(res, 200, { ok: true, resendIn: secs(OTP_RESEND), message: 'A code was sent to your email.' }), true
     }
     const no = otpBlocked(a.otp)
     if (no) return send(res, ...no), true
-    if (C.sharedLimited('otp', ip, email)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
+    if (codesLimited(ip, email)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' }), true
     a.otp = newOtp(a.otp?.verified ? null : a.otp)
     save()
     const sent5 = await sendOtpEmail(email, a.otp.deliveryCode)
@@ -839,10 +873,10 @@ export async function accountsAdmin(req, res, url, body) {
   if (p === '/admin/account/list') {
     const q = (url.searchParams.get('q') || '').toLowerCase()
     const list = Object.values(db.byEmail)
-      .filter((a) => !q || a.email.includes(q))
+      .filter((a) => (!q || a.email.includes(q)) && (url.searchParams.get('now') !== '1' || hereNow(accId(a.email))))
       .sort((x, y) => y.created - x.created)
       .slice(0, 200)
-      .map((a) => ({ ...pubAccount(a), ...signedIn(a), numbers: linkedNumbers(a), otpPending: otpLive(a.otp), locked: logins.closed(a), balance: walletOf(accId(a.email)).balance }))
+      .map((a) => ({ ...pubAccount(a), ...signedIn(a), numbers: linkedNumbers(a), parts: partsOf(accId(a.email)), otpPending: otpLive(a.otp), locked: logins.closed(a), balance: walletOf(accId(a.email)).balance }))
     return send(res, 200, { ok: true, currency: WALLET_CURRENCY, accounts: list }), true
   }
 
@@ -878,6 +912,11 @@ export async function accountsAdmin(req, res, url, body) {
     const email = cleanEmail(body.email)
     const a = db.byEmail[email]
     if (!a) return send(res, 404, { error: 'not_found' }), true
+    const part = ['wa', 'tg'].includes(body.what) ? body.what : ''
+    if (part) {   // only WhatsApp or only Telegram
+      givePart(accId(email), part, body.days)
+      return send(res, 200, { ok: true, account: { ...pubAccount(a), parts: partsOf(accId(email)) } }), true
+    }
     const tier = body.tier === 'premium' ? 'premium' : body.tier === 'pro' ? 'pro' : null
     if (!tier) {
       // the sign-up day and paid plans are also written on the WhatsApp number: take Pro away there too

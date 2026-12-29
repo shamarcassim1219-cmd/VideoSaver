@@ -10,16 +10,17 @@ import path from 'node:path'
 import config from './config.js'
 import { initExtra, appExtra, adminExtra, accountExtra, logoRoute, paidSince } from './ms-extra.js'
 import { lockText, unlockText, hideInPhoto, readFromPhoto, SPY_TEXT } from './spytools.js'
-import { initTgUser, tgUserApp, tgUserAdmin, tguOf } from './tguser.js'
+import { initTgUser, startTgPlus, tgUserApp, tgUserAdmin, tguOf } from './tguser.js'
 import { initZen, zenApp, zenAdmin, zenForget, zenPush, zenProfilePage, zenPeople } from './zenchat.js'
 import { initMusic, musicApp, musicAdmin, musicForget, musicOpen } from './music.js'
 import { communityAdmin } from './community.js'
-import { initGuide, guidePublic, guideFile, guideAdmin } from './guide.js'
-import { pubLinks, allLinks, setLinks, initPlatforms, platformOn, platformFull, FULL_MSG, pubPlatforms, setPlatform, sendPlatformLogo, addAdminSession, adminSessionOf, listAdminSessions, removeAdminSessions, adminTopic } from './platforms.js'
+import { initGuide, guidePublic, guideFile, guideAdmin, howtoList, howtoFile, howtoAdmin } from './guide.js'
+import { hereSaw, hereBeat, hereNow, hereCount } from './here.js'
+import { pubLinks, reportTo, allLinks, setLinks, initPlatforms, platformOn, platformFull, FULL_MSG, pubPlatforms, setPlatform, sendPlatformLogo, addAdminSession, adminSessionOf, listAdminSessions, removeAdminSessions, adminTopic } from './platforms.js'
 import { opsAdmin, watchOps } from './opslink.js'
 import { initMailer, mailAdmin, mailPublic } from './mailer.js'
 import { initSms, smsAdmin } from './sms.js'
-import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, accountEmailOf, accountMade, emailPro, linkAccountNumber, accountsForNumber, accountDevices, setAccountHook, setAskHook, accountGone, loginPage, noteAccountDevice, cutAccountPlan, accountEmail, accountPhones, mailPeople, accountTrialOn, accountOwnPlan, endWebSessions, endToken } from './accounts.js'
+import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, numberAccountPro, reportMail, accountEmailOf, accountMade, emailPro, linkAccountNumber, accountsForNumber, accountDevices, setAccountHook, setAskHook, accountGone, loginPage, noteAccountDevice, cutAccountPlan, accountEmail, accountPhones, mailPeople, accountTrialOn, accountOwnPlan, endWebSessions, endToken } from './accounts.js'
 import { okPhone } from './wapush.js'
 import { sendFcmTopic, fcmReady, fcmProblem, setAccountPhones } from './fcm.js'
 import { listSfx, sfxFile, sfxMime } from './soundsticker.js'
@@ -38,13 +39,15 @@ import { requireDataKey, readSecure } from './vault.js'
 import { AUTO, GROUPS, AUTO_KEYS, GROUP_KEYS, TG_AUTO, TG_GROUPS, TG_AUTO_KEYS, TG_GROUP_KEYS, isNewGroup, runOf, mayRun } from './data.js'
 import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
 import { createNodes } from './nodes.js'
+import { trRoute } from './chat-tr.js'
+import { initMsTr, msAdmin } from './ms-tr.js'
 import * as runner from './runner.js'
 import { wipeKeepingArchive, pruneArchives } from './archive.js'
 import { startWatchdog } from './watchdog.js'
 import { openOffline, hasOfflineData } from './chatview-offline.js'
 import { getSpecialNumbers, setSpecialNumbers, getJoinLinks, setJoinLinks } from './supers.js'
 import { parseNumber, scamOf, reportScam, riskOf } from './numinfo.js'
-import { numberOwner, TOOL_LIST, FEATURES, featsFor, deviceFeat, packageOfDevice, promoStatus, promoClaim, promoCheck, promoOffer, offerTake, giftAdmin, promoAdmin, codeAsk, codeSkip, codeTake, codesAdmin, codeSave, codeUsers, codeDelete, TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, giftStatus, giftClaim, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded, trialAvailable, planOfDevice, hasProDevice, proFor, claimNumber, accId, isAcc, ownerOf, holderOf, adoptPhone, linkStateOn } from './plans.js'
+import { setAccountPro, numberOwner, TOOL_LIST, FEATURES, featsFor, deviceFeat, packageOfDevice, promoStatus, promoClaim, promoCheck, promoOffer, offerTake, giftAdmin, dropStatus, dropClaim, dropAdmin, dropsToTell, promoAdmin, codeAsk, codeSkip, codeTake, codesAdmin, codeSave, codeUsers, codeDelete, TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, giftStatus, giftClaim, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded, trialAvailable, planOfDevice, hasProDevice, proFor, claimNumber, accId, isAcc, ownerOf, holderOf, adoptPhone, linkStateOn } from './plans.js'
 
 const PORT = +process.env.PORT || 3000
 const ADMIN_KEY = process.env.ADMIN_KEY || ''        // Admin panel eke "Bot server key" ekata danna
@@ -67,6 +70,10 @@ if (REQUIRE_SIG && APK_SIG_ALLOW.length === 0) {
 // Fails closed (process.exit) if DATA_KEY is missing or does not match the key existing encrypted
 // data was saved under - see vault.js for why either of those used to fail silently and destructively.
 requireDataKey()
+
+// what this server writes is for its own user only, also the folders that were made before
+process.umask(0o077)
+for (const d of [path.resolve(SESSIONS_DIR, '..'), SESSIONS_DIR, TG_DIR]) { try { if (path.resolve(d).split(path.sep).length > 3) fs.chmodSync(d, 0o700) } catch {} }
 
 const sessions = new Map()   // number -> session
 const FEATURE_KEYS = new Set([...AUTO_KEYS, ...GROUP_KEYS])
@@ -187,15 +194,26 @@ function sendBytes(req, res, f) {
   return res.end(f.data)
 }
 
+// everything that is being received at this moment, of all people together, may not fill the memory
+const HOLD_MAX = (Number(process.env.BODY_HOLD_MB) || 700) * 1048576
+let held = 0
+/** A big request is a few long texts. Thousands of lists inside lists would only keep the server busy. */
+function tangled(data) {
+  if (data.length < 500_000) return false
+  let n = 0
+  for (const ch of '[{') for (let i = data.indexOf(ch); i >= 0; i = data.indexOf(ch, i + 1)) if (++n > 50_000) return true
+  return false
+}
 function readBody(req, max = 10_000) {
   return new Promise((resolve) => {
-    let data = ''
+    let data = '', mine = 0
     let done = false
-    const finish = (v) => { if (!done) { done = true; resolve(v) } }
+    const finish = (v) => { if (!done) { done = true; held -= mine; mine = 0; data = ''; resolve(v) } }
+    req.setEncoding('utf8')   // a letter that is cut in two by the network stays one letter
     // destroy() on a too-big body never fires 'end', so the promise used to hang forever (request + socket leaked)
-    req.on('data', (c) => { data += c; if (data.length > max) { finish({}); req.destroy() } })
+    req.on('data', (c) => { if (done) return; data += c; mine += c.length; held += c.length; if (data.length > max || held > HOLD_MAX) { finish({}); req.destroy() } })
     // only an object is a request: null, a number or a list used to stop the answer half way
-    req.on('end', () => { try { const v = JSON.parse(data || '{}'); finish(v && typeof v === 'object' && !Array.isArray(v) ? v : {}) } catch { finish({}) } })
+    req.on('end', () => { try { const v = tangled(data) ? null : JSON.parse(data || '{}'); finish(v && typeof v === 'object' && !Array.isArray(v) ? v : {}) } catch { finish({}) } })
     req.on('close', () => finish({}))
     req.on('error', () => finish({}))
   })
@@ -205,11 +223,12 @@ function readBody(req, max = 10_000) {
 function readFile(req, max) {
   return new Promise((resolve) => {
     const parts = []
-    let size = 0
-    const none = () => resolve(Buffer.alloc(0))
+    let size = 0, done = false
+    const give = (b) => { if (!done) { done = true; held -= size; resolve(b) } }
+    const none = () => give(Buffer.alloc(0))
     if (+req.headers['content-length'] > max) { req.resume(); return none() }
-    req.on('data', (c) => { size += c.length; if (size > max) { none(); req.destroy() } else parts.push(c) })
-    req.on('end', () => resolve(Buffer.concat(parts)))
+    req.on('data', (c) => { if (done) return; size += c.length; held += c.length; if (size > max || held > HOLD_MAX) { none(); req.destroy() } else parts.push(c) })
+    req.on('end', () => give(Buffer.concat(parts)))
     req.on('close', none)
     req.on('error', none)
   })
@@ -241,7 +260,8 @@ function unchanged(rev, data) {
 const API_USER_LIMIT = Number(process.env.API_RATE_LIMIT) || 240      // per phone/number per minute
 const API_ANON_LIMIT = Number(process.env.API_ANON_LIMIT) || 600      // calls with no number/device id, per IP per minute
 const API_IP_LIMIT = Number(process.env.API_IP_LIMIT) || 4000         // everything from one IP per minute
-function apiRateLimited(ip, who = '') {
+const API_IMG_LIMIT = Number(process.env.API_IMG_LIMIT) || 3000      // pictures of one phone per minute (a long chat list asks for hundreds)
+function apiRateLimited(ip, who = '', img = false) {
   const now = Date.now()
   const hit = (key, limit) => {
     let b = apiHits.get(key)
@@ -250,6 +270,7 @@ function apiRateLimited(ip, who = '') {
     apiHits.set(key, b)
     return b.count > limit
   }
+  if (img) return !(isLoopback(ip) && !process.env.TRUST_PROXY) && (hit('img|' + ip + '|' + who, API_IMG_LIMIT) || hit('img|' + ip, API_IMG_LIMIT * 8))
   // Behind the Cloudflare tunnel without TRUST_PROXY every user arrives as 127.0.0.1. Then one shared IP bucket (and one shared
   // "no number" bucket) would be used up by ALL users together and everybody sees "Too many requests". In that case only the
   // per-phone bucket counts. Set TRUST_PROXY=1 so each user's real IP is used.
@@ -584,7 +605,8 @@ function listWhatsApp() {
       uptime: runner.active('wa:' + n) ? runner.uptime('wa:' + n) : (s ? s.uptime() : ''),
       runsOn: runsOn(s?.status, !!meta.disabled, 'wa:' + n),
       plan: planOf(n),
-      banned: isBanned(n)
+      banned: isBanned(n),
+      now: hereNow(meta.acc)
     }
   })
 }
@@ -639,6 +661,10 @@ async function adminRoute(req, res, url, clientIp) {
       }
       return send(res, 200, { ok: true, sessions: listAdminSessions(ADMIN_KEY, pass?.id) })
     }
+    if (url.pathname === '/admin/translator') {
+      const out = await msAdmin(req.method === 'POST' ? await readBody(req) : null)
+      return send(res, out.error ? 400 : 200, out)
+    }
     if (url.pathname === '/admin/tguser') {
       const out = tgUserAdmin(req.method === 'POST' ? await readBody(req) : null)
       return send(res, out.error ? 400 : 200, out)
@@ -650,6 +676,7 @@ async function adminRoute(req, res, url, clientIp) {
     if (url.pathname === '/admin/music') return musicAdmin(req, res, url, req.method === 'POST' ? await readBody(req, 20_000) : {})
     // the "How to install" video of the website
     if (url.pathname === '/admin/guide' || url.pathname === '/admin/guide/src' || url.pathname === '/admin/guide/strip' || url.pathname === '/admin/guide/upload') return guideAdmin(req, res, url, { send, readBody, readFile, base: GUIDE_BASE })
+    if (/^\/admin\/howto(\/(src|strip|upload|file))?$/.test(url.pathname)) return howtoAdmin(req, res, url, { send, readBody, readFile, base: GUIDE_BASE })
     if (url.pathname === '/admin/community' || url.pathname === '/admin/community/file') return communityAdmin(req, res, url, req.method === 'POST' ? await readBody(req, 5_000_000) : Object.fromEntries(url.searchParams), (f) => sendBytes(req, res, f))
     if (url.pathname === '/admin/zen' || url.pathname === '/admin/zen/file') return zenAdmin(req, res, url, req.method === 'POST' ? await readBody(req, 20_000) : Object.fromEntries(url.searchParams), (f) => sendBytes(req, res, f))
     // the links on the app's Contact page
@@ -675,6 +702,7 @@ async function adminRoute(req, res, url, clientIp) {
       return send(res, 200, {
         whatsapp: wa, telegram: tg,
         totals: {
+          here: hereCount(),
           whatsapp: wa.length, whatsappOnline: wa.filter((b) => b.status === 'connected').length,
           telegram: tg.length, telegramOnline: tg.filter((b) => b.status === 'connected').length,
           telegramUsers: tg.reduce((a, b) => a + b.users, 0), disabled: [...wa, ...tg].filter((b) => b.disabled).length
@@ -738,6 +766,11 @@ async function adminRoute(req, res, url, clientIp) {
       const b = req.method === 'POST' ? await readBody(req) : null
       const { changed, ...out } = giftAdmin((o) => { const x = paidSince(o, 0); return x.deposited > 0 || x.buys.length > 0 }, b)
       if (b?.cut && changed?.length && b.text) notifyDevices(changed, 'Zonara', String(b.text).slice(0, 300))
+      return send(res, out.error ? 400 : 200, out)
+    }
+    // a gift of free days for everybody at a chosen time
+    if (url.pathname === '/admin/drops') {
+      const out = dropAdmin(req.method === 'POST' ? await readBody(req) : null)
       return send(res, out.error ? 400 : 200, out)
     }
     // promo codes that new people type when they make their account, and who came through which code
@@ -854,6 +887,20 @@ async function adminRoute(req, res, url, clientIp) {
       } catch (e) {
         return send(res, e.message === 'too_big' ? 413 : 500, { error: 'failed', message: e.message === 'too_big' ? 'This video is too big to open here.' : 'Could not open this file. It may be too old.' })
       }
+    }
+    // Admin: the small poster of a video (its first frame), for the chat view. 404 when there is none (the app then shows a plain play button).
+    if (url.pathname === '/admin/chat-access/thumb') {
+      const n = cleanNumber(url.searchParams.get('id') || ''), mid = String(url.searchParams.get('mid') || '')
+      const meta = readMeta(n) || {}, grant = meta.chatAccessConsent
+      if (grant?.granted !== true) return send(res, 403, { error: 'access_required', message: 'Chat access is not enabled for this WhatsApp account.' })
+      const session = chatView(n)
+      if (!session || !session.thumb || !mid) return send(res, 404, { error: 'no_thumb' })
+      try {
+        const r = await session.thumb(mid)
+        if (!r) return send(res, 404, { error: 'no_thumb' })
+        res.writeHead(200, { 'Content-Type': r.mime, 'Content-Length': r.buf.length, 'Cache-Control': 'private, max-age=86400' })
+        return res.end(r.buf)
+      } catch { return send(res, 404, { error: 'no_thumb' }) }
     }
     // Admin: blocked contacts of this connected WhatsApp account.
     if (url.pathname === '/admin/chat-access/blocked') {
@@ -988,7 +1035,7 @@ async function adminRoute(req, res, url, clientIp) {
         number: n,
         name: s?.sock?.user?.name || meta?.name || '',
         status: meta?.disabled ? 'disabled' : (s?.status || (isRegistered(n) ? 'offline' : 'not_linked')),
-        disabled: !!meta?.disabled, banned: isBanned(n),
+        disabled: !!meta?.disabled, banned: isBanned(n), now: hereNow(meta?.acc),
         created: meta?.created || null, agreedAt: meta?.agreedAt || 0,
         uptime: s ? s.uptime() : '',
         runsOn: runsOn(s?.status, !!meta?.disabled, 'wa:' + n),
@@ -1148,7 +1195,8 @@ server.requestTimeout = 5 * 60_000   // a 30 MB video over a slow phone line sti
 server.maxHeadersCount = 60
 const SAFE_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer', 'Strict-Transport-Security': 'max-age=31536000' }
 /** Open without an account: logging in, what the login page shows, and what a stopped or blocked phone needs. */
-const NO_LOGIN = /^\/api\/(account\/|ios\/|support\/|platforms(\/|$)|web\/tools$|info$|offers$|language$|tgu?\/(file|photo)$)/
+const NO_LOGIN = /^\/api\/(account\/|ios\/|support\/|platforms(\/|$)|web\/tools$|info$|offers$|language$|notice\/img$|tgu?\/(file|photo)$)/
+const sendingNow = new Map()   // who -> big files on their way at this moment
 async function handle(req, res) {
   let url
   try { url = new URL(req.url, 'http://x') } catch { return send(res, 400, { error: 'bad_request' }) }
@@ -1165,9 +1213,14 @@ async function handle(req, res) {
   const ip = ((process.env.TRUST_PROXY && isLoopback(req.socket.remoteAddress) && (req.headers['cf-connecting-ip'] || xff[xff.length - 1])) || req.socket.remoteAddress || '').trim()
 
   if (url.pathname === '/' || url.pathname === '/health') {
-    return send(res, 200, { ok: true, name: config.BOT_NAME, whatsapp: sessions.size, telegram: tgBots.size })
+    // how many bots there are is only for this machine itself (Shamar's Server page), not for everybody who opens the address
+    const own = isLoopback(req.socket.remoteAddress) && !req.headers['cf-connecting-ip'] && !req.headers['x-forwarded-for']
+    return send(res, 200, { ok: true, name: config.BOT_NAME, ...(own ? { whatsapp: sessions.size, telegram: tgBots.size } : {}) })
   }
-  if (url.pathname.startsWith('/i/') && inviteLanding(req, res, url, ip)) return
+  if (url.pathname.startsWith('/i/')) {
+    if (apiRateLimited(ip, 'link')) return send(res, 429, { error: 'too_many' })
+    if (inviteLanding(req, res, url, ip)) return
+  }
   if (url.pathname.startsWith('/l/')) {   // the link in the "log in?" email
     if (apiRateLimited(ip, 'link')) return send(res, 429, { error: 'too_many' })
     if (loginPage(req, res, url)) return
@@ -1219,6 +1272,8 @@ async function handle(req, res) {
     return send(res, 200, guidePublic(GUIDE_BASE))
   }
   if (url.pathname.startsWith('/guide/')) return guideFile(req, res, url)
+  if (url.pathname === '/api/howto') return send(res, 200, howtoList(GUIDE_BASE))      // Settings > How to use
+  if (url.pathname.startsWith('/howto/')) return howtoFile(req, res, url)
   if (url.pathname.startsWith('/admin/')) {
     if (req.method !== 'OPTIONS' && adminRateLimited(ip)) {
       res.setHeader('Retry-After', '60')
@@ -1246,8 +1301,8 @@ async function handle(req, res) {
   const paused = web && siteState().off ? siteState().message : appStopped() && !['/api/ios/hello', '/api/ios/config'].includes(url.pathname) ? stopMessage() : ''
   if (paused) { req.resume(); return send(res, 503, { error: 'paused', message: paused, site: web && siteState().off }) }
   // every profile photo and every chat picture is its own request: they must not use up the per-phone limit ("Too many requests")
-  const isImg = url.pathname === '/api/media' || url.pathname === '/api/profile/photo' || url.pathname === '/api/tg/photo' || url.pathname === '/api/tg/file' || url.pathname === '/api/tgu/file' || url.pathname === '/api/tgu/photo' || (['/api/friends/photo', '/api/music/community/file'].includes(url.pathname) && req.method === 'GET')
-  if (!isImg && apiRateLimited(ip, String(req.headers['x-number'] || req.headers['x-id'] || '').slice(0, 40))) {
+  const isImg = url.pathname === '/api/media' || url.pathname === '/api/notice/img' || url.pathname === '/api/profile/photo' || url.pathname === '/api/tg/photo' || url.pathname === '/api/tg/file' || url.pathname === '/api/tgu/file' || url.pathname === '/api/tgu/photo' || (['/api/friends/photo', '/api/music/community/file'].includes(url.pathname) && req.method === 'GET')
+  if (apiRateLimited(ip, String(req.headers['x-number'] || req.headers['x-id'] || '').slice(0, 40), isImg)) {
     res.setHeader('Retry-After', '60')
     return send(res, 429, { error: 'too_many', message: 'Too many requests. Wait a minute and try again.' })
   }
@@ -1300,8 +1355,23 @@ async function handle(req, res) {
     .map((v) => v.trim()).filter((v) => ['root', 'frida', 'debugger'].includes(v)).slice(0, 3)
   if (integrity.length) console.log(`[integrity-hint] ${integrity.join(',')} ${req.method} ${url.pathname}`)
 
-  const body = req.method === 'POST' && url.pathname === '/api/videocall/file' ? { file: await readFile(req, 30 * 1024 * 1024), device: url.searchParams.get('device') || '', did: url.searchParams.get('device') || '' }
-    : req.method === 'POST' ? await readBody(req, url.pathname === '/api/zen/send' || url.pathname === '/api/zen/photo' || url.pathname === '/api/friends/send' || url.pathname === '/api/friends/photo' || url.pathname === '/api/music/community/send' ? 5_000_000 : (url.pathname === '/api/music/heard' || url.pathname.startsWith('/api/music/jam')) ? 80_000 : (url.pathname === '/api/meme' || url.pathname === '/api/pay/submit' || url.pathname === '/api/wallet/topup' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : ((url.pathname === '/api/chat/send-media' || url.pathname === '/api/status/reply' || url.pathname.startsWith('/api/stego/') || url.pathname === '/api/tg/send-media' || url.pathname === '/api/tgu/send') ? 9_000_000 : url.pathname === '/api/soundsticker' ? 30_000_000 : url.pathname === '/api/chatvideo' ? 24_000_000 : url.pathname === '/api/voice/try' ? 6_000_000 : url.pathname === '/api/videocall' ? 42_000_000 : (url.pathname.startsWith('/api/spy/') || url.pathname === '/api/bulk') ? 60_000 : 10_000)) : Object.fromEntries(url.searchParams)
+  // how much this address may send; whoever is not logged in may not make the server keep megabytes for them
+  const isFile = url.pathname === '/api/videocall/file'
+  const most = isFile ? 30 * 1024 * 1024 : url.pathname === '/api/zen/send' || url.pathname === '/api/zen/photo' || url.pathname === '/api/friends/send' || url.pathname === '/api/friends/photo' || url.pathname === '/api/music/community/send' ? 5_000_000 : (url.pathname === '/api/music/heard' || url.pathname.startsWith('/api/music/jam')) ? 80_000 : (url.pathname === '/api/meme' || url.pathname === '/api/pay/submit' || url.pathname === '/api/wallet/topup' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : ((url.pathname === '/api/chat/send-media' || url.pathname === '/api/status/reply' || url.pathname.startsWith('/api/stego/') || url.pathname === '/api/tg/send-media' || url.pathname === '/api/tgu/send') ? 9_000_000 : (url.pathname === '/api/tgu/media' || url.pathname === '/api/tgu/voice') ? 24_000_000 : url.pathname === '/api/tgu/auto' ? 80_000 : url.pathname === '/api/soundsticker' ? 30_000_000 : url.pathname === '/api/chatvideo' ? 24_000_000 : url.pathname === '/api/voice/try' ? 6_000_000 : url.pathname === '/api/videocall' ? 42_000_000 : (url.pathname.startsWith('/api/spy/') || url.pathname === '/api/bulk') ? 60_000 : 10_000)
+  let doneSending = () => {}
+  if (req.method === 'POST' && most > 100_000) {
+    const hn = cleanNumber(req.headers['x-number'])
+    const me = accountEmailOf(req) || (/^\d{9,15}$/.test(hn) && tokenOk(hn, readMeta(hn), req.headers['x-token']) ? hn : '')
+    const stop = (code, o) => { res.setHeader('Connection', 'close'); req.resume(); return send(res, code, o) }
+    if (!me && !url.pathname.startsWith('/api/support/')) return stop(401, { error: 'bad_token', message: 'Log in to Zonara first.' })
+    const key = me || 'ip:' + ip, n = sendingNow.get(key) || 0
+    if (n >= 8) return stop(429, { error: 'too_many', message: 'Too many files at the same time. Wait a moment and try again.' })
+    sendingNow.set(key, n + 1)
+    doneSending = () => { const k = (sendingNow.get(key) || 1) - 1; if (k > 0) sendingNow.set(key, k); else sendingNow.delete(key) }
+  }
+  const body = req.method !== 'POST' ? Object.fromEntries(url.searchParams)
+    : isFile ? { file: await readFile(req, most), device: url.searchParams.get('device') || '', did: url.searchParams.get('device') || '' } : await readBody(req, most)
+  doneSending()
   // the app sends number / token in headers (they stay out of URLs and logs); the old way (body / query) still works
   if (req.headers['x-number'] && body.number == null) body.number = String(req.headers['x-number']).slice(0, 20)
   if (req.headers['x-id'] && body.id == null) body.id = String(req.headers['x-id']).slice(0, 40)
@@ -1350,6 +1420,12 @@ async function handle(req, res) {
   if (!acc && !NO_LOGIN.test(url.pathname) && !(cleanNumber(body.number) && auth(body, req))) {
     return send(res, 401, { error: 'bad_token', message: 'Log in to Zonara first.' })
   }
+  if (url.pathname === '/api/here') {   // the app is open (or was just left)
+    if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+    hereBeat(acc, body.off === true)
+    return send(res, 200, { ok: true })
+  }
+  hereSaw(acc, url.pathname)
   const wantsRot = req.headers['x-rot'] === '1'
 
   // Zanebot daily reward + invite friends
@@ -1410,7 +1486,7 @@ async function handle(req, res) {
   }
 
   // Zanebot: plan payments and in-app support
-  if (url.pathname.startsWith('/api/pay/') || url.pathname.startsWith('/api/support/') || url.pathname.startsWith('/api/wallet')) {
+  if (url.pathname.startsWith('/api/pay/') || url.pathname.startsWith('/api/support/') || url.pathname.startsWith('/api/wallet') || url.pathname === '/api/notice/img') {
     // without a login anybody could fill the Help chat and use up the answers of the AI helper
     if (!acc && req.method === 'POST' && /^\/api\/support\/(new|send|human)$/.test(url.pathname) && rateLimited('support:' + ip, 15)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
     if (await appExtra(req, res, url, body)) return
@@ -1426,9 +1502,9 @@ async function handle(req, res) {
   {
     const p = url.pathname
     const toolOf = p === '/api/chats' ? (body.locked === true || body.locked === '1' ? 'locked' : 'chats')
-      : (p === '/api/viewonce' || p === '/api/viewonce/delete' || p === '/api/chat' || p === '/api/chat/seen' || p === '/api/chat/leave' || p === '/api/chat/contact' || p === '/api/chat/send' || p === '/api/chat/send-media' || p === '/api/chat/send-sticker' || p === '/api/chat/send-location' || p === '/api/chat/send-contact' || p === '/api/chat/send-poll' || p === '/api/chat/stickers' || p === '/api/chat/save-sticker' || p === '/api/chat/remove' || p === '/api/chats/clear' || p === '/api/chat/archive' || p === '/api/chat/disappear' || p === '/api/chat/edit' || p === '/api/chat/react' || p === '/api/chat/forward' || p === '/api/search' || p === '/api/chat/delete' || p === '/api/chat/older' || p === '/api/profile' || p === '/api/profile/photo' || p === '/api/photos' || p === '/api/deleted') ? 'chats'
+      : (p === '/api/viewonce' || p === '/api/viewonce/delete' || p === '/api/chat' || p === '/api/chat/seen' || p === '/api/chat/leave' || p === '/api/chat/contact' || p === '/api/chat/send' || p === '/api/chat/tr' || p === '/api/chat/send-media' || p === '/api/chat/send-sticker' || p === '/api/chat/send-location' || p === '/api/chat/send-contact' || p === '/api/chat/send-poll' || p === '/api/chat/stickers' || p === '/api/chat/save-sticker' || p === '/api/chat/remove' || p === '/api/chats/clear' || p === '/api/chat/archive' || p === '/api/chat/disappear' || p === '/api/chat/edit' || p === '/api/chat/react' || p === '/api/chat/forward' || p === '/api/search' || p === '/api/chat/delete' || p === '/api/chat/older' || p === '/api/profile' || p === '/api/profile/photo' || p === '/api/photos' || p === '/api/deleted') ? 'chats'
       : p === '/api/blocked' ? (body.block || body.unblock ? 'chats' : 'blocked') : p === '/api/meme' ? 'meme' : p.startsWith('/api/soundsticker') ? 'soundsticker' : p === '/api/schedule' ? 'schedule'
-      : p === '/api/calls' ? 'calls' : (p === '/api/statuses' || p === '/api/status/reply') ? 'statuses' : p === '/api/report' ? 'report'
+      : p === '/api/calls' ? 'calls' : (p === '/api/statuses' || p === '/api/status/reply' || p === '/api/status/like') ? 'statuses' : p === '/api/report' ? 'report'
       : (p === '/api/presence' || p === '/api/presence/mode') ? 'lastseen'
       : p === '/api/numinfo' ? 'numcheck' : p === '/api/chatvideo' ? 'chatvideo' : p === '/api/voice/try' ? 'voice'
       : p.startsWith('/api/spy/') ? 'spy' : p.startsWith('/api/stego/') ? 'stego' : p === '/api/boom' ? 'boom' : p === '/api/prank' ? 'prank' : p === '/api/bulk' ? 'bulk' : p.startsWith('/api/videocall') ? 'vcall'
@@ -1526,6 +1602,8 @@ async function handle(req, res) {
         const n = cleanNumber(body.number)
         if (!/^\d{9,15}$/.test(n)) return send(res, 400, { error: 'bad_number', message: 'Enter the number with its country code, like 94711234567.' })
         if (sharedLimited('pair', ip, body.did || n)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
+        // one number for itself: its owner's phone may not be filled with codes from many other phones
+        if (rateLimited('pairn:' + n, 10)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
         if (deviceRateLimited(String(body.did || '').slice(0, 80))) return send(res, 429, { error: 'too_many', message: 'Too many linking attempts from this phone. Wait a while and try again.' })
 
         const meta = readMeta(n)
@@ -1691,6 +1769,17 @@ async function handle(req, res) {
         giftHits.set(ip, [...(giftHits.get(ip) || []), Date.now()])
         console.log('[gift] claimed by a phone')
         return send(res, 200, out)
+      }
+
+      // the gift of a special day: it belongs to the account, once per account, phone and email
+      case '/api/drop/status':
+        return send(res, 200, dropStatus(body[ACC] || '', String(body.phone || ''), mail))
+      case '/api/drop/claim': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        if (!body[ACC]) return send(res, 401, { error: 'need_login', message: 'Log in first.' })
+        const out = dropClaim(body.gift, body[ACC], web ? '' : String(body.phone || ''), mail)
+        if (out.ok) { const n = deviceNumber(body[ACC]); if (n) claimNumber(n, body[ACC]) }
+        return send(res, out.error ? (out.error === 'need_login' ? 401 : 409) : 200, out)
       }
 
       // Plans (prices) the app shows
@@ -2102,6 +2191,12 @@ async function handle(req, res) {
         try { await s.sendText(jid, text, body.reply ? String(body.reply).slice(0, 80) : undefined) } catch { return send(res, 502, { error: 'send_failed', message: 'WhatsApp could not send this message. Please try again.' }) }
         return send(res, 200, { ok: true, ...(await s.chatMsgs(jid)) })
       }
+      case '/api/chat/tr': {   // a chat in two languages
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        return send(res, ...(await trRoute(body, n)))
+      }
       case '/api/chat/react': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
         const n = auth(body, req)
@@ -2154,7 +2249,7 @@ async function handle(req, res) {
         const jid = String(body.jid || '').slice(0, 100); const mid = String(body.id || '').slice(0, 80)
         if (!jid || !mid) return send(res, 400, { error: 'no_jid' })
         let r
-        try { r = await s.forwardMsg(jid, mid, body.to, String(body.caption || '')) }
+        try { r = await s.forwardMsg(jid, Array.isArray(body.ids) && body.ids.length ? body.ids.slice(0, 30).map((x) => String(x).slice(0, 80)) : mid, body.to, String(body.caption || '')) }
         catch (e) {
           if (e.message === 'gone') return send(res, 404, { error: 'gone', message: 'This message cannot be forwarded.' })
           if (e.message === 'no_media') return send(res, 404, { error: 'no_media', message: 'The photo or file of this message is not available any more.' })
@@ -2324,6 +2419,16 @@ async function handle(req, res) {
         const s = sessions.get(n)
         if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
         try { (await s.clearChats()) } catch { return send(res, 500, { error: 'failed', message: 'Could not clear the chats.' }) }
+        return send(res, 200, { ok: true })
+      }
+      case '/api/status/like': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        try { await s.likeStatus(String(body.jid || ''), String(body.id || ''), body.on !== false) }
+        catch (e) { return send(res, 500, { error: 'send_failed', message: e.message === 'gone' ? 'That status has expired.' : 'Could not send this. Please try again.' }) }
         return send(res, 200, { ok: true })
       }
       case '/api/status/reply': {
@@ -2800,6 +2905,8 @@ initSms({ dataDir: path.resolve(SESSIONS_DIR, '..'), send })
 initMailer({ dataDir: path.resolve(SESSIONS_DIR, '..'), send, people: mailPeople })
 initExtra({
   dataDir: path.resolve(SESSIONS_DIR, '..'),
+  /** A reported problem also goes to the email set in Shamar. */
+  mailReport: (r) => { const to = reportTo(); return to ? reportMail(to, r) : 'none' },
   accountEmail,
   send, readBody, cleanNumber, readMeta, tokenOk, deviceNumber, clearDeviceResets, deviceResetsLeft, devicesOf, devicesForNumber, getOffers, planOf, addDays, freeDevice: (d) => freeDevice(holderOf(d)), ownerOf, holderOf, accountEmail, accId,
   botName: config.BOT_NAME,
@@ -2812,7 +2919,7 @@ initExtra({
     return { linked: true, end: String(n).slice(-4), off: !!readMeta(n)?.disabled, status: sessions.get(n)?.status || (isRegistered(n) ? 'stopped' : 'unlinked'), plan: planOf(n) }
   },
   toolsOff: () => TOOL_LIST.filter(([k]) => globalOff.includes(k)).map(([, t]) => t),
-  sendFcmTopic,
+  sendFcmTopic, fcmReady,
 })
 
 setAccountPhones(accountPhones)
@@ -2832,6 +2939,11 @@ initMusic(path.resolve(SESSIONS_DIR, '..'), { send, accountEmail, notify: noteAc
 startWatchdog(path.resolve(SESSIONS_DIR, '..'))
 initWebPush(path.resolve(SESSIONS_DIR, '..'))
 initTgUser(path.resolve(SESSIONS_DIR, '..'))
+initMsTr(path.resolve(SESSIONS_DIR, '..'))
+startTgPlus({
+  allowed: (acc) => platformOn('tg') && (deviceFeat(acc, 'tg') || emailPro(accountEmail(acc))),
+  notify: (acc, title, body) => { if (fcmReady()) for (const d of new Set(accountPhones(acc))) if (d) sendFcmTopic(`dev_${d}`, { type: 'notice', title, body, open: 'tg', at: Date.now() }).catch(() => {}) }
+})
 
 initRewards({
   dataDir: path.resolve(SESSIONS_DIR, '..'),
@@ -2846,6 +2958,7 @@ initAccounts({
   // for Shamar's account list: the WhatsApp numbers linked with an account and whether each bot is on
   waState: (n) => (isRegistered(n) ? (readMeta(n)?.disabled ? 'disabled' : runner.active('wa:' + n) ? 'connected' : sessions.get(n)?.status || 'offline') : ''),
 })
+setAccountPro(numberAccountPro)
 if (!WEB_OPEN) { webPushClear(); const n = endWebSessions(); if (n) console.log(`[web] closed: ${n} logged out`) }
 if (!process.env.GOOGLE_CLIENT_ID) console.log('ℹ️  GOOGLE_CLIENT_ID set karala naha – Google sign-in therum ganna ba (password accounts tika wada karanawa).')
 if (!process.env.EMAIL_PROVIDER || !process.env.EMAIL_API_KEY || !process.env.EMAIL_FROM) {
@@ -2873,6 +2986,8 @@ function tellAdmins(text, title = 'Shamar', open = '') {
   const data = { type: 'notice', title, body: String(text).slice(0, 180), at: String(Date.now()), open: String(open) }
   if (ADMIN_KEY) sendFcmTopic(adminTopic(ADMIN_KEY), data).catch(() => {})
 }
+// a gift that starts now is told to everybody once
+setInterval(() => { for (const x of dropsToTell()) sendFcmTopic('msbot', { type: 'notice', title: '🎁 ' + x.title, body: x.text || `${x.days} free days for you. Open Zonara.`, open: '', at: Date.now() }).catch(() => {}) }, 15_000).unref()
 // Plan-ending reminders: an app notification 1 day and 1 hour before a plan (or the free trial) ends.
 setInterval(() => {
   if (!fcmReady()) return

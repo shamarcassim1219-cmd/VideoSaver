@@ -30,12 +30,12 @@ Firebase project `vidro-af822`, topic `updates`, same data-only message as the o
 ## Signing
 Every build is signed with a private release keystore, kept ONLY in the GitHub secret `SIGNING_KEYSTORE_B64`
 (never in the repo). The build stops if the produced APK's certificate does not match `SIGNING_CERT_SHA256`
-(see `SECURITY-PATCH-NOTES.md`) - there is no hard-coded fingerprint here, so it can't go stale like this
+- there is no hard-coded fingerprint here, so it can't go stale like this
 paragraph once did.
 
 This keystore should be **Zanebot's own**, not shared with any other app (the old Vidro / ZEN Admin keystore
 mentioned in earlier versions of this file). Reusing one keystore across unrelated apps means a compromise of
-either one exposes both; it buys nothing here since Zanebot already has its own package ID. `SECURITY-PATCH-NOTES.md`
+either one exposes both; it buys nothing here since Zanebot already has its own package ID. The build workflow
 has the required secrets and what changes for anyone updating from a build signed with the old shared key.
 
 ## Server addresses
