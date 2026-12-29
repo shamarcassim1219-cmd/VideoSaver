@@ -69,7 +69,15 @@ const yts = ytsLib?.default
 // cmdtest.js puts its own photos here: a test has no WhatsApp to load them from
 let mediaFrom = waDownload
 export const testMedia = (fn) => { mediaFrom = fn }
-const downloadMediaMessage = (...a) => mediaFrom(...a)
+const MEDIA_MOST = 130 * 1048576
+/** A file from WhatsApp. What the sender wrote as its size can be wrong: a file that goes on and on is stopped. */
+const downloadMediaMessage = async (m, type, o, ctx) => {
+  if (type !== 'buffer' || mediaFrom !== waDownload) return mediaFrom(m, type, o, ctx)
+  const parts = [], st = await waDownload(m, 'stream', o, ctx)
+  let size = 0
+  for await (const c of st) { size += c.length; if (size > MEDIA_MOST) { st.destroy?.(); throw new Error('too_big') } parts.push(c) }
+  return Buffer.concat(parts)
+}
 
 export const SESSIONS_DIR = process.env.SESSIONS_DIR || './sessions'
 

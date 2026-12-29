@@ -71,6 +71,10 @@ if (REQUIRE_SIG && APK_SIG_ALLOW.length === 0) {
 // data was saved under - see vault.js for why either of those used to fail silently and destructively.
 requireDataKey()
 
+// what this server writes is for its own user only, also the folders that were made before
+process.umask(0o077)
+for (const d of [path.resolve(SESSIONS_DIR, '..'), SESSIONS_DIR, TG_DIR]) { try { if (path.resolve(d).split(path.sep).length > 3) fs.chmodSync(d, 0o700) } catch {} }
+
 const sessions = new Map()   // number -> session
 const FEATURE_KEYS = new Set([...AUTO_KEYS, ...GROUP_KEYS])
 
@@ -190,15 +194,26 @@ function sendBytes(req, res, f) {
   return res.end(f.data)
 }
 
+// everything that is being received at this moment, of all people together, may not fill the memory
+const HOLD_MAX = (Number(process.env.BODY_HOLD_MB) || 700) * 1048576
+let held = 0
+/** A big request is a few long texts. Thousands of lists inside lists would only keep the server busy. */
+function tangled(data) {
+  if (data.length < 500_000) return false
+  let n = 0
+  for (const ch of '[{') for (let i = data.indexOf(ch); i >= 0; i = data.indexOf(ch, i + 1)) if (++n > 50_000) return true
+  return false
+}
 function readBody(req, max = 10_000) {
   return new Promise((resolve) => {
-    let data = ''
+    let data = '', mine = 0
     let done = false
-    const finish = (v) => { if (!done) { done = true; resolve(v) } }
+    const finish = (v) => { if (!done) { done = true; held -= mine; mine = 0; data = ''; resolve(v) } }
+    req.setEncoding('utf8')   // a letter that is cut in two by the network stays one letter
     // destroy() on a too-big body never fires 'end', so the promise used to hang forever (request + socket leaked)
-    req.on('data', (c) => { data += c; if (data.length > max) { finish({}); req.destroy() } })
+    req.on('data', (c) => { if (done) return; data += c; mine += c.length; held += c.length; if (data.length > max || held > HOLD_MAX) { finish({}); req.destroy() } })
     // only an object is a request: null, a number or a list used to stop the answer half way
-    req.on('end', () => { try { const v = JSON.parse(data || '{}'); finish(v && typeof v === 'object' && !Array.isArray(v) ? v : {}) } catch { finish({}) } })
+    req.on('end', () => { try { const v = tangled(data) ? null : JSON.parse(data || '{}'); finish(v && typeof v === 'object' && !Array.isArray(v) ? v : {}) } catch { finish({}) } })
     req.on('close', () => finish({}))
     req.on('error', () => finish({}))
   })
@@ -208,11 +223,12 @@ function readBody(req, max = 10_000) {
 function readFile(req, max) {
   return new Promise((resolve) => {
     const parts = []
-    let size = 0
-    const none = () => resolve(Buffer.alloc(0))
+    let size = 0, done = false
+    const give = (b) => { if (!done) { done = true; held -= size; resolve(b) } }
+    const none = () => give(Buffer.alloc(0))
     if (+req.headers['content-length'] > max) { req.resume(); return none() }
-    req.on('data', (c) => { size += c.length; if (size > max) { none(); req.destroy() } else parts.push(c) })
-    req.on('end', () => resolve(Buffer.concat(parts)))
+    req.on('data', (c) => { if (done) return; size += c.length; held += c.length; if (size > max || held > HOLD_MAX) { none(); req.destroy() } else parts.push(c) })
+    req.on('end', () => give(Buffer.concat(parts)))
     req.on('close', none)
     req.on('error', none)
   })
@@ -244,7 +260,8 @@ function unchanged(rev, data) {
 const API_USER_LIMIT = Number(process.env.API_RATE_LIMIT) || 240      // per phone/number per minute
 const API_ANON_LIMIT = Number(process.env.API_ANON_LIMIT) || 600      // calls with no number/device id, per IP per minute
 const API_IP_LIMIT = Number(process.env.API_IP_LIMIT) || 4000         // everything from one IP per minute
-function apiRateLimited(ip, who = '') {
+const API_IMG_LIMIT = Number(process.env.API_IMG_LIMIT) || 3000      // pictures of one phone per minute (a long chat list asks for hundreds)
+function apiRateLimited(ip, who = '', img = false) {
   const now = Date.now()
   const hit = (key, limit) => {
     let b = apiHits.get(key)
@@ -253,6 +270,7 @@ function apiRateLimited(ip, who = '') {
     apiHits.set(key, b)
     return b.count > limit
   }
+  if (img) return !(isLoopback(ip) && !process.env.TRUST_PROXY) && (hit('img|' + ip + '|' + who, API_IMG_LIMIT) || hit('img|' + ip, API_IMG_LIMIT * 8))
   // Behind the Cloudflare tunnel without TRUST_PROXY every user arrives as 127.0.0.1. Then one shared IP bucket (and one shared
   // "no number" bucket) would be used up by ALL users together and everybody sees "Too many requests". In that case only the
   // per-phone bucket counts. Set TRUST_PROXY=1 so each user's real IP is used.
@@ -1177,6 +1195,7 @@ server.maxHeadersCount = 60
 const SAFE_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer', 'Strict-Transport-Security': 'max-age=31536000' }
 /** Open without an account: logging in, what the login page shows, and what a stopped or blocked phone needs. */
 const NO_LOGIN = /^\/api\/(account\/|ios\/|support\/|platforms(\/|$)|web\/tools$|info$|offers$|language$|notice\/img$|tgu?\/(file|photo)$)/
+const sendingNow = new Map()   // who -> big files on their way at this moment
 async function handle(req, res) {
   let url
   try { url = new URL(req.url, 'http://x') } catch { return send(res, 400, { error: 'bad_request' }) }
@@ -1197,7 +1216,10 @@ async function handle(req, res) {
     const own = isLoopback(req.socket.remoteAddress) && !req.headers['cf-connecting-ip'] && !req.headers['x-forwarded-for']
     return send(res, 200, { ok: true, name: config.BOT_NAME, ...(own ? { whatsapp: sessions.size, telegram: tgBots.size } : {}) })
   }
-  if (url.pathname.startsWith('/i/') && inviteLanding(req, res, url, ip)) return
+  if (url.pathname.startsWith('/i/')) {
+    if (apiRateLimited(ip, 'link')) return send(res, 429, { error: 'too_many' })
+    if (inviteLanding(req, res, url, ip)) return
+  }
   if (url.pathname.startsWith('/l/')) {   // the link in the "log in?" email
     if (apiRateLimited(ip, 'link')) return send(res, 429, { error: 'too_many' })
     if (loginPage(req, res, url)) return
@@ -1277,7 +1299,7 @@ async function handle(req, res) {
   if (paused) { req.resume(); return send(res, 503, { error: 'paused', message: paused, site: web && siteState().off }) }
   // every profile photo and every chat picture is its own request: they must not use up the per-phone limit ("Too many requests")
   const isImg = url.pathname === '/api/media' || url.pathname === '/api/notice/img' || url.pathname === '/api/profile/photo' || url.pathname === '/api/tg/photo' || url.pathname === '/api/tg/file' || url.pathname === '/api/tgu/file' || url.pathname === '/api/tgu/photo' || (['/api/friends/photo', '/api/music/community/file'].includes(url.pathname) && req.method === 'GET')
-  if (!isImg && apiRateLimited(ip, String(req.headers['x-number'] || req.headers['x-id'] || '').slice(0, 40))) {
+  if (apiRateLimited(ip, String(req.headers['x-number'] || req.headers['x-id'] || '').slice(0, 40), isImg)) {
     res.setHeader('Retry-After', '60')
     return send(res, 429, { error: 'too_many', message: 'Too many requests. Wait a minute and try again.' })
   }
@@ -1330,8 +1352,23 @@ async function handle(req, res) {
     .map((v) => v.trim()).filter((v) => ['root', 'frida', 'debugger'].includes(v)).slice(0, 3)
   if (integrity.length) console.log(`[integrity-hint] ${integrity.join(',')} ${req.method} ${url.pathname}`)
 
-  const body = req.method === 'POST' && url.pathname === '/api/videocall/file' ? { file: await readFile(req, 30 * 1024 * 1024), device: url.searchParams.get('device') || '', did: url.searchParams.get('device') || '' }
-    : req.method === 'POST' ? await readBody(req, url.pathname === '/api/zen/send' || url.pathname === '/api/zen/photo' || url.pathname === '/api/friends/send' || url.pathname === '/api/friends/photo' || url.pathname === '/api/music/community/send' ? 5_000_000 : (url.pathname === '/api/music/heard' || url.pathname.startsWith('/api/music/jam')) ? 80_000 : (url.pathname === '/api/meme' || url.pathname === '/api/pay/submit' || url.pathname === '/api/wallet/topup' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : ((url.pathname === '/api/chat/send-media' || url.pathname === '/api/status/reply' || url.pathname.startsWith('/api/stego/') || url.pathname === '/api/tg/send-media' || url.pathname === '/api/tgu/send') ? 9_000_000 : (url.pathname === '/api/tgu/media' || url.pathname === '/api/tgu/voice') ? 24_000_000 : url.pathname === '/api/tgu/auto' ? 80_000 : url.pathname === '/api/soundsticker' ? 30_000_000 : url.pathname === '/api/chatvideo' ? 24_000_000 : url.pathname === '/api/voice/try' ? 6_000_000 : url.pathname === '/api/videocall' ? 42_000_000 : (url.pathname.startsWith('/api/spy/') || url.pathname === '/api/bulk') ? 60_000 : 10_000)) : Object.fromEntries(url.searchParams)
+  // how much this address may send; whoever is not logged in may not make the server keep megabytes for them
+  const isFile = url.pathname === '/api/videocall/file'
+  const most = isFile ? 30 * 1024 * 1024 : url.pathname === '/api/zen/send' || url.pathname === '/api/zen/photo' || url.pathname === '/api/friends/send' || url.pathname === '/api/friends/photo' || url.pathname === '/api/music/community/send' ? 5_000_000 : (url.pathname === '/api/music/heard' || url.pathname.startsWith('/api/music/jam')) ? 80_000 : (url.pathname === '/api/meme' || url.pathname === '/api/pay/submit' || url.pathname === '/api/wallet/topup' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : ((url.pathname === '/api/chat/send-media' || url.pathname === '/api/status/reply' || url.pathname.startsWith('/api/stego/') || url.pathname === '/api/tg/send-media' || url.pathname === '/api/tgu/send') ? 9_000_000 : (url.pathname === '/api/tgu/media' || url.pathname === '/api/tgu/voice') ? 24_000_000 : url.pathname === '/api/tgu/auto' ? 80_000 : url.pathname === '/api/soundsticker' ? 30_000_000 : url.pathname === '/api/chatvideo' ? 24_000_000 : url.pathname === '/api/voice/try' ? 6_000_000 : url.pathname === '/api/videocall' ? 42_000_000 : (url.pathname.startsWith('/api/spy/') || url.pathname === '/api/bulk') ? 60_000 : 10_000)
+  let doneSending = () => {}
+  if (req.method === 'POST' && most > 100_000) {
+    const hn = cleanNumber(req.headers['x-number'])
+    const me = accountEmailOf(req) || (/^\d{9,15}$/.test(hn) && tokenOk(hn, readMeta(hn), req.headers['x-token']) ? hn : '')
+    const stop = (code, o) => { res.setHeader('Connection', 'close'); req.resume(); return send(res, code, o) }
+    if (!me && !url.pathname.startsWith('/api/support/')) return stop(401, { error: 'bad_token', message: 'Log in to Zonara first.' })
+    const key = me || 'ip:' + ip, n = sendingNow.get(key) || 0
+    if (n >= 8) return stop(429, { error: 'too_many', message: 'Too many files at the same time. Wait a moment and try again.' })
+    sendingNow.set(key, n + 1)
+    doneSending = () => { const k = (sendingNow.get(key) || 1) - 1; if (k > 0) sendingNow.set(key, k); else sendingNow.delete(key) }
+  }
+  const body = req.method !== 'POST' ? Object.fromEntries(url.searchParams)
+    : isFile ? { file: await readFile(req, most), device: url.searchParams.get('device') || '', did: url.searchParams.get('device') || '' } : await readBody(req, most)
+  doneSending()
   // the app sends number / token in headers (they stay out of URLs and logs); the old way (body / query) still works
   if (req.headers['x-number'] && body.number == null) body.number = String(req.headers['x-number']).slice(0, 20)
   if (req.headers['x-id'] && body.id == null) body.id = String(req.headers['x-id']).slice(0, 40)
@@ -1562,6 +1599,8 @@ async function handle(req, res) {
         const n = cleanNumber(body.number)
         if (!/^\d{9,15}$/.test(n)) return send(res, 400, { error: 'bad_number', message: 'Enter the number with its country code, like 94711234567.' })
         if (sharedLimited('pair', ip, body.did || n)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
+        // one number for itself: its owner's phone may not be filled with codes from many other phones
+        if (rateLimited('pairn:' + n, 10)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
         if (deviceRateLimited(String(body.did || '').slice(0, 80))) return send(res, 429, { error: 'too_many', message: 'Too many linking attempts from this phone. Wait a while and try again.' })
 
         const meta = readMeta(n)

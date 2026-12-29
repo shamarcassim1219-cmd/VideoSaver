@@ -276,6 +276,19 @@ try {
     ok(n0.c === 200 && nm.startsWith('notice-') && (await fetch(`${B}/api/notice/img?name=${nm}`)).status === 200, 'photo of a notification ' + n0.c)
     const up = path.dirname(findFile(R, nm)); fs.writeFileSync(path.join(up, 'slip-secret.jpg'), 'x'.repeat(200)); fs.writeFileSync(path.join(up, 'sup-secret.jpg'), 'x'.repeat(200))
     for (const x of ['slip-secret.jpg', 'sup-secret.jpg', '../accounts.json', 'notice-/../slip-secret.jpg', '']) ok((await fetch(`${B}/api/notice/img?name=${encodeURIComponent(x)}`)).status === 404, 'open to strangers: ' + x) }
+  // big files: only from people who are logged in, only so many at the same time, and nothing that keeps the server busy
+  { const big = 'x'.repeat(3_000_000), t0 = Date.now()
+    for (const r of ['/api/soundsticker', '/api/chatvideo', '/api/videocall', '/api/videocall/file', '/api/chat/send-media', '/api/pay/submit', '/api/friends/send', '/api/tgu/media']) {
+      const a = await call(r, { body: { media: big, number: NA, token: 'x' }, head: { 'x-number': NA, 'x-token': 'x' } }).catch(() => ({ c: 0 })); ok([0, 401, 403].includes(a.c), 'a big file from nobody ' + r + ' ' + a.c) }
+    const many = await Promise.all(Array.from({ length: 30 }, () => call('/api/friends/send', { token: TO, dev: 'android-audit-phone-000o', body: { with: 'all', text: big }, fresh: false }).catch(() => ({ c: 0 })))); ok(many.every((x) => x.c < 500), 'many big files ' + many.map((x) => x.c))
+    const tangle = await call('/api/friends/send', { token: TA, dev: D, body: '{"a":' + '['.repeat(2_000_000) }).catch(() => ({ c: 0 })), lists = await call('/api/friends/send', { token: TA, dev: D, body: '{"a":[' + '[],'.repeat(900_000) + '[]]}' }).catch(() => ({ c: 0 }))
+    ok(tangle.c < 500 && lists.c < 500 && Date.now() - t0 < 40_000, 'lists inside lists ' + tangle.c + ' ' + lists.c)
+    ok((await call('/api/platforms')).c === 200, 'the server died of big files')
+    const si = 'මල'.repeat(30_000), L = await call('/api/support/new', { token: TO, dev: 'android-audit-phone-000o', body: { type: 'report', subject: 'Other', text: si } }); ok(L.c === 200 && !L.t.includes('\uFFFD'), 'Sinhala letters broke on the way ' + L.c)
+    const pic = Buffer.concat([Buffer.from('ffd8ffe0', 'hex'), Buffer.alloc(400, 7)]).toString('base64'), S9 = (await call('/api/support/new', { token: TO, dev: 'android-audit-phone-000o', body: { type: 'help', text: 'photos' } })).j?.thread?.id
+    let full = 0, sent = 0; for (let i = 0; i < 22; i++) { const x = await call('/api/support/send', { token: TO, dev: 'android-audit-phone-000o', body: { id: S9, text: 'p', image: pic } }); if (x.c === 429) full++; else if (x.c === 200) sent++ }
+    ok(sent >= 10 && sent <= 15 && full >= 7, 'photos in the help chat ' + sent + ' ' + full)
+    if (process.platform !== 'win32') ok(((fs.statSync(path.join(R, 'support.json')).mode) & 0o077) === 0, 'the files are open to other users of the machine') }
   // 7. wrong admin keys are stopped
   let lock = 0; for (let i = 0; i < 9; i++) if ((await call('/admin/me', { head: { 'x-admin-key': 'no' + i }, fresh: false })).c === 429) lock++
   ok(lock >= 3, 'admin key can be guessed without a limit')

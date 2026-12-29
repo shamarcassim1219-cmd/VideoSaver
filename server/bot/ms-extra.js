@@ -248,6 +248,14 @@ const answering = new Set()
 // who is typing right now, for a few seconds after each key ('<thread>:user' / '<thread>:admin'); only in memory
 const typingAt = new Map()
 const setTyping = (id, who) => { typingAt.set(`${id}:${who}`, now()); if (typingAt.size > 500) for (const [k, v] of typingAt) if (now() - v > 6000) typingAt.delete(k) }
+// a real person never needs more; without it one account could fill the disk with photos
+const chatHits = new Map()
+function chatFast(who, photo) {
+  const t = now(), over = (k, max) => { const l = (chatHits.get(k) || []).filter((x) => t - x < 10 * 60_000); if (l.length < max) l.push(t); else { chatHits.set(k, l); return true } chatHits.set(k, l); return false }
+  if (chatHits.size > 3000) for (const [k, v] of chatHits) if (t - (v[v.length - 1] || 0) > 10 * 60_000) chatHits.delete(k)
+  return over('m|' + who, 80) || (photo && over('p|' + who, 15))
+}
+const SLOW = { error: 'too_many', message: 'Too many messages. Wait a few minutes and try again.' }
 const isTyping = (id, who) => now() - (typingAt.get(`${id}:${who}`) || 0) < 6000
 /** What the server itself knows about the customer of this chat, for the AI: nothing here comes from what they typed. */
 export function customerFacts(t) {
@@ -472,6 +480,7 @@ export async function appExtra(req, res, url, body) {
     const type = body.type === 'help' ? 'help' : 'report'
     const text = String(body.text || '').trim()
     if (!text && !body.image) return send(res, 400, { error: 'empty', message: 'Write your message.' }), true
+    if (chatFast(acc || dev, !!body.image)) return send(res, 429, SLOW), true
     const open = sup.threads.filter((t) => isMine(t) && t.status === 'open')
     if (open.length >= 5) return send(res, 429, { error: 'too_many', message: 'You already have 5 open messages. Wait for a reply first.' }), true
     if (type === 'help') {
@@ -513,6 +522,7 @@ export async function appExtra(req, res, url, body) {
   if (p === '/api/support/send' && req.method === 'POST') {
     const t = mine(body.id)
     if (!t) return send(res, 404, { error: 'not_found' }), true
+    if (chatFast(acc || dev, !!body.image)) return send(res, 429, SLOW), true
     const text = String(body.text || '').trim()
     let img = ''
     if (body.image) { const r = savePicture(body.image, 'sup'); if (r.error) return send(res, 400, BAD_PIC), true; img = r.name }

@@ -700,5 +700,5 @@ export function zenProfilePage(res, url) {
     'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'" })
   res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${u ? '@' + u.name + ' · ' : ''}Zonara</title>
 <style>body{margin:0;font-family:system-ui,sans-serif;background:#f4f1ea;color:#17231d;text-align:center;padding:48px 28px}img,.f{width:120px;height:120px;border-radius:50%;object-fit:cover;margin:0 auto}.f{background:#1b8059;color:#fff;font:800 52px/120px system-ui}h1{margin:16px 0 4px;font-size:24px}p{color:#667;margin:0 0 30px}.b{display:block;max-width:320px;margin:12px auto;padding:15px;border-radius:30px;background:#1b8059;color:#fff;text-decoration:none;font-weight:700}.l{background:#e3efe9;color:#1b8059}</style>
-${who}<a class="b" href="https://github.com/shamarcassim1219-cmd/VideoSaver/releases/latest">Download Zonara</a>${open}`)
+${who}<a class="b" href="https://zanebot.online/download">Download Zonara</a>${open}`)
 }
