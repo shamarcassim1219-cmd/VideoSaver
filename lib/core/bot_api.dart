@@ -217,6 +217,8 @@ class BotApi {
   static List<Map<String, dynamic>> linkCache = const [];
   Future<List<Map<String, dynamic>>> links() async =>
       linkCache = [for (final l in ((await _call('/api/links'))['links'] as List?) ?? const []) (l as Map).cast<String, dynamic>()];
+  /// Settings > How to use: videos from Shamar, with title, text and thumbnail.
+  Future<List<Map<String, dynamic>>> howTo() async => [for (final v in ((await _call('/api/howto'))['videos'] as List?) ?? const []) (v as Map).cast<String, dynamic>()];
   /// The pairing code stops working, so another number can be typed. The server refuses when the number is linked already.
   Future<void> cancelPair() => api('/api/pair/cancel', body: const {});
   String platformLogoUrl(String key, num v) => '${Config.botServer}/api/platforms/logo?k=$key&v=$v';

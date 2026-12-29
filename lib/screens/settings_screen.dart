@@ -23,6 +23,7 @@ import '../core/wa_push.dart';
 import '../core/z_logo.dart';
 import '../music/social.dart';
 import 'auth_screen.dart';
+import 'howto_page.dart';
 import 'invite_screen.dart';
 import 'shell.dart';
 import 'contact_screen.dart';
@@ -164,6 +165,7 @@ class SettingsScreen extends StatelessWidget {
               ]),
               const SizedBox(height: 14),
               _Group(rows: [
+                _Row(Icons.smart_display_rounded, tx('How to use'), '', () => _open(context, const HowToPage())),
                 _Row(Icons.support_agent_rounded, tr('help'), '', () => _open(context, const ContactScreen()), badge: SupportUnread.I.value + SupportUnread.I.reports),
                 if (isIos) _Row(Icons.system_update_rounded, tx('Update'), '', () => _open(context, IphoneUpdatePage(updater: appUpdater))),
                 _Row(Icons.description_rounded, tx('Terms'), '', () => _open(context, const TermsScreen())),

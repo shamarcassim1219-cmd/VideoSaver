@@ -1295,4 +1295,6 @@ const Map<String, List<String>> kUi = {
   'A page that shows what is free': ['මොනවද free කියලා පෙන්නන page එකක්', 'எது இலவசம் என்று காட்டும் பக்கம்'],
   'Liked by {n}': ['Like කළ අය {n}', 'Like செய்தவர்கள் {n}'],
   'Like a status, see who liked yours. The next one comes by itself.': ['Status එකක් like කරන්න, ඔයාගේ එක like කළේ කවුද බලන්න. ඊළඟ එක ඉබේම එනවා.', 'Status-ஐ like செய்யுங்கள், உங்களுடையதை யார் like செய்தார் என்று பாருங்கள். அடுத்தது தானாக வரும்.'],
+  'How to use': ['පාවිච්චි කරන හැටි', 'எப்படி பயன்படுத்துவது'],
+  'Videos will come here soon': ['Videos ඉක්මනින් මෙතනට එනවා', 'Videos விரைவில் இங்கே வரும்'],
 };

@@ -858,7 +858,7 @@ class _AppTileState extends State<_AppTile> {
                 Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                   x.logo == null
                       ? Icon(x.icon, size: 28, color: on ? VC.on : VC.icon)
-                      : ClipOval(child: Image.network(x.logo!, width: 30, height: 30, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Icon(x.icon, size: 28, color: on ? VC.on : VC.icon))),
+                      : ClipOval(child: LogoPic(x.logo!, size: 30, icon: Icon(x.icon, size: 28, color: on ? VC.on : VC.icon))),
                   const SizedBox(height: 7),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 8),

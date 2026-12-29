@@ -131,6 +131,21 @@ class SnowLayer extends StatelessWidget {
       ]);
 }
 
+/// For the State of a page for reading (messages): no snow falls over its words while it is open.
+mixin NoSnow<T extends StatefulWidget> on State<T> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => SnowLayer.clear.value++);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.addPostFrameCallback((_) => SnowLayer.clear.value--);
+    super.dispose();
+  }
+}
+
 /// A small Santa hat, drawn with paths (no image file). Its heavy tip hangs over to the other side and swings slowly,
 /// as if it is about to fall off.
 class SantaHat extends StatefulWidget {

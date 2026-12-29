@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../screens/buy_screen.dart';
@@ -48,6 +49,26 @@ String featureName(String key) => switch (key) {
       _ => key,
     };
 
+/// The admin's own logo. It is kept on the phone, and the icon stands there until it has come: the place is never empty.
+class LogoPic extends StatelessWidget {
+  final String url;
+  final double size;
+  final Widget icon;
+  const LogoPic(this.url, {super.key, required this.size, required this.icon});
+
+  @override
+  Widget build(BuildContext context) => CachedNetworkImage(
+        imageUrl: url,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        fadeInDuration: const Duration(milliseconds: 120),
+        fadeOutDuration: Duration.zero,
+        placeholder: (_, __) => Center(child: icon),
+        errorWidget: (_, __, ___) => Center(child: icon),
+      );
+}
+
 /// The round logo of WhatsApp / Telegram: the admin's own picture when there is one, otherwise the icon.
 class PlatformLogo extends StatelessWidget {
   final String platform;
@@ -64,7 +85,7 @@ class PlatformLogo extends StatelessWidget {
       height: size,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(color: VC.soft, shape: BoxShape.circle),
-      child: v > 0 ? Image.network(BotApi.I.platformLogoUrl(platform, v), fit: BoxFit.cover, errorBuilder: (_, __, ___) => icon) : icon,
+      child: v > 0 ? LogoPic(BotApi.I.platformLogoUrl(platform, v), size: size, icon: icon) : icon,
     );
   }
 }

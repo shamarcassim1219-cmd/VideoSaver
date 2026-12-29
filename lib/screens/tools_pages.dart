@@ -26,6 +26,7 @@ import '../core/nav.dart';
 import '../core/pill_nav.dart';
 import '../core/account_api.dart';
 import '../core/bot_api.dart';
+import '../core/christmas.dart';
 import '../core/chat_lang.dart';
 import '../core/downloads.dart';
 import '../core/flow.dart';
@@ -1579,7 +1580,7 @@ class ChatPage extends StatefulWidget {
   State<ChatPage> createState() => _ChatPageState();
 }
 
-class _ChatPageState extends State<ChatPage> {
+class _ChatPageState extends State<ChatPage> with NoSnow {
   List<Map> _msgs = [];
   final ValueNotifier<int> _msgsTick = ValueNotifier<int>(0); // an open "Message info" follows it
   bool _loading = true, _sending = false;
@@ -3260,11 +3261,11 @@ class _ChatPageState extends State<ChatPage> {
           margin: const EdgeInsets.symmetric(vertical: 8),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
           decoration: BoxDecoration(
-            color: VC.dark ? const Color(0xFF29292A) : Colors.white.withAlpha(215),
+            color: VC.dark ? VC.soft : Colors.white,
             borderRadius: BorderRadius.circular(10),
             boxShadow: [BoxShadow(color: Colors.black.withAlpha(18), blurRadius: 2, offset: const Offset(0, 1))],
           ),
-          child: Text(_dayLabel(ms), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: VC.dark ? Colors.white70 : VC.sub)),
+          child: Text(_dayLabel(ms), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: VC.sub)),
         ),
       );
 
@@ -3376,9 +3377,9 @@ class _ChatPageState extends State<ChatPage> {
     final at = ((m['at'] as num?) ?? 0).toInt();
     final who = (m['who'] ?? '').toString();
     // ours: a light tint of the app's colour, so that everything inside (bars, buttons, links) stays easy to see on it
-    final bg = me ? (VC.dark ? const Color(0xFF4A4336) : const Color(0xFFF0E1C6)) : (VC.dark ? const Color(0xFF262627) : Colors.white);
+    final bg = me ? VC.mine : VC.theirs;
     final ink = VC.text;
-    final sub = VC.dark ? Colors.white60 : const Color(0xFF5F6169);
+    final sub = VC.dark ? const Color(0xFFD2CEC6) : const Color(0xFF544C41);
     const r = Radius.circular(20), near = Radius.circular(7);
     final bubble = Container(
       constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.76),
@@ -3472,11 +3473,11 @@ class _ChatPageState extends State<ChatPage> {
           Padding(
             padding: kind == 'image' || kind == 'video' ? const EdgeInsets.fromLTRB(5, 0, 5, 0) : EdgeInsets.zero,
             child: deleted
-                ? Text(text, style: TextStyle(fontSize: 15, color: sub, height: 1.25, fontStyle: FontStyle.italic))
+                ? Text(text, style: TextStyle(fontSize: 16, color: sub, height: 1.3, fontStyle: FontStyle.italic))
                 : _LinkText(
                     text: text,
-                    style: TextStyle(fontSize: 15, color: ink, height: 1.25),
-                    linkColor: VC.dark ? const Color(0xFF53BDEB) : const Color(0xFF027EB5),
+                    style: TextStyle(fontSize: 16, color: ink, height: 1.32),
+                    linkColor: VC.dark ? const Color(0xFF7CCDF5) : const Color(0xFF02689A),
                     onOpen: (u) {
                       // TikTok / Instagram / Facebook links: offer the download straight away
                       if (Downloads.siteOf(u).isNotEmpty) {
@@ -3492,7 +3493,7 @@ class _ChatPageState extends State<ChatPage> {
             margin: const EdgeInsets.only(top: 6),
             padding: const EdgeInsets.only(top: 5),
             decoration: BoxDecoration(border: Border(top: BorderSide(color: sub.withAlpha(70)))),
-            child: Text(me ? other : text0, style: TextStyle(fontSize: 13, height: 1.35, color: sub)),
+            child: Text(me ? other : text0, style: TextStyle(fontSize: 14, height: 1.35, color: sub)),
           ),
         const SizedBox(height: 1),
         Align(
@@ -3508,7 +3509,7 @@ class _ChatPageState extends State<ChatPage> {
                   child: Text(hist.isEmpty ? 'edited' : tx('edited · see before'), style: TextStyle(fontSize: 11, color: hist.isEmpty ? sub : VC.green, fontStyle: FontStyle.italic)),
                 ),
               ),
-            Text(TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch(at)).format(context), style: TextStyle(fontSize: 11, color: sub)),
+            Text(TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch(at)).format(context), style: TextStyle(fontSize: 11.5, color: sub)),
             if (me) ...[
               const SizedBox(width: 3),
               _ticks(m['st'], sub),
@@ -4555,7 +4556,7 @@ class _VoiceBubbleState extends State<_VoiceBubble> {
     final playing = vc?.value.isPlaying ?? false;
     final frac = total.inMilliseconds == 0 ? 0.0 : (pos.inMilliseconds / total.inMilliseconds).clamp(0.0, 1.0);
     final showSecs = playing || pos > Duration.zero ? pos.inSeconds : (total.inSeconds > 0 ? total.inSeconds : widget.secs);
-    final wave = widget.me ? (VC.dark ? Colors.white60 : const Color(0xFFB59F78)) : VC.sub;
+    final wave = widget.me ? (VC.dark ? const Color(0xFFD2CEC6) : const Color(0xFF9A8258)) : VC.sub;
     return SizedBox(
       width: 218,
       child: Row(children: [

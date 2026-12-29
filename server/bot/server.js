@@ -14,7 +14,7 @@ import { initTgUser, startTgPlus, tgUserApp, tgUserAdmin, tguOf } from './tguser
 import { initZen, zenApp, zenAdmin, zenForget, zenPush, zenProfilePage, zenPeople } from './zenchat.js'
 import { initMusic, musicApp, musicAdmin, musicForget, musicOpen } from './music.js'
 import { communityAdmin } from './community.js'
-import { initGuide, guidePublic, guideFile, guideAdmin } from './guide.js'
+import { initGuide, guidePublic, guideFile, guideAdmin, howtoList, howtoFile, howtoAdmin } from './guide.js'
 import { hereSaw, hereBeat, hereNow, hereCount } from './here.js'
 import { pubLinks, reportTo, allLinks, setLinks, initPlatforms, platformOn, platformFull, FULL_MSG, pubPlatforms, setPlatform, sendPlatformLogo, addAdminSession, adminSessionOf, listAdminSessions, removeAdminSessions, adminTopic } from './platforms.js'
 import { opsAdmin, watchOps } from './opslink.js'
@@ -676,6 +676,7 @@ async function adminRoute(req, res, url, clientIp) {
     if (url.pathname === '/admin/music') return musicAdmin(req, res, url, req.method === 'POST' ? await readBody(req, 20_000) : {})
     // the "How to install" video of the website
     if (url.pathname === '/admin/guide' || url.pathname === '/admin/guide/src' || url.pathname === '/admin/guide/strip' || url.pathname === '/admin/guide/upload') return guideAdmin(req, res, url, { send, readBody, readFile, base: GUIDE_BASE })
+    if (/^\/admin\/howto(\/(src|strip|upload|file))?$/.test(url.pathname)) return howtoAdmin(req, res, url, { send, readBody, readFile, base: GUIDE_BASE })
     if (url.pathname === '/admin/community' || url.pathname === '/admin/community/file') return communityAdmin(req, res, url, req.method === 'POST' ? await readBody(req, 5_000_000) : Object.fromEntries(url.searchParams), (f) => sendBytes(req, res, f))
     if (url.pathname === '/admin/zen' || url.pathname === '/admin/zen/file') return zenAdmin(req, res, url, req.method === 'POST' ? await readBody(req, 20_000) : Object.fromEntries(url.searchParams), (f) => sendBytes(req, res, f))
     // the links on the app's Contact page
@@ -1271,6 +1272,8 @@ async function handle(req, res) {
     return send(res, 200, guidePublic(GUIDE_BASE))
   }
   if (url.pathname.startsWith('/guide/')) return guideFile(req, res, url)
+  if (url.pathname === '/api/howto') return send(res, 200, howtoList(GUIDE_BASE))      // Settings > How to use
+  if (url.pathname.startsWith('/howto/')) return howtoFile(req, res, url)
   if (url.pathname.startsWith('/admin/')) {
     if (req.method !== 'OPTIONS' && adminRateLimited(ip)) {
       res.setHeader('Retry-After', '60')

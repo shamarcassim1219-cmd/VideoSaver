@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../core/bot_api.dart';
+import '../core/christmas.dart';
 import '../core/config.dart';
 import '../core/lang.dart';
 import '../core/look.dart';
@@ -37,7 +38,7 @@ class HelpChatScreen extends StatefulWidget {
   State<HelpChatScreen> createState() => _HelpChatScreenState();
 }
 
-class _HelpChatScreenState extends State<HelpChatScreen> {
+class _HelpChatScreenState extends State<HelpChatScreen> with NoSnow {
   static String _lastId = '', _lastAcc = ''; // the chat that was open the last time: it is there at once
   static String get _acc => '${BotApi.I.headers}';
   String? _id;
@@ -570,14 +571,14 @@ class _ThreadScreenState extends State<ThreadScreen> {
 
   Widget _bubble(Map m) {
     final me = m['from'] == 'user', at = _when(m), key = at.millisecondsSinceEpoch;
-    final text = (m['text'] ?? '').toString(), style = TextStyle(fontSize: 14.5, height: 1.4, color: me ? VC.on : VC.text);
+    final text = (m['text'] ?? '').toString(), style = TextStyle(fontSize: 15.5, height: 1.42, fontWeight: me ? FontWeight.w500 : FontWeight.w400, color: me ? VC.on : VC.text);
     String two(int x) => x.toString().padLeft(2, '0');
     final box = Container(
       margin: const EdgeInsets.symmetric(vertical: 4),
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
       constraints: BoxConstraints(maxWidth: math.min(420, MediaQuery.sizeOf(context).width * 0.76)),
       decoration: BoxDecoration(
-        color: me ? null : VC.card,
+        color: me ? null : VC.theirs,
         gradient: me ? VC.fillG : null,
         borderRadius: BorderRadius.only(topLeft: const Radius.circular(20), topRight: const Radius.circular(20), bottomLeft: Radius.circular(me ? 20 : 6), bottomRight: Radius.circular(me ? 6 : 20)),
       ),
@@ -599,7 +600,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
             _Steps(text, style, steps: !me),
         const SizedBox(height: 2),
         Row(mainAxisSize: MainAxisSize.min, children: [
-          Text('${two(at.hour)}:${two(at.minute)}', style: TextStyle(fontSize: 10.5, color: me ? VC.on.withAlpha(180) : VC.sub)),
+          Text('${two(at.hour)}:${two(at.minute)}', style: TextStyle(fontSize: 11.5, color: me ? VC.on.withAlpha(200) : VC.sub)),
           if (me) ...[SizedBox(width: 4), Icon(m['bad'] == true ? Icons.error_rounded : m['out'] != null ? Icons.schedule_rounded : Icons.done_rounded, size: 13, color: m['bad'] == true ? Color(0xFFD8453C) : VC.on.withAlpha(180))],
         ]),
       ]),

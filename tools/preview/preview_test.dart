@@ -53,6 +53,7 @@ import 'package:videosaver/screens/blocked_screen.dart';
 import 'package:videosaver/screens/login_ask.dart';
 import 'package:videosaver/screens/login_wait_screen.dart';
 import 'package:videosaver/screens/photo_editor.dart';
+import 'package:videosaver/screens/howto_page.dart';
 import 'package:videosaver/screens/settings_screen.dart';
 import 'package:videosaver/screens/notify_page.dart';
 import 'package:videosaver/core/wa_push.dart';
@@ -116,6 +117,8 @@ bool _stuck = false; // the server does not answer about chats
 int _fail = 0; // the next chats answer 502
 final _t0 = DateTime.now().millisecondsSinceEpoch; // statuses keep their time between two requests
 bool _pick = false; // a chat with many messages
+bool _noPro = false; // a free account with a linked number
+List<Map>? _how; // the videos of Settings > How to use
 Map? _fwd, _seenA; // what was forwarded; what the server says about a last seen
 bool _rt = false; // chats with somebody typing, a status ring, a group
 Future<http.Response> _font(http.Request r) async => http.Response.fromStream(await _net.send(http.Request('GET', r.url)));
@@ -282,6 +285,7 @@ final _mock = MockClient((r) async {
   }
   if (p == '/api/account/google') return _j({'ok': true, 'wait': 'device', 'left': 180, 'email': 'ni••••@gmail.com', 'poll': 'p' * 64});
   if (p == '/api/account/me') return _j({'ok': true, 'account': {'email': 'nimal@gmail.com', 'tier': 'pro'}});
+  if (p == '/api/howto') return _how == null ? http.Response('x', 502) : _j({'ok': true, 'videos': _how});
   if (p == '/api/platforms') return _j({'ok': true, 'platforms': {'wa': {'on': true, 'logo': 0, 'full': _full}, 'tg': {'on': true, 'logo': 0, 'full': false}}});
   if (p == '/api/status' && _managing) return _j({'status': 'connected', 'settings': {'download': true}, 'stats': {}, 'texts': {}, 'plan': {'type': 'paid', 'until': now + 86400000, 'now': now, 'active': true}});
   if (p == '/api/status') return _j({'status': 'pairing', 'code': 'K7QM-4XRD', 'pairLeft': 161000, 'plan': {'type': 'new', 'until': 0, 'now': now, 'active': true}});
@@ -307,6 +311,7 @@ final _mock = MockClient((r) async {
     debugPrint('CHAT-POST $p ${r.body}');
     return _j({'ok': true, 'synced': true});
   }
+  if (_noPro && (p == '/api/chats' || p == '/api/statuses')) return http.Response(jsonEncode({'error': 'need_pro', 'message': 'x'}), 402, headers: {'content-type': 'application/json'});
   if (_stuck && (p == '/api/chats' || p == '/api/chat')) return _gate.future;
   if (_fail > 0 && p == '/api/chat') {
     _fail--;
@@ -1332,6 +1337,49 @@ void main() {
       expect(find.text(w), findsOneWidget);
     });
   }
+  // messages in the light look, and the same chat in the dark one: both must be easy to read
+  for (final light in const [true, false]) {
+    shot('rt_read_${light ? 'light' : 'dark'}', () { _rt = _pick = true; VC.apply(!light); return const ChatsPage(); }, then: (t) async {
+      addTearDown(() { _rt = _pick = false; VC.apply(true); });
+      await t.tap(find.text('Nimali').last);
+      await _wait(t, 12);
+      expect(SnowLayer.clear.value, 1); // no snow over messages
+      await t.pageBack();
+      await _wait(t, 6);
+      expect(SnowLayer.clear.value, 0);
+      await t.tap(find.text('Nimali').last);
+      await _wait(t, 12);
+    });
+  }
+  // a free account: the card on Home stays the normal one, without a word about buying
+  shot('ho_free', () { _managing = _noPro = true; return const Scaffold(body: HomeScreen()); }, then: (t) async {
+    addTearDown(() => _managing = _noPro = false);
+    await _wait(t, 10);
+    expect(find.text('All read'), findsOneWidget);
+    expect(find.textContaining('Upgrade'), findsNothing);
+    expect(find.textContaining('Buy'), findsNothing);
+    expect(find.descendant(of: find.byType(LogoPic), matching: find.byType(Icon)).evaluate().length, find.byType(LogoPic).evaluate().length);
+  });
+  List<Map> how() => [
+        {'id': 'a', 'title': 'WhatsApp link කරන හැටි', 'text': 'Number එක දාලා code එක WhatsApp එකට දෙන්න. තත්පර 30යි යන්නේ.\n\nWhatsApp > Linked devices', 'w': 720, 'h': 1280, 'secs': 74.2, 'cover': 'https://x.test/a.jpg', 'files': [{'q': 720, 'url': 'https://x.test/a.mp4', 'size': 1}, {'q': 480, 'url': 'https://x.test/b.mp4', 'size': 1}]},
+        {'id': 'b', 'title': 'Songs', 'text': '', 'w': 1280, 'h': 720, 'secs': 9, 'cover': 'https://x.test/b.jpg', 'files': [{'q': 720, 'url': 'https://x.test/c.mp4', 'size': 1}]},
+      ];
+  shot('ht_list', () { _how = how(); return const Scaffold(body: SettingsScreen()); }, then: (t) async {
+    addTearDown(() => _how = null);
+    await t.tap(find.text('How to use'));
+    await _wait(t, 8);
+    expect(find.text('Songs'), findsOneWidget);
+    expect(find.text('1:14'), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/ht_list0.png'));
+    await t.tap(find.text('WhatsApp link කරන හැටි'));
+    await _wait(t, 8);
+    expect(find.byIcon(Icons.refresh_rounded), findsOneWidget); // there is no player in this test: it says so and can be tried again
+    expect(find.textContaining('Linked devices'), findsOneWidget);
+  });
+  shot('ht_empty', () { _how = []; return const HowToPage(); }, then: (t) async {
+    addTearDown(() => _how = null);
+    expect(find.text('Videos will come here soon'), findsOneWidget);
+  });
   shot('rt_leave', () { _rt = true; return const ChatsPage(); }, then: (t) async {
     addTearDown(() => _rt = false);
     await t.longPress(find.text('Office'));

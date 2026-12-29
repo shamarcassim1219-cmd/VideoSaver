@@ -9,6 +9,7 @@ const [TA, A] = acc('a@audit.test'), [TB, C] = acc('b@audit.test'), [TO, O] = ac
 fs.writeFileSync(path.join(R, 'accounts.json'), JSON.stringify({ byEmail: { [A.email]: A, [C.email]: C, [O.email]: O } }))
 const src = fs.readFileSync('./server.js', 'utf8') + fs.readFileSync('./ms-extra.js', 'utf8') + fs.readFileSync('./accounts.js', 'utf8') + fs.readFileSync('./rewards.js', 'utf8')
 const routes = [...new Set([...src.matchAll(/'(\/(?:api|admin)\/[a-z0-9/-]*[a-z0-9])'/g)].map((m) => m[1]))]
+routes.push(...['', '/src', '/strip', '/upload', '/file'].map((x) => '/admin/howto' + x))   // written as one pattern in server.js
 // a bot of account A on the server's disk; B will try to get it with A's own bot key
 const NA = '94722222222', KA = crypto.randomBytes(24).toString('hex'), accOf = (e) => 'acc-' + sha('zanebot-account|' + e).slice(0, 40)
 const makeBot = () => { fs.mkdirSync(path.join(S, NA), { recursive: true }); fs.writeFileSync(path.join(S, NA, 'meta.json'), JSON.stringify({ token: KA, created: now, acc: accOf('a@audit.test'), device: 'android-audit-phone-000a' })) }
@@ -46,7 +47,7 @@ try {
     ok([401, 429].includes(a.c) && [401, 429].includes(b.c), `${m} ${r} open without the admin key: ${a.c} ${b.c}`)
   }
   // 2. every app route with nobody logged in
-  const open = /^\/api\/(account\/|ios\/|support\/|platforms|links$|logo|site$|guide$|web\/tools$|info$|offers$|language$|tgu?\/(file|photo)$|dl\/)/
+  const open = /^\/api\/(account\/|ios\/|support\/|platforms|links$|logo|site$|guide$|howto$|web\/tools$|info$|offers$|language$|tgu?\/(file|photo)$|dl\/)/
   for (const r of routes.filter((x) => x.startsWith('/api/') && !open.test(x))) for (const m of ['GET', 'POST']) {
     const a = await call(r, { method: m, body: m === 'POST' ? { number: '94711111111', token: 'x' } : undefined })
     ok([401, 403, 404, 405, 429].includes(a.c), `${m} ${r} answers without a login: ${a.c} ${a.t.slice(0, 80)}`)

@@ -10,6 +10,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:record/record.dart';
 
 import '../core/bot_api.dart';
+import '../core/christmas.dart';
 import '../core/downloads.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
@@ -225,7 +226,7 @@ class TguChatPage extends StatefulWidget {
   State<TguChatPage> createState() => _TguChatPageState();
 }
 
-class _TguChatPageState extends State<TguChatPage> {
+class _TguChatPageState extends State<TguChatPage> with NoSnow {
   List<Map<String, dynamic>> _msgs = []; // oldest first
   bool _loading = true, _older = false, _more = true, _sending = false, _ghost = false;
   String _err = '';
@@ -562,7 +563,7 @@ class _TguChatPageState extends State<TguChatPage> {
 
   Widget _bubble(Map<String, dynamic> m) {
     final mine = m['o'] == 1, gone = m['x'] == 1, text = tgCaption(m), name = (m['n'] ?? '').toString(), re = m['r'] as Map?, rx = ((m['rx'] as List?) ?? const []).cast<List>();
-    final fg = mine ? VC.on : VC.text, soft = mine ? VC.on.withAlpha(180) : VC.sub;
+    final fg = VC.text, soft = mine ? VC.text.withAlpha(205) : VC.sub;
     return Align(
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
       child: GestureDetector(
@@ -572,8 +573,7 @@ class _TguChatPageState extends State<TguChatPage> {
           padding: const EdgeInsets.fromLTRB(13, 9, 13, 7),
           constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
           decoration: BoxDecoration(
-            color: mine ? null : VC.card,
-            gradient: mine ? VC.fillG : null,
+            color: mine ? VC.mine : VC.theirs,
             borderRadius: BorderRadius.only(topLeft: const Radius.circular(20), topRight: const Radius.circular(20), bottomLeft: Radius.circular(mine ? 20 : 6), bottomRight: Radius.circular(mine ? 6 : 20)),
             border: gone ? Border.all(color: VC.red.withAlpha(150)) : null,
           ),
@@ -588,7 +588,7 @@ class _TguChatPageState extends State<TguChatPage> {
                 child: Text('${re['t']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: soft)),
               ),
             if (m['f'] is Map) TgMedia(key: ValueKey((m['f'] as Map)['id']), f: m['f'] as Map, mine: mine, text: (m['t'] ?? '').toString()),
-            if (text.isNotEmpty) Padding(padding: EdgeInsets.only(top: m['f'] is Map ? 6 : 0), child: Text(text, style: TextStyle(color: fg, fontSize: 15, height: 1.35))),
+            if (text.isNotEmpty) Padding(padding: EdgeInsets.only(top: m['f'] is Map ? 6 : 0), child: Text(text, style: TextStyle(color: fg, fontSize: 16, height: 1.34))),
             const SizedBox(height: 2),
             Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 6, runSpacing: 4, children: [
               for (final x in rx)
@@ -597,7 +597,7 @@ class _TguChatPageState extends State<TguChatPage> {
                   decoration: BoxDecoration(color: fg.withAlpha(x[2] == 1 ? 50 : 22), borderRadius: BorderRadius.circular(12)),
                   child: Text('${x[0]}${(x[1] as num) > 1 ? ' ${x[1]}' : ''}', style: TextStyle(fontSize: 12, color: fg)),
                 ),
-              Text('${m['ed'] == 1 ? '${tx('edited')} · ' : ''}${tgWhen(m['at'] as num?)}', style: TextStyle(fontSize: 10.5, color: soft)),
+              Text('${m['ed'] == 1 ? '${tx('edited')} · ' : ''}${tgWhen(m['at'] as num?)}', style: TextStyle(fontSize: 11.5, color: soft)),
             ]),
           ]),
         ),
