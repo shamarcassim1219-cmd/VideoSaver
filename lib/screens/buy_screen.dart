@@ -114,7 +114,7 @@ class _BuyScreenState extends State<BuyScreen> {
 
   static const _kinds = ['wa', 'tg', 'both'];
   String? _shown; // the part of the page that was chosen
-  List<String> get _have => [for (final k in _kinds) if (_offers.asMap().keys.any((i) => _kind(i) == k)) k];
+  List<String> get _have => [for (final k in _kinds) if ((k != 'tg' || (BotApi.platformCache['tg'] as Map?)?['on'] != false) && _offers.asMap().keys.any((i) => _kind(i) == k)) k]; // Telegram alone is not sold while it is off
   String get _now {
     final have = _have;
     if (_shown != null && have.contains(_shown)) return _shown!;

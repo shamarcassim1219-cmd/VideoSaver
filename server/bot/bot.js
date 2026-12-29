@@ -837,6 +837,22 @@ const spamTrack = new Map()
     try { writeSecure(STATUS_FILE, statusLog) } catch {}
   }
   const pruneStatuses = () => { const now = Date.now(); statusLog = statusLog.filter((x) => x.del ? now - x.del < STATUS_DEL_KEEP : now - x.at < STATUS_KEEP) }
+  // a heart on a status: mine on somebody's, or somebody's on mine. True = it was one.
+  const statusLike = (m, r) => {
+    const e = r?.key?.id && statusLog.find((x) => x.id === r.key.id)
+    if (!e) return r?.key?.remoteJid === 'status@broadcast'
+    const text = String(r.text || '').slice(0, 16), k = m.key || {}
+    if (k.fromMe) { if (!e.me) { if (text) e.like = 1; else delete e.like } } else if (e.me) {
+      const raw = k.participant || (k.remoteJid === 'status@broadcast' ? '' : k.remoteJid), who = raw && normJid(raw, k.participantAlt || k.remoteJidAlt)
+      if (!who) return true
+      const l = (e.likes || []).filter((x) => x.j !== who)
+      if (text) l.unshift({ j: who, t: text, at: Date.now() })
+      e.likes = l.slice(0, 300)
+      if (m.pushName) { const ct = contactStore.get(who) || {}; if (!ct.notify) { ct.notify = String(m.pushName).slice(0, 80); contactStore.set(who, ct) } }
+    }
+    saveLogs(); saveChats()
+    return true
+  }
   // somebody took a status back: it is kept (and shown in "Deleted statuses")
   const statusDeleted = (sid, by) => {
     const e = statusLog.find((x) => x.id === sid && !x.me)
@@ -891,7 +907,7 @@ const spamTrack = new Map()
       if (!ct.notify) { ct.notify = String(m.pushName).slice(0, 80); contactStore.set(jid, ct) }
     }
     const at = (Number(m.messageTimestamp?.low ?? m.messageTimestamp) || Math.floor(Date.now() / 1000)) * 1000
-    statusLog.unshift({ id, jid, at, kind, text, ...look, ...(me ? { me } : {}) })
+    statusLog.unshift({ id, jid, at, kind, text, ...look, ...(me ? { me } : posterRaw && posterRaw !== jid ? { p: posterRaw } : {}) })
     pruneStatuses()
     if (statusLog.length > 300) statusLog.length = 300
     saveLogs(); saveChats()
@@ -1238,7 +1254,7 @@ const spamTrack = new Map()
       const jid = normJid(raw, m.key.remoteJidAlt)
       if (raw !== jid && raw.endsWith('@lid')) mergeLid(jidNormalizedUser(raw), jid)
       const inner = unwrap(m.message || undefined); if (!inner) return
-      if (inner.reactionMessage) return recordReaction(m, inner.reactionMessage)
+      if (inner.reactionMessage) return statusLike(m, inner.reactionMessage) ? undefined : recordReaction(m, inner.reactionMessage)
       if (inner.protocolMessage) return
       if (jid.endsWith('@lid')) findNumber(jid)
       const fromMe = !!m.key.fromMe
@@ -2017,7 +2033,7 @@ const spamTrack = new Map()
       for (const raw of Object.keys(v)) v[raw] = photoVer(v[raw])
       return { v, wait }
     },
-    statuses: () => { pruneStatuses(); return statusLog.map((e) => ({ id: e.id, jid: e.jid, name: chatName(e.jid), at: e.at, kind: e.kind, text: e.text, ...(e.bg ? { bg: e.bg } : {}), ...(e.fg ? { fg: e.fg } : {}), ...(e.font ? { font: e.font } : {}), pic: picOf(e.jid), ...(e.me ? { me: true } : {}), ...(e.del ? { del: e.del } : {}) })) },
+    statuses: () => { pruneStatuses(); return statusLog.map((e) => ({ id: e.id, jid: e.jid, name: chatName(e.jid), at: e.at, kind: e.kind, text: e.text, ...(e.like ? { like: 1 } : {}), ...(e.likes?.length ? { likes: e.likes.map((x) => ({ jid: x.j, name: chatName(x.j), t: x.t })) } : {}), ...(e.bg ? { bg: e.bg } : {}), ...(e.fg ? { fg: e.fg } : {}), ...(e.font ? { font: e.font } : {}), pic: picOf(e.jid), ...(e.me ? { me: true } : {}), ...(e.del ? { del: e.del } : {}) })) },
     report: (period) => buildReport(period, { chatStore, callLog, statusLog: statusLog.filter((e) => !e.me), chatName, picOf, msgMax: MSG_MAX, msgStats, statsStartedAt }),
     lockedCount: () => [...chatStore.keys()].filter((j) => contactStore.get(j)?.locked).length,
     // blocked contacts of the owner's own WhatsApp
@@ -2376,6 +2392,19 @@ const spamTrack = new Map()
           new Promise((_, no) => { timer = setTimeout(() => no(new Error('slow')), 8000) })])
         return { synced: true }
       } catch { return { synced: false } } finally { clearTimeout(timer) }
+    },
+    // The heart of WhatsApp under a status: the other person sees it at the status, no message is written.
+    likeStatus: async (jid, statusId, on) => {
+      const sock = session.sock
+      if (!sock) throw new Error('not_running')
+      pruneStatuses()
+      const st = statusLog.find((x) => x.id === String(statusId) && x.jid === normJid(jid) && !x.me)
+      if (!st || st.del) throw new Error('gone')
+      const p = st.p || st.jid
+      await sock.sendMessage('status@broadcast', { react: { text: on ? '💚' : '', key: { remoteJid: 'status@broadcast', id: st.id, participant: p, fromMe: false } } }, { statusJidList: [...new Set([p, st.jid, myIds()[0]].filter(Boolean))] })
+      if (on) st.like = 1; else delete st.like
+      saveLogs()
+      return true
     },
     // Reply to a contact's status: a message to them that quotes their status (like WhatsApp). Falls back to a plain message.
     replyStatus: async (jid, statusId, text, audio, secs) => {
@@ -3315,6 +3344,7 @@ async function handle(sock, m) {
   // ===== Status updates =====
   if (from === 'status@broadcast') {
     if (m.message.protocolMessage) return
+    { const r = unwrap(m.message)?.reactionMessage; if (r) { try { statusLike(m, r) } catch {} ; return } }   // a heart is not a status
     if (m.key.fromMe) { try { logStatus(m, myJid, myJid) } catch {} ; return }   // my own status: only listed
     // the poster as WhatsApp sent it (can be a @lid), and the phone-number form when WhatsApp gave it
     const posterRaw = m.key.participant || m.key.participantAlt
@@ -3333,6 +3363,7 @@ async function handle(sock, m) {
       likeLater(async () => {
         if (!settings.statusreact || botOff()) return   // switched off meanwhile
         await sock.sendMessage(from, { react: { text: '💚', key: { remoteJid: from, id: m.key.id, participant: posterRaw, fromMe: false } } }, { statusJidList: list })
+          .then(() => { const e = statusLog.find((x) => x.id === m.key.id); if (e && !e.like) { e.like = 1; saveLogs() } })
           .catch((e) => console.log(`[${id}] status react failed: ${e?.name || 'Error'}`))
       })
     }

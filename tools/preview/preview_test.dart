@@ -392,6 +392,9 @@ final _mock = MockClient((r) async {
     return http.Response.bytes(File('assets/google.png').readAsBytesSync(), 200, headers: {'content-type': 'image/png'});
   }
   if (p == '/api/statuses') {
+    if (_likes) return _j({'ok': true, 'rev': 'lk', 'statuses': [
+      {'id': 'm1', 'jid': '94711234567@s.whatsapp.net', 'name': 'x', 'at': now - 3600000, 'kind': 'text', 'text': 'My status', 'me': true, 'likes': [{'jid': '94770000009@s.whatsapp.net', 'name': 'Sahan', 't': '💚'}, {'jid': '94770000008@s.whatsapp.net', 'name': 'Dilini', 't': '💚'}]},
+    ]});
     return _j({'ok': true, 'rev': 's1', 'statuses': [
       {'id': 's1', 'jid': '94771234567@s.whatsapp.net', 'name': 'Nimali', 'at': now - 60000, 'kind': 'text', 'text': 'Good morning'},
       {'id': 's2', 'jid': '94711234567@s.whatsapp.net', 'name': 'x', 'at': now - 3600000, 'kind': 'text', 'text': 'Mine', 'me': true},
@@ -437,6 +440,10 @@ final _mock = MockClient((r) async {
     _trAsk.add(b);
     if (_trDown) return http.Response('{}', 502);
     return _j({'ok': true, 'list': [for (final x in b['texts'] as List) b['out'] == true ? {'text': 'Can you pay the salary in two days?', 'read': 'salary එක දවස් දෙකකින් දෙන්න පුළුවන්ද', 'pairs': [['eka', 'එක'], ['dawas', 'දවස්'], ['dekakin', 'දෙකකින්'], ['denna', 'දෙන්න'], ['puluwanda', 'පුළුවන්ද']]} : {'text': '$x'.startsWith('Can you') ? 'හෙට උදේ 7ට වැඩට එන්න පුළුවන්ද?' : ''}]});
+  }
+  if (p == '/api/status/like') {
+    _trAsk.add({'like': jsonDecode(r.body)});
+    return _j({'ok': true});
   }
   if (p == '/api/chat/send') _trAsk.add({'sent': (jsonDecode(r.body) as Map)['text']});
   if (p == '/api/chat' && r.url.queryParameters['jid']!.contains('05@')) return _j({'ok': true, 'msgs': [{'id': 'a', 'kind': 'text', 'text': 'Can you come to work at 7 tomorrow?', 'fromMe': false, 'at': 1}, {'id': 'b', 'kind': 'text', 'text': 'ඔව්', 'fromMe': true, 'at': 2}]});
@@ -488,7 +495,7 @@ final _mock = MockClient((r) async {
 bool _managing = false;
 String _help = '';
 final _trAsk = <Map>[];
-bool _trDown = false;
+bool _trDown = false, _likes = false;
 String _tgIn = '';
 final _tgSaid = <String, dynamic>{};
 bool _kinds3 = false, _ways = false, _claimed = false;
@@ -1036,7 +1043,22 @@ void main() {
     expect(WaPush.I.grp, true);
     await t.runAsync(() => WaPush.I.set(on: true));
   });
-  shot('c6_whatsnew', () => const WhatsNewPage(), then: (t) async {
+  shot('c6_notg', () {
+    BotApi.platformCache = {'tg': {'on': false}};
+    return const WhatsNewPage();
+  }, then: (t) async {
+    for (var i = 1; i < 4; i++) {
+      expect(find.text('All of Telegram'), findsNothing);
+      expect(find.text('Pro and Premium'), findsNothing);
+      await t.tap(find.text('Next'));
+      await _wait(t, 14);
+    }
+    expect(find.text('Start'), findsOneWidget);
+  });
+  shot('c6_whatsnew', () {
+    BotApi.platformCache = {'tg': {'on': true}};
+    return const WhatsNewPage();
+  }, then: (t) async {
     for (var i = 1; i < 6; i++) {
       await t.tap(find.text('Next'));
       await _wait(t, 14);
@@ -1072,6 +1094,32 @@ void main() {
     await t.pump(const Duration(seconds: 6)); // the next one comes by itself
     await _wait(t, 8);
     expect(find.text('Second one'), findsOneWidget);
+  });
+  shot('rt_like', () { _rt = true; return const ChatsPage(); }, then: (t) async {
+    addTearDown(() => _rt = false);
+    _trAsk.clear();
+    await t.tapAt(t.getTopLeft(find.text('Sahan').last) + const Offset(-40, 14));
+    await _wait(t, 8);
+    expect(find.byIcon(Icons.favorite_border_rounded), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('st-like')));
+    await _wait(t, 4);
+    expect((_trAsk.last['like'] as Map)['on'], true);
+    await t.pump(const Duration(milliseconds: 900));
+    expect(find.byIcon(Icons.favorite_rounded), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/rt_like1.png'));
+    await t.tap(find.byKey(const ValueKey('st-like')));
+    await _wait(t, 3);
+    expect((_trAsk.last['like'] as Map)['on'], false);
+    expect(find.byIcon(Icons.favorite_border_rounded), findsOneWidget);
+  });
+  shot('rt_likes', () { _likes = true; return const StatusesPage(); }, then: (t) async {
+    addTearDown(() => _likes = false);
+    await t.tap(find.textContaining('My status').first);
+    await _wait(t, 8);
+    await t.tap(find.byKey(const ValueKey('st-likes')));
+    await _wait(t, 5);
+    expect(find.text('Sahan'), findsOneWidget);
+    expect(find.text('Dilini'), findsOneWidget);
   });
   shot('rt_story_end', () { _rt = true; return const ChatsPage(); }, then: (t) async {
     addTearDown(() => _rt = false);

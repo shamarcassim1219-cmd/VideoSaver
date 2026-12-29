@@ -1,5 +1,6 @@
 // Small look-ups used by the WhatsApp and the Telegram bot. All of them are free services that need no key.
 import dns from 'node:dns'
+import { msReady, msTranslate } from './ms-tr.js'
 
 export const BOT_UA = 'ZanebotServer/1.0 (https://zanebot.online)'   // Wikipedia and others want to know who asks
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -33,6 +34,7 @@ const TR = [
     const d = await fast(`https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=${sl}&tl=${lang}&q=${encodeURIComponent(q)}`), x = d?.[0]
     return { text: Array.isArray(x) ? x[0] : x || '', from: Array.isArray(x) && x[1] || '?' }
   },
+  (q, lang, sl) => msTranslate(q, lang, sl),
   async (q, lang, sl) => {   // takes short texts only
     if (q.length > 480) throw new Error('too long')
     const m = await fast(`https://api.mymemory.translated.net/get?langpair=${sl === 'auto' ? 'autodetect' : sl}%7C${lang}&q=${encodeURIComponent(q)}`)
@@ -40,11 +42,11 @@ const TR = [
     return { text: m.responseData?.translatedText || '', from: m.responseData?.detectedLanguage || '?' }
   }
 ]
-const sulk = [0, 0, 0]   // a service that said no is asked last for a while
+const sulk = [0, 0, 0, 0]   // a service that said no is asked last for a while
 /** { text, from } - text in the language [to] ("si", "en", "ta" ...). When a service is slow the next one is asked beside it; the first answer counts. */
 export function translate(text, to, from) {
   const lang = /^[a-z]{2,3}(-[a-z]{2,4})?$/i.test(to) ? to : 'en', sl = /^[a-z]{2}$/.test(from || '') ? from : 'auto', q = String(text).slice(0, 4000)
-  const now = Date.now(), order = [0, 1, 2].sort((a, b) => (sulk[a] > now) - (sulk[b] > now) || a - b)
+  const now = Date.now(), order = [0, 1, ...(msReady(q.length) ? [2] : []), 3].sort((a, b) => (sulk[a] > now) - (sulk[b] > now) || a - b)
   return new Promise((yes, no) => {
     let at = 0, open = 0, done = false, timer = null
     const next = () => {

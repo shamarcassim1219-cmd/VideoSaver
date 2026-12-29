@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/bot_api.dart';
 import '../core/lang.dart';
 import '../core/look.dart';
 import '../core/pill_nav.dart';
@@ -10,7 +11,7 @@ import '../core/plan_badge.dart';
 import '../core/theme.dart';
 
 /// Change this with every update that has something to show: the pages then come up once more, once on each phone.
-const kNewsId = '2026-12-zonara-150';
+const kNewsId = '2026-12-zonara-143';
 const _kSeen = 'whatsNewSeen';
 
 /// The pages after an update, once on each phone (whoever is logged in). A new install has nothing "new": [updated] is
@@ -20,6 +21,11 @@ Future<void> showWhatsNew(BuildContext context, {required bool updated}) async {
   if (p.getString(_kSeen) == kNewsId) return;
   await p.setString(_kSeen, kNewsId);
   if (!updated) return;
+  if (BotApi.platformCache.isEmpty) {
+    try {
+      await BotApi.I.platforms().timeout(const Duration(seconds: 4));
+    } catch (_) {}
+  }
   if (!context.mounted) return;
   await Navigator.of(context).push(MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => const WhatsNewPage()));
 }
@@ -50,12 +56,15 @@ class _WhatsNewPageState extends State<WhatsNewPage> with SingleTickerProviderSt
 
   static const _a = Color(0xFFEBDDC5), _b = Color(0xFFCDB78F);
 
+  /// Telegram stands there only when it can be used.
+  final _tg = (BotApi.platformCache['tg'] as Map?)?['on'] == true;
+
   /// The picture, its two colours, the title and one line.
   List<(Widget, Color, Color, String, String)> get _pages => [
-        (_Round(_t, const Icon(Icons.send_rounded, color: _white, size: 70), const [Color(0xFF37BBFE), Color(0xFF1E96D6)], const [Icons.delete_sweep_rounded, Icons.visibility_off_rounded, Icons.timer_rounded, Icons.quickreply_rounded, Icons.auto_stories_rounded, Icons.manage_search_rounded]), const Color(0xFF9CCBE6), _b, tx('All of Telegram'), tx('Your own chats, and tools that Telegram does not have.')),
+        if (_tg) (_Round(_t, const Icon(Icons.send_rounded, color: _white, size: 70), const [Color(0xFF37BBFE), Color(0xFF1E96D6)], const [Icons.delete_sweep_rounded, Icons.visibility_off_rounded, Icons.timer_rounded, Icons.quickreply_rounded, Icons.auto_stories_rounded, Icons.manage_search_rounded]), const Color(0xFF9CCBE6), _b, tx('All of Telegram'), tx('Your own chats, and tools that Telegram does not have.')),
         (_Two(_t), _a, _b, tx('Chat in any language'), tx('Write in Sinhala, or with English letters. It goes out in their language.')),
-        (_Round(_t, const Icon(Icons.donut_large_rounded, color: Look.ink, size: 74), _shell, const [Icons.skip_next_rounded, Icons.link_rounded, Icons.favorite_rounded, Icons.done_all_rounded, Icons.person_rounded, Icons.reply_rounded]), _b, _a, tx('Better statuses and chats'), tx('The next status comes by itself, links open, and a tap on a photo shows the profile.')),
-        (_Packs(_t), _a, _b, tx('Pro and Premium'), tx('WhatsApp, Telegram, or both. Music stays free for everybody.')),
+        (_Round(_t, const Icon(Icons.donut_large_rounded, color: Look.ink, size: 74), _shell, const [Icons.skip_next_rounded, Icons.link_rounded, Icons.favorite_rounded, Icons.done_all_rounded, Icons.person_rounded, Icons.reply_rounded]), _b, _a, tx('Better statuses and chats'), tx('Like a status, see who liked yours. The next one comes by itself.')),
+        if (_tg) (_Packs(_t), _a, _b, tx('Pro and Premium'), tx('WhatsApp, Telegram, or both. Music stays free for everybody.')),
         (_Round(_t, const Icon(Icons.redeem_rounded, color: Look.ink, size: 74), _shell, const [Icons.star_rounded, Icons.celebration_rounded, Icons.favorite_rounded, Icons.star_rounded, Icons.cake_rounded, Icons.celebration_rounded]), _b, _a, tx('Gifts on special days'), tx('Free days fall into the app. Press Claim now.')),
         (_More(_t), _a, _b, tx('And more'), tx('The app is faster and many bugs are gone.')),
       ];

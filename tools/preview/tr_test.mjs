@@ -36,6 +36,15 @@ globalThis.fetch = async (u) => { const x = new URL(u); hosts.push(x.host); if (
 let t0 = Date.now(); r = await h.translate('slow one', 'en'); ok(r.text === 'second' && r.from === 'si' && Date.now() - t0 < 1400, 'slow: ' + (Date.now() - t0))
 globalThis.fetch = async (u) => { const x = new URL(u); hosts.push(x.host); return x.host === 'translate.googleapis.com' ? new Response('', { status: 429 }) : Response.json([['second', 'si']]) }
 t0 = Date.now(); r = await h.translate('closed', 'en'); ok(r.text === 'second' && Date.now() - t0 < 300, 'closed'); hosts = []; await h.translate('closed 2', 'en'); ok(hosts.join() === 'clients5.google.com', 'asked last: ' + hosts)
+// Microsoft, when both of Google are closed; it stops before the free part ends
+const ms = await import('./ms-tr.js'); let sent = []
+globalThis.fetch = async (u, o) => { const x = new URL(u); if (x.host.includes('microsofttranslator')) { sent.push([x.searchParams.get('to'), x.searchParams.get('from'), o.headers['ocp-apim-subscription-key'], o.headers['ocp-apim-subscription-region']]); return o.headers['ocp-apim-subscription-key'].startsWith('B') ? new Response('', { status: 401 }) : Response.json([{ detectedLanguage: { language: 'he' }, translations: [{ text: 'from microsoft' }] }]) } return new Response('', { status: 429 }) }
+ok(await h.translate('no key yet', 'en').then(() => false, () => true) && !sent.length, 'without a key it is not asked')
+ok((await ms.msAdmin({ key: 'short' })).error && (await ms.msAdmin({ key: 'B'.repeat(32) })).message.includes('not accept') && !(await ms.msAdmin(null)).keySet, 'a wrong key is not saved')
+r = await ms.msAdmin({ key: 'A'.repeat(32), region: 'Southeast Asia' }); ok(r.keySet && r.region === 'southeastasia' && !JSON.stringify(r).includes('AAAA'), 'key saved, never shown')
+r = await h.translate('hello you', 'zh-CN'); ok(r.text === 'from microsoft' && r.from === 'iw' && sent.at(-1).join() === 'zh-Hans,,' + 'A'.repeat(32) + ',southeastasia', 'microsoft ' + JSON.stringify([r, sent.at(-1)]))
+r = await ms.msAdmin(null); ok(r.used === 9 && ms.msReady(ms.FREE - 9) && !ms.msReady(ms.FREE - 8), 'the end of the free part ' + r.used)
+await ms.msAdmin({ remove: true }); ok(!(await ms.msAdmin(null)).keySet && !ms.msReady(), 'taken away')
 globalThis.fetch = async () => new Response('', { status: 500 }); ok(await h.translate('x', 'en').then(() => false, () => true), 'all closed')
 // old messages that wait do not hold back what is being written
 globalThis.fetch = async (u) => { if (String(u).includes('old')) await new Promise((r) => setTimeout(r, 1500)); return Response.json([[['ok']], null, 'en']) }

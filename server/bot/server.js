@@ -40,6 +40,7 @@ import { AUTO, GROUPS, AUTO_KEYS, GROUP_KEYS, TG_AUTO, TG_GROUPS, TG_AUTO_KEYS, 
 import { createTelegramBot, getMe, TG_DIR } from './telegram.js'
 import { createNodes } from './nodes.js'
 import { trRoute } from './chat-tr.js'
+import { initMsTr, msAdmin } from './ms-tr.js'
 import * as runner from './runner.js'
 import { wipeKeepingArchive, pruneArchives } from './archive.js'
 import { startWatchdog } from './watchdog.js'
@@ -641,6 +642,10 @@ async function adminRoute(req, res, url, clientIp) {
           sendFcmTopic(old, { type: 'notice', title: 'Shamar', body: 'Open the app once to keep getting alerts.', open: '', at: String(Date.now()) }).catch(() => {})
       }
       return send(res, 200, { ok: true, sessions: listAdminSessions(ADMIN_KEY, pass?.id) })
+    }
+    if (url.pathname === '/admin/translator') {
+      const out = await msAdmin(req.method === 'POST' ? await readBody(req) : null)
+      return send(res, out.error ? 400 : 200, out)
     }
     if (url.pathname === '/admin/tguser') {
       const out = tgUserAdmin(req.method === 'POST' ? await readBody(req) : null)
@@ -1459,7 +1464,7 @@ async function handle(req, res) {
     const toolOf = p === '/api/chats' ? (body.locked === true || body.locked === '1' ? 'locked' : 'chats')
       : (p === '/api/viewonce' || p === '/api/viewonce/delete' || p === '/api/chat' || p === '/api/chat/seen' || p === '/api/chat/leave' || p === '/api/chat/contact' || p === '/api/chat/send' || p === '/api/chat/tr' || p === '/api/chat/send-media' || p === '/api/chat/send-sticker' || p === '/api/chat/send-location' || p === '/api/chat/send-contact' || p === '/api/chat/send-poll' || p === '/api/chat/stickers' || p === '/api/chat/save-sticker' || p === '/api/chat/remove' || p === '/api/chats/clear' || p === '/api/chat/archive' || p === '/api/chat/disappear' || p === '/api/chat/edit' || p === '/api/chat/react' || p === '/api/chat/forward' || p === '/api/search' || p === '/api/chat/delete' || p === '/api/chat/older' || p === '/api/profile' || p === '/api/profile/photo' || p === '/api/photos' || p === '/api/deleted') ? 'chats'
       : p === '/api/blocked' ? (body.block || body.unblock ? 'chats' : 'blocked') : p === '/api/meme' ? 'meme' : p.startsWith('/api/soundsticker') ? 'soundsticker' : p === '/api/schedule' ? 'schedule'
-      : p === '/api/calls' ? 'calls' : (p === '/api/statuses' || p === '/api/status/reply') ? 'statuses' : p === '/api/report' ? 'report'
+      : p === '/api/calls' ? 'calls' : (p === '/api/statuses' || p === '/api/status/reply' || p === '/api/status/like') ? 'statuses' : p === '/api/report' ? 'report'
       : (p === '/api/presence' || p === '/api/presence/mode') ? 'lastseen'
       : p === '/api/numinfo' ? 'numcheck' : p === '/api/chatvideo' ? 'chatvideo' : p === '/api/voice/try' ? 'voice'
       : p.startsWith('/api/spy/') ? 'spy' : p.startsWith('/api/stego/') ? 'stego' : p === '/api/boom' ? 'boom' : p === '/api/prank' ? 'prank' : p === '/api/bulk' ? 'bulk' : p.startsWith('/api/videocall') ? 'vcall'
@@ -2374,6 +2379,16 @@ async function handle(req, res) {
         try { (await s.clearChats()) } catch { return send(res, 500, { error: 'failed', message: 'Could not clear the chats.' }) }
         return send(res, 200, { ok: true })
       }
+      case '/api/status/like': {
+        if (req.method !== 'POST') return send(res, 405, { error: 'method' })
+        const n = auth(body, req)
+        if (!n) return send(res, 401, { error: 'bad_token' })
+        const s = sessions.get(n)
+        if (!s) return send(res, 404, { error: 'not_running', message: 'Your bot is not running right now.' })
+        try { await s.likeStatus(String(body.jid || ''), String(body.id || ''), body.on !== false) }
+        catch (e) { return send(res, 500, { error: 'send_failed', message: e.message === 'gone' ? 'That status has expired.' : 'Could not send this. Please try again.' }) }
+        return send(res, 200, { ok: true })
+      }
       case '/api/status/reply': {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
         const n = auth(body, req)
@@ -2882,6 +2897,7 @@ initMusic(path.resolve(SESSIONS_DIR, '..'), { send, accountEmail, notify: noteAc
 startWatchdog(path.resolve(SESSIONS_DIR, '..'))
 initWebPush(path.resolve(SESSIONS_DIR, '..'))
 initTgUser(path.resolve(SESSIONS_DIR, '..'))
+initMsTr(path.resolve(SESSIONS_DIR, '..'))
 startTgPlus({
   allowed: (acc) => platformOn('tg') && (deviceFeat(acc, 'tg') || emailPro(accountEmail(acc))),
   notify: (acc, title, body) => { if (fcmReady()) for (const d of new Set(accountPhones(acc))) if (d) sendFcmTopic(`dev_${d}`, { type: 'notice', title, body, open: 'tg', at: Date.now() }).catch(() => {}) }

@@ -5332,6 +5332,52 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
     if (!_replying) _resume();
   }
 
+  /// The heart: the other person sees it at the status, no message is written.
+  Future<void> _like() async {
+    final m = _m, on = m['like'] == null;
+    HapticFeedback.mediumImpact();
+    setState(() {
+      on ? m['like'] = 1 : m.remove('like');
+      if (on) _flew = '💚';
+    });
+    if (on) {
+      Future<void>.delayed(const Duration(milliseconds: 900), () {
+        if (mounted) setState(() => _flew = null);
+      });
+    }
+    try {
+      await BotApi.I.likeStatus(widget.jid, m['id'].toString(), on);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => on ? m.remove('like') : m['like'] = 1);
+      _toast(context, _err(e));
+    }
+  }
+
+  /// Who put a heart on my status.
+  Future<void> _likedBy(List<Map> l) async {
+    _more = true; // the status waits
+    _pause();
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: VC.dialog,
+      showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: ListView(shrinkWrap: true, padding: const EdgeInsets.only(bottom: 12), children: [
+          Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 8), child: Text(tx('Liked by {n}', {'n': '${l.length}'}), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800))),
+          for (final x in l)
+            ListTile(
+              leading: _Avatar('${x['name']}', jid: '${x['jid']}'),
+              title: Text('${x['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+              trailing: Text('${x['t']}', style: const TextStyle(fontSize: 22)),
+            ),
+        ]),
+      ),
+    );
+    _more = false;
+    if (mounted) _resume();
+  }
+
   /// A link in a status. The status waits while the browser is open.
   Future<void> _link(String url) async {
     final u = Uri.tryParse(url.toLowerCase().startsWith('http') ? url : 'https://$url');
@@ -5556,9 +5602,48 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
                         ),
                       ),
                     ),
-                    for (final e in const ['❤️', '😂', '😮'])
+                    for (final e in const ['😂', '😮'])
                       InkResponse(onTap: () => _emoji(e), radius: 26, child: SizedBox(width: 46, height: 48, child: Center(child: Text(e, style: const TextStyle(fontSize: 26))))),
+                    Semantics(
+                      button: true,
+                      label: _m['like'] == null ? tx('Like') : tx('Liked'),
+                      child: InkResponse(
+                        key: const ValueKey('st-like'),
+                        onTap: _like,
+                        radius: 28,
+                        child: SizedBox(
+                          width: 50,
+                          height: 48,
+                          child: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 260),
+                            transitionBuilder: (c, a) => ScaleTransition(scale: CurvedAnimation(parent: a, curve: Curves.easeOutBack), child: c),
+                            child: Icon(_m['like'] == null ? Icons.favorite_border_rounded : Icons.favorite_rounded, key: ValueKey(_m['like'] != null), size: 31, color: _m['like'] == null ? Colors.white : const Color(0xFF25D366)),
+                          ),
+                        ),
+                      ),
+                    ),
                   ]),
+                ),
+              if (_m['me'] == true && _m['likes'] is List && (_m['likes'] as List).isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 14),
+                  child: Material(
+                    color: Colors.black54,
+                    borderRadius: BorderRadius.circular(24),
+                    child: InkWell(
+                      key: const ValueKey('st-likes'),
+                      borderRadius: BorderRadius.circular(24),
+                      onTap: () => _likedBy((_m['likes'] as List).whereType<Map>().toList()),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          const Icon(Icons.favorite_rounded, size: 22, color: Color(0xFF25D366)),
+                          const SizedBox(width: 9),
+                          Text('${(_m['likes'] as List).length}', style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
+                        ]),
+                      ),
+                    ),
+                  ),
                 ),
             ]),
           ),

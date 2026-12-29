@@ -1289,4 +1289,6 @@ const Map<String, List<String>> kUi = {
   'Hearts on statuses come after a few seconds': ['Status වලට heart එක යන්නේ තත්පර කීපයකින්', 'Status-க்கு heart சில விநாடிகளில் போகும்'],
   'The double tick is right': ['Double tick එක දැන් හරි', 'Double tick இப்போது சரி'],
   'A page that shows what is free': ['මොනවද free කියලා පෙන්නන page එකක්', 'எது இலவசம் என்று காட்டும் பக்கம்'],
+  'Liked by {n}': ['Like කළ අය {n}', 'Like செய்தவர்கள் {n}'],
+  'Like a status, see who liked yours. The next one comes by itself.': ['Status එකක් like කරන්න, ඔයාගේ එක like කළේ කවුද බලන්න. ඊළඟ එක ඉබේම එනවා.', 'Status-ஐ like செய்யுங்கள், உங்களுடையதை யார் like செய்தார் என்று பாருங்கள். அடுத்தது தானாக வரும்.'],
 };

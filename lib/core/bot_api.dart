@@ -518,6 +518,8 @@ class BotApi {
   /// Clears every chat from the chat list.
   Future<void> clearChats() => api('/api/chats/clear', body: const {});
   /// Replies to a contact's status (quotes it like WhatsApp, or sends a plain message if the quote can't be built).
+  /// The heart under a status, like in WhatsApp.
+  Future<void> likeStatus(String jid, String id, bool on) => api('/api/status/like', body: {'jid': jid, 'id': id, 'on': on});
   Future<void> replyStatus(String jid, String id, String text) => api('/api/status/reply', body: {'jid': jid, 'id': id, 'text': text});
   Future<void> replyStatusVoice(String jid, String id, List<int> bytes, {required int secs}) =>
       api('/api/status/reply', body: {'jid': jid, 'id': id, 'audio': base64Encode(bytes), 'secs': secs});
