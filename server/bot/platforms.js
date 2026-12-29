@@ -9,7 +9,7 @@ import crypto from 'node:crypto'
 
 const KEYS = ['wa', 'tg']
 let dataDir = ''
-let db = { off: [], logos: {}, limit: {}, links: [], admins: [], topicV: 1 }
+let db = { off: [], free: [], logos: {}, limit: {}, links: [], admins: [], topicV: 1 }
 let countOf = () => 0, most = 100   // bots connected now, and the most this server takes while no limit is set (MAX_SESSIONS)
 
 const file = () => path.join(dataDir, 'platforms.json')
@@ -27,13 +27,15 @@ export function initPlatforms(dir, count, max) {
 }
 
 export const platformOn = (k) => !db.off.includes(k)
+/** Telegram for everybody, with no package (the switch in Shamar). */
+export const platformFree = (k) => db.free.includes(k)
 /** No room for one more bot. [mine] = one of the bots counted now is this person's own (a new code for the same number). */
 export const platformFull = (k, mine = 0) => countOf(k) - mine >= (db.limit[k] || most)
 export const FULL_MSG = 'Not available right now. Please try again later.'
 // full: a box nobody new can link a bot in (people who have one keep it: the app and the website decide that).
 // Apps from before Freefire and Discord were removed still draw their boxes: for them these are off.
 export const pubPlatforms = (admin) => ({
-  ...Object.fromEntries(KEYS.map((k) => [k, { on: platformOn(k), logo: db.logos[k]?.v || 0, full: platformFull(k), ...(admin ? { count: countOf(k), limit: db.limit[k] || 0, most } : {}) }])),
+  ...Object.fromEntries(KEYS.map((k) => [k, { on: platformOn(k), logo: db.logos[k]?.v || 0, full: platformFull(k), ...(admin ? { count: countOf(k), limit: db.limit[k] || 0, most, ...(k === 'tg' ? { free: platformFree(k) } : {}) } : {}) }])),
   ff: { on: false, logo: 0 }, discord: { on: false, logo: 0 }
 })
 
@@ -53,6 +55,7 @@ export function setPlatform(body) {
     db.off = db.off.filter((x) => x !== k)
     if (!body.on) db.off.push(k)
   }
+  if (typeof body.free === 'boolean' && k === 'tg') db.free = body.free ? ['tg'] : []
   if (body.limit != null) {
     const n = Math.floor(Number(body.limit))
     if (!(n >= 0 && n <= 100_000)) return { error: 'bad_limit', message: 'Type a number.' }

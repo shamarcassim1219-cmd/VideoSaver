@@ -16,7 +16,7 @@ import { initMusic, musicApp, musicAdmin, musicForget, musicOpen } from './music
 import { communityAdmin } from './community.js'
 import { initGuide, guidePublic, guideFile, guideAdmin, howtoList, howtoFile, howtoAdmin } from './guide.js'
 import { hereSaw, hereBeat, hereNow, hereCount } from './here.js'
-import { pubLinks, reportTo, allLinks, setLinks, initPlatforms, platformOn, platformFull, FULL_MSG, pubPlatforms, setPlatform, sendPlatformLogo, addAdminSession, adminSessionOf, listAdminSessions, removeAdminSessions, adminTopic } from './platforms.js'
+import { pubLinks, reportTo, allLinks, setLinks, initPlatforms, platformOn, platformFree, platformFull, FULL_MSG, pubPlatforms, setPlatform, sendPlatformLogo, addAdminSession, adminSessionOf, listAdminSessions, removeAdminSessions, adminTopic } from './platforms.js'
 import { opsAdmin, watchOps } from './opslink.js'
 import { initMailer, mailAdmin, mailPublic } from './mailer.js'
 import { initSms, smsAdmin } from './sms.js'
@@ -109,6 +109,7 @@ function startTg(id, botToken, claimCode) {
 /** Does this Telegram bot's owner still have Pro? The owner is the account (email) that added it; a bot linked before this
  * was recorded keeps working until the owner opens the app once (which records the account, see tgAuth). */
 const tgProOk = (id) => {
+  if (platformFree('tg')) return true
   const m = tgMeta(id)
   if (!m || !(m.ownerEmail || m.ownerNumber || m.ownerDevice)) return true
   return (!!m.ownerEmail && emailPro(m.ownerEmail)) ||
@@ -467,7 +468,7 @@ let vcallMax = 1
 try { vcallMax = cleanMins(JSON.parse(fs.readFileSync(TOOLS_FILE, 'utf8')).vcallMax) } catch {}
 // app versions up to 1.1.6 think Pro does not open the voice changer: name it for them as a part they have
 // 'wa' for everybody: apps up to 1.1.10 open the WhatsApp page only for a phone that has it, and the bot itself needs no plan now
-const featsOut = (list, pro) => [...new Set([...list, 'wa', ...(pro ? ['voice'] : [])])]
+const featsOut = (list, pro) => [...new Set([...list, 'wa', ...(platformFree('tg') ? ['tg'] : []), ...(pro ? ['voice'] : [])])]
 let globalOff = []
 let globalPro = []
 try {
@@ -1481,7 +1482,7 @@ async function handle(req, res) {
   // the person's own Telegram account
   if (url.pathname.startsWith('/api/tgu/')) {
     const n = auth(body, req) || '', did = String(body.device || body.did || '').slice(0, 80)
-    const can = n ? canUse(n, req, body, 'tg') : (deviceFeat(did, 'tg') || accountPro(req))
+    const can = platformFree('tg') || (n ? canUse(n, req, body, 'tg') : (deviceFeat(did, 'tg') || accountPro(req)))
     return tgUserApp(req, res, url, body, { acc: body[ACC], mine: (a) => accountPhones(a).includes(body.phone), send, sendFile: async (f) => sendBytes(req, res, ios ? await forIphone(f) : f), can, limited: rateLimited })
   }
 
@@ -2671,7 +2672,7 @@ async function handle(req, res) {
         // A phone with a Telegram package may add one without a WhatsApp bot.
         const owner = auth(body, req) || ''
         const did = String(body.device || body.did || '').slice(0, 80)
-        if (!(owner ? canUse(owner, req, body, 'tg') : (deviceFeat(did, 'tg') || accountPro(req)))) return send(res, 403, { error: 'need_pro', message: 'Telegram is not in your package. Buy a package that has it.' })
+        if (!platformFree('tg') && !(owner ? canUse(owner, req, body, 'tg') : (deviceFeat(did, 'tg') || accountPro(req)))) return send(res, 403, { error: 'need_pro', message: 'Telegram is not in your package. Buy a package that has it.' })
         const botToken = String(body.botToken || '').trim()
         if (!/^\d{5,}:[A-Za-z0-9_-]{30,}$/.test(botToken)) return send(res, 400, { error: 'bad_token', message: "That doesn't look like a bot token. Copy the whole token from @BotFather." })
         if (sharedLimited('dev', ip, body.did || body.device || req.headers['x-id'])) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
@@ -2941,7 +2942,7 @@ initWebPush(path.resolve(SESSIONS_DIR, '..'))
 initTgUser(path.resolve(SESSIONS_DIR, '..'))
 initMsTr(path.resolve(SESSIONS_DIR, '..'))
 startTgPlus({
-  allowed: (acc) => platformOn('tg') && (deviceFeat(acc, 'tg') || emailPro(accountEmail(acc))),
+  allowed: (acc) => platformOn('tg') && (platformFree('tg') || deviceFeat(acc, 'tg') || emailPro(accountEmail(acc))),
   notify: (acc, title, body) => { if (fcmReady()) for (const d of new Set(accountPhones(acc))) if (d) sendFcmTopic(`dev_${d}`, { type: 'notice', title, body, open: 'tg', at: Date.now() }).catch(() => {}) }
 })
 
