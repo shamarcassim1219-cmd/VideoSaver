@@ -13,10 +13,11 @@ import { lockText, unlockText, hideInPhoto, readFromPhoto, SPY_TEXT } from './sp
 import { initTgUser, startTgPlus, tgUserApp, tgUserAdmin, tguOf } from './tguser.js'
 import { initZen, zenApp, zenAdmin, zenForget, zenPush, zenProfilePage, zenPeople } from './zenchat.js'
 import { initMusic, musicApp, musicAdmin, musicForget, musicOpen } from './music.js'
+import { initSeller, sellerApp, sellerAdmin, sellerHas, sellerOn } from './seller.js'
 import { communityAdmin } from './community.js'
 import { initGuide, guidePublic, guideFile, guideAdmin, howtoList, howtoFile, howtoAdmin } from './guide.js'
 import { hereSaw, hereBeat, hereNow, hereCount } from './here.js'
-import { pubLinks, reportTo, allLinks, setLinks, initPlatforms, platformOn, platformFull, FULL_MSG, pubPlatforms, setPlatform, sendPlatformLogo, addAdminSession, adminSessionOf, listAdminSessions, removeAdminSessions, adminTopic } from './platforms.js'
+import { pubLinks, reportTo, allLinks, setLinks, initPlatforms, platformOn, platformFree, platformFull, FULL_MSG, pubPlatforms, setPlatform, sendPlatformLogo, addAdminSession, adminSessionOf, listAdminSessions, removeAdminSessions, adminTopic } from './platforms.js'
 import { opsAdmin, watchOps } from './opslink.js'
 import { initMailer, mailAdmin, mailPublic } from './mailer.js'
 import { initSms, smsAdmin } from './sms.js'
@@ -109,6 +110,7 @@ function startTg(id, botToken, claimCode) {
 /** Does this Telegram bot's owner still have Pro? The owner is the account (email) that added it; a bot linked before this
  * was recorded keeps working until the owner opens the app once (which records the account, see tgAuth). */
 const tgProOk = (id) => {
+  if (platformFree('tg')) return true
   const m = tgMeta(id)
   if (!m || !(m.ownerEmail || m.ownerNumber || m.ownerDevice)) return true
   return (!!m.ownerEmail && emailPro(m.ownerEmail)) ||
@@ -467,7 +469,7 @@ let vcallMax = 1
 try { vcallMax = cleanMins(JSON.parse(fs.readFileSync(TOOLS_FILE, 'utf8')).vcallMax) } catch {}
 // app versions up to 1.1.6 think Pro does not open the voice changer: name it for them as a part they have
 // 'wa' for everybody: apps up to 1.1.10 open the WhatsApp page only for a phone that has it, and the bot itself needs no plan now
-const featsOut = (list, pro) => [...new Set([...list, 'wa', ...(pro ? ['voice'] : [])])]
+const featsOut = (list, pro) => [...new Set([...list, 'wa', ...(platformFree('tg') ? ['tg'] : []), ...(pro ? ['voice'] : [])])]
 let globalOff = []
 let globalPro = []
 try {
@@ -674,6 +676,7 @@ async function adminRoute(req, res, url, clientIp) {
       return send(res, 200, { ok: true, platforms: pubPlatforms(true) })
     }
     if (url.pathname === '/admin/music') return musicAdmin(req, res, url, req.method === 'POST' ? await readBody(req, 20_000) : {})
+    if (url.pathname === '/admin/seller') return send(res, 200, sellerAdmin(req.method === 'POST' ? await readBody(req) : null))
     // the "How to install" video of the website
     if (url.pathname === '/admin/guide' || url.pathname === '/admin/guide/src' || url.pathname === '/admin/guide/strip' || url.pathname === '/admin/guide/upload') return guideAdmin(req, res, url, { send, readBody, readFile, base: GUIDE_BASE })
     if (/^\/admin\/howto(\/(src|strip|upload|file))?$/.test(url.pathname)) return howtoAdmin(req, res, url, { send, readBody, readFile, base: GUIDE_BASE })
@@ -1301,7 +1304,7 @@ async function handle(req, res) {
   const paused = web && siteState().off ? siteState().message : appStopped() && !['/api/ios/hello', '/api/ios/config'].includes(url.pathname) ? stopMessage() : ''
   if (paused) { req.resume(); return send(res, 503, { error: 'paused', message: paused, site: web && siteState().off }) }
   // every profile photo and every chat picture is its own request: they must not use up the per-phone limit ("Too many requests")
-  const isImg = url.pathname === '/api/media' || url.pathname === '/api/notice/img' || url.pathname === '/api/profile/photo' || url.pathname === '/api/tg/photo' || url.pathname === '/api/tg/file' || url.pathname === '/api/tgu/file' || url.pathname === '/api/tgu/photo' || (['/api/friends/photo', '/api/music/community/file'].includes(url.pathname) && req.method === 'GET')
+  const isImg = url.pathname === '/api/media' || url.pathname === '/api/seller/file' || url.pathname === '/api/notice/img' || url.pathname === '/api/profile/photo' || url.pathname === '/api/tg/photo' || url.pathname === '/api/tg/file' || url.pathname === '/api/tgu/file' || url.pathname === '/api/tgu/photo' || (['/api/friends/photo', '/api/music/community/file'].includes(url.pathname) && req.method === 'GET')
   if (apiRateLimited(ip, String(req.headers['x-number'] || req.headers['x-id'] || '').slice(0, 40), isImg)) {
     res.setHeader('Retry-After', '60')
     return send(res, 429, { error: 'too_many', message: 'Too many requests. Wait a minute and try again.' })
@@ -1320,7 +1323,7 @@ async function handle(req, res) {
   if (/^\/api\/dl\/(file\/[a-f0-9]{24}|img\/[a-f0-9]{24}\/\d{1,2}\.jpg)$/.test(url.pathname)) return dlRoute(req, res, url, {}, ip, send)
   if (url.pathname === '/api/logo' || url.pathname === '/api/logo/info') { if (logoRoute(req, res, url)) return }   // public: only the picture the admin chose
   // which Bots boxes are on, and their logos (public: nothing private in it)
-  if (url.pathname === '/api/platforms') return send(res, 200, { ok: true, platforms: pubPlatforms() })
+  if (url.pathname === '/api/platforms') return send(res, 200, { ok: true, platforms: { ...pubPlatforms(), seller: { on: sellerOn() } } })
   if (url.pathname === '/api/links') return send(res, 200, { ok: true, links: pubLinks() })
   if (url.pathname === '/api/platforms/logo') return sendPlatformLogo(res, send, url.searchParams.get('k'))
   // the iPhone app: no APK signature, a signed hello and a ticket instead (see ios.js)
@@ -1357,7 +1360,7 @@ async function handle(req, res) {
 
   // how much this address may send; whoever is not logged in may not make the server keep megabytes for them
   const isFile = url.pathname === '/api/videocall/file'
-  const most = isFile ? 30 * 1024 * 1024 : url.pathname === '/api/zen/send' || url.pathname === '/api/zen/photo' || url.pathname === '/api/friends/send' || url.pathname === '/api/friends/photo' || url.pathname === '/api/music/community/send' ? 5_000_000 : (url.pathname === '/api/music/heard' || url.pathname.startsWith('/api/music/jam')) ? 80_000 : (url.pathname === '/api/meme' || url.pathname === '/api/pay/submit' || url.pathname === '/api/wallet/topup' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : ((url.pathname === '/api/chat/send-media' || url.pathname === '/api/status/reply' || url.pathname.startsWith('/api/stego/') || url.pathname === '/api/tg/send-media' || url.pathname === '/api/tgu/send') ? 9_000_000 : (url.pathname === '/api/tgu/media' || url.pathname === '/api/tgu/voice') ? 24_000_000 : url.pathname === '/api/tgu/auto' ? 80_000 : url.pathname === '/api/soundsticker' ? 30_000_000 : url.pathname === '/api/chatvideo' ? 24_000_000 : url.pathname === '/api/voice/try' ? 6_000_000 : url.pathname === '/api/videocall' ? 42_000_000 : (url.pathname.startsWith('/api/spy/') || url.pathname === '/api/bulk') ? 60_000 : 10_000)
+  const most = isFile ? 30 * 1024 * 1024 : url.pathname === '/api/seller/photo' || url.pathname === '/api/seller/talkSend' ? 12_000_000 : url.pathname === '/api/seller/product' ? 90_000 : url.pathname === '/api/zen/send' || url.pathname === '/api/zen/photo' || url.pathname === '/api/friends/send' || url.pathname === '/api/friends/photo' || url.pathname === '/api/music/community/send' ? 5_000_000 : (url.pathname === '/api/music/heard' || url.pathname.startsWith('/api/music/jam')) ? 80_000 : (url.pathname === '/api/meme' || url.pathname === '/api/pay/submit' || url.pathname === '/api/wallet/topup' || url.pathname.startsWith('/api/support/')) ? 4_000_000 : ((url.pathname === '/api/chat/send-media' || url.pathname === '/api/status/reply' || url.pathname.startsWith('/api/stego/') || url.pathname === '/api/tg/send-media' || url.pathname === '/api/tgu/send') ? 9_000_000 : (url.pathname === '/api/tgu/media' || url.pathname === '/api/tgu/voice') ? 24_000_000 : url.pathname === '/api/tgu/auto' ? 80_000 : url.pathname === '/api/soundsticker' ? 30_000_000 : url.pathname === '/api/chatvideo' ? 24_000_000 : url.pathname === '/api/voice/try' ? 6_000_000 : url.pathname === '/api/videocall' ? 42_000_000 : (url.pathname.startsWith('/api/spy/') || url.pathname === '/api/bulk') ? 60_000 : 10_000)
   let doneSending = () => {}
   if (req.method === 'POST' && most > 100_000) {
     const hn = cleanNumber(req.headers['x-number'])
@@ -1475,13 +1478,14 @@ async function handle(req, res) {
 
   // Zen Chat: the public room and private messages between people of the app
   if (url.pathname.startsWith('/api/friends/')) return zenApp(req, res, url, body, { acc: body[ACC], sendFile: (f) => sendBytes(req, res, f), music: true })
+  if (url.pathname.startsWith('/api/seller/')) return sellerApp(req, res, url, body, { acc: body[ACC], sendFile: (f) => sendBytes(req, res, f) })
   if (url.pathname.startsWith('/api/music/')) return musicApp(req, res, url, body, { acc: body[ACC], sendFile: (f) => sendBytes(req, res, f) })
   if (url.pathname.startsWith('/api/zen/')) return zenApp(req, res, url, body, { acc: body[ACC], sendFile: (f) => sendBytes(req, res, f) })
 
   // the person's own Telegram account
   if (url.pathname.startsWith('/api/tgu/')) {
     const n = auth(body, req) || '', did = String(body.device || body.did || '').slice(0, 80)
-    const can = n ? canUse(n, req, body, 'tg') : (deviceFeat(did, 'tg') || accountPro(req))
+    const can = platformFree('tg') || (n ? canUse(n, req, body, 'tg') : (deviceFeat(did, 'tg') || accountPro(req)))
     return tgUserApp(req, res, url, body, { acc: body[ACC], mine: (a) => accountPhones(a).includes(body.phone), send, sendFile: async (f) => sendBytes(req, res, ios ? await forIphone(f) : f), can, limited: rateLimited })
   }
 
@@ -1601,6 +1605,7 @@ async function handle(req, res) {
         if (req.method !== 'POST') return send(res, 405, { error: 'method' })
         const n = cleanNumber(body.number)
         if (!/^\d{9,15}$/.test(n)) return send(res, 400, { error: 'bad_number', message: 'Enter the number with its country code, like 94711234567.' })
+        if (sellerHas(n)) return send(res, 409, { error: 'shop_number', message: 'This number is used by your shop (Seller). The WhatsApp bot needs its own number.' })
         if (sharedLimited('pair', ip, body.did || n)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
         // one number for itself: its owner's phone may not be filled with codes from many other phones
         if (rateLimited('pairn:' + n, 10)) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
@@ -2671,7 +2676,7 @@ async function handle(req, res) {
         // A phone with a Telegram package may add one without a WhatsApp bot.
         const owner = auth(body, req) || ''
         const did = String(body.device || body.did || '').slice(0, 80)
-        if (!(owner ? canUse(owner, req, body, 'tg') : (deviceFeat(did, 'tg') || accountPro(req)))) return send(res, 403, { error: 'need_pro', message: 'Telegram is not in your package. Buy a package that has it.' })
+        if (!platformFree('tg') && !(owner ? canUse(owner, req, body, 'tg') : (deviceFeat(did, 'tg') || accountPro(req)))) return send(res, 403, { error: 'need_pro', message: 'Telegram is not in your package. Buy a package that has it.' })
         const botToken = String(body.botToken || '').trim()
         if (!/^\d{5,}:[A-Za-z0-9_-]{30,}$/.test(botToken)) return send(res, 400, { error: 'bad_token', message: "That doesn't look like a bot token. Copy the whole token from @BotFather." })
         if (sharedLimited('dev', ip, body.did || body.device || req.headers['x-id'])) return send(res, 429, { error: 'too_many', message: 'Too many tries. Wait a few minutes and try again.' })
@@ -2936,12 +2941,19 @@ function noteAccount(acc, title, text, keyed = []) {
 }
 initZen(path.resolve(SESSIONS_DIR, '..'), { send, accountEmail, notify: noteAccount, tellAdmins, musicOpen })
 initMusic(path.resolve(SESSIONS_DIR, '..'), { send, accountEmail, notify: noteAccount }, zenPeople)
+initSeller(path.resolve(SESSIONS_DIR, '..'), {
+  send, cleanNumber, accountEmail, accOf: accId, botsOff: BOTS_OFF, stopped: appStopped,
+  isBotNumber: (n) => sessions.has(n) || isRegistered(n),
+  hasPack: (acc) => 'seller' in packageOfDevice(acc),
+  tierOf: (acc) => { const p = planOfDevice(acc); return (p.type === 'paid' && p.tier) || accountOwnPlan(accountEmail(acc))?.tier || (emailPro(accountEmail(acc)) ? 'pro' : '') },
+  notify: (acc, title, body) => { if (fcmReady()) for (const d of new Set(accountPhones(acc))) if (d) sendFcmTopic(`dev_${d}`, { type: 'notice', title: String(title).slice(0, 80), body: String(body).slice(0, 180), open: 'seller', at: Date.now() }).catch(() => {}) },
+})
 startWatchdog(path.resolve(SESSIONS_DIR, '..'))
 initWebPush(path.resolve(SESSIONS_DIR, '..'))
 initTgUser(path.resolve(SESSIONS_DIR, '..'))
 initMsTr(path.resolve(SESSIONS_DIR, '..'))
 startTgPlus({
-  allowed: (acc) => platformOn('tg') && (deviceFeat(acc, 'tg') || emailPro(accountEmail(acc))),
+  allowed: (acc) => platformOn('tg') && (platformFree('tg') || deviceFeat(acc, 'tg') || emailPro(accountEmail(acc))),
   notify: (acc, title, body) => { if (fcmReady()) for (const d of new Set(accountPhones(acc))) if (d) sendFcmTopic(`dev_${d}`, { type: 'notice', title, body, open: 'tg', at: Date.now() }).catch(() => {}) }
 })
 
