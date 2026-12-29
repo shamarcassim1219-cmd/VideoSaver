@@ -22,9 +22,9 @@ Future<void> showProOnce(BuildContext context) async {
 
 bool get hasPro => BotApi.I.proCached || AccountApi.I.isPro;
 
-/// true = a package was bought.
+/// true = a package was bought. Somebody who has Pro knows what it is: straight to the packages.
 Future<bool> openPro(BuildContext context, {String? feature}) async =>
-    await Navigator.of(context).push<bool>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => ProPage(feature: feature))) == true;
+    await Navigator.of(context).push<bool>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => hasPro ? BuyScreen(feature: feature) : ProPage(feature: feature))) == true;
 
 /// What is free and what Pro adds. Which tool stands where comes from Shamar (Bot tools), never from here.
 class ProPage extends StatefulWidget {
