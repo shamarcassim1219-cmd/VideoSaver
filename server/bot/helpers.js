@@ -19,18 +19,18 @@ export async function look(url, opt = {}) {
 }
 
 /** { text, from } - text in the language [to] ("si", "en", "ta" ...). */
-export async function translate(text, to) {
-  const lang = /^[a-z]{2,3}(-[a-z]{2,4})?$/i.test(to) ? to : 'en', q = encodeURIComponent(String(text).slice(0, 4000))
+export async function translate(text, to, from) {
+  const lang = /^[a-z]{2,3}(-[a-z]{2,4})?$/i.test(to) ? to : 'en', sl = /^[a-z]{2}$/.test(from || '') ? from : 'auto', q = encodeURIComponent(String(text).slice(0, 4000))
   try {
-    const d = await look(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${lang}&dt=t&q=${q}`)
+    const d = await look(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sl}&tl=${lang}&dt=t&q=${q}`)
     const out = (d[0] || []).map((x) => x[0]).join('')
     if (out) return { text: out, from: d[2] || '?' }
   } catch {}
   try {
-    const d = await look(`https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=${lang}&q=${q}`)
+    const d = await look(`https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=${sl}&tl=${lang}&q=${q}`)
     if (d?.[0]?.[0]) return { text: d[0][0], from: d[0][1] || '?' }
   } catch {}
-  const m = await look(`https://api.mymemory.translated.net/get?langpair=autodetect%7C${lang}&q=${encodeURIComponent(String(text).slice(0, 480))}`)   // takes short texts only
+  const m = await look(`https://api.mymemory.translated.net/get?langpair=${sl === 'auto' ? 'autodetect' : sl}%7C${lang}&q=${encodeURIComponent(String(text).slice(0, 480))}`)   // takes short texts only
   if (Number(m?.responseStatus) !== 200 || !m.responseData?.translatedText) throw new Error('no translation')
   return { text: m.responseData.translatedText, from: m.responseData.detectedLanguage || '?' }
 }
