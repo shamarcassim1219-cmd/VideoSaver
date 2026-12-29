@@ -323,7 +323,6 @@ class _More extends StatelessWidget {
             (Icons.smart_display_rounded, 'Videos that show how to use the app'),
             (Icons.forward_rounded, 'Forward many messages at once'),
             (Icons.support_agent_rounded, 'Report a problem in the help chat'),
-            (Icons.favorite_rounded, 'Hearts on statuses come after a few seconds'),
             (Icons.done_all_rounded, 'The double tick is right'),
           ].indexed)
             _In(

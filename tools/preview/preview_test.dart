@@ -1332,7 +1332,7 @@ void main() {
     ('mine', {'ok': true, 'connected': true, 'tracking': true, 'hidden': true, 'mine': true}, 'your own last seen is off')]) {
     shot('rt_seen_$n', () { _rt = _pick = true; _seenA = a; return const ChatsPage(); }, then: (t) async {
       addTearDown(() { _rt = _pick = false; _seenA = null; });
-      await t.tap(find.text('Nimali').last);
+      await t.tap(find.text('Sahan').last);
       await _wait(t, 12);
       expect(find.text(w), findsOneWidget);
     });
@@ -1341,13 +1341,13 @@ void main() {
   for (final light in const [true, false]) {
     shot('rt_read_${light ? 'light' : 'dark'}', () { _rt = _pick = true; VC.apply(!light); return const ChatsPage(); }, then: (t) async {
       addTearDown(() { _rt = _pick = false; VC.apply(true); });
-      await t.tap(find.text('Nimali').last);
+      await t.tap(find.text('Sahan').last);
       await _wait(t, 12);
       expect(SnowLayer.clear.value, 1); // no snow over messages
       await t.pageBack();
       await _wait(t, 6);
       expect(SnowLayer.clear.value, 0);
-      await t.tap(find.text('Nimali').last);
+      await t.tap(find.text('Sahan').last);
       await _wait(t, 12);
     });
   }
@@ -1402,7 +1402,7 @@ void main() {
     debugPrint('CARDS ${find.text('Galle Face Green').evaluate().length} ${find.text('Invoice December 2026.pdf').evaluate().length} ${find.text('+94771234567').evaluate().length} ${find.byIcon(Icons.volume_down_rounded).evaluate().length}');
   });
   shot('9_chat_live', () => const ChatsPage(), then: (t) async {
-    await t.tap(find.text('Nimali').last);
+    await t.tap(find.text('Sahan').last);
     await _wait(t, 12);
     debugPrint('CHAT-ICONS ${find.byIcon(Icons.done_all_rounded).evaluate().map((e) => (e.widget as Icon).color).toList()}');
     await t.longPress(find.text('Hi'));

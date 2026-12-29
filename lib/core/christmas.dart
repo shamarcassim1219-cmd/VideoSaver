@@ -80,7 +80,7 @@ class _SnowPainter extends CustomPainter {
     for (final f in flakes.take(count)) {
       final y = ((f.phase + t.value * f.fall) % 1.0) * (size.height + 20) - 10;
       final x = f.x * size.width + math.sin((t.value * f.sway + f.phase) * 2 * math.pi) * f.swayPx;
-      p.color = color.withAlpha((120 + 120 * f.alpha).round());
+      p.color = color.withAlpha((70 + 80 * f.alpha).round()); // soft: words under it stay easy to read
       if (f.crystal) {
         // 6-arm snowflake: three lines through the centre that turn slowly while it falls
         final line = Paint()
