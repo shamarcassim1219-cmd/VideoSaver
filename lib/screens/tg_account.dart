@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/account_circle.dart';
 import '../core/bot_api.dart';
 import '../core/lang.dart';
 import '../core/nav.dart';
@@ -33,6 +34,8 @@ class TgAccountPage extends StatefulWidget {
     unread.value = l.fold(0, (a, c) => a + ((c['unread'] as num?) ?? 0).toInt());
   }
 
+  /// Another account is on the screen: what was counted belongs to the old one.
+  static void forget() => _tell(const []);
   static Future<void> count() async {
     if (BotApi.I.tguToken.isEmpty) return _tell(const []);
     try {
@@ -83,7 +86,11 @@ class _TgAccountPageState extends State<TgAccountPage> with AutomaticKeepAliveCl
     try {
       final s = await BotApi.I.tgu('status');
       if (!mounted) return;
-      if (s['linked'] == true) return _openChats();
+      if (s['linked'] == true) {
+        await BotApi.I.keepTgu((s['name'] ?? '').toString());
+        if (mounted) _openChats();
+        return;
+      }
       if (BotApi.I.tguToken.isNotEmpty) await BotApi.I.clearTgu();
       if (mounted) setState(() => _step = s['ready'] == true ? 'phone' : 'off');
     } catch (e) {
@@ -206,7 +213,7 @@ class _TgAccountPageState extends State<TgAccountPage> with AutomaticKeepAliveCl
     return SafeArea(
       bottom: false,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        SizedBox(height: 64, child: Padding(padding: const EdgeInsets.only(left: 20, right: 12), child: Row(children: [Expanded(child: widget.title!), if (_step == 'chats') GlassRound(Icons.logout_rounded, tx('Log out'), _logout)]))),
+        SizedBox(height: 64, child: Padding(padding: const EdgeInsets.only(left: 20, right: 12), child: Row(children: [Expanded(child: widget.title!), if (_step == 'chats') GlassRound(Icons.logout_rounded, tx('Log out'), _logout), const SizedBox(width: 8), const AccountCircle('tg')]))),
         Expanded(child: page),
       ]),
     );

@@ -25,6 +25,7 @@ import '../core/icon_grid.dart';
 import '../core/nav.dart';
 import '../core/pill_nav.dart';
 import '../core/account_api.dart';
+import '../core/account_circle.dart';
 import '../core/bot_api.dart';
 import '../core/christmas.dart';
 import '../core/chat_lang.dart';
@@ -1247,7 +1248,9 @@ class _ChatsPageState extends State<ChatsPage> {
                     title: widget.title ?? Text(tr('tChats')),
                     actions: [
                       GlassRound(Icons.search_rounded, tx('Search'), () => Navigator.of(c).push(smoothRoute(const ChatSearchPage()))),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 8),
+                      if (widget.embedded) const AccountCircle('wa'),
+                      const SizedBox(width: 10),
                     ],
                     items: _strip(c),
                   ),

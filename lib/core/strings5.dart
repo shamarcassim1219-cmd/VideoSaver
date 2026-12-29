@@ -1299,4 +1299,6 @@ const Map<String, List<String>> kUi = {
   'Videos will come here soon': ['Videos ඉක්මනින් මෙතනට එනවා', 'Videos விரைவில் இங்கே வரும்'],
   'Videos that show how to use the app': ['App එක පාවිච්චි කරන හැටි පෙන්නන videos', 'App-ஐ பயன்படுத்தக் காட்டும் videos'],
   'Forward many messages at once': ['Messages ගොඩක් එකපාර forward කරන්න', 'பல messages-ஐ ஒரே முறையில் forward செய்யுங்கள்'],
+  'Add account': ['තව account එකක් එකතු කරන්න', 'இன்னொரு account சேர்க்க'],
+  'Accounts': ['Accounts', 'Accounts'],
 };

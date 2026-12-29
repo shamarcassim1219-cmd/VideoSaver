@@ -240,8 +240,7 @@ class MainActivity : FlutterActivity() {
                     "awakeBattery" -> { Awake.battery(this); result.success(true) }
                     "awakeStart" -> { Awake.start(this); result.success(true) }
                     "waHere" -> {
-                        WaNotify.here = call.argument<String>("chat").orEmpty()
-                        if (WaNotify.here.isNotEmpty()) WaNotify.cancel(this, WaNotify.here)
+                        WaNotify.open(this, call.argument<String>("chat").orEmpty())
                         result.success(true)
                     }
                     // no screenshots and no screen recording while a photo of Zen Chat is open

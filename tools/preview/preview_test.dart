@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:videosaver/core/account_circle.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 import 'package:http/testing.dart';
@@ -1365,6 +1366,45 @@ void main() {
     expect(find.textContaining('Upgrade'), findsNothing);
     expect(find.textContaining('Buy'), findsNothing);
     expect(find.descendant(of: find.byType(LogoPic), matching: find.byType(Icon)).evaluate().length, find.byType(LogoPic).evaluate().length);
+  });
+  shot('ac_circle', () { _managing = true; activeTab.value = 'chats'; return const Scaffold(body: SizedBox()); }, then: (t) async {
+    addTearDown(() => _managing = false);
+    final was = BotApi.I.number, wasToken = BotApi.I.token;
+    await t.runAsync(() async {
+      await BotApi.I.saveLogin('94770000011', 'a');
+      await BotApi.I.saveLogin('94770000022', 'b');
+    });
+    // three at most, and unlinking one keeps the others
+    await t.runAsync(() async {
+      await BotApi.I.saveLogin('94770000033', 'c');
+      await BotApi.I.newWa();
+      expect(BotApi.I.number, '94770000033');
+      await BotApi.I.clearLogin();
+      expect(BotApi.I.waList.where((a) => a.id == '94770000033'), isEmpty);
+      await BotApi.I.switchWa('94770000022');
+      await BotApi.I.newWa();
+      if (BotApi.I.waList.length < 3) expect(BotApi.I.linked, false);
+      await BotApi.I.switchWa('94770000011');
+      expect(BotApi.I.number, '94770000011');
+    });
+    await t.pumpWidget(_app(const Scaffold(body: ChatsTab(key: ValueKey('acc')))));
+    await _wait(t, 10);
+    expect(find.byType(AccountCircle), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/ac_head.png'));
+    await t.tap(find.byType(AccountCircle));
+    await _wait(t, 6);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/ac_open.png'));
+    await t.tapAt(const Offset(20, 600));
+    await _wait(t, 4);
+    // the other account comes to the screen
+    await t.runAsync(() => BotApi.I.switchWa('94770000022'));
+    await _wait(t, 8);
+    expect(BotApi.I.number, '94770000022');
+    await t.runAsync(() async {
+      final p = await SharedPreferences.getInstance();
+      await p.remove('waAccounts');
+      if (was.isEmpty) { await p.remove('botNumber'); await p.remove('botToken'); } else { await p.setString('botNumber', was); await p.setString('botToken', wasToken); }
+    });
   });
   List<Map> how() => [
         {'id': 'a', 'title': 'WhatsApp link කරන හැටි', 'text': 'Number එක දාලා code එක WhatsApp එකට දෙන්න. තත්පර 30යි යන්නේ.\n\nWhatsApp > Linked devices', 'w': 720, 'h': 1280, 'secs': 74.2, 'cover': 'https://x.test/a.jpg', 'files': [{'q': 720, 'url': 'https://x.test/a.mp4', 'size': 1}, {'q': 480, 'url': 'https://x.test/b.mp4', 'size': 1}]},

@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'accounts.dart';
 import 'config.dart';
 import 'ios_gate.dart';
 import 'native.dart';
@@ -43,6 +44,7 @@ class BotApi {
       final v = _p.getString(k) ?? '';
       if (v.isNotEmpty && fixNumber(v) != v) await _p.setString(k, fixNumber(v));
     }
+    await _backToOne();
   }
 
   String get device => _device;
@@ -55,11 +57,108 @@ class BotApi {
   Future<void> setPendingNumber(String n) => _p.setString('botPendingNumber', n);
 
   Future<void> saveLogin(String n, String t) async {
+    final l = waList;
     await _p.setString('botNumber', n);
     await _p.setString('botToken', t);
+    final i = l.indexWhere((a) => a.id == n);
+    i < 0 ? l.add(Acc(n, t)) : l[i] = Acc(n, t);
+    await _keepWa(l);
   }
 
+  // ---- several accounts on one phone ----
+  /// The app was closed while no account was on the screen: the first one comes back.
+  Future<void> _backToOne() async {
+    if (!linked && waList.isNotEmpty) await switchWa(waList.first.id);
+    if (tguToken.isEmpty && tgList.isNotEmpty) await switchTg(tgList.first.token);
+  }
+
+  /// The WhatsApp numbers of this phone, in the order they were added. The one on the screen is among them.
+  List<Acc> get waList {
+    final l = [
+      for (final s in _p.getStringList('waAccounts') ?? const <String>[])
+        if (s.split('|').length == 2) Acc(s.split('|')[0], s.split('|')[1])
+    ];
+    if (linked && !l.any((a) => a.id == number)) l.add(Acc(number, token));
+    return l;
+  }
+
+  Future<void> _keepWa(List<Acc> l) => _p.setStringList('waAccounts', [for (final a in l) '${a.id}|${a.token}']);
+
+  Future<void> switchWa(String n) async {
+    final l = waList, i = l.indexWhere((a) => a.id == n);
+    if (i < 0 || n == number) return;
+    await _keepWa(l);
+    await _p.setString('botNumber', l[i].id);
+    await _p.setString('botToken', l[i].token);
+    await _p.remove('botPendingNumber');
+    Accounts.switched.value++;
+  }
+
+  /// No number on the screen, so the next one can be linked. The others stay.
+  Future<void> newWa() async {
+    final l = waList;
+    if (l.length >= Accounts.max) return;
+    await _keepWa(l);
+    await _p.remove('botNumber');
+    await _p.remove('botToken');
+    await _p.remove('botPendingNumber');
+    Accounts.switched.value++;
+  }
+
+  /// The Telegram accounts of this phone.
+  List<Acc> get tgList => [
+        for (final s in _p.getStringList('tgAccounts') ?? const <String>[])
+          if (s.contains('|')) Acc(s.substring(0, s.indexOf('|')).split('.').first, s.substring(0, s.indexOf('|')), s.substring(s.indexOf('|') + 1))
+      ];
+  Future<void> _keepTgList(List<Acc> l) => _p.setStringList('tgAccounts', [for (final a in l) '${a.token}|${a.name}']);
+
+  /// The Telegram login on the screen is complete: it goes into the list.
+  Future<void> keepTgu([String name = '']) async {
+    if (tguToken.isEmpty) return;
+    final l = tgList, i = l.indexWhere((a) => a.token == tguToken);
+    if (i < 0) {
+      l.add(Acc(tguToken.split('.').first, tguToken, name));
+    } else if (name.isNotEmpty) {
+      l[i] = Acc(l[i].id, l[i].token, name);
+    }
+    await _keepTgList(l);
+  }
+
+  Future<void> switchTg(String t) async {
+    if (t == tguToken) return;
+    await _p.setString('tguToken', t);
+    Accounts.switched.value++;
+  }
+
+  Future<void> newTg() async {
+    if (tgList.length >= Accounts.max) return;
+    await _p.remove('tguToken');
+    Accounts.switched.value++;
+  }
+
+  /// Unread messages of an account that is not on the screen.
+  Future<int> unreadOf(String app, Acc a) async {
+    try {
+      final r = app == 'wa'
+          ? await http.get(Uri.parse('${Config.botServer}/api/chats').replace(queryParameters: {'device': _device, 'locked': '0', 'archived': '0'}), headers: {..._headers, 'x-number': a.id, 'x-token': a.token}).timeout(const Duration(seconds: 15))
+          : await http.post(Uri.parse('${Config.botServer}/api/tgu/chats').replace(queryParameters: {'device': _device}), headers: {..._headers, 'x-tgu': a.token}, body: jsonEncode({'device': _device, 'did': _device, 'limit': 40})).timeout(const Duration(seconds: 30));
+      if (r.statusCode != 200) return 0;
+      final l = (jsonDecode(utf8.decode(r.bodyBytes)) as Map)['chats'] as List? ?? const [];
+      return l.fold<int>(0, (s, m) => s + (((m as Map)['unread'] as num?) ?? 0).toInt());
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// The headers that show the photo of [a]'s own WhatsApp.
+  Map<String, String> headersOf(Acc a) => {..._headers, 'x-number': a.id, 'x-token': a.token};
+
+  /// The notification wishes of this phone, for one of its numbers.
+  Future<Map<String, dynamic>> pushPhoneFor(Acc a, Map<String, dynamic> want) => _call('/api/push/phone', body: {'number': a.id, 'token': a.token, ...want});
+
   Future<void> clearLogin() async {
+    final rest = [for (final a in waList) if (a.id != number) a];
+    await _keepWa(rest);
     await _p.remove('botNumber');
     await _p.remove('botToken');
     // Pro belongs to the account: unlinking a number does not take it away
@@ -74,6 +173,8 @@ class BotApi {
     await clearLogin();
     await clearTg();
     await clearTgu();
+    await _p.remove('waAccounts');
+    await _p.remove('tgAccounts');
     for (final k in ['botProCached', 'botFeats', 'planUntil', 'planType', 'botPendingNumber']) {
       await _p.remove(k);
     }
@@ -88,14 +189,14 @@ class BotApi {
   Future<void> refreshDevicePro() async {
     try {
       final mail = _p.getString('accountEmail') ?? '';
-      final r = await _call('/api/device/plan', body: {if (tguToken.isEmpty) 'tgu': 1});
+      final r = await _call('/api/device/plan', body: {if (tguToken.isEmpty && tgList.isEmpty) 'tgu': 1});
       if ((_p.getString('accountEmail') ?? '') != mail) return; // logged out meanwhile
       await _p.setBool('planByAccount', r['account'] == true);
       final bots = r['bots'];
       if (bots is Map) {
         final wa = bots['wa'], tg = bots['tg'];
-        if (wa is Map && !linked) await saveLogin(wa['number'].toString(), wa['token'].toString());
-        if ((bots['tgu'] ?? '').toString().isNotEmpty && tguToken.isEmpty) await saveTgu(bots['tgu'].toString());
+        if (wa is Map && !linked && waList.isEmpty) await saveLogin(wa['number'].toString(), wa['token'].toString());
+        if ((bots['tgu'] ?? '').toString().isNotEmpty && tguToken.isEmpty && tgList.isEmpty) await saveTgu(bots['tgu'].toString());
         if (tg is Map && !tgLinked) await saveTg(tg['id'].toString(), tg['token'].toString());
       }
       if (r['pro'] is bool) await setProCached(r['pro'] as bool);
@@ -353,6 +454,9 @@ class BotApi {
       if (e.code != 'bad_token') rethrow; // bad_token = the server already removed this bot
     }
     await clearLogin();
+    // another number of this phone takes its place
+    final rest = waList;
+    if (rest.isNotEmpty) await switchWa(rest.first.id);
     return whatsapp;
   }
 
@@ -401,7 +505,10 @@ class BotApi {
   // ---- the person's OWN Telegram account (all chats), not the bot ----
   String get tguToken => _p.getString('tguToken') ?? '';
   Future<void> saveTgu(String t) => _p.setString('tguToken', t);
-  Future<void> clearTgu() => _p.remove('tguToken');
+  Future<void> clearTgu() async {
+    await _keepTgList([for (final a in tgList) if (a.token != tguToken) a]);
+    await _p.remove('tguToken');
+  }
   /// status {ready, linked, name} | start {phone} | code {code} | password {password} | chats {limit} | chat {chat, before} | send {chat, text, data} | logout
   Future<Map<String, dynamic>> tgu(String what, [Map<String, dynamic> body = const {}]) => _call('/api/tgu/$what', body: body);
   String tgPhotoUrl(String chat) => '${Config.botServer}/api/tg/photo?chat=${Uri.encodeQueryComponent(chat)}';

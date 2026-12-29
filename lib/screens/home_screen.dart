@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/account_api.dart';
+import '../core/accounts.dart';
 import '../core/bot_api.dart';
 import '../core/config.dart';
 import '../core/icon_grid.dart';
@@ -146,6 +147,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     ChatsPage.count();
     _tgCount();
     chatsNow.addListener(_tgCount);
+    Accounts.switched.addListener(_otherAccount);
     _loadPlatforms();
     // the cached account tier can be stale (e.g. the Local Team just changed it from the admin panel)
     AccountApi.I.refreshMe().then((_) {
@@ -181,6 +183,21 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     });
   }
 
+  /// Another account was put on the screen: nothing of the old one stays here.
+  void _otherAccount() {
+    if (!mounted) return;
+    setState(() {
+      _st = null;
+      _code = null;
+      _codeEnds = null;
+      _err = null;
+      _errCode = null;
+      _check = null;
+      _num.text = BotApi.I.linked ? BotApi.I.number : BotApi.I.pendingNumber;
+    });
+    if (BotApi.I.linked) _refresh();
+  }
+
   /// Telegram's chats are only asked for while Telegram is the chosen app.
   void _tgCount() {
     if (chatsNow.value == 'tg') TgAccountPage.count();
@@ -205,6 +222,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   void dispose() {
     homeOpen.removeListener(_asked);
     chatsNow.removeListener(_tgCount);
+    Accounts.switched.removeListener(_otherAccount);
     _fold.dispose();
     _rise.dispose();
     _tall.dispose();
@@ -261,6 +279,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     } on BotError catch (e) {
       if (e.code == 'bad_token') {
         await BotApi.I.clearLogin();
+        final rest = BotApi.I.waList;
+        if (rest.isNotEmpty) await BotApi.I.switchWa(rest.first.id);
         if (mounted) setState(() => _st = null);
       } else if (mounted) {
         setState(() => _err = e.message);

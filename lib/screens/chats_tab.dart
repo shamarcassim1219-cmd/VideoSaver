@@ -1,15 +1,19 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/account_api.dart';
+import '../core/account_circle.dart';
+import '../core/accounts.dart';
 import '../core/bot_api.dart';
 import '../core/lang.dart';
 import '../core/nav.dart';
 import '../core/packages.dart';
 import '../core/pill_nav.dart';
 import '../core/theme.dart';
+import '../core/wa_push.dart';
 import 'tg_account.dart';
 import 'tools_pages.dart';
 
@@ -28,6 +32,7 @@ class _ChatsTabState extends State<ChatsTab> {
     super.initState();
     chatsApp.addListener(_asked);
     activeTab.addListener(_seen);
+    Accounts.switched.addListener(_other);
     SharedPreferences.getInstance().then((p) {
       if (mounted && chatsApp.value == null) setState(() => _app = chatsNow.value = p.getString('chatsApp') ?? 'wa');
     });
@@ -38,7 +43,17 @@ class _ChatsTabState extends State<ChatsTab> {
   void dispose() {
     chatsApp.removeListener(_asked);
     activeTab.removeListener(_seen);
+    Accounts.switched.removeListener(_other);
     super.dispose();
+  }
+
+  // another account on the screen: its chats, its counts, its notifications
+  void _other() {
+    TgAccountPage.forget();
+    TgAccountPage.count();
+    ChatsPage.count();
+    unawaited(WaPush.I.sync());
+    if (mounted) setState(() {});
   }
 
   void _asked() {
@@ -150,7 +165,7 @@ class _ChatsTabState extends State<ChatsTab> {
   Widget _start(IconData i, Color color, String text, String button, VoidCallback go, {Widget? more}) => SafeArea(
         bottom: false,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          SizedBox(height: 64, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Align(alignment: Alignment.centerLeft, child: _title))),
+          SizedBox(height: 64, child: Padding(padding: const EdgeInsets.only(left: 20, right: 12), child: Row(children: [Expanded(child: Align(alignment: Alignment.centerLeft, child: _title)), AccountCircle(_app, key: ValueKey('c$_app'))]))),
           Expanded(
             child: Center(
               child: SingleChildScrollView(
@@ -176,7 +191,7 @@ class _ChatsTabState extends State<ChatsTab> {
             return _start(Icons.lock_rounded, const Color(0xFF1F95E8), '', tr('upgradeToPro'), () => openIfAllowed(context, 'tg', () => mounted ? setState(() {}) : null),
                 more: BotApi.I.tguToken.isEmpty ? null : TextButton(onPressed: _tgOut, child: Text(tx('Log out'), style: TextStyle(color: VC.sub))));
           }
-          return TgAccountPage(key: ValueKey('tg${BotApi.I.tguToken.isEmpty}'), title: _title);
+          return TgAccountPage(key: ValueKey('tg${Accounts.switched.value}'), title: _title);
         }
         if (!BotApi.I.linked) {
           return _start(Icons.chat_rounded, const Color(0xFF22B84A), '', tr('linkTitle'), () {
