@@ -42,7 +42,7 @@ has the required secrets and what changes for anyone updating from a build signe
 `lib/core/config.dart`
 
 ## Bot server (VPS)
-Code: `server/bot` (Node, Baileys). VPS: PXN / Linode, Ubuntu 24.04, `172.104.33.220`.
+Code: `server/bot` (Node, Baileys). VPS: PXN / Linode, Ubuntu 24.04.
 It runs as the `ms-bot` systemd service; settings in `/etc/ms-bot.env`; data in `/opt/ms-bot/data`.
 `bot.handloom.online` reaches it through the same Cloudflare tunnel the phone used (no ports open but SSH).
 
