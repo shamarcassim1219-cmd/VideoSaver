@@ -39,6 +39,11 @@ if command -v advzip >/dev/null; then
     unzip -v /tmp/tight.apk resources.arsc | grep -q Stored && [ "$(stat -c %s /tmp/tight.apk)" -lt "$(stat -c %s "$APK")" ] && { echo "packed tighter: $(stat -c %s "$APK") -> $(stat -c %s /tmp/tight.apk)"; APK=/tmp/tight.apk; }
   fi
 fi
+# what changes with every version is packed so that a small update can make it again on the phone (tools/ci/delta)
+J=android/app/src/main/java; mkdir -p /tmp/delta
+javac -nowarn -d /tmp/delta $J/com/jcraft/jzlib/*.java $J/com/shamar/videosaver/Delta.java tools/ci/delta/Repack.java
+java -cp /tmp/delta Repack "$APK" /tmp/again.apk && unzip -tq /tmp/again.apk > /dev/null
+echo "for small updates: $(stat -c %s "$APK") -> $(stat -c %s /tmp/again.apk)"; APK=/tmp/again.apk
 one() {   # $1 = file to make, the rest = library folders to take out
   local to=$1; shift
   cp "$APK" /tmp/part.apk

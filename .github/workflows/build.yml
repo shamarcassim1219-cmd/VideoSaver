@@ -308,6 +308,15 @@ jobs:
           # asked as an Android 8 phone, so that it is the old key also when the new one has taken over (sign_apk.sh checks the rest)
           for f in out/*; do "$BT/apksigner" verify --print-certs --min-sdk-version 24 --max-sdk-version 27 "$f" | grep -qi "$SHA" || { echo "::error::$f is not signed with the expected key"; exit 1; }; done
 
+      # what changed since the last versions, for the phones that have one of them (UpdateDownloader.kt asks for it first)
+      - name: Small updates
+        if: github.ref == 'refs/heads/flutter'
+        continue-on-error: true
+        timeout-minutes: 25
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/ci/delta/all.sh out
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         continue-on-error: true   # only a spare copy: a full artifact storage must not stop the release
         with:
@@ -334,6 +343,7 @@ jobs:
           files: |
             out/*.apk
             out/*.pkg
+            out/*.patch
 
       # Tell Zanebot users (topic "msbot") that a new version is ready. "[force]" in the commit message = must update.
       - name: Send the update notification

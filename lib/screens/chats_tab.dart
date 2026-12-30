@@ -1,15 +1,20 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/account_api.dart';
+import '../core/account_circle.dart';
+import '../core/accounts.dart';
 import '../core/bot_api.dart';
+import '../core/chat_keep.dart';
 import '../core/lang.dart';
 import '../core/nav.dart';
-import '../core/packages.dart';
 import '../core/pill_nav.dart';
 import '../core/theme.dart';
+import '../core/wa_push.dart';
+import 'buy_screen.dart';
 import 'tg_account.dart';
 import 'tools_pages.dart';
 
@@ -28,6 +33,7 @@ class _ChatsTabState extends State<ChatsTab> {
     super.initState();
     chatsApp.addListener(_asked);
     activeTab.addListener(_seen);
+    Accounts.switched.addListener(_other);
     SharedPreferences.getInstance().then((p) {
       if (mounted && chatsApp.value == null) setState(() => _app = chatsNow.value = p.getString('chatsApp') ?? 'wa');
     });
@@ -38,7 +44,17 @@ class _ChatsTabState extends State<ChatsTab> {
   void dispose() {
     chatsApp.removeListener(_asked);
     activeTab.removeListener(_seen);
+    Accounts.switched.removeListener(_other);
     super.dispose();
+  }
+
+  // another account on the screen: its chats, its counts, its notifications
+  void _other() {
+    TgAccountPage.forget();
+    TgAccountPage.count();
+    ChatsPage.count();
+    unawaited(WaPush.I.sync());
+    if (mounted) setState(() {});
   }
 
   void _asked() {
@@ -137,11 +153,28 @@ class _ChatsTabState extends State<ChatsTab> {
         ),
       );
 
+  /// Straight to the packages that have Telegram, with no window in between.
+  Future<void> _upgradeTg() async {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BuyScreen(feature: 'tg')));
+    await BotApi.I.refreshDevicePro();
+    if (mounted) setState(() {});
+  }
+
+  /// Takes the Telegram account out of the app (works without Pro too).
+  Future<void> _tgOut() async {
+    try {
+      await BotApi.I.tgu('logout');
+      await ChatKeep.drop('tg${BotApi.I.tguToken.split('.').first}');
+      await BotApi.I.clearTgu();
+    } catch (_) {} // the server still has the login: keep it, so it can be tried again
+    if (mounted) setState(() {});
+  }
+
   /// Nothing to show yet: one button that leads there.
-  Widget _start(IconData i, Color color, String text, String button, VoidCallback go) => SafeArea(
+  Widget _start(IconData i, Color color, String text, String button, VoidCallback go, {Widget? more}) => SafeArea(
         bottom: false,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          SizedBox(height: 64, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Align(alignment: Alignment.centerLeft, child: _title))),
+          SizedBox(height: 64, child: Padding(padding: const EdgeInsets.only(left: 20, right: 12), child: Row(children: [Expanded(child: Align(alignment: Alignment.centerLeft, child: _title)), AccountCircle(_app, key: ValueKey('c$_app'))]))),
           Expanded(
             child: Center(
               child: SingleChildScrollView(
@@ -151,6 +184,7 @@ class _ChatsTabState extends State<ChatsTab> {
                   const SizedBox(height: 20),
                   if (text.isNotEmpty) Text(text, textAlign: TextAlign.center, style: TextStyle(fontSize: 17, color: VC.sub)),
                   SizedBox(width: double.infinity, child: BigButton(button, go)),
+                  if (more != null) more,
                 ]),
               ),
             ),
@@ -161,9 +195,12 @@ class _ChatsTabState extends State<ChatsTab> {
   @override
   Widget build(BuildContext context) => LangBuilder(builder: (context) {
         if (_app == 'tg') {
-          final open = BotApi.I.tguToken.isNotEmpty || BotApi.I.canUse('tg') || AccountApi.I.isPro;
-          if (!open) return _start(Icons.send_rounded, const Color(0xFF1F95E8), '', tx('Open Telegram'), () => openIfAllowed(context, 'tg', () => mounted ? setState(() {}) : null));
-          return TgAccountPage(key: ValueKey('tg${BotApi.I.tguToken.isEmpty}'), title: _title);
+          // Telegram needs Pro or a Telegram package, also for an account that was added while it had one
+          if (!BotApi.I.canUse('tg') && !AccountApi.I.isPro) {
+            return _start(Icons.lock_rounded, const Color(0xFF1F95E8), '', tr('upgradeToPro'), _upgradeTg,
+                more: BotApi.I.tguToken.isEmpty ? null : TextButton(onPressed: _tgOut, child: Text(tx('Log out'), style: TextStyle(color: VC.sub))));
+          }
+          return TgAccountPage(key: ValueKey('tg${Accounts.switched.value}'), title: _title);
         }
         if (!BotApi.I.linked) {
           return _start(Icons.chat_rounded, const Color(0xFF22B84A), '', tr('linkTitle'), () {

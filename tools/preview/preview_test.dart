@@ -8,6 +8,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:videosaver/core/account_circle.dart';
+import 'package:videosaver/core/chat_keep.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 import 'package:http/testing.dart';
@@ -46,6 +48,7 @@ import 'package:videosaver/core/bot_api.dart';
 import 'package:videosaver/core/christmas.dart';
 import 'package:videosaver/core/lang.dart';
 import 'package:videosaver/core/session.dart';
+import 'package:videosaver/core/pill_nav.dart';
 import 'package:videosaver/core/theme.dart';
 import 'package:videosaver/core/updater.dart';
 import 'package:videosaver/screens/auth_screen.dart';
@@ -1056,6 +1059,14 @@ void main() {
     await _wait(t, 2);
     expect(WaPush.I.grp, true);
     await t.runAsync(() => WaPush.I.set(on: true));
+    await _wait(t, 3);
+    await t.scrollUntilVisible(find.text('Test notification'), 120, scrollable: find.byType(Scrollable).first);
+    await t.tap(find.text('Test notification'));
+    await _wait(t, 10);
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z6_test.png'));
+    await t.tap(find.text('OK'));
+    await _wait(t, 3);
   });
   shot('c6_notg', () {
     BotApi.platformCache = {'tg': {'on': false}};
@@ -1073,7 +1084,7 @@ void main() {
     BotApi.platformCache = {'tg': {'on': true}};
     return const WhatsNewPage();
   }, then: (t) async {
-    for (var i = 1; i < 6; i++) {
+    for (var i = 1; i < 4; i++) {
       await t.tap(find.text('Next'));
       await _wait(t, 14);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/c6_whatsnew$i.png'));
@@ -1365,6 +1376,107 @@ void main() {
     expect(find.textContaining('Upgrade'), findsNothing);
     expect(find.textContaining('Buy'), findsNothing);
     expect(find.descendant(of: find.byType(LogoPic), matching: find.byType(Icon)).evaluate().length, find.byType(LogoPic).evaluate().length);
+  });
+  // Pro (a package with some parts) or Premium: never the "Get Pro" page, always the packages
+  shot('pro_part', () => const Scaffold(body: SizedBox()), then: (t) async {
+    late SharedPreferences p;
+    String? tier;
+    await t.runAsync(() async {
+      p = await SharedPreferences.getInstance();
+      tier = p.getString('accountTier');
+      await p.remove('accountTier');
+      await p.setBool('botProCached', false);
+      await p.setStringList('botPacks', ['chats']);
+    });
+    expect(BotApi.I.proCached, false);
+    expect(hasPro, true);
+    openPro(t.element(find.byType(Scaffold).first), feature: 'chats');
+    await _wait(t, 10);
+    expect(find.byType(BuyScreen), findsOneWidget);
+    expect(find.byType(ProPage), findsNothing);
+    await t.runAsync(() async {
+      await p.setStringList('botPacks', []);
+      if (tier != null) await p.setString('accountTier', tier!);
+    });
+  });
+  // a chat of this phone: old messages stay, the newest part comes from the server, and it stands there with no wait
+  shot('ck_open', () => const Scaffold(body: SizedBox()), then: (t) async {
+    Map m(int i, [String x = '']) => {'id': 'k$i', 'at': 1000 + i, 'text': 'old $i$x', 'kind': 'text', 'fromMe': false};
+    final had = [for (var i = 0; i < 100; i++) m(i)], came = [for (var i = 80; i < 105; i++) m(i, '!')];
+    final all = ChatKeep.join(had, came);
+    expect(all.length, 105);
+    expect(all[79]['text'], 'old 79');
+    expect(all[80]['text'], 'old 80!');
+    expect(ChatKeep.gap(had, came), false);
+    expect(ChatKeep.gap(had, [m(200)]), true);
+    expect(ChatKeep.join(had, const []), had);
+    _stuck = true; // the server says nothing
+    addTearDown(() => _stuck = false);
+    ChatKeep.shut = false;
+    ChatKeep.put(BotApi.I.number, 'kept@s.whatsapp.net', {'name': 'Kept', 'msgs': [m(1)]}, disk: false);
+    await t.pumpWidget(_app(const ChatPage(jid: 'kept@s.whatsapp.net', name: 'Kept')));
+    await t.pump(); // the very first picture
+    expect(find.textContaining('old 1', findRichText: true), findsWidgets);
+    await _wait(t, 6);
+    await t.pumpWidget(_app(const Scaffold(body: SizedBox())));
+    await _wait(t, 3);
+  });
+  shot('ac_circle', () { _managing = true; activeTab.value = 'chats'; return const Scaffold(body: SizedBox()); }, then: (t) async {
+    addTearDown(() => _managing = false);
+    final was = BotApi.I.number, wasToken = BotApi.I.token;
+    await t.runAsync(() async {
+      await BotApi.I.saveLogin('94770000011', 'a');
+      await BotApi.I.saveLogin('94770000022', 'b');
+    });
+    // three at most, and unlinking one keeps the others
+    await t.runAsync(() async {
+      await BotApi.I.saveLogin('94770000033', 'c');
+      await BotApi.I.newWa();
+      expect(BotApi.I.number, '94770000033');
+      await BotApi.I.clearLogin();
+      expect(BotApi.I.waList.where((a) => a.id == '94770000033'), isEmpty);
+      await BotApi.I.switchWa('94770000022');
+      await BotApi.I.newWa();
+      if (BotApi.I.waList.length < 3) expect(BotApi.I.linked, false);
+      await BotApi.I.switchWa('94770000011');
+      expect(BotApi.I.number, '94770000011');
+    });
+    await t.pumpWidget(_app(const Scaffold(body: ChatsTab(key: ValueKey('acc')))));
+    await _wait(t, 10);
+    expect(find.byType(AccountCircle), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/ac_head.png'));
+    await t.tap(find.byType(AccountCircle));
+    await _wait(t, 6);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/ac_open.png'));
+    await t.tapAt(const Offset(20, 600));
+    await _wait(t, 4);
+    // the other account comes to the screen
+    await t.runAsync(() => BotApi.I.switchWa('94770000022'));
+    await _wait(t, 8);
+    expect(BotApi.I.number, '94770000022');
+    await t.runAsync(() async {
+      final p = await SharedPreferences.getInstance();
+      await p.remove('waAccounts');
+      if (was.isEmpty) { await p.remove('botNumber'); await p.remove('botToken'); } else { await p.setString('botNumber', was); await p.setString('botToken', wasToken); }
+    });
+  });
+  shot('tg_free', () { activeTab.value = 'chats'; return const Scaffold(body: ChatsTab()); }, then: (t) async {
+    await t.runAsync(() async {
+      final p = await SharedPreferences.getInstance();
+      await p.remove('accountTier'); await p.setBool('botProCached', false); await p.setStringList('botFeats', []);
+      await p.setString('chatsApp', 'tg');
+    });
+    chatsApp.value = 'tg';
+    await _wait(t, 8);
+    // Upgrade goes to the packages at once
+    await t.tap(find.byType(BigButton));
+    await _wait(t, 10);
+    expect(find.byType(BuyScreen), findsOneWidget);
+    expect(find.text('Telegram is locked'), findsNothing);
+    await t.runAsync(() async {
+      final p = await SharedPreferences.getInstance();
+      await p.remove('chatsApp'); await p.setString('accountTier', 'pro');
+    });
   });
   List<Map> how() => [
         {'id': 'a', 'title': 'WhatsApp link කරන හැටි', 'text': 'Number එක දාලා code එක WhatsApp එකට දෙන්න. තත්පර 30යි යන්නේ.\n\nWhatsApp > Linked devices', 'w': 720, 'h': 1280, 'secs': 74.2, 'cover': 'https://x.test/a.jpg', 'files': [{'q': 720, 'url': 'https://x.test/a.mp4', 'size': 1}, {'q': 480, 'url': 'https://x.test/b.mp4', 'size': 1}]},

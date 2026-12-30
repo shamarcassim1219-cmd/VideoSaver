@@ -126,10 +126,20 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
         }
       }
     } else if (r == 'chats' || r.startsWith('wa:chat:')) {
-      if (!BotApi.I.linked) return;
+      if (!BotApi.I.linked && BotApi.I.waList.isEmpty) return;
       chatsApp.value = 'wa';
       tabRequest.value = 'chats';
-      if (r.length > 8) Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatPage(jid: r!.substring(8), name: ChatsPage.nameOf(r.substring(8)))));
+      if (r.length > 8) {
+        // "number|chat": a notification of another account brings that one to the screen
+        var jid = r.substring(8);
+        final cut = jid.indexOf('|');
+        if (cut >= 0) {
+          await BotApi.I.switchWa(jid.substring(0, cut));
+          jid = jid.substring(cut + 1);
+          if (!mounted) return;
+        }
+        Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatPage(jid: jid, name: ChatsPage.nameOf(jid))));
+      }
     } else if (r == 'tg') {
       chatsApp.value = 'tg';
     } else if (r == 'music') {
