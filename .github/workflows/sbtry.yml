@@ -1,0 +1,31 @@
+name: Does the small update arrive
+on:
+  push:
+    branches: [sbinit]
+permissions:
+  contents: write
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: The same file the owner has
+        run: |
+          mkdir -p /tmp/phone; git fetch -q --depth 1 origin test-apk; git show FETCH_HEAD:Zanebot-1.5.1.apk > /tmp/z.apk
+          $(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/aapt2 dump badging /tmp/z.apk | head -4 > /tmp/phone/r.txt
+          for a in aarch64 arm; do for p in 0 1; do echo "ask $a patch $p"; curl -sm 20 -X POST https://api.shorebird.dev/api/v1/patches/check -H 'content-type: application/json' -d "{\"app_id\":\"54aa8106-633a-4279-8dd3-986bf20afe62\",\"channel\":\"stable\",\"release_version\":\"1.5.1+678\",\"patch_number\":$p,\"platform\":\"android\",\"arch\":\"$a\"}"; echo; done; done >> /tmp/phone/r.txt 2>&1
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          disable-animations: true
+          script: bash tools/phone/sbtry.sh
+      - name: Hand over the results
+        if: always()
+        run: |
+          cd /tmp/phone && git init -q -b sb-out && git add -A
+          git -c user.name=build -c user.email=build@users.noreply.github.com commit -qm "${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" sb-out
