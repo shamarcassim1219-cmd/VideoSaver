@@ -8,6 +8,7 @@ import '../core/account_api.dart';
 import '../core/account_circle.dart';
 import '../core/accounts.dart';
 import '../core/bot_api.dart';
+import '../core/chat_keep.dart';
 import '../core/lang.dart';
 import '../core/nav.dart';
 import '../core/pill_nav.dart';
@@ -163,6 +164,7 @@ class _ChatsTabState extends State<ChatsTab> {
   Future<void> _tgOut() async {
     try {
       await BotApi.I.tgu('logout');
+      await ChatKeep.drop('tg${BotApi.I.tguToken.split('.').first}');
       await BotApi.I.clearTgu();
     } catch (_) {} // the server still has the login: keep it, so it can be tried again
     if (mounted) setState(() {});

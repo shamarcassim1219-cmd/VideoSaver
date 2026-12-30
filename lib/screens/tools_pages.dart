@@ -27,6 +27,7 @@ import '../core/pill_nav.dart';
 import '../core/account_api.dart';
 import '../core/account_circle.dart';
 import '../core/bot_api.dart';
+import '../core/chat_keep.dart';
 import '../core/christmas.dart';
 import '../core/chat_lang.dart';
 import '../core/downloads.dart';
@@ -1007,6 +1008,7 @@ class ChatsPage extends StatefulWidget {
 }
 
 class _ChatsPageState extends State<ChatsPage> {
+  static final Set<String> _shutOff = {};
   static const _favKey = 'favChatsWa';
   int _f = 0;
   Set<String> _favs = {};
@@ -1191,7 +1193,7 @@ class _ChatsPageState extends State<ChatsPage> {
     if (ok != true) return;
     try {
       await BotApi.I.removeChat(m['jid'].toString());
-      _ChatKeep.clear();
+      ChatKeep.drop(BotApi.I.number, m['jid'].toString());
       reload();
     } catch (e) {
       if (mounted) _toast(context, _err(e));
@@ -1223,7 +1225,7 @@ class _ChatsPageState extends State<ChatsPage> {
     if (ok != true) return;
     try {
       await BotApi.I.clearChats();
-      _ChatKeep.clear();
+      ChatKeep.drop(BotApi.I.number);
       reload();
     } catch (e) {
       if (mounted) _toast(context, _err(e));
@@ -1288,7 +1290,16 @@ class _ChatsPageState extends State<ChatsPage> {
           ),
         ],
         view: (all) {
-          if (!widget.archived && !widget.locked) scheduleMicrotask(() => ChatsPage._tell(all));
+          if (!widget.archived && !widget.locked) {
+            scheduleMicrotask(() => ChatsPage._tell(all));
+            ChatAhead.look(all);
+          }
+          // a chat that was locked is taken off this phone
+          if (widget.locked) {
+            for (final m in all) {
+              if (_shutOff.add('${BotApi.I.number} ${m['jid']}')) ChatKeep.drop(BotApi.I.number, m['jid'].toString());
+            }
+          }
           final l = all.where((m) => switch (_f) {
                 1 => ((m['unread'] as num?) ?? 0) > 0,
                 2 => _fav(m),
@@ -1314,7 +1325,7 @@ class _ChatsPageState extends State<ChatsPage> {
             trail: _ago(c, ((m['at'] as num?) ?? 0).toInt()),
             badge: ((m['unread'] as num?) ?? 0).toInt(),
             onTap: () async {
-              await Navigator.of(c).push(MaterialPageRoute(builder: (_) => ChatPage(jid: m['jid'].toString(), name: m['name'].toString())));
+              await Navigator.of(c).push(MaterialPageRoute(builder: (_) => ChatPage(jid: m['jid'].toString(), name: m['name'].toString(), locked: widget.locked)));
               reload();
             },
           ),
@@ -1560,25 +1571,52 @@ class _ChatSearchPageState extends State<ChatSearchPage> {
   }
 }
 
-/// The last chats that were open, kept in memory only (never on the phone's storage), so they open again at once.
-class _ChatKeep {
-  static final Map<String, Map> _m = {};
-  static String _key(String jid) => '${BotApi.I.number} ${BotApi.I.token.hashCode} $jid';
-  static Map? of(String jid) => _m[_key(jid)];
-  static void put(String jid, Map r) {
-    final k = _key(jid);
-    _m.remove(k);
-    _m[k] = {...r, 'act': null, 'seen': ''}; // "typing…" and "online" are never shown from before
-    if (_m.length > 40) _m.remove(_m.keys.first);
-  }
+/// Brings the newest chats of the list to this phone before they are opened. One after the other and with a pause, so the
+/// server has no more to do than for a person who reads. Nothing is marked as read.
+class ChatAhead {
+  static final Map<String, int> _done = {}; // chat -> the time of its last message that is here
+  static bool _busy = false;
 
-  static void clear() => _m.clear();
+  static Future<void> look(List<Map> all) async {
+    if (_busy || ChatKeep.shut || !BotApi.I.linked) return;
+    _busy = true;
+    final acc = BotApi.I.number;
+    try {
+      for (final m in all.take(15).toList()) {
+        final jid = m['jid'].toString(), k = '$acc $jid', at = ((m['at'] as num?) ?? 0).toInt();
+        if ((_done[k] ?? -1) >= at) continue;
+        final had = await ChatKeep.get(acc, jid), l = ((had?['msgs'] as List?) ?? []).cast<Map>();
+        if (l.isEmpty || ((l.last['at'] as num?) ?? 0) < at) {
+          await Future<void>.delayed(const Duration(milliseconds: 700));
+          final st = WidgetsBinding.instance.lifecycleState;
+          if (BotApi.I.number != acc || (st != null && st != AppLifecycleState.resumed)) return;
+          final r = await BotApi.I.api('/api/chat', query: {'jid': jid, 'limit': l.isEmpty ? '200' : '60'});
+          if (BotApi.I.number != acc) return;
+          final came = ((r['msgs'] as List?) ?? []).cast<Map>();
+          // the page itself may have brought newer ones meanwhile
+          final now = ((ChatKeep.now(acc, jid)?['msgs'] as List?) ?? l).cast<Map>();
+          if (came.isEmpty || ChatKeep.gap(now, came)) {
+            _done[k] = at;
+            continue; // the page fills the hole when it is opened
+          }
+          if (now.isEmpty || ((now.last['at'] as num?) ?? 0) <= ((came.last['at'] as num?) ?? 0)) {
+            ChatKeep.put(acc, jid, {for (final x in r.keys) if (!const {'act', 'seen', 'ok', 'rev', 'same'}.contains(x)) x: r[x], 'msgs': ChatKeep.join(now, came)});
+          }
+        }
+        _done[k] = at;
+      }
+    } catch (_) {
+    } finally {
+      _busy = false;
+    }
+  }
 }
 
 class ChatPage extends StatefulWidget {
   final String jid, name;
   final String at; // the id of a message to go to (from the search)
-  const ChatPage({super.key, required this.jid, required this.name, this.at = ''});
+  final bool locked; // a locked chat is never written on the phone
+  const ChatPage({super.key, required this.jid, required this.name, this.at = '', this.locked = false});
   @override
   State<ChatPage> createState() => _ChatPageState();
 }
@@ -1608,15 +1646,18 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
       final far = _scroll.position.pixels > 320;
       if (far != _showDown.value) _showDown.value = far;
     });
-    final kept = _ChatKeep.of(widget.jid);
+    // on this phone already: on the screen at once, and only what is new comes from the server
+    final kept = ChatKeep.now(_acc, widget.jid);
     if (kept != null) {
-      _set(kept); // opened before: on the screen at once, what is new comes a moment later
-      _loading = false;
+      _show(kept);
+      _start();
+    } else {
+      ChatKeep.get(_acc, widget.jid).then((k) {
+        if (!mounted) return;
+        if (k != null) setState(() => _show(k));
+        _start();
+      });
     }
-    _load(first: true).whenComplete(() {
-      _goTo(widget.at);
-      _live();
-    });
     _loadSeen();
     WaPush.here(widget.jid);
     _text.addListener(_onTyped);
@@ -1878,9 +1919,27 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
     });
   }
 
+  final String _acc = BotApi.I.number; // whose chat this is, also when another account comes to the screen
+  bool _had = false; // it was on this phone
+
+  void _show(Map k) {
+    _msgs = ((k['msgs'] as List?) ?? []).cast<Map>();
+    _had = _msgs.isNotEmpty;
+    if (_had) _loading = false;
+    _setLive({...k, 'act': null, 'seen': ''}); // "typing…" and "online" are never shown from before
+  }
+
+  void _start() {
+    _load(first: true).whenComplete(() {
+      if (!mounted) return;
+      _goTo(widget.at);
+      _live();
+    });
+  }
+
   void _set(Map r) {
     final atEnd = !_scroll.hasClients || _scroll.position.pixels < 60;
-    final next = ((r['msgs'] as List?) ?? []).cast<Map>();
+    final next = ChatKeep.join(_msgs, ((r['msgs'] as List?) ?? []).cast<Map>());
     // an answer that was asked for earlier can arrive later: ticks never go back
     final seen = {for (final m in _msgs) if (m['fromMe'] == true) m['id']: ((m['st'] as num?) ?? 0)};
     for (final m in next) {
@@ -1891,7 +1950,8 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
     // a picked message that is gone (deleted by the other side) is not picked any more
     if (_selIds.isNotEmpty) _selIds.retainAll({for (final m in next) if (m['del'] == null) m['id']?.toString() ?? ''});
     _msgsTick.value++;
-    _ChatKeep.put(widget.jid, r);
+    ChatKeep.shut = false;
+    ChatKeep.put(_acc, widget.jid, {for (final k in r.keys) if (!const {'act', 'seen', 'ok', 'rev', 'same'}.contains(k)) k: r[k], 'msgs': next}, disk: !widget.locked);
     _setLive(r);
     if (atEnd) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1902,7 +1962,8 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
 
   // a message found by the search can be far up: then the whole kept chat is loaded
   bool _deep = false; // the whole kept chat was asked for
-  String get _limit => widget.at.isEmpty && !_deep ? '200' : '800';
+  // a chat that is on this phone needs only its newest part: a small, quick answer
+  String get _limit => _deep || widget.at.isNotEmpty ? '800' : _had ? '60' : '200';
   final _atKey = GlobalKey();
   String _atId = ''; // this one is marked for a moment
   int _seenLow = 0; // the place (from the newest) of a message that is being built now
@@ -1956,6 +2017,8 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
           if (!mounted) return;
           final same = r['same'] == true;
           if (!same) {
+            final hole = ChatKeep.gap(_msgs, ((r['msgs'] as List?) ?? []).cast<Map>());
+            if (hole) unawaited(_fill()); // the phone slept while many came
             setState(() {
               _error = null; // it could not be opened a moment ago, now it can
               _set(r);
@@ -1972,23 +2035,33 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
     }
   }
 
+  Future<void> _fill() async {
+    try {
+      final r = await BotApi.I.api('/api/chat', query: {'jid': widget.jid, 'limit': '800'});
+      if (mounted) setState(() => _set(r));
+    } catch (_) {}
+  }
+
   Future<void> _load({bool first = false}) async {
     try {
       final r = await BotApi.I.api('/api/chat', query: {'jid': widget.jid, if (first) 'read': '1', 'limit': _limit});
-      if (mounted) {
-        setState(() {
-          _error = null;
-          _set(r);
-        });
-      }
+      if (!mounted) return;
+      final came = ((r['msgs'] as List?) ?? []).cast<Map>(), all = ((r['total'] as num?) ?? 0).toInt();
+      final hole = first && ChatKeep.gap(_msgs, came) && all > came.length;
+      setState(() {
+        _error = null;
+        _set(r);
+      });
       if (first) _rev = (r['rev'] ?? '').toString();
+      // the older ones come after it, without a wait: the first time, or when more came than the newest part holds
+      if (first && (hole || !_had && all > came.length)) unawaited(_fill());
     } catch (e) {
       if (mounted && first) {
         final shut = e is BotError && (e.code == 'need_pro' || e.code == 'tool_off'); // then nothing stays readable
         setState(() {
           if (shut) {
             _msgs = [];
-            _ChatKeep.clear();
+            ChatKeep.shut = true;
           }
           if (_msgs.isEmpty) _error = _err(e);
         });

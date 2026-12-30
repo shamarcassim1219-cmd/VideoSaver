@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'accounts.dart';
+import 'chat_keep.dart';
 import 'config.dart';
 import 'ios_gate.dart';
 import 'native.dart';
@@ -170,6 +171,7 @@ class BotApi {
 
   /// After log out: this phone keeps nothing of the account (its Pro, its number, its Telegram bot).
   Future<void> forgetAccount() async {
+    await ChatKeep.drop();
     await clearLogin();
     await clearTg();
     await clearTgu();
@@ -453,6 +455,7 @@ class BotApi {
     } on BotError catch (e) {
       if (e.code != 'bad_token') rethrow; // bad_token = the server already removed this bot
     }
+    await ChatKeep.drop(number); // its chats leave this phone with it
     await clearLogin();
     // another number of this phone takes its place
     final rest = waList;

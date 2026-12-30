@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../core/account_circle.dart';
 import '../core/bot_api.dart';
+import '../core/chat_keep.dart';
 import '../core/lang.dart';
 import '../core/nav.dart';
 import '../core/pill_nav.dart';
@@ -189,6 +190,7 @@ class _TgAccountPageState extends State<TgAccountPage> with AutomaticKeepAliveCl
     if (yes != true || !mounted) return;
     try {
       await BotApi.I.tgu('logout');
+      await ChatKeep.drop('tg${BotApi.I.tguToken.split('.').first}');
       await BotApi.I.clearTgu();
       _timer?.cancel();
       _chats = [];

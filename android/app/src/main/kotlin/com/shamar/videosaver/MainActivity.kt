@@ -145,6 +145,7 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "versionCode" -> result.success(versionCode())
                     "cacheDir" -> result.success(cacheDir.absolutePath)
+                    "keep" -> ChatStore.ask(this, call.argument<String>("what").orEmpty(), call.argument<String>("acc").orEmpty(), call.argument<String>("chat").orEmpty(), call.argument<String>("text").orEmpty()) { result.success(it) }
                     // which screen this launch/resume should jump to, set by a notification tap (see
                     // PushService.kt). Read once then cleared, so re-opening the app normally doesn't repeat it.
                     "pendingRoute" -> {
