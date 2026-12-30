@@ -2316,7 +2316,7 @@ void main() {
       if (const {'/api/wallet', '/api/pay/info', '/api/support/list', '/api/support/thread'}.contains(r.url.path)) await asleep.future;
       if (r.url.path == '/api/support/list') return _j({'threads': [{'id': 'h1', 'type': 'help', 'status': 'open', 'unread': 0}]});
       if (r.url.path == '/api/support/thread') return _j({'thread': {'id': 'h1', 'type': 'help', 'subject': 'Help', 'status': 'open', 'messages': [{'from': 'user', 'at': 1700000000000, 'text': 'my bot stopped'}]}});
-      return http.Response.fromStream(await _mock.send(r));
+      return r.method == 'GET' ? _mock.get(r.url, headers: r.headers) : _mock.post(r.url, headers: r.headers, body: r.body);
     });
     await http.runWithClient(() async {
       await _start(t);
@@ -2366,6 +2366,8 @@ void main() {
       await BotApi.I.forgetAccount();
       await _wait(t, 3);
       expect(disk, isEmpty);
+      await t.pump(const Duration(seconds: 300));
+      await _wait(t, 3);
     }, () => slow);
   });
   testWidgets('a sticker from the tray keeps its picture', (t) async {
@@ -2379,7 +2381,7 @@ void main() {
         return _j({'ok': true, 'msgs': [{'id': '1', 'kind': 'text', 'text': 'hi', 'fromMe': false, 'at': 1}, if (sent) {'id': 'REAL', 'kind': 'sticker', 'fromMe': true, 'st': 1, 'at': DateTime.now().millisecondsSinceEpoch}]});
       }
       if (p.contains('media')) asked.add('${r.url}');
-      return http.Response.fromStream(await _mock.send(r));
+      return r.method == 'GET' ? _mock.get(r.url, headers: r.headers) : _mock.post(r.url, headers: r.headers, body: r.body);
     });
     await http.runWithClient(() async {
       await _start(t);
@@ -2396,6 +2398,8 @@ void main() {
       expect(asked.where((u) => u.contains('REAL')), isEmpty);
       await t.pumpWidget(const SizedBox());
       await _wait(t, 5);
+      await t.pump(const Duration(seconds: 300));
+      await _wait(t, 3);
     }, () => srv);
   });
   testWidgets('forget', (t) => http.runWithClient(() async {
