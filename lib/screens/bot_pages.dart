@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/risk.dart';
 import '../core/bot_api.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
@@ -326,6 +327,7 @@ class _RepliesPageState extends State<RepliesPage> {
   @override
   void initState() {
     super.initState();
+    riskFirst(this, widget.part);
     _load();
   }
 

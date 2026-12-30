@@ -7,8 +7,8 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/risk.dart';
 import '../core/bot_api.dart';
 import '../core/downloads.dart';
 import '../core/flow.dart';
@@ -754,29 +754,7 @@ class _BulkPageState extends State<BulkPage> {
   void initState() {
     super.initState();
     _load();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _warn());
-  }
-
-  /// The risk, said once before the tool is used: "Cancel" leaves the page.
-  Future<void> _warn() async {
-    final p = await SharedPreferences.getInstance();
-    if (p.getBool('bulkRisk') == true || !mounted) return;
-    final yes = await showDialog<bool>(
-        context: context,
-        barrierDismissible: false,
-        builder: (c) => AlertDialog(
-              icon: const Icon(Icons.warning_amber_rounded, size: 40, color: Color(0xFFF2B84B)),
-              content: Text(tx('WhatsApp can ban your number for bulk messages. You use this at your own risk.'), textAlign: TextAlign.center),
-              actions: [
-                TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tx('Cancel'))),
-                TextButton(onPressed: () => Navigator.pop(c, true), child: Text(tx('I understand'))),
-              ],
-            ));
-    if (yes == true) {
-      await p.setBool('bulkRisk', true);
-    } else if (mounted) {
-      Navigator.of(context).maybePop();
-    }
+    riskFirst(this, 'bulk', 'WhatsApp can ban your number for bulk messages. You use this at your own risk.');
   }
 
   @override

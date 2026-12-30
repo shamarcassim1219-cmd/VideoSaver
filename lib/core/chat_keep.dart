@@ -5,6 +5,8 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'account_api.dart';
+
 /// The chats kept on this phone (encrypted, see ChatStore.kt), so a chat stands there the moment it is opened and only what is
 /// new has to come from the server. Messages that the server does not have any more stay here.
 class ChatKeep {
@@ -64,6 +66,7 @@ class ChatKeep {
 
   /// One chat, a whole account (no [chat]), or everything (no [acc]).
   static Future<void> drop([String acc = '', String chat = '']) async {
+    if (acc.isEmpty) PageKeep._m.clear();
     final k = _key(acc, chat);
     bool mine(String x) => acc.isEmpty || (chat.isEmpty ? x.startsWith('$acc ') : x == k);
     _m.removeWhere((x, _) => mine(x));
@@ -100,6 +103,41 @@ class ChatKeep {
   @visibleForTesting
   static void forget() {
     _m.clear();
+    PageKeep._m.clear();
     shut = false;
+  }
+}
+
+/// What a page showed the last time (the wallet, the packages, the help chat), kept on this phone in the same encrypted place.
+/// The page stands there at once with it, and the server's answer takes its place. It belongs to one account and goes with the log out.
+class PageKeep {
+  static final Map<String, Map> _m = {};
+  static String get _acc => AccountApi.I.email;
+
+  static Future<Map<String, dynamic>?> get(String page) async {
+    final acc = _acc, k = '$acc $page';
+    if (acc.isEmpty) return null;
+    var r = _m[k];
+    if (r == null) {
+      try {
+        final t = await ChatKeep._ch.invokeMethod<String>('keep', {'what': 'get', 'acc': ChatKeep._h('page $acc'), 'chat': ChatKeep._h(page)});
+        if (t == null || t.isEmpty || acc != _acc) return null;
+        r = _m[k] ??= jsonDecode(t) as Map;
+      } catch (_) {
+        return null;
+      }
+    }
+    return r.cast<String, dynamic>();
+  }
+
+  /// [acc] = who was logged in when the server was asked: an answer that comes after the log out is not kept.
+  static void put(String page, Map r, {required String acc}) {
+    if (acc.isEmpty || acc != _acc) return;
+    try {
+      final t = jsonEncode(r), had = _m['$acc $page'];
+      if (had != null && jsonEncode(had) == t) return; // nothing new to write
+      _m['$acc $page'] = r;
+      ChatKeep._ch.invokeMethod('keep', {'what': 'put', 'acc': ChatKeep._h('page $acc'), 'chat': ChatKeep._h(page), 'text': t}).catchError((_) => null);
+    } catch (_) {}
   }
 }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../core/risk.dart';
 import '../core/bot_api.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
@@ -23,6 +24,12 @@ class _NumberCheckerScreenState extends State<NumberCheckerScreen> {
   bool _busy = false;
   String _err = '';
   Map<String, dynamic>? _info;
+
+  @override
+  void initState() {
+    super.initState();
+    riskFirst(this, 'numcheck');
+  }
 
   @override
   void dispose() {

@@ -22,7 +22,7 @@ import { pubLinks, reportTo, allLinks, setLinks, initPlatforms, platformOn, plat
 import { opsAdmin, watchOps } from './opslink.js'
 import { initMailer, mailAdmin, mailPublic } from './mailer.js'
 import { initSms, smsAdmin } from './sms.js'
-import { helperCodeMail, initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, numberAccountPro, reportMail, accountEmailOf, accountMade, emailPro, linkAccountNumber, accountsForNumber, accountDevices, setAccountHook, setAskHook, accountGone, loginPage, noteAccountDevice, cutAccountPlan, accountEmail, accountPhones, mailPeople, accountTrialOn, accountOwnPlan, endWebSessions, endToken } from './accounts.js'
+import { helperCodeMail, initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, numberAccountPro, holderPro, reportMail, accountEmailOf, accountMade, emailPro, linkAccountNumber, accountsForNumber, accountDevices, setAccountHook, setAskHook, accountGone, loginPage, noteAccountDevice, cutAccountPlan, accountEmail, accountPhones, mailPeople, accountTrialOn, accountOwnPlan, endWebSessions, endToken } from './accounts.js'
 import { okPhone } from './wapush.js'
 import { sendFcmTopic, fcmReady, fcmProblem, setAccountPhones } from './fcm.js'
 import { listSfx, sfxFile, sfxMime } from './soundsticker.js'
@@ -2968,7 +2968,9 @@ initAccounts({
   // for Shamar's account list: the WhatsApp numbers linked with an account and whether each bot is on
   waState: (n) => (isRegistered(n) ? (readMeta(n)?.disabled ? 'disabled' : runner.active('wa:' + n) ? 'connected' : sessions.get(n)?.status || 'offline') : ''),
 })
-setAccountPro(numberAccountPro)
+// the account that holds the bot decides, whatever record the number itself sits on. The owner's own number has a record of
+// its own that never moves (claimNumber leaves it alone), so it said "plan ended" while the account was on Pro.
+setAccountPro((n) => numberAccountPro(n) || holderPro(readMeta(n)?.acc))
 if (!WEB_OPEN) { webPushClear(); const n = endWebSessions(); if (n) console.log(`[web] closed: ${n} logged out`) }
 if (!process.env.GOOGLE_CLIENT_ID) console.log('ℹ️  GOOGLE_CLIENT_ID set karala naha – Google sign-in therum ganna ba (password accounts tika wada karanawa).')
 if (!process.env.EMAIL_PROVIDER || !process.env.EMAIL_API_KEY || !process.env.EMAIL_FROM) {

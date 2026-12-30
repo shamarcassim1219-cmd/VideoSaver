@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
@@ -21,8 +22,12 @@ String thumbUrl(Object? id) => '${BotApi.I.mediaUrl('$id')}&thumb=1';
 
 /// A sticker, small like in WhatsApp. One with a sound carries a speaker: tap it to hear it, tap again to stop.
 class StickerBubble extends StatefulWidget {
-  const StickerBubble({super.key, required this.id, this.sound = 0});
+  const StickerBubble({super.key, required this.id, this.sound = 0, this.keep = true});
   final String id;
+  final bool keep; // false = a locked chat: its pictures are not written on the phone
+
+  /// Stickers sent from the tray: the message's id -> the sticker in the tray. Its picture is on the phone already.
+  static final Map<String, String> same = {};
   final int sound; // seconds, 0 = no sound
   static const size = 112.0;
   @override
@@ -92,7 +97,21 @@ class _StickerBubbleState extends State<StickerBubble> {
 
   @override
   Widget build(BuildContext context) {
-    final pic = Image.network(
+    final tray = StickerBubble.same[widget.id], id = tray ?? widget.id;
+    final pic = widget.keep || tray != null || widget.id.startsWith('sv-') ? CachedNetworkImage(
+      imageUrl: BotApi.I.mediaUrl(id),
+      cacheKey: 'stk-${BotApi.I.number}-$id', // the same as in the tray
+      httpHeaders: BotApi.I.headers,
+      width: StickerBubble.size,
+      height: StickerBubble.size,
+      memCacheWidth: 336,
+      fit: BoxFit.contain,
+      useOldImageOnUrlChange: true,
+      fadeInDuration: Duration.zero,
+      fadeOutDuration: Duration.zero,
+      placeholder: (_, __) => const SizedBox(width: StickerBubble.size, height: StickerBubble.size),
+      errorWidget: (_, __, ___) => SizedBox(width: StickerBubble.size, height: StickerBubble.size, child: Icon(Icons.emoji_emotions_outlined, size: 44, color: VC.sub)),
+    ) : Image.network(
       BotApi.I.mediaUrl(widget.id),
       headers: BotApi.I.headers,
       width: StickerBubble.size,
