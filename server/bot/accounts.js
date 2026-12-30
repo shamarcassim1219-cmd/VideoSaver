@@ -416,6 +416,10 @@ export const reportMail = (to, { subject, text, from = '', number = '', info = '
   <p style="white-space:pre-wrap;margin:0 0 18px;">${esc(text) || '(photo)'}</p>
   <p style="color:#6D736F;font-size:13px;margin:0;">${[from, number && '+' + number, info, no && 'Help ID ' + no].filter(Boolean).map(esc).join('<br>')}</p>
 </div>`.trim(), isEmail(from) ? from : '')
+/** The login code of a helper (Zonara Support). */
+export async function helperCodeMail(email, code) {
+  return (await sendMail(email, 'Zonara Support login code', otpEmailHtml(code))) === 'sent'
+}
 async function sendMail(email, subject, htmlContent, replyTo = '') {
   if (!EMAIL_CONFIGURED) return 'failed'
   try {
