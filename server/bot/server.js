@@ -8,6 +8,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import config from './config.js'
+import { createFails, credOf } from './fails.js'
 import { deskRoute } from './helpers-desk.js'
 import { initExtra, appExtra, adminExtra, accountExtra, logoRoute, paidSince } from './ms-extra.js'
 import { lockText, unlockText, hideInPhoto, readFromPhoto, SPY_TEXT } from './spytools.js'
@@ -238,16 +239,8 @@ function readFile(req, max) {
 
 // Wrong tokens / keys: one IP gets 30 per 10 minutes, then it is blocked for the rest of that time.
 // (Not applied to 127.0.0.1 - behind a tunnel without TRUST_PROXY every user looks like it, so one bad guy would block everyone.)
-const failHits = new Map()
 const isLoopback = (ip) => ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1'
-function failCount(ip) {
-  const now = Date.now()
-  const list = (failHits.get(ip) || []).filter((t) => now - t < 10 * 60_000)
-  failHits.set(ip, list)
-  if (failHits.size > 5000) for (const [k, v] of failHits) if (!v.length || now - v[v.length - 1] > 10 * 60_000) failHits.delete(k)
-  return list.length
-}
-function addFail(ip) { const l = failHits.get(ip) || []; l.push(Date.now()); failHits.set(ip, l) }
+const fails = createFails()
 
 // Broad safety net across every /api route. Specific sensitive routes keep their stricter limits below.
 // The bucket is bounded and expires automatically so random IPs cannot grow this map forever.
@@ -1325,8 +1318,8 @@ async function handle(req, res) {
   if (limited) {
     // 30 wrong logins of one phone / number, or 400 of a whole address (a VPN or mobile network is one address for many people)
     const who = ip + '|' + String(req.headers['x-id'] || req.headers['x-number'] || url.searchParams.get('device') || '').slice(0, 80)
-    if (failCount(who) >= 30 || failCount(ip) >= 400) return send(res, 429, { error: 'too_many', message: 'Too many wrong tries. Wait a few minutes.' })
-    res.on('finish', () => { if (res.statusCode === 401 && !res.loggedOut) { addFail(who); addFail(ip) } })
+    if (fails.count(who) >= 30 || fails.count(ip) >= 400) return send(res, 429, { error: 'too_many', message: 'Too many wrong tries. Wait a few minutes.' })
+    res.on('finish', () => { if (res.statusCode === 401 && !res.loggedOut) fails.add([who, ip], res.cred) })
   }
   if (/^\/api\/dl\/(file\/[a-f0-9]{24}|img\/[a-f0-9]{24}\/\d{1,2}\.jpg)$/.test(url.pathname)) return dlRoute(req, res, url, {}, ip, send)
   if (url.pathname === '/api/logo' || url.pathname === '/api/logo/info') { if (logoRoute(req, res, url)) return }   // public: only the picture the admin chose
@@ -1400,6 +1393,7 @@ async function handle(req, res) {
   }
   const mail = accountEmailOf(req), acc = mail ? accId(mail) : ''
   body[ACC] = acc
+  res.cred = credOf(body, req.headers) // the same dead login again and again is one wrong try, not thirty
   body[LANG_ONLY] = url.pathname === '/api/language'
   body[Symbol.for('kind')] = web ? 'web' : ios ? 'ios' : 'android'
   if (web) {
@@ -1687,6 +1681,10 @@ async function handle(req, res) {
         }
         const out = (o) => send(res, 200, { ...o, toolsOff: toolsOffFor(n), freeTools: freeToolsFor(n), proTools: globalPro, pro: isPro(n, req, body), feats: featsOut(featsFor(n, String(body.device || body.did || '').slice(0, 80)), isPro(n, req, body)), ...(newToken ? { newToken } : {}) })
         if (readMeta(n)?.disabled) return out({ status: 'disabled' })
+        // the account that holds this bot has Pro, the number still sits on another account's (or an old phone's) record:
+        // it comes over, else the app says Pro in Settings and "plan ended" on the bot
+        const mine = body[ACC]
+        if (mine && readMeta(n)?.acc === mine && planOf(n).locked && (accountPro(req) || hasProDevice(mine) || 'wa' in packageOfDevice(mine))) claimNumber(n, mine)
         const plan = { ...planOf(n), now: Date.now() }
         const s = sessions.get(n)
         if (!plan.active && isRegistered(n)) return out({ status: 'need_key', plan })
