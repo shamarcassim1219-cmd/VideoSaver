@@ -18,6 +18,7 @@ import '../core/pill_nav.dart';
 import '../core/remote.dart';
 import '../core/smooth_route.dart';
 import '../core/theme.dart';
+import '../core/wa_push.dart';
 import '../music/music.dart';
 import '../music/music_page.dart';
 import '../music/social.dart';
@@ -269,6 +270,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           _setCodeEnds(s);
         }
       });
+      // a number that was linked just now gets its notifications at once, not only when the app is opened the next time
+      if (st == 'connected') unawaited(WaPush.I.sync());
       // straight from the code to the bot: a short welcome, then its page
       if (justLinked && !_planEnded && ModalRoute.of(context)?.isCurrent != false) _openPage(const WelcomePage()).then((_) async {
         if (!mounted) return;
