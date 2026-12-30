@@ -77,10 +77,10 @@ class _UpdateBanner extends StatelessWidget {
         Icon(Icons.system_update_rounded, color: VC.green, size: 30),
         const SizedBox(width: 12),
         Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            Text(small ? tx('Small update') : name.isEmpty ? tx('New version ready') : tx('Zanebot {name} is ready', {'name': '$name'}), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
-            if (small && bytes > 0) Text('${(bytes / 1048576).toStringAsFixed(1)} MB', style: TextStyle(color: VC.sub, fontSize: 12.5)),
-          ]),
+          // a small update says only how big it is
+          child: small
+              ? Text(bytes > 0 ? '${(bytes / 1048576).toStringAsFixed(1)} MB' : '', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17))
+              : Text(name.isEmpty ? tx('New version ready') : tx('Zanebot {name} is ready', {'name': '$name'}), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
         ),
         const SizedBox(width: 8),
         FilledButton(
