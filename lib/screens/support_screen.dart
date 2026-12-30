@@ -146,7 +146,7 @@ class _MyMessagesScreenState extends State<MyMessagesScreen> {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(tr('subj_${t['subject']}'), style: const TextStyle(fontWeight: FontWeight.w700)),
                   if (last != null)
-                    Text('${last['from'] == 'admin' ? 'Shamzzz team' : tr('you')}: ${last['text']}',
+                    Text('${last['from'] == 'admin' ? (t['helper'] is Map ? (t['helper'] as Map)['name'] : 'Shamzzz team') : tr('you')}: ${last['text']}',
                         maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: VC.sub)),
                 ]),
               ),
@@ -184,6 +184,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
   Uint8List? _photo;
   bool _loading = false;
   int _askNo = 0; // goes up with every send: an answer that was asked for before it is old
+  int _rated = 0; // the stars just given
   DateTime _toldTyping = DateTime(2000);
   final _shown = <int>{}; // answers that have been written out already
   Set<int>? _old; // the messages that were there when the page was opened
@@ -318,11 +319,12 @@ class _ThreadScreenState extends State<ThreadScreen> {
         final ai = _t?['ai'] == true && !closed;
         final waiting = !closed && (_t?['typing'] == true || (ai && _out.isEmpty && msgs.isNotEmpty && msgs.last['from'] == 'user'));
         final queue = closed ? null : _t?['queue'] as Map?;
+        final helper = live && !closed && !report ? _t!['helper'] as Map? : null; // a helper of ours is in the chat
         return AnnotatedRegion<SystemUiOverlayStyle>(
           value: barsFor(true, VC.bg).copyWith(systemNavigationBarIconBrightness: VC.dark ? Brightness.light : Brightness.dark), // white signs on the green top
           child: Scaffold(
           body: Column(children: [
-            _head(live, report ? tr('subj_${_t!['subject']}') : live ? 'Shamzzz team' : 'Zonara Help', live && !report ? tx('In this chat with you') : report ? 'Shamzzz team' : tx('AI assistant')),
+            _head(live, report ? tr('subj_${_t!['subject']}') : helper != null ? '${helper['name']}' : live ? 'Shamzzz team' : 'Zonara Help', helper != null ? 'Zonara Support' : live && !report ? tx('In this chat with you') : report ? 'Shamzzz team' : tx('AI assistant'), photo: '${helper?['photo'] ?? ''}'),
             if (queue != null) _place(((queue['n'] as num?) ?? 1).toInt(), queue['here'] == true),
             Expanded(
               child: msgs.isEmpty
@@ -330,7 +332,12 @@ class _ThreadScreenState extends State<ThreadScreen> {
                   : ListView(controller: _scroll, padding: const EdgeInsets.fromLTRB(12, 10, 12, 10), children: [
                       for (var i = 0; i < msgs.length; i++) ...[
                         if (i == 0 || _day(msgs[i]) != _day(msgs[i - 1])) _pill(_dayText(msgs[i])),
-                        if (msgs[i]['joined'] == true) _pill(tx('Shamzzz team is in the chat')) else _bubble(msgs[i]),
+                        if (msgs[i]['joined'] == true)
+                          _pill(msgs[i]['agent'] is Map || msgs[i]['helper'] != null ? '${msgs[i]['text']}' : tx('Shamzzz team is in the chat'))
+                        else if (msgs[i]['moved'] == true)
+                          _pill('${msgs[i]['text']}')
+                        else
+                          _bubble(msgs[i]),
                       ],
                       if (waiting) Row(crossAxisAlignment: CrossAxisAlignment.end, children: [_face(!live), const SizedBox(width: 8), const _TypingBubble()]),
                     ]),
@@ -341,6 +348,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    if (_t?['askRate'] == true) _stars(),
                     Text(tr('chatClosed'), textAlign: TextAlign.center, style: TextStyle(color: VC.sub, fontSize: 13)),
                     if (widget.helpMode) ...[
                       const SizedBox(height: 10),
@@ -349,6 +357,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                         onPressed: () => setState(() {
                           _id = null;
                           _t = null;
+                          _rated = 0;
                         }),
                         icon: const Icon(Icons.add_comment_rounded, size: 18),
                         label: Text(tr('newChat')),
@@ -363,7 +372,35 @@ class _ThreadScreenState extends State<ThreadScreen> {
         ));
       });
 
-  Widget _head(bool person, String title, String sub) => Container(
+  /// Once, after a chat with a helper: one tap on a star.
+  Widget _stars() => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(tx('How was the help?'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            for (var n = 1; n <= 5; n++)
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: Icon(Icons.star_rounded, size: 32, color: n <= _rated ? const Color(0xFFE7A93B) : VC.line),
+                onPressed: _rated > 0 ? null : () => _rate(n),
+              ),
+          ]),
+        ]),
+      );
+
+  Future<void> _rate(int n) async {
+    final id = _id;
+    if (id == null) return;
+    setState(() => _rated = n);
+    try {
+      await BotApi.I.supportRate(id, n);
+      if (mounted) _toast(context, tx('Thank you'));
+    } catch (_) {
+      if (mounted) setState(() => _rated = 0);
+    }
+  }
+
+  Widget _head(bool person, String title, String sub, {String photo = ''}) => Container(
         width: double.infinity,
         padding: EdgeInsets.fromLTRB(4, MediaQuery.paddingOf(context).top + 8, 16, 14),
         decoration: BoxDecoration(
@@ -376,7 +413,10 @@ class _ThreadScreenState extends State<ThreadScreen> {
             width: 44,
             height: 44,
             decoration: BoxDecoration(color: VC.onCard.withAlpha(26), shape: BoxShape.circle),
-            child: Icon(person ? Icons.person_rounded : Icons.smart_toy_rounded, color: VC.onCard, size: 25),
+            clipBehavior: Clip.antiAlias,
+            child: photo.isNotEmpty
+                ? CachedNetworkImage(imageUrl: BotApi.I.helperPhotoUrl(photo), httpHeaders: BotApi.I.headers, fit: BoxFit.cover, errorWidget: (_, __, ___) => const Icon(Icons.person_rounded, color: VC.onCard, size: 25))
+                : Icon(person ? Icons.person_rounded : Icons.smart_toy_rounded, color: VC.onCard, size: 25),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -583,6 +623,12 @@ class _ThreadScreenState extends State<ThreadScreen> {
         borderRadius: BorderRadius.only(topLeft: const Radius.circular(20), topRight: const Radius.circular(20), bottomLeft: Radius.circular(me ? 20 : 6), bottomRight: Radius.circular(me ? 6 : 20)),
       ),
       child: Column(crossAxisAlignment: me ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
+        if (!me && m['agent'] is Map)
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            Flexible(child: Text('${(m['agent'] as Map)['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: VC.green))),
+            const SizedBox(width: 4),
+            const ZenTick(size: 13),
+          ]),
         if (m['mem'] is Uint8List) Padding(padding: const EdgeInsets.only(top: 2, bottom: 4), child: ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.memory(m['mem'] as Uint8List, width: 200, gaplessPlayback: true))),
         if ((m['img'] ?? '').toString().isNotEmpty && _id != null)
           Padding(

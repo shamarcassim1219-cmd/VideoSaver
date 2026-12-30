@@ -966,6 +966,8 @@ const Map<String, List<String>> kUi = {
   'Messages': ['Messages', 'Messages'],
   'In this chat with you': ['ඔයා එක්ක කතා කරනවා', 'உங்களுடன் பேசுகிறார்'],
   'Shamzzz team is in the chat': ['Shamzzz team chat එකට ආවා', 'Shamzzz team chat-க்கு வந்துவிட்டது'],
+  'How was the help?': ['උදව් කොහොමද?', 'உதவி எப்படி இருந்தது?'],
+  'Thank you': ['ස්තූතියි', 'நன்றி'],
   'You are next': ['ඊළඟට ඔයා', 'அடுத்தது நீங்கள்'],
   'Your number is {n}': ['ඔයාගේ අංකය {n}', 'உங்கள் எண் {n}'],
   'You get a notification when it is your turn': ['වාරය ආවම notification එකක් එනවා', 'உங்கள் முறை வந்ததும் notification வரும்'],

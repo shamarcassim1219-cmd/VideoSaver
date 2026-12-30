@@ -677,6 +677,9 @@ class BotApi {
   /// The app is open on the screen (once a minute), or was just left ([off]).
   Future<void> here({bool off = false}) => _call('/api/here', body: {if (off) 'off': true});
   Future<void> supportTyping(String id) => _call('/api/support/typing', body: {'id': id});
+  /// Stars for the helper who was in this chat.
+  Future<void> supportRate(String id, int stars) => _call('/api/support/rate', body: {'id': id, 'stars': stars});
+  String helperPhotoUrl(String name) => '${Config.botServer}/api/support/helper?name=${Uri.encodeQueryComponent(name)}&device=${Uri.encodeQueryComponent(_device)}';
   /// Leaves the AI helper: from now on the Local Team answers this chat.
   /// A photo sent in a help chat (load it with [headers]).
   String supportImgUrl(String id, String name) =>
