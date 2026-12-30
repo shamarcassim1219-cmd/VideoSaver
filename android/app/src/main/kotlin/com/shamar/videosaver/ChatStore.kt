@@ -18,7 +18,7 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * The chats of the person, kept on this phone and nowhere else, one file for each chat: chats/<account>/<chat>.
+ * The phone's own copy of the chats, one file for each chat: chats/<account>/<chat>.
  * Every file is encrypted (AES-GCM). Its key is itself encrypted with a key that lives in the phone's Keystore and cannot be
  * taken out of this phone, so a copy of the files is worth nothing.
  */

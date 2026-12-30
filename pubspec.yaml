@@ -3,7 +3,7 @@ description: Zonara. Made by Shamzzz.
 publish_to: 'none'
 
 # versionName+versionCode. Old Kotlin app ended at 1.4.3 / 265, so the Flutter app starts above it.
-version: 1.5.2+680
+version: 1.5.2+681
 environment:
   sdk: '>=3.4.0 <4.0.0'
 

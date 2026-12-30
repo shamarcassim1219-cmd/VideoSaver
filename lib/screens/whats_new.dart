@@ -58,7 +58,7 @@ class _WhatsNewPageState extends State<WhatsNewPage> with SingleTickerProviderSt
   /// The picture, its two colours, the title and one line.
   List<(Widget, Color, Color, String, String)> get _pages => [
         (_Round(_t, const Icon(Icons.people_alt_rounded, color: Look.ink, size: 72), _shell, const [Icons.person_rounded, Icons.add_rounded, Icons.notifications_rounded, Icons.person_rounded, Icons.chat_rounded, Icons.person_rounded]), _b, _a, tx('Up to 3 accounts'), tx('Tap the circle in the corner of Chats to add one or to switch.')),
-        (_Round(_t, const Icon(Icons.bolt_rounded, color: Look.ink, size: 78), _shell, const [Icons.chat_bubble_rounded, Icons.lock_rounded, Icons.phone_android_rounded, Icons.done_all_rounded, Icons.chat_bubble_rounded, Icons.speed_rounded]), _a, _b, tx('Chats open at once'), tx('Your chats are kept on your phone. Only new messages load.')),
+        (_Round(_t, const Icon(Icons.bolt_rounded, color: Look.ink, size: 78), _shell, const [Icons.chat_bubble_rounded, Icons.lock_rounded, Icons.phone_android_rounded, Icons.done_all_rounded, Icons.chat_bubble_rounded, Icons.speed_rounded]), _a, _b, tx('Chats open at once'), tx('Old messages are there right away. Only new ones load.')),
         (_Round(_t, const Icon(Icons.system_update_rounded, color: Look.ink, size: 74), _shell, const [Icons.download_done_rounded, Icons.data_saver_on_rounded, Icons.wifi_rounded, Icons.bolt_rounded, Icons.savings_rounded, Icons.check_rounded]), _b, _a, tx('Small updates'), tx('From now on only what changed is downloaded, not the whole app.')),
         (_More(_t), _a, _b, tx('And more'), tx('The app is faster and many bugs are gone.')),
       ];
