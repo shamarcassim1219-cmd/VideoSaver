@@ -6,10 +6,7 @@ name: Build Zanebot (Flutter)
 # pre-release) and does not listen to the "msbot" topic, so it is not offered these builds.
 on:
   push:
-    # test: the same signed APK for the owner to try. No release, nobody is told.
-    # patch: a small Shorebird update of the Dart code for the phones that have the version named in pubspec.yaml. No new APK.
-    # A release of "flutter" (and of "test" with [shorebird] in the message) can be patched later.
-    branches: [flutter, test, patch]
+    branches: [flutter, test]   # test: the same signed APK for the owner to try. No release, nobody is told.
   workflow_dispatch:
 
 permissions:
@@ -20,9 +17,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - uses: shorebirdtech/setup-shorebird@2735756df02d15fa193960618e941c3d2f22d867 # v1.5.0
-        if: github.ref != 'refs/heads/test' || contains(github.event.head_commit.message, '[shorebird]')
 
       - name: Set up Node.js for server dependency audit
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -247,22 +241,9 @@ jobs:
       # Tries again only when a download failed (429, 5xx, time-out). A mistake in the code stops at once.
       - name: Build release APK
         shell: bash
-        env:
-          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
-          MSG: ${{ github.event.head_commit.message }}
         run: |
-          V=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//; s/^\([0-9]*\.[0-9]*\)\.0$/\1/')
-          CODE=$(grep '^version:' pubspec.yaml | sed 's/.*+//')
-          ARGS=(--target-platform android-arm,android-arm64 --obfuscate --split-debug-info=build/symbols)
-          if [ "$GITHUB_REF" = refs/heads/patch ]; then
-            CMD=(shorebird patch android --release-version="$V+$CODE" --track=stable --obfuscate --split-debug-info=build/symbols -- --target-platform=android-arm,android-arm64 --build-name="$V")
-          elif [ "$GITHUB_REF" = refs/heads/test ] && [[ "$MSG" != *"[shorebird]"* ]]; then
-            CMD=(flutter build apk --release --build-name="$V" "${ARGS[@]}")
-          else
-            CMD=(shorebird release android --artifact apk --flutter-version=latest "${ARGS[@]}" -- --build-name="$V")
-          fi
           for wait in 60 120 240 300 0; do
-            if "${CMD[@]}" 2>&1 | tee build.log; then exit 0; fi
+            if flutter build apk --release --build-name="$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//; s/^\([0-9]*\.[0-9]*\)\.0$/\1/')" --target-platform android-arm,android-arm64 --obfuscate --split-debug-info=build/symbols 2>&1 | tee build.log; then exit 0; fi
             grep -qiE "status code (429|5[0-9][0-9])|Too Many Requests|Could not (GET|HEAD|resolve all)|timed out|Connection reset|UnknownHost" build.log || exit 1
             [ "$wait" = 0 ] && break
             echo "::warning::A download failed (Maven Central is busy). Trying again in $wait seconds."
@@ -281,7 +262,6 @@ jobs:
           key: gradle-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Check the APK signature
-        if: github.ref != 'refs/heads/patch'
         env:
           SIGNING_CERT_SHA256: ${{ secrets.SIGNING_CERT_SHA256 }}
         run: |
@@ -306,7 +286,6 @@ jobs:
 
       - name: Name the APK, and one small file for each kind of phone
         id: ver
-        if: github.ref != 'refs/heads/patch'
         env:
           SIGNING_CERT_SHA256: ${{ secrets.SIGNING_CERT_SHA256 }}
           # the new key (see tools/ci/sign_apk.sh). Both not set = the old key only. Never take the old key's secrets away.
@@ -329,8 +308,16 @@ jobs:
           # asked as an Android 8 phone, so that it is the old key also when the new one has taken over (sign_apk.sh checks the rest)
           for f in out/*; do "$BT/apksigner" verify --print-certs --min-sdk-version 24 --max-sdk-version 27 "$f" | grep -qi "$SHA" || { echo "::error::$f is not signed with the expected key"; exit 1; }; done
 
+      # what changed since the last versions, for the phones that have one of them (UpdateDownloader.kt asks for it first)
+      - name: Small updates
+        if: github.ref == 'refs/heads/flutter'
+        continue-on-error: true
+        timeout-minutes: 25
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/ci/delta/all.sh out
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: github.ref != 'refs/heads/patch'
         continue-on-error: true   # only a spare copy: a full artifact storage must not stop the release
         with:
           name: zanebot-apk
@@ -356,6 +343,7 @@ jobs:
           files: |
             out/*.apk
             out/*.pkg
+            out/*.patch
 
       # Tell Zanebot users (topic "msbot") that a new version is ready. "[force]" in the commit message = must update.
       - name: Send the update notification

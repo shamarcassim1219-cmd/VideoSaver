@@ -468,7 +468,7 @@ class _UpdateSheetState extends State<_UpdateSheet> {
   String t(String k, String f, [Map<String, String> a = const {}]) => u.text(k, f, a);
   bool get _working => _progress != null; // downloading / verifying / installing
   bool _bg = false; // Android is downloading: the sheet may be closed, the download goes on
-  String _wait = '';
+  String _wait = '', _mb = '';
   bool _stuck = false; // Android's downloader did not get anything
 
   /// Through Android's DownloadManager. Returns the APK's path, '' = closed meanwhile, null = download it here instead.
@@ -512,7 +512,7 @@ class _UpdateSheetState extends State<_UpdateSheet> {
         break; // failed again
       }
       final got = (d['got'] as num?) ?? 0;
-      still = got == last ? still + 1 : 0;
+      still = got == last && d['join'] != true ? still + 1 : 0;
       last = got;
       // some phones never let the DownloadManager begin: get it inside the app instead
       // (or it keeps "waiting for the internet" although there is one): nothing came for 10 seconds
@@ -528,6 +528,8 @@ class _UpdateSheetState extends State<_UpdateSheet> {
       setState(() {
         _progress = (u.fraction ?? 0).clamp(0.0, 0.99).toDouble();
         _wait = (d['wait'] ?? '').toString();
+        final all = (d['total'] as num?) ?? 0;
+        _mb = all > 0 ? '${(all / 1048576).toStringAsFixed(1)} MB' : '';
       });
       await Future.delayed(const Duration(milliseconds: 900));
     }
@@ -721,7 +723,7 @@ class _UpdateSheetState extends State<_UpdateSheet> {
             ),
             const SizedBox(height: 8),
             Text(
-              _progress! >= 1 ? t('updInstalling', 'Installing…') : t('updDownloading', 'Downloading… ${((_progress ?? 0) * 100).round()}%', {'p': '${((_progress ?? 0) * 100).round()}'}),
+              _progress! >= 1 ? t('updInstalling', 'Installing…') : t('updDownloading', 'Downloading… ${((_progress ?? 0) * 100).round()}%', {'p': '${((_progress ?? 0) * 100).round()}'}) + (_mb.isEmpty ? '' : '  ·  $_mb'),
               textAlign: TextAlign.center,
               style: TextStyle(color: sub),
             ),
