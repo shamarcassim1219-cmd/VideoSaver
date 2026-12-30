@@ -1376,6 +1376,28 @@ void main() {
     expect(find.textContaining('Buy'), findsNothing);
     expect(find.descendant(of: find.byType(LogoPic), matching: find.byType(Icon)).evaluate().length, find.byType(LogoPic).evaluate().length);
   });
+  // Pro (a package with some parts) or Premium: never the "Get Pro" page, always the packages
+  shot('pro_part', () => const Scaffold(body: SizedBox()), then: (t) async {
+    late SharedPreferences p;
+    String? tier;
+    await t.runAsync(() async {
+      p = await SharedPreferences.getInstance();
+      tier = p.getString('accountTier');
+      await p.remove('accountTier');
+      await p.setBool('botProCached', false);
+      await p.setStringList('botPacks', ['chats']);
+    });
+    expect(BotApi.I.proCached, false);
+    expect(hasPro, true);
+    openPro(t.element(find.byType(Scaffold).first), feature: 'chats');
+    await _wait(t, 10);
+    expect(find.byType(BuyScreen), findsOneWidget);
+    expect(find.byType(ProPage), findsNothing);
+    await t.runAsync(() async {
+      await p.setStringList('botPacks', []);
+      if (tier != null) await p.setString('accountTier', tier!);
+    });
+  });
   shot('ac_circle', () { _managing = true; activeTab.value = 'chats'; return const Scaffold(body: SizedBox()); }, then: (t) async {
     addTearDown(() => _managing = false);
     final was = BotApi.I.number, wasToken = BotApi.I.token;

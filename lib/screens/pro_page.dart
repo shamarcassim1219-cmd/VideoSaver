@@ -7,24 +7,38 @@ import '../core/lang.dart';
 import '../core/look.dart';
 import '../core/native.dart';
 import '../core/packages.dart';
+import '../core/plan_badge.dart';
 import '../core/theme.dart';
 import '../music/music.dart';
 import 'buy_screen.dart';
 
 /// Once for each phone, right after a bot was linked. Never for somebody who has Pro.
 Future<void> showProOnce(BuildContext context) async {
-  if (hasPro) return;
+  if (await _paid() || !context.mounted) return;
   final p = await SharedPreferences.getInstance();
   if (p.getBool('proPageSeen') == true || !context.mounted) return;
   await p.setBool('proPageSeen', true);
   if (context.mounted) await openPro(context);
 }
 
-bool get hasPro => BotApi.I.proCached || AccountApi.I.isPro;
+/// Pro (a package with some parts) or Premium (everything): the same rule as the badge.
+bool get hasPro => planKind.isNotEmpty;
+
+/// The phone may not know yet that a package was given or bought: the server is asked before anybody is told to get Pro.
+Future<bool> _paid() async {
+  if (hasPro) return true;
+  try {
+    await Future.wait([BotApi.I.refreshDevicePro(), AccountApi.I.refreshMe()]).timeout(const Duration(seconds: 4));
+  } catch (_) {}
+  return hasPro;
+}
 
 /// true = a package was bought. Somebody who has Pro knows what it is: straight to the packages.
-Future<bool> openPro(BuildContext context, {String? feature}) async =>
-    await Navigator.of(context).push<bool>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => hasPro ? BuyScreen(feature: feature) : ProPage(feature: feature))) == true;
+Future<bool> openPro(BuildContext context, {String? feature}) async {
+  final paid = await _paid();
+  if (!context.mounted) return false;
+  return await Navigator.of(context).push<bool>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => paid ? BuyScreen(feature: feature) : ProPage(feature: feature))) == true;
+}
 
 /// What is free and what Pro adds. Which tool stands where comes from Shamar (Bot tools), never from here.
 class ProPage extends StatefulWidget {
