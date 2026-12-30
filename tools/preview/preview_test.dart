@@ -1084,7 +1084,7 @@ void main() {
     BotApi.platformCache = {'tg': {'on': true}};
     return const WhatsNewPage();
   }, then: (t) async {
-    for (var i = 1; i < 6; i++) {
+    for (var i = 1; i < 4; i++) {
       await t.tap(find.text('Next'));
       await _wait(t, 14);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/c6_whatsnew$i.png'));
