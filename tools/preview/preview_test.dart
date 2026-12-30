@@ -1137,6 +1137,30 @@ void main() {
     expect((_trAsk.last['like'] as Map)['on'], false);
     expect(find.byIcon(Icons.favorite_border_rounded), findsOneWidget);
   });
+  // the heart and "watched" stay after going back, although the list from the server says nothing about them
+  shot('rt_kept', () { _rt = true; return const ChatsPage(); }, then: (t) async {
+    addTearDown(() => _rt = false);
+    Future<void> open() async {
+      await t.tapAt(t.getTopLeft(find.text('Sahan').last) + const Offset(-40, 14));
+      await _wait(t, 8);
+    }
+    await open();
+    await t.tap(find.byKey(const ValueKey('st-like')));
+    await _wait(t, 4);
+    await t.pump(const Duration(milliseconds: 900));
+    await t.tap(find.byIcon(Icons.arrow_back_rounded));
+    await _wait(t, 5);
+    await open();
+    expect(find.byIcon(Icons.favorite_rounded), findsOneWidget);
+    await t.tap(find.text('Reply').last);
+    await _wait(t, 6);
+    expect(find.text('🙏'), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/rt_reply.png'));
+    await t.tapAt(const Offset(20, 60)); // outside: closed
+    await _wait(t, 4);
+    await t.tap(find.byKey(const ValueKey('st-like'))); // taken back, so the other tests start clean
+    await _wait(t, 3);
+  });
   shot('rt_likes', () { _likes = true; return const StatusesPage(); }, then: (t) async {
     addTearDown(() => _likes = false);
     await t.tap(find.textContaining('My status').first);
