@@ -17,7 +17,8 @@
 #   ~/zanebot-repo/tools/vps.sh logs | status | restart
 set -euo pipefail
 
-VPS="root@$(cat "$HOME/.zanebot-vps" 2>/dev/null || echo 172.104.33.220)"   # after a move: tools/vps.sh use IP
+VPS="root@$(cat "$HOME/.zanebot-vps" 2>/dev/null || true)"   # the address is kept on this phone only: tools/vps.sh use IP
+[ "$VPS" != "root@" ] || [ "${1:-}" = use ] || { echo "Tell the address of the server first:  tools/vps.sh use IP"; exit 1; }
 REPO="${ZB_REPO:-$HOME/zanebot-repo}"    # ZB_REPO: another copy of the code, to try something before it is released
 PHONE_BOT="$HOME/vidro-bot"          # where the bot ran on the phone
 RUN="systemd-run --wait --pipe --quiet -p User=msbot -p EnvironmentFile=/etc/ms-bot.env -p WorkingDirectory=/opt/ms-bot/app /usr/bin/node"
