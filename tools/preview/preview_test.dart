@@ -2259,6 +2259,27 @@ void main() {
         await t.pumpWidget(const SizedBox());
         await _wait(t, 5);
       }, () => _mock));
+  testWidgets('a small update waits in Settings with its size and starts nothing by itself', (t) => http.runWithClient(() async {
+        await _start(t);
+        final calls = <String>[];
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ms/update'), (c) async {
+          calls.add(c.method);
+          return switch (c.method) {
+            'dlStatus' => {'state': 'none'},
+            'versionCode' => 1,
+            'versionName' => '1.5.2',
+            _ => null,
+          };
+        });
+        appUpdater.available.value = {'code': 999, 'name': '1.5.2', 'notes': '', 'url': 'https://worker.test/apk', 'small': true, 'bytes': 1320823};
+        await t.pumpWidget(_app(const Scaffold(body: SettingsScreen())));
+        await _wait(t, 10);
+        expect(find.text('1.3 MB'), findsOneWidget);
+        expect(calls, isNot(contains('dlStart')));
+        appUpdater.available.value = null;
+        await t.pumpWidget(const SizedBox());
+        await _wait(t, 5);
+      }, () => _mock));
   testWidgets('forget', (t) => http.runWithClient(() async {
         await _start(t);
         await t.runAsync(() => BotApi.I.refreshDevicePro());

@@ -230,6 +230,7 @@ const Map<String, List<String>> kUi = {
   'Processing (sent to reseller)': ['සැකසෙමින් (යවා ඇත)', 'செயலாக்கத்தில் (அனுப்பப்பட்டது)'],
   'Sending your order': ['ඔබේ ඇණවුම යවමින්', 'உங்கள் ஆர்டர் அனுப்பப்படுகிறது'],
   'Order': ['ඇණවුම', 'ஆர்டர்'],
+  'Small update': ['පොඩි update එකක්', 'சிறிய update'],
   'Status': ['තත්ත්වය', 'நிலை'],
   'Groups started': ['ආරම්භ වූ කණ්ඩායම්', 'தொடங்கிய குழுக்கள்'],
   'Ordered': ['ඇණවුම් කළේ', 'ஆர்டர் செய்தது'],

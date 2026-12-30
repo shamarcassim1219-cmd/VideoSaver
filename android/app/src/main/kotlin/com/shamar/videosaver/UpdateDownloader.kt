@@ -40,6 +40,10 @@ object UpdateDownloader {
         if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode.toInt() else @Suppress("DEPRECATION") pi.versionCode
     } catch (e: Exception) { 0 }
 
+    fun versionName(c: Context): String = try {
+        c.packageManager.getPackageInfo(c.packageName, 0).versionName.orEmpty()
+    } catch (e: Exception) { "" }
+
     /** Starts the download, or keeps the one that is already running / finished. false = this phone cannot do it. */
     @Synchronized
     fun start(c: Context, url: String, code: Int, name: String, metered: Boolean, url2: String = ""): Boolean {
@@ -86,7 +90,7 @@ object UpdateDownloader {
     private const val FILES = "https://github.com/shamarcassim1219-cmd/VideoSaver/releases/download"
 
     /** Where the small update for exactly the APK of this phone would be, "" = it cannot be known. */
-    private fun smallUrl(c: Context, code: Int, name: String): String {
+    fun smallUrl(c: Context, code: Int, name: String): String {
         if (!Regex("[0-9.]+").matches(name)) return ""
         val id = myId(c)
         return if (id.isEmpty()) "" else "$FILES/msbot-v$name-$code/$id.patch"
@@ -223,6 +227,8 @@ object UpdateDownloader {
             con.readTimeout = 10_000
             val j = try { org.json.JSONObject(con.inputStream.bufferedReader().readText()) } finally { con.disconnect() }
             val name = j.optString("name"); val code = j.optInt("code")
+            // a small update (same version) waits in Settings: nothing by itself, no notification
+            if (name == versionName(c) && !j.optBoolean("force") && j.optInt("min") <= versionCode(c)) return
             start(c, near(name, code).ifEmpty { j.optString("url") }, code, name, false, j.optString("url"))
         } catch (e: Exception) { }
     }

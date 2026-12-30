@@ -144,6 +144,13 @@ class MainActivity : FlutterActivity() {
             try {
                 when (call.method) {
                     "versionCode" -> result.success(versionCode())
+                    "versionName" -> result.success(UpdateDownloader.versionName(this))
+                    // where the small update of this phone is (reads the APK once: not on the screen's thread)
+                    "smallUrl" -> {
+                        val code = call.argument<Int>("code") ?: 0
+                        val name = call.argument<String>("name") ?: ""
+                        Thread { val u = UpdateDownloader.smallUrl(applicationContext, code, name); runOnUiThread { result.success(u) } }.start()
+                    }
                     "cacheDir" -> result.success(cacheDir.absolutePath)
                     "keep" -> ChatStore.ask(this, call.argument<String>("what").orEmpty(), call.argument<String>("acc").orEmpty(), call.argument<String>("chat").orEmpty(), call.argument<String>("text").orEmpty()) { result.success(it) }
                     // which screen this launch/resume should jump to, set by a notification tap (see
