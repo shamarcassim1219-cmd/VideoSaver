@@ -11,7 +11,7 @@ import { hereNow } from './here.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { givePart, partsOf, raiseNumber, setPro, setProOwner, tierOf, planOf, TIER_RANK, accId, isAcc, numberOwner, planOfDevice, paidBefore, holderOf, expireNow, endOwner, raiseOwner, leftOver, walletOf, WALLET_CURRENCY } from './plans.js'
+import { givePart, partsOf, raiseNumber, setPro, setProOwner, tierOf, planOf, TIER_RANK, accId, isAcc, numberOwner, planOfDevice, paidBefore, holderOf, expireNow, endOwner, raiseOwner, leftOver, walletOf, WALLET_CURRENCY, hasProDevice, packageOfDevice } from './plans.js'
 import { zenForget } from './zenchat.js'
 import { musicForget } from './music.js'
 import { mailForget } from './mailer.js'
@@ -278,6 +278,8 @@ export const numberAccountPro = (n) => {
   const o = numberOwner(n)
   return Object.values(db.byEmail).some((a) => proNow(a) && (a.numbers || []).includes(n) && (!isAcc(o) || o === accId(a.email)))
 }
+/** Does this account (its id) have the WhatsApp bot open: Pro it was given, Pro it bought, or a package with WhatsApp? */
+export const holderPro = (acc) => !!acc && isAcc(acc) && (!!accountOwnPlan(accountEmail(acc)) || hasProDevice(acc) || 'wa' in packageOfDevice(acc))
 /** Remembers which WhatsApp numbers belong to the account (n was already checked with the bot's own token). */
 export function linkAccountNumber(req, n) {
   const email = accountByToken(req?.headers?.['x-account-token'])
