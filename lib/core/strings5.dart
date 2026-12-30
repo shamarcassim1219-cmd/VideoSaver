@@ -1301,4 +1301,6 @@ const Map<String, List<String>> kUi = {
   'Forward many messages at once': ['Messages ගොඩක් එකපාර forward කරන්න', 'பல messages-ஐ ஒரே முறையில் forward செய்யுங்கள்'],
   'Add account': ['තව account එකක් එකතු කරන්න', 'இன்னொரு account சேர்க்க'],
   'Accounts': ['Accounts', 'Accounts'],
+  'Test notification': ['Notification test කරන්න', 'Notification test செய்யுங்கள்'],
+  'Test sent': ['Test එක යැව්වා', 'Test அனுப்பப்பட்டது'],
 };

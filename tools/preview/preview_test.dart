@@ -1058,6 +1058,14 @@ void main() {
     await _wait(t, 2);
     expect(WaPush.I.grp, true);
     await t.runAsync(() => WaPush.I.set(on: true));
+    await _wait(t, 3);
+    await t.scrollUntilVisible(find.text('Test notification'), 120, scrollable: find.byType(Scrollable).first);
+    await t.tap(find.text('Test notification'));
+    await _wait(t, 10);
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/Z6_test.png'));
+    await t.tap(find.text('OK'));
+    await _wait(t, 3);
   });
   shot('c6_notg', () {
     BotApi.platformCache = {'tg': {'on': false}};

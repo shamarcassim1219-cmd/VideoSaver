@@ -4,8 +4,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'account_api.dart';
 import 'bot_api.dart';
 import 'config.dart';
+import 'lang.dart';
 import 'native.dart';
 
 /// Notifications of WhatsApp messages and online alerts on this phone. The switches live here; the server is told which kinds this
@@ -123,6 +125,34 @@ class WaPush extends ChangeNotifier {
         unawaited(sync());
       }
     }
+  }
+
+  /// Settings > Notifications > Test: gives every number its key anew, then a test push goes to this phone.
+  /// One line for each step, true = it worked.
+  Future<List<({String name, bool ok, String why})>> test() async {
+    final out = <({String name, bool ok, String why})>[];
+    String said(Object e) => e is BotError ? e.message : e is AccountError ? e.message : tx('Something went wrong. Please try again.');
+    for (final a in BotApi.I.waList) {
+      try {
+        final r = await BotApi.I.pushPhoneFor(a, {'msg': msg, 'grp': grp, 'txt': txt, 'onl': onl});
+        final key = (r['key'] ?? '').toString();
+        await _native(a.id, key);
+        final has = await _ch.invokeMethod<bool>('waHas', {'n': a.id}).catchError((_) => false) ?? false;
+        out.add((name: '+${a.id}', ok: has, why: has ? '' : 'no key'));
+      } catch (e) {
+        out.add((name: '+${a.id}', ok: false, why: said(e)));
+      }
+    }
+    try {
+      await AccountApi.I.pushTest();
+      out.add((name: tx('Test sent'), ok: true, why: ''));
+    } catch (e) {
+      out.add((name: tx('Test sent'), ok: false, why: said(e)));
+    }
+    final p = await SharedPreferences.getInstance();
+    await p.remove('waPush'); // told again in full, with this phone's address
+    unawaited(sync());
+    return out;
   }
 
   /// battery: the phone may put the app to sleep, so messages come late; start: this brand has its own list too.

@@ -47,6 +47,33 @@ class _NotifyPageState extends State<NotifyPage> with WidgetsBindingObserver {
     }
   }
 
+  bool _testing = false;
+  Future<void> _test() async {
+    if (_testing) return;
+    _testing = true;
+    final r = await WaPush.I.test();
+    _testing = false;
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(tx('Test notification')),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          for (final x in r)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Row(children: [
+                Icon(x.ok ? Icons.check_circle_rounded : Icons.error_rounded, size: 20, color: x.ok ? VC.green : const Color(0xFFFF453A)),
+                const SizedBox(width: 10),
+                Expanded(child: Text(x.why.isEmpty ? x.name : '${x.name}: ${x.why}', style: TextStyle(fontSize: 15, color: VC.text))),
+              ]),
+            ),
+        ]),
+        actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('OK'))],
+      ),
+    );
+  }
+
   Future<void> _online(bool v) async {
     final was = _show;
     setState(() => _show = v);
@@ -91,6 +118,10 @@ class _NotifyPageState extends State<NotifyPage> with WidgetsBindingObserver {
                   if (_awake.battery) _open(Icons.battery_saver_rounded, tx('Notifications without delay'), WaPush.askBattery),
                   if (_awake.start) _open(Icons.rocket_launch_rounded, tx('Allow auto start'), WaPush.openStart),
                 ]),
+              ],
+              if (p.on) ...[
+                const SizedBox(height: 14),
+                _group([_open(Icons.notifications_active_rounded, tx('Test notification'), _test)]),
               ],
               if (_show != null) ...[
                 const SizedBox(height: 14),
