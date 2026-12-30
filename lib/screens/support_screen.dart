@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -7,7 +8,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../core/account_api.dart';
 import '../core/bot_api.dart';
+import '../core/chat_keep.dart';
 import '../core/christmas.dart';
 import '../core/config.dart';
 import '../core/lang.dart';
@@ -50,11 +53,25 @@ class _HelpChatScreenState extends State<HelpChatScreen> with NoSnow {
     if (_lastId.isNotEmpty && _lastAcc == _acc) {
       _id = _lastId;
       _loading = false;
+    } else {
+      // the app was closed since: the chat that was open the last time is kept on the phone
+      PageKeep.get('help').then((h) {
+        final id = (h?['id'] ?? '').toString();
+        if (!mounted || !_loading || id.isEmpty) return;
+        setState(() {
+          _id = id;
+          _kept = true;
+          _loading = false;
+        });
+      });
     }
     _find();
   }
 
+  bool _kept = false; // _id is only what this phone remembers
+
   Future<void> _find() async {
+    final acc = AccountApi.I.email;
     try {
       final list = await BotApi.I.threads();
       final help = list.where((t) => t['type'] == 'help').toList();
@@ -65,7 +82,10 @@ class _HelpChatScreenState extends State<HelpChatScreen> with NoSnow {
         _id = unseen.first['id'] as String;
       } else if (open.isNotEmpty) {
         _id = open.first['id'] as String;
+      } else if (_kept) {
+        _id = null; // that chat is over
       }
+      PageKeep.put('help', {'id': _id ?? ''}, acc: acc);
     } catch (_) {}
     _lastId = _id ?? '';
     _lastAcc = _acc;
@@ -216,7 +236,16 @@ class _ThreadScreenState extends State<ThreadScreen> {
     super.initState();
     _id = widget.threadId;
     _t = _keep[_id];
-    if (_t != null) WidgetsBinding.instance.addPostFrameCallback((_) => _toBottom(jump: true));
+    if (_t != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _toBottom(jump: true));
+    } else if (_id != null) {
+      final id = _id!;
+      PageKeep.get('help $id').then((t) {
+        if (!mounted || t == null || _t != null || _id != id) return;
+        setState(() => _t = t);
+        _toBottom(jump: true);
+      });
+    }
     _load();
     _poll = Timer.periodic(const Duration(milliseconds: 1500), (_) => _load());
   }
@@ -233,9 +262,10 @@ class _ThreadScreenState extends State<ThreadScreen> {
     final id = _id;
     if (id == null || _loading || _going) return;
     _loading = true;
-    final no = _askNo;
+    final no = _askNo, acc = AccountApi.I.email;
     try {
       final t = await BotApi.I.thread(id);
+      _save(id, t, acc);
       if (!mounted || no != _askNo || id != _id) return;
       final grew = ((t['messages'] as List?)?.length ?? 0) != ((_t?['messages'] as List?)?.length ?? 0);
       final typing = t['typing'] == true && _t?['typing'] != true;
@@ -249,6 +279,15 @@ class _ThreadScreenState extends State<ThreadScreen> {
     } finally {
       _loading = false;
     }
+  }
+
+  static final _saved = <String, String>{}; // asked every moment: written only when something is new
+  static void _save(String id, Map<String, dynamic> t, String acc) {
+    final x = {...t}..remove('typing');
+    final s = jsonEncode(x);
+    if (_saved['$acc $id'] == s) return;
+    _saved['$acc $id'] = s;
+    PageKeep.put('help $id', x, acc: acc);
   }
 
   void _toBottom({bool jump = false}) => WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -300,6 +339,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
       _id = t['id'] as String;
       _HelpChatScreenState._lastId = widget.helpMode ? _id! : _HelpChatScreenState._lastId;
       _keep[_id!] = t;
+      _save(_id!, t, AccountApi.I.email);
+      if (widget.helpMode) PageKeep.put('help', {'id': _id!}, acc: AccountApi.I.email);
       _out.remove(m);
       if (mounted) setState(() => _t = t);
       _toBottom();

@@ -14,6 +14,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 import 'package:http/testing.dart';
 import 'package:videosaver/core/look.dart';
+import 'package:videosaver/screens/chat_cards.dart' show StickerBubble;
 import 'package:videosaver/core/nav.dart';
 import 'package:videosaver/screens/chats_tab.dart';
 import 'package:videosaver/screens/cmd_page.dart';
@@ -517,9 +518,10 @@ String _tgIn = '';
 final _tgSaid = <String, dynamic>{};
 bool _kinds3 = false, _ways = false, _claimed = false;
 int _sent = 0;
+const _known = ['schedule', 'replies', 'vcall', 'auto', 'numcheck']; // the risk popups that were answered
 Future<void> _start(WidgetTester t, {bool login = true}) async {
   _size(t);
-  SharedPreferences.setMockInitialValues(login ? {'accountToken': 'x', 'accountEmail': 'nimal@gmail.com', 'accountProvider': 'google'} : {});
+  SharedPreferences.setMockInitialValues(login ? {for (final k in _known) '${k}Risk': true, 'accountToken': 'x', 'accountEmail': 'nimal@gmail.com', 'accountProvider': 'google'} : {});
   final m = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   m.setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/path_provider'), (c) async => Directory.systemTemp.path);
   m.setMockMethodCallHandler(const MethodChannel('vidro/native'), (c) async => switch (c.method) { 'versionCode' => 14, 'verify' => true, 'isOnline' => true, 'iosSign' => <String, String>{}, _ => 'phone-123456' });
@@ -2280,6 +2282,122 @@ void main() {
         await t.pumpWidget(const SizedBox());
         await _wait(t, 5);
       }, () => _mock));
+  testWidgets('a tool with a risk says so once', (t) => http.runWithClient(() async {
+        await _start(t);
+        final p = await SharedPreferences.getInstance();
+        await p.remove('numcheckRisk');
+        Widget page() => _app(Builder(builder: (c) => Scaffold(body: TextButton(onPressed: () => Navigator.of(c).push(MaterialPageRoute(builder: (_) => const NumberCheckerScreen())), child: const Text('go')))));
+        await t.pumpWidget(page());
+        await t.tap(find.text('go'));
+        await _wait(t, 6);
+        expect(find.text('I understand'), findsOneWidget);
+        await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/risk.png'));
+        await t.tap(find.text('Cancel'));
+        await _wait(t, 6);
+        expect(find.byType(NumberCheckerScreen), findsNothing); // Cancel leaves the tool
+        await t.tap(find.text('go'));
+        await _wait(t, 6);
+        await t.tap(find.text('I understand'));
+        await _wait(t, 4);
+        expect(p.getBool('numcheckRisk'), true);
+        await t.pumpWidget(const SizedBox());
+        await t.pumpWidget(page());
+        await t.tap(find.text('go'));
+        await _wait(t, 6);
+        expect(find.text('I understand'), findsNothing); // never again
+        expect(find.byType(NumberCheckerScreen), findsOneWidget);
+        await t.pumpWidget(const SizedBox());
+        await _wait(t, 3);
+      }, () => _mock));
+  testWidgets('pages stand there at once with what the phone keeps', (t) async {
+    final disk = <String, String>{};
+    var asleep = Completer<void>(); // the server does not answer until this is done
+    final slow = MockClient((r) async {
+      if (const {'/api/wallet', '/api/pay/info', '/api/support/list', '/api/support/thread'}.contains(r.url.path)) await asleep.future;
+      if (r.url.path == '/api/support/list') return _j({'threads': [{'id': 'h1', 'type': 'help', 'status': 'open', 'unread': 0}]});
+      if (r.url.path == '/api/support/thread') return _j({'thread': {'id': 'h1', 'type': 'help', 'subject': 'Help', 'status': 'open', 'messages': [{'from': 'user', 'at': 1700000000000, 'text': 'my bot stopped'}]}});
+      return http.Response.fromStream(await _mock.send(r));
+    });
+    await http.runWithClient(() async {
+      await _start(t);
+      ChatKeep.forget();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ms/update'), (c) async {
+        if (c.method != 'keep') return null;
+        final a = c.arguments as Map, k = '${a['acc']} ${a['chat']}';
+        if (a['what'] == 'put') disk[k] = '${a['text']}';
+        if (a['what'] == 'drop') disk.removeWhere((x, _) => '${a['acc']}'.isEmpty || x.startsWith('${a['acc']}'));
+        return a['what'] == 'get' ? disk[k] : null;
+      });
+      // the first time: from the server
+      asleep.complete();
+      for (final w in [const WalletScreen(), const BuyScreen(), const HelpChatScreen()]) {
+        await t.pumpWidget(_app(w));
+        await _wait(t, 10);
+        await t.pumpWidget(const SizedBox());
+        await _wait(t, 3);
+      }
+      expect(find.byType(WalletScreen), findsNothing);
+      // the app was closed, the server is slow
+      ChatKeep.forget();
+      WalletInfo.I.value = '';
+      asleep = Completer<void>();
+      await t.pumpWidget(_app(const WalletScreen()));
+      await _wait(t, 4);
+      expect(find.textContaining('1,300').evaluate().isNotEmpty || find.textContaining('1300').evaluate().isNotEmpty, true, reason: 'the balance is there');
+      await t.pumpWidget(_app(const BuyScreen()));
+      await _wait(t, 6);
+      expect(find.textContaining('MONTHLY'), findsWidgets);
+      await t.tap(find.textContaining('MONTHLY').first);
+      await _wait(t, 6);
+      final go = find.textContaining('Continue');
+      await t.ensureVisible(go.first);
+      await _wait(t, 2);
+      await t.tap(go.first);
+      await _wait(t, 4);
+      expect(find.byType(LinearProgressIndicator), findsWidgets); // it waits: no payment with old prices
+      expect(find.textContaining('MONTHLY'), findsWidgets);
+      asleep.complete();
+      await _wait(t, 8);
+      expect(find.textContaining('Continue  ·'), findsNothing, reason: 'the payment is open now');
+      await t.pumpWidget(const SizedBox());
+      await _wait(t, 3);
+      // log out: nothing stays
+      expect(disk, isNotEmpty);
+      await BotApi.I.forgetAccount();
+      await _wait(t, 3);
+      expect(disk, isEmpty);
+    }, () => slow);
+  });
+  testWidgets('a sticker from the tray keeps its picture', (t) async {
+    final asked = <String>[];
+    var sent = false;
+    final srv = MockClient((r) async {
+      final p = r.url.path;
+      if (p == '/api/chat/stickers') return _j({'ok': true, 'stickers': ['tray1'], 'sounds': []});
+      if (p == '/api/chat/send-sticker' || p == '/api/chat') {
+        if (p != '/api/chat') sent = true;
+        return _j({'ok': true, 'msgs': [{'id': '1', 'kind': 'text', 'text': 'hi', 'fromMe': false, 'at': 1}, if (sent) {'id': 'REAL', 'kind': 'sticker', 'fromMe': true, 'st': 1, 'at': DateTime.now().millisecondsSinceEpoch}]});
+      }
+      if (p.contains('media')) asked.add('${r.url}');
+      return http.Response.fromStream(await _mock.send(r));
+    });
+    await http.runWithClient(() async {
+      await _start(t);
+      await t.runAsync(() => BotApi.I.refreshDevicePro());
+      await t.pumpWidget(_app(const ChatPage(jid: '94770000009@s.whatsapp.net', name: 'Sahan')));
+      await _wait(t, 8);
+      await t.tap(find.byIcon(Icons.emoji_emotions_outlined).first);
+      await _wait(t, 8);
+      await t.tapAt(t.getTopLeft(find.byType(GridView).last) + const Offset(40, 40));
+      await _wait(t, 10);
+      debugPrint('STICKER sent=$sent same=${StickerBubble.same} asked=$asked');
+      expect(sent, true);
+      expect(StickerBubble.same['REAL'], 'tray1');
+      expect(asked.where((u) => u.contains('REAL')), isEmpty);
+      await t.pumpWidget(const SizedBox());
+      await _wait(t, 5);
+    }, () => srv);
+  });
   testWidgets('forget', (t) => http.runWithClient(() async {
         await _start(t);
         await t.runAsync(() => BotApi.I.refreshDevicePro());

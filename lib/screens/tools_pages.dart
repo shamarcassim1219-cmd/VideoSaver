@@ -1897,6 +1897,7 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
         final r = await (m['go'] as Future<Map<String, dynamic>> Function())();
         if (!mounted) return;
         setState(() {
+          _sameSticker(r);
           _out.remove(m);
           _set(r);
         });
@@ -1965,7 +1966,19 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
     });
   }
 
+  /// The sticker that is on its way came back from the server with its own id: its picture stays the one from the tray.
+  void _sameSticker(Map r) {
+    final way = _out.where((m) => m['kept'] != null && m['way'] == true && m['got'] != true).firstOrNull;
+    if (way == null) return;
+    final had = {for (final m in _msgs) m['id']};
+    final came = [for (final m in ((r['msgs'] as List?) ?? const []).cast<Map>()) if (m['fromMe'] == true && m['kind'] == 'sticker' && !had.contains(m['id']) && ((m['at'] as num?) ?? 0) > (way['at'] as num) - 120000) m];
+    if (came.length != 1) return; // not sure which one it is: it is loaded like any other
+    way['got'] = true;
+    StickerBubble.same[came.first['id'].toString()] = way['kept'].toString();
+  }
+
   void _set(Map r) {
+    _sameSticker(r);
     final atEnd = !_scroll.hasClients || _scroll.position.pixels < 60;
     final next = ChatKeep.join(_msgs, ((r['msgs'] as List?) ?? []).cast<Map>());
     // an answer that was asked for earlier can arrive later: ticks never go back
@@ -3379,7 +3392,7 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            SizedBox(width: 150, height: 150, child: FittedBox(child: StickerBubble(id: id))),
+            SizedBox(width: 150, height: 150, child: FittedBox(child: StickerBubble(id: id, keep: !widget.locked))),
             const SizedBox(height: 18),
             GreenButton(tx('Save to my stickers'), onPressed: () {
               Navigator.pop(c);
@@ -3502,7 +3515,7 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
             padding: const EdgeInsets.only(bottom: 3),
             child: GestureDetector(
               onTap: m['kept'] != null ? null : () => _stickerSheet(m),
-              child: StickerBubble(key: ValueKey('stk-${m['id']}'), id: (m['kept'] ?? m['id']).toString(), sound: ((m['snd'] as num?) ?? 0).toInt()),
+              child: StickerBubble(key: ValueKey('stk-${m['id']}'), id: (m['kept'] ?? m['id']).toString(), sound: ((m['snd'] as num?) ?? 0).toInt(), keep: !widget.locked),
             ),
           )
         else if (!deleted && m['go'] != null && kind != 'text')
@@ -4158,10 +4171,19 @@ class _ChatStickerSheetState extends State<_ChatStickerSheet> {
   }
 
   Future<void> _load() async {
+    final acc = AccountApi.I.email, number = BotApi.I.number;
+    if (_ids == null) {
+      PageKeep.get('stickers $number').then((k) {
+        if (!mounted || _ids != null || k == null || BotApi.I.number != number) return;
+        BotApi.I.stickerSounds = {...((k['sounds'] as List?) ?? const []).map((e) => '$e')};
+        setState(() => _ids = [for (final x in (k['ids'] as List?) ?? const []) '$x']);
+      });
+    }
     try {
       final l = await BotApi.I.myStickers();
       _lastIds = l;
-      _lastFor = BotApi.I.number;
+      _lastFor = number;
+      PageKeep.put('stickers $number', {'ids': l, 'sounds': [...BotApi.I.stickerSounds]}, acc: acc);
       if (mounted) setState(() {
         _ids = l;
         _err = '';

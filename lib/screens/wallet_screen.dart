@@ -5,7 +5,9 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/account_api.dart';
 import '../core/bot_api.dart';
+import '../core/chat_keep.dart';
 import '../core/lang.dart';
 import '../core/look.dart';
 import '../core/theme.dart';
@@ -38,12 +40,26 @@ String walletWhen(int ms) {
 class WalletInfo extends ValueNotifier<String> {
   WalletInfo._() : super('');
   static final I = WalletInfo._();
+  String _of = ''; // whose money it is
   Future<void> refresh() async {
+    final acc = AccountApi.I.email;
+    if (_of != acc) value = '';
+    _of = acc;
+    // what it was the last time stands there until the server has answered
+    if (value.isEmpty) {
+      PageKeep.get('wallet').then((w) {
+        if (w != null && value.isEmpty && AccountApi.I.email == acc) value = _text(w);
+      });
+    }
     try {
       final w = await BotApi.I.wallet();
-      value = walletMoney((w['balance'] as num?) ?? 0, (w['currency'] ?? 'Rs.').toString());
+      if (AccountApi.I.email != acc) return;
+      value = _text(w);
+      PageKeep.put('wallet', w, acc: acc);
     } catch (_) {}
   }
+
+  static String _text(Map w) => walletMoney((w['balance'] as num?) ?? 0, (w['currency'] ?? 'Rs.').toString());
 }
 
 /// Settings > Wallet: the balance, Top up, and the whole history (newest first, date and time).
@@ -61,6 +77,9 @@ class _WalletScreenState extends State<WalletScreen> {
   @override
   void initState() {
     super.initState();
+    PageKeep.get('wallet').then((w) {
+      if (mounted && _w == null && w != null) setState(() => _w = w);
+    });
     _load();
     // a top-up the Local Team approves shows up by itself
     _poll = Timer.periodic(const Duration(seconds: 15), (_) => _load());
@@ -74,8 +93,10 @@ class _WalletScreenState extends State<WalletScreen> {
   }
 
   Future<void> _load() async {
+    final acc = AccountApi.I.email;
     try {
       final w = await BotApi.I.wallet();
+      PageKeep.put('wallet', w, acc: acc);
       if (!mounted) return;
       setState(() {
         _w = w;

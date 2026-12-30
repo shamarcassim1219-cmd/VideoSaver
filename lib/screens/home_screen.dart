@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -8,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/account_api.dart';
 import '../core/accounts.dart';
 import '../core/bot_api.dart';
+import '../core/chat_keep.dart';
 import '../core/config.dart';
 import '../core/icon_grid.dart';
 import '../core/lang.dart';
@@ -115,8 +117,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   Future<void> _loadPlatforms() async {
     if (Music.here) Social.I.look();
+    final acc = AccountApi.I.email;
+    if (BotApi.platformCache.isEmpty) {
+      PageKeep.get('boxes').then((m) {
+        if (!mounted || m == null || BotApi.platformCache.isNotEmpty) return;
+        setState(() => BotApi.platformCache = m);
+      });
+    }
     try {
-      await BotApi.I.platforms();
+      final had = jsonEncode(BotApi.platformCache), now = await BotApi.I.platforms();
+      if (jsonEncode(now) != had) PageKeep.put('boxes', now, acc: acc);
       if (mounted) setState(() {});
     } catch (_) {}
   }
