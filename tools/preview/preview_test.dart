@@ -2204,10 +2204,8 @@ void main() {
       });
       await t.pumpWidget(_app(Scaffold(body: Builder(builder: (c) => TextButton(onPressed: () => appUpdater.check(c, force: true), child: const Text('go'))))));
       await t.tap(find.text('go'));
-      await _wait(t, 60);
-      expect(find.textContaining('0%'), findsNothing);
-      await t.tap(find.byType(FilledButton));
-      await _wait(t, 90);
+      // no second button to tap: opening it is asking for it
+      await _wait(t, 150);
       debugPrint('UPDATE asked: $asked');
       expect(done, isNotNull);
       expect(File(done!).readAsBytesSync(), data);
