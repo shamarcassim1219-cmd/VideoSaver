@@ -1,5 +1,7 @@
 // English text -> [Sinhala, Tamil]. Used through tx() in lang.dart.
 const Map<String, List<String>> kUi = {
+  'WhatsApp can ban your number for bulk messages. You use this at your own risk.': ['Bulk message නිසා WhatsApp ඔයාගේ number එක ban කරන්න පුළුවන්. පාවිච්චි කරන්නේ ඔයාගේම වගකීමෙන්.', 'Bulk message காரணமாக WhatsApp உங்கள் number-ஐ ban செய்யலாம். உங்கள் சொந்தப் பொறுப்பில் பயன்படுத்துகிறீர்கள்.'],
+  'I understand': ['මට තේරුණා', 'புரிந்தது'],
   'Notifications without delay': ['Notifications වෙලාවටම', 'தாமதமின்றி notifications'],
   'Allow auto start': ['Auto start දෙන්න', 'Auto start-ஐ அனுமதி'],
   'Allow Zonara to work when the phone sleeps.': ['Phone එක නිදාගෙන ඉද්දිත් Zonara වැඩ කරන්න ඉඩ දෙන්න.', 'Phone தூங்கும்போதும் Zonara வேலை செய்ய அனுமதிக்கவும்.'],
