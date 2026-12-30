@@ -1,0 +1,60 @@
+12-30 04:59:51.150   518   538 W Looper  : Slow dispatch took 119ms android.ui h=com.android.server.am.ActivityManagerService$UiHandler c=com.android.server.am.UidObserverController$$ExternalSyntheticLambda0@bc3028c m=0
+12-30 04:59:55.914   518   518 W Looper  : Slow dispatch took 223ms main h=com.android.server.alarm.AlarmManagerService$AlarmHandler c=null m=15
+12-30 05:00:00.530   518   518 W Looper  : Slow dispatch took 166ms main h=android.app.ActivityThread$H c=null m=131
+12-30 05:00:02.877  1434  3888 I NearbyDiscovery: 	at android.os.Handler.dispatchMessage(Handler.java:106)
+12-30 05:00:02.877  1434  3888 I NearbyDiscovery: 	at avye.dispatchMessage(:com.google.android.gms@231818047@23.18.18 (190800-535401451):14)
+12-30 05:00:02.982  1434  3751 I GCoreUlr: WorldUpdater received intent Intent { act=com.google.android.location.reporting.ACTION_UPDATE_WORLD cmp=com.google.android.gms/com.google.android.location.reporting.service.DispatchingService (has extras) } with receiverAction com.google.android.location.internal.server.ACTION_RESTARTED
+12-30 05:00:03.247  1502  4342 I SystemUpdate: [Control,UpdateReminderDialogControl] Received action: android.intent.action.BOOT_COMPLETED
+12-30 05:00:03.911  1434  3751 I GCoreUlr: WorldUpdater:com.google.android.location.internal.server.ACTION_RESTARTED: Ensuring that reporting is stopped because of reasons: (no Google accounts)
+12-30 05:00:04.817  1434  3751 I GCoreUlr: DispatchingService ignoring Intent { act=android.net.wifi.WIFI_STATE_CHANGED flg=0x44000010 (has extras) } because ULR inactive
+12-30 05:00:05.404  1434  1540 I GCoreUlr: WorldUpdater received intent Intent { act=com.google.android.location.reporting.ACTION_UPDATE_WORLD cmp=com.google.android.gms/com.google.android.location.reporting.service.DispatchingService (has extras) } with receiverAction init
+12-30 05:00:05.610  1434  1540 I GCoreUlr: WorldUpdater:init: Ensuring that reporting is stopped because of reasons: (no Google accounts)
+12-30 05:00:07.835  4361  4473 I BugleRcsProvisioning: RcsAvailabilityUpdaterLocal: updateAvailabilityAsync: scheduling updateRcsAvailability call, hint: NO_HINT, enableWelcomePopupWithoutGoogleTos: false, reshowSuccessPopup: false
+12-30 05:00:07.878  4361  4485 I BugleRcsProvisioning: RcsProvisioningTrigger: updateRcsAvailability : hint = SIM_SWAP
+12-30 05:00:07.879  4361  4485 I BugleRcsProvisioning: RcsAvailabilityUpdaterLocal: updateAvailabilityAsync: scheduling updateRcsAvailability call, hint: SIM_SWAP, enableWelcomePopupWithoutGoogleTos: false, reshowSuccessPopup: false
+12-30 05:00:07.901  4361  4488 I BugleRcsProvisioning: RcsAvailabilityUpdaterLocal: RcsAvailability configuration availability and enabled status: simId: redacted-pii:sim_id[chars:20,last3:897], SipConnectionType: DUAL_REG, isConfigurationAvailableAndEnabled: false
+12-30 05:00:07.901  4361  4490 I BugleRcsProvisioning: RcsAvailabilityUpdaterLocal: RcsAvailability configuration availability and enabled status: simId: redacted-pii:sim_id[chars:20,last3:897], SipConnectionType: DUAL_REG, isConfigurationAvailableAndEnabled: false
+12-30 05:00:07.903  4361  4474 I BugleRcsProvisioning: RcsAvailabilityUpdaterLocal: RcsAvailability configuration availability and enabled status: simId: redacted-pii:sim_id[chars:20,last3:897], SipConnectionType: DUAL_REG, isConfigurationAvailableAndEnabled: false
+12-30 05:00:07.913  4361  4488 I BugleRcsProvisioning: RcsAvailabilityUpdaterLocal: updateRcsAvailability, currentAvailability: 1, newAvailability: 2, hint: NO_HINT
+12-30 05:00:07.914  4361  4474 I BugleRcsProvisioning: RcsAvailabilityUpdaterLocal: updateRcsAvailability, currentAvailability: 1, newAvailability: 2, hint: NO_HINT
+12-30 05:00:07.915  4361  4490 I BugleRcsProvisioning: RcsAvailabilityUpdaterLocal: updateRcsAvailability, currentAvailability: 1, newAvailability: 2, hint: SIM_SWAP
+12-30 05:00:08.195  4361  4671 I BugleRcsProvisioning: RcsAvailabilityUpdaterLocal: updateAvailabilityAsync: scheduling updateRcsAvailability call, hint: NO_HINT, enableWelcomePopupWithoutGoogleTos: false, reshowSuccessPopup: false
+12-30 05:00:08.232  4361  4516 I BugleRcsProvisioning: RcsAvailabilityUpdaterLocal: RcsAvailability configuration availability and enabled status: simId: redacted-pii:sim_id[chars:20,last3:897], SipConnectionType: DUAL_REG, isConfigurationAvailableAndEnabled: false
+12-30 05:00:08.232  4361  4516 I BugleRcsProvisioning: RcsAvailabilityUpdaterLocal: updateRcsAvailability, currentAvailability: 2, newAvailability: 2, hint: NO_HINT
+12-30 05:00:08.664   518   606 D ActivityManager: freezing 3872 com.google.android.configupdater
+12-30 05:00:10.492  4361  4459 I BugleRcsProvisioning: RcsProvisioningTrigger: updateRcsAvailability : hint = GSERVICE_UPDATE
+12-30 05:00:10.595  4361  4459 I BugleRcsProvisioning: RcsAvailabilityUpdaterLocal: updateAvailabilityAsync: scheduling updateRcsAvailability call, hint: GSERVICE_UPDATE, enableWelcomePopupWithoutGoogleTos: false, reshowSuccessPopup: false
+12-30 05:00:10.808  4673  4673 E BugleRcsEngine: 	at android.app.LoadedApk.forgetReceiverDispatcher(LoadedApk.java:1662)
+12-30 05:00:10.808  4673  4673 E BugleRcsEngine: 	at android.os.Handler.dispatchMessage(Handler.java:106)
+12-30 05:00:10.811  4673  4673 E ActivityThread: 	at android.app.LoadedApk$ReceiverDispatcher.<init>(LoadedApk.java:1839)
+12-30 05:00:10.811  4673  4673 E ActivityThread: 	at android.app.LoadedApk.getReceiverDispatcher(LoadedApk.java:1601)
+12-30 05:00:10.811  4673  4673 E ActivityThread: 	at android.os.Handler.dispatchMessage(Handler.java:99)
+12-30 05:00:10.822  4673  4673 E ActivityThread: 	at android.app.LoadedApk$ReceiverDispatcher.<init>(LoadedApk.java:1839)
+12-30 05:00:10.822  4673  4673 E ActivityThread: 	at android.app.LoadedApk.getReceiverDispatcher(LoadedApk.java:1601)
+12-30 05:00:10.822  4673  4673 E ActivityThread: 	at android.os.Handler.dispatchMessage(Handler.java:99)
+12-30 05:00:10.843  4361  4671 I BugleRcsProvisioning: RcsAvailabilityUpdaterLocal: RcsAvailability configuration availability and enabled status: simId: redacted-pii:sim_id[chars:20,last3:897], SipConnectionType: DUAL_REG, isConfigurationAvailableAndEnabled: false
+12-30 05:00:10.843  4361  4671 I BugleRcsProvisioning: RcsAvailabilityUpdaterLocal: updateRcsAvailability, currentAvailability: 2, newAvailability: 2, hint: GSERVICE_UPDATE
+12-30 05:00:11.644  1434  2017 I GCoreUlr: WorldUpdater received intent Intent { act=com.google.android.location.reporting.ACTION_UPDATE_WORLD cmp=com.google.android.gms/com.google.android.location.reporting.service.DispatchingService (has extras) } with receiverAction com.google.gservices.intent.action.GSERVICES_CHANGED
+12-30 05:00:12.058  1434  2017 I GCoreUlr: WorldUpdater:com.google.gservices.intent.action.GSERVICES_CHANGED: Ensuring that reporting is stopped because of reasons: (no Google accounts)
+12-30 05:00:12.172  1434  2017 I GCoreUlr: DispatchingService ignoring Intent { act=android.net.wifi.WIFI_STATE_CHANGED flg=0x44000010 (has extras) } because ULR inactive
+12-30 05:00:13.739   518   537 W Looper  : Slow dispatch took 109ms android.fg h=android.os.Handler c=<recycled PooledLambda@4d36479> m=0
+12-30 05:00:13.760   518   518 W Looper  : Slow dispatch took 108ms main h=com.android.server.alarm.AlarmManagerService$AlarmHandler c=null m=15
+12-30 05:00:14.426   518   537 W Looper  : Slow dispatch took 162ms android.fg h=android.os.Handler c=android.app.LoadedApk$ReceiverDispatcher$Args$$ExternalSyntheticLambda0@da83da6 m=0
+12-30 05:00:19.735   518   599 D ActivityManager: sync unfroze 3872 com.google.android.configupdater for 6
+12-30 05:00:19.775   518  2260 W JobScheduler: Job didn't exist in JobStore: 24097b #u0a129/1 com.google.android.configupdater/.MainJobService
+12-30 05:00:19.778  3872  4814 I ConfigUpdater: Update started
+12-30 05:00:20.124  3872  4814 I ConfigUpdater: Update started
+12-30 05:00:22.475  3872  4814 I ConfigUpdater: Update downloaded, starting installation
+12-30 05:00:22.565  3872  4814 I ConfigUpdater: doneInstall
+12-30 05:00:22.876  1434  4623 I GCoreUlr: WorldUpdater received intent Intent { act=com.google.android.location.reporting.ACTION_UPDATE_WORLD cmp=com.google.android.gms/com.google.android.location.reporting.service.DispatchingService (has extras) } with receiverAction com.google.gservices.intent.action.GSERVICES_CHANGED
+12-30 05:00:22.933  1434  4623 I GCoreUlr: WorldUpdater:com.google.gservices.intent.action.GSERVICES_CHANGED: Ensuring that reporting is stopped because of reasons: (no Google accounts)
+12-30 05:00:23.239   518   518 W Looper  : Slow dispatch took 100ms main h=android.database.sqlite.SQLiteConnectionPool$IdleConnectionHandler c=null m=15
+12-30 05:00:24.052  3872  4814 I ConfigUpdater: Update downloaded, starting installation
+12-30 05:00:24.086  3872  4814 I ConfigUpdater: doneInstall
+12-30 05:00:27.250   518   518 W Looper  : Slow dispatch took 173ms main h=android.app.ActivityThread$H c=android.app.LoadedApk$ServiceDispatcher$RunConnection@83a6b1 m=0
+12-30 05:00:27.417  1797  1797 E A       : 	at android.os.Handler.dispatchMessage(Handler.java:99)
+12-30 05:00:31.653   518  2197 W JobScheduler: Job didn't exist in JobStore: c77e6cc #u0a129/1 com.google.android.configupdater/.MainJobService
+12-30 05:00:39.973  4361  4459 I BugleRcsProvisioning: RcsProvisioningTrigger: updateRcsAvailability : hint = GSERVICE_UPDATE
+12-30 05:00:39.975  4361  4459 I BugleRcsProvisioning: RcsAvailabilityUpdaterLocal: updateAvailabilityAsync: scheduling updateRcsAvailability call, hint: GSERVICE_UPDATE, enableWelcomePopupWithoutGoogleTos: false, reshowSuccessPopup: false
+12-30 05:00:40.132  4361  4473 I BugleRcsProvisioning: RcsAvailabilityUpdaterLocal: RcsAvailability configuration availability and enabled status: simId: redacted-pii:sim_id[chars:20,last3:897], SipConnectionType: DUAL_REG, isConfigurationAvailableAndEnabled: false
+12-30 05:00:40.140  4361  4473 I BugleRcsProvisioning: RcsAvailabilityUpdaterLocal: updateRcsAvailability, currentAvailability: 2, newAvailability: 2, hint: GSERVICE_UPDATE

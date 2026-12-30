@@ -1,0 +1,60 @@
+12-30 05:00:48.847   518   537 W Looper  : Slow dispatch took 438ms android.fg h=android.os.Handler c=com.android.server.wm.ActivityMetricsLogger$$ExternalSyntheticLambda0@c15cd75 m=0
+12-30 05:00:58.987   518   606 D ActivityManager: freezing 3872 com.google.android.configupdater
+12-30 05:01:07.424  1434  4069 I GCoreUlr: WorldUpdater received intent Intent { act=com.google.android.location.reporting.ACTION_UPDATE_WORLD cmp=com.google.android.gms/com.google.android.location.reporting.service.DispatchingService (has extras) } with receiverAction init
+12-30 05:01:07.453  1434  4069 I GCoreUlr: WorldUpdater:init: Ensuring that reporting is stopped because of reasons: (no Google accounts)
+12-30 05:01:07.770  1502  5253 I Icing   : updateResources: need to parse arkh{com.google.android.gm}
+12-30 05:01:08.543  1502  5253 I Icing   : updateResources: need to parse arkh{com.google.android.gms}
+12-30 05:01:08.698   518   812 W Looper  : Slow dispatch took 110ms android.perm h=android.os.Handler c=com.android.internal.infra.ServiceConnector$Impl$$ExternalSyntheticLambda2@b293e7d m=0
+12-30 05:01:09.520  4361  4478 I BugleRcsProvisioning: RcsProvisioningTrigger: updateRcsAvailability : hint = CSLIB_PHENOTYPE_UPDATE
+12-30 05:01:09.521  4361  4478 I Bugle   : RcsAvailabilityUtilForProvisioningEngineV2: swapAvailabilityUpdater, provisioningTaskInBugle: true, activeRcsAvailabilityUpdater: awuh
+12-30 05:01:09.524  4361  4478 I BugleRcsProvisioning: RcsAvailabilityUpdaterLocal: updateAvailabilityAsync: scheduling updateRcsAvailability call, hint: CSLIB_PHENOTYPE_UPDATE, enableWelcomePopupWithoutGoogleTos: false, reshowSuccessPopup: false
+12-30 05:01:10.465  1502  5253 I Icing   : updateResources: need to parse arkh{com.google.android.gms}
+12-30 05:01:10.512  4673  4673 E BugleRcsEngine: 	at android.app.LoadedApk.forgetReceiverDispatcher(LoadedApk.java:1662)
+12-30 05:01:10.512  4673  4673 E BugleRcsEngine: 	at android.os.Handler.dispatchMessage(Handler.java:106)
+12-30 05:01:10.760  4361  4488 I BugleRcsProvisioning: RcsAvailabilityUpdaterLocal: RcsAvailability configuration availability and enabled status: simId: redacted-pii:sim_id[chars:20,last3:897], SipConnectionType: DUAL_REG, isConfigurationAvailableAndEnabled: false
+12-30 05:01:10.768  4361  4488 I BugleRcsProvisioning: RcsAvailabilityUpdaterLocal: updateRcsAvailability, currentAvailability: 2, newAvailability: 2, hint: CSLIB_PHENOTYPE_UPDATE
+12-30 05:01:11.489  1502  5253 I Icing   : updateResources: need to parse arkh{com.google.android.gms}
+12-30 05:01:12.083   518   518 W Looper  : Slow dispatch took 221ms main h=android.app.ActivityThread$H c=android.app.LoadedApk$ServiceDispatcher$RunConnection@7290731 m=0
+12-30 05:01:12.085  4673  4673 E BugleRcsEngine: 	at android.app.LoadedApk.forgetReceiverDispatcher(LoadedApk.java:1662)
+12-30 05:01:12.085  4673  4673 E BugleRcsEngine: 	at android.os.Handler.dispatchMessage(Handler.java:106)
+12-30 05:01:12.849  1502  5253 I Icing   : updateResources: need to parse arkh{com.google.android.gms}
+12-30 05:01:13.031  1045  1364 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.deviceinfo.firmwareversion.SecurityPatchLevelPreferenceController
+12-30 05:01:13.157  1502  5253 I Icing   : updateResources: need to parse arkh{com.google.android.gms}
+12-30 05:01:13.402  1045  1382 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.deviceinfo.firmwareversion.SecurityPatchLevelPreferenceController
+12-30 05:01:13.454   518   518 W Looper  : Slow dispatch took 245ms main h=android.app.ActivityThread$H c=android.app.LoadedApk$ReceiverDispatcher$Args$$ExternalSyntheticLambda0@152bace m=0
+12-30 05:01:13.486   518   518 W Looper  : Slow delivery took 257ms main h=android.app.ActivityThread$H c=android.app.LoadedApk$ReceiverDispatcher$Args$$ExternalSyntheticLambda0@e81d301 m=0
+12-30 05:01:13.637   518   518 E JobServiceContext: 	at android.app.LoadedApk$ServiceDispatcher.doConnected(LoadedApk.java:2198)
+12-30 05:01:13.637   518   518 E JobServiceContext: 	at android.app.LoadedApk$ServiceDispatcher$RunConnection.run(LoadedApk.java:2231)
+12-30 05:01:13.637   518   518 E JobServiceContext: 	at android.os.Handler.dispatchMessage(Handler.java:99)
+12-30 05:01:13.958   518   518 W Looper  : Slow dispatch took 303ms main h=android.app.ActivityThread$H c=android.app.LoadedApk$ServiceDispatcher$RunConnection@9715dca m=0
+12-30 05:01:15.815   518   518 W Looper  : Slow dispatch took 107ms main h=com.android.server.media.MediaRouterService$UserHandler c=android.app.LoadedApk$ReceiverDispatcher$Args$$ExternalSyntheticLambda0@422dac5 m=0
+12-30 05:01:17.263  1669  1669 E VS.BluetoothShim: 	at android.os.Handler.dispatchMessage(Handler.java:106)
+12-30 05:01:17.865   518   518 W Looper  : Slow dispatch took 125ms main h=android.service.notification.NotificationListenerService$MyHandler c=null m=7
+12-30 05:01:19.583   476  5406 D ReflectedParamUpdater: extent() != 1 for single value type: algo.buffers.max-count.values
+12-30 05:01:19.605   476  5406 D ReflectedParamUpdater: extent() != 1 for single value type: output.subscribed-indices.values
+12-30 05:01:19.605   476  5406 D ReflectedParamUpdater: extent() != 1 for single value type: input.buffers.allocator-ids.values
+12-30 05:01:19.605   476  5406 D ReflectedParamUpdater: extent() != 1 for single value type: output.buffers.allocator-ids.values
+12-30 05:01:19.606   476  5406 D ReflectedParamUpdater: extent() != 1 for single value type: algo.buffers.allocator-ids.values
+12-30 05:01:19.606   476  5406 D ReflectedParamUpdater: extent() != 1 for single value type: output.buffers.pool-ids.values
+12-30 05:01:19.606   476  5406 D ReflectedParamUpdater: extent() != 1 for single value type: algo.buffers.pool-ids.values
+12-30 05:01:29.133  1538  1538 W hle     : 	at android.os.Handler.dispatchMessage(Handler.java:99)
+12-30 05:01:30.028   518   547 D ActivityManager: sync unfroze 3872 com.google.android.configupdater for 3
+12-30 05:01:30.733  1502  5252 I Icing   : updateResources: need to parse arkh{com.google.android.gms}
+12-30 05:01:31.409   518   518 W Looper  : Slow dispatch took 106ms main h=android.os.Handler c=android.app.AlarmManager$ListenerWrapper@5a66850 m=0
+12-30 05:01:37.340  1502  5252 I Icing   : updateResources: need to parse arkh{com.google.android.gms}
+12-30 05:01:37.885  3872  4814 I ConfigUpdater: Update started
+12-30 05:01:38.667  3872  4814 I ConfigUpdater: Update started
+12-30 05:01:38.885  3872  4814 I ConfigUpdater: Update started
+12-30 05:01:40.922   518   537 W Looper  : Slow dispatch took 109ms android.fg h=android.os.Handler c=<recycled PooledLambda@a732416> m=0
+12-30 05:01:42.214  3872  4814 I ConfigUpdater: Update downloaded, starting installation
+12-30 05:01:42.456  1502  5603 I Icing   : updateResources: need to parse arkh{com.google.android.gms}
+12-30 05:01:42.535  3872  4814 I ConfigUpdater: doneInstall
+12-30 05:01:42.811  1502  5607 I Icing   : updateResources: need to parse arkh{com.google.android.gms}
+12-30 05:01:43.166  1797  1797 E A       : 	at android.os.Handler.dispatchMessage(Handler.java:99)
+12-30 05:01:43.632  1797  1797 E A       : 	at android.os.Handler.dispatchMessage(Handler.java:99)
+12-30 05:01:43.740  3872  4814 I ConfigUpdater: Update downloaded, starting installation
+12-30 05:01:44.287  1502  5222 I Icing   : updateResources: need to parse arkh{com.google.android.gms}
+12-30 05:01:44.344  3872  4814 I ConfigUpdater: doneInstall
+12-30 05:01:45.306  3872  4814 I ConfigUpdater: Update downloaded, starting installation
+12-30 05:01:45.467  3872  4814 I ConfigUpdater: doneInstall
+12-30 05:01:47.642  1502  5603 I Icing   : updateResources: need to parse arkh{com.google.android.gms}

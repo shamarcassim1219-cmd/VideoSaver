@@ -1,0 +1,60 @@
+12-30 05:01:55.130  5750  5750 I flutter : [INFO:flutter/shell/common/shorebird/shorebird.cc(245)] Checking for active patch
+12-30 05:01:55.138  5750  5750 I flutter : [INFO:flutter/shell/common/shorebird/shorebird.cc(248)] Shorebird updater: patch path: /data/user/0/com.shamar.videosaver/files/shorebird_updater/patches/2/dlc.vmcode
+12-30 05:01:55.167  5750  5750 I flutter : updater::updater: [shorebird] Reporting launch start.
+12-30 05:01:55.192  5750  5750 I flutter : updater::updater: [shorebird] Reporting launch paused.
+12-30 05:01:55.226  5750  5750 I flutter : updater::updater: [shorebird] Reporting launch resumed.
+12-30 05:01:55.252  5750  5797 I flutter : updater::network: [shorebird] Sending patch check request: app_id: 54aa8106-633a-4279-8dd3-986bf20afe62, channel: stable, release_version: 1.5.1+678, host_bundle_id: com.shamar.videosaver, platform: android, arch: aarch64, current_patch_number: Some(2)
+12-30 05:01:55.311  5750  5792 I flutter : [IMPORTANT:flutter/shell/platform/android/android_context_gl_impeller.cc(105)] Using the Impeller rendering backend (OpenGLES).
+12-30 05:01:55.471  1502  5603 I Icing   : updateResources: need to parse arkh{com.google.android.gms}
+12-30 05:01:55.518  5750  5750 I flutter : updater::updater: [shorebird] Reporting successful launch.
+12-30 05:01:55.566  1502  5603 I Icing   : updateResources: need to parse arkh{com.google.android.gms}
+12-30 05:01:55.705  5750  5797 I flutter : updater::updater: [shorebird] Patch check response: PatchCheckResponse { patch_available: true, patch: Some(Patch { number: 2, hash: Some("993fb499863eb68677e7353a1924f1e1c434c439697efe8fd1eb82fd184b293e"), download_url: Some("https://cdn.shorebird.cloud/api/v1/patches/54aa8106-633a-4279-8dd3-986bf20afe62/android/aarch64/987569/dlc.vmcode"), hash_signature: Some("o1gL3cy5HxbdqRng4K1MH4HZREfQeOdQbx9iWLW5UGDZRKHagsp0jj4KGikkzkdKdIxus1oAIdmUcMkWva/X5MJ2h8EEpXLV7IXvaXEQwaM4qSpFcB884/6vLx+NFeo9YMnMYymWfFgrrlH5xkNihK81GiMqR3aa5VAYNpP4XiqxgKhGfDTOzMbxFUxLrEbjTWN5b3bSC53U1aAHmIACdzhQAbz+rFQKR7TqcYWf3tzQ7o8Q4ewUcB4MWKDW6qfFCDMf/R7tVhWJxCuA32xDVGYMla7zjVRLqcTf7cyTS0oiCqV29aPbyD2Umoon4Da+bbzjp612Ab+MUYL73IXTIjgfiDC3pn1+1Emu+Ze89lWhAfPeJnSdaDn7oEmfe26GpBImhZNgySwp1EmR5g3SZXPvAH9Lih+/0EMkv8KWt/ff8ma+MkLEgiD88njWwTx29/LVylUMgvy9K1EO0H+d/z/jW2vNmfgAGcv3SJ/45G5WHNXGZXC1v5qSbQXMcsIo"), asset_manifest: None }), rolled_back_patch_numbers: Some([]) }
+12-30 05:01:55.707  5750  5797 I flutter : updater::updater: [shorebird] Patch 2 is already installed, skipping.
+12-30 05:01:55.709  5750  5797 I flutter : updater::updater: [shorebird] Update thread finished with status: No update
+12-30 05:01:55.767  5750  5750 D FlutterGeolocator: Creating service.
+12-30 05:01:55.768  5750  5750 D FlutterGeolocator: Binding to location service.
+12-30 05:01:55.787  5750  5750 D FlutterGeolocator: Flutter engine connected. Connected engine count 1
+12-30 05:01:56.739   828   872 W WindowOnBackDispatcher: sendCancelIfRunning: isInProgress=falsecallback=android.view.ViewRootImpl$$ExternalSyntheticLambda17@4627ea0
+12-30 05:01:57.508  4361  4464 W GmsClient: 	at android.os.Handler.dispatchMessage(Handler.java:99)
+12-30 05:01:57.508  4361  4464 W GmsClient: 	at boob.dispatchMessage(PG:1)
+12-30 05:01:57.872   518   546 E PackageManager: 	at android.os.Handler.dispatchMessage(Handler.java:99)
+12-30 05:02:01.358  5845  6029 I GCoreUlr: WorldUpdater received intent Intent { act=com.google.android.location.reporting.ACTION_UPDATE_WORLD cmp=com.google.android.gms/com.google.android.location.reporting.service.DispatchingService (has extras) } with receiverAction com.google.android.location.internal.server.ACTION_RESTARTED
+12-30 05:02:01.623  5845  6029 I GCoreUlr: WorldUpdater:com.google.android.location.internal.server.ACTION_RESTARTED: Ensuring that reporting is stopped because of reasons: (no Google accounts)
+12-30 05:02:01.728  5845  6029 I GCoreUlr: WorldUpdater received intent Intent { act=com.google.android.location.reporting.ACTION_UPDATE_WORLD cmp=com.google.android.gms/com.google.android.location.reporting.service.DispatchingService (has extras) } with receiverAction android.location.PROVIDERS_CHANGED
+12-30 05:02:01.792  5845  6029 I GCoreUlr: WorldUpdater:android.location.PROVIDERS_CHANGED: Ensuring that reporting is stopped because of reasons: (no Google accounts)
+12-30 05:02:01.941  5845  6029 I GCoreUlr: WorldUpdater received intent Intent { act=com.google.android.location.reporting.ACTION_UPDATE_WORLD cmp=com.google.android.gms/com.google.android.location.reporting.service.DispatchingService (has extras) } with receiverAction android.location.PROVIDERS_CHANGED
+12-30 05:02:01.942  5845  6029 I GCoreUlr: WorldUpdater:android.location.PROVIDERS_CHANGED: Ensuring that reporting is stopped because of reasons: (no Google accounts)
+12-30 05:02:02.071  5845  6029 I GCoreUlr: WorldUpdater received intent Intent { act=com.google.android.location.reporting.ACTION_UPDATE_WORLD cmp=com.google.android.gms/com.google.android.location.reporting.service.DispatchingService (has extras) } with receiverAction android.location.PROVIDERS_CHANGED
+12-30 05:02:02.073  5845  6029 I GCoreUlr: WorldUpdater:android.location.PROVIDERS_CHANGED: Ensuring that reporting is stopped because of reasons: (no Google accounts)
+12-30 05:02:02.117  5845  6029 I GCoreUlr: DispatchingService ignoring Intent { act=android.net.wifi.WIFI_STATE_CHANGED flg=0x44000010 (has extras) } because ULR inactive
+12-30 05:02:02.130  5845  6029 I GCoreUlr: WorldUpdater received intent Intent { act=com.google.android.location.reporting.ACTION_UPDATE_WORLD cmp=com.google.android.gms/com.google.android.location.reporting.service.DispatchingService (has extras) } with receiverAction android.location.PROVIDERS_CHANGED
+12-30 05:02:02.157  5845  6029 I GCoreUlr: WorldUpdater:android.location.PROVIDERS_CHANGED: Ensuring that reporting is stopped because of reasons: (no Google accounts)
+12-30 05:02:08.447  5896  5974 I Icing   : updateResources: need to parse arkh{com.google.android.gms}
+12-30 05:02:32.122   518   606 D ActivityManager: freezing 3872 com.google.android.configupdater
+12-30 05:02:35.540  4361  4457 I BugleRcsProvisioning: RcsProvisioningTrigger: updateRcsAvailability : hint = CSLIB_PHENOTYPE_UPDATE
+12-30 05:02:35.542  4361  4457 I Bugle   : RcsAvailabilityUtilForProvisioningEngineV2: swapAvailabilityUpdater, provisioningTaskInBugle: true, activeRcsAvailabilityUpdater: awuh
+12-30 05:02:35.542  4361  4457 I BugleRcsProvisioning: RcsAvailabilityUpdaterLocal: updateAvailabilityAsync: scheduling updateRcsAvailability call, hint: CSLIB_PHENOTYPE_UPDATE, enableWelcomePopupWithoutGoogleTos: false, reshowSuccessPopup: false
+12-30 05:02:35.557  4361  4488 I BugleRcsProvisioning: RcsAvailabilityUpdaterLocal: RcsAvailability configuration availability and enabled status: simId: redacted-pii:sim_id[chars:20,last3:897], SipConnectionType: DUAL_REG, isConfigurationAvailableAndEnabled: false
+12-30 05:02:35.558  4361  4488 I BugleRcsProvisioning: RcsAvailabilityUpdaterLocal: RcsAvailability subscription{id:1}, simId: redacted-pii:sim_id[chars:20,last3:897], sipConnectionType: DUAL_REG, isRcsAvailable: false
+12-30 05:02:35.558  4361  4488 I BugleRcsProvisioning: RcsAvailabilityUpdaterLocal: updateRcsAvailability, currentAvailability: 2, newAvailability: 10, hint: CSLIB_PHENOTYPE_UPDATE
+12-30 05:02:36.621  4361  4361 I BugleRcsProvisioning: RcsAvailabilityUpdaterLocal: RcsAvailability configuration availability and enabled status: simId: redacted-pii:sim_id[chars:20,last3:897], SipConnectionType: DUAL_REG, isConfigurationAvailableAndEnabled: false
+12-30 05:02:36.626  4361  4361 I BugleRcsProvisioning: RcsAvailabilityUpdaterLocal: RcsAvailability subscription{id:1}, simId: redacted-pii:sim_id[chars:20,last3:897], sipConnectionType: DUAL_REG, isRcsAvailable: false
+12-30 05:02:36.626  4361  4361 I BugleRcsProvisioning: RcsAvailabilityUpdaterLocal: updateRcsAvailability, currentAvailability: 10, newAvailability: 10, hint: NO_HINT
+12-30 05:02:36.850  5896  5896 W MdmInitializer: 	at android.os.Handler.dispatchMessage(Handler.java:106)
+12-30 05:02:36.850  5896  5896 W MdmInitializer: 	at avye.dispatchMessage(:com.google.android.gms@231818047@23.18.18 (190800-535401451):14)
+12-30 05:02:48.126  5896  5896 W MdmInitializer: 	at android.os.Handler.dispatchMessage(Handler.java:106)
+12-30 05:02:48.126  5896  5896 W MdmInitializer: 	at avye.dispatchMessage(:com.google.android.gms@231818047@23.18.18 (190800-535401451):14)
+12-30 05:02:57.342  5896  5896 W MdmInitializer: 	at android.os.Handler.dispatchMessage(Handler.java:106)
+12-30 05:02:57.342  5896  5896 W MdmInitializer: 	at avye.dispatchMessage(:com.google.android.gms@231818047@23.18.18 (190800-535401451):14)
+12-30 05:02:58.245   518   531 E AppOps  : 	at com.android.server.appop.AppOpsService$CheckOpsDelegateDispatcher.$r8$lambda$-zO2p3wazaltMFolMcvKOcU7eN4(AppOpsService.java:0)
+12-30 05:02:58.245   518   531 E AppOps  : 	at com.android.server.appop.AppOpsService$CheckOpsDelegateDispatcher$$ExternalSyntheticLambda3.apply(R8$$SyntheticClass:0)
+12-30 05:02:58.245   518   531 E AppOps  : 	at com.android.server.appop.AppOpsService$CheckOpsDelegateDispatcher.noteOperation(AppOpsService.java:6434)
+12-30 05:02:58.245   518   531 E AppOps  : 	at com.android.server.appop.AppOpsService$CheckOpsDelegateDispatcher.$r8$lambda$fx57Sum-uA3sXo7NCFwrI3iq4WM(AppOpsService.java:0)
+12-30 05:02:58.245   518   531 E AppOps  : 	at com.android.server.appop.AppOpsService$CheckOpsDelegateDispatcher$$ExternalSyntheticLambda9.apply(R8$$SyntheticClass:0)
+12-30 05:02:58.245   518   531 E AppOps  : 	at com.android.server.appop.AppOpsService$CheckOpsDelegateDispatcher.checkOperation(AppOpsService.java:6389)
+12-30 05:02:58.245   518   531 E AppOps  : 	at com.android.server.appop.AppOpsService$CheckOpsDelegateDispatcher.$r8$lambda$fx57Sum-uA3sXo7NCFwrI3iq4WM(AppOpsService.java:0)
+12-30 05:02:58.245   518   531 E AppOps  : 	at com.android.server.appop.AppOpsService$CheckOpsDelegateDispatcher$$ExternalSyntheticLambda9.apply(R8$$SyntheticClass:0)
+12-30 05:02:58.245   518   531 E AppOps  : 	at com.android.server.appop.AppOpsService$CheckOpsDelegateDispatcher.checkOperation(AppOpsService.java:6389)
+12-30 05:02:58.245   518   531 E AppOps  : 	at com.android.server.appop.AppOpsService$CheckOpsDelegateDispatcher.$r8$lambda$fx57Sum-uA3sXo7NCFwrI3iq4WM(AppOpsService.java:0)
+12-30 05:02:58.245   518   531 E AppOps  : 	at com.android.server.appop.AppOpsService$CheckOpsDelegateDispatcher$$ExternalSyntheticLambda9.apply(R8$$SyntheticClass:0)
+12-30 05:02:58.245   518   531 E AppOps  : 	at com.android.server.appop.AppOpsService$CheckOpsDelegateDispatcher.checkOperation(AppOpsService.java:6389)

@@ -1,0 +1,62 @@
+package: name='com.shamar.videosaver' versionCode='678' versionName='1.5.1' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+minSdkVersion:'24'
+targetSdkVersion:'36'
+uses-permission: name='android.permission.INTERNET'
+ask aarch64 patch 0
+{"patch_available":true,"patch":{"number":2,"download_url":"https://cdn.shorebird.cloud/api/v1/patches/54aa8106-633a-4279-8dd3-986bf20afe62/android/aarch64/987569/dlc.vmcode","hash":"993fb499863eb68677e7353a1924f1e1c434c439697efe8fd1eb82fd184b293e","hash_signature":"o1gL3cy5HxbdqRng4K1MH4HZREfQeOdQbx9iWLW5UGDZRKHagsp0jj4KGikkzkdKdIxus1oAIdmUcMkWva/X5MJ2h8EEpXLV7IXvaXEQwaM4qSpFcB884/6vLx+NFeo9YMnMYymWfFgrrlH5xkNihK81GiMqR3aa5VAYNpP4XiqxgKhGfDTOzMbxFUxLrEbjTWN5b3bSC53U1aAHmIACdzhQAbz+rFQKR7TqcYWf3tzQ7o8Q4ewUcB4MWKDW6qfFCDMf/R7tVhWJxCuA32xDVGYMla7zjVRLqcTf7cyTS0oiCqV29aPbyD2Umoon4Da+bbzjp612Ab+MUYL73IXTIjgfiDC3pn1+1Emu+Ze89lWhAfPeJnSdaDn7oEmfe26GpBImhZNgySwp1EmR5g3SZXPvAH9Lih+/0EMkv8KWt/ff8ma+MkLEgiD88njWwTx29/LVylUMgvy9K1EO0H+d/z/jW2vNmfgAGcv3SJ/45G5WHNXGZXC1v5qSbQXMcsIo"},"rolled_back_patch_numbers":[]}
+ask aarch64 patch 1
+{"patch_available":true,"patch":{"number":2,"download_url":"https://cdn.shorebird.cloud/api/v1/patches/54aa8106-633a-4279-8dd3-986bf20afe62/android/aarch64/987569/dlc.vmcode","hash":"993fb499863eb68677e7353a1924f1e1c434c439697efe8fd1eb82fd184b293e","hash_signature":"o1gL3cy5HxbdqRng4K1MH4HZREfQeOdQbx9iWLW5UGDZRKHagsp0jj4KGikkzkdKdIxus1oAIdmUcMkWva/X5MJ2h8EEpXLV7IXvaXEQwaM4qSpFcB884/6vLx+NFeo9YMnMYymWfFgrrlH5xkNihK81GiMqR3aa5VAYNpP4XiqxgKhGfDTOzMbxFUxLrEbjTWN5b3bSC53U1aAHmIACdzhQAbz+rFQKR7TqcYWf3tzQ7o8Q4ewUcB4MWKDW6qfFCDMf/R7tVhWJxCuA32xDVGYMla7zjVRLqcTf7cyTS0oiCqV29aPbyD2Umoon4Da+bbzjp612Ab+MUYL73IXTIjgfiDC3pn1+1Emu+Ze89lWhAfPeJnSdaDn7oEmfe26GpBImhZNgySwp1EmR5g3SZXPvAH9Lih+/0EMkv8KWt/ff8ma+MkLEgiD88njWwTx29/LVylUMgvy9K1EO0H+d/z/jW2vNmfgAGcv3SJ/45G5WHNXGZXC1v5qSbQXMcsIo"},"rolled_back_patch_numbers":[]}
+ask arm patch 0
+{"patch_available":true,"patch":{"number":2,"download_url":"https://cdn.shorebird.cloud/api/v1/patches/54aa8106-633a-4279-8dd3-986bf20afe62/android/arm/987569/dlc.vmcode","hash":"54dc6a1e2cd93c6f18c5d16ad25d7bf4f16fc455f879fd4b0351f3106b2a9dd1","hash_signature":"bLmuFxmQmT3u47YKna1/c9s2mvftDo7/xzJZZ0R8QJB7gm2MHM5XUBID5/ON1H8pO0G4Fqw7YBFKueRGkQu7/VJkdGa9/fDd54Pydi1rTVBRFUVnP8Kl1m6keQEoYQ6Bc9VPf2xhac0qt3sD1v1PbR0mx3dS5uDfekitxYQVx1cL2ZNWTj8SGoSd5Vshn2hRSa1Kf/pdFFGVeXZngZFOIdA1+iwdlkPsfayFfaa2UdnUCh0nt8q2DnxnixcJ5nuj7nr73t8GufPy1+8hPbYcZFfm0BNs1Ati11jU+Pudwi3iVrDjVLQZXtTNnFZvPD88B0G3DqBwV4gnUNOBngQ46x+NC6BD193Gu0dPgDeujh/Ce6Y4qJZW0CRVfou8j/2G3QndlFAXoW2PZAUkykbkJkmtDciW/NBsESdEW4qRqMIHKRsDVSTh6tkQLMzSP3hJ730hZypbxjY/ITU6Til+bY+9riSW89zlNd7iYZDq/OW/c1OWSKPD3cc3/klmb1pO"},"rolled_back_patch_numbers":[]}
+ask arm patch 1
+{"patch_available":true,"patch":{"number":2,"download_url":"https://cdn.shorebird.cloud/api/v1/patches/54aa8106-633a-4279-8dd3-986bf20afe62/android/arm/987569/dlc.vmcode","hash":"54dc6a1e2cd93c6f18c5d16ad25d7bf4f16fc455f879fd4b0351f3106b2a9dd1","hash_signature":"bLmuFxmQmT3u47YKna1/c9s2mvftDo7/xzJZZ0R8QJB7gm2MHM5XUBID5/ON1H8pO0G4Fqw7YBFKueRGkQu7/VJkdGa9/fDd54Pydi1rTVBRFUVnP8Kl1m6keQEoYQ6Bc9VPf2xhac0qt3sD1v1PbR0mx3dS5uDfekitxYQVx1cL2ZNWTj8SGoSd5Vshn2hRSa1Kf/pdFFGVeXZngZFOIdA1+iwdlkPsfayFfaa2UdnUCh0nt8q2DnxnixcJ5nuj7nr73t8GufPy1+8hPbYcZFfm0BNs1Ati11jU+Pudwi3iVrDjVLQZXtTNnFZvPD88B0G3DqBwV4gnUNOBngQ46x+NC6BD193Gu0dPgDeujh/Ce6Y4qJZW0CRVfou8j/2G3QndlFAXoW2PZAUkykbkJkmtDciW/NBsESdEW4qRqMIHKRsDVSTh6tkQLMzSP3hJ730hZypbxjY/ITU6Til+bY+9riSW89zlNd7iYZDq/OW/c1OWSKPD3cc3/klmb1pO"},"rolled_back_patch_numbers":[]}
+Performing Streamed Install
+Success
+start 1: pid 3542
+-rw------- 1 u0_a192 u0_a192 10290136 2026-12-30 04:59 /data/data/com.shamar.videosaver/files/shorebird_updater/patches/2/dlc.vmcode
+-rw------- 1 u0_a192 u0_a192      576 2026-12-30 04:59 /data/data/com.shamar.videosaver/files/shorebird_updater/patches/2/state.json
+-rw------- 1 u0_a192 u0_a192      117 2026-12-30 04:59 /data/data/com.shamar.videosaver/files/shorebird_updater/pointers.json
+-rw------- 1 u0_a192 u0_a192      114 2026-12-30 04:59 /data/data/com.shamar.videosaver/files/shorebird_updater/state.json
+-rw------- 1 u0_a192 u0_a192        0 2026-12-30 04:59 /data/data/com.shamar.videosaver/files/shorebird_updater/state.lock
+-rw------- 1 u0_a192 u0_a192        0 2026-12-30 04:59 /data/data/com.shamar.videosaver/files/shorebird_updater/update.lock
+{
+  "kind": "Installed",
+  "signature": "o1gL3cy5HxbdqRng4K1MH4HZREfQeOdQbx9iWLW5UGDZRKHagsp0jj4KGikkzkdKdIxus1oAIdmUcMkWva/X5MJ2h8EEpXLV7IXvaXEQwaM4qSpFcB884/6vLx+NFeo9YMnMYymWfFgrrlH5xkNihK81GiMqR3aa5VAYNpP4XiqxgKhGfDTOzMbxFUxLrEbjTWN5b3bSC53U1aAHmIACdzhQAbz+rFQKR7TqcYWf3tzQ7o8Q4ewUcB4MWKDW6qfFCDMf/R7tVhWJxCuA32xDVGYMla7zjVRLqcTf7cyTS0oiCqV29aPbyD2Umoon4Da+bbzjp612Ab+MUYL73IXTIjgfiDC3pn1+1Emu+Ze89lWhAfPeJnSdaDn7oEmfe26GpBImhZNgySwp1EmR5g3SZXPvAH9Lih+/0EMkv8KWt/ff8ma+MkLEgiD88njWwTx29/LVylUMgvy9K1EO0H+d/z/jW2vNmfgAGcv3SJ/45G5WHNXGZXC1v5qSbQXMcsIo",
+  "size": 10290136
+}{
+  "client_id": "92f178eb-f75a-47b7-b2fb-0625e6462501",
+  "release_version": "1.5.1+678",
+  "queued_events": []
+}
+start 2: pid 5069
+-rw------- 1 u0_a192 u0_a192 10290136 2026-12-30 04:59 /data/data/com.shamar.videosaver/files/shorebird_updater/patches/2/dlc.vmcode
+-rw------- 1 u0_a192 u0_a192      576 2026-12-30 04:59 /data/data/com.shamar.videosaver/files/shorebird_updater/patches/2/state.json
+-rw------- 1 u0_a192 u0_a192      114 2026-12-30 05:00 /data/data/com.shamar.videosaver/files/shorebird_updater/pointers.json
+-rw------- 1 u0_a192 u0_a192      114 2026-12-30 05:00 /data/data/com.shamar.videosaver/files/shorebird_updater/state.json
+-rw------- 1 u0_a192 u0_a192        0 2026-12-30 04:59 /data/data/com.shamar.videosaver/files/shorebird_updater/state.lock
+-rw------- 1 u0_a192 u0_a192        0 2026-12-30 04:59 /data/data/com.shamar.videosaver/files/shorebird_updater/update.lock
+{
+  "kind": "Installed",
+  "signature": "o1gL3cy5HxbdqRng4K1MH4HZREfQeOdQbx9iWLW5UGDZRKHagsp0jj4KGikkzkdKdIxus1oAIdmUcMkWva/X5MJ2h8EEpXLV7IXvaXEQwaM4qSpFcB884/6vLx+NFeo9YMnMYymWfFgrrlH5xkNihK81GiMqR3aa5VAYNpP4XiqxgKhGfDTOzMbxFUxLrEbjTWN5b3bSC53U1aAHmIACdzhQAbz+rFQKR7TqcYWf3tzQ7o8Q4ewUcB4MWKDW6qfFCDMf/R7tVhWJxCuA32xDVGYMla7zjVRLqcTf7cyTS0oiCqV29aPbyD2Umoon4Da+bbzjp612Ab+MUYL73IXTIjgfiDC3pn1+1Emu+Ze89lWhAfPeJnSdaDn7oEmfe26GpBImhZNgySwp1EmR5g3SZXPvAH9Lih+/0EMkv8KWt/ff8ma+MkLEgiD88njWwTx29/LVylUMgvy9K1EO0H+d/z/jW2vNmfgAGcv3SJ/45G5WHNXGZXC1v5qSbQXMcsIo",
+  "size": 10290136
+}{
+  "client_id": "92f178eb-f75a-47b7-b2fb-0625e6462501",
+  "release_version": "1.5.1+678",
+  "queued_events": []
+}
+start 3: pid 5750
+-rw------- 1 u0_a192 u0_a192 10290136 2026-12-30 04:59 /data/data/com.shamar.videosaver/files/shorebird_updater/patches/2/dlc.vmcode
+-rw------- 1 u0_a192 u0_a192      576 2026-12-30 04:59 /data/data/com.shamar.videosaver/files/shorebird_updater/patches/2/state.json
+-rw------- 1 u0_a192 u0_a192      114 2026-12-30 05:01 /data/data/com.shamar.videosaver/files/shorebird_updater/pointers.json
+-rw------- 1 u0_a192 u0_a192      114 2026-12-30 05:00 /data/data/com.shamar.videosaver/files/shorebird_updater/state.json
+-rw------- 1 u0_a192 u0_a192        0 2026-12-30 04:59 /data/data/com.shamar.videosaver/files/shorebird_updater/state.lock
+-rw------- 1 u0_a192 u0_a192        0 2026-12-30 04:59 /data/data/com.shamar.videosaver/files/shorebird_updater/update.lock
+{
+  "kind": "Installed",
+  "signature": "o1gL3cy5HxbdqRng4K1MH4HZREfQeOdQbx9iWLW5UGDZRKHagsp0jj4KGikkzkdKdIxus1oAIdmUcMkWva/X5MJ2h8EEpXLV7IXvaXEQwaM4qSpFcB884/6vLx+NFeo9YMnMYymWfFgrrlH5xkNihK81GiMqR3aa5VAYNpP4XiqxgKhGfDTOzMbxFUxLrEbjTWN5b3bSC53U1aAHmIACdzhQAbz+rFQKR7TqcYWf3tzQ7o8Q4ewUcB4MWKDW6qfFCDMf/R7tVhWJxCuA32xDVGYMla7zjVRLqcTf7cyTS0oiCqV29aPbyD2Umoon4Da+bbzjp612Ab+MUYL73IXTIjgfiDC3pn1+1Emu+Ze89lWhAfPeJnSdaDn7oEmfe26GpBImhZNgySwp1EmR5g3SZXPvAH9Lih+/0EMkv8KWt/ff8ma+MkLEgiD88njWwTx29/LVylUMgvy9K1EO0H+d/z/jW2vNmfgAGcv3SJ/45G5WHNXGZXC1v5qSbQXMcsIo",
+  "size": 10290136
+}{
+  "client_id": "92f178eb-f75a-47b7-b2fb-0625e6462501",
+  "release_version": "1.5.1+678",
+  "queued_events": []
+}
