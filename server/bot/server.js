@@ -410,6 +410,7 @@ function startSession(n) {
   const s = createBot(n, {
     vcallMax: () => vcallMax,
     toolOff: (key) => toolShut(n, key),
+    chatsOpen: () => chatsOpen(n),
     onStatus: (status) => {
       console.log(`[${n}] ${status}`)
       botStatus(n, status)
@@ -461,6 +462,10 @@ const cleanTools = (arr) => [...new Set((Array.isArray(arr) ? arr : []).map(Stri
 // Pro also follows the PHONE that makes the request (a plan bought from the wallet goes to the phone).
 const isPro = (n, req, body) => proFor(n, String(body?.device || body?.did || '').slice(0, 80)) || accountPro(req)
 /** Is this part open: Pro (everything), or a package of the number / phone that has it. */
+/** Are the chats in the app open for this number? The same answer for the chats themselves and for their notifications. The plan
+ *  belongs to the account; a package with only some parts, and chats that Shamar made free, count too. */
+const chatsOpen = (n, meta = readMeta(n), dev = '') => !toolsOffFor(n).includes('chats') &&
+  (!globalPro.includes('chats') || canUse(n, null, { device: meta?.acc || dev }, 'chats') || emailPro(accountEmail(meta?.acc)) || freeToolsFor(n).includes('chats'))
 const canUse = (n, req, body, key) => isPro(n, req, body) || featsFor(n, String(body?.device || body?.did || '').slice(0, 80)).includes(key)
 // longest video call in minutes (1 to 5), set by the admin
 const cleanMins = (v) => Math.min(5, Math.max(1, Math.round(Number(v)) || 1))
@@ -1250,8 +1255,7 @@ async function handle(req, res) {
     if (meta.acc && !accountPhones(meta.acc).includes(dev)) return gone()   // this phone was logged out
     if (!s) return send(res, 503, { error: 'not_running' })
     // the plan belongs to the account, and this service sends no login: the account is taken from the number itself
-    const open = !globalPro.includes('chats') || canUse(n, null, { device: meta.acc || dev }, 'chats') || emailPro(accountEmail(meta.acc)) || freeToolsFor(n).includes('chats')
-    if (toolsOffFor(n).includes('chats') || !open) return send(res, 200, { ok: true, items: [] })
+    if (!chatsOpen(n, meta, dev)) return send(res, 200, { ok: true, items: [] })
     try {
       if (part === 'read') return (await s.pushRead(dev, key, String(b.chat || '').slice(0, 100))) ? send(res, 200, { ok: true }) : gone()
       if (part === 'reply') return (await s.pushReply(dev, key, String(b.chat || '').slice(0, 100), String(b.text || ''))) ? send(res, 200, { ok: true }) : gone()
