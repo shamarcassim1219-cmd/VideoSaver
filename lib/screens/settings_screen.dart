@@ -63,6 +63,7 @@ class _UpdateBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final name = (info['name'] ?? '').toString();
+    final small = info['small'] == true, bytes = (info['bytes'] as num?) ?? 0;
     return GestureDetector(
       onTap: () => appUpdater.start(context), // the whole box, not only the button
       child: Container(
@@ -76,7 +77,10 @@ class _UpdateBanner extends StatelessWidget {
         Icon(Icons.system_update_rounded, color: VC.green, size: 30),
         const SizedBox(width: 12),
         Expanded(
-          child: Text(name.isEmpty ? tx('New version ready') : tx('Zanebot {name} is ready', {'name': '$name'}), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+          // a small update says only how big it is
+          child: small
+              ? Text(bytes > 0 ? '${(bytes / 1048576).toStringAsFixed(1)} MB' : '', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17))
+              : Text(name.isEmpty ? tx('New version ready') : tx('Zanebot {name} is ready', {'name': '$name'}), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
         ),
         const SizedBox(width: 8),
         FilledButton(

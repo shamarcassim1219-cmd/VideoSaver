@@ -354,4 +354,8 @@ jobs:
           CODE: ${{ steps.ver.outputs.code }}
           NAME: ${{ steps.ver.outputs.v }}
           NOTES: ${{ github.event.head_commit.message }}
-        run: node tools/notify-update.mjs
+          GH_TOKEN: ${{ github.token }}
+        # a small update (this version name was released before) sends nothing: it only shows in Settings
+        run: |
+          OLD=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq '.[].tag_name' | grep -x "msbot-v${NAME//./\\.}-[0-9]*" | grep -vx "msbot-v$NAME-$CODE" || true)
+          if [ -n "$OLD" ] && ! grep -qF '[force]' <<< "$NOTES"; then echo "Small update: no notification"; else node tools/notify-update.mjs; fi

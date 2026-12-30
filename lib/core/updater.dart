@@ -80,7 +80,8 @@ class Updater {
     return {
       ...j,
       'url': 'https://zanebot.online/get/Zanebot-$name-$code$part.apk',
-      'url2': 'https://github.com/shamarcassim1219-cmd/VideoSaver/releases/download/msbot-v$name-$code/Zanebot-$name.apk',
+      // the second way has only this phone's part too, so a broken download never turns into the big file
+      'url2': 'https://github.com/shamarcassim1219-cmd/VideoSaver/releases/download/msbot-v$name-$code/Zanebot-$name${part.isEmpty ? '.apk' : '$part.pkg'}',
       'url3': j['url'],
       if (part.isNotEmpty) 'size': 0, // the server's size is the one of the file for all phones
     };
@@ -112,10 +113,53 @@ class Updater {
     await readDownload();
   }
 
-  /// Everything that follows from the server's answer: the banner, and the quiet download on Wi-Fi.
-  Future<void> _found(Map<String, dynamic> j, bool newer) async {
-    available.value = newer ? j : null;
-    if (newer) await startBackground(j, metered: false);
+  final Map<int, int> _bytes = {};
+
+  /// A small update: the version stays the same, only a part changed. It waits in Settings with its size.
+  Future<bool> _small(Map<String, dynamic> j, int mine) async {
+    if (j['force'] == true || ((j['min'] as num?)?.toInt() ?? 0) > mine) return false;
+    try {
+      return await _ch.invokeMethod<String>('versionName') == (j['name'] ?? '').toString();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// What will really come down: the file with only the changes, or this phone's whole file when there is none.
+  Future<int> _size(Map<String, dynamic> j) async {
+    final code = (j['code'] as num).toInt();
+    final known = _bytes[code];
+    if (known != null) return known;
+    var urls = <String>[];
+    try {
+      urls.add(await _ch.invokeMethod<String>('smallUrl', {'code': code, 'name': (j['name'] ?? '').toString()}) ?? '');
+    } catch (_) {}
+    urls = [...urls, (j['url2'] ?? '').toString()];
+    for (final u in urls) {
+      if (!u.startsWith('https://')) continue;
+      try {
+        final r = await http.head(Uri.parse(u)).timeout(const Duration(seconds: 12));
+        final n = int.tryParse(r.headers['content-length'] ?? '') ?? 0;
+        if (r.statusCode == 200 && n > 0) return _bytes[code] = n;
+      } catch (_) {}
+    }
+    return 0;
+  }
+
+  /// Everything that follows from the server's answer: the banner, and (for a new version) the quiet download on Wi-Fi.
+  /// True when it is a small update.
+  Future<bool> _found(Map<String, dynamic> j, bool newer, int mine) async {
+    if (!newer) {
+      available.value = null;
+      return false;
+    }
+    if (await _small(j, mine)) {
+      available.value = {...j, 'small': true, 'bytes': await _size(j)};
+      return true;
+    }
+    available.value = j;
+    await startBackground(j, metered: false);
+    return false;
   }
 
   /// Quiet look for a new version (no sheet): feeds [available]. At most every 10 minutes unless [force].
@@ -135,7 +179,7 @@ class Updater {
       final j = await _straight(jsonDecode(r.body) as Map<String, dynamic>);
       final code = (j['code'] as num?)?.toInt() ?? 0;
       final mine = await _ch.invokeMethod<int>('versionCode') ?? 0;
-      await _found(j, code > mine && (j['url'] ?? '').toString().startsWith('https://'));
+      await _found(j, code > mine && (j['url'] ?? '').toString().startsWith('https://'), mine);
     } catch (_) {}
   }
 
@@ -229,7 +273,9 @@ class Updater {
       final j = await _straight(jsonDecode(r.body) as Map<String, dynamic>);
       final code = (j['code'] as num?)?.toInt() ?? 0;
       final mine = await _ch.invokeMethod<int>('versionCode') ?? 0;
-      await _found(j, code > mine && (j['url'] ?? '').toString().startsWith('https://'));
+      final small = await _found(j, code > mine && (j['url'] ?? '').toString().startsWith('https://'), mine);
+      // a small update never jumps up by itself
+      if (small && !force && !forceSheet) return;
       if (code <= mine) {
         if (tellIfNone && context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text('updNone', 'You have the newest version.'))));
