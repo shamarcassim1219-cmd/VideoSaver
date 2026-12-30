@@ -23,9 +23,9 @@ class ChatKeep {
   static Map? now(String acc, String chat) => shut ? null : _m[_key(acc, chat)];
 
   static Future<Map?> get(String acc, String chat) async {
-    if (shut || acc.isEmpty) return null;
+    if (shut) return null;
     final k = _key(acc, chat), had = _m[k];
-    if (had != null) return had;
+    if (had != null || acc.isEmpty) return had;
     try {
       final t = await _ch.invokeMethod<String>('keep', {'what': 'get', 'acc': _h(acc), 'chat': _h(chat)});
       if (t == null || t.isEmpty) return null;
@@ -42,12 +42,11 @@ class ChatKeep {
 
   /// [disk] false = only in the memory (locked chats).
   static void put(String acc, String chat, Map r, {bool disk = true}) {
-    if (acc.isEmpty) return;
     final k = _key(acc, chat);
     _m.remove(k);
     _m[k] = r;
     if (_m.length > 40) _m.remove(_m.keys.first);
-    if (!disk) return;
+    if (!disk || acc.isEmpty) return;
     // many small changes in a row are written once
     _late[k]?.cancel();
     _late[k] = Timer(const Duration(milliseconds: 1500), () async {

@@ -25,7 +25,8 @@ adb shell cmd notification cancel_all 2>/dev/null; adb shell service call notifi
 head -c 5000 /tmp/upd/good.patch > /tmp/upd/$(cat /tmp/upd/id).patch; adb shell rm -f /sdcard/Android/data/$P/files/update-99999.apk
 try broken
 rm /tmp/upd/*.patch; adb shell rm -f /sdcard/Android/data/$P/files/update-99999.apk
-try none
+sleep 5; adb shell service call notification 1 > /dev/null 2>&1
+try none; sleep 15
 echo "install: $(adb install -r /tmp/made.apk 2>&1 | tail -1)" >> $R
 adb shell am start -W -n $P/.MainActivity > /dev/null; sleep 25; adb exec-out screencap -p > $D/upd.png
 adb logcat -d | grep -E "ZonaraChats|AndroidRuntime|FATAL" | tail -20 >> $R; kill $W; exit 0

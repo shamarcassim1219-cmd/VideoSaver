@@ -1410,6 +1410,7 @@ void main() {
     expect(ChatKeep.gap(had, came), false);
     expect(ChatKeep.gap(had, [m(200)]), true);
     expect(ChatKeep.join(had, const []), had);
+    ChatKeep.shut = false;
     ChatKeep.put(BotApi.I.number, 'kept@s.whatsapp.net', {'name': 'Kept', 'msgs': [m(1)]}, disk: false);
     await t.pumpWidget(_app(const ChatPage(jid: 'kept@s.whatsapp.net', name: 'Kept')));
     await t.pump(); // the very first picture

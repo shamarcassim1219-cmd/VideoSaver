@@ -36,6 +36,8 @@ Future<void> main() async {
   }
   final c = HttpClient();
   final r = await c.postUrl(Uri.parse('http://10.0.2.2:8099/keep'));
-  r.add(utf8.encode(log.toString()));
+  final b = utf8.encode(log.toString());
+  r.contentLength = b.length;
+  r.add(b);
   await (await r.close()).drain<void>();
 }
