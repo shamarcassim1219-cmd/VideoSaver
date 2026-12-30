@@ -47,6 +47,7 @@ import 'package:videosaver/core/bot_api.dart';
 import 'package:videosaver/core/christmas.dart';
 import 'package:videosaver/core/lang.dart';
 import 'package:videosaver/core/session.dart';
+import 'package:videosaver/core/pill_nav.dart';
 import 'package:videosaver/core/theme.dart';
 import 'package:videosaver/core/updater.dart';
 import 'package:videosaver/screens/auth_screen.dart';
@@ -1404,6 +1405,24 @@ void main() {
       final p = await SharedPreferences.getInstance();
       await p.remove('waAccounts');
       if (was.isEmpty) { await p.remove('botNumber'); await p.remove('botToken'); } else { await p.setString('botNumber', was); await p.setString('botToken', wasToken); }
+    });
+  });
+  shot('tg_free', () { activeTab.value = 'chats'; return const Scaffold(body: ChatsTab()); }, then: (t) async {
+    await t.runAsync(() async {
+      final p = await SharedPreferences.getInstance();
+      await p.remove('accountTier'); await p.setBool('botProCached', false); await p.setStringList('botFeats', []);
+      await p.setString('chatsApp', 'tg');
+    });
+    chatsApp.value = 'tg';
+    await _wait(t, 8);
+    // Upgrade goes to the packages at once
+    await t.tap(find.byType(BigButton));
+    await _wait(t, 10);
+    expect(find.byType(BuyScreen), findsOneWidget);
+    expect(find.text('Telegram is locked'), findsNothing);
+    await t.runAsync(() async {
+      final p = await SharedPreferences.getInstance();
+      await p.remove('chatsApp'); await p.setString('accountTier', 'pro');
     });
   });
   List<Map> how() => [

@@ -10,10 +10,10 @@ import '../core/accounts.dart';
 import '../core/bot_api.dart';
 import '../core/lang.dart';
 import '../core/nav.dart';
-import '../core/packages.dart';
 import '../core/pill_nav.dart';
 import '../core/theme.dart';
 import '../core/wa_push.dart';
+import 'buy_screen.dart';
 import 'tg_account.dart';
 import 'tools_pages.dart';
 
@@ -152,6 +152,13 @@ class _ChatsTabState extends State<ChatsTab> {
         ),
       );
 
+  /// Straight to the packages that have Telegram, with no window in between.
+  Future<void> _upgradeTg() async {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BuyScreen(feature: 'tg')));
+    await BotApi.I.refreshDevicePro();
+    if (mounted) setState(() {});
+  }
+
   /// Takes the Telegram account out of the app (works without Pro too).
   Future<void> _tgOut() async {
     try {
@@ -188,7 +195,7 @@ class _ChatsTabState extends State<ChatsTab> {
         if (_app == 'tg') {
           // Telegram needs Pro or a Telegram package, also for an account that was added while it had one
           if (!BotApi.I.canUse('tg') && !AccountApi.I.isPro) {
-            return _start(Icons.lock_rounded, const Color(0xFF1F95E8), '', tr('upgradeToPro'), () => openIfAllowed(context, 'tg', () => mounted ? setState(() {}) : null),
+            return _start(Icons.lock_rounded, const Color(0xFF1F95E8), '', tr('upgradeToPro'), _upgradeTg,
                 more: BotApi.I.tguToken.isEmpty ? null : TextButton(onPressed: _tgOut, child: Text(tx('Log out'), style: TextStyle(color: VC.sub))));
           }
           return TgAccountPage(key: ValueKey('tg${Accounts.switched.value}'), title: _title);
