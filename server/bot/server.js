@@ -8,6 +8,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import config from './config.js'
+import { deskRoute } from './helpers-desk.js'
 import { initExtra, appExtra, adminExtra, accountExtra, logoRoute, paidSince } from './ms-extra.js'
 import { lockText, unlockText, hideInPhoto, readFromPhoto, SPY_TEXT } from './spytools.js'
 import { initTgUser, startTgPlus, tgUserApp, tgUserAdmin, tguOf } from './tguser.js'
@@ -20,7 +21,7 @@ import { pubLinks, reportTo, allLinks, setLinks, initPlatforms, platformOn, plat
 import { opsAdmin, watchOps } from './opslink.js'
 import { initMailer, mailAdmin, mailPublic } from './mailer.js'
 import { initSms, smsAdmin } from './sms.js'
-import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, numberAccountPro, reportMail, accountEmailOf, accountMade, emailPro, linkAccountNumber, accountsForNumber, accountDevices, setAccountHook, setAskHook, accountGone, loginPage, noteAccountDevice, cutAccountPlan, accountEmail, accountPhones, mailPeople, accountTrialOn, accountOwnPlan, endWebSessions, endToken } from './accounts.js'
+import { helperCodeMail, initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, numberAccountPro, reportMail, accountEmailOf, accountMade, emailPro, linkAccountNumber, accountsForNumber, accountDevices, setAccountHook, setAskHook, accountGone, loginPage, noteAccountDevice, cutAccountPlan, accountEmail, accountPhones, mailPeople, accountTrialOn, accountOwnPlan, endWebSessions, endToken } from './accounts.js'
 import { okPhone } from './wapush.js'
 import { sendFcmTopic, fcmReady, fcmProblem, setAccountPhones } from './fcm.js'
 import { listSfx, sfxFile, sfxMime } from './soundsticker.js'
@@ -1267,6 +1268,11 @@ async function handle(req, res) {
       }
       return send(res, 200, { ok: true, items: r.items })
     } catch (e) { return send(res, 503, { error: e.message === 'bad_chat' ? 'bad_chat' : 'failed' }) }
+  }
+  // Zonara Support, the helpers' app: its own login (password + email code), so it stands before the app's checks
+  if (url.pathname.startsWith('/api/agent/')) {
+    if (apiRateLimited(ip, 'agent|' + String(req.headers['x-agent'] || '').slice(0, 16))) return send(res, 429, { error: 'too_many', message: 'Too many requests. Wait a minute.' })
+    return deskRoute(req, res, url, ip, send)
   }
   // is zanebot.online paused in Shamar? (asked by the website itself; nothing private)
   if (url.pathname === '/api/site') return send(res, 200, { ok: true, ...siteState() })
@@ -2909,6 +2915,7 @@ watchOps((text) => tellAdmins(text, 'Shamar', 'server'))
 initSms({ dataDir: path.resolve(SESSIONS_DIR, '..'), send })
 initMailer({ dataDir: path.resolve(SESSIONS_DIR, '..'), send, people: mailPeople })
 initExtra({
+  helperCode: (email, code) => helperCodeMail(email, code),
   dataDir: path.resolve(SESSIONS_DIR, '..'),
   /** A reported problem also goes to the email set in Shamar. */
   mailReport: (r) => { const to = reportTo(); return to ? reportMail(to, r) : 'none' },
