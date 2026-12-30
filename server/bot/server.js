@@ -8,6 +8,8 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import config from './config.js'
+import { createFails, credOf } from './fails.js'
+import { deskRoute } from './helpers-desk.js'
 import { initExtra, appExtra, adminExtra, accountExtra, logoRoute, paidSince } from './ms-extra.js'
 import { lockText, unlockText, hideInPhoto, readFromPhoto, SPY_TEXT } from './spytools.js'
 import { initTgUser, startTgPlus, tgUserApp, tgUserAdmin, tguOf } from './tguser.js'
@@ -20,7 +22,7 @@ import { pubLinks, reportTo, allLinks, setLinks, initPlatforms, platformOn, plat
 import { opsAdmin, watchOps } from './opslink.js'
 import { initMailer, mailAdmin, mailPublic } from './mailer.js'
 import { initSms, smsAdmin } from './sms.js'
-import { initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, numberAccountPro, reportMail, accountEmailOf, accountMade, emailPro, linkAccountNumber, accountsForNumber, accountDevices, setAccountHook, setAskHook, accountGone, loginPage, noteAccountDevice, cutAccountPlan, accountEmail, accountPhones, mailPeople, accountTrialOn, accountOwnPlan, endWebSessions, endToken } from './accounts.js'
+import { helperCodeMail, initAccounts, accountsApp, accountsAdmin, applyDeviceTrialToNumber, accountPro, numberAccountPro, reportMail, accountEmailOf, accountMade, emailPro, linkAccountNumber, accountsForNumber, accountDevices, setAccountHook, setAskHook, accountGone, loginPage, noteAccountDevice, cutAccountPlan, accountEmail, accountPhones, mailPeople, accountTrialOn, accountOwnPlan, endWebSessions, endToken } from './accounts.js'
 import { okPhone } from './wapush.js'
 import { sendFcmTopic, fcmReady, fcmProblem, setAccountPhones } from './fcm.js'
 import { listSfx, sfxFile, sfxMime } from './soundsticker.js'
@@ -237,16 +239,8 @@ function readFile(req, max) {
 
 // Wrong tokens / keys: one IP gets 30 per 10 minutes, then it is blocked for the rest of that time.
 // (Not applied to 127.0.0.1 - behind a tunnel without TRUST_PROXY every user looks like it, so one bad guy would block everyone.)
-const failHits = new Map()
 const isLoopback = (ip) => ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1'
-function failCount(ip) {
-  const now = Date.now()
-  const list = (failHits.get(ip) || []).filter((t) => now - t < 10 * 60_000)
-  failHits.set(ip, list)
-  if (failHits.size > 5000) for (const [k, v] of failHits) if (!v.length || now - v[v.length - 1] > 10 * 60_000) failHits.delete(k)
-  return list.length
-}
-function addFail(ip) { const l = failHits.get(ip) || []; l.push(Date.now()); failHits.set(ip, l) }
+const fails = createFails()
 
 // Broad safety net across every /api route. Specific sensitive routes keep their stricter limits below.
 // The bucket is bounded and expires automatically so random IPs cannot grow this map forever.
@@ -410,6 +404,7 @@ function startSession(n) {
   const s = createBot(n, {
     vcallMax: () => vcallMax,
     toolOff: (key) => toolShut(n, key),
+    chatsOpen: () => chatsOpen(n),
     onStatus: (status) => {
       console.log(`[${n}] ${status}`)
       botStatus(n, status)
@@ -461,6 +456,10 @@ const cleanTools = (arr) => [...new Set((Array.isArray(arr) ? arr : []).map(Stri
 // Pro also follows the PHONE that makes the request (a plan bought from the wallet goes to the phone).
 const isPro = (n, req, body) => proFor(n, String(body?.device || body?.did || '').slice(0, 80)) || accountPro(req)
 /** Is this part open: Pro (everything), or a package of the number / phone that has it. */
+/** Are the chats in the app open for this number? The same answer for the chats themselves and for their notifications. The plan
+ *  belongs to the account; a package with only some parts, and chats that Shamar made free, count too. */
+const chatsOpen = (n, meta = readMeta(n), dev = '') => !toolsOffFor(n).includes('chats') &&
+  (!globalPro.includes('chats') || canUse(n, null, { device: meta?.acc || dev }, 'chats') || emailPro(accountEmail(meta?.acc)) || freeToolsFor(n).includes('chats'))
 const canUse = (n, req, body, key) => isPro(n, req, body) || featsFor(n, String(body?.device || body?.did || '').slice(0, 80)).includes(key)
 // longest video call in minutes (1 to 5), set by the admin
 const cleanMins = (v) => Math.min(5, Math.max(1, Math.round(Number(v)) || 1))
@@ -1250,8 +1249,7 @@ async function handle(req, res) {
     if (meta.acc && !accountPhones(meta.acc).includes(dev)) return gone()   // this phone was logged out
     if (!s) return send(res, 503, { error: 'not_running' })
     // the plan belongs to the account, and this service sends no login: the account is taken from the number itself
-    const open = !globalPro.includes('chats') || canUse(n, null, { device: meta.acc || dev }, 'chats') || emailPro(accountEmail(meta.acc)) || freeToolsFor(n).includes('chats')
-    if (toolsOffFor(n).includes('chats') || !open) return send(res, 200, { ok: true, items: [] })
+    if (!chatsOpen(n, meta, dev)) return send(res, 200, { ok: true, items: [] })
     try {
       if (part === 'read') return (await s.pushRead(dev, key, String(b.chat || '').slice(0, 100))) ? send(res, 200, { ok: true }) : gone()
       if (part === 'reply') return (await s.pushReply(dev, key, String(b.chat || '').slice(0, 100), String(b.text || ''))) ? send(res, 200, { ok: true }) : gone()
@@ -1263,6 +1261,11 @@ async function handle(req, res) {
       }
       return send(res, 200, { ok: true, items: r.items })
     } catch (e) { return send(res, 503, { error: e.message === 'bad_chat' ? 'bad_chat' : 'failed' }) }
+  }
+  // Zonara Support, the helpers' app: its own login (password + email code), so it stands before the app's checks
+  if (url.pathname.startsWith('/api/agent/')) {
+    if (apiRateLimited(ip, 'agent|' + String(req.headers['x-agent'] || '').slice(0, 16))) return send(res, 429, { error: 'too_many', message: 'Too many requests. Wait a minute.' })
+    return deskRoute(req, res, url, ip, send)
   }
   // is zanebot.online paused in Shamar? (asked by the website itself; nothing private)
   if (url.pathname === '/api/site') return send(res, 200, { ok: true, ...siteState() })
@@ -1315,8 +1318,8 @@ async function handle(req, res) {
   if (limited) {
     // 30 wrong logins of one phone / number, or 400 of a whole address (a VPN or mobile network is one address for many people)
     const who = ip + '|' + String(req.headers['x-id'] || req.headers['x-number'] || url.searchParams.get('device') || '').slice(0, 80)
-    if (failCount(who) >= 30 || failCount(ip) >= 400) return send(res, 429, { error: 'too_many', message: 'Too many wrong tries. Wait a few minutes.' })
-    res.on('finish', () => { if (res.statusCode === 401 && !res.loggedOut) { addFail(who); addFail(ip) } })
+    if (fails.count(who) >= 30 || fails.count(ip) >= 400) return send(res, 429, { error: 'too_many', message: 'Too many wrong tries. Wait a few minutes.' })
+    res.on('finish', () => { if (res.statusCode === 401 && !res.loggedOut) fails.add([who, ip], res.cred) })
   }
   if (/^\/api\/dl\/(file\/[a-f0-9]{24}|img\/[a-f0-9]{24}\/\d{1,2}\.jpg)$/.test(url.pathname)) return dlRoute(req, res, url, {}, ip, send)
   if (url.pathname === '/api/logo' || url.pathname === '/api/logo/info') { if (logoRoute(req, res, url)) return }   // public: only the picture the admin chose
@@ -1390,6 +1393,7 @@ async function handle(req, res) {
   }
   const mail = accountEmailOf(req), acc = mail ? accId(mail) : ''
   body[ACC] = acc
+  res.cred = credOf(body, req.headers) // the same dead login again and again is one wrong try, not thirty
   body[LANG_ONLY] = url.pathname === '/api/language'
   body[Symbol.for('kind')] = web ? 'web' : ios ? 'ios' : 'android'
   if (web) {
@@ -1677,6 +1681,10 @@ async function handle(req, res) {
         }
         const out = (o) => send(res, 200, { ...o, toolsOff: toolsOffFor(n), freeTools: freeToolsFor(n), proTools: globalPro, pro: isPro(n, req, body), feats: featsOut(featsFor(n, String(body.device || body.did || '').slice(0, 80)), isPro(n, req, body)), ...(newToken ? { newToken } : {}) })
         if (readMeta(n)?.disabled) return out({ status: 'disabled' })
+        // the account that holds this bot has Pro, the number still sits on another account's (or an old phone's) record:
+        // it comes over, else the app says Pro in Settings and "plan ended" on the bot
+        const mine = body[ACC]
+        if (mine && readMeta(n)?.acc === mine && planOf(n).locked && (accountPro(req) || hasProDevice(mine) || 'wa' in packageOfDevice(mine))) claimNumber(n, mine)
         const plan = { ...planOf(n), now: Date.now() }
         const s = sessions.get(n)
         if (!plan.active && isRegistered(n)) return out({ status: 'need_key', plan })
@@ -2905,6 +2913,7 @@ watchOps((text) => tellAdmins(text, 'Shamar', 'server'))
 initSms({ dataDir: path.resolve(SESSIONS_DIR, '..'), send })
 initMailer({ dataDir: path.resolve(SESSIONS_DIR, '..'), send, people: mailPeople })
 initExtra({
+  helperCode: (email, code) => helperCodeMail(email, code),
   dataDir: path.resolve(SESSIONS_DIR, '..'),
   /** A reported problem also goes to the email set in Shamar. */
   mailReport: (r) => { const to = reportTo(); return to ? reportMail(to, r) : 'none' },

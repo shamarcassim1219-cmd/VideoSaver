@@ -9,15 +9,16 @@ const KEY = () => process.env.GEMINI_API_KEY || ''
 const MODEL = () => (process.env.GEMINI_MODEL || 'gemini-3.8-flash').replace(/[^\w.-]/g, '')
 const PER_DAY = () => Number(process.env.SUPPORT_AI_DAY) || 90          // answers for one phone / account a day
 const ALL_DAY = () => Number(process.env.SUPPORT_AI_TOTAL) || 1000      // answers of the whole server a day
-let restUntil = 0
-// Cloudflare Workers AI (free: 10,000 neurons a day, about 150 answers). With CF_AI_TOKEN set it is used instead of Gemini.
+let cfRest = 0, gemRest = 0   // Cloudflare and Gemini each rest on their own: a used-up or refused one steps back, the other keeps answering
+// Cloudflare Workers AI (free: 10,000 neurons a day, about 150 answers). CF_AI_TOKEN is used first; when its free part for the day is
+// used up, Gemini answers the rest of the day (set GEMINI_API_KEY too). Either one alone also works.
 const CF_TOKEN = () => process.env.CF_AI_TOKEN || ''
 const CF_ACCOUNT = () => (process.env.CF_ACCOUNT_ID || 'e4ea771a8aa4a41ccfe087adb81e1c5e').replace(/\W/g, '')
 const CF_MODEL = () => (process.env.CF_AI_MODEL || '@cf/google/gemma-4-26b-a4b-it').replace(/[^\w@/.-]/g, '')
 const CF_URL = () => `https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT()}/ai/run/${CF_MODEL()}`
 /** What Shamar shows; null = Gemini, which does not say how much is left. */
 export const aiUsed = async () => (CF_TOKEN() ? aiUse({ token: CF_TOKEN(), account: CF_ACCOUNT() }) : null)
-export const aiReady = () => !!(CF_TOKEN() || KEY()) && Date.now() > restUntil
+export const aiReady = () => (!!CF_TOKEN() && Date.now() > cfRest) || (!!KEY() && Date.now() > gemRest)
 
 let use = { day: '', all: 0, n: new Map() }
 const today = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10)
@@ -218,10 +219,19 @@ async function askCf(body) {
     if (r.ok) return { candidates: [{ content: { parts: [{ text: String(j?.result?.choices?.[0]?.message?.content ?? j?.result?.response ?? '') }] } }] }
     why = `cloudflare http_${r.status} ${j?.errors?.[0]?.code || ''}`.trim()
     // a wrong token, or today's free part is used up: the team answers for a while
-    if ([401, 403].includes(r.status) || r.status === 429 || j?.errors?.[0]?.code === 4006) { restUntil = Date.now() + 10 * 60_000; break }
+    // a used-up free part (429 / 4006) rests longer, so CF is not tried every few minutes; a wrong token rests a little. Gemini covers the gap.
+    if ([401, 403].includes(r.status) || r.status === 429 || j?.errors?.[0]?.code === 4006) { cfRest = Date.now() + (r.status === 429 || j?.errors?.[0]?.code === 4006 ? 3 * 3600_000 : 10 * 60_000); break }
     if (r.status < 500) break
   }
   throw new Error(why)
+}
+/** Cloudflare first (its free part for today), then Gemini for the rest of the day; whichever one is set up answers. */
+async function askAi(body) {
+  const canGem = () => KEY() && Date.now() > gemRest
+  if (CF_TOKEN() && Date.now() > cfRest) {
+    try { return await askCf(body) } catch (e) { if (!canGem()) throw e }   // CF is used up (cfRest is set now) -> Gemini takes over
+  }
+  return await ask(body)
 }
 /** Asks Gemini. A busy, limited or missing model: the next one. A refused key: the helper rests for 10 minutes and the team answers. */
 async function ask(body) {
@@ -238,7 +248,7 @@ async function ask(body) {
     if (r.ok) return r.json()
     const e = (await r.json().catch(() => null))?.error
     why = `${model} http_${r.status} ${(e?.details || []).map((d) => d.reason).filter(Boolean).join(',') || e?.status || ''}`.trim()
-    if (r.status === 401 || (r.status === 403 && !/model/i.test(e?.message || ''))) { restUntil = Date.now() + 10 * 60_000; break }
+    if (r.status === 401 || (r.status === 403 && !/model/i.test(e?.message || ''))) { gemRest = Date.now() + 10 * 60_000; break }
     if (![403, 404, 429].includes(r.status) && r.status < 500) break   // our own request is wrong: another model will not help
   }
   throw new Error(why)
@@ -324,7 +334,7 @@ export async function supportAnswer({ who, messages, offers, methods, mine, note
     const again = !wrong ? '' : wrong === 'untrue' ? '\n\nYour last answer said that the team does not or cannot see chats. That is NOT true. Say honestly that the team has access to the chats of a linked number, and answer the point of the last message.'
       : wrong === 'again' ? `\n\nYou wrote nearly this already in this chat: "${o.reply.slice(0, 300)}". The customer did not get what they asked for. Read their last message again and answer that point with other words and something new. Do not use those sentences.`
       : `\n\nYour last answer had a${wrong === 'number' ? ' phone number' : wrong === 'email' ? 'n email' : 'n amount of money'} that is not in the facts. Answer without it.`
-    const j = await (CF_TOKEN() ? askCf : ask)({ system_instruction: { parts: [{ text: facts + now0 + care + speak + again }] }, contents, store: false,
+    const j = await askAi({ system_instruction: { parts: [{ text: facts + now0 + care + speak + again }] }, contents, store: false,
       generationConfig: { maxOutputTokens: 4096, responseMimeType: 'application/json' } })
     o = readAnswer(j)
     wrong = fault(o.reply)

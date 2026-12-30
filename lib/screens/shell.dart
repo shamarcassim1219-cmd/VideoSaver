@@ -111,7 +111,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver, SingleTicker
     } catch (_) {}
     if (r == null || r.isEmpty || !mounted) return;
     if (r == 'update') {
-      appUpdater.check(context, force: true, autoStart: true);
+      appUpdater.check(context, force: true);
       return;
     }
     // back to the main screen first, so the target is what the person sees

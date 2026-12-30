@@ -366,6 +366,34 @@ class _StorySeen {
   }
 }
 
+/// The hearts I put on statuses, kept on the phone: still there after going back, whatever the next list from the server says.
+class _StoryLiked {
+  static final Map<String, int> _m = {};
+  static bool _loaded = false;
+  static String _k(String id) => '${BotApi.I.number} $id';
+
+  static Future<void> load() async {
+    if (_loaded) return;
+    try {
+      final cut = DateTime.now().subtract(const Duration(hours: 48)).millisecondsSinceEpoch;
+      (jsonDecode((await SharedPreferences.getInstance()).getString('storyLiked') ?? '{}') as Map).forEach((k, v) {
+        if (v is num && v > cut) _m.putIfAbsent('$k', () => v.toInt());
+      });
+    } catch (_) {}
+    _loaded = true;
+  }
+
+  static bool has(String id) => _m.containsKey(_k(id));
+
+  static Future<void> set(String id, bool on) async {
+    await load();
+    on ? _m[_k(id)] = DateTime.now().millisecondsSinceEpoch : _m.remove(_k(id));
+    try {
+      await (await SharedPreferences.getInstance()).setString('storyLiked', jsonEncode(_m));
+    } catch (_) {}
+  }
+}
+
 /// The ring around a photo, when this contact has a status from the last 24 hours ([at] = the newest): green, and grey once it was watched.
 class _StoryRing extends StatelessWidget {
   final int at;
@@ -2819,15 +2847,16 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
         return;
       }
       // preview first: the picture (or video name), a caption box, and Send / Cancel
-      final cap = await showDialog<String>(
+      final sent = await showDialog<(String, bool)>(
         context: context,
         barrierDismissible: false,
         builder: (_) => _MediaPreview(kind: kind, bytes: bytes, name: x.name, once: once, caption: kind == 'sticker' ? '' : _text.text),
       );
-      if (cap == null || !mounted) return;
+      if (sent == null || !mounted) return;
+      final (cap, view) = sent;
       if (kind != 'sticker') _text.clear();
       final re = _takeReply(), words = kind == 'sticker' ? '' : cap.trim();
-      _ship({'kind': kind, 'caption': words, if (kind == 'sticker') 'mem': bytes, if (re != null) 'q': _quoteOf(re)}, () => BotApi.I.sendMedia(widget.jid, kind, bytes, caption: words, once: once, reply: re?['id']?.toString()));
+      _ship({'kind': kind, 'caption': words, if (kind == 'sticker') 'mem': bytes, if (view) 'vo': true, if (re != null) 'q': _quoteOf(re)}, () => BotApi.I.sendMedia(widget.jid, kind, bytes, caption: words, once: view, reply: re?['id']?.toString()));
     } catch (e) {
       if (mounted) _toast(context, _err(e));
     }
@@ -2850,44 +2879,25 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
     );
   }
 
-  /// The clip sheet, like WhatsApp: a grid of Gallery / Camera / Document / Location / Contact / Poll,
-  /// with a "send once" switch for photos and videos (long-press the clip to open it already on).
-  Future<void> _attach({bool once = false}) async {
+  /// The clip sheet, like WhatsApp: a grid of Gallery / Camera / Document / Location / Contact / Poll.
+  /// "View once" is the 1 on the photo or video before it is sent, not here.
+  Future<void> _attach() async {
     if (_sending || _recording) return;
-    var o = once;
     await showModalBottomSheet<void>(
       context: context,
       backgroundColor: VC.dark ? const Color(0xFF1B262C) : Colors.white,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
-      builder: (sheet) => StatefulBuilder(
-        builder: (ctx, setS) => SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 20),
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              InkWell(
-                onTap: () => setS(() => o = !o),
-                borderRadius: BorderRadius.circular(12),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
-                  child: Row(children: [
-                    Icon(Icons.timer_outlined, size: 20, color: o ? VC.green : VC.sub),
-                    const SizedBox(width: 10),
-                    Expanded(child: Text(tr('sendOnce'), style: const TextStyle(fontWeight: FontWeight.w600))),
-                    Switch(value: o, activeColor: VC.green, onChanged: (v) => setS(() => o = v)),
-                  ]),
-                ),
-              ),
-              const SizedBox(height: 4),
-              Wrap(spacing: 10, runSpacing: 16, children: [
-                _attachItem(Icons.photo_library_rounded, const Color(0xFF7C4DFF), tr('attachGallery'), () { Navigator.pop(sheet); _gallery(o); }),
-                _attachItem(Icons.photo_camera_rounded, const Color(0xFFE91E63), tr('attachCamera'), () { Navigator.pop(sheet); _pickMedia('image', o, source: ImageSource.camera); }),
-                _attachItem(Icons.insert_drive_file_rounded, const Color(0xFF5E5CE6), tr('attachDocument'), () { Navigator.pop(sheet); _document(); }),
-                _attachItem(Icons.location_on_rounded, const Color(0xFF34C759), tr('attachLocation'), () { Navigator.pop(sheet); _location(); }),
-                _attachItem(Icons.person_rounded, const Color(0xFF0A84FF), tr('attachContact'), () { Navigator.pop(sheet); _contact(); }),
-                _attachItem(Icons.poll_rounded, const Color(0xFFFF9500), tr('attachPoll'), () { Navigator.pop(sheet); _poll(); }),
-              ]),
-            ]),
-          ),
+      builder: (sheet) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 18, 12, 20),
+          child: Wrap(spacing: 10, runSpacing: 16, children: [
+            _attachItem(Icons.photo_library_rounded, const Color(0xFF7C4DFF), tr('attachGallery'), () { Navigator.pop(sheet); _gallery(false); }),
+            _attachItem(Icons.photo_camera_rounded, const Color(0xFFE91E63), tr('attachCamera'), () { Navigator.pop(sheet); _pickMedia('image', false, source: ImageSource.camera); }),
+            _attachItem(Icons.insert_drive_file_rounded, const Color(0xFF5E5CE6), tr('attachDocument'), () { Navigator.pop(sheet); _document(); }),
+            _attachItem(Icons.location_on_rounded, const Color(0xFF34C759), tr('attachLocation'), () { Navigator.pop(sheet); _location(); }),
+            _attachItem(Icons.person_rounded, const Color(0xFF0A84FF), tr('attachContact'), () { Navigator.pop(sheet); _contact(); }),
+            _attachItem(Icons.poll_rounded, const Color(0xFFFF9500), tr('attachPoll'), () { Navigator.pop(sheet); _poll(); }),
+          ]),
         ),
       ),
     );
@@ -3863,10 +3873,7 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
                       SizedBox(
                         width: 40,
                         height: 48,
-                        child: GestureDetector(
-                          onLongPress: _sending ? null : () => _attach(once: true),
-                          child: IconButton(padding: EdgeInsets.zero, onPressed: _sending ? null : () => _attach(), icon: Icon(Icons.attach_file_rounded, color: VC.sub, size: 23)),
-                        ),
+                        child: IconButton(padding: EdgeInsets.zero, onPressed: _sending ? null : _attach, icon: Icon(Icons.attach_file_rounded, color: VC.sub, size: 23)),
                       ),
                       SizedBox(
                         width: 44,
@@ -4457,7 +4464,7 @@ class DeletedForMePage extends StatelessWidget {
 }
 
 /// Shown after a photo / video / sticker is picked: what will be sent, an optional caption, and a Send button.
-/// Pops the caption text when Send is tapped, null when cancelled.
+/// Pops the caption text and "view once" when Send is tapped, null when cancelled.
 class _MediaPreview extends StatefulWidget {
   final String kind, name, caption;
   final Uint8List bytes;
@@ -4469,6 +4476,7 @@ class _MediaPreview extends StatefulWidget {
 
 class _MediaPreviewState extends State<_MediaPreview> {
   late final TextEditingController _cap = TextEditingController(text: widget.caption);
+  late bool _once = widget.once;
 
   @override
   void dispose() {
@@ -4504,7 +4512,7 @@ class _MediaPreviewState extends State<_MediaPreview> {
                   : Image.memory(widget.bytes, fit: BoxFit.contain),
             ),
           ),
-          if (widget.once)
+          if (_once)
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -4532,9 +4540,23 @@ class _MediaPreviewState extends State<_MediaPreview> {
           Row(children: [
             TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('cancel'))),
             const Spacer(),
+            if (widget.kind != 'sticker')
+              IconButton(
+                key: const ValueKey('view-once'),
+                tooltip: tr('sendOnce'),
+                onPressed: () => setState(() => _once = !_once),
+                icon: Container(
+                  width: 24,
+                  height: 24,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: _once ? VC.green : null, border: Border.all(color: _once ? VC.green : VC.sub, width: 1.8)),
+                  child: Text('1', style: TextStyle(color: _once ? VC.on : VC.sub, fontSize: 13, height: 1, fontWeight: FontWeight.w800)),
+                ),
+              ),
+            const SizedBox(width: 8),
             FilledButton.icon(
               style: FilledButton.styleFrom(backgroundColor: VC.green, foregroundColor: VC.on),
-              onPressed: () => Navigator.pop(context, _cap.text),
+              onPressed: () => Navigator.pop(context, (_cap.text, _once)),
               icon: const Icon(Icons.send_rounded, size: 18),
               label: Text(tx('Send')),
             ),
@@ -4993,19 +5015,20 @@ class ViewOncePage extends StatelessWidget {
 }
 
 /// Reply to a status, like WhatsApp: type a message, or record a voice message.
-Future<void> _replyStatus(BuildContext c, String jid, String id) async {
+Future<void> _replyStatus(BuildContext c, String jid, String id, String name, String quote, String kind) async {
   final sent = await showModalBottomSheet<bool>(
     context: c,
-    backgroundColor: VC.dialog,
+    backgroundColor: Colors.transparent, // the status stays in sight behind, like in WhatsApp
+    barrierColor: Colors.black54,
     isScrollControlled: true,
-    builder: (_) => _StatusReplySheet(jid: jid, id: id),
+    builder: (_) => _StatusReplySheet(jid: jid, id: id, name: name, quote: quote, kind: kind),
   );
   if (sent == true && c.mounted) _toast(c, tx('Reply sent'));
 }
 
 class _StatusReplySheet extends StatefulWidget {
-  const _StatusReplySheet({required this.jid, required this.id});
-  final String jid, id;
+  const _StatusReplySheet({required this.jid, required this.id, required this.name, required this.quote, required this.kind});
+  final String jid, id, name, quote, kind;
 
   @override
   State<_StatusReplySheet> createState() => _StatusReplySheetState();
@@ -5101,44 +5124,118 @@ class _StatusReplySheetState extends State<_StatusReplySheet> {
     }
   }
 
+  Future<void> _quick(String e) async {
+    if (_busy) return;
+    HapticFeedback.selectionClick();
+    setState(() => _busy = true);
+    try {
+      await BotApi.I.replyStatus(widget.jid, widget.id, e);
+      if (mounted) Navigator.pop(context, true);
+    } catch (x) {
+      if (!mounted) return;
+      _toast(context, _err(x));
+      setState(() => _busy = false);
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => SafeArea(
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(16, 16, 12, 12 + MediaQuery.of(context).viewInsets.bottom),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(tx('Reply to status'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 10),
-            Row(children: [
-              if (_recording) ...[
-                IconButton(onPressed: _busy ? null : _cancel, icon: Icon(Icons.delete_outline_rounded, color: VC.red)),
-                Icon(Icons.fiber_manual_record_rounded, color: VC.red, size: 14),
-                const SizedBox(width: 8),
-                Expanded(child: Text('${_secs ~/ 60}:${(_secs % 60).toString().padLeft(2, '0')}', style: const TextStyle(fontWeight: FontWeight.w700))),
-              ] else
-                Expanded(
-                  child: TextField(
-                    controller: _ctrl,
-                    autofocus: true,
-                    enabled: !_busy,
-                    minLines: 1,
-                    maxLines: 4,
-                    maxLength: 1000,
-                    onChanged: (_) => setState(() {}),
-                    decoration: InputDecoration(hintText: tx('Type a reply…'), counterText: ''),
+  Widget build(BuildContext context) {
+    final typed = _ctrl.text.trim().isNotEmpty;
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+        child: SingleChildScrollView(
+          reverse: true,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            if (!_recording && !typed)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 18),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  for (final row in const [['😍', '😂', '😮', '😢'], ['🙏', '👏', '🎉', '💯']])
+                    Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      for (final e in row) InkResponse(onTap: () => _quick(e), radius: 36, child: SizedBox(width: 74, height: 62, child: Center(child: Text(e, style: const TextStyle(fontSize: 38))))),
+                    ]),
+                ]),
+              ),
+            Container(
+              decoration: BoxDecoration(color: VC.dialog, borderRadius: const BorderRadius.vertical(top: Radius.circular(18))),
+              padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                // the status that is answered, quoted above the text like in WhatsApp
+                Container(
+                  width: double.infinity,
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(color: VC.bg, borderRadius: BorderRadius.circular(12)),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(border: Border(left: BorderSide(color: VC.green, width: 4))),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 7, 10, 8),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('${widget.name} · ${tx('Status')}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: VC.green, fontWeight: FontWeight.w700, fontSize: 13.5)),
+                        const SizedBox(height: 2),
+                        Row(children: [
+                          if (widget.kind != 'text') ...[Icon(_kindIcon[widget.kind] ?? Icons.notes_rounded, size: 15, color: VC.sub), const SizedBox(width: 5)],
+                          Expanded(child: Text(widget.quote, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: VC.sub, fontSize: 13.5))),
+                        ]),
+                      ]),
+                    ),
                   ),
                 ),
-              const SizedBox(width: 8),
-              IconButton.filled(
-                style: IconButton.styleFrom(backgroundColor: VC.green, foregroundColor: VC.on),
-                onPressed: _busy ? null : (_recording || _ctrl.text.trim().isNotEmpty ? _send : _start),
-                icon: _busy
-                    ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: VC.on))
-                    : Icon(_recording || _ctrl.text.trim().isNotEmpty ? Icons.send_rounded : Icons.mic_rounded),
-              ),
-            ]),
+                const SizedBox(height: 8),
+                Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  if (_recording) ...[
+                    IconButton(onPressed: _busy ? null : _cancel, icon: Icon(Icons.delete_outline_rounded, color: VC.red)),
+                    Expanded(
+                      child: SizedBox(
+                        height: 48,
+                        child: Row(children: [
+                          Icon(Icons.fiber_manual_record_rounded, color: VC.red, size: 14),
+                          const SizedBox(width: 8),
+                          Text('${_secs ~/ 60}:${(_secs % 60).toString().padLeft(2, '0')}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                        ]),
+                      ),
+                    ),
+                  ] else
+                    Expanded(
+                      child: TextField(
+                        controller: _ctrl,
+                        autofocus: true,
+                        enabled: !_busy,
+                        minLines: 1,
+                        maxLines: 4,
+                        maxLength: 1000,
+                        textCapitalization: TextCapitalization.sentences,
+                        onChanged: (_) => setState(() {}),
+                        decoration: InputDecoration(
+                          hintText: tx('Reply'),
+                          counterText: '',
+                          isDense: true,
+                          filled: true,
+                          fillColor: VC.bg,
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
+                          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
+                          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
+                          disabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
+                        ),
+                      ),
+                    ),
+                  const SizedBox(width: 8),
+                  IconButton.filled(
+                    style: IconButton.styleFrom(backgroundColor: VC.green, foregroundColor: VC.on, minimumSize: const Size(48, 48)),
+                    onPressed: _busy ? null : (_recording || typed ? _send : _start),
+                    icon: _busy
+                        ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: VC.on))
+                        : Icon(_recording || typed ? Icons.send_rounded : Icons.mic_rounded),
+                  ),
+                ]),
+              ]),
+            ),
           ]),
         ),
-      );
+      ),
+    );
+  }
 }
 
 bool _storyOpening = false; // a double tap must not open two players
@@ -5311,7 +5408,12 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
     final seen = _StorySeen.of(widget.jid);
     _i = widget.last ? widget.items.length - 1 : math.max(0, widget.items.indexWhere((s) => ((s['at'] as num?) ?? 0) > seen));
     _show();
+    _StoryLiked.load().then((_) {
+      if (mounted) setState(() {});
+    });
   }
+
+  bool get _liked => _m['like'] != null || _StoryLiked.has(_m['id'].toString());
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) => s != AppLifecycleState.resumed ? _pause() : _replying ? null : _resume();
@@ -5392,6 +5494,8 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
     _error = null;
     _ready = false;
     if (mounted) setState(() {});
+    // opened = watched, even when somebody goes back before it has fully come
+    _StorySeen.mark(widget.jid, ((_m['at'] as num?) ?? 0).toInt()).ignore();
     // a long text stays longer
     var time = Duration(milliseconds: _kind == 'text' ? (4500 + (_m['text'] ?? '').toString().length * 45).clamp(5000, 20000) : 6000);
     try {
@@ -5442,7 +5546,6 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
     }
     if (!mounted) return;
     setState(() => _ready = true);
-    if (_error == null) _StorySeen.mark(widget.jid, ((_m['at'] as num?) ?? 0).toInt()).ignore(); // the ring turns grey after the last one
     _bar.duration = time;
     if (!_held) _resume();
     if (_vc == null || _asked) _ahead(i); // a video that still comes itself is not disturbed
@@ -5468,8 +5571,9 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
 
   /// The heart: the other person sees it at the status, no message is written.
   Future<void> _like() async {
-    final m = _m, on = m['like'] == null;
+    final m = _m, on = !_liked, id = m['id'].toString();
     HapticFeedback.mediumImpact();
+    _StoryLiked.set(id, on).ignore();
     setState(() {
       on ? m['like'] = 1 : m.remove('like');
       if (on) _flew = '💚';
@@ -5483,6 +5587,7 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
       await BotApi.I.likeStatus(widget.jid, m['id'].toString(), on);
     } catch (e) {
       if (!mounted) return;
+      _StoryLiked.set(id, !on).ignore();
       setState(() => on ? m.remove('like') : m['like'] = 1);
       _toast(context, _err(e));
     }
@@ -5525,7 +5630,8 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
   Future<void> _answer() async {
     _replying = true;
     _pause();
-    await _replyStatus(context, widget.jid, _m['id'].toString());
+    final text = (_m['text'] ?? '').toString();
+    await _replyStatus(context, widget.jid, _m['id'].toString(), widget.name, text.isNotEmpty ? text : tr('k_$_kind'), _kind);
     _replying = false;
     if (mounted) _resume();
   }
@@ -5637,6 +5743,7 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
           },
           onVerticalDragEnd: (d) {
             if ((d.primaryVelocity ?? 0) > 250) Navigator.of(context).maybePop();
+            if ((d.primaryVelocity ?? 0) < -250 && !widget.mine) _answer(); // swipe up = reply
           },
           child: _body(), // inside: a tap on a link in it opens the link
         ),
@@ -5740,7 +5847,7 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
                       InkResponse(onTap: () => _emoji(e), radius: 26, child: SizedBox(width: 46, height: 48, child: Center(child: Text(e, style: const TextStyle(fontSize: 26))))),
                     Semantics(
                       button: true,
-                      label: _m['like'] == null ? tx('Like') : tx('Liked'),
+                      label: !_liked ? tx('Like') : tx('Liked'),
                       child: InkResponse(
                         key: const ValueKey('st-like'),
                         onTap: _like,
@@ -5751,7 +5858,7 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
                           child: AnimatedSwitcher(
                             duration: const Duration(milliseconds: 260),
                             transitionBuilder: (c, a) => ScaleTransition(scale: CurvedAnimation(parent: a, curve: Curves.easeOutBack), child: c),
-                            child: Icon(_m['like'] == null ? Icons.favorite_border_rounded : Icons.favorite_rounded, key: ValueKey(_m['like'] != null), size: 31, color: _m['like'] == null ? Colors.white : const Color(0xFF25D366)),
+                            child: Icon(!_liked ? Icons.favorite_border_rounded : Icons.favorite_rounded, key: ValueKey(_liked), size: 31, color: !_liked ? Colors.white : const Color(0xFF25D366)),
                           ),
                         ),
                       ),
@@ -5857,7 +5964,9 @@ class StatusesPage extends StatelessWidget {
           final items = ((m['items'] as List?) ?? [m]).cast<Map>();
           final kind = (m['kind'] ?? 'text').toString();
           return _row(
-            lead: _Avatar(m['name'].toString(), size: 42, jid: m['jid']?.toString()),
+            lead: m['me'] == true
+                ? _Avatar(m['name'].toString(), size: 42, jid: m['jid']?.toString())
+                : _StoryRing(at: ((m['at'] as num?) ?? 0).toInt(), jid: m['jid'].toString(), child: _Avatar(m['name'].toString(), size: 38, jid: m['jid']?.toString())),
             title: _name(m),
             sub: (m['text'] ?? '').toString().isNotEmpty ? m['text'].toString() : tr('k_$kind'),
             trail: _ago(c, ((m['at'] as num?) ?? 0).toInt()),

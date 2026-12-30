@@ -555,12 +555,21 @@ const spamTrack = new Map()
     return l && (l.raw === 'composing' || l.raw === 'recording') && Date.now() - l.at < 25_000 ? l.raw : ''
   }
   // ---- notifications on the owner's phones (see wapush.js) ----
+  // notifications go to everybody who can read the chats in the app, also when the bot's own commands are locked (a package with
+  // only some parts, or chats that are free). Asked for every chat, so the answer is kept for some seconds.
+  let openAt = 0, openIs = false
+  const pushOpen = () => {
+    if (appStopped()) return false
+    if (!hooks.chatsOpen) return !botOff()
+    if (Date.now() - openAt > 5000) { try { openIs = !!hooks.chatsOpen() } catch { openIs = !botOff() } openAt = Date.now() }
+    return openIs
+  }
   const push = createPush({
     phones: () => (settings.push && typeof settings.push === 'object' ? settings.push : (settings.push = {})),
     save: () => save(),
     chats: () => chatStore.values(),
     name: (jid) => chatName(jid),
-    quiet: (jid) => { const c = contactStore.get(jid); return !!(c?.archived || c?.locked) || mutedChat(jid) || myIds().includes(jid) || botOff() },
+    quiet: (jid) => { const c = contactStore.get(jid); return !!(c?.archived || c?.locked) || mutedChat(jid) || myIds().includes(jid) || !pushOpen() },
     // straight to the phone (faster than its topic); the topic when that is refused, and every second time when the phone did not ask
     wake: async (phone, quiet, again) => {
       const data = { type: 'wa', ...(quiet ? { quiet: 1 } : {}) }, p = settings.push?.[phone]
@@ -3306,7 +3315,9 @@ async function startBot() {
               !String(m.key?.remoteJid || '').endsWith('@newsletter') && !String(m.key?.remoteJid || '').endsWith('@broadcast')) {
             keepForDelete(m, sock)
           }
-          recordMsg(m, m.pushName, true)
+          // one that came while the bot was starting again (an update, a lost connection) is new for the owner too
+          const age = Date.now() - (Number(m.messageTimestamp?.low ?? m.messageTimestamp) || 0) * 1000
+          recordMsg(m, m.pushName, !(m.message && !m.key?.fromMe && age < 10 * 60_000))
         }
       }
       return

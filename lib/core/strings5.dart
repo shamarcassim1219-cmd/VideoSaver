@@ -1,5 +1,7 @@
 // English text -> [Sinhala, Tamil]. Used through tx() in lang.dart.
 const Map<String, List<String>> kUi = {
+  'WhatsApp can ban your number for bulk messages. You use this at your own risk.': ['Bulk message නිසා WhatsApp ඔයාගේ number එක ban කරන්න පුළුවන්. පාවිච්චි කරන්නේ ඔයාගේම වගකීමෙන්.', 'Bulk message காரணமாக WhatsApp உங்கள் number-ஐ ban செய்யலாம். உங்கள் சொந்தப் பொறுப்பில் பயன்படுத்துகிறீர்கள்.'],
+  'I understand': ['මට තේරුණා', 'புரிந்தது'],
   'Notifications without delay': ['Notifications වෙලාවටම', 'தாமதமின்றி notifications'],
   'Allow auto start': ['Auto start දෙන්න', 'Auto start-ஐ அனுமதி'],
   'Allow Zonara to work when the phone sleeps.': ['Phone එක නිදාගෙන ඉද්දිත් Zonara වැඩ කරන්න ඉඩ දෙන්න.', 'Phone தூங்கும்போதும் Zonara வேலை செய்ய அனுமதிக்கவும்.'],
@@ -966,6 +968,8 @@ const Map<String, List<String>> kUi = {
   'Messages': ['Messages', 'Messages'],
   'In this chat with you': ['ඔයා එක්ක කතා කරනවා', 'உங்களுடன் பேசுகிறார்'],
   'Shamzzz team is in the chat': ['Shamzzz team chat එකට ආවා', 'Shamzzz team chat-க்கு வந்துவிட்டது'],
+  'How was the help?': ['උදව් කොහොමද?', 'உதவி எப்படி இருந்தது?'],
+  'Thank you': ['ස්තූතියි', 'நன்றி'],
   'You are next': ['ඊළඟට ඔයා', 'அடுத்தது நீங்கள்'],
   'Your number is {n}': ['ඔයාගේ අංකය {n}', 'உங்கள் எண் {n}'],
   'You get a notification when it is your turn': ['වාරය ආවම notification එකක් එනවා', 'உங்கள் முறை வந்ததும் notification வரும்'],

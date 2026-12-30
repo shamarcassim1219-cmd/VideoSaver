@@ -2,6 +2,7 @@
 //  Zanebot: plan payments (bank slip + reference number) and in-app support (Report a problem + Help chat).
 //  Data: <data dir>/payments.json, <data dir>/support.json, pictures in <data dir>/uploads/.
 // =====================================================================
+import { initDesk, share, pickHelper, deskState, given, pingHelper, helperById, helperFace, rate, deskAdmin } from './helpers-desk.js'
 import { initAiUse } from './ai-use.js'
 import { aiReady, aiUsed, closing, supportAnswer, wantsHuman, helloText, wayText, forAll } from './support-ai.js'
 import fs from 'node:fs'
@@ -33,6 +34,7 @@ export function initExtra(ctx) {
   initAiUse(file('ai-use.json'))
   pay = load('payments.json', pay)
   sup = load('support.json', sup)
+  initDesk(ctx, deskHooks)
   // help chats belong to the email account. The ones from before: to the account that holds their number, else to the first
   // account of that phone (never to whoever logs in there next).
   if (!sup.byAcc) {
@@ -144,12 +146,12 @@ const pubThread = (t, withMsgs) => ({
   ...(withMsgs ? { messages: t.messages } : {})
 })
 /** For the user's own app: without the phone id. */
-const userThread = (t, withMsgs) => { const { device, ...out } = pubThread(t, withMsgs); return t.q && !t.live && t.status !== 'closed' ? { ...out, queue: { n: placeOf(t), here: sup.agentOn === true } } : out }
+const userThread = (t, withMsgs) => { const { device, ...out } = pubThread(t, withMsgs); const h = helperById(t.agent || t.helped); if (h) out.helper = helperFace(h); if (t.helped && t.rated === false && t.status === 'closed') out.askRate = true; return t.q && !t.live && t.status !== 'closed' ? { ...out, queue: { n: placeOf(t), here: sup.agentOn === true } } : out }
 function addMsg(t, from, text, img, ai = false) {
   t.messages.push({ from, text: String(text || '').slice(0, 2000), img: img || '', at: now(), ...(ai ? { ai: true } : {}) })
   if (t.messages.length > 300) t.messages.splice(0, t.messages.length - 300)
   t.updated = now()
-  if (from === 'user') t.unreadAdmin = (t.unreadAdmin || 0) + 1
+  if (from === 'user') { t.unreadAdmin = (t.unreadAdmin || 0) + 1; if (t.agent) t.unreadAgent = (t.unreadAgent || 0) + 1 }
   else t.unreadUser = (t.unreadUser || 0) + 1
 }
 
@@ -177,20 +179,30 @@ const tellTeam = (t, text) => C.tellAdmins?.(`${t.type === 'help' ? '💬 Help c
 // sup.agentOn = the switch in Shamar. t.q = since when this chat waits, t.live = since when a person is in it.
 const isHelp = (t) => t.type === 'help' && t.status !== 'closed'
 const inLine = () => sup.threads.filter((t) => isHelp(t) && t.q && !t.live).sort((a, b) => a.q - b.q)
-const talking = () => sup.threads.filter((t) => isHelp(t) && t.live).sort((a, b) => a.live - b.live)
+const talking = () => sup.threads.filter((t) => isHelp(t) && t.live && !t.agent).sort((a, b) => a.live - b.live)   // the owner's own
 const placeOf = (t) => { const l = inLine(), i = l.indexOf(t); return (i < 0 ? l.length : i) + 1 }
 /** free = a person can take this chat right now; nobody goes past the ones who wait. */
-const teamNow = (t) => !sup.agentOn ? 'away' : talking().length || inLine().some((x) => x !== t && !(t.q && t.q < x.q)) ? 'busy' : 'free'
+const ahead = (t) => inLine().some((x) => x !== t && !x.moved && !(t.q && t.q < x.q))
+const ownerFree = () => sup.agentOn === true && !talking().length
+const teamNow = (t) => {
+  const desk = deskState()
+  if (desk === 'away' && !sup.agentOn) return 'away'
+  return !ahead(t) && (desk === 'free' || ownerFree()) ? 'free' : 'busy'
+}
 const lastSaid = (t) => t.messages.filter((m) => m.from === 'user' && m.text).at(-1)?.text || ''
-/** A person is in the chat now, the AI is quiet. */
-function connect(t) {
+const joinedText = (name, lang) => ({ si: `${name} ඔයාට උදව් කරන්න chat එකට ආවා.`, singlish: `${name} oyata udaw karanna chat ekata awa.`, ta: `${name} உங்களுக்கு உதவ chat-ல் சேர்ந்தார்.`, tanglish: `${name} ungalukku help panna chat-ku vandhaanga.` }[lang] || `${name} joined the chat to help you.`)
+/** A person is in the chat now, the AI is quiet. agent = the helper; without one it is the owner. */
+function connect(t, agent = null) {
   const waited = !!t.q
   t.live = now(); t.q = 0; t.human = true; t.quiet = false
   t.unreadAdmin = Math.max(1, t.unreadAdmin || 0)
-  addMsg(t, 'admin', wayText('turn', lastSaid(t), t.lang), '', true)
+  const hello = agent ? joinedText(agent.name, t.lang) : wayText('turn', lastSaid(t), t.lang)
+  if (agent) t.agent = agent.id; else delete t.agent
+  addMsg(t, 'admin', hello, '', true)
   t.messages.at(-1).joined = true
+  if (agent) t.messages.at(-1).agent = helperFace(agent)
   saveSup()
-  if (waited) notify(whose(t), 'Zonara', wayText('turn', lastSaid(t), t.lang), 'support')
+  if (waited) notify(whose(t), 'Zonara', hello, 'support')
 }
 /** This chat needs a person: into the chat at once when somebody is free, else in line. */
 function needPerson(t, say = '', about = '') {
@@ -198,11 +210,13 @@ function needPerson(t, say = '', about = '') {
   const state = teamNow(t), asked = lastSaid(t)
   if (about) t.about = about
   addMsg(t, 'admin', say || wayText(state, asked, t.lang, inLine().length + 1), '', true)
+  const helper = state === 'free' ? pickHelper() : null
+  if (helper) { connect(t, helper); return given(helper) }   // a helper has it: the owner hears of it only when it is passed on
   if (state === 'free') connect(t)
   else { t.q = now(); t.unreadAdmin = Math.max(1, t.unreadAdmin || 0); saveSup() }
   C.tellAdmins?.(`${state === 'free' ? '👤 Talk now' : '⏳ Waiting, number ' + placeOf(t)}: ${(t.about ? t.about + ' · ' : '') + (asked || 'Photo').slice(0, 120)}`, 'Shamar', 'inbox:' + t.id)
 }
-const shut = (t) => { t.status = 'closed'; t.auto = false; t.q = 0; t.live = 0; t.asks = 0; t.quiet = false; t.close = '' }
+const shut = (t) => { if (t.agent) { t.helped = t.agent; t.rated = false; delete t.agent } delete t.moved; t.status = 'closed'; t.auto = false; t.q = 0; t.live = 0; t.asks = 0; t.quiet = false; t.close = '' }
 /** The AI cannot answer now. */
 function noAi(t) {
   if (!t.q) needPerson(t)
@@ -217,7 +231,7 @@ export function closeQuiet(at = now()) {
   let n = 0
   for (const t of sup.threads) {
     if (!isHelp(t) || t.q || !t.messages.length || t.messages.at(-1).from === 'user' || answering.has(t.id) || isTyping(t.id, 'user') || at - t.updated < QUIET) continue
-    const was = t.unreadAdmin, live = t.live
+    const was = t.unreadAdmin, live = t.live && !t.agent
     addMsg(t, 'admin', wayText('quiet', lastSaid(t), t.lang, t.no), '', true)
     t.unreadAdmin = was
     shut(t); t.bye = true; t.auto = true
@@ -225,6 +239,7 @@ export function closeQuiet(at = now()) {
     if (live && sup.agentOn && !talking().length && inLine()[0]) C.tellAdmins?.('⏳ The chat ended by itself. The next one is waiting.', 'Shamar', 'inbox:' + inLine()[0].id)
   }
   if (n) saveSup()
+  share()
   return n
 }
 /** The customer sees a chat for 24 hours after its last message; the team finds it by its number for 90 days. Not over: the ones that
@@ -242,9 +257,68 @@ export function sweepChats() {
 }
 /** For Shamar: with the email of the account and what it is about. */
 const lastReport = (t) => t.reports?.at(-1)?.text || ''
-const agentRow = (t) => ({ ...pubThread(t), report: lastReport(t), reports: t.reports || [], email: (t.acc && C.accountEmail?.(t.acc)) || '', about: t.about || '', q: t.q || 0, liveAt: t.live || 0 })
+const agentRow = (t) => ({ ...pubThread(t), helper: helperById(t.agent)?.name || '', moved: t.moved || null, report: lastReport(t), reports: t.reports || [], email: (t.acc && C.accountEmail?.(t.acc)) || '', about: t.about || '', q: t.q || 0, liveAt: t.live || 0 })
 const agentState = () => ({ on: sup.agentOn === true, live: talking().map(agentRow), line: inLine().map((t, i) => ({ ...agentRow(t), n: i + 1 })) })
 const answering = new Set()
+// ---------------- what the helper app may see and do (helpers-desk.js) ----------------
+const helperSlips = (t) => pay.payments.filter((x) => own(x) === own(t)).sort((a, b) => b.created - a.created).slice(0, 20)
+const deskRow = (t) => ({ id: t.id, no: t.no || '', about: t.about || '', email: (t.acc && C.accountEmail?.(t.acc)) || '', unread: t.unreadAgent || 0, updated: t.updated, last: t.messages.length ? { from: t.messages.at(-1).from, text: t.messages.at(-1).text, at: t.messages.at(-1).at } : null })
+const deskHooks = {
+  chatsOf: (id) => sup.threads.filter((t) => isHelp(t) && t.live && t.agent === id).sort((a, b) => a.live - b.live),
+  waiting: () => inLine().filter((t) => !t.moved),
+  connect: (t, a) => connect(t, a),
+  giveBack: (t) => { delete t.agent; t.live = 0; t.q = now(); saveSup() },
+  row: deskRow,
+  full: (t) => { t.unreadAgent = 0; return { ...deskRow(t), messages: t.messages.map((m) => ({ from: m.from, text: m.text, img: m.img || '', at: m.at, ai: !!m.ai, helper: m.agent?.name || '' })), typing: isTyping(t.id, 'user') } },
+  typing: (t) => setTyping(t.id, 'admin'),
+  picture: (res, t, name) => t.messages.some((m) => m.img === name) ? sendPicture(res, name) : C.send(res, 404, { error: 'not_found' }),
+  slip: (res, t, id) => { const x = helperSlips(t).find((y) => y.id === id); return x?.slip ? sendPicture(res, x.slip) : C.send(res, 404, { error: 'not_found' }) },
+  photo: (b64) => savePicture(b64, 'helper'),
+  /** The plan, wallet and payments of the customer of this chat. No phone id, no WhatsApp chats, no password. */
+  customer: (t) => {
+    const d = own(t)
+    let plan = null, parts = [], wallet = { balance: 0, log: [] }, bot = null
+    try { plan = planOfDevice(d) } catch {}
+    try { parts = Object.entries(packageOfDevice(d)).filter(([, end]) => end > now()).map(([k, end]) => ({ name: FEATURES.find((f) => f[0] === k)?.[1] || k, until: end })) } catch {}
+    try { wallet = walletOf(d) } catch {}
+    try { bot = C.botOfDevice?.(whose(t)) || null } catch {}
+    return {
+      email: (t.acc && C.accountEmail?.(t.acc)) || '', app: String(t.info || '').slice(0, 120),
+      plan: bot?.plan?.type === 'free' ? { name: 'Free for ever', until: 0 } : (plan?.until || 0) > now() && !plan.pkg ? { name: plan.type === 'trial' ? 'Free trial' : plan.tier ? 'Premium' : 'WhatsApp bot time', until: plan.until } : { name: parts.length ? 'Package' : 'No Pro', until: 0 },
+      parts, currency: WALLET_CURRENCY, balance: Number(wallet.balance) || 0,
+      wallet: (wallet.log || []).slice().sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 15).map((x) => ({ title: String(x.title || x.type || '').slice(0, 60), amount: x.amount || 0, at: x.at })),
+      bot: bot?.linked ? { end: bot.end, status: bot.off ? 'turned off' : bot.status } : null,
+      payments: helperSlips(t).map((x) => ({ id: x.id, what: x.type === 'topup' ? 'Wallet top-up' : x.offer, price: x.price || '', method: x.method || '', ref: x.ref || '', status: x.status, reason: x.reason || '', at: x.created, slip: !!x.slip }))
+    }
+  },
+  say: (t, a, text, image) => {
+    let img = ''
+    if (image) { const r = savePicture(image, 'sup'); if (r.error) return BAD_PIC; img = r.name }
+    if (!text && !img) return { error: 'empty', message: 'Write a reply.' }
+    addMsg(t, 'admin', text, img)
+    t.messages.at(-1).agent = helperFace(a)
+    typingAt.delete(t.id + ':admin')
+    saveSup()
+    notify(whose(t), a.name + ' replied', text || 'Photo', 'support')
+    return { ok: true }
+  },
+  transfer: (t, a, why) => {
+    const said = { si: 'ඔයාගේ chat එක admin වෙත transfer කළා. ඉක්මනට reply කරයි.', singlish: 'Oyage chat eka admin wetha transfer kala. Ikmanata reply karai.', ta: 'உங்கள் chat admin-க்கு அனுப்பப்பட்டது. விரைவில் பதில் வரும்.', tanglish: 'Unga chat admin-ku transfer pannirukom. Seekkiram reply varum.' }[t.lang] || 'Your chat was transferred to the admin. They will reply soon.'
+    addMsg(t, 'admin', said, '', true)
+    t.messages.at(-1).moved = true
+    delete t.agent
+    t.moved = { by: a.name, reason: why, at: now() }
+    t.live = 0; t.q = now(); t.about = `From ${a.name}: ${why}`.slice(0, 160); t.unreadAdmin = Math.max(1, t.unreadAdmin || 0)
+    saveSup()
+    notify(whose(t), 'Zonara', said, 'support')
+    C.tellAdmins?.(`↗ Transferred by ${a.name}: ${why.slice(0, 120)}`, 'Shamar', 'inbox:' + t.id)
+  },
+  close: (t, a) => {
+    addMsg(t, 'admin', { si: 'මේ chat එක close කළා. තව උදව් ඕන නම් ආයෙ ලියන්න.', singlish: 'Me chat eka close kala. Thawa udaw ona nam aye liyanna.', ta: 'இந்த chat மூடப்பட்டது. மேலும் உதவி தேவையென்றால் எழுதுங்கள்.', tanglish: 'Indha chat close pannirukom. Innum help venumna ezhudhunga.' }[t.lang] || 'This chat is closed. Write again if you need more help.', '', true)
+    shut(t); t.bye = true
+    saveSup()
+  }
+}
 // who is typing right now, for a few seconds after each key ('<thread>:user' / '<thread>:admin'); only in memory
 const typingAt = new Map()
 const setTyping = (id, who) => { typingAt.set(`${id}:${who}`, now()); if (typingAt.size > 500) for (const [k, v] of typingAt) if (now() - v > 6000) typingAt.delete(k) }
@@ -289,7 +363,8 @@ export function customerFacts(t) {
 /** A new message of the customer: the AI answers it in the background, or the person in the chat is told. */
 async function answer(t) {
   const lastUser = () => t.messages.at(-1)?.from === 'user' ? t.messages.at(-1) : null
-  if (t.type !== 'help' || t.live) return tellTeam(t, lastUser()?.text)
+  if (t.type === 'help' && t.live && t.agent) return pingHelper(t.agent, 'A customer wrote to you')
+  if (t.type !== 'help' || t.live || t.moved) return tellTeam(t, lastUser()?.text)   // passed to the admin: the AI stays quiet
   if (t.status === 'closed') return
   t.bot = true; t.human = false
   if (answering.has(t.id)) return   // the running one looks again when it is done
@@ -514,6 +589,17 @@ export async function appExtra(req, res, url, body) {
     if (t.unreadUser) { t.unreadUser = 0; saveSup() }
     return send(res, 200, { thread: { ...userThread(t, true), typing: answering.has(t.id) || isTyping(t.id, 'admin') } }), true
   }
+  if (p === '/api/support/rate' && req.method === 'POST') {
+    const t = mine(body.id), stars = Math.round(+body.stars)
+    if (!t || !t.helped || t.rated !== false || !(stars >= 1 && stars <= 5)) return send(res, 400, { error: 'no_rating' }), true
+    t.rated = true; saveSup()
+    rate(t.helped, stars)
+    return send(res, 200, { ok: true }), true
+  }
+  if (p === '/api/support/helper') {   // the photo of a helper, for the chat header
+    const name = String(url.searchParams.get('name') || body.name || '')
+    return /^helper-[a-z0-9-]+\.(jpg|png|webp)$/i.test(name) ? sendPicture(res, name) : send(res, 404, { error: 'not_found' }), true
+  }
   if (p === '/api/support/typing' && req.method === 'POST') {
     const t = mine(body.id)
     if (t && t.status !== 'closed') setTyping(t.id, 'user')
@@ -576,7 +662,7 @@ export async function adminExtra(req, res, url) {
   const mineRoute = p === '/admin/paycfg' || p === '/admin/logo' || p === '/admin/sales' || p === '/admin/notify' || p.startsWith('/admin/payments') || p.startsWith('/admin/support') || p === '/admin/wallet' || p === '/admin/wallet/adjust' || p === '/admin/device/free' || p === '/admin/device/resets'
   if (!mineRoute) return false
   const q = Object.fromEntries(url.searchParams)
-  const body = req.method === 'POST' ? await C.readBody(req, p === '/admin/logo' || p === '/admin/notify' ? 4_200_000 : 40_000) : q
+  const body = req.method === 'POST' ? await C.readBody(req, ['/admin/logo', '/admin/notify', '/admin/support/helpers'].includes(p) ? 4_200_000 : 40_000) : q
 
   if (p === '/admin/notify') {
     if (req.method === 'POST') {
@@ -744,6 +830,10 @@ export async function adminExtra(req, res, url) {
     for (const t of [...sup.threads].sort((a, b) => b.updated - a.updated)) { const nm = (t.assignee || '').trim(); if (nm && !devs.includes(nm)) devs.push(nm); if (devs.length >= 20) break }
     return send(res, 200, { threads: list, unread, subjects: SUBJECTS, agent: agentState(), devs }), true
   }
+  if (p === '/admin/support/helpers') {
+    const [code, o] = deskAdmin(req, body)
+    return send(res, code, o), true
+  }
   // online / offline, and the next one in line
   if (p === '/admin/support/agent') {
     if (req.method === 'POST' && typeof body.on === 'boolean') {
@@ -757,7 +847,7 @@ export async function adminExtra(req, res, url) {
   if (p === '/admin/support/take' && req.method === 'POST') {
     const t = body.id ? sup.threads.find((x) => x.id === String(body.id)) : inLine()[0]
     if (!t || !isHelp(t)) return send(res, 404, { error: 'not_found', message: body.id ? 'This chat is not here any more.' : 'Nobody is waiting.' }), true
-    if (!t.live) {
+    if (!t.live || t.agent) {
       if (talking().length) return send(res, 409, { error: 'talking', message: 'Close the chat you are in first.' }), true
       connect(t)
     }
@@ -824,7 +914,7 @@ export async function adminExtra(req, res, url) {
     if (p.endsWith('/reply')) {
       const text = String(body.text || '').trim()
       if (!text) return send(res, 400, { error: 'empty', message: 'Write a reply.' }), true
-      if (isHelp(t) && !t.live) {   // answering is taking it, and only one at a time
+      if (isHelp(t) && (!t.live || t.agent)) {   // answering is taking it, and only one at a time
         if (talking().length) return send(res, 409, { error: 'talking', message: 'Close the chat you are in first.' }), true
         connect(t)
       }
