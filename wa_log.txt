@@ -1,0 +1,31 @@
+12-30 04:00:25.431   525  2012 I ActivityManager: Broadcasting: Intent { act=com.google.android.c2dm.intent.RECEIVE flg=0x400000 cmp=com.shamar.videosaver/com.google.firebase.iid.FirebaseInstanceIdReceiver (has extras) }
+12-30 04:00:25.432   525  2012 I ActivityManager: Enqueued broadcast Intent { act=com.google.android.c2dm.intent.RECEIVE flg=0x400000 cmp=com.shamar.videosaver/com.google.firebase.iid.FirebaseInstanceIdReceiver (has extras) }: 0
+12-30 04:00:27.177  4565  4593 I Launcher.IconCache: Database bulk icon loading failed, using fallback bulk icon loading for: ComponentInfo{com.shamar.videosaver/com.shamar.videosaver.MainActivity}
+12-30 04:00:27.749  1658  1658 I AiAiEcho: AppFetcherImpl onPackageChanged com.shamar.videosaver.
+12-30 04:00:27.751  1658  3036 I AiAiEcho: AppIndexer Package:[com.shamar.videosaver] UserProfile:[0] Enabled:[true].
+12-30 04:00:27.751  1658  3036 I AiAiEcho: AppFetcherImplV2 updateApps package:[com.shamar.videosaver], userId:[0], reason:[package is updated.].
+12-30 04:00:27.812   525   559 W UsageStatsService: Unexpected activity event reported! (com.shamar.videosaver/com.shamar.videosaver.MainActivity event : 23 instanceId : 22064148)
+12-30 04:00:27.817  1658  1658 I AiAiEcho: AppFetcherImpl onPackageChanged com.shamar.videosaver.
+12-30 04:00:27.817  1658  3036 I AiAiEcho: AppIndexer Package:[com.shamar.videosaver] UserProfile:[0] Enabled:[true].
+12-30 04:00:27.817  1658  3036 I AiAiEcho: AppFetcherImplV2 updateApps package:[com.shamar.videosaver], userId:[0], reason:[package is updated.].
+12-30 04:00:29.305   525   561 I ActivityManager: Start proc 4754:com.shamar.videosaver/u0a192 for broadcast {com.shamar.videosaver/com.google.firebase.iid.FirebaseInstanceIdReceiver}
+12-30 04:00:29.420  4754  4754 D nativeloader: Configuring clns-6 for other apk /data/app/~~y_yXRp2Ekh1A6LcBAPKk0Q==/com.shamar.videosaver-qJv57Ms4d24duNA5adbrUA==/base.apk. target_sdk_version=36, uses_libraries=, library_path=/data/app/~~y_yXRp2Ekh1A6LcBAPKk0Q==/com.shamar.videosaver-qJv57Ms4d24duNA5adbrUA==/lib/x86_64:/data/app/~~y_yXRp2Ekh1A6LcBAPKk0Q==/com.shamar.videosaver-qJv57Ms4d24duNA5adbrUA==/base.apk!/lib/x86_64, permitted_path=/data:/mnt/expand:/data/user/0/com.shamar.videosaver
+12-30 04:00:29.434  4754  4754 V GraphicsEnvironment: ANGLE GameManagerService for com.shamar.videosaver: false
+12-30 04:00:29.434  4754  4754 V GraphicsEnvironment: com.shamar.videosaver is not listed in per-application setting
+12-30 04:00:30.679  4754  4773 E FirebaseMessaging: Failed to sync topics. Won't retry sync. INVALID_PARAMETERS
+12-30 04:00:33.549  1503  4602 I BlockstoreStorage: Clearing Blockstore Data for package com.shamar.videosaver [CONTEXT service_id=258 ]
+12-30 04:00:34.008   851   851 I SafetyLabelChangedBroadcastReceiver: received broadcast packageName: com.shamar.videosaver, current user: UserHandle{0}, packageChangeEvent: NEW_INSTALL, intent user: UserHandle{0}
+12-30 04:00:35.468  4754  4929 D ProfileInstaller: Skipping profile installation for com.shamar.videosaver
+12-30 04:00:48.995   525   525 V ActivityThread: getPackageInfo() caused update to cached ApplicationInfo for package com.shamar.videosaver
+12-30 04:00:49.211   525   525 E NotificationService: Muting recently noisy 0|com.shamar.videosaver|1743651635|null|10192
+12-30 04:00:49.212   525   525 E NotificationService: Muting recently noisy 0|com.shamar.videosaver|-279685804|null|10192
+12-30 04:00:49.221   525   525 E NotificationService: Muting recently noisy 0|com.shamar.videosaver|-943840208|null|10192
+12-30 04:00:49.246   838   838 V ActivityThread: getPackageInfo() caused update to cached ApplicationInfo for package com.shamar.videosaver
+12-30 04:00:58.991   525   616 D ActivityManager: freezing 4754 com.shamar.videosaver
+12-30 04:01:10.050   525  1983 I ActivityManager: Broadcasting: Intent { act=com.google.android.c2dm.intent.RECEIVE flg=0x400000 cmp=com.shamar.videosaver/com.google.firebase.iid.FirebaseInstanceIdReceiver (has extras) }
+12-30 04:01:10.051   525  1983 I ActivityManager: Enqueued broadcast Intent { act=com.google.android.c2dm.intent.RECEIVE flg=0x400000 cmp=com.shamar.videosaver/com.google.firebase.iid.FirebaseInstanceIdReceiver (has extras) }: 0
+12-30 04:01:10.052   525   560 D ActivityManager: sync unfroze 4754 com.shamar.videosaver for 3
+12-30 04:01:11.066   525   525 E NotificationService: Muting recently noisy 0|com.shamar.videosaver|1743651635|null|10192
+12-30 04:01:11.069   525   525 E NotificationService: Muting recently noisy 0|com.shamar.videosaver|-279685804|null|10192
+12-30 04:01:11.070   525   525 E NotificationService: Muting recently noisy 0|com.shamar.videosaver|-943840208|null|10192
+12-30 04:01:21.898   525   616 D ActivityManager: freezing 4754 com.shamar.videosaver

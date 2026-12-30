@@ -1,0 +1,8 @@
+/api/wapush {"key":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","n":"94772222222","device":"phone-1"}
+/api/wapush {"key":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","n":"94711234567","device":"phone-1"}
+/api/wapush/face {"chat":"94770000001@s.whatsapp.net","key":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","n":"94711234567","device":"phone-1"}
+/api/wapush/face {"chat":"94770000002@s.whatsapp.net","key":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","n":"94711234567","device":"phone-1"}
+/api/wapush {"key":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","n":"94772222222","device":"phone-1"}
+/api/wapush {"key":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","n":"94711234567","device":"phone-1"}
+/api/wapush/face {"chat":"94770000001@s.whatsapp.net","key":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","n":"94711234567","device":"phone-1"}
+/api/wapush/face {"chat":"94770000002@s.whatsapp.net","key":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","n":"94711234567","device":"phone-1"}

@@ -1,0 +1,40 @@
+    NotificationRecord(0x0968f962: pkg=com.shamar.videosaver user=UserHandle{0} id=117424 tag=null importance=4 key=0|com.shamar.videosaver|117424|null|10192: Notification(channel=wa_msg shortcut=null contentView=null vibrate=null sound=null defaults=0x0 flags=0x218 color=0xff9c7e55 groupKey=wa vis=PRIVATE))
+                android.title=String (Zonara)
+                android.text=String (4 chats)
+    NotificationRecord(0x0a3a7229: pkg=com.shamar.videosaver user=UserHandle{0} id=1743651635 tag=null importance=4 key=0|com.shamar.videosaver|1743651635|null|10192: Notification(channel=wa_msg shortcut=null contentView=null vibrate=null sound=null defaults=0x0 flags=0x10 color=0xff9c7e55 category=msg groupKey=wa actions=2 vis=PRIVATE publicVersion=Notification(channel=wa_msg shortcut=null contentView=null vibrate=null sound=null defaults=0x0 flags=0x0 color=0xff9c7e55 vis=PRIVATE)))
+            actions={
+                [0] "Reply" -> PendingIntent{e73934f: PendingIntentRecord{ece550b com.shamar.videosaver broadcastIntent (allowlist: cacb9fa:+30s0ms/0/NOTIFICATION_SERVICE/NotificationManagerService)}}
+                [1] "Mark as read" -> PendingIntent{c31fadc: PendingIntentRecord{d45bfe8 com.shamar.videosaver broadcastIntent (allowlist: cacb9fa:+30s0ms/0/NOTIFICATION_SERVICE/NotificationManagerService)}}
+                android.title=String (Nimali)
+                android.text=String (Are you there?)
+                android.title=String (Zonara)
+                android.text=String (New message)
+    NotificationRecord(0x0800156b: pkg=com.shamar.videosaver user=UserHandle{0} id=-279685804 tag=null importance=4 key=0|com.shamar.videosaver|-279685804|null|10192: Notification(channel=wa_grp shortcut=null contentView=null vibrate=null sound=null defaults=0x0 flags=0x10 color=0xff9c7e55 category=msg groupKey=wa actions=2 vis=PRIVATE publicVersion=Notification(channel=wa_grp shortcut=null contentView=null vibrate=null sound=null defaults=0x0 flags=0x0 color=0xff9c7e55 vis=PRIVATE)))
+            actions={
+                [0] "Reply" -> PendingIntent{c7d3d61: PendingIntentRecord{1aaf294 com.shamar.videosaver broadcastIntent (allowlist: cacb9fa:+30s0ms/0/NOTIFICATION_SERVICE/NotificationManagerService)}}
+                [1] "Mark as read" -> PendingIntent{40ce086: PendingIntentRecord{28e9d32 com.shamar.videosaver broadcastIntent (allowlist: cacb9fa:+30s0ms/0/NOTIFICATION_SERVICE/NotificationManagerService)}}
+                android.title=String (Friends: Kasun)
+                android.text=String (Match at 5)
+                android.title=String (Zonara)
+                android.text=String (New message)
+    NotificationRecord(0x0a6f4e9d: pkg=com.shamar.videosaver user=UserHandle{0} id=12958651 tag=null importance=4 key=0|com.shamar.videosaver|12958651|null|10192: Notification(channel=wa_msg shortcut=null contentView=null vibrate=null sound=null defaults=0x0 flags=0x10 color=0xff9c7e55 category=msg groupKey=wa actions=2 vis=PRIVATE publicVersion=Notification(channel=wa_msg shortcut=null contentView=null vibrate=null sound=null defaults=0x0 flags=0x0 color=0xff9c7e55 vis=PRIVATE)))
+            actions={
+                [0] "Reply" -> PendingIntent{a27c6e3: PendingIntentRecord{803239c com.shamar.videosaver broadcastIntent (allowlist: cacb9fa:+30s0ms/0/NOTIFICATION_SERVICE/NotificationManagerService)}}
+                [1] "Mark as read" -> PendingIntent{81b08e0: PendingIntentRecord{149897a com.shamar.videosaver broadcastIntent (allowlist: cacb9fa:+30s0ms/0/NOTIFICATION_SERVICE/NotificationManagerService)}}
+                android.title=String (Second account)
+                android.text=String (To the second number)
+                android.title=String (Zonara)
+                android.text=String (New message)
+    NotificationRecord(0x0205ee3f: pkg=com.shamar.videosaver user=UserHandle{0} id=-943840208 tag=null importance=4 key=0|com.shamar.videosaver|-943840208|null|10192: Notification(channel=wa_onl shortcut=null contentView=null vibrate=null sound=null defaults=0x0 flags=0x10 color=0xff9c7e55 category=msg groupKey=wa vis=PRIVATE publicVersion=Notification(channel=wa_onl shortcut=null contentView=null vibrate=null sound=null defaults=0x0 flags=0x0 color=0xff9c7e55 vis=PRIVATE)))
+                android.title=String (Sahan)
+                android.text=String (🟢 Online now)
+                android.title=String (Zonara)
+                android.text=String (Online alert)
+    NotificationRecord(0x065c4af3: pkg=android user=UserHandle{-1} id=2147483647 tag=ranker_group importance=2 key=-1|android|2147483647|ranker_group|1000|ranker_group: Notification(channel=DEVELOPER shortcut=null contentView=null vibrate=null sound=null defaults=0x0 flags=0x702 color=0x00000000 groupKey=ranker_group vis=PRIVATE))
+    NotificationRecord(0x08930229: pkg=android user=UserHandle{-1} id=55 tag=null importance=2 key=-1|android|55|null|1000: Notification(channel=DEVELOPER shortcut=null contentView=null vibrate=null sound=null tick defaults=0x0 flags=0x802 color=0x00000000 vis=PUBLIC))
+                android.title=String (Serial console enabled)
+                android.text=String (Performance is impacted. To disable, check bootloader.)
+    NotificationRecord(0x05f699ae: pkg=android user=UserHandle{-1} id=19 tag=null importance=2 key=-1|android|19|null|1000: Notification(channel=PHYSICAL_KEYBOARD shortcut=null contentView=null vibrate=null sound=null defaults=0x0 flags=0x810 color=0x00000000 vis=PRIVATE))
+                android.title=String (Configure AT Translated Set 2 keyboard)
+                android.text=String (Tap to select language and layout)
+      AppSettings: com.android.systemui.plugin.globalactions.wallet (10165)

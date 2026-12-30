@@ -1,0 +1,2 @@
+12-30 04:01:32.107  6300  6300 W flutter-worker-: type=1400 audit(0.0:50): avc:  denied  { getattr } for  path="/dev/pmsg0" dev="tmpfs" ino=460 scontext=u:r:untrusted_app:s0:c193,c256,c512,c768 tcontext=u:object_r:pmsg_device:s0 tclass=chr_file permissive=0 app=com.shamar.videosaver
+12-30 04:01:32.289  6300  6396 I flutter : [IMPORTANT:flutter/shell/platform/android/android_context_gl_impeller.cc(105)] Using the Impeller rendering backend (OpenGLES).

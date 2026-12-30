@@ -1,0 +1,90 @@
+  JOB #u0a192/7301: c1338c8 com.shamar.videosaver/.WaJob
+    u0a192 tag=*job*/com.shamar.videosaver/.WaJob#7301
+    Source: uid=u0a192 user=0 pkg=com.shamar.videosaver
+    JobInfo:
+      Service: com.shamar.videosaver/.WaJob
+      Priority: 500 [MAX]
+      Flags: 10
+      Requires: charging=false batteryNotLow=false deviceIdle=false
+      Network type: NetworkRequest [ NONE id=0, [ Capabilities: INTERNET&TRUSTED&VALIDATED&NOT_VCN_MANAGED Uid: 10192 UnderlyingNetworks: Null] ]
+      Backoff: policy=0 initial=+10s0ms
+    Required constraints: CONNECTIVITY [0x10000000]
+    Preferred constraints:
+    Dynamic constraints:
+    Satisfied constraints: CONNECTIVITY DEVICE_NOT_DOZING BACKGROUND_NOT_RESTRICTED TARE_WEALTH WITHIN_QUOTA [0x1b400000]
+    Unsatisfied constraints:
+    Constraint history:
+      -12s96ms = BACKGROUND_NOT_RESTRICTED [0x400000]
+      -12s96ms = DEVICE_NOT_DOZING BACKGROUND_NOT_RESTRICTED [0x2400000]
+      -12s96ms = DEVICE_NOT_DOZING BACKGROUND_NOT_RESTRICTED WITHIN_QUOTA [0x3400000]
+      -12s96ms = DEVICE_NOT_DOZING BACKGROUND_NOT_RESTRICTED TARE_WEALTH WITHIN_QUOTA [0xb400000]
+      -12s92ms = CONNECTIVITY DEVICE_NOT_DOZING BACKGROUND_NOT_RESTRICTED TARE_WEALTH WITHIN_QUOTA [0x1b400000]
+    Tracking: CONNECTIVITY QUOTA
+    Implicit constraints:
+      readyNotDozing: true
+      readyNotRestrictedInBg: true
+      readyComponentEnabled: true
+      expeditedQuotaApproved: true expeditedTareApproved: true (started as EJ: true)
+    Started with foreground flag: false
+    Network: 100
+    Standby bucket: ACTIVE
+    Enqueue time: -12s97ms
+    Run time: earliest=none, latest=none, original latest=none
+    Restricted due to: none.
+    Ready: false (job=true user=true !restricted=true !pending=true !active=false !backingup=true comp=true)
+
+PrefetchController:
+  Cached launch times:
+  
+  
+  Prefetch threshold alarms:
+    NOT WAITING
+
+FlexibilityController:
+  # Constraints Satisfied: 2
+  Satisfied Flexible Constraints:  CHARGING BATTERY_NOT_LOW [0x3]
+--
+  ##u0a192/7301 from u0a192 idle: com.shamar.videosaver [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a186/7 from u0a186 active, exempted: com.google.android.permissioncontroller [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a186/9 from u0a186 active, exempted: com.google.android.permissioncontroller [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a186/4 from u0a186 active, exempted: com.google.android.permissioncontroller [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a186/8 from u0a186 active, exempted: com.google.android.permissioncontroller [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a186/6 from u0a186 active, exempted: com.google.android.permissioncontroller [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a186/3 from u0a186 active, exempted: com.google.android.permissioncontroller [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a186/2 from u0a186 active, exempted: com.google.android.permissioncontroller [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a186/0 from u0a186 active, exempted: com.google.android.permissioncontroller [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a174/1 from u0a174 active: com.google.android.devicelockcontroller [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a172/-500 from u0a172 active, exempted: com.google.android.providers.media.module [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a172/-200 from u0a172 active, exempted: com.google.android.providers.media.module [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a171/2 from u0a171 active: com.google.android.rkpdapp [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a156/1 from u0a156 active: com.google.android.apps.youtube.music [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a156/0 from u0a156 active: com.google.android.apps.youtube.music [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a156/3 from u0a156 active: com.google.android.apps.youtube.music [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a156/2 from u0a156 active: com.google.android.apps.youtube.music [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a154/10032 from u0a154 active, exempted: com.google.android.contacts [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a154/7 from u0a154 active, exempted: com.google.android.contacts [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a154/10022 from u0a154 active, exempted: com.google.android.contacts [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a154/100002 from u0a154 active, exempted: com.google.android.contacts [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a154/1007999 from u0a154 active, exempted: com.google.android.contacts [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a154/10000 from u0a154 active, exempted: com.google.android.contacts [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a148/555000002 from u0a148 active, exempted: com.google.android.gm [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a148/555000001 from u0a148 active, exempted: com.google.android.gm [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a147/0 from u0a147 active, exempted: com.google.android.tts [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a147/4 from u0a147 active, exempted: com.google.android.tts [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a147/3 from u0a147 active, exempted: com.google.android.tts [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a147/2 from u0a147 active, exempted: com.google.android.tts [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a147/5 from u0a147 active, exempted: com.google.android.tts [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a147/1 from u0a147 active, exempted: com.google.android.tts [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a144/1534697245 from u0a144 active, exempted: com.google.android.inputmethod.latin [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a144/2 from u0a144 active, exempted: com.google.android.inputmethod.latin [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a144/1350725024 from u0a144 active, exempted: com.google.android.inputmethod.latin [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a144/380288759 from u0a144 active, exempted: com.google.android.inputmethod.latin [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a144/-625184177 from u0a144 active, exempted: com.google.android.inputmethod.latin [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a144/671901099 from u0a144 active, exempted: com.google.android.inputmethod.latin [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a144/-1481937176 from u0a144 active, exempted: com.google.android.inputmethod.latin [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a144/10 from u0a144 active, exempted: com.google.android.inputmethod.latin [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a144/-1115903610 from u0a144 active, exempted: com.google.android.inputmethod.latin [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+  ##u0a144/1111301416 from u0a144 active, exempted: com.google.android.inputmethod.latin [RUN_ANY_IN_BACKGROUND allowed] RUNNABLE
+--
+  ##u0a192/7301 from u0a192: com.shamar.videosaver RUNNABLE
+  ##u0a186/7 from u0a186: com.google.android.permissioncontroller RUNNABLE
