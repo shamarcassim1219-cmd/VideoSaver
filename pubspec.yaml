@@ -3,7 +3,7 @@ description: Zonara. Made by Shamzzz.
 publish_to: 'none'
 
 # versionName+versionCode. Old Kotlin app ended at 1.4.3 / 265, so the Flutter app starts above it.
-version: 1.5.1+677
+version: 1.5.1+678
 environment:
   sdk: '>=3.4.0 <4.0.0'
 
@@ -45,6 +45,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/google.png
+    - shorebird.yaml   # which app this is for Shorebird (not a secret)
   fonts:
     - family: Poppins
       fonts:
