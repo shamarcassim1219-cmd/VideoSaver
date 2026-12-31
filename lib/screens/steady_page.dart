@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/lang.dart';
 import '../core/pill_nav.dart';
@@ -90,7 +91,7 @@ class _SteadyPageState extends State<SteadyPage> with WidgetsBindingObserver {
 
   Future<void> _power() async {
     HapticFeedback.mediumImpact();
-    if (!_on && !await _battery()) return;
+    if (!Steady.isApple && !_on && !await _battery()) return;
     if (!mounted) return;
     setState(() => _v = {..._v, 'on': !_on});
     await (_v['on'] == true ? Steady.start() : Steady.stop());
@@ -114,6 +115,10 @@ class _SteadyPageState extends State<SteadyPage> with WidgetsBindingObserver {
   }
 
   Future<void> _refresh() async {
+    if (Steady.isApple) {
+      await Navigator.of(context).push(smoothRoute(const SteadyShortcutPage()));
+      return;
+    }
     if (!await _pro() || !await _touch()) return;
     if (!await Steady.refresh() && mounted) _toast(context, tx('Not now. Unlock the phone, end the call and try again.'));
     await _look();
@@ -155,7 +160,7 @@ class _SteadyPageState extends State<SteadyPage> with WidgetsBindingObserver {
         'refresh' => (tx('Refreshing the net'), VC.green),
         'none' => (tx('No signal'), VC.red),
         'live' => (tx('Net is on'), VC.green),
-        _ => (tx('Keeps your mobile data awake'), VC.sub),
+        _ => (tx(Steady.isApple ? 'Works while Zonara is open' : 'Keeps your mobile data awake'), VC.sub),
       };
 
   @override
@@ -168,7 +173,9 @@ class _SteadyPageState extends State<SteadyPage> with WidgetsBindingObserver {
             _speeds(),
             const SizedBox(height: 14),
             _group([
-              _row(Icons.flight_rounded, tx('Refresh now'), onTap: _refresh, pro: true),
+              _row(Icons.flight_rounded, tx('Refresh now'), onTap: _refresh, pro: !Steady.isApple),
+              if (Steady.isApple) _row(Icons.receipt_long_rounded, tx('Log'), onTap: () => Navigator.of(context).push(smoothRoute(const SteadyLog()))),
+              if (!Steady.isApple) ...[
               _row(Icons.autorenew_rounded, tx('Auto refresh'), sub: tx('When the net is stuck'), on: _v['auto'] == true && Steady.pro, set: _auto, pro: true),
               _row(Icons.sports_esports_rounded, tx('Game mode'), pro: true, onTap: () async {
                 if (await _pro() && mounted) await Navigator.of(context).push(smoothRoute(const SteadyGames()));
@@ -176,13 +183,16 @@ class _SteadyPageState extends State<SteadyPage> with WidgetsBindingObserver {
               _row(Icons.insights_rounded, tx('Last 7 days'), pro: true, onTap: () async {
                 if (await _pro() && mounted) await Navigator.of(context).push(smoothRoute(SteadyReport(_v)));
               }),
+              ],
             ]),
+            if (!Steady.isApple) ...[
             const SizedBox(height: 14),
             _group([
               _row(Icons.dns_rounded, tx('Own address'), sub: '${_v['address'] ?? ''}', onTap: _address),
               if (_v['tile'] != true) _row(Icons.widgets_rounded, tx('Button in the top panel'), onTap: _tile),
               _row(Icons.receipt_long_rounded, tx('Log'), onTap: () => Navigator.of(context).push(smoothRoute(const SteadyLog()))),
             ]),
+            ],
           ]),
         ),
       );
@@ -196,7 +206,7 @@ class _SteadyPageState extends State<SteadyPage> with WidgetsBindingObserver {
       radius: 32,
       child: Column(children: [
         Row(children: [
-          Expanded(child: _flow(Icons.arrow_downward_rounded, tx('Download'), _v['down'])),
+          Expanded(child: Steady.isApple ? const SizedBox() : _flow(Icons.arrow_downward_rounded, tx('Download'), _v['down'])),
           Semantics(
           button: true,
           toggled: _on,
@@ -224,7 +234,7 @@ class _SteadyPageState extends State<SteadyPage> with WidgetsBindingObserver {
             ),
           ),
         ),
-          Expanded(child: _flow(Icons.arrow_upward_rounded, tx('Upload'), _v['up'])),
+          Expanded(child: Steady.isApple ? const SizedBox() : _flow(Icons.arrow_upward_rounded, tx('Upload'), _v['up'])),
         ]),
         const SizedBox(height: 16),
         Text(text, textAlign: TextAlign.center, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: color)),
@@ -253,7 +263,7 @@ class _SteadyPageState extends State<SteadyPage> with WidgetsBindingObserver {
   Widget _speeds() => SizedBox(
         height: 46,
         child: ListView(scrollDirection: Axis.horizontal, clipBehavior: Clip.none, children: [
-          for (final (n, t) in [(0, tx('Smart')), (2, tx('Turbo')), (5, '5s'), (10, '10s'), (15, '15s'), (30, '30s')])
+          for (final (n, t) in [if (!Steady.isApple) (0, tx('Smart')), (2, tx('Turbo')), (5, '5s'), (10, '10s'), (15, '15s'), (30, '30s')])
             Padding(
               padding: const EdgeInsets.only(right: 8),
               child: Semantics(
@@ -394,6 +404,51 @@ class _SteadyTouchPageState extends State<SteadyTouchPage> {
           _step(1, tx('Tap Digital assistant app and choose Zonara'), tx('Open settings'), Steady.touch),
           _step(2, tx('Or do it yourself: Airplane mode on, 3 seconds, off'), tx('Airplane mode'), Steady.hand),
           Padding(padding: const EdgeInsets.fromLTRB(6, 16, 6, 0), child: Text(tx('Google Assistant or Gemini no longer opens with the button of the phone.'), style: TextStyle(fontSize: 14, height: 1.4, color: VC.sub))),
+        ]),
+      );
+}
+
+/// iPhone: no app may switch Airplane mode. The own Shortcuts app may, so this shows how it is made once, and starts it.
+class SteadyShortcutPage extends StatelessWidget {
+  const SteadyShortcutPage({super.key});
+
+  Future<void> _open(BuildContext c, String u) async {
+    var ok = false;
+    try {
+      ok = await launchUrl(Uri.parse(u), mode: LaunchMode.externalApplication);
+    } catch (_) {}
+    if (!ok && c.mounted) _toast(c, tx('The Shortcuts app is not on this iPhone.'));
+  }
+
+  Widget _step(int n, String t) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 9),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(width: 30, height: 30, alignment: Alignment.center, decoration: BoxDecoration(color: VC.green, shape: BoxShape.circle), child: Text('$n', style: TextStyle(fontWeight: FontWeight.w700, color: VC.on))),
+          const SizedBox(width: 12),
+          Expanded(child: Padding(padding: const EdgeInsets.only(top: 3), child: Text(t, style: TextStyle(fontSize: 16, height: 1.35, fontWeight: FontWeight.w500, color: VC.text)))),
+        ]),
+      );
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(tx('Refresh now'))),
+        body: ListView(padding: const EdgeInsets.fromLTRB(20, 6, 20, 28), children: [
+          BigButton(tx('Refresh now'), () => _open(context, 'shortcuts://run-shortcut?name=Zonara')),
+          const SizedBox(height: 18),
+          Text(tx('Make it once'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: VC.text)),
+          const SizedBox(height: 8),
+          VCard(
+            padding: const EdgeInsets.fromLTRB(18, 10, 18, 14),
+            radius: 28,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              _step(1, tx('Open Shortcuts and tap +')),
+              _step(2, tx('Add: Set Airplane Mode, On')),
+              _step(3, tx('Add: Wait, 3 seconds')),
+              _step(4, tx('Add: Set Airplane Mode, Off')),
+              _step(5, tx('Name it Zonara')),
+              BigButton(tx('Open Shortcuts'), () => _open(context, 'shortcuts://')),
+            ]),
+          ),
         ]),
       );
 }
