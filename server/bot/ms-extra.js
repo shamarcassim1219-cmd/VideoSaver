@@ -2,7 +2,8 @@
 //  Zanebot: plan payments (bank slip + reference number) and in-app support (Report a problem + Help chat).
 //  Data: <data dir>/payments.json, <data dir>/support.json, pictures in <data dir>/uploads/.
 // =====================================================================
-import { initDesk, share, pickHelper, deskState, given, pingHelper, helperById, helperFace, rate, deskAdmin } from './helpers-desk.js'
+import { translate } from './helpers.js'
+import { initDesk, answered, ended, share, pickHelper, deskState, given, pingHelper, helperById, helperFace, rate, deskAdmin } from './helpers-desk.js'
 import { initAiUse } from './ai-use.js'
 import { aiReady, aiUsed, closing, supportAnswer, wantsHuman, helloText, wayText, forAll } from './support-ai.js'
 import fs from 'node:fs'
@@ -72,6 +73,22 @@ function savePicture(b64, prefix) {
   const name = `${prefix}-${id8()}.${jpg ? 'jpg' : png ? 'png' : 'webp'}`
   fs.writeFileSync(path.join(upDir(), name), buf)
   return { name }
+}
+/** A voice message of a helper: m4a or ogg, at most two minutes. */
+function saveVoice(b64) {
+  const buf = Buffer.from(String(b64 || ''), 'base64')
+  const m4a = buf.slice(4, 8).toString('latin1') === 'ftyp', ogg = buf.slice(0, 4).toString('latin1') === 'OggS'
+  if (buf.length < 500 || buf.length > 3_000_000 || (!m4a && !ogg)) return ''
+  fs.mkdirSync(upDir(), { recursive: true })
+  const name = `voice-${id8()}.${m4a ? 'm4a' : 'ogg'}`
+  fs.writeFileSync(path.join(upDir(), name), buf)
+  return name
+}
+function sendVoice(res, name) {
+  const safe = path.basename(String(name || '')), p = path.join(upDir(), safe)
+  if (!/^voice-/.test(safe) || !fs.existsSync(p)) return C.send(res, 404, { error: 'not_found' })
+  res.writeHead(200, { 'Content-Type': safe.endsWith('.ogg') ? 'audio/ogg' : 'audio/mp4', 'Content-Length': fs.statSync(p).size, 'Cache-Control': 'private, max-age=3600' })
+  fs.createReadStream(p).pipe(res)
 }
 function sendPicture(res, name) {
   const safe = path.basename(String(name || ''))
@@ -216,7 +233,7 @@ function needPerson(t, say = '', about = '') {
   else { t.q = now(); t.unreadAdmin = Math.max(1, t.unreadAdmin || 0); saveSup() }
   C.tellAdmins?.(`${state === 'free' ? '👤 Talk now' : '⏳ Waiting, number ' + placeOf(t)}: ${(t.about ? t.about + ' · ' : '') + (asked || 'Photo').slice(0, 120)}`, 'Shamar', 'inbox:' + t.id)
 }
-const shut = (t) => { if (t.agent) { t.helped = t.agent; t.rated = false; delete t.agent } delete t.moved; t.status = 'closed'; t.auto = false; t.q = 0; t.live = 0; t.asks = 0; t.quiet = false; t.close = '' }
+const shut = (t) => { if (t.agent) { ended(t.agent, t.label); t.helped = t.agent; t.rated = false; delete t.agent } delete t.moved; t.status = 'closed'; t.auto = false; t.q = 0; t.live = 0; t.asks = 0; t.quiet = false; t.close = '' }
 /** The AI cannot answer now. */
 function noAi(t) {
   if (!t.q) needPerson(t)
@@ -250,7 +267,7 @@ const shown = (t) => now() - t.updated <= KEEP || !!waitsForUs(t)
 export function sweepChats() {
   const old = sup.threads.filter((t) => now() - t.updated > HISTORY && !waitsForUs(t))
   if (!old.length) return
-  for (const t of old) for (const m of t.messages) if (m.img) try { fs.unlinkSync(path.join(upDir(), path.basename(m.img))) } catch {}
+  for (const t of old) for (const m of t.messages) for (const x of [m.img, m.snd]) if (x) try { fs.unlinkSync(path.join(upDir(), path.basename(x))) } catch {}
   const gone = new Set(old)
   sup.threads = sup.threads.filter((t) => !gone.has(t))
   saveSup()
@@ -262,14 +279,46 @@ const agentState = () => ({ on: sup.agentOn === true, live: talking().map(agentR
 const answering = new Set()
 // ---------------- what the helper app may see and do (helpers-desk.js) ----------------
 const helperSlips = (t) => pay.payments.filter((x) => own(x) === own(t)).sort((a, b) => b.created - a.created).slice(0, 20)
-const deskRow = (t) => ({ id: t.id, no: t.no || '', about: t.about || '', email: (t.acc && C.accountEmail?.(t.acc)) || '', unread: t.unreadAgent || 0, updated: t.updated, last: t.messages.length ? { from: t.messages.at(-1).from, text: t.messages.at(-1).text, at: t.messages.at(-1).at } : null })
+/** Since when the customer waits for an answer: the first message after our last one. 0 = nobody waits. */
+const waitsSince = (t) => {
+  let at = 0
+  for (let i = t.messages.length - 1; i >= 0; i--) { const m = t.messages[i]; if (m.from === 'user') at = m.at; else if (m.joined) continue; else break }
+  return at && t.live ? Math.max(at, t.live) : at
+}
+const deskRow = (t) => ({ id: t.id, no: t.no || '', about: t.about || '', label: t.label || '', waits: waitsSince(t) ? now() - waitsSince(t) : 0, email: (t.acc && C.accountEmail?.(t.acc)) || '', unread: t.unreadAgent || 0, updated: t.updated, last: t.messages.length ? { from: t.messages.at(-1).from, text: t.messages.at(-1).text, at: t.messages.at(-1).at } : null })
 const deskHooks = {
   chatsOf: (id) => sup.threads.filter((t) => isHelp(t) && t.live && t.agent === id).sort((a, b) => a.live - b.live),
   waiting: () => inLine().filter((t) => !t.moved),
   connect: (t, a) => connect(t, a),
   giveBack: (t) => { delete t.agent; t.live = 0; t.q = now(); saveSup() },
   row: deskRow,
-  full: (t) => { t.unreadAgent = 0; return { ...deskRow(t), messages: t.messages.map((m) => ({ from: m.from, text: m.text, img: m.img || '', at: m.at, ai: !!m.ai, helper: m.agent?.name || '' })), typing: isTyping(t.id, 'user') } },
+  waitsSince,
+  who: (t) => own(t),
+  whoIs: (email) => (C.findAccounts?.(email) || []).find((x) => x.email === email)?.id || '',
+  label: (t, l) => { if (l) t.label = l; else delete t.label; saveSup() },
+  voice: (res, t, name) => t.messages.some((m) => m.snd && m.snd === name) ? sendVoice(res, name) : C.send(res, 404, { error: 'not_found' }),
+  /** The videos of Settings > How to use. */
+  videos: () => (C.howto?.() || []).map((v) => ({ id: v.id, title: v.title, cover: v.cover, secs: v.secs })),
+  translate: async (t, at, to) => {
+    const m = t.messages.find((x) => x.at === at && x.text)
+    if (!m) return ''
+    try { return String((await (C.translate || translate)(m.text, to)).text || '').slice(0, 4000) } catch { return '' }
+  },
+  /** An answer the AI would give. It is only shown to the helper, who reads, changes and sends it. */
+  suggest: async (t, a) => {
+    if (t.messages.at(-1)?.from !== 'user') return { message: 'The customer has not asked anything new.' }
+    if (!aiReady()) return { message: 'The AI is not on. Shamar > Server > Keys.' }
+    try {
+      const r = await supportAnswer({
+        who: 'desk-' + a.id, messages: t.messages, offers: pubOffers(), methods: pubMethods().map((m) => m.name),
+        mine: `App: ${/^ios-/.test(t.device) ? 'iPhone' : 'Android'} ${/v[\d.]{1,12}/.exec(t.info || '')?.[0] || ''}\n${customerFacts(t)}`, lang: t.lang, notes: sup.notes || '', learned: (sup.learned || []).slice(-60),
+        readImg: (name) => { try { return fs.readFileSync(path.join(upDir(), path.basename(name))) } catch { return null } },
+        team: { state: 'free', n: 1, waiting: false }, helper: a.name
+      })
+      return { text: r.reply }
+    } catch (e) { console.log('[support ai] draft: ' + String(e?.message || 'error').slice(0, 140)); return { message: e?.message === 'limit' ? 'No more AI answers today.' : 'The AI did not answer. Try again.' } }
+  },
+  full: (t) => { t.unreadAgent = 0; return { ...deskRow(t), messages: t.messages.map((m) => ({ from: m.from, text: m.text, img: m.img || '', at: m.at, ...(m.snd ? { snd: m.snd, secs: m.secs || 0 } : {}), ...(m.vid ? { vid: m.vid } : {}), ai: !!m.ai, helper: m.agent?.name || '' })), typing: isTyping(t.id, 'user') } },
   typing: (t) => setTyping(t.id, 'admin'),
   picture: (res, t, name) => t.messages.some((m) => m.img === name) ? sendPicture(res, name) : C.send(res, 404, { error: 'not_found' }),
   slip: (res, t, id) => { const x = helperSlips(t).find((y) => y.id === id); return x?.slip ? sendPicture(res, x.slip) : C.send(res, 404, { error: 'not_found' }) },
@@ -297,15 +346,26 @@ const deskHooks = {
       payments: helperSlips(t).map((x) => ({ id: x.id, what: x.type === 'topup' ? 'Wallet top-up' : x.offer, price: x.price || '', method: x.method || '', ref: x.ref || '', status: x.status, reason: x.reason || '', at: x.created, slip: !!x.slip }))
     }
   },
-  say: (t, a, text, image) => {
-    let img = ''
-    if (image) { const r = savePicture(image, 'sup'); if (r.error) return BAD_PIC; img = r.name }
+  say: (t, a, { text, image, audio, secs, video }) => {
+    let img = '', snd = '', vid = null
+    const since = waitsSince(t), s = Math.min(120, Math.max(1, Math.round(+secs) || 1))
+    if (audio) { snd = saveVoice(audio); if (!snd) return { error: 'bad_voice', message: 'That voice message cannot be used. Record it again.' } }
+    if (video) {
+      const v = deskHooks.videos().find((x) => x.id === String(video))
+      if (!v) return { error: 'no_video', message: 'This video is not there any more.' }
+      vid = { id: v.id, title: v.title, cover: v.cover }
+    }
+    // an app from before this has no player for them: it shows these words
+    if (snd) text = `🎤 Voice message (${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}). Update Zonara to hear it.`
+    else if (vid) text = `▶ ${vid.title}\nSettings > How to use`
+    if (image && !snd && !vid) { const r = savePicture(image, 'sup'); if (r.error) return BAD_PIC; img = r.name }
     if (!text && !img) return { error: 'empty', message: 'Write a reply.' }
     addMsg(t, 'admin', text, img)
-    t.messages.at(-1).agent = helperFace(a)
+    Object.assign(t.messages.at(-1), { agent: helperFace(a), ...(snd ? { snd, secs: s } : {}), ...(vid ? { vid } : {}) })
+    answered(a.id, since)
     typingAt.delete(t.id + ':admin')
     saveSup()
-    notify(whose(t), a.name + ' replied', text || 'Photo', 'support')
+    notify(whose(t), a.name + ' replied', snd ? '🎤 Voice message' : vid ? '▶ ' + vid.title : text || 'Photo', 'support')
     return { ok: true }
   },
   transfer: (t, a, why) => {
@@ -633,6 +693,11 @@ export async function appExtra(req, res, url, body) {
     if (!t) return send(res, 404, { error: 'not_found' }), true
     needPerson(t)
     return send(res, 200, { ok: true, thread: userThread(t, true) }), true
+  }
+  if (p === '/api/support/voice') {
+    const t = mine(body.id)
+    if (!t || !t.messages.some((m) => m.snd && m.snd === body.name)) return send(res, 404, { error: 'not_found' }), true
+    return sendVoice(res, body.name), true
   }
   if (p === '/api/support/img') {
     const t = mine(body.id)
