@@ -138,6 +138,7 @@ class SteadyService : Service() {
     @Volatile private var net: Network? = null
     @Volatile private var mobile = false
     @Volatile private var wifi = false
+    @Volatile private var vpn = false
     private var bad = 0                       // questions in a row without an answer
     private var stuckAt = 0L
     private var nextFix = 0L                  // a refresh that did not help is not tried again at once
@@ -195,14 +196,25 @@ class SteadyService : Service() {
     private val ears = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) { again(200) } }
     private val lines = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(n: Network) { net = n; again(300) }
-        override fun onLost(n: Network) { if (net == n) { net = null; mobile = false; wifi = false; again(1500) } }
+        override fun onLost(n: Network) { if (net == n) { net = null; vpn = false; mobile = false; wifi = false; again(1500) } }
         override fun onCapabilitiesChanged(n: Network, x: NetworkCapabilities) {
             val was = mobile to wifi
             net = n
+            vpn = x.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
             wifi = x.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || x.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
             mobile = x.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) && !wifi
+            if (vpn && !wifi && !mobile) under()
             if (was != mobile to wifi) again(200)
         }
+    }
+
+    /** Many VPN apps do not say what they run on: then the lines under the tunnel are asked. */
+    @Suppress("DEPRECATION")
+    private fun under() {
+        val l = try { cm.allNetworks.mapNotNull { cm.getNetworkCapabilities(it) } } catch (_: Exception) { emptyList() }
+            .filter { !it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) }
+        wifi = l.any { it.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || it.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) }
+        mobile = !wifi && (l.isEmpty() || l.any { it.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) })
     }
 
     private val turn = Runnable { val ms = try { step() } catch (e: Exception) { android.util.Log.w("SteadyNet", "step", e); 10_000L }; if (Steady.running) again(ms) }
@@ -230,6 +242,7 @@ class SteadyService : Service() {
         if (!lit && !always) { bad = 0; return rest("screen", 600_000) }
         if (wifi && !game) { bad = 0; return rest("wifi", 60_000) }
         hold(!lit && always)
+        if (vpn && net != null) under()               // Wi-Fi can change to mobile data under the tunnel
         if (net == null || !(mobile || wifi)) { say("none"); if (stuckAt == 0L) stuckAt = SystemClock.elapsedRealtime(); return if (fix()) 1000 else 5000 }
 
         val a = ask()
@@ -255,7 +268,8 @@ class SteadyService : Service() {
             return 3000
         }
         say("stuck")
-        return if (bad >= 5 && fix()) 1000 else 3000
+        // in a tunnel it is often only its server that does not answer: longer patience
+        return if (bad >= (if (vpn) 9 else 5) && fix()) 1000 else 3000
     }
 
     private fun rest(why: String, ms: Long): Long { hold(false); say(why); Steady.gap = 0; return ms }
@@ -281,7 +295,16 @@ class SteadyService : Service() {
     private var turnNo = 0
     private val asks = listOf("1.1.1.1", "8.8.8.8")
 
+    /** Inside a tunnel the phone itself answers the short questions, also when nothing goes through: only a real answer from outside counts. */
+    private fun web(): Int = try {
+        val c = java.net.URL("https://connectivitycheck.gstatic.com/generate_204").openConnection() as java.net.HttpURLConnection
+        c.connectTimeout = 5000; c.readTimeout = 5000; c.requestMethod = "HEAD"; c.useCaches = false; c.instanceFollowRedirects = false
+        val t = SystemClock.elapsedRealtime()
+        if (c.responseCode in 200..399) (SystemClock.elapsedRealtime() - t).toInt().coerceAtLeast(1) else -1   // the line stays open for the next one
+    } catch (_: Exception) { -1 }
+
     private fun ask(): Int {
+        if (vpn) return web()
         val own = Steady.target(Steady.prefs(this).getString("address", "") ?: "")
         if (own != null) { val t = tcp(own.first, own.second); if (t >= 0 || bad == 0) return t }   // the own address may be down: that is not a dead line
         val a = udp(asks[turnNo % asks.size])
