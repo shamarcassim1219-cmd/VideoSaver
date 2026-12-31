@@ -2370,6 +2370,85 @@ void main() {
       await _wait(t, 3);
     }, () => slow);
   });
+  testWidgets('a mention opens the status, and a heart follows WhatsApp', (t) async {
+    final now = DateTime.now().millisecondsSinceEpoch, sent = <String>[];
+    Map<String, Object> heart = {};
+    var rev = 0;
+    const who = '94770000009@s.whatsapp.net';
+    final srv = MockClient((r) async {
+      final p = r.url.path;
+      if (p == '/api/status/like') {
+        final on = (jsonDecode(r.body) as Map)['on'] != false;
+        sent.add('$on');
+        heart = on ? {'like': 1} : {'unl': 1};
+        rev++;
+        return _j({'ok': true});
+      }
+      if (p == '/api/statuses') {
+        return _j({'ok': true, 'rev': 'r$rev', 'statuses': [
+          {'id': 'sB', 'jid': who, 'name': 'Sahan', 'at': now - 60000, 'kind': 'text', 'text': 'Party with you', ...heart},
+          {'id': 'sA', 'jid': who, 'name': 'Sahan', 'at': now - 900000, 'kind': 'text', 'text': 'First one'},
+        ]});
+      }
+      if (p == '/api/chat') {
+        return _j({'ok': true, 'msgs': [
+          {'id': 'M0', 'kind': 'text', 'text': 'hi', 'fromMe': false, 'at': now - 100000},
+          {'id': 'M1', 'kind': 'text', 'text': '🟢 Mentioned you in a status', 'fromMe': false, 'at': now - 50000, 'ms': 'sB', 'msj': who, 'msk': 'text', 'mst': 'Party with you'},
+          {'id': 'M2', 'kind': 'text', 'text': '🟢 Mentioned you in a status', 'fromMe': false, 'at': now - 40000, 'ms': 'gone'},
+        ]});
+      }
+      return r.method == 'GET' ? _mock.get(r.url, headers: r.headers) : _mock.post(r.url, headers: r.headers, body: r.body);
+    });
+    await http.runWithClient(() async {
+      await _start(t);
+      await t.runAsync(() => BotApi.I.refreshDevicePro());
+      await t.pumpWidget(_app(const ChatPage(jid: who, name: 'Sahan')));
+      await _wait(t, 8);
+      expect(find.text('Mentioned you in a status'), findsNWidgets(2));
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/mention.png'));
+      await t.tap(find.byKey(const ValueKey('men-M2')));
+      await _wait(t, 4);
+      expect(find.byKey(const ValueKey('st-like')), findsNothing); // over: it only says so
+      await t.pump(const Duration(seconds: 5));
+      await t.tap(find.byKey(const ValueKey('men-M1')));
+      await _wait(t, 6);
+      expect(find.byKey(const ValueKey('st-like')), findsOneWidget);
+      expect(find.text('First one'), findsNothing); // at once the one with the mention
+      expect(find.byIcon(Icons.favorite_rounded), findsNothing);
+      // a heart in WhatsApp
+      heart = {'like': 1};
+      rev++;
+      Future<void> ask() async {
+        for (var i = 0; i < 4 && find.byKey(const ValueKey('st-like')).evaluate().isEmpty; i++) {
+          await _wait(t, 1);
+        }
+        final hold = await t.startGesture(const Offset(200, 420)); // held: the status waits
+        await t.pump(const Duration(seconds: 7));
+        await _wait(t, 4);
+        await hold.up();
+        await _wait(t, 1);
+      }
+      await ask();
+      expect(find.byIcon(Icons.favorite_rounded), findsOneWidget);
+      // taken back in WhatsApp
+      heart = {'unl': 1};
+      rev++;
+      await ask();
+      expect(find.byIcon(Icons.favorite_rounded), findsNothing);
+      // and from here
+      await t.tap(find.byKey(const ValueKey('st-like')));
+      await _wait(t, 3);
+      expect(find.byIcon(Icons.favorite_rounded), findsOneWidget);
+      await t.tap(find.byKey(const ValueKey('st-like')));
+      await _wait(t, 3);
+      expect(sent, ['true', 'false']);
+      expect(find.byIcon(Icons.favorite_rounded), findsNothing);
+      await t.pumpWidget(const SizedBox());
+      await _wait(t, 5);
+      await t.pump(const Duration(seconds: 300));
+      await _wait(t, 3);
+    }, () => srv);
+  });
   testWidgets('a sticker from the tray keeps its picture', (t) async {
     final asked = <String>[];
     var sent = false;

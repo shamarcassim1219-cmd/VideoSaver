@@ -83,7 +83,9 @@ function tooMany(key, max, ms) {
 }
 const BAD_LOGIN = { error: 'bad_login', message: 'Wrong email or password.' }
 const SLOW = { error: 'too_many', message: 'Too many tries. Wait 15 minutes.' }
-const me = (a) => ({ id: a.id, name: a.name, email: a.email, photo: a.photo || '', on: !!a.on, rating: ratingOf(a.id) })
+// ready answers: one tap puts them in the box. Every helper can have their own.
+const QUICK = ['ඔයාගේ messages ඔක්කොම බලලා කියන්නම්, පොඩ්ඩක් ඉන්න.', 'Payment එක check කරලා කියන්නම්.', 'Screenshot එකක් එවන්න පුළුවන්ද?', 'App එක close කරලා ආයෙ open කරලා බලන්න.', 'දැන් හරිද කියලා බලන්න.', 'Thank you! තව උදව් ඕන නම් ලියන්න.']
+const me = (a) => ({ id: a.id, name: a.name, email: a.email, photo: a.photo || '', on: !!a.on, rating: ratingOf(a.id), quick: a.quick || QUICK })
 
 async function login(b, ip) {
   const email = cleanEmail(b.email), pw = String(b.password || '').slice(0, 200)
@@ -148,7 +150,7 @@ export async function deskRoute(req, res, url, ip, send) {
   if (!a) return out(401, { error: 'bad_token', message: 'Log in again.' })
   if (tooMany('api|' + a.id, 300, 60_000)) return out(429, SLOW)
   const q = Object.fromEntries(url.searchParams)
-  const body = req.method === 'POST' ? await C.readBody(req, p === 'send' ? 4_200_000 : 10_000) : q
+  const body = req.method === 'POST' ? await C.readBody(req, p === 'send' ? 4_200_000 : p === 'quick' ? 40_000 : 10_000) : q
   a.seen = now()
   if (p === 'logout' && req.method === 'POST') { logout(a); return send(res, 200, { ok: true }) }
   if (p === 'online' && req.method === 'POST') {
@@ -159,6 +161,33 @@ export async function deskRoute(req, res, url, ip, send) {
   if (p === 'home') {
     share()
     return send(res, 200, { ok: true, me: me(a), chats: H.chatsOf(a.id).map(H.row), waiting: H.waiting().length })
+  }
+  if (p === 'slip' && q.pay && !q.id) return H.slipById(res, String(q.pay))
+  if (['find', 'user', 'password', 'quick'].includes(p) && req.method !== 'POST') return send(res, 405, { error: 'method' })
+  if (p === 'find' || p === 'user') {
+    // looking for a customer, not going through all of them
+    if (tooMany('find|' + a.id, 60, 5 * 60_000)) return send(res, 429, { error: 'too_many', message: 'Too many searches. Wait a few minutes.' })
+    if (p === 'find') return send(res, 200, { ok: true, users: H.find(oneLine(body.q, 80)) })
+    const email = cleanEmail(body.email), c = H.account(email)
+    if (!c) return send(res, 404, { error: 'not_found', message: 'No account with this email.' })
+    db.looks = [...(db.looks || []), { at: now(), by: a.id, email }].slice(-500)   // who looked at whom
+    save()
+    return send(res, 200, { ok: true, customer: c })
+  }
+  if (p === 'password') {
+    if (tooMany('newpw|' + a.id, 5, 15 * 60_000)) return send(res, 429, SLOW)
+    if (!okPass(String(body.old || '').slice(0, 200), a.pass)) return send(res, 400, { error: 'bad_password', message: 'The old password is wrong.' })
+    const pw = String(body.password || '')
+    if (pw.length < 10 || pw.length > 100) return send(res, 400, { error: 'bad_password', message: 'The password needs 10 letters or more.' })
+    a.pass = hashPass(pw)
+    save()
+    return send(res, 200, { ok: true })
+  }
+  if (p === 'quick') {
+    if (!Array.isArray(body.list)) return send(res, 400, { error: 'bad_list' })
+    a.quick = body.list.map((x) => String(x || '').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim().slice(0, 300)).filter(Boolean).slice(0, 20)
+    save()
+    return send(res, 200, { ok: true, me: me(a) })
   }
   // everything below is about one chat, and only one that is this helper's own right now
   const t = H.chatsOf(a.id).find((x) => x.id === String(body.id || ''))

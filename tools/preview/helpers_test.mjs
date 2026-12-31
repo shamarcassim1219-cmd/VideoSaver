@@ -11,6 +11,8 @@ const res = () => { const r = { code: 0, out: null, headers: {}, setHeader() {},
 const send = (r, code, o) => { r.code = code; r.out = o }
 initExtra({ dataDir: dir, send, readBody: async (req) => req.body || {}, cleanNumber: (v) => String(v || '').replace(/\D/g, ''), readMeta: () => null, tokenOk: () => false, deviceNumber: () => '', devicesOf: () => [], holderOf: (d) => d, ownerOf: (d) => d,
   accountEmail: (a) => String(a).replace(/^acc-/, '') + '@x.lk', tellAdmins: (t) => told.push(t), sendFcmTopic: async (topic, d) => { pings.push([topic, d]); return true }, fcmReady: () => true,
+  accountOwnPlan: (e) => (e === 'pro@x.lk' ? { type: 'paid', until: Date.now() + 9 * 86400_000 } : null),
+  findAccounts: (q) => [{ email: 'pro@x.lk', id: 'acc-pro' }, { email: 'free@x.lk', id: 'acc-free' }].filter((x) => String(q).length > 2 && x.email.includes(q)),
   helperCode: async (email, code) => { codes[email] = code; return true }, botOfDevice: () => ({ linked: false }) })
 let ips = 0
 const agent = async (p, body = {}, token = '', method = 'POST', ip = '9.9.9.' + (ips++ % 200)) => { const r = res(); await deskRoute({ method, headers: { 'x-agent': token }, body, resume() {} }, r, new URL('http://x/api/agent/' + p + (method === 'GET' ? '?' + new URLSearchParams(body) : '')), ip, send); return r }
@@ -92,6 +94,22 @@ ok((await user('rate', { id: kc, stars: 9 }, d)).code === 400, '9 stars')
 ok((await user('rate', { id: kc, stars: 5 }, d)).code === 200 && (await user('rate', { id: kc, stars: 1 }, d)).code === 400, 'once')
 ok((await admin('support/helpers')).out.helpers.find((h) => h.name === 'Kamal').rating.stars === 5, 'Shamar sees the stars')
 
+// ---- looking a customer up, ready answers, own password ----
+r = await agent('find', { q: 'x.lk' }, N); ok(r.code === 200 && r.out.users.length === 2 && Object.keys(r.out.users[0]).join() === 'email', 'find ' + JSON.stringify(r.out))
+ok((await agent('find', { q: 'x' }, N)).out.users.length === 0, 'one letter lists nobody')
+ok((await agent('find', { q: 'x.lk' }, '')).code === 401 && (await agent('user', { email: 'pro@x.lk' }, '')).code === 401, 'only a helper')
+ok((await agent('find', { q: 'x.lk' }, N, 'GET')).code === 405, 'emails stay out of the address')
+r = await agent('user', { email: 'PRO@x.lk' }, N); ok(r.code === 200 && r.out.customer.email === 'pro@x.lk' && r.out.customer.plan.name === 'Premium' && r.out.customer.plan.until > Date.now(), 'Pro of the email is seen ' + JSON.stringify(r.out))
+ok(!/acc-pro|passHash|device/.test(JSON.stringify(r.out)), 'no id, no password')
+ok((await agent('user', { email: 'free@x.lk' }, N)).out.customer.plan.name === 'No Pro' && (await agent('user', { email: 'x@y.z' }, N)).code === 404, 'free, unknown')
+ok((await agent('slip', { pay: 'nope' }, N, 'GET')).code === 404, 'no such slip')
+r = await agent('home', {}, N, 'GET'); ok(r.out.me.quick.length === 6, 'ready answers')
+r = await agent('quick', { list: ['Hi', '  ', 'x'.repeat(900)] }, N); ok(r.out.me.quick.length === 2 && r.out.me.quick[1].length === 300, 'own answers')
+ok((await agent('home', {}, N, 'GET')).out.me.quick[0] === 'Hi' && (await agent('home', {}, K, 'GET')).out.me.quick.length === 6, 'only his')
+ok((await agent('password', { old: 'nope', password: 'newpassword99' }, N)).code === 400 && (await agent('password', { old: 'longpassword1', password: 'short' }, N)).code === 400, 'old wrong, new short')
+ok((await agent('password', { old: 'longpassword1', password: 'newpassword99' }, N)).code === 200 && (await agent('home', {}, N, 'GET')).code === 200, 'changed, still in')
+ok((await agent('login', { email: 'n@x.lk', password: 'longpassword1' })).code === 401 && (await agent('login', { email: 'n@x.lk', password: 'newpassword99' })).code === 200, 'the new one counts')
+
 // ---- blocking takes the chats away at once ----
 const id = (await admin('support/helpers')).out.helpers.find((h) => h.name === 'Kamal').id
 await admin('support/helpers', { id, blocked: true })
@@ -100,7 +118,7 @@ ok((await agent('login', { email: 'k@x.lk', password: 'longpassword2' })).code =
 ok((await agent('logout', {}, N)).code === 200 && (await agent('home', {}, N, 'GET')).code === 401, 'logout')
 // five wrong passwords lock the account for a while, even with the right one after
 for (let i = 0; i < 5; i++) await agent('login', { email: 'n@x.lk', password: 'no-no-no-no-no' })
-ok((await agent('login', { email: 'n@x.lk', password: 'longpassword1' })).code === 429, 'locked')
+ok((await agent('login', { email: 'n@x.lk', password: 'newpassword99' })).code === 429, 'locked')
 closeQuiet(Date.now() + 3600_000)
 console.log(bad ? `HELPERS FAILED: ${bad} of ${n}` : `HELPERS PASSED: ${n} checks, 0 bad`)
 process.exit(bad ? 1 : 0)

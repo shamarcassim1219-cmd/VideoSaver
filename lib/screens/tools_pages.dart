@@ -385,6 +385,11 @@ class _StoryLiked {
 
   static bool has(String id) => _m.containsKey(_k(id));
 
+  /// The same as [set], written only when it is something new.
+  static void keep(String id, bool on) {
+    if (_loaded && has(id) != on) set(id, on).ignore();
+  }
+
   static Future<void> set(String id, bool on) async {
     await load();
     on ? _m[_k(id)] = DateTime.now().millisecondsSinceEpoch : _m.remove(_k(id));
@@ -3462,11 +3467,49 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
     return box;
   }
 
+  /// "Mentioned you in a status": the picture of the status, a tap opens the status itself.
+  Widget _mentionCard(Map m, Color sub) {
+    final kind = (m['msk'] ?? '').toString(), there = m['msj'] != null, group = widget.jid.endsWith('@g.us');
+    final said = m['fromMe'] == true
+        ? (group ? tx('You mentioned this group in a status') : tx('You mentioned them in a status'))
+        : (group ? tx('Mentioned this group in a status') : tx('Mentioned you in a status'));
+    final words = (m['mst'] ?? '').toString();
+    return InkWell(
+      key: ValueKey('men-${m['id']}'),
+      borderRadius: BorderRadius.circular(10),
+      onTap: () => _openMention(context, {...m, if (!group) 'msn': widget.name else 'msn': m['who'] ?? ''}),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+            width: 46,
+            height: 46,
+            padding: const EdgeInsets.all(2.5),
+            decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: there ? VC.green : sub.withAlpha(120), width: 2)),
+            child: ClipOval(
+              child: there && (kind == 'image' || kind == 'video')
+                  ? Image.network(kind == 'video' ? thumbUrl(m['id']) : BotApi.I.mediaUrl(m['id'].toString()), headers: BotApi.I.headers, fit: BoxFit.cover, cacheWidth: 140, gaplessPlayback: true, errorBuilder: (_, __, ___) => Icon(Icons.alternate_email_rounded, size: 22, color: sub))
+                  : Icon(Icons.alternate_email_rounded, size: 22, color: there ? VC.green : sub),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Flexible(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(said, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: VC.text)),
+              if (words.isNotEmpty) Text(words, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: sub)),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+
   Widget _bubble(Map m, bool first) {
     final me = m['fromMe'] == true;
-    final kind = (m['kind'] ?? 'text').toString();
+    final men = m['ms'] != null; // somebody was mentioned in a status: its own card, not a photo message
+    final kind = men ? 'text' : (m['kind'] ?? 'text').toString();
     final deleted = m['del'] != null;
-    final text0 = kind == 'text' ? (m['text'] ?? '').toString() : (m['caption'] ?? '').toString();
+    final text0 = men ? '' : kind == 'text' ? (m['text'] ?? '').toString() : (m['caption'] ?? '').toString();
     // a chat in two languages: big in the reader's language, small what was written
     final other = deleted || text0.isEmpty || _tr == null ? '' : me ? ChatLang.typed(text0) : ChatLang.inOf(text0, _tr!.$2) ?? '';
     final text = deleted ? tx('🚫 You deleted this message') : other.isNotEmpty && !me ? other : text0;
@@ -3499,6 +3542,7 @@ class _ChatPageState extends State<ChatPage> with NoSnow {
             padding: const EdgeInsets.only(bottom: 2, left: 2),
             child: Text(who, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _senderColors[who.hashCode.abs() % _senderColors.length])),
           ),
+        if (m['ms'] != null && !deleted) _mentionCard(m, sub),
         if (q != null && !deleted)
           GestureDetector(
             // a tap goes to the message that was answered
@@ -5263,18 +5307,18 @@ class _StatusReplySheetState extends State<_StatusReplySheet> {
 bool _storyOpening = false; // a double tap must not open two players
 
 /// Plays the statuses of one contact from the last 24 hours at once, oldest first, like WhatsApp.
-Future<void> _playStories(BuildContext c, String jid, String name) async {
+Future<void> _playStories(BuildContext c, String jid, String name, {String id = ''}) async {
   if (_storyOpening) return;
   _storyOpening = true;
   try {
     // the list is mostly here already: it opens at once
     var all = _Again.last('/api/statuses');
-    if (all == null || !all.any((s) => s['jid'] == jid && s['del'] == null)) all = await _Again.list('/api/statuses', 'statuses');
+    if (all == null || !all.any((s) => s['jid'] == jid && s['del'] == null && (id.isEmpty || s['id'] == id))) all = await _Again.list('/api/statuses', 'statuses');
     final from = DateTime.now().subtract(const Duration(hours: 24)).millisecondsSinceEpoch;
     int at(Map s) => ((s['at'] as num?) ?? 0).toInt();
     final l = all.where((s) => s['jid'] == jid && s['me'] != true && s['del'] == null && at(s) > from).toList()..sort((a, b) => at(a).compareTo(at(b)));
     if (!c.mounted) return;
-    if (l.isEmpty) return _toast(c, tx('That status has expired.'));
+    if (l.isEmpty || (id.isNotEmpty && !l.any((s) => s['id'] == id))) return _toast(c, tx('That status has expired.'));
     // like in WhatsApp: the others come behind this contact. Whoever has a new one is next; after a watched one the watched ones follow too.
     final people = _storyPeople(all);
     final me = people.indexWhere((g) => g.$1 == jid);
@@ -5284,11 +5328,25 @@ Future<void> _playStories(BuildContext c, String jid, String name) async {
             ? people.where((g) => !g.$4).toList()
             : [people[me], ...people.where((g) => !g.$4), ...people.skip(me + 1).where((g) => g.$4)];
     final at0 = math.max(0, row.indexWhere((g) => g.$1 == jid));
-    unawaited(Navigator.of(c).push(MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => _StoryPlayer(items: l, name: name, jid: jid, row: row, at: at0))));
+    unawaited(Navigator.of(c).push(MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => _StoryPlayer(items: l, name: name, jid: jid, row: row, at: at0, first: id))));
   } catch (e) {
     if (c.mounted) _toast(c, _err(e));
   } finally {
     _storyOpening = false;
+  }
+}
+
+/// The status somebody was mentioned in (the card in a chat).
+Future<void> _openMention(BuildContext c, Map m) async {
+  final id = m['ms'].toString();
+  if (m['msj'] == null) return _toast(c, tx('That status has expired.'));
+  if (m['msm'] != true) return _playStories(c, m['msj'].toString(), (m['msn'] ?? '').toString(), id: id);
+  try {
+    final mine = [for (final s in await _Again.list('/api/statuses', 'statuses')) if (s['id'] == id) s];
+    if (!c.mounted) return;
+    mine.isEmpty ? _toast(c, tx('That status has expired.')) : _openStories(c, tx('My status'), mine);
+  } catch (e) {
+    if (c.mounted) _toast(c, _err(e));
   }
 }
 
@@ -5387,9 +5445,10 @@ class _StoryStore {
 
 /// Full screen: tap right = next, tap left = back, hold = pause, swipe down = close. The next one starts by itself.
 class _StoryPlayer extends StatefulWidget {
-  const _StoryPlayer({required this.items, required this.name, required this.jid, this.mine = false, this.row = const [], this.at = 0, this.last = false});
+  const _StoryPlayer({required this.items, required this.name, required this.jid, this.mine = false, this.row = const [], this.at = 0, this.last = false, this.first = ''});
   final List<(String, String, List<Map>, bool)> row; // everybody whose statuses come one after the other, and the place of this one
   final int at;
+  final String first; // the status it begins at ('' = the first one that was not watched)
   final bool last; // somebody went back to this contact: it begins at the last one
   final bool mine; // nobody to answer
   final List<Map> items;
@@ -5429,13 +5488,50 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
     // starts at the first one that was not watched yet; all watched: from the beginning
     final seen = _StorySeen.of(widget.jid);
     _i = widget.last ? widget.items.length - 1 : math.max(0, widget.items.indexWhere((s) => ((s['at'] as num?) ?? 0) > seen));
+    final want = widget.first.isEmpty ? -1 : widget.items.indexWhere((s) => s['id'] == widget.first);
+    if (want >= 0) _i = want;
     _show();
     _StoryLiked.load().then((_) {
       if (mounted) setState(() {});
     });
+    if (widget.items.first['del'] == null) {
+      _hearts();
+      _heartsT = Timer.periodic(const Duration(seconds: 6), (_) => _hearts());
+    }
   }
 
-  bool get _liked => _m['like'] != null || _StoryLiked.has(_m['id'].toString());
+  /// What the server knows counts (a heart put or taken back in WhatsApp too); the phone's own memory only where the server says nothing.
+  bool get _liked => _m['like'] != null || (_m['unl'] == null && _StoryLiked.has(_m['id'].toString()));
+
+  Timer? _heartsT;
+  bool _asking = false;
+  final _tapped = <String, DateTime>{}; // hearts of this moment: an older answer does not change them
+
+  /// The hearts as they are in WhatsApp now, while the status is open.
+  Future<void> _hearts() async {
+    if (_asking || !mounted || WidgetsBinding.instance.lifecycleState == AppLifecycleState.paused) return;
+    _asking = true;
+    final from = DateTime.now();
+    try {
+      final now = {for (final s in await _Again.list('/api/statuses', 'statuses')) s['id']: s};
+      if (!mounted) return;
+      var other = false;
+      for (final m in widget.items) {
+        final s = now[m['id']], id = m['id'].toString();
+        if (s == null || identical(s, m) && _tapped[id] == null || (_tapped[id]?.isAfter(from) ?? false)) continue;
+        for (final k in const ['like', 'unl', 'likes']) {
+          if ('${m[k]}' == '${s[k]}') continue;
+          s[k] == null ? m.remove(k) : m[k] = s[k];
+          other = true;
+        }
+        if (s['like'] != null || s['unl'] != null) _StoryLiked.keep(id, s['like'] != null);
+      }
+      if (other) setState(() {});
+    } catch (_) {
+    } finally {
+      _asking = false;
+    }
+  }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) => s != AppLifecycleState.resumed ? _pause() : _replying ? null : _resume();
@@ -5596,8 +5692,14 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
     final m = _m, on = !_liked, id = m['id'].toString();
     HapticFeedback.mediumImpact();
     _StoryLiked.set(id, on).ignore();
-    setState(() {
+    void put(bool on) {
+      _tapped[id] = DateTime.now();
       on ? m['like'] = 1 : m.remove('like');
+      on ? m.remove('unl') : m['unl'] = 1;
+    }
+
+    setState(() {
+      put(on);
       if (on) _flew = '💚';
     });
     if (on) {
@@ -5606,11 +5708,13 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
       });
     }
     try {
+      _tapped[id] = DateTime.now().add(const Duration(seconds: 60)); // until it is through
       await BotApi.I.likeStatus(widget.jid, m['id'].toString(), on);
+      _tapped[id] = DateTime.now();
     } catch (e) {
       if (!mounted) return;
       _StoryLiked.set(id, !on).ignore();
-      setState(() => on ? m.remove('like') : m['like'] = 1);
+      setState(() => put(!on));
       _toast(context, _err(e));
     }
   }
@@ -5704,6 +5808,7 @@ class _StoryPlayerState extends State<_StoryPlayer> with SingleTickerProviderSta
 
   @override
   void dispose() {
+    _heartsT?.cancel();
     _run++;
     WidgetsBinding.instance.removeObserver(this);
     _bar.dispose();
