@@ -28,6 +28,7 @@ import { sendFcmTopic, fcmReady, fcmProblem, setAccountPhones } from './fcm.js'
 import { listSfx, sfxFile, sfxMime } from './soundsticker.js'
 import { VCALL_TEXT } from './videocall.js'
 import { mediaOk } from './safemedia.js'
+import { createPlanWatch } from './planwatch.js'
 import { makeChatVideo, CV_TEXT } from './chatvideo.js'
 import { changeVoice, VOICES } from './voicefx.js'
 import { WEB_PATHS, webTools, toWebp } from './webtools.js'
@@ -47,9 +48,9 @@ import * as runner from './runner.js'
 import { wipeKeepingArchive, pruneArchives } from './archive.js'
 import { startWatchdog } from './watchdog.js'
 import { openOffline, hasOfflineData } from './chatview-offline.js'
-import { getSpecialNumbers, setSpecialNumbers, getJoinLinks, setJoinLinks } from './supers.js'
+import { getSpecialNumbers, setSpecialNumbers, getJoinLinks, setJoinLinks, isSpecialNumber } from './supers.js'
 import { parseNumber, scamOf, reportScam, riskOf } from './numinfo.js'
-import { setAccountPro, numberOwner, TOOL_LIST, FEATURES, featsFor, deviceFeat, packageOfDevice, promoStatus, promoClaim, promoCheck, promoOffer, offerTake, giftAdmin, dropStatus, dropClaim, dropAdmin, dropsToTell, promoAdmin, codeAsk, codeSkip, codeTake, codesAdmin, codeSave, codeUsers, codeDelete, TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, giftStatus, giftClaim, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded, trialAvailable, planOfDevice, hasProDevice, proFor, claimNumber, accId, isAcc, ownerOf, holderOf, adoptPhone, linkStateOn } from './plans.js'
+import { setAccountPro, numberOwner, TOOL_LIST, FEATURES, featsFor, deviceFeat, packageOfDevice, promoStatus, promoClaim, promoCheck, promoOffer, offerTake, giftAdmin, dropStatus, dropClaim, dropAdmin, dropsToTell, promoAdmin, codeAsk, codeSkip, codeTake, codesAdmin, codeSave, codeUsers, codeDelete, TRIAL_MS, planOf, wasPaid, endTrial, linkState, adsStart, adsClaim, TRIAL_ADS, giftStatus, giftClaim, getOffers, setOffers, startTrialIfNew, createKeys, listKeys, deleteKey, redeem, addDays, keyStats, addTime, expireNow, isBanned, setBanned, listBanned, forceDeleteKey, expireKey, deviceNumber, bindDevice, freeDevice, devicesOf, devicesForNumber, deviceResetsLeft, resetDevice, clearDeviceResets, countLink, markLinked, hasPro, remindersDue, markReminded, trialAvailable, planOfDevice, hasProDevice, proFor, claimNumber, accId, isAcc, ownerOf, holderOf, adoptPhone, linkStateOn, endOwner } from './plans.js'
 
 const PORT = +process.env.PORT || 3000
 const ADMIN_KEY = process.env.ADMIN_KEY || ''        // Admin panel eke "Bot server key" ekata danna
@@ -1080,10 +1081,12 @@ async function adminRoute(req, res, url, clientIp) {
           notifyNumber(id, 'Zonara', mins >= 0 ? `${fmtMins(mins)} was added to your plan.` : `${fmtMins(mins)} was taken off your plan.`)
           return send(res, 200, { ok: true, plan: p })
         } else if (body.action === 'expire') {
-          const pl = expireNow(id)
+          expireNow(id)
           cutAccountPlan(numberOwner(id))
+          // the bot runs on the plan of the account that holds it: "Expire" ends that one too
+          if (isAcc(meta.acc) && meta.acc !== numberOwner(id) && holderPro(meta.acc)) { cutAccountPlan(meta.acc); endOwner(meta.acc) }
           notifyNumber(id, 'Zonara', 'Your plan has ended.')
-          return send(res, 200, { ok: true, plan: pl })
+          return send(res, 200, { ok: true, plan: planOf(id) })
         } else if (body.action === 'ban' || body.action === 'unban') {
           const on = body.action === 'ban'
           setBanned(id, on, body.reason)
@@ -2970,7 +2973,8 @@ initAccounts({
 })
 // the account that holds the bot decides, whatever record the number itself sits on. The owner's own number has a record of
 // its own that never moves (claimNumber leaves it alone), so it said "plan ended" while the account was on Pro.
-setAccountPro((n) => numberAccountPro(n) || holderPro(readMeta(n)?.acc))
+// Pro of an account that had this number before does not count any more.
+setAccountPro((n) => { const acc = readMeta(n)?.acc; return isAcc(acc) ? holderPro(acc) : numberAccountPro(n) })
 if (!WEB_OPEN) { webPushClear(); const n = endWebSessions(); if (n) console.log(`[web] closed: ${n} logged out`) }
 if (!process.env.GOOGLE_CLIENT_ID) console.log('ℹ️  GOOGLE_CLIENT_ID set karala naha – Google sign-in therum ganna ba (password accounts tika wada karanawa).')
 if (!process.env.EMAIL_PROVIDER || !process.env.EMAIL_API_KEY || !process.env.EMAIL_FROM) {
@@ -2986,7 +2990,7 @@ server.listen(PORT, process.env.HOST || undefined, () => {
 // Free day / plan iwara wenna paya 1kata kalin mathak karanawa, iwara unama bot eka offline karanawa
 // (login eka thiyenawa, key ekak dammama aye start wenawa)
 const warned = new Set()
-const offersText = () => getOffers().map((o) => `• *${o.name}* – ${o.days} days${o.price ? ' – ' + o.price : ''}`).join('\n')
+const offersText = () => getOffers().map((o) => `• *${o.name}* – ${o.days} ${+o.days === 1 ? 'day' : 'days'}${o.price ? ' – ' + o.price : ''}`).join('\n')
 const selfJid = (s) => String(s.sock?.user?.id || '').split(':')[0].split('@')[0] + '@s.whatsapp.net'
 
 // Admin-facing alerts (new payment, new help message or report). They go ONLY to the Shamar admin app as an FCM push
@@ -3018,36 +3022,14 @@ setInterval(() => {
     }
   } catch (e) { console.log('reminders: ' + (e?.name || 'Error')) }
 }, 60_000).unref()
-setInterval(async () => {
-  for (const [n, s] of sessions) {
-    if (s.status !== 'connected') continue
-    startTrialIfNew(n, readMeta(n)?.did)   // bots linked before plans existed
-    const p = planOf(n)
-    if (p.active) {
-      const left = p.until - Date.now()
-      const tag = n + ':' + p.until
-      // the reminders (1 day and 1 hour before the end) are app push notifications, see the interval below
-      if (s.endedTold) {   // the plan was renewed while the bot stayed linked: say thanks, everything runs again
-        s.endedTold = false
-        try { await s.clearThanks?.() } catch {}
-        try { await s.sock.sendMessage(selfJid(s), { text: 'Thank you for choosing our service 💚\nYour plan is active again. Your bot is back on.' }) } catch {}
-      }
-      continue
-    }
-    if (s.endedTold) continue   // already told: the bot stays linked but locked (no commands, no auto features, a command gets the renew notice)
-    s.endedTold = true
-    console.log(`[${n}] plan ended, bot locked`)
-    try {
-      await s.sock.sendMessage(selfJid(s), {
-        text: `🔴 *Your ${config.BOT_NAME} plan has ended.*\n\nYour bot is locked: no commands or auto features work until you renew.\n\n` +
-          `Your ${wasPaid(n) ? 'plan' : 'free day'} has ended. Your settings are kept.\n\n` +
-          `Choose a plan to turn it back on:\n${offersText()}\n\n` +
-          `Buy a plan: wa.me/${config.FOUNDER.number}\nOr buy it in the Zonara app: Settings → Buy package.\n\n` +
-          `Thank you for using our service! 💚`
-      })
-    } catch {}
-    try { await s.markThanks?.() } catch {}
-  }
+const planWatch = createPlanWatch({
+  planOf, readMeta, writeMeta, wasPaid, offers: offersText,
+  quiet: (n) => appStopped() || isSpecialNumber(n),
+  send: (s, text) => s.sock.sendMessage(selfJid(s), { text }),
+})
+setInterval(() => {
+  for (const [n, s] of sessions) if (s.status === 'connected') startTrialIfNew(n, readMeta(n)?.did)   // bots linked before plans existed
+  planWatch.tick(sessions)
 }, 60_000)
 
 process.on('unhandledRejection', (e) => console.error('Unhandled rejection:', e?.name || 'Error'))
