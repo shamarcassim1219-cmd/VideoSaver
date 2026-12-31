@@ -273,18 +273,24 @@ const deskHooks = {
   typing: (t) => setTyping(t.id, 'admin'),
   picture: (res, t, name) => t.messages.some((m) => m.img === name) ? sendPicture(res, name) : C.send(res, 404, { error: 'not_found' }),
   slip: (res, t, id) => { const x = helperSlips(t).find((y) => y.id === id); return x?.slip ? sendPicture(res, x.slip) : C.send(res, 404, { error: 'not_found' }) },
+  /** Looking a customer up without a chat: the same page, nothing more. */
+  find: (q) => (C.findAccounts?.(q) || []).map((a) => ({ email: a.email })),
+  account: (email) => { const a = (C.findAccounts?.(email) || []).find((x) => x.email === email); return a ? deskHooks.customer({ acc: a.id, info: '' }) : null },
+  slipById: (res, id) => { const x = pay.payments.find((y) => y.id === id); return id && x?.slip ? sendPicture(res, x.slip) : C.send(res, 404, { error: 'not_found' }) },
   photo: (b64) => savePicture(b64, 'helper'),
   /** The plan, wallet and payments of the customer of this chat. No phone id, no WhatsApp chats, no password. */
   customer: (t) => {
     const d = own(t)
     let plan = null, parts = [], wallet = { balance: 0, log: [] }, bot = null
     try { plan = planOfDevice(d) } catch {}
+    // Pro that was given to the email itself in Shamar counts too, when it lasts longer
+    try { const o = t.acc && C.accountOwnPlan?.(C.accountEmail(t.acc)); if (o && !((plan?.until || 0) > (o.until || 0) && !plan.pkg)) plan = { until: o.until || now() + 1000, tier: true, open: !o.until, type: o.type } } catch {}
     try { parts = Object.entries(packageOfDevice(d)).filter(([, end]) => end > now()).map(([k, end]) => ({ name: FEATURES.find((f) => f[0] === k)?.[1] || k, until: end })) } catch {}
     try { wallet = walletOf(d) } catch {}
     try { bot = C.botOfDevice?.(whose(t)) || null } catch {}
     return {
       email: (t.acc && C.accountEmail?.(t.acc)) || '', app: String(t.info || '').slice(0, 120),
-      plan: bot?.plan?.type === 'free' ? { name: 'Free for ever', until: 0 } : (plan?.until || 0) > now() && !plan.pkg ? { name: plan.type === 'trial' ? 'Free trial' : plan.tier ? 'Premium' : 'WhatsApp bot time', until: plan.until } : { name: parts.length ? 'Package' : 'No Pro', until: 0 },
+      plan: bot?.plan?.type === 'free' ? { name: 'Free for ever', until: 0 } : (plan?.until || 0) > now() && !plan.pkg ? { name: plan.type === 'trial' ? 'Free trial' : plan.tier ? 'Premium' : 'WhatsApp bot time', until: plan.open ? 0 : plan.until } : { name: parts.length ? 'Package' : 'No Pro', until: 0 },
       parts, currency: WALLET_CURRENCY, balance: Number(wallet.balance) || 0,
       wallet: (wallet.log || []).slice().sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 15).map((x) => ({ title: String(x.title || x.type || '').slice(0, 60), amount: x.amount || 0, at: x.at })),
       bot: bot?.linked ? { end: bot.end, status: bot.off ? 'turned off' : bot.status } : null,

@@ -94,6 +94,14 @@ export function accountEmail(acc) {
   const e = byAcc.get(acc)
   return e && db.byEmail[e] ? e : ''
 }
+/** Accounts whose email has these letters, or that hold this WhatsApp number (Zonara Support looks a customer up): ten at most. */
+export function findAccounts(q) {
+  q = String(q || '').trim().toLowerCase()
+  const digits = /^[+\d\s-]+$/.test(q) ? q.replace(/\D/g, '').replace(/^0/, '') : ''
+  if (q.length < 3) return []
+  return Object.values(db.byEmail).filter((a) => a.email.includes(q) || (digits.length >= 6 && linkedNumbers(a).some((n) => String(n?.number || n).includes(digits))))
+    .sort((x, y) => y.email.startsWith(q) - x.email.startsWith(q) || y.created - x.created).slice(0, 10).map((a) => ({ email: a.email, id: accId(a.email) }))
+}
 /** The phones that are logged in with this account. */
 export const accountPhones = (acc) => accountDevices(accountEmail(acc)).filter((d) => holderOf(d) === acc || !isAcc(holderOf(d)))
 /** The one free day of a new account counts for its number only on the phone it was given on. */
