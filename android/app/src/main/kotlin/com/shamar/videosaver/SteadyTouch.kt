@@ -74,25 +74,40 @@ class SteadyTouch : AccessibilityService() {
     }
     private fun toggles(n: AccessibilityNodeInfo) = n.isCheckable || n.className?.toString()?.let { it.endsWith("Switch") || it.endsWith("SwitchCompat") || it.endsWith("ToggleButton") || it.endsWith("SlidingButton") } == true
 
-    /** Taps the switch that stands in the same row as the words "Airplane mode". */
-    private fun tap(): Boolean {
-        val l = all(root())
-        for (x in l.filter { named(it) }) {
+    /** The switch that stands in the same row as the words "Airplane mode". Without a switch there: the words themselves. */
+    private fun find(): Pair<AccessibilityNodeInfo, AccessibilityNodeInfo>? {
+        val said = all(root()).filter { named(it) }
+        for (x in said) {
             var row: AccessibilityNodeInfo? = x
             for (up in 0..4) {
                 val r = row ?: break
                 val s = all(r).filter { toggles(it) }
                 if (s.size > 1) break                 // too far up: other rows are in here too
-                if (s.size == 1) {
-                    if (s[0].isClickable && s[0].performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
-                    var c: AccessibilityNodeInfo? = s[0]
-                    for (k in 0..5) { if (c == null) break; if (c.isClickable && c.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true; c = c.parent }
-                    break
-                }
+                if (s.size == 1) return s[0] to r
                 row = r.parent
             }
         }
-        return false
+        return said.firstOrNull()?.let { it to it }
+    }
+
+    /** Phones differ in what they listen to: the switch, its row, or only a real touch. One after the other until it works. */
+    private fun tap(way: Int): Boolean {
+        val (it, row) = find() ?: return false
+        when (way % 3) {
+            0 -> if (it.isClickable && it.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+            1 -> {}
+            2 -> if (touch(it)) return true
+        }
+        var c: AccessibilityNodeInfo? = if (it.isClickable) it.parent else it
+        for (k in 0..6) { val n = c ?: break; if (n.isClickable && n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true; c = n.parent }
+        return touch(it) || touch(row)
+    }
+
+    private fun touch(n: AccessibilityNodeInfo): Boolean {
+        val b = android.graphics.Rect(); n.getBoundsInScreen(b)
+        if (Build.VERSION.SDK_INT < 24 || b.width() < 4 || b.height() < 4 || b.top < 0) return false
+        val p = android.graphics.Path().apply { moveTo(b.exactCenterX(), b.exactCenterY()) }
+        return dispatchGesture(android.accessibilityservice.GestureDescription.Builder().addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(p, 0, 60)).build(), null, null)
     }
     private fun scroll() = all(root()).firstOrNull { it.isScrollable }?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) == true
 
@@ -101,14 +116,17 @@ class SteadyTouch : AccessibilityService() {
     /** Taps until Airplane mode is [want]; [done] with what came of it. */
     private fun make(want: Boolean, ms: Long, done: (Boolean) -> Unit) {
         val end = SystemClock.elapsedRealtime() + ms
-        var tapped = 0L; var looked = 0; var scrolls = 0
+        var tapped = 0L; var looked = 0; var scrolls = 0; var way = 0
         val r = object : Runnable {
             override fun run() {
                 val t = SystemClock.elapsedRealtime()
                 if (airplane(this@SteadyTouch) == want) return done(true)
-                if (t > end) return done(false)
+                if (t > end) {
+                    android.util.Log.w("SteadyNet", "no switch: ${rootInActiveWindow?.packageName} ways $way, " + all(root()).filter { named(it) || toggles(it) }.joinToString { "${it.className} ${it.text ?: it.contentDescription} click ${it.isClickable} on ${it.isEnabled}" })
+                    return done(false)
+                }
                 if (t - tapped > 2500) {               // the phone needs a moment to follow a tap
-                    if (tap()) tapped = t
+                    if (tap(way)) { tapped = t; way++ }
                     else if (root() != null && ++looked % 8 == 0 && scrolls < 4) { scrolls++; scroll() }
                     else if (root() == null && ++looked % 16 == 0) open()
                 }
@@ -127,8 +145,13 @@ class SteadyTouch : AccessibilityService() {
     }
 
     private fun back() {
-        fun go(n: Int) { if (root() != null && n < 3) { performGlobalAction(GLOBAL_ACTION_BACK); main.postDelayed({ go(n + 1) }, 450) } }
-        go(0)
+        // the page needs a moment to go away: a second "back" too early would close what the person was in
+        fun wait(n: Int, look: Int) {
+            if (root() == null) return
+            if (look < 8) { main.postDelayed({ wait(n, look + 1) }, 250); return }
+            if (n < 2) { performGlobalAction(GLOBAL_ACTION_BACK); main.postDelayed({ wait(n + 1, 0) }, 250) }
+        }
+        if (root() != null) { performGlobalAction(GLOBAL_ACTION_BACK); main.postDelayed({ wait(0, 0) }, 300) }
     }
 
     /** Airplane mode on, three seconds, off. On the main thread. */

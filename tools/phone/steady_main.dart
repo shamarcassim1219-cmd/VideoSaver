@@ -1,5 +1,7 @@
 // Only for the test on an Android emulator (.github/workflows/preview.yml). Never part of the app.
 import 'package:flutter/material.dart';
+import 'package:videosaver/core/account_api.dart';
+import 'package:videosaver/core/bot_api.dart';
 import 'package:videosaver/core/lang.dart';
 import 'package:videosaver/core/steady.dart';
 import 'package:videosaver/core/theme.dart';
@@ -9,6 +11,8 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Lang.I.init();
   await ThemeCtl.I.init();
+  await AccountApi.I.init();
+  await BotApi.I.init();
   runApp(MaterialApp(theme: appTheme(), home: const SteadyPage()));
   // ignore: avoid_print
   void say(String t) => print('STEADYTEST $t');

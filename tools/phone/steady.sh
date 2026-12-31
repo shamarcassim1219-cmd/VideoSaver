@@ -4,7 +4,7 @@ D=/tmp/phone; P=com.shamar.videosaver
 adb logcat -c
 timeout 120 adb install -r build/app/outputs/flutter-apk/app-release.apk > $D/install.txt 2>&1
 adb shell pm grant $P android.permission.POST_NOTIFICATIONS || true
-adb shell svc wifi disable; sleep 3
+adb shell svc wifi disable; adb shell svc data enable; sleep 6
 adb shell settings put secure enabled_accessibility_services $P/$P.SteadyTouch; adb shell settings put secure accessibility_enabled 1
 adb shell am start -W -n $P/.MainActivity > $D/am.txt 2>&1
 (while true; do echo "$(date +%T) $(adb shell settings get global airplane_mode_on) $(adb shell dumpsys activity activities | grep -m1 -oE 'ResumedActivity.*' | cut -c1-90)"; sleep .5; done) > $D/air.txt &
@@ -18,9 +18,9 @@ adb shell dumpsys activity services $P | grep -E "ServiceRecord|isForeground|typ
 tick 100
 # the line is dead although the bars are there: nothing answers any more
 adb root >/dev/null 2>&1; sleep 3; adb shell 'iptables -I OUTPUT -p udp --dport 53 -j DROP; iptables -I OUTPUT -p tcp --dport 443 -j DROP'; echo "dead $(date +%T)" >> $D/steps.log
-sleep 30; adb exec-out screencap -p > $D/5_auto.png
+sleep 45; adb exec-out screencap -p > $D/5_auto.png
 adb shell 'iptables -D OUTPUT -p udp --dport 53 -j DROP; iptables -D OUTPUT -p tcp --dport 443 -j DROP'; echo "alive $(date +%T)" >> $D/steps.log
-sleep 30; adb exec-out screencap -p > $D/6_back.png
+sleep 40; adb exec-out screencap -p > $D/6_back.png
 adb shell cmd statusbar add-tile $P/$P.SteadyTile; sleep 1; adb shell cmd statusbar expand-settings; sleep 3; adb exec-out screencap -p > $D/7_tile.png
 adb shell cmd statusbar click-tile $P/$P.SteadyTile; sleep 3; adb shell cmd statusbar collapse
 adb shell input keyevent 26; sleep 4; adb shell input keyevent 26; sleep 2
