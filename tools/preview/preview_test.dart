@@ -16,6 +16,8 @@ import 'package:http/testing.dart';
 import 'package:videosaver/core/look.dart';
 import 'package:videosaver/core/wake.dart';
 import 'package:videosaver/screens/steady_page.dart';
+import 'package:videosaver/core/steady.dart';
+import 'package:videosaver/core/steady_ios.dart';
 import 'package:videosaver/screens/chat_cards.dart' show StickerBubble;
 import 'package:videosaver/core/nav.dart';
 import 'package:videosaver/screens/chats_tab.dart';
@@ -2013,6 +2015,32 @@ void main() {
   shot('sn4_allow', () { _steady = Map.of(steadyOff); return const SteadyTouchPage(); }, then: (t) async { _steadyDid.clear(); await t.tap(find.text('Open settings')); expect(_steadyDid, ['touch']); });
   shot('sn5_games', () => const SteadyGames(), then: (t) async => expect(find.text('Free Fire'), findsOneWidget));
   shot('sn6_report', () => SteadyReport({'days': [{'d': '2026-12-30', 'stuck': 4, 'self': 1, 'fixed': 3, 'sum': 9000, 'n': 200}, {'d': '2026-12-31', 'stuck': 2, 'self': 1, 'fixed': 1, 'sum': 5200, 'n': 110}]}), then: (t) async => expect(find.text('6'), findsNWidgets(2)));
+  void apple(List<int> answers) {
+    Steady.ios = true;
+    SteadyIos.I.reset();
+    var i = 0;
+    SteadyIos.fake = () async => answers[(i++).clamp(0, answers.length - 1)];
+    addTearDown(() { Steady.ios = false; SteadyIos.fake = null; SteadyIos.I.reset(); });
+  }
+  shot('sn8_iphone', () { apple([52, 48, 61, -1, -1, 44]); return const SteadyPage(); }, then: (t) async {
+    expect(find.text('Works while Zonara is open'), findsOneWidget);
+    for (final x in ['Smart', 'Game mode', 'Auto refresh', 'Own address', 'Last 7 days', 'Download']) {
+      expect(find.text(x), findsNothing); // an iPhone cannot do these
+    }
+    await t.tap(find.byIcon(Icons.power_settings_new_rounded));
+    await _wait(t, 20);
+    expect(find.text('Net is on'), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/sn8_iphone_on.png'));
+    for (var i = 0; i < 25; i++) { await t.pump(const Duration(seconds: 1)); }
+    final v = await SteadyIos.I.view();
+    expect((v['pings'] as List).length, greaterThan(4));
+    expect([for (final x in v['log'] as List) (x as Map)['t']], contains('stuck'));
+    expect(v['state'], 'live'); // it came back
+    await SteadyIos.I.power(false);
+    await _wait(t, 3);
+    expect((await SteadyIos.I.view())['state'], 'off');
+  });
+  shot('sn9_shortcut', () { apple([50]); return const SteadyShortcutPage(); }, then: (t) async => expect(find.text('Name it Zonara'), findsOneWidget));
   shot('sn7_log', () { _steady = {...steadyOff, 'on': true}; return const SteadyLog(); });
   shot('m8_home_down', () { _musicDown = true; Music.I.test(songsNow(), position: 61000); Music.I.recent = songsNow(); SharedPreferences.setMockInitialValues({'accountToken': 'x', 'accountEmail': 'nimal@gmail.com', 'accountProvider': 'google', 'musicRecent': jsonEncode([for (final x in songsNow()) x.toJson()])}); return const MusicPageHome(); }, then: (t) async {
     addTearDown(() => _musicDown = false);
@@ -2042,6 +2070,7 @@ void main() {
   final pages = <String, Widget Function()>{
     'steady': () => const SteadyPage(),
     'steadyAllow': () => const SteadyTouchPage(),
+    'steadyShortcut': () => const SteadyShortcutPage(),
     'auth': () => AuthScreen(onDone: () {}),
     'wait': () => LoginWaitScreen(wait: w1, onDone: () {}),
     'email': () => LoginWaitScreen(wait: w2, onDone: () {}),
